@@ -260,13 +260,20 @@ export default function SatellitePage() {
     const refused = new Set(rasterPoints.filter(p => !isApproved(p)).map(p => acquisitionUtcDay(p.datetime)));
     return availableDates.filter(day => !refused.has(day));
   }, [availableDates, rasterPoints]);
+  const droneDates = useMemo(
+    () => new Set(rasterPoints.filter(p => p.drone_image).map(p => acquisitionUtcDay(p.datetime))),
+    [rasterPoints],
+  );
+  // الافتراضُ زوجٌ من صور القمر: raster-service ترفض مقارنة صورة درون بصورة قمر.
+  const satelliteDates = comparableDates.filter(day => !droneDates.has(day));
+  const offered = satelliteDates.length < 2 ? comparableDates : satelliteDates;
   // اختيار المستخدم يبقى محفوظاً ريثما تُحمَّل سلسلةٌ أخرى، ويُستعمَل ما دام تاريخه معروضاً.
   const [chosenA, setDateA] = useState('');
   const [chosenB, setDateB] = useState('');
   const comparable = (chosen: string, otherwise: number) =>
-    comparableDates.length < 2 ? '' : comparableDates.includes(chosen) ? chosen : comparableDates[otherwise];
+    comparableDates.length < 2 ? '' : comparableDates.includes(chosen) ? chosen : offered[otherwise];
   const dateA = comparable(chosenA, 0);
-  const dateB = comparable(chosenB, comparableDates.length - 1);
+  const dateB = comparable(chosenB, offered.length - 1);
   const { data: change, isLoading: changeLoading, isError: changeError } =
     useFieldChange(fieldId, gridIndex, dateA, dateB, { enabled: !!dateA && !!dateB && dateA !== dateB });
 
@@ -297,6 +304,7 @@ export default function SatellitePage() {
         value: p.mean,
         cloud: p.cloudy_pct ?? null,
         diagnosticOnly: !isApproved(p),
+        drone: !!p.drone_image,
         thumbUrl: rec?.thumbnail_url ?? null,
         thumbProduct: rec?.thumbnail_url ? (rec.thumbnail_index ?? null) : null,
         acquisitionDatetime: rec?.acquisition_datetime ?? null,
@@ -321,8 +329,12 @@ export default function SatellitePage() {
     return base.map((p) => ({ ...p, delta: changes.get(p.date) ?? null }));
   }, [rasterPoints, timelineByDay, ts, gridIndex]);
 
-  // خطّ السلسلة يصل القياسات المعتمَدة وحدها؛ والمرفوضة تبقى في الشريط موسومة «للعرض فقط».
-  const approvedPoints = useMemo(() => stripPoints.filter((p) => !p.diagnosticOnly), [stripPoints]);
+  // خطّ السلسلة يصل قياسات القمر المعتمَدة وحدها؛ والمرفوضة تبقى في الشريط موسومة «للعرض فقط»،
+  // وصورُ الدرون موسومةً «درون».
+  const approvedPoints = useMemo(
+    () => stripPoints.filter((p) => !p.diagnosticOnly && !p.drone), [stripPoints]);
+  const displayOnly = stripPoints.filter((p) => p.diagnosticOnly).length;
+  const drones = stripPoints.length - approvedPoints.length - displayOnly;
 
   // هل يوفّر المصدر نسبة غيوم؟ (raster نعم، vegetation لا) — يضبط إتاحة المُبدِّل.
   const hasCloudData = stripPoints.some((p) => typeof p.cloud === 'number');
@@ -860,8 +872,8 @@ export default function SatellitePage() {
           )}
           <span className="text-[10px] text-sahool-muted mr-auto">
             {approvedPoints.length} اكتساب
-            {approvedPoints.length < stripPoints.length
-              && ` · ${stripPoints.length - approvedPoints.length} للعرض فقط في الشريط`}
+            {displayOnly > 0 && ` · ${displayOnly} للعرض فقط في الشريط`}
+            {drones > 0 && ` · ${drones} من درون في الشريط`}
           </span>
         </div>
         {(rasterTsLoading || tsLoading) ? (
@@ -879,6 +891,8 @@ export default function SatellitePage() {
           </ResponsiveContainer>
         ) : rasterTsError ? (
           <div className="text-center py-8 text-ops-warning/80 text-sm">تعذّر جلب السلسلة الزمنيّة للمؤشّر.</div>
+        ) : drones > 0 ? (
+          <div className="text-center py-8 text-sahool-muted text-sm">لا صورة قمر معتمَدة بعد. صور الدرون في الشريط.</div>
         ) : stripPoints.length > 0 ? (
           <div className="text-center py-8 text-sahool-muted text-sm">لا صورة معتمَدة بعد. الصور المتاحة للعرض فقط.</div>
         ) : (

@@ -151,11 +151,15 @@ The verdict comes first and the pixels second (raised by the owner's audit, roun
 - **An accepted drone image is stored, and still not used to infer change over time.** That rule
   (`shared/contracts/remote_sensing/admission.py`) wants a measured cloud share, which a drone image
   does not have, so indicators-service gives it as `not_evaluated`. raster-service holds to the same:
-  a drone's point is shown in a series and marked `drone_image`, and no trend, monthly value, anomaly
-  or common mask is drawn through it; two dates of different cameras are refused
-  (`change_grid_different_cameras`); and the field card neither counts it as history nor measures it
-  against the satellite's. Comparing a drone's camera with a satellite's in one series is a question
-  for an agronomist, and is not decided here.
+  a drone's point is answered in a series with the mark `drone_image`, and no trend, monthly value,
+  anomaly or common mask is drawn through it. Two grids of different cameras are refused
+  (`change_grid_different_cameras`) by `/v1/fields/{id}/change`, and by `/v1/change/detect` when each
+  grid comes with its `grid_identity`, which says `camera: drone`. The field card neither counts such
+  an image as history nor measures it against the satellite's; the platform's reader of a history,
+  the MCP change tool, the web's lines and changes and the phone's line leave it out, and the web's
+  strip shows it labelled. A reader of one image, such as the twin, still gets the newest one, a
+  drone's included. Comparing a drone's camera with a satellite's in one series is a question for an
+  agronomist, and is not decided here.
 - **The store's table does not say by itself what is accepted now.** What it holds of an image whose
   field gets another boundary, or that is processed again, is not ended there; and the image processed
   again has the first one's revision name, so the store notes a conflict and keeps the first. Ask

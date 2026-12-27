@@ -1082,6 +1082,31 @@ def test_an_accepted_drone_image_is_shown_and_no_change_is_inferred_through_it(f
     assert camera in change(new, DAY) and camera in change(DAY, old)
     assert camera not in change(old, new) and camera not in change(DAY, DAY)
 
+    def grid(day):
+        answer = farm.client.get(
+            f"/v1/fields/{farm.field}/indicator-grid",
+            headers=farm.service,
+            params={"index": "ndvi", "date": day, "grid": 16},
+        )
+        return answer.json()
+
+    def detect(before, after):
+        # As the remote-sensing skill tells its caller to: two grids and the identity of each.
+        sides = {"before": grid(before), "after": grid(after)}
+        body = {"field_id": farm.field, "index": "ndvi"}
+        for name, day in (("before", before), ("after", after)):
+            body[f"date_{name}"] = day
+            body[f"grid_{name}"] = sides[name]["grid"]
+            body[f"grid_{name}_identity"] = sides[name]["grid_identity"]
+        return farm.client.post("/v1/change/detect", headers=farm.service, json=body)
+
+    assert grid(DAY)["grid_identity"]["camera"] == "drone"
+    assert "camera" not in grid(new)["grid_identity"]
+    refused = detect(new, DAY)
+    assert refused.status_code == 422 and camera in refused.text
+    alike = detect(old, new)
+    assert alike.status_code == 200 and "camera" not in alike.json()["grid_identity"], alike.text
+
 
 def test_several_indices_at_once_do_not_get_a_drone_upload_past_the_rule(farm):
     path = _received(farm, "drone", farm.mosaic(clear=True))

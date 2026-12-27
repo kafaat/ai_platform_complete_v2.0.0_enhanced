@@ -285,6 +285,7 @@ async def get_field_timeseries_or_none(
     index: str = "ndvi",
     dates: str = "",
     timeout_s: float = 20.0,
+    drone_images: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Canonical index time-series points for a field, or ``None`` when raster-service
     could not answer (transport/HTTP failure or a malformed body).
@@ -295,6 +296,8 @@ async def get_field_timeseries_or_none(
 
     A point raster-service only shows (``quality_gate_passed`` false: cloud not accounted for, too
     few valid pixels, a replaced version) is left out: every caller here infers something from it.
+    So is a drone's accepted image: read with a satellite's as one history it is a change nobody
+    measured (ADR-0061). ``drone_images`` keeps it for a reader of one day, or that tells it apart.
     """
     params: dict[str, Any] = {"index": index}
     if dates:
@@ -311,7 +314,13 @@ async def get_field_timeseries_or_none(
     points = data.get("points")
     if not isinstance(points, list):
         return None
-    return [p for p in points if isinstance(p, dict) and p.get("quality_gate_passed") is not False]
+    return [
+        p
+        for p in points
+        if isinstance(p, dict)
+        and p.get("quality_gate_passed") is not False
+        and (drone_images or not p.get("drone_image"))
+    ]
 
 
 async def get_field_timeseries(
@@ -321,6 +330,7 @@ async def get_field_timeseries(
     index: str = "ndvi",
     dates: str = "",
     timeout_s: float = 20.0,
+    drone_images: bool = False,
 ) -> list[dict[str, Any]]:
     """Best-effort canonical index time-series points for a field.
 
@@ -333,7 +343,12 @@ async def get_field_timeseries(
     breaks the calling path and never invents an observation.
     """
     points = await get_field_timeseries_or_none(
-        field_id, tenant_id=tenant_id, index=index, dates=dates, timeout_s=timeout_s
+        field_id,
+        tenant_id=tenant_id,
+        index=index,
+        dates=dates,
+        timeout_s=timeout_s,
+        drone_images=drone_images,
     )
     return points or []
 
@@ -435,6 +450,7 @@ async def _latest_index_points_unbounded(
         index=index,
         dates=",".join(wanted),
         timeout_s=timeout_s,
+        drone_images=count == 1,  # two or more are asked for to be compared
     )
     if points is None:
         return None
@@ -980,7 +996,9 @@ async def season_state_scene(field_id, tenant, start, end):
     day = max(candidates)
     ndvi, ndmi = await asyncio.gather(
         *(
-            get_field_timeseries(field_id, tenant_id=tenant, index=index, dates=day)
+            get_field_timeseries(
+                field_id, tenant_id=tenant, index=index, dates=day, drone_images=True
+            )
             for index in ("ndvi", "ndmi")
         )
     )

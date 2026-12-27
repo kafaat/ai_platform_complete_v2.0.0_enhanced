@@ -472,6 +472,7 @@ export function useFieldChange(
 export interface TimeseriesPoint {
   datetime: string; mean: number; stddev?: number; cloudy_pct?: number;
   quality_gate_passed?: boolean; // false: shown for diagnosis, nothing is computed from it
+  drone_image?: boolean; // accepted for its own day; no line or change with a satellite's image
 }
 
 export interface FieldTimeseriesResponse {

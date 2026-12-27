@@ -287,6 +287,7 @@ def grid_from_cog(
                     "geometry_revision": revision,
                     "rows": rows,
                     "cols": cols,
+                    **({"camera": "drone"} if drone_quality.is_drone(layer) else {}),
                 }
             if src.nodata is not None:
                 arr = np.where(arr == src.nodata, np.nan, arr)
@@ -754,8 +755,6 @@ def field_change_refusal(
     sides = ((date_a, grid_a), (date_b, grid_b))
     quality_failed = [d for d, g in sides if eligible_observation_product(g) is None]
     reasons = ["change_grid_quality_gate_failed"] if quality_failed else []
-    if ("drone_quality" in grid_a) != ("drone_quality" in grid_b):
-        reasons.append("change_grid_different_cameras")
     identities: list[ChangeGridIdentity] = []
     for _, g in sides:
         if g.get("grid_identity") is None:
@@ -771,7 +770,7 @@ def field_change_refusal(
         if error:
             reasons.append(error)
     if not reasons:
-        return None, identities[0].model_dump(mode="json")
+        return None, identities[0].model_dump(mode="json", exclude_none=True)
     return {
         "date_a": grid_a.get("date", date_a),
         "date_b": grid_b.get("date", date_b),
