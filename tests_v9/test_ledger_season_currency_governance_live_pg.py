@@ -1170,16 +1170,17 @@ def test_finance_write_validates_amount_before_postgres(monkeypatch, endpoint):
 
 
 @pytest.mark.parametrize(
-    ("price", "energy", "expected_cost", "expected_energy"),
+    ("prices", "energy", "expected_cost", "expected_energy", "expected_cost_ha"),
     [
-        (None, (), None, None),
-        (0, (0, 0), 0, 0),
-        (0, (100, None), 0, None),
-        (20, (100, 50), 0.4, 1.5),
+        ((None, None), (), None, None, None),
+        ((0, 0), (0, 0), 0, 0, 0),
+        ((0, 0), (100, None), 0, None, 0),
+        ((20, 20), (100, 50), 0.4, 1.5, 0.8),
+        ((20, None), (100, 50), None, 1.5, None),
     ],
 )
 def test_economic_state_reads_real_water_and_energy_coverage(
-    monkeypatch, price, energy, expected_cost, expected_energy
+    monkeypatch, prices, energy, expected_cost, expected_energy, expected_cost_ha
 ):
     """Two recorded irrigation operations on one synthetic 50 ha pivot.
 
@@ -1196,7 +1197,7 @@ def test_economic_state_reads_real_water_and_energy_coverage(
             live.field_id,
         )
         day = date.today() - timedelta(days=1)
-        ops = [await live.operation(price) for _ in range(2)]
+        ops = [await live.operation(price) for price in prices]
         for op in ops:
             await live.as_tenant(
                 live.tenant,
@@ -1265,9 +1266,41 @@ def test_economic_state_reads_real_water_and_energy_coverage(
         assert out["area_evidence"]["area_ha"] == 50
         assert state["water_m3_per_ha"] == 2
         assert state["water_cost_per_m3"] == expected_cost
+        assert state["cost_per_ha"] == expected_cost_ha
+        assert state["total_cost"] == sum(price or 0 for price in prices)
         assert state["energy_kwh_per_m3"] == expected_energy
         assert ("energy_per_water_high" in {r["code"] for r in state["recommendations"]}) == (
             expected_energy is not None and expected_energy > 0.8
+        )
+
+    _run(monkeypatch, case)
+
+
+@pytest.mark.parametrize("unpriced_currency", [None, "USD", "YER"])
+def test_economic_state_suppresses_incomplete_cost_share(monkeypatch, unpriced_currency):
+    async def case(live, router):
+        await live.as_tenant(
+            live.tenant,
+            "UPDATE fields SET area_ha = 50 WHERE field_id = $1",
+            live.field_id,
+        )
+        await live.operation(60, "USD")
+        overhead = await live.operation(40, "USD")
+        await live.as_tenant(
+            live.tenant,
+            "UPDATE farm_operation_ledger SET cost_category = 'administration' WHERE operation_id = $1",
+            overhead,
+        )
+        if unpriced_currency is not None:
+            await live.operation(None, unpriced_currency)
+        out = await router.get_economic_state(
+            live.season_id, currency="USD", user=_user(live.tenant)
+        )
+        state = out["economic_state"]
+        assert state["total_cost"] == 100
+        assert state["cost_per_ha"] == (2 if unpriced_currency is None else None)
+        assert ("indirect_cost_share_high" in {r["code"] for r in state["recommendations"]}) == (
+            unpriced_currency is None
         )
 
     _run(monkeypatch, case)
