@@ -42,6 +42,7 @@ class DurableClaim:
     recovered: bool = False
     result_payload: dict | None = None
     error_code: str | None = None
+    request_payload: dict | None = None  # the request this job was claimed for
 
 
 async def _connect():
@@ -121,6 +122,7 @@ async def claim_or_recover(
                         THEN raster_batch_jobs.attempt_count + 1 ELSE raster_batch_jobs.attempt_count END,
                     updated_at = now()
                 RETURNING job_id, status, lease_owner, lease_token, result_payload, error_code,
+                          request_payload,
                           (lease_token=$8 AND status='processing') AS acquired,
                           (job_id<>$2 OR attempt_count>1) AS recovered
                 """,
@@ -143,6 +145,7 @@ async def claim_or_recover(
             bool(row["recovered"]),
             _as_obj(row.get("result_payload")),
             row.get("error_code"),
+            _as_obj(row.get("request_payload")),
         )
     finally:
         await conn.close()

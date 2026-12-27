@@ -1,7 +1,16 @@
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
+import indicator_batch_claim
 from indicator_batch_claim import BatchClaimStore, batch_claim_key
+
+ADDED = {
+    "sun_azimuth_deg",
+    "sun_altitude_deg",
+    "reflectance_scale",
+    "reflectance_offset",
+    "pixel_values",
+}
 
 
 class Bands:
@@ -24,6 +33,11 @@ def req(indicators=("ndvi", "ndmi")):
         apply_cloud_mask=True,
         raw_qa_required=True,
         min_raw_quality_score=0.5,
+        sun_azimuth_deg=None,
+        sun_altitude_deg=None,
+        reflectance_scale=None,
+        reflectance_offset=None,
+        pixel_values=None,
     )
 
 
@@ -36,6 +50,20 @@ def test_key_changes_for_geometry_revision():
     b = req()
     b.geometry_revision = 3
     assert batch_claim_key(a) != batch_claim_key(b)
+
+
+def test_a_job_claimed_before_the_key_had_every_input_answers_for_no_new_request(monkeypatch):
+    """The key that the replicas before this one give the same request: it may be of another sun."""
+    key = batch_claim_key(req())
+    canonical, seen = indicator_batch_claim._canonical_json, []
+
+    def before(payload):
+        seen.append(set(payload) >= ADDED)
+        return canonical({name: payload[name] for name in payload if name not in ADDED})
+
+    monkeypatch.setattr(indicator_batch_claim, "_canonical_json", before)
+    assert batch_claim_key(req()) != key
+    assert True in seen  # they are in the key although the request sends none of them
 
 
 def test_parallel_claim_has_single_winner_and_same_job_id():

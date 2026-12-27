@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime
 
@@ -20,8 +21,10 @@ import raster_processing_runtime
 import raster_runtime_state
 import raster_security_context
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
+from pydantic import ValidationError
 
 router = APIRouter()
+logger = logging.getLogger("raster-service")
 
 
 @router.post("/v1/process")
@@ -144,6 +147,14 @@ async def process_batch(
         if durable_error:
             response["error_code"] = durable_error
         return response
+    if recovered and durable.request_payload:
+        # The job keeps the id its first caller polls, so it runs that caller's request.
+        try:
+            req = api_models.BatchProcessRequest.model_validate(durable.request_payload)
+        except ValidationError:
+            # Stored by a version that took what this one refuses. This caller's request has the
+            # same key and was accepted: a refusal here would leave the lease taken and no run.
+            logger.warning("batch %s: the stored request is no longer valid", job_id)
     raster_batch_observability.inc("claims_acquired_total")
     raster_batch_runtime_leases.set_token(job_id, lease_token)
     raster_runtime_state.JOBS.set(

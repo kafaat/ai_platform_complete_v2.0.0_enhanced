@@ -414,7 +414,7 @@ def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, 
                   index_name,cog_uri,algorithm_version,qa_mask_version,provenance,asset_status,
                   product_identity_key,quality_score,valid_pixel_ratio,coverage_ratio,
                   geometry_revision,field_geometry_hash)
-                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,$7,$8::jsonb,'ready',$9,90,0.9,1,1,'g')""",
+                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,$7,$8::jsonb,'ready',$9,0.9,0.9,1,1,'g')""",
                 fid,
                 tenant,
                 scene,

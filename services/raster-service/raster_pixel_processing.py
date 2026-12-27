@@ -502,6 +502,26 @@ def process_precomputed_pixels(ctx, req, layer_id: str):
     return stats, bounds, res_m, meta
 
 
+def _display_image_stats(valid_pixels: int, total_px: int) -> dict:
+    """What may be said of a colour picture: how many of its pixels have a colour, and no more.
+
+    It has no index value, so there is no mean to give. Cloud is drawn in it like anything else and
+    was not looked for, so a full count of pixels is no clear sky; both are said, not left to guess.
+    """
+    return {
+        "min": None,
+        "max": None,
+        "mean": None,
+        "std": None,
+        "valid_pixels": valid_pixels,
+        "nodata_pixels": total_px - valid_pixels,
+        "measurement": False,
+        "not_a_measurement_reasons": ["display_image_has_no_index_value", "cloud_not_assessed"],
+        "cloud_pct": None,
+        "cloud_mask_applied": False,
+    }
+
+
 def process_precomputed_truecolor(ctx, req):
     """مسار CDSE للصورة الخام (truecolor): الراستر RGBA (4 نطاقات UINT8) جاهز خادميّاً.
 
@@ -560,13 +580,7 @@ def process_precomputed_truecolor(ctx, req):
             qa_layer_present=src.count == 4,
         )
         _admit_min_raw_quality(ctx, req, pixel_qa)
-        stats = {
-            "min": 0.0,
-            "max": 255.0,
-            "mean": 0.0,
-            "std": 0.0,
-            "valid_pixels": valid_pixels,
-            "nodata_pixels": total_px - valid_pixels,
+        stats = _display_image_stats(valid_pixels, total_px) | {
             "raw_qa_required": bool(getattr(req, "raw_qa_required", True)),
             "raw_quality_score": pixel_qa["quality_score"],
             "pixel_qa": pixel_qa,
@@ -713,8 +727,14 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
                     _sc = None
             if _of is None and src.offsets:
                 _of = src.offsets[idx - 1]
-            if _sc is None and req.source_format == ctx.SourceFormat.sentinel2_l2a:
+            # Only stored DN lack the scale: floats are reflectance unless declared raw_dn, by the
+            # rule of the index path, and a second 0.0001 made such a picture black.
+            stored_dn = np.issubdtype(np.dtype(src.dtypes[idx - 1]), np.integer) or (
+                getattr(req, "pixel_values", None) == "raw_dn"
+            )
+            if _sc is None and stored_dn and req.source_format == ctx.SourceFormat.sentinel2_l2a:
                 _sc = 0.0001
+            _assert_transform_usable(ctx, req, src, idx, _sc, _of)
             cache_key = (
                 "truecolor_uint8",
                 read_context,
@@ -744,6 +764,16 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
                 raw = np.where(raw == src.nodata, np.nan, raw)
             raw = ctx.band_math.to_reflectance(raw, _sc, _of, np)
             valid = np.isfinite(raw)
+            if _sc is None and valid.any() and float(np.median(raw[valid])) > 2.0:
+                # No surface reflects twice its light: stored numbers, painted as a white field.
+                raise ctx.HTTPException(
+                    422,
+                    {
+                        "code": "reflectance_scale_not_declared",
+                        "band": int(idx),
+                        "detail": 'send pixel_values="raw_dn" or the reflectance scale',
+                    },
+                )
             raw = np.nan_to_num(np.clip(raw, 0.0, 1.0), nan=0.0)
             out = (raw * 255).astype(np.uint8)
             if shared_cache is not None:
@@ -765,15 +795,9 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
     alpha = np.where(valid_px, np.uint8(255), np.uint8(0))
     rgba = np.stack([r, g, bl, alpha], axis=0)  # (4, H, W) uint8
     valid_count = int((alpha > 0).sum())
-    total = int(alpha.size)
-    stats = {
-        "min": 0.0,
-        "max": 255.0,
-        "mean": 0.0,
-        "std": 0.0,
-        "valid_pixels": valid_count,
-        "nodata_pixels": total - valid_count,
-    }
+    if not valid_count:  # as in every other branch: an empty picture is not stored
+        raise ctx.HTTPException(422, {"code": "raw_raster_no_valid_pixels", "valid_pixels": 0})
+    stats = _display_image_stats(valid_count, int(alpha.size))
     cog_url = None
     cog_crs = str(src_crs or "EPSG:4326")
     try:
@@ -811,6 +835,38 @@ def _is_identity_transform(scale, offset) -> bool:
     s = 1.0 if scale is None else float(scale)
     o = 0.0 if offset is None else float(offset)
     return s == 1.0 and o == 0.0
+
+
+def _assert_transform_usable(ctx, req, src, idx, scale, offset) -> None:
+    """Refuse (422) a DN->reflectance transform, of the request or of the file's tags, that is none.
+
+    * A scale of zero gives every band its offset: a normalized difference of two such bands is 0
+      over the whole field, with a good quality score. Below zero or not finite, it is no scale.
+    * Floats the caller declares to be reflectance in a file whose tags still decode them: one of
+      the two is wrong. A transform sent for such floats is refused too, and an identity one sent
+      (scale 1, offset 0) replaces the tags.
+    """
+    import numpy as np
+
+    s = 1.0 if scale is None else float(scale)
+    o = 0.0 if offset is None else float(offset)
+    if not (math.isfinite(s) and s > 0 and math.isfinite(o)):
+        code, detail = "reflectance_scale_invalid", "the scale must be above zero, both finite"
+    elif (
+        getattr(req, "pixel_values", None) == "reflectance"
+        and not np.issubdtype(np.dtype(src.dtypes[idx - 1]), np.integer)
+        and not _is_identity_transform(s, o)
+    ):
+        code = "reflectance_declaration_contradicted"
+        detail = (
+            'pixel_values="reflectance" on a floating-point raster with a scale/offset; '
+            "send reflectance_scale=1 and reflectance_offset=0 if its GDAL tags are stale"
+        )
+    else:
+        return
+    raise ctx.HTTPException(
+        422, {"code": code, "band": int(idx), "scale": str(s), "offset": str(o), "detail": detail}
+    )
 
 
 def _assert_reflectance_resolvable(ctx, req, src, band_indices, refl_params) -> None:
@@ -864,6 +920,7 @@ def _assert_reflectance_resolvable(ctx, req, src, band_indices, refl_params) -> 
                     'pixel_values="raw_dn"; already-decoded reflectance must not be scaled again',
                 },
             )
+        _assert_transform_usable(ctx, req, src, idx, scale, offset)
 
 
 def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=None):
@@ -998,25 +1055,27 @@ def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=Non
             return a
 
         def band_raw(idx):
-            """Read QA samples unchanged; retain CLP's mask to distinguish NoData from 0."""
+            """Read QA samples unchanged and with their mask, whether or not the read is clipped.
+
+            Filled, a missing sample passed for a class: the raw NoData value for clear sky
+            without a clip, and 0 for a clear Landsat QA_PIXEL or CLM with one.
+            """
             if not idx:
                 return None
             cache_key = ("raw", read_context, int(idx))
             if cache_key in shared_cache:
                 return shared_cache[cache_key]
-            preserve_mask = idx == getattr(b, "clp", None)
             if clip_geom_src is not None:
                 arr_b, _t = _rio_mask(
                     src,
                     [clip_geom_src],
                     crop=True,
-                    filled=not preserve_mask,
-                    nodata=0,
+                    filled=False,
                     indexes=[idx],
                 )
                 out = arr_b[0]
             else:
-                out = src.read(idx, masked=True) if preserve_mask else src.read(idx)
+                out = src.read(idx, masked=True)
             shared_cache[cache_key] = out
             return out
 
