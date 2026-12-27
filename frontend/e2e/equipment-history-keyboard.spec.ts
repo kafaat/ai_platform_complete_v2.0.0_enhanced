@@ -136,6 +136,7 @@ test('Farm180 keeps an unsaved maintenance draft bound to the selected pump', as
   await save.click();
   await expect.poll(() => writes).toEqual([{
     path: '/api/v1/equipment/farm180-pump-b/maintenance',
-    body: { kind: 'scheduled', cost_usd: 12.25 },
+    // No day of execution was given, so the form says plainly that the work is still to do.
+    body: { kind: 'scheduled', status: 'planned', cost_usd: 12.25 },
   }]);
 });

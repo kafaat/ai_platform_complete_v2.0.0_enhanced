@@ -388,6 +388,14 @@ async def persist_feature_dataset(
     return {"persisted": True, "online_rows": len(dataset.get("records", []) or [])}
 
 
+def phase9_feature_event_times(records: list[dict[str, Any]]) -> list[datetime | None]:
+    """The records' event times; a bad one is refused (422) before anything is stored."""
+    return [
+        _timestamp(rec.get("event_time"), f"records[{i}].event_time", optional=True)
+        for i, rec in enumerate(records)
+    ]
+
+
 async def persist_phase9_feature_batch(
     request: Request, plan: dict[str, Any], records: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -398,10 +406,7 @@ async def persist_phase9_feature_batch(
         return tenant_error
     if pool is None or tenant is None:
         return _missing_runtime_dependency(request, "db_pool_or_tenant_missing")
-    event_times = [
-        _timestamp(rec.get("event_time"), f"records[{i}].event_time", optional=True)
-        for i, rec in enumerate(records)
-    ]
+    event_times = phase9_feature_event_times(records)
     async with pool.acquire() as conn, conn.transaction():
         await _set_rls_tenant(conn, tenant)
         for rec, event_time in zip(records, event_times, strict=True):

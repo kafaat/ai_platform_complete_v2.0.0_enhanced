@@ -9,6 +9,7 @@ import hmac
 import json
 import logging
 import os
+import urllib.error
 import urllib.request
 from typing import Any
 
@@ -65,6 +66,15 @@ def delivery_token(kind: str, command_id: str, tenant_id: str) -> str:
     return hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
 
 
+class RegistryStateUnknown(RegistryError):
+    """The swap was not confirmed and the live state could not be read: say nothing, retry."""
+
+
+def _alias_is_absent(error: Exception) -> bool:
+    cause = error.__cause__
+    return isinstance(cause, urllib.error.HTTPError) and cause.code == 404
+
+
 def _swap_or_confirm(
     registry: HttpRegistry,
     *,
@@ -77,7 +87,8 @@ def _swap_or_confirm(
 ) -> RegistryState:
     """CAS, but a retry after a crash is idempotent: if the alias ALREADY points at the requested
     digest (our pre-crash swap, or a same-identity replica's), report that live state instead of a
-    false "failed" receipt. Any other CAS failure is re-raised unchanged.
+    false "failed" receipt. Any other CAS failure is re-raised unchanged, except when the live
+    state cannot be read: an earlier swap may stand, so that is not a failure to record.
     إعادة المحاولة بعد الانهيار: إن كان التبديل قد تمّ فعلاً نُبلغ الحالة الحيّة لا «فشل» كاذباً.
     """
     try:
@@ -92,8 +103,10 @@ def _swap_or_confirm(
     except Exception as cas_error:
         try:
             current = registry.get(model_id, environment, alias)
-        except Exception:
-            raise cas_error from None
+        except Exception as read_error:
+            if _alias_is_absent(read_error):
+                raise cas_error from None
+            raise RegistryStateUnknown(str(cas_error)) from read_error
         if str(current.artifact_digest).lower() == artifact_digest.lower():
             LOG.warning(
                 "CAS for %s/%s/%s refused but alias already at target digest — idempotent retry",
@@ -127,20 +140,8 @@ def execute_activation(command: dict[str, Any], tenant_id: str) -> dict[str, Any
             artifact_uri=command["candidate_artifact_uri"],
             artifact_digest=command["candidate_artifact_digest"],
         )
-        return _post(
-            f"/v1/learning/activation-commands/{cid}/receipt",
-            {
-                "adapter_id": ADAPTER_ID,
-                "delivery_token": token,
-                "receipt_state": "activated",
-                "active_artifact_uri": state.artifact_uri,
-                "active_artifact_digest": state.artifact_digest,
-                "registry_version": state.version,
-                "idempotency_key": f"activation-receipt:{cid}",
-            },
-            tenant_id,
-            {"X-Recorded-By": ADAPTER_ID},
-        )
+    except RegistryStateUnknown:
+        raise
     except Exception as exc:
         _post(
             f"/v1/learning/activation-commands/{cid}/receipt",
@@ -155,6 +156,22 @@ def execute_activation(command: dict[str, Any], tenant_id: str) -> dict[str, Any
             {"X-Recorded-By": ADAPTER_ID},
         )
         raise
+    # Outside the try: the swap stands, so a lost receipt must not be reported as a failed swap.
+    # The caller retries the command: same claim, same live state, same idempotency key.
+    return _post(
+        f"/v1/learning/activation-commands/{cid}/receipt",
+        {
+            "adapter_id": ADAPTER_ID,
+            "delivery_token": token,
+            "receipt_state": "activated",
+            "active_artifact_uri": state.artifact_uri,
+            "active_artifact_digest": state.artifact_digest,
+            "registry_version": state.version,
+            "idempotency_key": f"activation-receipt:{cid}",
+        },
+        tenant_id,
+        {"X-Recorded-By": ADAPTER_ID},
+    )
 
 
 def execute_rollback(command: dict[str, Any], tenant_id: str) -> dict[str, Any]:
@@ -179,20 +196,8 @@ def execute_rollback(command: dict[str, Any], tenant_id: str) -> dict[str, Any]:
             artifact_uri=command["restore_artifact_uri"],
             artifact_digest=command["restore_artifact_digest"],
         )
-        return _post(
-            f"/v1/learning/rollback-commands/{cid}/receipt",
-            {
-                "adapter_id": ADAPTER_ID,
-                "delivery_token": token,
-                "receipt_state": "rolled_back",
-                "active_artifact_uri": state.artifact_uri,
-                "active_artifact_digest": state.artifact_digest,
-                "registry_version": state.version,
-                "idempotency_key": f"rollback-receipt:{cid}",
-            },
-            tenant_id,
-            {"X-Recorded-By": ADAPTER_ID},
-        )
+    except RegistryStateUnknown:
+        raise
     except Exception as exc:
         _post(
             f"/v1/learning/rollback-commands/{cid}/receipt",
@@ -207,3 +212,19 @@ def execute_rollback(command: dict[str, Any], tenant_id: str) -> dict[str, Any]:
             {"X-Recorded-By": ADAPTER_ID},
         )
         raise
+    # Outside the try: the swap stands, so a lost receipt must not be reported as a failed swap.
+    # The caller retries the command: same claim, same live state, same idempotency key.
+    return _post(
+        f"/v1/learning/rollback-commands/{cid}/receipt",
+        {
+            "adapter_id": ADAPTER_ID,
+            "delivery_token": token,
+            "receipt_state": "rolled_back",
+            "active_artifact_uri": state.artifact_uri,
+            "active_artifact_digest": state.artifact_digest,
+            "registry_version": state.version,
+            "idempotency_key": f"rollback-receipt:{cid}",
+        },
+        tenant_id,
+        {"X-Recorded-By": ADAPTER_ID},
+    )

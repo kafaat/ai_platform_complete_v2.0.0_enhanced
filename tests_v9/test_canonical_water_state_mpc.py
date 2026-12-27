@@ -35,6 +35,8 @@ class FakeConn:
         self.elevation = elevation
 
     async def fetchval(self, sql, *args):
+        if "FROM calibration_audit" in sql:
+            return None  # no expert activation for this field
         assert "SELECT elevation_m FROM fields" in sql
         return self.elevation
 
@@ -200,6 +202,70 @@ async def test_canonical_state_uses_server_truth_and_digests(monkeypatch, canoni
     assert out.water_state_digest == reordered.water_state_digest
     assert out.water_state_digest != changed.water_state_digest
     assert out.weather_snapshot_digest == changed.weather_snapshot_digest
+
+
+@pytest.mark.parametrize("expert", [True, False])
+def test_the_state_rests_on_the_fraction_the_ledger_row_was_computed_with(
+    monkeypatch, canonical_patches, expert
+):
+    """An expert's activation sets the row's threshold; the plan must not go back to the table."""
+    import api.canonical_water_state as water_state
+    from api.water_ledger_inputs import depletion_fraction
+
+    asked, root_zone = [], water_state.resolve_canonical_root_zone_profile
+
+    async def recorded(*args, **kwargs):
+        asked.append(kwargs["raw_fraction"])
+        return await root_zone(*args, **kwargs)
+
+    monkeypatch.setattr(water_state, "resolve_canonical_root_zone_profile", recorded)
+    row = {"taw_mm": 100.0, "raw_mm": 37.4, "decision": "auto:irrigation_unobserved"}
+    if expert:
+        row["decision"] += ";depletion_fraction_expert:v-1"
+    out = asyncio.run(
+        water_state.resolve_canonical_water_state(
+            FakeConn(ledger_values=row), tenant_id="tenant-1", field_id="fld-1", horizon_days=3
+        )
+    )
+    table = depletion_fraction("maize", 2.0)[0]
+    assert table != 0.374
+    assert asked == [0.374 if expert else table]
+    assert out.evidence.get("raw_calibration_version") == ("v-1" if expert else None)
+    assert not {"decision", "taw_mm", "raw_mm"} & set(out.evidence["ledger"])
+
+
+@pytest.mark.parametrize("activation", [None, {"raw_fraction": 0.374, "version": "v-2"}])
+def test_a_persons_depletion_takes_the_activation_in_force_as_the_recommendation_does(
+    monkeypatch, canonical_patches, activation
+):
+    """A person's entry carries no threshold: the plan and the recommendation must agree."""
+    import api.canonical_water_state as water_state
+    from api.water_ledger_inputs import depletion_fraction
+
+    asked, root_zone = [], water_state.resolve_canonical_root_zone_profile
+
+    async def recorded(*args, **kwargs):
+        asked.append(kwargs["raw_fraction"])
+        return await root_zone(*args, **kwargs)
+
+    async def in_force(conn, **kwargs):
+        read_for.append(kwargs)
+        return activation
+
+    read_for = []
+    monkeypatch.setattr(water_state, "resolve_canonical_root_zone_profile", recorded)
+    monkeypatch.setattr(water_state, "active_raw_activation", in_force)
+    out = asyncio.run(
+        water_state.resolve_canonical_water_state(
+            FakeConn(ledger_values={"taw_mm": None, "raw_mm": None, "decision": "قياس"}),
+            tenant_id="tenant-1",
+            field_id="fld-1",
+            horizon_days=3,
+        )
+    )
+    assert read_for == [{"tenant_id": "tenant-1", "field_id": "fld-1", "season_id": "sea-1"}]
+    assert asked == [0.374 if activation else depletion_fraction("maize", 2.0)[0]]
+    assert out.evidence.get("raw_calibration_version") == ("v-2" if activation else None)
 
 
 def test_unmodelled_runoff_is_declared_not_reported_as_a_measured_zero(canonical_patches):

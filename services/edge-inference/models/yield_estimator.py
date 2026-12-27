@@ -210,7 +210,8 @@ class EdgeYieldEstimator:
         avg_greenness = float(np.mean([f["greenness"] for f in features]))
         avg_brightness = float(np.mean([f["brightness"] for f in features]))
         avg_texture = float(np.mean([f["texture"] for f in features]))
-        total_plant_proxy = sum(f["plant_count_proxy"] for f in features)
+        # Like the other features: a mean, so more photos of one field do not mean more plants.
+        avg_plant_proxy = float(np.mean([f["plant_count_proxy"] for f in features]))
 
         # Feature vector fed to the regressor (shape [1, 6], float32).
         input_vec = np.array(
@@ -219,7 +220,7 @@ class EdgeYieldEstimator:
                     avg_greenness,
                     avg_brightness,
                     avg_texture,
-                    float(total_plant_proxy),
+                    avg_plant_proxy,
                     float(baseline),
                     stage_mult,
                 ]
@@ -247,7 +248,7 @@ class EdgeYieldEstimator:
         return {
             "yield_kg_ha": round(estimated_yield, 2),
             "biomass_proxy": round(biomass, 2),
-            "plant_count": int(total_plant_proxy * stage_mult),
+            "plant_count": int(avg_plant_proxy * stage_mult),
             "stage_multiplier": stage_mult,
             "source": "ml_onnx",
             "model": os.path.basename(model_path),

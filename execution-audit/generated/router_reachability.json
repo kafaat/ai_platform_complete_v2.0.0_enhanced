@@ -649,7 +649,7 @@
     },
     {
       "kind": "router",
-      "line": 45,
+      "line": 46,
       "module": "services.sahool-platform.api.phase9_autonomous_farm_os",
       "node_id": "services.sahool-platform.api.phase9_autonomous_farm_os:router",
       "route_count": 11,
@@ -2539,7 +2539,7 @@
     },
     {
       "kind": "app",
-      "line": 625,
+      "line": 654,
       "module": "services.video-processor.main",
       "node_id": "services.video-processor.main:app",
       "route_count": 0,
@@ -3109,7 +3109,7 @@
     },
     {
       "expression": "route.router",
-      "line": 685,
+      "line": 687,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "68be45e89354549692208612a3c24370f44016b66b7785fddef5e94a90371fba",
+  "inventory_sha256": "1d4eccc7605116260712b6762defd0ed6ca883932f5329a3238a2d95a97be089",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -3945,7 +3945,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 45,
+      "line": 46,
       "module": "services.sahool-platform.api.phase9_autonomous_farm_os",
       "node_id": "services.sahool-platform.api.phase9_autonomous_farm_os:router",
       "route_count": 11,
@@ -6383,7 +6383,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 685,
+      "line": 687,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"

@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "18dacecc427fc52a3b23584a9c382aba2c2a1337c42049b10863453fc6c3be2a",
+  "inventory_sha256": "6e056162c616a9c77f24d317a0e61a8df6aa890b80eee846c687fb39042bf914",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "8e4a7d782062b13eb38e639d867bb696cc4ca9ed9738ef8264fd236924df718a"
+    "policy_sha256": "700fd4bbf07db9b0386fe94043db8a2689da886caa151bc82fc8e525e6f99482"
   },
   "routes": [
     {
@@ -826,7 +826,7 @@
     {
       "classification": "domain",
       "function": "list_maintenance",
-      "line": 311,
+      "line": 325,
       "method": "GET",
       "path": "/api/v1/equipment/{equipment_id}/maintenance",
       "source": "api/routers/equipment.py"
@@ -4530,7 +4530,7 @@
     {
       "classification": "domain",
       "function": "run_cycle",
-      "line": 150,
+      "line": 151,
       "method": "POST",
       "path": "/cycle",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4562,7 +4562,7 @@
     {
       "classification": "domain",
       "function": "events_from_plan",
-      "line": 198,
+      "line": 202,
       "method": "POST",
       "path": "/events/from-plan",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4570,7 +4570,7 @@
     {
       "classification": "domain",
       "function": "replay_events",
-      "line": 204,
+      "line": 208,
       "method": "POST",
       "path": "/events/replay",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4578,7 +4578,7 @@
     {
       "classification": "domain",
       "function": "assign_variant",
-      "line": 191,
+      "line": 195,
       "method": "POST",
       "path": "/experiments/assign",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4658,7 +4658,7 @@
     {
       "classification": "domain",
       "function": "preview_iot_dispatch",
-      "line": 219,
+      "line": 223,
       "method": "POST",
       "path": "/iot/dispatch/preview",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4666,7 +4666,7 @@
     {
       "classification": "domain",
       "function": "simulate_iot_dispatch",
-      "line": 259,
+      "line": 263,
       "method": "POST",
       "path": "/iot/dispatch/simulate",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4674,7 +4674,7 @@
     {
       "classification": "domain",
       "function": "verify_iot_telemetry",
-      "line": 281,
+      "line": 285,
       "method": "POST",
       "path": "/iot/telemetry/verify",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4770,7 +4770,7 @@
     {
       "classification": "domain",
       "function": "register_model",
-      "line": 177,
+      "line": 181,
       "method": "POST",
       "path": "/models/register",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4858,7 +4858,7 @@
     {
       "classification": "domain",
       "function": "create_execution_plan",
-      "line": 114,
+      "line": 115,
       "method": "POST",
       "path": "/plan",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -4994,7 +4994,7 @@
     {
       "classification": "domain",
       "function": "verify_execution",
-      "line": 136,
+      "line": 137,
       "method": "POST",
       "path": "/verify",
       "source": "api/phase9_autonomous_farm_os.py"
@@ -5002,7 +5002,7 @@
     {
       "classification": "domain",
       "function": "command_verification_loop",
-      "line": 209,
+      "line": 213,
       "method": "POST",
       "path": "/verify-loop",
       "source": "api/phase9_autonomous_farm_os.py"
