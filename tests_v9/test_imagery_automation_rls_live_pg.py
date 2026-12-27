@@ -1123,6 +1123,130 @@ async def test_a_withdrawn_image_leaves_the_stored_mean_and_state_before_the_nex
 
 
 @pytest.mark.asyncio
+async def test_the_recheck_keeps_critical_salinity_and_tells_only_what_it_stored(
+    monkeypatch, caplog
+):
+    """The image goes and the laboratory's critical ECe stays the field's own. The state and its
+    event are one write: a state that is not stored is not told, and an event that cannot be
+    written does not keep the state from being stored."""
+    from datetime import date, timedelta
+
+    from api import field_state_projection, platform_runtime
+    from api import imagery_automation as imagery
+
+    day = date.today() - timedelta(days=2)
+    fields = {name: _field_id(f"recheck-{name}") for name in ("salty", "unstored", "untold")}
+    every = list(fields.values())
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    pool = await asyncpg.create_pool(_ADMIN_DSN, min_size=0)
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
+    tag = uuid.uuid4().hex[:12]
+
+    async def kept(name):
+        row = await admin.fetchrow(
+            "SELECT version, validity, execution_mode, agronomic FROM field_state"
+            " WHERE field_id=$1",
+            fields[name],
+        )
+        told = await admin.fetchval(
+            "SELECT count(*) FROM events WHERE event_type='field.state_changed' AND entity_id=$1",
+            fields[name],
+        )
+        return row, told
+
+    try:
+        for field_id in every:
+            await admin.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, lat, lon)"
+                " VALUES ($1,$1,$2::uuid,15,44)",
+                field_id,
+                _TENANT_A,
+            )
+            await admin.execute(
+                f"INSERT INTO {_TABLE} (field_id, tenant_id, bbox_west, bbox_south, bbox_east,"
+                " bbox_north, last_ndvi_mean, last_ndvi_date)"
+                " VALUES ($1,$2::uuid,44,15,44.001,15.001,0.6,$3)",
+                field_id,
+                _TENANT_A,
+                day,
+            )
+        await admin.execute(
+            "INSERT INTO lab_samples (sample_id, tenant_id, field_id, kind, latitude, longitude,"
+            " sampled_on, depth_cm_from, depth_cm_to, status, created_by)"
+            " VALUES ($1,$2::uuid,$1,'soil',15,44,$3,0,30,'approved','lab-tech')",
+            fields["salty"],
+            _TENANT_A,
+            day,
+        )
+        await admin.execute(
+            "INSERT INTO soil_lab_results (result_id, tenant_id, sample_id, analyte, value_json,"
+            " unit, method_code, quality_status, observed_at, approved_by, approved_at)"
+            " VALUES (gen_random_uuid(),$2::uuid,$1,'ec_dsm','12.0','dS/m','saturated_paste',"
+            "'approved',$3,'reviewer',now())",
+            fields["salty"],
+            _TENANT_A,
+            day,
+        )
+        for field_id in every:
+            async with pool.acquire() as conn, conn.transaction():
+                await field_state_projection.recompute_field_state(conn, field_id)
+        # What other evidence once allowed, so that each of the three verdicts changes.
+        await admin.execute(
+            "UPDATE field_state SET validity='valid', execution_mode='auto'"
+            " WHERE field_id = ANY($1)",
+            every,
+        )
+        await admin.execute(
+            f"UPDATE {_TABLE} SET last_ndvi_mean=NULL, last_ndvi_date=NULL"
+            " WHERE field_id = ANY($1)",
+            every,
+        )
+        await admin.execute(
+            f"CREATE FUNCTION refuse_{tag}() RETURNS trigger LANGUAGE plpgsql AS"
+            " $$BEGIN RAISE EXCEPTION 'refused by the test'; END$$"
+        )
+        # Refused at the commit, when the event has already been written beside it.
+        await admin.execute(
+            f"CREATE CONSTRAINT TRIGGER unstored_{tag} AFTER UPDATE ON field_state"
+            " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW"
+            f" WHEN (NEW.field_id = '{fields['unstored']}') EXECUTE FUNCTION refuse_{tag}()"
+        )
+        await admin.execute(
+            f"CREATE TRIGGER untold_{tag} BEFORE INSERT ON events FOR EACH ROW"
+            f" WHEN (NEW.entity_id = '{fields['untold']}') EXECUTE FUNCTION refuse_{tag}()"
+        )
+        worker = imagery.ImageryAutomation()
+        worker.set_pool(pool)
+        await worker._recompute_outdated_states()
+
+        state, told = await kept("salty")
+        agronomic = json.loads(state["agronomic"])
+        assert (state["version"], told) == (2, 1)
+        assert state["execution_mode"] != "auto"
+        assert agronomic["operational_truths"]["salinity_class"] == "critical"
+        state, told = await kept("unstored")
+        assert (state["version"], state["execution_mode"], told) == (1, "auto", 0)
+        assert f"{fields['unstored']}: RaiseError" in caplog.text
+        state, told = await kept("untold")
+        assert (state["version"], told) == (2, 0)
+        assert state["execution_mode"] != "auto"
+        assert "emit FIELD_STATE_CHANGED" in caplog.text
+    finally:
+        await pool.close()
+        try:
+            await admin.execute(
+                f"DROP TRIGGER IF EXISTS unstored_{tag} ON field_state;"
+                f"DROP TRIGGER IF EXISTS untold_{tag} ON events;"
+                f"DROP FUNCTION IF EXISTS refuse_{tag}()"
+            )
+            await admin.execute("DELETE FROM soil_lab_results WHERE sample_id = ANY($1)", every)
+            for table in ("lab_samples", "field_state", _TABLE, "fields"):
+                await admin.execute(f"DELETE FROM {table} WHERE field_id = ANY($1)", every)
+        finally:
+            await admin.close()
+
+
+@pytest.mark.asyncio
 async def test_the_bulletin_and_the_card_read_only_what_raster_approved(monkeypatch):
     """The bulletin shows a field's approved, recent NDVI to its own tenant, and nothing else.
 
