@@ -12169,3 +12169,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العلاج:** `not_in_the_future` (خمس دقائق) لنتيجة التربة، و`water_observed_at` (يوم، لأنّ النموذج يرسل يوماً لا وقتاً) لنتيجة الماء، وكلاهما 422؛ و`latest_water_analysis` يترك ما بعد غد؛ وحدٌّ في نموذجَي الويب.
 - **الشاهد:** `services/sahool-platform/tests/test_lab_sampling_router.py::test_a_result_dated_in_the_future_is_refused`، و`tests_v9/test_lab_water_review_live_pg.py::test_a_mistyped_year_is_refused_and_a_stored_one_is_not_the_newest`.
 - **الباقي:** نتيجةُ تربةٍ مخزَّنة سابقاً بتاريخ في المستقبل تبقى مخفيّة حتى يومها؛ تُعدّ قبل النشر: `SELECT count(*) FROM soil_lab_results WHERE observed_at > now()`.
+- **تتمّة (2026-12-27، بعد إعادة المراجعة):**
+  - العدّ قبل النشر يُشغَّل بدورٍ يتجاوز RLS أو لكلّ مستأجر: الجدول `FORCE ROW LEVEL SECURITY`، والاستعلام بلا `app.current_tenant` يقول صفراً. ويُقصر على `quality_status IN ('unreviewed','approved')`، ويُعدّ معه `water_lab_result_sets.observed_at` بالشرط نفسه، و`lab_samples` بـ`sampled_on > current_date` (لا عمود `quality_status` فيه).
+  - باقٍ أيضاً: عيّنةٌ مخزَّنة بتاريخ لاحق تبقى مخفيّة؛ وحقلٌ نتيجةُ مائه الوحيدة مؤرَّخة لاحقاً يصير بلا تحليل ماء بعد النشر (وهو الصواب، لكنّه تغيّرٌ يُرى)؛ ونشرُ نتيجة تربةٍ كهذه إلى soil-service يُرفض هناك (120 ثانية).
+  - طلبٌ قبِله الخادم القديم وأُعيد بالمفتاح نفسه بعد النشر يعود 422، ونموذجُ الويب يُبقيه للإعادة حتى تنتهي الجلسة.

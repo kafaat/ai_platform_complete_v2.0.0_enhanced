@@ -199,13 +199,16 @@ async def _scenario(monkeypatch) -> dict:
                 },
                 actor="reviewer",
             )
-            before = await newest()
-            await owner.execute(
-                "UPDATE water_lab_result_sets SET observed_at = now() + interval '70 years'"
-                " WHERE result_set_id = $1::uuid",
-                corrected.json()["result_id"],
-            )
-            out["newest"] = before, await newest()
+            # Tomorrow's date is a farm east of Greenwich just after its midnight.
+            out["newest"] = []
+            for ahead in ("20 hours", "70 years"):
+                await owner.execute(
+                    "UPDATE water_lab_result_sets SET observed_at = now() + $2::text::interval"
+                    " WHERE result_set_id = $1::uuid",
+                    corrected.json()["result_id"],
+                    ahead,
+                )
+                out["newest"].append(await newest())
     finally:
         main.app.dependency_overrides.pop(main.get_current_user, None)
         await pool.close()
@@ -260,4 +263,4 @@ def test_a_correction_is_a_linked_revision(scenario):
 
 def test_a_mistyped_year_is_refused_and_a_stored_one_is_not_the_newest(scenario):
     assert scenario["future_year"] == (422, True)
-    assert scenario["newest"] == (True, False)
+    assert scenario["newest"] == [True, False]
