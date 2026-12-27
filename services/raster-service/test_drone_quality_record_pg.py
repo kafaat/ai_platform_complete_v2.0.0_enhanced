@@ -1471,6 +1471,11 @@ def test_a_field_that_is_not_the_tenants_takes_no_event(farm):
         farm.record(product_sha256=digest),
         farm.review(record),
         farm.follow(record, "withdrawal"),
+        farm.client.get(
+            f"/v1/fields/{farm.field}/drone-quality-records",
+            params={"index": "ndvi", "capture_date": DAY, "scene_id": "flight-1"},
+            headers=farm.person("inspector"),
+        ),
     ):
         assert (answer.status_code, answer.json()["detail"]) == (404, "field_not_found")
 

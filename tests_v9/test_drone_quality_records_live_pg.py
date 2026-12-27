@@ -479,6 +479,38 @@ def test_a_waiting_review_needs_a_lab_grant_still_valid_after_the_wait(wait_on):
     _run(body)
 
 
+def test_a_review_that_waited_sees_what_was_written_while_it_waited():
+    """The grant is looked up after the wait: one taken back inside it no longer counts."""
+
+    async def body(live):
+        record = await live.event()
+        async with live.admin.transaction():
+            await live.admin.execute("LOCK TABLE user_specialty_events IN ACCESS EXCLUSIVE MODE")
+            review = asyncio.create_task(live.event("reviewed", user="reviewer", record_id=record))
+            for _ in range(200):
+                if await live.admin.fetchval(
+                    "SELECT $1::int = ANY(pg_blocking_pids($2::int))",
+                    live.admin.get_server_pid(),
+                    live.app.get_server_pid(),
+                ):
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                raise AssertionError("the review never waited for the lock")
+            await live.session(live.admin, T1, "the-owner", "owner")
+            await live.admin.execute(
+                "INSERT INTO user_specialty_events(tenant_id,user_id,specialty,action,"
+                "actor_user_id,reason) VALUES($1::uuid,'reviewer',$2,'revoke','the-owner',"
+                "'certificate withdrawn')",
+                T1,
+                LAB,
+            )
+        with pytest.raises(asyncpg.InsufficientPrivilegeError, match="lab_specialty_required"):
+            await asyncio.wait_for(review, 10)
+
+    _run(body)
+
+
 def test_review_timestamp_is_the_instant_its_lab_grant_was_checked():
     async def body(live):
         record = await live.event()
