@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../hooks/useAuth';
+import { today } from '../lib/harvestEntry';
 import { kongApi } from '../services/api';
 import EquipmentPage from './EquipmentPage';
 import TasksPage from './TasksPage';
@@ -55,6 +56,7 @@ it('a finished repair is sent as done, so the server can return the equipment to
   // The date is typed before the kind is picked, so the order must not matter.
   for (const [what, performed_date, sent] of [
     ['repair', '2026-12-26', 'done'],
+    ['repair', today(), 'done'],
     ['repair', '2999-01-01', 'planned'],
     ['breakdown', '2026-12-26', 'planned'],
   ]) {
@@ -65,6 +67,15 @@ it('a finished repair is sent as done, so the server can return the equipment to
     await waitFor(() => expect(post).toHaveBeenLastCalledWith(
       '/api/v1/equipment/pump/maintenance', { kind: what, status: sent, performed_date }, expect.anything()));
   }
+
+  // "Done" was said of the repair. Kept for a breakdown, the broken asset stayed "operational".
+  fireEvent.click(await screen.findByRole('button', { name: /تسجيل صيانة/ }));
+  fireEvent.change(screen.getAllByRole('combobox').slice(-1)[0], { target: { value: 'done' } });
+  fireEvent.change(screen.getAllByRole('combobox').slice(-2)[0], { target: { value: 'breakdown' } });
+  expect(screen.getAllByRole('combobox').slice(-1)[0]).toHaveValue('planned');
+  fireEvent.click(screen.getByRole('button', { name: 'حفظ الصيانة' }));
+  await waitFor(() => expect(post).toHaveBeenLastCalledWith(
+    '/api/v1/equipment/pump/maintenance', { kind: 'breakdown', status: 'planned' }, expect.anything()));
 });
 
 it('an inspection task offers the as-built entry for its own field, and another task does not', async () => {
