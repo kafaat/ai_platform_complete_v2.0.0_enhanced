@@ -32,7 +32,7 @@
       "raw": 3794
     },
     "test_dependency_files": 2449,
-    "test_dependency_edges": 8441,
+    "test_dependency_edges": 8442,
     "test_dependency_bounded_files": 1408,
     "test_dependency_unresolved_relations": 28
   },
@@ -89335,12 +89335,12 @@
         {
           "source": "services/gis-workflow-service/self_checks.py",
           "kind": "loader",
-          "line": 45
+          "line": 53
         },
         {
           "source": "services/gis-workflow-service/self_checks.py",
           "kind": "source_read",
-          "line": 45
+          "line": 53
         },
         {
           "source": "services/raster-service/change_detection.py",
@@ -89353,6 +89353,11 @@
           "line": 24
         },
         {
+          "source": "services/raster-service/field_pair_review.py",
+          "kind": "source_read",
+          "line": 41
+        },
+        {
           "source": "services/raster-service/routers/fields.py",
           "kind": "source_read",
           "line": 35
@@ -89360,7 +89365,7 @@
         {
           "source": "services/raster-service/terrain_analysis.py",
           "kind": "source_read",
-          "line": 52
+          "line": 60
         }
       ],
       "unresolved": []
