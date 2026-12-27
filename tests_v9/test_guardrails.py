@@ -328,6 +328,7 @@ class TestUnknownIsNotZero:
         else:
             assert "ec_unknown" not in rules and check["passed"] is True
 
+    @pytest.mark.unit
     @pytest.mark.parametrize("method", [None, "soil_water_1_5", ["saturated_paste"]])
     def test_a_low_soil_ec_that_is_not_ece_excludes_no_salinity(self, gr_mod, method):
         """A 1:5 extract of a saline soil reads low: saline water on it needs a review."""

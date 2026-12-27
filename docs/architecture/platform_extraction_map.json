@@ -1617,7 +1617,7 @@
       "function": "decision_explain_endpoint",
       "method": "GET",
       "path": "/api/v1/decision/explain",
-      "line": 45,
+      "line": 48,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision.py::GET /api/v1/decision/explain::decision_explain_endpoint"
@@ -1647,7 +1647,7 @@
       "function": "list_dispatch_decisions",
       "method": "GET",
       "path": "/api/v1/decision/dispatch/decisions",
-      "line": 488,
+      "line": 491,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::GET /api/v1/decision/dispatch/decisions::list_dispatch_decisions"
@@ -1657,7 +1657,7 @@
       "function": "list_dispatch_queue",
       "method": "GET",
       "path": "/api/v1/decision/dispatch/queue",
-      "line": 523,
+      "line": 526,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::GET /api/v1/decision/dispatch/queue::list_dispatch_queue"
@@ -1667,7 +1667,7 @@
       "function": "list_execution_ledger",
       "method": "GET",
       "path": "/api/v1/decision/ledger",
-      "line": 682,
+      "line": 685,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::GET /api/v1/decision/ledger::list_execution_ledger"
@@ -1677,7 +1677,7 @@
       "function": "consume_dispatch_queue",
       "method": "POST",
       "path": "/api/v1/decision/dispatch/consume",
-      "line": 435,
+      "line": 438,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::POST /api/v1/decision/dispatch/consume::consume_dispatch_queue"
@@ -1687,7 +1687,7 @@
       "function": "evaluate_dispatch_endpoint",
       "method": "POST",
       "path": "/api/v1/decision/dispatch/evaluate",
-      "line": 226,
+      "line": 227,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::POST /api/v1/decision/dispatch/evaluate::evaluate_dispatch_endpoint"
@@ -1697,7 +1697,7 @@
       "function": "execute_dispatch_endpoint",
       "method": "POST",
       "path": "/api/v1/decision/dispatch/execute",
-      "line": 274,
+      "line": 276,
       "target_owner": "decision-service",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::POST /api/v1/decision/dispatch/execute::execute_dispatch_endpoint"
@@ -1707,7 +1707,7 @@
       "function": "record_execution_outcome",
       "method": "POST",
       "path": "/api/v1/decision/ledger",
-      "line": 584,
+      "line": 587,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::POST /api/v1/decision/ledger::record_execution_outcome"
@@ -4665,7 +4665,7 @@
       "function": "daily_ai_brief_endpoint",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/daily-ai-brief",
-      "line": 108,
+      "line": 109,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/productivity.py::POST /api/v1/fields/{field_id}/daily-ai-brief::daily_ai_brief_endpoint"
@@ -4675,7 +4675,7 @@
       "function": "productivity_zones_endpoint",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/productivity-zones",
-      "line": 66,
+      "line": 67,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/productivity.py::POST /api/v1/fields/{field_id}/productivity-zones::productivity_zones_endpoint"
@@ -4685,7 +4685,7 @@
       "function": "zone_sampling_plan_endpoint",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/zone-sampling-plan",
-      "line": 85,
+      "line": 86,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/productivity.py::POST /api/v1/fields/{field_id}/zone-sampling-plan::zone_sampling_plan_endpoint"
