@@ -33,7 +33,7 @@ import json
 import os
 import sys
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -669,6 +669,7 @@ def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_fiel
                 "property": "sowing_depth",
                 "field_id": live.field_id,
                 "provenance": {"season_id": live.season_id},
+                "observed_at": f"{START}T07:00:00Z",
                 **changes,
             }
             raw = raw or json.dumps(body).encode()
@@ -700,7 +701,30 @@ def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_fiel
         for claims in ({}, {"season_id": " "}, {"season_id": 4}, None, "s"):
             assert await send(provenance=claims) == 422
         assert await send(field_id=None) == 422
+        for time in (
+            None,
+            1767225600,
+            "yesterday",
+            f"{START}T07:00:00",
+            "0001-01-01T00:00:00+14:00",
+        ):
+            assert await send(observed_at=time) == 422, time
         assert await send(provenance={"season_id": "another"}) == 409
+        # Dug up under the crop before this one. The first hours of the farm's sowing day are
+        # still the day before in UTC.
+        before = START - timedelta(days=1)
+        assert await send(observed_at=f"{before - timedelta(days=1)}T23:59:59Z") == 409
+        assert not forwarded
+        assert (await send(observed_at=f"{before}T21:30:00Z"))[0] == 201
+        assert (await send(observed_at=f"{START}T00:30:00+03:00"))[0] == 201
+        await live.owner.execute(
+            "UPDATE seasons SET sowing_date = NULL WHERE season_id = $1", live.season_id
+        )
+        assert (await send(observed_at=f"{before - timedelta(days=9)}T07:00:00Z"))[0] == 201
+        await live.owner.execute(
+            "UPDATE seasons SET sowing_date = $2 WHERE season_id = $1", live.season_id, START
+        )
+        forwarded.clear()
         # Neither does the running season of another field of the same tenant.
         beside = f"{live.field_id}-b"
         await live.owner.execute(

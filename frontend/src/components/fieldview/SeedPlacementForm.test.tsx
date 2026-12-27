@@ -53,6 +53,7 @@ describe('SeedPlacementForm', () => {
     [{ response: { status: 409, data: { detail: 'placement_sample_already_recorded' } } }, /رقم العينة مسجّل/],
     [{ response: { status: 409, data: { detail: 'soil_observation_supersession_target_invalid_or_already_replaced' } } }, /صُحّح هذا القياس من قبل/],
     [{ response: { status: 422, data: { detail: 'placement_time_too_old' } } }, /راجع التاريخ/],
+    [{ response: { status: 409, data: { detail: 'placement_time_before_sowing' } } }, /قبل بذر هذا الموسم/],
     [{ response: { status: 409, data: { detail: 'الموسم المذكور' } } }, /لم يعد هذا الموسم نشطًا/],
     [{ response: { status: 422, data: { detail: [{ msg: 'x' }] } } }, /لم يُسجَّل القياس/],
   ])('says why it was not recorded and keeps what was typed', async (error, words) => {
