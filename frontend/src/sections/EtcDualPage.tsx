@@ -210,6 +210,17 @@ export default function EtcDualPage() {
             </span>
           </div>
 
+          {result.inputs.salinity_review_required && (
+            <div role="alert" className="rounded-lg border p-3 text-sm flex items-start gap-2"
+              style={{ background: '#3f2a0d', borderColor: '#b45309', color: '#fde68a' }}>
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+              <span>
+                آخر قياس معتمَد لملوحة التربة (ECe) كان حرجاً، وملوحة اليوم غير معروفة: حُسبت هذه
+                القيمة بملوحة صفر. تلزم مراجعة بشريّة وعيّنة جديدة قبل الاعتماد عليها.
+              </span>
+            </div>
+          )}
+
           {/* القيمة الرئيسة: ETc المزدوج */}
           <div className="rounded-xl border p-4 flex items-center justify-between"
             style={{ background: '#0c2a3a', borderColor: '#0ea5e9' }}>

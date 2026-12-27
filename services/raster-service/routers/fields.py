@@ -1410,7 +1410,7 @@ async def field_available_dates(
             _add(
                 row.get("date"),
                 idx=row.get("index_name"),
-                has_cog=row.get("has_cog", True),
+                has_cog=row.get("has_cog", False),
                 cloud_pct=row.get("cloud_pct"),
                 aoi_cloud_pct=row.get("aoi_cloud_pct"),
                 scene_id=row.get("scene_id"),
@@ -1472,13 +1472,13 @@ async def field_available_dates(
 async def field_terrain(
     field_id: str,
     bbox: str | None = Query(None, description="minLon,minLat,maxLon,maxLat (EPSG:4326)"),
+    include_surface: bool = False,
 ):
     """إحصاءات تضاريس الحقل (ارتفاع + انحدار/اتّجاه + حصاد المياه) من DEM حقيقيّ.
 
     الأساس الصادق لعرض التضاريس (سدّ فجوة TERRAIN): يقصّ نموذج الارتفاع المُهيّأ عبر
     ``FIELD_DEM_PATH`` على مربّع إحاطة الحقل ويحسب الإحصاءات بالفروق المركزيّة. لا تلفيق:
-    غياب DEM أو bbox ⇒ مظروف ``computed=false`` صريح بمصدره. تصيير 3D terrain-RGB
-    يبقى TODO موثّقاً حتّى تُنتَج بلاطات DEM.
+    غياب DEM أو bbox ⇒ ``computed=false`` بمصدره. و``include_surface`` يضيف شبكة الارتفاع.
     """
     await _require_field_tenant(field_id, hide_existence=True)
     parsed_bbox: list[float] | None = None
@@ -1512,13 +1512,13 @@ async def field_terrain(
 
     sources = tsr.load_terrain_sources()
     resolved = tsr.resolve_terrain_source(
-        sources, field_bbox=parsed_bbox, tenant_id=_REQ_TENANT.get()
+        tsr.servable_sources(sources), field_bbox=parsed_bbox, tenant_id=_REQ_TENANT.get()
     )
     dem_path = resolved.get("dem_path")
     pixel_size = float(resolved.get("native_resolution_m") or 30.0)
-    result = await run_raster_io(
-        ta.compute_field_terrain, dem_path, parsed_bbox, pixel_size_m=pixel_size, poly=poly
-    )  # R9: قراءة DEM خارج حلقة الأحداث
+    asked = {"pixel_size_m": pixel_size, "poly": poly, "include_surface": include_surface}
+    # R9: قراءة DEM خارج حلقة الأحداث
+    result = await run_raster_io(ta.compute_field_terrain, dem_path, parsed_bbox, **asked)
     if result.get("computed") and (result.get("slope_deg") or {}).get("mean") is not None:
         result["water_harvesting"] = ta.classify_water_harvesting(result["slope_deg"]["mean"])
         # ربط الانحدار بقرارات زراعيّة (خطر تعرية/سيولة/إجراءات) — إرشاديّ، بلا تلفيق.
@@ -1530,7 +1530,7 @@ async def field_terrain(
         result["terrain_source"] = resolved["lineage"]
     else:
         result["terrain_source"] = None
-        result.setdefault("reason", resolved.get("reason"))
+        result.update(tsr.outside_coverage(parsed_bbox, sources))
     result["resolution_policy"] = tsr.resolution_policy(sources)
     result["field_id"] = field_id
     return result

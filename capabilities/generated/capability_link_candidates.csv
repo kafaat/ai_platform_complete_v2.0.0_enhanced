@@ -1,11 +1,11 @@
 capability_id,kind,value,score,decision
 DEC-001,api,GET /api/v1/calibration/{region}/evidence/persisted @ services/sahool-platform/api/routers/calibration.py:257,2,applied
 DEC-001,api,GET /api/v1/decisions/{decision_id}/agronomic-evidence @ services/sahool-platform/api/routers/decision_review.py:88,2,applied
-DEC-001,api,GET /api/v1/evidence-graph/analytics @ services/sahool-platform/api/routers/field_intelligence.py:682,2,applied
+DEC-001,api,GET /api/v1/evidence-graph/analytics @ services/sahool-platform/api/routers/field_intelligence.py:696,2,applied
 DEC-001,api,GET /api/v1/evidence/map @ services/sahool-platform/api/routers/evidence_map.py:118,2,applied
-DEC-001,api,GET /api/v1/fields/{field_id}/evidence-graph/latest @ services/sahool-platform/api/routers/field_intelligence.py:616,2,applied
-DEC-001,api,GET /api/v1/fields/{field_id}/evidence-graph/nodes @ services/sahool-platform/api/routers/field_intelligence.py:715,2,applied
-DEC-001,api,GET /api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:648,2,applied
+DEC-001,api,GET /api/v1/fields/{field_id}/evidence-graph/latest @ services/sahool-platform/api/routers/field_intelligence.py:630,2,applied
+DEC-001,api,GET /api/v1/fields/{field_id}/evidence-graph/nodes @ services/sahool-platform/api/routers/field_intelligence.py:729,2,applied
+DEC-001,api,GET /api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:662,2,applied
 DEC-001,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/retention @ services/scout-ingest-service/evidence_retention_api.py:90,2,applied
 DEC-001,api,GET /runtime-identity @ services/agriai-engine/main.py:190,2,applied
 DEC-001,api,GET /runtime-identity @ services/raster-service/main.py:64,2,applied
@@ -129,6 +129,7 @@ DEC-003,api,POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/
 DEC-003,api,POST /v1/approvals/approve @ services/ai_agronomist/main.py:236,2,applied
 DEC-003,api,POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42,2,applied
 DEC-003,api,POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:1026,3,applied
+DEC-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:468,2,applied
 DEC-003,api,POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2836,3,applied
 DEC-003,api,POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:405,2,applied
 DEC-003,api,POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:91,2,applied
@@ -611,30 +612,30 @@ FM-003,api,GET /api/v1/agro/kc-timeseries/{field_id} @ services/sahool-platform/
 FM-003,api,GET /api/v1/agro/kc-timeseries/{field_id}/compare @ services/sahool-platform/api/routers/kc_timeseries.py:159,2,applied
 FM-003,api,GET /api/v1/analytics/costs/by-field @ services/sahool-platform/api/routers/analytics.py:64,2,applied
 FM-003,api,GET /api/v1/decisions/{decision_id}/agronomic-evidence @ services/sahool-platform/api/routers/decision_review.py:88,2,applied
-FM-003,api,GET /api/v1/evidence-graph/analytics @ services/sahool-platform/api/routers/field_intelligence.py:682,2,applied
+FM-003,api,GET /api/v1/evidence-graph/analytics @ services/sahool-platform/api/routers/field_intelligence.py:696,2,applied
 FM-003,api,GET /api/v1/farms/{farm_id}/fields @ services/sahool-platform/api/routers/farms.py:140,2,applied
 FM-003,api,GET /api/v1/farms/{farm_id}/priority-queue @ services/sahool-platform/api/routers/field_priority_queue.py:179,2,applied
-FM-003,api,GET /api/v1/field-intelligence/analyze/jobs/{job_id} @ services/sahool-platform/api/routers/field_intelligence.py:593,2,applied
+FM-003,api,GET /api/v1/field-intelligence/analyze/jobs/{job_id} @ services/sahool-platform/api/routers/field_intelligence.py:607,2,applied
 FM-003,api,GET /api/v1/field/operational-state @ services/sahool-platform/api/routers/field_single.py:23,2,applied
 FM-003,api,GET /api/v1/field/{field_id}/lineage @ services/sahool-platform/api/routers/decision_record.py:761,2,applied
 FM-003,api,GET /api/v1/fields @ services/sahool-platform/api/routers/fields.py:507,2,applied
 FM-003,api,GET /api/v1/fields/{field_id} @ services/sahool-platform/api/routers/fields.py:980,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/activities @ services/sahool-platform/api/routers/fields.py:2940,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/agronomic-replay @ services/sahool-platform/api/routers/agronomic_replay.py:61,4,applied
-FM-003,api,GET /api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:604,4,applied
+FM-003,api,GET /api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:612,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/alerts/derived @ services/sahool-platform/api/routers/fields.py:3683,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/available-dates @ services/sahool-platform/api/routers/field_workspace_imagery.py:47,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/boundary-graph @ services/sahool-platform/api/routers/boundaries.py:272,6,applied
 FM-003,api,GET /api/v1/fields/{field_id}/data-completeness @ services/sahool-platform/api/routers/field_completeness.py:55,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/decision-confidence @ services/sahool-platform/api/routers/decision_confidence.py:91,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/drawing-features @ services/sahool-platform/api/routers/drawing_features.py:396,4,applied
-FM-003,api,GET /api/v1/fields/{field_id}/evidence-graph/latest @ services/sahool-platform/api/routers/field_intelligence.py:616,4,applied
-FM-003,api,GET /api/v1/fields/{field_id}/evidence-graph/nodes @ services/sahool-platform/api/routers/field_intelligence.py:715,4,applied
-FM-003,api,GET /api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:648,4,applied
+FM-003,api,GET /api/v1/fields/{field_id}/evidence-graph/latest @ services/sahool-platform/api/routers/field_intelligence.py:630,4,applied
+FM-003,api,GET /api/v1/fields/{field_id}/evidence-graph/nodes @ services/sahool-platform/api/routers/field_intelligence.py:729,4,applied
+FM-003,api,GET /api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:662,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/geometry/history @ services/sahool-platform/api/routers/fields.py:1448,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/history @ services/sahool-platform/api/routers/fields.py:3462,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/imagery/backfill/{run_id} @ services/sahool-platform/api/routers/fields.py:946,4,applied
-FM-003,api,GET /api/v1/fields/{field_id}/imagery/timeline @ services/sahool-platform/api/routers/field_workspace_imagery.py:83,4,applied
+FM-003,api,GET /api/v1/fields/{field_id}/imagery/timeline @ services/sahool-platform/api/routers/field_workspace_imagery.py:95,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/indicator-observations/{view} @ services/sahool-platform/api/routers/indicators.py:172,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/input-traceability @ services/sahool-platform/api/routers/fields.py:2967,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/lab-context @ services/sahool-platform/api/routers/soil_sampling.py:764,4,applied
@@ -714,7 +715,8 @@ FM-003,api,GET /v1/fields/{field_id}/available-dates @ services/raster-service/r
 FM-003,api,GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:223,4,applied
 FM-003,api,GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291,4,applied
 FM-003,api,GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146,4,applied
-FM-003,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:149,4,applied
+FM-003,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:178,4,applied
+FM-003,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:365,4,applied
 FM-003,api,GET /v1/fields/{field_id}/imagery-ingestion-requests/{request_id} @ services/raster-service/routers/follow_up.py:144,4,applied
 FM-003,api,GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:643,4,applied
 FM-003,api,GET /v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:881,4,applied
@@ -762,8 +764,8 @@ FM-003,api,PATCH /internal/field-tasks/tasks/{task_id} @ services/field-manageme
 FM-003,api,POST /api/v1/automation/imagery/register-field @ services/sahool-platform/api/routers/automation.py:208,2,applied
 FM-003,api,POST /api/v1/calibration/fields/{field_id}/irrigation-raw @ services/sahool-platform/api/routers/calibration.py:673,4,applied
 FM-003,api,POST /api/v1/execution-requests/{execution_request_id}/verify-outcome @ services/sahool-platform/api/routers/decision_review.py:399,2,applied
-FM-003,api,POST /api/v1/field-intelligence/analyze @ services/sahool-platform/api/routers/field_intelligence.py:533,2,applied
-FM-003,api,POST /api/v1/field-intelligence/analyze/jobs/{job_id}/cancel @ services/sahool-platform/api/routers/field_intelligence.py:603,2,applied
+FM-003,api,POST /api/v1/field-intelligence/analyze @ services/sahool-platform/api/routers/field_intelligence.py:547,2,applied
+FM-003,api,POST /api/v1/field-intelligence/analyze/jobs/{job_id}/cancel @ services/sahool-platform/api/routers/field_intelligence.py:617,2,applied
 FM-003,api,POST /api/v1/field-portfolio/allocate @ services/sahool-platform/api/routers/field_portfolio.py:77,2,applied
 FM-003,api,POST /api/v1/field-portfolio/optimize @ services/sahool-platform/api/routers/field_portfolio.py:36,2,applied
 FM-003,api,POST /api/v1/fields @ services/sahool-platform/api/routers/fields.py:525,4,applied
@@ -857,6 +859,9 @@ FM-003,api,POST /v1/fields/analytics/geoparquet/export @ services/raster-service
 FM-003,api,POST /v1/fields/{field_id}/baseline-comparisons @ services/vegetation-analysis-service/routers/baselines.py:35,4,applied
 FM-003,api,POST /v1/fields/{field_id}/cache-invalidations @ services/raster-service/routers/registry_writes.py:108,4,applied
 FM-003,api,POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1151,4,applied
+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:386,4,applied
+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:468,4,applied
+FM-003,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:473,4,applied
 FM-003,api,POST /v1/fields/{field_id}/geometry/versions @ services/raster-service/routers/fields.py:735,4,applied
 FM-003,api,POST /v1/fields/{field_id}/imagery-ingestion-requests @ services/raster-service/routers/follow_up.py:101,4,applied
 FM-003,api,POST /v1/fields/{field_id}/imagery/backfill @ services/raster-service/routers/fields.py:284,4,applied
@@ -1072,6 +1077,7 @@ FM-003,test,services/sahool-platform/tests/test_field_season_projection.py,3,app
 FM-003,test,services/sahool-platform/tests/test_field_season_projection_reconciled_outcomes.py,3,applied
 FM-003,test,services/sahool-platform/tests/test_field_state.py,3,applied
 FM-003,test,services/sahool-platform/tests/test_field_state_replay_bridge.py,3,applied
+FM-003,test,services/sahool-platform/tests/test_field_terrain_surface.py,3,applied
 FM-003,test,services/sahool-platform/tests/test_field_timeline_error_mapping.py,3,applied
 FM-003,test,services/sahool-platform/tests/test_field_trial_design.py,3,applied
 FM-003,test,services/sahool-platform/tests/test_field_twin.py,3,applied
@@ -1677,23 +1683,26 @@ GIS-002,test,tests_v9/test_terrain_layers_v31_6.py,3,applied
 GIS-002,test,tests_v9/test_v215_yield_map_ingestion_static.py,3,applied
 GIS-002,ui,frontend/e2e/map-tools.spec.ts,2,applied
 GIS-003,api,GET /api/v1/fields/{field_id}/terrain @ services/sahool-platform/api/routers/fields.py:1005,2,applied
-GIS-003,api,GET /v1/elevation/hillshade/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:83,5,applied
-GIS-003,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:149,3,applied
+GIS-003,api,GET /v1/elevation/hillshade/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:111,5,applied
+GIS-003,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:178,3,applied
 GIS-003,api,GET /v1/fields/{field_id}/soil/terrain-derivatives @ services/soil-service/routers/p2_products.py:155,2,applied
 GIS-003,api,GET /v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1472,3,applied
 GIS-003,api,GET /v1/imagery/dem @ services/raster-service/routers/imagery_search.py:189,3,applied
-GIS-003,api,GET /v1/slope/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:97,5,applied
-GIS-003,api,GET /v1/terrain/status @ services/raster-service/routers/terrain_tiles.py:46,3,applied
-GIS-003,api,GET /v1/terrain/tilejson @ services/raster-service/routers/terrain_tiles.py:111,3,applied
+GIS-003,api,GET /v1/slope/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:125,5,applied
+GIS-003,api,GET /v1/terrain/status @ services/raster-service/routers/terrain_tiles.py:69,3,applied
+GIS-003,api,GET /v1/terrain/tilejson @ services/raster-service/routers/terrain_tiles.py:139,3,applied
 GIS-003,api,POST /v1/fields/{field_id}/soil/terrain-derivatives @ services/soil-service/routers/p2_products.py:69,2,applied
 GIS-003,api,POST /v1/terrain/slope @ services/raster-service/routers/analysis.py:156,5,applied
 GIS-003,service,services/raster-service/main.py,10,applied
 GIS-003,test,services/raster-service/test_field_terrain.py,3,applied
 GIS-003,test,services/raster-service/test_field_terrain_multipolygon_extent.py,3,applied
 GIS-003,test,services/raster-service/test_terrain_gradient_support_and_holes.py,3,applied
+GIS-003,test,services/raster-service/test_terrain_one_source.py,3,applied
 GIS-003,test,services/raster-service/test_terrain_render.py,3,applied
+GIS-003,test,services/raster-service/test_terrain_surface.py,3,applied
 GIS-003,test,services/sahool-platform/tests/test_dem_auto_fill_refusal.py,3,applied
 GIS-003,test,services/sahool-platform/tests/test_dem_enrichment.py,3,applied
+GIS-003,test,services/sahool-platform/tests/test_field_terrain_surface.py,3,applied
 GIS-003,test,services/soil-service/test_soil_terrain_finite.py,3,applied
 GIS-003,test,services/soil-service/test_terrain_d8.py,3,applied
 GIS-003,test,tests_v9/test_dem_quality_and_registry_v63_6.py,3,applied
@@ -1701,6 +1710,8 @@ GIS-003,test,tests_v9/test_field_terrain_foundation_v31_2.py,3,applied
 GIS-003,test,tests_v9/test_terrain_layers_v31_6.py,3,applied
 GIS-003,test,tests_v9/test_terrain_soil_compose_provisioning.py,3,applied
 GIS-003,test,tests_v9/test_terrain_source_resolver.py,3,applied
+GIS-003,ui,frontend/e2e/terrain-surface.spec.ts,2,applied
+GIS-003,ui,frontend/src/hooks/useApi.terrain.test.tsx,2,applied
 GIS-004,api,GET /v1/fields/{field_id}/soil/soilgrids-spatial @ services/soil-service/routers/p1_products.py:139,2,applied
 GIS-004,api,POST /v1/fields/{field_id}/soil/soilgrids-spatial @ services/soil-service/routers/p1_products.py:34,2,applied
 GIS-004,service,services/raster-service/main.py,10,applied
@@ -2159,8 +2170,8 @@ OPS-004,test,tests_v9/test_field_forms_sync_token.py,7,applied
 OPS-004,test,tests_v9/test_v204_field_forms_static.py,7,applied
 OPS-004,ui,frontend/src/components/ds/forms.test.tsx,2,applied
 OPS-004,ui,frontend/src/components/ds/forms.tsx,2,applied
-OPS-005,api,GET /v1/offline/packs @ services/raster-service/routers/storage.py:124,2,applied
-OPS-005,api,GET /v1/offline/packs/{pack_name} @ services/raster-service/routers/storage.py:152,2,applied
+OPS-005,api,GET /v1/offline/packs @ services/raster-service/routers/storage.py:167,2,applied
+OPS-005,api,GET /v1/offline/packs/{pack_name} @ services/raster-service/routers/storage.py:195,2,applied
 OPS-005,api,POST /v1/phase10/learning/feature-store/offline-dataset @ services/sahool-platform/api/phase10_continuous_learning.py:170,2,applied
 OPS-005,mobile,mobile/sahool_app/lib/core/offline/cache_backends.dart,2,applied
 OPS-005,mobile,mobile/sahool_app/lib/core/offline/cache_cipher.dart,2,applied
@@ -2279,8 +2290,8 @@ PA-003,test,tests_v9/test_v215_yield_map_ingestion_static.py,5,applied
 PA-004,test,tests_v9/test_automatic_as_applied_measurement.py,5,applied
 PA-004,test,tests_v9/test_automatic_as_applied_producer_live_pg.py,5,applied
 PA-004,test,tests_v9/test_canonical_as_applied_irrigation.py,5,applied
-PA-005,api,GET /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:229,2,applied
-PA-005,api,POST /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:136,2,applied
+PA-005,api,GET /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:326,2,applied
+PA-005,api,POST /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:233,2,applied
 PA-005,api,POST /v1/phase9/autonomy/iot/telemetry/verify @ services/sahool-platform/api/phase9_autonomous_farm_os.py:282,2,applied
 PA-005,test,services/sahool-platform/tests/test_soil_telemetry.py,3,applied
 PA-005,test,tests_v9/test_device_telemetry_time_identity.py,3,applied
@@ -2406,6 +2417,7 @@ SAT-003,test,tests_v9/test_field_state_ndvi_enrichment.py,3,applied
 SAT-003,test,tests_v9/test_kc_from_ndvi.py,3,applied
 SAT-003,test,tests_v9/test_kc_ndvi.py,3,applied
 SAT-003,test,tests_v9/test_ndvi_evidence_policy.py,3,applied
+SAT-003,test,tests_v9/test_ndvi_readers_approved_images.py,3,applied
 SAT-003,test,tests_v9/test_ndvi_repoint_raster_service.py,3,applied
 SAT-003,test,tests_v9/test_ndvi_seed_purge_live_pg.py,3,applied
 SAT-003,test,tests_v9/test_ndvi_threshold_gating.py,3,applied
@@ -2457,9 +2469,9 @@ SAT-005,test,shared/gis/test_cloud_native_runtime.py,3,applied
 SAT-005,test,tests_v9/test_cdse_cloud_filter_policy.py,3,applied
 SAT-005,test,tests_v9/test_field_intelligence_cloud.py,3,applied
 SAT-005,test,tests_v9/test_imagery_aoi_cloud_contract.py,3,applied
-SAT-006,api,GET /api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:648,2,applied
+SAT-006,api,GET /api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:662,2,applied
 SAT-006,api,GET /api/v1/fields/{field_id}/imagery/backfill/{run_id} @ services/sahool-platform/api/routers/fields.py:946,2,applied
-SAT-006,api,GET /api/v1/fields/{field_id}/imagery/timeline @ services/sahool-platform/api/routers/field_workspace_imagery.py:83,2,applied
+SAT-006,api,GET /api/v1/fields/{field_id}/imagery/timeline @ services/sahool-platform/api/routers/field_workspace_imagery.py:95,2,applied
 SAT-006,api,GET /api/v1/fields/{field_id}/unified-timeline @ services/sahool-platform/api/routers/field_workspace_timeline.py:30,2,applied
 SAT-006,api,GET /api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1917,2,applied
 SAT-006,api,GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:204,2,applied
@@ -2560,12 +2572,13 @@ SAT-009,api,GET /readyz @ services/raster-service/routers/observability.py:198,3
 SAT-009,api,GET /runtime-identity @ services/raster-service/main.py:64,3,applied
 SAT-009,api,GET /runtime-identity @ services/raster-tiler-service/main.py:11,2,applied
 SAT-009,api,GET /v1/cog/validate @ services/raster-service/routers/analysis.py:174,5,applied
-SAT-009,api,GET /v1/elevation/hillshade/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:83,5,applied
+SAT-009,api,GET /v1/elevation/hillshade/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:111,5,applied
 SAT-009,api,GET /v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1359,3,applied
 SAT-009,api,GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:223,3,applied
 SAT-009,api,GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291,5,applied
 SAT-009,api,GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146,5,applied
-SAT-009,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:149,3,applied
+SAT-009,api,GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:178,3,applied
+SAT-009,api,GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:365,3,applied
 SAT-009,api,GET /v1/fields/{field_id}/imagery-ingestion-requests/{request_id} @ services/raster-service/routers/follow_up.py:144,3,applied
 SAT-009,api,GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:643,3,applied
 SAT-009,api,GET /v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:881,3,applied
@@ -2594,18 +2607,18 @@ SAT-009,api,GET /v1/info/{layer_id} @ services/raster-service/routers/observabil
 SAT-009,api,GET /v1/jobs/{job_id} @ services/raster-service/routers/jobs.py:28,3,applied
 SAT-009,api,GET /v1/jobs/{job_id}/result @ services/raster-service/routers/jobs.py:58,3,applied
 SAT-009,api,GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:62,5,applied
-SAT-009,api,GET /v1/offline/packs @ services/raster-service/routers/storage.py:124,3,applied
-SAT-009,api,GET /v1/offline/packs/{pack_name} @ services/raster-service/routers/storage.py:152,3,applied
+SAT-009,api,GET /v1/offline/packs @ services/raster-service/routers/storage.py:167,3,applied
+SAT-009,api,GET /v1/offline/packs/{pack_name} @ services/raster-service/routers/storage.py:195,3,applied
 SAT-009,api,GET /v1/providers/status @ services/raster-service/routers/observability.py:300,3,applied
-SAT-009,api,GET /v1/slope/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:97,5,applied
+SAT-009,api,GET /v1/slope/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:125,5,applied
 SAT-009,api,GET /v1/soil/properties @ services/raster-service/routers/soil_tiles.py:101,3,applied
 SAT-009,api,GET /v1/soil/tilejson @ services/raster-service/routers/soil_tiles.py:53,5,applied
 SAT-009,api,GET /v1/soil/tiles/{prop}/{depth}/{z}/{x}/{y}.png @ services/raster-service/routers/soil_tiles.py:38,5,applied
 SAT-009,api,GET /v1/stac @ services/raster-service/routers/stac.py:17,3,applied
 SAT-009,api,GET /v1/stac/collections @ services/raster-service/routers/stac.py:25,3,applied
-SAT-009,api,GET /v1/storage/stats @ services/raster-service/routers/storage.py:102,3,applied
-SAT-009,api,GET /v1/terrain/status @ services/raster-service/routers/terrain_tiles.py:46,3,applied
-SAT-009,api,GET /v1/terrain/tilejson @ services/raster-service/routers/terrain_tiles.py:111,5,applied
+SAT-009,api,GET /v1/storage/stats @ services/raster-service/routers/storage.py:145,3,applied
+SAT-009,api,GET /v1/terrain/status @ services/raster-service/routers/terrain_tiles.py:69,3,applied
+SAT-009,api,GET /v1/terrain/tilejson @ services/raster-service/routers/terrain_tiles.py:139,5,applied
 SAT-009,api,GET /v1/tile-cache/stats @ services/raster-service/routers/observability.py:256,5,applied
 SAT-009,api,GET /v1/tiles/observability @ services/raster-service/routers/observability.py:149,5,applied
 SAT-009,api,GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:29,5,applied
@@ -2623,6 +2636,9 @@ SAT-009,api,POST /v1/cog/registry/preview @ services/raster-service/routers/imag
 SAT-009,api,POST /v1/fields/analytics/geoparquet/export @ services/raster-service/routers/fields.py:764,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/cache-invalidations @ services/raster-service/routers/registry_writes.py:108,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1151,3,applied
+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:386,3,applied
+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:468,3,applied
+SAT-009,api,POST /v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal @ services/raster-service/routers/drone_quality_records.py:473,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/geometry/versions @ services/raster-service/routers/fields.py:735,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/imagery-ingestion-requests @ services/raster-service/routers/follow_up.py:101,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/imagery/backfill @ services/raster-service/routers/fields.py:284,3,applied
@@ -2645,10 +2661,10 @@ SAT-009,api,POST /v1/salinity/classify @ services/raster-service/routers/analysi
 SAT-009,api,POST /v1/sar/rvi @ services/raster-service/routers/analysis.py:127,3,applied
 SAT-009,api,POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:118,3,applied
 SAT-009,api,POST /v1/stac/mosaicjson @ services/raster-service/routers/stac.py:33,3,applied
-SAT-009,api,POST /v1/storage/cleanup @ services/raster-service/routers/storage.py:111,3,applied
+SAT-009,api,POST /v1/storage/cleanup @ services/raster-service/routers/storage.py:154,3,applied
 SAT-009,api,POST /v1/terrain/slope @ services/raster-service/routers/analysis.py:156,3,applied
-SAT-009,api,POST /v1/upload/drone @ services/raster-service/routers/storage.py:87,3,applied
-SAT-009,api,POST /v1/upload/raster @ services/raster-service/routers/storage.py:77,3,applied
+SAT-009,api,POST /v1/upload/drone @ services/raster-service/routers/storage.py:123,3,applied
+SAT-009,api,POST /v1/upload/raster @ services/raster-service/routers/storage.py:93,3,applied
 SAT-009,api,POST /v1/zones/classify @ services/raster-service/routers/analysis.py:33,3,applied
 SAT-009,mobile,mobile/sahool_app/lib/core/widgets/metric_tile.dart,2,applied
 SAT-009,mobile,mobile/sahool_app/lib/core/widgets/ops_tile.dart,2,applied
@@ -2716,6 +2732,8 @@ SAT-009,test,services/raster-service/test_container_healthcheck_status.py,3,appl
 SAT-009,test,services/raster-service/test_cors_preflight_tenant_order.py,3,applied
 SAT-009,test,services/raster-service/test_db_rehydrate.py,3,applied
 SAT-009,test,services/raster-service/test_display_grid_identity.py,3,applied
+SAT-009,test,services/raster-service/test_drone_quality.py,3,applied
+SAT-009,test,services/raster-service/test_drone_quality_record_pg.py,3,applied
 SAT-009,test,services/raster-service/test_element84_vrt_containment_runtime.py,3,applied
 SAT-009,test,services/raster-service/test_element84_vrt_defect_witnesses.py,3,applied
 SAT-009,test,services/raster-service/test_enterprise_imagery_best_practices.py,3,applied
@@ -2824,7 +2842,9 @@ SAT-009,test,services/raster-service/test_task_indicator_previews.py,3,applied
 SAT-009,test,services/raster-service/test_tenant_guc_session_scope_guard.py,3,applied
 SAT-009,test,services/raster-service/test_tenant_propagation.py,3,applied
 SAT-009,test,services/raster-service/test_terrain_gradient_support_and_holes.py,3,applied
+SAT-009,test,services/raster-service/test_terrain_one_source.py,3,applied
 SAT-009,test,services/raster-service/test_terrain_render.py,3,applied
+SAT-009,test,services/raster-service/test_terrain_surface.py,3,applied
 SAT-009,test,services/raster-service/test_tile_http_policy.py,5,applied
 SAT-009,test,services/raster-service/test_tile_isolation_fail_closed.py,5,applied
 SAT-009,test,services/raster-service/test_tile_render_mask_fail_closed_bounded_reads.py,5,applied

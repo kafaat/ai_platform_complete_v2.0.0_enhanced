@@ -18,6 +18,7 @@ import asyncio
 import io
 import os
 import time
+import uuid
 
 import numpy as np
 import pytest
@@ -142,13 +143,17 @@ def _geotiff_bytes(tmp_path, *, crs: str | None = "EPSG:4326") -> bytes:
 
 @pytest.fixture
 def upload_root(tmp_path, monkeypatch):
+    import raster_security_context
     import raster_settings
 
     root = tmp_path / "uploads"
     root.mkdir()
     monkeypatch.setattr(raster_settings, "AGENT_TOKEN", _TOKEN)
     monkeypatch.setattr(storage, "UPLOAD_DIR", str(root))
-    return root
+    # Called without a request: no tenant of an earlier test in this process may stand in for one.
+    scope = raster_security_context.REQ_TENANT.set(None)
+    yield root
+    raster_security_context.REQ_TENANT.reset(scope)
 
 
 def _upload_raster(payload: bytes, filename: str = "in.tif"):
@@ -159,7 +164,9 @@ def _upload_raster(payload: bytes, filename: str = "in.tif"):
 def _upload_drone(payload: bytes, filename: str = "ortho.tif"):
     up = _RecordingUpload(payload, filename)
     return up, asyncio.run(
-        storage.upload_drone(file=up, tenant_id="t-1", field_id=None, x_agent_token=_TOKEN)
+        storage.upload_drone(
+            file=up, tenant_id=str(uuid.uuid4()), field_id=None, x_agent_token=_TOKEN
+        )
     )
 
 

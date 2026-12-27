@@ -1695,6 +1695,7 @@ jobs:
             services/raster-service/test_raster_batch_postgres_integration.py \
             services/raster-service/test_single_scene_concurrent_pg.py \
             services/raster-service/test_ndvi_batch_pg.py \
+            services/raster-service/test_drone_quality_record_pg.py \
             services/raster-service/test_raster_read_pool.py \
             --junitxml="$report_dir/certification.xml" \
             --cov=services --cov-config=config/coverage-live-integration.rc \
@@ -2167,13 +2168,14 @@ jobs:
         run: pytest -v -m integration -rs tests_v9/test_farm_access_scope_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # F180-N04 (ADR-0052): specialty grants are owner-only, append-only, tenant-isolated and
       # keyed by the JWT sub (v317), proven as the restricted role. The flag turns any skip into a failure.
+      # Beside it: the append-only quality records of drone images that rest on one of them (ADR-0061, v336).
       - name: Specialty grants and separation of duties (F180-N04, v317, restricted role)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
           SPECIALTY_GRANTS_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs tests_v9/test_specialty_grants_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs tests_v9/test_specialty_grants_live_pg.py tests_v9/test_drone_quality_records_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W1-04: soil-service stores the hydraulic profile with every soil snapshot, tenant-scoped. The flag turns any skip into a failure.
       - name: Soil hydraulic projection (W1-04, restricted role)
         env:
@@ -3388,6 +3390,7 @@ jobs:
             services/raster-service/test_raster_batch_postgres_integration.py \
             services/raster-service/test_single_scene_concurrent_pg.py \
             services/raster-service/test_ndvi_batch_pg.py \
+            services/raster-service/test_drone_quality_record_pg.py \
             services/raster-service/test_raster_read_pool.py \
             --junitxml="$report_dir/certification.xml"
       - name: Retain PostgreSQL 16 raster certification evidence

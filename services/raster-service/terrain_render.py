@@ -46,6 +46,63 @@ def slope_legend() -> list[dict]:
     return out
 
 
+def tile_lonlat_bounds(z: int, x: int, y: int) -> list[float]:
+    """``[west, south, east, north]`` of a web-map tile, in degrees."""
+    from tile_render import tile_bounds_3857
+
+    west, south, east, north = (v / 6378137.0 for v in tile_bounds_3857(z, x, y))
+
+    def lat(v: float) -> float:
+        return math.degrees(2.0 * math.atan(math.exp(v)) - math.pi / 2.0)
+
+    return [math.degrees(west), lat(south), math.degrees(east), lat(north)]
+
+
+#: Two datum shifts of one place (Ain el Abd has several) differ by less than this.
+DATUM_SHIFT_M = 250.0
+
+
+def _shift_cells(src) -> tuple[float, float]:
+    """How many columns and rows the warp may lie from ``transform_bounds``, which may take another
+    datum shift than it. None for WGS 84, which the tile is on."""
+    if any(name in src.crs.to_wkt() for name in ("WGS 84", "WGS_1984")):
+        return 0.0, 0.0
+    metres = src.crs.linear_units_factor[1] if src.crs.is_projected else 111_320.0
+    t = src.transform
+    return tuple(DATUM_SHIFT_M / (metres * math.hypot(*cell)) for cell in ((t.a, t.d), (t.b, t.e)))
+
+
+def _tile_cells(src, minx, miny, maxx, maxy):
+    """The measured cells of ``src`` under a Web Mercator tile and their transform, or ``None``.
+
+    What was not measured is taken out before the warp: GDAL's asks neither the file's mask nor
+    whether a value is a number, and compares "no data" after rounding to float32."""
+    from rasterio import Affine
+    from rasterio.warp import transform_bounds
+    from rasterio.windows import Window
+    from tile_render import MAX_READ_DIM, TILE_SIZE, read_measured
+
+    left, bottom, right, top = transform_bounds("EPSG:3857", src.crs, minx, miny, maxx, maxy)
+    if src.crs.is_geographic and right <= min(src.bounds.left, src.bounds.right):
+        left, right = left + 360, right + 360  # a file whose longitudes run from 0 to 360
+    at = [~src.transform * (u, v) for u in (left, right) for v in (bottom, top)]
+    spans = []
+    for along, size, shift in zip(
+        zip(*at, strict=True), (src.width, src.height), _shift_cells(src), strict=True
+    ):
+        # Two tile pixels more on each side, for the interpolation at the seams.
+        pad = max(2.0, 2 * (max(along) - min(along)) / TILE_SIZE) + shift
+        first = max(0, math.floor(min(along) - pad))
+        last = min(size, math.ceil(max(along) + pad))
+        if last <= first:
+            return None
+        spans.append((first, last - first, min(last - first, MAX_READ_DIM)))
+    (col, width, across), (row, height, down) = spans
+    window = Window(col, row, width, height)
+    cells = read_measured(src, window=window, out_shape=(down, across))
+    return cells, src.window_transform(window) * Affine.scale(width / across, height / down)
+
+
 def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
     """يُعيد إسقاط نافذة DEM إلى مصفوفة 256×256 في EPSG:3857 لبلاطة (z/x/y).
 
@@ -57,12 +114,13 @@ def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
         import numpy as np
         import rasterio
         from rasterio.transform import from_bounds
-        from rasterio.warp import Resampling, reproject, transform_bounds
+        from rasterio.warp import Resampling, reproject
     except Exception:  # noqa: BLE001 — مكتبات غير متوفّرة ⇒ شفّاف صادق
         return None
 
     import os
 
+    from terrain_analysis import dem_calibration
     from tile_render import TILE_SIZE, tile_bounds_3857
 
     if not dem_path or not os.path.isfile(dem_path):
@@ -72,26 +130,27 @@ def _dem_mercator_tile(dem_path: str, z: int, x: int, y: int):
     dst_crs = "EPSG:3857"
     dst_transform = from_bounds(minx, miny, maxx, maxy, TILE_SIZE, TILE_SIZE)
     try:
-        with rasterio.open(dem_path) as src:
-            src_nodata = src.nodata
-            try:
-                cb = transform_bounds(src.crs, dst_crs, *src.bounds)
-                if cb[2] < minx or cb[0] > maxx or cb[3] < miny or cb[1] > maxy:
-                    return None  # لا تقاطع ⇒ شفّاف
-            except Exception:  # noqa: BLE001 — تعذّر الفحص ⇒ تابع
-                pass
+        with rasterio.open(dem_path, OVERVIEW_LEVEL="NONE") as src:
+            got = _tile_cells(src, minx, miny, maxx, maxy)
+            if got is None:
+                return None  # لا تقاطع ⇒ شفّاف
+            cells, cells_transform = got
             dst = np.full((TILE_SIZE, TILE_SIZE), np.nan, dtype="float32")
             reproject(
-                source=rasterio.band(src, 1),
+                source=cells,
                 destination=dst,
-                src_transform=src.transform,
+                src_transform=cells_transform,
                 src_crs=src.crs,
                 dst_transform=dst_transform,
                 dst_crs=dst_crs,
                 resampling=Resampling.bilinear,  # الارتفاع سلس ⇒ ثنائيّ الخطّيّة أنعم من nearest
-                src_nodata=src_nodata,
+                src_nodata=np.nan,
                 dst_nodata=np.nan,
             )
+            calibrated = dem_calibration(src, dst)
+            if isinstance(calibrated, dict):
+                return None  # الوحدة أو المعامل غير صالح ⇒ لا لونَ انحدارٍ بأرقامٍ ليست أمتاراً
+            dst = calibrated[0]
     except Exception:  # noqa: BLE001 — قراءة/إسقاط فشل ⇒ شفّاف صادق
         return None
 
@@ -185,7 +244,11 @@ def compute_field_contours(
     try:
         import numpy as np
         import rasterio
+        from rasterio.errors import WindowError
+        from rasterio.windows import Window
         from rasterio.windows import from_bounds as win_from_bounds
+        from terrain_analysis import dem_calibration
+        from tile_render import mask_array_by_polygon, read_measured, whole_cells
     except Exception:  # noqa: BLE001
         return {**empty, "source": "runtime-libs-missing"}
 
@@ -209,11 +272,19 @@ def compute_field_contours(
 
                 b = transform_bounds("EPSG:4326", src_crs, *b)
             window = win_from_bounds(*b, transform=src.transform)
-            dem = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
+            # الجزء المقروء فعلاً، بخلايا كاملة: التحويل يصف الخلايا المقروءة لا النافذة المطلوبة.
+            try:
+                window = window.intersection(Window(0, 0, src.width, src.height))
+            except WindowError:
+                return {**empty, "source": "field-outside-dem"}
+            window = whole_cells(window)
+            dem = read_measured(src, window=window)
+            calibrated = dem_calibration(src, dem)
+            if isinstance(calibrated, dict):
+                return {**empty, **calibrated}
+            dem = calibrated[0]
             wtransform = src.window_transform(window)
             if poly:  # قصّ على مضلّع الحقل (لا كنتور خارج الحدّ)
-                from tile_render import mask_array_by_polygon
-
                 dem = mask_array_by_polygon(dem, wtransform, src_crs, poly)
     except Exception:  # noqa: BLE001
         return {**empty, "source": "dem-read-failed"}

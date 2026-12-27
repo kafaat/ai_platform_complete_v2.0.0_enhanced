@@ -2289,6 +2289,38 @@
   },
   {
     "service": "raster-service",
+    "file": "services/raster-service/routers/drone_quality_records.py",
+    "line": 365,
+    "method": "GET",
+    "path": "/v1/fields/{field_id}/drone-quality-records",
+    "function": "read_records"
+  },
+  {
+    "service": "raster-service",
+    "file": "services/raster-service/routers/drone_quality_records.py",
+    "line": 386,
+    "method": "POST",
+    "path": "/v1/fields/{field_id}/drone-quality-records",
+    "function": "record_inspection"
+  },
+  {
+    "service": "raster-service",
+    "file": "services/raster-service/routers/drone_quality_records.py",
+    "line": 468,
+    "method": "POST",
+    "path": "/v1/fields/{field_id}/drone-quality-records/{record_id}/review",
+    "function": "review_record"
+  },
+  {
+    "service": "raster-service",
+    "file": "services/raster-service/routers/drone_quality_records.py",
+    "line": 473,
+    "method": "POST",
+    "path": "/v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal",
+    "function": "withdraw_record"
+  },
+  {
+    "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
     "line": 110,
     "method": "GET",
@@ -2786,7 +2818,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 77,
+    "line": 93,
     "method": "POST",
     "path": "/v1/upload/raster",
     "function": "upload_raster"
@@ -2794,7 +2826,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 87,
+    "line": 123,
     "method": "POST",
     "path": "/v1/upload/drone",
     "function": "upload_drone"
@@ -2802,7 +2834,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 102,
+    "line": 145,
     "method": "GET",
     "path": "/v1/storage/stats",
     "function": "storage_stats"
@@ -2810,7 +2842,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 111,
+    "line": 154,
     "method": "POST",
     "path": "/v1/storage/cleanup",
     "function": "storage_cleanup"
@@ -2818,7 +2850,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 124,
+    "line": 167,
     "method": "GET",
     "path": "/v1/offline/packs",
     "function": "list_offline_packs"
@@ -2826,7 +2858,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/storage.py",
-    "line": 152,
+    "line": 195,
     "method": "GET",
     "path": "/v1/offline/packs/{pack_name}",
     "function": "download_offline_pack"
@@ -2834,7 +2866,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/terrain_tiles.py",
-    "line": 46,
+    "line": 69,
     "method": "GET",
     "path": "/v1/terrain/status",
     "function": "terrain_status"
@@ -2842,7 +2874,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/terrain_tiles.py",
-    "line": 83,
+    "line": 111,
     "method": "GET",
     "path": "/v1/elevation/hillshade/{z}/{x}/{y}.png",
     "function": "hillshade_tile"
@@ -2850,7 +2882,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/terrain_tiles.py",
-    "line": 97,
+    "line": 125,
     "method": "GET",
     "path": "/v1/slope/{z}/{x}/{y}.png",
     "function": "slope_tile"
@@ -2858,7 +2890,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/terrain_tiles.py",
-    "line": 111,
+    "line": 139,
     "method": "GET",
     "path": "/v1/terrain/tilejson",
     "function": "terrain_tilejson"
@@ -2866,7 +2898,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/terrain_tiles.py",
-    "line": 149,
+    "line": 178,
     "method": "GET",
     "path": "/v1/fields/{field_id}/contours.geojson",
     "function": "field_contours"
@@ -4650,7 +4682,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 53,
+    "line": 55,
     "method": "POST",
     "path": "/api/v1/devices",
     "function": "register_device"
@@ -4658,7 +4690,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 110,
+    "line": 199,
     "method": "GET",
     "path": "/api/v1/devices",
     "function": "list_devices"
@@ -4666,7 +4698,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 136,
+    "line": 233,
     "method": "POST",
     "path": "/api/v1/devices/{device_id}/telemetry",
     "function": "ingest_telemetry"
@@ -4674,7 +4706,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 229,
+    "line": 326,
     "method": "GET",
     "path": "/api/v1/devices/{device_id}/telemetry",
     "function": "list_telemetry"
@@ -4682,7 +4714,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 257,
+    "line": 354,
     "method": "GET",
     "path": "/api/v1/devices/fleet-health",
     "function": "devices_fleet_health"
@@ -4698,7 +4730,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/diagnose.py",
-    "line": 91,
+    "line": 92,
     "method": "GET",
     "path": "/api/v1/diagnose/symptoms",
     "function": "diagnosis_symptom_catalog"
@@ -5066,7 +5098,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_ai_context.py",
-    "line": 604,
+    "line": 612,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/ai-context-pack",
     "function": "field_ai_context_pack"
@@ -5082,7 +5114,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_intelligence.py",
-    "line": 533,
+    "line": 547,
     "method": "POST",
     "path": "/api/v1/field-intelligence/analyze",
     "function": "field_intelligence_analyze"
@@ -5090,7 +5122,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_intelligence.py",
-    "line": 593,
+    "line": 607,
     "method": "GET",
     "path": "/api/v1/field-intelligence/analyze/jobs/{job_id}",
     "function": "field_intelligence_analyze_job_status"
@@ -5098,7 +5130,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_intelligence.py",
-    "line": 603,
+    "line": 617,
     "method": "POST",
     "path": "/api/v1/field-intelligence/analyze/jobs/{job_id}/cancel",
     "function": "field_intelligence_analyze_job_cancel"
@@ -5106,7 +5138,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_intelligence.py",
-    "line": 616,
+    "line": 630,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/evidence-graph/latest",
     "function": "field_evidence_graph_latest"
@@ -5114,7 +5146,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_intelligence.py",
-    "line": 648,
+    "line": 662,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/evidence-graph/timeline",
     "function": "field_evidence_graph_timeline"
@@ -5122,7 +5154,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_intelligence.py",
-    "line": 682,
+    "line": 696,
     "method": "GET",
     "path": "/api/v1/evidence-graph/analytics",
     "function": "evidence_graph_analytics"
@@ -5130,7 +5162,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_intelligence.py",
-    "line": 715,
+    "line": 729,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/evidence-graph/nodes",
     "function": "field_evidence_graph_nodes"
@@ -5202,7 +5234,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_workspace_imagery.py",
-    "line": 83,
+    "line": 95,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/imagery/timeline",
     "function": "field_imagery_timeline_facade"
@@ -7090,7 +7122,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/regional_bulletin.py",
-    "line": 71,
+    "line": 73,
     "method": "GET",
     "path": "/api/v1/regional/bulletin",
     "function": "regional_bulletin"

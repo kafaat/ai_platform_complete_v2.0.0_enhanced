@@ -8,19 +8,19 @@
 
 ## Summary
 
-- **manifest_entries**: 315
-- **sql_files**: 365
+- **manifest_entries**: 316
+- **sql_files**: 367
 - **manifest_missing_count**: 0
 - **unlisted_sql_count**: 0
-- **tables**: 380
-- **tenant_tables**: 363
+- **tables**: 381
+- **tenant_tables**: 364
 - **tenant_column_unknown**: 0
-- **rls_enabled**: 249
-- **rls_forced**: 232
+- **rls_enabled**: 250
+- **rls_forced**: 233
 - **tenant_rls_gaps**: 138
-- **policies**: 257
-- **surviving_policies**: 250
-- **policy_declarations**: 257
+- **policies**: 258
+- **surviving_policies**: 251
+- **policy_declarations**: 258
 - **runtime_verified**: False
 - **production_certified**: False
 

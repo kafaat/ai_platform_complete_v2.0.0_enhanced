@@ -2148,6 +2148,29 @@
     ]
   },
   {
+    "path": "frontend/src/sections/MapHub.fieldSwitch.test.tsx",
+    "kind": "web",
+    "candidates": [
+      {
+        "capability_id": "SOIL-002",
+        "score": 12,
+        "signals": [
+          "content:sampling plan",
+          "content:Soil sampling",
+          "dedup:Soil sampling=soil sampling"
+        ]
+      },
+      {
+        "capability_id": "GIS-003",
+        "score": 9,
+        "signals": [
+          "content:contour",
+          "content:terrain"
+        ]
+      }
+    ]
+  },
+  {
     "path": "frontend/src/sections/OperationCommand.tsx",
     "kind": "web",
     "candidates": [
@@ -4535,27 +4558,19 @@
     "kind": "tests",
     "candidates": [
       {
-        "capability_id": "SAT-001",
-        "score": 10,
-        "signals": [
-          "content:cdse",
-          "content:stac"
-        ]
-      },
-      {
         "capability_id": "SAT-005",
-        "score": 9,
+        "score": 12,
         "signals": [
           "content:aoi cloud",
           "content:scene cloud"
         ]
       },
       {
-        "capability_id": "SAT-003",
-        "score": 8,
+        "capability_id": "SAT-001",
+        "score": 10,
         "signals": [
-          "content:NDVI",
-          "dedup:NDVI=ndvi"
+          "content:cdse",
+          "content:stac"
         ]
       }
     ]
@@ -4689,6 +4704,29 @@
         "signals": [
           "content:sentinel",
           "content:stac"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/raster-service/test_drone_quality_record_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-001",
+        "score": 12,
+        "signals": [
+          "content:satellite scene",
+          "content:sentinel",
+          "content:stac"
+        ]
+      },
+      {
+        "capability_id": "FM-003",
+        "score": 10,
+        "signals": [
+          "content:field boundary",
+          "content:field geometry"
         ]
       }
     ]

@@ -15,6 +15,7 @@ from math import isfinite
 from threading import Lock
 from typing import Any
 
+import drone_quality
 import ndvi_revision
 from raster_available_dates import utc_day, utc_instant
 
@@ -302,6 +303,7 @@ def grid_from_cog(
 
     if not np.isfinite(arr).any():
         return None  # a historical all-nodata COG is not an observation
+    layer = drone_quality.after_read(layer)
     part = ig.grid_from_array(arr, index, grid, field_stats=field_stats)
     result = {
         "field_id": layer.get("field_id") or "",
@@ -331,6 +333,7 @@ def grid_from_cog(
         "quality_score": layer.get("quality_score"),
         "data_available_at": layer.get("data_available_at"),
         "quality": layer.get("quality"),
+        **drone_quality.carried(layer),
     }
     # Surface the typed provenance/quality envelope onto the wire alongside the
     # existing (unchanged) contract keys. source="raster-service", estimated=False,
@@ -351,9 +354,8 @@ def grid_from_cog(
             # Reading/downsampling a historical COG does not rerun its algorithm.
             # Keep its recorded producer identity; unknown provenance stays unknown.
             algorithm_version=layer.get("algorithm_version"),
-            qa_mask_version=(
-                layer.get("qa_mask_version") if layer.get("cloud_mask_applied") is True else None
-            ),
+            qa_mask_version=drone_quality.proof(layer)
+            or (layer.get("qa_mask_version") if layer.get("cloud_mask_applied") is True else None),
             valid_pixel_pct=round(float(_vpr) * 100.0, 3) if _vpr is not None else None,
             source_uri=layer.get("cog_url"),
         )
@@ -484,6 +486,7 @@ async def rehydrate_field_layer_from_db(
             "asset_status": asset.get("asset_status"),
             "processing_job_id": asset.get("processing_job_id"),
             "created_at": asset.get("created_at"),
+            **({"drone_image": True} if asset.get("drone_image") is True else {}),
         }
         field_layers.setdefault(field_id, [])
         if layer_id not in field_layers[field_id]:
@@ -495,7 +498,7 @@ async def rehydrate_field_layer_from_db(
                 row.pop("successor_unreadable", None)
                 if stands_in:
                     row["successor_unreadable"] = True
-        return layers[layer_id]
+        return await _with_drone_verdict(layers[layer_id], tenant_id, logger, required=required)
     except ndvi_revision.NoReadyNativeAsset:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -505,6 +508,35 @@ async def rehydrate_field_layer_from_db(
         if logger:
             logger.warning("DB rehydrate skipped (%s): %s", field_id, exc)
         return None
+
+
+async def _with_drone_verdict(layer, tenant_id, logger, *, required):
+    """A copy of a drone layer with its inspection as the store holds it now; others unchanged.
+
+    The copy keeps the verdict out of memory, where a withdrawal would not reach it."""
+    if not drone_quality.is_drone(layer):
+        return layer
+    import db_persist
+    from raster_read_pool import connect
+
+    conn = await connect(db_persist.DATABASE_URL, db_persist._connect)
+    try:
+        if conn is None:
+            raise ConnectionError("raster_store_unavailable")
+        await conn.execute(
+            "SELECT set_config('app.current_tenant', $1, false)", str(tenant_id or "")
+        )
+        records = await drone_quality.fetch(conn, tenant_id, [layer])
+    except Exception as exc:  # noqa: BLE001 - could not look: refused as such, or raised by contract
+        if required:
+            raise ConnectionError("drone quality lookup failed") from exc
+        if logger:
+            logger.warning("drone quality lookup failed: %s", type(exc).__name__)
+        records = None
+    finally:
+        if conn is not None:
+            await conn.close()
+    return await drone_quality.judged(records, layer)
 
 
 async def resolve_field_layer(
@@ -528,7 +560,13 @@ async def resolve_field_layer(
             return None
     mem = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
     audited = ndvi_revision.is_native_layer(mem)
-    if exact and mem is not None and not audited and internal != "ndvi":
+    if (
+        exact
+        and mem is not None
+        and not audited
+        and internal != "ndvi"
+        and not drone_quality.is_drone(mem)
+    ):
         return mem
 
     def forget_withdrawn(*, after=None):
@@ -589,7 +627,12 @@ async def resolve_field_layer(
     selected = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
     # An NDVI day held in memory only as a non-native layer is asked for as well: the store knows
     # whether a signed version replaced it since, and whether that version can still be read.
-    if durable and (ndvi_revision.is_native_layer(selected) or (exact and internal == "ndvi")):
+    # So is a drone image: only the store knows its inspection.
+    if durable and (
+        ndvi_revision.is_native_layer(selected)
+        or (exact and internal == "ndvi")
+        or (selected is not None and drone_quality.is_drone(selected))
+    ):
         # SQL ranked all persisted scenes after removing superseded/failed rows.
         # Its winner may be an independent scene or the last still-ready date.
         day = utc_day(durable.get("acquisition_date"))

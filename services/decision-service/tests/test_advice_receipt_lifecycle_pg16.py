@@ -75,6 +75,7 @@ class World:
         self.valve = valve  # the command for one, or none: a person's task
         self.operation = operation if valve else task
         self.told = {}  # what a person's task names as a command
+        self.zones = []
         body = {
             "decision_id": f"dec_{tag}",
             "stage": "candidate",
@@ -134,7 +135,7 @@ class World:
                     operation_type=self.operation,
                     planned_start=None,
                     planned_end=None,
-                    target_zone_ids=[],
+                    target_zone_ids=self.zones,
                     required_resources=[{"device_id": "valve-1"}] if self.valve else [],
                     constraints=self.plan_constraints,
                     safety_conditions={},
@@ -260,6 +261,27 @@ async def test_an_irrigation_under_another_decision_keeps_the_age_of_irrigation(
     assert await world.rows() == before
 
 
+@pytest.mark.parametrize("name", ["authorize", "claim"])
+async def test_a_stored_plan_that_names_nothing_has_the_shortest_age(world, name):
+    """No such plan is made today, but the table takes a tab for a name: it is no general work.
+    (A request that names a real operation is refused as another one's before its age is read.)"""
+    await world.start(kind="recommendation", task="soil_sampling")
+    await world.until(name)
+    async with world.admin.transaction():
+        await world.admin.execute("SET LOCAL session_replication_role = replica")
+        assert (
+            await world.admin.execute(
+                "UPDATE decision_execution_plans SET operation_type = E'\\t' WHERE decision_id = $1",
+                world.decision,
+            )
+            == "UPDATE 1"
+        )
+    before = await world.rows()
+    world.env.setenv(MAX_AGE, "irrigation=60,soil=3600,other=3600")
+    assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
+    assert await world.rows() == before
+
+
 @pytest.mark.parametrize("command", ["command", "cmd"])
 @pytest.mark.parametrize("limit", ["irrigation=60,other=3600", "irrigation=3600,other=60"])
 async def test_the_platforms_own_names_of_irrigation_have_its_age(world, command, limit):
@@ -352,6 +374,83 @@ async def test_a_close_never_waits_for_the_state_of_advice(world):
     world.env.setenv(MAX_AGE, "60")
     for name in ("request", "claim"):
         assert (out := await world.step(name))["status"] == "ok", (name, out)
+
+
+@pytest.mark.parametrize(
+    ("told", "zones"),
+    [
+        ({}, []),
+        ({"command": "close"}, []),
+        ({"action": "stop", "field_id": "f-1"}, []),
+        ({"command": "close", "zone_id": "North block"}, ["North block"]),
+    ],
+)
+async def test_a_person_sent_to_stop_never_waits_for_the_state_of_advice(world, told, zones):
+    """The safe stop of a person is no less urgent than a valve's."""
+    await world.start(task="stop_irrigation")
+    world.zones = zones
+    world.told = told
+    await world.until("request")
+    world.env.setenv(MAX_AGE, "60")
+    for name in ("request", "claim"):
+        assert (out := await world.step(name))["status"] == "ok", (name, out)
+
+
+@pytest.mark.parametrize("name", ["request", "claim"])
+@pytest.mark.parametrize("told", [{"instruction": "stop"}, {"amount_mm": 1}])
+async def test_a_stop_that_says_more_waits_as_any_task_does(world, name, told):
+    await world.start(task="stop_irrigation")
+    world.told = told
+    await world.until(name)
+    world.env.setenv(MAX_AGE, "60")
+    assert await world.step(name) == {"status": "conflict", "reason": "receipt_expired"}
+
+
+@pytest.mark.parametrize("name", ["request", "claim"])
+@pytest.mark.parametrize(
+    ("told", "opens"),
+    [
+        ({"action": "open_valve"}, True),
+        ({"steps": [{"command": "open"}]}, True),
+        ({"command": {"name": "open_valve"}}, True),
+        ({"action": "close"}, False),
+        ({"note": "take three samples"}, False),
+    ],
+)
+async def test_a_task_that_tells_to_open_has_the_age_of_irrigation(world, name, told, opens):
+    await world.start(kind="recommendation", task="soil_sampling")
+    world.told = told
+    await world.until(name)
+    world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
+    out = await world.step(name)
+    if opens:
+        assert out == {"status": "conflict", "reason": "receipt_expired"}
+    else:
+        assert out["status"] == "ok", out
+
+
+async def test_an_opening_stored_before_the_rule_is_not_handed_over(world):
+    await world.start(task="stop_irrigation")
+    world.told = {"action": "open_valve"}
+    await world.until("request")
+    with world.env.context() as before:
+        before.setattr(persistence, "_opens_under_a_closing_plan", lambda *_: False)
+        assert (await world.step("request"))["status"] == "ok"
+    refused = {"status": "conflict", "reason": "closing_plan_opens_nothing"}
+    assert await world.step("claim") == refused
+
+
+async def test_an_opening_handed_over_before_the_rule_has_no_window_left(world):
+    """Its adapter still gets an answer, to close the request, but none that lets it open."""
+    await world.start(task="stop_irrigation")
+    world.told = {"action": "open_valve"}
+    with world.env.context() as before:
+        before.setattr(persistence, "_opens_under_a_closing_plan", lambda *_: False)
+        await world.until("claim")
+        assert (await world.step("claim"))["status"] == "ok"
+    again = await world.step("claim")
+    assert again["status"] == "ok" and again["replay"] is True, again
+    assert again["plan_window_remaining_s"] == 0
 
 
 @pytest.mark.parametrize("name", ["request", "claim"])
@@ -549,6 +648,14 @@ async def test_a_signed_dispatch_sent_again_is_one_row_and_keeps_its_state(world
     assert await send(plain) == refused
     world.env.delenv(VERIFY)
     assert await send(plain) == refused
+    # Either half of the seal is enough to know that the row was signed.
+    for gone in ("owner_signature", "body_sha256"):
+        await world.admin.execute(
+            "UPDATE dispatch_decisions SET command = $1::jsonb #- $2::text[]",
+            json.dumps(body["command"]),
+            ["advice_audit_receipt", gone],
+        )
+        assert await send(plain) == refused, gone
     assert await stored() == (["completed"], 1)
 
 

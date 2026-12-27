@@ -1480,6 +1480,277 @@ def test_a_list_of_records_leaves_out_the_other_farm(monkeypatch, path, kind, fl
 
 
 @FLAGS
+def test_a_devices_surveyed_place_is_told_inside_its_own_field_only(monkeypatch, flag):
+    async def case(w, ids):
+        await w.admin.execute(
+            "UPDATE fields SET geometry = $2::jsonb WHERE field_id = ANY($1)",
+            list(w.field.values()), SQUARE,
+        )  # fmt: skip
+        spots = {"a": (44.005, 15.005), "b": (44.5, 15.005)}
+        for key, (lon, lat) in spots.items():
+            place = {"tenant_id": str(w.tenant), "device_id": ids["dev"][key], "verified": True}
+            place |= {"field_id": w.field[key], "crs": "EPSG:4326", "lon": lon, "lat": lat}
+            await w.admin.execute(
+                "UPDATE iot_devices SET metadata = jsonb_build_object('installation', $2::jsonb)"
+                " WHERE device_id = $1",
+                ids["dev"][key], json.dumps(place | {"height_m": 2}),
+            )  # fmt: skip
+        path = "/api/v1/devices"
+        for who, seen in SEEN.items():
+            assert "installation" not in (await w.ask(who, "GET", path)).text
+            rows = await w.ok(who, "GET", path + "?include_installation=true")
+            told = {r["device_id"]: (r["installation"], r["installation_refused"]) for r in rows}
+            expected = {
+                "a": ({"lon": 44.005, "lat": 15.005, "height_m": 2}, False),
+                "b": (None, True),
+                "none": (None, False),
+                "nowhere": (None, False),
+            }
+            for key, one in ids["dev"].items():
+                assert told.get(one) == (expected[key] if key in seen or not flag else None), who
+
+    _records_run(monkeypatch, flag, case)
+
+
+def test_a_device_that_fell_silent_while_the_list_waited_is_told_offline(monkeypatch):
+    async def case(w):
+        from api.routers.devices import _DEVICE_ONLINE_WINDOW_MIN as window
+
+        device = f"beat-{w.tag}"
+        await _put(w, "iot_devices", device_id=device, name="d", type="other")
+        # The last heartbeat counts for two more seconds.
+        ends = await w.admin.fetchval(
+            "UPDATE iot_devices SET last_seen_at = clock_timestamp() + interval '2 s'"
+            " - make_interval(mins => $2) WHERE device_id = $1"
+            " RETURNING last_seen_at + make_interval(mins => $2)",
+            device, window,
+        )  # fmt: skip
+
+        async def online() -> bool:
+            rows = await w.ok("owner", "GET", "/api/v1/devices")
+            return next(row["online"] for row in rows if row["device_id"] == device)
+
+        assert await online() is True
+        async with w.admin.transaction():
+            await w.admin.execute("LOCK TABLE iot_devices IN ACCESS EXCLUSIVE MODE")
+            asked = asyncio.create_task(online())
+            await _until_it_waits(w, asked)
+            assert await w.admin.fetchval("SELECT clock_timestamp() < $1", ends)
+            await w.admin.execute("SELECT pg_sleep_until($1::timestamptz + interval '50 ms')", ends)
+        assert await asked is False
+
+    _run(monkeypatch, "on", case)
+
+
+def test_the_picture_of_a_day_in_the_timeline_is_of_a_product_that_is_ready(monkeypatch):
+    async def case(w):
+        from datetime import UTC, datetime
+
+        from api.routers import field_workspace_imagery
+
+        async def raster(field_id, **_asked):
+            day = {"date": datetime.now(UTC).date().isoformat(), "indices": ["ndvi", "truecolor"]}
+            return {"dates": [{**day, "has_cog": True, "ready_indices": ["ndvi"]}]}
+
+        w.mp.setattr(field_workspace_imagery, "get_available_dates", raster)
+        path = f"/api/v1/fields/{w.field['a']}/imagery/timeline"
+        (day,) = (await w.ok("owner", "GET", path))["items"]
+        assert (day["indices"], day["ready_indices"]) == (["ndvi", "truecolor"], ["ndvi"])
+        assert day["thumbnail_index"] == "ndvi"
+        assert "?index=ndvi&" in day["thumbnail_url"]
+
+    _run(monkeypatch, "on", case)
+
+
+def test_a_boundary_is_read_once_per_field_and_as_it_is_now(monkeypatch):
+    async def case(w):
+        import asyncpg
+
+        read, fetch = [], asyncpg.Connection.fetch
+
+        async def watched(connection, sql, *args, **kw):
+            if "geometry" in sql:
+                read.append((*args, "tenant_id = $2" in sql))
+            return await fetch(connection, sql, *args, **kw)
+
+        # d5 stands on a field and has no record.
+        on = {"field_id": w.field["none"]}
+        await _put(w, "iot_devices", device_id=f"d5-{w.tag}", name="d", type="other", **on)
+        w.mp.setattr(asyncpg.Connection, "fetch", watched)
+        await w.ok("owner", "GET", "/api/v1/devices", include_installation=True)
+        assert read == []
+        place = {"tenant_id": w.tenant, "verified": True, "crs": "EPSG:4326", "height_m": 2}
+        spots = [
+            ("d1", "a", 44.005),
+            ("d2", "a", 44.006),
+            ("d3", "b", 44.005),
+            ("d4", None, 44.005),
+        ]
+        for device, key, lon in spots:
+            row = {"device_id": f"{device}-{w.tag}", "field_id": w.field.get(key)}
+            record = {"installation": place | row | {"lon": lon, "lat": 15.005}}
+            await _put(w, "iot_devices", name="d", type="other", metadata=record, **row)
+
+        async def told(**asked) -> dict:
+            rows = await w.ok("owner", "GET", "/api/v1/devices", **asked)
+            return {r["device_id"][:2]: r.get("installation", "unsaid") for r in rows}
+
+        async def bound(key: str, geometry: str):
+            await w.admin.execute(
+                "UPDATE fields SET geometry = $2::jsonb WHERE field_id = $1", w.field[key], geometry
+            )
+
+        await bound("a", SQUARE)
+        assert set((await told()).values()) == {"unsaid"} and read == []
+        spot = {"lat": 15.005, "height_m": 2}
+        inside = {"d1": spot | {"lon": 44.005}, "d2": spot | {"lon": 44.006}}
+        nobody = dict.fromkeys(["d3", "d4", "d5"])
+        # Field B has no boundary yet, d4 is on no field. One question for the four, by tenant.
+        assert await told(include_installation=True) == inside | nobody
+        assert read == [(sorted([w.field["a"], w.field["b"]]), w.tenant, True)]
+        await bound("a", SQUARE.replace("44.0", "45.0"))
+        await bound("b", SQUARE)
+        assert await told(include_installation=True) == {
+            **dict.fromkeys(inside), **nobody, "d3": spot | {"lon": 44.005}
+        }  # fmt: skip
+
+    _run(monkeypatch, None, case)
+
+
+# ── the terrain of a field: what a person entered and what the model measured ──────────────────
+SURFACE = {"rows_m": [[1, 2], [3, None]], "dx_m": 30, "dy_m": 30}
+MODEL = {
+    "computed": True,
+    "source": "dem",
+    "surface": SURFACE,
+    "terrain_source": {"vertical_datum": "EGM2008"},
+    "elevation_m": {"min": 1190, "max": 1210, "mean": 1200},
+    "slope_deg": {"min": 0, "max": 2, "mean": 1},
+    "dominant_aspect": "N",
+}
+ENTERED = {"elevation_m": 77, "slope_pct": 3, "aspect": "S"}
+
+
+def _terrain(monkeypatch, case, answer=MODEL, flag=None, **entered):
+    """``case(ask, asked, field)`` with raster's ``answer`` and the numbers a person entered."""
+
+    async def world(w):
+        from api.routers import fields
+
+        field, asked = w.field["a"], []
+        await w.admin.execute(
+            "UPDATE fields SET geometry = $2::jsonb, elevation_m = $3, slope_pct = $4, aspect = $5"
+            " WHERE field_id = $1",
+            field, SQUARE, *(entered.get(name) for name in ENTERED),
+        )  # fmt: skip
+
+        async def raster(field_id, **question):
+            asked.append((field_id, question))
+            if isinstance(answer, Exception):
+                raise answer
+            return {"field_id": field_id} | answer
+
+        w.mp.setattr(fields, "raster_get_field_terrain", raster)
+
+        async def ask(who="a", **question):
+            return await w.ask(who, "GET", f"/api/v1/fields/{field}/terrain", **question)
+
+        await case(ask, asked, w)
+
+    _run(monkeypatch, flag, world)
+
+
+def test_the_terrain_surface_comes_only_when_asked_for_and_in_one_read(monkeypatch):
+    async def case(ask, asked, w):
+        plain = (await ask()).json()
+        assert "terrain_preview" not in plain and plain["dem_auto_fill"]["available"] is True
+        question = {"tenant_id": w.tenant, "timeout_s": 20.0}
+        assert asked == [(w.field["a"], question)]
+        asked.clear()
+        shown = (await ask(include_surface=True)).json()
+        assert asked == [(w.field["a"], question | {"include_surface": True})]
+        assert shown["elevation"]["elevation_m"] == 1200
+        assert shown["terrain_preview"]["surface"] == SURFACE
+        assert "surface" not in shown["dem_auto_fill"]["computed"]
+
+    _terrain(monkeypatch, case)
+
+
+@pytest.mark.parametrize(
+    "names", [["elevation_m", "slope_pct", "aspect"], ["elevation_m"], ["aspect"]]
+)
+def test_entered_terrain_numbers_stay_and_the_surface_travels_beside_them(monkeypatch, names):
+    async def case(ask, asked, w):
+        plain = (await ask()).json()
+        assert plain["elevation"].get("elevation_m") == (77 if "elevation_m" in names else None)
+        assert asked == []  # one entered number is enough
+        shown = (await ask(include_surface=True)).json()
+        assert shown["elevation"] == plain["elevation"]
+        assert shown["terrain_preview"] == {
+            "field_id": w.field["a"],
+            "surface": SURFACE,
+            "source": {"vertical_datum": "EGM2008"},
+        }
+        filled = shown["dem_auto_fill"]
+        assert (filled["available"], filled["computed"]) == (False, None)
+
+    _terrain(monkeypatch, case, **{name: ENTERED[name] for name in names})
+
+
+@pytest.mark.parametrize("who,status", [("owner", 200), ("a", 200), ("nobody", 404)])
+def test_the_terrain_of_another_farm_is_not_found_and_not_asked_of_raster(monkeypatch, who, status):
+    async def case(ask, asked, w):
+        assert (await ask(who, include_surface=True)).status_code == status
+        assert len(asked) == (status == 200)
+
+    _terrain(monkeypatch, case, flag="on")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {**MODEL, "field_id": "another"},
+        {"computed": False, "source": "dem-not-configured", "surface": SURFACE},
+        {key: value for key, value in MODEL.items() if key != "surface"},
+        RuntimeError("raster is away"),
+    ],
+    ids=["another field", "not computed", "no surface", "no answer"],
+)
+def test_no_terrain_surface_without_a_measured_one_for_this_field(monkeypatch, answer):
+    async def case(ask, asked, w):
+        shown = await ask(include_surface=True)
+        assert shown.status_code == 200 and len(asked) == 1
+        assert "terrain_preview" not in shown.json()
+        # Nor a number: only the model that has no surface measured this field's height.
+        measured = isinstance(answer, dict) and answer["computed"] and "field_id" not in answer
+        told = (await ask()).json()
+        assert told["elevation"].get("elevation_m") == (1200 if measured else None)
+        assert told["dem_auto_fill"]["available"] is measured
+
+    _terrain(monkeypatch, case, answer)
+
+
+@pytest.mark.parametrize("entered", [{}, {"elevation_m": 77}], ids=["nothing", "a height"])
+def test_a_terrain_refusal_keeps_its_reason_whatever_was_entered(monkeypatch, entered):
+    refusal = {
+        "computed": False,
+        "source": "field-outside-dem",
+        "reason": "outside",
+        "user_message": "الحقل خارج النموذج",
+    }
+
+    async def case(ask, asked, w):
+        shown = (await ask(include_surface=True)).json()
+        filled = shown["dem_auto_fill"]
+        assert (filled["source"], filled["reason"]) == ("field-outside-dem", "outside")
+        assert filled["computed"]["user_message"] == refusal["user_message"]
+        assert "FIELD_DEM_PATH" not in filled["note_ar"]
+        assert shown["elevation"].get("elevation_m") == entered.get("elevation_m")
+
+    _terrain(monkeypatch, case, refusal, **entered)
+
+
+@FLAGS
 def test_one_record_is_read_on_a_granted_farm_only(monkeypatch, flag):
     async def case(w, ids):
         nothing = {

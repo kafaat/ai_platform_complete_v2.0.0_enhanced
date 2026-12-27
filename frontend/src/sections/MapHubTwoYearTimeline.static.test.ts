@@ -37,17 +37,19 @@ describe('TIMELINE-PROVIDER-DATES — محور الالتقاط الحقيقيّ
   );
 
   it('timeline fetch merges provider capture dates for the SELECTED indicator', () => {
-    // كلا موضعَي الجلب (الأوّليّ + تحديث ما-بعد-backfill) يطلبان تواريخ المزوّد.
-    expect(maphub.split('includeProvider: true').length - 1).toBeGreaterThanOrEqual(2);
+    // قارئٌ واحد يطلب تواريخ المزوّد، ويستدعيه الموضعان (الأوّليّ + تحديث ما-بعد-backfill).
+    expect(maphub.split('includeProvider: true').length - 1).toBe(1);
+    expect(maphub.split('readImageryDates();').length - 1).toBe(2);
     expect(api).toContain('include_provider: true');
   });
 
   it('timeline window follows the selected period (3/6/12/24) — not a hardcoded 24 months', () => {
     // إصلاح 2026-07-13: زرّ الفترة يقود نافذة الشريط عبر حالة timelineMonths، فلا
-    // يُسحَب 24 شهراً دائماً. الجلب الأوّليّ يمرّر timelineMonths؛ تحديث ما-بعد-backfill
-    // يمرّر months (الفترة المختارة)؛ والمعالِج يضبط setTimelineMonths(months).
+    // يُسحَب 24 شهراً دائماً. القارئ الواحد يمرّر timelineMonths الظاهرة، والمعالِج يضبط
+    // setTimelineMonths(months). والسلوك نفسه مُختبَر في MapHub.fieldSwitch.test.tsx.
     expect(maphub).toContain('const [timelineMonths, setTimelineMonths]');
-    expect(maphub).toContain('includeProvider: true, months: timelineMonths');
+    expect(maphub).toContain('includeProvider: true, months }');
+    expect(maphub).toContain('idx: datesIndex, months: timelineMonths,');
     expect(maphub).toContain('setTimelineMonths(months)');
     expect(maphub).not.toContain('{ includeProvider: true, months: 24 }');
   });

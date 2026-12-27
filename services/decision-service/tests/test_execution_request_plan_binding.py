@@ -30,6 +30,7 @@ if str(SERVICE_DIR) not in sys.path:
 import persistence  # noqa: E402
 
 from shared import water_ledger_version as ledger_versions  # noqa: E402
+from shared.actuation_killswitch import sends_a_person_to_stop  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -408,7 +409,14 @@ class _ClaimConn:
             "requested_at": requested_at,
         }
         self.plan = (
-            {"planned_start": planned_start, "planned_end": planned_end} if plan_exists else None
+            {
+                "planned_start": planned_start,
+                "planned_end": planned_end,
+                "plan_operation_type": "irrigation",
+                "target_zone_ids": "[]",
+            }
+            if plan_exists
+            else None
         )
         self.claimed = False
         self.updated = False
@@ -886,7 +894,53 @@ def test_legacy_ledger_plan_needs_depth_bound_before_open_not_close(
     assert result["status"] == "ok" and conn.inserted is not None
 
 
-_STOP_TASKS = [{"instruction": "go and stop"}, _command("close"), _command(None)]
+_BESIDE = {
+    "device_id": "valve-7",
+    "device": "valve-7",
+    "valve_id": "صمّام-7",
+    "field_id": "f1",
+    "zone_id": "z-1",
+    "decision_id": "dec_1",
+    "execution_plan_id": "plan_1",
+    "dispatch_authorization_id": "auth_1",
+}
+_STOP_TASKS = [
+    {},
+    _command("close"),
+    {"action": " STOP "},
+    {**_BESIDE, "payload": {"field_id": "f1", "amount_mm": None}},
+    {"payload": {"payload": {"cmd": "stop_irrigation"}}},
+]
+#: What nobody here can tell from an opening: words, a quantity, a list, a key it does not know.
+_SAYS_MORE = [
+    {"instructions": "open valve 3 for two hours"},
+    {"instruction": "go and stop"},
+    {"command": "close", "note": "open"},
+    {"command": "close", "target_id": "valve-4"},
+    {"amount_mm": 1},
+    {"duration_sec": 60},
+    {"command": "close", "payload": {"amount_mm": 1}},
+    {"command": ""},
+    {"valve_id": "valve-7, open it first"},
+    {"command": "close", "Note": 3},
+    {"field_id": ["open"]},
+    {"payload": ["open valve 3"]},
+]
+#: Openings, named where a person reads them.
+_TOLD_TO_OPEN = [
+    {"command": "open_valve"},
+    {"cmd": "open"},
+    {"action": "open_valve"},
+    {" Action ": "open_valve"},
+    {"command": "close", "action": "open_valve"},
+    {"command": "close", "payload": {"cmd": "open"}},
+    {"payload": {"payload": {"command": "open"}}},
+    {"steps": [{"command": "close"}, {"action": "open_valve"}]},
+    {"command": ["close", "open"]},
+    # An object or a list is no word for a stop, whatever is in it.
+    *({"command": told} for told in ({"open_valve": 3}, {"name": "close"}, ["close"], {}, [])),
+    {"payload": {"action": {"name": "open_valve"}}},
+]
 
 
 @pytest.mark.parametrize("operation", _CLOSES)
@@ -907,6 +961,65 @@ def test_a_person_is_sent_to_stop_without_asking_the_ledger(monkeypatch, operati
     assert conn.inserted is None
 
 
+@pytest.mark.parametrize("operation", ["stop_irrigation", " Close_Valve "])
+@pytest.mark.parametrize("command", _SAYS_MORE)
+def test_a_stop_that_says_more_does_not_pass_the_ledger_in_silence(monkeypatch, operation, command):
+    ledger = {
+        "decision_type": "irrigation_deficit",
+        "decision_value": json.dumps({ledger_versions.KEY: _VERSION}),
+        "constraints": {},
+        "plan_operation_type": operation,
+    }
+    task = _request(
+        target_type="task", command_payload=command, operation_type=operation.strip().lower()
+    )
+    result, conn = _create(monkeypatch, _plan(**ledger), task)
+    assert result == {"status": "conflict", "reason": "water_ledger_stop_task_says_more"}
+    assert conn.inserted is None
+    # Where no ledger is asked, a stop with a word beside it is still sent.
+    result, conn = _create(monkeypatch, _plan(plan_operation_type=operation), task)
+    assert result["status"] == "ok" and conn.inserted is not None
+
+
+@pytest.mark.parametrize("key", ["zone_id", "field_id"])
+def test_a_stop_repeats_the_plans_name_of_the_zone_as_it_is(monkeypatch, key):
+    """The plan asks for its zone by name, so a name of two words may not hold up the stop."""
+    plan = {
+        "decision_type": "irrigation_deficit",
+        "decision_value": json.dumps({ledger_versions.KEY: _VERSION}),
+        "constraints": {},
+        "plan_operation_type": "stop_irrigation",
+        "target_zone_ids": json.dumps(["North block"]),
+    }
+
+    def asked(**command):
+        task = _request(
+            target_type="task", operation_type="stop_irrigation", command_payload=command
+        )
+        return _create(monkeypatch, _plan(**plan), task)[0]
+
+    assert asked(command="close", **{key: "North block"})["status"] == "ok"
+    assert asked(command="close", payload={key: "North block"})["status"] == "ok"
+    says_more = {"status": "conflict", "reason": "water_ledger_stop_task_says_more"}
+    assert asked(command="close", zone_id="North block", valve_id="North block") == says_more
+    # Spaces around a name are no word of it; the seconds are a number, or they may say anything.
+    assert asked(command="close", **{key: " North block"})["status"] == "ok"
+    for seconds, clear in ((600, True), ("600, then open it", False)):
+        task = {"command": "close", "duration_sec": seconds}
+        assert sends_a_person_to_stop("stop_irrigation", [], "task", [task]) is clear
+    plan["target_zone_ids"] = []
+    assert asked(command="close", **{key: "North block"}) == says_more
+
+
+@pytest.mark.parametrize("command", _TOLD_TO_OPEN)
+def test_a_plan_to_stop_sends_nobody_to_open(monkeypatch, command):
+    plan = _plan(plan_operation_type="stop_irrigation")
+    task = _request(operation_type="stop_irrigation", target_type="task", command_payload=command)
+    result, conn = _create(monkeypatch, plan, task)
+    assert result == {"status": "conflict", "reason": "closing_plan_opens_nothing"}
+    assert conn.inserted is None and conn.outbox == []
+
+
 @pytest.mark.parametrize("command", _STOP_TASKS)
 def test_a_person_sent_to_stop_is_not_the_opening_of_the_day(command):
     request = {
@@ -919,7 +1032,7 @@ def test_a_person_sent_to_stop_is_not_the_opening_of_the_day(command):
     }
 
     def counts(operation, **changed):
-        row = {**request, "plan_operation_type": operation, **changed}
+        row = {**request, "plan_operation_type": operation, "target_zone_ids": "[]", **changed}
         return persistence._may_have_moved_water(row, now=NOW)
 
     assert not counts("stop_irrigation")
@@ -927,7 +1040,7 @@ def test_a_person_sent_to_stop_is_not_the_opening_of_the_day(command):
     # An opening queued under a plan to stop before such requests were refused did open.
     opening = {"command_payload": json.dumps(_command("open_valve"))}
     assert counts("stop_irrigation", **opening)
-    for hidden in ({"cmd": "open"}, {"payload": {"command": "open"}}):
+    for hidden in (*_TOLD_TO_OPEN, *_SAYS_MORE):
         assert counts("stop_irrigation", command_payload=json.dumps(hidden))
     assert counts("stop_irrigation", **opening, target_type="equipment")
     assert counts("stop_irrigation", command_payload="{}", target_type="equipment")

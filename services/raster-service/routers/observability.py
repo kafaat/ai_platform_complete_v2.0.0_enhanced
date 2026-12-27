@@ -401,7 +401,10 @@ async def field_indices(
         if real is None:
             out[idx] = None
             continue
-        evidence = raster_indices_evidence.assess_layer(layer)
+        # A drone image's inspection as it stood after the pixels were read (ADR-0061).
+        evidence = raster_indices_evidence.assess_layer(
+            {**layer, "drone_quality": real.get("drone_quality")}
+        )
         out.setdefault("evidence", {})[idx] = evidence
         if not evidence["sufficient"]:
             # Withheld, not presented as usable: the measured mean stays visible beside its reasons.

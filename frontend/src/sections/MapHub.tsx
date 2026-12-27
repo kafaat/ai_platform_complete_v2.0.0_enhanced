@@ -13,7 +13,7 @@
 //   • رسم/قياس (turf) + دبابيس استكشاف دائمة (v94 — تُجلَب/تُحفَظ على الخادم، RLS).
 //   • درج تفاصيل الحقل المنزلق (تحرير + ملخّص الموسم) — FieldDetailDrawer.
 //   • إنشاء/استيراد حقل داخل المركز (AddFieldWithMap).
-//   • مبدّل وضع 2D / تضاريس(3D) — العرض ثلاثيّ الأبعاد مقسوم بالكود (React.lazy).
+//   • مبدّل وضع 2D / تضاريس الحقل (سطحٌ مقيس وأرقامه) — مقسوم بالكود (React.lazy).
 //
 // القيود: عربيّ-RTL، framer-motion للانتقالات، DS atoms/StateViews/ToastContainer،
 // صدق البيانات (لا قيم ملفّقة؛ الغائب «—»). البوّابات (RBAC/العلم) تبقى في App.
@@ -32,7 +32,7 @@ import { MAP_ENGINE } from '../lib/featureFlags';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { useFieldDetail, useAlerts, useDevices, useWeatherForecast, useEquipment, useTasks, useCurrentNDVI, useFieldSoilMoisture, useSoilNRecommendation, useFieldPrescriptions, useFieldPhenology, useFieldStageActions, useFieldWaterEfficiency, useSeasons, useFarmLedgerSummary, useSeasonProfitability, useSeasonVariance, useSeasonEconomicState, useActivities } from '../hooks/useApi';
 import { fieldRepresentativePoint, geomToPolygon } from '../lib/geo';
-import { kongApi, rasterApi, asApiError, apiErrorMessage, processFieldImageryDate, fetchFieldImageryAvailableDates, runHistoricalImageryBackfill, fetchHistoricalImageryBackfillStatus, isTerminalBackfillStatus, fieldCdseThumbnailUrl, cdseClipParams, fetchTerrainTileJson, fetchFieldContours, hillshadeTileUrl, slopeTileUrl, fetchSoilTileJson, soilTileUrl, fetchSoilSamplingPlan, type FieldImageryDateOption, type TerrainTileJson, type FieldContours, type SoilProperty, type SoilTileJson } from '../services/api';
+import { accessDenied, kongApi, rasterApi, asApiError, apiErrorMessage, processFieldImageryDate, readFieldImageryAvailableDates, runHistoricalImageryBackfill, fetchHistoricalImageryBackfillStatus, isTerminalBackfillStatus, fieldCdseThumbnailUrl, cdseClipParams, fetchTerrainTileJson, fetchFieldContours, hillshadeTileUrl, slopeTileUrl, fetchSoilTileJson, soilTileUrl, fetchSoilSamplingPlan, type FieldImageryDateOption, type TerrainTileJson, type FieldContours, type SoilProperty, type SoilTileJson } from '../services/api';
 import { toastStore } from '../services/websocket';
 import { useAuthStore, UNAUTH_TENANT_KEY } from '../hooks/useAuth';
 import { getAccessToken, getAuthScope } from '../lib/authStorage';
@@ -129,7 +129,7 @@ import HubMap, {
 import FieldDetailDrawer from '../components/maphub/FieldDetailDrawer';
 import ImageryTimelineThumb from '../components/maphub/ImageryTimelineThumb';
 import { captureLabel, captureTime } from '../components/maphub/captureTime';
-import { dateHasPersistedCog } from '../components/maphub/persistedCog';
+import { bindImageryScene, dateHasPersistedCog, dayServesLayer } from '../components/maphub/persistedCog';
 import FieldSplitMergeTool from '../components/maphub/FieldSplitMergeTool';
 import SceneProvenanceCard from '../components/maphub/SceneProvenanceCard';
 import type { DrawFeature } from '../components/maphub/drawing';
@@ -166,6 +166,8 @@ function withoutIdempotency<T extends Record<string, unknown>>(source: T): Omit<
 // كلّ المؤشّرات التي يحسبها raster-service (CDSE INDEX_EXPR) مع لوحة DS موجودة.
 // ('moisture' المكافئ لـNDMI مُستثنى تفادياً للتكرار.)
 const RAW_IMAGERY_INDEX_ID = 'truecolor';
+// Salinity is processed and stored as NDSI; every other layer under its own name.
+const processedIndexOf = (layer: string) => (layer === 'salinity' ? 'ndsi' : layer);
 const CORE_TIMELINE_THUMBNAIL_INDEX_IDS = new Set([
   RAW_IMAGERY_INDEX_ID, 'ndvi', 'ndre', 'ndmi', 'msavi', 'ndwi', 'salinity',
 ]);
@@ -320,6 +322,13 @@ function fieldDeleteScope(auth: ReturnType<typeof useAuthStore.getState>) {
   return getAuthScope() === scope ? scope : null;
 }
 
+// The days as each of the two reads last answered, and the order they were asked in. `refused`: the
+// last refusal, which no answer asked for before it survives.
+interface DaysRead { asked: number; days: FieldImageryDateOption[] }
+interface ShownDates { refused: number; read: boolean; prepared: DaysRead; strip: DaysRead }
+const NO_DAYS: DaysRead = { asked: 0, days: [] };
+const NO_DATES: ShownDates = { refused: 0, read: false, prepared: NO_DAYS, strip: NO_DAYS };
+
 function MapHubCore() {
   const location = useLocation();
   const initialSearch = useMemo(() => new URLSearchParams(location.search), [location.search]);
@@ -369,15 +378,29 @@ function MapHubCore() {
   );
   const [imageryTs, setImageryTs] = useState(0); // cache-bust للبلاطات بعد معالجة Sentinel/COG
   const [selectedImageryDate, setSelectedImageryDate] = useState<string>('latest');
-  const [processingDate, setProcessingDate] = useState<string | null>(null); // PR2: تاريخ قيد المعالجة الصريحة
-  const [availableImageryDates, setAvailableImageryDates] = useState<FieldImageryDateOption[]>([]);
-  const [timelineImageryDates, setTimelineImageryDates] = useState<FieldImageryDateOption[]>([]);
+  const [processingImages, setProcessingImages] = useState<ReadonlySet<string>>(() => new Set()); // PR2: صور قيد المعالجة الصريحة
+  const [datesShown, setDatesShown] = useState(NO_DATES);
+  // A partial refresh can leave one list older: of a day both know the newer one speaks, also when
+  // it says that nothing is ready; the older one only adds what the newer lacks of the same scene.
+  const [storedImageryDates, availableImageryDates, timelineImageryDates] = useMemo(() => {
+    const { prepared, strip } = datesShown;
+    const [newer, older] = strip.asked > prepared.asked ? [strip, prepared] : [prepared, strip];
+    const before = new Map(older.days.map((d) => [d.date, d]));
+    const now = new Map([...before, ...newer.days.map((d) => [d.date, d] as const)]);
+    const told = ({ date }: FieldImageryDateOption) => bindImageryScene(now.get(date)!, before.get(date), activeIndicator);
+    const stored = prepared.days.map(told);
+    const ready = stored.filter((d) => dayServesLayer(activeIndicator, d));
+    // The strip keeps every day; one prepared for another layer only is not ready for this one.
+    const all = strip.days.map(told).map((d) => (dayServesLayer(activeIndicator, d) ? d : { ...d, has_cog: false }));
+    return [stored, ready, all.length ? all : ready];
+  }, [datesShown, activeIndicator]);
   // نافذة شريط الصور التاريخيّ (بالأشهر). تُقاد بزرّ الفترة المختار (3/6/12/24) — فبدل
   // سحب 24 شهراً دائماً، يعرض الشريط تواريخ المزوّد ضمن الفترة المطلوبة فقط.
   const [timelineMonths, setTimelineMonths] = useState<number>(24);
   const [trueColorRuntime, setTrueColorRuntime] = useState<TrueColorRuntimeStatus>({ state: 'idle', message: 'لم يتم اختيار حقل بعد.' });
-  const [historicalBackfillBusy, setHistoricalBackfillBusy] = useState(false);
-  const [historicalBackfillStatus, setHistoricalBackfillStatus] = useState<string | null>(null);
+  // لكلّ حقل وحساب انشغالُه ورسالته: طلبٌ لحقلٍ سابق لا يمنع الحاليّ ولا يُعلَن باسمه.
+  const [backfillBusy, setBackfillBusy] = useState<ReadonlySet<string>>(() => new Set());
+  const [backfillStatus, setBackfillStatus] = useState<Readonly<Record<string, string>>>({});
   const fieldViewStatus = routeFieldIsInvalid
     ? 'الرابط يشير إلى حقل غير متاح لهذا المستخدم؛ تم استخدام الحقل النشط المتاح.'
     : storedFieldIsInvalid
@@ -526,7 +549,8 @@ function MapHubCore() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [geometryHistory, setGeometryHistory] = useState<Array<{ revision: number; changed_at?: string | null; reason?: string | null; source?: string | null }>>([]);
   const [geometryHistoryBusy, setGeometryHistoryBusy] = useState(false);
-  const [geometryRevertBusy, setGeometryRevertBusy] = useState<number | null>(null);
+  const [geometryReverting, setGeometryReverting] = useState<ReadonlySet<string>>(() => new Set());
+  const geometryRevertBusy = geometryReverting.has(JSON.stringify([drawingOwnerScope, fieldId]));
 
   const deleteTargetCurrent = fieldDeleteAllowed && deleteTarget !== null && deleteTarget.fieldId === fieldId
     && deleteTarget.scope === deleteScope && deleteTarget.session === auth.token;
@@ -538,8 +562,13 @@ function MapHubCore() {
   // عميل-فقط: التصدير يقرأ الحالة الحاليّة، والاستيراد يستدعي الـsetters القائمة.
   const projectInputRef = useRef<HTMLInputElement>(null);
   const imageryRefreshKeyRef = useRef<string>('');
-  // Token يلغي polling الخلفيّ عند تغيير الحقل أو تفكيك المكوّن؛ يمنع تحديث Timeline لحقل قديم.
+  const unpreparedNoticeDueRef = useRef(false);
+  // الحقل المعروض الآن (null بعد تفكيك المكوّن): ردٌّ متأخّر لحقلٍ آخر لا يكتب فوق حالته.
+  const shownFieldRef = useRef<string | null>(null);
+  // Every run followed for one person on this page holds the same token. Leaving the page or the
+  // account voids it, and so ends all of them.
   const backfillPollTokenRef = useRef(0);
+  useEffect(() => () => { backfillPollTokenRef.current += 1; }, [drawingOwnerScope]);
   const twoYearTimeline = useMemo(() => summarizeTwoYearTimeline(timelineImageryDates), [timelineImageryDates]);
   const imageryTimelineScrollRef = useRef<HTMLDivElement>(null);
 
@@ -581,10 +610,8 @@ function MapHubCore() {
     container.scrollBy({ left: delta, behavior: 'smooth' });
   }, [selectedImageryDate, twoYearTimeline.items]);
   const dateSelectorDates = availableImageryDates.length > 0 ? availableImageryDates : timelineImageryDates;
-
-  useEffect(() => {
-    return () => { backfillPollTokenRef.current += 1; };
-  }, []);
+  // The panes of a comparison show layers of their own, not the active one.
+  const compareDates = storedImageryDates.length > 0 ? storedImageryDates : timelineImageryDates;
 
   useEffect(() => {
     if (!requestedCdseOpen) return;
@@ -619,48 +646,87 @@ function MapHubCore() {
 
   // تواريخ CDSE المتاحة للحقل. الربط مهم: لا نترك رابط البلاطات يطلب latest
   // عندما يختار المستخدم مشهداً محدداً، حتى لا تختلط طبقات/كاش بتواريخ مختلفة.
-  useEffect(() => {
-    if (!fieldId || mode !== '2d') {
-      setAvailableImageryDates([]);
-      setTimelineImageryDates([]);
-      setSelectedImageryDate('latest');
-      return;
-    }
-    let cancelled = false;
-    // FINDING-006: نمرّر المؤشّر النشط كي يقصر الخادم التواريخ على ما له COG لهذا
-    // المؤشّر تحديداً — فلا يُعرَض تاريخ «جاهز» لمؤشّر آخر فتظهر بلاطة شفّافة عند اختياره.
-    const idx = activeIndicator && activeIndicator !== RAW_IMAGERY_INDEX_ID ? activeIndicator : undefined;
-    Promise.all([
-      fetchFieldImageryAvailableDates(fieldId, idx, 240),
+  // ما جُلب لحقلٍ أو حسابٍ سابق يُمحى أثناء الرسم نفسه، قبل أن يعمل أثرٌ واحد باسم التالي:
+  // لا يُعرَض له ولا يُجهَّز ولا يُسترجَع عليه.
+  const shownFor = JSON.stringify([fieldId, tenantId, drawingOwnerScope]);
+  const [dataFor, setDataFor] = useState(shownFor);
+  // The dates are those of one layer: another layer's are cleared with it, the chosen day is kept.
+  // FINDING-006: نمرّر المؤشّر النشط كي يقصر الخادم التواريخ على ما له COG لهذا
+  // المؤشّر تحديداً — فلا يُعرَض تاريخ «جاهز» لمؤشّر آخر فتظهر بلاطة شفّافة عند اختياره.
+  const datesIndex = activeIndicator && activeIndicator !== RAW_IMAGERY_INDEX_ID ? activeIndicator : undefined;
+  // What the dates on screen must answer for: this field, person, layer and window of months.
+  const datesWanted = {
+    key: JSON.stringify([shownFor, activeIndicator, timelineMonths]), layer: activeIndicator,
+    fieldId, idx: datesIndex, months: timelineMonths,
+  };
+  const datesWantedRef = useRef(datesWanted);
+  datesWantedRef.current = datesWanted;
+  const [datesOf, setDatesOf] = useState(activeIndicator);
+  // An answer asked for earlier never replaces one asked for later. Each list has its own place in
+  // that order, as one of the two reads may fail.
+  const datesAskedRef = useRef(0);
+  const datesShownRef = useRef(NO_DATES);
+  const showDates = useCallback((next: ShownDates) => {
+    datesShownRef.current = next;
+    setDatesShown(next);
+  }, []);
+  if (dataFor !== shownFor || datesOf !== activeIndicator) {
+    setDatesOf(activeIndicator);
+    showDates({ ...NO_DATES, refused: datesShownRef.current.refused });
+  }
+  if (dataFor !== shownFor) {
+    setDataFor(shownFor);
+    setSelectedImageryDate('latest');
+    setCompareRightDate('latest');
+    setGeometryHistory([]);
+    setContoursData(null);
+    setContoursNote(null);
+    setSoilSamplePoints([]);
+    setSoilSamplesNote(null);
+  }
+  const readImageryDates = useCallback(async () => {
+    const { key, fieldId: field, idx, months } = datesWantedRef.current;
+    const { layer } = datesWantedRef.current;
+    if (!field) return;
+    const asked = ++datesAskedRef.current;
+    let denied = false;
+    // A failed read says nothing of the dates: what is known stays, and so does the chosen day.
+    const failed = (cause: unknown) => { denied ||= accessDenied(cause); return null; };
+    const [dates, allDates] = await Promise.all([
+      readFieldImageryAvailableDates(field, idx, 240).catch(failed),
       // TIMELINE-PROVIDER-DATES (طلب المستخدم 2026-07-12): شريط الصور التاريخيّ يعرض
       // محور الالتقاط الحقيقيّ كاملاً حسب الطبقة المختارة — الجاهز لهذا المؤشّر يحمل
       // صورته، وتواريخ المزوّد غير المعالَجة تظهر بتاريخها «ينتظر COG» بلا صورة.
-      fetchFieldImageryAvailableDates(fieldId, idx, 240, { includeProvider: true, months: timelineMonths }),
-    ])
-      .then(([dates, allDates]) => {
-        if (cancelled) return;
-        // تصفية دفاعيّة على العميل أيضاً: أبقِ التواريخ التي تملك المؤشّر النشط فعليّاً
-        // (أو التي لا تحمل قائمة indices — لا نُخفي بلا دليل من الخادم).
-        const filtered = idx
-          ? dates.filter((d) => !d.indices || d.indices.length === 0 || d.indices.includes(idx))
-          : dates;
-        const sorted = [...filtered].sort((a, b) => b.date.localeCompare(a.date));
-        const timelineSorted = [...(allDates.length ? allDates : filtered)].sort((a, b) => b.date.localeCompare(a.date));
-        setAvailableImageryDates(sorted);
-        setTimelineImageryDates(timelineSorted);
-        setSelectedImageryDate((prev) => {
-          if (prev === 'latest') return prev;
-          return timelineSorted.some((d) => d.date === prev) ? prev : 'latest';
-        });
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setAvailableImageryDates([]);
-          setTimelineImageryDates([]);
-        }
-      });
-    return () => { cancelled = true; };
-  }, [fieldId, mode, activeIndicator, timelineMonths]);
+      readFieldImageryAvailableDates(field, idx, 240, { includeProvider: true, months }).catch(failed),
+    ]);
+    if (datesWantedRef.current.key !== key) return;
+    const shown = datesShownRef.current;
+    if (denied) {
+      if (asked > Math.max(shown.prepared.asked, shown.strip.asked)) {
+        // The refusal is the newest word on both lists: an answer asked for before it adds nothing.
+        showDates({ ...NO_DATES, read: shown.read, refused: Math.max(asked, shown.refused) });
+      }
+      return;
+    }
+    const newestFirst = (list: FieldImageryDateOption[]) => [...list].sort((a, b) => b.date.localeCompare(a.date));
+    const next = { ...shown };
+    if (dates && asked > Math.max(shown.prepared.asked, shown.refused)) {
+      next.prepared = { asked, days: newestFirst(dates) };
+      next.read = true;
+    }
+    const timeline = allDates?.length ? allDates : dates?.filter((d) => dayServesLayer(layer, d));
+    const stripRead = allDates && timeline && asked > Math.max(shown.strip.asked, shown.refused);
+    if (stripRead) next.strip = { asked, days: newestFirst(allDates) };
+    showDates(next);
+    if (!stripRead) return;
+    setSelectedImageryDate((prev) => (
+      prev === 'latest' || timeline.some((d) => d.date === prev) ? prev : 'latest'));
+  }, [showDates]);
+  useEffect(() => {
+    // وضع التضاريس بلا صور: يبقى تاريخ المستخدم كما اختاره حتى يعود إلى 2D.
+    if (!fieldId || mode !== '2d') return;
+    void readImageryDates();
+  }, [fieldId, mode, activeIndicator, timelineMonths, tenantId, drawingOwnerScope, readImageryDates]);
 
   // V8-05 PR2 — الثابت (invariant): اختيار المؤشّر/التاريخ **بلا أثر جانبيّ**. لا معالجة
   // تُطلَق من الاختيار إطلاقاً (لا «latest» ولا تاريخ محدَّد). التصيير يأتي من COG جاهز
@@ -669,11 +735,15 @@ function MapHubCore() {
   useEffect(() => {
     if (!fieldId || !activeIndicator || mode !== '2d') return;
     const key = `${tenantId ?? UNAUTH_TENANT_KEY}:${fieldId}:${activeIndicator}:${selectedImageryDate}`;
-    if (imageryRefreshKeyRef.current === key) return;
-    imageryRefreshKeyRef.current = key;
-    setImageryTs(Date.now()); // كسر الكاش/تبديل الطبقة فقط — لا شبكة، لا معالجة.
-    if (selectedImageryDate !== 'latest') {
-      const readyOption = availableImageryDates.find((d) => d.date === selectedImageryDate);
+    if (imageryRefreshKeyRef.current !== key) {
+      imageryRefreshKeyRef.current = key;
+      unpreparedNoticeDueRef.current = selectedImageryDate !== 'latest';
+      setImageryTs(Date.now()); // كسر الكاش/تبديل الطبقة فقط — لا شبكة، لا معالجة.
+    }
+    // Said once per choice, and by the dates of the layer shown: not before they are read.
+    if (unpreparedNoticeDueRef.current && datesShown.read) {
+      unpreparedNoticeDueRef.current = false;
+      const readyOption = [...availableImageryDates, ...timelineImageryDates].find((d) => d.date === selectedImageryDate);
       if (!readyOption?.has_cog) {
         toastStore.add(
           'info',
@@ -682,7 +752,7 @@ function MapHubCore() {
         );
       }
     }
-  }, [fieldId, activeIndicator, mode, tenantId, selectedImageryDate, availableImageryDates]);
+  }, [fieldId, activeIndicator, mode, tenantId, selectedImageryDate, availableImageryDates, timelineImageryDates, datesShown.read]);
 
   useEffect(() => {
     if (!fieldId) {
@@ -705,26 +775,36 @@ function MapHubCore() {
       .catch(() => { if (!cancelled) setGeometryHistory([]); })
       .finally(() => { if (!cancelled) setGeometryHistoryBusy(false); });
     return () => { cancelled = true; };
-  }, [fieldId]);
+  }, [fieldId, tenantId, drawingOwnerScope]);
 
   const handleRevertGeometry = useCallback(async (revision: number) => {
-    if (!fieldId || geometryRevertBusy !== null) return;
+    if (!fieldId || geometryRevertBusy) return;
     const ok = window.confirm(`استرجاع حدود الحقل إلى المراجعة #${revision}؟ سيتم إبطال بلاطات المؤشرات القديمة وإعادة المعالجة.`);
     if (!ok) return;
-    setGeometryRevertBusy(revision);
+    const owner = getAuthScope();
+    const mine = () => getAuthScope() === owner;
+    const reverting = JSON.stringify([owner, fieldId]);
+    const about = fields.find((f) => f.id === fieldId)?.name ?? fieldId;
+    setGeometryReverting((all) => new Set(all).add(reverting));
     try {
       await kongApi.post(`/api/v1/fields/${fieldId}/geometry/revert/${revision}`);
-      toastStore.add('success', '✅ تم استرجاع الحدود', `المراجعة #${revision}`);
+      if (!mine()) return;
+      toastStore.add('success', `✅ تم استرجاع الحدود — ${about}`, `المراجعة #${revision}`);
       await refetch();
+      if (!mine()) return;
       setImageryTs(Date.now());
-      const res = await kongApi.get(`/api/v1/fields/${fieldId}/geometry/history?limit=8`);
+      // الحدود استُرجعت: تعذّر قراءة السجلّ بعدها لا يقول إنّ الاسترجاع تعذّر.
+      const res = await kongApi.get(`/api/v1/fields/${fieldId}/geometry/history?limit=8`).catch(() => null);
+      // سجلّ هذا الحقل لا يُكتَب على حقلٍ انتقل إليه المستخدم: زرّ الاسترجاع يعمل على المعروض.
+      if (!res || currentFieldRef.current !== fieldId || !mine()) return;
       setGeometryHistory(Array.isArray(res.data?.revisions) ? res.data.revisions : []);
     } catch (e) {
-      toastStore.add('error', 'تعذّر استرجاع الحدود', asApiError(e).message || 'تحقّق من الصلاحيّة أو سجلّ المراجعات.');
+      if (!mine()) return;
+      toastStore.add('error', `تعذّر استرجاع الحدود — ${about}`, asApiError(e).message || 'تحقّق من الصلاحيّة أو سجلّ المراجعات.');
     } finally {
-      setGeometryRevertBusy(null);
+      setGeometryReverting((all) => new Set([...all].filter((other) => other !== reverting)));
     }
-  }, [fieldId, geometryRevertBusy, refetch]);
+  }, [fieldId, fields, geometryRevertBusy, refetch]);
 
 
   // الحقل المختار (يُشتقّ من القائمة + الاختيار المشترك) — مُعرَّف قبل المُعالِجات التي
@@ -742,8 +822,12 @@ function MapHubCore() {
 
 
   useEffect(() => {
-    backfillPollTokenRef.current += 1;
+    shownFieldRef.current = selected?.id ?? null;
+    return () => { shownFieldRef.current = null; };
   }, [selected?.id]);
+  const backfillKey = JSON.stringify([drawingOwnerScope, selected?.id]);
+  const historicalBackfillBusy = backfillBusy.has(backfillKey);
+  const historicalBackfillStatus = backfillStatus[backfillKey] ?? null;
 
   // ── تضاريس: TileJSON للتظليل/الانحدار (فحص التوفّر + أسطورة الانحدار) ──────────
   // يُطلَب عند التفعيل فقط. available:false ⇒ نخزّن الردّ لعرض user_message الصادق
@@ -825,7 +909,7 @@ function MapHubCore() {
       });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showContours, selected?.id, JSON.stringify(selected?.geometry ?? null)]);
+  }, [showContours, selected?.id, JSON.stringify(selected?.geometry ?? null), tenantId, drawingOwnerScope]);
 
   // نقاط أخذ العيّنات المقترَحة (🧪) — تُجلَب فقط حين المبدّل مفعّل + حقل ذو حدود.
   // bbox يُشتقّ من مضلّع الحقل (geomToPolygon)؛ computed:false/فارغ ⇒ لا نقاط + ملاحظة
@@ -883,7 +967,7 @@ function MapHubCore() {
       .finally(() => { if (!cancelled) setSoilSamplesBusy(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showSoilSamples, selected?.id, soilDepth, JSON.stringify(selected?.geometry ?? null)]);
+  }, [showSoilSamples, selected?.id, soilDepth, JSON.stringify(selected?.geometry ?? null), tenantId, drawingOwnerScope]);
 
   // روابط قوالب بلاطات التضاريس — تُبنى فقط حين available:true (وإلّا null فتُخفى الطبقة).
   const hillshadeTilesUrl = showHillshade && hillshadeTj?.available ? hillshadeTileUrl(tenantId) : null;
@@ -912,13 +996,24 @@ function MapHubCore() {
     }
     if (historicalBackfillBusy) return;
     const pollFieldId = selected.id;
-    const pollToken = backfillPollTokenRef.current + 1;
-    backfillPollTokenRef.current = pollToken;
+    const fieldName = selected.name;
+    const stillShown = () => shownFieldRef.current === pollFieldId;
+    // Another field may be on screen: the run is still followed, quietly, so that coming back finds
+    // it as it is. Leaving the page or the account ends it; what is known by then is still told to
+    // the person who asked, and to no one else.
+    const owner = getAuthScope();
+    const mine = () => getAuthScope() === owner;
+    const pollToken = backfillPollTokenRef.current;
+    const ended = () => backfillPollTokenRef.current !== pollToken || !mine();
+    // Kept for its own field and account whatever is on screen: a run that ends meanwhile is not
+    // found "running" on return.
+    const statusKey = JSON.stringify([owner, pollFieldId]);
+    const showStatus = (text: string) => setBackfillStatus((all) => ({ ...all, [statusKey]: text }));
     // اربط نافذة الشريط بالفترة المختارة (3/6/12/24) — لا تُظهِر 24 شهراً دائماً.
     setTimelineMonths(months);
     let finalRefreshImageryTimeline: null | (() => Promise<void>) = null;
-    setHistoricalBackfillBusy(true);
-    setHistoricalBackfillStatus(`جارٍ إنشاء خطة/مهمة backfill لمدة ${months} شهر…`);
+    setBackfillBusy((busy) => new Set(busy).add(statusKey));
+    showStatus(`جارٍ إنشاء خطة/مهمة backfill لمدة ${months} شهر…`);
     try {
       // الـbackfill يحسب COGs للمؤشّرات + الصورة الخام truecolor (تُحفَظ الآن كـCOG RGBA
       // في raster-service فيقبلها العقد). نُرشِّح للمجموعة المدعومة كي لا يُرجَع 400 لمؤشّر
@@ -929,7 +1024,6 @@ function MapHubCore() {
         'reci', 'gci', 'arvi', 'sipi', 'nbr', 'ccci', 'vari', 'gli', 'bsi',
         'msi', 'msavi', 'ndwi', 'salinity',
       ];
-      const toBackfillIndex = (idx: string) => (idx === 'salinity' ? 'ndsi' : idx);
       const CORE_BACKFILL_INDICES = [
         RAW_IMAGERY_INDEX_ID, 'ndvi', 'ndre', 'ndmi', 'msavi', 'ndwi', 'salinity',
       ];
@@ -943,7 +1037,7 @@ function MapHubCore() {
         new Set(
           requestedBackfillIndices
             .filter((i) => BACKFILL_SUPPORTED_INDICES.includes(i))
-            .map(toBackfillIndex),
+            .map(processedIndexOf),
         ),
       );
       if (indices.length === 0) indices.push('truecolor', 'ndvi', 'ndre', 'ndmi', 'msavi', 'ndwi', 'ndsi');
@@ -961,29 +1055,19 @@ function MapHubCore() {
         dry_run: false,
       };
       const result = await runHistoricalImageryBackfill(pollFieldId, payload);
+      if (!mine()) return;
       const scheduled = Number(result?.jobs_scheduled ?? result?.jobs_created ?? result?.selected_scenes ?? 0);
       // v10-F10/v20260706: المسار اللاتزامنيّ يُرجِع run_id. لا نكتفي برسالة "أُدرجت"؛
       // نستطلع حالة التشغيل من بوابة المنصّة ثم نعيد تحميل available-dates/timeline عند
       // اكتمال العامل، حتى يرى المستخدم تواريخ الـbackfill دون refresh يدوي.
       const isAsync = (result as { mode?: string })?.mode === 'async';
       const runId = Number((result as { run_id?: number })?.run_id ?? 0);
-      // يجب أن يطابق منطق التحميل الأوّليّ (سطر ~486): طبقة الصورة الخام (truecolor)
-      // لا تملك COG مخزّناً، فتمرير معرّفها يُصفّي التواريخ على مؤشّر غير موجود ⇒
-      // شريط زمنيّ فارغ بعد الـbackfill. نُحوّله إلى undefined فيُجلَب كامل المحور.
-      const baseRefreshIndex = activeIndicator ?? indices[0];
-      const refreshIndex =
-        baseRefreshIndex && baseRefreshIndex !== RAW_IMAGERY_INDEX_ID ? baseRefreshIndex : undefined;
       const refreshImageryTimeline = async () => {
-        const [dates, allDates] = await Promise.all([
-          fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240).catch(() => [] as FieldImageryDateOption[]),
-          fetchFieldImageryAvailableDates(pollFieldId, refreshIndex, 240, { includeProvider: true, months }).catch(() => [] as FieldImageryDateOption[]),
-        ]);
-        if (Array.isArray(dates) && dates.length > 0) {
-          setAvailableImageryDates([...dates].sort((a, b) => b.date.localeCompare(a.date)));
-        }
-        if (Array.isArray(allDates) && allDates.length > 0) {
-          setTimelineImageryDates([...allDates].sort((a, b) => b.date.localeCompare(a.date)));
-        }
+        // The layer on screen now, not the one shown when the run was asked for.
+        const still = () => !ended() && stillShown();
+        if (!still()) return;
+        await readImageryDates();
+        if (!still()) return;
         setImageryTs(Date.now());
       };
       finalRefreshImageryTimeline = refreshImageryTimeline;
@@ -992,25 +1076,26 @@ function MapHubCore() {
         : scheduled > 0
           ? `تم تجهيز مهمة ${months} شهر: ${scheduled} عنصر/مشهد مجدول.`
           : `تم إرسال طلب تجهيز ${months} شهر؛ تحقق من حالة raster-service والتواريخ المتاحة بعد المعالجة.`;
-      setHistoricalBackfillStatus(status);
-      toastStore.add(isAsync ? 'info' : 'success', isAsync ? `أُدرِجت تشغيلة ${months} شهر في الطابور` : `بدأ تجهيز ${months} شهر تاريخية`, status);
+      showStatus(status);
+      toastStore.add(isAsync ? 'info' : 'success', `${isAsync ? `أُدرِجت تشغيلة ${months} شهر في الطابور` : `بدأ تجهيز ${months} شهر تاريخية`} — ${fieldName}`, status);
 
       if (isAsync && runId > 0) {
         const sleep = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
         let lastStatus = 'planned';
         let transientErrors = 0;
+        let followed = false;
         for (let attempt = 0; attempt < 80; attempt += 1) {
-          if (backfillPollTokenRef.current !== pollToken) break;
           await sleep(attempt < 6 ? 2500 : 5000);
-          if (backfillPollTokenRef.current !== pollToken) break;
+          if (ended()) return;
           let run;
           try {
             run = await fetchHistoricalImageryBackfillStatus(pollFieldId, runId);
+            if (!mine()) return;
             transientErrors = 0;
           } catch (pollError) {
             transientErrors += 1;
-            if (transientErrors <= 5 && attempt < 79) {
-              setHistoricalBackfillStatus(`backfill #${runId}: تعذّر استطلاع الحالة مؤقتاً (${transientErrors}/5)؛ سنعيد المحاولة…`);
+            if (transientErrors <= 5) {
+              showStatus(`backfill #${runId}: تعذّر استطلاع الحالة مؤقتاً (${transientErrors}/5)؛ سنعيد المحاولة…`);
               continue;
             }
             throw pollError;
@@ -1019,36 +1104,47 @@ function MapHubCore() {
           const persisted = Number(run.items_persisted ?? 0);
           const failed = Number(run.items_failed ?? 0);
           const skipped = Number(run.items_skipped ?? 0);
-          setHistoricalBackfillStatus(`backfill #${runId}: ${lastStatus} — حُفظ ${persisted}، فشل ${failed}، تخطّي ${skipped}`);
+          showStatus(`backfill #${runId}: ${lastStatus} — حُفظ ${persisted}، فشل ${failed}، تخطّي ${skipped}`);
           // أعِد تحميل التواريخ تدريجياً أثناء المعالجة أيضاً، لأن بعض العناصر تُحفَظ قبل نهاية التشغيل.
           if (attempt % 2 === 1 || isTerminalBackfillStatus(lastStatus)) {
             await refreshImageryTimeline();
+            if (!mine()) return;
           }
           if (isTerminalBackfillStatus(lastStatus)) {
             if (lastStatus === 'failed') {
               const detail = run.error ? ` — ${run.error}` : '';
-              toastStore.add('error', `فشل backfill #${runId}`, `انتهت التشغيلة بالحالة failed${detail}`);
+              toastStore.add('error', `فشل backfill #${runId} — ${fieldName}`, `انتهت التشغيلة بالحالة failed${detail}`);
             } else {
-              toastStore.add(lastStatus === 'completed_with_errors' ? 'warning' : 'success', `اكتمل backfill #${runId}`, `تمت مزامنة Timeline والبلاطات للحقل.`);
+              toastStore.add(lastStatus === 'completed_with_errors' ? 'warning' : 'success', `اكتمل backfill #${runId} — ${fieldName}`, `تمت مزامنة Timeline والبلاطات للحقل.`);
             }
+            followed = true;
             break;
           }
+        }
+        if (!followed) {
+          // Its last "running" would otherwise stand as if someone still asked.
+          const left = `آخر حالة معروفة: ${lastStatus}. توقّفت المتابعة وقد تكتمل التشغيلة لاحقاً؛ أعد فتح الصفحة لرؤية تواريخها.`;
+          showStatus(`backfill #${runId}: ${left}`);
+          toastStore.add('info', `توقّفت متابعة backfill #${runId} — ${fieldName}`, left);
         }
       } else {
         // المسار المتزامن/القديم: إعادة تحميل فورية كافية.
         await refreshImageryTimeline();
       }
     } catch (e) {
+      if (!mine()) return;
       const detail = asApiError(e).message || 'تعذّر تشغيل backfill التاريخي. تحقق من token raster-service أو حدود الحقل.';
-      setHistoricalBackfillStatus(detail);
-      toastStore.add('error', `فشل تجهيز ${months} شهر تاريخية`, detail);
+      showStatus(detail);
+      toastStore.add('error', `فشل تجهيز ${months} شهر تاريخية — ${fieldName}`, detail);
     } finally {
-      if (backfillPollTokenRef.current === pollToken && finalRefreshImageryTimeline) {
+      if (!ended() && stillShown() && finalRefreshImageryTimeline) {
         try { await finalRefreshImageryTimeline(); } catch { /* best-effort final sync */ }
       }
-      if (backfillPollTokenRef.current === pollToken) setHistoricalBackfillBusy(false);
+      // Nobody follows an ended run: its last words would stay "running" for ever.
+      if (ended()) setBackfillStatus(({ [statusKey]: _, ...others }) => others);
+      setBackfillBusy((busy) => new Set([...busy].filter((other) => other !== statusKey)));
     }
-  }, [activeIndicator, historicalBackfillBusy, selected]);
+  }, [activeIndicator, historicalBackfillBusy, readImageryDates, selected]);
 
   const handleExportProject = useCallback(() => {
     const project = buildProject({
@@ -1112,9 +1208,11 @@ function MapHubCore() {
   const selectedDateHasCog = dateHasPersistedCog(indicatorActive, selectedImageryDate, availableImageryDates);
 
   // المشهد المختار (لعرض تاريخ الالتقاط الحقيقيّ). عند 'latest' نعرض أحدث مشهد جاهز.
+  // A day nobody has processed is only in the strip, with the days of the provider.
+  const chosenDay = (d: FieldImageryDateOption) => d.date === selectedImageryDate;
   const selectedScene =
     selectedImageryDate !== 'latest'
-      ? availableImageryDates.find((d) => d.date === selectedImageryDate) ?? null
+      ? availableImageryDates.find(chosenDay) ?? timelineImageryDates.find(chosenDay) ?? null
       : (dateSelectorDates.find((d) => d.has_cog) ?? dateSelectorDates[0] ?? null);
   // تاريخ الالتقاط بصدق: وقت المشهد الحقيقيّ (STAC) إن توفّر، وإلّا التاريخ وحده (بلا
   // اختلاق ساعة). لا يظهر شيء إن لم نعرف مشهداً. T5: سياسة البطاقات نفسها (captureTime) —
@@ -1249,7 +1347,8 @@ function MapHubCore() {
   // تنبيهات/أجهزة استعلامات React Query رخيصة مُخزَّنة — نُشغّلها دوماً (لا نُهدر
   // طلبات؛ مفعّل دائماً ويُعاد الاستخدام من الكاش). نُظهرها فقط حين التبديل مفعّل.
   const alertsQ = useAlerts({ status: 'active' });
-  const devicesQ = useDevices();
+  const devicesQ = useDevices(true);
+  const devices = devicesQ.data;
   const equipmentQ = useEquipment();
   const tasksQ = useTasks();
 
@@ -1288,17 +1387,20 @@ function MapHubCore() {
     return { alertMarkers: markers, alertsUnplaceable: unplaceable };
   }, [alertsQ.data, fieldPointById, fieldNameById]);
 
-  // علامات الأجهزة: عند النقطة الممثِّلة لحقل الجهاز فقط. جهاز بلا field_id أو
-  // بحقلٍ بلا هندسة/نقطة = غير قابل للعرض ⇒ يُحتسَب، لا تُختلَق إحداثيّة.
+  // علامات الأجهزة: عند موقع التركيب المسجَّل إن قبله الخادم، وإلّا عند النقطة الممثِّلة
+  // لحقل الجهاز. جهاز بلا أيٍّ منهما غير قابل للعرض ⇒ يُحتسَب، لا تُختلَق إحداثيّة.
   const { deviceMarkers, devicesUnplaceable } = useMemo(() => {
-    const list = devicesQ.data ?? [];
+    const list = devices ?? [];
     const markers: DeviceMarker[] = [];
     let unplaceable = 0;
     for (const d of list) {
-      const pt = d.field_id ? fieldPointById.get(d.field_id) : undefined;
+      const at = d.installation;
+      const pt = at ? [at.lat, at.lon] : d.field_id ? fieldPointById.get(d.field_id) : undefined;
       if (!pt) { unplaceable += 1; continue; }
       markers.push({
         id: d.device_id,
+        installed: !!at,
+        refused: !!d.installation_refused,
         lat: pt[0], lng: pt[1],
         name: d.name,
         dtype: d.type,
@@ -1306,7 +1408,7 @@ function MapHubCore() {
       });
     }
     return { deviceMarkers: markers, devicesUnplaceable: unplaceable };
-  }, [devicesQ.data, fieldPointById]);
+  }, [devices, fieldPointById]);
 
 
   // طبقات تشغيلية على نفس الخريطة: المعدّات/المهام/المحوري. لا تُختلق إحداثيات؛
@@ -1804,7 +1906,7 @@ function MapHubCore() {
         <button type="button" className="map-workspace-options" aria-expanded={workspaceOptions}
           aria-controls="workspace-options" onClick={() => setWorkspaceOptions(open => !open)}>خيارات الخريطة</button>
         <div id="workspace-options" className="map-workspace-actions" data-expanded={workspaceOptions}>
-          {/* مبدّل وضع 2D / تضاريس(3D) */}
+          {/* مبدّل وضع 2D / تضاريس الحقل */}
           <div className="flex rounded-lg overflow-hidden" style={{ border: `1px solid ${T.line}` }}>
             <button
               type="button" onClick={() => setMode('2d')} data-testid="btn-mode-2d"
@@ -1818,7 +1920,7 @@ function MapHubCore() {
               className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"
               style={{ background: mode === '3d' ? T.green : 'transparent', color: mode === '3d' ? '#fff' : T.muted }}
             >
-              <Mountain className="w-3.5 h-3.5" /> تضاريس(3D)
+              <Mountain className="w-3.5 h-3.5" /> تضاريس الحقل
             </button>
           </div>
           {mutateAllowed && (
@@ -1997,9 +2099,9 @@ function MapHubCore() {
                             type="button"
                             data-testid={`revert-geometry-${r.revision}`}
                             onClick={() => handleRevertGeometry(r.revision)}
-                            disabled={geometryRevertBusy !== null}
+                            disabled={geometryRevertBusy}
                             className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold"
-                            style={{ background: '#1f2937', color: '#e5e7eb', opacity: geometryRevertBusy !== null ? 0.6 : 1 }}
+                            style={{ background: '#1f2937', color: '#e5e7eb', opacity: geometryRevertBusy ? 0.6 : 1 }}
                           >
                             <RotateCcw className="w-3 h-3" /> استرجاع
                           </button>
@@ -2243,7 +2345,8 @@ function MapHubCore() {
                                   يختفي: يعرض حالة «قيد المعالجة» بدل مساحة فارغة. */}
                               {selected && (() => {
                                 // T7: المنتَج نفسه يبني الرابط ويُوسَم على المصغّرة.
-                                const thumbIndex = d.indices?.includes('truecolor') ? 'truecolor' : (d.indices?.[0] ?? activeIndicator ?? 'ndvi');
+                                const products = d.ready_indices ?? d.indices;
+                                const thumbIndex = products?.includes('truecolor') ? 'truecolor' : (products?.[0] ?? activeIndicator ?? 'ndvi');
                                 return (
                                 <ImageryTimelineThumb
                                   src={
@@ -2302,9 +2405,10 @@ function MapHubCore() {
                           له مُعرّف مشهد. reused_existing_job ⇒ لا معالجة مكرّرة. */}
                       {(() => {
                         if (selectedImageryDate === 'latest' || !selected?.id) return null;
-                        const opt = availableImageryDates.find((d) => d.date === selectedImageryDate);
+                        const opt = selectedScene;
                         if (!opt || opt.has_cog || !opt.scene_id) return null;
-                        const busy = processingDate === selectedImageryDate;
+                        const image = JSON.stringify([drawingOwnerScope, selected.id, selectedImageryDate, activeIndicator]);
+                        const busy = processingImages.has(image);
                         return (
                           <button
                             type="button"
@@ -2313,28 +2417,32 @@ function MapHubCore() {
                             onClick={async () => {
                               const sceneId = opt.scene_id;
                               if (!selected?.id || !sceneId) return;
-                              setProcessingDate(selectedImageryDate);
+                              // A late answer speaks to the person who asked, and names its field.
+                              const about = selected.name;
+                              const mine = () => getAuthScope() === drawingOwnerScope;
+                              setProcessingImages((all) => new Set(all).add(image));
                               try {
                                 const res = await processFieldImageryDate(selected.id, {
                                   date: selectedImageryDate,
-                                  index: activeIndicator ?? 'ndvi',
+                                  index: processedIndexOf(activeIndicator ?? 'ndvi'),
                                   scene_id: sceneId,
                                   geometry: selected.geometry ?? undefined,
                                 });
+                                if (!mine()) return;
                                 if (res.reused_existing_job) {
-                                  toastStore.add('success', 'جاهز',
+                                  toastStore.add('success', `جاهز — ${about}`,
                                     res.status === 'already_ready'
-                                      ? 'الصورة جاهزة أصلاً لهذا التاريخ.'
-                                      : 'المعالجة قيد التنفيذ أصلاً لهذا التاريخ.');
+                                      ? `الصورة جاهزة أصلاً لتاريخ ${selectedImageryDate}.`
+                                      : `المعالجة قيد التنفيذ أصلاً لتاريخ ${selectedImageryDate}.`);
                                   setImageryTs(Date.now());
                                 } else {
-                                  toastStore.add('info', 'بدأت المعالجة',
-                                    'تُعالَج صورة هذا التاريخ لاتزامنيّاً؛ ستظهر عند الجهوزيّة.');
+                                  toastStore.add('info', `بدأت المعالجة — ${about}`,
+                                    `تُعالَج صورة ${selectedImageryDate} لاتزامنيّاً؛ ستظهر عند الجهوزيّة.`);
                                 }
                               } catch (e) {
-                                toastStore.add('error', 'تعذّرت المعالجة', asApiError(e).message || 'تعذّرت جدولة معالجة هذا التاريخ.');
+                                if (mine()) toastStore.add('error', `تعذّرت المعالجة — ${about}`, asApiError(e).message || `تعذّرت جدولة معالجة ${selectedImageryDate}.`);
                               } finally {
-                                setProcessingDate(null);
+                                setProcessingImages((all) => new Set([...all].filter((other) => other !== image)));
                               }
                             }}
                             className="mt-2 w-full rounded-lg px-3 py-2 text-xs font-bold"
@@ -2631,6 +2739,7 @@ function MapHubCore() {
                   elevationM={detailQ.data?.elevation_m ?? null}
                   slopePct={detailQ.data?.slope_pct ?? null}
                   aspect={detailQ.data?.aspect ?? null}
+                  devices={devices}
                 />
               </Suspense>
             ) : compare ? (
@@ -2651,8 +2760,8 @@ function MapHubCore() {
                           data-testid="compare-left-date"
                         >
                           <option value="latest">الأحدث</option>
-                          {dateSelectorDates.map((d) => (
-                            <option key={d.date} value={d.date}>{d.date}{d.has_cog ? ' · جاهز' : ''}</option>
+                          {compareDates.map((d) => (
+                            <option key={d.date} value={d.date}>{d.date}{dateHasPersistedCog(leftLayer, d.date, storedImageryDates) ? ' · جاهز' : ''}</option>
                           ))}
                         </select>
                       }
@@ -2666,13 +2775,13 @@ function MapHubCore() {
                           data-testid="compare-right-date"
                         >
                           <option value="latest">الأحدث</option>
-                          {dateSelectorDates.map((d) => (
-                            <option key={d.date} value={d.date}>{d.date}{d.has_cog ? ' · جاهز' : ''}</option>
+                          {compareDates.map((d) => (
+                            <option key={d.date} value={d.date}>{d.date}{dateHasPersistedCog(leftLayer, d.date, storedImageryDates) ? ' · جاهز' : ''}</option>
                           ))}
                         </select>
                       }
-                      left={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(leftLayer, selectedImageryDate, availableImageryDates)} tenantId={tenantId} />}
-                      right={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={compareRightDate === 'latest' ? null : compareRightDate} preferPersistedCog={dateHasPersistedCog(leftLayer, compareRightDate, availableImageryDates)} tenantId={tenantId} />}
+                      left={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(leftLayer, selectedImageryDate, storedImageryDates)} tenantId={tenantId} />}
+                      right={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={compareRightDate === 'latest' ? null : compareRightDate} preferPersistedCog={dateHasPersistedCog(leftLayer, compareRightDate, storedImageryDates)} tenantId={tenantId} />}
                     />
                     <div className="text-[11px] mt-2" style={{ color: T.muted }}>
                       نفس المؤشّر ({LAYER_LEGEND[leftLayer]?.short ?? leftLayer}) بين تاريخَين مخزَّنَين — مقارنة زمنيّة حقيقيّة (للعرض فقط).
@@ -2683,8 +2792,8 @@ function MapHubCore() {
                     <SideBySide
                       leftLabel={<LayerSwitcher layers={INDICATOR_LAYERS.map((l) => ({ id: l.id, label: LAYER_LEGEND[l.id]?.short ?? l.label }))} active={leftLayer} onChange={setLeftLayer} />}
                       rightLabel={<LayerSwitcher layers={INDICATOR_LAYERS.map((l) => ({ id: l.id, label: LAYER_LEGEND[l.id]?.short ?? l.label }))} active={rightLayer} onChange={setRightLayer} />}
-                      left={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(leftLayer, selectedImageryDate, availableImageryDates)} tenantId={tenantId} />}
-                      right={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={rightLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(rightLayer, selectedImageryDate, availableImageryDates)} tenantId={tenantId} />}
+                      left={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={leftLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(leftLayer, selectedImageryDate, storedImageryDates)} tenantId={tenantId} />}
+                      right={<CompareMap fields={fields} selectedId={fieldId} basemapId={basemapId} indicatorId={rightLayer} opacity={opacity} imageryTs={imageryTs} imageryDate={selectedImageryDate === 'latest' ? null : selectedImageryDate} preferPersistedCog={dateHasPersistedCog(rightLayer, selectedImageryDate, storedImageryDates)} tenantId={tenantId} />}
                     />
                     <div className="text-[11px] mt-2" style={{ color: T.muted }}>
                       طبقتان حقيقيّتان لنفس الحقل والتاريخ المختار — للموازنة البصريّة.

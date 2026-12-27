@@ -231,6 +231,7 @@ def from_validated_raster_product(
             "valid_pixel_ratio": valid_ratio,
             "field_coverage": vrp.get("field_coverage"),
             "cloud_pct": (vrp.get("pixel_qa") or {}).get("cloud_pct"),
+            "source": (vrp.get("provenance") or {}).get("source_format"),
         },
         (vrp.get("provenance") or {}).get("qa_mask_version"),
     )

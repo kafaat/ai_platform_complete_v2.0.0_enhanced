@@ -659,12 +659,20 @@ async def test_an_older_decision_service_leaves_the_question_open(monkeypatch, s
 async def test_a_person_is_sent_to_stop_without_asking_the_ledger(monkeypatch, operation):
     from fastapi import HTTPException
 
-    _owner_says(monkeypatch, operation_type=operation)
+    _owner_says(monkeypatch, operation_type=operation, target_zone_ids=["North block"])
     monkeypatch.setenv("DECISION_SERVICE_TOKEN", "short")  # nothing here could vouch for a row
     stops = operation not in ("irrigation", None)
     for command, waits in (
-        ({"instruction": "go and stop"}, not stops),
+        ({}, not stops),
         ({"command": "close"}, not stops),
+        ({"action": "close", "field_id": "f1"}, not stops),
+        ({"command": "close", "zone_id": "North block"}, not stops),
+        ({"command": "close", "zone_id": "South block"}, True),
+        ({"command": {"name": "close"}}, True),
+        ({"instruction": "go and stop"}, True),
+        ({"action": "open_valve"}, True),
+        ({"payload": {"payload": {"command": "open"}}}, True),
+        ({"amount_mm": 20}, True),
         ({"command": "open"}, True),
         ({"cmd": "open"}, True),
         ({"payload": {"command": "open"}}, True),
@@ -676,7 +684,13 @@ async def test_a_person_is_sent_to_stop_without_asking_the_ledger(monkeypatch, o
             continue
         with pytest.raises(HTTPException) as refused:
             await asked
-        assert refused.value.detail["code"] == "water_ledger_check_unavailable"
+        if stops:  # no question to the ledger could let it pass: it is told how it does
+            assert refused.value.status_code == 409
+            assert refused.value.detail["code"] == "water_ledger_stop_task_says_more"
+            assert "بأمر الإيقاف وحده" in refused.value.detail["message_ar"]
+            assert "انتظِر" not in refused.value.detail["message_ar"]
+        else:
+            assert refused.value.detail["code"] == "water_ledger_check_unavailable"
 
 
 @pytest.mark.unit
@@ -769,6 +783,8 @@ def test_a_balance_written_ahead_is_not_answered_by_waiting():
         {"ledger_date": "not-a-date"},
         {"ledger_date": "20261226"},
         {"deficit_mm": "20"},
+        {"depletion_mm": "80"},
+        {"confidence": "0.8"},
         {"deficit_mm": True},
         {"deficit_mm": -1},
         {"confidence": 1.1},
@@ -788,7 +804,14 @@ def test_a_rehashed_but_semantically_invalid_version_is_not_readable(change):
 @pytest.mark.unit
 @pytest.mark.parametrize(
     "change",
-    [{"deficit_mm": True}, {"deficit_mm": -1}, {"confidence": 1.1}],
+    [
+        {"deficit_mm": "20"},
+        {"depletion_mm": "80"},
+        {"confidence": "0.8"},
+        {"deficit_mm": True},
+        {"deficit_mm": -1},
+        {"confidence": 1.1},
+    ],
 )
 def test_a_version_never_promotes_malformed_owner_figures(change):
     with pytest.raises(ValueError):
@@ -804,6 +827,8 @@ def test_a_version_never_promotes_malformed_owner_figures(change):
         ({"max_irrigation_mm": True}, "water_ledger_plan_depth_unproven"),
         ({"max_irrigation_mm": "20"}, "water_ledger_plan_depth_unproven"),
         ({"max_irrigation_mm": 0}, "water_ledger_plan_depth_unproven"),
+        ({"max_amount_mm": "20"}, "water_ledger_plan_depth_unproven"),
+        ({"max_irrigation_mm": 3, "max_amount_mm": "3"}, "water_ledger_plan_depth_unproven"),
         ({"max_irrigation_mm": float("inf")}, "water_ledger_plan_depth_unproven"),
         ({"max_irrigation_mm": 20, "max_amount_mm": None}, "water_ledger_plan_depth_unproven"),
         ({"max_irrigation_mm": 500}, "water_ledger_plan_depth_exceeds_deficit"),

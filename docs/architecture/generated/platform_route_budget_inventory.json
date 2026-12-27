@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "65a844b081cf376cc4ce521316158af3c482d46425757ac71f0455db3b18e529",
+  "inventory_sha256": "878dabde2d72a36558875dc6f49a68b98f40fb7184a282a9c76fdbcfe86cb70d",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "9ee73af14a70c3688232b2890fdf4a2e078cc849b4e8437c58d57332eb3dac1a"
+    "policy_sha256": "27bcf532a5ea82aa216cd8ee986f9bc725ebd079bf77c961ff2aa4ab3b290513"
   },
   "routes": [
     {
@@ -722,7 +722,7 @@
     {
       "classification": "domain",
       "function": "list_devices",
-      "line": 109,
+      "line": 198,
       "method": "GET",
       "path": "/api/v1/devices",
       "source": "api/routers/devices.py"
@@ -730,7 +730,7 @@
     {
       "classification": "domain",
       "function": "devices_fleet_health",
-      "line": 256,
+      "line": 353,
       "method": "GET",
       "path": "/api/v1/devices/fleet-health",
       "source": "api/routers/devices.py"
@@ -746,7 +746,7 @@
     {
       "classification": "domain",
       "function": "list_telemetry",
-      "line": 228,
+      "line": 325,
       "method": "GET",
       "path": "/api/v1/devices/{device_id}/telemetry",
       "source": "api/routers/devices.py"
@@ -754,7 +754,7 @@
     {
       "classification": "domain",
       "function": "diagnosis_symptom_catalog",
-      "line": 90,
+      "line": 91,
       "method": "GET",
       "path": "/api/v1/diagnose/symptoms",
       "source": "api/routers/diagnose.py"
@@ -850,7 +850,7 @@
     {
       "classification": "domain",
       "function": "evidence_graph_analytics",
-      "line": 681,
+      "line": 695,
       "method": "GET",
       "path": "/api/v1/evidence-graph/analytics",
       "source": "api/routers/field_intelligence.py"
@@ -1010,7 +1010,7 @@
     {
       "classification": "domain",
       "function": "field_intelligence_analyze_job_status",
-      "line": 592,
+      "line": 606,
       "method": "GET",
       "path": "/api/v1/field-intelligence/analyze/jobs/{job_id}",
       "source": "api/routers/field_intelligence.py"
@@ -1066,7 +1066,7 @@
     {
       "classification": "domain",
       "function": "field_ai_context_pack",
-      "line": 603,
+      "line": 611,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/ai-context-pack",
       "source": "api/routers/field_ai_context.py"
@@ -1122,7 +1122,7 @@
     {
       "classification": "domain",
       "function": "field_evidence_graph_latest",
-      "line": 615,
+      "line": 629,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/evidence-graph/latest",
       "source": "api/routers/field_intelligence.py"
@@ -1130,7 +1130,7 @@
     {
       "classification": "domain",
       "function": "field_evidence_graph_nodes",
-      "line": 714,
+      "line": 728,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/evidence-graph/nodes",
       "source": "api/routers/field_intelligence.py"
@@ -1138,7 +1138,7 @@
     {
       "classification": "domain",
       "function": "field_evidence_graph_timeline",
-      "line": 647,
+      "line": 661,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/evidence-graph/timeline",
       "source": "api/routers/field_intelligence.py"
@@ -1170,7 +1170,7 @@
     {
       "classification": "domain",
       "function": "field_imagery_timeline_facade",
-      "line": 82,
+      "line": 94,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/imagery/timeline",
       "source": "api/routers/field_workspace_imagery.py"
@@ -1986,7 +1986,7 @@
     {
       "classification": "domain",
       "function": "regional_bulletin",
-      "line": 70,
+      "line": 72,
       "method": "GET",
       "path": "/api/v1/regional/bulletin",
       "source": "api/routers/regional_bulletin.py"
@@ -3234,7 +3234,7 @@
     {
       "classification": "domain",
       "function": "register_device",
-      "line": 52,
+      "line": 54,
       "method": "POST",
       "path": "/api/v1/devices",
       "source": "api/routers/devices.py"
@@ -3242,7 +3242,7 @@
     {
       "classification": "domain",
       "function": "ingest_telemetry",
-      "line": 135,
+      "line": 232,
       "method": "POST",
       "path": "/api/v1/devices/{device_id}/telemetry",
       "source": "api/routers/devices.py"
@@ -3426,7 +3426,7 @@
     {
       "classification": "domain",
       "function": "field_intelligence_analyze",
-      "line": 532,
+      "line": 546,
       "method": "POST",
       "path": "/api/v1/field-intelligence/analyze",
       "source": "api/routers/field_intelligence.py"
@@ -3434,7 +3434,7 @@
     {
       "classification": "domain",
       "function": "field_intelligence_analyze_job_cancel",
-      "line": 602,
+      "line": 616,
       "method": "POST",
       "path": "/api/v1/field-intelligence/analyze/jobs/{job_id}/cancel",
       "source": "api/routers/field_intelligence.py"

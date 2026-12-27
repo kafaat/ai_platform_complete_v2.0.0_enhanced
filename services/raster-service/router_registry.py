@@ -24,6 +24,7 @@ REQUIRED_ROUTER_MODULES: frozenset[str] = frozenset(
     {
         "analysis",
         "cdse_tiles",
+        "drone_quality_records",
         "fields",
         "follow_up",
         "imagery",

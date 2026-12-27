@@ -42,6 +42,9 @@ PLAN_DEPTH_EXCEEDS_DEFICIT = "water_ledger_plan_depth_exceeds_deficit"
 DAY_KEY = "ledger_day"
 SUPERSEDED = "water_ledger_proposal_superseded"
 DAY_REQUESTED = "water_ledger_day_already_requested"
+#: A person's task under a plan to stop that says more than to stop. It has no depth to compare with
+#: the ledger; the same stop without the rest is asked nothing.
+STOP_SAYS_MORE = "water_ledger_stop_task_says_more"
 #: The one final refusal of the check before an opening, as the actuator knows it.
 NOT_CURRENT = "water_ledger_decision_not_current"
 
