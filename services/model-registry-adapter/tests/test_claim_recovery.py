@@ -297,3 +297,35 @@ def test_one_tenant_feed_failure_does_not_starve_the_others(mods, monkeypatch):
     rt_all_down = _Runtime({TENANT_A: RuntimeError("down"), TENANT_B: RuntimeError("down")})
     with pytest.raises(mods.runtime.RuntimeContractError):
         svc.run_once(rt_all_down)
+
+
+@pytest.mark.parametrize(
+    "kind,command,live,state",
+    [
+        ("activation", ACTIVATION, "e" * 64, "activated"),
+        ("rollback", ROLLBACK, "d" * 64, "rolled_back"),
+    ],
+)
+def test_a_lost_receipt_does_not_report_the_swap_as_failed(
+    mods, monkeypatch, kind, command, live, state
+):
+    wk = mods.worker
+    receipts: list[dict] = []
+
+    def _post(path, payload, tenant_id, extra=None):
+        if path.endswith("/receipt"):
+            receipts.append(payload)
+            if len(receipts) == 1:
+                raise TimeoutError("receipt lost")
+        return {"accepted": True}
+
+    monkeypatch.setattr(wk, "_post", _post)
+    registry = _Registry(mods.adapter, current_digest=live, cas_ok=True)
+    monkeypatch.setattr(wk, "HttpRegistry", lambda: registry)
+    run = getattr(wk, f"execute_{kind}")
+    with pytest.raises(TimeoutError):
+        run(dict(command), TENANT_A)
+    assert [r["receipt_state"] for r in receipts] == [state]
+    run(dict(command), TENANT_A)
+    assert [r["receipt_state"] for r in receipts] == [state, state]
+    assert receipts[0]["idempotency_key"] == receipts[1]["idempotency_key"]

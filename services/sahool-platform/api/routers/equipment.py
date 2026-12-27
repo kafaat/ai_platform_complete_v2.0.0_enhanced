@@ -257,6 +257,14 @@ async def log_maintenance(
                     equipment_id,
                     str(user.tenant_id),
                 )
+            # A finished repair returns it to work; a retired or serviced one keeps its status.
+            elif req.kind == "repair" and req.status == "done":
+                await conn.execute(
+                    "UPDATE equipment SET status = 'operational' "
+                    "WHERE equipment_id = $1 AND tenant_id = $2::uuid AND status = 'broken'",
+                    equipment_id,
+                    str(user.tenant_id),
+                )
             payload: dict[str, object] = {
                 "equipment_id": equipment_id,
                 "kind": req.kind,

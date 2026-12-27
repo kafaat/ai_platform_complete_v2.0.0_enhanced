@@ -171,6 +171,17 @@ def test_complete_fertilization_reaches_real_safety_tiers(gr_mod, n, annual, car
         eng.human_workflow.create.assert_awaited_once()
 
 
+@pytest.mark.parametrize("key", ["P", "K"])
+def test_a_dose_asks_for_what_the_year_already_holds(gr_mod, key):
+    p = payload("fertilization")
+    name = f"annual_{key}_kg_ha"
+    p["action_data"][f"{key}_kg_ha"] = 5
+    violations = gr_mod.contract_violations("fertilization", p["action_data"], p["farm_context"])
+    assert violations == [f"farm_context.{name}"]
+    p["farm_context"][name] = 0
+    assert gr_mod.contract_violations("fertilization", p["action_data"], p["farm_context"]) == []
+
+
 def test_mutated_fertilizer_recipe_is_rechecked_before_tiers(gr_mod):
     request = gr_mod.GuardrailsRequest(**payload("fertilization"))
     del request.action_data["N_kg_ha"]

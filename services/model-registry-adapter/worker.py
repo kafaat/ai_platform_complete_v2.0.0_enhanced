@@ -127,20 +127,6 @@ def execute_activation(command: dict[str, Any], tenant_id: str) -> dict[str, Any
             artifact_uri=command["candidate_artifact_uri"],
             artifact_digest=command["candidate_artifact_digest"],
         )
-        return _post(
-            f"/v1/learning/activation-commands/{cid}/receipt",
-            {
-                "adapter_id": ADAPTER_ID,
-                "delivery_token": token,
-                "receipt_state": "activated",
-                "active_artifact_uri": state.artifact_uri,
-                "active_artifact_digest": state.artifact_digest,
-                "registry_version": state.version,
-                "idempotency_key": f"activation-receipt:{cid}",
-            },
-            tenant_id,
-            {"X-Recorded-By": ADAPTER_ID},
-        )
     except Exception as exc:
         _post(
             f"/v1/learning/activation-commands/{cid}/receipt",
@@ -155,6 +141,22 @@ def execute_activation(command: dict[str, Any], tenant_id: str) -> dict[str, Any
             {"X-Recorded-By": ADAPTER_ID},
         )
         raise
+    # Outside the try: the swap stands, so a lost receipt must not be reported as a failed swap.
+    # The caller retries the command: same claim, same live state, same idempotency key.
+    return _post(
+        f"/v1/learning/activation-commands/{cid}/receipt",
+        {
+            "adapter_id": ADAPTER_ID,
+            "delivery_token": token,
+            "receipt_state": "activated",
+            "active_artifact_uri": state.artifact_uri,
+            "active_artifact_digest": state.artifact_digest,
+            "registry_version": state.version,
+            "idempotency_key": f"activation-receipt:{cid}",
+        },
+        tenant_id,
+        {"X-Recorded-By": ADAPTER_ID},
+    )
 
 
 def execute_rollback(command: dict[str, Any], tenant_id: str) -> dict[str, Any]:
@@ -179,20 +181,6 @@ def execute_rollback(command: dict[str, Any], tenant_id: str) -> dict[str, Any]:
             artifact_uri=command["restore_artifact_uri"],
             artifact_digest=command["restore_artifact_digest"],
         )
-        return _post(
-            f"/v1/learning/rollback-commands/{cid}/receipt",
-            {
-                "adapter_id": ADAPTER_ID,
-                "delivery_token": token,
-                "receipt_state": "rolled_back",
-                "active_artifact_uri": state.artifact_uri,
-                "active_artifact_digest": state.artifact_digest,
-                "registry_version": state.version,
-                "idempotency_key": f"rollback-receipt:{cid}",
-            },
-            tenant_id,
-            {"X-Recorded-By": ADAPTER_ID},
-        )
     except Exception as exc:
         _post(
             f"/v1/learning/rollback-commands/{cid}/receipt",
@@ -207,3 +195,19 @@ def execute_rollback(command: dict[str, Any], tenant_id: str) -> dict[str, Any]:
             {"X-Recorded-By": ADAPTER_ID},
         )
         raise
+    # Outside the try: the swap stands, so a lost receipt must not be reported as a failed swap.
+    # The caller retries the command: same claim, same live state, same idempotency key.
+    return _post(
+        f"/v1/learning/rollback-commands/{cid}/receipt",
+        {
+            "adapter_id": ADAPTER_ID,
+            "delivery_token": token,
+            "receipt_state": "rolled_back",
+            "active_artifact_uri": state.artifact_uri,
+            "active_artifact_digest": state.artifact_digest,
+            "registry_version": state.version,
+            "idempotency_key": f"rollback-receipt:{cid}",
+        },
+        tenant_id,
+        {"X-Recorded-By": ADAPTER_ID},
+    )

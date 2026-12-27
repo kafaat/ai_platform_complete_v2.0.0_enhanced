@@ -18,6 +18,7 @@ Ollama) فوق طبقة RAG+KG الأساسيّة — لا يحلّ محلّها
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import os
@@ -26,6 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -122,6 +124,31 @@ def _policy_mode(policy: dict[str, Any] | None) -> str:
 
 def provider_is_external(provider: str | None) -> bool:
     return (provider or "").strip().lower() in _EXTERNAL_PROVIDERS
+
+
+_INTERNAL_SUFFIXES = (".internal", ".local", ".localhost", ".svc")
+
+
+def _host_is_internal(url: str) -> bool:
+    """True for a private/loopback address or a name only an internal resolver answers."""
+    try:
+        host = (urlsplit(url).hostname or "").rstrip(".").lower()
+    except ValueError:
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private and not ip.is_unspecified
+    except ValueError:
+        pass
+    if "." not in host:  # a container name; a leading digit is an address in disguise
+        return bool(host) and ":" not in host and not host[0].isdigit()
+    return host.endswith(_INTERNAL_SUFFIXES)
+
+
+def config_is_external(cfg: GenConfig) -> bool:
+    """``vllm``/``local`` يصيران خارجيَّين متى أشار عنوانُهما إلى مضيفٍ خارج الشبكة الداخليّة:
+    الذي يغادر الحدَّ هو الطلبُ إلى المضيف، لا اسمُ المزوّد."""
+    return provider_is_external(cfg.provider) or not _host_is_internal(cfg.endpoint)
 
 
 def redact_context_for_external(context_text: str) -> str:
@@ -234,7 +261,7 @@ def prepare_context_for_provider(
     - مزوّد محلّيّ ⇒ يمرّ السياق كما هو (لا يغادر الحدّ).
     - مزوّد خارجيّ + ``local_only`` ⇒ ``None`` (يُحجَب التوليد الخارجيّ ⇒ سقوط آمن).
     - ``redacted_external`` ⇒ سياق مُنقَّح. ``full_external`` ⇒ سياق كامل."""
-    if not provider_is_external(cfg.provider):
+    if not config_is_external(cfg):
         return context_text
     mode = _policy_mode(policy)
     if mode == "redacted_external":
@@ -268,7 +295,9 @@ def public_provider_snapshot(requested_model: str | None = None) -> dict[str, An
     return {
         "generation_enabled": generation_enabled(),
         "provider": provider,
-        "provider_class": "external" if provider_is_external(provider) else "local",
+        "provider_class": "external"
+        if provider_is_external(provider) or (cfg is not None and config_is_external(cfg))
+        else "local",
         "available": cfg is not None,
         "model": cfg.model if cfg else None,
         "wire_format": cfg.wire_format
@@ -1116,7 +1145,7 @@ async def generate(
     context_text = prepared
     # Tool results leave for the same provider as the context, so they get the same
     # redaction; otherwise redacted_external would only cover the first message.
-    redact_tools = provider_is_external(cfg.provider) and _policy_mode(policy) != "full_external"
+    redact_tools = config_is_external(cfg) and _policy_mode(policy) != "full_external"
     # S11 — سؤال المستخدم يغادر للمزوّد نفسه، فيُنقَّح كالسياق؛ كان يُرسَل خاماً
     # (هاتف/بريد/إحداثيّات) في redacted_external. The question gets the context's redaction.
     if redact_tools:

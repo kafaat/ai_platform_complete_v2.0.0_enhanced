@@ -126,7 +126,9 @@ async def test_chat_uses_owner_restrictions_before_contacting_the_provider(
     monkeypatch.setattr(
         runtime.ai_generation,
         "resolve_generation",
-        lambda _: SimpleNamespace(provider=provider, model="fixture"),
+        lambda _: SimpleNamespace(
+            provider=provider, model="fixture", endpoint="http://sahool-ollama:11434"
+        ),
     )
     generate = AsyncMock(return_value=None)
     monkeypatch.setattr(runtime.ai_generation, "generate", generate)

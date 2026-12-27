@@ -2773,3 +2773,42 @@ def test_approved_inspection_creates_one_durable_planned_maintenance():
                 )
 
     run(target())
+
+
+def test_a_finished_repair_returns_broken_equipment_to_work():
+    async def target():
+        async with Live() as live:
+            pump, retired = ("eqp_" + uuid.uuid4().hex[:12] for _ in range(2))
+            await live.admin.execute(
+                "INSERT INTO equipment (equipment_id,tenant_id,name,type,status) VALUES"
+                " ($1,$3::uuid,$1,'pump','operational'),($2,$3::uuid,$2,'pump','retired')",
+                pump,
+                retired,
+                live.tenant,
+            )
+            live.platform_user("manager", "manager")
+
+            async def log(equipment_id, kind, status):
+                response = await live.platform.post(
+                    f"/api/v1/equipment/{equipment_id}/maintenance",
+                    json={"kind": kind, "status": status},
+                )
+                assert response.status_code == 201, response.text
+                return await live.admin.fetchval(
+                    "SELECT status FROM equipment WHERE equipment_id=$1", equipment_id
+                )
+
+            try:
+                assert await log(pump, "breakdown", "planned") == "broken"
+                for unfinished in (("repair", "planned"), ("repair", "cancelled")):
+                    assert await log(pump, *unfinished) == "broken"
+                assert await log(pump, "inspection", "done") == "broken"
+                assert await log(pump, "repair", "done") == "operational"
+                assert await log(retired, "repair", "done") == "retired"
+            finally:
+                for table in ("equipment_maintenance", "equipment"):
+                    await live.admin.execute(
+                        f"DELETE FROM {table} WHERE equipment_id=ANY($1::text[])", [pump, retired]
+                    )
+
+    run(target())
