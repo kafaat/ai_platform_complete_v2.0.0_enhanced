@@ -317,7 +317,9 @@ def test_only_salinity_is_read_as_salinity(runtime):
         *("salinity", "salinityIndex", "soilSalinity", "saline_water", "salts", "salt"),
         *("electricalConductivity", "bulk_electrical_conductivity", "conductivity_ds_m"),
         *("SoilECSensor", "ECSensor", "ECValue", "TDSMeter", "soilec", "ecsoil"),
-        *("conductivité", "ملوحة_التربة"),
+        *("ECsensor", "ECSENSOR", "ECprobe", "ECwater", "ECmS", "bulkec", "TDSmeter", "soil_cond"),
+        *("SALTsensor", "SALTmeter", "SALTlevel", "SALTwater"),
+        *("conductivité", "ملوحة_التربة", "أملاح_التربة", "الموصلية_الكهربائية"),
     ):
         assert runtime._measures_salinity(sensor) is True, sensor
 

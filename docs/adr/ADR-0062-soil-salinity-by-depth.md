@@ -37,7 +37,9 @@ the field had no laboratory EC even when it had one.
 6. **Root-zone ECe is another value**: the measured depths weighted over the crop's roots, or unknown.
 7. **Nothing opens a valve from salinity alone.** Advice under a standing critical ECe changes no
    amount and waits for an expert; a person who asks for irrigation is told and decides. A sensor rule
-   on salinity may close a valve and never open one.
+   on salinity may close a valve and never open one. The actuator knows such a sensor by its name,
+   which the installer writes freely: one that names neither salt, EC, TDS nor conductivity, in
+   Arabic or English, is not held back.
 8. **An automatic opening reads the laboratory again.** A sample may be accepted after the advice was
    authorized: a standing critical ECe refuses the reservation (`SOIL_SALINITY_REVIEW_REQUIRED`) and
    the opening itself (`soil_salinity_review_required`). A close asks nothing. A result accepted
@@ -45,7 +47,10 @@ the field had no laboratory EC even when it had one.
    one it does not know is no answer to it, so it pauses the tenant's openings and writes no receipt.
 9. **A reading its laboratory is unsure of is told and not used**: below a confidence of 0.8, or with
    none, it is `unverified`, in the profile that field intelligence reads. A critical one of any
-   depth still asks for a person (`doubted`), and it answers for no other reading.
+   depth still asks for a person (`doubted`), and it answers for no other reading. A corrected result
+   of the same sample does not withdraw it; a later sample does. The check before an automatic
+   opening reads the platform's own laboratory tables, which hold no confidence: an unsure critical
+   reading pushed straight to soil-service asks for a person and does not stop that opening.
 
 ## Alternatives
 

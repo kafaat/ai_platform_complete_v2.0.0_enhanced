@@ -2564,15 +2564,20 @@ class _Reading(NamedTuple):
     closing: frozenset[str] = frozenset()
 
 
-_SALINITY_WORD = re.compile(r"(ec|ec[eaw]|ecsoil|soilec|tds|.*conductivit.*|sal(t|in).*)")
+_SALINITY_WORD = re.compile(
+    r"(soil|bulk)?ec[eaw]?(soil|water|sensor|probe|meter|value|ms)?|tds(meter|sensor)?"
+    r"|cond|.*conductivit.*|sal(t|in).*"
+)
+_SALINITY_AR = ("ملوح", "أملاح", "املاح", "موصلي")
 
 
 def _measures_salinity(sensor_type: str) -> bool:
     # The name is the installer's own: soil_ec, soilEC, SoilECSensor, EC5, ملوحة_التربة.
     name = str(sensor_type)
-    words = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z]{2})(?=[A-Z][a-z])", " ", name).lower()
-    return "ملوح" in name or any(
-        _SALINITY_WORD.fullmatch(word) for word in re.split(r"[^a-z]+", words)
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z]{2})(?=[A-Z][a-z])", " ", name)
+    # Whole as well as split: SALTsensor splits into "SAL Tsensor".
+    return any(word in name for word in _SALINITY_AR) or any(
+        _SALINITY_WORD.fullmatch(word) for word in re.split(r"[^a-z]+", f"{words} {name}".lower())
     )
 
 

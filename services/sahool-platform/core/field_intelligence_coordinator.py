@@ -303,7 +303,9 @@ def run_field_intelligence(
     soil = collected.raw.get("soil") or {}
     if soil.get("critical_ece"):
         state.operational_truths["critical_ece"] = soil["critical_ece"]
-    if asked := surface_evidence_ar(soil.get("evidence_status"), soil.get("ece_layers")):
+    if asked := surface_evidence_ar(
+        soil.get("evidence_status"), soil.get("ece_layers") or soil.get("critical_ece")
+    ):
         state.operational_truths["salinity_evidence"] = {
             "status": soil["evidence_status"],
             "message_ar": asked,

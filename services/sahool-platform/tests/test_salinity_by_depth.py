@@ -606,6 +606,9 @@ def test_a_critical_reading_its_laboratory_is_unsure_of_asks_for_a_person(
     if critical:
         assert result.policy_decision["requires_human_review"] is True
         assert ("ثقةُ المختبر" in alert["message_ar"]) is (critical[2] is True)
+        # What is missing of the surface is asked for beside it, whoever measured the subsoil.
+        evidence = result.canonical_state.operational_truths.get("salinity_evidence")
+        assert surface or evidence, evidence
 
 
 def test_a_pending_analysis_does_not_hide_the_doubted_one_of_its_sample():
