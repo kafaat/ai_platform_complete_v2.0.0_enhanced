@@ -1,5 +1,12 @@
 import { fetchSeasons } from '../../services/api';
+import { getAuthScope } from '../../lib/authStorage';
 import { selectLifecycleMpcSeason } from '../../lib/energyLifecycleEvidence';
+
+/** Another person holds the session now. One that merely ended leaves the drawing to its owner. */
+export function someoneElseSignedIn(owner: string): boolean {
+  const now = getAuthScope();
+  return now !== null && now !== owner;
+}
 
 /** The season a drawing is stored under, asked again at the moment it is saved.
  *

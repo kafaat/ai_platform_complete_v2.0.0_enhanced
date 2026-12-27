@@ -27,7 +27,7 @@ describe('v40 Management/Prescription Zone UI contract', () => {
     expect(mapHub).toContain('handleCreateZoneFromField');
     expect(mapHub).toContain('setPivotDesigner(false)');
     expect(mapHub).toContain('setPinMode(false)');
-    expect(mapHub).toContain('createDrawingFeature(feature)');
+    expect(mapHub).toContain('createDrawingFeature(feature, drawingOwnerScope)');
   });
 
   it('renders persisted zones on the same drawing overlay channel with kind-specific styling', () => {
