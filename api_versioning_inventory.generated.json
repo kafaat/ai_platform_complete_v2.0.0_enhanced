@@ -9515,7 +9515,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 32,
+    "line": 33,
     "method": "POST",
     "path": "/v1/soil/observations",
     "handler": "create_observation",
@@ -9524,7 +9524,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 75,
+    "line": 89,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/observations",
     "handler": "observations",
@@ -9533,7 +9533,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 92,
+    "line": 106,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/profile/rebuild",
     "handler": "rebuild_profile",
@@ -9542,7 +9542,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 110,
+    "line": 124,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/profile",
     "handler": "current_profile",
@@ -9551,7 +9551,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 125,
+    "line": 139,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/profile/history",
     "handler": "profile_history",
@@ -9560,7 +9560,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 168,
+    "line": 182,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/evidence",
     "handler": "ingest_typed_evidence",
@@ -9569,7 +9569,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 240,
+    "line": 256,
     "method": "GET",
     "path": "/v1/soil/cutover/readiness",
     "handler": "soil_cutover_readiness",

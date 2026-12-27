@@ -359,16 +359,18 @@ def test_a_measured_seed_depth_is_kept_once_and_never_becomes_a_soil_property(so
     at = datetime.now(UTC) - timedelta(hours=2)
 
     async def case(pool, tenant, field_id):
-        async def send(value=32, *, sample="row 4", season="s-1", actor="u-1", **more):
+        async def send(
+            value=32, *, sample="row 4", season="s-1", actor="u-1", dug_cm=10, field=None, **more
+        ):
             return await canonical.create_observation(
                 SoilObservation(
                     tenant_id=tenant,
-                    field_id=field_id,
+                    field_id=field or field_id,
                     property="sowing_depth",
                     value=value,
                     unit="mm",
                     depth_from_cm=0,
-                    depth_to_cm=10,
+                    depth_to_cm=dug_cm,
                     observed_at=at,
                     source_type="field",
                     source_id=sample,
@@ -425,10 +427,25 @@ def test_a_measured_seed_depth_is_kept_once_and_never_becomes_a_soil_property(so
                 409,
                 "placement_correction_of_another_season",
             )
-            assert (await send(41, sample="row 5", **correction))["status"] == "created"
+            # The new sample was dug to its own depth, and sent twice it is still one correction.
+            fixed = {"sample": "row 5", "dug_cm": 8, **correction}
+            assert (await send(41, **fixed))["status"] == "created"
+            assert (await send(41, **fixed))["status"] == "duplicate"
+            assert await refusal(value=42, sample="row 6", **correction) == (
+                409,
+                "soil_observation_supersession_target_invalid_or_already_replaced",
+            )
             assert [(float(v), who) for v, who in await rows()] == [(32, "u-1"), (41, "u-1")]
+            # A sample that is already recorded does not become a correction by being sent again.
+            other = await send(50, sample="x" * 160)
+            late = {**correction, "supersedes_observation_id": other["observation_id"]}
+            assert await refusal(value=41, sample="row 5", dug_cm=8, **late) == taken
             listed = await soil_store.list_observations(pool, tenant_id=tenant, field_id=field_id)
-            assert {r["value_json"]: r["is_superseded"] for r in listed} == {32: True, 41: False}
+            assert {r["value_json"]: r["is_superseded"] for r in listed} == {
+                32: True,
+                41: False,
+                50: False,
+            }
 
             batch = canonical.EvidenceBatchIn(
                 source_type="field", source_id="x", properties={"sowing_depth": 30}
@@ -449,5 +466,14 @@ def test_a_measured_seed_depth_is_kept_once_and_never_becomes_a_soil_property(so
             pool, tenant_id=tenant, field_id=field_id
         )
         assert {p for layer in snapshot.layers for p in layer.properties} == {"field_capacity"}
+        ready = await soil_store.get_cutover_readiness(pool, tenant_id=tenant)
+        # A second field with nothing but a seed depth has no soil evidence to wait for.
+        token = main._REQ_TENANT.set(tenant)
+        try:
+            await send(30, field=f"{field_id}-b")
+        finally:
+            main._REQ_TENANT.reset(token)
+        assert ready["fields_total"] == ready["profiles_ready"] == 1
+        assert await soil_store.get_cutover_readiness(pool, tenant_id=tenant) == ready
 
     _run(case)

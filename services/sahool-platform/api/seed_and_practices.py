@@ -558,7 +558,8 @@ def evaluate_observation(row, *, now, tenant_id, field_id, season_id):
     if source_type != "sensor" and not _nonblank(row.get("procedure_id")):
         reasons.append("procedure_missing")
     a, b = _number(row.get("depth_from_cm")), _number(row.get("depth_to_cm"))
-    a, b = (a * 10 if a is not None else None), (b * 10 if b is not None else None)
+    # Rounded: 0.57 cm * 10 is a hair below the 5.7 mm that was measured.
+    a, b = (None if cm is None else round(cm * 10, 3) for cm in (a, b))
     if a is None or b is None or not 0 <= a < b <= MAX_SEEDBED_DEPTH_MM:
         reasons.append("depth_band_not_seedbed")
     if prop == "ec" and (

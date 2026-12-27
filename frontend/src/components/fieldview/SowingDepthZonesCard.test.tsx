@@ -2,9 +2,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import SowingDepthZonesCard from './SowingDepthZonesCard';
 
-const mocks = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), scope: vi.fn(() => 'owner') }));
+const mocks = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), soil: vi.fn(), scope: vi.fn(() => 'owner') }));
 vi.mock('../../services/api', () => ({ kongApi: { post: mocks.post, get: mocks.get } }));
-vi.mock('../../services/api/client', () => ({ soilApi: { post: vi.fn() } }));
+vi.mock('../../services/api/client', () => ({ soilApi: { post: mocks.soil } }));
 vi.mock('../../lib/authStorage', () => ({ getAuthScope: mocks.scope, getTenantId: () => 'tenant-a' }));
 vi.mock('../../lib/leafletSetup', () => ({}));
 vi.mock('leaflet', () => ({ default: { geoJSON: () => ({ getBounds: () => ({ isValid: () => true }) }) } }));
@@ -113,6 +113,26 @@ describe('SowingDepthZonesCard read-only boundary', () => {
     await screen.findByRole('alert');
     expect(screen.queryByText(/عمق بذر مقيس/)).toBeNull();
     expect(screen.queryByText(/النطاق المرجعي/)).toBeNull();
+  });
+
+  it('offers a recorded depth for correction and reads the field again once the new one is kept', async () => {
+    mocks.get.mockResolvedValue(answer({}));
+    mocks.soil.mockResolvedValue({ data: { status: 'created', observation_id: 'new', operational_eligible: false } });
+    openCard(); read();
+    await screen.findByText(/عمق بذر مقيس/);
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    type(/^عمق البذرة/, '30'); type(/^العمق الذي حُفر/, '80'); type(/^رقم العينة/, 'again'); type(/^وقت القياس/, '2026-12-20T08:30');
+    type(/^يصحّح قياسًا سابقًا/, 'obs-depth'); type(/^سبب التصحيح/, 'misread');
+    mocks.get.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'تسجيل القياس' }));
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
+    expect(mocks.soil.mock.calls[0][1]).toMatchObject({ supersedes_observation_id: 'obs-depth' });
+    await screen.findByText(/عمق بذر مقيس/);
+  });
+
+  it('takes no measured depth without a running season', () => {
+    render(<SowingDepthZonesCard fieldId="field-a" seasonId={null} scope="owner" />);
+    expect(screen.queryByText('تسجيل عمق بذرة قِيس في الحقل')).toBeNull();
   });
 
   it('reads the authenticated field-season hold and recorded depth without calling it a recommendation', async () => {

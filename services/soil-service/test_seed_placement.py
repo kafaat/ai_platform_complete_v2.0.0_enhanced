@@ -88,7 +88,11 @@ def test_a_time_is_kept_as_the_same_instant_and_receipt_is_the_services_own():
     ("changes", "reason"),
     [
         ({"source_id": "  "}, "placement_sample_id_required"),
-        ({"source_id": "x" * 201}, "placement_sample_id_required"),
+        ({"source_id": "x" * 161}, "placement_sample_id_required"),
+        ({"zone_id": "z" * 129}, "placement_zone_id_required"),
+        ({"calibration_id": "c" * 161}, "placement_calibration_id_required"),
+        ({"source_id": "row\x004"}, "placement_text_invalid"),
+        ({"supersession_reason": "mis\x00read"}, "placement_text_invalid"),
         ({"provenance": {**CLAIMS, "season_id": 7}}, "placement_season_id_required"),
         ({"provenance": {**CLAIMS, "plot_id": " "}}, "placement_plot_id_required"),
         ({"provenance": {"season_id": "s-1"}}, "placement_method_not_declared"),
@@ -108,6 +112,9 @@ def test_a_time_is_kept_as_the_same_instant_and_receipt_is_the_services_own():
         ({"depth_to_cm": 10.005}, "placement_sample_band_too_precise"),
         ({"observed_at": NOW + timedelta(minutes=3), "received_at": NOW + timedelta(minutes=3)},
          "placement_time_in_the_future"),
+        ({"observed_at": NOW - timedelta(days=401)}, "placement_time_too_old"),
+        ({"observed_at": datetime.fromisoformat("0001-01-01T00:00:00+03:00")},
+         "placement_time_too_old"),
     ],
 )  # fmt: skip
 def test_what_cannot_be_read_as_a_measured_depth_is_refused_by_name(changes, reason):
@@ -119,5 +126,10 @@ def test_the_edges_are_measurements_too():
     assert stored(value=0).value == 0
     assert stored(value=100).value == 100
     assert stored(value=300, depth_to_cm=30).value == 300
+    # A seed at the very bottom of the hole, whatever tenth of a millimetre that is.
+    for tenths in range(1, 3001):
+        depth = tenths / 10
+        assert stored(value=depth, depth_to_cm=tenths / 100).value == depth
+    assert stored(source_id="x" * 160, zone_id="z" * 128).zone_id == "z" * 128
     ahead = NOW + timedelta(seconds=100)
     assert stored(observed_at=ahead, received_at=ahead).observed_at == ahead

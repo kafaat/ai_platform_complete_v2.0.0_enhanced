@@ -9,7 +9,7 @@ const REFUSALS: Record<string, string> = {
   placement_sample_already_recorded: 'رقم العينة مسجّل بقياس آخر. استعمل رقمًا جديدًا، أو اختر القياس الذي تصحّحه.',
   placement_correction_of_another_season: 'القياس المراد تصحيحه ليس من هذا الموسم.',
   soil_observation_supersession_target_invalid_or_already_replaced: 'صُحّح هذا القياس من قبل. أعد قراءة الأدلة الحقلية.',
-  placement_time_in_the_future: 'وقت القياس في المستقبل.',
+  placement_time_too_old: 'وقت القياس أقدم من أي موسم مزروع. راجع التاريخ.',
 };
 function refusal(error: unknown): string {
   const response = (error as { response?: { status?: number; data?: { detail?: unknown } } })?.response;
@@ -37,11 +37,13 @@ export default function SeedPlacementForm({ fieldId, seasonId, scope, recorded, 
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const depthMm = depth.trim() ? Number(depth) : NaN;
-  const dugMm = dug.trim() ? Number(dug) : NaN;
+  // To a tenth of a millimetre, which is what the service keeps of the band.
+  const dugMm = dug.trim() ? Math.round(Number(dug) * 10) / 10 : NaN;
   const time = when ? new Date(when) : null;
+  const ahead = time !== null && time.getTime() > Date.now() + 120_000;
   const corrected = recorded.some((r) => r.observation_id === replaces) ? replaces : '';
   const ready = depthMm >= 0 && dugMm > 0 && depthMm <= dugMm && dugMm <= 300 && sample.trim() !== ''
-    && time !== null && Number.isFinite(time.getTime()) && (!corrected || reason.trim() !== '');
+    && time !== null && Number.isFinite(time.getTime()) && !ahead && (!corrected || reason.trim() !== '');
 
   async function send() {
     if (!ready || busy || !time || getAuthScope() !== scope) return;
@@ -49,7 +51,6 @@ export default function SeedPlacementForm({ fieldId, seasonId, scope, recorded, 
     try {
       const { data } = await soilApi.post('/v1/soil/observations', {
         tenant_id: getTenantId(), field_id: fieldId, property: 'sowing_depth', value: depthMm, unit: 'mm',
-        // To the hundredth of a centimetre, which is what the service keeps.
         depth_from_cm: 0, depth_to_cm: Math.round(dugMm * 10) / 100,
         observed_at: time.toISOString(), source_type: 'field', source_id: sample.trim(),
         procedure_id: 'manual-seed-placement.v1', idempotency_key: `seed-placement:${seasonId}:${sample.trim()}`,
@@ -78,16 +79,17 @@ export default function SeedPlacementForm({ fieldId, seasonId, scope, recorded, 
       <div className="flex flex-wrap gap-2">
         <label>عمق البذرة (مم) <input type="number" min="0" max="300" step="any" value={depth} onChange={(e) => setDepth(e.target.value)} className={`w-20 ${input}`} /></label>
         <label>العمق الذي حُفر وفُحص (مم) <input type="number" min="0" max="300" step="any" value={dug} onChange={(e) => setDug(e.target.value)} className={`w-20 ${input}`} /></label>
-        <label>رقم العينة أو موضعها <input type="text" maxLength={200} value={sample} onChange={(e) => setSample(e.target.value)} className={`w-36 ${input}`} /></label>
+        <label>رقم العينة أو موضعها <input type="text" maxLength={160} value={sample} onChange={(e) => setSample(e.target.value)} className={`w-36 ${input}`} /></label>
         <label>وقت القياس <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} /></label>
       </div>
+      {ahead && <p role="status">وقت القياس في المستقبل.</p>}
       {depthMm > dugMm && <p role="status">عمق البذرة أكبر من العمق الذي حُفر.</p>}
       {dugMm > 100 && <p role="status">يُحفظ القياس، ولا يُعرض دليلًا لمهد البذرة لأن الحفر أعمق من 100 مم.</p>}
       {recorded.length > 0 && <label className="block">يصحّح قياسًا سابقًا <select value={corrected} onChange={(e) => setReplaces(e.target.value)} className={input}>
         <option value="">لا</option>
         {recorded.map((r) => <option key={r.observation_id} value={r.observation_id}>{r.source_id}: {r.value} مم</option>)}
       </select></label>}
-      {corrected && <label className="block">سبب التصحيح (وأعطِ العينة رقمًا جديدًا) <input type="text" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} className={`w-full ${input}`} /></label>}
+      {corrected && <label className="block">سبب التصحيح (وأعطِ العينة رقمًا جديدًا) <input type="text" maxLength={160} value={reason} onChange={(e) => setReason(e.target.value)} className={`w-full ${input}`} /></label>}
       <button type="button" className="rounded border p-1 disabled:opacity-50" disabled={!ready || busy} onClick={() => void send()}>
         {busy ? 'جارٍ التسجيل…' : 'تسجيل القياس'}
       </button>

@@ -664,14 +664,14 @@ def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_fiel
 
         monkeypatch.setattr(service_proxy.httpx, "AsyncClient", Upstream)
 
-        async def send(user=None, **changes):
+        async def send(user=None, raw=None, **changes):
             body = {
                 "property": "sowing_depth",
                 "field_id": live.field_id,
                 "provenance": {"season_id": live.season_id},
                 **changes,
             }
-            raw = json.dumps(body).encode()
+            raw = raw or json.dumps(body).encode()
 
             async def receive():
                 return {"type": "http.request", "body": raw, "more_body": False}
@@ -701,6 +701,25 @@ def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_fiel
             assert await send(provenance=claims) == 422
         assert await send(field_id=None) == 422
         assert await send(provenance={"season_id": "another"}) == 409
+        # Neither does the running season of another field of the same tenant.
+        beside = f"{live.field_id}-b"
+        await live.owner.execute(
+            "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, 'Beside', $2::uuid)",
+            beside,
+            live.tenant,
+        )
+        await live.owner.execute(
+            "INSERT INTO seasons (season_id, tenant_id, field_id, crops, sowing_date, status)"
+            " VALUES ($1, $2::uuid, $1, '[\"wheat\"]'::jsonb, $3, 'active')",
+            beside,
+            live.tenant,
+            START,
+        )
+        try:
+            assert await send(provenance={"season_id": beside}) == 409
+        finally:
+            await live.owner.execute("DELETE FROM seasons WHERE season_id = $1", beside)
+            await live.owner.execute("DELETE FROM fields WHERE field_id = $1", beside)
         assert await send(user=_user(str(uuid.uuid4()))) in (403, 404)
         assert await send(field_id="no-such-field") in (403, 404)
         # With farm scope on, a person who was given no farm cannot write on this field.
@@ -717,6 +736,11 @@ def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_fiel
         with monkeypatch.context() as switched:
             switched.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "true")
             assert await send(user=farmless()) in (403, 404)
+        assert await send(raw=b"[" * 100_000) == await send(raw=b"{") == 422
+        # A database that does not answer proves nothing, so nothing is written.
+        await live.owner.execute(f'REVOKE SELECT ON seasons FROM "{live.role}"')
+        assert await send() == 503
+        await live.owner.execute(f'GRANT SELECT ON seasons TO "{live.role}"')
         assert forwarded == []
 
         status, actor = await send(user=farmless())
@@ -727,4 +751,4 @@ def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_fiel
         # Another property keeps the route it had.
         assert (await send(property="soil_moisture", provenance={}))[0] == 201
 
-    _run(monkeypatch, platform_writes_required=True, case=case)
+    _run(monkeypatch, platform_writes_required=True, case=case, own_role=True)

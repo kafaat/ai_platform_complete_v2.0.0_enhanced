@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SeedPlacementForm, { type RecordedDepth } from './SeedPlacementForm';
 
@@ -39,7 +39,7 @@ describe('SeedPlacementForm', () => {
   it.each([
     ['no depth', { depth: '' }], ['a negative depth', { depth: '-1' }], ['no layer', { dug: '' }],
     ['a seed below the layer that was dug', { depth: '81' }], ['too deep a layer', { dug: '301' }],
-    ['no sample', { sample: '  ' }], ['no time', { when: '' }],
+    ['no sample', { sample: '  ' }], ['no time', { when: '' }], ['a time that has not come', { when: '2999-01-01T08:00' }],
   ])('does not send %s', (_name, changes) => {
     open(); fill(changes);
     fireEvent.click(button());
@@ -51,6 +51,8 @@ describe('SeedPlacementForm', () => {
     [{}, /لن يتكرر القياس/],
     [{ response: { status: 403, data: { detail: 'x' } } }, /لا تملك صلاحية/],
     [{ response: { status: 409, data: { detail: 'placement_sample_already_recorded' } } }, /رقم العينة مسجّل/],
+    [{ response: { status: 409, data: { detail: 'soil_observation_supersession_target_invalid_or_already_replaced' } } }, /صُحّح هذا القياس من قبل/],
+    [{ response: { status: 422, data: { detail: 'placement_time_too_old' } } }, /راجع التاريخ/],
     [{ response: { status: 409, data: { detail: 'الموسم المذكور' } } }, /لم يعد هذا الموسم نشطًا/],
     [{ response: { status: 422, data: { detail: [{ msg: 'x' }] } } }, /لم يُسجَّل القياس/],
   ])('says why it was not recorded and keeps what was typed', async (error, words) => {
@@ -62,8 +64,13 @@ describe('SeedPlacementForm', () => {
     expect(onRecorded).not.toHaveBeenCalled();
   });
 
-  it('takes no success from an answer that does not name the row', async () => {
-    mocks.post.mockResolvedValue({ data: { status: 'accepted' } });
+  it.each([
+    ['does not name the row', { status: 'created', operational_eligible: false }],
+    ['has another status', { status: 'accepted', observation_id: 'o', operational_eligible: false }],
+    ['does not say it moves no machine', { status: 'created', observation_id: 'o' }],
+    ['says it may move a machine', { status: 'created', observation_id: 'o', operational_eligible: true }],
+  ])('takes no success from an answer that %s', async (_, data) => {
+    mocks.post.mockResolvedValue({ data });
     open(); fill();
     fireEvent.click(button());
     expect(await screen.findByRole('alert')).toBeTruthy();
@@ -79,6 +86,35 @@ describe('SeedPlacementForm', () => {
     fireEvent.click(button());
     await waitFor(() => expect(mocks.post).toHaveBeenCalled());
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ supersedes_observation_id: 'o1', supersession_reason: 'misread' });
+  });
+
+  it('sends a seed at the bottom of the hole with the band that holds it', async () => {
+    mocks.post.mockResolvedValue({ data: { status: 'created', observation_id: 'o', operational_eligible: false } });
+    open(); fill({ depth: '5.7', dug: '5.7' });
+    fireEvent.click(button());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({ value: 5.7, depth_to_cm: 0.57 });
+  });
+
+  it('says that a sample sent twice was recorded before, not anew', async () => {
+    mocks.post.mockResolvedValue({ data: { status: 'duplicate', observation_id: 'o', operational_eligible: false } });
+    open(); fill();
+    fireEvent.click(button());
+    expect((await screen.findByRole('status')).textContent).toMatch(/مسجّل من قبل/);
+  });
+
+  it('lets nothing be changed or sent again while the answer is awaited, and shows none of it to another session', async () => {
+    let answer!: (value: unknown) => void;
+    mocks.post.mockReturnValue(new Promise(done => { answer = done; }));
+    open(); fill();
+    fireEvent.click(button());
+    expect(screen.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true);
+    fireEvent.click(button());
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    mocks.scope.mockReturnValue('someone else');
+    await act(async () => { answer({ data: { status: 'created', observation_id: 'o', operational_eligible: false } }); });
+    expect(screen.queryByText(/سُجّل القياس/)).toBeNull();
+    expect(onRecorded).not.toHaveBeenCalled();
   });
 
   it('sends nothing under another session', () => {

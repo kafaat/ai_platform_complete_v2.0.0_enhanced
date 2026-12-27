@@ -23,11 +23,16 @@ CUSTODY = "authenticated_operator_report_unverified"
 #: The deepest value the platform's reader takes as a depth.
 MAX_DEPTH_MM = 300
 _MAX_TEXT = 200
+#: What ``soil_observations`` keeps of these.
+_COLUMNS = {"zone_id": 128, "calibration_id": 160}
+_MAX_SAMPLE = 160
+#: No sown season is this long: an older time is a typing mistake.
+MAX_AGE = timedelta(days=400)
 _OPTIONAL_CLAIMS = ("plot_id", "evidence_ref")
 
 
-def _text(value, name: str) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value.strip()) > _MAX_TEXT:
+def _text(value, name: str, limit: int = _MAX_TEXT) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
         raise ValueError(f"placement_{name}_required")
     return value.strip()
 
@@ -38,7 +43,12 @@ def placement_record(
     """The row to store, with who, when and which season bound by the service."""
     claims = observation.provenance
     season_id = _text(claims.get("season_id"), "season_id")
-    sample_id = _text(observation.source_id, "sample_id")
+    sample_id = _text(observation.source_id, "sample_id", _MAX_SAMPLE)
+    for name, limit in _COLUMNS.items():
+        if getattr(observation, name) is not None:
+            _text(getattr(observation, name), name, limit)
+    if "\\u0000" in json.dumps(observation.model_dump(mode="json")):
+        raise ValueError("placement_text_invalid")  # PostgreSQL keeps no NUL
     if (
         observation.source_type != SoilObservationSource.FIELD
         or observation.procedure_id != PROCEDURE
@@ -55,7 +65,8 @@ def placement_record(
         raise ValueError("placement_sample_band_required")
     if not all(math.isfinite(n) for n in (depth_mm, top, bottom)):
         raise ValueError("placement_value_or_unit_invalid")
-    if not 0 <= top * 10 <= depth_mm <= bottom * 10 <= MAX_DEPTH_MM:
+    top_mm, bottom_mm = round(top * 10, 3), round(bottom * 10, 3)  # 0.57 * 10 is below 5.7
+    if not 0 <= top_mm <= depth_mm <= bottom_mm <= MAX_DEPTH_MM:
         raise ValueError("placement_outside_sample_band")
     # The table keeps two decimals of a centimetre; a rounded band could leave the value outside it.
     if round(top, 2) != top or round(bottom, 2) != bottom:
@@ -65,6 +76,8 @@ def placement_record(
         raise ValueError("placement_time_without_zone")
     if observed - now > timedelta(seconds=OBSERVATION_CLOCK_SKEW_TOLERANCE_S):
         raise ValueError("placement_time_in_the_future")
+    if now - observed > MAX_AGE:
+        raise ValueError("placement_time_too_old")
     provenance = {
         "season_id": season_id,
         "surface_reference": SURFACE_REFERENCE,
@@ -110,6 +123,19 @@ async def record(pool, observation: SoilObservation, actor_id: str) -> dict[str,
         ):
             raise soil_store.SoilIngestConflict("placement_correction_of_another_season")
         inserted = await soil_store.persist_observation_in_transaction(conn, row)
+        # A sample already recorded corrects nothing by being sent again: said, not swallowed.
+        if (
+            not inserted
+            and row.supersedes_observation_id
+            and not await conn.fetchval(
+                "SELECT 1 FROM soil_observation_supersessions WHERE tenant_id=$1::uuid"
+                " AND superseded_observation_id=$2 AND replacement_observation_id=$3",
+                row.tenant_id,
+                row.supersedes_observation_id,
+                row.observation_id,
+            )
+        ):
+            raise soil_store.SoilIngestConflict("placement_sample_already_recorded")
     if not inserted:
         stored = await soil_store.load_observation_by_key(pool, row.tenant_id, row.idempotency_key)
         claims = stored["provenance"] if stored else None

@@ -138,7 +138,8 @@ async def _assert_seed_placement_scope(request: Request, user: UserSchema) -> No
     try:
         body = json.loads(await request.body())
     except (ValueError, RecursionError):
-        return  # soil-service refuses what it cannot read
+        # Not forwarded: another reader might find a seed depth in what this one cannot read.
+        raise HTTPException(422, "request_body_unreadable") from None
     if not isinstance(body, dict) or body.get("property") != "sowing_depth":
         return
     field_id, claims = body.get("field_id"), body.get("provenance")

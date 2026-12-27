@@ -106,6 +106,9 @@ def test_what_the_soil_service_stores_is_what_this_reader_takes_as_a_record(monk
     assert (told["value"], told["status"], told["reasons"]) == (31.0, "recorded_context", [])
     assert told["custody_status"] == "authenticated_operator_report_unverified"
     assert told["physical_verification"] is False
+    # A seed at the very bottom of the hole: 0.57 cm * 10 is a hair below 5.7 mm.
+    bottom = evaluate(row | {"value_json": "5.7", "depth_to_cm": 0.57})
+    assert (bottom["status"], bottom["reasons"]) == ("recorded_context", [])
     # Whatever an older record says of itself, nobody is named and nothing is verified.
     for claim in (None, "verified", ["authenticated_operator_report_unverified"]):
         old = evaluate(row | {"custody_status": claim, "physical_verification": True})
