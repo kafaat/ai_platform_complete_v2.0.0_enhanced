@@ -655,4 +655,6 @@ def test_an_index_without_a_direction_has_no_severe_patches():
         assert detect_zones_of_interest(patch, index, box) == []
         assert detect_zones_of_interest(turned, index, box) == []
     assert detect_zones_of_interest(patch, SpatialIndex.NDVI, box)
-    assert detect_zones_of_interest(turned, SpatialIndex.CWSI, box)
+    for high_is_bad in (SpatialIndex.CWSI, SpatialIndex.SI):
+        assert detect_zones_of_interest(turned, high_is_bad, box)
+        assert not detect_zones_of_interest(patch, high_is_bad, box)

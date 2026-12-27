@@ -2215,13 +2215,16 @@ async def test_refused_plugin_events_do_not_hold_the_later_ones(tmp_path, monkey
         async def poll(name: str, url: str) -> None:
             monkeypatch.setenv("NATS_URL", url)
             started = time.monotonic()
-            await workers.run_plugin_once(stack.pool, batch_size=batch)
+            try:
+                answer = await workers.run_plugin_once(stack.pool, batch_size=batch)
+            except workers.EventsHeldError as exc:  # the loop writes it in the heartbeat
+                answer = str(exc)
             rows = await stack.admin.fetch(
                 "SELECT status FROM marketplace_plugin_runtime_events"
                 " WHERE tenant_id = $1::uuid ORDER BY created_at",
                 tenant,
             )
-            seen[name] = [row["status"] for row in rows], time.monotonic() - started
+            seen[name] = [row["status"] for row in rows], time.monotonic() - started, answer
 
         login = "nats://sahool-plugin-runtime-worker:" + broker.env["NATS_PLUGIN_WORKER_PASSWORD"]
         try:
@@ -2247,6 +2250,8 @@ async def test_refused_plugin_events_do_not_hold_the_later_ones(tmp_path, monkey
 
     assert seen["silent"][0] == ["pending"] * (batch + 2)
     assert seen["silent"][1] < 9, "one wait per poll (5 s), not one per event"
+    assert seen["silent"][2].startswith(f"{batch + 2} plugin events held: ")
+    assert (seen["first"][2], seen["second"][2]) == (batch, batch)
     assert seen["first"][0] == ["failed"] * batch + ["pending"] * 2
     assert seen["second"][0] == ["failed"] * batch + ["published"] * 2
     assert seen["healed"][0] == seen["second"][0]

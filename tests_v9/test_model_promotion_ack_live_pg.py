@@ -381,7 +381,8 @@ def test_a_promotion_whose_publish_fails_stays_queued_and_is_sent_on_recovery(
             monkeypatch.setattr(live.workers, "_publish_nats", flaky)
             await live.persist(_promotion("p-6"), model_id="m-b")
 
-            assert await live.cycle("p-6") is True
+            with pytest.raises(live.workers.EventsHeldError):  # said to the loop
+                await live.cycle("p-6")
             row = await live.promotion("p-6")
             assert (row["status"], row["status_reason"]) == (
                 "pending",
@@ -408,6 +409,37 @@ def test_a_promotion_whose_publish_fails_stays_queued_and_is_sent_on_recovery(
     _run(body())
 
 
+def test_an_outage_is_said_once_and_waited_for_once(monkeypatch, migrated_db):
+    """The worker counted the held promotions as done: its heartbeat read healthy all through."""
+
+    async def body():
+        async with Live(monkeypatch, migrated_db) as one, Live(monkeypatch, migrated_db) as two:
+            monkeypatch.setenv("MODEL_SERVING_ENABLED", "true")
+            monkeypatch.setenv("MODEL_SERVING_BACKEND_URL", "http://serving.invalid")
+            tried: list[str] = []
+
+            async def down(subject, payload, *, msg_id=None, one_try=False):
+                tried.append(payload["promotion_id"])
+                raise ConnectionError("nats is restarting")
+
+            monkeypatch.setattr(one.workers, "_publish_nats", down)
+            for live in (one, two):
+                await live.persist(_promotion("p-held"), model_id="m-b")
+            with pytest.raises(one.workers.EventsHeldError, match="nats is restarting"):
+                await one.workers.run_model_registry_once(one.owner)
+            assert tried == ["p-held"]
+            for live in (one, two):
+                row = await live.promotion("p-held")
+                assert (row["status"], row["claim_token"]) == ("pending", None)
+                async with live.owner.acquire() as conn:  # not left for the next test's worker
+                    await conn.execute(
+                        "DELETE FROM model_promotion_history_runtime WHERE tenant_id = $1",
+                        live.tenant,
+                    )
+
+    _run(body())
+
+
 def test_a_retried_older_promotion_never_overwrites_a_newer_alias(monkeypatch, migrated_db):
     """Devin on #1587: A's publish fails, B's succeeds, and the retry of A wrote A over B.
 
@@ -424,7 +456,7 @@ def test_a_retried_older_promotion_never_overwrites_a_newer_alias(monkeypatch, m
             async def a_fails_once(subject, payload, *, msg_id=None, one_try=False):
                 if payload["promotion_id"] == "p-a" and "p-a" not in failed:
                     failed.add("p-a")
-                    raise ConnectionError("nats is restarting")
+                    raise RuntimeError("nats_refused_event")  # an outage would hold p-b too
                 sent.append(payload["promotion_id"])
 
             failed: set[str] = set()

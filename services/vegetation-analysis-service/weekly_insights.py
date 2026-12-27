@@ -5,11 +5,43 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from anomaly_engine import detect_signals
-from baseline_engine import GrowthStageConflict, build_baselines
+from baseline_engine import GrowthStageConflict, build_baselines, comparable_history
 
 from shared.contracts.remote_sensing.admission import admission_reasons
+
+#: The detector's own limit for the last pair. The period's change is told beside it, never alerted:
+#: what a slow fall is worth is an agronomist's to say.
+MATERIAL_CHANGE_PERCENT = Decimal("7")
+
+
+def _period_change(entries: list[dict], *, since: datetime, until: datetime) -> dict | None:
+    """The indicator from the week's first comparable image to its last.
+
+    The signal compares the last two images only: five images of a fall of 26 % showed five
+    changes of 5 %, and the week read as quiet."""
+    current, history = comparable_history(
+        indicator="ndvi", entries=entries, max_gap_days=7, as_of=until
+    )
+
+    def taken(item: dict) -> datetime:
+        return datetime.fromisoformat(str(item["acquired_at"]).replace("Z", "+00:00"))
+
+    history = [item for item in history if taken(item) >= since]
+    if current is None or not history:
+        return None
+    first, last = (Decimal(str(item["summary"]["mean"])) for item in (history[0], current))
+    return {
+        "first_observation_ref": str(history[0]["observation_ref"]),
+        "last_observation_ref": str(current["observation_ref"]),
+        "first_acquired_at": taken(history[0]).isoformat(),
+        "last_acquired_at": taken(current).isoformat(),
+        "deviation": str(last - first),
+        "deviation_percent": str((last - first) / abs(first) * 100) if first else None,
+        "observations": len(history) + 1,
+    }
 
 
 def build_weekly_insights(*, tenant_id: str, week_end: datetime, fields: list[dict]) -> dict:
@@ -54,10 +86,14 @@ def build_weekly_insights(*, tenant_id: str, week_end: datetime, fields: list[di
         except GrowthStageConflict as exc:  # this field's own; the others still get their week
             reasons.append(str(exc))
             comparisons = []
+        period = (
+            _period_change(entries, since=period_start, until=week_end) if comparisons else None
+        )
         signals = detect_signals(
             field_id=field["field_id"],
             indicator="ndvi",
             comparisons=[item.to_dict() for item in comparisons],
+            min_deviation_percent=MATERIAL_CHANGE_PERCENT,
             now=week_end,
         )
         status = (
@@ -81,12 +117,24 @@ def build_weekly_insights(*, tenant_id: str, week_end: datetime, fields: list[di
                 "en": "Insufficient qualified comparison; review image quality, dates and season context.",
             },
         }
+        summary = summaries[status]
+        if (
+            status == "no_material_change"
+            and period
+            and abs(Decimal(period["deviation_percent"] or 0)) >= MATERIAL_CHANGE_PERCENT
+        ):
+            reasons.append("period_change_above_policy_threshold")
+            summary = {
+                "ar": "لم يتجاوز التغيّر بين آخر رصدين العتبة، لكنّ التغيّر عبر الأسبوع تجاوزها؛ لا إنذار عليه، فراجعه.",
+                "en": "The last two observations differ by less than the threshold, but the change over the week exceeds it; it raises no alert, so review it.",
+            }
         rows.append(
             {
                 "field_id": field["field_id"],
                 "season_id": field["season_id"],
                 "status": status,
-                "summary": summaries[status],
+                "summary": summary,
+                "period_change": period,
                 "reason_codes": sorted(
                     set(reasons + ([] if comparisons else ["insufficient_qualified_history"]))
                 ),
@@ -110,6 +158,9 @@ def build_weekly_insights(*, tenant_id: str, week_end: datetime, fields: list[di
         "window_end": week_end.isoformat(),
         "history_start": history_start.isoformat(),
         "fields": rows,
+        # A field mean cannot say that the weak half moved, and no growth stage was given.
+        "limits": ["field_mean_only"]
+        + ([] if any(f.get("current_stage") for f in fields) else ["growth_stage_not_used"]),
         "confidence_is_probability": False,
         "delivery_status": "not_requested",
         "persistence": "response_snapshot_only",

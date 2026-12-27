@@ -586,6 +586,46 @@ def test_bad_report_row_cannot_crash_other_fields(monkeypatch, bad_date):
     assert rows["fld_good"]["status"] == "review_requested"
 
 
+def _week(monkeypatch, values):
+    from datetime import UTC, datetime
+
+    monkeypatch.setitem(sys.modules, "baseline_engine", B)
+    monkeypatch.setitem(sys.modules, "anomaly_engine", A)
+    weekly = load(
+        "cropwise_weekly_period", "services/vegetation-analysis-service/weekly_insights.py"
+    )
+    return weekly.build_weekly_insights(
+        tenant_id=str(UUID(int=1)),
+        week_end=datetime(2026, 7, len(values), tzinfo=UTC),
+        fields=[{"field_id": "fld_a", "season_id": "sea_probe", "entries": entries(values)}],
+    )
+
+
+def test_a_slow_fall_over_the_week_is_told_though_no_pair_alerts(monkeypatch):
+    """0.80 to 0.588 in seven images: every step is about 5 %, the week lost 26 %."""
+    report = _week(monkeypatch, [0.80, 0.76, 0.722, 0.686, 0.652, 0.619, 0.588])
+    (row,) = report["fields"]
+    assert (row["status"], row["signals"]) == ("no_material_change", [])  # the policy is unchanged
+    assert float(row["period_change"]["deviation_percent"]) == pytest.approx(-26.5)
+    assert row["period_change"]["observations"] == 7
+    assert "period_change_above_policy_threshold" in row["reason_codes"]
+    assert "عبر الأسبوع" in row["summary"]["ar"]
+    assert report["limits"] == ["field_mean_only", "growth_stage_not_used"]
+
+
+def test_the_period_starts_in_the_week_and_a_steady_week_says_nothing_more(monkeypatch):
+    fall_before = [0.90, 0.85, 0.81] + [0.80, 0.80, 0.80, 0.80, 0.80, 0.80, 0.80, 0.80]
+    (row,) = _week(monkeypatch, fall_before)["fields"]
+    assert row["period_change"]["first_observation_ref"] == "obs4"
+    assert float(row["period_change"]["deviation"]) == 0
+    assert "period_change_above_policy_threshold" not in row["reason_codes"]
+    assert "عبر الأسبوع" not in row["summary"]["ar"]
+    (alone,) = _week(monkeypatch, [0.8])["fields"]
+    assert (alone["status"], alone["period_change"]) == ("not_assessable", None)
+    (from_zero,) = _week(monkeypatch, [0.0, 0.4])["fields"]
+    assert from_zero["period_change"]["deviation_percent"] is None
+
+
 def test_null_evidence_is_validation_error_not_type_error():
     from pydantic import ValidationError
 

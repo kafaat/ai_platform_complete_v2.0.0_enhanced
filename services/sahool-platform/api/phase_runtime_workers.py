@@ -413,7 +413,7 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 batch_size=batch_size,
             )
 
-        outage = None
+        outage, settled = None, 0
         for row in event_rows:
             try:
                 if outage is not None:
@@ -442,7 +442,14 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                     assignments=assignments,
                     params=(),
                 )
-        return len(rows) + len(event_rows)
+            settled += outage is None
+        if outage is not None:
+            waiting = await conn.fetchval(
+                "SELECT count(*) FROM marketplace_plugin_runtime_events"
+                " WHERE status IN ('pending','failed')"
+            )
+            raise EventsHeldError(f"{waiting} plugin events held: {outage}") from outage
+        return len(rows) + settled
 
 
 async def _model_metadata(conn: Any, tenant_id: Any, model_id: str | None) -> dict[str, Any]:
@@ -461,7 +468,7 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
     rollback_enabled = env_bool("MODEL_SERVING_ROLLBACK_ENABLED", False)
     serving_backend_url = os.getenv("MODEL_SERVING_BACKEND_URL")
     async with pool.acquire() as conn:
-        processed = 0
+        processed, outage = 0, None
         # F-D04 (A-QUEUE-WITH-NO-TERMINAL-STATE-REPUBLISHES-FOREVER-01): the claim takes
         # only status='pending' rows (v288) and the release writes one terminal status —
         # requested | blocked | skipped — so a processed promotion is never claimed again,
@@ -558,6 +565,8 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                 # stream drops a republish inside its duplicate window and never another
                 # tenant's request.
                 try:
+                    if outage is not None:
+                        raise outage  # one wait per poll, not one per promotion
                     await _publish_nats(
                         "sahool.model.promotion.requested",
                         {
@@ -569,6 +578,7 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                         one_try=True,
                     )
                 except Exception as exc:  # noqa: BLE001 - any failure means "not sent"
+                    outage = exc if broker_unavailable(exc) else outage
                     released = ("pending", f"publish_failed:{type(exc.__cause__ or exc).__name__}")
                 else:
                     released = ("requested", None)
@@ -634,6 +644,8 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                     },
                 )
             processed += 1
+        if outage is not None:
+            raise EventsHeldError(f"model promotions held: {outage}") from outage
         return processed
 
 

@@ -167,17 +167,15 @@ class GrowthStageConflict(ValueError):
     """The request names two growth stages for the same current observation."""
 
 
-def build_baselines(
+def comparable_history(
     *,
-    field_id: str,
     indicator: str,
     entries: list[dict[str, Any]],
-    stage_by_observation: dict[str, str] | None = None,
-    current_stage: str | None = None,
     max_history: int = 12,
     max_gap_days: int = 32,
     as_of: datetime | None = None,
-) -> list[BaselineComparison]:
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """The current observation and what it may be compared with, oldest first; (None, []) if none."""
     candidates = []
     for item in entries:
         if (item.get("indicator") or {}).get("code") != indicator:
@@ -195,12 +193,12 @@ def build_baselines(
         or _value(candidates[-1]) is None
         or not admissible(candidates[-1].get("observation_quality") or {})
     ):
-        return []
+        return None, []
     current = candidates[-1]
     if as_of is not None and not timedelta(0) <= as_of - _acquired(current) <= timedelta(
         days=max_gap_days
     ):
-        return []
+        return None, []
     # Only history from the same product revision as the current observation: a series
     # spanning an algorithm/QA/spatial-support change is split here, never compared.
     key = comparability_key(current)
@@ -212,7 +210,7 @@ def build_baselines(
         and comparability_key(item) == key
     ]
     if len(valid) < 2:
-        return []
+        return None, []
     history = valid[max(0, len(valid) - 1 - max_history) : -1]
     # Use only the contiguous suffix ending at the current observation. An old
     # cloudy month cannot disable comparisons after adequate observations resume.
@@ -226,6 +224,29 @@ def build_baselines(
         next_date = acquired
     history = list(reversed(contiguous))
     if not history:
+        return None, []
+    return current, history
+
+
+def build_baselines(
+    *,
+    field_id: str,
+    indicator: str,
+    entries: list[dict[str, Any]],
+    stage_by_observation: dict[str, str] | None = None,
+    current_stage: str | None = None,
+    max_history: int = 12,
+    max_gap_days: int = 32,
+    as_of: datetime | None = None,
+) -> list[BaselineComparison]:
+    current, history = comparable_history(
+        indicator=indicator,
+        entries=entries,
+        max_history=max_history,
+        max_gap_days=max_gap_days,
+        as_of=as_of,
+    )
+    if current is None:
         return []
     policy = {
         "max_history": max_history,
