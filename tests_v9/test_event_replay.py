@@ -165,6 +165,23 @@ def test_arabic_summaries():
     return results
 
 
+def test_the_timeline_says_no_more_than_the_event_does():
+    """A recovered reservation group is released whole or held whole, never «some of it»; a
+    custody event may be a quality check, and an execution result may be a failure."""
+    from api.event_replay import _summarize_ar
+
+    kind = "irrigation.reservation.partially_terminal_recovered"
+    held = _summarize_ar(kind, {"held_for_reconciliation_ids": ["r1"]})
+    released = _summarize_ar(kind, {"released_reservation_ids": ["r1"]})
+    unsaid = _summarize_ar(kind, {})
+    assert "محجوزاً" in held and "أُعيد" not in held, held
+    assert "أُعيد" in released and "محجوزاً" not in released, released
+    assert unsaid not in (held, released) and "أُعيد" not in unsaid, unsaid
+    assert "انتقال" not in _summarize_ar("harvest.custody.recorded", {"kind": "quality_check"})
+    assert "نتيجة" in _summarize_ar("dispatch.execution.recorded", {"outcome": "failed"})
+    assert "للتنفيذ" not in _summarize_ar("dispatch.decision.recorded", {"state": "blocked"})
+
+
 def test_event_types_catalog():
     """تحقّق أنّ الـEventType enum مكتمل ولا duplicates."""
     from api.event_bus import EventSource, EventType
