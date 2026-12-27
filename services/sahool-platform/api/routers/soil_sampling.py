@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, fields
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -158,6 +158,15 @@ class LabSampleIn(BaseModel):
     def blank_plan_is_none(cls, value):
         # Older clients sent "" for "no plan"; keep those requests (and replays) valid.
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("sampled_on")
+    @classmethod
+    def not_after_tomorrow(cls, value):
+        # Every reader leaves a future sample out, so a mistyped year would hide a critical result.
+        # One day of grace: a farm east of Greenwich is already in tomorrow's date.
+        if value is not None and value > datetime.now(UTC).date() + timedelta(days=1):
+            raise ValueError("sampled_on is in the future")
+        return value
 
     @model_validator(mode="after")
     def validate_collection(self):

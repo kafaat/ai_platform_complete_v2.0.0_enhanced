@@ -338,6 +338,19 @@ def test_same_key_with_a_different_sample_is_rejected(monkeypatch):
     assert len(created) == 1
 
 
+def test_a_sample_dated_in_the_future_is_refused(monkeypatch):
+    """Its readers wait for that day, so a critical result under a mistyped year stopped nothing."""
+    from datetime import UTC, datetime, timedelta
+
+    c, created = _idempotency_harness(monkeypatch)
+    today = datetime.now(UTC).date()
+    for days, status in ((2, 422), (366, 422), (1, 200), (0, 200), (-400, 200)):
+        day = (today + timedelta(days=days)).isoformat()
+        response = c.post("/api/v1/lab/samples", json={**_SAMPLE, "sampled_on": day})
+        assert response.status_code == status, (days, response.text)
+    assert len(created) == 3
+
+
 def test_without_a_key_each_post_creates_a_sample(monkeypatch):
     c, created = _idempotency_harness(monkeypatch)
     c.post("/api/v1/lab/samples", json=_SAMPLE)
