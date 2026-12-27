@@ -40,6 +40,8 @@ MIN_FIELD_COVERAGE = 0.60
 # where more is worse: averaged in, they called a dense crop stressed and let salt raise vigour.
 VIGOR_INDICES = ("ndvi", "ndre")
 # Signals taken from an image of the field: the only ones that rule applies to.
+# Told as an indication under its own name; decides neither the vigour nor the status.
+_INDICATION_SIGNALS = frozenset({"bsi", "si", "ndsi", "ndwi"})
 _IMAGE_SIGNALS = frozenset({"ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi", "sar"})
 
 # عتبات حلّ التعارض من المصدر الموحّد core.thresholds (SAL-SOIL-*؛ نفس القيم 8/4 dS/m).
@@ -219,7 +221,7 @@ class CanonicalFieldState:
             farm_id=d.get("farm_id"),
             generated_at=d["generated_at"],
             schema_version=d.get("schema_version", SCHEMA_VERSION),
-            fusion_strategy_version=d.get("fusion_strategy_version", FUSION_STRATEGY_VERSION),
+            fusion_strategy_version=d.get("fusion_strategy_version", "1.0"),  # before 1.1
             operational_truths=d.get("operational_truths", {}),
             confidence=d.get("confidence", "none"),
             confidence_reason=d.get("confidence_reason", ""),
@@ -523,15 +525,22 @@ def compose_field_state(
     stale = [
         s.source for s in received if (_signal_age_days(s.observed_at or s.forecast_at) or 0) > 14
     ]
-    if stale:
+    # An indication governs nothing here, so its age takes nothing from what does. The age itself
+    # is still told below.
+    governing = {s.source for s in signals} - _METADATA_SIGNALS - _INDICATION_SIGNALS
+    if set(stale) - (_INDICATION_SIGNALS if governing else frozenset()):
         _downgrade = {"high": "medium", "medium": "low", "low": "low", "none": "none"}
         state.confidence = _downgrade.get(state.confidence, state.confidence)
         state.confidence_reason += " | خُفِّضت الثقة لقدم بيانات (>14 يوماً)"
+        aged_ar = "بيانات أقدم من 14 يوماً — الثقة مخفّضة"
+    else:
+        aged_ar = "قرينة أقدم من 14 يوماً — لا تحكم الحالة فلا تخفض ثقتها"
+    if stale:
         state.contradictions.append(
             {
                 "type": "stale_observation",
                 "sources": stale,
-                "reason_ar": "بيانات أقدم من 14 يوماً — الثقة مخفّضة",
+                "reason_ar": aged_ar,
             }
         )
 

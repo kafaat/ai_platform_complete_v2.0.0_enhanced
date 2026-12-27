@@ -36,14 +36,14 @@ class SpatialIndex(str, Enum):
 
     NDVI = "ndvi"  # صحة الغطاء — منخفض = ضعف/إجهاد
     NDMI = "ndmi"  # رطوبة المحتوى — منخفض = جفاف
-    NDWI = "ndwi"  # ماء — منخفض = جفاف
+    NDWI = "ndwi"  # ماء سطحيّ (GREEN−NIR) — ينخفض فوق النبات الكثيف، فلا اتّجاه له وحده
     SI = "salinity"  # ملوحة — مرتفع = بقعة مالحة
     CWSI = "cwsi"  # إجهاد مائي — مرتفع = إجهاد
     BSI = "bare_soil"  # نسيج/نوع التربة العارية — موجّه لا حاكم (S8)
 
 
 # اتجاه القلق: هل القيمة المنخفضة أم المرتفعة هي المشكلة؟
-_LOW_IS_PROBLEM = {SpatialIndex.NDVI, SpatialIndex.NDMI, SpatialIndex.NDWI}
+_LOW_IS_PROBLEM = {SpatialIndex.NDVI, SpatialIndex.NDMI}
 _HIGH_IS_PROBLEM = {SpatialIndex.SI, SpatialIndex.CWSI}
 # BSI ليس "مشكلة" بل تصنيف — يُفسَّر لا يُنذَر
 
@@ -192,7 +192,7 @@ def _interpret(index: SpatialIndex, val: float, field_mean: float) -> str:
         )
     if index == SpatialIndex.SI:
         return "مؤشر ملوحة مرتفع — بقعة مالحة محتملة. خذ عينة تربة (S3)."
-    if index in (SpatialIndex.NDMI, SpatialIndex.NDWI):
+    if index == SpatialIndex.NDMI:
         return "رطوبة منخفضة — منطقة جافة محتملة. راجع توزيع الري."
     if index == SpatialIndex.CWSI:
         return "إجهاد مائي مرتفع — يحتاج ري عاجل في هذه البقعة."

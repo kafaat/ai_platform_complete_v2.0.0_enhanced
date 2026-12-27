@@ -5,6 +5,8 @@
 الجيّدة تقود) + إعلان التعارض الصريح.
 """
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from core.agronomic_state_engine import (
     CanonicalFieldState,
@@ -533,6 +535,35 @@ def test_a_field_seen_by_no_canopy_index_has_no_vigour(source):
     assert "crop_vigor" not in state.operational_truths
     assert "effective_status" not in state.operational_truths
     assert "spectral_indices (ndvi/ndre)" in state.missing_signals
+
+
+@pytest.mark.parametrize("source", ["bsi", "si", "ndsi", "ndwi"])
+def test_an_old_indication_is_told_but_takes_no_confidence(source):
+    """One old water image lowered the field's confidence, and with it the critical-salt alert."""
+    old, new = ((datetime.now(UTC) - timedelta(days=days)).isoformat() for days in (20, 1))
+    rest = [
+        SignalInput(source="ndvi", value=0.7, observed_at=new),
+        SignalInput(source="soil_ec", value=9.0, observed_at=new),
+    ]
+    aged = SignalInput(source=source, value=0.1, observed_at=old)
+    state, without = compose_field_state("f", [*rest, aged]), compose_field_state("f", rest)
+    assert state.confidence == without.confidence != "low"
+    (told,) = [c for c in state.contradictions if c.get("type") == "stale_observation"]
+    assert told["sources"] == [source] and "مخفّضة" not in told["reason_ar"]
+    # What governs still counts, and an indication alone has nothing else to rest on.
+    rest[0] = SignalInput(source="ndvi", value=0.7, observed_at=old)
+    assert compose_field_state("f", [*rest, aged]).confidence == "low"
+    fresh = SignalInput(source=source, value=0.1, observed_at=new)
+    assert (
+        compose_field_state("f", [aged]).confidence != compose_field_state("f", [fresh]).confidence
+    )
+
+
+def test_the_fusion_version_changed_with_the_meaning_of_the_vigour():
+    assert compose_field_state("f", []).to_dict()["fusion_strategy_version"] == "1.1"
+    stored = compose_field_state("f", []).to_dict()
+    del stored["fusion_strategy_version"]
+    assert CanonicalFieldState.from_dict(stored).fusion_strategy_version == "1.0"
 
 
 def test_of_two_accepted_values_the_last_one_speaks():
