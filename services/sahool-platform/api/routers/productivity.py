@@ -23,7 +23,7 @@ from core.productivity_zones import (
     generate_zone_sampling_plan,
 )
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from api.platform_runtime import require_permission
 from shared.agronomy.numeric_validation import FiniteNumericInput
@@ -32,12 +32,14 @@ router = APIRouter()
 
 
 class ProductivityObservationIn(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     id: str = Field(..., min_length=1, max_length=128)
     area_ha: float = Field(..., gt=0)
     ndvi_mean: float | None = Field(default=None, ge=-1, le=1)
     ndvi_cv: float | None = Field(default=None, ge=0)
     yield_rel: float | None = Field(default=None, ge=0)
-    soil_ec_dsm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    soil_ec_dsm: float | None = Field(default=None, ge=0)
     soil_ec_method: str | None = None
     soil_ph: float | None = Field(default=None, ge=0, le=14)
     lat: float | None = Field(default=None, ge=-90, le=90)

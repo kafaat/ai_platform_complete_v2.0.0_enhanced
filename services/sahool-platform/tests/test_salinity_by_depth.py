@@ -717,3 +717,34 @@ def test_what_the_class_does_not_show_reaches_the_card_the_guard_and_the_soil_ag
     )
     adapters.guardrails_adapter({"structured": {}}, result.canonical_state)
     assert sent[0]["farm_context"]["critical_ece"] == truths["critical_ece"]
+
+
+@pytest.mark.parametrize("old_confidence", [1.0, 0.98])
+def test_an_old_reading_does_not_hide_the_newer_one_of_its_depth(old_confidence):
+    """The profile selects by confidence first; the salinity is judged from every reading."""
+    from core.field_intelligence_adapters import soil_signal_from_profile
+
+    def row(name, value, days, confidence):
+        return {
+            "observation_id": name,
+            "property": "ec",
+            "value_json": value,
+            "unit": "dS/m",
+            "depth_from_cm": 0,
+            "depth_to_cm": 30,
+            "observed_at": datetime.now(UTC) - timedelta(days=days),
+            "received_at": datetime.now(UTC),
+            "source_type": "laboratory",
+            "source_id": name,
+            "quality_status": "accepted",
+            "confidence": confidence,
+            "provenance": {},
+        }
+
+    snapshot = _soil_service("profile_composer").compose_snapshot(
+        tenant_id="00000000-0000-0000-0000-000000000001",
+        field_id="f1",
+        observations=[row("old", 1.0, 400, old_confidence), row("new", 5.0, 10, 0.98)],
+    )
+    told = soil_signal_from_profile(snapshot.model_dump(mode="json"))
+    assert (told["ec_dsm"], told["current"], told["evidence_status"]) == (5.0, True, "complete")

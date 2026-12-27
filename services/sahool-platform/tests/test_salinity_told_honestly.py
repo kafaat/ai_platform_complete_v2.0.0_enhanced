@@ -413,3 +413,34 @@ def test_gypsum_is_not_ordered_from_sar_or_ph_alone():
     ):
         gypsum = [t for t in told if "جبس" in t]
         assert gypsum and all("تحليل" in t or "حلّل" in t for t in gypsum), gypsum
+
+
+@pytest.mark.parametrize("name", ["area_ha", "yield_rel", "ndvi_cv"])
+def test_no_figure_of_a_zone_may_be_infinite(monkeypatch, name):
+    zone = {"id": "z", "area_ha": 1, "ndvi_mean": 0.5} | {name: "inf"}
+    answer = _client(monkeypatch).post(
+        "/api/v1/fields/f/productivity-zones", json={"field_id": "f", "observations": [zone]}
+    )
+    assert answer.status_code == 422, answer.text
+
+
+@pytest.mark.parametrize("inner,status", [("1", 200), ("1e999", 422)])
+def test_a_deeply_nested_body_is_answered(monkeypatch, inner, status):
+    deep = "[" * 3000 + inner + "]" * 3000
+    answer = _client(monkeypatch).post(
+        "/api/v1/fields/f/productivity-zones",
+        content='{"field_id":"f","observations":[{"id":"z","area_ha":1}],"extra":' + deep + "}",
+        headers={"content-type": "application/json"},
+    )
+    assert answer.status_code == status, answer.text[:300]
+
+
+def test_a_body_of_many_bad_numbers_gets_a_short_answer(monkeypatch):
+    deep = "[" * 3000 + ",".join(["NaN"] * 3000) + "]" * 3000
+    answer = _client(monkeypatch).post(
+        "/api/v1/fields/f/productivity-zones",
+        content='{"field_id":"f","observations":[],"extra":' + deep + "}",
+        headers={"content-type": "application/json"},
+    )
+    assert answer.status_code == 422
+    assert 0 < len(answer.json()["detail"]) <= 50 and len(answer.content) < 1_000_000

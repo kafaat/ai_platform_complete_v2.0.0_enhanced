@@ -4665,7 +4665,7 @@
       "function": "daily_ai_brief_endpoint",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/daily-ai-brief",
-      "line": 110,
+      "line": 112,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/productivity.py::POST /api/v1/fields/{field_id}/daily-ai-brief::daily_ai_brief_endpoint"
@@ -4675,7 +4675,7 @@
       "function": "productivity_zones_endpoint",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/productivity-zones",
-      "line": 68,
+      "line": 70,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/productivity.py::POST /api/v1/fields/{field_id}/productivity-zones::productivity_zones_endpoint"
@@ -4685,7 +4685,7 @@
       "function": "zone_sampling_plan_endpoint",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/zone-sampling-plan",
-      "line": 87,
+      "line": 89,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/productivity.py::POST /api/v1/fields/{field_id}/zone-sampling-plan::zone_sampling_plan_endpoint"
