@@ -20,7 +20,21 @@ void main() {
     final d = parse(payload());
     expect(d.minMm, 20);
     expect(d.maxMm, 50);
-    expect(d.holdReasons, ['not_calibrated']);
+    expect(d.holdReasons, ['لم تُختبر محلياً']);
+  });
+  test('the scope and the recorded conditions are carried, and a reason without words is refused', () {
+    final json = {...payload(), 'source_scope': 'فيلزم رأيُ مختصّ'};
+    (json['field_context'] as Map)['observations'] = [
+      {'observation_id': 'a', 'property': 'ec', 'value': 25, 'unit': 'dS/m',
+       'status': 'recorded_context', 'observed_at': '2026-12-20', 'decision_eligible': false},
+      {'observation_id': 'b', 'property': 'ec', 'value': 3, 'unit': 'dS/m',
+       'status': 'unverified_context', 'decision_eligible': false},
+    ];
+    final d = parse(json);
+    expect(d.sourceScope, 'فيلزم رأيُ مختصّ');
+    expect(d.recordedConditions, ['ملوحة العجينة المشبعة: 25 dS/m (2026-12-20)']);
+    (json['field_context'] as Map)['hold_reasons_ar'] = <String>[];
+    expect(() => parse(json), throwsFormatException);
   });
   test('no cross-field, cross-season, manual or executable evidence', () {
     for (final change in [

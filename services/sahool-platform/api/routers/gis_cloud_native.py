@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from api.api_models import ManagementZonesGenerateRequest, SowingDepthZonesRequest
+from api.api_models import SowingDepthZonesRequest, ZonesRouteRequest
 from api.farm_scope import ON_VISIBLE_RASTER, person_uuid, refuse_ungranted_field
 from api.platform_runtime import UserSchema, _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import register_cog_asset
@@ -724,7 +724,7 @@ async def phase6_extract_boundary(
 
 @router.post("/phase6/management-zones/generate")
 async def phase6_generate_management_zones(
-    req: SowingDepthZonesRequest | ManagementZonesGenerateRequest,
+    req: ZonesRouteRequest,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     if isinstance(req, SowingDepthZonesRequest):

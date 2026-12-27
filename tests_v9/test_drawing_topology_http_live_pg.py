@@ -269,6 +269,7 @@ async def _exercise_sowing_depth(monkeypatch, dsn):
                 ("draft", season, "management-zone", whole, True, False),
                 ("deleted", season, "management-zone", whole, False, True),
                 ("old", closed, "management-zone", whole, False, False),
+                ("loose", None, "management-zone", whole, False, False),
             ):
                 await scoped.execute(
                     "INSERT INTO drawing_features (feature_id, tenant_id, field_id, season_id, kind,"
@@ -317,6 +318,7 @@ async def _exercise_sowing_depth(monkeypatch, dsn):
             for part in parts.values():
                 assert part["recommended_depth_mm"] is None, part
                 assert part["operational_eligible"] is False, part
+            assert told["zones_outside_season"] == 2  # the closed season's and the one of none
             assert parts["management-zone"]["candidate_range_mm"] == {"min": 22, "max": 35}
 
             ended = await ask(season_id=closed, assessments=[])

@@ -19,6 +19,7 @@ interface ZoneProps {
   candidate_range_mm: { min: number; max: number } | null;
   message_ar?: string | null;
   source?: string | null;
+  source_scope?: string | null;
 }
 interface Advisory extends GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.MultiPolygon, ZoneProps> {
   field_id: string;
@@ -28,6 +29,7 @@ interface Advisory extends GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.M
   advisory_only: true;
   operational_eligible: false;
   reason?: string;
+  zones_outside_season?: number;
 }
 interface FieldObservation {
   observation_id: string;
@@ -51,6 +53,7 @@ interface FieldDepthContext {
   candidate_range_mm: null;
   reference_range_mm: { min: number; max: number } | null;
   source: string | null;
+  source_scope?: string | null;
   field_context: { status: 'hold'; hold_reasons: string[]; hold_reasons_ar: string[]; observations: FieldObservation[] };
 }
 const TEXTURE_CLASSES = new Set(['sand', 'loam', 'silt', 'clay', 'sandy_loam', 'silty_loam',
@@ -73,6 +76,11 @@ function isRecordedDepth(obs: FieldObservation): boolean {
     && obs.source_type === 'field' && nonblank(obs.source_id) && obs.procedure_id === 'manual-seed-placement.v1'
     && obs.quality_status === 'accepted' && nonblank(obs.observed_at) && Number.isFinite(Date.parse(obs.observed_at));
 }
+const conditions: Record<string, string> = {
+  soil_moisture: 'رطوبة التربة', soil_temperature: 'حرارة التربة',
+  ec: 'ملوحة العجينة المشبعة', bulk_ec: 'التوصيل الكهربائي الظاهري',
+};
+const units: Record<string, string> = { vwc_pct: '% حجماً', available_pct: '% من الماء المتاح', degC: '°م', 'dS/m': 'dS/m' };
 function validRange(range: ZoneProps['reference_range_mm']): boolean {
   return range === null || (typeof range === 'object' && typeof range.min === 'number'
     && typeof range.max === 'number' && Number.isFinite(range.min) && Number.isFinite(range.max)
@@ -141,7 +149,8 @@ export default function SowingDepthZonesCard({ fieldId, seasonId, scope }: {
           || depth.candidate_range_mm !== null || !validRange(depth.reference_range_mm)
           || depth.field_context?.status !== 'hold' || !Array.isArray(depth.field_context.hold_reasons)
           || !Array.isArray(depth.field_context.hold_reasons_ar)
-          || !depth.field_context.hold_reasons_ar.every((reason) => typeof reason === 'string')
+          || depth.field_context.hold_reasons_ar.length !== depth.field_context.hold_reasons.length
+          || !depth.field_context.hold_reasons_ar.every(nonblank)
           || !Array.isArray(depth.field_context.observations)
           || !validObservations(depth.field_context.observations)) {
         throw new Error('unexpected field advisory context');
@@ -199,11 +208,18 @@ export default function SowingDepthZonesCard({ fieldId, seasonId, scope }: {
           <strong>حالة الحجب: لا عمق تشغيل مقترح.</strong>
           {fieldContext.reference_range_mm && <p>النطاق المرجعي: {fieldContext.reference_range_mm.min}–{fieldContext.reference_range_mm.max} مم</p>}
           {fieldContext.source && <p>المصدر: {fieldContext.source}</p>}
+          {fieldContext.source_scope && <p>{fieldContext.source_scope}</p>}
           <ul>{fieldContext.field_context.hold_reasons_ar.map((reason) => <li key={reason}>{reason}</li>)}</ul>
           {fieldContext.field_context.observations.filter(isRecordedDepth).map((obs) => <p key={obs.observation_id}>
             عمق بذر مقيس — مسجّل (ليس توصية): {obs.value} مم
             {' · المصدر: '}{obs.source_id ?? '—'}{' · وقت الرصد: '}{obs.observed_at ?? '—'}
           </p>)}
+          {fieldContext.field_context.observations
+            .filter((obs) => obs.status === 'recorded_context' && obs.property in conditions && obs.value !== null)
+            .map((obs) => <p key={obs.observation_id}>
+              {conditions[obs.property]} — قراءة مسجّلة لم يُحكم عليها: {obs.value} {units[obs.unit ?? ''] ?? obs.unit ?? '(بلا وحدة)'}
+              {' · وقت الرصد: '}{obs.observed_at ?? '—'}
+            </p>)}
         </div>}
       </div>
       <button type="button" className="rounded border p-2 text-sm" disabled={busy}
@@ -211,6 +227,9 @@ export default function SowingDepthZonesCard({ fieldId, seasonId, scope }: {
         {busy ? 'جارٍ التقييم…' : 'قراءة المناطق وإعادة التقييم من دون قياسات'}
       </button>
       {error && <p role="alert" className="text-sm text-amber-500">تعذّر التقييم الآمن؛ تحقّق من حدود المناطق والموسم أو أعد القراءة. لا توجد نتيجة معتمدة.</p>}
+      {!!result?.zones_outside_season && <p role="status" className="text-xs">
+        للحقل مناطق إدارة مرسومة لموسم آخر أو بلا موسم (العدد: {result.zones_outside_season})؛ لا تُستعمل هنا حتى تُربط بهذا الموسم.
+      </p>}
       {result?.reason && <p role="status">{reasons[result.reason] ?? result.reason}</p>}
       {renderMap && bounds?.isValid() && (
         <>
@@ -224,10 +243,11 @@ export default function SowingDepthZonesCard({ fieldId, seasonId, scope }: {
           <ul className="space-y-2 text-xs">
             {result.features.map(({ properties: p }, i) => <li key={`${p.kind}-${p.zone_id ?? i}`} className="rounded border p-2">
               <strong>{p.zone_id ?? (p.kind === 'exclusion-zone' ? 'استبعاد' : 'مساحة غير معيّنة')}</strong>
-              {' — '}{p.reason ? reasons[p.reason] ?? p.reason : p.message_ar ?? p.status}
+              {' — '}{p.reason ? reasons[p.reason] ?? `سبب غير معروف (${p.reason})` : p.message_ar ?? p.status}
               {p.candidate_range_mm && <p>تقاطع استرشادي: {p.candidate_range_mm.min}–{p.candidate_range_mm.max} مم</p>}
               {p.reference_range_mm && <p>مرجع: {p.reference_range_mm.min}–{p.reference_range_mm.max} مم</p>}
               {p.source && <p>المصدر: {p.source}</p>}
+              {p.source_scope && <p>{p.source_scope}</p>}
             </li>)}
           </ul>
         </>

@@ -137,3 +137,81 @@ def test_a_card_with_a_broken_range_is_not_a_valid_card(kind):
     assert check(card)["valid"] is True
     broken = {"sowing_depth_mm": {"min": 40, "max": 20}, "source": "s", "scope": "s"}
     assert check(card | {"establishment": broken})["valid"] is False
+
+
+@pytest.fixture(scope="module")
+def zones():
+    """The zones route as it is, and the same body read without any sowing-depth mode."""
+    from api.api_models import ManagementZonesGenerateRequest
+    from api.main import get_current_user
+    from api.routers import gis_cloud_native as gis
+    from core.canonical_schemas import UserRole, UserSchema
+
+    app = FastAPI()
+    app.include_router(gis.router)
+    app.dependency_overrides[get_current_user] = lambda: UserSchema(
+        user_id="u",
+        tenant_id="0b6d2d50-6374-4db4-b755-292ee8c47e15",
+        role=UserRole.OWNER,
+        name_ar="م",
+    )
+
+    @app.post("/plain")
+    def plain(req: ManagementZonesGenerateRequest):
+        try:
+            return gis.generate_management_zones(
+                req.samples, n_zones=req.n_zones, feature_keys=req.feature_keys, weights=req.weights
+            )
+        except ValueError as exc:
+            raise gis.HTTPException(status_code=422, detail=str(exc)) from exc
+
+    client = TestClient(app, raise_server_exceptions=False)
+    headers = {"Content-Type": "application/json"}
+    return lambda path, body: client.post(path, content=body, headers=headers)
+
+
+ZONES = "/api/v1/gis/cloud-native/phase6/management-zones/generate"
+SAMPLE = '{"id": 1, "ndvi": 0.5}'
+
+
+@pytest.mark.parametrize(
+    "body, status",
+    [
+        (f'{{"samples": [{SAMPLE}, {SAMPLE}, {SAMPLE}]}}', 200),
+        (f'{{"samples": [{SAMPLE}, {SAMPLE}, {SAMPLE}], "mode": "kmeans"}}', 200),
+        (f'{{"samples": [{SAMPLE}, {SAMPLE}, {SAMPLE}], "mode": null}}', 200),
+        (f'{{"samples": [{SAMPLE}, {SAMPLE}, {SAMPLE}], "mode": ["x"]}}', 200),
+        (f'{{"samples": [{SAMPLE}], "n_zones": 99}}', 422),
+        ('{"samples": [{"id": 1, "ndvi": NaN}], "n_zones": 99}', 422),
+        ('{"samples": "many"}', 422),
+        ('{"n_zones": 3}', 422),
+        ("[]", 422),
+        ("null", 422),
+        ("", 422),
+        ("{", 422),
+    ],
+)
+def test_a_zones_request_is_answered_as_if_there_were_no_other_mode(zones, body, status):
+    answer, plain = zones(ZONES, body), zones("/plain", body)
+    assert (answer.status_code, answer.json()) == (plain.status_code, plain.json())
+    assert answer.status_code == status, answer.text
+
+
+@pytest.mark.parametrize(
+    "more, where",
+    [
+        ('"samples": [NaN]', "samples"),
+        ('"field_id": 5', "field_id"),
+        (
+            '"field_id": "f", "assessments": [{"zone_id": "z", "zone_version": 1,'
+            ' "moisture_from_mm": NaN, "moisture_to_mm": Infinity}]',
+            "assessments",
+        ),
+    ],
+)
+def test_a_wrong_sowing_depth_request_is_told_where_without_what_was_sent(zones, more, where):
+    answer = zones(ZONES, '{"mode": "sowing-depth-advisory", ' + more + "}")
+    assert answer.status_code == 422, answer.text
+    told = answer.json()["detail"]
+    assert where in {error["loc"][1] for error in told} and {e["loc"][0] for e in told} == {"body"}
+    assert not any("input" in error for error in told)

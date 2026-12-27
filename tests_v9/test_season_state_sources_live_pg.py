@@ -501,6 +501,7 @@ def test_the_seasons_sowing_depth_reads_the_fields_own_records_and_stays_on_hold
             "procedure": "lab",
             "calibration": None,
             "says": {},
+            "quality": "accepted",
         } | more
         name = f"so-{uuid.uuid4().hex}"
         await live.owner.execute(
@@ -509,7 +510,7 @@ def test_the_seasons_sowing_depth_reads_the_fields_own_records_and_stays_on_hold
                    source_type, source_id, procedure_id, calibration_id, quality_status, confidence,
                    idempotency_key, provenance)
                VALUES ($1, 'soil-observation.v1', $2::uuid, $3, $4, $5::jsonb, $6, 0, $7, $8, $8,
-                       $9, 'src', $10, $11, 'accepted', 0.98, $1, $12::jsonb)""",
+                       $9, 'src', $10, $11, $13, 0.98, $1, $12::jsonb)""",
             name,
             tenant,
             live.field_id,
@@ -522,6 +523,7 @@ def test_the_seasons_sowing_depth_reads_the_fields_own_records_and_stays_on_hold
             row["procedure"],
             row["calibration"],
             json.dumps(row["says"]),
+            row["quality"],
         )
         return name
 
@@ -593,6 +595,20 @@ def test_the_seasons_sowing_depth_reads_the_fields_own_records_and_stays_on_hold
         } & set(context["hold_reasons"])
         assert "observation_limit_reached" in context["hold_reasons"]
         assert len(context["hold_reasons_ar"]) == len(context["hold_reasons"])
+
+        assert "recorded_conditions_not_judged" in context["hold_reasons"]
+
+        # Thirty newer rows of each kind that cannot serve do not hide the ones that can.
+        other = {**placement, "says": {**placement["says"], "season_id": "another"}}
+        for i in range(30):
+            await record(live, live.tenant, "sowing_depth", 50, "mm", i / 100, **other)
+            await record(live, live.tenant, "ec", 2, "dS/m", i / 100)
+            await record(live, live.tenant, "ec", 2, "dS/m", i / 100, **ece, quality="suspect")
+            await record(live, live.tenant, "ec", 2, "dS/m", -1 - i / 100, **ece)
+            await record(live, live.tenant, "ec", 2, "dS/m", i / 100, **ece, procedure=None)
+        context = (await ask())["sowing_depth"]["field_context"]
+        told = {o["observation_id"]: o for o in context["observations"]}
+        assert {told[k]["status"] for k in (placed, new, analysis)} == {"recorded_context"}
 
         plain = await seasons.field_season_state_endpoint(
             live.field_id, live.season_id, _user(live.tenant)

@@ -8,9 +8,11 @@ A field spanning the antimeridian is rejected (no misleading planar clip).
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from shapely import force_2d
 from shapely.errors import GEOSException
 from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
@@ -18,6 +20,16 @@ from shapely.ops import unary_union
 VERSION = "sowing-depth-spatial-advisory.v1"
 MAX_ZONES = 250
 MAX_VERTICES = 50000
+# As much as saving a drawing allows (``drawing_features._validate_topology_postgis``); the 1 % is
+# for the plain sphere below, against the ellipsoid used there.
+OVERLAP_TOLERANCE_M2 = 1.0 * 1.01
+
+
+def _square_metres(geometry) -> float:
+    """Good enough to tell a drawing's slip from an overlap, and used for nothing else."""
+    if geometry.is_empty:
+        return 0.0
+    return geometry.area * 111_320.0**2 * math.cos(math.radians(geometry.centroid.y))
 
 
 def _polygon(raw: Any):
@@ -41,13 +53,13 @@ def _polygon(raw: Any):
                     raise ValueError("geometry_vertex_limit")
                 if (
                     not isinstance(point, (list, tuple))
-                    or len(point) != 2
+                    or len(point) not in (2, 3)  # a height is let through and dropped below
                     or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in point)
                     or not -180 <= point[0] <= 180
                     or not -90 <= point[1] <= 90
                 ):
                     raise ValueError("invalid_wgs84_position")
-    result = shape(raw)
+    result = force_2d(shape(raw))
     if (
         not result.is_valid
         or result.is_empty
@@ -202,12 +214,13 @@ def build_sowing_depth_zones(
             )
         for zone_id, version, clipped in zones:
             clipped = _area_only(clipped.difference(exclusion))
+            if _square_metres(claimed.intersection(clipped)) > OVERLAP_TOLERANCE_M2:
+                raise ValueError("overlapping_management_zones")
+            clipped = _area_only(clipped.difference(claimed))
             if clipped.is_empty:
                 if zone_id in assessments:
                     raise ValueError("assessment_outside_eligible_zone")
                 continue
-            if claimed.intersection(clipped).area > 0:
-                raise ValueError("overlapping_management_zones")
             claimed = unary_union([claimed, clipped])
             assessment = assessments.get(zone_id)
             if context_hold or crop_id is None:

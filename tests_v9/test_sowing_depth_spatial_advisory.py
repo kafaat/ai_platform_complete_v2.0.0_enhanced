@@ -131,6 +131,47 @@ def test_self_intersection_and_unsupported_antimeridian_fail_closed():
             run(field_geometry=geometry)
 
 
+METRE = 1 / 111_320
+
+
+def test_a_slip_the_map_lets_through_does_not_hide_every_zone():
+    """Saving allows two neighbours to share a square metre."""
+    east = (44.01, 15.01)
+    for metres, told in ((0.0004, True), (0.0008, True), (0.0012, False)):
+        # the field's common edge is 0.01 degrees of latitude: 1113.2 m
+        shared = metres * METRE / 0.9659
+        drawings = [zone("a", (44, 15, 44.005 + shared, 15.01)), zone("b", (44.005, 15, *east))]
+        if not told:
+            with pytest.raises(ValueError, match="overlapping"):
+                run(drawings)
+            continue
+        parts = [shape(f["geometry"]) for f in run(drawings)["features"]]
+        assert len(parts) == 2 and parts[0].intersection(parts[1]).area < 1e-15
+
+
+def test_an_exclusion_across_a_slanting_edge_is_no_overlap():
+    edge = [(44.0031, 15), (44.0073, 15.01)]
+    west = {"type": "Polygon", "coordinates": [[(44, 15), *edge, (44, 15.01), (44, 15)]]}
+    east = {"type": "Polygon", "coordinates": [[*edge, (44.01, 15.01), (44.01, 15), edge[0]]]}
+    for step in range(200):
+        x, y = 44.003 + step * 1.3e-5, 15.001 + step * 3.1e-5
+        hole = mapping(box(x, y, x + 0.0017, y + 0.0013))
+        drawings = [
+            zone("w", (0, 0, 1, 1)) | {"geometry": west},
+            zone("e", (0, 0, 1, 1)) | {"geometry": east},
+            zone("x", (0, 0, 1, 1), "exclusion-zone") | {"geometry": hole},
+        ]
+        kinds = [f["properties"]["kind"] for f in run(drawings)["features"]]
+        assert kinds.count("management-zone") == 2, step
+
+
+def test_a_boundary_with_heights_is_read_flat():
+    high = {"type": "Polygon", "coordinates": [[[*p, 2300.0] for p in FIELD["coordinates"][0]]]}
+    out = run([zone("a", (44, 15, 44.005, 15.01))], field_geometry=high)
+    assert len(out["features"]) == 2
+    assert all(len(p) == 2 for f in out["features"] for p in f["geometry"]["coordinates"][0])
+
+
 def test_touch_only_drawing_cannot_emit_a_zone():
     out = run([zone("touch", (44.01, 15, 44.02, 15.01))])
     assert len(out["features"]) == 1 and out["features"][0]["properties"]["kind"] == "unassigned"

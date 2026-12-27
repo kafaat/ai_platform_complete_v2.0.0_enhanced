@@ -24,7 +24,7 @@ from core.salinity_policy import MAX_AGE_DAYS
 
 from shared.agronomy.numeric_validation import NumericInputError, finite_number
 from shared.agronomy.sowing_depth import POLICY_VERSION, screen_depth
-from shared.contracts.soil.moisture_policy import DYNAMIC_PROPERTY_TTL_S
+from shared.contracts.soil.moisture_policy import DYNAMIC_PROPERTY_TTL_S, FUTURE_SKEW_TOLERANCE_S
 
 
 # ════════════════════════════════════════════════════════════════
@@ -355,8 +355,9 @@ FIELD_POLICY_VERSION = "sowing-depth-field.v1"
 # Scope of the *measurement* only. Not a recommended sowing depth/threshold.
 # Coarser observations, including the canonical default 0–30 cm, are not seedbed data.
 MAX_SEEDBED_DEPTH_MM = 100
-# Of each property, from each kind of source, in the seedbed and below it: a sensor's many rows must
-# not push out the one measured depth, nor its "ec" the laboratory's.
+# Of each property, from each kind of source, in the seedbed and below it, and of the records that can
+# serve apart from those that cannot: a sensor's many rows must not push out the one measured depth,
+# nor a clock running ahead, another season's depths or a rejected series the one good reading.
 MAX_RECORDS = 25
 PROPERTIES = ("soil_moisture", "soil_temperature", "texture", "ec", "bulk_ec", "sowing_depth")
 DEPTH_PROCEDURE = "manual-seed-placement.v1"
@@ -388,6 +389,7 @@ HOLD_REASONS_AR = {
     "current_seedbed_temperature_missing": "لا قياس حرارة حديثاً لمهد البذرة",
     "current_seedbed_salinity_missing": "لا تحليل ملوحة سارياً لمهد البذرة",
     "seed_placement_measurement_missing": "لم يُسجَّل عمق بذر مقيس",
+    "recorded_conditions_not_judged": "للرطوبة أو الحرارة أو الملوحة قراءات مسجّلة لم يحكم عليها أحد",
     "observation_limit_reached": "للحقل قياسات أكثر مما قُرئ هنا",
 }
 
@@ -400,7 +402,16 @@ SEASON_SQL = """
 OBSERVATION_SQL = """
     SELECT * FROM (
     SELECT row_number() OVER (
-               PARTITION BY o.property, o.source_type, o.depth_to_cm <= $5
+               PARTITION BY o.property, o.source_type, o.depth_to_cm <= $5,
+                            o.quality_status = 'accepted' AND o.quality_flags = '[]'::jsonb
+                            AND o.observed_at <= $6 AND o.received_at <= $6
+                            AND CASE WHEN o.source_type = 'sensor' THEN o.calibration_id
+                                     ELSE o.procedure_id END IS NOT NULL
+                            AND CASE o.property
+                                WHEN 'ec' THEN o.source_type = 'sensor'
+                                    OR o.provenance->>'method_code' = 'saturated_paste'
+                                WHEN 'sowing_depth' THEN o.provenance->>'season_id' = $7::text
+                                ELSE TRUE END
                ORDER BY o.observed_at DESC, o.observation_id
            ) AS place,
            o.observation_id, o.tenant_id::text AS tenant_id, o.field_id, o.zone_id,
@@ -452,9 +463,12 @@ def _age(now, observed, received, limit_s):
     if not all(isinstance(v, datetime) and v.tzinfo is not None for v in (observed, received)):
         return None, "timestamp_unproven"
     age_s = (now - observed).total_seconds()
-    # A future or received-before-observed sample is not field-verified.
-    if age_s < 0 or received < observed or received > now:
+    # A future or received-before-observed sample is not field-verified. Two clocks may differ by
+    # as much as the platform allows everywhere else.
+    ahead = max(-age_s, (observed - received).total_seconds(), (received - now).total_seconds())
+    if ahead > FUTURE_SKEW_TOLERANCE_S:
         return age_s, "timestamp_inconsistent"
+    age_s = max(age_s, 0.0)
     if limit_s is not None and age_s > limit_s:
         return age_s, "stale"
     return age_s, None
@@ -655,6 +669,8 @@ async def field_sowing_depth(
             list(PROPERTIES),
             MAX_RECORDS + 1,
             MAX_SEEDBED_DEPTH_MM / 10,
+            now + timedelta(seconds=FUTURE_SKEW_TOLERANCE_S),
+            season_id,
         )
     )
     evidence = [
@@ -694,6 +710,9 @@ async def field_sowing_depth(
         holds.append("current_seedbed_salinity_missing")
     if "sowing_depth" not in recorded:
         holds.append("seed_placement_measurement_missing")
+    if recorded & {"soil_moisture", "soil_temperature", "ec", "bulk_ec"}:
+        # A reading ends "missing", never the question: 25 dS/m must not look better than no figure.
+        holds.append("recorded_conditions_not_judged")
     if any(row["place"] > MAX_RECORDS for row in rows):
         holds.append("observation_limit_reached")
     expiries = [
@@ -804,6 +823,16 @@ async def sowing_depth_spatial_advisory(req, user):
                 req.season_id,
                 MAX_ZONES + 1,
             )
+            # Saving weighs a new zone against every season's, so these also stop new ones: say so.
+            elsewhere = await conn.fetchval(
+                "SELECT count(*) FROM drawing_features "
+                "WHERE tenant_id = $1::uuid AND field_id = $2 "
+                "AND season_id IS DISTINCT FROM $3::text AND kind = 'management-zone' "
+                "AND deleted_at IS NULL AND draft = FALSE",
+                tenant_id,
+                req.field_id,
+                req.season_id,
+            )
     except HTTPException:
         raise
     except Exception as exc:
@@ -836,7 +865,7 @@ async def sowing_depth_spatial_advisory(req, user):
             not isinstance(crops, list) or len(crops) != 1 or not safe_resolve(crops[0])
         )
     try:
-        return await run_in_threadpool(
+        answer = await run_in_threadpool(
             partial(
                 build_sowing_depth_zones,
                 field["geometry"],
@@ -851,3 +880,4 @@ async def sowing_depth_spatial_advisory(req, user):
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    return {**answer, "zones_outside_season": elsewhere}

@@ -89,7 +89,11 @@ class ObservationTests(unittest.TestCase):
             ({"quality_status": "uncalibrated"}, "quality_not_accepted"),
             ({"quality_flags_json": '["suspected_drift"]'}, "quality_flags_present_or_unknown"),
             ({"observed_at": NOW - timedelta(hours=5)}, "stale"),
-            ({"observed_at": NOW + timedelta(seconds=1)}, "timestamp_inconsistent"),
+            ({"observed_at": NOW + timedelta(seconds=301)}, "timestamp_inconsistent"),
+            ({"received_at": NOW + timedelta(seconds=301)}, "timestamp_inconsistent"),
+            ({"received_at": NOW - timedelta(minutes=16)}, "timestamp_inconsistent"),
+            ({"source_type": "field", "procedure_id": None}, "procedure_missing"),
+            ({"source_type": "laboratory", "procedure_id": " "}, "procedure_missing"),
             ({"observed_at": NOW.replace(tzinfo=None)}, "timestamp_unproven"),
         ]:
             with self.subTest(changes=changes):
@@ -98,6 +102,16 @@ class ObservationTests(unittest.TestCase):
                 self.assertEqual(record["status"], "unverified_context")
                 self.assertFalse(record["decision_eligible"])
                 json.dumps(record, allow_nan=False)
+
+    def test_two_clocks_may_differ_a_little(self):
+        for changes in (
+            {"observed_at": NOW + timedelta(seconds=299), "received_at": NOW},
+            {"received_at": NOW + timedelta(seconds=299)},
+            {"received_at": NOW - timedelta(minutes=14)},
+        ):
+            record = evaluate(sample(**changes))
+            self.assertEqual((record["status"], record["reasons"]), ("recorded_context", []))
+            self.assertGreaterEqual(record["age_s"], 0)
 
     def test_rejected_foreign_rows_excluded(self):
         for changes in (

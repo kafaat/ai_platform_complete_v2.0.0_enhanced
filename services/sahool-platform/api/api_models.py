@@ -14,7 +14,17 @@ from uuid import UUID
 
 from core.irrigation_water_analysis import WaterSourceType
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
+from fastapi.exceptions import RequestValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    WrapValidator,
+    field_validator,
+    model_validator,
+)
 
 from shared.agronomy.numeric_validation import FiniteNumber, FiniteNumericInput
 from shared.ai import advice_audit_receipt as advice_receipt
@@ -1130,7 +1140,6 @@ class ProposeValuesRequest(FiniteNumericInput):
 
 
 class ManagementZonesGenerateRequest(BaseModel):
-    mode: Literal["management-zones"] = "management-zones"
     samples: list[dict[str, Any]]
     n_zones: int = Field(default=3, ge=2, le=7)
     feature_keys: list[str] | None = None
@@ -1153,3 +1162,22 @@ class SowingDepthZonesRequest(BaseModel):
     field_id: str = Field(min_length=1, max_length=96)
     season_id: str | None = Field(default=None, min_length=1, max_length=96)
     assessments: list[SowingDepthZoneAssessment] = Field(default_factory=list, max_length=250)
+
+
+def _zones_or_sowing_depth(value, handler):
+    """One route, two requests, told apart by ``mode`` before anything is judged: a zones request
+    is read, and refused, exactly as if the sowing-depth mode did not exist. A union would try both,
+    name both in each refusal and send the whole body back."""
+    if not (isinstance(value, dict) and value.get("mode") == "sowing-depth-advisory"):
+        return handler(value)
+    try:
+        return SowingDepthZonesRequest.model_validate(value)
+    except ValidationError as exc:
+        # Without the values sent: a NaN among them cannot be written into an answer.
+        errors = exc.errors(include_input=False, include_url=False, include_context=False)
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in errors]
+        ) from exc
+
+
+ZonesRouteRequest = Annotated[ManagementZonesGenerateRequest, WrapValidator(_zones_or_sowing_depth)]

@@ -59,10 +59,13 @@ class _SowingDepthCardState extends State<SowingDepthCard> {
                   if (d.minMm != null)
                     Text('النطاق المرجعي: ${d.minMm}–${d.maxMm} مم'),
                   if (d.source != null) Text('المصدر: ${d.source}'),
+                  if (d.sourceScope != null) Text(d.sourceScope!),
                   Text(d.recordedPlacementsMm.isEmpty
                     ? 'عمق البذار المقاس: لا توجد سجلات مقبولة.'
                     : 'سجلات عمق فعلية غير مؤهّلة للآلة (مم): '
                       '${d.recordedPlacementsMm.join('، ')}'),
+                  for (final reading in d.recordedConditions)
+                    Text('$reading — قراءة مسجّلة لم يُحكم عليها'),
                   if (d.messageAr.isNotEmpty) Text(d.messageAr),
                   if (d.holdReasons.isNotEmpty)
                     Text('مراجعة مطلوبة: ${d.holdReasons.join('، ')}'),

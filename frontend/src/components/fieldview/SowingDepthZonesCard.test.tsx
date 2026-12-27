@@ -41,6 +41,32 @@ describe('SowingDepthZonesCard read-only boundary', () => {
     expect(screen.queryByTestId('spatial-map')).toBeNull();
   });
 
+  it('shows whom the reference speaks for, the readings nobody judged, and zones of another season', async () => {
+    const scoped = { ...zone, properties: { ...zone.properties, reason: 'brand_new_code', source: 'ref', source_scope: 'فيلزم رأيُ مختصّ' } };
+    mocks.post.mockResolvedValue({ data: { ...advisory, features: [scoped], zones_outside_season: 2 } });
+    const depth = {
+      field_id: 'field-a', season_id: 'season-a', input_source: 'field_observations', operational_eligible: false, recommended_depth_mm: null, candidate_range_mm: null,
+      reference_range_mm: { min: 30, max: 40 }, source: 'crop reference', source_scope: 'للذرة الرفيعة رأيُ مختصّ',
+      field_context: { status: 'hold', hold_reasons: ['x'], hold_reasons_ar: ['سبب'], observations: [
+        { observation_id: 'ec', property: 'ec', status: 'recorded_context', value: 25, unit: 'dS/m', decision_eligible: false },
+        { observation_id: 'old', property: 'ec', status: 'unverified_context', value: 3, unit: 'dS/m', decision_eligible: false },
+      ] },
+    };
+    mocks.get.mockResolvedValue({ data: { sowing_depth: depth } });
+    openCard();
+    fireEvent.click(screen.getByText('قراءة المناطق وإعادة التقييم من دون قياسات'));
+    await screen.findByText(/العدد: 2/);
+    expect(screen.getByText('فيلزم رأيُ مختصّ')).toBeTruthy();
+    expect(screen.getByText(/سبب غير معروف \(brand_new_code\)/)).toBeTruthy();
+    fireEvent.click(screen.getByText('قراءة الأدلة الحقلية'));
+    await screen.findByText('للذرة الرفيعة رأيُ مختصّ');
+    expect(screen.getByText(/قراءة مسجّلة لم يُحكم عليها: 25 dS\/m/)).toBeTruthy();
+    expect(screen.queryByText(/لم يُحكم عليها: 3 dS/)).toBeNull();
+    mocks.get.mockResolvedValue({ data: { sowing_depth: { ...depth, field_context: { ...depth.field_context, hold_reasons_ar: [] } } } });
+    fireEvent.click(screen.getByText('قراءة الأدلة الحقلية'));
+    await screen.findByText(/تعذّر قراءة الأدلة الحقلية/);
+  });
+
   it('reads the authenticated field-season hold and recorded depth without calling it a recommendation', async () => {
     mocks.get.mockResolvedValue({ data: { sowing_depth: {
       field_id: 'field-a', season_id: 'season-a', input_source: 'field_observations', operational_eligible: false, recommended_depth_mm: null, candidate_range_mm: null,
