@@ -56,7 +56,9 @@ def estimator(yield_estimator, tmp_path, monkeypatch):
 
 def _png(width: int, height: int) -> bytes:
     buffer = io.BytesIO()
-    Image.new("1", (width, height), 0).save(buffer, "PNG")  # 1-bit: ترويسة كبيرة، ملفّ صغير
+    image = Image.new("1", (width, height), 0)  # 1-bit: ترويسة كبيرة، ملفّ صغير
+    image.paste(1, (0, 0, (width + 1) // 2, height))  # نصفها أبيض: صورةٌ لشيء
+    image.save(buffer, "PNG")
     return buffer.getvalue()
 
 
