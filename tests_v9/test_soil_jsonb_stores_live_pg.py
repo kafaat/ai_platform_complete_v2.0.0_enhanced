@@ -347,6 +347,30 @@ def test_a_season_of_sensor_rows_does_not_push_a_laboratory_reading_out_of_the_p
     _run(case)
 
 
+def test_a_soil_property_is_corrected_only_at_its_own_depth(soil):
+    """Only a seed's band may differ: a soil reading of another layer replaces nothing."""
+    store = soil["soil_store"]
+
+    async def case(pool, tenant, field_id):
+        for prop, unit in (("ph", None), ("ec", "dS/m")):
+            old = _observation(tenant, field_id, prop, 7.0, unit)
+            assert await store.persist_observation(pool, old) is True
+            for band in ({"depth_to_cm": 60}, {"depth_from_cm": 10}):
+                new = _observation(tenant, field_id, prop, 7.5, unit).model_copy(
+                    update={
+                        "supersedes_observation_id": old.observation_id,
+                        "supersession_reason": "misread",
+                        **band,
+                    }
+                )
+                with pytest.raises(store.SoilIngestConflict, match="target_invalid"):
+                    await store.persist_observation(pool, new)
+            same = new.model_copy(update={"depth_from_cm": 0.0, "depth_to_cm": 30.0})
+            assert await store.persist_observation(pool, same) is True
+
+    _run(case)
+
+
 def test_a_measured_seed_depth_is_kept_once_and_never_becomes_a_soil_property(soil, monkeypatch):
     """The same sample twice is one row, another content under it is a conflict, a correction names
     what it replaces in its own season, and the soil profile never hears of any of it."""
@@ -446,6 +470,12 @@ def test_a_measured_seed_depth_is_kept_once_and_never_becomes_a_soil_property(so
                 41: False,
                 50: False,
             }
+
+            # Sent several times at the same moment, one sample is one row and every send is told so.
+            for n in range(80):
+                at_once = await asyncio.gather(*(send(20, sample=f"plant {n}") for _ in range(3)))
+                assert sorted(a["status"] for a in at_once) == ["created", "duplicate", "duplicate"]
+            assert len(await rows()) == 3 + 80
 
             batch = canonical.EvidenceBatchIn(
                 source_type="field", source_id="x", properties={"sowing_depth": 30}

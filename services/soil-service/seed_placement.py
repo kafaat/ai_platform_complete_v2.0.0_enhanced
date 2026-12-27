@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from datetime import UTC, datetime, timedelta
 
 import soil_store
@@ -37,18 +38,29 @@ def _text(value, name: str, limit: int = _MAX_TEXT) -> str:
     return value.strip()
 
 
+def _storable(value) -> bool:
+    """PostgreSQL keeps neither a NUL nor half of a surrogate pair."""
+    if isinstance(value, dict):
+        return all(_storable(k) and _storable(v) for k, v in value.items())
+    if isinstance(value, list):
+        return all(map(_storable, value))
+    return not (isinstance(value, str) and re.search("[\x00\ud800-\udfff]", value))
+
+
 def placement_record(
     observation: SoilObservation, actor_id: str, *, now: datetime
 ) -> SoilObservation:
     """The row to store, with who, when and which season bound by the service."""
+    if not _storable(observation.model_dump(mode="python")):
+        raise ValueError("placement_text_invalid")
     claims = observation.provenance
     season_id = _text(claims.get("season_id"), "season_id")
     sample_id = _text(observation.source_id, "sample_id", _MAX_SAMPLE)
-    for name, limit in _COLUMNS.items():
-        if getattr(observation, name) is not None:
-            _text(getattr(observation, name), name, limit)
-    if "\\u0000" in json.dumps(observation.model_dump(mode="json")):
-        raise ValueError("placement_text_invalid")  # PostgreSQL keeps no NUL
+    columns = {
+        name: _text(getattr(observation, name), name, limit)
+        for name, limit in _COLUMNS.items()
+        if getattr(observation, name) is not None
+    }
     if (
         observation.source_type != SoilObservationSource.FIELD
         or observation.procedure_id != PROCEDURE
@@ -103,6 +115,7 @@ def placement_record(
             "observed_at": observed.astimezone(UTC),
             "received_at": now,
             "provenance": provenance,
+            **columns,
         }
     )
 
@@ -112,6 +125,11 @@ async def record(pool, observation: SoilObservation, actor_id: str) -> dict[str,
     entry is corrected by a new sample that names the one it replaces, in the same season."""
     row = placement_record(observation, actor_id, now=datetime.now(UTC))
     async with soil_store.tenant_transaction(pool, row.tenant_id) as conn:
+        # Two sends of one sample at once: the second waits, then finds the first's row. The
+        # insert forgives a repeated key, not a repeated row id, and here both repeat together.
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", row.idempotency_key
+        )
         if row.supersedes_observation_id and not await conn.fetchval(
             "SELECT 1 FROM soil_observations WHERE tenant_id=$1::uuid AND observation_id=$2"
             " AND field_id=$3 AND property=$4 AND provenance->>'season_id'=$5",

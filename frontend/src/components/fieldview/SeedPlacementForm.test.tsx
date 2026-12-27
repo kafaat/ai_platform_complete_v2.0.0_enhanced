@@ -96,6 +96,28 @@ describe('SeedPlacementForm', () => {
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ value: 5.7, depth_to_cm: 0.57 });
   });
 
+  it('keeps the band to a tenth of a millimetre and offers no text longer than the service keeps', async () => {
+    mocks.post.mockResolvedValue({ data: { status: 'created', observation_id: 'o', operational_eligible: false } });
+    open([{ observation_id: 'o1', value: 44, source_id: 'row 3' }]); fill({ dug: '80.04' });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'o1' } });
+    expect(screen.getByLabelText<HTMLInputElement>(/^رقم العينة/).maxLength).toBe(160);
+    expect(screen.getByLabelText<HTMLInputElement>(/^سبب التصحيح/).maxLength).toBe(160);
+    type(/^سبب التصحيح/, 'misread');
+    fireEvent.click(button());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({ depth_to_cm: 8 });
+  });
+
+  it('takes a time a little ahead of this clock, as the service does', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-20T08:28:30'), toFake: ['Date'] });
+    try {
+      open(); fill(); // 90 seconds ahead
+      expect(button().disabled).toBe(false);
+      type(/^وقت القياس/, '2026-12-20T08:31');
+      expect(button().disabled).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('says that a sample sent twice was recorded before, not anew', async () => {
     mocks.post.mockResolvedValue({ data: { status: 'duplicate', observation_id: 'o', operational_eligible: false } });
     open(); fill();
