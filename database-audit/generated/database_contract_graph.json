@@ -14723,7 +14723,8 @@
     {
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
-        "services/sahool-platform/api/routers/drawing_features.py"
+        "services/sahool-platform/api/routers/drawing_features.py",
+        "services/sahool-platform/api/seed_and_practices.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/drawing_features.py"
@@ -16563,6 +16564,7 @@
       "code_readers": [
         "services/sahool-platform/api/field_models.py",
         "services/sahool-platform/api/field_state_projection.py",
+        "services/sahool-platform/api/imagery_automation.py",
         "services/sahool-platform/storage/lite_store.py"
       ],
       "code_writers": [
@@ -16850,6 +16852,7 @@
         "services/sahool-platform/api/routers/yield_map_ingestion.py",
         "services/sahool-platform/api/scheduler.py",
         "services/sahool-platform/api/scouting_pins.py",
+        "services/sahool-platform/api/seed_and_practices.py",
         "services/sahool-platform/api/soil_hydraulic_client.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_compute.py",
@@ -22550,6 +22553,7 @@
         "services/sahool-platform/api/routers/water_twin.py",
         "services/sahool-platform/api/routers/yield_analysis.py",
         "services/sahool-platform/api/routers/yield_map_ingestion.py",
+        "services/sahool-platform/api/seed_and_practices.py",
         "services/sahool-platform/api/yield_heuristics.py",
         "services/sahool-platform/core/farm_operations_ledger.py",
         "services/sahool-platform/tests/test_field_aggregate_ports.py",
@@ -23007,6 +23011,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/seed_and_practices.py",
         "services/sahool-platform/api/water_ledger_inputs.py",
         "services/soil-service/p4_measurements.py",
         "services/soil-service/soil_store.py",
@@ -23046,6 +23051,7 @@
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/freshness_store.py",
+        "services/sahool-platform/api/seed_and_practices.py",
         "services/sahool-platform/api/water_ledger_inputs.py",
         "services/soil-service/p1_store.py",
         "services/soil-service/p4_measurements.py",

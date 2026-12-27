@@ -11,9 +11,9 @@ DEC-009,decision,Model calibration,True,1,0,0,2,0,0,0,0,0
 DEC-010,decision,Model lifecycle and activation,True,5,4,95,60,13,0,0,10,1
 FM-001,farm_management,Tenant and organization management,True,6,17,2,50,12,1,0,51,0
 FM-002,farm_management,Farm registry,True,7,48,59,100,64,28,36,100,0
-FM-003,farm_management,Field registry and boundaries,True,7,15,56,5,57,3,2,19,1
-FM-004,farm_management,Season lifecycle,True,7,36,82,82,49,20,19,82,0
-FM-005,farm_management,Crop and cultivar catalog,True,5,14,0,0,17,5,1,9,0
+FM-003,farm_management,Field registry and boundaries,True,7,15,56,5,57,3,2,20,1
+FM-004,farm_management,Season lifecycle,True,7,36,82,82,51,20,21,83,0
+FM-005,farm_management,Crop and cultivar catalog,True,5,15,0,0,18,5,1,9,0
 FM-006,farm_management,Farm economics,True,4,1,0,0,2,3,0,2,0
 FM-007,farm_management,Inventory and procurement,True,7,9,19,8,1,1,4,9,0
 FM-008,farm_management,ERP integration,True,5,10,32,5,3,0,0,11,0
@@ -33,7 +33,7 @@ IRR-005,irrigation,Irrigation recommendation,True,4,2,2,0,12,0,0,9,0
 IRR-006,irrigation,Irrigation scheduling,True,2,0,0,0,4,0,0,5,0
 IRR-007,irrigation,Pump and valve control,True,2,0,0,1,0,0,0,1,0
 IRR-008,irrigation,Execution verification,True,5,4,1,2,14,0,0,5,0
-IRR-009,irrigation,Water suitability multi-hazard,True,6,10,1,7,4,2,0,14,0
+IRR-009,irrigation,Water suitability multi-hazard,True,6,10,1,7,4,3,0,16,0
 IRR-010,irrigation,Leaching and drainage safety,True,2,3,0,0,0,0,0,2,0
 OPS-001,operations,Task management,True,4,0,0,24,12,0,1,5,0
 OPS-002,operations,Work orders,True,6,4,9,6,10,1,0,9,0
@@ -43,7 +43,7 @@ OPS-005,operations,Offline mobile,True,7,2,2,9,14,1,13,12,0
 OPS-006,operations,Equipment registry,True,1,1,0,0,0,0,0,0,0
 OPS-007,operations,Maintenance,True,7,2,4,29,2,7,1,5,0
 OPS-008,operations,Workforce and worker identity,True,2,1,7,0,0,0,0,0,0
-PA-001,precision,Management zones,True,6,9,34,8,4,2,0,12,0
+PA-001,precision,Management zones,True,6,9,35,8,4,2,0,13,0
 PA-002,precision,Variable rate prescription,True,1,2,0,0,0,0,0,0,0
 PA-003,precision,Yield map ingestion,True,5,4,4,12,1,0,0,5,0
 PA-004,precision,As-applied data,True,4,1,0,42,2,0,0,3,0
