@@ -30,7 +30,7 @@ describe('v41 offline drawing sync static contract', () => {
   it('wires MapHub to offline-aware list/create aliases without changing button workflows', () => {
     expect(mapHub).toContain('createDrawingFeatureOfflineFirst as createDrawingFeature');
     expect(mapHub).toContain('listDrawingFeaturesWithOfflineQueue as listDrawingFeatures');
-    expect(mapHub).toContain('createDrawingFeature(feature)');
+    expect(mapHub).toContain('createDrawingFeature(feature, drawingOwnerScope)');
     expect(mapHub).toContain('btn-zone-designer');
     expect(mapHub).toContain('btn-pivot-designer');
   });

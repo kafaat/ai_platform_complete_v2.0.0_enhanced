@@ -18,9 +18,9 @@ from typing import Any
 import drone_quality
 from raster_available_dates import utc_day, utc_instant
 from raster_cloud_mask_strategies import cloud_is_unmasked
+from scene_policy import MIN_FIELD_VALID_RATIO
 
 MIN_QUALITY_SCORE = 0.55
-MIN_FIELD_VALID_RATIO = 0.60
 RADAR_INDICES = frozenset({"rvi", "sar"})  # radar sees through cloud
 
 
@@ -85,7 +85,9 @@ def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
     reasons: list[str] = []
     if quality is not None and quality < MIN_QUALITY_SCORE:
         reasons.append("quality_score_below_minimum")
-    reasons += refusal_reasons(layer, layer.get("qa_mask_version"))
+    # The name of a mask counts only where the mask was applied, as for every other reader.
+    applied = layer.get("cloud_mask_applied") is True
+    reasons += refusal_reasons(layer, layer.get("qa_mask_version") if applied else None)
     if layer.get("successor_unreadable"):
         reasons.append("successor_unreadable")
     instant = utc_instant(layer.get("acquisition_date"))

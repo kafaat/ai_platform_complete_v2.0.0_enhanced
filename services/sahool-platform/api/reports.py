@@ -19,13 +19,66 @@ services/sahool-platform/api/reports.py — Custom Reports (PDF / CSV)
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from io import BytesIO
 
 logger = logging.getLogger(__name__)
+
+
+def with_report_evidence(
+    report: dict, *, tenant_id: str, kind: str, source_inputs: dict | None = None
+) -> dict:
+    """Fingerprint a tenant-scoped server projection, never a request or a raw asset.
+
+    The report digest can be recomputed by the recipient with its tenant id and the
+    response minus evidence_manifest. Where available, the second digest binds the
+    same report to the exact input signals and references, which stay server-side.
+    These are integrity checks, not signatures or proof of a historical observation.
+    """
+    from fastapi.encoders import jsonable_encoder
+
+    version = "sahool.report-evidence/v1"
+
+    def digest(payload: dict) -> str:
+        encoded = json.dumps(
+            jsonable_encoder(payload),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+    snapshot = digest(
+        {"version": version, "kind": kind, "tenant_id": str(tenant_id), "report": report}
+    )
+    inputs_digest = None
+    limitations = ["raw_asset_bytes_unavailable"]
+    if source_inputs is None:
+        limitations.append("summary_projection_only")
+    else:
+        try:
+            inputs_digest = digest({"report_sha256": snapshot, "inputs": source_inputs})
+        except (ValueError, TypeError, OverflowError):
+            # A malformed optional reading cannot attest to the underlying inputs.
+            limitations.append("inputs_not_canonicalizable")
+
+    return {
+        **report,
+        "evidence_manifest": {
+            "version": version,
+            "kind": kind,
+            "report_sha256": snapshot,
+            "inputs_sha256": inputs_digest,
+            "asset_sha256": None,
+            "limitations": limitations,
+        },
+    }
 
 
 # ─── Report data structures ─────────────────────────────────────

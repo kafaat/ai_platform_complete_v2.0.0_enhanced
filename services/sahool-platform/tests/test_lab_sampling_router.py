@@ -338,6 +338,50 @@ def test_same_key_with_a_different_sample_is_rejected(monkeypatch):
     assert len(created) == 1
 
 
+def test_a_sample_dated_in_the_future_is_refused(monkeypatch):
+    """Its readers wait for that day, so a critical result under a mistyped year stopped nothing."""
+    from datetime import UTC, datetime, timedelta
+
+    c, created = _idempotency_harness(monkeypatch)
+    today = datetime.now(UTC).date()
+    for days, status in ((2, 422), (366, 422), (1, 200), (0, 200), (-400, 200)):
+        day = (today + timedelta(days=days)).isoformat()
+        response = c.post("/api/v1/lab/samples", json={**_SAMPLE, "sampled_on": day})
+        assert response.status_code == status, (days, response.text)
+    assert len(created) == 3
+
+
+def test_a_result_dated_in_the_future_is_refused():
+    """The readers of a soil result wait for its time; a water result of 2099 stays the newest."""
+    from datetime import UTC, datetime, timedelta
+
+    from api import lab_store
+    from api.routers.soil_sampling import SoilLabResultIn
+
+    now = datetime.now(UTC)
+    for ahead, accepted in (
+        (timedelta(days=365), False),
+        (timedelta(hours=1), False),
+        (timedelta(minutes=2), True),
+        (timedelta(days=-400), True),
+    ):
+        for moment in (now + ahead, (now + ahead).replace(tzinfo=None)):
+            if accepted:
+                assert SoilLabResultIn(sample_id="s", observed_at=moment).observed_at == moment
+            else:
+                with pytest.raises(ValueError, match="in the future"):
+                    SoilLabResultIn(sample_id="s", observed_at=moment)
+    # The water form sends a day at midnight UTC, and a farm in UTC+3 is ahead of it.
+    tomorrow = (now + timedelta(hours=20)).isoformat()
+    assert lab_store.water_observed_at(tomorrow).isoformat() == tomorrow
+    assert lab_store.water_observed_at("2020-01-02").year == 2020
+    assert abs(lab_store.water_observed_at(None) - now) < timedelta(minutes=1)
+    for wrong in ((now + timedelta(days=2)).isoformat(), "2099-01-01T00:00:00+00:00", "أمس"):
+        with pytest.raises(lab_store.WaterResultRefused) as refused:
+            lab_store.water_observed_at(wrong)
+        assert refused.value.status == 422
+
+
 def test_without_a_key_each_post_creates_a_sample(monkeypatch):
     c, created = _idempotency_harness(monkeypatch)
     c.post("/api/v1/lab/samples", json=_SAMPLE)

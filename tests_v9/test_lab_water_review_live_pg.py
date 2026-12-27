@@ -178,6 +178,37 @@ async def _scenario(monkeypatch) -> dict:
                 corrected.json().get("supersedes_result_id") == rid,
                 await rows(sid),
             )
+
+            # ── the newest analysis, and a mistyped year ────────────────────────
+            from api import lab_store
+
+            async def newest():
+                found = await lab_store.latest_water_analysis(
+                    owner, tenant_id=tenant, field_id=field
+                )
+                return found is not None
+
+            future = {"sample_id": sid, **WATER, "sampled_at": "2099-01-01T00:00:00+00:00"}
+            refused = await post("water-results", {**future, "supersedes_result_id": rid})
+            out["future_year"] = refused.status_code, "future" in refused.text
+            await post(
+                transition,
+                {
+                    "target_status": "approved",
+                    "reviewed_result_ids": [corrected.json()["result_id"]],
+                },
+                actor="reviewer",
+            )
+            # Tomorrow's date is a farm east of Greenwich just after its midnight.
+            out["newest"] = []
+            for ahead in ("20 hours", "70 years"):
+                await owner.execute(
+                    "UPDATE water_lab_result_sets SET observed_at = now() + $2::text::interval"
+                    " WHERE result_set_id = $1::uuid",
+                    corrected.json()["result_id"],
+                    ahead,
+                )
+                out["newest"].append(await newest())
     finally:
         main.app.dependency_overrides.pop(main.get_current_user, None)
         await pool.close()
@@ -228,3 +259,8 @@ def test_water_approval_seals_exactly_the_named_set(scenario):
 
 def test_a_correction_is_a_linked_revision(scenario):
     assert scenario["correction"] == (200, True, 2)
+
+
+def test_a_mistyped_year_is_refused_and_a_stored_one_is_not_the_newest(scenario):
+    assert scenario["future_year"] == (422, True)
+    assert scenario["newest"] == [True, False]

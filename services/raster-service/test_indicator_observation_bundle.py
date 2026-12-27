@@ -199,6 +199,7 @@ CLEAR = {
     "quality_score": 0.95,
     "cloud_pct": 5.0,
     "qa_mask_version": "sentinel2_scl/1",
+    "cloud_mask_applied": True,
     "valid_pixel_ratio": 0.7,
     "field_coverage": {"valid_pixel_ratio": 0.97},
 }
@@ -260,6 +261,20 @@ async def test_field_means_follow_the_rule_of_every_other_reader(monkeypatch, ch
     assert result["ndmi"] == 0.62
     assert result["ndvi"] == (None if reason else 0.62)
     assert result["evidence"]["ndvi"]["reasons"] == ([reason] if reason else [])
+
+
+@pytest.mark.parametrize("applied", [False, None, "true", 1])
+def test_a_mask_that_was_not_applied_accounts_for_no_cloud(applied):
+    from raster_indices_evidence import assess_layer
+
+    for mask in ("sentinel2_scl/1", "cdse-native-scl-datamask/3"):
+        named = CLEAR | {"index": "ndvi", "cloud_pct": 30.0, "qa_mask_version": mask}
+        assert assess_layer(named)["reasons"] == []
+        refused = assess_layer(named | {"cloud_mask_applied": applied})
+        assert (refused["sufficient"], refused["reasons"]) == (False, ["cloud_not_accounted_for"])
+        # A sky reported clear needs no mask, and radar none at all.
+        assert assess_layer(named | {"cloud_mask_applied": applied, "cloud_pct": 0})["sufficient"]
+        assert assess_layer(named | {"cloud_mask_applied": applied, "index": "rvi"})["sufficient"]
 
 
 def test_radar_needs_no_cloud_mask():

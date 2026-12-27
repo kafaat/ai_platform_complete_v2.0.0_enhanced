@@ -290,7 +290,8 @@ async def list_tools() -> dict[str, Any]:
                 "name": "analyze_field_change",
                 "description": (
                     "تلخيص تغيّر المؤشّر بين أوّل وآخر مشاهدة حقيقيّة من raster-service. "
-                    "قراءة فقط بلا تفسير زراعيّ. خريطة NDVI اختياريّة."
+                    "قراءة فقط بلا تفسير زراعيّ. خريطة NDVI اختياريّة. "
+                    "direction=context_dependent: لا حكم عامّ على اتّجاه هذا المؤشّر، والفرق في delta."
                 ),
                 "inputSchema": {
                     "type": "object",

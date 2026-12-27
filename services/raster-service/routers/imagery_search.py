@@ -93,7 +93,9 @@ async def imagery_best_scene(
     except (httpx.HTTPError, RuntimeError) as e:
         raise HTTPException(502, f"Earth Search: {e}") from e
 
-    items = result.get("items", [])
+    items = scene_policy.coverage_candidates(
+        result.get("items", []), bbox=[west, south, east, north]
+    )
     if not items:
         return {
             "best": None,

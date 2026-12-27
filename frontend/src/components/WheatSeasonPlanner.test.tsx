@@ -2,6 +2,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import WheatSeasonPlanner from './WheatSeasonPlanner';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import SeasonStep from './fieldsetup/SeasonStep';
 import type { WheatReference } from '../lib/wheatRegister';
 
@@ -56,8 +57,10 @@ describe('WheatSeasonPlanner', () => {
   it('SeasonStep saves the applied plan as a planned wheat season', async () => {
     post.mockResolvedValue({ data: { season_id: 'ssn_1', status: 'planned' } });
     const onNext = vi.fn();
-    render(<SeasonStep ctx={{ fieldId: 'wheat-field', fieldName: 'محور', areaHa: 50, crop: '' }}
-      stepTotal={4} stepIndex={1} canGoBack={false} onBack={() => {}} onSkip={() => {}} onNext={onNext} />);
+    const client = new QueryClient();
+    client.setQueryData(['seasons', 'tenant', 'wheat-field'], []);
+    render(<QueryClientProvider client={client}><SeasonStep ctx={{ fieldId: 'wheat-field', fieldName: 'محور', areaHa: 50, crop: '' }}
+      stepTotal={4} stepIndex={1} canGoBack={false} onBack={() => {}} onSkip={() => {}} onNext={onNext} /></QueryClientProvider>);
     fireEvent.click(screen.getByText('تخطيط بذار القمح من سجل الزراعة'));
     fireEvent.change(screen.getByLabelText('صنف القمح'), { target: { value: 'حميري' } });
     fireEvent.change(screen.getByLabelText('ري الموسم الجديد'), { target: { value: 'pivot' } });
@@ -66,6 +69,8 @@ describe('WheatSeasonPlanner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'استخدام الخطة في الموسم' }));
     fireEvent.click(screen.getByRole('button', { name: /حفظ الموسم المخطط/ }));
     await waitFor(() => expect(onNext).toHaveBeenCalled());
+    // The season it replaced is closed by the server: the map must ask for the list again.
+    expect(client.getQueryState(['seasons', 'tenant', 'wheat-field'])?.isInvalidated).toBe(true);
     const [url, body] = post.mock.calls[0];
     expect(url).toBe('/api/v1/fields/wheat-field/seasons');
     expect(body).toMatchObject({ crops: ['قمح'], initial_status: 'planned', cultivar: 'حميري', irrigation_type: 'pivot', seed_rate_kg_ha: 150 });

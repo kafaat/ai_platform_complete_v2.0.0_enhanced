@@ -608,6 +608,14 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/SeedPlacementForm.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/SeedPlacementForm.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/SoilGovernanceCard.tsx",
     "kind": "web"
   },
@@ -6104,6 +6112,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/field_pair_review.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/follow_up_store.py",
     "kind": "backend"
   },
@@ -6405,6 +6417,10 @@
   },
   {
     "path": "services/raster-service/test_final_field_imagery_runtime_contract_static_20260626.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_geo03_pair.py",
     "kind": "tests"
   },
   {
@@ -9736,6 +9752,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_geo05_report_evidence.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_geo_import.py",
     "kind": "tests"
   },
@@ -10892,6 +10912,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/seed_placement.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/sensor_calibration.py",
     "kind": "backend"
   },
@@ -10961,6 +10985,10 @@
   },
   {
     "path": "services/soil-service/test_reclamation_economics_readback_witness.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_seed_placement.py",
     "kind": "tests"
   },
   {
