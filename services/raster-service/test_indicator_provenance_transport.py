@@ -259,7 +259,7 @@ def test_new_layer_preserves_actual_processing_identities(tmp_path, recorded):
             10,
             {"cog_url": "file:///scene.tif"},
         ),
-        # What persistence says it queued reaches the layer this worker keeps in memory.
+        # TEST_ONLY: what persistence says it queued reaches the layer kept in memory.
         _persist_raster_asset=lambda req, uri, meta, *_, **_kw: (
             meta.update(published_observation=PUBLISHED) or True
         ),
