@@ -187,6 +187,36 @@ def test_history_gives_no_slot_to_a_corner():
     assert month([scene("12"), clouded], bbox=FIELD) == ["12"]
 
 
+def test_landsat_history_is_judged_by_the_outline_not_its_bounding_box():
+    """A Landsat path is tilted: two scenes of one bounding box need not both show the field."""
+    from stac_search import landsat_unique_payload
+
+    def thermal(day, outline, cloud):
+        band = {"data_type": "uint16", "scale": 0.00341802, "offset": 149, "nodata": 0}
+        band |= {"unit": "kelvin", "spatial_resolution": 30}
+        checksum = "1220" + "0" * 64
+        assets = {
+            "lwir11": {"href": "https://x/st.tif", "raster:bands": [band]},
+            "qa_pixel": {"href": "https://x/qa.tif", "raster:bands": [{"data_type": "uint16"}]},
+        }
+        for asset in assets.values():
+            asset["file:checksum"] = checksum
+        properties = {"datetime": f"2026-10-{day}T07:00:00Z", "eo:cloud_cover": cloud}
+        found = {"id": day, "collection": "landsat-c2-l2", "bbox": [43, 14, 46, 17]}
+        return landsat_unique_payload(
+            found | {"geometry": mapping(outline), "properties": properties, "assets": assets}
+        )
+
+    corner = thermal("12", box(43, 14, 44.02, 17), 1)
+    whole = thermal("10", box(43, 14, 46, 17), 20)
+    assert corner["bbox"] == whole["bbox"]
+    judged = [
+        [item["item_id"] for item in sp.coverage_candidates(items, geometry=GEOM)]
+        for items in ([corner, whole], [corner])
+    ]
+    assert judged == [["10"], []]
+
+
 def test_a_follow_up_waits_for_an_image_of_the_field():
     from datetime import UTC, datetime
 
@@ -198,6 +228,8 @@ def test_a_follow_up_waits_for_an_image_of_the_field():
 
     window = datetime(2026, 10, 1, tzinfo=UTC), datetime(2026, 10, 31, tzinfo=UTC)
     corner, whole = item("26", 43, 44.02, 0), item("24", 43, 46, 20)
+    earlier, clearer = item("20", 43, 46, 10), item("28", 43, 46, 5)
+    assert select_scene([earlier, whole, clearer], *window, GEOM)["item_id"] == "28"
     assert select_scene([corner, whole], *window, GEOM)["item_id"] == "24"
     assert select_scene([corner, "not a scene"], *window, GEOM) is None
     # A whole scene refused for its cloud does not hide one whose outline is not told.

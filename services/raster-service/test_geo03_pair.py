@@ -76,6 +76,14 @@ def pair(tmp_path, monkeypatch):
         yield compare, grids, path, review
 
 
+def test_the_requested_index_decides_what_a_fall_means(pair):
+    compare, grids, *_ = pair
+    for grid in grids.values():
+        grid["index"] = "msi"
+    fall = {"slight_threshold": 0.04, "index": "msi"}
+    assert compare(**fall)["change_grid"] == [[1, 1], [1, 1]]
+
+
 def test_the_requested_thresholds_judge_the_pair(pair):
     compare, *_ = pair
     assert compare()["change_grid"] == [[0, 0], [0, 0]]

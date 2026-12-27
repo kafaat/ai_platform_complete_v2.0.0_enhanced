@@ -462,6 +462,8 @@ def landsat_unique_payload(feat: dict, provider: str = "element84") -> dict | No
         "cloud_cover_pct": cloud,
         "cloud_cover_known": cloud is not None,
         "bbox": feat.get("bbox"),
+        # The tilted outline: a path's bounding box covers ground the image does not.
+        "geometry": feat.get("geometry"),
         "platform": platform,
         "thumbnail_url": (assets.get("thumbnail") or {}).get("href"),
         "provider": f"landsat-{provider}",
