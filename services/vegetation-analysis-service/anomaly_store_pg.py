@@ -160,6 +160,7 @@ class PostgresAnomalyStore:
         expected_version: int,
         idempotency_key: str,
         tenant_id: str,
+        evaluation: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Take the ground-verification reservation against ``expected_version`` (row-locked)."""
         return await self._mutate(
@@ -172,6 +173,7 @@ class PostgresAnomalyStore:
                 task_ref,
                 idempotency_key=idempotency_key,
                 reserved_from_version=expected_version,
+                evaluation=evaluation,
             ),
         )
 

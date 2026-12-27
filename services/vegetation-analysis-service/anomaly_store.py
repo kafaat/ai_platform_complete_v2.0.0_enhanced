@@ -87,11 +87,14 @@ def plan_reservation(
     *,
     idempotency_key: str,
     reserved_from_version: int,
+    evaluation: dict[str, Any] | None = None,
 ) -> tuple[str, dict, str | None]:
     """Reserve verification before any field task is dispatched.
 
     The aggregate moves to ``verification_requested`` with a pending reservation and no
     task yet; the prior status is kept so a dispatch that created no task can restore it.
+    ``evaluation`` is what asked for the visit; it is stored with the reservation because every
+    retry must send the owner of the task the same request.
     """
     if not idempotency_key:
         raise InvalidTransition("verification_reservation_key_required")
@@ -99,12 +102,17 @@ def plan_reservation(
     if task_ref:
         raise InvalidTransition("reverification_not_supported:anomaly_already_has_task")
     now = datetime.now(UTC).isoformat()
+    # A visit asked for and given back is still wanted for the reason it was asked for.
+    evaluation = evaluation or (payload.get("verification_reservation_released") or {}).get(
+        "evaluation"
+    )
     payload["verification_reservation"] = {
         "state": "pending",
         "prior_status": current,
         "idempotency_key": idempotency_key,
         "reserved_from_version": reserved_from_version,
         "reserved_at": now,
+        **({"evaluation": evaluation} if evaluation else {}),
     }
     payload.pop("verification_reservation_released", None)
     return "verification_requested", payload, None
@@ -162,6 +170,7 @@ def plan_release(
         "prior_status": prior,
         "reason": reason,
         "released_at": datetime.now(UTC).isoformat(),
+        **({"evaluation": reservation["evaluation"]} if reservation.get("evaluation") else {}),
     }
     return prior, payload, None
 
@@ -295,6 +304,7 @@ class AnomalyStore:
         expected_version: int,
         idempotency_key: str,
         tenant_id: str | None = None,
+        evaluation: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return self._mutate(
             anomaly_ref,
@@ -306,6 +316,7 @@ class AnomalyStore:
                 task_ref,
                 idempotency_key=idempotency_key,
                 reserved_from_version=expected_version,
+                evaluation=evaluation,
             ),
         )
 
