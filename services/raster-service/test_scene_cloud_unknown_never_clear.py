@@ -194,6 +194,24 @@ def test_best_scene_endpoint_prefers_known_clear_over_unknown(monkeypatch):
     assert out["best"]["item_id"] == "known-10"
 
 
+def test_best_scene_endpoint_gives_no_clear_corner(monkeypatch):
+    from routers import imagery_search
+
+    corner = {"item_id": "corner", "cloud_cover_pct": 0.0, "bbox": [0.9, 0, 2, 1]}
+    whole = {"item_id": "whole", "cloud_cover_pct": 30.0, "bbox": [0, 0, 1, 1]}
+
+    async def _fake_search(*_a, **_kw):
+        return {"items": [{**item, "datetime": _DT} for item in (corner, whole)]}
+
+    monkeypatch.setattr(imagery_search, "stac_search", _fake_search)
+    out = asyncio.run(
+        imagery_search.imagery_best_scene(
+            west=0, south=0, east=1, north=1, lookback_days=30, max_cloud_pct=40
+        )
+    )
+    assert (out["best"]["item_id"], out["candidates"]) == ("whole", 1)
+
+
 # ───────────── EXTRA-1: مرشّح CDSE يرفض غير المنتهي وخارج المدى ─────────────
 
 
