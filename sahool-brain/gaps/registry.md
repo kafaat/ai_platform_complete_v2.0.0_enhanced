@@ -12506,3 +12506,18 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **السبب:** المنصّة ترفض قياساً سبق `sowing_date` (`services/sahool-platform/api/routers/service_proxy.py`)، والتاريخُ اختياريّ في نموذج الموسم في الويب، فإن غاب بقي حدُّ soil-service وحده (400 يوم).
 - **شرط الإغلاق:** حدٌّ بديل عند غياب التاريخ (مثل نهاية الموسم السابق في الحقل)، أو طلبُ التاريخ قبل تسجيل العمق.
 - **تحديث (2026-12-27، الفرع `claude/trend-direction-by-index-20261227`، غير مدموج):** الاتّجاهُ يأخذ مؤشّرَه: ارتفاعُ الملوحة وMSI `declining`، وNDWI والتربةُ العارية `context_dependent`. و`movement` (`rising`/`falling`/`stable`) يقول ما قيس بلا حكم. ومسارا `/v1/imagery/timeseries/analyze` و`/parallel` يقبلان `index`، ومن لم يذكره لا يُحكَم له بتحسّنٍ ولا تدهور. الشاهد: `services/raster-service/test_time_series_trend_axis.py::test_better_or_worse_is_the_indexs_to_say`.
+
+## RASTER-CLAIM-STORE-SWITCH-STARTS-A-TASK-TWICE-01 — تبديلُ مخزن الحجز يُطلق المهمّة نفسها مرّتين
+
+- **الحالة:** open — مسجَّلة لا مُصلَحة.
+- **المصدر:** تقرير المالك «CropGrowthNet» الجولتان الرابعة والخامسة (R4-11)، دليلُه `results/2178.json` (`postgres_to_redis`)؛ مدخل `services/raster-service/routers/processing.py`.
+- **العطل:** الحجزُ في PostgreSQL أو Redis، ولا أحدهما يعرف ما في الآخر: التحوّلُ بينهما في أيّ اتّجاه يُرسل المهمّة ثانيةً. وانقضاءُ الحجز قبل سجلّ التقدّم يُعيد التقدّم إلى الوراء.
+- **الأثر:** حسابٌ مكرَّر عند انقطاعٍ أو تغيير إعداد؛ الناتجُ المنشور واحد بهويّة المنتج.
+- **شرط الإغلاق:** مرجعٌ واحد للحالة، واختبارُ تبديلٍ في الاتّجاهين يعدّ مرّات الحساب.
+
+## FIELD-VERIFICATION-RECEIPT-OUTLIVES-ITS-EVIDENCE-01 — الإيصالُ يبقى «مُسلَّماً» بعد تغيّر ما يستند إليه
+
+- **الحالة:** open — مسجَّلة لا مُصلَحة.
+- **المصدر:** التقرير نفسه (R4-13)، دليلُه `visits/results.json` (`2176.history.cases`)؛ `services/field-management-service/fm_verification.py`.
+- **العطل:** بعد تسليم المعاينة وتغيير حدود الحقل يبقى الإيصال كما هو، ولا يظهر تغيّرُ النطاق إلّا بفحصٍ صريح، ولا مسار لجولة تحقّقٍ جديدة على الشذوذ نفسه.
+- **شرط الإغلاق:** فصلُ صلاحية الدليل عن إيصال التسليم، وجولةٌ ثانية موثّقة.
