@@ -55,6 +55,18 @@ def test_the_owner_example_concentration_doubles_inside_the_injection_window():
     assert decision.injection_concentration_mg_l == pytest.approx(72.0)
 
 
+@pytest.mark.parametrize("bad", [True, float("inf"), float("nan"), "0.5", 0, -1, None])
+def test_an_input_that_is_no_number_blocks_the_injection(bad):
+    """A true/false read as the whole irrigation, and an endless limit allowed any dose."""
+    for field, reason in (
+        ("injection_fraction", "injection_fraction_unresolved"),
+        ("max_injection_concentration_mg_l", "injection_concentration_limit_unresolved"),
+    ):
+        decision = fp.decide(_inputs(**{field: bad}))
+        assert decision.outcome is FertigationDecisionOutcome.IRRIGATION_ONLY
+        assert reason in decision.reasons and decision.dose_now_kg_n == 0.0
+
+
 def test_a_dose_that_does_not_fit_is_split_not_carried_by_extra_water():
     decision = fp.decide(_inputs(max_injection_concentration_mg_l=50.0))
     assert decision.outcome is FertigationDecisionOutcome.SPLIT_DOSE

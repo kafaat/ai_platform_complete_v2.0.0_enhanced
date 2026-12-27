@@ -75,7 +75,7 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # through api.routers.tasks.
     # 2822 → 2783 (farm scope): the point-in-field check moved to api.weather_advice, beside the
     # other helpers of the two weather save routes.
-    "services/sahool-platform/api/routers/weather.py": 2783,
+    "services/sahool-platform/api/routers/weather.py": 2781,
     # 1712 → 1675 (#1135) → 1673: date/cloud aggregation moved to raster_available_dates.
     # 1673 → 1668 (unified 2026-10-27): pixel sampling moved to raster_field_runtime and
     # _authenticated_tenant to raster_security_context while the audit fixes landed here.

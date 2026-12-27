@@ -19,6 +19,7 @@ from core.authorization import Permission
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from api.alert_rules import SEVERITY_RANK, says_nothing_new
 from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
 from api.platform_runtime import require_permission
 from api.routers.tasks import create_weather_task, relay_after_owner_write, weather_task_key
@@ -31,7 +32,7 @@ from api.weather_advice import (  # noqa: E402 — moved out (router size ratche
     task_exists_under,
     weather_task_decision_id,
 )
-from api.weather_alerts import derive_weather_alerts
+from api.weather_alerts import STORED_TYPE, derive_weather_alerts
 from api.weather_service_client import (
     delegated_breaker_state,
     get_current_weather,
@@ -2453,22 +2454,19 @@ async def weather_alerts(
     }
 
 
-_ALERT_SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
-
-
 def weather_alert_rows_to_persist(derived: list[dict], min_severity: str = "warning") -> list[dict]:
     """منطق نقيّ (لا DB): يُرشّح التنبيهات المشتقّة حسب أدنى شدّة ويُحوّلها إلى صفوف
-    جدول ``alerts`` (alert_type/severity/title_ar/message_ar). يُسبَق النوع بـ``weather_``
-    لتجنّب تضارب أنواع التنبيهات الأخرى وتمكين منع التكرار لكلّ نوع. قابل للاختبار offline.
+    جدول ``alerts`` (alert_type/severity/title_ar/message_ar). النوع من الأنواع التي يقبلها
+    الجدول، وما لا نوع له هناك ``other`` ويميّزه عنوانه. قابل للاختبار offline.
     """
-    min_rank = _ALERT_SEVERITY_RANK.get(min_severity, 1)
+    min_rank = SEVERITY_RANK.get(min_severity, 1)
     rows: list[dict] = []
     for a in derived:
-        if _ALERT_SEVERITY_RANK.get(a.get("severity"), 0) < min_rank:
+        if SEVERITY_RANK.get(a.get("severity"), 0) < min_rank:
             continue
         rows.append(
             {
-                "alert_type": f"weather_{a.get('type', 'generic')}",
+                "alert_type": STORED_TYPE.get(a.get("type"), "other"),
                 "severity": a.get("severity", "warning"),
                 "title_ar": a.get("title_ar", "تنبيه طقس"),
                 "message_ar": a.get("detail_ar") or a.get("title_ar", "تنبيه طقس"),
@@ -2525,14 +2523,14 @@ async def weather_alerts_notify(
         async with tenant_connection(user) as conn:
             await refuse_ungranted_field(conn, user, req.field_id)
             existing = await conn.fetch(
-                "SELECT alert_type FROM alerts "
+                "SELECT alert_type, severity, title_ar FROM alerts "
                 "WHERE tenant_id = $1::uuid AND field_id = $2 AND status = 'active'",
                 str(user.tenant_id),
                 req.field_id,
             )
-            existing_types = {r["alert_type"] for r in existing}
+            active = [tuple(r) for r in existing]
             for row in rows:
-                if row["alert_type"] in existing_types:
+                if says_nothing_new(told := tuple(row.values())[:3], active):
                     continue
                 alert_id = "alr_" + uuid4().hex[:12]
                 await conn.execute(
@@ -2561,7 +2559,7 @@ async def weather_alerts_notify(
                         "source": "weather_alerts",
                     },
                 )
-                existing_types.add(row["alert_type"])
+                active.append(told)
                 created.append({"alert_id": alert_id, **row})
     except HTTPException:
         raise

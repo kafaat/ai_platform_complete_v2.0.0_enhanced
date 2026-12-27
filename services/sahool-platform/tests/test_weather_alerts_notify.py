@@ -32,8 +32,52 @@ def test_filter_keeps_warning_and_above_by_default():
     rows = weather_alert_rows_to_persist(_alerts("info", "warning", "critical"))
     sevs = {r["severity"] for r in rows}
     assert sevs == {"warning", "critical"}  # info مُستبعَد افتراضيّاً
-    # النوع مسبوق بـweather_ لمنع التضارب/التكرار.
-    assert all(r["alert_type"].startswith("weather_") for r in rows)
+
+
+def test_every_derived_alert_is_stored_under_a_type_the_table_accepts():
+    """The table refused ``weather_frost`` and its like: the route answered 503 to every alert."""
+    import re
+    from pathlib import Path
+
+    from api.routers.weather import weather_alert_rows_to_persist
+    from api.weather_alerts import derive_weather_alerts
+
+    v36 = (Path(_CORE).resolve().parents[1] / "migrations/v36_alerts.sql").read_text(
+        encoding="utf-8"
+    )
+    accepted = set(re.findall(r"'([a-z_]+)'", v36[v36.index("low_moisture") - 1 :][:400]))
+    storm = {"wind_speed_10m_kmh": 90, "precipitation_mm": 60, "relative_humidity_2m_pct": 95}
+    seen = {}
+    for temp in (-6.0, 48.0):
+        derived = derive_weather_alerts({"temperature_2m_c": temp, **storm})
+        rows = weather_alert_rows_to_persist(derived, "info")
+        assert len(rows) == len(derived) > 1
+        seen |= {a["type"]: r["alert_type"] for a, r in zip(derived, rows, strict=True)}
+    assert set(seen.values()) <= accepted
+    assert (seen["frost"], seen["heat_wave"]) == ("frost_risk", "heat_stress")
+
+
+@pytest.mark.parametrize(
+    ("told", "active", "nothing_new"),
+    [
+        (("frost_risk", "critical", "ص"), [("frost_risk", "warning", "ص")], False),
+        (("frost_risk", "critical", "ص"), [("frost_risk", "critical", "ق")], True),
+        (("frost_risk", "warning", "ص"), [("frost_risk", "critical", "ص")], True),
+        (("frost_risk", "warning", "ص"), [("heat_stress", "critical", "ص")], False),
+        (("other", "warning", "رياح"), [("other", "critical", "مطر")], False),
+        (("other", "warning", "رياح"), [("other", "warning", "رياح")], True),
+        (
+            ("frost_risk", "critical", "ص"),
+            [("frost_risk", "critical", "ص"), ("frost_risk", "warning", "ص")],
+            True,
+        ),
+        (("frost_risk", "info", "ص"), [], False),
+    ],
+)
+def test_a_warning_does_not_hold_back_the_critical_alert_that_follows(told, active, nothing_new):
+    from api.alert_rules import says_nothing_new
+
+    assert says_nothing_new(told, active) is nothing_new
 
 
 def test_filter_critical_only():
