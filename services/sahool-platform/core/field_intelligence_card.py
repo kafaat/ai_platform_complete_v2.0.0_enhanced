@@ -163,6 +163,8 @@ def _field_condition(truths: dict[str, Any]) -> dict[str, Any]:
         sr = _num(truths.get("salinity_risk"))
         if sr is not None:
             out["salinity_risk"] = sr
+    if truths.get("critical_ece"):  # of another depth than the class, or past its age
+        out["critical_ece"] = truths["critical_ece"]
     heat = _num(truths.get("heat_risk"))
     if heat is not None:
         out["heat_risk"] = heat
@@ -173,7 +175,7 @@ def _field_condition(truths: dict[str, Any]) -> dict[str, Any]:
     # المُحرِّك الأساسيّ (لِمَ الحالة هكذا): الحالة الفعليّة إن وُجدت، وإلّا أبرز مخاطرة صريحة.
     driver = status
     if driver is None:
-        if out.get("salinity_class") == "critical":
+        if out.get("salinity_class") == "critical" or out.get("critical_ece"):
             driver = "salinity_limited"
         elif heat is not None and heat >= 0.8:
             driver = "heat_limited"

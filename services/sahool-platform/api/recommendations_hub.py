@@ -30,6 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from core.salinity_policy import critical_ece_ar
 from core.season_phenology import resolve_crop_id, stage_kc
 
 from api.crop_cycle import cycle_days_to_maturity, is_perennial_crop
@@ -103,8 +104,8 @@ class RecommendationContext:
     # Stage F (تغذية آمنة): مرجعيّة من الحالة القانونيّة الموحّدة (النواة الزراعيّة)
     # — تُستخدَم للتصعيد/التنبيه فقط، لا تُغيّر أرقام التوصيات الأخرى.
     salinity_class: str | None = None  # critical|moderate|low (compose_field_state)
-    # آخرُ ECe معتمَدة حرجةٌ ولا قياسَ حاليّاً بعدها (soil_lab.ece_unknown_prior_critical).
-    last_ece_critical: bool = False
+    # ECe حرجةٌ لا يُظهرها صنفُ السطح: من عمقٍ آخر أو تجاوزت عمرها (soil_lab.critical_ece).
+    critical_ece: dict | None = None
     crop_vigor: float | None = None  # 0..1 (مرجعيّة فقط)
 
     def apply_operational_truths(self, field_state: dict) -> None:
@@ -113,7 +114,8 @@ class RecommendationContext:
         self.salinity_class = truths.get("salinity_class")
         self.crop_vigor = truths.get("crop_vigor")
         soil_lab = field_state.get("soil_lab") or {}
-        self.last_ece_critical = soil_lab.get("ece_unknown_prior_critical") is True
+        critical = soil_lab.get("critical_ece")
+        self.critical_ece = critical if isinstance(critical, dict) else None
 
 
 # ─── التسميد: إرشاد N/P/K مبسّط بحسب المرحلة ───────────────────────
@@ -348,18 +350,15 @@ def _salinity_caution_rec(ctx: RecommendationContext) -> Recommendation | None:
     التوصيات الأخرى — يُضيف تصعيد سلامة فقط (يحترم قيد عدم تغيير الأرقام).
     """
     if ctx.salinity_class != "critical":
-        if not ctx.last_ece_critical:
+        if not ctx.critical_ece:
             return None
+        told = critical_ece_ar(ctx.critical_ece)
         return Recommendation(
             category="irrigation",
             priority="high",
-            title_ar="آخر قياس لملوحة التربة كان حرجاً — مراجعة بشريّة وعيّنة جديدة",
-            detail_ar=(
-                "آخر ECe معتمَد كان حرجاً ولا قياسَ ECe حاليّاً بعده، فملوحة اليوم غير معروفة. "
-                "خذ عيّنةً جديدة وقِسها بالعجينة المشبعة، واستشِر المهندس الزراعيّ قبل زيادة "
-                "الريّ؛ حتى ذلك عامِل الملوحة كحرجة."
-            ),
-            source="canonical_field_state:soil_lab(ece_unknown_prior_critical)",
+            title_ar="قياسٌ حرج لملوحة التربة — مراجعة بشريّة قبل زيادة الريّ",
+            detail_ar=told + " استشِر المهندس الزراعيّ.",
+            source="canonical_field_state:soil_lab(critical_ece)",
             safety=True,
         )
     return Recommendation(
@@ -453,7 +452,7 @@ _REGISTRY: list[RecommendationEngine] = [
         category="irrigation",
         builder=_salinity_caution_rec,
         # يبوّب على صنف الملوحة (critical) من الحالة الموحّدة.
-        required_inputs=("salinity_class", "last_ece_critical"),
+        required_inputs=("salinity_class", "critical_ece"),
     ),
 ]
 

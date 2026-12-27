@@ -51,6 +51,7 @@ from api.irrigation_state_guard import (
     net_volume_limitations,
     sealed_run_source,
 )
+from api.lab_store import soil_opening_blocker
 from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
 from api.platform_runtime import UserSchema, tenant_connection
 from api.water_decision_bridge import ledger_opening_blocker
@@ -704,6 +705,7 @@ async def automatic_irrigation_preopen(
                         opening_device_id=device_id,
                         dispatch_authorization_id=dispatch_authorization_id,
                     )
+                    or await soil_opening_blocker(conn, tenant_id=tenant, field_id=field_id)
                 )
             if reason is None:  # asked with no connection held, as above
                 reason = await ledger_opening_blocker(

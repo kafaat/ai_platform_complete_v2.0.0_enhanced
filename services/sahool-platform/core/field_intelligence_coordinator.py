@@ -33,6 +33,7 @@ from core.agronomic_state_engine import (
     assess_economics,
     compose_field_state,
 )
+from core.salinity_policy import critical_ece_ar, surface_evidence_ar
 
 
 # ── الطبقة ١: Collectors — جلب الحقائق الخام فقط (ممنوع اتّخاذ قرار) ──
@@ -298,10 +299,17 @@ def run_field_intelligence(
         if u not in state.missing_signals:
             state.missing_signals.append(u)
 
-    # آخرُ ECe حرجة بلا قياسٍ حاليّ بعدها: ليست ملوحةَ اليوم، ولا تُسقَط بصمت.
-    last_critical = (collected.raw.get("soil") or {}).get("last_critical_ece")
-    if last_critical:
-        state.operational_truths["last_critical_ece"] = last_critical
+    # ECe حرجةٌ لا يُظهرها صنفُ السطح (أعمق منه، أو تجاوزت عمرها): لا تُسقَط بصمت، ولا تُحسَب للسطح.
+    soil = collected.raw.get("soil") or {}
+    if soil.get("critical_ece"):
+        state.operational_truths["critical_ece"] = soil["critical_ece"]
+    if asked := surface_evidence_ar(
+        soil.get("evidence_status"), soil.get("ece_layers") or soil.get("critical_ece")
+    ):
+        state.operational_truths["salinity_evidence"] = {
+            "status": soil["evidence_status"],
+            "message_ar": asked,
+        }
 
     # ④ السياسة (policy-over-state) — قرار من الحالة الموحّدة لا من الخام
     economics = assess_economics(economic_context) if economic_context else {}
@@ -443,13 +451,12 @@ def _derive_policy(state: CanonicalFieldState, economics: dict | None = None) ->
                 f"الحيويّة منخفضة ({vigor}): افحص الريّ/التغذية ميدانيّاً."
             )
 
-    # آخرُ ECe حرجةٌ تجاوزت حدّ العمر: ``soil_ec`` ناقصة، والقرار لإنسان (قرار المالك 2026-12-26).
-    if last := truths.get("last_critical_ece"):
+    # ECe حرجةٌ من أيّ عمق لا يُظهرها صنفُ السطح: القرار لإنسان (قرار المالك 2026-12-26).
+    if critical := truths.get("critical_ece"):
         decision["requires_human_review"] = True
-        decision["recommendations_ar"].append(
-            f"⚠ آخر ECe للتربة كانت حرجة ({last['ec_dsm']:g} dS/m) ومضى عليها أكثر من حدّ العمر: "
-            "تلزم مراجعةٌ بشريّة وعيّنةٌ جديدة بالعجينة المشبعة؛ حتى ذلك عامِل الملوحة كحرجة."
-        )
+        decision["recommendations_ar"].append("⚠ " + critical_ece_ar(critical))
+    if evidence := truths.get("salinity_evidence"):
+        decision["recommendations_ar"].append(evidence["message_ar"])
 
     # التحليل الزمني يضيف إنذاراً مبكراً (trend > snapshot)
     if truths.get("ndvi_trend") == "decreasing":

@@ -21,7 +21,7 @@ from core.canonical_schemas import UserSchema
 from core.season_phenology import resolve_crop_id, stage_kc
 from fastapi import APIRouter, Depends, HTTPException
 
-from api import farm_scope
+from api import farm_scope, lab_store
 from api.canonical_spectral_state import resolve_canonical_spectral_state
 from api.canonical_water_stress import (
     SPECTRAL_MAX_AGE_DAYS,
@@ -59,6 +59,7 @@ from api.irrigation_recommendation_policy import (
     irrigation_evidence_refs,
     recommend_irrigation,
     seal_irrigation_candidate,
+    state_soil_salinity,
 )
 from api.irrigation_state_guard import (
     LIMIT_NOT_DUE_UNPROVEN,
@@ -297,6 +298,7 @@ async def field_irrigation_recommendation(
                 conn, str(tenant_id), scope, now=datetime.now(UTC)
             )
         supply = await field_water_supply(conn, str(tenant_id), field_id, req.manual_execution)
+        salinity = await lab_store.soil_ece_evidence(conn, field_id=field_id)
 
     depletion_mm = lrow["depletion_mm"] if lrow else None
     dep_conf = lrow["confidence"] if lrow else None
@@ -585,6 +587,7 @@ async def field_irrigation_recommendation(
             "insufficient_data", field_id, season_id, inputs, evidence_ids, limits
         )
     rec.update(RAINFED_WATER_ASSESSMENT if rainfed else {})
+    state_soil_salinity(rec, salinity, by_a_person=bool(req.manual_execution))
     state_depth_to_pump(rec, supply, req.manual_execution)
     evidence_ids = irrigation_evidence_refs(rec, evidence_ids)
     # ثقة: تبدأ من ثقة الاستنزاف المخزَّنة، وتُخفَّض بكلّ قيد مُعلَن (حالة + تربة)

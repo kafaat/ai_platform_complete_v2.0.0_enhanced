@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT / "services" / "sahool-platform"))
 from core.agronomic_state_engine import CanonicalFieldState  # noqa: E402
 
 from shared.field_runtime_cohesion import (  # noqa: E402
+    adapt_phase6_inputs_from_twin,
     apply_lifecycle_transition,
     build_outcome_feedback,
     build_unified_digital_twin_view,
@@ -52,6 +53,15 @@ def test_unified_twin_view_is_derived_from_canonical_state():
     assert twin["health"]["effective_status"] == "salinity_limited"
     assert twin["water"]["etc_mm"] == 6.1
     assert "equipment" in twin["limitations"]
+
+
+def test_the_critical_depth_reaches_the_twin_and_the_phase6_inputs():
+    state = _state()
+    deep = {"value_dsm": 12.0, "depth_from_cm": 30.0, "depth_to_cm": 60.0, "current": True}
+    state.operational_truths |= {"salinity_class": "low", "critical_ece": deep}
+    twin = build_unified_digital_twin_view(create_canonical_state_envelope(state))
+    assert twin["health"]["critical_ece"] == deep
+    assert adapt_phase6_inputs_from_twin(twin)["features"]["critical_ece"] == deep
 
 
 def test_recommendation_lifecycle_blocks_unapproved_actionable_decision():

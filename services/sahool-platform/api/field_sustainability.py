@@ -19,6 +19,8 @@
 
 from __future__ import annotations
 
+from core.salinity_policy import critical_ece_ar
+
 # أوزان الأبعاد (مُعلَنة، غير معايَرة) — تُعاد تسويتها على الأبعاد المتاحة فقط.
 _WEIGHTS = {"soil": 0.45, "water": 0.35, "nutrients": 0.20}
 
@@ -89,6 +91,7 @@ def compute_field_sustainability(signals: dict | None) -> dict:
     """يحسب مؤشّر استدامة الحقل من إشارات مُجمَّعة. مدخل فاسد ⇒ كتلة insufficient.
 
     المُدخل ``signals`` (يجمعه المستدعي): ``salinity_class`` · ``ph`` · ``organic_matter``
+    · ``critical_ece`` (``soil_lab.critical_ece`` من حالة الحقل)
     · ``soil_age_days`` · ``water_stress_class`` · ``water_use_efficiency`` (اختياريّ) ·
     ``n_kg_ha``/``p_ppm``/``k_mg_kg`` (معلوماتيّ — المغذّيات needs_data).
     """
@@ -97,7 +100,13 @@ def compute_field_sustainability(signals: dict | None) -> dict:
 
     # ── بُعد التربة (يُعاد استخدام salinity_class) ──
     sal_cls = signals.get("salinity_class")
+    # A critical ECe the class does not show (deeper, unplaced or past its age) counts as critical:
+    # left out of the mean, the field would look better for it.
+    critical = signals.get("critical_ece")
+    critical = critical if isinstance(critical, dict) else None
     salinity = _SALINITY_SCORE.get(sal_cls) if isinstance(sal_cls, str) else None
+    if critical:
+        salinity = _SALINITY_SCORE["critical"]
     ph_val = _num(signals.get("ph"))
     om_val = _num(signals.get("organic_matter"))
     soil_age = _num(signals.get("soil_age_days"))
@@ -143,6 +152,7 @@ def compute_field_sustainability(signals: dict | None) -> dict:
             "soil": {
                 "score": round(soil, 3) if soil is not None else None,
                 "salinity_class": sal_cls if isinstance(sal_cls, str) else None,
+                "critical_ece": critical,
                 "ph": ph_val,
                 "organic_matter": om_val,
                 "soil_age_days": soil_age,
@@ -161,16 +171,16 @@ def compute_field_sustainability(signals: dict | None) -> dict:
                 "note_ar": _NUTRIENT_NOTE,
             },
         },
-        "needs_ar": _needs(soil, water, soil_age),
+        "needs_ar": _needs(soil, water, soil_age, critical),
         "carbon": "excluded",  # بلا كربون صراحةً (لا قيمة للمزارع اليمنيّ، بيانات غائبة)
         "calibrated": False,
         "source": "field_state.canonical + soil_lab",
     }
 
 
-def _needs(soil, water, soil_age) -> list[str]:
+def _needs(soil, water, soil_age, critical=None) -> list[str]:
     """إرشاد عمليّ صادق لرفع الاستدامة (يبدأ بأكبر الفجوات)."""
-    out: list[str] = []
+    out: list[str] = [critical_ece_ar(critical)] if critical else []
     out.append("أضِف تحليل تربة كامل (N/P/K) لقياس استدامة المغذّيات")  # المغذّيات دائماً needs_data
     if soil is None:
         out.append("أضِف تحليل تربة (pH/مادة عضويّة) — لا بيانات تربة")

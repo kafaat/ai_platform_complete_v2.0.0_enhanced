@@ -188,7 +188,9 @@ def _soil_ec_ok(workspace: dict) -> bool:
 
 def test_readiness_accepts_the_published_legacy_ece_field_state_reads(scenario):
     soil = scenario["agree_state"]["soil_lab"]
-    assert soil["ec_dsm"] == 3.0, f"field_state reads the newer published legacy ECe: {soil}"
+    # Both read the newer published legacy ECe; its depth is unknown, so it is no surface value.
+    assert (soil["ec_dsm"], soil["surface_status"]) == (None, "other_extract"), soil
+    assert [x["value_dsm"] for x in soil["ece_layers"]] == [3.0], soil
     assert _soil_ec_ok(scenario["agree_workspace"]) is True, (
         "readiness reported soil EC missing while field_state has the published legacy ECe"
     )

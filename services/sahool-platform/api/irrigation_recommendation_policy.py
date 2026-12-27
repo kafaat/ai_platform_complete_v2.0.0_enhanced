@@ -27,6 +27,7 @@ import os
 from datetime import UTC, datetime
 
 from core.engines.fao56 import leaching_requirement
+from core.salinity_policy import critical_ece_ar, surface_evidence_ar
 from core.thresholds import SALINITY_CRITICAL_ECE, SALINITY_MODERATE_ECE
 
 from shared.agronomy.numeric_validation import (
@@ -509,7 +510,7 @@ def recommend_irrigation(
     elif policy == "salinity_adjusted":
         rationale_ar += " (تقييم الملوحة: Ks مُطبَّق؛ الغسل غير محسوب لنقص ECw/صرف/كفاءة.)"
     elif policy == "net_only" and soil_ece is None:
-        rationale_ar += " (تقييم الملوحة غير مكتمل — لا فحص EC مخبريّ.)"
+        rationale_ar += _NO_LAB_EC_AR
     if soil_moisture_pct is not None and moisture_for_urgency is None:
         rationale_ar += " (قراءة رطوبة التربة استشاريّة — لم تُستعمل في الإلحاح.)"
 
@@ -558,6 +559,35 @@ IRRIGATION_CONFIDENCE_METHOD = (
     "0 when invalid) - 0.15 per declared state/soil limitation - soil provenance penalty, "
     "floored at 0"
 )
+
+
+_NO_LAB_EC_AR = " (تقييم الملوحة غير مكتمل — لا فحص EC مخبريّ.)"
+LIMIT_CRITICAL_SOIL_SALINITY = "critical_soil_salinity_requires_human_review"
+
+
+def state_soil_salinity(rec: dict, salinity: dict, *, by_a_person: bool) -> None:
+    """Say what the laboratory knows of the soil's salinity beside an amount that does not count
+    it (in place). ``salinity``: ``lab_store.soil_ece_evidence``.
+
+    A standing critical ECe of any depth asks a person: advice nobody asked for in person is
+    held for an expert (never opened automatically); an irrigation a person asks for keeps its
+    own approval and carries the warning to whoever approves it. No amount changes here, and
+    no leaching is added."""
+    if not salinity["layers"]:
+        return
+    surface, critical = salinity["ece"], salinity["critical_ece"]
+    told = (
+        f" (ملوحة سطح التربة {float(surface['value']):g} dS/m بتاريخ {surface['sampled_on']}؛ "
+        "لم تُحسب في الكمّيّة.)"
+        if surface
+        else f" ({surface_evidence_ar(salinity['surface_status'], salinity['layers'])})"
+    )
+    text = str(rec.get("rationale_ar") or "").replace(_NO_LAB_EC_AR, "") + told
+    if critical:
+        text += " ⚠ " + critical_ece_ar(critical)
+        rec["limitations"] = [*(rec.get("limitations") or []), LIMIT_CRITICAL_SOIL_SALINITY]
+        rec["requires_expert_review"] = bool(rec.get("requires_expert_review")) or not by_a_person
+    rec["rationale_ar"] = text
 
 
 def irrigation_candidate_confidence(

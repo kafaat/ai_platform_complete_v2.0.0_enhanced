@@ -137,6 +137,7 @@ def build_unified_digital_twin_view(
             "crop_vigor": truths.get("crop_vigor"),
             "ndvi_trend": truths.get("ndvi_trend"),
             "salinity_class": truths.get("salinity_class"),
+            "critical_ece": truths.get("critical_ece"),
             "confidence": state.get("confidence"),
         },
         water={
@@ -527,6 +528,7 @@ def adapt_phase6_inputs_from_twin(twin_view: dict[str, Any]) -> dict[str, Any]:
             "crop_vigor": health.get("crop_vigor"),
             "ndvi_trend": health.get("ndvi_trend"),
             "salinity_class": health.get("salinity_class"),
+            "critical_ece": health.get("critical_ece"),
             "kc": water.get("kc"),
             "etc_mm": water.get("etc_mm"),
             "growth_stage": crop.get("growth_stage"),

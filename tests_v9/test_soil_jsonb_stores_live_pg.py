@@ -18,7 +18,7 @@ import os
 import secrets
 import sys
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -304,5 +304,44 @@ def test_p3_replay_preserves_persisted_identity(soil, table, column, key):
                     await conn.execute(
                         f"DELETE FROM {table} WHERE tenant_id=$1 AND field_id=$2", owner, field_id
                     )
+
+    _run(case)
+
+
+def test_a_season_of_sensor_rows_does_not_push_a_laboratory_reading_out_of_the_profile(soil):
+    """One page of the newest 5,000 rows held both: a sensor's months emptied it of the older
+    laboratory readings, and a critical salinity left the profile without anyone answering it."""
+    store = soil["soil_store"]
+
+    async def case(pool, tenant, field_id):
+        lab = _observation(tenant, field_id, "ec", 12.0, "dS/m")
+        lab = lab.model_copy(update={"observed_at": datetime.now(UTC) - timedelta(days=100)})
+        assert await store.persist_observation(pool, lab) is True
+        async with store.tenant_transaction(pool, tenant) as conn:
+            await conn.execute(
+                """
+                INSERT INTO soil_observations (
+                    observation_id, contract_version, tenant_id, field_id, property, value_json,
+                    unit, depth_from_cm, depth_to_cm, observed_at, received_at, source_type,
+                    source_id, quality_status, confidence, idempotency_key)
+                SELECT 'obs-' || gen_random_uuid(), contract_version, tenant_id, field_id,
+                       'soil_moisture', to_jsonb(0.2), 'm3/m3', depth_from_cm, depth_to_cm,
+                       now() - n * interval '20 minutes', now(), 'sensor', 'probe-1',
+                       'accepted', 0.8, field_id || '-' || n
+                FROM soil_observations, generate_series(1, 5200) AS n
+                WHERE tenant_id = $1::uuid AND field_id = $2
+                """,
+                tenant,
+                field_id,
+            )
+        for days in range(12):  # nor do the laboratory's own newer analyses
+            ph = _observation(tenant, field_id, "ph", 7.0 + days / 100, None)
+            ph = ph.model_copy(update={"observed_at": datetime.now(UTC) - timedelta(days=days)})
+            assert await store.persist_observation(pool, ph) is True
+        snapshot = await store.rebuild_snapshot_locked(pool, tenant_id=tenant, field_id=field_id)
+        (layer,) = snapshot.model_dump(mode="json")["layers"]
+        ec = layer["properties"]["ec"]
+        assert (ec["value"], ec["selected_source"]) == (12.0, "laboratory"), ec
+        assert "soil_moisture" in layer["properties"], "the sensor's rows are read as before"
 
     _run(case)

@@ -72,18 +72,20 @@ def test_other_recommendations_unchanged_by_salinity(hub):
 def test_a_critical_ece_past_its_age_is_still_a_caution(hub):
     """The owner, 2026-12-26: it asks for a review; the class is no longer today's."""
     ctx = _ctx(hub)
-    ctx.apply_operational_truths({"soil_lab": {"ece_unknown_prior_critical": True}})
+    old = {"value_dsm": 9.0, "current": False, "depth_from_cm": 0, "depth_to_cm": 30}
+    ctx.apply_operational_truths({"soil_lab": {"critical_ece": old}})
     (told,) = [r for r in hub.build_recommendations(ctx) if "ملوحة" in r.title_ar]
     assert told.priority == "high" and told.safety is True and "مراجعة بشريّة" in told.title_ar
+    assert "9 dS/m" in told.detail_ar and "0–30 سم" in told.detail_ar
     # Without a word of it, and beside a class that is known, nothing is added.
     for state, count in (
-        ({"soil_lab": {"ece_unknown_prior_critical": False}}, 0),
+        ({"soil_lab": {"critical_ece": None}}, 0),
         ({"soil_lab": None}, 0),
         ({}, 0),
         (
             {
                 "agronomic": {"operational_truths": {"salinity_class": "critical"}},
-                "soil_lab": {"ece_unknown_prior_critical": True},
+                "soil_lab": {"critical_ece": old},
             },
             1,
         ),
