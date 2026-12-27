@@ -98,10 +98,15 @@ async def _seeded(tenant: str | None = None):
 async def test_a_resolve_racing_the_dispatch_is_refused_and_the_task_attaches():
     anomaly_store, store, tenant, ref = await _seeded()
     try:
+        asked_by = {"severity": "critical", "reason_codes": ["baseline:same_phenological_stage"]}
         reserved = await store.reserve_verification(
-            ref, expected_version=1, idempotency_key=KEY, tenant_id=tenant
+            ref, expected_version=1, idempotency_key=KEY, tenant_id=tenant, evaluation=asked_by
         )
         assert reserved["status"] == "verification_requested", reserved
+        # A retry reads the terms of the visit back from here, not from the first detection.
+        kept = (await store.get(ref, tenant_id=tenant))["payload"]
+        assert kept["verification_reservation"]["evaluation"] == asked_by, kept
+        assert kept["severity"] == "high", kept
         assert reserved["task_ref"] is None, "no task exists while the dispatch runs"
         assert reserved["payload"]["verification_reservation"]["state"] == "pending", reserved
         # The dispatch is in flight: resolves with the old and with the current version, and a
