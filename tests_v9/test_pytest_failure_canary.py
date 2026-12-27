@@ -47,7 +47,8 @@ NEEDED = (GUARD, CASE, "pytest.ini", "conftest.py", "tests_v9/conftest.py")
 # The jobs that carry the step, and what the test steps of each say, which it has to come
 # after. Which jobs these have to be is asked of the wiring guard below.
 JOBS = {
-    (".github/workflows/ci.yml", "unit-tests"): "pytest",
+    (".github/workflows/ci.yml", "unit-tests-part-1"): "pytest",
+    (".github/workflows/ci.yml", "unit-tests-part-2"): "pytest",
     (".github/workflows/runtime-real-smoke.yml", "runtime-real-smoke"): "runtime_real_smoke.sh",
 }
 
@@ -499,13 +500,23 @@ def test_every_job_whose_commands_count_for_a_listed_service_carries_the_step(tm
             ]
             if any(guard._covered(file, commands) for file in files):
                 counted.add((f".github/workflows/{path.name}", name))
-    assert counted == set(JOBS)
+    # Part 1 of the unit suite names no service's file, so the wiring guard does not count it; its
+    # pytest runs need the canary as much.
+    assert counted == set(JOBS) - {(".github/workflows/ci.yml", "unit-tests-part-1")}
 
 
 # Options of the steps' pytest commands that make pytest load nothing more: they choose
 # tests, shape the report or set a threshold. An option of a step has to be here or among
 # the canary's own; a new one fails the test below until it is put in one of the two.
-_LOADS_NOTHING = frozenset({"-v", "-q", "-m", "-rs", "--junitxml", "--cov-fail-under", "--version"})
+_LOADS_NOTHING = frozenset(
+    {
+        *("-v", "-q", "-m", "-rs", "--junitxml", "--cov-fail-under", "--version"),
+        *("--unit-part", "--unit-part-record"),
+    }
+)
+# The one plugin a step names: a file of this repository that imports only what pytest itself has
+# already imported, so no planted module is loaded by it alone (tests_v9/test_unit_suite_parts.py).
+_REPOSITORY_PLUGIN = "-p=tests_v9.unit_part"
 # Compared by name alone: the steps write reports to files the canary must not write.
 _VALUE_NOT_COMPARED = frozenset({"--cov-report"})
 # A pytest command, its program as written: ``pytest``, a path to one (``.venv/bin/pytest``),
@@ -641,6 +652,7 @@ def _left_out(commands: list[tuple[str, list[str]]]) -> list[str]:
             problems.append(f"program {spelling!r}: the canary runs {sorted(spellings)}")
     for spelling in sorted(spellings):
         passed = {option for name, options in commands if name == spelling for option in options}
+        passed.discard(_REPOSITORY_PLUGIN)
         carried = {
             word
             for command in canary.COMMANDS
@@ -689,7 +701,8 @@ def test_a_step_the_canary_does_not_mirror_is_reported(step) -> None:
     receipt 1996-v1, each planted beside the real steps of Unit Tests."""
     commands = [
         command
-        for text in _texts(".github/workflows/ci.yml", "unit-tests")
+        for part in ("unit-tests-part-1", "unit-tests-part-2")
+        for text in _texts(".github/workflows/ci.yml", part)
         for command in _pytest_commands(text)
     ]
     assert _left_out(commands) == []
