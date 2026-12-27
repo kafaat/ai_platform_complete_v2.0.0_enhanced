@@ -1965,6 +1965,7 @@ jobs:
             --cov-append --cov-report= \
             tests_v9/test_soil_moisture_calibration_live_pg.py \
             tests_v9/test_water_ledger_calibrated_sensor_live_pg.py \
+            tests_v9/test_water_ledger_expert_fraction_live_pg.py \
             --junitxml="$RUNNER_TEMP/soil-calibration.xml"
           python - "$RUNNER_TEMP/soil-calibration.xml" <<'PYRESULT'
           import sys
@@ -2049,7 +2050,7 @@ jobs:
             tests_v9/test_scouting_verification_bridge_live_pg.py \
             tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py \
             tests_v9/test_scouting_draft_receipts_rls_live_pg.py \
-            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 102 --database-per-worker \
+            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 103 --database-per-worker \
             --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # FM-INSPECTION-PRE-V292-NO-CI-LANE-01: production runs this code before v292 is applied, so
       # the legacy journey is certified on a database migrated with the manifest minus v292 (the
@@ -2319,6 +2320,174 @@ jobs:
           YIELD_ESTIMATE_TENANT_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_yield_estimate_tenant_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
+      # Live coverage (#1427 follow-up, extended by CI-LIVE-PG-COVERAGE-UNREPORTED-01): every
+      # certification step after the shared run appends to .coverage.integration-auth with
+      # --cov-append. The auth and platform steps measure their app; the others measure
+      # services/ under config/coverage-live-integration.rc, which (unlike the unit-floor
+      # .coveragerc) keeps the soil stores and decision-service measured. Before, code reached
+      # only by these live steps read as uncovered on codecov/patch (anomaly_store_pg.py at 35%
+      # on #1508). One data file, one export, one guarded pinned upload for the job; the flag
+      # keeps its name so Codecov history continues. Test code is omitted and refused so it
+      # never counts as product. scripts/lab/run_certification.py stops at the export step:
+      # these are reporting steps, not certification steps, and the lab refuses any pytest
+      # call after that boundary.
+      - name: Export live auth coverage with Git-relative paths
+        run: >-
+          python -m coverage xml
+          --data-file=.coverage.integration-auth
+          --include=services/*
+          --omit=services/auth/tests/*,*/tests/*,*/test_*.py
+          -o coverage-integration-auth.xml
+      - name: Verify live auth Codecov report paths
+        run: >-
+          python scripts/ci/codecov_coverage_guard.py
+          --report coverage-integration-auth.xml
+          --prefix services
+          --forbid-prefix services/auth/tests
+          --require-file services/auth/routers/users.py
+          --require-file services/auth/routers/invitations.py
+          --require-file services/auth/session_tokens.py
+          --require-file services/sahool-platform/api/routers/security_audit.py
+          --require-file services/vegetation-analysis-service/anomaly_store_pg.py
+          --require-file services/soil-service/plan_copy_store.py
+          --require-file services/soil-service/routers/p5_certification.py
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v4.6.0
+        with:
+          files: coverage-integration-auth.xml
+          flags: integration-auth
+          disable_search: true
+          fail_ci_if_error: false
+      - name: Preserve raster PostgreSQL certification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: raster-live-pg-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/raster-live-pg/
+          if-no-files-found: error
+          retention-days: 14
+
+  integration-certifications-late:
+    # The second half of the certification steps, on its own PostgreSQL and Redis. The setup steps
+    # are those of integration-tests, word for word (tests_v9/test_ci_pipeline_settings.py).
+    permissions:
+      contents: read
+      packages: read
+    name: Integration Certifications 2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: {COVERAGE_CORE: sysmon}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests_v9/requirements-test.txt
+      - name: Start Postgres+PostGIS and Redis, then provision the client from the image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          postgres_base_image=public.ecr.aws/docker/library/postgres@sha256:d4a8e1f88f475ee3e0137fa89d21ebc59f6c6ab16bf369ee92907607cc3455ae
+          postgis_image=sahool-postgis-15:ci
+          redis_image=public.ecr.aws/docker/library/redis@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+          scripts/ci/build_postgis_test_image.sh "$postgres_base_image" 15 "$postgis_image"
+          bash scripts/ci/pull_verified_ci_image.sh "$redis_image" "$RUNNER_TEMP/redis-id"
+          redis_image="$(cat "$RUNNER_TEMP/redis-id")"
+          # md5: the client derives a SCRAM key in Python on every connect (4096 rounds, ~25 ms), and
+          # this job connects thousands of times. fsync: nothing here outlives the server.
+          docker run -d --name sahool-pg \
+            -e POSTGRES_INITDB_ARGS=--auth-host=md5 -e POSTGRES_HOST_AUTH_METHOD=md5 \
+            -e POSTGRES_DB=sahool_test -e POSTGRES_USER=sahool_test \
+            -e POSTGRES_PASSWORD=test_password -p 5433:5432 --pull=never "$postgis_image" -c fsync=off
+          docker run -d --name sahool-redis -p 6380:6379 --pull=never "$redis_image"
+          # apt بلا مهلة افتراضيّة: مرآة متجمّدة علّقت runner ساعتين (مقيس 2026-08-17
+          # على وظيفة Integration Tests — السجلّ صمت بعد إنشاء الحاويتين مباشرةً،
+          # وحلقة الانتظار المسقوفة لم تبدأ). timeout يفشل سريعاً فيُعاد على runner سليم.
+          bash scripts/ci/provision_pg_client.sh sahool-pg
+          export PATH="${RUNNER_TEMP:-/tmp}/pg-client-shims:$PATH"
+          command -v pg_isready >/dev/null
+          for i in $(seq 1 30); do
+            pg_isready -h localhost -p 5433 -U sahool_test && break
+            echo "بانتظار Postgres ($i)"; sleep 2
+          done
+          pg_isready -h localhost -p 5433 -U sahool_test
+          for i in $(seq 1 30); do
+            docker exec sahool-redis redis-cli ping | grep -qx PONG && break
+            echo "بانتظار Redis ($i)"; sleep 2
+          done
+          docker exec sahool-redis redis-cli ping | grep -qx PONG
+      - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
+      - name: Install audited Edge transport for TTS egress acceptance
+        run: pip install 'edge-tts==7.2.8'
+      # تطبيق مخطّط الترحيلات على قاعدة الاختبار قبل اختبارات التكامل (RLS/DB)،
+      # وإلّا تفشل الاختبارات التي تُدرج في field_boundaries/ndvi_timeseries… (الجداول غير موجودة).
+      - name: Apply migrations to test DB
+        env:
+          PGPASSWORD: test_password
+        run: |
+          bash scripts/ci/apply_migration_manifest.sh \
+            --port 5433 --user sahool_test --db sahool_test
+      - name: Migrations must have created a schema (a silent no-op is a failure)
+        # MIGRATIONS-PASSED-WITHOUT-CREATING-ANYTHING-01 — الحلقة أعلاه تقرأ قائمتها
+        # من stdin، فأيّ أداةٍ تستنزف المجرى تُنهيها بعد أوّل ملفّ **بنجاح**. وقع
+        # مقيساً في 32283081538: الخطوة خضراء ثمّ 57 حالةً بـ`relation ... does not
+        # exist`. فالعدّ هنا يحوّل الصمت إلى فشلٍ يسمّي نفسه في موضعه.
+        env: {PGPASSWORD: test_password}
+        run: |
+          set -euo pipefail
+          declared=$(grep -cvE '^[[:space:]]*#|^[[:space:]]*$' migrations/MANIFEST.txt)
+          tables=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "select count(*) from information_schema.tables where table_schema='public'")
+          echo "هجرات مُعلَنة=$declared . جداول مُنشأة=$tables"
+          [ "$tables" -gt 0 ] || {
+            echo "::error::MIGRATIONS_APPLIED_NOTHING - الخطوة مرّت والمخطَّط فارغ"; exit 1; }
+
+      # ── IRR-F01 live certification ─────────────────────────────────────────────────
+      # The shared run (job integration-general) connects as the superuser sahool_test, so the live reservation
+      # gates SKIP there (RLS needs a real app role). These dedicated steps run them for real
+      # as a restricted NOSUPERUSER/NOBYPASSRLS role with IRR_F01_CERTIFICATION_REQUIRED=1, so
+      # any skip (DB down, missing migration, wrong role) becomes a HARD failure — no
+      # green-but-skipped certification. Dedicated steps keep app-role scoping out of the
+      # shared integration run, which other tests legitimately run as superuser.
+      - name: Create restricted application role for RLS certification
+        env:
+          PGPASSWORD: test_password
+        run: |
+          psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_app_test') THEN
+              CREATE ROLE sahool_app_test LOGIN PASSWORD 'app_test_password'
+                NOSUPERUSER NOBYPASSRLS NOINHERIT;
+            END IF;
+          END $$;
+          GRANT CONNECT ON DATABASE sahool_test TO sahool_app_test;
+          GRANT USAGE ON SCHEMA public TO sahool_app_test;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_app_test;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_app_test;
+          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT USAGE, SELECT ON SEQUENCES TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT EXECUTE ON FUNCTIONS TO sahool_app_test;
+          -- As production takes them back after its broad GRANT (migrations/apply_in_compose.sh).
+          REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.task_cost_history, public.farm_access_grants
+            FROM sahool_app_test;
+          REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM sahool_app_test;
+          SQL
+          role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
+          test "$role_flags" = "false:false" || { echo "::error::invalid RLS role flags: $role_flags"; exit 1; }
+          wider=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 -Atc \
+            "SELECT has_table_privilege(r, 'public.task_cost_history', w) \
+                 OR has_table_privilege(r, 'public.farm_access_grants', w) \
+                 OR has_function_privilege(r, 'public.record_field_task_cost()', 'EXECUTE') \
+               FROM (VALUES ('sahool_app_test', 'INSERT, UPDATE, DELETE, TRUNCATE')) AS v(r, w)")
+          test "$wider" = f || { echo "::error::sahool_app_test keeps rights that production revokes"; exit 1; }
       # v238 + R-C2 (#1386): only a v2 device ack signed with the owning device's derived key, on the owning tenant's topic, moves a command to device_acked; v1 acks off the legacy allowlist are refused. Broken on main since #1386 (fixture still signed v1) because no certified step ran it. The flag turns any skip into a failure.
       - name: Actuator command delivery state and v2 device acks (v238, R-C2, restricted role)
         env:
@@ -2651,71 +2820,47 @@ jobs:
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_decision_advice_receipt_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
-      # Live coverage (#1427 follow-up, extended by CI-LIVE-PG-COVERAGE-UNREPORTED-01): every
-      # certification step after the shared run appends to .coverage.integration-auth with
-      # --cov-append. The auth and platform steps measure their app; the others measure
-      # services/ under config/coverage-live-integration.rc, which (unlike the unit-floor
-      # .coveragerc) keeps the soil stores and decision-service measured. Before, code reached
-      # only by these live steps read as uncovered on codecov/patch (anomaly_store_pg.py at 35%
-      # on #1508). One data file, one export, one guarded pinned upload for the job; the flag
-      # keeps its name so Codecov history continues. Test code is omitted and refused so it
-      # never counts as product. scripts/lab/run_certification.py stops at the export step:
-      # these are reporting steps, not certification steps, and the lab refuses any pytest
-      # call after that boundary.
+      # Same rules as in integration-tests: one data file, one export, one guarded pinned upload.
       - name: Export live auth coverage with Git-relative paths
         run: >-
           python -m coverage xml
           --data-file=.coverage.integration-auth
           --include=services/*
           --omit=services/auth/tests/*,*/tests/*,*/test_*.py
-          -o coverage-integration-auth.xml
+          -o coverage-integration-late.xml
       - name: Verify live auth Codecov report paths
         run: >-
           python scripts/ci/codecov_coverage_guard.py
-          --report coverage-integration-auth.xml
+          --report coverage-integration-late.xml
           --prefix services
           --forbid-prefix services/auth/tests
-          --require-file services/auth/routers/users.py
-          --require-file services/auth/routers/invitations.py
-          --require-file services/auth/session_tokens.py
-          --require-file services/sahool-platform/api/routers/security_audit.py
           --require-file services/sahool-platform/api/routers/equipment.py
-          --require-file services/vegetation-analysis-service/anomaly_store_pg.py
-          --require-file services/soil-service/plan_copy_store.py
-          --require-file services/soil-service/routers/p5_certification.py
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v4.6.0
         with:
-          files: coverage-integration-auth.xml
-          flags: integration-auth
+          files: coverage-integration-late.xml
+          flags: integration-late
           disable_search: true
           fail_ci_if_error: false
-      - name: Preserve raster PostgreSQL certification evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: raster-live-pg-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/raster-live-pg/
-          if-no-files-found: error
-          retention-days: 14
 
   integration-gate:
     # A required check that is skipped counts as passed, so this job always runs and reads the
     # results itself. Anything but "success" (failure, cancelled, skipped) fails it.
     name: Integration Tests
-    needs: [integration-general, integration-tests]
+    needs: [integration-general, integration-tests, integration-certifications-late]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Both halves of the integration suite must have passed
+      - name: Every part of the integration suite must have passed
         env:
           GENERAL: ${{ needs.integration-general.result }}
           CERTIFICATIONS: ${{ needs.integration-tests.result }}
+          CERTIFICATIONS_LATE: ${{ needs.integration-certifications-late.result }}
         run: |
           set -euo pipefail
-          echo "general=$GENERAL certifications=$CERTIFICATIONS"
-          [ "$GENERAL" = success ] && [ "$CERTIFICATIONS" = success ]
+          echo "general=$GENERAL certifications=$CERTIFICATIONS late=$CERTIFICATIONS_LATE"
+          [ "$GENERAL" = success ] && [ "$CERTIFICATIONS" = success ] && [ "$CERTIFICATIONS_LATE" = success ]
 
   decision-service-tests:
     permissions:

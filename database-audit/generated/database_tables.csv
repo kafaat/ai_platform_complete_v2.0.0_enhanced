@@ -28,7 +28,7 @@ backfill_run_items,v144_backfill_runs.sql,149,True,True,True,True,True,,1,1,1,Tr
 backfill_runs,v144_backfill_runs.sql,149,True,True,True,True,True,,1,1,1,True,False,6,9
 boundary_extraction_jobs,v115_precision_agriculture_phase6.sql,121,True,True,True,True,True,,1,1,1,True,False,0,0
 break_glass_grants,v90_break_glass.sql,95,False,False,True,True,False,,1,1,1,True,False,2,2
-calibration_audit,v84_calibration_audit.sql,89,True,True,True,True,True,,1,1,1,True,False,3,2
+calibration_audit,v84_calibration_audit.sql,89,True,True,True,True,True,,1,1,1,True,False,5,2
 calibration_evidence,v86_calibration_evidence_trigger.sql,91,True,True,True,True,True,,1,1,1,True,False,0,0
 calibration_override,v80_calibration_override.sql,85,True,True,True,True,True,,1,1,1,True,False,3,2
 canonical_as_applied_irrigation_truths,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,5,1

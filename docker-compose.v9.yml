@@ -209,6 +209,7 @@ services:
       EDGE_PRODUCTION_REQUIRED: ${EDGE_PRODUCTION_REQUIRED:-false}
       FRAME_INTERVAL_SEC: ${FRAME_INTERVAL_SEC:-5}
       MAX_CONCURRENT_STREAMS: ${MAX_CONCURRENT_STREAMS:-10}
+      MAX_STREAMS_PER_TENANT: ${MAX_STREAMS_PER_TENANT:-}
     depends_on:
       sahool-fastbee:
         condition: service_healthy

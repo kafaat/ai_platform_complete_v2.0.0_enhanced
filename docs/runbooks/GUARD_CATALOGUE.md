@@ -377,7 +377,7 @@
 
 **يفرض:** Check that uploaded Codecov XML paths refer to measured, tracked Git files.
 
-**يحجب في:** `ci.yml` → `decision-033-pg16-proof` · `ci.yml` → `decision-service-tests` · `ci.yml` → `integration-tests` · `ci.yml` → `platform-unit-tests` · `ci.yml` → `unit-tests` · `notification-rollout.yml` → `notification-rollout`
+**يحجب في:** `ci.yml` → `decision-033-pg16-proof` · `ci.yml` → `decision-service-tests` · `ci.yml` → `integration-certifications-late` · `ci.yml` → `integration-tests` · `ci.yml` → `platform-unit-tests` · `ci.yml` → `unit-tests` · `notification-rollout.yml` → `notification-rollout`
 
 **الاختبار الشاهد:** `tests_v9/test_codecov_coverage_wiring.py`
 
