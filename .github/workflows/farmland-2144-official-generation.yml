@@ -39,7 +39,19 @@ jobs:
           mapfile -t paths < <(git diff --name-only "$BASE" HEAD)
           printf '%s\n' "${paths[@]}"
           ruff check "${paths[@]}"
+          # Repair only the two exact test files refused by the pinned formatter.
+          format_paths=(services/sahool-platform/tests/test_farm_economic_evidence.py tests_v9/test_ledger_season_currency_governance_live_pg.py)
+          ruff format "${format_paths[@]}"
+          ruff check "${paths[@]}"
           ruff format --check "${paths[@]}"
+          git diff --check
+          test "$(git diff --name-only | sort)" = "$(printf '%s\n' "${format_paths[@]}" | sort)"
+          mkdir -p "$RUNNER_TEMP/verified"
+          git diff --binary > "$RUNNER_TEMP/verified/format.patch"
+          cat "$RUNNER_TEMP/verified/format.patch"
+          git add -- "${format_paths[@]}"
+          git commit -m "style: format Farmland economic evidence tests"
+          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/formatted-identity"
           python scripts/ci/guard_mutation_guard.py
           python scripts/ci/capability_traceability_report.py
           git add -- capabilities/generated
@@ -65,11 +77,11 @@ jobs:
           git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/identity"
           printf '%s\n' "$SEED" "$BASE" > "$RUNNER_TEMP/verified/source-base"
           cd "$RUNNER_TEMP/verified"
-          sha256sum generated.patch identity source-base > SHA256SUMS
+          sha256sum format.patch formatted-identity generated.patch identity source-base > SHA256SUMS
           if [ -f carrier.bundle ]; then sha256sum carrier.bundle >> SHA256SUMS; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: verified-farmland-2144-cdd933e7
+          name: verified-farmland-2144-cdd933e7-format-and-generated
           path: ${{ runner.temp }}/verified/
           if-no-files-found: error
           retention-days: 7
