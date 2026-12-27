@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import uuid
 
@@ -1008,6 +1009,11 @@ async def test_a_withdrawn_image_leaves_the_stored_mean_and_state_before_the_nex
             async with pool.acquire() as conn, conn.transaction():
                 await field_state_projection.recompute_field_state(conn, field_id)
         assert tuple(await stored("gone")) == (0.6, 2, 1)
+        # What other evidence once allowed: only this field's verdict changes with the pass.
+        await admin.execute(
+            "UPDATE field_state SET validity='valid', execution_mode='auto' WHERE field_id=$1",
+            fields["gone"],
+        )
 
         worker = imagery.ImageryAutomation()
         assert await worker.recheck_stored_ndvi() == 0, "without a database there is nothing kept"
@@ -1046,6 +1052,18 @@ async def test_a_withdrawn_image_leaves_the_stored_mean_and_state_before_the_nex
         assert tuple(await stored("gone")) == (None, 2, 1)
         assert await worker.recheck_stored_ndvi() == 0
         assert tuple(await stored("gone")) == (None, None, 2)
+        announced = (
+            "SELECT entity_id, tenant_id::text, payload FROM events"
+            " WHERE event_type='field.state_changed' AND entity_id = ANY($1)"
+        )
+        told = await admin.fetch(announced, list(fields.values()))
+        assert [tuple(row)[:2] for row in told] == [(fields["gone"], _TENANT_A)]
+        said = json.loads(told[0]["payload"])
+        verdict = await admin.fetchrow(
+            "SELECT validity, execution_mode FROM field_state WHERE field_id=$1", fields["gone"]
+        )
+        assert verdict["execution_mode"] != "auto"
+        assert said == dict(verdict) | {"trigger": "imagery.recheck"}
         for name in ("held", "late", "stray"):
             assert tuple(await stored(name)) == (0.6, 2, 1), name
         assert (await stored("aged"))["version"] == 1, "nothing changed: nothing computed again"
@@ -1077,6 +1095,8 @@ async def test_a_withdrawn_image_leaves_the_stored_mean_and_state_before_the_nex
         assert '"ndvi_mean": "0.61"' in kept and f'"ndvi_date": "{day}"' in kept
         await worker.recheck_stored_ndvi()
         assert (await stored("late"))["version"] == 2
+        # Another figure under the same verdict is not told.
+        assert len(await admin.fetch(announced, list(fields.values()))) == 1
 
         # The tracked fields cannot be read: nobody is asked on an old list.
         asked.clear()
