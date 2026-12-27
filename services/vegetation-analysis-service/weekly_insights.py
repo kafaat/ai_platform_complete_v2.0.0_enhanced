@@ -125,8 +125,8 @@ def build_weekly_insights(*, tenant_id: str, week_end: datetime, fields: list[di
         ):
             reasons.append("period_change_above_policy_threshold")
             summary = {
-                "ar": "بلغ التغيّر عبر الأسبوع عتبة السياسة، ولا إنذار عليه لأنّ الإنذار يقارن آخر رصدين فقط؛ فراجعه.",
-                "en": "The change over the week reaches the policy threshold, and raises no alert because alerts compare the last two observations only; review it.",
+                "ar": "بلغ التغيّر عبر الأسبوع عتبة السياسة، ولم يُطلَق إنذارٌ عند آخر رصد؛ فراجعه.",
+                "en": "The change over the week reaches the policy threshold, and the latest observation raised no alert; review it.",
             }
         rows.append(
             {

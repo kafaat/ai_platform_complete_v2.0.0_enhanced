@@ -2231,6 +2231,7 @@ async def test_a_plugin_execution_is_asked_for_once_and_not_lost_in_an_outage(
         login = "nats://sahool-plugin-runtime-worker:" + broker.env["NATS_PLUGIN_WORKER_PASSWORD"]
         url = f"{login}@127.0.0.1:{broker.port}"
         try:
+            await poll("")
             broker.stop()
             await poll(url)
             await broker.start()
@@ -2240,10 +2241,89 @@ async def test_a_plugin_execution_is_asked_for_once_and_not_lost_in_an_outage(
             await stack.admin.execute(
                 "DELETE FROM marketplace_plugin_execution_runs WHERE tenant_id = $1::uuid", tenant
             )
-    held, asked, again = seen
-    assert held == ("EventsHeldError", [("planned", True)] * 2)
+    unset, held, asked, again = seen
+    assert unset == held == ("EventsHeldError", [("planned", True)] * 2)
     assert asked == (2, [("queued", True)] * 2)
     assert again == (0, asked[1])
+
+
+async def test_a_plugin_execution_that_may_have_been_sent_is_not_asked_for_again(
+    tmp_path, monkeypatch
+):
+    """Only an error before any connection puts a request back, and only a row still as this
+    worker left it."""
+    _platform_path()
+    from api import phase_runtime_workers as workers
+
+    broker = _Broker(tmp_path, repo_permissions=True)
+    monkeypatch.setenv("PLUGIN_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv("PLUGIN_EXECUTOR_URL", "http://executor.invalid")
+    seen: dict = {}
+    async with _Stack(broker) as stack:
+
+        async def one_poll(name: str, meanwhile: str | None, error: Exception | None) -> None:
+            """Two executions; ``meanwhile`` runs while the first is being sent."""
+            tenant, tried = str(uuid.uuid4()), []
+            for number, execution in enumerate(("a", "b")):
+                await stack.admin.execute(
+                    "INSERT INTO marketplace_plugin_execution_runs (tenant_id, app_id,"
+                    " installation_id, execution_id, action, decision, required_permission,"
+                    " idempotency_key, payload_digest, sandbox_policy, created_at) VALUES"
+                    " ($1::uuid, 'a', 'i', $2, 'run', 'allow', 'p', $2, 'd', $3::jsonb,"
+                    " now() + make_interval(secs => $4))",
+                    tenant,
+                    execution,
+                    json.dumps({"network": "deny", "timeout_seconds": 5}),
+                    float(number),
+                )
+
+            async def send(_subject, payload, *, msg_id=None, one_try=False):
+                tried.append((payload["execution_id"], one_try))
+                if meanwhile and len(tried) == 1:
+                    await stack.admin.execute(meanwhile, tenant)
+                if error is not None:
+                    raise error
+
+            monkeypatch.setattr(workers, "_publish_nats", send)
+            try:
+                try:
+                    answer = await workers.run_plugin_once(stack.pool)
+                except workers.EventsHeldError:
+                    answer = "held"
+                except ConnectionError as exc:
+                    answer = str(exc)
+                rows = await stack.admin.fetch(
+                    "SELECT status FROM marketplace_plugin_execution_runs"
+                    " WHERE tenant_id = $1::uuid ORDER BY execution_id",
+                    tenant,
+                )
+                seen[name] = answer, tried, [row["status"] for row in rows]
+            finally:
+                await stack.admin.execute(
+                    "DELETE FROM marketplace_plugin_execution_runs WHERE tenant_id = $1::uuid",
+                    tenant,
+                )
+
+        runs = "UPDATE marketplace_plugin_execution_runs SET"
+        away = workers.BrokerNotReachedError("away")
+        await one_poll("dropped", None, ConnectionError("dropped after connecting"))
+        await one_poll("away", None, away)
+        await one_poll(
+            "cancelled",
+            f"{runs} status = 'cancelled' WHERE tenant_id = $1::uuid AND execution_id = 'a'",
+            away,
+        )
+        await one_poll(
+            "taken",
+            f"{runs} claim_token = gen_random_uuid() WHERE tenant_id = $1::uuid"
+            " AND execution_id = 'b'",
+            None,
+        )
+    first = [("a", True)]
+    assert seen["dropped"] == ("dropped after connecting", first, ["queued", "planned"])
+    assert seen["away"] == ("held", first, ["planned", "planned"])  # one wait per poll
+    assert seen["cancelled"] == ("held", first, ["cancelled", "planned"])
+    assert seen["taken"][1:] == (first, ["queued", "planned"])  # another worker's by then
 
 
 async def test_refused_plugin_events_do_not_hold_the_later_ones(tmp_path, monkeypatch, caplog):
@@ -2308,7 +2388,7 @@ async def test_refused_plugin_events_do_not_hold_the_later_ones(tmp_path, monkey
     assert seen["silent"][1] < 9, "one wait per poll (5 s), not one per event"
     assert seen["unset"][0] == ["pending"] * (batch + 2)
     for name in ("silent", "unset"):
-        assert seen[name][2].startswith(f"{batch + 2} plugin events held: ")
+        assert seen[name][2].startswith(f"plugin requests held ({batch + 2} events waiting): ")
     assert "nats_url_missing" in seen["unset"][2]
     assert (seen["first"][2], seen["second"][2]) == (batch, batch)
     assert seen["first"][0] == ["failed"] * batch + ["pending"] * 2

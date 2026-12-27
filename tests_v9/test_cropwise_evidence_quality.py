@@ -610,6 +610,7 @@ def test_a_slow_fall_over_the_week_is_told_though_no_pair_alerts(monkeypatch):
     assert row["period_change"]["observations"] == 7
     assert "period_change_above_policy_threshold" in row["reason_codes"]
     assert "عبر الأسبوع" in row["summary"]["ar"]
+    assert "reaches the policy threshold" in row["summary"]["en"]
     assert report["limits"] == ["field_mean_only", "growth_stage_not_used"]
 
 

@@ -413,10 +413,11 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                         await _set_tenant(conn, row["tenant_id"])
                         await conn.execute(
                             "UPDATE marketplace_plugin_execution_runs SET status=$1"
-                            " WHERE id=$2 AND status=$3 AND claim_token IS NULL",
+                            " WHERE id=$2 AND status=$3 AND claim_token IS NULL AND tenant_id=$4",
                             row["status"],
                             row["id"],
                             action["status"],
+                            row["tenant_id"],
                         )
 
         async with conn.transaction():
@@ -467,7 +468,9 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 "SELECT count(*) FROM marketplace_plugin_runtime_events"
                 " WHERE status IN ('pending','failed')"
             )
-            raise EventsHeldError(f"{waiting} plugin events held: {outage}") from outage
+            raise EventsHeldError(
+                f"plugin requests held ({waiting} events waiting): {outage}"
+            ) from outage
         return len(rows) + len(event_rows)
 
 
@@ -480,6 +483,9 @@ async def _model_metadata(conn: Any, tenant_id: Any, model_id: str | None) -> di
         model_id,
     )
     return dict(row) if row else {}
+
+
+_REFUSED_ROLLBACKS: set[Any] = set()
 
 
 async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
@@ -631,7 +637,10 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
             rollbacks = await claim_batch(
                 conn,
                 table="model_rollback_history_runtime",
-                columns="t.id, t.tenant_id, t.rollback_id, t.alias, t.to_model_id, t.status",
+                columns=(
+                    "t.id, t.tenant_id, t.rollback_id, t.alias, t.to_model_id, t.status,"
+                    " t.created_at"
+                ),
                 where="status IN ('planned','pending')",
                 batch_size=batch_size,
             )
@@ -642,8 +651,29 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                 serving_backend_url=serving_backend_url,
                 to_model_id=row["to_model_id"],
             )
-            status = "blocked"
+            status, overtaken_by = "blocked", None
             if action["action"] == "request_serving_rollback":
+                # Held by an outage while a later promotion was recorded: sent now, it would undo
+                # that promotion. The alias names the newest one.
+                async with conn.transaction():
+                    await _set_tenant(conn, row["tenant_id"])
+                    overtaken_by = await conn.fetchval(
+                        "SELECT p.promotion_id FROM model_serving_aliases_runtime a"
+                        " JOIN model_promotion_history_runtime p"
+                        " ON p.tenant_id = a.tenant_id AND p.promotion_id = a.promotion_id"
+                        " WHERE a.tenant_id = $1 AND a.alias = $2 AND p.created_at > $3",
+                        row["tenant_id"],
+                        row["alias"],
+                        row["created_at"],
+                    )
+            if overtaken_by is not None:
+                status = "skipped"
+                logging.getLogger(__name__).warning(
+                    "model rollback %s: skipped, promotion %s is newer",
+                    row["rollback_id"],
+                    overtaken_by,
+                )
+            elif action["action"] == "request_serving_rollback":
                 # Sent before it is settled, under one stable id, as a promotion is.
                 try:
                     if outage is not None:
@@ -662,7 +692,9 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                 except Exception as exc:  # noqa: BLE001 - any failure means "not sent"
                     outage = exc if broker_unavailable(exc) else outage
                     status = row["status"]
-                    if outage is None:
+                    if outage is None and row["id"] not in _REFUSED_ROLLBACKS:
+                        # The row keeps no reason: said once by each process, not every poll.
+                        _REFUSED_ROLLBACKS.add(row["id"])
                         logging.getLogger(__name__).error(
                             "model rollback %s: not sent (%s)",
                             row["rollback_id"],
