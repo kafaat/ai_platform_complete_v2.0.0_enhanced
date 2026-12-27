@@ -195,6 +195,10 @@ async def _scenario(monkeypatch) -> dict:
                 out[f"{name}_persisted"] = await admin.fetchrow(
                     "SELECT validity, execution_mode FROM field_state WHERE field_id=$1", field
                 )
+                asked = {"crop": "wheat", "symptoms": [], "field_id": field}
+                out[f"{name}_diagnosis"] = (
+                    await client.post("/api/v1/diagnose", json=asked)
+                ).json()
 
             # Correction: an approved critical ECe on a published sample, superseded by a
             # correction that still awaits review.
@@ -272,6 +276,21 @@ def test_newer_non_ece_extract_keeps_a_critical_prior_ece_escalated(scenario):
     assert soil["ece_unknown_prior_critical"] is True, soil
     assert state["execution_mode"] == "human_review", "a critical prior ECe must not fail open"
     assert scenario["extract_persisted"]["execution_mode"] == "human_review"
+
+
+def test_the_diagnosis_keeps_its_salinity_note_when_only_the_prior_ece_is_critical(scenario):
+    """No current class to read: the last ECe known was critical, and that is not "no salinity"."""
+    truths = scenario["extract_diagnosis"]["field_state"]["agronomic"]["operational_truths"]
+    assert truths.get("salinity_class") != "critical", truths
+    noted = {
+        name: any(
+            "إجهاد الملوحة" in note
+            for note in scenario[f"{name}_diagnosis"].get("advisory_notes_ar") or []
+        )
+        for name in scenario["fields"]
+    }
+    assert scenario["control_diagnosis"]["field_state"]["validity"], scenario["control_diagnosis"]
+    assert noted == {"control": False, "phonly": True, "extract": True}
 
 
 def test_correction_submission_recomputes_field_state(scenario):

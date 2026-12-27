@@ -328,6 +328,21 @@ def test_an_event_belongs_to_the_field_of_its_record():
     _run(body)
 
 
+def test_only_an_inspection_can_be_reviewed_or_taken_back():
+    """A review names the inspection. Naming a review, or a withdrawal, it speaks of nothing."""
+
+    async def body(live):
+        record = await live.event()
+        review = await live.event("reviewed", user="reviewer", record_id=record)
+        withdrawal = await live.event("withdrawn", record_id=record)
+        for event in (review, withdrawal):
+            for kind in ("reviewed", "withdrawn"):
+                with pytest.raises(asyncpg.NoDataFoundError, match="record_not_found"):
+                    await live.event(kind, user="reviewer", record_id=event)
+
+    _run(body)
+
+
 def test_a_sessions_own_table_does_not_stand_in_for_the_grants():
     async def body(live):
         await live.app.execute(

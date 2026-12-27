@@ -927,6 +927,9 @@ _SAYS_MORE = [
     {"amount_mm": 1},
     {"duration_sec": 60},
     {"command": "close", "payload": {"amount_mm": 1}},
+    # Water in cubic metres is an amount as millimetres are: a stop has none.
+    {"command": "close", "volume_m3": 5},
+    {"command": "close", "payload": {"volume_m3": 5}},
     {"command": ""},
     {"valve_id": "valve-7, open it first"},
     {"command": "close", "Note": 3},

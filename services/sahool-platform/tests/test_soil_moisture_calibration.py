@@ -1210,6 +1210,20 @@ def test_a_start_whose_revision_could_not_be_read_says_so():
     assert measured_start(updates[DAY]) == start  # which calibration it was is kept
 
 
+def test_a_revision_noted_for_another_calibration_is_not_the_starts():
+    start = _versioned_start()
+    other = replace(start, calibration_id="cal-2")
+    begun, revision = start.evidence_notes()
+    assert other.evidence_notes()[1] != revision
+    row = _entry(0, start=57.0, anchored=True)
+    row["decision"] = row["decision"].replace(
+        START.note(), ";".join((begun, other.evidence_notes()[1]))
+    )
+    assert measured_start(row) == replace(
+        start, calibration_revision=None, observation_revision=None
+    )
+
+
 def test_a_revision_is_of_the_content_not_of_its_key_order_or_time_zone():
     from api.water_ledger_inputs import _calibration_revision, _observation_revision
 
