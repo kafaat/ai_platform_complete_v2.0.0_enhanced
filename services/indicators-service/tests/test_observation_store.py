@@ -709,6 +709,31 @@ def test_a_later_delivery_of_another_image_of_the_scene_changes_nothing():
     assert _merge([unnamed], [_row(cog_uri=None)]) == ([unnamed], 0), "two unknowns prove nothing"
 
 
+def test_a_scene_processed_again_keeps_its_stored_fact(reads):
+    """Each run writes a new file, and the store keeps the first delivery: a replay adds no row."""
+    now = {"product_identity_key": "pik_1", "mean": 0.61}
+    point = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE", image=2)
+    (merged,), stored = _merge([point | {"published_observation": now}], [_row()])
+    assert stored == 1 and merged["mean"] == pytest.approx(0.61)
+    for other in (
+        {"product_identity_key": "pik_other", "mean": 0.61},  # another provider's product
+        {"product_identity_key": "pik_1", "mean": 0.6100001},  # the same product, other values
+        {"product_identity_key": "pik_1", "mean": None},
+        {"product_identity_key": None, "mean": 0.61},
+        None,
+    ):
+        changed = point | {"published_observation": other}
+        assert _merge([changed], [_row(product_identity_key="pik_1")]) == ([changed], 0), other
+    unkeyed = _row(product_identity_key=None, stats={"mean": 0.61})
+    blank = point | {"published_observation": {"product_identity_key": None, "mean": 0.61}}
+    assert _merge([blank], [unkeyed]) == ([blank], 0), "two unknown products are not one"
+    again = _raster_item(image="s3://bucket/fld_a/new.tif")
+    reads["rows"], reads["items"] = [_row()], {"ndvi": again}
+    assert _observations().json()["observation_source"] == "raster_computed_fallback"
+    reads["items"] = {"ndvi": again | {"published_observation": now}}
+    assert _observations().json()["observation_source"] == "canonical_store"
+
+
 def test_a_refused_fact_is_not_served_as_an_accepted_one(reads):
     """The value and the verdict on it come from one judgement."""
     refused = _row(quality_gate_passed=False)

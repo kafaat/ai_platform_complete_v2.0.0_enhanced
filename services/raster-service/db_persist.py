@@ -1187,6 +1187,7 @@ async def fetch_latest_asset(
         # ⇒ يُختار **الأحدث** بدل التاريخ المطلوب. التاريخ الصريح صارم: لا أصل.
         logger.warning("raster_assets fetch: malformed explicit date rejected: %r", date)
         return None
+    import observation_transaction
     from ndvi_revision import NoReadyNativeAsset, serveable_sql
     from raster_read_pool import connect as connect_read
 
@@ -1197,6 +1198,7 @@ async def fetch_latest_asset(
                provenance ->> 'data_available_at' AS data_available_at,
                provenance ->> 'spatial_sampling' AS spatial_sampling,
                provenance ->> 'field_coverage' AS field_coverage,
+               /* published_observation */ AS published_observation,
                provenance #>> '{stats,quality}' AS quality,
                provenance #>> '{stats,cloud_mask_applied}' AS cloud_mask_applied,
                scene_id, field_geometry_hash, geometry_revision, asset_status, processing_job_id,
@@ -1232,7 +1234,7 @@ async def fetch_latest_asset(
     """.replace(
         "/* applicable_ndvi_revision */",
         serveable_sql(pinned=True, exclude_missing=unreadable_signed_uri is not None),
-    )
+    ).replace("/* published_observation */", observation_transaction.PUBLISHED_SQL)
     conn = await connect_read(DATABASE_URL, _connect)
     if conn is None:
         if required:
@@ -1286,6 +1288,9 @@ async def fetch_latest_asset(
             "data_available_at": row.get("data_available_at"),
             "spatial_sampling": spatial_sampling if isinstance(spatial_sampling, dict) else None,
             "field_coverage": _jsonish_text(row.get("field_coverage")),
+            "published_observation": observation_transaction.published(
+                _jsonish_text(row.get("published_observation"))
+            ),
             "drone_image": row.get("drone_image") is True,
             "created_at": row.get("created_at"),
             "quality": row["quality"],

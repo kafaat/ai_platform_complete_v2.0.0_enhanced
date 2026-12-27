@@ -51,6 +51,8 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             assert single["available"] is False and row["point"] is None
             return
         assert single["available"] is True
+        named = {"product_identity_key": scene, "mean": expected}
+        assert single["points"][0]["published_observation"] == named
         for point in (single["points"][0], row["point"]):
             assert point["scene_id"] == scene
             assert point["datetime"] == (today - timedelta(days=age)).isoformat()
@@ -112,6 +114,12 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 json.dumps(
                     ({"stats": {"cloud_mask_applied": applied}} if mask else {})
                     | ({"field_coverage": {"valid_pixel_ratio": coverage}} if coverage else {})
+                    | {
+                        "observation_payload": {
+                            "product_identity_key": scene,
+                            "stats": {"mean": value},
+                        }
+                    }
                 ),
                 share,
             )

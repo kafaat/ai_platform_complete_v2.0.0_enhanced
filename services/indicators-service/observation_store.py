@@ -422,8 +422,27 @@ def bundle_item_identity(item: dict[str, Any], bundle: dict[str, Any]) -> dict[s
         "algorithm_version": provenance.get("algorithm_version"),
         "qa_mask_version": provenance.get("qa_mask_version"),
         "cog_uri": provenance.get("source_uri"),
+        "published": item.get("published_observation"),
         "refused": product.get("quality_gate_passed") is not True,
     }
+
+
+def _same_product(payload: dict[str, Any], identity: dict[str, Any]) -> bool:
+    """Whether a stored fact is about the image raster shows.
+
+    The same file is. A scene processed again has a new file name, and the store keeps the first
+    delivery of a fact it already holds, so the product's own key and an unchanged mean say it too.
+    """
+    if identity.get("cog_uri") and payload.get("cog_uri") == identity["cog_uri"]:
+        return True
+    shown = identity.get("published") or {}
+    key, mean = shown.get("product_identity_key"), shown.get("mean")
+    return (
+        key is not None
+        and mean is not None
+        and payload.get("product_identity_key") == key
+        and (payload.get("stats") or {}).get("mean") == mean
+    )
 
 
 def match_bundle_item(
@@ -432,15 +451,15 @@ def match_bundle_item(
     """The stored row of the asset raster-service serves now, at the revision it serves.
 
     Same asset (its id, or the id raster gives it after a restart), same geometry revision,
-    same algorithm and QA mask version, and the same image file: one scene can hold two products
-    alike in all of those (another provider, a reprocess whose observation was refused), and the
-    later delivery of one is not a fact about the other. A row of another revision (an old
+    same algorithm and QA mask version, and the same product (``_same_product``): one scene can hold
+    two alike in all of those (another provider, a reprocess with other values), and the later
+    delivery of one is not a fact about the other. A row of another revision (an old
     boundary, an older algorithm) never matches, so it is never served in place of the current
-    product. An algorithm version or image unknown on the raster side matches nothing, nor does a
+    product. An algorithm version or product unknown on the raster side matches nothing, nor does a
     fact refused when it was published while raster accepts its image now: the value and the
     verdict on it come from one judgement, and the computed path answers.
     """
-    if identity.get("algorithm_version") is None or not identity.get("cog_uri"):
+    if identity.get("algorithm_version") is None:
         return None
     return _latest(
         [
@@ -450,7 +469,7 @@ def match_bundle_item(
             and _revision(r.get("geometry_revision")) == identity["geometry_revision"]
             and r.get("algorithm_version") == identity["algorithm_version"]
             and r.get("qa_mask_version") == identity["qa_mask_version"]
-            and r["payload"].get("cog_uri") == identity["cog_uri"]
+            and _same_product(r["payload"], identity)
             and (r["payload"].get("quality_gate_passed") is True or identity["refused"])
         ]
     )
@@ -513,6 +532,7 @@ def timeline_point_identity(point: dict[str, Any]) -> dict[str, Any]:
         "algorithm_version": point.get("algorithm_version"),
         "qa_mask_version": point.get("qa_mask_version"),
         "cog_uri": point.get("source_uri"),
+        "published": point.get("published_observation"),
         "refused": point.get("quality_gate_passed") is False,
     }
 

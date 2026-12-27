@@ -778,7 +778,9 @@ def _raster_modules(monkeypatch):
     return outbox, raster_app, observation_sweep, persist_raster_asset
 
 
-def _publish_asset(persist, tenant: str, field: str, *, scene: str = "S2A_SWEEP_SCENE") -> bool:
+def _publish_asset(
+    persist, tenant: str, field: str, *, scene: str = "S2A_SWEEP_SCENE", run="ndvi", mean=0.55
+) -> bool:
     """raster-service's real publish path (``persist_raster_asset``) on the live database: a
     local COG, so the asset is written ``ready`` (published) and then queued."""
     from raster_api_models import ProcessRequest
@@ -797,13 +799,13 @@ def _publish_asset(persist, tenant: str, field: str, *, scene: str = "S2A_SWEEP_
     )
     return persist(
         req,
-        f"file:///data/uploads/{field}_ndvi.tif",
+        f"file:///data/uploads/{field}_{run}.tif",
         {"data_available_at": "2026-09-03T08:30:00+00:00"},
         [44, 15, 45, 16],
         {
             "valid_pixels": 9,
             "nodata_pixels": 1,
-            "mean": 0.55,
+            "mean": mean,
             "median": 0.56,
             "min": 0.1,
             "max": 0.9,
@@ -881,6 +883,56 @@ def test_case_a_crash_after_publish_before_the_outbox_write_is_swept_then_delive
     [entry] = _outbox(tenant)
     assert (entry["status"], entry["attempts"]) == ("delivered", 1), dict(entry)
     assert asyncio.run(sweep.run_once())["tenants"][tenant]["found"] == 0, "nothing left"
+
+
+def test_a_scene_processed_again_is_still_served_from_its_stored_fact(svc, monkeypatch):
+    """Each run writes a new file; the store keeps the first delivery. raster's own row names the
+    product and its mean, so the stored fact is recognised, and a run with other values is not."""
+    import db_persist
+
+    main, _client = svc
+    _outbox_module, raster_app, _sweep, persist = _raster_modules(monkeypatch)
+    tenant, field = _tenant(), f"fld_{uuid.uuid4().hex[:10]}"
+    _drain_env(monkeypatch, tenant)
+
+    def _served(latest):
+        rows = _rows(tenant, field)
+        assert len(rows) == 1, "a replay or a conflict adds no row"
+        point = {
+            "datetime": "2026-09-01",
+            "mean": latest["published_observation"]["mean"],
+            "scene_id": latest["scene_id"],
+            "geometry_revision": latest["geometry_revision"],
+            "algorithm_version": latest["algorithm_version"],
+            "qa_mask_version": latest["qa_mask_version"],
+            "source_uri": latest["cog_url"],
+            "published_observation": latest["published_observation"],
+            "quality_gate_passed": False,  # no cloud reading: refused then and now
+        }
+        store = main.observation_store
+        found = asyncio.run(
+            store.observations_between(
+                tenant_id=uuid.UUID(tenant),
+                field_id=field,
+                indicator="ndvi",
+                start=datetime(2026, 9, 1, tzinfo=UTC),
+                end=datetime(2026, 9, 2, tzinfo=UTC),
+            )
+        )
+        return store.merge_timeline_points(
+            [point], found, tenant_id=uuid.UUID(tenant), field_id=field, indicator="ndvi"
+        )[1]
+
+    files = []
+    for run, mean, from_store in (("a", 0.55, 1), ("b", 0.55, 1), ("c", 0.31, 0), ("d", 0.55, 1)):
+        assert _publish_asset(persist, tenant, field, run=run, mean=mean) is True
+        assert _cycle(main, raster_app) == {"tenants": {tenant: True}}
+        latest = asyncio.run(
+            db_persist.fetch_latest_asset(field, "ndvi", "latest", tenant_id=tenant)
+        )
+        files.append(latest["cog_url"])
+        assert _served(latest) == from_store, (run, latest["published_observation"])
+    assert len(set(files)) == 4, "every run is another file"
 
 
 def json_loads(value):

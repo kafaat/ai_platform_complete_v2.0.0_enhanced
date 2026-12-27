@@ -201,6 +201,7 @@ async def test_images_that_cannot_be_read_again_give_no_change(compare, monkeypa
     assert out["available"] is False and out["status"] == "not_assessable"
     assert out["reason_codes"] == ["change_source_pixels_unavailable"]
     assert out["mean_delta"] is None and out["delta_grid"] == [[None, None], [None, None]]
+    assert "غيوم" not in out["interpretation_ar"] and "قراءة" in out["interpretation_ar"]
 
 
 async def test_a_grid_that_does_not_name_its_image_gives_no_change(compare, monkeypatch):
@@ -218,6 +219,23 @@ async def test_a_grid_that_does_not_name_its_image_gives_no_change(compare, monk
     monkeypatch.setattr(fields, "_real_field_grid", unnamed)
     out = await compare(grid=2)
     assert out["reason_codes"] == ["change_source_pixels_unavailable"]
+
+
+async def test_a_grid_of_other_rows_than_columns_keeps_its_shape(tmp_path):
+    """The rows and columns come from the shown grid; a field need not be square on it."""
+    import field_pair_review
+
+    crop = np.tile([[0.2], [0.4], [0.6]], (4, 40)).astype("float32")
+    path = tmp_path / "wide.tif"
+    shape = {"height": 12, "width": 40, "count": 1, "dtype": "float32"}
+    with rasterio.open(path, "w", driver="GTiff", crs="EPSG:32638", **shape) as out:
+        out.write(crop, 1)
+    named = {"indicator_product": {"provenance": {"source_uri": path.as_uri()}}}
+    grid = named | {"grid": [[0.0] * 5 for _ in range(12)]}
+    request = FieldChangeRequest(index="ndvi", date_a=A, date_b=B, grid=16)
+    before, after = field_pair_review._common_pixels(request, grid, grid)
+    assert before == after and [len(before), len(before[0])] == [12, 5]
+    assert [row[0] for row in before[:4]] == pytest.approx([0.2, 0.4, 0.6, 0.2])
 
 
 async def test_the_pixels_read_of_a_large_image_are_bounded(compare, monkeypatch):

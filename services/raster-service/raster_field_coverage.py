@@ -270,7 +270,9 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     }
 
 
-COMPARED_PIXELS_SIDE = 2048  # a larger image (a drone's) is compared on evenly spaced pixels
+# 10 km at a satellite's 10 m. A larger image (a drone's) is compared on evenly spaced pixels:
+# several comparisons run at once, and each holds four such bands.
+COMPARED_PIXELS_SIDE = 1024
 CELL_COMMON_SHARE = 0.5  # as in time_series.COMMON_MASK_MIN_COVERAGE, for the ground of one cell
 
 

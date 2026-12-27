@@ -121,4 +121,5 @@ def compare_field_pair(tenant, field, req, before, after):
     )
     if common is None:
         result["reason_codes"] = [PIXELS_UNREAD]
+        result["interpretation_ar"] = "تعذّرت قراءة إحدى الصورتين، فلا مقارنة بينهما الآن."
     return key, result
