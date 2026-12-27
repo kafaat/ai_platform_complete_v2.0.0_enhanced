@@ -430,7 +430,8 @@ async def run_inference(frame: np.ndarray, cfg: StreamConfig) -> dict:
                 return {"error": f"auth_failed:{resp.status_code}"}
             if resp.status_code != 200:
                 reason = _edge_refusal(resp)
-                logger.info("Edge inference gave no result: %s", reason)
+                level = logging.WARNING if resp.status_code >= 500 else logging.INFO
+                logger.log(level, "Edge inference gave no result: %s", reason)
                 return {"error": reason}
             return resp.json()
     except Exception as e:

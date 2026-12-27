@@ -300,6 +300,10 @@ void main() {
       }));
       expect(find.textContaining('امتنع النموذج عن التشخيص'), findsOneWidget);
       expect(find.textContaining('لم يكتشف النموذج آفات'), findsNothing);
+      await t.tap(find.text('اسأل المستشار'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('وامتنع النموذج عن التشخيص'), findsOneWidget);
+      expect(find.textContaining('لم يكتشف النموذج آفة'), findsNothing);
     });
 
     testWidgets('503 shows the typed message and the server detail', (t) async {

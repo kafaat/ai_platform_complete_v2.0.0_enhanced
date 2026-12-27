@@ -46,6 +46,7 @@ def _as_seen(image: Image.Image) -> Image.Image:
     """The picture a person sees, in RGB: upright, and with nothing hidden under transparency."""
     if image.mode.startswith(("I", "F")):  # 16 bits and more: convert("RGB") clips it to white
         raise ValueError(f"unsupported_pixel_depth:{image.mode}")
+    image.load()  # Pillow turns a TIFF itself here and drops the tag: read before, it turns twice
     try:
         turn = _UPRIGHT.get(image.getexif().get(_ORIENTATION_TAG))
     except Exception:  # noqa: BLE001 - a damaged EXIF block is no reason to refuse the photo

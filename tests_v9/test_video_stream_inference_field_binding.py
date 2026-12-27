@@ -141,7 +141,7 @@ def test_in_scope_high_confidence_detection_follows_the_edge_alert(vp):
         (401, {"detail": "x"}, "auth_failed:401"),
     ],
 )
-async def test_the_edges_reason_reaches_the_stream(vp, monkeypatch, status, body, error):
+async def test_the_edges_reason_reaches_the_stream(vp, monkeypatch, caplog, status, body, error):
     """A covered lens read as "edge unavailable", an unapproved model as failed authentication."""
     import httpx
 
@@ -150,4 +150,8 @@ async def test_the_edges_reason_reaches_the_stream(vp, monkeypatch, status, body
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
     monkeypatch.setattr(vp.httpx, "AsyncClient", lambda **_: client)
-    assert await vp.run_inference(FRAME, vp.StreamConfig(stream_id="s1")) == {"error": error}
+    with caplog.at_level("INFO"):
+        assert await vp.run_inference(FRAME, vp.StreamConfig(stream_id="s1")) == {"error": error}
+    # A covered lens is the camera's; the edge failing, or refusing us, is ours to look at.
+    said = [r.levelname for r in caplog.records if r.getMessage().startswith("Edge inference")]
+    assert said == ["INFO" if status == 422 else "WARNING"]

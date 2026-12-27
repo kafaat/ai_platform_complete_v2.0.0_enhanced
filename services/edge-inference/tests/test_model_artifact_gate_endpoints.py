@@ -750,16 +750,26 @@ def test_no_more_is_sent_than_the_platform_takes_and_the_rest_is_said(monkeypatc
     found = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8)).json()
     assert [d["confidence"] for d in found["detections"]] == [0.95]
     assert found["detections_omitted"] == 1
+    # The one left out is not the only one that can live on the crop, and so raise the alert.
+    scopes = iter(["out_of_scope", "in_scope"])
+
+    def scoped(detections, _crop):
+        return [d | {"crop_scope": next(scopes)} for d in detections]
+
+    monkeypatch.setattr(module, "apply_crop_scope", scoped)
+    found = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8)).json()
+    assert [d["crop_scope"] for d in found["detections"]] == ["in_scope"]
 
 
-def _saved(image, **options):
+def _saved(image, kind="PNG", **options):
     buffer = io.BytesIO()
-    image.save(buffer, "PNG", **options)
+    image.save(buffer, kind, **options)
     return buffer.getvalue()
 
 
+@pytest.mark.parametrize("kind", ["PNG", "TIFF"])
 @pytest.mark.parametrize("orientation", range(1, 9))
-def test_a_photo_is_read_upright_whichever_way_the_phone_was_held(orientation):
+def test_a_photo_is_read_upright_whichever_way_the_phone_was_held(orientation, kind):
     """The model read the stored rows: a leaf photographed upright lay on its side."""
     from models.image_decode import decode_rgb
     from PIL import Image, ImageOps
@@ -768,10 +778,23 @@ def test_a_photo_is_read_upright_whichever_way_the_phone_was_held(orientation):
     stored.paste((200, 40, 40), (0, 0, 10, 6))  # one corner tells all eight apart
     exif = Image.Exif()
     exif[0x0112] = orientation
-    data = _saved(stored, exif=exif)
+    data = _saved(stored, kind=kind, exif=exif)
     seen = decode_rgb(data)
     assert seen.size == ((40, 24) if orientation < 5 else (24, 40))
-    assert seen.tobytes() == ImageOps.exif_transpose(Image.open(io.BytesIO(data))).tobytes()
+    upright = ImageOps.exif_transpose(Image.open(io.BytesIO(_saved(stored, exif=exif))))
+    assert seen.tobytes() == upright.tobytes()
+
+
+def test_a_damaged_exif_block_is_no_reason_to_refuse_the_photo():
+    from models.image_decode import decode_rgb
+    from PIL import Image
+
+    stored = Image.new("RGB", (40, 24), (20, 90, 30))
+    stored.paste((200, 40, 40), (0, 0, 10, 6))
+    data = _saved(stored, exif=b"no TIFF header here")
+    with pytest.raises(SyntaxError):
+        Image.open(io.BytesIO(data)).getexif()
+    assert decode_rgb(data).tobytes() == stored.tobytes()
 
 
 @pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
@@ -798,10 +821,11 @@ def test_a_16_bit_picture_is_not_called_one_colour():
     from models.image_decode import decode_rgb
     from PIL import Image
 
-    deep = Image.fromarray(np.arange(256, dtype=np.uint16).reshape(16, 16) * 200 + 300)
-    with pytest.raises(ValueError, match="unsupported_pixel_depth") as refused:
-        decode_rgb(_saved(deep))
-    assert not isinstance(refused.value, ImageWithoutContent)
+    steps = np.arange(256, dtype=np.uint16).reshape(16, 16) * 200 + 300
+    for deep in (_saved(Image.fromarray(steps)), _saved(Image.fromarray(steps / 1.0), kind="TIFF")):
+        with pytest.raises(ValueError, match="unsupported_pixel_depth") as refused:
+            decode_rgb(deep)
+        assert not isinstance(refused.value, ImageWithoutContent)
 
 
 def test_the_flat_picture_among_several_is_named(monkeypatch, tmp_path):
@@ -836,6 +860,22 @@ def test_a_photo_too_large_to_keep_as_evidence_is_not_diagnosed(monkeypatch, tmp
         for n in (scout_photo.MAX_PHOTO_BYTES, scout_photo.MAX_PHOTO_BYTES + 1)
     }
     assert list(answers.values()) == [200, 413]
+    assert _yield_of(client, whole[: scout_photo.MAX_PHOTO_BYTES + 1]).status_code == 413
+
+
+def test_a_fault_of_the_labels_is_not_named_a_fault_of_the_answer(monkeypatch, tmp_path):
+    from models.errors import ModelOutputContractError
+    from models.pest_detector import EdgePestDetector
+
+    client = TestClient(_load_edge(monkeypatch, tmp_path, approve=True).app)
+
+    def unreadable(*_args, **_kwargs):
+        raise ModelOutputContractError("pest_label_manifest_unreadable")
+
+    monkeypatch.setattr(EdgePestDetector, "detect", unreadable)
+    refused = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8))
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["detail"]["reason"] == "pest_model_label_contract_violation"
 
 
 @pytest.mark.parametrize("picture", [_one_colour(0), _one_colour(255), _one_colour(120, noise=8)])

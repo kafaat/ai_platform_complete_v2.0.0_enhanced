@@ -179,6 +179,10 @@ class _PestDetectBody extends StatelessWidget {
   }
 
   String _questionFor(PestDetectResult r) {
+    if (r.abstained) {
+      return 'صوّرت نباتاً في حقل ${field.nameAr} وامتنع النموذج عن التشخيص. '
+          'ما الذي أفحصه؟';
+    }
     if (r.detections.isEmpty) {
       return 'صوّرت نباتاً في حقل ${field.nameAr} ولم يكتشف النموذج آفة. '
           'ما الذي أفحصه؟';

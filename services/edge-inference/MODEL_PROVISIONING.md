@@ -42,7 +42,7 @@ pixels would be misread; declare the unit in the bundle when the first real mode
 A picture of one colour (every channel spans at most 8 of 255) answers 422
 `image_shows_one_colour` and reaches no model. A photo is read upright (EXIF orientation), and
 white stands behind transparent pixels: train and calibrate with the same two rules. A picture of
-16 bits or more per channel is refused. The size limits are those of the evidence store
+16 or more bits of grey is refused. The size limits are those of the evidence store
 (`shared/security/scout_photo.py`: 8 MiB, 25 megapixels). Blur, exposure and the squeeze of a wide frame to a
 square are not judged: that needs measured images and the training specification of each model.
 

@@ -135,7 +135,7 @@ def _require_approved_model(default_name: str) -> tuple[dict[str, object], Model
         {
             "reason": capability["reason"],
             "model": default_name,
-            "detail_ar": "حزمة النموذج غير جاهزة للاستدلال على هذه الحافة.",
+            "message_ar": "حزمة النموذج غير جاهزة للاستدلال على هذه الحافة.",
         },
     )
 
@@ -411,6 +411,8 @@ async def detect_pest(
     abstentions = [d for d in scoped if d.get("abstain")]
     detections = [d for d in scoped if not d.get("abstain")]  # the most confident first
     omitted = max(0, len(detections) - MAX_SENT_DETECTIONS)
+    if omitted:  # what cannot live on the crop raises no alert, so it goes first
+        detections.sort(key=lambda d: d["crop_scope"] == "out_of_scope")
     detections = detections[:MAX_SENT_DETECTIONS]
     result = {
         "field_id": request.field_id,
