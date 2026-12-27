@@ -272,12 +272,15 @@ def _lab_ec_readings(layers: list, now: datetime) -> list[dict]:
                     or (sampled is not None and sampled > now)
                 ):
                     continue
+                accepted = x.get("accepted") is True
+                sure = _is_number(x.get("confidence"), MIN_CONFIDENCE, 1)
                 reading = {
                     "value": x["value"],
                     "ece": name == "ec",
-                    # A reading its own laboratory record is unsure of waits for a person.
-                    "accepted": x.get("accepted") is True
-                    and _is_number(x.get("confidence"), MIN_CONFIDENCE, 1),
+                    # A reading its own laboratory record is unsure of is not used; a critical
+                    # one still asks for a person.
+                    "accepted": accepted and sure,
+                    "doubted": accepted and not sure,
                     "sampled_on": sampled.date() if sampled else None,
                     "sampled_at": x.get("observed_at"),
                     "depth_from_cm": layer.get("depth_from_cm"),
@@ -291,8 +294,8 @@ def _lab_ec_readings(layers: list, now: datetime) -> list[dict]:
     # samples under its one ``source_id``: each depth, place and day is a sample of its own.
     readings, seen = [], set()
     for _, reading in sorted(found, key=lambda x: x[0], reverse=True):
-        of = ("evidence_ref", "ece", "accepted", "depth_from_cm", "depth_to_cm", "zone_id")
-        sample = (*(reading[k] for k in of), reading["sampled_on"])
+        of = ("evidence_ref", "ece", "accepted", "doubted", "depth_from_cm", "depth_to_cm")
+        sample = (*(reading[k] for k in of), reading["zone_id"], reading["sampled_on"])
         if reading["evidence_ref"] is None or sample not in seen:
             seen.add(sample)
             readings.append(reading)

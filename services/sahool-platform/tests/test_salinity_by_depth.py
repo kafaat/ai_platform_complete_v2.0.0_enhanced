@@ -251,6 +251,13 @@ def test_a_critical_reading_stands_until_its_own_depth_and_place_answer(later, s
     assert (found["critical"] is not None) is stands
 
 
+@pytest.mark.parametrize("blank", ["", "  ", None])
+def test_a_blank_place_is_the_whole_field(blank):
+    """Kept as a place of its own it would be answered by nothing the field measures later."""
+    found = _stored([_r(12, days=20, zone=blank), _r(1, days=5)])
+    assert (found["ece"]["value"], found["critical_ece"], len(found["layers"])) == (1, None, 1)
+
+
 def test_one_places_low_salinity_does_not_clear_anothers():
     found = salinity_by_depth([_r(14, days=30, zone="a"), _r(2, days=5, zone="b")], TODAY)
     assert (found["surface"]["value"], found["status"]) == (2, "complete")
@@ -273,6 +280,10 @@ def test_the_critical_of_unknown_depth_is_closed_by_a_measured_profile_alone(age
     assert salinity_by_depth([critical, _r(1, days=5)], TODAY)["critical"]["value"] == 12
     whole = [critical, _r(1, days=5), _r(1, DEEP, 5)]
     assert salinity_by_depth(whole, TODAY)["critical"] is None
+    # What lies right under the surface is not measured by a deeper sample, nor by a skin of it.
+    for missed in ((60, 90), (0, 31), (30, 45)):
+        found = salinity_by_depth([critical, _r(1, days=5), _r(1, missed, 5)], TODAY)
+        assert found["critical"]["value"] == 12, missed
     # A thick sample's mean may hide a critical layer as thick as the surface's.
     for value, thick, stands in ((7.9, (0, 90), True), (2.6, (0, 90), False), (7.9, DEEP, False)):
         found = salinity_by_depth([critical, _r(1, days=5), _r(value, thick, 5)], TODAY)["critical"]
@@ -301,33 +312,32 @@ def _reference(readings):
         last_day = [r for r in tops if r["sampled_on"] == tops[-1]["sampled_on"] and r["ece"]]
         if last_day and young(last_day[0]):
             surface = max(r["value"] for r in last_day)
+
+    def answered(mine, after):
+        covered = set()
+        for x in after:
+            if x["depth_from_cm"] is None:
+                continue
+            its = set(range(x["depth_from_cm"], x["depth_to_cm"]))
+            both = mine & its
+            # The most a part of a mixed sample can hold is the whole of its salt.
+            if both and (its <= mine or x["value"] * len(its) < 8 * len(both)):
+                covered |= both
+        return covered >= mine
+
     standing = []
-    for r in ece:
-        if r["value"] < 8:
+    for r in [*ece, *(r for r in readings if r.get("doubted") and r["ece"])]:
+        if r["value"] < 8 or r["sampled_on"] > TODAY:
             continue
         after = [
             x for x in ece if x["sampled_on"] > r["sampled_on"] and x["zone_id"] == r["zone_id"]
         ]
         if r["depth_from_cm"] is None:
-            low = any(top_layer(x) for x in after)
-            deep = [x for x in after if x["depth_to_cm"] is not None and x["depth_to_cm"] > 30]
-            # At least as thin as the surface layer, or too little salt to hold one critical.
-            thick = [(x["value"], x["depth_to_cm"] - x["depth_from_cm"]) for x in deep]
-            closed = low and any(v < 8 if cm <= 30 else v * cm < 240 for v, cm in thick)
+            closed = answered(set(range(30)), after) and answered(set(range(30, 60)), after)
         else:
-            mine = set(range(r["depth_from_cm"], r["depth_to_cm"]))
-            covered = set()
-            for x in after:
-                if x["depth_from_cm"] is None:
-                    continue
-                its = set(range(x["depth_from_cm"], x["depth_to_cm"]))
-                both = mine & its
-                # The most a part of a mixed sample can hold is the whole of its salt.
-                if both and (its <= mine or x["value"] * len(its) < 8 * len(both)):
-                    covered |= both
-            closed = covered >= mine
+            closed = answered(set(range(r["depth_from_cm"], r["depth_to_cm"])), after)
         if not closed:
-            standing.append((young(r), r["value"]))
+            standing.append((young(r), not r.get("doubted"), r["value"]))
     return surface, max(standing, default=None)
 
 
@@ -336,7 +346,7 @@ def _summary(readings):
     critical = found["critical"]
     return (
         found["surface"] and found["surface"]["value"],
-        critical and (critical["current"], critical["value"]),
+        critical and (critical["current"], not critical.get("doubted"), critical["value"]),
     )
 
 
@@ -353,6 +363,7 @@ def _random_field(rng):
             accepted=rng.random() > 0.15,
             zone=rng.choice([None, None, "a", "b"]),
         )
+        | ({"accepted": False, "doubted": True} if rng.random() < 0.15 else {})
         for _ in range(rng.randint(1, 7))
     ]
 
@@ -546,7 +557,65 @@ def test_a_reading_its_laboratory_is_unsure_of_is_told_and_not_used(confidence, 
     assert signal["current"] is trusted
     assert signal["ec_dsm"] == (9.0 if trusted else None)
     assert signal["evidence_status"] == ("complete" if trusted else "unverified")
-    assert (signal["critical_ece"] or {}).get("value") is None  # said by the surface, or not said
+    critical = signal["critical_ece"]  # said by the surface's class, or asks for a person
+    assert (critical and (critical["value_dsm"], critical["doubted"])) == (
+        None if trusted else (9.0, True)
+    )
+
+
+@pytest.mark.parametrize(
+    ("readings", "surface", "critical"),
+    [
+        # value, depth, days, sure; what the class says; the critical that asks for a person
+        ([(12, DEEP, 10, False)], None, (12, True, True)),
+        ([(1, SURFACE, 10, True), (12, DEEP, 10, False)], "low", (12, True, True)),
+        ([(12, SURFACE, 10, False)], None, (12, True, True)),
+        ([(12, SURFACE, 400, False)], None, (12, False, True)),
+        ([(1, SURFACE, 10, True), (12, SURFACE, 10, False)], "low", (12, True, True)),
+        # a sure one speaks first, and only a sure one answers
+        ([(12, DEEP, 10, False), (9, DEEP, 10, True)], None, (9, True, None)),
+        ([(12, DEEP, 10, False), (1, DEEP, 5, True)], None, None),
+        ([(12, DEEP, 10, False), (1, DEEP, 5, False)], None, (12, True, True)),
+        ([(12, DEEP, 10, True), (1, DEEP, 5, False)], None, (12, True, None)),
+        ([(7.9, DEEP, 10, False)], None, None),
+    ],
+)
+def test_a_critical_reading_its_laboratory_is_unsure_of_asks_for_a_person(
+    readings, surface, critical, monkeypatch
+):
+    unsure = {f"s{i}" for i, r in enumerate(readings) if not r[3]}
+    told = _profile
+
+    def doubted(rows):
+        profile = told(rows)
+        for layer in profile["layers"]:
+            ec = layer["properties"]["ec"]
+            for x in [ec, *ec["alternatives"]]:
+                if x["source_id"] in unsure:
+                    x["confidence"] = 0.79
+        return profile
+
+    monkeypatch.setitem(globals(), "_profile", doubted)
+    kind, result, alerts = _intelligence_of([_r(v, depth, days) for v, depth, days, _ in readings])
+    assert kind == surface
+    truth = result.canonical_state.operational_truths.get("critical_ece")
+    got = truth and (truth["value_dsm"], truth["current"], truth.get("doubted"))
+    assert got == critical
+    alert = alerts.get("salinity_critical")
+    assert (alert is not None) is (critical is not None)
+    if critical:
+        assert result.policy_decision["requires_human_review"] is True
+        assert ("ثقةُ المختبر" in alert["message_ar"]) is (critical[2] is True)
+
+
+def test_a_pending_analysis_does_not_hide_the_doubted_one_of_its_sample():
+    profile = _profile([_r(12, DEEP), _r(2, DEEP, accepted=False)])
+    ec = profile["layers"][0]["properties"]["ec"]
+    for x in ec["alternatives"]:
+        x["source_id"] = "one"
+        x["confidence"] = 0.5
+        x["analysed_at"] = "2026-12-02" if x["accepted"] is not True else "2026-12-01"
+    assert soil_signal_from_profile(profile)["critical_ece"]["value_dsm"] == 12
 
 
 @pytest.mark.parametrize(

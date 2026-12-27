@@ -306,6 +306,7 @@ def test_only_salinity_is_read_as_salinity(runtime):
         "air_temp",
         "pressure",
         "record",
+        "SECSensor",
         "direct",
         "second",
         "",
@@ -315,6 +316,8 @@ def test_only_salinity_is_read_as_salinity(runtime):
         *("ec", "EC", "soil_ec", "soilEC", "EC5", "ec_25c", "ECe", "ecw", "eca", "TDS", "tds_ppm"),
         *("salinity", "salinityIndex", "soilSalinity", "saline_water", "salts", "salt"),
         *("electricalConductivity", "bulk_electrical_conductivity", "conductivity_ds_m"),
+        *("SoilECSensor", "ECSensor", "ECValue", "TDSMeter", "soilec", "ecsoil"),
+        *("conductivité", "ملوحة_التربة"),
     ):
         assert runtime._measures_salinity(sensor) is True, sensor
 

@@ -610,6 +610,7 @@ _WATER_REFUSAL_REASONS = (
     "water_source_binding_unresolved",
     "water_source_assignment_changes_in_horizon",
     "water_salinity_gate_blocked",
+    "soil_salinity_review_required",
     "water_quality_evidence_required",
     "water_quality_sample_required",
     "automatic_run_evidence_changed",
@@ -2563,13 +2564,16 @@ class _Reading(NamedTuple):
     closing: frozenset[str] = frozenset()
 
 
-_SALINITY_WORD = re.compile(r"(ec|ec[eaw]|tds|.*conductivity.*|sal(t|in).*)")
+_SALINITY_WORD = re.compile(r"(ec|ec[eaw]|ecsoil|soilec|tds|.*conductivit.*|sal(t|in).*)")
 
 
 def _measures_salinity(sensor_type: str) -> bool:
-    # The name is the installer's own: soil_ec, soilEC, EC5, electricalConductivity.
-    words = re.sub(r"([a-z])([A-Z])", r"\1 \2", str(sensor_type)).lower()
-    return any(_SALINITY_WORD.fullmatch(word) for word in re.split(r"[^a-z]+", words))
+    # The name is the installer's own: soil_ec, soilEC, SoilECSensor, EC5, ملوحة_التربة.
+    name = str(sensor_type)
+    words = re.sub(r"([a-z])([A-Z])|([A-Z])([A-Z][a-z])", r"\1\3 \2\4", name).lower()
+    return "ملوح" in name or any(
+        _SALINITY_WORD.fullmatch(word) for word in re.split(r"[^a-z]+", words)
+    )
 
 
 async def evaluate_rules(

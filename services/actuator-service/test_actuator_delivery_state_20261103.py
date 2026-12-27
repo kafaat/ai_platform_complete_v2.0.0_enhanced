@@ -1159,6 +1159,11 @@ def test_a_failed_dispatch_publish_is_recorded_publish_failed(wired, monkeypatch
         ),
         (
             200,
+            {"allowed": False, "reason": "soil_salinity_review_required"},
+            "soil_salinity_review_required",
+        ),
+        (
+            200,
             {"allowed": True, "reason": None, "field_id": "other-field"},
             "water_preopen_unavailable",
         ),
@@ -1367,6 +1372,7 @@ def test_health_reports_usable_water_key_configuration(act, monkeypatch):
     "reason",
     [
         "water_salinity_gate_blocked",
+        "soil_salinity_review_required",
         "automatic_well_reservation_required",
         "automatic_well_reservation_settled",
         "automatic_well_reservation_not_live",

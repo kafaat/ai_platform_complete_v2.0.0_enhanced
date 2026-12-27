@@ -24,8 +24,8 @@ the field had no laboratory EC even when it had one.
 2. **A critical ECe (8 dS/m or more) is heard from any depth and place of the field.** It stands until
    its own place and whole depth are measured again, lower. A mixed sample that spans more than that
    depth answers only when it is too low to hide a critical part. A critical reading of unknown depth
-   may be of any depth: it stands until the surface is measured again and, below it, a sample too low
-   to hide a critical layer 30 cm thick. Its age alone never answers it.
+   may be of the surface or of the layer under it: it stands until 0–30 and 30–60 cm are each
+   measured again by the same rule. Its age alone never answers it.
 3. **What was not measured is said**: `missing`, `old`, `unknown_depth`, `other_extract`,
    `unverified`, `conflicting`. A deeper layer never stands in for the surface, and no depth is
    invented: the platform refuses to publish a laboratory sample without one, and soil-service refuses
@@ -41,9 +41,11 @@ the field had no laboratory EC even when it had one.
 8. **An automatic opening reads the laboratory again.** A sample may be accepted after the advice was
    authorized: a standing critical ECe refuses the reservation (`SOIL_SALINITY_REVIEW_REQUIRED`) and
    the opening itself (`soil_salinity_review_required`). A close asks nothing. A result accepted
-   after that last check and before the water flows is not seen.
+   after that last check and before the water flows is not seen. The actuator must know the reason:
+   one it does not know is no answer to it, so it pauses the tenant's openings and writes no receipt.
 9. **A reading its laboratory is unsure of is told and not used**: below a confidence of 0.8, or with
-   none, it is `unverified`, in the profile that field intelligence reads.
+   none, it is `unverified`, in the profile that field intelligence reads. A critical one of any
+   depth still asks for a person (`doubted`), and it answers for no other reading.
 
 ## Alternatives
 
@@ -56,6 +58,8 @@ the field had no laboratory EC even when it had one.
 
 - A field whose only ECe is in the legacy table loses its class and asks for the depth; a critical
   one still asks for a person.
+- The actuator goes out before or with the platform, or a refused opening holds up the tenant's
+  other openings for up to 45 seconds.
 - Soil-service goes out before or with the platform. Profiles composed before it list only the
   selected reading of a layer: rebuild each field's profile once, then recompute stored states. The
   laboratory's evidence is not changed by either.

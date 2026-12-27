@@ -74,19 +74,15 @@ def _is_answered(critical: dict, later: list[dict]) -> bool:
     """Whether later readings of the same place measured the whole depth of a critical one.
 
     A sample mixed over a thicker layer answers for a part of it only if that part could not
-    hide a critical value in its mean. A depth nobody recorded may be any depth: it is answered
-    once the surface was measured, and what lies below it by a sample whose mean could not hide a
-    critical layer as thick as the surface's."""
+    hide a critical value in its mean. A depth nobody recorded may be the surface or the layer
+    under it: it is answered once each of the two was measured."""
     depth = _interval(critical)
     if depth is None:
-        surface = any(is_surface_reading(x) for x in later)
-        below = any(
-            (d := _interval(x))
-            and d[1] > SURFACE_BOTTOM_CM
-            and x["value"] * max(1, (d[1] - d[0]) / SURFACE_BOTTOM_CM) < SALINITY_CRITICAL_ECE
-            for x in later
+        layers = ((0.0, SURFACE_BOTTOM_CM), (SURFACE_BOTTOM_CM, 2 * SURFACE_BOTTOM_CM))
+        return all(
+            _is_answered(critical | {"depth_from_cm": top, "depth_to_cm": bottom}, later)
+            for top, bottom in layers
         )
-        return surface and below
     parts = []
     for reading in later:
         measured = _interval(reading)
@@ -113,6 +109,7 @@ def salinity_by_depth(readings: list[dict], today: date) -> dict[str, Any]:
     A reading: ``value`` (dS/m), ``ece`` (saturated paste), ``accepted``, ``sampled_on`` (a day),
     ``depth_from_cm``/``depth_to_cm`` and ``zone_id`` (None: not known, of the whole field); other
     keys are passed through. A future day and a value that is no measurement are left out.
+    ``doubted``: its laboratory accepted it and is unsure of it (``accepted`` is False).
 
     - ``surface``: the newest accepted ECe of the surface layer, within its age. A deeper layer,
       or a sample of unknown depth, never stands in for it.
@@ -123,7 +120,8 @@ def salinity_by_depth(readings: list[dict], today: date) -> dict[str, Any]:
     - ``last_surface``: the newest accepted ECe of the surface when it is not the current one.
     - ``critical``: the highest accepted critical ECe of ANY depth and place that no later one of
       its own depth and place answers; ``current`` is False once it is past its age: a warning
-      that asks for a new measurement, never today's salinity.
+      that asks for a new measurement, never today's salinity. A doubted one asks for a person
+      too, after the sure ones, and answers for none.
     - ``layers``: the newest accepted ECe of each depth and place, shallowest first.
 
     Nothing here opens a valve or sets a leaching depth."""
@@ -190,9 +188,10 @@ def salinity_by_depth(readings: list[dict], today: date) -> dict[str, Any]:
         ]
         return _is_answered(reading, later)
 
+    doubted = [r for r in dated if r.get("doubted") and r.get("ece")]
     critical = max(
-        (r for r in eces if r["value"] >= SALINITY_CRITICAL_ECE and not answered(r)),
-        key=lambda r: (in_time(r), r["value"], r["sampled_on"]),
+        (r for r in eces + doubted if r["value"] >= SALINITY_CRITICAL_ECE and not answered(r)),
+        key=lambda r: (in_time(r), not r.get("doubted"), r["value"], r["sampled_on"]),
         default=None,
     )
     layers: dict[tuple, dict] = {}
@@ -256,6 +255,7 @@ def ece_label(reading: dict | None) -> dict | None:
         "current": reading["current"],
         "source": reading.get("source"),
         "evidence_ref": reading.get("evidence_ref"),
+        **({"doubted": True} if reading.get("doubted") else {}),
     }
 
 
@@ -277,6 +277,8 @@ def critical_ece_ar(critical: dict) -> str:
     leaching needs the drainage, the water table and the sodium checked first."""
     value = critical["value_dsm"] if "value_dsm" in critical else critical["value"]
     where = f"ملوحة حرجة ({value:g} dS/m) {_depth_ar(critical)}"
+    if critical.get("doubted"):
+        where += "، وثقةُ المختبر فيها دون الحدّ فأعِد القياس"
     if critical.get("current"):
         return (
             f"{where}: تلزم مراجعةٌ بشريّة قبل زيادة الريّ أو الغسيل؛ الغسيل يحتاج التحقّق من الصرف ومنسوب "

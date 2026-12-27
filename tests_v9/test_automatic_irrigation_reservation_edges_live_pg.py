@@ -11,7 +11,7 @@ import json
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
@@ -87,6 +87,34 @@ async def test_a_plan_over_two_fields_is_refused(auto):  # noqa: F811
     await _zone(ctx, "south", ctx["f2"])
     authorization = ctx["owner"].authorize(None, target_zone_ids=["north", "south"])
     assert await _refused(ctx, authorization) == (409, "AQUIFER_TARGET_FIELD_AMBIGUOUS")
+    assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
+
+
+@pytest.mark.parametrize("salty", ["f1", "f2"])
+async def test_the_soil_of_every_field_of_a_plan_is_asked(auto, salty):  # noqa: F811
+    ctx = auto
+    await _budget(ctx, "2500")
+    await _zone(ctx, "north", ctx["f1"])
+    await _zone(ctx, "south", ctx["f2"])
+    sample = str(uuid4())
+    await ctx["admin"].execute(
+        "INSERT INTO lab_samples (sample_id, tenant_id, field_id, kind, sampled_on, depth_cm_from,"
+        " depth_cm_to, latitude, longitude, status, created_by) VALUES ($1, $2::uuid, $3, 'soil',"
+        " CURRENT_DATE - 1, 30, 60, 15.4, 44.2, 'approved', 'lab')",
+        sample,
+        ctx["tenant"],
+        ctx[salty],
+    )
+    await ctx["admin"].execute(
+        "INSERT INTO soil_lab_results (result_id, tenant_id, sample_id, analyte, value_json, unit,"
+        " method_code, quality_status, observed_at, approved_by, approved_at) VALUES ($1, $2::uuid,"
+        " $3, 'ec_dsm', '12', 'dS/m', 'saturated_paste', 'approved', now(), 'reviewer', now())",
+        uuid4(),
+        ctx["tenant"],
+        sample,
+    )
+    authorization = ctx["owner"].authorize(None, target_zone_ids=["north", "south"])
+    assert await _refused(ctx, authorization) == (409, "SOIL_SALINITY_REVIEW_REQUIRED")
     assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
 
 

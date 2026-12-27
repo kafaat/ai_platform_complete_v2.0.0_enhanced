@@ -219,6 +219,7 @@ WATER_PROOF_REASONS = {
     "water_source_binding_unresolved",
     "water_source_assignment_changes_in_horizon",
     "water_salinity_gate_blocked",
+    "soil_salinity_review_required",
     "water_quality_evidence_required",
     "water_quality_sample_required",
     "automatic_run_evidence_changed",
@@ -343,6 +344,52 @@ def test_every_refusal_reason_of_the_actuator_is_classified():
     assert not proofs & (NOT_A_PROOF | WATER_PROOF_REASONS)
     assert not [r for r in proofs if r.startswith("existing_")]
     assert _refusal_reasons(source) == proofs | WATER_PROOF_REASONS | NOT_A_PROOF
+
+
+#: What the owner's pre-open verdict is made of: who may refuse the water, and where.
+PREOPEN_VERDICT = {
+    "water_quality_action_blocker": "irrigation_runtime_orchestrator.py",
+    "_salinity_blocker": "irrigation_runtime_orchestrator.py",
+    "aquifer_allocation_blocker": "irrigation_source_binding.py",
+    "source_assignment_transition_blocker": "irrigation_source_binding.py",
+    "automatic_reservation_blocker": "irrigation_automatic_reservation.py",
+    "soil_opening_blocker": "lab_store.py",
+    "ledger_opening_blocker": "water_decision_bridge.py",
+    "sealed_run_source": "irrigation_state_guard.py",
+}
+
+
+def test_the_actuator_knows_every_reason_the_owner_refuses_an_opening_with():
+    """A reason it does not know is no answer to it: the whole tenant's openings wait, and the
+    refused one gets no receipt. Found by the review of the soil's own reason."""
+
+    def function(name, file):
+        tree = ast.parse((PLATFORM / "api" / file).read_text(encoding="utf-8"))
+        return tree, next(x for x in ast.walk(tree) if getattr(x, "name", None) == name)
+
+    _, verdict = function("automatic_irrigation_preopen", "irrigation_runtime_orchestrator.py")
+    asked = {ast.unparse(x.func) for x in ast.walk(verdict) if isinstance(x, ast.Call)}
+    assert {x for x in asked if x.endswith("_blocker")} <= set(PREOPEN_VERDICT)
+
+    from api import lab_store
+
+    from shared import automatic_irrigation_run, water_ledger_version
+
+    said = {
+        automatic_irrigation_run.EVIDENCE_CHANGED,
+        automatic_irrigation_run.NOT_IN_FORCE,
+        water_ledger_version.NOT_CURRENT,
+        lab_store.SOIL_SALINITY_REVIEW_REQUIRED,
+    }
+    for name, file in PREOPEN_VERDICT.items():
+        for node in ast.walk(function(name, file)[1]):
+            if isinstance(node, ast.Return) or (
+                isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "blocker"
+            ):
+                value = node.value
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    said.add(value.value)
+    assert said == WATER_PROOF_REASONS
 
 
 @pytest.mark.parametrize(
