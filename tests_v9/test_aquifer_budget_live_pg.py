@@ -1580,7 +1580,10 @@ async def test_governed_budgeted_reservation_locks_origin_until_commit(live, mon
     assert await edit_origin() == "UPDATE 1"
 
 
-async def test_budgeted_reservation_rechecks_source_type_after_field_read(live, monkeypatch):
+@pytest.mark.parametrize("retyped", ["canal", "reservoir", "river", "other"])
+async def test_budgeted_reservation_rechecks_source_type_after_field_read(
+    live, monkeypatch, retyped
+):
     from api import irrigation_source_binding as budget
 
     await _seed_governed_path(live, ("field", live["f1"]))
@@ -1595,10 +1598,10 @@ async def test_budgeted_reservation_rechecks_source_type_after_field_read(live, 
         assert source == live["source"]
         assert (
             await live["admin"].execute(
-                "UPDATE irrigation_water_sources SET source_type='canal' "
-                "WHERE tenant_id=$1 AND id=$2",
+                "UPDATE irrigation_water_sources SET source_type=$3 WHERE tenant_id=$1 AND id=$2",
                 live["tenant"],
                 live["source"],
+                retyped,
             )
             == "UPDATE 1"
         )
@@ -1806,6 +1809,107 @@ async def test_governed_reservation_rechecks_field_binding_after_activation(live
         )
     assert await _written(live) == (0, 0)
     assert dispatches == []
+
+
+async def _assign_well_while_activating(live, monkeypatch, target, valid_from):
+    """Bind the field to the well after its first resolution, and count the dispatches."""
+    from api import irrigation_activation_gate as gate
+
+    dispatches = []
+
+    async def enforce(**kwargs):
+        await live["admin"].execute(
+            "INSERT INTO field_irrigation_source_assignments "
+            "(tenant_id, field_id, water_source_id, valid_from) VALUES ($1,$2,$3,$4)",
+            live["tenant"],
+            target,
+            live["source"],
+            valid_from,
+        )
+        return {"enforced": True, "gate_state": "enabled"}
+
+    async def request_dispatch(self, conn, **kwargs):
+        dispatches.append(kwargs["evaluation_id"])
+        return "aquifer-cert"
+
+    monkeypatch.setenv("IRR_F01_RESERVATION_ENFORCE_ACTIVATION", "1")
+    monkeypatch.setattr(gate, "enforce_or_raise", enforce)
+    monkeypatch.setattr(_Port, "request_dispatch", request_dispatch)
+    return dispatches
+
+
+async def test_an_origin_without_a_source_is_still_rechecked_for_the_field(live, monkeypatch):
+    """A node that names no source must not end the re-check before the field's binding."""
+    target, _ = await _seed_governed_canal(live)
+    await live["admin"].execute(
+        "UPDATE irrigation_hydraulic_nodes SET water_source_id=NULL WHERE tenant_id=$1 AND id=$2",
+        live["tenant"],
+        live["n4"],
+    )
+    dispatches = await _assign_well_while_activating(live, monkeypatch, target, VALID_FROM)
+    with pytest.raises(ValueError, match="^AQUIFER_FIELD_SOURCE_BINDING_REQUIRED$"):
+        await _reserve_governed(
+            live, target_id=target, start=PERIOD_START + HOUR, flow="10", ref="unbound-origin"
+        )
+    assert await _written(live) == (0, 0)
+    assert dispatches == []
+
+
+@pytest.mark.parametrize(
+    ("offset", "refused"),
+    [
+        (HOUR - timedelta(minutes=1), True),  # begins in the window's last minute
+        (HOUR, False),  # begins when the window ends
+    ],
+)
+async def test_the_recheck_reads_the_reservations_own_window(live, monkeypatch, offset, refused):
+    target, _ = await _seed_governed_canal(live)
+    start = PERIOD_START + HOUR
+    dispatches = await _assign_well_while_activating(live, monkeypatch, target, start + offset)
+
+    def reserve():
+        return _reserve_governed(live, target_id=target, start=start, flow="10", ref="window-edge")
+
+    if refused:
+        with pytest.raises(ValueError, match="^AQUIFER_FIELD_SOURCE_BINDING_REQUIRED$"):
+            await reserve()
+        assert await _written(live) == (0, 0)
+    else:
+        assert len((await reserve()).reservation_ids) == 2
+    assert len(dispatches) == (0 if refused else 1)
+
+
+async def test_an_unreadable_binding_in_the_recheck_refuses(live, monkeypatch):
+    """The first read succeeds; the locked one answers what the reader says of a failed query."""
+    from api import irrigation_authoritative_reservation as reservation
+
+    target, _ = await _seed_governed_canal(live)
+    original = reservation.aquifer_allocation_blocker
+    answers = []
+
+    async def second_read_fails(conn, field_id, **kwargs):
+        answer = await original(conn, field_id, **kwargs)
+        answers.append("water_source_binding_unresolved" if answers else answer)
+        return answers[-1]
+
+    monkeypatch.setattr(reservation, "aquifer_allocation_blocker", second_read_fails)
+    with pytest.raises(ValueError, match="^WATER_SOURCE_BINDING_UNRESOLVED$"):
+        await _reserve_governed(
+            live, target_id=target, start=PERIOD_START + HOUR, flow="10", ref="unreadable"
+        )
+    assert answers == [None, "water_source_binding_unresolved"]
+    assert await _written(live) == (0, 0)
+
+
+async def test_the_source_read_names_its_tenant_without_relying_on_rls(live):
+    """The administrator bypasses RLS, so only the statement's own condition is left."""
+    from api.irrigation_source_binding import BUDGETED_SOURCE_SQL
+
+    admin = live["admin"]
+    assert await admin.fetchval("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+    read = [str(live["tenant"]), str(uuid4())]
+    found = [await admin.fetchval(BUDGETED_SOURCE_SQL, tenant, live["source"]) for tenant in read]
+    assert found == ["well", None]
 
 
 @pytest.mark.parametrize("change", ["node_binding", "source_type"])

@@ -44,6 +44,7 @@ describe('forecastRainSum', () => {
     const dry = [{ rain: 0 }, { rain: 0 }, { rain: 0 }];
     expect(forecastRainSum(dry, 1.5)).toBeNull();
     expect(forecastRainSum(dry, -1)).toBeNull();
+    expect(forecastRainSum(dry, 0)).toBeNull();
     expect(forecastRainSum([{ rain: 0 }, { rain: -1 }, { rain: 0 }])).toBeNull();
     expect(forecastRainSum([{ rain: Number.MAX_VALUE }, { rain: Number.MAX_VALUE }, { rain: 0 }])).toBeNull();
   });

@@ -1625,7 +1625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f00ac99f2610e9ec684096cf3890869d4203bb9fcd58e5da626daf2592f601e0"
+          "content": "a50b3e6f261cd657be9c51166c308a27687e67345710f079e0252b1a8bf15790"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.carrier.test.tsx",
@@ -4745,7 +4745,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "818ab630534cc838cad979dd1f9790ced62e5ac406cb9fd821ffa4cf8e9f9b98"
+          "content": "dd869c863e9fc1fc4ea6fd6ceb7347f69fca9565cc28b75688f45b2593b36e35"
         }
       ],
       "name": "frontend/src/lib/energyLifecycleEvidence.carrier.test.ts",
@@ -5345,7 +5345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ae006dfaf0260ab80dac1d3b040d28ad1bd94162d6d99d70efe40d788dfe077a"
+          "content": "3c8de25e73996cbfafeec8e4c4c0832bf129e2241bdcc6247125a0e1a792c583"
         }
       ],
       "name": "frontend/src/lib/fieldSignals.test.ts",
