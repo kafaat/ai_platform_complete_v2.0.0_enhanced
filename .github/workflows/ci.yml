@@ -1965,6 +1965,7 @@ jobs:
             --cov-append --cov-report= \
             tests_v9/test_soil_moisture_calibration_live_pg.py \
             tests_v9/test_water_ledger_calibrated_sensor_live_pg.py \
+            tests_v9/test_water_ledger_expert_fraction_live_pg.py \
             --junitxml="$RUNNER_TEMP/soil-calibration.xml"
           python - "$RUNNER_TEMP/soil-calibration.xml" <<'PYRESULT'
           import sys
