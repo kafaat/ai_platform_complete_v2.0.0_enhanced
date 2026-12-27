@@ -97049,7 +97049,7 @@
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 857
+          "line": 855
         },
         {
           "source": "services/raster-service/test_change_comparison_evidence.py",
@@ -97149,7 +97149,7 @@
       ],
       "unresolved": [
         {
-          "line": 815,
+          "line": 813,
           "call": "run_path"
         }
       ]
@@ -108706,37 +108706,37 @@
         {
           "source": "tests_v9/test_commissioning_owner_certificate_live_pg.py",
           "kind": "source_read",
-          "line": 82
+          "line": 117
         },
         {
           "source": "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
           "kind": "source_read",
-          "line": 83
+          "line": 118
         },
         {
           "source": "tests_v9/test_harvest_season_filter_live_pg.py",
           "kind": "source_read",
-          "line": 81
+          "line": 116
         },
         {
           "source": "tests_v9/test_mcp_servers.py",
           "kind": "source_read",
-          "line": 472
+          "line": 502
         },
         {
           "source": "tests_v9/test_mfa_hardening_integration_v29_5.py",
           "kind": "source_read",
-          "line": 253
+          "line": 288
         },
         {
           "source": "tests_v9/test_season_supersession_boundary_live_pg.py",
           "kind": "source_read",
-          "line": 84
+          "line": 119
         },
         {
           "source": "tests_v9/test_services_functional.py",
           "kind": "source_read",
-          "line": 254
+          "line": 289
         }
       ],
       "unresolved": []

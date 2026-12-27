@@ -601,7 +601,7 @@ def test_hil_ci_requires_the_live_database_certificate():
     import yaml
 
     workflow = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-    steps = workflow["jobs"]["integration-tests"]["steps"]
+    steps = workflow["jobs"]["integration-general"]["steps"]
     selected = [step for step in steps if step.get("run") == "pytest -v -m integration --tb=short"]
     assert len(selected) == 1
     assert selected[0]["env"].get("HIL_CERTIFICATION_REQUIRED") == "1", (

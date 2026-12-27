@@ -190,7 +190,12 @@ def _logical_shell_commands(script):
 
 def _assert_each_pg_client_callsite_exports_before_use(workflow):
     jobs = workflow["jobs"]
-    job_ids = ("integration-tests", "decision-service-tests", "live-pg-fake-connection-proofs")
+    job_ids = (
+        "integration-general",
+        "integration-tests",
+        "decision-service-tests",
+        "live-pg-fake-connection-proofs",
+    )
     expected_callsites = 0
     for job_id in job_ids:
         steps = jobs[job_id]["steps"]
@@ -224,7 +229,7 @@ def _assert_each_pg_client_callsite_exports_before_use(workflow):
                 assert not any(
                     provision_index < index < export_index for index in client_indexes
                 ), f"{job_id}: استخدام العميل يسبق تصدير PATH"
-    assert expected_callsites == 3
+    assert expected_callsites == 4
 
 
 def test_pg_client_contract_accepts_multiline_failure_handling_but_rejects_removed_or_moved_export():

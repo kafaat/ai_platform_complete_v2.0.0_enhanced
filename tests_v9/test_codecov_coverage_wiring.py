@@ -288,8 +288,8 @@ def test_live_auth_reporting_rejects_changed_raster_upload_inputs(key, value):
         _live_auth_reporting_positions(steps)
 
 
-# CI-LIVE-PG-COVERAGE-UNREPORTED-01: every certification step after the shared integration
-# run appends its coverage to the job's one data file. The shared run stays as it is: the lab
+# CI-LIVE-PG-COVERAGE-UNREPORTED-01: every certification step appends its coverage to the
+# job's one data file. The shared run (job integration-general) stays as it is: the lab
 # runner (scripts/lab/run_certification.py) matches it verbatim.
 SHARED_RUN = "pytest -v -m integration --tb=short"
 LIVE_DATA_FILE = ".coverage.integration-auth"
@@ -642,10 +642,8 @@ def _pytest_calls(run: str) -> list[str]:
 
 def live_steps_without_coverage(steps: list[dict]) -> list[str]:
     """Names of certification steps whose pytest calls do not append to the live data file."""
-    runs = [(s.get("run") or "").strip() for s in steps]
-    shared = runs.index(SHARED_RUN)
     missing = []
-    for step in steps[shared + 1 :]:
+    for step in steps:
         calls = _pytest_calls(step.get("run") or "")
         if not calls:
             continue
@@ -668,7 +666,8 @@ def test_every_live_certification_step_appends_to_the_job_coverage():
         f"certification steps whose live-only lines Codecov would read as uncovered: {missing}"
     )
     calls = [c for s in steps for c in _pytest_calls(s.get("run") or "")]
-    certified = [c for c in calls if c.strip() != SHARED_RUN and "--cov=services " in c + " "]
+    assert SHARED_RUN not in calls, "the shared run has its own job"
+    certified = [c for c in calls if "--cov=services " in c + " "]
     assert len(certified) >= 25, f"the service-wide live lane looks empty: {len(certified)}"
     for call in certified:
         assert f"--cov-config={LIVE_RC}" in call, (
@@ -689,7 +688,6 @@ def test_live_coverage_config_omits_only_test_code():
 def test_live_coverage_check_flags_a_step_without_coverage():
     """Negative control: the checker refuses a certification step with no --cov."""
     steps = [
-        {"run": SHARED_RUN},
         {
             "name": "covered",
             "env": {"COVERAGE_FILE": LIVE_DATA_FILE},

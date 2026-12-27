@@ -10,8 +10,11 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import pathlib
+import re
+import subprocess
 
 import pytest
 import yaml
@@ -161,6 +164,91 @@ def test_check_names_survive_the_slice_and_unit_tests_is_a_singleton() -> None:
     assert not missing, f"أسماءٌ مطلوبة في حماية الفرع غابت عن ci.yml: {sorted(missing)}"
 
 
+GATE = "integration-gate"
+GATE_HALVES = ("integration-general", "integration-tests")
+
+
+def _reported(key: str, job: dict) -> set[str]:
+    names = {job.get("name", key)}
+    for entry in ((job.get("strategy") or {}).get("matrix") or {}).get("include") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("check_name"), str):
+            names.add(entry["check_name"])
+    return names
+
+
+def _needs(jobs: dict, key: str) -> list[str]:
+    direct = jobs[key].get("needs") or []
+    return [direct] if isinstance(direct, str) else list(direct)
+
+
+def _gate_exit(jobs: dict, results: dict[str, str]) -> int:
+    """Run the gate's own step with the results GitHub would hand it; a missing one is empty."""
+    (step,) = jobs[GATE]["steps"]
+    env = {"PATH": "/usr/bin:/bin"}
+    for name, value in (step.get("env") or {}).items():
+        half = re.fullmatch(r"\$\{\{ needs\.([\w-]+)\.result \}\}", str(value))
+        env[name] = results.get(half[1], "") if half else str(value)
+    return subprocess.run(
+        ["bash", "-e", "-c", step["run"]], env=env, capture_output=True, check=False
+    ).returncode
+
+
+def _integration_gate_problems(jobs: dict) -> list[str]:
+    """The one required job that may carry `if` and `needs`, and only in this form."""
+    job = jobs[GATE]
+    problems = []
+    if job.get("name") != "Integration Tests":
+        problems.append(f"{GATE}: the exception is for Integration Tests only")
+    if job.get("if") != "always()":
+        problems.append(f"{GATE}: `if` must be always(): a skipped gate counts as passed")
+    if sorted(_needs(jobs, GATE)) != sorted(GATE_HALVES):
+        problems.append(f"{GATE}: `needs` must be exactly {GATE_HALVES}")
+    steps = job.get("steps") or []
+    if job.get("continue-on-error") or len(steps) != 1:
+        problems.append(f"{GATE}: one blocking step reads the results")
+        return problems
+    if "if" in steps[0] or steps[0].get("continue-on-error"):
+        problems.append(f"{GATE}: the step that reads the results must run and must block")
+    for half in GATE_HALVES:
+        if half not in jobs:
+            problems.append(f"{half}: missing")
+        elif "if" in jobs[half] or jobs[half].get("continue-on-error") or _needs(jobs, half):
+            problems.append(f"{half}: must run on its own and must block")
+    words = ("success", "failure", "cancelled", "skipped", "")
+    for first, second in itertools.product(words, repeat=2):
+        passed = _gate_exit(jobs, dict(zip(GATE_HALVES, (first, second), strict=True))) == 0
+        if passed != (first == second == "success"):
+            problems.append(f"{GATE}: {(first, second)} gives {'green' if passed else 'red'}")
+    return problems
+
+
+def _lane_problems(jobs: dict, required: set[str]) -> list[str]:
+    required_jobs = {key for key, job in jobs.items() if _reported(key, job) & required}
+    assert required_jobs, "لم تُوجَد أيّ وظيفةٍ مطلوبة — القراءة نفسها معطوبة"
+
+    def needs(key: str) -> set[str]:
+        direct = _needs(jobs, key)
+        found = set(direct)
+        for item in direct:
+            found |= needs(item)
+        return found
+
+    problems = []
+    for key in sorted(required_jobs):
+        job = jobs[key]
+        if key == GATE:
+            problems += _integration_gate_problems(jobs)
+            continue
+        if "if" in job:
+            problems.append(f"{key}: `if:` على وظيفةٍ مطلوبة — تخطّيها يُحسَب نجاحاً")
+        if job.get("continue-on-error"):
+            problems.append(f"{key}: `continue-on-error` على وظيفةٍ مطلوبة — فشلها يصير أخضر")
+        optional = sorted(needs(key) - required_jobs)
+        if optional:
+            problems.append(f"{key}: `needs` على وظائف غير مطلوبة {optional} — فشلها يتخطّاها أخضر")
+    return problems
+
+
 def test_the_required_lane_runs_on_every_pr_and_cannot_be_skipped_green() -> None:
     """الخطّ الإلزاميّ ثابت: كلّ فحصٍ مطلوب يعمل على كلّ PR، ولا شيء يُحوّله «تخطّياً» أخضر.
 
@@ -178,6 +266,10 @@ def test_the_required_lane_runs_on_every_pr_and_cannot_be_skipped_green() -> Non
     ٢٠ سياقاً، بلا `if` ولا `needs` ولا مرشّح). فهذا قفلٌ على حالٍ صحيحة، لا إصلاح.
     والخطوط الاختياريّة (بقيّة الـworkflows، ومنها المُرشَّحة بالمسارات) حرّةٌ في ذلك
     ما دامت لا تحمل اسماً مطلوباً.
+
+    **استثناءٌ واحد بقرار المالك (٢٧ ديسمبر ٢٠٢٦):** `Integration Tests` بوّابةٌ على نصفَيها
+    (`_integration_gate_problems`). `if: always()` لا يتخطّاها أبداً، وهي تفشل ما لم تكن نتيجةُ
+    كلٍّ منهما `success` حرفيّاً.
     """
     ci = _ci()
     on = ci.get(True, ci.get("on"))
@@ -199,34 +291,7 @@ def test_the_required_lane_runs_on_every_pr_and_cannot_be_skipped_green() -> Non
     )
     jobs = ci["jobs"]
 
-    def reported(key: str, job: dict) -> set[str]:
-        names = {job.get("name", key)}
-        for entry in ((job.get("strategy") or {}).get("matrix") or {}).get("include") or []:
-            if isinstance(entry, dict) and isinstance(entry.get("check_name"), str):
-                names.add(entry["check_name"])
-        return names
-
-    required_jobs = {key for key, job in jobs.items() if reported(key, job) & required}
-    assert required_jobs, "لم تُوجَد أيّ وظيفةٍ مطلوبة — القراءة نفسها معطوبة"
-
-    def needs(key: str) -> set[str]:
-        direct = jobs[key].get("needs") or []
-        direct = [direct] if isinstance(direct, str) else list(direct)
-        found = set(direct)
-        for item in direct:
-            found |= needs(item)
-        return found
-
-    problems = []
-    for key in sorted(required_jobs):
-        job = jobs[key]
-        if "if" in job:
-            problems.append(f"{key}: `if:` على وظيفةٍ مطلوبة — تخطّيها يُحسَب نجاحاً")
-        if job.get("continue-on-error"):
-            problems.append(f"{key}: `continue-on-error` على وظيفةٍ مطلوبة — فشلها يصير أخضر")
-        optional = sorted(needs(key) - required_jobs)
-        if optional:
-            problems.append(f"{key}: `needs` على وظائف غير مطلوبة {optional} — فشلها يتخطّاها أخضر")
+    problems = _lane_problems(jobs, required)
     assert not problems, "\n".join(problems)
 
     elsewhere = []
@@ -236,10 +301,78 @@ def test_the_required_lane_runs_on_every_pr_and_cannot_be_skipped_green() -> Non
         document = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         for key, job in (document.get("jobs") or {}).items():
             if isinstance(job, dict):
-                clash = reported(key, job) & required
+                clash = _reported(key, job) & required
                 if clash:
                     elsewhere.append(f"{path.name}:{key} → {sorted(clash)}")
     assert not elsewhere, f"أسماءٌ مطلوبة تحملها workflows غير ci.yml: {elsewhere}"
+
+
+def _required() -> set[str]:
+    path = ROOT / "docs/architecture/required_status_checks_contract.json"
+    return set(json.loads(path.read_text(encoding="utf-8"))["required_contexts"])
+
+
+def _set(key: str, field: str, value):
+    return lambda jobs: jobs[key].__setitem__(field, value)
+
+
+def _step(field: str, value):
+    return lambda jobs: jobs[GATE]["steps"][0].__setitem__(field, value)
+
+
+def _script(old: str, new: str):
+    def change(jobs: dict) -> None:
+        step = jobs[GATE]["steps"][0]
+        assert old in step["run"], old
+        step["run"] = step["run"].replace(old, new)
+
+    return change
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda jobs: jobs[GATE].pop("if"),
+        _set(GATE, "if", "success()"),
+        _set(GATE, "if", "always() && github.event_name == 'push'"),
+        _set(GATE, "if", "${{ !cancelled() }}"),
+        _set(GATE, "needs", ["integration-general"]),
+        _set(GATE, "needs", [*GATE_HALVES, "lint"]),
+        _set(GATE, "continue-on-error", True),
+        _set(GATE, "steps", []),
+        _set("integration-general", "if", "github.event_name == 'push'"),
+        _set("integration-general", "continue-on-error", True),
+        _set("integration-tests", "needs", ["integration-general"]),
+        lambda jobs: jobs.pop("integration-general"),
+        _step("if", "success()"),
+        _step("continue-on-error", True),
+        _step("env", {"GENERAL": "${{ needs.integration-general.result }}"}),
+        _step("env", {"GENERAL": "success", "CERTIFICATIONS": "success"}),
+        _script(" ] && [ ", " ] || [ "),
+        _script('"$GENERAL" = success', '"$GENERAL" != failure'),
+        _script('"$CERTIFICATIONS" = success', '"$CERTIFICATIONS" != skipped'),
+        _set("unit-tests", "if", "always()"),
+        _set("security-scan", "needs", ["integration-general"]),
+    ],
+)
+def test_every_other_form_of_the_integration_gate_is_refused(change) -> None:
+    jobs = _ci()["jobs"]
+    assert _lane_problems(jobs, _required()) == []
+    change(jobs)
+    assert _lane_problems(jobs, _required())
+
+
+@pytest.mark.parametrize("bad", ["failure", "cancelled", "skipped", None])
+@pytest.mark.parametrize("half", GATE_HALVES)
+def test_the_required_check_is_red_when_a_half_did_not_succeed(half: str, bad: str | None) -> None:
+    jobs = _ci()["jobs"]
+    results = dict.fromkeys(GATE_HALVES, "success")
+    assert _gate_exit(jobs, results) == 0
+    if bad is None:
+        del results[half]
+    else:
+        results[half] = bad
+    assert _gate_exit(jobs, results) != 0
 
 
 def test_the_sharded_sweep_job_declares_literal_check_names() -> None:
