@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from models import onnx_providers
-from models.errors import ModelNotProvisioned, ModelOutputContractError
+from models.errors import ModelNotProvisioned, ModelValueError
 from models.image_decode import decode_rgb
 
 if TYPE_CHECKING:
@@ -231,8 +231,9 @@ class EdgeYieldEstimator:
             input_name = session.get_inputs()[0].name
         outputs = session.run(None, {input_name: input_vec})
         estimated_yield = float(np.asarray(outputs[0]).reshape(-1)[0])
-        if not np.isfinite(estimated_yield) or estimated_yield < 0:
-            raise ModelOutputContractError("yield_model_output_not_a_yield")
+        # Judged at the two decimals that are published: -0.001 of a regressor is zero, not a fault.
+        if not np.isfinite(estimated_yield) or round(estimated_yield, 2) < 0:
+            raise ModelValueError("yield_model_output_not_a_yield")
 
         harvest_index = {
             "wheat": 0.45,

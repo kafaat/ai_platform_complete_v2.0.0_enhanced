@@ -125,5 +125,29 @@ def test_in_scope_high_confidence_detection_follows_the_edge_alert(vp):
     assert vp._alertable_detections(
         {"detections": [in_scope | {"confidence": 1.2}, in_scope], "alert_ar": "تنبيه آفة"}
     ) == [in_scope]
+    certain = in_scope | {"confidence": 1.0}
+    assert vp._alertable_detections({"detections": [certain], "alert_ar": "x"}) == [certain]
     # an edge that raised no alert (or an older edge without the field) publishes nothing
     assert vp._alertable_detections({"detections": [in_scope]}) == []
+
+
+@pytest.mark.parametrize(
+    "status,body,error",
+    [
+        (422, {"detail": {"reason": "image_shows_one_colour"}}, "image_shows_one_colour"),
+        (503, {"detail": {"reason": "model_not_approved"}}, "model_not_approved"),
+        (503, {"detail": "text"}, "edge_inference_http_503"),
+        (500, None, "edge_inference_http_500"),
+        (401, {"detail": "x"}, "auth_failed:401"),
+    ],
+)
+async def test_the_edges_reason_reaches_the_stream(vp, monkeypatch, status, body, error):
+    """A covered lens read as "edge unavailable", an unapproved model as failed authentication."""
+    import httpx
+
+    def answer(request):
+        return httpx.Response(status, json=body) if body else httpx.Response(status, text="<html>")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    monkeypatch.setattr(vp.httpx, "AsyncClient", lambda **_: client)
+    assert await vp.run_inference(FRAME, vp.StreamConfig(stream_id="s1")) == {"error": error}

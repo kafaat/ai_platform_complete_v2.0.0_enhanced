@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -689,6 +690,7 @@ def test_a_score_that_is_no_share_alerts_nobody_and_queues_nothing(monkeypatch, 
     refused = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8))
     assert refused.status_code == 503, refused.text
     assert refused.json()["detail"]["detail"] == "pest_model_score_outside_0_1"
+    assert refused.json()["detail"]["reason"] == "pest_model_output_contract_violation"
     assert "alert_ar" not in refused.text
     assert _queued(tmp_path) == []
     # The same service answers again as soon as the model does.
@@ -700,7 +702,7 @@ def test_a_score_that_is_no_share_alerts_nobody_and_queues_nothing(monkeypatch, 
     assert len(_queued(tmp_path)) == 1
 
 
-@pytest.mark.parametrize("answer", [-1.0, float("nan"), float("inf")])
+@pytest.mark.parametrize("answer", [-1.0, -0.01, float("nan"), float("inf")])
 def test_a_yield_that_is_no_yield_is_refused_and_not_queued(monkeypatch, tmp_path, answer):
     module = _load_edge(monkeypatch, tmp_path, approve=True)
     from models import model_bundle
@@ -712,6 +714,128 @@ def test_a_yield_that_is_no_yield_is_refused_and_not_queued(monkeypatch, tmp_pat
     assert refused.status_code == 503, refused.text
     assert refused.json()["detail"]["reason"] == "yield_model_output_contract_violation"
     assert _queued(tmp_path) == []
+
+
+@pytest.mark.parametrize("answer", [0.0, -0.001])
+def test_a_yield_of_zero_is_a_yield(monkeypatch, tmp_path, answer):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    from models import model_bundle
+
+    monkeypatch.setattr(
+        model_bundle, "open_session", lambda _w, _d: _FakeOnnxSession(0, yield_kg_ha=answer)
+    )
+    found = _yield_of(TestClient(module.app), _png(8, 8))
+    assert found.status_code == 200, found.text
+    assert found.json()["estimated_yield_kg_ha"] == 0
+
+
+def test_no_more_is_sent_than_the_platform_takes_and_the_rest_is_said(monkeypatch, tmp_path):
+    """With 501 the farmer was alerted, and the platform refused the whole result."""
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    platform = EDGE.parent / "sahool-platform" / "api" / "edge_models.py"
+    limit = re.search(r"^_MAX_DETECTIONS = (\d+)$", platform.read_text(encoding="utf-8"), re.M)
+    assert int(limit.group(1)) == module.MAX_SENT_DETECTIONS
+    monkeypatch.setattr(module, "MAX_SENT_DETECTIONS", 1)
+    from models import model_bundle
+
+    class Two(_FakeOnnxSession):
+        def run(self, names, feeds):
+            out = super().run(names, feeds)
+            out[0][0, :4, 1] = (100, 100, 40, 40)
+            out[0][0, 4, 1] = 0.7
+            return out
+
+    monkeypatch.setattr(model_bundle, "open_session", lambda _w, _d: Two(_manifest_len()))
+    client = TestClient(module.app)
+    found = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8)).json()
+    assert [d["confidence"] for d in found["detections"]] == [0.95]
+    assert found["detections_omitted"] == 1
+
+
+def _saved(image, **options):
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG", **options)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("orientation", range(1, 9))
+def test_a_photo_is_read_upright_whichever_way_the_phone_was_held(orientation):
+    """The model read the stored rows: a leaf photographed upright lay on its side."""
+    from models.image_decode import decode_rgb
+    from PIL import Image, ImageOps
+
+    stored = Image.new("RGB", (40, 24), (20, 90, 30))
+    stored.paste((200, 40, 40), (0, 0, 10, 6))  # one corner tells all eight apart
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    data = _saved(stored, exif=exif)
+    seen = decode_rgb(data)
+    assert seen.size == ((40, 24) if orientation < 5 else (24, 40))
+    assert seen.tobytes() == ImageOps.exif_transpose(Image.open(io.BytesIO(data))).tobytes()
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+def test_what_lies_under_transparency_is_not_shown_to_a_model(mode):
+    from models.image_decode import TRANSPARENT_AS, decode_rgb
+    from PIL import Image
+
+    image = Image.new("RGBA", (16, 16), (200, 30, 30, 0))  # a red nobody can see
+    image.paste((30, 120, 40, 255), (0, 0, 8, 16))
+    if mode == "P":
+        flat = image.convert("RGB").quantize(2)
+        data = _saved(flat, transparency=flat.getpixel((12, 8)))
+    else:
+        data = _saved(image.convert(mode))
+    seen = decode_rgb(data)
+    assert seen.getpixel((12, 8)) == TRANSPARENT_AS
+    assert seen.getpixel((2, 8)) != TRANSPARENT_AS
+
+
+def test_a_16_bit_picture_is_not_called_one_colour():
+    """RGB conversion clips it to white, and the farmer was told to take it again."""
+    import numpy as np
+    from models.errors import ImageWithoutContent
+    from models.image_decode import decode_rgb
+    from PIL import Image
+
+    deep = Image.fromarray(np.arange(256, dtype=np.uint16).reshape(16, 16) * 200 + 300)
+    with pytest.raises(ValueError, match="unsupported_pixel_depth") as refused:
+        decode_rgb(_saved(deep))
+    assert not isinstance(refused.value, ImageWithoutContent)
+
+
+def test_the_flat_picture_among_several_is_named(monkeypatch, tmp_path):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    from models import model_bundle
+
+    monkeypatch.setattr(
+        model_bundle, "open_session", lambda _w, _d: _FakeOnnxSession(0, yield_kg_ha=2000.0)
+    )
+    pictures = [_png(8, 8), _one_colour(0), _png(8, 8)]
+    refused = TestClient(module.app).post(
+        "/v1/inference/yield-estimate",
+        files=[("files", (f"{i}.png", io.BytesIO(p), "image/png")) for i, p in enumerate(pictures)],
+        data={"image_count": "3", "field_id": "field-unit"},
+        headers=_HEADERS,
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["image_number"] == 2
+
+
+def test_a_photo_too_large_to_keep_as_evidence_is_not_diagnosed(monkeypatch, tmp_path):
+    """The detection passed at 10 MB and the store refused the photo it was made from at 8."""
+    from models.image_decode import DEFAULT_MAX_IMAGE_PIXELS
+
+    from shared.security import scout_photo
+
+    assert DEFAULT_MAX_IMAGE_PIXELS == scout_photo.MAX_PHOTO_PIXELS
+    client = TestClient(_load_edge(monkeypatch, tmp_path, approve=True).app)
+    whole = _png(8, 8) + b"\0" * scout_photo.MAX_PHOTO_BYTES
+    answers = {
+        n: _pest(client, _signed("/v1/inference/pest-detect"), image=whole[:n]).status_code
+        for n in (scout_photo.MAX_PHOTO_BYTES, scout_photo.MAX_PHOTO_BYTES + 1)
+    }
+    assert list(answers.values()) == [200, 413]
 
 
 @pytest.mark.parametrize("picture", [_one_colour(0), _one_colour(255), _one_colour(120, noise=8)])

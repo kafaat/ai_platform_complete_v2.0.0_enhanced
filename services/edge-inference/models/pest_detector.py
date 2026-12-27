@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from models import onnx_providers
-from models.errors import ModelNotProvisioned, ModelOutputContractError
+from models.errors import ModelNotProvisioned, ModelOutputContractError, ModelValueError
 from models.image_decode import decode_rgb
 
 if TYPE_CHECKING:
@@ -365,14 +365,14 @@ class EdgePestDetector:
         # Checked at the three decimals that are published, so 1.0000001 is still 1.
         shown = np.round(scores.astype(np.float64), 3)
         if not np.all((shown >= 0.0) & (shown <= 1.0)):  # False for NaN too
-            raise ModelOutputContractError("pest_model_score_outside_0_1")
+            raise ModelValueError("pest_model_score_outside_0_1")
 
         class_ids = np.argmax(scores, axis=1)
         confidences = scores[np.arange(scores.shape[0]), class_ids].astype(np.float64)
         candidates = np.flatnonzero(confidences >= threshold)
         accepted = boxes[candidates]
         if not np.all(np.isfinite(accepted)):
-            raise ModelOutputContractError("pest_model_box_not_finite")
+            raise ModelValueError("pest_model_box_not_finite")
         # Boxes come normalized or in input pixels, and the contract does not say which. The
         # accepted boxes decide: a discarded candidate must not move an accepted one.
         in_w, in_h = self.input_size

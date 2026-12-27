@@ -115,9 +115,9 @@ class _PestDetectBody extends StatelessWidget {
           ErrorState(
             error: error,
             title: 'تعذّر تحليل الصورة',
-            onRetry: cubit.retry,
+            onRetry: s.needsNewPhoto ? null : cubit.retry,
           ),
-          if (deps.canRecord)
+          if (deps.canRecord && !s.needsNewPhoto)
             TextButton(
               child: const Text('تسجيل اشتباه ميداني وإرفاق الصورة'),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute<bool>(
@@ -172,8 +172,8 @@ class _PestDetectBody extends StatelessWidget {
   }
 
   String? _noteFor(PestDetectResult r) {
-    if (r.detections.isEmpty) return null;
-    final top = r.detections.first;
+    final top = r.leading;
+    if (top == null) return null;
     return 'كشف بالصورة: ${top.labelAr} '
         '(درجة النموذج ${fmtPct(top.confidence, fraction: true)}، غير معايَرة)';
   }
@@ -183,7 +183,11 @@ class _PestDetectBody extends StatelessWidget {
       return 'صوّرت نباتاً في حقل ${field.nameAr} ولم يكتشف النموذج آفة. '
           'ما الذي أفحصه؟';
     }
-    final top = r.detections.first;
+    final top = r.leading;
+    if (top == null) {
+      return 'صوّرت نباتاً في حقل ${field.nameAr} ولم يذكر النموذج إلّا آفات لا '
+          'تصيب المحصول المسجَّل. ما الذي أفحصه؟';
+    }
     return 'كشف النموذج «${top.labelAr}» بدرجة نموذج '
         '${fmtPct(top.confidence, fraction: true)} (غير معايَرة) في حقل ${field.nameAr}. '
         'كيف أتأكّد وما الخطوات المناسبة؟';
@@ -219,7 +223,12 @@ class _ResultCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (result.detections.isEmpty)
+          if (result.detections.isEmpty && result.abstained)
+            const Text(
+              'امتنع النموذج عن التشخيص: لم يتعرّف في الصورة على آفة يعرفها. '
+              'هذا لا يعني خلوّ النبات — صوّر عن قرب أو سجّل مشاهدة.',
+            )
+          else if (result.detections.isEmpty)
             const Text(
               'لم يكتشف النموذج آفات فوق عتبة الدرجة في هذه الصورة. هذا لا يعني '
               'خلوّ النبات — إن لاحظت أعراضاً صوّر عن قرب أو سجّل مشاهدة.',
@@ -228,13 +237,17 @@ class _ResultCard extends StatelessWidget {
             for (final d in result.detections)
               AppListTile(
                 title: d.labelAr,
-                subtitle: d.severity == null
+                subtitle: d.outOfCrop
+                    ? 'لا تصيب محصول الحقل المسجَّل — لا تُقترح مشاهدةً'
+                    : d.severity == null
                     ? null
                     : 'الشدّة حسب النموذج: ${PinSeverity.fromWire(d.severity)?.labelAr ?? d.severity}',
                 icon: Icons.bug_report_outlined,
                 trailing: StatusChip(
                   label: 'درجة النموذج ${fmtPct(d.confidence, fraction: true)}',
-                  tone: (d.confidence ?? 0) > 0.8
+                  tone: d.outOfCrop
+                      ? StatusTone.neutral
+                      : (d.confidence ?? 0) > 0.8
                       ? StatusTone.danger
                       : StatusTone.warning,
                 ),

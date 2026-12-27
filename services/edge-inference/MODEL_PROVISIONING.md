@@ -29,17 +29,21 @@ and regional calibration evidence **before** a digest is set — the digest prov
 and its canonical code in `shared/agronomy/pest_taxonomy.py`. A model whose output width is not
 `4 + len(labels)`, or a missing/invalid manifest, is refused with a 503
 (`pest_model_label_contract_violation`); it is never truncated to the shorter list. A model with
-a different class list ships its own manifest. The same refusal answers a score outside 0 to 1
-(raw logits or percent: export the head with its sigmoid) and an accepted box that is not a
-number. A yield that is negative or not a number is refused as
-`yield_model_output_contract_violation`. Nothing refused is alerted or queued.
+a different class list ships its own manifest. A score outside 0 to 1 (raw logits or percent:
+export the head with its sigmoid) and an accepted box that is not a number are refused as
+`pest_model_output_contract_violation`, a yield that is negative or not a number as
+`yield_model_output_contract_violation`. Scores are judged at three decimals and a yield at two: a
+quantized head that gives 1.0017 is refused, so check its range before approval. Nothing refused is alerted or queued.
 
 Boxes may be normalized or in input pixels. The contract has no field for the unit yet, so it is
 read from the accepted boxes alone: above 1.5 means pixels. An accepted box smaller than that in
 pixels would be misread; declare the unit in the bundle when the first real model is approved.
 
 A picture of one colour (every channel spans at most 8 of 255) answers 422
-`image_shows_one_colour` and reaches no model. Blur, exposure and the squeeze of a wide frame to a
+`image_shows_one_colour` and reaches no model. A photo is read upright (EXIF orientation), and
+white stands behind transparent pixels: train and calibrate with the same two rules. A picture of
+16 bits or more per channel is refused. The size limits are those of the evidence store
+(`shared/security/scout_photo.py`: 8 MiB, 25 megapixels). Blur, exposure and the squeeze of a wide frame to a
 square are not judged: that needs measured images and the training specification of each model.
 
 In static configuration, set `PEST_LABELS_PATH`

@@ -17,7 +17,7 @@ class ImageTooLarge(ValueError):
 
 
 class ImageWithoutContent(ValueError):
-    """صورة بلون واحد (عدسة مغطّاة، تعريض محترق، إطار فارغ) — تُعاد، ولا يُسأل عنها نموذج."""
+    """صورة بلون واحد (إطار أسود أو محترق كلّه) — تُعاد، ولا يُسأل عنها نموذج."""
 
 
 class ModelOutputContractError(RuntimeError):
@@ -25,6 +25,10 @@ class ModelOutputContractError(RuntimeError):
 
     A class count that differs from the manifest (or an unreadable/invalid manifest) means
     class index -> pest name is unknown. The detector refuses (HTTP 503) instead of
-    truncating to the shorter list and naming the wrong pest. The same for a score, a box or a
-    yield that is not a possible value: it says the model is not the one the contract describes.
+    truncating to the shorter list and naming the wrong pest.
     """
+
+
+class ModelValueError(ModelOutputContractError):
+    """A score, box or yield that is no possible value: the labels may be right, the model is not
+    the one the contract describes."""

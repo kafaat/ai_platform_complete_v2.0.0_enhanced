@@ -118,18 +118,30 @@ def test_an_accepted_pixel_box_is_still_normalized(detector):
     assert (found["bbox"]["width"], found["bbox"]["height"]) == (0.5, 0.4)
 
 
+@pytest.mark.parametrize(
+    "box,width",
+    [
+        ((600, 600, 1, 1), 1 / 640),  # tiny, far from the corner: its place says pixels
+        ((-2, 1, 1, 1), 1 / 640),  # left of the frame
+        ((0.6, 0.5, 1.2, 0.4), 1.2),  # a normalized box that reaches past the edge
+    ],
+)
+def test_the_unit_is_read_from_the_whole_accepted_box(detector, box, width):
+    (found,) = detector._parse_onnx_outputs(_yolo([(*box, 0, 0.91)]), 0.6, (640, 640))
+    assert found["bbox"]["width"] == pytest.approx(width, abs=5e-4)
+
+
 def _refusal(pest_detector):
     return pytest.raises(pest_detector.ModelOutputContractError)
 
 
-def test_an_accepted_box_that_is_not_a_place_is_refused(detector, pest_detector):
+@pytest.mark.parametrize("place", [float("nan"), float("inf")])
+def test_an_accepted_box_that_is_not_a_place_is_refused(detector, pest_detector, place):
     with _refusal(pest_detector):
-        detector._parse_onnx_outputs(
-            _yolo([(float("nan"), 0.5, 0.1, 0.1, 0, 0.91)]), 0.6, (640, 640)
-        )
+        detector._parse_onnx_outputs(_yolo([(place, 0.5, 0.1, 0.1, 0, 0.91)]), 0.6, (640, 640))
 
 
-@pytest.mark.parametrize("score", [1.2, -0.01, float("nan")])
+@pytest.mark.parametrize("score", [1.2, 1.001, -0.01, -0.001, float("nan")])
 def test_a_score_outside_its_range_refuses_the_answer_even_beside_a_good_one(
     detector, pest_detector, score
 ):
