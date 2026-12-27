@@ -202,6 +202,36 @@ async def test_canonical_state_uses_server_truth_and_digests(monkeypatch, canoni
     assert out.weather_snapshot_digest == changed.weather_snapshot_digest
 
 
+@pytest.mark.parametrize("expert", [True, False])
+def test_the_state_rests_on_the_fraction_the_ledger_row_was_computed_with(
+    monkeypatch, canonical_patches, expert
+):
+    """An expert's activation sets the row's threshold; the plan must not go back to the table."""
+    import api.canonical_water_state as water_state
+    from api.water_ledger_inputs import depletion_fraction
+
+    asked, root_zone = [], water_state.resolve_canonical_root_zone_profile
+
+    async def recorded(*args, **kwargs):
+        asked.append(kwargs["raw_fraction"])
+        return await root_zone(*args, **kwargs)
+
+    monkeypatch.setattr(water_state, "resolve_canonical_root_zone_profile", recorded)
+    row = {"taw_mm": 100.0, "raw_mm": 30.0, "decision": "auto:irrigation_unobserved"}
+    if expert:
+        row["decision"] += ";depletion_fraction_expert:v-1"
+    out = asyncio.run(
+        water_state.resolve_canonical_water_state(
+            FakeConn(ledger_values=row), tenant_id="tenant-1", field_id="fld-1", horizon_days=3
+        )
+    )
+    table = depletion_fraction("maize", 2.0)[0]
+    assert table != 0.3
+    assert asked == [0.3 if expert else table]
+    assert out.evidence.get("raw_calibration_version") == ("v-1" if expert else None)
+    assert not {"decision", "taw_mm", "raw_mm"} & set(out.evidence["ledger"])
+
+
 def test_unmodelled_runoff_is_declared_not_reported_as_a_measured_zero(canonical_patches):
     """صفرٌ صريح يُقرأ قياساً، والجريانُ غيرُ منمذَجٍ أصلاً في هذا المُنتِج.
 

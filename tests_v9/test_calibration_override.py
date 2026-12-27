@@ -303,6 +303,11 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
     ("irrigation", "row", "expected"),
     [
         ("drip", {"taw_mm": 100.0, "raw_mm": 50.0}, (False, "ledger_threshold_authoritative")),
+        (
+            "drip",
+            {"taw_mm": 100.0, "raw_mm": 50.0, "decision": "auto:daily_balance"},
+            (True, "next_ledger_run"),
+        ),
         ("drip", {"taw_mm": None, "raw_mm": None, "depletion_mm": 12.0}, (True, None)),
         (
             "drip",

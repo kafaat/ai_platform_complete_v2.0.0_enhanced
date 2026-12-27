@@ -927,11 +927,20 @@ async def ledger_root_zone(
     ``p`` من FAO-56 Table 22 مُعدَّلاً بـETc اليوم (لا 0.5 ثابتة). المسار القانونيّ يتطلّب
     طبقات تربة مقيسة وسياسة جذور مُعتمَدة للمحصول؛ حجبُه (سببٌ معلن) ⇒ جدول القوام بعمقٍ
     افتراضيّ، و``root_zone_texture_fallback=True`` يُخفّض ثقة القيد. لا يُختلَق عمق.
+
+    An expert's activated RAW fraction, while it is in force, replaces the table's ``p``.
     """
+    from api.calibration_ingest import active_raw_activation
     from api.canonical_root_zone_profile import resolve_canonical_root_zone_profile
     from api.soil_water import soil_water_params
 
     p, p_default = depletion_fraction(crop_kc.crop_id, etc_mm_day)
+    activation = await active_raw_activation(
+        conn, tenant_id=tenant_id, field_id=field_id, season_id=season_id
+    )
+    if activation is not None:
+        p, p_default = float(activation["raw_fraction"]), False
+    p_expert = activation["version"] if activation is not None else None
     blocked_reason = "season_unknown"
     if season_id:
         profile = await resolve_canonical_root_zone_profile(
@@ -956,6 +965,7 @@ async def ledger_root_zone(
                 "root_zone_texture_fallback": False,
                 "depletion_fraction": p,
                 "depletion_fraction_default": p_default,
+                "depletion_fraction_expert": p_expert,
             }
         blocked_reason = str(profile.get("reason") or "canonical_root_zone_blocked")
     sw = soil_water_params(texture=texture, root_depth_m=None, raw_fraction=p)
@@ -969,6 +979,7 @@ async def ledger_root_zone(
         "root_zone_texture_fallback": True,
         "depletion_fraction": p,
         "depletion_fraction_default": p_default,
+        "depletion_fraction_expert": p_expert,
     }
 
 

@@ -386,6 +386,30 @@ async def resolve_irrigation_calibration(conn, tenant_id, scope, *, now):
     return {**values, "version": str(row["audit_id"]), "approved_by": row["actor"]}
 
 
+async def active_raw_activation(conn, *, tenant_id: str, field_id: str, season_id, now=None):
+    """The expert's RAW fraction in force for this field, season and growth stage, or ``None``.
+
+    The daily water ledger reads it for the day it computes, so the threshold changes from the
+    next computed day on and no stored day is rewritten.
+    """
+    from api.field_context import _field_season_context, field_irrigation_type
+
+    if not season_id:
+        return None
+    season = await conn.fetchrow(
+        "SELECT season_id, irrigation_type FROM seasons WHERE field_id=$1 AND season_id=$2",
+        field_id,
+        str(season_id),
+    )
+    if season is None or await field_irrigation_type(conn, field_id, season) == "rainfed":
+        return None
+    _, _, crop, stage, _ = await _field_season_context(conn, field_id)
+    scope = await irrigation_calibration_scope(conn, tenant_id, field_id, season, crop, stage)
+    return await resolve_irrigation_calibration(
+        conn, tenant_id, scope, now=now or datetime.now(UTC)
+    )
+
+
 async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, now=None):
     if scope is None:
         raise HTTPException(409, detail="irrigation_calibration_scope_unavailable")
@@ -479,15 +503,17 @@ async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, n
 
 
 async def irrigation_calibration_effect(conn, field_id: str, season) -> dict:
-    """Whether the field irrigation recommendation would use a RAW activation now.
+    """Whether, and from when, a RAW activation steers the field's irrigation.
 
-    The recommendation reads the activation only for an irrigated field whose newest ledger
-    row exists but carries no valid TAW/RAW of its own (``routers/irrigation_recommendation``).
-    An activation that cannot take effect is reported, never presented as applied
+    A newest ledger row without a valid TAW/RAW of its own: the recommendation reads the
+    activation now. A row the worker computed: the worker reads it on its next pass, and the
+    recommendation follows the ledger (``next_ledger_run``). A threshold a person entered stays
+    theirs. An activation that cannot take effect is reported, never presented as applied
     (gap IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01).
     """
     from api.field_context import field_irrigation_type
     from api.irrigation_state_guard import fetch_latest_ledger_row, ledger_trigger_basis
+    from api.water_ledger_auto import ledger_notes_from_decision
 
     if await field_irrigation_type(conn, field_id, season) == "rainfed":
         return {"takes_effect": False, "reason": "rainfed_field"}
@@ -496,6 +522,8 @@ async def irrigation_calibration_effect(conn, field_id: str, season) -> dict:
         return {"takes_effect": False, "reason": "no_water_ledger"}
     ledger = dict(row)
     if ledger_trigger_basis(ledger, None) is not None:
+        if ledger_notes_from_decision(ledger.get("decision")) is not None:
+            return {"takes_effect": True, "reason": "next_ledger_run"}
         return {"takes_effect": False, "reason": "ledger_threshold_authoritative"}
     # The recommendation answers insufficient_data without a depletion (a manual entry can
     # record irrigation only), so the activation would be read but not used (Devin #1766).

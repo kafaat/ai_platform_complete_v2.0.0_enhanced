@@ -126,8 +126,15 @@ class _Profile:
     wilting_point_weighted = 0.15
 
 
-def _zone(monkeypatch, resolved):
+def _zone(monkeypatch, resolved, activation=None):
+    from api import calibration_ingest
     from api import canonical_root_zone_profile as crz
+
+    async def _activation(conn, *, tenant_id, field_id, season_id):
+        assert (tenant_id, field_id, season_id) == ("t", "f", "s")
+        return activation
+
+    monkeypatch.setattr(calibration_ingest, "active_raw_activation", _activation)
 
     async def _fake(conn, **kwargs):
         _fake.kwargs = kwargs
@@ -163,6 +170,31 @@ def test_a_blocked_root_zone_falls_back_to_texture_with_a_flag(monkeypatch):
     assert zone["root_zone_texture_fallback"] is True
     assert zone["source"] == "texture_table_fallback:no_soil_profile"
     assert zone["raw_mm"] == pytest.approx(zone["taw_mm"] * 0.55, abs=0.05)
+
+
+@pytest.mark.parametrize("resolved", [_Profile(), {"status": "blocked", "reason": "no_soil"}])
+def test_an_experts_fraction_replaces_the_table_in_both_root_zones(monkeypatch, resolved):
+    # A crop without a table value: its default is declared, and an expert's value is no default.
+    monkeypatch.setattr(wli, "depletion_fraction", lambda crop, etc: (0.5, True))
+    zone, kwargs = _zone(monkeypatch, resolved, {"raw_fraction": 0.3, "version": "v-1"})
+    assert kwargs["raw_fraction"] == zone["depletion_fraction"] == 0.3
+    assert (zone["depletion_fraction_expert"], zone["depletion_fraction_default"]) == ("v-1", False)
+    if isinstance(resolved, dict):
+        assert zone["raw_mm"] == pytest.approx(zone["taw_mm"] * 0.3, abs=0.05)
+
+
+def test_the_row_names_the_activation_and_its_reader_keeps_the_fraction():
+    from api.irrigation_state_guard import ledger_expert_fraction, ledger_trigger_basis
+
+    entry = _entry(depletion_fraction_expert="v-1")
+    assert entry["confidence"] == CONFIDENCE_AUTO
+    row = {"decision": entry["decision"], "taw_mm": 120.0, "raw_mm": 36.0}
+    assert ledger_expert_fraction(row) == 0.3
+    assert ledger_trigger_basis(row, None)["raw_calibration_version"] == "v-1"
+    # Without the note the row's fraction is the table's, and the reader computes it as before.
+    plain = {**row, "decision": _entry()["decision"]}
+    assert ledger_expert_fraction(plain) is None
+    assert ledger_expert_fraction({**row, "decision": None}) is None
 
 
 # ── الأعلام تدخل القيد وتُخفّض الثقة ──

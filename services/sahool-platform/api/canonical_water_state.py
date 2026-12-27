@@ -21,8 +21,16 @@ from core.season_phenology import crop_kc_profile, resolve_crop_id, stage_kc
 from api.canonical_root_zone_profile import resolve_canonical_root_zone_profile
 from api.connection_lease import released
 from api.field_context import _field_weather_context
-from api.irrigation_state_guard import DEFAULT_MAX_LEDGER_AGE_HOURS, ledger_row_age_hours
-from api.water_ledger_auto import FORECAST_RAIN_LIMITATION, resolve_forecast_rain_in_chain
+from api.irrigation_state_guard import (
+    DEFAULT_MAX_LEDGER_AGE_HOURS,
+    ledger_expert_fraction,
+    ledger_row_age_hours,
+)
+from api.water_ledger_auto import (
+    FORECAST_RAIN_LIMITATION,
+    expert_fraction_version,
+    resolve_forecast_rain_in_chain,
+)
 from api.water_ledger_compute import last_entry_day
 from api.water_ledger_inputs import depletion_fraction, et0_is_reference, et0_weather_inputs
 from api.weather_service_client import get_et0_series, get_weather_forecast
@@ -134,7 +142,8 @@ async def resolve_canonical_water_state(
         }
 
     ledger = await conn.fetchrow(
-        "SELECT ledger_date, depletion_mm, confidence, et0_mm, kc, etc_mm, rain_mm "
+        "SELECT ledger_date, depletion_mm, confidence, et0_mm, kc, etc_mm, rain_mm, decision, "
+        "taw_mm, raw_mm "
         "FROM water_ledger WHERE field_id=$1 AND ledger_date<=$2 "
         "AND (ledger_date<$2 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL) ORDER BY ledger_date DESC LIMIT 1",
         field_id,
@@ -181,8 +190,10 @@ async def resolve_canonical_water_state(
         crop=crop_id or str(crop),
         variety=variety,
         phenology_progress=phenology_progress,
-        # p من FAO-56 Table 22 للمحصول مُعدَّلاً بـETc القيد (لا 0.5 ثابتة لكلّ محصول).
-        raw_fraction=depletion_fraction(crop_id, ledger["etc_mm"])[0],
+        # The fraction the ledger's own threshold rests on: the expert's, or else p من FAO-56
+        # Table 22 للمحصول مُعدَّلاً بـETc القيد (لا 0.5 ثابتة لكلّ محصول).
+        raw_fraction=ledger_expert_fraction(ledger)
+        or depletion_fraction(crop_id, ledger["etc_mm"])[0],
     )
     if isinstance(root_zone, dict):
         return {
@@ -328,7 +339,10 @@ async def resolve_canonical_water_state(
         }
 
     evidence = {
-        "ledger": _rowdict(ledger),
+        # The worker's flags and threshold steer the fraction above; they are not water evidence.
+        "ledger": {
+            k: v for k, v in _rowdict(ledger).items() if k not in {"decision", "taw_mm", "raw_mm"}
+        },
         "soil": {
             "root_zone_profile_id": root_zone.soil_hydraulic_profile_id,
             "root_zone_profile_digest": root_zone.profile_digest,
@@ -348,6 +362,8 @@ async def resolve_canonical_water_state(
     }
     if forecast_rain is not None:
         evidence["forecast_rain_in_chain"] = forecast_rain
+    if version := expert_fraction_version(ledger.get("decision")):
+        evidence["raw_calibration_version"] = version
     weather_digest = _digest(forecast)
     soil_digest = root_zone.profile_digest
     season_digest = _digest(evidence["season"])

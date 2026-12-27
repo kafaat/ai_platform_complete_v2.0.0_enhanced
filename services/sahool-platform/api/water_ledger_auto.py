@@ -269,6 +269,19 @@ def ledger_notes_from_decision(decision: str | None) -> list[str] | None:
     return [note for note in body.split(";") if note]
 
 
+#: The day's threshold (RAW) is the fraction an expert activated: ``name:<audit id>``.
+EXPERT_FRACTION_NOTE = "depletion_fraction_expert"
+
+
+def expert_fraction_version(decision: str | None) -> str | None:
+    """The activation whose fraction set this row's RAW, or ``None``."""
+    for note in ledger_notes_from_decision(decision) or []:
+        name, _, version = note.partition(":")
+        if name == EXPERT_FRACTION_NOTE and version:
+            return version
+    return None
+
+
 def never_computed(row, auto_created_by: str = AUTO_CREATED_BY) -> bool:
     """A worker's row that holds a day's water and no balance: the worker never computed the day.
 
@@ -1076,6 +1089,7 @@ def compute_daily_ledger_entry(
     et0_reference_unavailable: bool = False,
     root_zone_texture_fallback: bool = False,
     depletion_fraction_default: bool = False,
+    depletion_fraction_expert: str | None = None,
     prev_applied_water_status: str | None = None,
     missing_prior_days: int = 0,
     missing_days_irrigation_mm: float | Sequence[float] = 0.0,
@@ -1229,6 +1243,8 @@ def compute_daily_ledger_entry(
         # عتبةُ الريّ (RAW) لا الاستنزاف: p بلا قيمة جدول للمحصول — يُعلَن ولا يُخفِّض ثقة
         # الاستنزاف نفسه، لأنّه لا يدخل معادلة الميزان.
         notes.append("depletion_fraction_default")
+    if depletion_fraction_expert:
+        notes.append(f"{EXPERT_FRACTION_NOTE}:{depletion_fraction_expert}")
     if irrigation_unobserved:
         # لا صفَّ ريٍّ لهذا اليوم: «لم يُرصَد سجلٌّ» لا «لم يُروَ». يبقى `irrigation_mm`
         # صفراً (لا بيانات تُضاف) والقيدُ أدنى تقدير — والثقةُ تهبط بإعلان.
