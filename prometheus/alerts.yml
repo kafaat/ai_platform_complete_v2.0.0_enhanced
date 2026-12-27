@@ -217,6 +217,27 @@ groups:
           summary: "Outbox events in the dead letter"
           description: "Events exhausted their attempts for a reason of their own (an outage never does that). Read last_error in /api/v1/admin/events/dead-letter, correct the cause and requeue them."
 
+      - alert: SahoolRuntimeOutboxBacklogGrowing
+        # Its worker has no switch: it runs wherever the platform's stack does.
+        expr: sahool_platform_runtime_outbox_oldest_held_age_seconds > 300
+        for: 5m
+        labels:
+          severity: warning
+          domain: events
+        annotations:
+          summary: "Plugin, model and feature events are held and not leaving"
+          description: "The oldest row of runtime_event_outbox has waited more than 5 minutes. Nothing is lost: check that sahool-phase-runtime-outbox-worker runs, its log, and NATS."
+
+      - alert: SahoolRuntimeOutboxDeadLetter
+        expr: sahool_platform_runtime_outbox_dead_letter > 0
+        for: 5m
+        labels:
+          severity: critical
+          domain: events
+        annotations:
+          summary: "Plugin, model or feature events were given up"
+          description: "NATS refused rows of runtime_event_outbox until their attempts ran out (an outage never does that). They are not sent again by themselves. The cause is in the log of sahool-phase-runtime-outbox-worker; the steps are in docs/runbooks/NATS_PUBLISHERS_STAGING_ENABLEMENT.md."
+
       - alert: SahoolPluginSandboxViolation
         expr: rate(sahool_plugin_sandbox_violations_total[5m]) > 0
         for: 1m

@@ -123,6 +123,15 @@
 | `sahool_platform_outbox_dead_letter` | 0. أيُّ زيادة تستوجب الفحص |
 | `sahool_platform_outbox_backlog_all_tenants` | 1 |
 | `sahool_platform_outbox_backlog_probe_ok` | 1 |
+| `sahool_platform_runtime_outbox_probe_ok` | 1 |
+| `sahool_platform_runtime_outbox_held` | قريب من الصفر |
+| `sahool_platform_runtime_outbox_oldest_held_age_seconds` | ثوانٍ |
+| `sahool_platform_runtime_outbox_dead_letter` | 0 |
+
+**الصندوقُ الثاني `runtime_event_outbox`** يحمل أحداث الإضافات والنماذج والخصائص، ويرسلها العامل
+`sahool-phase-runtime-outbox-worker` بلا علَم تشغيل. وصفُّه الميّت لا يُعاد وحده، ولا مسارَ إداريّاً له:
+يُقرأ سببُه في سجلّ العامل (صلاحيةٌ في `nats.conf` أو موضوعٌ لا يأخذه الدفق)، ويُصحَّح، ثمّ يُعيده من يملك
+القاعدة إلى `pending` بصفر محاولات، بمعرّفه لا جملةً.
 
 **انقطاع الوسيط بعد بدء الـrelay لا يُسقط الجاهزيّة.** المنصّة تفشل مغلقةً حتّى يبدأ الـrelay أوّلَ مرّة فقط.
 بعدها، إن أُعيد تشغيل NATS أو انقطع الاتّصال، يقرأ الفحصُ التالي `not_connected` فيصير

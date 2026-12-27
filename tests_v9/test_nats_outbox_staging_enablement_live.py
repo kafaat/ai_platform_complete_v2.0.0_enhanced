@@ -299,3 +299,46 @@ def test_staging_enablement_holds_then_delivers_once_and_dedups_a_replay_in_the_
             await admin.close()
 
     asyncio.run(case())
+
+
+def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
+    """``runtime_event_outbox`` had no reader: its dead letters were known to a log line only."""
+    if not ADMIN_DSN:
+        if REQUIRED:
+            pytest.fail("this step certifies the live database, and its DSN is missing")
+        pytest.skip("declared skip (not a pass): no live PostgreSQL DSN")
+    _platform_path()
+    from api import event_bus
+
+    tag = f"rob-{uuid.uuid4().hex}"
+
+    async def case():
+        pool = await asyncpg.create_pool(ADMIN_DSN, min_size=1, max_size=1)
+
+        async def probe(timeout=5.0):
+            return await event_bus._probe_outbox_backlog_uncached(pool, flag=True, timeout=timeout)
+
+        try:
+            before = (await probe())["runtime"]
+            rows = [("pending", 0, 90), ("failed", 2, 4000), ("dead_letter", 5, 9e6)]
+            rows += [("dead_letter", 5, 1), ("published", 1, 9e6)]
+            await pool.executemany(
+                "INSERT INTO runtime_event_outbox (event_id, aggregate_type, aggregate_id,"
+                " event_type, status, attempts, created_at)"
+                " VALUES ($1, 't', 't', 't', $2, $3, now() - make_interval(secs => $4))",
+                [(f"{tag}-{n}", *row) for n, row in enumerate(rows)],
+            )
+            after = (await probe())["runtime"]
+            await pool.execute("DELETE FROM runtime_event_outbox WHERE event_id LIKE $1", f"{tag}%")
+            monkeypatch.setattr(event_bus, "RUNTIME_OUTBOX_SQL", "SELECT pg_sleep(30)")
+            slow = await probe(timeout=1.0)
+            return before, after, slow
+        finally:
+            await pool.execute("DELETE FROM runtime_event_outbox WHERE event_id LIKE $1", f"{tag}%")
+            await pool.close()
+
+    before, after, slow = asyncio.run(case())
+    assert (after["held"], after["dead_letter"]) == (before["held"] + 2, before["dead_letter"] + 2)
+    assert 4000 <= after["oldest_held_age_seconds"] < 9e6  # neither the dead nor the sent one
+    assert slow["status"] == "ok" and "held" in slow  # the first outbox is still known
+    assert slow["runtime"] == {"status": "error", "error": "TimeoutError"}

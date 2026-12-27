@@ -191,6 +191,30 @@ async def _w301_event_relay_gauges() -> list[str]:
             1 if backlog.get("status") == "ok" else 0,
         ),
     ]
+    runtime = backlog.get("runtime") or {}
+    lines += _gauge(
+        "sahool_platform_runtime_outbox_probe_ok",
+        "1 when the runtime_event_outbox probe succeeded",
+        1 if runtime.get("status") == "ok" else 0,
+    )
+    if runtime.get("status") == "ok":
+        lines += [
+            *_gauge(
+                "sahool_platform_runtime_outbox_held",
+                "runtime_event_outbox rows not published yet and still tried",
+                runtime["held"],
+            ),
+            *_gauge(
+                "sahool_platform_runtime_outbox_dead_letter",
+                "runtime_event_outbox rows given up for good",
+                runtime["dead_letter"],
+            ),
+            *_gauge(
+                "sahool_platform_runtime_outbox_oldest_held_age_seconds",
+                "Age of the oldest runtime_event_outbox row still tried (0 when none)",
+                runtime["oldest_held_age_seconds"] or 0,
+            ),
+        ]
     if backlog.get("status") != "ok":
         return lines
     age = backlog["oldest_held_age_seconds"]

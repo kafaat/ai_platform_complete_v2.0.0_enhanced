@@ -487,6 +487,31 @@ async def outbox_backlog(conn, *, flag_enabled: bool) -> dict[str, Any]:
     return outbox_backlog_summary(dict(row) if row is not None else None, flag_enabled=flag_enabled)
 
 
+#: The second outbox (v106): plugin, model and feature events, sent by ``phase_runtime_workers``.
+#: ``failed`` is tried again there; ``dead_letter`` is final, and only the worker's log has the cause.
+RUNTIME_OUTBOX_SQL = """
+SELECT
+    count(*) FILTER (WHERE status <> 'dead_letter') AS held,
+    count(*) FILTER (WHERE status = 'dead_letter') AS dead_letter,
+    EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status <> 'dead_letter')))::float8
+        AS oldest_held_age_seconds
+FROM runtime_event_outbox
+WHERE status IN ('pending', 'failed', 'dead_letter')
+"""
+
+
+async def runtime_outbox_backlog(conn) -> dict[str, Any]:
+    """What waits in ``runtime_event_outbox``, and what was given up. It only reads."""
+    row = await conn.fetchrow(RUNTIME_OUTBOX_SQL)
+    age = row["oldest_held_age_seconds"]
+    return {
+        "status": "ok",
+        "held": row["held"],
+        "dead_letter": row["dead_letter"],
+        "oldest_held_age_seconds": None if age is None else round(age, 1),
+    }
+
+
 #: سقفُ مسبار التراكم (الاستعارةُ والاستعلامُ معاً) كي لا يُعلِّق قاعدةٌ بطيئة الجاهزيّةَ أو الكشط.
 OUTBOX_BACKLOG_TIMEOUT_SECONDS: float = 2.0
 
@@ -518,15 +543,24 @@ def _cached_backlog(key: tuple[int, bool], max_age: float) -> dict[str, Any] | N
 
 
 async def _probe_outbox_backlog_uncached(pool, *, flag: bool, timeout: float) -> dict[str, Any]:
-    async def _probe() -> dict[str, Any]:
-        async with pool.acquire() as conn:
-            return await outbox_backlog(conn, flag_enabled=flag)
+    started = time.monotonic()
 
-    try:
-        return await asyncio.wait_for(_probe(), timeout=timeout)
-    except Exception as exc:  # noqa: BLE001 — إشارةٌ للرصد، لا تُسقط المسبار
-        logger.warning("outbox backlog probe failed: %s", type(exc).__name__)
-        return {"status": "error", "error": type(exc).__name__}
+    async def _probe(read) -> dict[str, Any]:
+        async def _read() -> dict[str, Any]:
+            async with pool.acquire() as conn:
+                return await read(conn)
+
+        try:
+            left = timeout - (time.monotonic() - started)
+            return await asyncio.wait_for(_read(), timeout=left)
+        except Exception as exc:  # noqa: BLE001 — إشارةٌ للرصد، لا تُسقط المسبار
+            logger.warning("outbox backlog probe failed: %s", type(exc).__name__)
+            return {"status": "error", "error": type(exc).__name__}
+
+    # One after the other, inside one limit: a second outbox that cannot be read takes nothing from
+    # what is known of the first, and the probe never holds two connections.
+    result = await _probe(lambda conn: outbox_backlog(conn, flag_enabled=flag))
+    return {**result, "runtime": await _probe(runtime_outbox_backlog)}
 
 
 async def probe_outbox_backlog(
