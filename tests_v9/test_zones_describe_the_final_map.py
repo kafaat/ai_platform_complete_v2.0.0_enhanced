@@ -152,6 +152,11 @@ def test_smoothing_never_erases_the_whole_weak_class():
     out, classes = _map(ndvi, 2, smooth=True)
     assert [row[4] for row in classes] == ["low"] * 9
     assert out["smoothing"]["low_cells_moved_to_another_class"] == 0
+    # With three classes the map would still look complete without it.
+    ndvi = _grid(9, 9, lambda r, c: 0.2 if c == 4 else 0.5 if r < 4 else 0.8)
+    out, classes = _map(ndvi, 3, smooth=True)
+    assert [row[4] for row in classes] == ["low"] * 9
+    assert out["k_effective"] == 3 and out["spatially_smoothed"] is True
 
 
 # ── S3: how much of the field was classified ────────────────────────────────────────────
@@ -313,6 +318,7 @@ def test_a_plan_made_from_named_zones_reaches_the_ground():
     seen = read["data"]["productivity_zones"]
     assert [z["zone_id"] for z in seen] == [z["zone_id"] for z in kept]
     assert not any(z.get("geometry") for z in seen)
+    assert all(z["geometry"] for z in kept), "cutting the model's copy leaves the answer whole"
 
     (plan,) = _run(fetcher, (PLAN, {"field_id": "f-1", "zones": seen, "samples_per_zone": 2}))
     placed = {p["zone_id"] for p in plan["data"]["sample_points"]}
@@ -323,6 +329,17 @@ def test_a_plan_made_from_named_zones_reaches_the_ground():
     (copy,) = plan_copies_for_platform([plan], "f-1")
     assert len(copy["sample_points"]) == plan["data"]["soil_sampling_plan"]["total_samples"]
     assert len(json.dumps(tool_governance.for_model(plan), ensure_ascii=False).encode()) <= 8000
+
+
+def test_a_prescription_for_named_zones_gets_their_outlines(monkeypatch):
+    fetcher, asked = _fetcher(), []
+    monkeypatch.setattr(
+        runtime, "generate_vra_prescription", lambda params, **_kw: asked.append(params) or {}
+    )
+    (zoning,) = _run(fetcher, (ZONES, _ASK))
+    first = zoning["data"]["productivity_zones"][0]
+    fetcher("generate_vra_prescription", {"zones": [{"zone_id": first["zone_id"]}]})
+    assert asked[0]["zones"][0]["geometry"] == first["geometry"]
 
 
 def test_a_zone_that_could_be_two_is_not_guessed():
