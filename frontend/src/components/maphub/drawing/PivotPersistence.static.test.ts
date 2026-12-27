@@ -13,8 +13,8 @@ const migration = fs.readFileSync(path.join(root, '../migrations/v230_drawing_fe
 
 describe('v37/v38 pivot persistence contract', () => {
   it('links pivot drafts to the selected field and active season before saving', () => {
-    expect(mapHub).toContain('selectedActiveSeasonId');
-    expect(mapHub).toContain("seasonId: selectedActiveSeasonId ?? undefined");
+    expect(mapHub).toContain('await askSeasonOfDrawing(savingFieldId, drawingOwnerScope)');
+    expect(mapHub).toContain('seasonId: season.id');
     expect(pivotSave).toContain("workflow: 'design-pivot'");
     expect(mapHub).toContain('btn-save-pivot-drafts');
   });

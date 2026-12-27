@@ -109,6 +109,7 @@ import { FieldTimelineShell } from './maphub/FieldTimelineShell';
 import { MapActionPalette } from './maphub/MapActionPalette';
 import { RoleAwareMapSurface } from './maphub/RoleAwareMapSurface';
 import { pivotSaveFeedback, remainingPivotDrafts, savePivotDraftBatch } from './maphub/pivotDraftSave';
+import { askSeasonOfDrawing } from './maphub/drawingSeason';
 import {
   isOperationalOverlayBlocked,
   mapClutterBlockedTitle,
@@ -1495,7 +1496,7 @@ function MapHubCore() {
   const stageActionsQ = useFieldStageActions(expertMode ? (fieldId ?? null) : null);
   // سجلّ التتبّع: مواسم الحقل + العمليّات المكتملة (Farmonaut) — تقرير قابل للمشاركة.
   // A zone or pivot drawn in either mode is stored under the field's season.
-  const seasonsQ = useSeasons(expertMode || zoneDesigner || pivotDesigner ? (fieldId ?? undefined) : undefined);
+  const seasonsQ = useSeasons(expertMode || zoneDesigner || pivotDesigner || fieldPivotDrafts.length > 0 ? (fieldId ?? undefined) : undefined);
   // Strictly the active season: the crop twin reads only this, never a planned/closed one.
   const strictlyActiveSeason = useMemo(
     () => (seasonsQ.data ?? []).find((s) => s.status === 'active') ?? null,
@@ -1523,8 +1524,8 @@ function MapHubCore() {
   const selectedActiveSeasonId = lifecycleMpcSeasonId;
   // Only a hint on the delete button: the server refuses a field with an active season by itself.
   const selectedHasActiveSeason = strictlyActiveSeason?.field_id === fieldId;
-  const seasonLink = selectedActiveSeasonId ? 'known'
-    : seasonsQ.isError || !seasonsQ.data || strictlyActiveSeason ? 'unsure' : 'none';
+  const seasonLink = selectedActiveSeasonId ? 'known' : seasonsQ.isError || strictlyActiveSeason ? 'unsure'
+    : seasonsQ.data ? 'none' : 'asking';
   // business-2: موسم بعملتين يُعيد 409 بأسمائهما؛ يختار الخبير عملة العرض (لا جمع عبر العملات).
   const [ledgerCurrency, setLedgerCurrency] = useState<{ season: string | null; currency: string | null; currencies: string[] | null }>({ season: null, currency: null, currencies: null });
   const pickedForSeason = ledgerCurrency.season === activeSeasonId;
@@ -1637,6 +1638,8 @@ function MapHubCore() {
   // ── v36: Pivot Designer مرئي داخل MapHub ─────────────────────
   // النقر على الخريطة في وضع التصميم ينشئ قطاع pivot كـ DrawFeature محليّ.
   // تبقى المسودة محلية (draft=true) حتى يختار المستخدم حفظها.
+  const warnSeasonless = () => toastStore.add('warning', 'حُفظ الرسم بلا موسم',
+    'تعذّر تأكيد موسم نشط واحد لهذا الحقل، فلن يُعدّ الرسم من موسمه حتى يُربط به.');
   const handleAddPivotDraft = useCallback((lat: number, lng: number) => {
     if (!canDesignPivot || drawingOwnerScope !== getAuthScope()) return;
     if (!selected) {
@@ -1651,14 +1654,13 @@ function MapHubCore() {
       ringCount: pivotRingCount,
       spanCount: pivotSpanCount,
       fieldId: selected.id,
-      seasonId: selectedActiveSeasonId ?? undefined,
       name: `Pivot ${selected.name}`,
     });
     feature.properties.localOwnerScope = drawingOwnerScope;
     setPivotDrafts((prev) => [...prev, feature]);
     setShowPivots(true);
     toastStore.add('success', 'تم إنشاء تصميم Pivot', `المساحة التقريبية ${(feature.measurements?.areaHa ?? 0).toFixed(2)} هـ`);
-  }, [pivotEndAngleDeg, pivotRadiusM, pivotRingCount, pivotSpanCount, pivotStartAngleDeg, selected, selectedActiveSeasonId, canDesignPivot, drawingOwnerScope]);
+  }, [pivotEndAngleDeg, pivotRadiusM, pivotRingCount, pivotSpanCount, pivotStartAngleDeg, selected, canDesignPivot, drawingOwnerScope]);
 
   const handleClearPivotDrafts = () => {
     if (!canDesignPivot || drawingOwnerScope !== getAuthScope()) return;
@@ -1675,7 +1677,10 @@ function MapHubCore() {
     const savingFieldId = selected.id;
     setPivotSyncBusy(true);
     try {
-      const outcomes = await savePivotDraftBatch(fieldPivotDrafts);
+      const season = await askSeasonOfDrawing(savingFieldId, drawingOwnerScope);
+      if (currentOwnerRef.current !== drawingOwnerScope) return;
+      const outcomes = await savePivotDraftBatch(fieldPivotDrafts.map((draft) => (
+        { ...draft, properties: { ...draft.properties, seasonId: season.id } })));
       if (currentOwnerRef.current !== drawingOwnerScope) return;
       setPivotDrafts((prev) => remainingPivotDrafts(prev, outcomes));
       if (currentFieldRef.current !== savingFieldId || currentOwnerRef.current !== drawingOwnerScope) return;
@@ -1692,6 +1697,7 @@ function MapHubCore() {
       }
       const feedback = pivotSaveFeedback(outcomes);
       toastStore.add(feedback.type, feedback.title, feedback.message);
+      if (season.unsure && outcomes.some(outcome => outcome.status !== 'rejected')) warnSeasonless();
     } catch (e) {
       toastStore.add('error', 'فشل حفظ Pivot', apiErrorMessage(e, 'تعذّر حفظ تصاميم Pivot في الخادم.'));
     } finally {
@@ -1711,20 +1717,23 @@ function MapHubCore() {
       return;
     }
     const isPrescription = zoneKind === 'prescription-zone';
-    const feature = buildAgriculturalZoneFeature({
+    const drawing = {
       kind: zoneKind,
       geometry,
       fieldId: selected.id,
-      seasonId: selectedActiveSeasonId ?? undefined,
       crop: selected.crop,
       sourceLayer: activeIndicator ?? undefined,
       rate: isPrescription ? zoneRate : undefined,
       rateUnit: isPrescription ? zoneRateUnit : undefined,
       name: isPrescription ? `وصفة ${selected.name}` : zoneKind === 'exclusion-zone' ? `استبعاد ${selected.name}` : `منطقة إدارة ${selected.name}`,
       draft: false,
-    });
+    };
+    if (!drawingOwnerScope) return;
     setZoneSyncBusy(true);
     try {
+      const season = await askSeasonOfDrawing(selected.id, drawingOwnerScope);
+      if (currentOwnerRef.current !== drawingOwnerScope) return;
+      const feature = buildAgriculturalZoneFeature({ ...drawing, seasonId: season.id });
       const saved = await createDrawingFeature(feature);
       if (currentFieldRef.current !== selected.id || currentOwnerRef.current !== drawingOwnerScope) return;
       setLoadedDrawings({ owner: drawingOwnerScope, field: selected.id });
@@ -1735,12 +1744,13 @@ function MapHubCore() {
       } else {
         toastStore.add('success', 'تم حفظ Zone', `${feature.properties.name} · ${(feature.measurements?.areaHa ?? 0).toFixed(2)} هـ`);
       }
+      if (season.unsure) warnSeasonless();
     } catch (e) {
       toastStore.add('error', 'فشل حفظ Zone', apiErrorMessage(e, 'تعذّر حفظ منطقة الإدارة/الوصفة في الخادم.'));
     } finally {
       setZoneSyncBusy(false);
     }
-  }, [activeIndicator, selected, selectedActiveSeasonId, zoneKind, zoneRate, zoneRateUnit, fieldEditAllowed, drawingOwnerScope]);
+  }, [activeIndicator, selected, zoneKind, zoneRate, zoneRateUnit, fieldEditAllowed, drawingOwnerScope]);
 
   const pivotSummary = useMemo(() => summarizePivotDesign({
     center: selectedPoint ? [selectedPoint[1], selectedPoint[0]] : [44, 15],
@@ -1821,10 +1831,6 @@ function MapHubCore() {
       setDeleteTarget(null);
       return;
     }
-    if (selectedHasActiveSeason) {
-      toastStore.add('warning', 'لا يمكن حذف الحقل', 'يوجد موسم نشط مرتبط بهذا الحقل. أغلق الموسم أو انقله أولاً.');
-      return;
-    }
     const controller = new AbortController();
     const unsubscribe = useAuthStore.subscribe(current => {
       if (!authorized(current)) controller.abort();
@@ -1849,7 +1855,7 @@ function MapHubCore() {
       unsubscribe();
       setDeleteBusy(false);
     }
-  }, [deleteBusy, deleteTarget, refetch, selected, selectedHasActiveSeason, setFieldId]);
+  }, [deleteBusy, deleteTarget, refetch, selected, setFieldId]);
 
   function openFieldTool(tool: 'circle' | 'freehand') {
     setAddFieldTool(tool);
@@ -2021,13 +2027,11 @@ function MapHubCore() {
                       type="button"
                       data-testid="delete-selected-field"
                       onClick={() => {
-                        if (selectedHasActiveSeason) {
-                          toastStore.add('warning', 'لا يمكن حذف الحقل', 'يوجد موسم نشط مرتبط بهذا الحقل.');
-                        } else if (deleteScope && auth.token) {
+                        if (deleteScope && auth.token) {
                           setDeleteTarget({ fieldId: selected.id, scope: deleteScope, session: auth.token });
                         }
                       }}
-                      title={selectedHasActiveSeason ? 'لا يمكن حذف حقل مرتبط بموسم نشط' : 'حذف الحقل'}
+                      title={selectedHasActiveSeason ? 'للحقل موسم نشط: يرفض الخادم حذفه حتى يُغلق' : 'حذف الحقل'}
                       className="inline-flex items-center justify-center rounded-lg px-3 py-2 text-xs font-semibold"
                       style={{ background: selectedHasActiveSeason ? '#475569' : '#7f1d1d', color: '#fff', border: `1px solid ${selectedHasActiveSeason ? '#64748b' : '#ef4444'}` }}
                     >
@@ -2037,7 +2041,7 @@ function MapHubCore() {
                 </div>
                 {selectedHasActiveSeason && (
                   <div className="mt-2 text-[11px]" style={{ color: '#fbbf24' }}>
-                    حذف الحقل معطّل لأن هناك موسماً نشطاً مرتبطاً به.
+                    للحقل موسم نشط؛ يرفض الخادم حذفه حتى يُغلق الموسم.
                   </div>
                 )}
               </Card>
@@ -2612,7 +2616,7 @@ function MapHubCore() {
                       <span className="text-xs font-semibold" style={{ color: T.muted }}>مناطق الإدارة والوصفات</span>
                       <Pill tone="info">{zonePersisted.filter((f) => !isDrawingPendingSync(f)).length} محفوظة بالخادم</Pill><Pill tone="warn">{zonePersisted.filter(isDrawingPendingSync).length} محلية بانتظار المزامنة</Pill>
                       <Pill tone={activeIndicator ? 'ok' : 'warn'}>{activeIndicator ? `مصدر: ${activeIndicator.toUpperCase()}` : 'بلا طبقة مصدر'}</Pill>
-                      <Pill tone={selectedActiveSeasonId ? 'ok' : 'warn'}>{{ known: 'مربوطة بالموسم', unsure: 'الموسم غير مؤكَّد', none: 'لا موسم نشط' }[seasonLink]}</Pill>
+                      <Pill tone={selectedActiveSeasonId ? 'ok' : 'warn'}>{{ asking: 'جارٍ التحقق من الموسم', known: 'مربوطة بالموسم', unsure: 'الموسم غير مؤكَّد', none: 'لا موسم نشط' }[seasonLink]}</Pill>
                       <button
                         type="button" onClick={handleCreateZoneFromField} disabled={!fieldEditAllowed || zoneSyncBusy}
                         data-testid="btn-create-zone-from-field"
@@ -2659,7 +2663,7 @@ function MapHubCore() {
                       <span className="text-xs font-semibold" style={{ color: T.muted }}>مصمّم الريّ المحوريّ</span>
                       <span role="status"><Pill tone="info">{fieldPivotDrafts.length + pivotPersisted.length} تصميم</Pill></span>
                       {pivotDesigner && <span className="text-[11px]" style={{ color: T.faint }}>انقر على الخريطة لاختيار مركز المحوري</span>}
-                      <Pill tone={selectedActiveSeasonId ? 'ok' : 'warn'}>{{ known: 'مربوط بالموسم', unsure: 'الموسم غير مؤكَّد', none: 'لا موسم نشط' }[seasonLink]}</Pill>
+                      <Pill tone={selectedActiveSeasonId ? 'ok' : 'warn'}>{{ asking: 'جارٍ التحقق من الموسم', known: 'مربوط بالموسم', unsure: 'الموسم غير مؤكَّد', none: 'لا موسم نشط' }[seasonLink]}</Pill>
                       {fieldPivotDrafts.length > 0 && (
                         <>
                           <button
@@ -3389,7 +3393,7 @@ function MapHubCore() {
           fieldId={fieldId}
           canMutate={mutateAllowed}
           hasGeometry={Boolean(selected?.geometry)}
-          hasActiveSeason={Boolean(activeSeasonId)}
+          hasActiveSeason={Boolean(strictlyActiveSeason)}
           hasAlerts={alertMarkers.length > 0}
           hasTasks={operationalMarkers.length > 0}
           // UI-G2: CompareMap و3D لا يقبلان الدبابيس؛ الدخول من اللوحة يعود إلى الخريطة
