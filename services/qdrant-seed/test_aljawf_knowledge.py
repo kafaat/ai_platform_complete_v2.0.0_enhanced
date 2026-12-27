@@ -227,3 +227,19 @@ def test_compose_passes_canonical_seed_contract():
     # `${QDRANT_API_KEY}` أو أيّ افتراضيّ `:-` انحدارٌ إلى الاتّصال المجهول.
     assert "QDRANT_API_KEY: ${QDRANT_API_KEY:?" in section
     assert "${QDRANT_API_KEY:-" not in section, "مفتاح Qdrant لا يحمل قيمةً افتراضيّة"
+
+
+def test_no_text_orders_leaching_or_gypsum_from_a_figure():
+    """ADR-0062 rule 11, for what the advisor quotes: the checks come with the word."""
+    from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
+
+    told = {"غسيل": 0, "جبس": 0}
+    for doc in ALJAWF_KNOWLEDGE:
+        text = doc["text"]
+        if "غسيل" in text:
+            told["غسيل"] += 1
+            assert LEACHING_CHECKS_AR in text, doc["id"]
+        if "جبس" in text:
+            told["جبس"] += 1
+            assert "احتياج" in text and "أضف" not in text, doc["id"]
+    assert min(told.values()) >= 2, told
