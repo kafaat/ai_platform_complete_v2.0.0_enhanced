@@ -63,7 +63,13 @@ class AnomalyStoreFacade:
         )
 
     async def reserve_verification(
-        self, anomaly_ref: str, *, expected_version: int, idempotency_key: str, tenant_id: str
+        self,
+        anomaly_ref: str,
+        *,
+        expected_version: int,
+        idempotency_key: str,
+        tenant_id: str,
+        evaluation: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return await _maybe(
             self._backend.reserve_verification(
@@ -71,6 +77,7 @@ class AnomalyStoreFacade:
                 expected_version=expected_version,
                 idempotency_key=idempotency_key,
                 tenant_id=tenant_id,
+                evaluation=evaluation,
             )
         )
 

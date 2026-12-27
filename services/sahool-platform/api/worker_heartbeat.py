@@ -60,7 +60,8 @@ def evaluate_heartbeat(
         success = f"last_success_age={int(max(success_age, 0))}s"
     else:
         success = "last_success=never"
-    return True, f"ok:age={int(max(age, 0))}s state={state or 'unknown'} {success}"
+    waiting = f" {str(data.get('last_error', ''))[:120]}" if state == "waiting" else ""
+    return True, f"ok:age={int(max(age, 0))}s state={state or 'unknown'} {success}{waiting}"
 
 
 def read_heartbeat(worker_name: str) -> dict[str, Any] | None:
@@ -100,6 +101,14 @@ class HeartbeatState:
         self.last_error_at = now
         self.failed_total += 1
         self.current_state = "failed"
+        self.last_error = str(message)[:240]
+
+    def mark_outage(self, message: str) -> None:
+        """The loop is alive but a dependency is out: healthy (a restart would not help), and
+        visible as `state=waiting`, the reason and a `last_success_at` that no longer moves."""
+        self.last_poll_at = self.last_error_at = time.time()
+        self.failed_total += 1
+        self.current_state = "waiting"
         self.last_error = str(message)[:240]
 
     def to_dict(self) -> dict[str, Any]:

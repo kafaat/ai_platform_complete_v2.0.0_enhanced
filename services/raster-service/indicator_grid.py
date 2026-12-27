@@ -62,7 +62,6 @@ def _block_mean_downsample(arr, grid: int):
 _SEVERITY_THRESHOLDS: dict[str, tuple[float, float]] = {
     "ndvi": (0.3, 0.6),
     "ndmi": (0.0, 0.3),
-    "ndwi": (-0.3, 0.0),
     "salinity": (0.1, 0.3),
     "ndsi": (0.1, 0.3),
     # المؤشّرات الموسّعة (Sprint 5b)

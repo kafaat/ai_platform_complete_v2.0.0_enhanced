@@ -2,10 +2,11 @@ import { kongApi } from './client';
 
 export interface RemoteSensingWorkspaceOverview {
   latest_observation_refs: Record<string, unknown>;
-  observation_count: number;
-  open_anomaly_count: number;
+  /** Each count is null when its source did not answer (unknown, not zero). */
+  observation_count: number | null;
+  open_anomaly_count: number | null;
   /** Field-wide count (upstream /v1/decisions has no season filter yet). */
-  decision_count: number;
+  decision_count: number | null;
   decision_scope?: 'field';
   /** null = upstream states no verified-outcome count (unknown, not zero). */
   verified_outcome_count: number | null;
