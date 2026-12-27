@@ -268,3 +268,70 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
         "geometry_revision_basis": revision_basis,
         "grid": grid,
     }
+
+
+# 10 km at a satellite's 10 m. A larger image (a drone's) is compared on evenly spaced pixels:
+# several comparisons run at once, and each holds four such bands.
+COMPARED_PIXELS_SIDE = 1024
+CELL_COMMON_SHARE = 0.5  # as in time_series.COMMON_MASK_MIN_COVERAGE, for the ground of one cell
+
+
+def common_pixel_grids(path_a, path_b, rows, cols, *, bounds=None):
+    """Two images of one ground, averaged over the pixels both of them measured.
+
+    A cell averaged for each image over that image's own pixels compares one part of the ground
+    with another: a cloud over the greener half of a cell then reads as a crop that failed. The
+    images must cover the same ground (``layer_lookup.field_change_refusal`` proved it). Both are
+    read at the same positions, only pixels valid in both are averaged, and a cell where they
+    share less than ``CELL_COMMON_SHARE`` of the pixels either measured has no value at all.
+
+    ``bounds`` refuses pixels outside the index's own range before they enter an average.
+    Blocking: call via ``run_raster_io``. An image that cannot be read raises.
+    """
+    import numpy as np
+    import rasterio
+    from rasterio.enums import Resampling
+    from rasterio.io import MemoryFile
+
+    # An overview holds averages over one image's own pixels, the very thing left out here.
+    with (
+        rasterio.open(path_a, OVERVIEW_LEVEL="NONE") as src_a,
+        rasterio.open(path_b, OVERVIEW_LEVEL="NONE") as src_b,
+    ):
+        height = max(rows, min(COMPARED_PIXELS_SIDE, max(src_a.height, src_b.height)))
+        width = max(cols, min(COMPARED_PIXELS_SIDE, max(src_a.width, src_b.width)))
+        read = []
+        for src in (src_a, src_b):
+            band = src.read(
+                1, out_shape=(height, width), resampling=Resampling.nearest, masked=True
+            )
+            pixels = band.astype("float32").filled(np.nan)
+            if src.nodata is not None:
+                pixels[pixels == np.float32(src.nodata)] = np.nan
+            valid = np.isfinite(pixels)
+            if bounds is not None:
+                valid &= (pixels >= bounds[0]) & (pixels <= bounds[1])
+            read.append((pixels, valid))
+    (pixels_a, valid_a), (pixels_b, valid_b) = read
+    common, either = valid_a & valid_b, valid_a | valid_b
+    bands = [np.where(common, pixels_a, np.nan), np.where(common, pixels_b, np.nan), common, either]
+    # The same averaging the shown grid is read with, so an unclouded pair keeps its values.
+    with MemoryFile() as memory:
+        shape = {"height": height, "width": width, "count": 4, "dtype": "float32"}
+        with memory.open(driver="GTiff", nodata=np.nan, **shape) as out:
+            for number, band in enumerate(bands, 1):
+                out.write(band.astype("float32"), number)
+        with memory.open() as src:
+            mean_a, mean_b, common, either = (
+                src.read(out_shape=(4, rows, cols), resampling=Resampling.average, masked=True)
+                .astype("float64")
+                .filled(np.nan)
+            )
+    kept = (common > 0) & (common >= CELL_COMMON_SHARE * either)
+    return tuple(
+        [
+            [round(float(v), 4) if ok else None for v, ok in zip(row, oks, strict=True)]
+            for row, oks in zip(mean, kept, strict=True)
+        ]
+        for mean in (mean_a, mean_b)
+    )

@@ -299,7 +299,7 @@ raster-service,services/raster-service/routers/fields.py,920,GET,/v1/fields/{fie
 raster-service,services/raster-service/routers/fields.py,1010,GET,/v1/fields/{field_id}/pixel,field_pixel_value,versioned
 raster-service,services/raster-service/routers/fields.py,1070,POST,/v1/fields/{field_id}/prescription,field_prescription,versioned
 raster-service,services/raster-service/routers/fields.py,1152,POST,/v1/fields/{field_id}/change,field_change,versioned
-raster-service,services/raster-service/routers/fields.py,1209,GET,/v1/fields/{field_id}/timeseries,field_timeseries,versioned
+raster-service,services/raster-service/routers/fields.py,1208,GET,/v1/fields/{field_id}/timeseries,field_timeseries,versioned
 raster-service,services/raster-service/routers/fields.py,1280,GET,/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png,field_tile,versioned
 raster-service,services/raster-service/routers/fields.py,1359,GET,/v1/fields/{field_id}/available-dates,field_available_dates,versioned
 raster-service,services/raster-service/routers/fields.py,1472,GET,/v1/fields/{field_id}/terrain,field_terrain,versioned

@@ -717,7 +717,9 @@ async def test_timeline_encodes_field_id_as_one_url_segment(monkeypatch):
                 200,
                 json=[{"field_id": field, "season_id": "sea_probe", "sowing_date": "2026-07-01"}],
             )
-        assert dict(request.url.params) == {"index": "ndvi"}
+        asked = dict(request.url.params)
+        assert asked.pop("before") > asked.pop("since") == "2026-07-01"
+        assert asked == {"index": "ndvi"}
         return httpx.Response(200, json={"available": False, "real_data": False})
 
     monkeypatch.setattr(T, "RASTER_SERVICE_TOKEN", "test-token")
