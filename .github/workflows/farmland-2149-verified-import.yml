@@ -1,0 +1,49 @@
+name: Import verified Farmland 2149 object only
+on:
+  push:
+    branches: [ci/import-farmland-2149-255175948]
+    paths: [.github/workflows/farmland-2149-verified-import.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a3a5cb05ff925001fd0a2cb74a29ce3eccd942be
+          fetch-depth: 0
+      - name: Verify and import exact generated object without touching PR or main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          seed=a3a5cb05ff925001fd0a2cb74a29ce3eccd942be
+          base=8bbdade858bc69421addd36c89201fbc666804c4
+          target=255175948a53dbc9074139bedc759448a3de8500
+          tree=5e5e041bdbe5637f3ae6adc3d74e5d565a621606
+          out=refs/heads/artifacts/farmland-2149-255175948
+          test "$(git rev-parse HEAD)" = "$seed"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$base"
+          dir=$(mktemp -d)
+          gh api repos/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/artifacts/17959875039/zip > "$dir/artifact.zip"
+          echo "9ca097592bad044426dd1a3fbccd5de25b5ddb5e09fb8f677cad9f6010cf1419  $dir/artifact.zip" | sha256sum -c -
+          unzip -q "$dir/artifact.zip" -d "$dir"
+          (cd "$dir"; sha256sum -c SHA256SUMS)
+          printf '%s\n%s\n' "$seed" "$base" | cmp - "$dir/source-base"
+          printf '%s\n%s\n' "$target" "$tree" | cmp - "$dir/identity"
+          test ! -s "$dir/format.patch"
+          git bundle verify "$dir/carrier.bundle"
+          git fetch --no-tags "$dir/carrier.bundle" refs/heads/measured
+          test "$(git rev-parse FETCH_HEAD)" = "$target"
+          test "$(git rev-parse "$target^{tree}")" = "$tree"
+          test "$(git rev-list --parents -n1 "$target")" = "$target $seed"
+          git diff --binary "$seed" "$target" | cmp - "$dir/generated.patch"
+          test "$(git diff --name-only "$seed" "$target" | wc -l)" = 28
+          test -z "$(git diff --name-only "$seed" "$target" -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations)"
+          test -z "$(git ls-remote origin "$out")"
+          git push origin "$target:$out"
+          test "$(git ls-remote origin "$out" | cut -f1)" = "$target"
+          echo "VERIFIED_IMPORT $target $tree $out"
