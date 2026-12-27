@@ -207,6 +207,16 @@ class LedgerSummary:
     water_records_total: int = 0
     water_records_measured: int = 0
     water_records_unmeasured: int = 0
+    energy_records_total: int = 0
+    energy_records_measured: int = 0
+
+    @property
+    def energy_measurement_complete(self) -> bool:
+        """Recorded kWh coverage only; absence is not a measured zero."""
+        return (
+            self.energy_records_total > 0
+            and self.energy_records_measured == self.energy_records_total
+        )
 
     @property
     def water_measurement_complete(self) -> bool:
@@ -314,6 +324,8 @@ def summarize_operational_records(
         water_records_total=water_records_total,
         water_records_measured=water_records_measured,
         water_records_unmeasured=water_records_total - water_records_measured,
+        energy_records_total=len(energy or []),
+        energy_records_measured=sum(r.kwh is not None for r in (energy or [])),
     )
 
 
@@ -324,7 +336,9 @@ def ai_feature_row(summary: LedgerSummary, *, area_ha: float | None = None) -> d
     يتعلّم نموذجٌ أنّ ريّاً بلا عدّاد كان صفر أمتار مكعّبة.
     """
     area = _non_negative(area_ha, field_name="area_ha") if area_ha is not None else None
+    # Preserve the measured subtotal and its coverage, but not a misleading season ratio.
     volume = summary.water_volume_m3
+    complete_volume = volume if summary.water_measurement_complete else None
     return {
         "total_cost": summary.total_cost,
         "direct_cost": summary.direct_cost,
@@ -341,8 +355,18 @@ def ai_feature_row(summary: LedgerSummary, *, area_ha: float | None = None) -> d
         "equipment_hours": summary.equipment_hours,
         "labor_hours": summary.labor_hours,
         "cost_per_ha": summary.total_cost / area if area else None,
-        "water_m3_per_ha": volume / area if (area and volume is not None) else None,
-        "kwh_per_m3": summary.energy_kwh / volume if (volume is not None and volume > 0) else None,
+        "water_m3_per_ha": (
+            complete_volume / area if (area and complete_volume is not None) else None
+        ),
+        "kwh_per_m3": (
+            summary.energy_kwh / complete_volume
+            if (
+                summary.energy_measurement_complete
+                and complete_volume is not None
+                and complete_volume > 0
+            )
+            else None
+        ),
         "provenance": {
             "source": "farm_operations_ledger",
             "prediction": False,
@@ -1119,6 +1143,8 @@ async def fetch_ledger_summary_for_season(
             (SELECT COUNT(*) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_total,
             (SELECT COUNT(water_volume_m3) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_measured,
             COALESCE((SELECT SUM(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id), 0)::float AS energy_kwh,
+            (SELECT COUNT(*) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id)::int AS energy_records_total,
+            (SELECT COUNT(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id)::int AS energy_records_measured,
             COALESCE((SELECT SUM(diesel_liters) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id), 0)::float AS diesel_liters,
             COALESCE((SELECT SUM(hours_worked) FROM farm_equipment_records q JOIN ops ON ops.operation_id = q.operation_id), 0)::float AS equipment_hours,
             COALESCE((SELECT SUM(hours) FROM farm_labor_records l JOIN ops ON ops.operation_id = l.operation_id), 0)::float AS labor_hours
@@ -1127,7 +1153,7 @@ async def fetch_ledger_summary_for_season(
     )
     breakdown_rows = await conn.fetch(
         f"""SELECT COALESCE(cost_category, 'uncategorized') AS category,
-                  COALESCE(SUM(cost_amount) FILTER (WHERE {money}), 0)::float AS amount
+                  (SUM(cost_amount) FILTER (WHERE {money}))::float AS amount
            FROM farm_operation_ledger
            WHERE tenant_id = $1::uuid AND season_id = $2 AND {actual}
            GROUP BY COALESCE(cost_category, 'uncategorized')""",
@@ -1140,9 +1166,13 @@ async def fetch_ledger_summary_for_season(
         direct_cost=total - indirect,
         indirect_cost=indirect,
         currency=currency or "YER",  # nothing priced: every sum is 0
-        cost_breakdown={r["category"]: float(r["amount"] or 0.0) for r in breakdown_rows},
+        cost_breakdown={
+            r["category"]: float(r["amount"]) for r in breakdown_rows if r["amount"] is not None
+        },
         **water_summary_from_row(row),
         energy_kwh=float(row["energy_kwh"] or 0.0),
+        energy_records_total=int(row["energy_records_total"]),
+        energy_records_measured=int(row["energy_records_measured"]),
         diesel_liters=float(row["diesel_liters"] or 0.0),
         equipment_hours=float(row["equipment_hours"] or 0.0),
         labor_hours=float(row["labor_hours"] or 0.0),
