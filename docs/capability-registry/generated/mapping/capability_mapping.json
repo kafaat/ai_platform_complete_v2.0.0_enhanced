@@ -32,7 +32,7 @@
       "raw": 3794
     },
     "test_dependency_files": 2449,
-    "test_dependency_edges": 8441,
+    "test_dependency_edges": 8442,
     "test_dependency_bounded_files": 1408,
     "test_dependency_unresolved_relations": 28
   },
@@ -12203,7 +12203,7 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1365",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1358",
           "score": 16
         },
         {
@@ -12251,19 +12251,19 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1478",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1471",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1546",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1539",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1286",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1279",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1215",
+          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1208",
           "score": 16
         },
         {
@@ -22165,7 +22165,7 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1365",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1358",
           "score": 18
         },
         {
@@ -22213,19 +22213,19 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1478",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1471",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1546",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1539",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1286",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1279",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1215",
+          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1208",
           "score": 18
         },
         {
@@ -89335,12 +89335,12 @@
         {
           "source": "services/gis-workflow-service/self_checks.py",
           "kind": "loader",
-          "line": 45
+          "line": 53
         },
         {
           "source": "services/gis-workflow-service/self_checks.py",
           "kind": "source_read",
-          "line": 45
+          "line": 53
         },
         {
           "source": "services/raster-service/change_detection.py",
@@ -89353,6 +89353,11 @@
           "line": 24
         },
         {
+          "source": "services/raster-service/field_pair_review.py",
+          "kind": "source_read",
+          "line": 41
+        },
+        {
           "source": "services/raster-service/routers/fields.py",
           "kind": "source_read",
           "line": 35
@@ -89360,7 +89365,7 @@
         {
           "source": "services/raster-service/terrain_analysis.py",
           "kind": "source_read",
-          "line": 52
+          "line": 60
         }
       ],
       "unresolved": []

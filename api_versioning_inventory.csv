@@ -299,11 +299,11 @@ raster-service,services/raster-service/routers/fields.py,920,GET,/v1/fields/{fie
 raster-service,services/raster-service/routers/fields.py,1010,GET,/v1/fields/{field_id}/pixel,field_pixel_value,versioned
 raster-service,services/raster-service/routers/fields.py,1070,POST,/v1/fields/{field_id}/prescription,field_prescription,versioned
 raster-service,services/raster-service/routers/fields.py,1152,POST,/v1/fields/{field_id}/change,field_change,versioned
-raster-service,services/raster-service/routers/fields.py,1206,GET,/v1/fields/{field_id}/timeseries,field_timeseries,versioned
-raster-service,services/raster-service/routers/fields.py,1277,GET,/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png,field_tile,versioned
-raster-service,services/raster-service/routers/fields.py,1356,GET,/v1/fields/{field_id}/available-dates,field_available_dates,versioned
-raster-service,services/raster-service/routers/fields.py,1469,GET,/v1/fields/{field_id}/terrain,field_terrain,versioned
-raster-service,services/raster-service/routers/fields.py,1537,GET,/v1/fields/{field_id}/tilejson,field_tilejson,versioned
+raster-service,services/raster-service/routers/fields.py,1209,GET,/v1/fields/{field_id}/timeseries,field_timeseries,versioned
+raster-service,services/raster-service/routers/fields.py,1280,GET,/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png,field_tile,versioned
+raster-service,services/raster-service/routers/fields.py,1359,GET,/v1/fields/{field_id}/available-dates,field_available_dates,versioned
+raster-service,services/raster-service/routers/fields.py,1472,GET,/v1/fields/{field_id}/terrain,field_terrain,versioned
+raster-service,services/raster-service/routers/fields.py,1540,GET,/v1/fields/{field_id}/tilejson,field_tilejson,versioned
 raster-service,services/raster-service/routers/follow_up.py,101,POST,/v1/fields/{field_id}/imagery-ingestion-requests,create_follow_up,versioned
 raster-service,services/raster-service/routers/follow_up.py,144,GET,/v1/fields/{field_id}/imagery-ingestion-requests/{request_id},get_follow_up,versioned
 raster-service,services/raster-service/routers/imagery.py,22,GET,/v1/imagery/backfill/policy,historical_backfill_policy,versioned

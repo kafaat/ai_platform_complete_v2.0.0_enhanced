@@ -1182,11 +1182,14 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
     if refusal is not None:
         return {"field_id": field_id, "index": req.index, **refusal}
 
-    from field_pair_review import compare_pair
+    from field_pair_review import compare_field_pair
 
-    result = await to_thread.run_sync(
-        compare_pair, _REQ_TENANT.get(), field_id, req, grid_a, grid_b
+    # Keep both the review lookup and the pixel calculation off the event loop.
+    pair_key, result = await to_thread.run_sync(
+        compare_field_pair, _REQ_TENANT.get(), field_id, req, grid_a, grid_b
     )
+    if pair_key:
+        result["comparison"]["pair_sha256"] = pair_key
     result.update(
         {
             "field_id": field_id,
