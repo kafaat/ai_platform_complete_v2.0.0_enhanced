@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { ExcludedBookEntry, ProfitabilityResponse } from '../../lib/fieldProfitability';
+import type { EconomicStateResponse, ExcludedBookEntry, LedgerSummaryResponse, ProfitabilityResponse } from '../../lib/fieldProfitability';
 import SeasonProfitabilityCard from './SeasonProfitabilityCard';
 
 function show(excluded: ExcludedBookEntry[], over: Partial<ProfitabilityResponse> = {}) {
@@ -49,5 +49,47 @@ describe('SeasonProfitabilityCard and the farm book', () => {
     });
     expect(screen.getByText(/سبب من الخادم/)).toBeTruthy();
     expect(screen.getByTestId('season-income-notes').textContent).toContain('مصروف · عمالة · 1000.00 YER');
+  });
+});
+
+describe('SeasonProfitabilityCard owner-bound break-even', () => {
+  const economics: EconomicStateResponse = {
+    season_id: 's1', currency: 'USD', cost_coverage: 'recorded_operations',
+    unpriced_operations: 0, incomplete_categories: [], unpriced_in_other_currencies: [],
+    farm_book: { excluded: [] }, area_evidence: { source: 'field', area_ha: 50 },
+    economic_state: {
+      season_id: 's1', status: 'computed', total_cost: 100, direct_cost: 100, indirect_cost: 0,
+      revenue: null, gross_margin: null, cost_per_ha: 2, water_m3_per_ha: null,
+      water_cost_per_m3: null, energy_kwh_per_m3: null, budget_variance_status: 'normal',
+      profitability_status: null, recommendations: [],
+    },
+  };
+  const partialSummary: LedgerSummaryResponse = {
+    summary: {
+      operation_count: 2, total_cost: 75, direct_cost: 75, indirect_cost: 0, cost_breakdown: { fuel: 75 },
+      water_volume_m3: null, energy_kwh: 0, diesel_liters: 0, equipment_hours: 0, labor_hours: 0,
+      syncable_cost: 0, control_only: true,
+    },
+  };
+  function renderEconomics(economicState: EconomicStateResponse | null) {
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SeasonProfitabilityCard hasSeason summary={partialSummary} economicState={economicState} currency="USD" areaHa={80} />
+      </QueryClientProvider>,
+    );
+  }
+  it('does not offer a break-even calculation on a raw subtotal when the owner response is absent', () => {
+    renderEconomics(null);
+    expect(screen.queryByTestId('break-even-tool')).toBeNull();
+    expect(screen.getByTestId('break-even-unavailable')).toBeTruthy();
+  });
+  it('does not offer the calculation when another currency contains unpriced work', () => {
+    renderEconomics({ ...economics, unpriced_in_other_currencies: [{}] });
+    expect(screen.queryByTestId('break-even-tool')).toBeNull();
+  });
+  it('offers the calculation when the owner supplied complete recorded costs and area', () => {
+    renderEconomics(economics);
+    expect(screen.getByTestId('break-even-tool')).toBeTruthy();
+    expect(screen.queryByTestId('break-even-unavailable')).toBeNull();
   });
 });
