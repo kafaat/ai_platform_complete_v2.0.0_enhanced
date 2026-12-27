@@ -80,7 +80,9 @@ class GroundVerificationBridge:
         # Read at call time: the compose default names field-management-service.
         return (self._base_url or os.getenv("TASK_SERVICE_URL", "")).rstrip("/")
 
-    def _headers(self, tenant_id: str, idempotency_key: str) -> dict[str, str]:
+    def _headers(
+        self, tenant_id: str, idempotency_key: str | None = None, *, method: str = "POST"
+    ) -> dict[str, str]:
         token = os.getenv("SAHOOL_AGENT_TOKEN", "")
         key = os.getenv("FIELD_SERVICE_TENANT_ASSERTION_KEY", "")
         if not token:
@@ -94,7 +96,7 @@ class GroundVerificationBridge:
                 CALLER,
                 str(tenant_id),
                 key_id=os.getenv("FIELD_SERVICE_TENANT_ASSERTION_KEY_ID", "current"),
-                method="POST",
+                method=method,
                 path=SCOUTING_TASKS_PATH,
                 request_id=request_id,
             )
@@ -106,8 +108,39 @@ class GroundVerificationBridge:
             "X-Tenant-Id": str(tenant_id),
             "X-Request-Id": request_id,
             "X-Tenant-Assertion": assertion,
-            "Idempotency-Key": idempotency_key,
+            **({"Idempotency-Key": idempotency_key} if idempotency_key else {}),
         }
+
+    async def find_scouting_task(self, *, anomaly: dict[str, Any], tenant_id: str) -> str | None:
+        """The task the owner holds for this anomaly, or None once the owner has said it holds none.
+
+        Anything but a readable answer raises: silence is not the absence of a task.
+        """
+        base_url = self.base_url
+        if not base_url:
+            raise RuntimeError("task_service_not_configured")
+        scope = {name: anomaly[name] for name in ("field_id", "season_id", "anomaly_ref")}
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
+                response = await client.get(
+                    f"{base_url}{SCOUTING_TASKS_PATH}",
+                    params=scope,
+                    headers=self._headers(tenant_id, method="GET"),
+                )
+        except httpx.HTTPError as exc:
+            raise RuntimeError("task_service_unavailable") from exc
+        if response.status_code != 200:
+            raise RuntimeError(f"task_service_rejected:{response.status_code}")
+        try:
+            items = response.json()["items"]
+            if items == []:
+                return None
+            (task,) = items  # one task per anomaly (v282)
+            if any(task[name] != value for name, value in scope.items()):
+                raise ValueError("answered for another anomaly")
+            return _normalize_task_ref(task["task_ref"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise RuntimeError("task_service_status_unreadable") from exc
 
     async def create_scouting_task(
         self,
