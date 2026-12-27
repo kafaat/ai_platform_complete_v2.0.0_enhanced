@@ -407,6 +407,26 @@ def test_catalogue_success_promotes_asset_after_registration(monkeypatch):
     ]
 
 
+def test_what_a_request_declares_of_its_pixels_is_in_the_products_key(monkeypatch):
+    """Two offsets give two values. With one key the second overwrote the first's row, and the
+    canonical store, which keeps the first delivery, met a conflict."""
+    keys: list = []
+
+    async def insert_asset(**kwargs):
+        keys.append(
+            [kwargs[f"{which}product_identity_key"] for which in ("", "previous_", "legacy_")]
+        )
+        return True
+
+    _patch_db(monkeypatch)
+    monkeypatch.setattr(db_persist, "insert_raster_asset", insert_asset)
+    plain = _req()
+    for said in ({}, {"reflectance_offset": -0.1}, {"reflectance_offset": -0.2}):
+        monkeypatch.setitem(globals(), "_req", lambda said=said: plain.model_copy(update=said))
+        assert _persist("file:///data/uploads/ndvi_x.tif") is True
+    assert len({key for row in keys for key in row}) == 9, "no declaration takes another's old row"
+
+
 def test_failed_promotion_is_not_persisted(monkeypatch):
     _patch_db(monkeypatch, promote=False)
     assert _persist() is False

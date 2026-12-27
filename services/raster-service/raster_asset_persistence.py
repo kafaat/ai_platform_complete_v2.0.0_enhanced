@@ -96,7 +96,7 @@ def persist_raster_asset(
         # QA mask, or geometry revision from being collapsed into an older asset.
         import raster_quality
         from indicator_batch_claim import geometry_hash as _geometry_hash
-        from indicator_product_identity import ProductIdentity
+        from indicator_product_identity import ProductIdentity, declared_inputs_digest
 
         _field_geometry_hash = _geometry_hash(
             getattr(req, "clip_polygon_geojson", None),
@@ -145,6 +145,7 @@ def persist_raster_asset(
                 _qa_mask_version,
                 provider=_provider,
                 field_id=req.field_id,
+                input_digest=declared_inputs_digest(req),
             )
 
         # P2-PUB-3 (بوّابة النشر): asset → كتالوج → ready. COG بعيد (غير file://) يُدرَج أصله

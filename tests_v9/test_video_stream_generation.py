@@ -366,6 +366,10 @@ def test_an_event_carries_the_time_it_happened(vp, monkeypatch):
         ("stream.stopped", "50"),  # the failed stream, dropped to make room
         ("stream.started", "50"),
     ]
+    # And names the stream it is about: a late "stopped" of the first "cam" is not the second's.
+    about = [(e["stream_created_at"][17:19], e["stream_generation"]) for e in vp.events]
+    first, second, third = about[0], about[4], about[6]
+    assert about == [first] * 4 + [second] * 2 + [third] and len({first, second, third}) == 3
 
 
 # ── a frame says when it was captured, and an old one is not handed over as the present ──

@@ -128,6 +128,17 @@ def build_weekly_insights(*, tenant_id: str, week_end: datetime, fields: list[di
                 "ar": "بلغ التغيّر عبر الأسبوع عتبة السياسة، ولم يُطلَق إنذارٌ عند آخر رصد؛ فراجعه.",
                 "en": "The change over the week reaches the policy threshold, and the latest observation raised no alert; review it.",
             }
+        elif (
+            status == "no_material_change"
+            and period
+            and period["deviation_percent"] is None
+            and Decimal(period["deviation"])
+        ):
+            reasons.append("period_change_percent_undefined")
+            summary = {
+                "ar": "أوّل قراءة في الأسبوع صفر، فلا تُحسب للتغيّر نسبة ولا يُقاس بعتبة السياسة؛ راجع الفرق نفسه.",
+                "en": "The week's first reading is zero, so its change has no percentage to hold against the policy threshold; review the difference itself.",
+            }
         rows.append(
             {
                 "field_id": field["field_id"],

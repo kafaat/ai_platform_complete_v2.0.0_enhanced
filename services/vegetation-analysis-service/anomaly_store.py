@@ -126,9 +126,10 @@ def plan_evaluation(
 
     ``None`` when there is nothing to write: the terms are the same, a newer one is stored, or a
     visit was already asked for (its terms are settled, and its owner's snapshot of this record
-    must not change under it).
+    must not change under it). While nobody knows whether its task exists they are not settled:
+    ``plan_renewal`` may still ask on worse ones.
     """
-    if current not in {"detected", "triaged"} or task_ref or _pending_reservation(payload):
+    if task_ref or not (current in {"detected", "triaged"} or _pending_reservation(payload)):
         return None
     known = payload.get("latest_evaluation") or _first_evaluation(payload)
     new = {name: evaluation[name] for name in _EVALUATION if name in evaluation}
@@ -237,15 +238,33 @@ def _bound_reservation(current: str, payload: dict, idempotency_key: str) -> dic
     return reservation
 
 
+def is_more_severe(evaluation: dict | None, than: dict | None) -> bool:
+    return _SEVERITY.get((evaluation or {}).get("severity"), 0) > _SEVERITY.get(
+        (than or {}).get("severity"), 0
+    )
+
+
 def plan_renewal(
-    current: str, payload: dict, task_ref: str | None, *, idempotency_key: str
+    current: str,
+    payload: dict,
+    task_ref: str | None,
+    *,
+    idempotency_key: str,
+    evaluation: dict[str, Any] | None = None,
 ) -> tuple[str, dict, str | None]:
-    """Date a pending visit again, once its owner has said that it holds no task for it."""
+    """Date a pending visit again, once its owner has said that it holds no task for it.
+
+    ``evaluation`` is the one the request brings, if any. The visit takes the worse of it and the
+    newest stored one when that is more severe than what it was asked for with, and keeps the day
+    it was first due."""
     reservation = _bound_reservation(current, payload, idempotency_key)
-    evaluation = reservation.get("evaluation") or _first_evaluation(payload)
+    asked = reservation.get("evaluation") or _first_evaluation(payload)
+    worst = asked
+    for known in (payload.get("latest_evaluation"), evaluation):
+        worst = known if is_more_severe(known, worst) else worst
     payload["verification_reservation"] = {
         **reservation,
-        "evaluation": _dated_for(evaluation, None, datetime.now(UTC)),
+        "evaluation": _dated_for(worst, asked, datetime.now(UTC)),
     }
     return current, payload, task_ref
 
@@ -463,13 +482,18 @@ class AnomalyStore:
         expected_version: int,
         idempotency_key: str,
         tenant_id: str | None = None,
+        evaluation: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return self._mutate(
             anomaly_ref,
             expected_version,
             tenant_id,
             lambda current, payload, task_ref: plan_renewal(
-                current, payload, task_ref, idempotency_key=idempotency_key
+                current,
+                payload,
+                task_ref,
+                idempotency_key=idempotency_key,
+                evaluation=evaluation,
             ),
         )
 

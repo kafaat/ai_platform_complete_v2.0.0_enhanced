@@ -193,14 +193,24 @@ class PostgresAnomalyStore:
         )
 
     async def renew_verification_deadline(
-        self, anomaly_ref: str, *, expected_version: int, idempotency_key: str, tenant_id: str
+        self,
+        anomaly_ref: str,
+        *,
+        expected_version: int,
+        idempotency_key: str,
+        tenant_id: str,
+        evaluation: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return await self._mutate(
             anomaly_ref,
             expected_version,
             tenant_id,
             lambda current, payload, task_ref: plan_renewal(
-                current, payload, task_ref, idempotency_key=idempotency_key
+                current,
+                payload,
+                task_ref,
+                idempotency_key=idempotency_key,
+                evaluation=evaluation,
             ),
         )
 

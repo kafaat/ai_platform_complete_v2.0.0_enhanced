@@ -270,10 +270,18 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     }
 
 
-# 10 km at a satellite's 10 m. A larger image (a drone's) is compared on evenly spaced pixels:
-# several comparisons run at once, and each holds four such bands.
-COMPARED_PIXELS_SIDE = 1024
+# Pixels held at once by one comparison, of each image. Several comparisons run together.
+COMPARED_PIXELS_AT_ONCE = 4_000_000
 CELL_COMMON_SHARE = 0.5  # as in time_series.COMMON_MASK_MIN_COVERAGE, for the ground of one cell
+
+
+def _overlaps(cells, pixels):
+    """How much of each pixel lies in each of ``cells`` equal parts of the same length."""
+    import numpy as np
+
+    edges = np.linspace(0, pixels, cells + 1)[:, None]
+    at = np.arange(pixels)
+    return np.clip(np.minimum(edges[1:], at + 1) - np.maximum(edges[:-1], at), 0, None)
 
 
 def common_pixel_grids(path_a, path_b, rows, cols, *, bounds=None):
@@ -281,57 +289,57 @@ def common_pixel_grids(path_a, path_b, rows, cols, *, bounds=None):
 
     A cell averaged for each image over that image's own pixels compares one part of the ground
     with another: a cloud over the greener half of a cell then reads as a crop that failed. The
-    images must cover the same ground (``layer_lookup.field_change_refusal`` proved it). Both are
-    read at the same positions, only pixels valid in both are averaged, and a cell where they
-    share less than ``CELL_COMMON_SHARE`` of the pixels either measured has no value at all.
+    images must cover the same ground (``layer_lookup.field_change_refusal`` proved it). Only
+    pixels valid in both are averaged, and a cell where they share less than
+    ``CELL_COMMON_SHARE`` of the pixels either measured has no value at all.
+
+    Every pixel is read, a strip at a time: evenly spaced ones would fall on the rows of a crop
+    in one image and between them in the other, and show a change of the spacing as one of the
+    field. A coarser image gives each of its pixels to all the finer ones above it.
 
     ``bounds`` refuses pixels outside the index's own range before they enter an average.
     Blocking: call via ``run_raster_io``. An image that cannot be read raises.
     """
     import numpy as np
     import rasterio
-    from rasterio.enums import Resampling
-    from rasterio.io import MemoryFile
+    from rasterio.windows import Window
 
-    # An overview holds averages over one image's own pixels, the very thing left out here.
-    with (
-        rasterio.open(path_a, OVERVIEW_LEVEL="NONE") as src_a,
-        rasterio.open(path_b, OVERVIEW_LEVEL="NONE") as src_b,
-    ):
-        height = max(rows, min(COMPARED_PIXELS_SIDE, max(src_a.height, src_b.height)))
-        width = max(cols, min(COMPARED_PIXELS_SIDE, max(src_a.width, src_b.width)))
-        read = []
-        for src in (src_a, src_b):
-            band = src.read(
-                1, out_shape=(height, width), resampling=Resampling.nearest, masked=True
+    def strip(src, top, bottom):
+        # The source rows and columns under the centres of the compared ones.
+        r = ((np.arange(top, bottom) + 0.5) * src.height / height).astype(int)
+        c = ((np.arange(width) + 0.5) * src.width / width).astype(int)
+        window = Window(0, int(r[0]), src.width, int(r[-1] - r[0] + 1))
+        pixels = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
+        if src.nodata is not None:
+            pixels[pixels == np.float32(src.nodata)] = np.nan
+        if (height, width) != (src.height, src.width):
+            pixels = pixels[np.ix_(r - r[0], c)]
+        valid = np.isfinite(pixels)
+        if bounds is not None:
+            valid &= (pixels >= bounds[0]) & (pixels <= bounds[1])
+        return pixels, valid
+
+    with rasterio.open(path_a) as src_a, rasterio.open(path_b) as src_b:
+        height = max(rows, src_a.height, src_b.height)
+        width = max(cols, src_a.width, src_b.width)
+        down, across = _overlaps(rows, height), _overlaps(cols, width).T
+        sums = np.zeros((4, rows, cols))
+        step = max(1, COMPARED_PIXELS_AT_ONCE // width)
+        for top in range(0, height, step):
+            bottom = min(top + step, height)
+            (pixels_a, valid_a), (pixels_b, valid_b) = (
+                strip(src, top, bottom) for src in (src_a, src_b)
             )
-            pixels = band.astype("float32").filled(np.nan)
-            if src.nodata is not None:
-                pixels[pixels == np.float32(src.nodata)] = np.nan
-            valid = np.isfinite(pixels)
-            if bounds is not None:
-                valid &= (pixels >= bounds[0]) & (pixels <= bounds[1])
-            read.append((pixels, valid))
-    (pixels_a, valid_a), (pixels_b, valid_b) = read
-    common, either = valid_a & valid_b, valid_a | valid_b
-    bands = [np.where(common, pixels_a, np.nan), np.where(common, pixels_b, np.nan), common, either]
-    # The same averaging the shown grid is read with, so an unclouded pair keeps its values.
-    with MemoryFile() as memory:
-        shape = {"height": height, "width": width, "count": 4, "dtype": "float32"}
-        with memory.open(driver="GTiff", nodata=np.nan, **shape) as out:
-            for number, band in enumerate(bands, 1):
-                out.write(band.astype("float32"), number)
-        with memory.open() as src:
-            mean_a, mean_b, common, either = (
-                src.read(out_shape=(4, rows, cols), resampling=Resampling.average, masked=True)
-                .astype("float64")
-                .filled(np.nan)
-            )
-    kept = (common > 0) & (common >= CELL_COMMON_SHARE * either)
+            common = valid_a & valid_b
+            bands = (np.where(common, pixels_a, 0), np.where(common, pixels_b, 0), common)
+            for number, band in enumerate((*bands, valid_a | valid_b)):
+                sums[number] += down[:, top:bottom] @ (band.astype("float64") @ across)
+    of_a, of_b, common, either = sums
+    kept = (common > 1e-9) & (common >= CELL_COMMON_SHARE * either - 1e-9)
     return tuple(
         [
-            [round(float(v), 4) if ok else None for v, ok in zip(row, oks, strict=True)]
-            for row, oks in zip(mean, kept, strict=True)
+            [round(float(v / n), 4) if ok else None for v, n, ok in zip(*row, strict=True)]
+            for row in zip(total, common, kept, strict=True)
         ]
-        for mean in (mean_a, mean_b)
+        for total in (of_a, of_b)
     )

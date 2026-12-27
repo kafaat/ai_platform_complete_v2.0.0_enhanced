@@ -113,10 +113,21 @@ def fuse_health(
         if not isfinite(r.value) or not isfinite(r.sigma) or r.sigma < 0:
             raise ValueError("INSUFFICIENT_EVIDENCE: invalid measurement or uncertainty")
         rs.append(replace(r))
+    # One index is one measurement however often it is handed over: the last one stands.
+    rs = list({r.name: r for r in rs}.values())
 
     # cloud-driven reweighting
+    clouded_without_radar = False
     if cloud_cover_pct > 20.0:
-        notes.append(f"غطاء سحب {cloud_cover_pct:.0f}% — تحويل الوزن إلى SAR")
+        clouded_without_radar = not any(r.family == "sar" for r in rs)
+        notes.append(
+            f"غطاء سحب {cloud_cover_pct:.0f}% — "
+            + (
+                "لا رادار بديل، فالتقدير من البصري وحده"
+                if clouded_without_radar
+                else "تحويل الوزن إلى SAR"
+            )
+        )
         for r in rs:
             if r.family == "optical":
                 r.weight *= 0.2
@@ -142,11 +153,14 @@ def fuse_health(
         notes.append(f"إجهاد مائي متوسط CWSI={cwsi:.2f}")
 
     dominant = max(rs, key=lambda r: r.weight).family
+    confidence = classify_confidence(fused_sigma)
+    if clouded_without_radar and confidence is Confidence.HIGH:
+        confidence = Confidence.MEDIUM  # the spread of the indices does not know of the cloud
 
     return FusionResult(
         fused_value=round(fused_value, 3),
         fused_sigma=round(fused_sigma, 4),
-        confidence=classify_confidence(fused_sigma),
+        confidence=confidence,
         dominant_family=dominant,
         cloud_cover_pct=cloud_cover_pct,
         notes=notes,

@@ -430,13 +430,17 @@ def bundle_item_identity(item: dict[str, Any], bundle: dict[str, Any]) -> dict[s
 def _same_product(payload: dict[str, Any], identity: dict[str, Any]) -> bool:
     """Whether a stored fact is about the image raster shows.
 
-    The same file is. A scene processed again has a new file name, and the store keeps the first
-    delivery of a fact it already holds, so the product's own key and an unchanged mean say it too.
+    The same file is, unless the two name different products. A scene processed again has a new
+    file name, and the store keeps the first delivery of a fact it already holds, so the product's
+    own key and an unchanged mean say it too.
     """
-    if identity.get("cog_uri") and payload.get("cog_uri") == identity["cog_uri"]:
-        return True
     shown = identity.get("published") or {}
     key, mean = shown.get("product_identity_key"), shown.get("mean")
+    if None not in (key, payload.get("product_identity_key")):
+        if payload["product_identity_key"] != key:
+            return False
+    if identity.get("cog_uri") and payload.get("cog_uri") == identity["cog_uri"]:
+        return True
     return (
         key is not None
         and mean is not None

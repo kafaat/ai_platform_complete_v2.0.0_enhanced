@@ -724,6 +724,14 @@ def test_a_scene_processed_again_keeps_its_stored_fact(reads):
     ):
         changed = point | {"published_observation": other}
         assert _merge([changed], [_row(product_identity_key="pik_1")]) == ([changed], 0), other
+    # Two products known to differ are two, though a row names the same file.
+    row = _row(product_identity_key="pik_1")
+    same_file = point | {"source_uri": row["payload"]["cog_uri"]}
+    assert _merge([same_file], [row])[1] == 1, "the same file, and nothing said against it"
+    other = same_file | {
+        "published_observation": {"product_identity_key": "pik_other", "mean": 0.61}
+    }
+    assert _merge([other], [row]) == ([other], 0)
     unkeyed = _row(product_identity_key=None, stats={"mean": 0.61})
     blank = point | {"published_observation": {"product_identity_key": None, "mean": 0.61}}
     assert _merge([blank], [unkeyed]) == ([blank], 0), "two unknown products are not one"
