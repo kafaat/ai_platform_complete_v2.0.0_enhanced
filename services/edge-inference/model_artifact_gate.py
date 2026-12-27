@@ -136,7 +136,8 @@ def high_confidence_alert(detections: Sequence[Mapping[str, object]]) -> str | N
     كان النصُّ يختم بـ«الإجراء المقترح: <اسم مبيد>» من جدولٍ ثابت في الكاشف؛ حُذِف
     الجدولُ والسطر. القرارُ العلاجيّ لطبقة سياسةٍ وتشخيصٍ معتمد، لا لكاشف صور.
     """
-    high = [d for d in detections if float(d.get("confidence", 0.0)) > 0.8]
+    # Above 1 is no degree of anything: the platform would refuse it after the farmer was told.
+    high = [d for d in detections if 0.8 < float(d.get("confidence", 0.0)) <= 1.0]
     if not high:
         return None
     top = high[0]

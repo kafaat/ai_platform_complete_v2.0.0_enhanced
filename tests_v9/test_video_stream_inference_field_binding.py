@@ -121,5 +121,9 @@ def test_in_scope_high_confidence_detection_follows_the_edge_alert(vp):
     out = {"label": "mite", "confidence": 0.99, "crop_scope": "out_of_scope"}
     result = {"detections": [in_scope, low, out], "alert_ar": "تنبيه آفة"}
     assert vp._alertable_detections(result) == [in_scope]
+    # 1.20 is no degree: an older edge could send it, and the platform refuses it later
+    assert vp._alertable_detections(
+        {"detections": [in_scope | {"confidence": 1.2}, in_scope], "alert_ar": "تنبيه آفة"}
+    ) == [in_scope]
     # an edge that raised no alert (or an older edge without the field) publishes nothing
     assert vp._alertable_detections({"detections": [in_scope]}) == []

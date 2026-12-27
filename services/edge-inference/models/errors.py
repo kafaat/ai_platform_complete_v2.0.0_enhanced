@@ -16,10 +16,15 @@ class ImageTooLarge(ValueError):
     """صورة إدخال تتجاوز سقف البكسلات (أو قنبلة فكّ ضغط) — تُرفض قبل فكّها."""
 
 
+class ImageWithoutContent(ValueError):
+    """صورة بلون واحد (عدسة مغطّاة، تعريض محترق، إطار فارغ) — تُعاد، ولا يُسأل عنها نموذج."""
+
+
 class ModelOutputContractError(RuntimeError):
     """W1-19 (scout-9): the model's output does not match its label manifest.
 
     A class count that differs from the manifest (or an unreadable/invalid manifest) means
     class index -> pest name is unknown. The detector refuses (HTTP 503) instead of
-    truncating to the shorter list and naming the wrong pest.
+    truncating to the shorter list and naming the wrong pest. The same for a score, a box or a
+    yield that is not a possible value: it says the model is not the one the contract describes.
     """

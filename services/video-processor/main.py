@@ -515,7 +515,8 @@ def _alertable_detections(result: dict) -> list:
     return [
         d
         for d in result.get("detections", [])
-        if d.get("crop_scope") != "out_of_scope" and float(d.get("confidence", 0) or 0) > 0.8
+        # Above 1 is not a degree: an older edge may still send it, the platform refuses it.
+        if d.get("crop_scope") != "out_of_scope" and 0.8 < float(d.get("confidence", 0) or 0) <= 1
     ]
 
 

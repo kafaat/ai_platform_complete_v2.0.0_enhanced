@@ -13,7 +13,12 @@ from datetime import UTC, datetime
 
 import model_artifact_gate as artifact_gate
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile
-from models.errors import ImageTooLarge, ModelNotProvisioned, ModelOutputContractError
+from models.errors import (
+    ImageTooLarge,
+    ImageWithoutContent,
+    ModelNotProvisioned,
+    ModelOutputContractError,
+)
 from models.model_bundle import ModelBundle, ModelBundleStore
 from models.pest_detector import EdgePestDetector, apply_crop_scope
 from models.yield_estimator import EdgeYieldEstimator
@@ -318,6 +323,12 @@ async def _sync_or_status(result_type: str, result: dict, tenant_id: str | None)
 
 # المصادقة تبعيّةٌ لا نداءٌ داخل المعالِج: FastAPI يحلّ التبعيّات قبل رفع أخطاء تحقّق
 # Form، فالطالب بلا توكن يتلقّى 401 لا 422 يكشف مخطّط القيود (نمط المصادقة قبل التحقّق).
+_RETAKE = {
+    "reason": "image_shows_one_colour",
+    "message_ar": "الصورة بلون واحد (عدسة مغطّاة أو إضاءة محترقة) — أعد التصوير.",
+}
+
+
 @app.post("/v1/inference/pest-detect", dependencies=[Depends(_require_service_token)])
 async def detect_pest(
     file: UploadFile = File(...),
@@ -384,6 +395,8 @@ async def detect_pest(
         ) from e
     except ImageTooLarge as e:
         raise HTTPException(413, "أبعاد الصورة تتجاوز سقف البكسلات المسموح") from e
+    except ImageWithoutContent as e:
+        raise HTTPException(422, _RETAKE) from e
     except Exception as e:
         # صورة تالفة/غير صالحة → 400 واضح بدل 500
         raise HTTPException(400, "تعذّر معالجة الصورة — تأكّد أنّها صورة صالحة") from e
@@ -465,6 +478,8 @@ async def estimate_yield(
             features = estimator.extract_features(image_bytes)
         except ImageTooLarge as e:
             raise HTTPException(413, "أبعاد إحدى الصور تتجاوز سقف البكسلات المسموح") from e
+        except ImageWithoutContent as e:
+            raise HTTPException(422, _RETAKE) from e
         except Exception as e:
             raise HTTPException(400, "تعذّر معالجة إحدى الصور — تأكّد أنّها صور صالحة") from e
         all_features.append(features)
@@ -476,6 +491,15 @@ async def estimate_yield(
     except ValueError as e:
         # لا قياساتٌ بصريّة ⇒ مُدخَلٌ غيرُ صالح (422)، لا غلّةٌ صفر ولا 500 خام
         raise HTTPException(422, "yield_features_invalid_or_empty") from e
+    except ModelOutputContractError as e:
+        raise HTTPException(
+            503,
+            {
+                "reason": "yield_model_output_contract_violation",
+                "model": "yield_estimator_int8.onnx",
+                "detail": str(e),
+            },
+        ) from e
     except ModelNotProvisioned as e:
         # لا نموذج ONNX حقيقيّ ⇒ 503 صريح بدل رقم غلّة مُختلَق
         raise HTTPException(

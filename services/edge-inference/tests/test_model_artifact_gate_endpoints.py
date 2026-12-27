@@ -282,7 +282,20 @@ def _png(width: int, height: int) -> bytes:
     from PIL import Image
 
     buffer = io.BytesIO()
-    Image.new("1", (width, height), 0).save(buffer, "PNG")
+    image = Image.new("1", (width, height), 0)
+    image.paste(1, (0, 0, (width + 1) // 2, height))  # half white: a picture of something
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def _one_colour(value, noise=0):
+    from PIL import Image
+
+    image = Image.new("RGB", (64, 48), (value,) * 3)
+    if noise:
+        image.paste((value + noise,) * 3, (0, 0, 32, 48))
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
     return buffer.getvalue()
 
 
@@ -399,11 +412,11 @@ def test_a_synced_detection_carries_the_gate_artifact_sha_and_the_input_digest(
 # ── W0-07 (scout-1) and W0-08 (scout-2) ─────────────────────────────────────────────────────
 
 
-def _pest(client, headers, field_id="field-unit"):
+def _pest(client, headers, field_id="field-unit", image=b"\xff\xd8\xff"):
     return client.post(
         "/v1/inference/pest-detect",
         data={"field_id": field_id},
-        files={"file": ("leaf.jpg", io.BytesIO(b"\xff\xd8\xff"), "image/jpeg")},
+        files={"file": ("leaf.jpg", io.BytesIO(image), "image/jpeg")},
         headers=headers,
     )
 
@@ -654,6 +667,84 @@ def test_a_model_matching_its_label_manifest_detects_with_a_taxonomy_code(monkey
     [detection] = response.json()["detections"]
     assert detection["class_name"] == "aphid", f"{detection}"
     assert detection["taxonomy_code"] == "aphid", f"{detection}"
+
+
+def _yield_of(client, image, field_id="field-unit"):
+    return client.post(
+        "/v1/inference/yield-estimate",
+        files=[("files", ("a.png", io.BytesIO(image), "image/png"))],
+        data={"image_count": "1", "field_id": field_id},
+        headers=_HEADERS,
+    )
+
+
+@pytest.mark.parametrize("score", [1.2, 95.0, -0.2, float("nan"), float("inf")])
+def test_a_score_that_is_no_share_alerts_nobody_and_queues_nothing(monkeypatch, tmp_path, score):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    from models import model_bundle
+
+    session = _FakeOnnxSession(_manifest_len(), score=score)
+    monkeypatch.setattr(model_bundle, "open_session", lambda _weights, _device: session)
+    client = TestClient(module.app)
+    refused = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8))
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["detail"]["detail"] == "pest_model_score_outside_0_1"
+    assert "alert_ar" not in refused.text
+    assert _queued(tmp_path) == []
+    # The same service answers again as soon as the model does.
+    session.score = 1.0000001
+    healthy = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8))
+    assert healthy.status_code == 200, healthy.text
+    assert healthy.json()["detections"][0]["confidence"] == 1.0
+    assert healthy.json()["alert_ar"]
+    assert len(_queued(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("answer", [-1.0, float("nan"), float("inf")])
+def test_a_yield_that_is_no_yield_is_refused_and_not_queued(monkeypatch, tmp_path, answer):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    from models import model_bundle
+
+    monkeypatch.setattr(
+        model_bundle, "open_session", lambda _w, _d: _FakeOnnxSession(0, yield_kg_ha=answer)
+    )
+    refused = _yield_of(TestClient(module.app), _png(8, 8))
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["detail"]["reason"] == "yield_model_output_contract_violation"
+    assert _queued(tmp_path) == []
+
+
+@pytest.mark.parametrize("picture", [_one_colour(0), _one_colour(255), _one_colour(120, noise=8)])
+def test_a_picture_of_one_colour_is_taken_again_and_reaches_no_model(
+    monkeypatch, tmp_path, picture
+):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    from models import model_bundle
+
+    ran = []
+
+    class Watched(_FakeOnnxSession):
+        def run(self, names, feeds):
+            ran.append(names)
+            return super().run(names, feeds)
+
+    opened = {"kind": {}}
+    monkeypatch.setattr(
+        model_bundle, "open_session", lambda _w, _d: Watched(_manifest_len(), **opened["kind"])
+    )
+    client = TestClient(module.app)
+    pest = client.post(
+        "/v1/inference/pest-detect",
+        files={"file": ("a.png", io.BytesIO(picture), "image/png")},
+        headers=_HEADERS,
+    )
+    opened["kind"] = {"yield_kg_ha": 2000.0}
+    yld = _yield_of(client, picture)
+    for answer in (pest, yld):
+        assert answer.status_code == 422, answer.text
+        assert answer.json()["detail"]["reason"] == "image_shows_one_colour"
+        assert "أعد التصوير" in answer.json()["detail"]["message_ar"]
+    assert ran == [] and _queued(tmp_path) == []
 
 
 def _replace(path, content):

@@ -222,6 +222,7 @@ def test_the_alert_names_the_pest_and_refuses_to_prescribe(gate):
     assert "الإجراء المقترح" not in alert
     assert "ملاحظةُ كشفٍ فقط" in alert
     assert gate.high_confidence_alert([{"arabic_name": "منّ", "confidence": 0.7}]) is None
+    assert gate.high_confidence_alert([{"arabic_name": "منّ", "confidence": 1.2}]) is None
 
 
 # ─── (٣) الغلّة: لا صفرَ عن فراغ ولا فاصلَ مُصطنَع ──────────────────────────
