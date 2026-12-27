@@ -137,3 +137,11 @@ def test_the_edges_are_measurements_too():
     assert stored(observed_at=NOW - timedelta(days=400)).observed_at == NOW - timedelta(days=400)
     ahead = NOW + timedelta(seconds=100)
     assert stored(observed_at=ahead, received_at=ahead).observed_at == ahead
+
+
+def test_a_claim_nested_without_end_is_refused_by_name():
+    deep: list = []
+    for _ in range(5000):
+        deep = [deep]
+    with pytest.raises(ValueError, match="^placement_text_invalid$"):
+        stored(provenance={**CLAIMS, "note": deep})

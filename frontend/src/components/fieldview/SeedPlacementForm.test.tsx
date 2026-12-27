@@ -108,6 +108,11 @@ describe('SeedPlacementForm', () => {
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ depth_to_cm: 8 });
   });
 
+  it('does not offer to send a seed below the hole as it will be sent', () => {
+    open(); fill({ depth: '80.04', dug: '80.04' }); // the hole is sent as 80.0 mm
+    expect(button().disabled).toBe(true);
+  });
+
   it('takes a time a little ahead of this clock, as the service does', () => {
     vi.useFakeTimers({ now: new Date('2026-12-20T08:28:30'), toFake: ['Date'] });
     try {

@@ -51,7 +51,11 @@ def placement_record(
     observation: SoilObservation, actor_id: str, *, now: datetime
 ) -> SoilObservation:
     """The row to store, with who, when and which season bound by the service."""
-    if not _storable(observation.model_dump(mode="python")):
+    try:
+        storable = _storable(observation.model_dump(mode="python"))
+    except RecursionError:  # a claim nested deeper than any real one
+        storable = False
+    if not storable:
         raise ValueError("placement_text_invalid")
     claims = observation.provenance
     season_id = _text(claims.get("season_id"), "season_id")
