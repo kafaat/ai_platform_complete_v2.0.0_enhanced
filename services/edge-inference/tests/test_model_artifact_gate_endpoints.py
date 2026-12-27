@@ -876,7 +876,7 @@ def test_a_fault_of_the_labels_is_not_named_a_fault_of_the_answer(monkeypatch, t
     def unreadable(*_args, **_kwargs):
         raise ModelOutputContractError("pest_label_manifest_unreadable")
 
-    monkeypatch.setattr(EdgePestDetector, "detect", unreadable)
+    monkeypatch.setattr(EdgePestDetector, "predict", unreadable)
     refused = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8))
     assert refused.status_code == 503, refused.text
     assert refused.json()["detail"]["reason"] == "pest_model_label_contract_violation"
