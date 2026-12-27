@@ -1219,9 +1219,7 @@ def test_economic_state_reads_real_water_and_energy_coverage(
                 day,
                 kwh,
             )
-        foreign_op = await live.operation(
-            999, tenant=live.other_tenant, season=live.other_season
-        )
+        foreign_op = await live.operation(999, tenant=live.other_tenant, season=live.other_season)
         await live.as_tenant(
             live.other_tenant,
             """INSERT INTO farm_water_records
@@ -1243,9 +1241,12 @@ def test_economic_state_reads_real_water_and_energy_coverage(
         )
         user = _user(live.tenant)
         async with router.tenant_connection(user) as conn:
-            assert await conn.fetchval(
-                "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname=current_user"
-            ) is True
+            assert (
+                await conn.fetchval(
+                    "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname=current_user"
+                )
+                is True
+            )
             summary = await fetch_ledger_summary_for_season(
                 conn, live.tenant, live.season_id, "USD"
             )

@@ -178,4 +178,3 @@ def test_complete_energy_retains_ratio_and_recommendation():
     assert state.energy_kwh_per_m3 == 1
     assert "energy_per_water_high" in {r.code for r in state.recommendations}
     assert ai_feature_row(summary, area_ha=50)["kwh_per_m3"] == 1
-
