@@ -192,10 +192,10 @@ def test_another_program_first_on_path_fails_the_canary(program, tmp_path) -> No
     (front / program).chmod(0o755)
     done = _canary(root, first_on_path=front)
     assert done.returncode == 1
-    hit = sum(command[0] == program for command in canary.COMMANDS)
+    hit = {"pytest": 3, "python": 2}[program]  # written out: a dropped command must fail here
     assert done.stdout.count("::error::failure canary") == hit
     reported = done.stdout.count("reported the failing test (status 1)")
-    assert reported == len(canary.COMMANDS) - hit > 0
+    assert reported == 5 - hit
     hidden = "`pytest -" if program == "pytest" else "`python -m pytest"
     for refusal in done.stdout.split("::error::failure canary: ")[1:]:
         assert refusal.startswith(hidden)
