@@ -70,3 +70,19 @@ def reviewed_pair(tenant, field, req, before, after):
         return key, data.model_dump()
     except (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
         return key, None
+
+
+def compare_field_pair(tenant, field, req, before, after):
+    """Compare authorized, aligned field observations with their optional review."""
+    from change_detection import detect_change
+
+    key, review = reviewed_pair(tenant, field, req, before, after)
+    result = detect_change(
+        before["grid"],
+        after["grid"],
+        index=req.index,
+        comparison_evidence=review,
+        slight_threshold=req.slight_threshold,
+        severe_threshold=req.severe_threshold,
+    )
+    return key, result
