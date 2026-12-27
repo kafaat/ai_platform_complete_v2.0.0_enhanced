@@ -70,17 +70,23 @@ def is_surface_reading(reading: dict) -> bool:
     return depth is not None and depth[0] == 0 and depth[1] <= SURFACE_BOTTOM_CM
 
 
-def _is_answered(critical: dict, later: list[dict], old: bool) -> bool:
+def _is_answered(critical: dict, later: list[dict]) -> bool:
     """Whether later readings of the same place measured the whole depth of a critical one.
 
     A sample mixed over a thicker layer answers for a part of it only if that part could not
-    hide a critical value in its mean. A depth nobody recorded is answered once the surface and
-    what lies below it were measured, or by the surface alone when the critical one is old."""
+    hide a critical value in its mean. A depth nobody recorded may be any depth: it is answered
+    once the surface was measured, and what lies below it by a sample whose mean could not hide a
+    critical layer as thick as the surface's."""
     depth = _interval(critical)
     if depth is None:
         surface = any(is_surface_reading(x) for x in later)
-        below = any((d := _interval(x)) and d[1] > SURFACE_BOTTOM_CM for x in later)
-        return surface and (old or below)
+        below = any(
+            (d := _interval(x))
+            and d[1] > SURFACE_BOTTOM_CM
+            and x["value"] * max(1, (d[1] - d[0]) / SURFACE_BOTTOM_CM) < SALINITY_CRITICAL_ECE
+            for x in later
+        )
+        return surface and below
     parts = []
     for reading in later:
         measured = _interval(reading)
@@ -182,7 +188,7 @@ def salinity_by_depth(readings: list[dict], today: date) -> dict[str, Any]:
             if r["sampled_on"] > reading["sampled_on"]
             and r.get("zone_id") == reading.get("zone_id")
         ]
-        return _is_answered(reading, later, not in_time(reading))
+        return _is_answered(reading, later)
 
     critical = max(
         (r for r in eces if r["value"] >= SALINITY_CRITICAL_ECE and not answered(r)),

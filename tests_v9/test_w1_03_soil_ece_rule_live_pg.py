@@ -253,6 +253,11 @@ async def _scenario(monkeypatch) -> dict:
                 assert told.status_code == 200, told.text
                 out[f"{name}_diagnosis"] = told.json()
 
+            for name, field in (("deep", deep), ("control", control)):
+                index = await client.get(f"/api/v1/fields/{field}/sustainability")
+                assert index.status_code == 200, index.text
+                out[f"{name}_index"] = index.json()["sustainability"]
+
             # Correction: an approved critical ECe on a published sample, superseded by a
             # correction that still awaits review.
             sid = await approved_sample(corr, _NEW, {"ec_dsm": 12.0, **paste})
@@ -355,6 +360,14 @@ def test_the_season_and_the_diagnosis_speak_of_the_critical_subsoil(scenario):
     assert any("إجهاد الملوحة" in n for n in notes), scenario["deep_diagnosis"]
     assert "field_state" in scenario["control_diagnosis"], "the state must have been read"
     assert not scenario["control_diagnosis"].get("advisory_notes_ar")
+
+
+def test_the_sustainability_index_counts_the_critical_subsoil(scenario):
+    soil, control = (scenario[f"{k}_index"]["dimensions"]["soil"] for k in ("deep", "control"))
+    assert (soil["salinity_class"], control["salinity_class"]) == ("low", "low"), soil
+    assert control["critical_ece"] is None and soil["critical_ece"]["value_dsm"] == 12.0, soil
+    assert soil["score"] < control["score"], (soil, control)
+    assert "12 dS/m" in scenario["deep_index"]["needs_ar"][0], scenario["deep_index"]
 
 
 def test_a_deep_sample_answers_for_no_surface(scenario):

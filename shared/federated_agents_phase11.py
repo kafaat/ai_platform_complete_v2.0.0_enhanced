@@ -238,6 +238,8 @@ def run_specialist_agents(
     vigor = _num(truths.get("vigor", signals.get("ndvi", 0.55)), 0.55)
     disease_risk = _num(truths.get("disease_risk", signals.get("disease_risk", 0.0)))
     salinity = _num(truths.get("salinity_risk", truths.get("soil_ec_risk", 0.0)))
+    # A critical ECe the surface's own class does not show, from any depth, holds as well.
+    critical_ece = truths.get("critical_ece")
     profit_margin = _num(
         (context.get("market") or {}).get("expected_margin", truths.get("expected_margin", 0.0))
     )
@@ -274,7 +276,7 @@ def run_specialist_agents(
             )
 
     if AgentRole.AGRONOMY.value in enabled:
-        if vigor < 0.42 and salinity < 0.6:
+        if vigor < 0.42 and salinity < 0.6 and not critical_ece:
             proposals.append(
                 _proposal(
                     AgentRole.AGRONOMY,
@@ -326,7 +328,7 @@ def run_specialist_agents(
             )
 
     if AgentRole.SOIL.value in enabled:
-        if salinity >= 0.75:
+        if salinity >= 0.75 or critical_ece:
             proposals.append(
                 _proposal(
                     AgentRole.SOIL,
@@ -334,7 +336,8 @@ def run_specialist_agents(
                     0.82,
                     100,
                     ["salinity_critical_blocks_fertilizer_or_heavy_irrigation"],
-                    evidence={"salinity": salinity},
+                    evidence={"salinity": salinity}
+                    | ({"critical_ece": critical_ece} if critical_ece else {}),
                     flags=["soil_safety_veto"],
                 )
             )

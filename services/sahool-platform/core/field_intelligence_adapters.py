@@ -287,10 +287,12 @@ def _lab_ec_readings(layers: list, now: datetime) -> list[dict]:
                     "evidence_ref": x.get("source_id"),
                 }
                 found.append((str(x.get("analysed_at") or ""), reading))
-    # The newest analysis of one sample is its value.
+    # The newest analysis of one sample is its value. One laboratory report may hold several
+    # samples under its one ``source_id``: each depth, place and day is a sample of its own.
     readings, seen = [], set()
     for _, reading in sorted(found, key=lambda x: x[0], reverse=True):
-        sample = (reading["evidence_ref"], reading["ece"], reading["accepted"])
+        of = ("evidence_ref", "ece", "accepted", "depth_from_cm", "depth_to_cm", "zone_id")
+        sample = (*(reading[k] for k in of), reading["sampled_on"])
         if reading["evidence_ref"] is None or sample not in seen:
             seen.add(sample)
             readings.append(reading)
@@ -776,6 +778,7 @@ def guardrails_adapter(decision: dict, state, *, authorization: str | None = Non
             "effective_status": truths.get("effective_status"),
             "salinity_class": truths.get("salinity_class"),
             "salinity_risk": truths.get("salinity_risk"),
+            "critical_ece": truths.get("critical_ece"),
             "crop_vigor": truths.get("crop_vigor"),
             "ndvi_trend": truths.get("ndvi_trend"),
             "growth_stage": truths.get("growth_stage") or truths.get("fao56_stage"),

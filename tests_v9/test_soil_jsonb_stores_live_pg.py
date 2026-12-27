@@ -334,6 +334,10 @@ def test_a_season_of_sensor_rows_does_not_push_a_laboratory_reading_out_of_the_p
                 tenant,
                 field_id,
             )
+        for days in range(12):  # nor do the laboratory's own newer analyses
+            ph = _observation(tenant, field_id, "ph", 7.0 + days / 100, None)
+            ph = ph.model_copy(update={"observed_at": datetime.now(UTC) - timedelta(days=days)})
+            assert await store.persist_observation(pool, ph) is True
         snapshot = await store.rebuild_snapshot_locked(pool, tenant_id=tenant, field_id=field_id)
         (layer,) = snapshot.model_dump(mode="json")["layers"]
         ec = layer["properties"]["ec"]

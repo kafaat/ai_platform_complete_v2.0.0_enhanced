@@ -299,8 +299,24 @@ async def test_a_salinity_reading_closes_and_never_opens(runtime, world, sensor)
 
 
 def test_only_salinity_is_read_as_salinity(runtime):
-    for sensor in ("soil_moisture", "air_temp", "pressure", "record", "direct", "second", ""):
+    others = ("cec", "sar", "sec", "device", "sale_price", "soilMoisture", "decision", "eco_mode")
+    for sensor in (
+        *others,
+        "soil_moisture",
+        "air_temp",
+        "pressure",
+        "record",
+        "direct",
+        "second",
+        "",
+    ):
         assert runtime._measures_salinity(sensor) is False, sensor
+    for sensor in (
+        *("ec", "EC", "soil_ec", "soilEC", "EC5", "ec_25c", "ECe", "ecw", "eca", "TDS", "tds_ppm"),
+        *("salinity", "salinityIndex", "soilSalinity", "saline_water", "salts", "salt"),
+        *("electricalConductivity", "bulk_electrical_conductivity", "conductivity_ds_m"),
+    ):
+        assert runtime._measures_salinity(sensor) is True, sensor
 
 
 async def test_under_an_engaged_switch_a_close_passes_and_an_open_is_held(runtime, world):

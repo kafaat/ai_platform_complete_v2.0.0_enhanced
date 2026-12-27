@@ -77,6 +77,7 @@ def test_lab_ec_uses_its_own_day(age, expected):
         "value": 9.0,
         "unit": "dS/m",
         "selected_source": "laboratory",
+        "confidence": 0.98,
         "verification_required": False,
         "observed_at": (today - timedelta(days=age)).isoformat() if age is not None else None,
     }
@@ -97,6 +98,7 @@ def _ec(value, *, days=10, verified=True, name="ec", source="laboratory", **laye
         "value": value,
         "unit": "dS/m",
         "selected_source": source,
+        "confidence": 0.98 if verified else 0.55,
         "verification_required": None if verified is None else not verified,
         "observed_at": (datetime.now(UTC) - timedelta(days=days)).isoformat(),
     }

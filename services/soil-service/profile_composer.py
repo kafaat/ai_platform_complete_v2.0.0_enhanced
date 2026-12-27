@@ -128,7 +128,8 @@ def _alternative(row: dict[str, Any]) -> dict[str, Any]:
 def _lab_ec_reading(row: dict[str, Any]) -> dict[str, Any]:
     """One laboratory EC with what tells whether it still speaks for its depth and place."""
     origin = _provenance(row).get("sampling_origin")
-    zone = origin.get("zone_id") if isinstance(origin, dict) else None
+    # The platform names the zone in the sample's origin; a direct push in the row's own column.
+    zone = (origin.get("zone_id") if isinstance(origin, dict) else None) or row.get("zone_id")
     observed, analysed = _observed_at(row, "ec"), row.get("observed_at")
     return {
         **_alternative(row),

@@ -1068,7 +1068,8 @@ def ece_evidence_from_candidates(
                 "ece": _is_ece(row),
                 "accepted": True,
                 "extraction_method": row["method_code"] or "unspecified",
-                **{k: _row_get(row, k) for k in ("depth_from_cm", "depth_to_cm", "zone_id")},
+                **{k: _row_get(row, k) for k in ("depth_from_cm", "depth_to_cm")},
+                "zone_id": (str(_row_get(row, "zone_id") or "").strip()) or None,
             }
         )
     found = salinity_by_depth(readings, today or date.today())

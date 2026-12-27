@@ -2563,11 +2563,13 @@ class _Reading(NamedTuple):
     closing: frozenset[str] = frozenset()
 
 
-_SALINITY_WORDS = {"ec", "ece", "tds", "conductivity", "salinity", "salt"}
+_SALINITY_WORD = re.compile(r"(ec|ec[eaw]|tds|.*conductivity.*|sal(t|in).*)")
 
 
 def _measures_salinity(sensor_type: str) -> bool:
-    return not _SALINITY_WORDS.isdisjoint(re.split(r"[^a-z]+", str(sensor_type).lower()))
+    # The name is the installer's own: soil_ec, soilEC, EC5, electricalConductivity.
+    words = re.sub(r"([a-z])([A-Z])", r"\1 \2", str(sensor_type)).lower()
+    return any(_SALINITY_WORD.fullmatch(word) for word in re.split(r"[^a-z]+", words))
 
 
 async def evaluate_rules(

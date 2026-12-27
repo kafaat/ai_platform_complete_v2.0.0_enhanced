@@ -23,10 +23,14 @@ the field had no laboratory EC even when it had one.
    starts at 0 and ends at 30 cm or less. Two samples of that day that disagree: the higher one.
 2. **A critical ECe (8 dS/m or more) is heard from any depth and place of the field.** It stands until
    its own place and whole depth are measured again, lower. A mixed sample that spans more than that
-   depth answers only when it is too low to hide a critical part.
+   depth answers only when it is too low to hide a critical part. A critical reading of unknown depth
+   may be of any depth: it stands until the surface is measured again and, below it, a sample too low
+   to hide a critical layer 30 cm thick. Its age alone never answers it.
 3. **What was not measured is said**: `missing`, `old`, `unknown_depth`, `other_extract`,
    `unverified`, `conflicting`. A deeper layer never stands in for the surface, and no depth is
-   invented. The legacy table recorded no depths, so its ECe is evidence of an unknown layer.
+   invented: the platform refuses to publish a laboratory sample without one, and soil-service refuses
+   a laboratory EC pushed to it without one (`laboratory_ec_depth_required`). The legacy table
+   recorded no depths, so its ECe is evidence of an unknown layer.
 4. **Each reading has its own age**, from its sampling day: 365 days or more is old. An old critical
    reading asks a person to sample again; it is never counted as today's value.
 5. **One rule for every reader**, so the stored state, field intelligence and the alerts agree.
@@ -58,4 +62,8 @@ the field had no laboratory EC even when it had one.
 - The surface limit of 30 cm is the owner's working value; an agronomist may narrow it in one place
   (`SURFACE_BOTTOM_CM`).
 - The rule sees places only where the sampling plan recorded a zone. Two samples without one are one
-  place.
+  place. Zones are compared by name, not by the zone plan they belong to: after a plan is replaced, a
+  zone of the same name counts as the same place.
+- Every figure that reads the surface class must read the standing critical ECe beside it. Narrowing
+  the class to the surface had raised the sustainability index of a field with a critical subsoil to
+  "excellent"; that index, the guard's context and the soil agent now read both.

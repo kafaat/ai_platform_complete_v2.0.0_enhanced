@@ -267,14 +267,18 @@ def test_two_samples_of_one_place_and_day_that_disagree_take_the_higher():
     assert salinity_by_depth([_r(2), _r(3)], TODAY)["status"] == "complete"
 
 
-def test_the_critical_of_unknown_depth_is_closed_by_a_measured_profile_or_by_age():
-    critical = _r(12, UNKNOWN, 20)
+@pytest.mark.parametrize("age", [20, 364, 365, 500])
+def test_the_critical_of_unknown_depth_is_closed_by_a_measured_profile_alone(age):
+    critical = _r(12, UNKNOWN, age)
     assert salinity_by_depth([critical, _r(1, days=5)], TODAY)["critical"]["value"] == 12
     whole = [critical, _r(1, days=5), _r(1, DEEP, 5)]
     assert salinity_by_depth(whole, TODAY)["critical"] is None
-    old = _r(12, UNKNOWN, 500)
-    assert salinity_by_depth([old, _r(1, days=5)], TODAY)["critical"] is None
-    assert salinity_by_depth([old, _r(1, DEEP, 5)], TODAY)["critical"]["current"] is False
+    # A thick sample's mean may hide a critical layer as thick as the surface's.
+    for value, thick, stands in ((7.9, (0, 90), True), (2.6, (0, 90), False), (7.9, DEEP, False)):
+        found = salinity_by_depth([critical, _r(1, days=5), _r(value, thick, 5)], TODAY)["critical"]
+        assert (found is not None) is stands, (value, thick)
+    alone = salinity_by_depth([critical, _r(1, DEEP, 5)], TODAY)["critical"]
+    assert alone["current"] is (age < 365)
 
 
 # ── against an independent reference ─────────────────────────────────────────────────────
@@ -306,8 +310,10 @@ def _reference(readings):
         ]
         if r["depth_from_cm"] is None:
             low = any(top_layer(x) for x in after)
-            deep = any(x["depth_to_cm"] is not None and x["depth_to_cm"] > 30 for x in after)
-            closed = low and (deep or not young(r))
+            deep = [x for x in after if x["depth_to_cm"] is not None and x["depth_to_cm"] > 30]
+            # At least as thin as the surface layer, or too little salt to hold one critical.
+            thick = [(x["value"], x["depth_to_cm"] - x["depth_from_cm"]) for x in deep]
+            closed = low and any(v < 8 if cm <= 30 else v * cm < 240 for v, cm in thick)
         else:
             mine = set(range(r["depth_from_cm"], r["depth_to_cm"]))
             covered = set()
@@ -541,3 +547,101 @@ def test_a_reading_its_laboratory_is_unsure_of_is_told_and_not_used(confidence, 
     assert signal["ec_dsm"] == (9.0 if trusted else None)
     assert signal["evidence_status"] == ("complete" if trusted else "unverified")
     assert (signal["critical_ece"] or {}).get("value") is None  # said by the surface, or not said
+
+
+@pytest.mark.parametrize(
+    ("readings", "critical"),
+    [
+        ([_r(12), _r(1, DEEP)], None),  # said by the surface's own class
+        ([_r(12), _r(1, DEEP, 9)], None),
+        ([_r(12, days=400), _r(1, DEEP, 9)], (12, False)),
+        ([_r(1, days=400), _r(12, DEEP, 400)], (12, False)),
+        ([_r(1), _r(12, DEEP)], (12, True)),
+        (
+            [_r(1, days=30, zone="b"), _r(12, days=30, zone="a"), _r(2, days=5, zone="b")],
+            (12, True),
+        ),
+        ([_r(12, days=30, zone="a"), _r(1, days=5, zone="a")], None),
+        ([_r(12, days=5, zone="a"), _r(1, days=30, zone="a")], None),
+    ],
+)
+def test_one_report_of_several_samples_loses_none(readings, critical):
+    """A direct push names one report for all its depths, places and days: whatever order it was
+    stored in, the signal is the one the same samples give under a report each."""
+
+    def said(profile):
+        signal = soil_signal_from_profile(profile)
+        layers = [{k: v for k, v in x.items() if k != "evidence_ref"} for x in signal["ece_layers"]]
+        told = signal["critical_ece"]
+        return signal | {
+            "ece_layers": layers,
+            "critical_ece": told and (told["value_dsm"], told["current"]),
+        }
+
+    for stored in itertools.permutations(readings):
+        profile = _profile(stored)
+        apart = said(profile)
+        for layer in profile["layers"]:
+            for reading in layer["properties"]["ec"]["alternatives"]:
+                reading["source_id"] = "report-1"
+        assert said(profile) == apart
+        assert apart["critical_ece"] == critical
+
+
+def test_a_zone_named_only_in_the_rows_own_column_is_a_place():
+    composer = _soil_service("profile_composer")
+    row = {"observation_id": "o", "value_json": 9, "zone_id": "a", "provenance": {}}
+    assert composer._lab_ec_reading(row)["zone_id"] == "a"
+    row["provenance"] = {"sampling_origin": {"zone_id": "b"}}
+    assert composer._lab_ec_reading(row)["zone_id"] == "b"
+
+
+def test_a_profile_tells_every_laboratory_reading_not_the_first_few():
+    many = [_r(1, days=i, zone="b") for i in range(1, 30)]
+    soil = soil_signal_from_profile(_profile([_r(12, days=300, zone="a"), *many]))
+    assert soil["critical_ece"]["value_dsm"] == 12
+
+
+def test_the_stored_evidence_reads_every_reading_of_the_field(monkeypatch):
+    from api import lab_store
+
+    async def candidates(_conn, *, limit, **_):
+        assert limit >= 1000, "a critical reading older than the newest few is still heard"
+        return []
+
+    monkeypatch.setattr(lab_store, "soil_analyte_candidates", candidates)
+    asyncio.run(lab_store.soil_ece_evidence(None, field_id="f1"))
+
+
+@pytest.mark.parametrize(("days", "shown"), [(20, None), (3, 4)])
+def test_an_unplaced_reading_does_not_speak_over_a_newer_extract(days, shown):
+    found = _stored([_r(4, UNKNOWN, days), _r(1, days=10, ece=False)])
+    assert (found["unplaced_ece"] and found["unplaced_ece"]["value"]) == shown
+
+
+def test_what_the_class_does_not_show_reaches_the_card_the_guard_and_the_soil_agent(monkeypatch):
+    from core import field_intelligence_adapters as adapters
+    from core.field_intelligence_card import _field_condition
+
+    from shared.federated_agents_phase11 import run_specialist_agents
+
+    _, result, _ = _intelligence_of([_r(12, DEEP)])
+    truths = result.canonical_state.operational_truths
+    assert "salinity_class" not in truths and truths["critical_ece"]["value_dsm"] == 12
+    condition = _field_condition(truths)
+    assert condition["critical_ece"] == truths["critical_ece"]
+    alone = _field_condition({"critical_ece": truths["critical_ece"]})
+    assert alone["primary_driver"] == "salinity_limited"
+    agents = run_specialist_agents({"truths": truths | {"vigor": 0.2}})
+    (soil,) = [p for p in agents if p["agent_role"] == "soil"]
+    assert soil["action"] == "block" and soil["evidence"]["critical_ece"] == truths["critical_ece"]
+    assert "fertilize" not in {p["action"] for p in agents}
+    # and the guard that judges the decision is told of it
+    sent = []
+    monkeypatch.setattr(adapters, "AGENT_TOKEN", "token")
+    monkeypatch.setattr(adapters, "_map_decision_to_guardrails_action", lambda _d: "irrigation")
+    monkeypatch.setattr(
+        adapters, "_post_json", lambda _u, payload, **_k: sent.append(payload) or {"approved": True}
+    )
+    adapters.guardrails_adapter({"structured": {}}, result.canonical_state)
+    assert sent[0]["farm_context"]["critical_ece"] == truths["critical_ece"]
