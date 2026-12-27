@@ -21,6 +21,7 @@ export interface ProductivityObservationInput {
   ndvi_cv?: number | null;
   yield_rel?: number | null;
   soil_ec_dsm?: number | null;
+  soil_ec_method?: string | null;
   soil_ph?: number | null;
   lat?: number | null;
   lng?: number | null;

@@ -219,6 +219,7 @@ class DispatchEvaluateRequest(BaseModel):
     has_governing_data: bool = True
     soil_ec_ds_m: float | None = None
     crop_salinity_threshold_ds_m: float | None = None
+    soil_ec_method: str | None = None  # مستخلص soil_ec_ds_m؛ العتبة ECe (saturated_paste)
     deficit_salinity_risk: str | None = None
     zone_factor_calibrated: bool = False
 
@@ -243,6 +244,7 @@ def evaluate_dispatch_endpoint(
         has_governing_data=req.has_governing_data,
         soil_ec_ds_m=req.soil_ec_ds_m,
         crop_salinity_threshold_ds_m=req.crop_salinity_threshold_ds_m,
+        soil_ec_method=req.soil_ec_method,
         deficit_salinity_risk=req.deficit_salinity_risk,
         zone_factor_calibrated=req.zone_factor_calibrated,
     )
@@ -305,6 +307,7 @@ async def execute_dispatch_endpoint(
         has_governing_data=req.has_governing_data,
         soil_ec_ds_m=req.soil_ec_ds_m,
         crop_salinity_threshold_ds_m=req.crop_salinity_threshold_ds_m,
+        soil_ec_method=req.soil_ec_method,
         deficit_salinity_risk=req.deficit_salinity_risk,
         zone_factor_calibrated=req.zone_factor_calibrated,
     )

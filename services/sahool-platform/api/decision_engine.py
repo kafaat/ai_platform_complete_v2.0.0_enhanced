@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from core.thresholds import HIGH_PH_THRESHOLD, SALINITY_MODERATE_ECE
 
+from shared.agronomy.crop_salinity import EC_METHOD_UNKNOWN_AR, is_ece
+
 
 def decide_for_location(
     location: str | None = None,
@@ -30,6 +32,7 @@ def decide_for_location(
     soil_ph: float | None = None,
     soil_ec_dsm: float | None = None,
     area_ha: float | None = None,
+    soil_ec_method: str | None = None,
 ) -> dict:
     """قرار زراعي متكامل لحقل من موقعه وبياناته الأساسيّة.
 
@@ -190,6 +193,8 @@ def decide_for_location(
                 f"⚠ ملوحة مرتفعة (EC={soil_ec_dsm}) — اختر محاصيل/أصولاً "
                 "متحمّلة (نخيل/زيتون/رمّان) وراجع وحدة إدارة الملوحة."
             )
+        elif soil_ec_dsm is not None and not is_ece(soil_ec_method):
+            result["salinity_note_ar"] = f"EC={soil_ec_dsm}: {EC_METHOD_UNKNOWN_AR}."
         if soil_ph is not None and soil_ph >= HIGH_PH_THRESHOLD:
             result["alkalinity_alert_ar"] = (
                 f"⚠ قلويّة عالية (pH={soil_ph}) — تثبيت الفوسفور/الحديد/الزنك "

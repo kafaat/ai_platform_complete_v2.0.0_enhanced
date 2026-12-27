@@ -318,7 +318,7 @@ class TestUnknownIsNotZero:
         if water_ec is not None:
             data["water_ec_ds_m"] = water_ec
         if soil_ec is not None:
-            ctx["soil_ec_ds_m"] = soil_ec
+            ctx.update(soil_ec_ds_m=soil_ec, soil_ec_method="saturated_paste")
         check = self._tier(gr_mod, "EnvironmentalSafetyTier", "irrigation", data, ctx)
         rules = _rules(check)
         if expected == "ec_unknown":
@@ -327,3 +327,33 @@ class TestUnknownIsNotZero:
             assert "salinity_risk" in rules and "ec_unknown" not in rules
         else:
             assert "ec_unknown" not in rules and check["passed"] is True
+
+    @pytest.mark.parametrize("method", [None, "soil_water_1_5", ["saturated_paste"]])
+    def test_a_low_soil_ec_that_is_not_ece_excludes_no_salinity(self, gr_mod, method):
+        """A 1:5 extract of a saline soil reads low: saline water on it needs a review."""
+
+        def rules(soil_ec, water_ec=4.0):
+            check = self._tier(
+                gr_mod,
+                "EnvironmentalSafetyTier",
+                "irrigation",
+                {"water_m3": 10, "water_ec_ds_m": water_ec},
+                {
+                    "crop": "wheat",
+                    "field_area_ha": 1,
+                    "season_water_used_m3_ha": 0,
+                    "water_source": "groundwater",
+                    "soil_ec_ds_m": soil_ec,
+                    "soil_ec_method": method,
+                },
+            )
+            return _rules(check), check
+
+        low, check = rules(1.0)
+        assert low.get("ec_unknown") == "MEDIUM" and check["passed"] is False
+        assert "العجينة المشبعة" in str(check["findings"])
+        high, check = rules(6.0)
+        assert "salinity_risk" in high and "ec_unknown" not in high
+        assert "الصرف" in str(check["suggestions"])
+        # Good water adds no salt, whatever the soil's figure is worth.
+        assert rules(1.0, water_ec=0.8)[1]["passed"] is True

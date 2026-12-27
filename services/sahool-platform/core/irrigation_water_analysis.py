@@ -31,6 +31,8 @@ from dataclasses import dataclass
 from decimal import Decimal, localcontext
 from typing import Literal, get_args
 
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
+
 # نوع مصدر ماء الريّ: مفردات عقد قاعدة البيانات نفسها — CHECK على
 # ``irrigation_water_sources.source_type`` في migrations/v168_irrigation_engineering_foundation.sql.
 # لا «mixed»: الخليط في العقد ليس نوع مصدر، بل عدّة مصادر بنسب مزج
@@ -277,7 +279,7 @@ def classify_ec(ec_dsm: float | None) -> dict:
     return {
         "class": "severe",
         "degree": DEGREE_SEVERE,
-        "restriction_ar": "قيود شديدة — غسيل ملحي ضروري",
+        "restriction_ar": f"قيود شديدة — ماء بديل أو خلط أو محصول متحمّل. {LEACHING_CHECKS_AR}",
     }
 
 
@@ -289,7 +291,10 @@ def classify_rsc(rsc: float | None) -> dict:
         return {"class": "safe", "hazard_ar": "آمن"}
     if rsc <= 2.50:
         return {"class": "marginal", "hazard_ar": "هامشي — إدارة ريّ جيّدة + مراقبة"}
-    return {"class": "unsuitable", "hazard_ar": "غير مناسب — خطر قلويّة عالٍ، يحتاج جبس"}
+    return {
+        "class": "unsuitable",
+        "hazard_ar": "غير مناسب — خطر قلويّة عالٍ؛ جرعة الجبس من تحليل المختبر",
+    }
 
 
 def classify_sar(sar: float | None) -> dict:

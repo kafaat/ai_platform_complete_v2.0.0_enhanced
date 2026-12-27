@@ -26,6 +26,8 @@ from datetime import UTC, date, datetime
 
 from core.salinity_policy import critical_beside, critical_ece_ar, ece_label, surface_evidence_ar
 
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
+
 from .boundary_confidence import CONFIDENCE_REVIEW_THRESHOLD
 from .canonical_boundary import canonical_boundary
 from .canonical_spectral_state import resolve_canonical_spectral_state
@@ -90,8 +92,8 @@ def _derive_alerts_from_state(state: dict) -> list[dict]:
                 "severity": "critical",
                 "title_ar": "ملوحة تربة حرجة",
                 "message_ar": (
-                    "الحالة القانونيّة الموحّدة تُظهر ملوحة تربة حرجة — غسيل وتحسين "
-                    "الصرف عاجلاً، وتجنّب الريّ المالح."
+                    "الحالة القانونيّة الموحّدة تُظهر ملوحة تربة حرجة — راجع مختصّاً وتجنّب "
+                    f"الريّ المالح. {LEACHING_CHECKS_AR}."
                 ),
                 "source": "canonical_field_state",
             }

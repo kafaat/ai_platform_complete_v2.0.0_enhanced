@@ -97,7 +97,13 @@ def consume_salinity_state(state: CanonicalSalinityState) -> AgronomicStateCandi
     """Convert salinity truth into a guarded leaching/monitoring candidate."""
     fraction = state.leaching_fraction
     leaching_needed = bool(
-        state.operational_recommendation_allowed and fraction is not None and fraction > 0
+        state.operational_recommendation_allowed
+        and fraction is not None
+        and fraction > 0
+        # The soil's salinity and the sodium must be known before salt is leached (ADR-0062).
+        and state.soil_class is not None
+        and state.sodium_hazard_class in {"low", "medium"}
+        and state.rsc_hazard_class != "high"
     )
     blocked = state.status == "blocked"
     if leaching_needed:

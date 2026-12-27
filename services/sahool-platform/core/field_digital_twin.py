@@ -117,7 +117,9 @@ def simulate_salinity_risk(state: FieldTwinState) -> FieldTwinState:
         risks["salinity"] = "unknown"
     else:
         max_ec = max(float(soil_ec or 0), float(water_ec or 0))
-        risks["salinity"] = "high" if max_ec >= 6 else "medium" if max_ec >= 3 else "low"
+        # Water alone does not say that the soil is free of salt.
+        low = "low" if soil_ec is not None else "unknown"
+        risks["salinity"] = "high" if max_ec >= 6 else "medium" if max_ec >= 3 else low
     return FieldTwinState(
         state.field_id, state.current, state.expected, state.predicted, risks, state.assumptions
     )
