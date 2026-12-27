@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1082,
+      "evidence_count": 1084,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -164,6 +164,7 @@
         "services/ai_agronomist/test_ai_field_memory_v49.py",
         "services/ai_agronomist/test_ai_outcome_loop.py",
         "services/ai_agronomist/tool_executor.py",
+        "services/ai_agronomist/tool_governance.py",
         "services/ai_agronomist/vra_prescription_engine.py",
         "services/ai_agronomist/zoning_grid_geometry.py",
         "services/decision-service/activation_gate.py",
@@ -370,6 +371,7 @@
         "services/raster-service/test_geo_cold.py",
         "services/raster-service/test_imagery_source_gate.py",
         "services/raster-service/test_indicator_observation_bundle.py",
+        "services/raster-service/test_indicator_provenance_transport.py",
         "services/raster-service/test_landsat_qa_pixel_all_bits.py",
         "services/raster-service/test_ndvi_batch.py",
         "services/raster-service/test_ndvi_batch_pg.py",
@@ -2149,7 +2151,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 560,
+      "evidence_count": 561,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2375,6 +2377,7 @@
         "services/raster-service/routers/stac.py",
         "services/raster-service/stac_search.py",
         "services/raster-service/terrain_analysis.py",
+        "services/raster-service/test_change_common_pixels.py",
         "services/raster-service/test_cloud_native_catalog.py",
         "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_geo03_pair.py",
@@ -4212,7 +4215,7 @@
         "services/sahool-platform/api/agronomic_state_consumers.py",
         "services/sahool-platform/api/api_models.py"
       ],
-      "source_evidence_count": 1082,
+      "source_evidence_count": 1084,
       "target_evidence_count": 692,
       "static_supported": true,
       "runtime_verified": false
@@ -4437,7 +4440,7 @@
         "services/sahool-platform/tests/test_learning_source_lineage.py"
       ],
       "source_evidence_count": 264,
-      "target_evidence_count": 560,
+      "target_evidence_count": 561,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4499,7 +4502,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 560,
+      "source_evidence_count": 561,
       "target_evidence_count": 77,
       "static_supported": true,
       "runtime_verified": false
@@ -4775,5 +4778,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "bfb80cf5cebfee134b959214fe3ee9d5495af2667c96a193187ec11403b7ce85"
+  "content_sha256": "91f3f5c09839ca29f93c522c9eebe06bd23120c57e61d1ac279b3de2f9f0951f"
 }

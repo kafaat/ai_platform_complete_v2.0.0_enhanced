@@ -1378,7 +1378,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 83,
+    "line": 84,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-context",
     "function": "verification_context"
@@ -1386,7 +1386,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 128,
+    "line": 129,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-links",
     "function": "create_verification_link"
@@ -1394,7 +1394,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 156,
+    "line": 157,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments",
     "function": "approve_verification_assessment"
@@ -1402,7 +1402,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 193,
+    "line": 194,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}",
     "function": "verification_delivery"
@@ -1410,7 +1410,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 215,
+    "line": 216,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/verification-assessments/{assessment_id}",
     "function": "verification_assessment"
@@ -1418,7 +1418,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_verification.py",
-    "line": 525,
+    "line": 526,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver",
     "function": "deliver_verification"
@@ -2426,7 +2426,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1209,
+    "line": 1208,
     "method": "GET",
     "path": "/v1/fields/{field_id}/timeseries",
     "function": "field_timeseries"
@@ -9242,7 +9242,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 301,
+    "line": 351,
     "method": "POST",
     "path": "/v1/fields/{field_id}/signal-anomalies/detect",
     "function": "detect_signal_anomalies"
@@ -9250,7 +9250,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 396,
+    "line": 450,
     "method": "GET",
     "path": "/v1/fields/{field_id}/signal-anomalies",
     "function": "list_signal_anomalies"
@@ -9258,7 +9258,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 410,
+    "line": 464,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/transition",
     "function": "transition_anomaly"
@@ -9266,7 +9266,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 434,
+    "line": 488,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/verification-requests",
     "function": "request_ground_verification"
@@ -9274,7 +9274,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/anomalies.py",
-    "line": 459,
+    "line": 513,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/verification-results",
     "function": "accept_verification_result"
@@ -9370,7 +9370,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/verification.py",
-    "line": 230,
+    "line": 231,
     "method": "GET",
     "path": "/internal/anomalies/{anomaly_ref:path}/verification-context",
     "function": "verification_context"
@@ -9378,7 +9378,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/verification.py",
-    "line": 247,
+    "line": 248,
     "method": "POST",
     "path": "/internal/anomalies/{anomaly_ref:path}/verification-results",
     "function": "verification_result"
@@ -9410,7 +9410,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 54,
+    "line": 62,
     "method": "POST",
     "path": "/v1/streams",
     "function": "create_stream"
@@ -9418,7 +9418,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 125,
+    "line": 134,
     "method": "DELETE",
     "path": "/v1/streams/{stream_id}",
     "function": "stop_stream"
@@ -9426,7 +9426,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 156,
+    "line": 165,
     "method": "GET",
     "path": "/v1/streams/{stream_id}",
     "function": "get_stream"
@@ -9434,7 +9434,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 179,
+    "line": 188,
     "method": "GET",
     "path": "/v1/streams",
     "function": "list_streams"
@@ -9442,7 +9442,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 206,
+    "line": 213,
     "method": "POST",
     "path": "/v1/streams/{stream_id}/snapshot",
     "function": "snapshot"
@@ -9450,7 +9450,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 224,
+    "line": 250,
     "method": "GET",
     "path": "/v1/streams/{stream_id}/snapshot",
     "function": "snapshot_zlm"
@@ -9458,7 +9458,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 247,
+    "line": 327,
     "method": "POST",
     "path": "/v1/streams/{stream_id}/record/start",
     "function": "record_start"
@@ -9466,7 +9466,7 @@
   {
     "service": "video-processor",
     "file": "services/video-processor/routers/streams.py",
-    "line": 267,
+    "line": 336,
     "method": "POST",
     "path": "/v1/streams/{stream_id}/record/stop",
     "function": "record_stop"

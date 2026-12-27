@@ -3577,6 +3577,28 @@
     ]
   },
   {
+    "path": "scripts/raster_pg/required_cases.py",
+    "kind": "other",
+    "candidates": [
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      },
+      {
+        "capability_id": "SAT-001",
+        "score": 8,
+        "signals": [
+          "content:cdse",
+          "content:sentinel"
+        ]
+      }
+    ]
+  },
+  {
     "path": "scripts/simulation/sim_golden.py",
     "kind": "other",
     "candidates": [

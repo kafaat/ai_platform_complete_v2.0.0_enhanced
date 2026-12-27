@@ -2476,7 +2476,7 @@
     },
     {
       "kind": "router",
-      "line": 28,
+      "line": 35,
       "module": "services.vegetation-analysis-service.routers.anomalies",
       "node_id": "services.vegetation-analysis-service.routers.anomalies:router",
       "route_count": 5,
@@ -2530,7 +2530,7 @@
     },
     {
       "kind": "router",
-      "line": 34,
+      "line": 35,
       "module": "services.vegetation-analysis-service.routers.verification",
       "node_id": "services.vegetation-analysis-service.routers.verification:router",
       "route_count": 2,
@@ -2539,7 +2539,7 @@
     },
     {
       "kind": "app",
-      "line": 654,
+      "line": 694,
       "module": "services.video-processor.main",
       "node_id": "services.video-processor.main:app",
       "route_count": 0,
@@ -2557,7 +2557,7 @@
     },
     {
       "kind": "router",
-      "line": 21,
+      "line": 23,
       "module": "services.video-processor.routers.streams",
       "node_id": "services.video-processor.routers.streams:router",
       "route_count": 8,
@@ -2767,7 +2767,7 @@
     },
     {
       "expression": "fields.router",
-      "line": 48,
+      "line": 56,
       "module": "services/raster-service/test_geo03_pair.py",
       "prefix": null,
       "resolved": false,
@@ -2776,7 +2776,7 @@
     },
     {
       "expression": "analysis.router",
-      "line": 457,
+      "line": 479,
       "module": "services/raster-service/test_indicator_provenance_transport.py",
       "prefix": null,
       "resolved": false,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "1d4eccc7605116260712b6762defd0ed6ca883932f5329a3238a2d95a97be089",
+  "inventory_sha256": "d7f4464c3d20c2e01cf524bb402f1b9276ff2e0fb158da435969348145ee80c1",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -5875,7 +5875,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 28,
+      "line": 35,
       "module": "services.vegetation-analysis-service.routers.anomalies",
       "node_id": "services.vegetation-analysis-service.routers.anomalies:router",
       "route_count": 5,
@@ -5935,7 +5935,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 34,
+      "line": 35,
       "module": "services.vegetation-analysis-service.routers.verification",
       "node_id": "services.vegetation-analysis-service.routers.verification:router",
       "route_count": 2,
@@ -5955,7 +5955,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 21,
+      "line": 23,
       "module": "services.video-processor.routers.streams",
       "node_id": "services.video-processor.routers.streams:router",
       "route_count": 8,
@@ -6079,7 +6079,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_geo03_pair.py",
-      "line": 48,
+      "line": 56,
       "module": "services.raster-service.test_geo03_pair",
       "source": null,
       "target_expression": "fields.router"
@@ -6087,7 +6087,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_indicator_provenance_transport.py",
-      "line": 457,
+      "line": 479,
       "module": "services.raster-service.test_indicator_provenance_transport",
       "source": null,
       "target_expression": "analysis.router"
