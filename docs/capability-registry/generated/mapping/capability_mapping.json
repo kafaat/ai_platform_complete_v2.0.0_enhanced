@@ -97465,127 +97465,127 @@
         {
           "source": "scripts/ci/codecov_coverage_guard.py",
           "kind": "source_read",
-          "line": 434
+          "line": 213
         },
         {
           "source": "services/auth/routers/invitations.py",
           "kind": "source_read",
-          "line": 182
+          "line": 186
         },
         {
           "source": "services/auth/routers/users.py",
           "kind": "source_read",
-          "line": 181
+          "line": 185
         },
         {
           "source": "services/auth/session_tokens.py",
           "kind": "source_read",
-          "line": 183
+          "line": 187
         },
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 855
+          "line": 883
         },
         {
           "source": "services/raster-service/test_change_comparison_evidence.py",
           "kind": "source_read",
-          "line": 222
+          "line": 250
         },
         {
           "source": "services/raster-service/test_eo_season.py",
           "kind": "source_read",
-          "line": 221
+          "line": 249
         },
         {
           "source": "services/sahool-platform/api/routers/equipment.py",
           "kind": "source_read",
-          "line": 188
+          "line": 219
         },
         {
           "source": "services/sahool-platform/api/routers/security_audit.py",
           "kind": "source_read",
-          "line": 184
+          "line": 188
         },
         {
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "source_read",
-          "line": 300
+          "line": 328
         },
         {
           "source": "services/soil-service/plan_copy_store.py",
           "kind": "source_read",
-          "line": 187
+          "line": 191
         },
         {
           "source": "services/soil-service/routers/p5_certification.py",
           "kind": "source_read",
-          "line": 190
+          "line": 193
         },
         {
           "source": "services/soil-service/test_soil_spatial_validation.py",
           "kind": "source_read",
-          "line": 199
+          "line": 227
         },
         {
           "source": "services/vegetation-analysis-service/anomaly_store_pg.py",
           "kind": "source_read",
-          "line": 186
+          "line": 190
         },
         {
           "source": "tests/architecture/test_notification_rollout_postgres_image.py",
           "kind": "source_read",
-          "line": 308
+          "line": 336
         },
         {
           "source": "tests_v9/test_auth_admin_authz_live_pg_redis.py",
           "kind": "source_read",
-          "line": 135
+          "line": 139
         },
         {
           "source": "tests_v9/test_auth_admin_tenant_scope_live_pg.py",
           "kind": "source_read",
-          "line": 134
+          "line": 138
         },
         {
           "source": "tests_v9/test_mfa_hardening_integration_v29_5.py",
           "kind": "source_read",
-          "line": 133
+          "line": 137
         },
         {
           "source": "tests_v9/test_nats_least_privilege.py",
           "kind": "source_read",
-          "line": 314
+          "line": 342
         },
         {
           "source": "tests_v9/test_nats_password_expansion.py",
           "kind": "source_read",
-          "line": 315
+          "line": 343
         },
         {
           "source": "tests_v9/test_notification_delivery_reliability.py",
           "kind": "source_read",
-          "line": 306
+          "line": 334
         },
         {
           "source": "tests_v9/test_notification_queue_rollout.py",
           "kind": "source_read",
-          "line": 305
+          "line": 333
         },
         {
           "source": "tests_v9/test_notification_subjects_prefix.py",
           "kind": "source_read",
-          "line": 307
+          "line": 335
         },
         {
           "source": "tests_v9/test_platform_denial_log_scope_live.py",
           "kind": "source_read",
-          "line": 136
+          "line": 140
         }
       ],
       "unresolved": [
         {
-          "line": 813,
+          "line": 841,
           "call": "run_path"
         }
       ]
@@ -109158,37 +109158,37 @@
         {
           "source": "tests_v9/test_commissioning_owner_certificate_live_pg.py",
           "kind": "source_read",
-          "line": 117
+          "line": 179
         },
         {
           "source": "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
           "kind": "source_read",
-          "line": 118
+          "line": 180
         },
         {
           "source": "tests_v9/test_harvest_season_filter_live_pg.py",
           "kind": "source_read",
-          "line": 116
+          "line": 178
         },
         {
           "source": "tests_v9/test_mcp_servers.py",
           "kind": "source_read",
-          "line": 502
+          "line": 565
         },
         {
           "source": "tests_v9/test_mfa_hardening_integration_v29_5.py",
           "kind": "source_read",
-          "line": 288
+          "line": 350
         },
         {
           "source": "tests_v9/test_season_supersession_boundary_live_pg.py",
           "kind": "source_read",
-          "line": 119
+          "line": 181
         },
         {
           "source": "tests_v9/test_services_functional.py",
           "kind": "source_read",
-          "line": 289
+          "line": 351
         }
       ],
       "unresolved": []
@@ -112492,7 +112492,7 @@
         {
           "source": "tests_v9/test_outbox_event_integrity_live.py",
           "kind": "source_read",
-          "line": 177
+          "line": 181
         }
       ],
       "unresolved": []
