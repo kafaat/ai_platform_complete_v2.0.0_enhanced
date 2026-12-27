@@ -15,7 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Calendar, CloudSun } from 'lucide-react';
 import { T, RADIUS } from '../ds';
-import { DIAGNOSTIC_ONLY_AR } from '../../lib/imageApproval';
+import { DIAGNOSTIC_ONLY_AR, DRONE_IMAGE_AR } from '../../lib/imageApproval';
 import { captureTime } from '../maphub/captureTime';
 import { thumbProductLabel } from '../maphub/ImageryTimelineThumb';
 
@@ -33,6 +33,8 @@ export interface ScrubberPoint {
   delta?: number | null;
   // صورة لم تعتمدها raster-service: تُعرَض قيمتها ولا يُحسَب منها تغيّر.
   diagnosticOnly?: boolean;
+  // صورة درون معتمَدة: قياسُ يومها، ولا يُحسَب تغيّرٌ بينها وبين صور القمر.
+  drone?: boolean;
 }
 
 // تنسيق التاريخ بالعربيّة: "2026-02-23" → "23 فبراير". منتصف اليوم لتفادي إزاحة TZ.
@@ -307,7 +309,7 @@ export default function DateScrubber({
               const acquisitionTime = formatAcquisitionTime(p.acquisitionDatetime);
               const cardTitle = p.date
                 ? [p.date, acquisitionTime ? `التقاط ${acquisitionTime}` : null, cloudy ? `غائم (${p.cloud}%)` : null,
-                    p.diagnosticOnly ? DIAGNOSTIC_ONLY_AR : null]
+                    p.diagnosticOnly ? DIAGNOSTIC_ONLY_AR : null, p.drone ? DRONE_IMAGE_AR : null]
                     .filter(Boolean)
                     .join(' · ')
                 : '';
@@ -365,6 +367,9 @@ export default function DateScrubber({
                     )}
                     {p.diagnosticOnly && (
                       <span style={{ fontSize: 9, fontWeight: 700, color: T.muted }}>للعرض فقط</span>
+                    )}
+                    {p.drone && (
+                      <span style={{ fontSize: 9, fontWeight: 700, color: T.muted }}>درون</span>
                     )}
                   </div>
                   {isSel && (

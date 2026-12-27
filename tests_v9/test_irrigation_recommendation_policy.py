@@ -67,6 +67,10 @@ def test_salinity_with_leaching_when_full_data():
         irrigation_efficiency=0.85,
     )
     assert r["policy"] == "salinity_with_leaching"
+    checks = "لا يُبدأ الغسيل قبل التحقّق من الصرف"  # ADR-0062, rule 11
+    assert checks in r["rationale_ar"]
+    noted = [e["note_ar"] for e in r["evidence"] if e["source"] == "fao56.leaching_requirement"]
+    assert len(noted) == 1 and checks in noted[0]
     assert r["salinity_leaching_mm"] > 0.0  # غسل مُضاف
     # الإجماليّ يشمل الغسل والكفاءة ⇒ أكبر من الصافي.
     assert r["gross_irrigation_mm"] > r["net_irrigation_mm"]

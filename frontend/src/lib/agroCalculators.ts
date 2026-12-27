@@ -100,8 +100,14 @@ export function buildStorageCheckParams(input: {
 // ---------------------------------------------------------------------------
 
 export interface SowingDepthParams {
-  seed_size_mm: number;
+  seed_size_mm?: number;
   precision: boolean;
+  crop_id?: string;
+  variety_id?: string;
+  moisture_from_mm?: number;
+  moisture_to_mm?: number;
+  soil_texture?: 'sand' | 'loam' | 'silt' | 'clay' | 'unknown';
+  seedbed_risk?: 'unknown' | 'clear' | 'adverse';
 }
 
 export interface SowingDepthResponse {
@@ -110,6 +116,13 @@ export interface SowingDepthResponse {
   seed_size_mm?: number;
   recommended_depth_mm?: number;
   factor?: number;
+  status?: string;
+  operational_eligible?: boolean;
+  reference_range_mm?: { min: number; max: number } | null;
+  candidate_range_mm?: { min: number; max: number } | null;
+  source?: string | null;
+  source_scope?: string | null;
+  variety_status?: string;
   advice_ar?: string;
   principle_ar?: string;
   note_ar?: string;
@@ -125,6 +138,34 @@ export function buildSowingDepthParams(input: {
   if (size <= 0) return { ok: false, error: 'حجم البذرة يجب أن يكون رقماً موجباً (مم).' };
   if (size > 100) return { ok: false, error: 'حجم بذرة غير واقعي (>100 مم) — تأكّد من الوحدة.' };
   return { ok: true, payload: { seed_size_mm: size, precision: input.precision === true } };
+}
+
+export function buildCropSowingDepthParams(input: {
+  cropId: string;
+  varietyId?: string;
+  moistureFrom: string;
+  moistureTo: string;
+  soilTexture: NonNullable<SowingDepthParams['soil_texture']>;
+  risk: NonNullable<SowingDepthParams['seedbed_risk']>;
+}): BuildResult<SowingDepthParams> {
+  const cropId = input.cropId.trim();
+  if (!/^[A-Za-z0-9_]+$/.test(cropId)) return { ok: false, error: 'اختر محصولاً مسجلاً.' };
+  const varietyId = input.varietyId?.trim();
+  if (varietyId && !/^[A-Za-z0-9_]+$/.test(varietyId)) return { ok: false, error: 'معرّف الصنف غير صالح.' };
+  const payload: SowingDepthParams = {
+    crop_id: cropId, precision: false, soil_texture: input.soilTexture, seedbed_risk: input.risk,
+  };
+  if (varietyId) payload.variety_id = varietyId;
+  if (input.moistureFrom.trim() || input.moistureTo.trim()) {
+    const a = finiteNumber(input.moistureFrom, 'بداية الطبقة الرطبة (مم)');
+    const b = finiteNumber(input.moistureTo, 'نهاية الطبقة الرطبة (مم)');
+    if (typeof a === 'string') return { ok: false, error: a };
+    if (typeof b === 'string') return { ok: false, error: b };
+    if (!(0 <= a && a < b && b <= 1000)) return { ok: false, error: 'حدود الطبقة غير صالحة.' };
+    payload.moisture_from_mm = a;
+    payload.moisture_to_mm = b;
+  }
+  return { ok: true, payload };
 }
 
 // ---------------------------------------------------------------------------

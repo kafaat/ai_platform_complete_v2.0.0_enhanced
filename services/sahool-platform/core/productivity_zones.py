@@ -12,8 +12,15 @@ prescription maps -> tasks -> field diary -> AI daily brief.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from math import isfinite
 from statistics import mean
 from typing import Literal
+
+from shared.agronomy.crop_salinity import (
+    EC_METHOD_UNKNOWN_AR,
+    LEACHING_CHECKS_AR,
+    is_ece,
+)
 
 ZoneClass = Literal["low", "medium", "high", "problem"]
 ActionPriority = Literal["critical", "high", "medium", "low"]
@@ -37,6 +44,7 @@ class ProductivityObservation:
     soil_ph: float | None = None
     lat: float | None = None
     lng: float | None = None
+    soil_ec_method: str | None = None  # the EC limits below are ECe's ("saturated_paste")
 
 
 @dataclass(frozen=True)
@@ -98,14 +106,6 @@ def productivity_score(obs: ProductivityObservation) -> tuple[float | None, list
         if obs.yield_rel < 0.85:
             limits.append("إنتاجية تاريخية دون متوسط الحقل")
 
-    if obs.soil_ec_dsm is not None:
-        # Salinity is a penalty: <=2 no penalty, >=8 severe.
-        salinity_health = 1.0 - _clamp((obs.soil_ec_dsm - 2.0) / 6.0, 0.0, 1.0)
-        factors.append(salinity_health)
-        confidence_parts.append(0.20)
-        if obs.soil_ec_dsm >= 4.0:
-            limits.append("ملوحة تربة مؤثرة")
-
     if obs.soil_ph is not None:
         ph_health = (
             1.0 if 6.0 <= obs.soil_ph <= 7.8 else 0.65 if 5.5 <= obs.soil_ph <= 8.5 else 0.35
@@ -115,8 +115,24 @@ def productivity_score(obs: ProductivityObservation) -> tuple[float | None, list
         if obs.soil_ph < 5.5 or obs.soil_ph > 8.5:
             limits.append("pH خارج النطاق الملائم")
 
+    if obs.soil_ec_dsm is not None:
+        # Salinity is a penalty: <=2 no penalty, >=8 severe.
+        salinity_health = 1.0 - _clamp((obs.soil_ec_dsm - 2.0) / 6.0, 0.0, 1.0)
+        # Another extract reads lower than ECe, so its health is the most the soil can have:
+        # it may lower the score, never raise it, and
+        # it is no evidence of a class, so it adds no confidence and classes nothing alone.
+        known = is_ece(obs.soil_ec_method)
+        if known or (factors and salinity_health < mean(factors)):
+            factors.append(salinity_health)
+        if known:
+            confidence_parts.append(0.20)
+        if obs.soil_ec_dsm < 4.0 and not known:
+            limits.append(f"EC {obs.soil_ec_dsm:g}: {EC_METHOD_UNKNOWN_AR}")
+        if obs.soil_ec_dsm >= 4.0:
+            limits.append("ملوحة تربة مؤثرة")
+
     if not factors:
-        return None, ["لا توجد إشارات كافية لتصنيف الإنتاجية"], 0.0
+        return None, ["لا توجد إشارات كافية لتصنيف الإنتاجية", *limits], 0.0
 
     score = mean(factors)
     confidence = min(0.95, sum(confidence_parts))
@@ -128,11 +144,11 @@ def productivity_score(obs: ProductivityObservation) -> tuple[float | None, list
 
 def classify_productivity_zone(obs: ProductivityObservation) -> ProductivityZone:
     score, limits, confidence = productivity_score(obs)
-    if score is None:
+    if obs.soil_ec_dsm is not None and obs.soil_ec_dsm >= 8.0:
         zclass: ZoneClass = "problem"
-    elif obs.soil_ec_dsm is not None and obs.soil_ec_dsm >= 8.0:
-        zclass = "problem"
         limits = [*limits, "ملوحة شديدة تحتاج خطة علاج قبل رفع المدخلات"]
+    elif score is None:
+        zclass = "problem"
     elif score < 0.40:
         zclass = "low"
     elif score < 0.68:
@@ -243,7 +259,12 @@ def _first_number(signals: dict, *keys: str) -> float | None:
         if isinstance(value, bool):
             continue
         if isinstance(value, (int, float)):
-            return float(value)
+            try:
+                number = float(value)
+            except OverflowError:  # JSON integers have no bound
+                continue
+            if isfinite(number):
+                return number
     return None
 
 
@@ -330,7 +351,18 @@ def build_daily_ai_brief(
                 priority="high" if soil_ec >= 8 else "medium",
                 field_id=field_id,
                 title_ar="راجع مناطق الملوحة قبل زيادة المدخلات",
-                reason_ar=f"EC التربة {soil_ec:.1f} dS/m؛ اربط التسميد والري بمناطق الإنتاجية وخطة الغسيل.",
+                reason_ar=f"EC التربة {soil_ec:.1f} dS/m؛ اربط التسميد والري بمناطق الإنتاجية. {LEACHING_CHECKS_AR}.",
+                source="soil_lab",
+            )
+        )
+    elif soil_ec is not None and not is_ece(signals.get("soil_ec_method")):
+        actions.append(
+            DailyAction(
+                action_id="salinity-method-unknown",
+                priority="low",
+                field_id=field_id,
+                title_ar="اطلب ملوحة التربة بالعجينة المشبعة (ECe)",
+                reason_ar=f"EC التربة {soil_ec:.1f} dS/m: {EC_METHOD_UNKNOWN_AR}.",
                 source="soil_lab",
             )
         )
@@ -344,7 +376,7 @@ def build_daily_ai_brief(
                 priority="high" if water_ec >= 4 or (sar is not None and sar >= 9) else "medium",
                 field_id=field_id,
                 title_ar="راجع جودة مياه الري قبل الجدولة",
-                reason_ar=f"EC مياه الري {water_ec:.1f} dS/m{f' و SAR={sar:.1f}' if sar is not None else ''}. عدّل الري والغسيل حسب حساسية المحصول.",
+                reason_ar=f"EC مياه الري {water_ec:.1f} dS/m{f' و SAR={sar:.1f}' if sar is not None else ''}. عدّل الري حسب حساسية المحصول. {LEACHING_CHECKS_AR}.",
                 source="water_lab",
             )
         )

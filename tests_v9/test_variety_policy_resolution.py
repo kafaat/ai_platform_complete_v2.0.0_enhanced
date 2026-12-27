@@ -84,6 +84,7 @@ async def _resolve(monkeypatch, conn, *, variety, crop="wheat"):
                 "root_policy_version": kwargs["root_policy"]["policy_version"],
                 "root_policy_variety": kwargs["root_policy"].get("variety"),
                 "selected_policy": dict(kwargs["root_policy"]),
+                "soil_ece_layers": kwargs["soil_ece_layers"],
             },
         )()
 
@@ -250,3 +251,18 @@ def test_rz_v09_selected_variety_is_recorded_in_the_real_snapshot():
     assert generic.root_policy_variety == ""
     assert exact.to_dict()["root_policy_variety"] == "imam"
     assert exact.profile_digest != generic.profile_digest
+
+
+async def test_the_laboratory_salinity_of_each_depth_reaches_the_root_zone(monkeypatch):
+    """Left out, the profile says «not measured» of a salinity the laboratory measured."""
+    import api.canonical_root_zone_profile as module
+
+    layers = [{"value": 9.0, "depth_from_cm": 30, "depth_to_cm": 60}]
+
+    async def evidence(_conn, *, field_id, tenant_id):
+        assert (field_id, tenant_id) == ("field-1", "tenant-1")
+        return {"layers": layers}
+
+    monkeypatch.setattr(module, "soil_ece_evidence", evidence)
+    out = await _resolve(monkeypatch, _db(_policy("generic", "")), variety=None)
+    assert out.soil_ece_layers == layers

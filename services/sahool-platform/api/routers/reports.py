@@ -255,6 +255,7 @@ async def field_sustainability(
     inputs = state.get("inputs") or {}
     signals = {
         "salinity_class": truths.get("salinity_class"),
+        "critical_ece": (state.get("soil_lab") or {}).get("critical_ece"),
         "water_stress_class": water_stress.get("water_stress_class"),
         "soil_age_days": inputs.get("soil_age_days"),
         # v156 by analyte name (N in mg/kg is not n_kg_ha: absent, not converted); legacy as stored.

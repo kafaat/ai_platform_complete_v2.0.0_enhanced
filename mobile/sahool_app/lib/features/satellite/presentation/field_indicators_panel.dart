@@ -178,7 +178,8 @@ class _SeriesCard extends StatelessWidget {
         builder: (context, series) {
           if (!series.available) {
             return Text(
-              series.noteAr ??
+              series.droneNoteAr ??
+                  series.noteAr ??
                   'لا سلسلة زمنيّة لـ$name لهذا الحقل بعد — تظهر عند معالجة مشاهد الأقمار.',
               key: const ValueKey('series_empty'),
               style: context.textStyles.bodyMedium,
@@ -206,6 +207,8 @@ class _SeriesCard extends StatelessWidget {
                 )
               else
                 IndexSeriesChart(points: points, indexName: name),
+              if (series.droneNoteAr != null)
+                Text(series.droneNoteAr!, style: context.textStyles.bodySmall),
               if (hasCloud)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

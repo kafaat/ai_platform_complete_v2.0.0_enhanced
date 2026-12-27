@@ -80,3 +80,10 @@ phenology:
       key_action_ar: "إيقاف الريّ عند اصفرار الكبسولات السفليّة — حصاد قبل التفتّح"
 
 # NO calibration block. NO yield. NO zone_factor. Those are districts/tenant OUTPUTS.
+
+# Published advisory interval, not a local prescription.
+establishment:
+  sowing_depth_mm: { min: 13, max: 25 }
+  source: "https://content.ces.ncsu.edu/sesame-production-fact-sheet"
+  scope: "زراعة مباشرة في كارولاينا الشماليّة: نصف بوصة إلى بوصة؛ ويتوقّف على الرطوبة والتربة والحرارة."
+  calibration_status: reference_only

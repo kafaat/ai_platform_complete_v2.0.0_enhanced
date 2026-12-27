@@ -36,6 +36,8 @@ def _qualified(
     for p in points:
         if not isinstance(p, dict) or p.get("quality_gate_passed") is False:
             continue  # راستر يعرضها للتشخيص فقط
+        if p.get("drone_image"):
+            continue  # ADR-0061: لا يُقاس تغيّرٌ بين كاميرا الدرون وصور القمر
         mean, cloud = p.get("mean"), p.get("cloud_pct")
         if isinstance(mean, bool) or isinstance(cloud, bool):
             continue

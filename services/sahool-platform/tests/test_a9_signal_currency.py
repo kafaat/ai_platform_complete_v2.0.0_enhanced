@@ -77,17 +77,18 @@ def test_lab_ec_uses_its_own_day(age, expected):
         "value": 9.0,
         "unit": "dS/m",
         "selected_source": "laboratory",
+        "confidence": 0.98,
         "verification_required": False,
         "observed_at": (today - timedelta(days=age)).isoformat() if age is not None else None,
     }
     profile = {
         "quality_gate": {"passed": True},
         "effective_at": today.isoformat(),
-        "layers": [{"properties": {"ec": ec}}],
+        "layers": [{"depth_from_cm": 0, "depth_to_cm": 30, "properties": {"ec": ec}}],
     }
     soil = soil_signal_from_profile(profile)
-    assert soil["current"] is expected
-    assert ("salinity_risk" in _state(soil=soil).operational_truths) is expected
+    assert bool(soil and soil["current"]) is expected
+    assert ("salinity_risk" in _state(soil=soil or {}).operational_truths) is expected
 
 
 def _ec(value, *, days=10, verified=True, name="ec", source="laboratory", **layer):
@@ -97,10 +98,13 @@ def _ec(value, *, days=10, verified=True, name="ec", source="laboratory", **laye
         "value": value,
         "unit": "dS/m",
         "selected_source": source,
+        "confidence": 0.98 if verified else 0.55,
         "verification_required": None if verified is None else not verified,
         "observed_at": (datetime.now(UTC) - timedelta(days=days)).isoformat(),
     }
-    return {"properties": {name: ec}, **layer}
+    top = layer.setdefault("depth_from_cm", 0)
+    bottom = top + 30 if isinstance(top, int) else None
+    return {"properties": {name: ec}, "depth_to_cm": bottom, **layer}
 
 
 @pytest.mark.parametrize(
@@ -122,13 +126,14 @@ def _ec(value, *, days=10, verified=True, name="ec", source="laboratory", **laye
         ([_ec(9.0, verified=None, depth_from_cm=0, depth_to_cm=30)], None),
         ([_ec(9.0, name="ec_unspecified", depth_from_cm=0, depth_to_cm=30)], None),
         ([_ec(9.0, name="ec_1_5", depth_from_cm=0, depth_to_cm=30)], None),
-        # A high reading still to be verified is not hidden by a lower one; a low one hides none.
+        # The accepted one governs; a higher one that waits for its review is told beside it
+        # (``test_a_higher_reading_that_waits_for_review_is_told``).
         (
             [
                 _ec(9.0, verified=False, depth_from_cm=0, depth_to_cm=15),
                 _ec(1.0, depth_from_cm=0, depth_to_cm=30),
             ],
-            None,
+            "low",
         ),
         (
             [
@@ -166,7 +171,7 @@ def test_the_salinity_of_the_surface_is_its_own_or_unknown(surface, expected):
 
     layers = [_ec(1.0, depth_from_cm=60, depth_to_cm=90), *surface]
     soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": layers})
-    assert soil["depth_from_cm"] == 0
+    assert soil["depth_from_cm"] in (0, None)
     state = _state(soil=soil)
     assert state.operational_truths.get("salinity_class") == expected
     assert any("soil_ec" in missing for missing in state.missing_signals) is (expected is None)
@@ -224,6 +229,8 @@ def test_a_lab_sample_typed_today_is_judged_by_the_day_it_was_collected(
                 field_id="f1",
                 sample={
                     "sample_id": "s-1",
+                    "depth_cm_from": 0,
+                    "depth_cm_to": 30,
                     "sampled_on": now.date() - timedelta(days=sample_age),
                     "created_at": now,
                 },
@@ -289,15 +296,14 @@ def test_the_age_of_a_lab_reading_is_in_calendar_days_and_a_later_instant_is_ahe
         layer = _ec(9.0, depth_from_cm=0)
         layer["properties"]["ec"]["observed_at"] = sampled.isoformat()
         soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": [layer]})
-        assert soil["current"] is False, sampled
+        assert not (soil and soil["current"]), sampled
 
 
 def test_a_sensor_or_a_field_meter_near_the_surface_hides_no_laboratory_reading():
     from core.field_intelligence_adapters import soil_signal_from_profile
 
     near = [_ec(1.0, source=source, depth_from_cm=0) for source in ("sensor", "field")]
-    layers = [*near, _ec(9.0, depth_from_cm=20)]
-    soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": layers})
+    soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": [*near, _ec(9.0)]})
     assert (soil["ec_dsm"], soil["current"]) == (9.0, True)
 
 
@@ -313,36 +319,36 @@ def test_a_value_that_is_no_measurement_is_no_signal(value):
     "surface, deep, expected",
     [
         # The warning of the subsoil is heard over a surface that is not known ...
-        (_ec(1.0, name="ec_unspecified", depth_from_cm=0), {"value": 8.0}, "critical"),
-        (_ec(1.0, days=400, depth_from_cm=0), {"value": 9.0}, "critical"),
-        # ... what is less than one reassures, and is not.
-        (_ec(9.0, verified=False, depth_from_cm=0), {"value": 7.9}, None),
-        # It must count itself, and it does not outweigh a surface that is known.
-        (_ec(1.0, name="ec_1_5", depth_from_cm=0), {"value": 9.0, "days": 400}, None),
-        (_ec(1.0, name="ec_1_5", depth_from_cm=0), {"value": 9.0, "verified": False}, None),
-        (_ec(1.0, name="ec_1_5", depth_from_cm=0), {"value": 9.0, "name": "ec_1_5"}, None),
-        (_ec(1.0, depth_from_cm=0), {"value": 9.0}, "low"),
+        (_ec(1.0, name="ec_unspecified"), {"value": 8.0}, (None, 8.0)),
+        (_ec(1.0, days=400), {"value": 9.0}, (None, 9.0)),
+        # ... and over one that is known and low (it hid the warning), without becoming its class.
+        (_ec(1.0), {"value": 9.0}, ("low", 9.0)),
+        (_ec(1.0, name="ec_1_5"), {"value": 9.0, "days": 400}, (None, 9.0)),
+        # A critical surface says it already.
+        (_ec(9.0), {"value": 12.0}, ("critical", None)),
+        # What is less than critical, not accepted or of another extract warns of nothing.
+        (_ec(9.0, verified=False), {"value": 7.9}, (None, None)),
+        (_ec(1.0, name="ec_1_5"), {"value": 9.0, "verified": False}, (None, None)),
+        (_ec(1.0, name="ec_1_5"), {"value": 9.0, "name": "ec_1_5"}, (None, None)),
     ],
 )
-def test_the_subsoil_warns_but_does_not_reassure(surface, deep, expected):
+def test_the_subsoil_warns_but_does_not_answer_for_the_surface(surface, deep, expected):
     from core.field_intelligence_adapters import soil_signal_from_profile
 
     layers = [_ec(1.0, depth_from_cm=30), _ec(depth_from_cm=60, **deep), surface]
     soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": layers})
-    assert _state(soil=soil).operational_truths.get("salinity_class") == expected
+    warned = soil["critical_ece"] and soil["critical_ece"]["value_dsm"]
+    assert (_state(soil=soil).operational_truths.get("salinity_class"), warned) == expected
 
 
-def test_a_higher_reading_that_does_not_count_hides_no_warning_of_the_subsoil():
+def test_a_higher_reading_that_waits_for_review_is_told():
     from core.field_intelligence_adapters import soil_signal_from_profile
 
-    layers = [
-        _ec(1.0, name="ec_1_5", depth_from_cm=0),
-        _ec(8.5, depth_from_cm=30),
-        _ec(9.5, verified=False, depth_from_cm=60),
-    ]
+    layers = [_ec(9.0, verified=False, depth_to_cm=15), _ec(1.0), _ec(8.5, depth_from_cm=30)]
     soil = soil_signal_from_profile({"quality_gate": {"passed": True}, "layers": layers})
-    assert (soil["ec_dsm"], soil["current"]) == (8.5, True)
-    assert not {"in_time", "too_old"} & set(soil)
+    assert (soil["ec_dsm"], soil["current"]) == (1.0, True)
+    assert soil["evidence_status"] == "unverified"
+    assert soil["critical_ece"]["value_dsm"] == 8.5
 
 
 @pytest.mark.parametrize("change", [{"unit": "uS/cm"}, {"name": "ecology"}, {"name": "ph"}])
@@ -430,18 +436,19 @@ def test_the_last_critical_salinity_past_its_age_asks_a_person(layers, asked, mo
     told = [a for a in evaluate_alerts(state) if a["code"] == "salinity_critical"]
     if asked is None:
         assert "requires_human_review" not in decision and told == []
-        assert "last_critical_ece" not in state.operational_truths
+        assert "critical_ece" not in state.operational_truths
         assert (result.executable, result.dispatch_block_reason) == (True, None)
         return
-    assert state.operational_truths["last_critical_ece"]["ec_dsm"] == asked
-    assert "soil_ec (not current)" in state.missing_signals
+    critical = state.operational_truths["critical_ece"]
+    assert (critical["value_dsm"], critical["current"]) == (asked, False)
+    assert any("soil_ec" in missing for missing in state.missing_signals)
     assert decision["requires_human_review"] is True
     assert any(f"({asked:g} dS/m)" in x for x in decision["recommendations_ar"])
     assert (result.executable, result.dispatch_block_reason) == (False, "human_review_required")
     assert [a["requires_human_review"] for a in told] == [True]
 
 
-def test_a_current_critical_salinity_is_told_once(monkeypatch):
+def test_a_critical_salinity_of_the_subsoil_is_told_once_and_asks_a_person(monkeypatch):
     from core.alert_engine import evaluate_alerts
 
     layers = [
@@ -451,15 +458,19 @@ def test_a_current_critical_salinity_is_told_once(monkeypatch):
     ]
     result = _run(layers, monkeypatch)
     told = [a for a in evaluate_alerts(result.canonical_state) if a["code"] == "salinity_critical"]
-    assert len(told) == 1 and "requires_human_review" not in told[0]
-    assert result.canonical_state.operational_truths["salinity_class"] == "critical"
+    assert len(told) == 1 and told[0]["requires_human_review"] is True
+    truths = result.canonical_state.operational_truths
+    assert "salinity_class" not in truths, "the surface was not measured as ECe"
+    # The one that counts today speaks before a higher one of another year.
+    assert (truths["critical_ece"]["value_dsm"], truths["critical_ece"]["current"]) == (8.5, True)
+    assert result.executable is False
 
 
-def test_a_snapshot_tells_that_the_last_critical_salinity_was_added():
+def test_a_snapshot_tells_that_a_critical_salinity_was_added():
     from core.evidence_snapshot import recommendation_hash
 
     prints = {
         recommendation_hash({"operational_truths": truths})
-        for truths in ({}, {"last_critical_ece": {"ec_dsm": 9.0}}, {"last_critical_ece": None})
+        for truths in ({}, {"critical_ece": {"value_dsm": 9.0}}, {"critical_ece": None})
     }
     assert len(prints) == 2

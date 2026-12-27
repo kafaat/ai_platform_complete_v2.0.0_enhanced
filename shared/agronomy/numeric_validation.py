@@ -76,33 +76,41 @@ FiniteNumber = Annotated[FiniteFloat, BeforeValidator(_reject_boolean)]
 FiniteInteger = Annotated[int, BeforeValidator(_reject_boolean)]
 
 
+# Each error repeats its whole path: thousands of them in one deep body made a reply of 30 MB.
+_MAX_NONFINITE_ERRORS = 50
+
+
 class FiniteNumericInput(BaseModel):
     """Reject raw non-finite input with JSON-safe Pydantic error evidence.
 
     FiniteNumber rejects numeric strings such as "NaN" after coercion. This
     precheck also covers 1e309 and raw NaN/Infinity accepted by the JSON parser:
     echoing those floats in a validation error would break FastAPI's JSON 422.
-    It recurses into supplied containers before their type/range validation.
+    It looks into supplied containers before their type/range validation.
     """
 
     @model_validator(mode="before")
     @classmethod
     def reject_nonfinite_numbers(cls, data):
         errors = []
-
-        def inspect(value, location):
-            if isinstance(value, dict):
-                for name, item in value.items():
-                    inspect(item, (*location, name))
-            elif isinstance(value, (list, tuple)):
-                for index, item in enumerate(value):
-                    inspect(item, (*location, index))
-            elif isinstance(value, float) and not math.isfinite(value):
-                errors.append({"type": "finite_number", "loc": location, "input": repr(value)})
-
         # Missing-field/type errors can echo the entire payload, including an
         # unknown field or a non-object body. Inspect it before those errors.
-        inspect(data, ())
+        # A list of what is left, not recursion: a body nested deeper than the
+        # interpreter's stack is still a request to answer.
+        left = [(data, None)]
+        while left and len(errors) < _MAX_NONFINITE_ERRORS:
+            value, path = left.pop()
+            if isinstance(value, dict):
+                left.extend((item, (path, name)) for name, item in reversed(value.items()))
+            elif isinstance(value, (list, tuple)):
+                left.extend((value[i], (path, i)) for i in range(len(value) - 1, -1, -1))
+            elif isinstance(value, float) and not math.isfinite(value):
+                location = []
+                while path is not None:
+                    path, step = path
+                    location.append(step)
+                loc = tuple(reversed(location))
+                errors.append({"type": "finite_number", "loc": loc, "input": repr(value)})
         if errors:
             raise ValidationError.from_exception_data(cls.__name__, errors)
         return data

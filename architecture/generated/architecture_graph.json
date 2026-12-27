@@ -262,7 +262,7 @@
       ],
       "kind": "service",
       "incoming": 11,
-      "outgoing": 32,
+      "outgoing": 33,
       "orphan": false
     },
     {
@@ -913,7 +913,7 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 21,
+      "incoming": 22,
       "outgoing": 1,
       "orphan": false
     },
@@ -1332,6 +1332,12 @@
       "target": "soil-service",
       "kind": "shared-contract",
       "evidence": "services/sahool-platform/api/routers/weather.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/api/seed_and_practices.py"
     },
     {
       "source": "platform",
@@ -2285,12 +2291,12 @@
   "cycles": [],
   "summary": {
     "nodes": 114,
-    "edges": 217,
+    "edges": 218,
     "orphans": 8,
     "cycles": 0,
     "code_edges": 61,
-    "contract_edges": 16,
+    "contract_edges": 17,
     "compose_edges": 140
   },
-  "content_sha256": "d2eda59c85bce00caa3a78d9a7c2d899d1fe2ed591ef135667b962803ef7846d"
+  "content_sha256": "5e1b2bd1641e3f2b9a05665dad1322170ce784dbf7f5e7c0e02f294354f6e93c"
 }

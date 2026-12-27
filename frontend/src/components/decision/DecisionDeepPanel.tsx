@@ -108,6 +108,7 @@ export default function DecisionDeepPanel() {
   const [locLon, setLocLon] = useState('');
   const [locPh, setLocPh] = useState('');
   const [locEc, setLocEc] = useState('');
+  const [locEcMethod, setLocEcMethod] = useState('');
   const [locArea, setLocArea] = useState('');
   const [locParams, setLocParams] = useState<ForLocationParams | null>(null);
   const [explainParams, setExplainParams] = useState<ForLocationParams | null>(null);
@@ -115,8 +116,9 @@ export default function DecisionDeepPanel() {
   const explainQ = useDecisionExplainDeep(explainParams);
 
   const draftParams = useMemo(() => buildForLocationParams({
-    location: locName, lat: locLat, lon: locLon, soilPh: locPh, soilEcDsm: locEc, areaHa: locArea,
-  }), [locName, locLat, locLon, locPh, locEc, locArea]);
+    location: locName, lat: locLat, lon: locLon, soilPh: locPh, soilEcDsm: locEc,
+    soilEcMethod: locEcMethod, areaHa: locArea,
+  }), [locName, locLat, locLon, locPh, locEc, locEcMethod, locArea]);
   const canAsk = hasLocationInput(draftParams);
 
   // ── الاقتصاد (قراءة — تُحدَّث المعاملات عند الطلب) ──
@@ -281,6 +283,15 @@ export default function DecisionDeepPanel() {
             <input type="number" value={locLon} onChange={(e) => setLocLon(e.target.value)} placeholder="lon" className="w-20 px-2 py-1 rounded-lg" style={inputStyle} />
             <input type="number" value={locPh} onChange={(e) => setLocPh(e.target.value)} placeholder="pH التربة" className="w-24 px-2 py-1 rounded-lg" style={inputStyle} />
             <input type="number" value={locEc} onChange={(e) => setLocEc(e.target.value)} placeholder="EC (dS/m)" className="w-24 px-2 py-1 rounded-lg" style={inputStyle} />
+            {locEc && (
+              <select value={locEcMethod} onChange={(e) => setLocEcMethod(e.target.value)} aria-label="طريقة قياس EC التربة" className="px-2 py-1 rounded-lg" style={inputStyle}>
+                <option value="">طريقة القياس غير معروفة</option>
+                <option value="saturated_paste">عجينة مشبعة (ECe)</option>
+                <option value="soil_water_1_1">مستخلص 1:1</option>
+                <option value="soil_water_1_2_5">مستخلص 1:2.5</option>
+                <option value="soil_water_1_5">مستخلص 1:5</option>
+              </select>
+            )}
             <input type="number" value={locArea} onChange={(e) => setLocArea(e.target.value)} placeholder="مساحة (هـ)" className="w-24 px-2 py-1 rounded-lg" style={inputStyle} />
             <button type="button" onClick={() => setLocParams(draftParams)} disabled={!canAsk} className="px-2.5 py-1 rounded-lg font-semibold disabled:opacity-50" style={buttonStyle}>
               اطلب القرار
@@ -308,6 +319,7 @@ export default function DecisionDeepPanel() {
                   {(forLocQ.data.avoid_ar ?? []).length > 0 && <div style={{ color: '#fdba74' }}>تجنّب: {(forLocQ.data.avoid_ar ?? []).join('، ')}</div>}
                   {forLocQ.data.water_strategy_ar && <div>💧 {forLocQ.data.water_strategy_ar}</div>}
                   {forLocQ.data.salinity_alert_ar && <div style={{ color: '#fca5a5' }}>{forLocQ.data.salinity_alert_ar}</div>}
+                  {forLocQ.data.salinity_note_ar && <div style={{ color: '#fdba74' }}>{forLocQ.data.salinity_note_ar}</div>}
                   {forLocQ.data.alkalinity_alert_ar && <div style={{ color: '#fca5a5' }}>{forLocQ.data.alkalinity_alert_ar}</div>}
                   {(forLocQ.data.seasonal_risks_ar?.high_severity_ar ?? []).length > 0 && (
                     <div style={{ color: '#fdba74' }}>مخاطر عالية: {(forLocQ.data.seasonal_risks_ar?.high_severity_ar ?? []).join('، ')}</div>

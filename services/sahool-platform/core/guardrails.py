@@ -23,6 +23,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
+from shared.agronomy.crop_salinity import EC_METHOD_UNKNOWN_AR, below_ece_limit
+
 
 def _first_measured(*values: object) -> float | None:
     """أوّل قيمة عدديّة محسوبة فعلاً، وإلّا None — لا يُسقِط الغياب إلى صفر.
@@ -73,6 +75,7 @@ def check_guardrails(
     # الملوحة مقابل عتبة المحصول
     soil_ec_ds_m: float | None = None,
     crop_salinity_threshold_ds_m: float | None = None,
+    soil_ec_method: str | None = None,  # مستخلص EC؛ العتبات مكتوبةٌ لـECe
     # تراكم أملاح من عجز الري بماء مالح
     deficit_salinity_risk: str | None = None,
     # المعايرة المحلية
@@ -129,6 +132,16 @@ def check_guardrails(
                     "salinity_above_threshold",
                     GuardrailSeverity.WARN,
                     "ملوحة التربة فوق عتبة المحصول — خفض غلّة متوقّع",
+                )
+            )
+        elif (
+            below_ece_limit(soil_ec_ds_m, crop_salinity_threshold_ds_m, soil_ec_method) is not True
+        ):
+            breaches.append(
+                GuardrailBreach(
+                    "salinity_method_unknown",
+                    GuardrailSeverity.WARN,
+                    f"ملوحة التربة ({soil_ec_ds_m}): {EC_METHOD_UNKNOWN_AR}",
                 )
             )
 

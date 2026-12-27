@@ -314,6 +314,29 @@ def test_an_old_figure_is_not_compared_and_no_other_one_takes_its_place():
     assert sections["latest_scene"]["acquisition_date"] == "2026-07-01"
 
 
+def test_a_drones_figure_is_neither_history_nor_measured_against_it():
+    drone = {"mean": 0.8, "scene_id": "flight-1", "cloud_pct": None, "drone_image": True}
+    older = {"mean": 0.5, "datetime": "2026-06-10", "scene_id": "S2_V", "cloud_pct": 1.0}
+
+    behind = card_signals_from_approved_points(
+        [_POINTS[0], drone | {"datetime": "2026-06-25"}, older], 0.62
+    )
+    assert behind["ndvi_history"] == [0.62, 0.5]
+    section = assemble_field_intelligence_card({"field_id": "f"}, **behind)["sections"]
+    assert section["ndvi_vs_historical"]["historical_mean"] == 0.56
+
+    newest = card_signals_from_approved_points(
+        [drone | {"datetime": "2026-07-05"}, _POINTS[0], older], 0.8
+    )
+    sections = assemble_field_intelligence_card({"field_id": "f"}, **newest)["sections"]
+    assert sections["ndvi_vs_historical"] == {
+        "status": "missing",
+        "reason": "newest_image_is_a_drones",
+    }
+    # It is still the newest evidence of the field, and shown as such.
+    assert sections["latest_scene"]["scene_id"] == "flight-1"
+
+
 def test_no_approved_image_is_said_in_both_sections():
     analysis = {"field_id": "f", "operational_truths": {"ndvi": 0.9}}
     sig = card_signals_from_approved_points([], None)

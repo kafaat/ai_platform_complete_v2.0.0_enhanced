@@ -475,14 +475,14 @@ async def test_the_pass_stops_asking_a_service_that_does_not_answer(
     worker._pool = object()  # reaching for the database would fail and say so
     field = imagery.TrackedField(field_id="f1", bbox=[44, 15, 45, 16], tenant_id="t")
     away = ["f"] * imagery._MAX_UNREACHED
-    assert await worker._save_approved_means(field, asyncio.Semaphore(1), away) is False
+    assert await worker._save_approved_means(field, asyncio.Semaphore(1), away, ()) is False
     assert not caplog.records
     worker._pool = None
 
     # The later fields of the same pass see what the earlier ones met.
     asked = []
 
-    async def unanswered(tf, semaphore, unreached):
+    async def unanswered(tf, semaphore, unreached, *_rest):
         async with semaphore:
             if len(unreached) < imagery._MAX_UNREACHED:
                 asked.append(tf.field_id)

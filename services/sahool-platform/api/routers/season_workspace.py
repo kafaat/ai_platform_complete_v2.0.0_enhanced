@@ -433,7 +433,12 @@ async def season_workspace(
             season,
             soil_tests,
             state,
-            _accepted_soil(soil_tests, soil_ph, soil_ec["ece"], soil_ec["newer_other_extract"]),
+            _accepted_soil(
+                soil_tests,
+                soil_ph,
+                soil_ec["ece"] or soil_ec["unplaced_ece"],
+                soil_ec["newer_other_extract"],
+            ),
         )
         # Recommendations use live weather best-effort after releasing DB connection.
         try:

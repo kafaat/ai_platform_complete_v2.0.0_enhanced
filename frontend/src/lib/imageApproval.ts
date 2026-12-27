@@ -2,6 +2,9 @@
 // pixels, a replaced version), for diagnostic display only. Nothing is computed from it here either:
 // no change against another date, no latest value, no zones.
 
+// A drone's accepted image is evidence of its own day: it is shown, and no line or change is drawn
+// between it and a satellite's image (ADR-0061).
+
 type Flagged = { quality_gate_passed?: boolean | null };
 
 export const DIAGNOSTIC_ONLY_AR = 'للعرض التشخيصيّ فقط: جودة الصورة لا تكفي لاعتماد القياس';
@@ -11,12 +14,21 @@ export function isApproved(image: Flagged | null | undefined): boolean {
   return image?.quality_gate_passed !== false;
 }
 
-/** Change of each approved date against the approved date before it. */
+export const DRONE_IMAGE_AR = 'صورة درون: لا تُقارَن بصور القمر';
+
+/** An approved image that may stand in one series with the satellite's images of other days. */
+export function inSatelliteSeries(
+  image: (Flagged & { drone_image?: boolean | null }) | null | undefined,
+): boolean {
+  return isApproved(image) && !image?.drone_image;
+}
+
+/** Change of each approved satellite date against the one before it. */
 export function changesBetweenApproved(
-  points: { date: string; value?: number | null; diagnosticOnly?: boolean }[],
+  points: { date: string; value?: number | null; diagnosticOnly?: boolean; drone?: boolean }[],
 ): Map<string, number> {
   const changes = new Map<string, number>();
-  const approved = points.filter((p) => p.date && !p.diagnosticOnly);
+  const approved = points.filter((p) => p.date && !p.diagnosticOnly && !p.drone);
   for (let i = 1; i < approved.length; i++) {
     const { date, value } = approved[i];
     const before = approved[i - 1].value;

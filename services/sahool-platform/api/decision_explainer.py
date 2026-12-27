@@ -59,6 +59,8 @@ def build_explanation_prompt(decision: dict, rag_context: str | None = None) -> 
         )
     if decision.get("salinity_alert_ar"):
         facts_lines.append(decision["salinity_alert_ar"])
+    if decision.get("salinity_note_ar"):
+        facts_lines.append(decision["salinity_note_ar"])
     if decision.get("alkalinity_alert_ar"):
         facts_lines.append(decision["alkalinity_alert_ar"])
     if decision.get("chill_hours_ar"):
@@ -138,6 +140,8 @@ def offline_explanation(decision: dict) -> str:
         parts.append("الأمطار لا تكفي — الريّ ضروري، فأدِر الماء بعناية (تنقيط).")
     if decision.get("salinity_alert_ar"):
         parts.append("انتبه للملوحة: اختر محاصيل وأصولاً متحمّلة.")
+    if decision.get("salinity_note_ar"):
+        parts.append(decision["salinity_note_ar"])
     if decision.get("chill_hours_ar", {}).get("estimated") == 0:
         parts.append("تجنّب الأشجار المحتاجة لبرودة شتويّة (كالتفاح) — مناخك حارّ.")
     if decision.get("decision_summary_ar"):

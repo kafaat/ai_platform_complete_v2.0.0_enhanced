@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import logging as _log
 
+from shared.agronomy.crop_salinity import EC_METHOD_UNKNOWN_AR, LEACHING_CHECKS_AR, below_ece_limit
+
 _audit = _log.getLogger("guardrails.environmental_tier")
 #!/usr/bin/env python3
 """
@@ -150,13 +152,24 @@ class EnvironmentalSafetyTier:
             current_soil_ec = _known_amount(farm_context.get("soil_ec_ds_m"))
             # Risk is excluded only by a KNOWN low reading; an absent EC is not 0 dS/m.
             water_risky = irrigation_ec is None or irrigation_ec > 2.0
-            soil_risky = current_soil_ec is None or current_soil_ec > 2.5
-            if water_risky and soil_risky and (irrigation_ec is None or current_soil_ec is None):
+            # Nor does a low EC of an extract other than ECe (or an undeclared one) exclude it.
+            soil_low = (
+                None
+                if current_soil_ec is None
+                else below_ece_limit(current_soil_ec, 2.5, farm_context.get("soil_ec_method"))
+            )
+            soil_risky = soil_low is not True
+            if water_risky and soil_risky and (irrigation_ec is None or soil_low is None):
                 findings.append(
                     {
                         "severity": "MEDIUM",
                         "message": "Irrigation water or soil EC unknown; salinity risk cannot be excluded",
-                        "message_ar": "ملوحة مياه الري أو التربة (EC) غير معروفة — تعذّر استبعاد خطر التملّح؛ يتطلب مراجعة",
+                        "message_ar": "ملوحة مياه الري أو التربة (EC) غير معروفة — تعذّر استبعاد خطر التملّح؛ يتطلب مراجعة"
+                        + (
+                            f". EC التربة ({current_soil_ec}): {EC_METHOD_UNKNOWN_AR}"
+                            if soil_low is None and current_soil_ec is not None
+                            else ""
+                        ),
                         "rule": "ec_unknown",
                     }
                 )
@@ -174,8 +187,8 @@ class EnvironmentalSafetyTier:
                     {
                         "field": "water_source",
                         "value": "low_salinity_source",
-                        "text": "Use lower-EC water source or implement leaching fraction",
-                        "text_ar": "استخدم مصدر مياه أقل ملوحة أو طبّق كسر غسيل",
+                        "text": "Use a lower-EC water source; leach only after checking drainage, water table and sodium",
+                        "text_ar": f"استخدم مصدر مياه أقل ملوحة؛ {LEACHING_CHECKS_AR}",
                     }
                 )
 

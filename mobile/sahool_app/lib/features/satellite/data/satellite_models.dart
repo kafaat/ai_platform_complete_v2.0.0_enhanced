@@ -64,6 +64,7 @@ class IndexSeries {
     required this.index,
     required this.available,
     required this.points,
+    this.droneCount = 0,
     this.noteAr,
   });
 
@@ -75,6 +76,7 @@ class IndexSeries {
     Map<String, dynamic> j,
   ) {
     final pts = <IndexPoint>[];
+    var drones = 0;
     final raw = j['points'];
     if (j['available'] != false && raw is List) {
       for (final e in raw.whereType<Map>()) {
@@ -83,6 +85,11 @@ class IndexSeries {
         if (d == null || mean == null) continue;
         // صورة لم تعتمدها raster-service: لا «آخر قيمة» منها ولا خطّ يمرّ بها.
         if (e['quality_gate_passed'] == false) continue;
+        // صورة درون معتمَدة قياسُ يومها: لا خطّ يصلها بصور القمر ولا «آخر قيمة» بينها.
+        if (e['drone_image'] == true) {
+          drones++;
+          continue;
+        }
         pts.add(
           IndexPoint(
             date: d,
@@ -99,6 +106,7 @@ class IndexSeries {
       index: index,
       available: pts.isNotEmpty,
       points: pts,
+      droneCount: drones,
       noteAr: note is String && note.isNotEmpty ? note : null,
     );
   }
@@ -107,7 +115,14 @@ class IndexSeries {
   final String index;
   final bool available;
   final List<IndexPoint> points;
+
+  /// صور درون معتمَدة خارج الرسم (ADR-0061).
+  final int droneCount;
   final String? noteAr;
+
+  String? get droneNoteAr => droneCount == 0
+      ? null
+      : 'صور درون خارج الرسم: $droneCount؛ لا تُقارَن بصور القمر.';
 
   IndexPoint? get latest => points.isEmpty ? null : points.last;
 }

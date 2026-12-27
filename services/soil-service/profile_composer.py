@@ -26,7 +26,7 @@ from shared.contracts.soil.moisture_policy import (
     quality_tier,
     reading_age_s,
 )
-from shared.contracts.soil.observation import SENSOR_EC_PROPERTY
+from shared.contracts.soil.observation import LAB_EC_PROPERTIES_BY_METHOD, SENSOR_EC_PROPERTY
 
 #: v2 (SOIL-MOISTURE-ELIGIBILITY-01): dynamic properties rank freshness (shared sensor TTL)
 #: > quality tier > recency > source > confidence; v1 ranked source+10·accepted, then
@@ -53,6 +53,7 @@ _DYNAMIC_SOURCE_PRIORITY = {
     "analog_fields": 15,
     "soilgrids": 10,
 }
+_LAB_EC_PROPERTIES = frozenset(LAB_EC_PROPERTIES_BY_METHOD.values())
 _DYNAMIC_PROPERTIES = {"soil_moisture", "soil_temperature", "pore_water_ec"}
 _CLASS_BY_SOURCE = {
     "laboratory": SoilEvidenceClass.MEASURED,
@@ -113,6 +114,32 @@ def _observed_at(row: dict[str, Any], property_name: str) -> Any:
         return observed
     sampled = sampled if sampled.tzinfo else sampled.replace(tzinfo=UTC)
     return min(sampled, _ts(observed)) if isinstance(observed, datetime) else sampled
+
+
+def _alternative(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "observation_id": row["observation_id"],
+        "value": row.get("value_json"),
+        "source_type": row.get("source_type"),
+        "confidence": float(row.get("confidence") or 0),
+    }
+
+
+def _lab_ec_reading(row: dict[str, Any]) -> dict[str, Any]:
+    """One laboratory EC with what tells whether it still speaks for its depth and place."""
+    origin = _provenance(row).get("sampling_origin")
+    # The platform names the zone in the sample's origin; a direct push in the row's own column.
+    zone = (origin.get("zone_id") if isinstance(origin, dict) else None) or row.get("zone_id")
+    observed, analysed = _observed_at(row, "ec"), row.get("observed_at")
+    return {
+        **_alternative(row),
+        "unit": row.get("unit") or _UNITS["ec"],
+        "observed_at": observed.isoformat() if isinstance(observed, datetime) else None,
+        "analysed_at": analysed.isoformat() if isinstance(analysed, datetime) else None,
+        "source_id": row.get("source_id"),
+        "zone_id": (str(zone).strip() or None) if zone is not None else None,
+        "accepted": normalize_quality(row.get("quality_status")) == QUALITY_ACCEPTED,
+    }
 
 
 def _is_rejected(row: dict[str, Any]) -> bool:
@@ -225,15 +252,16 @@ def compose_snapshot(
                 )
                 if reason not in gate_reasons:
                     gate_reasons.append(reason)
-            alternatives = [
-                {
-                    "observation_id": item["observation_id"],
-                    "value": item.get("value_json"),
-                    "source_type": item.get("source_type"),
-                    "confidence": float(item.get("confidence") or 0),
-                }
-                for item in ranked[1:5]
-            ]
+            alternatives = [_alternative(item) for item in ranked[1:5]]
+            if property_name in _LAB_EC_PROPERTIES:
+                # Salinity is judged from every laboratory reading of the layer, each with its own
+                # day and place: the selected one alone hid a critical one of another zone or
+                # sample. The selected one is listed too, for its day and place.
+                alternatives = [
+                    _lab_ec_reading(item)
+                    for item in ranked
+                    if item.get("source_type") == "laboratory"
+                ] or alternatives
             values = {str(item.get("value_json")) for item in ranked}
             if len(values) > 1:
                 conflicts.append(

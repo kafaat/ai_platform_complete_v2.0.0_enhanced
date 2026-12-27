@@ -29,6 +29,8 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from math import isfinite
 
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
+
 
 class Confidence(str, Enum):
     HIGH = "high"
@@ -181,7 +183,7 @@ def diagnose_stress(
             "cause": "salinity",
             "ar": "ملوحة مؤكدة",
             "confidence": Confidence.HIGH,
-            "action": "غسيل + صرف",
+            "action": f"فحص ميداني للملوحة. {LEACHING_CHECKS_AR}",
         }
     return {
         "cause": "unknown",

@@ -218,6 +218,40 @@ async def test_route_persists_explicit_spec_and_binds_current_canonical_source_b
     assert payload["calibrated"] is False
 
 
+@pytest.mark.parametrize("by_a_person", [False, True])
+@pytest.mark.parametrize("critical", [True, False])
+async def test_a_standing_critical_salinity_reaches_the_submitted_advice(
+    monkeypatch, by_a_person, critical
+):
+    """Advice nobody asked for in person waits for an expert; what a person asks for keeps its own
+    approval and carries the warning to whoever approves it."""
+    _conn, submit = await setup_route(monkeypatch)
+    day = date.today() - timedelta(days=9)
+    deep = {"value": 12.0, "sampled_on": day, "depth_from_cm": 30, "depth_to_cm": 60}
+    found = {
+        "ece": None,
+        "surface_status": "missing",
+        "critical_ece": {**deep, "current": True, "zone_id": None} if critical else None,
+        "layers": [deep],
+    }
+    monkeypatch.setattr(route.lab_store, "soil_ece_evidence", AsyncMock(return_value=found))
+    asked = {"manual_execution": intent()} if by_a_person else {}
+    result = await route.field_irrigation_recommendation(
+        "fld_1", route.FieldIrrigationRequest(submit_to_decision=True, **asked), USER
+    )
+    held = critical and not by_a_person
+    expected = "blocked_requires_expert_review" if held else "pending_approval"
+    assert result["approval_state"] == expected
+    limit = "critical_soil_salinity_requires_human_review"
+    assert (limit in result["limitations"]) is critical, result["limitations"]
+    assert ("12 dS/m" in result["recommendation"]["rationale_ar"]) is critical
+    if held:
+        submit.assert_not_awaited()
+        return
+    sent = submit.await_args.args[0]["decision_value"]["recommendation"]
+    assert ("12 dS/m" in sent["rationale_ar"]) is critical, sent["rationale_ar"]
+
+
 @pytest.mark.parametrize(
     "method,quality",
     [

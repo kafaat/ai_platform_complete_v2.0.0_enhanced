@@ -160,3 +160,19 @@ def test_assertion_cli_manual_baseline_keeps_set_ratchet_and_readonly_check(asse
     test_file.write_text("def test_fixed():\n    assert len('ok') == 2\n", encoding="utf-8")
     assert invoke(["--check"]) == 0
     assert baseline.read_bytes() == frozen  # Shrinkage is allowed without automatic rebaselining.
+
+
+def test_a_report_with_a_cross_fails_its_test():
+    """The tests that return a report are judged by it (``conftest._judged``)."""
+    from tests_v9.conftest import _judged
+
+    good, bad = ("✓", "one"), ("✗", "the second line")
+    _judged(lambda: [good])()
+    _judged(lambda: None)()
+    for report in ([good, bad], [bad, good], [good, bad, good]):  # wherever the cross stands
+        with pytest.raises(AssertionError, match="the second line"):
+            _judged(lambda report=report: report)()
+
+
+def test_the_report_tests_of_this_run_are_judged(request):
+    assert hasattr(request.function, "__wrapped__") or hasattr(request.node.obj, "__wrapped__")

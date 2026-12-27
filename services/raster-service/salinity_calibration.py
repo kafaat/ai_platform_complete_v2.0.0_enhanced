@@ -22,6 +22,8 @@ services/raster-service/salinity_calibration.py — معايرة مؤشّر ال
 
 from __future__ import annotations
 
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
+
 # نطاق ECe الموثّق للجوف (من districts/al_jawf/soil.yaml + دراسة القمح)
 ALJAWF_ECE_RANGE_DS_M = (3.0, 7.0)  # ميل للملوحة (saline tendency)
 
@@ -30,7 +32,7 @@ ALJAWF_ECE_RANGE_DS_M = (3.0, 7.0)  # ميل للملوحة (saline tendency)
 # مُرتكز على أنّ الجوف ضمن نطاق ECe 3–7، فالعتبات معدّلة لهذا السياق.
 NDSI_SALINITY_CLASSES = [
     # (حدّ أدنى NDSI, الصنف, ECe تقديري dS/m, الإجراء)
-    (0.15, "high", "> 6", "ملوحة عالية — ريّ غسيل + تصريف عاجل"),
+    (0.15, "high", "> 6", f"ملوحة عالية محتملة — خذ عيّنة تربة. {LEACHING_CHECKS_AR}"),
     (0.05, "moderate", "4 – 6", "ملوحة متوسّطة — ريّ تنقيط + تجنّب الترسّب"),
     (-0.05, "low", "3 – 4", "ملوحة منخفضة — مراقبة دوريّة"),
     (-1.0, "none", "< 3", "غير متأثّرة بالملوحة"),
