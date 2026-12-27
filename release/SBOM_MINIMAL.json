@@ -3075,7 +3075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "77fa3bc1c1d29cbb8d1d3cdfad84010a0e04cc35bade00ef5cfed0efcb295760"
+          "content": "2a2007ccc74321d2f306306306e6728781d76c2571a9f6e4069b20201cad94b8"
         }
       ],
       "name": "frontend/src/components/maphub/drawing/DrawingSyncScope.test.ts",
@@ -8035,7 +8035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f02274e4b6186423feae7945a4551ec6e7b5bd0d5af876a9de4c893aa81ea683"
+          "content": "be7bfc98f7926d955b3d4f3c137ce31aad9e21e42057e4ced39de3dd10b09f31"
         }
       ],
       "name": "frontend/src/sections/MapHub.fieldSwitch.test.tsx",

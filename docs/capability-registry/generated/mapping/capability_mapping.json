@@ -36152,7 +36152,7 @@
           "score": 9
         },
         {
-          "value": "public.soil_hydraulic_profiles @ tests_v9/test_soil_jsonb_stores_live_pg.py:58",
+          "value": "public.soil_hydraulic_profiles @ tests_v9/test_soil_jsonb_stores_live_pg.py:59",
           "score": 9
         },
         {
@@ -121178,12 +121178,12 @@
         {
           "source": "services/soil-service/main.py",
           "kind": "loader",
-          "line": 114
+          "line": 115
         },
         {
           "source": "services/soil-service/p1_store.py",
           "kind": "import",
-          "line": 115
+          "line": 116
         },
         {
           "source": "tests_v9/service_module.py",
@@ -121233,42 +121233,42 @@
         {
           "source": "services/soil-service/main.py",
           "kind": "loader",
-          "line": 84
+          "line": 85
         },
         {
           "source": "services/soil-service/p1_store.py",
           "kind": "import",
-          "line": 88
+          "line": 89
         },
         {
           "source": "services/soil-service/p2_store.py",
           "kind": "import",
-          "line": 89
+          "line": 90
         },
         {
           "source": "services/soil-service/p3_store.py",
           "kind": "import",
-          "line": 90
+          "line": 91
         },
         {
           "source": "services/soil-service/routers/canonical.py",
           "kind": "import",
-          "line": 382
+          "line": 383
         },
         {
           "source": "services/soil-service/routers/p1_products.py",
           "kind": "import",
-          "line": 91
+          "line": 92
         },
         {
           "source": "services/soil-service/soil_store.py",
           "kind": "import",
-          "line": 87
+          "line": 88
         },
         {
           "source": "shared/contracts/soil/__init__.py",
           "kind": "import",
-          "line": 100
+          "line": 101
         },
         {
           "source": "tests_v9/service_module.py",
