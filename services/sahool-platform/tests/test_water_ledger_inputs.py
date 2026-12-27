@@ -232,9 +232,9 @@ def test_the_row_names_the_activation_and_its_reader_keeps_the_fraction():
     # Without the note the row's fraction is the table's, and the reader computes it as before.
     plain = {**row, "decision": _entry()["decision"]}
     assert ledger_expert_fraction(plain) is None
-    assert ledger_expert_fraction({**row, "decision": None}) is None
-    # A person's remark took the notes' place; the threshold beside it is still the row's own.
-    assert ledger_expert_fraction({**row, "decision": "الحقل رطب"}) == 0.3
+    # A person's remark took the notes' place, or emptied it; the threshold is still the row's own.
+    for remark in ("الحقل رطب", "", None):
+        assert ledger_expert_fraction({**row, "decision": remark}) == 0.3
 
 
 # ── الأعلام تدخل القيد وتُخفّض الثقة ──

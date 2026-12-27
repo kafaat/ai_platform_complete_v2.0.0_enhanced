@@ -518,9 +518,9 @@ async def irrigation_calibration_effect(conn, field_id: str, season, crop) -> di
     - A depletion without a TAW/RAW of its own (a person's entry): the recommendation and the
       canonical water state read the activation now.
     - A threshold in the newest row: only the daily worker writes one, and it reads the
-      activation when it next computes the field (``next_ledger_run``). It computes with the
-      field's own crop and elevation: another crop than the season's, or no elevation, and it
-      will not apply the fraction (``field_crop_differs``, ``field_elevation_missing``).
+      activation when it next computes the field (``next_ledger_run``). It needs the
+      field's location and elevation and computes with the field's own crop, so without them, or
+      with another crop than the season's, it will not apply the fraction and the answer says so.
     - No row, or a row without a depletion: nothing to steer yet. ``takes_effect`` is ``None``:
       the fraction applies once the worker computes a balance, and this process cannot see
       whether the worker is switched on.
@@ -534,21 +534,25 @@ async def irrigation_calibration_effect(conn, field_id: str, season, crop) -> di
     if await field_irrigation_type(conn, field_id, season) == "rainfed":
         return {"takes_effect": False, "reason": "rainfed_field"}
     row = await fetch_latest_ledger_row(conn, field_id)
+    ledger = dict(row) if row is not None else {}
+    threshold = ledger_trigger_basis(ledger, None) is not None
+    if ledger.get("depletion_mm") is not None and not threshold:
+        return {"takes_effect": True, "reason": None}
+    # From here on only the worker can apply it.
+    field = await conn.fetchrow(
+        "SELECT crop, elevation_m, lat, lon FROM fields WHERE field_id=$1", field_id
+    )
+    if field is None or field["lat"] is None or field["lon"] is None:
+        return {"takes_effect": False, "reason": "field_location_missing"}
+    if field_elevation_m(field["elevation_m"]) is None:
+        return {"takes_effect": False, "reason": "field_elevation_missing"}
+    if resolve_crop_id(field["crop"]) != resolve_crop_id(crop):
+        return {"takes_effect": False, "reason": "field_crop_differs"}
     if row is None:
         return {"takes_effect": None, "reason": "no_water_ledger"}
-    ledger = dict(row)
     if ledger.get("depletion_mm") is None:
         return {"takes_effect": None, "reason": "ledger_depletion_unavailable"}
-    if ledger_trigger_basis(ledger, None) is not None:
-        field = await conn.fetchrow(
-            "SELECT crop, elevation_m FROM fields WHERE field_id=$1", field_id
-        )
-        if field is None or field_elevation_m(field["elevation_m"]) is None:
-            return {"takes_effect": False, "reason": "field_elevation_missing"}
-        if resolve_crop_id(field["crop"]) != resolve_crop_id(crop):
-            return {"takes_effect": False, "reason": "field_crop_differs"}
-        return {"takes_effect": True, "reason": "next_ledger_run"}
-    return {"takes_effect": True, "reason": None}
+    return {"takes_effect": True, "reason": "next_ledger_run"}
 
 
 # ── تقييم معايرة توقّع الغلّة على حجز منفصل المزارع (كانت api/prediction_calibration_evaluation.py) ──

@@ -332,15 +332,12 @@ def ledger_expert_fraction(ledger_row) -> float | None:
 
     Read from the row, not from the activation as it is now: the balance and its threshold then
     stay one statement until the worker computes the next day. A person's remark on the worker's
-    row replaces the notes that named the activation, and its threshold stays: the row's own
-    fraction is used then too.
+    row replaces (or empties) the notes that named the activation, and its threshold stays: the
+    row's own fraction is used then too.
     """
     row = dict(ledger_row)
     decision = row.get("decision")
-    if not decision or (
-        ledger_notes_from_decision(decision) is not None
-        and expert_fraction_version(decision) is None
-    ):
+    if ledger_notes_from_decision(decision) is not None and not expert_fraction_version(decision):
         return None
     basis = ledger_trigger_basis(row, None)
     return basis["raw_fraction"] if basis else None
