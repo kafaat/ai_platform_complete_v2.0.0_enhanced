@@ -43,6 +43,15 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _picture_age_allowed(created_at: str) -> int:
+    """خادم الوسائط يحفظ الصورة بالمعرّف: ما التُقط قبل هذا البثّ قد يكون لكاميرا مستأجِرٍ آخر."""
+    try:
+        age = (datetime.now(UTC) - datetime.fromisoformat(created_at)).total_seconds()
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(10, int(age) - 1))
+
+
 def _assert_registry_tenant(entry, user: dict) -> None:
     """عزل المستأجرين لقيود السجلّ: 404 إن غاب القيد أو اختلف المستأجِر
     (لا 403 — كي لا يُكشَف وجود البثّ عبر المستأجرين). fail-closed مطابق
@@ -250,7 +259,9 @@ async def snapshot_zlm(stream_id: str, user: dict = Depends(main._get_current_us
     entry = registry.get(stream_id)
     _assert_registry_tenant(entry, user)
     # النداء متزامن (httpx.Client) — نُشغّله في خيط كي لا نحجب حلقة الأحداث.
-    result = await asyncio.to_thread(_client().snapshot, stream_id)
+    result = await asyncio.to_thread(
+        _client().snapshot, stream_id, max_age_sec=_picture_age_allowed(entry.created_at)
+    )
     if not registry.is_current(entry):  # الصورة قد تكون لكاميرا البثّ الذي أخذ المعرّف
         raise HTTPException(404, "Stream not found")
     content = result.get("content")
@@ -277,6 +288,12 @@ async def _record(stream_id: str, user: dict, *, start: bool) -> dict:
     404 لا 409: قد يكون المعرّف صار لمستأجِرٍ آخر، ولا يُكشَف ذلك."""
     entry = registry.get(stream_id)
     _assert_registry_tenant(entry, user)
+    # بلا قطع: طلبٌ أُلغي في منتصفه لا يترك تسجيلاً بدأ بلا قيد ولا إيقاف (كحذف الوكيل).
+    return await asyncio.shield(_run_record(entry, start=start))
+
+
+async def _run_record(entry, *, start: bool) -> dict:
+    stream_id = entry.stream_id
     lock = _record_locks.setdefault(stream_id, asyncio.Lock())
     async with lock:
         if not registry.is_current(entry):  # انتهى أثناء انتظار الأمر السابق

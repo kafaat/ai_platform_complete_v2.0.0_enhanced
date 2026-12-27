@@ -7,10 +7,11 @@ model (VIDEO-LATE-ANSWER-HITS-THE-NEXT-STREAM-01).
 from __future__ import annotations
 
 import asyncio
+import gc
 import sys
 import threading
 import types
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -74,7 +75,8 @@ class MediaServer:
     def stop_record(self, stream_id):
         return self._command("stop", stream_id)
 
-    def snapshot(self, stream_id):
+    def snapshot(self, stream_id, *, max_age_sec):
+        self.max_age_sec = max_age_sec
         return self._command("snapshot", stream_id)
 
 
@@ -206,6 +208,78 @@ def test_a_late_media_server_picture_is_not_handed_over(vp, monkeypatch, again):
     assert answer == (404, "Stream not found")
 
 
+def test_a_picture_kept_from_before_the_stream_is_not_asked_for(vp, monkeypatch):
+    """The media server keeps pictures by id, for ten seconds, whoever held the id."""
+    server = MediaServer(OK)
+    server.answer.set()
+    streams = sys.modules["routers.streams"]
+    monkeypatch.setattr(streams, "_client", lambda: server)
+    allowed = []
+
+    async def run():
+        for age in (0, 5, 3600):
+            streams.registry.register(
+                stream_id="cam",
+                tenant_id="tenant_a",
+                source_url="usb:1",
+                created_at=(datetime.now(UTC) - timedelta(seconds=age)).isoformat(),
+            )
+            await vp.snapshot_zlm("cam", user=OWNER)
+            allowed.append(server.max_age_sec)
+
+    asyncio.run(run())
+    assert allowed == [0, 4, 10]
+
+
+def test_two_streams_do_not_wait_for_each_other(vp, monkeypatch):
+    server = MediaServer(OK)
+    streams = sys.modules["routers.streams"]
+    monkeypatch.setattr(streams, "_client", lambda: server)
+
+    async def run():
+        await _create(vp, 1)
+        await vp.create_stream(vp.CreateStreamRequest(stream_id="b", usb_index=2), user=OWNER)
+        first = asyncio.create_task(vp.record_start("cam", user=OWNER))
+        assert await asyncio.to_thread(server.asked.wait, 5)
+        other = await asyncio.wait_for(vp.record_start("b", user=OWNER), 5)
+        assert not first.done()
+        server.answer.set()
+        return other, await first
+
+    assert [r["state"] for r in asyncio.run(run())] == ["recording", "recording"]
+    gc.collect()
+    assert len(streams._record_locks) == 0  # nothing is kept for ids that are gone
+
+
+def test_a_request_cut_short_still_settles_its_recording(vp, monkeypatch):
+    """The media server had started it: the entry must say so, and one for an ended stream ends."""
+    server = MediaServer(OK)
+    streams = sys.modules["routers.streams"]
+    monkeypatch.setattr(streams, "_client", lambda: server)
+
+    async def run(end):
+        server.calls.clear(), server.asked.clear(), server.answer.clear()
+        await _create(vp, 1)
+        asked = asyncio.create_task(vp.record_start("cam", user=OWNER))
+        assert await asyncio.to_thread(server.asked.wait, 5)
+        if end:
+            await vp.stop_stream("cam", user=OWNER)
+        asked.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asked
+        server.answer.set()
+        async with asyncio.timeout(5):
+            while len(streams._record_locks) and streams._record_locks["cam"].locked():
+                await asyncio.sleep(0.01)
+        entry = streams.registry.get("cam")
+        if not end:
+            await vp.stop_stream("cam", user=OWNER)
+        return [name for name, _ in server.calls], entry and entry.state
+
+    assert asyncio.run(run(False)) == (["start"], "recording")
+    assert asyncio.run(run(True)) == (["start", "stop"], None)
+
+
 def test_a_command_on_the_same_stream_still_answers(vp, monkeypatch):
     server = MediaServer(OK)
     server.answer.set()
@@ -307,6 +381,28 @@ def test_a_stale_frame_is_given_only_when_asked_for(vp, age, status):
         assert r.headers["x-frame-age-seconds"] == str(age)
         assert (r.headers["x-frame-stale"], r.headers["x-stream-status"]) == ("true", status)
         assert r.headers["x-capture-failures"] == "11"
+
+
+@pytest.mark.parametrize("query", ["", "?allow_stale=true"])
+def test_another_tenant_learns_nothing_of_the_frame(vp, query):
+    _with_frame(vp, age=3600).config.tenant_id = "tenant_b"
+    r = _http(vp, "POST", f"/v1/streams/cam/snapshot{query}")
+    assert r.status_code == 404 and b"jpeg" not in r.content
+    assert not [name for name in r.headers if name.startswith(("x-frame", "x-stream", "x-capt"))]
+
+
+def test_a_running_stream_listed_before_a_failed_one_is_not_dropped(vp, monkeypatch):
+    monkeypatch.setattr(vp, "MAX_CONCURRENT_STREAMS", 2)
+    monkeypatch.setattr(vp, "MAX_STREAMS_PER_TENANT", 2)
+
+    async def run():
+        await _create(vp, 1)
+        await vp.create_stream(vp.CreateStreamRequest(stream_id="failed", usb_index=2), user=OWNER)
+        vp.STREAMS["failed"].status = "error"
+        await vp.create_stream(vp.CreateStreamRequest(stream_id="new", usb_index=3), user=OWNER)
+
+    asyncio.run(run())
+    assert list(vp.STREAMS) == ["cam", "new"]
 
 
 def test_a_healthy_loop_never_calls_its_own_frame_stale(vp):

@@ -143,11 +143,19 @@ class ZLMediaKitClient:
         return self._call("getMediaList", **params)
 
     def snapshot(
-        self, stream_id: str, app: str = "live", vhost: str = "__defaultVhost__"
+        self,
+        stream_id: str,
+        app: str = "live",
+        vhost: str = "__defaultVhost__",
+        max_age_sec: int = 10,
     ) -> dict[str, Any]:
-        """يلتقط لقطة (JPEG) للبثّ عبر ``getSnap`` — يُرجِع ``content`` ثنائيّاً."""
+        """يلتقط لقطة (JPEG) للبثّ عبر ``getSnap`` — يُرجِع ``content`` ثنائيّاً.
+
+        ``max_age_sec``: أقدمُ صورةٍ محفوظة يُقبَل أن يعيدها الخادم بدل التقاط جديدة."""
         stream_url = f"{self.base_url}/{app}/{stream_id}.live.flv"
-        return self._call("getSnap", binary=True, url=stream_url, timeout_sec=5, expire_sec=10)
+        return self._call(
+            "getSnap", binary=True, url=stream_url, timeout_sec=5, expire_sec=max_age_sec
+        )
 
     def start_record(
         self, stream_id: str, app: str = "live", vhost: str = "__defaultVhost__"
