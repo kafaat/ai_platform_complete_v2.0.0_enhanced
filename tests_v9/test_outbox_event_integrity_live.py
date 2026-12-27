@@ -2115,6 +2115,15 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
             async with await asyncio.start_server(_silent_after_connect, "127.0.0.1", 0) as silent:
                 await poll("silent", f"nats://127.0.0.1:{silent.sockets[0].getsockname()[1]}")
             await broker.start()
+            # The server drops the connection for a space in a subject, and the platform's client
+            # (2.10.0) sends it all the same: that read as an outage and held all the others.
+            await stack.admin.execute(
+                "INSERT INTO runtime_event_outbox (tenant_id, event_id, aggregate_type,"
+                " aggregate_id, event_type) VALUES ($1::uuid, $2, 'plan', 'p1', $3)",
+                tenant,
+                f"evt_{uuid.uuid4().hex}",
+                "phase9.plan created now x",
+            )
             await poll("back", url)
             stored: list = []
             for _ in range(50):  # the stream can count a message a moment before it serves it
@@ -2150,6 +2159,9 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
             assert password not in answer
         assert seconds < 15, name  # one wait per poll, whatever the number of events
     answers, rows, _ = seen["back"]
-    assert (answers, [status for status, _, _ in rows]) == ([6], ["failed"] * 3 + ["published"] * 3)
-    assert [attempts for _, attempts, _ in rows[1:]] == [1] * 5
+    assert (answers, [status for status, _, _ in rows]) == (
+        [7],
+        ["failed"] * 3 + ["published"] * 3 + ["failed"],
+    )
+    assert [attempts for _, attempts, _ in rows[1:]] == [1] * 6
     assert (sorted(stored), kept) == (sorted(events[3:]), 3)

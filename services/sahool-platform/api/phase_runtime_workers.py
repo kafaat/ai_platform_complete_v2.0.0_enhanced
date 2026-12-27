@@ -19,7 +19,7 @@ from typing import Any
 
 import asyncpg
 
-from shared.broker_url import broker_unavailable
+from shared.broker_url import broker_unavailable, is_event_subject
 from shared.runtime_worker_contracts import (
     RUNTIME_EVENT_ENVELOPE_COLUMNS,
     build_actuator_worker_action,
@@ -179,8 +179,18 @@ class EventsHeldError(ConnectionError):
     """The broker is out of reach and the events wait, with no attempt spent."""
 
 
+#: Longer than any event's name, far below the protocol line a server accepts (4096 bytes).
+_MAX_SUBJECT = 512
+
 #: What a server says about itself, not about the event it was sent.
-_BROKER_STATE_ERRORS = ("shutdown", "maximum connections", "maximum account", "slow consumer")
+_BROKER_STATE_ERRORS = (
+    "shutdown",
+    "maximum connections",
+    "maximum account",
+    "slow consumer",
+    "authentication",
+    "throttling",
+)
 
 
 def _refused_by_server(error: BaseException | None) -> bool:
@@ -205,6 +215,11 @@ async def _publish_nats(
     )
     if action["action"] != "publish_nats":
         raise ConnectionError(action["reason"] or "nats_not_ready")
+    # The platform's client (2.10.0) sends any subject. The server drops the connection for a space
+    # or a line break in it, which would read as an outage and hold every other event with it.
+    # The prefix leaves only the shape to judge: not every worker's subject is an event's.
+    if len(subject) > _MAX_SUBJECT or not is_event_subject(f"sahool.events.{subject}"):
+        raise ValueError(f"nats_subject_invalid: {subject[:80]!r}")
     try:
         import nats  # type: ignore
 
@@ -218,6 +233,9 @@ async def _publish_nats(
         words = f": {exc}"[:160] if type(exc).__module__.startswith("nats.") else ""
         raise ConnectionError(f"nats_connect_failed: {type(exc).__name__}{words}") from exc
     try:
+        # The client keeps the last error it saw, also that of a first login that failed before
+        # this connection was made: only what comes after this line is about the event.
+        before = nc.last_error
         # Nats-Msg-Id = event_id, as the platform OutboxWorker does (event_bus.py). The sahool
         # stream drops a republish only inside its duplicate window (server default 120 s);
         # a republish after the 300 s lease expiry falls outside it. Per-user delivery is
@@ -236,9 +254,9 @@ async def _publish_nats(
             await nc.flush(timeout=5)
             await nc.flush(timeout=5)
         except Exception:
-            if not _refused_by_server(nc.last_error):
+            if nc.last_error is before or not _refused_by_server(nc.last_error):
                 raise
-        if _refused_by_server(nc.last_error):
+        if nc.last_error is not before and _refused_by_server(nc.last_error):
             raise RuntimeError(f"nats_refused_event: {nc.last_error}")
     finally:
         await nc.close()
@@ -300,6 +318,16 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                     )
                     assignments = "status=$1, attempts=attempts+1"
                     params = (next_status,)
+                    # The row keeps no reason. Only our own words and the server's are quoted.
+                    said = f": {exc}"[:200] if str(exc).startswith("nats_") else ""
+                    logging.getLogger(__name__).error(
+                        "runtime event %s: %s after attempt %s (%s%s)",
+                        row["event_id"],
+                        next_status,
+                        int(row["attempts"] or 0) + 1,
+                        type(exc).__name__,
+                        said,
+                    )
             # TX-2: إنهاءٌ بـCAS — إن انتهت إجارتُنا فالصفُّ لغيرنا ولا نكتب فوقه.
             async with conn.transaction():
                 await _set_tenant(conn, row["tenant_id"])

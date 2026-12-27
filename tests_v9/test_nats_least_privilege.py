@@ -580,6 +580,80 @@ async def _publish_through_worker(
     return sent[0]
 
 
+async def _publish_on(monkeypatch, subject="sahool.events.a", *, before=None, during=None):
+    """``_publish_nats`` on a client that already knows ``before`` and is told ``during``."""
+    import nats
+
+    workers = _platform_import("api.phase_runtime_workers")
+    sent = []
+
+    class _Client:
+        last_error, max_payload = before, 1024 * 1024
+
+        async def publish(self, subject, data, headers=None):
+            sent.append(subject)
+            self.last_error = during or self.last_error
+
+        async def flush(self, timeout=None):
+            if during is not None and "drop" in str(during):
+                raise nats.errors.ConnectionClosedError
+
+        async def close(self):
+            return None
+
+    async def connect(*_a, **_k):
+        return _Client()
+
+    monkeypatch.setenv("NATS_URL", "nats://witness:4222")
+    monkeypatch.setattr(nats, "connect", connect)
+    try:
+        await workers._publish_nats(subject, {"n": 1})
+    except Exception as exc:  # noqa: BLE001 - the caller reads which one
+        return sent, exc
+    return sent, None
+
+
+@pytest.mark.unit
+async def test_an_error_from_before_the_connection_is_not_the_events(monkeypatch):
+    """The client keeps the error of a first login that failed. Read as a refusal, it made a
+    worker stop after a notice that had been delivered, with the rest of its rows claimed."""
+    from nats.errors import Error
+
+    old = Error("nats: 'Authorization Violation'")
+    assert await _publish_on(monkeypatch, before=old) == (["sahool.events.a"], None)
+    new = Error("nats: 'Permissions Violation for Publish to \"sahool.events.a\"'")
+    for before in (None, old):
+        _, exc = await _publish_on(monkeypatch, before=before, during=new)
+        assert isinstance(exc, RuntimeError) and str(exc).startswith("nats_refused_event")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "words",
+    [
+        "server shutdown",
+        "maximum connections exceeded",
+        "maximum account active connections exceeded",
+        "slow consumer detected",
+        "user authentication expired",
+        "connection throttling is active",
+    ],
+)
+async def test_what_the_server_says_of_itself_is_not_the_events_fault(monkeypatch, words):
+    from nats.errors import ConnectionClosedError, Error
+
+    _, exc = await _publish_on(monkeypatch, during=Error(f"nats: '{words}' drop"))
+    assert isinstance(exc, ConnectionClosedError)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad", ["a b", "a\nb", "a..b", "a.*", "a.>", "", "x" * 600])
+async def test_a_subject_no_server_reads_is_the_events_own_fault(monkeypatch, bad):
+    """2.10.0 sends any subject and the server drops the connection for some of these."""
+    sent, exc = await _publish_on(monkeypatch, f"sahool.events.{bad}")
+    assert sent == [] and isinstance(exc, ValueError) and "nats_subject_invalid" in str(exc)
+
+
 def _notification_agent():
     import importlib.util
 
