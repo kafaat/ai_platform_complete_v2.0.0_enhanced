@@ -33,7 +33,7 @@
     },
     "test_dependency_files": 2459,
     "test_dependency_edges": 8530,
-    "test_dependency_bounded_files": 1415,
+    "test_dependency_bounded_files": 1414,
     "test_dependency_unresolved_relations": 30
   },
   "capabilities": [
@@ -120710,22 +120710,22 @@
         {
           "source": "services/auth/session_tokens.py",
           "kind": "loader",
-          "line": 100
+          "line": 143
         },
         {
           "source": "services/auth/session_tokens.py",
           "kind": "source_read",
-          "line": 100
+          "line": 143
         },
         {
           "source": "services/decision-service/persistence.py",
           "kind": "loader",
-          "line": 119
+          "line": 162
         },
         {
           "source": "services/decision-service/persistence.py",
           "kind": "source_read",
-          "line": 119
+          "line": 162
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
@@ -120740,12 +120740,12 @@
         {
           "source": "shared/continuous_learning_phase10.py",
           "kind": "import",
-          "line": 210
+          "line": 253
         },
         {
           "source": "shared/mlops/runtime.py",
           "kind": "import",
-          "line": 149
+          "line": 192
         }
       ],
       "unresolved": []
@@ -124756,8 +124756,10 @@
     },
     {
       "test": "tests_v9/test_video_stream_tenant_authz.py",
-      "bounded": true,
-      "unbounded_reasons": [],
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file"
+      ],
       "edges": [
         {
           "source": "services/video-processor/main.py",

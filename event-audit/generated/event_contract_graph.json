@@ -115,7 +115,7 @@
       "dynamic_expr": "topic",
       "file": "services/video-processor/main.py",
       "kind": "producer",
-      "line": 542,
+      "line": 571,
       "queue": null,
       "resolution": "dynamic",
       "subject": null

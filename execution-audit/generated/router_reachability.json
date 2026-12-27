@@ -2539,7 +2539,7 @@
     },
     {
       "kind": "app",
-      "line": 625,
+      "line": 654,
       "module": "services.video-processor.main",
       "node_id": "services.video-processor.main:app",
       "route_count": 0,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "bf138b303b6cb04f3dda4962401246bcd252814e5f4d85a7c52f720c00142678",
+  "inventory_sha256": "1d4eccc7605116260712b6762defd0ed6ca883932f5329a3238a2d95a97be089",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
