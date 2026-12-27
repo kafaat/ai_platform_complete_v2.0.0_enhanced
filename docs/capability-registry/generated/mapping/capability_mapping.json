@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8462,
+    "files_scanned": 8463,
     "files_by_kind": {
       "backend": 1365,
       "database": 429,
       "governance": 92,
       "mobile": 431,
       "other": 2376,
-      "tests": 3112,
+      "tests": 3113,
       "web": 657
     },
     "unmapped_artifacts": 3988,
     "ambiguous_artifacts": 325,
     "files_by_reading": {
-      "python_functional": 4686,
+      "python_functional": 4687,
       "raw": 3776
     },
-    "test_dependency_files": 2436,
-    "test_dependency_edges": 8366,
-    "test_dependency_bounded_files": 1398,
+    "test_dependency_files": 2437,
+    "test_dependency_edges": 8368,
+    "test_dependency_bounded_files": 1399,
     "test_dependency_unresolved_relations": 27
   },
   "capabilities": [
@@ -4734,7 +4734,7 @@
           "score": 20
         },
         {
-          "value": "fields.area_ha @ services/sahool-platform/core/farm_operations_ledger.py:1505",
+          "value": "fields.area_ha @ services/sahool-platform/core/farm_operations_ledger.py:1535",
           "score": 18
         },
         {
@@ -5786,6 +5786,14 @@
           ]
         },
         {
+          "path": "services/sahool-platform/tests/test_farm_economic_evidence.py",
+          "score": 13,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
           "path": "mobile/sahool_app/test/core/api_client_test.dart",
           "score": 12,
           "signals": [
@@ -6261,13 +6269,6 @@
           "signals": [
             "path:farm"
           ]
-        },
-        {
-          "path": "tests_v9/test_farmland_earthworks_cost_consumer.py",
-          "score": 8,
-          "signals": [
-            "path:farm"
-          ]
         }
       ],
       "governance": [],
@@ -6636,7 +6637,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "database": 41,
-        "tests": 2
+        "tests": 3
       },
       "evidence_counts": {
         "backend": 48,
@@ -74565,6 +74566,24 @@
           "source": "services/sahool-platform/core/farm_costing.py",
           "kind": "import",
           "line": 1
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_farm_economic_evidence.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/core/farm_closed_loop.py",
+          "kind": "import",
+          "line": 5
+        },
+        {
+          "source": "services/sahool-platform/core/farm_operations_ledger.py",
+          "kind": "import",
+          "line": 6
         }
       ],
       "unresolved": []

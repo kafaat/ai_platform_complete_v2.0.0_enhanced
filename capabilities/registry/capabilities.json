@@ -246,6 +246,7 @@
         "mobile/sahool_app/test/features/maps/farm_map_screen_test.dart",
         "services/sahool-platform/tests/test_farm_closed_loop.py",
         "services/sahool-platform/tests/test_farm_costing.py",
+        "services/sahool-platform/tests/test_farm_economic_evidence.py",
         "services/sahool-platform/tests/test_farm_fields_tenant_ownership.py",
         "services/sahool-platform/tests/test_farm_full_season_forensic.py",
         "services/sahool-platform/tests/test_farm_ledger.py",
@@ -258,15 +259,12 @@
         "tests_v9/test_farm_access_backfill_diff.py",
         "tests_v9/test_farm_access_scope.py",
         "tests_v9/test_farm_access_scope_live_pg.py",
-        "tests_v9/test_farm_book_corrections_and_categories.py",
-        "tests_v9/test_farm_book_receipt_field.py"
+        "tests_v9/test_farm_book_corrections_and_categories.py"
       ],
       "runtime": {
         "metrics": [],
         "traces": [],
-        "receipts": [
-          "receipt:test:tests_v9/test_farm_book_receipt_field.py"
-        ],
+        "receipts": [],
         "audit_events": []
       },
       "evidence": [
@@ -301,7 +299,7 @@
       },
       "evidence_truncated": {
         "apis": 2,
-        "tests": 10,
+        "tests": 11,
         "mobile_consumers": 4
       }
     },
@@ -5073,13 +5071,13 @@
         "services/sahool-platform/tests/test_evidence_graph_normalize.py",
         "services/sahool-platform/tests/test_evidence_map_owner.py",
         "services/sahool-platform/tests/test_evidence_snapshot.py",
+        "services/sahool-platform/tests/test_farm_economic_evidence.py",
         "services/sahool-platform/tests/test_irrigation_decision_evidence_chain.py",
         "services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py",
         "services/sahool-platform/tests/test_season_evidence_truth_v26.py",
         "services/sahool-platform/tests/test_weather_signal_confidence_reflects_evidence.py",
         "services/sahool-platform/tests/test_yield_estimate_unknown_evidence.py",
-        "services/scout-ingest-service/tests/test_evidence_ledgers_live.py",
-        "services/soil-service/test_soil_evidence_adapters_and_policy.py"
+        "services/scout-ingest-service/tests/test_evidence_ledgers_live.py"
       ],
       "runtime": {
         "metrics": [],
@@ -5125,7 +5123,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 34
+        "tests": 35
       }
     },
     {

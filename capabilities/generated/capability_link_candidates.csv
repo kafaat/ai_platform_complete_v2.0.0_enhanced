@@ -44,6 +44,7 @@ DEC-001,test,services/sahool-platform/tests/test_evidence_graph_analytics_endpoi
 DEC-001,test,services/sahool-platform/tests/test_evidence_graph_normalize.py,3,applied
 DEC-001,test,services/sahool-platform/tests/test_evidence_map_owner.py,3,applied
 DEC-001,test,services/sahool-platform/tests/test_evidence_snapshot.py,3,applied
+DEC-001,test,services/sahool-platform/tests/test_farm_economic_evidence.py,3,applied
 DEC-001,test,services/sahool-platform/tests/test_irrigation_decision_evidence_chain.py,7,applied
 DEC-001,test,services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py,7,applied
 DEC-001,test,services/sahool-platform/tests/test_season_evidence_truth_v26.py,3,applied
@@ -578,6 +579,7 @@ FM-002,test,mobile/sahool_app/test/features/farms/farms_screen_test.dart,3,appli
 FM-002,test,mobile/sahool_app/test/features/maps/farm_map_screen_test.dart,3,applied
 FM-002,test,services/sahool-platform/tests/test_farm_closed_loop.py,3,applied
 FM-002,test,services/sahool-platform/tests/test_farm_costing.py,3,applied
+FM-002,test,services/sahool-platform/tests/test_farm_economic_evidence.py,3,applied
 FM-002,test,services/sahool-platform/tests/test_farm_fields_tenant_ownership.py,3,applied
 FM-002,test,services/sahool-platform/tests/test_farm_full_season_forensic.py,3,applied
 FM-002,test,services/sahool-platform/tests/test_farm_ledger.py,3,applied

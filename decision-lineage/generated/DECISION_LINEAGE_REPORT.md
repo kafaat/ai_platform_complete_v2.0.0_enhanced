@@ -15,8 +15,8 @@
 
 | Order | Stage | Primary owner | Evidence files |
 |---:|---|---|---:|
-| 1 | `evidence` | `sahool-platform` | 1061 |
-| 2 | `candidate` | `sahool-platform` | 678 |
+| 1 | `evidence` | `sahool-platform` | 1062 |
+| 2 | `candidate` | `sahool-platform` | 679 |
 | 3 | `decision` | `sahool-platform` | 262 |
 | 4 | `review` | `sahool-platform` | 541 |
 | 5 | `plan` | `decision-service` | 76 |

@@ -34755,7 +34755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9d7ae32a40bbcdc98b3328fb9ed914fc2804b16c4fb78b981bebfcd0d80174c0"
+          "content": "a474318a6dbb1067e0fdbe95971ee28938b2b8002ab7613067d3c03ecd53ed71"
         }
       ],
       "name": "services/sahool-platform/core/farm_closed_loop.py",
@@ -34795,7 +34795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "84b44abf71ca60c6b0c6b597763daf688b392af952ebc939b2ae0679c86d7293"
+          "content": "1bb4e858fe1922a555ecd89904eaff7b7cceea98ef4a6a3edcc8b9fd862c2f1b"
         }
       ],
       "name": "services/sahool-platform/core/farm_operations_ledger.py",
@@ -38425,7 +38425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8c0e523c7f1932d7fab878ddb39e79f8a9c5588e885dc25a570a52613cc47e15"
+          "content": "fadad637f0486868be96fdf0efdba36bfb1ff2ce467ebd55759f7581d326751b"
         }
       ],
       "name": "services/sahool-platform/tests/test_farm_closed_loop.py",
@@ -38439,6 +38439,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_farm_costing.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "82788eebde9062ddbf82c5cd07532b2a7ff97d38bbf926e504eb56b2efe8ee6c"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_farm_economic_evidence.py",
       "type": "file"
     },
     {
@@ -38495,7 +38505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1c2f5836abf586089746eca56532893e5681b0676e627766a693950e4394ea62"
+          "content": "04b14a653e19ae0f389e5baa65f821dde878c46629889883d833706fe3da7ce1"
         }
       ],
       "name": "services/sahool-platform/tests/test_farm_operations_ledger.py",

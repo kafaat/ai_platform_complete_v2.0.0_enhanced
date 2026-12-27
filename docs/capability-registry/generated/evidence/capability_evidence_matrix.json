@@ -1994,7 +1994,7 @@
         "mobile": true,
         "production": false,
         "runtime": false,
-        "runtime_instrumentation": true,
+        "runtime_instrumentation": false,
         "unit_tests": true,
         "web": true
       },
@@ -2045,7 +2045,7 @@
           "type": "runtime"
         },
         {
-          "present": true,
+          "present": false,
           "source": "capabilities/generated/capability_runtime_evidence.csv",
           "type": "runtime_instrumentation"
         },
@@ -2060,7 +2060,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 10,
+      "evidence_score": 9,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
@@ -2225,6 +2225,11 @@
         {
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_farm_costing.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_farm_economic_evidence.py",
           "signal": "filename:test_"
         },
         {
@@ -2499,11 +2504,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_farmland_earthworks_cost_consumer.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_farmland_gis_review.py",
           "signal": "pytest.mark.unit"
         },
@@ -2620,6 +2620,7 @@
         "services/sahool-platform/tests/test_district_baseline.py",
         "services/sahool-platform/tests/test_farm_closed_loop.py",
         "services/sahool-platform/tests/test_farm_costing.py",
+        "services/sahool-platform/tests/test_farm_economic_evidence.py",
         "services/sahool-platform/tests/test_farm_fields_tenant_ownership.py",
         "services/sahool-platform/tests/test_farm_full_season_forensic.py",
         "services/sahool-platform/tests/test_farm_ledger.py",
@@ -2660,7 +2661,6 @@
         "tests_v9/test_farm_memory.py",
         "tests_v9/test_farm_water_ledger_projection.py",
         "tests_v9/test_farmland_drainage_decision_evidence.py",
-        "tests_v9/test_farmland_earthworks_cost_consumer.py",
         "tests_v9/test_farmland_gis_review.py",
         "tests_v9/test_farmland_operations.py",
         "tests_v9/test_farmland_p1_network.py",

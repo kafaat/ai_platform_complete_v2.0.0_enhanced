@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1061,
+      "evidence_count": 1062,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -740,6 +740,7 @@
         "services/sahool-platform/tests/test_execution_control_plane.py",
         "services/sahool-platform/tests/test_external_prior_blend.py",
         "services/sahool-platform/tests/test_farm_costing.py",
+        "services/sahool-platform/tests/test_farm_economic_evidence.py",
         "services/sahool-platform/tests/test_farm_memory.py",
         "services/sahool-platform/tests/test_farmer_knowledge.py",
         "services/sahool-platform/tests/test_farmland_approved_k_4r.py",
@@ -1110,7 +1111,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 678,
+      "evidence_count": 679,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1608,6 +1609,7 @@
         "services/sahool-platform/tests/test_execution_control_plane.py",
         "services/sahool-platform/tests/test_farm_closed_loop.py",
         "services/sahool-platform/tests/test_farm_costing.py",
+        "services/sahool-platform/tests/test_farm_economic_evidence.py",
         "services/sahool-platform/tests/test_farm_full_season_forensic.py",
         "services/sahool-platform/tests/test_farm_memory.py",
         "services/sahool-platform/tests/test_farm_operations_ledger.py",
@@ -4128,8 +4130,8 @@
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_energy_microgrid_capability.py"
       ],
-      "source_evidence_count": 1061,
-      "target_evidence_count": 678,
+      "source_evidence_count": 1062,
+      "target_evidence_count": 679,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4240,7 +4242,7 @@
         "services/sahool-platform/api/routers/evidence_map.py",
         "services/sahool-platform/api/routers/execution_feedback.py"
       ],
-      "source_evidence_count": 678,
+      "source_evidence_count": 679,
       "target_evidence_count": 262,
       "static_supported": true,
       "runtime_verified": false
@@ -4690,5 +4692,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "e6b8e0a36f95623915833a9c475d84bed3151ef45cf5cdc97b2e645d2a931c98"
+  "content_sha256": "4686a4b9cadc02cbe9d1b6093d708d41d113a0e9f594c067a438e88dc14850c2"
 }
