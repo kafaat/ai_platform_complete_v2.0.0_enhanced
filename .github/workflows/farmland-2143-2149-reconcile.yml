@@ -1,13 +1,14 @@
-name: Farmland economic delta on current main (read-only)
+name: Farmland economic carrier and cross-track live acceptance (read-only)
 on:
   push:
     branches: [ci/prepare-farmland-2143-2149-reconcile-20261227]
 permissions:
   contents: read
+  actions: read
 env:
-  SEED: 09322cd54dc70e371f9bc72702575a4bbac1bdcd
+  SEED: 41c5acca1ff1d9565b054175072a2be02c7006db
   BASE: 8bbdade858bc69421addd36c89201fbc666804c4
-  PARENT: 09322cd54dc70e371f9bc72702575a4bbac1bdcd
+  PARENT: 41c5acca1ff1d9565b054175072a2be02c7006db
   ECON: 255175948a53dbc9074139bedc759448a3de8500
   PYTHONDONTWRITEBYTECODE: '1'
 jobs:
@@ -18,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 09322cd54dc70e371f9bc72702575a4bbac1bdcd
+          ref: 41c5acca1ff1d9565b054175072a2be02c7006db
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -151,4 +152,206 @@ jobs:
           name: verified-farmland-economic-current-main
           path: ${{ runner.temp }}/verified/
           if-no-files-found: error
+          retention-days: 7
+  qualify:
+    needs: regenerate
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/ci/prepare-farmland-2143-2149-reconcile-20261227'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 41c5acca1ff1d9565b054175072a2be02c7006db
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restore exact carrier generated in this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse origin/main)" = "$SEED"
+          proof="$RUNNER_TEMP/carrier-proof"
+          mkdir -p "$proof"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json"
+          jq -e '[.artifacts[] | select(.name == "verified-farmland-economic-current-main" and .expired == false)] | length == 1' "$RUNNER_TEMP/artifacts.json"
+          artifact=$(jq -er '.artifacts[] | select(.name == "verified-farmland-economic-current-main") | .id' "$RUNNER_TEMP/artifacts.json")
+          digest=$(jq -er '.artifacts[] | select(.name == "verified-farmland-economic-current-main") | .digest | select(startswith("sha256:")) | sub("^sha256:";"")' "$RUNNER_TEMP/artifacts.json")
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/carrier.zip"
+          echo "$digest  $RUNNER_TEMP/carrier.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/carrier.zip" -d "$proof"
+          (cd "$proof" && sha256sum -c SHA256SUMS)
+          diff -u <(printf '%s\n' "$SEED" "$BASE") "$proof/source-base"
+          mapfile -t identity < "$proof/identity"
+          test "${#identity[@]}" = 2
+          git bundle verify "$proof/carrier.bundle"
+          git fetch "$proof/carrier.bundle" refs/heads/measured:refs/heads/verified-candidate
+          git switch --detach verified-candidate
+          test "$(git rev-parse HEAD)" = "${identity[0]}"
+          test "$(git rev-parse 'HEAD^{tree}')" = "${identity[1]}"
+          git merge-base --is-ancestor "$SEED" HEAD
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD 'HEAD^{tree}'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install official test requirements
+        run: |
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
+          python -m pip check
+          python -m pytest -c /dev/null --noconftest --markers --no-cov --asyncio-mode=auto > /dev/null
+      - name: Start Postgres+PostGIS and Redis, then provision the client from the image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          postgres_base_image=public.ecr.aws/docker/library/postgres@sha256:d4a8e1f88f475ee3e0137fa89d21ebc59f6c6ab16bf369ee92907607cc3455ae
+          postgis_image=sahool-postgis-15:ci
+          redis_image=public.ecr.aws/docker/library/redis@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+          scripts/ci/build_postgis_test_image.sh "$postgres_base_image" 15 "$postgis_image"
+          bash scripts/ci/pull_verified_ci_image.sh "$redis_image" "$RUNNER_TEMP/redis-id"
+          redis_image="$(cat "$RUNNER_TEMP/redis-id")"
+          # md5: the client derives a SCRAM key in Python on every connect (4096 rounds, ~25 ms), and
+          # this job connects thousands of times. fsync: nothing here outlives the server.
+          docker run -d --name sahool-pg \
+            -e POSTGRES_INITDB_ARGS=--auth-host=md5 -e POSTGRES_HOST_AUTH_METHOD=md5 \
+            -e POSTGRES_DB=sahool_test -e POSTGRES_USER=sahool_test \
+            -e POSTGRES_PASSWORD=test_password -p 5433:5432 --pull=never "$postgis_image" -c fsync=off
+          docker run -d --name sahool-redis -p 6380:6379 --pull=never "$redis_image"
+          # apt بلا مهلة افتراضيّة: مرآة متجمّدة علّقت runner ساعتين (مقيس 2026-08-17
+          # على وظيفة Integration Tests — السجلّ صمت بعد إنشاء الحاويتين مباشرةً،
+          # وحلقة الانتظار المسقوفة لم تبدأ). timeout يفشل سريعاً فيُعاد على runner سليم.
+          bash scripts/ci/provision_pg_client.sh sahool-pg
+          export PATH="${RUNNER_TEMP:-/tmp}/pg-client-shims:$PATH"
+          command -v pg_isready >/dev/null
+          for i in $(seq 1 30); do
+            pg_isready -h localhost -p 5433 -U sahool_test && break
+            echo "بانتظار Postgres ($i)"; sleep 2
+          done
+          pg_isready -h localhost -p 5433 -U sahool_test
+          for i in $(seq 1 30); do
+            docker exec sahool-redis redis-cli ping | grep -qx PONG && break
+            echo "بانتظار Redis ($i)"; sleep 2
+          done
+          docker exec sahool-redis redis-cli ping | grep -qx PONG
+      - name: Install integration requirements
+        run: |
+          python -m pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
+          python -m pip check
+      - name: Apply migrations to test DB
+        env:
+          PGPASSWORD: test_password
+        run: |
+          bash scripts/ci/apply_migration_manifest.sh \
+            --port 5433 --user sahool_test --db sahool_test
+      - name: Migrations must have created a schema (a silent no-op is a failure)
+        # MIGRATIONS-PASSED-WITHOUT-CREATING-ANYTHING-01 — الحلقة أعلاه تقرأ قائمتها
+        # من stdin، فأيّ أداةٍ تستنزف المجرى تُنهيها بعد أوّل ملفّ **بنجاح**. وقع
+        # مقيساً في 32283081538: الخطوة خضراء ثمّ 57 حالةً بـ`relation ... does not
+        # exist`. فالعدّ هنا يحوّل الصمت إلى فشلٍ يسمّي نفسه في موضعه.
+        env: {PGPASSWORD: test_password}
+        run: |
+          set -euo pipefail
+          declared=$(grep -cvE '^[[:space:]]*#|^[[:space:]]*$' migrations/MANIFEST.txt)
+          tables=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "select count(*) from information_schema.tables where table_schema='public'")
+          echo "هجرات مُعلَنة=$declared . جداول مُنشأة=$tables"
+          [ "$tables" -gt 0 ] || {
+            echo "::error::MIGRATIONS_APPLIED_NOTHING - الخطوة مرّت والمخطَّط فارغ"; exit 1; }
+      - name: Migrations must re-apply cleanly on the already-migrated DB (idempotency measured, not printed)
+        env:
+          PGPASSWORD: test_password
+        run: |
+          bash scripts/ci/apply_migration_manifest.sh \
+            --port 5433 --user sahool_test --db sahool_test
+      - name: Create restricted application role for RLS certification
+        env:
+          PGPASSWORD: test_password
+        run: |
+          psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_app_test') THEN
+              CREATE ROLE sahool_app_test LOGIN PASSWORD 'app_test_password'
+                NOSUPERUSER NOBYPASSRLS NOINHERIT;
+            END IF;
+          END $$;
+          GRANT CONNECT ON DATABASE sahool_test TO sahool_app_test;
+          GRANT USAGE ON SCHEMA public TO sahool_app_test;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_app_test;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_app_test;
+          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT USAGE, SELECT ON SEQUENCES TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT EXECUTE ON FUNCTIONS TO sahool_app_test;
+          -- As production takes them back after its broad GRANT (migrations/apply_in_compose.sh).
+          REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.task_cost_history, public.farm_access_grants
+            FROM sahool_app_test;
+          REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM sahool_app_test;
+          SQL
+          role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
+          test "$role_flags" = "false:false" || { echo "::error::invalid RLS role flags: $role_flags"; exit 1; }
+          wider=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 -Atc \
+            "SELECT has_table_privilege(r, 'public.task_cost_history', w) \
+                 OR has_table_privilege(r, 'public.farm_access_grants', w) \
+                 OR has_function_privilege(r, 'public.record_field_task_cost()', 'EXECUTE') \
+               FROM (VALUES ('sahool_app_test', 'INSERT, UPDATE, DELETE, TRUNCATE')) AS v(r, w)")
+          test "$wider" = f || { echo "::error::sahool_app_test keeps rights that production revokes"; exit 1; }
+      - name: Existing farm180 journey and combined carrier regression
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          TEST_REDIS_URL: redis://localhost:6380/0
+          JWT_SECRET: test_secret_min_32_chars_for_sahool_v9
+          LEDGER_SEASON_CURRENCY_CERTIFICATION_REQUIRED: "1"
+          IMAGERY_RLS_CERTIFICATION_REQUIRED: "1"
+          FARM180_JOURNEY_CERTIFICATION_REQUIRED: "1"
+          DECISION_ADVICE_RECEIPT_CERTIFICATION_REQUIRED: "1"
+          RLS_ISOLATION_CERTIFICATION_REQUIRED: "1"
+          SERVER_FARM_SCOPE_CERTIFICATION_REQUIRED: "1"
+          FARM_SCOPE_DECISIONS_CERTIFICATION_REQUIRED: "1"
+          FARMLAND_WAVES_CERTIFICATION_REQUIRED: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/farm180-results"
+          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/farm180-results/identity"
+          # Match ci.yml: a fresh interpreter per certification suite.
+          # Never override the suite's signing identity or relax signature validation.
+          rc=0
+          for suite in farm180_irrigation_journey ledger_season_currency_governance imagery_automation_rls decision_advice_receipt rls_tenant_isolation server_farm_scope farm_scope_decisions farm_scope_remaining farmland_waves; do
+            echo "=== $suite ==="
+            python -m pytest -v -m integration -rsx -p no:cacheprovider \
+              "tests_v9/test_${suite}_live_pg.py" \
+              --junitxml="$RUNNER_TEMP/farm180-results/$suite.xml" || rc=1
+          done
+          python - <<'PY' || rc=1
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+          root = Path(os.environ["RUNNER_TEMP"]) / "farm180-results"
+          files = sorted(root.glob("*.xml"))
+          assert len(files) == 9, "Missing suite results"
+          bad = []
+          for f in files:
+              cases = ElementTree.parse(f).findall(".//testcase")
+              assert cases, f"No cases executed: {f.name}"
+              skips = [c.attrib["name"] for c in cases if c.find("skipped") is not None]
+              errors = [c.attrib["name"] for c in cases if c.find("failure") is not None or c.find("error") is not None]
+              print(f.name, "total", len(cases), "failures/errors", len(errors), "skipped/xfail", len(skips))
+              bad.extend(skips + errors)
+          assert not bad, f"Unqualified cases: {bad}"
+          PY
+          exit "$rc"
+      - name: Archive live test output even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-cross-track-live-final-sha
+          path: ${{ runner.temp }}/farm180-results/
+          if-no-files-found: warn
           retention-days: 7
