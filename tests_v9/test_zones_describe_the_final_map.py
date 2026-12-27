@@ -299,6 +299,49 @@ def test_a_field_of_unknown_outline_gets_no_share_and_says_so(profile):
     assert "part_of_the_field_not_classified" not in out["limitations"]
 
 
+def _square(west, south, side):
+    east, north = west + side, south + side
+    ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
+    return ring
+
+
+# Two plots, the first around a pond.
+_PLOTS = [
+    [_square(44.001, 16.001, 0.006), _square(44.003, 16.003, 0.002)],
+    [_square(44.009, 16.009, 0.006)],
+]
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_a_field_of_two_plots_is_measured_and_a_cut_pond_is_not(cut):
+    """The pond is no part of the field, and an outline cut in any of its rings is unknown."""
+    plots = json.loads(json.dumps(_PLOTS))
+    seen = _seen_in({"type": "MultiPolygon", "coordinates": plots})
+    if cut:
+        plots[0][1] = plots[0][1][:4]
+    out = PZ.propose_productivity_zones(
+        {"bbox": _BBOX, "zone_count": 2, "ndvi_grid": seen},
+        evidence_context={
+            "field_profile": {"geometry": {"type": "MultiPolygon", "coordinates": plots}}
+        },
+    )
+    assert out["status"] == "proposal"
+    if cut:
+        assert out["classified_field_share"] is None
+    else:
+        assert out["classified_field_share"] == pytest.approx(1.0, abs=0.01)
+
+
+def test_a_twentieth_of_the_field_left_out_is_said():
+    whole = {"type": "Polygon", "coordinates": [_square(44.0, 16.0, 0.016)]}
+    out = PZ.propose_productivity_zones(
+        {"bbox": _BBOX, "zone_count": 2, "ndvi_grid": _seen_in(whole, 30)},
+        evidence_context={"field_profile": {"geometry": whole}},
+    )
+    assert out["classified_field_share"] == pytest.approx(30 / 32, abs=0.001)
+    assert "part_of_the_field_not_classified" in out["limitations"]
+
+
 @pytest.mark.parametrize(("columns", "share"), [(32, 0.99), (21, 0.7), (16, None)])
 def test_the_share_of_a_drawn_pivot_as_the_platform_sends_it(columns, share):
     """Through the platform's own trimming, then the advisor's own fetcher."""
