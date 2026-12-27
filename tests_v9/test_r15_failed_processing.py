@@ -48,7 +48,6 @@ def test_failed_raster_has_no_publishable_product(tmp_path, monkeypatch, mode, b
         _jobs=SimpleNamespace(get=jobs.get, set=jobs.__setitem__),
         _safe_raster_source=lambda _: str(path),
         _persist_raster_asset=Mock(),
-        UPLOAD_DIR=str(tmp_path / "uploads"),
         _layers={},
         _field_layers={},
         UPLOAD_DIR=str(tmp_path / "uploads"),  # read once drone uploads are known (#2124)
