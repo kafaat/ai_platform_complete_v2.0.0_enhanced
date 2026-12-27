@@ -188,6 +188,7 @@ export function missingReasonAr(reason?: string): string {
     no_current_ndvi: 'لا NDVI حاليّ',
     no_approved_image: 'لا صورة معتمدة لحدود الحقل الحاليّة',
     newest_approved_image_not_current: 'أحدث صورة معتمدة قديمة، فلا تصف الحقل اليوم',
+    newest_image_is_a_drones: 'أحدث صورة من درون، ولا تُقارَن بتاريخ صور القمر',
     approved_images_unavailable: 'تعذّر الوصول إلى الصور المعتمدة',
     field_boundary_unavailable: 'حدود الحقل غير متاحة',
     no_water_deficit_signal: 'لا إشارة عجز مائيّ',

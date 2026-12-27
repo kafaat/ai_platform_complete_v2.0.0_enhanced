@@ -754,6 +754,8 @@ def field_change_refusal(
     sides = ((date_a, grid_a), (date_b, grid_b))
     quality_failed = [d for d, g in sides if eligible_observation_product(g) is None]
     reasons = ["change_grid_quality_gate_failed"] if quality_failed else []
+    if ("drone_quality" in grid_a) != ("drone_quality" in grid_b):
+        reasons.append("change_grid_different_cameras")
     identities: list[ChangeGridIdentity] = []
     for _, g in sides:
         if g.get("grid_identity") is None:
@@ -778,6 +780,6 @@ def field_change_refusal(
         "status": "not_assessable",
         "reason_codes": reasons,
         "quality_failed_dates": quality_failed,
-        "note": "شبكتا التاريخين غير قابلتين للمقارنة (محاذاة مكانيّة/نسخة هندسة غير مُثبَتة "
-        "أو بوّابة جودة مرفوضة) — لا تغيّر مُفبرَك",
+        "note": "شبكتا التاريخين غير قابلتين للمقارنة (محاذاة مكانيّة/نسخة هندسة غير مُثبَتة، "
+        "أو بوّابة جودة مرفوضة، أو صورة درون مقابل صورة قمر) — لا تغيّر مُفبرَك",
     }, None

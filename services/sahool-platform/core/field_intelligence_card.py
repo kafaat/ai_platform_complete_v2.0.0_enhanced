@@ -320,8 +320,14 @@ def card_signals_from_approved_points(
     if not points:
         return {"ndvi_unavailable": "no_approved_image"}
     newest = points[0]
-    signals: dict[str, Any] = {"ndvi_history": [p["mean"] for p in points]}
-    if current is None:
+    # A drone's camera and a satellite's give different figures for the same crop: the history is
+    # the satellite's, and a drone's figure is not measured against it (ADR-0061).
+    signals: dict[str, Any] = {
+        "ndvi_history": [p["mean"] for p in points if not p.get("drone_image")]
+    }
+    if newest.get("drone_image"):
+        signals["ndvi_unavailable"] = "newest_image_is_a_drones"
+    elif current is None:
         signals["ndvi_unavailable"] = "newest_approved_image_not_current"
     else:
         signals["ndvi_current"] = current
