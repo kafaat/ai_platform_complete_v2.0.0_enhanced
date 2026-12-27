@@ -12240,3 +12240,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** تقرير المالك «CropGrowthNet» (2026-12-27)، وأُعيد إنتاجه: 5 خلايا منخفضة من 25 صارت 0، و`cluster_separability` بقي 1.0.
 - **السبب:** `smooth_label_grid` (`services/ai_agronomist/productivity_zones_clustering.py`) مرشّحُ أغلبيّة مقصودٌ لمنطقةٍ تُدار بآلة. الخللُ أنّ الجواب لا يذكر ما أُزيل.
 - **شرط الإغلاق:** يُعلن الجوابُ عددَ الخلايا المنخفضة التي غيّر التنعيمُ صنفها. وكشفُ فجوات الصفوف منتجٌ آخر يحتاج صورةً أدقّ وقراراً من المالك.
+
+## RASTER-TREND-CALLS-EVERY-RISE-IMPROVING-01 — اتّجاهُ السلسلة الزمنيّة يسمّي كلَّ ارتفاعٍ «تحسّناً» لأيّ مؤشّر
+
+- **الحالة:** open — مسجَّلة لا مُصلَحة.
+- **المصدر:** المراجعة المستقلّة لفرع `claude/vigor-from-canopy-20261227` (2026-12-27).
+- **العطل:** `linear_trend` (`services/raster-service/time_series.py`) لا يعرف المؤشّر: ارتفاعُ الملوحة من 0.05 إلى 0.40 «improving»، وانغلاقُ الغطاء في NDWI من −0.40 إلى −0.78 «declining».
+- **الأثر:** جوابُ API فقط؛ قارئُ الاتّجاه في الويب (`AnalyzeCabin`) يطلب NDVI.
+- **شرط الإغلاق:** يأخذ الاتّجاهُ مؤشّرَه ويقرأ `shared/field_change_summary.py` الذي يعرف ما الأعلى فيه أسوأ وما لا اتّجاه له.

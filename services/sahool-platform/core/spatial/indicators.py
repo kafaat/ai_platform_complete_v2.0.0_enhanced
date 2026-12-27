@@ -98,7 +98,8 @@ def detect_zones_of_interest(
 
     لا يخترع: يقارن كل بكسل بإحصاء الحقل نفسه. منطقة الاهتمام = انحراف حقيقي.
     """
-    if not _HAS_NUMPY:
+    # ما لا اتّجاه له (NDWI وBSI) لا «شدّة» لقيمته: لا العالي مشكلةٌ ولا المنخفض.
+    if not _HAS_NUMPY or index not in _LOW_IS_PROBLEM | _HIGH_IS_PROBLEM:
         return []
     arr = np.array(grid, dtype=float)
     valid = arr[~np.isnan(arr)]

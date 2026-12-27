@@ -39,9 +39,9 @@ MIN_FIELD_COVERAGE = 0.60
 # NDWI (green − NIR) falls with it (about −0.8 over a dense crop), and NDSI is read as salinity,
 # where more is worse: averaged in, they called a dense crop stressed and let salt raise vigour.
 VIGOR_INDICES = ("ndvi", "ndre")
-# Signals taken from an image of the field: the only ones that rule applies to.
 # Told as an indication under its own name; decides neither the vigour nor the status.
 _INDICATION_SIGNALS = frozenset({"bsi", "si", "ndsi", "ndwi"})
+# Signals taken from an image of the field: the only ones MIN_FIELD_COVERAGE applies to.
 _IMAGE_SIGNALS = frozenset({"ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi", "sar"})
 
 # عتبات حلّ التعارض من المصدر الموحّد core.thresholds (SAL-SOIL-*؛ نفس القيم 8/4 dS/m).

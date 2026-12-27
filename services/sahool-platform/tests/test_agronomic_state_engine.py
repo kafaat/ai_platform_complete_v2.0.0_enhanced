@@ -559,6 +559,26 @@ def test_an_old_indication_is_told_but_takes_no_confidence(source):
     )
 
 
+@pytest.mark.parametrize("source", ["ndre", "rvi"])
+def test_an_old_canopy_or_radar_reading_still_takes_confidence(source):
+    old, new = ((datetime.now(UTC) - timedelta(days=days)).isoformat() for days in (20, 1))
+    ndvi = SignalInput(source="ndvi", value=0.7, observed_at=new)
+    beside = [SignalInput(source=source, value=0.5, observed_at=when) for when in (old, new)]
+    aged, fresh = (compose_field_state("f", [ndvi, s]).confidence for s in beside)
+    levels = ["none", "low", "medium", "high"]
+    assert levels.index(aged) == levels.index(fresh) - 1
+
+
+def test_the_record_says_the_water_and_salt_images_gave_no_vigour():
+    signals = [SignalInput(source=s, value=0.3) for s in ("ndvi", "ndre", "ndsi", "ndwi")]
+    gave = {
+        p["source"]
+        for p in compose_field_state("f", signals).provenance
+        if p.get("contributes_to") == "crop_vigor"
+    }
+    assert gave == {"ndvi", "ndre"}
+
+
 def test_the_fusion_version_changed_with_the_meaning_of_the_vigour():
     assert compose_field_state("f", []).to_dict()["fusion_strategy_version"] == "1.1"
     stored = compose_field_state("f", []).to_dict()
@@ -622,3 +642,17 @@ def test_the_whole_path_from_the_sensing_answer_applies_the_rule():
 
     assert set(_IMAGE_TRUTHS) <= run(0.60)
     assert not run(0.59) & set(_IMAGE_TRUTHS)
+
+
+def test_an_index_without_a_direction_has_no_severe_patches():
+    """NDWI falls over a dense crop: neither its low nor its high patch is «شديد»."""
+    from core.spatial.indicators import GeoBBox, SpatialIndex, detect_zones_of_interest
+
+    box = GeoBBox(44.0, 15.0, 44.01, 15.01)
+    patch = [[0.2 if r < 2 and c < 3 else 0.7 for c in range(8)] for r in range(8)]
+    turned = [[-v for v in row] for row in patch]
+    for index in (SpatialIndex.NDWI, SpatialIndex.BSI):
+        assert detect_zones_of_interest(patch, index, box) == []
+        assert detect_zones_of_interest(turned, index, box) == []
+    assert detect_zones_of_interest(patch, SpatialIndex.NDVI, box)
+    assert detect_zones_of_interest(turned, SpatialIndex.CWSI, box)
