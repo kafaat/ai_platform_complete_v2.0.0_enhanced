@@ -1,0 +1,112 @@
+name: Farmland 2172 official generation and focused UI acceptance (read-only)
+on:
+  push:
+    branches: [ci/qualify-farmland-2172-20261227]
+permissions:
+  contents: read
+env:
+  BASE: 09ebc76d32e220411567740a45fa13f593d851c9
+  SEED: b9297061cc52a54df117f523468eb6014dd11872
+  SOURCE: a6318c25d3cd42a912a77d864de4e9bac06f5782
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  qualify:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/ci/qualify-farmland-2172-20261227'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: b9297061cc52a54df117f523468eb6014dd11872
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - name: Reconcile exactly four verified UI files without generated artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse origin/main)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" "$SEED"
+          git merge-base --is-ancestor "$BASE" "$SOURCE"
+          test -z "$(git status --porcelain)"
+          paths=(
+            frontend/src/components/fieldview/SeasonProfitabilityCard.test.tsx
+            frontend/src/components/fieldview/SeasonProfitabilityCard.tsx
+            frontend/src/lib/fieldProfitability.test.ts
+            frontend/src/lib/fieldProfitability.ts
+          )
+          diff -u <(printf '%s\n' "${paths[@]}" | sort) <(git diff --name-only "$BASE" "$SOURCE" | sort)
+          for p in "${paths[@]}"; do
+            git diff --quiet "$BASE" "$SEED" -- "$p"
+          done
+          git switch -c measured
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git restore --source="$SOURCE" --staged --worktree -- "${paths[@]}"
+          for p in "${paths[@]}"; do
+            test "$(git rev-parse ":$p")" = "$(git rev-parse "$SOURCE:$p")"
+          done
+          git diff --cached --check
+          git commit -m "integrate: reuse PR 2172 exact source on pinned main"
+      - name: Install official dependencies
+        run: |
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install -r tests_v9/requirements-test.txt
+          python -m pip check
+      - name: Official regeneration and verify only generated outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/proof"
+          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/proof/source-identity"
+          python scripts/ci/guard_mutation_guard.py
+          python scripts/ci/capability_traceability_report.py
+          git add -- capabilities/generated
+          bash scripts/ci/regenerate_all_generated.sh
+          git add -u
+          python scripts/ci/capability_traceability_report.py
+          if ! git diff --quiet -- capabilities/generated; then
+            git add -- capabilities/generated
+            bash scripts/ci/regenerate_all_generated.sh
+          fi
+          git add -u
+          test -z "$(git ls-files --others --exclude-standard)"
+          git -c core.whitespace=cr-at-eol diff --cached --check
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':!frontend/src/lib/platformCatalog.generated.ts'
+          git diff --cached --binary > "$RUNNER_TEMP/proof/generated.patch"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: official generation for reconciled PR 2172"
+          fi
+          python scripts/release/validate_release_package.py
+          python -m pytest -q -o addopts= -p no:cacheprovider tests/architecture/test_capability_traceability.py tests/release/test_phase14_release_packaging_contracts.py
+          test -z "$(git status --porcelain)"
+      - name: Native frontend tests and typecheck
+        working-directory: frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test:ci -- src/lib/fieldProfitability.test.ts src/components/fieldview/SeasonProfitabilityCard.test.tsx
+          npx --no-install tsc --noEmit
+      - name: Archive measured candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/proof/identity"
+          printf '%s\n' "$BASE" "$SEED" "$SOURCE" > "$RUNNER_TEMP/proof/inputs"
+          git bundle create "$RUNNER_TEMP/proof/carrier.bundle" refs/heads/measured "^$SEED"
+          cd "$RUNNER_TEMP/proof"
+          sha256sum generated.patch source-identity identity inputs carrier.bundle > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-farmland-2172
+          path: ${{ runner.temp }}/proof/
+          if-no-files-found: error
+          retention-days: 7
