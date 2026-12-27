@@ -6,8 +6,8 @@ const overview = vi.hoisted(() => vi.fn());
 vi.mock('../services/api/remoteSensingWorkspace', () => ({
   getRemoteSensingWorkspaceOverview: overview,
 }));
-vi.mock('../services/api', async (original) => ({
-  ...(await original<typeof import('../services/api')>()),
+vi.mock('../services/api/fieldImagery', async (original) => ({
+  ...(await original<typeof import('../services/api/fieldImagery')>()),
   getFieldImageryAvailableDates: async () => [],
   getFieldImageryTimeline: async () => ({ items: [] }),
 }));

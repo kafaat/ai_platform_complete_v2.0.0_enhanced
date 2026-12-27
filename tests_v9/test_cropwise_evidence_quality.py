@@ -162,6 +162,9 @@ def test_two_stages_for_the_current_observation_are_refused(monkeypatch):
     stages = {"obs1": "flowering", "obs2": "maturity"}
     with pytest.raises(B.GrowthStageConflict):
         B.build_baselines(**kwargs, current_stage="flowering", stage_by_observation=stages)
+    # Another stage at an earlier image is the season moving on, not a conflict.
+    earlier = {"obs2": "flowering", "obs1": "vegetative"}
+    B.build_baselines(**kwargs, current_stage="flowering", stage_by_observation=earlier)
     agreed = {**stages, "obs2": "flowering"}
     agreed_on = B.build_baselines(**kwargs, current_stage="flowering", stage_by_observation=agreed)
     assert "same_phenological_stage" in {item.baseline_type for item in agreed_on}
@@ -483,7 +486,10 @@ def test_scouting_evaluation_counts_abstentions_and_rejects_field_leakage():
         module.evaluate_scouting(
             field_weeks=[*rows, {**rows[0], "week": "2026W28"}], training_fields=set(), k=2
         )
-    for week in ("2026-W54", "2026-28", "W28", 202628, None):
+    # The same week of another year is another week.
+    years = [*rows, {**rows[0], "week": "2025-W28"}]
+    assert module.evaluate_scouting(field_weeks=years, training_fields=set(), k=2)["selected"] == 3
+    for week in ("2026-W54", "2025-W53", "2026-28", "W28", 202628, None):
         with pytest.raises(ValueError, match="iso_week"):
             module.evaluate_scouting(
                 field_weeks=[{**rows[0], "week": week}], training_fields=set(), k=2

@@ -102,6 +102,10 @@ def plan_reservation(
     if task_ref:
         raise InvalidTransition("reverification_not_supported:anomaly_already_has_task")
     now = datetime.now(UTC).isoformat()
+    # A visit asked for and given back is still wanted for the reason it was asked for.
+    evaluation = evaluation or (payload.get("verification_reservation_released") or {}).get(
+        "evaluation"
+    )
     payload["verification_reservation"] = {
         "state": "pending",
         "prior_status": current,
@@ -166,6 +170,7 @@ def plan_release(
         "prior_status": prior,
         "reason": reason,
         "released_at": datetime.now(UTC).isoformat(),
+        **({"evaluation": reservation["evaluation"]} if reservation.get("evaluation") else {}),
     }
     return prior, payload, None
 
