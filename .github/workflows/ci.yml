@@ -2781,7 +2781,7 @@ jobs:
               -c "CREATE DATABASE sahool_outbox_integrity_$worker OWNER sahool_test TEMPLATE sahool_outbox_integrity"
           done
           pytest -v -m integration -rs tests_v9/test_outbox_event_integrity_live.py \
-            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 38 \
+            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 40 \
             --deselect tests_v9/test_outbox_event_integrity_live.py::test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order \
             --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
           pytest -v -m integration -rs -p tests_v9.required_passes --required-passes 1 \

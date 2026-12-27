@@ -559,6 +559,27 @@ def test_an_old_indication_is_told_but_takes_no_confidence(source):
     )
 
 
+@pytest.mark.parametrize(
+    "beside",
+    [
+        SignalInput(source="ndvi", value=0.7, current=False),  # received, not accepted
+        SignalInput(source="cloud_cover", value=0.1),  # says how, not what
+    ],
+    ids=lambda signal: signal.source,
+)
+def test_an_old_indication_with_nothing_governing_beside_it_takes_confidence(beside):
+    """Counted as governing, either would leave a month-old hint as sure as today's."""
+    old, new = ((datetime.now(UTC) - timedelta(days=days)).isoformat() for days in (20, 1))
+    aged, fresh = (
+        compose_field_state("f", [beside, SignalInput(source="ndre", value=None), hint])
+        for hint in (SignalInput(source="si", value=0.1, observed_at=when) for when in (old, new))
+    )
+    levels = ["none", "low", "medium", "high"]
+    assert levels.index(aged.confidence) == levels.index(fresh.confidence) - 1
+    (told,) = [c for c in aged.contradictions if c.get("type") == "stale_observation"]
+    assert told["sources"] == ["si"] and "مخفّضة" in told["reason_ar"]
+
+
 @pytest.mark.parametrize("source", ["ndre", "rvi"])
 def test_an_old_canopy_or_radar_reading_still_takes_confidence(source):
     old, new = ((datetime.now(UTC) - timedelta(days=days)).isoformat() for days in (20, 1))
@@ -655,4 +676,6 @@ def test_an_index_without_a_direction_has_no_severe_patches():
         assert detect_zones_of_interest(patch, index, box) == []
         assert detect_zones_of_interest(turned, index, box) == []
     assert detect_zones_of_interest(patch, SpatialIndex.NDVI, box)
-    assert detect_zones_of_interest(turned, SpatialIndex.CWSI, box)
+    for high_is_bad in (SpatialIndex.CWSI, SpatialIndex.SI):
+        assert detect_zones_of_interest(turned, high_is_bad, box)
+        assert not detect_zones_of_interest(patch, high_is_bad, box)
