@@ -549,6 +549,8 @@ async def _publish_through_worker(
             if headers_out is not None:
                 headers_out.append(headers)
 
+        last_error, max_payload = None, 1024 * 1024
+
         async def flush(self, timeout=None):
             return None
 
@@ -576,6 +578,114 @@ async def _publish_through_worker(
     await workers._publish_nats(subject, envelope, msg_id=msg_id)
     assert len(sent) == 1
     return sent[0]
+
+
+async def _publish_on(
+    monkeypatch, subject="sahool.events.a", *, before=None, during=None, drop=False
+):
+    """``_publish_nats`` on a client that already knows ``before`` and is told ``during``."""
+    import nats
+
+    workers = _platform_import("api.phase_runtime_workers")
+    sent = []
+
+    class _Client:
+        last_error, max_payload = before, 1024 * 1024
+
+        async def publish(self, subject, data, headers=None):
+            sent.append(subject)
+            self.last_error = during or self.last_error
+
+        async def flush(self, timeout=None):
+            if drop:
+                raise nats.errors.ConnectionClosedError
+
+        async def close(self):
+            return None
+
+    async def connect(*_a, **_k):
+        return _Client()
+
+    monkeypatch.setenv("NATS_URL", "nats://witness:4222")
+    monkeypatch.setattr(nats, "connect", connect)
+    try:
+        await workers._publish_nats(subject, {"n": 1})
+    except Exception as exc:  # noqa: BLE001 - the caller reads which one
+        return sent, exc
+    return sent, None
+
+
+@pytest.mark.unit
+async def test_an_error_from_before_the_connection_is_not_the_events(monkeypatch):
+    """The client keeps the error of a first login that failed. Read as a refusal, it made a
+    worker stop after a notice that had been delivered, with the rest of its rows claimed."""
+    from nats.errors import Error
+
+    old = Error("nats: 'Authorization Violation'")
+    assert await _publish_on(monkeypatch, before=old) == (["sahool.events.a"], None)
+    new = Error("nats: 'Permissions Violation for Publish to \"sahool.events.a\"'")
+    for before in (None, old):
+        _, exc = await _publish_on(monkeypatch, before=before, during=new)
+        assert isinstance(exc, RuntimeError) and str(exc).startswith("nats_refused_event")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "words",
+    [
+        "server shutdown",
+        "maximum connections exceeded",
+        "maximum account active connections exceeded",
+        "slow consumer detected",
+        "user authentication expired",
+        "connection throttling is active",
+    ],
+)
+async def test_what_the_server_says_of_itself_is_not_the_events_fault(monkeypatch, words):
+    from nats.errors import ConnectionClosedError, Error
+
+    _, exc = await _publish_on(monkeypatch, during=Error(f"nats: '{words}'"), drop=True)
+    assert isinstance(exc, ConnectionClosedError)
+
+
+@pytest.mark.unit
+async def test_a_dropped_connection_is_a_refusal_only_when_the_server_named_one(monkeypatch):
+    from nats.errors import ConnectionClosedError, Error
+
+    refusal = Error("nats: 'Maximum Payload Violation'")
+    _, exc = await _publish_on(monkeypatch, during=refusal, drop=True)
+    assert isinstance(exc, RuntimeError) and str(exc).startswith("nats_refused_event")
+    _, exc = await _publish_on(monkeypatch, before=refusal, drop=True)
+    assert isinstance(exc, ConnectionClosedError), "an old error says nothing about this event"
+
+
+@pytest.mark.unit
+async def test_no_message_repeats_the_brokers_password(monkeypatch):
+    """The worker writes them to its log and its heartbeat. A URL parser repeats what it read."""
+    import nats
+
+    workers = _platform_import("api.phase_runtime_workers")
+
+    async def connect(*_a, **_k):
+        raise ValueError("Port could not be cast to integer value as 'hunter2'")
+
+    monkeypatch.setenv("NATS_URL", "nats://worker:hunter2")
+    monkeypatch.setattr(nats, "connect", connect)
+    with pytest.raises(ConnectionError) as refused:
+        await workers._publish_nats("sahool.events.a", {})
+    assert str(refused.value) == "nats_connect_failed: ValueError"
+    assert workers._failure_words(ValueError("hunter2")) == "ValueError"
+    assert workers._failure_words(ValueError("nats_subject_invalid: 'a b'")) == (
+        "ValueError: nats_subject_invalid: 'a b'"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad", ["a b", "a\nb", "a..b", "a.*", "a.>", "", "x" * 600])
+async def test_a_subject_no_server_reads_is_the_events_own_fault(monkeypatch, bad):
+    """2.10.0 sends any subject and the server drops the connection for some of these."""
+    sent, exc = await _publish_on(monkeypatch, f"sahool.events.{bad}")
+    assert sent == [] and isinstance(exc, ValueError) and "nats_subject_invalid" in str(exc)
 
 
 def _notification_agent():
@@ -1666,11 +1776,11 @@ async def test_live_nobody_can_destroy_or_read_around_the_stream(broker):
 
 
 @pytest.mark.integration
-async def test_live_frozen_phase_worker_publishes_its_subject_and_a_refusal_is_silent(
+async def test_live_frozen_phase_worker_publishes_its_subject_and_a_refusal_is_raised(
     broker, monkeypatch
 ):
     """``_publish_nats`` الحقيقيّ (مجمَّدٌ خلف GATE-01): موضوعُه يُخزَّن، وموضوعُ غيره يُرفَض
-    **دون استثناء** — حدٌّ مُعلَنٌ يجعل مطابقةَ القائمة للشيفرة (العقدُ الساكن) شرطاً لا زينة."""
+    **باستثناءٍ** يحمل كلامَ الخادم، فلا يُوسَم منشوراً ما لم يُقبَل."""
     from nats.js.api import StreamConfig
 
     workers = _platform_import("api.phase_runtime_workers")
@@ -1685,7 +1795,8 @@ async def test_live_frozen_phase_worker_publishes_its_subject_and_a_refusal_is_s
 
         await workers._publish_nats("sahool.actuator.dispatch.requested", {"command_id": "c1"})
         assert await _settled(stored, lambda n: n >= 1) == 1
-        await workers._publish_nats("sahool.events.forged", {"event_id": "x"})  # لا يرفع
+        with pytest.raises(RuntimeError, match="nats_refused_event: .*violation"):
+            await workers._publish_nats("sahool.events.forged", {"event_id": "x"})
         violation = 'Publish Violation - Subject "sahool.events.forged"'
         # الرفضُ يُسجَّل قبل أيّ تخزين؛ فبعد ظهوره يكون عدُّ الرسائل نهائيّاً لا عابراً.
         assert violation in await _settled(

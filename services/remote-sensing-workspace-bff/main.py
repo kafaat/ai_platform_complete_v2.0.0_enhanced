@@ -345,19 +345,28 @@ async def workspace(
         }
     if "overview" in sections:
         timeline = raw.get("timeline", {})
-        anomalies = raw.get("anomalies", {}).get("anomalies", [])
-        decisions = raw.get("decisions", {}).get("decisions", [])
+
+        def listed(source: str, key: str) -> list | None:
+            """The source's list, or None: a source that did not answer has no count of 0."""
+            rows = (raw.get(source) or {}).get(key)
+            return rows if isinstance(rows, list) else None
+
+        entries = listed("timeline", "entries")
+        anomalies = listed("anomalies", "anomalies")
+        decisions = listed("decisions", "decisions")
 
         outcomes_payload = raw.get("outcomes")
         recon_status, recon_available = _outcome_reconciliation_status(outcomes_payload)
 
         result["sections"]["overview"] = {
             "latest_observation_refs": timeline.get("latest_observation_refs", {}),
-            "observation_count": len(timeline.get("entries", [])),
-            "open_anomaly_count": sum(1 for item in anomalies if item.get("status") != "resolved"),
+            "observation_count": None if entries is None else len(entries),
+            "open_anomaly_count": None
+            if anomalies is None
+            else sum(1 for item in anomalies if item.get("status") != "resolved"),
             # field-wide today: upstream /v1/decisions has no season filter yet;
             # season_id is forwarded for forward-compatibility. decision_scope says so.
-            "decision_count": len(decisions),
+            "decision_count": None if decisions is None else len(decisions),
             "decision_scope": "field",
             # null when the upstream carries no explicit verified count/list — never a 0
             "verified_outcome_count": _verified_outcome_count(outcomes_payload),

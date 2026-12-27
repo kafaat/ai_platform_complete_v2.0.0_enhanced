@@ -409,8 +409,8 @@ def test_the_cloud_of_an_image_that_is_not_used_does_not_move_todays_weight(monk
         ({"ndre": _cloudy(3, "60")}, None),
         ({"ndre": _cloudy(3, 140.0)}, None),
         ({"ndre": _cloudy(3, True)}, None),
-        ({"ndsi": _cloudy(3, 4.0), "bsi": _cloudy(1, 60.0)}, 4.0),
-        ({"ndwi": _cloudy(3, 4.0), "bsi": _cloudy(1, 60.0)}, 4.0),
+        ({"ndvi": _cloudy(3, 4.0), "ndsi": _cloudy(1, 60.0)}, 4.0),
+        ({"ndre": _cloudy(3, 4.0), "ndwi": _cloudy(1, 60.0)}, 4.0),
         ({"ndre": _cloudy(3, float("nan"))}, None),
     ],
     ids=[
@@ -427,8 +427,8 @@ def test_the_cloud_of_an_image_that_is_not_used_does_not_move_todays_weight(monk
         "text",
         "above 100",
         "a yes",
-        "ndsi is fused",
-        "ndwi is fused",
+        "ndsi is never fused",
+        "ndwi is never fused",
         "nan",
     ],
 )

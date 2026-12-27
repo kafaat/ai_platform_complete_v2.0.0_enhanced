@@ -199,7 +199,7 @@ const LAYER_LEGEND: Record<string, { short: string; low: string; high: string }>
   evi: { short: 'EVI', low: 'إجهاد', high: 'كثيف' },
   savi: { short: 'SAVI', low: 'إجهاد', high: 'كثيف' },
   msavi: { short: 'MSAVI', low: 'إجهاد', high: 'كثيف' },
-  ndwi: { short: 'NDWI', low: 'جافّ', high: 'مياه' },
+  ndwi: { short: 'NDWI', low: 'نبات أو يابسة', high: 'مياه' },
   gndvi: { short: 'GNDVI', low: 'منخفض', high: 'مرتفع' },
   ndre: { short: 'NDRE', low: 'منخفض', high: 'مرتفع' },
   reci: { short: 'RECI', low: 'منخفض', high: 'كلوروفيل' },

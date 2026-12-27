@@ -45,6 +45,7 @@ import socket  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
 import time  # noqa: E402
+import types  # noqa: E402
 import uuid  # noqa: E402
 from pathlib import Path  # noqa: E402
 from urllib.parse import urlsplit  # noqa: E402
@@ -2036,3 +2037,218 @@ def test_a_claim_waits_for_another_relays_claim_to_commit(tmp_path):
             await s.drain(s.worker(), tenant)
 
     asyncio.run(case())
+
+
+# ── The runtime outbox (`runtime_event_outbox`), relayed by a worker of its own ──────────────
+
+
+async def _silent_after_connect(reader, writer):
+    """A broker that accepts the login, then answers nothing more."""
+    writer.write(b'INFO {"server_id":"x","version":"2.15.0","max_payload":4096,"headers":true}\r\n')
+    while line := await reader.readline():
+        if line.startswith(b"PING"):
+            writer.write(b"PONG\r\n")
+            await reader.read()
+    writer.close()
+
+
+async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_path, monkeypatch):
+    """`run_outbox_once` counted a broker that was down as the event's own failure: five polls
+    made it a dead letter. Now only what is wrong with the event itself spends an attempt, also
+    when it is the server, and not the client, that refuses it."""
+    _platform_path()
+    from api import phase_runtime_workers as workers
+    from nats.js.errors import NotFoundError
+
+    broker = _Broker(tmp_path, repo_permissions=True, max_payload=4096)
+    tenant, events = str(uuid.uuid4()), [f"evt_{uuid.uuid4().hex}" for _ in range(6)]
+    created, too_large = "phase9.execution_plan.created", 2
+    seen: dict = {}
+
+    async with _Stack(broker) as stack:
+        for number, event_id in enumerate(events):
+            await stack.admin.execute(
+                "INSERT INTO runtime_event_outbox (tenant_id, event_id, aggregate_type,"
+                " aggregate_id, event_type, payload, created_at) VALUES ($1::uuid, $2, 'plan',"
+                " 'p1', $3, $4::jsonb, now() - interval '1 hour' + make_interval(secs => $5))",
+                tenant,
+                event_id,
+                "phase9.not_allowed.thing" if number == 1 else created,
+                json.dumps({"n": "x" * 8192 if number == 0 else ""}),
+                float(number),
+            )
+        # Fits the limit by itself and exceeds it with its header, which only the server counts.
+        row = await stack.admin.fetchrow(
+            f"SELECT {workers.RUNTIME_EVENT_ENVELOPE_COLUMNS['outbox']}"
+            " FROM runtime_event_outbox t WHERE event_id = $1",
+            events[too_large],
+        )
+        size = len(json.dumps(workers.runtime_event_envelope(row), default=str).encode())
+        await stack.admin.execute(
+            "UPDATE runtime_event_outbox SET payload = $2::jsonb WHERE event_id = $1",
+            events[too_large],
+            json.dumps({"n": "x" * (4090 - size)}),
+        )
+
+        async def poll(name: str, url: str, times: int = 1) -> None:
+            monkeypatch.setenv("NATS_URL", url)
+            started, answers = time.monotonic(), []
+            for _ in range(times):
+                try:
+                    answers.append(await workers.run_outbox_once(stack.pool))
+                except workers.EventsHeldError as exc:
+                    answers.append(str(exc))
+            rows = await stack.admin.fetch(
+                "SELECT status, attempts, claim_token IS NULL AS free FROM runtime_event_outbox"
+                " WHERE tenant_id = $1::uuid ORDER BY created_at",
+                tenant,
+            )
+            seen[name] = (answers, [tuple(r) for r in rows], time.monotonic() - started)
+
+        password = broker.env["NATS_OUTBOX_WORKER_PASSWORD"]
+        url = f"nats://sahool-phase-runtime-outbox-worker:{password}@127.0.0.1:{broker.port}"
+        try:
+            await poll("refused", url.replace(password, "wrong"), times=6)
+            await poll("unset", "", times=6)
+            broker.stop()
+            await poll("down", url, times=6)
+            # Holding the events is worth nothing if the outage ends the loop or reads as a
+            # good poll in the heartbeat.
+            beats: list = []
+
+            async def two_polls(_seconds):
+                beat = (tmp_path / "phase-runtime-outbox.json").read_text(encoding="utf-8")
+                beats.append(json.loads(beat))
+                if len(beats) == 2:
+                    raise asyncio.CancelledError
+
+            with monkeypatch.context() as loop:
+                loop.setenv("WORKER_HEARTBEAT_DIR", str(tmp_path))
+                loop.setenv("JOBS_DATABASE_URL", ADMIN_DSN)
+                loop.setattr(workers, "asyncio", types.SimpleNamespace(sleep=two_polls))
+                with pytest.raises(asyncio.CancelledError):
+                    await workers.loop_worker("outbox")
+            # On a port of its own: the stack's clients keep trying the broker's.
+            async with await asyncio.start_server(_silent_after_connect, "127.0.0.1", 0) as silent:
+                await poll("silent", f"nats://127.0.0.1:{silent.sockets[0].getsockname()[1]}")
+            await broker.start()
+            # The server drops the connection for a space in a subject, and the platform's client
+            # (2.10.0) sends it all the same: that read as an outage and held all the others.
+            await stack.admin.execute(
+                "INSERT INTO runtime_event_outbox (tenant_id, event_id, aggregate_type,"
+                " aggregate_id, event_type) VALUES ($1::uuid, $2, 'plan', 'p1', $3)",
+                tenant,
+                f"evt_{uuid.uuid4().hex}",
+                "phase9.plan created now x",
+            )
+            await poll("back", url)
+            stored: list = []
+            for _ in range(50):  # the stream can count a message a moment before it serves it
+                with contextlib.suppress(NotFoundError):
+                    stored = [
+                        (await stack.js.get_msg("sahool", seq)).headers["Nats-Msg-Id"]
+                        for seq in (1, 2, 3)
+                    ]
+                    break
+                await asyncio.sleep(0.1)
+            kept = (await stack.js.stream_info("sahool")).state.messages
+        finally:
+            await stack.admin.execute(
+                "DELETE FROM runtime_event_outbox WHERE tenant_id = $1::uuid", tenant
+            )
+
+    assert [(b["current_state"], b["last_success_at"]) for b in beats] == [("waiting", None)] * 2
+    assert beats[1]["last_error"].startswith("6 events held: nats_connect_failed"), beats
+    held = [("pending", 0, True)] * 6
+    for name, reason in (
+        ("refused", "authorization violation"),
+        ("unset", "nats_url_missing"),
+        ("down", "nats_connect_failed: NoServersError"),
+        ("silent", "timeout"),
+    ):
+        answers, rows, seconds = seen[name]
+        # Logged in, the client refuses the two events over the limit by itself if their turn
+        # comes before the outage is seen: a claimed batch has no order.
+        if name == "silent":
+            rows = [
+                held[n] if n in (0, too_large) and row == ("failed", 1, True) else row
+                for n, row in enumerate(rows)
+            ]
+        assert rows == held, name
+        for answer in answers:
+            assert str(answer).startswith("6 events held: "), (name, answer)
+            assert reason in answer.lower() or reason in answer, (name, answer)
+            assert password not in answer
+        assert seconds < 15, name  # one wait per poll, whatever the number of events
+    answers, rows, _ = seen["back"]
+    assert (answers, [status for status, _, _ in rows]) == (
+        [7],
+        ["failed"] * 3 + ["published"] * 3 + ["failed"],
+    )
+    assert [attempts for n, (_, attempts, _) in enumerate(rows) if n not in (0, too_large)] == (
+        [1] * 5
+    )
+    assert (sorted(stored), kept) == (sorted(events[3:]), 3)
+
+
+async def test_refused_plugin_events_do_not_hold_the_later_ones(tmp_path, monkeypatch, caplog):
+    """A refused plugin event has no attempt limit. A batch of them, the oldest, was claimed on
+    every poll and no later event was ever tried. An outage refuses none, and is waited for once."""
+    _platform_path()
+    from api import phase_runtime_workers as workers
+
+    broker = _Broker(tmp_path, repo_permissions=True)
+    tenant, batch = str(uuid.uuid4()), 3
+    seen: dict = {}
+    async with _Stack(broker) as stack:
+        for number in range(batch + 2):
+            await stack.admin.execute(
+                "INSERT INTO marketplace_plugin_runtime_events (tenant_id, app_id,"
+                " installation_id, execution_id, event_id, event_type, created_at) VALUES"
+                " ($1::uuid, 'a', 'i', 'e', $2, $3, now() + make_interval(secs => $4))",
+                tenant,
+                f"evt_{uuid.uuid4().hex}",
+                "plugin.not_allowed" if number < batch else "field.updated",
+                float(number),
+            )
+
+        async def poll(name: str, url: str) -> None:
+            monkeypatch.setenv("NATS_URL", url)
+            started = time.monotonic()
+            await workers.run_plugin_once(stack.pool, batch_size=batch)
+            rows = await stack.admin.fetch(
+                "SELECT status FROM marketplace_plugin_runtime_events"
+                " WHERE tenant_id = $1::uuid ORDER BY created_at",
+                tenant,
+            )
+            seen[name] = [row["status"] for row in rows], time.monotonic() - started
+
+        login = "nats://sahool-plugin-runtime-worker:" + broker.env["NATS_PLUGIN_WORKER_PASSWORD"]
+        try:
+            async with await asyncio.start_server(_silent_after_connect, "127.0.0.1", 0) as silent:
+                port = silent.sockets[0].getsockname()[1]
+                await poll("silent", f"nats://127.0.0.1:{port}")
+            await poll("first", f"{login}@127.0.0.1:{broker.port}")
+            await poll("second", f"{login}@127.0.0.1:{broker.port}")
+            # Refused once by a wrong permission since put right: older refused ones do not hold them.
+            await stack.admin.execute(
+                "UPDATE marketplace_plugin_runtime_events SET status = 'failed'"
+                " WHERE tenant_id = $1::uuid AND event_type = 'field.updated'",
+                tenant,
+            )
+            for _ in range(60):  # 9 polls in 10 take one of the two
+                await poll("healed", f"{login}@127.0.0.1:{broker.port}")
+                if seen["healed"][0] == seen["second"][0]:
+                    break
+        finally:
+            await stack.admin.execute(
+                "DELETE FROM marketplace_plugin_runtime_events WHERE tenant_id = $1::uuid", tenant
+            )
+
+    assert seen["silent"][0] == ["pending"] * (batch + 2)
+    assert seen["silent"][1] < 9, "one wait per poll (5 s), not one per event"
+    assert seen["first"][0] == ["failed"] * batch + ["pending"] * 2
+    assert seen["second"][0] == ["failed"] * batch + ["published"] * 2
+    assert seen["healed"][0] == seen["second"][0]
+    refusals = [r.getMessage() for r in caplog.records if "plugin event" in r.getMessage()]
+    assert len(refusals) == batch and all("nats_refused_event" in r for r in refusals)

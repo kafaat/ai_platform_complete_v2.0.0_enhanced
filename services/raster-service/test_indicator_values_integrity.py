@@ -107,6 +107,12 @@ def test_t9_msi_is_not_classified_with_ndvi_fallback():
     assert out["severity_supported"] is False
 
 
+def test_a_dense_crop_is_not_the_worst_place_on_the_water_map():
+    """NDWI here is (green - nir) / (green + nir): -0.78 over a dense crop, -0.2 over bare soil."""
+    out = ig.grid_from_array(np.array([[-0.78, -0.2]]), "ndwi", 2)
+    assert out["zones"] == [] and out["severity_supported"] is False
+
+
 def test_t9_unknown_index_has_no_guessed_severity():
     out = ig.grid_from_array(np.array([[0.1]]), "not_an_index", 1)
     assert out["zones"] == [] and out["severity_supported"] is False

@@ -163,6 +163,10 @@ def _comparison(
     )
 
 
+class GrowthStageConflict(ValueError):
+    """The request names two growth stages for the same current observation."""
+
+
 def build_baselines(
     *,
     field_id: str,
@@ -255,6 +259,9 @@ def build_baselines(
 
     if current_stage:
         stage_by_observation = stage_by_observation or {}
+        named = stage_by_observation.get(str(current.get("observation_ref")))
+        if named is not None and named != current_stage:
+            raise GrowthStageConflict("growth_stage_conflict_for_current_observation")
         stage_members = [
             item
             for item in history

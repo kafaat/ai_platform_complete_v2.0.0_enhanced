@@ -205,7 +205,7 @@ class Live:
         )
         self.store, self.workers = _platform()
 
-        async def record(subject, payload, *, msg_id=None):
+        async def record(subject, payload, *, msg_id=None, one_try=False):
             self.published.append((subject, payload))
 
         self.mp.setattr(self.workers, "_publish_nats", record)
@@ -373,7 +373,7 @@ def test_a_promotion_whose_publish_fails_stays_queued_and_is_sent_on_recovery(
             sent: list[tuple[str, dict, str | None]] = []
             broker_down = [True]
 
-            async def flaky(subject, payload, *, msg_id=None):
+            async def flaky(subject, payload, *, msg_id=None, one_try=False):
                 if broker_down[0]:
                     raise ConnectionError("nats is restarting")
                 sent.append((subject, payload, msg_id))
@@ -421,7 +421,7 @@ def test_a_retried_older_promotion_never_overwrites_a_newer_alias(monkeypatch, m
             monkeypatch.setenv("MODEL_SERVING_BACKEND_URL", "http://serving.invalid")
             sent: list[str] = []
 
-            async def a_fails_once(subject, payload, *, msg_id=None):
+            async def a_fails_once(subject, payload, *, msg_id=None, one_try=False):
                 if payload["promotion_id"] == "p-a" and "p-a" not in failed:
                     failed.add("p-a")
                     raise ConnectionError("nats is restarting")
@@ -454,7 +454,7 @@ def test_one_promotion_id_in_two_tenants_gets_two_message_ids(monkeypatch, migra
             monkeypatch.setenv("MODEL_SERVING_BACKEND_URL", "http://serving.invalid")
             ids: list[str | None] = []
 
-            async def record(subject, payload, *, msg_id=None):
+            async def record(subject, payload, *, msg_id=None, one_try=False):
                 if payload["promotion_id"] == "p-shared":
                     ids.append(msg_id)
 

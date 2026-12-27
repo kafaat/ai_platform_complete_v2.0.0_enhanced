@@ -154,6 +154,46 @@ def test_future_stale_and_gapped_history_are_not_assessed():
     assert B.build_baselines(field_id="fld_probe", indicator="ndvi", entries=rows) == []
 
 
+def test_two_stages_for_the_current_observation_are_refused(monkeypatch):
+    """The image was compared at one stage while the same request named another for it."""
+    from datetime import UTC, datetime
+
+    kwargs = dict(field_id="fld_probe", indicator="ndvi", entries=entries([0.6, 0.3]))
+    stages = {"obs1": "flowering", "obs2": "maturity"}
+    with pytest.raises(B.GrowthStageConflict):
+        B.build_baselines(**kwargs, current_stage="flowering", stage_by_observation=stages)
+    # Another stage at an earlier image is the season moving on, not a conflict.
+    earlier = {"obs2": "flowering", "obs1": "vegetative"}
+    B.build_baselines(**kwargs, current_stage="flowering", stage_by_observation=earlier)
+    agreed = {**stages, "obs2": "flowering"}
+    agreed_on = B.build_baselines(**kwargs, current_stage="flowering", stage_by_observation=agreed)
+    assert "same_phenological_stage" in {item.baseline_type for item in agreed_on}
+    # In the weekly report the conflict is this field's own; the next one still gets its week.
+    monkeypatch.setitem(sys.modules, "baseline_engine", B)
+    monkeypatch.setitem(sys.modules, "anomaly_engine", A)
+    weekly = load(
+        "cropwise_weekly_stage", "services/vegetation-analysis-service/weekly_insights.py"
+    )
+    field = {"season_id": "sea_probe", "entries": entries([0.6, 0.3])}
+    result = weekly.build_weekly_insights(
+        tenant_id=str(UUID(int=1)),
+        week_end=datetime(2026, 7, 3, tzinfo=UTC),
+        fields=[
+            {
+                **field,
+                "field_id": "fld_conflict",
+                "current_stage": "flowering",
+                "stage_by_observation": stages,
+            },
+            {**field, "field_id": "fld_probe"},
+        ],
+    )
+    status = {row["field_id"]: row["status"] for row in result["fields"]}
+    assert status == {"fld_conflict": "not_assessable", "fld_probe": "review_requested"}
+    conflicted = next(row for row in result["fields"] if row["field_id"] == "fld_conflict")
+    assert "growth_stage_conflict_for_current_observation" in conflicted["reason_codes"]
+
+
 def test_zero_baseline_is_not_an_infinite_percentage_alert():
     comparisons = B.build_baselines(
         field_id="fld_probe", indicator="ndvi", entries=entries([0, 0.4])
@@ -438,6 +478,22 @@ def test_scouting_evaluation_counts_abstentions_and_rejects_field_leakage():
     assert result["calibration_measured"] is False
     with pytest.raises(ValueError, match="training_field"):
         module.evaluate_scouting(field_weeks=rows, training_fields={"a"}, k=2)
+    # One week written two ways has one budget of k visits, not two, and no field twice.
+    compact = [{**row, "week": "2026W28"} if row["field_id"] in "bd" else row for row in rows]
+    again = module.evaluate_scouting(field_weeks=compact, training_fields={"train"}, k=2)
+    assert again == result
+    with pytest.raises(ValueError, match="duplicate"):
+        module.evaluate_scouting(
+            field_weeks=[*rows, {**rows[0], "week": "2026W28"}], training_fields=set(), k=2
+        )
+    # The same week of another year is another week.
+    years = [*rows, {**rows[0], "week": "2025-W28"}]
+    assert module.evaluate_scouting(field_weeks=years, training_fields=set(), k=2)["selected"] == 3
+    for week in ("2026-W54", "2025-W53", "2026-28", "W28", 202628, None):
+        with pytest.raises(ValueError, match="iso_week"):
+            module.evaluate_scouting(
+                field_weeks=[{**rows[0], "week": week}], training_fields=set(), k=2
+            )
 
 
 def test_default_tiler_cannot_bypass_tenant_storage_authorization():

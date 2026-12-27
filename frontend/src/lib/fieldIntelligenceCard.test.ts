@@ -52,6 +52,8 @@ describe('fieldIntelligenceCard helpers', () => {
   it('conditionDriverAr maps drivers and passes unknown through honestly', () => {
     expect(conditionDriverAr('salinity_limited')).toContain('ملوحة');
     expect(conditionDriverAr('heat_limited')).toContain('حرارة');
+    expect(conditionDriverAr('vigor_stressed')).toBe('حيويّة منخفضة');
+    expect(conditionDriverAr('trend_warning')).toBe('اتّجاه متراجع');
     expect(conditionDriverAr('some_future_driver')).toBe('some_future_driver');
     expect(conditionDriverAr(undefined)).toBe('—');
   });
