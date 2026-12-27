@@ -1,6 +1,8 @@
 """Tests for aljawf_knowledge.py - lives OUTSIDE core/tests.
 Ensures data integrity for Qdrant seeding without polluting core neutrality."""
 
+import ast
+import re
 import sys
 from pathlib import Path
 
@@ -233,13 +235,25 @@ def test_no_text_orders_leaching_or_gypsum_from_a_figure():
     """ADR-0062 rule 11, for what the advisor quotes: the checks come with the word."""
     from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
 
+    # The base texts are read from the source: seed.py needs the Qdrant client to import.
+    tree = ast.parse((Path(__file__).parent / "seed.py").read_text(encoding="utf-8"))
+    base = next(
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign) and node.targets[0].id == "KNOWLEDGE_BASE"
+    )
+    assert len(base) >= 10
+    order = re.compile(r"(?<!\w)(?:و|ف)?(?:أضف|انثر|ابدأ|اغسل|اغمر|استصلح)(?!\w)")
     told = {"غسيل": 0, "جبس": 0}
-    for doc in ALJAWF_KNOWLEDGE:
+    for doc in [*ALJAWF_KNOWLEDGE, *base]:
         text = doc["text"]
-        if "غسيل" in text:
+        leaching, gypsum = re.search(r"غسي?ل", text), "جبس" in text
+        if leaching:
             told["غسيل"] += 1
             assert LEACHING_CHECKS_AR in text, doc["id"]
-        if "جبس" in text:
+        if gypsum:
             told["جبس"] += 1
-            assert "احتياج" in text and "أضف" not in text, doc["id"]
+            assert "احتياج" in text and not re.search(r"\d\s*طن", text), doc["id"]
+        if leaching or gypsum:
+            assert not order.search(text), doc["id"]
     assert min(told.values()) >= 2, told

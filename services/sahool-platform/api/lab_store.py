@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -415,6 +415,25 @@ class WaterResultRefused(Exception):
         self.status, self.detail = status, detail
 
 
+def not_in_the_future(moment: datetime, grace: timedelta = timedelta(minutes=5)) -> datetime:
+    """Refuse a laboratory time after now: its readers would hide the result, or prefer it for
+    years. The grace covers clocks that differ; a time without a zone is read as UTC."""
+    aware = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+    if aware > datetime.now(UTC) + grace:
+        raise ValueError("the time of a laboratory result is in the future")
+    return moment
+
+
+def water_observed_at(sampled_at: str | None) -> datetime:
+    """When the water was sampled. The form sends a day, so tomorrow's date is allowed: a farm
+    east of Greenwich is already in it."""
+    try:
+        moment = datetime.fromisoformat(sampled_at) if sampled_at else datetime.now(UTC)
+        return not_in_the_future(moment, timedelta(days=1))
+    except (ValueError, OverflowError) as exc:
+        raise WaterResultRefused(422, f"sampled_at: {exc}") from exc
+
+
 _WATER_LIVE = ("unreviewed", "approved")
 
 
@@ -689,6 +708,7 @@ async def latest_water_analysis(conn, *, tenant_id: str, field_id: str) -> dict[
            JOIN fields f ON f.field_id=s.field_id AND f.tenant_id=s.tenant_id
            WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.kind='water'
              AND s.status IN ('approved','published') AND w.quality_status='approved'
+             AND w.observed_at <= now() + interval '1 day'  -- a mistyped year is not the newest
            ORDER BY w.observed_at DESC LIMIT 1""",
         tenant_id,
         field_id,

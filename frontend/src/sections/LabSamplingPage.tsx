@@ -10,6 +10,7 @@ import { LoadingState, ErrorState, EmptyState } from '../components/StateViews';
 import { geomToPolygon, fieldRepresentativePoint } from '../lib/geo';
 import { useAuthStore } from '../hooks/useAuth';
 import { canManage, canMutate } from '../lib/permissions';
+import { today as localDate } from '../lib/harvestEntry';
 import { useLabSubmission } from './useLabSubmission';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -74,11 +75,6 @@ function SamplePointPicker({ value, onPick, polygon, center, planned, disabled }
       </MapContainer>
     </div>
   );
-}
-
-function localDate() {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
 function n(v: FormDataEntryValue | null): number | null {
@@ -299,7 +295,7 @@ function LabForms({selection, planState, scope, fieldScope, msg, setMsg, consume
             <fieldset className="space-y-3" disabled={resultWrite.busy || !!resultWrite.pending || resultWrite.blocked}>
             <label className="block text-sm text-sahool-text">العينة<select name="sample_id" required className="mt-1 w-full rounded-xl border border-sahool-border bg-sahool-surface px-3 py-2"><option value="">اختر عينة</option>{soilSamples.map((s) => <option key={s.sample_id} value={s.sample_id}>{s.sample_id} · {s.sampled_on ?? 'بدون تاريخ'}</option>)}</select></label>
             <label className="block text-sm">وقت التحليل بالتوقيت المحلي كما يورده المختبر
-              <input name="observed_at" type="datetime-local" className="block rounded-xl bg-sahool-surface p-2" />
+              <input name="observed_at" type="datetime-local" max={`${localDate()}T23:59`} className="block rounded-xl bg-sahool-surface p-2" />
             </label>
             <label className="block text-sm">طريقة استخلاص ملوحة التربة
               <select name="ec_extraction_method" defaultValue="unspecified" className="block rounded-xl bg-sahool-surface p-2">
