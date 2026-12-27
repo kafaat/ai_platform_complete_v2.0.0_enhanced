@@ -158,7 +158,7 @@
         },
         {
           "function": "healthz",
-          "line": 510,
+          "line": 511,
           "method": "GET",
           "module": "services/mcp_servers/sentinel_hub_server.py",
           "path": "/health",
@@ -357,7 +357,7 @@
         },
         {
           "function": "healthz",
-          "line": 510,
+          "line": 511,
           "method": "GET",
           "module": "services/mcp_servers/sentinel_hub_server.py",
           "path": "/healthz",
@@ -747,7 +747,7 @@
         },
         {
           "function": "readyz",
-          "line": 515,
+          "line": 516,
           "method": "GET",
           "module": "services/mcp_servers/sentinel_hub_server.py",
           "path": "/readyz",
@@ -1148,7 +1148,7 @@
         },
         {
           "function": "call_tool",
-          "line": 319,
+          "line": 320,
           "method": "POST",
           "module": "services/mcp_servers/sentinel_hub_server.py",
           "path": "/v1/mcp/tools/call",
@@ -1223,7 +1223,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1197,
-  "route_inventory_sha256": "c3ca60069b44933dd7fb5481f0cdeab69ba756b258eaa4f853cde16d5eafbd68",
+  "route_inventory_sha256": "1a3a721236dbad52fbf94d4a5eabbef1c44f71f5a5ca468275647825b2195edb",
   "runtime_verified": false,
   "schema_version": 1
 }

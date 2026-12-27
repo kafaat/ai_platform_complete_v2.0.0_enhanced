@@ -42,6 +42,7 @@ vi.mock('../hooks/useWaterFieldOps', () => ({
 }));
 
 import IrrigationWaterPage from './IrrigationWaterPage';
+import { today } from '../lib/harvestEntry';
 
 const renderPage = () => render(<MemoryRouter><IrrigationWaterPage /></MemoryRouter>);
 const lastPayload = () =>
@@ -55,6 +56,12 @@ describe('IrrigationWaterPage', () => {
     lab.createSample.mockReset();
     lab.submitWater.mockReset();
     lab.samples = [];
+  });
+
+  it('does not offer a sampling day after today', () => {
+    renderPage();
+    openSave();
+    expect(screen.getByLabelText(/تاريخ أخذ العيّنة/)).toHaveAttribute('max', today());
   });
 
   it('sends a water-source type and no field binding', () => {

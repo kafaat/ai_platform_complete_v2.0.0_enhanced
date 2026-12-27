@@ -370,7 +370,9 @@ async def test_adapter_pins_scene_and_recovers_partial_handoff(monkeypatch, modu
         "cloud_cover_pct": 10,
         "cloud_cover_known": True,
     }
-    search = AsyncMock(return_value={"items": [scene]})
+    # Clearer, but it shows only the field's west edge.
+    corner = {**scene, "item_id": "corner", "cloud_cover_pct": 0, "bbox": [43, 14, 44.1, 17]}
+    search = AsyncMock(return_value={"items": [corner, {**scene, "bbox": [43, 14, 46, 17]}]})
     monkeypatch.setattr(stac_search, "stac_search", search)
     calls = []
 

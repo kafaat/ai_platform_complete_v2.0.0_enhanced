@@ -295,7 +295,7 @@ _INDEX_DOMAIN = {
     # Bare Soil Index: عالٍ = تربة عارية (سيّئ للغطاء) ⇒ نعكس (عالٍ = أحمر).
     "bsi": (-0.5, 0.5, True),
     # إجهاد مائيّ حراريّ (Landsat): CWSI وTVDI بتعريفهما 0..1، عالٍ = إجهاد/جفاف ⇒ نعكس —
-    # مطابق لـchange_detection._HIGHER_IS_WORSE (msi/cwsi/tvdi).
+    # مطابق لـfield_change_summary.HIGHER_IS_WORSE (msi/cwsi/tvdi).
     "cwsi": (0.0, 1.0, True),
     "tvdi": (0.0, 1.0, True),
 }

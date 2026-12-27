@@ -18,6 +18,36 @@ import scene_policy
 from cdse_recovery_tasks import stop_requested
 
 
+def _weak_native_coverage(product, geometry):
+    """Preview only, before binding the first product. Published QA remains authoritative."""
+    import tempfile
+
+    import cdse_native_product
+    import rasterio
+    from raster_indices_evidence import MIN_FIELD_VALID_RATIO
+    from raster_pixel_processing import _clip_inside_mask
+
+    if not isinstance(product, cdse_native_product.NativeProduct) or not geometry:
+        return False
+    with tempfile.NamedTemporaryFile(suffix=".tif") as fh:
+        fh.write(product.tiff)
+        fh.flush()
+        with rasterio.open(fh.name) as src:
+            if not (0 < src.width <= 2500 and 0 < src.height <= 2500):
+                return False
+            inside = _clip_inside_mask(src, geometry)
+            try:
+                _, qa = cdse_native_product.measured_pixels(
+                    src, product, fh.name, clip_inside=inside
+                )
+            except ValueError as exc:
+                # A day with zero usable pixels or mixed contributors cannot be published.
+                if str(exc) == "cdse_native_single_contributor_required":
+                    return True
+                raise
+            return qa["native_valid_pixels"] < MIN_FIELD_VALID_RATIO * qa["native_field_pixels"]
+
+
 def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
     """Compute CDSE indices and register each successful output as a raster layer.
 
@@ -70,6 +100,7 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
         capture_datetime = time_to
         scene_id = "cdse:latest"
 
+    alternate = None
     client = cdse_client.get_client()
     mosaicking_order = cdse_client.MOSAIC_LEAST_CLOUD
     if durable and job.get("_durable_window"):
@@ -84,24 +115,38 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
                 limit=10,
                 geometry=req.geometry,
             )
+
             # المنتقي المركزيّ نفسه الذي يستهلكه المسار الحيّ. كان هنا
             # `rank_scenes(...)[0]` — أي «أفضل جودة» تُسمّى تاريخ الاكتساب الأحدث،
             # وأوزانُها تجعل الأقدم الأنظف يهزم الأحدث. وإصلاح المسار الحيّ وحده كان
             # سيُعيد التناقض من الجهة الأخرى، لأنّ الشريط الزمنيّ يُغذّى من هنا.
-            selected = scene_policy.select_scene(
-                scenes,
-                policy=scene_policy.SceneSelectionPolicy.LATEST_ACCEPTABLE,
-                max_cloud_pct=req.max_cloud_pct,
-            )
+            def choose(items):
+                return scene_policy.select_scene(
+                    items,
+                    policy=scene_policy.SceneSelectionPolicy.LATEST_ACCEPTABLE,
+                    max_cloud_pct=req.max_cloud_pct,
+                    geometry=req.geometry,
+                    bbox=req.bbox,
+                )
+
+            selected = choose(scenes)
             if selected is not None:
+                alternate = choose(
+                    [s for s in scenes if scene_policy.scene_day_key(s) != selected.acquisition_day]
+                )
                 capture_datetime = selected.acquisition_datetime
                 scene_id = selected.scene_id or f"cdse:{selected.acquisition_day}"
                 daywin = _day_window(selected.acquisition_day)
                 if daywin:
                     time_from, time_to = daywin
                     mosaicking_order = cdse_client.MOSAIC_MOST_RECENT
-            elif durable:
-                raise ValueError("cdse_no_eligible_scene")
+            else:
+                job.update(
+                    status=ctx.JobStatus.failed,
+                    cdse_failed=dict.fromkeys(req.indicators, "cdse_no_eligible_scene"),
+                )
+                ctx._jobs.set(job_id, job)
+                return
         except Exception as e:  # noqa: BLE001
             if durable:
                 from cdse_retry_policy import retry_delay
@@ -114,7 +159,13 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
                 )
                 ctx._jobs.set(job_id, job)
                 return
-            ctx.logger.warning("CDSE scene date binding skipped; using lookback window: %s", e)
+            ctx.logger.warning("CDSE scene date binding failed: %s", type(e).__name__)
+            job.update(
+                status=ctx.JobStatus.failed,
+                cdse_failed=dict.fromkeys(req.indicators, type(e).__name__),
+            )
+            ctx._jobs.set(job_id, job)
+            return
 
     if durable:
         job["_durable_window"] = [time_from, time_to, capture_datetime, scene_id, mosaicking_order]
@@ -125,28 +176,56 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
     # المعالجة كي لا يُعلن اللوج «5 نجح» بينما لم يُحفَظ أيّ صفّ في raster_assets.
     persisted_indices: dict[str, bool] = {}
     total = max(len(req.indicators), 1)
-    for i, ind in enumerate(req.indicators):
+    indicators = list(req.indicators)
+    if alternate is not None:
+        # Bind the whole batch using a native product before publishing a
+        # true-colour preview. Keep the remaining request order unchanged.
+        for position, candidate in enumerate(indicators):
+            if candidate in supported and not cdse_client.is_truecolor(candidate):
+                indicators.insert(0, indicators.pop(position))
+                break
+    for i, ind in enumerate(indicators):
         if durable and stop_requested():
-            job["_cdse_deferred"] = list(req.indicators[i:])
+            job["_cdse_deferred"] = list(indicators[i:])
             break
         if ind not in supported:
             failed[ind] = "unsupported_index"
             continue
         try:
-            tiff = client.process_index(
-                index=ind,
-                with_native_qa=ind != "truecolor",
-                bbox=req.bbox,
-                time_from=time_from,
-                time_to=time_to,
-                geometry=req.geometry,
-                max_cloud_pct=req.max_cloud_pct,
-                # يوافق العقد الذي اختار المشهد: `mostRecent` حين رُبِط يومُ اكتساب
-                # فعليّاً، و`leastCC` حين بقينا على نافذة الاسترجاع (تاريخ صريح أو
-                # تعذّر الاختيار) — فلا تتكلّم آخرُ خطوة دلالةً غير التي اختارت.
-                mosaicking_order=mosaicking_order,
-                **({"externally_scheduled": True} if durable else {}),
-            )
+
+            def fetch(start, end, index=ind):
+                return client.process_index(
+                    index=index,
+                    with_native_qa=index != "truecolor",
+                    bbox=req.bbox,
+                    time_from=start,
+                    time_to=end,
+                    geometry=req.geometry,
+                    max_cloud_pct=req.max_cloud_pct,
+                    mosaicking_order=mosaicking_order,
+                    **({"externally_scheduled": True} if durable else {}),
+                )
+
+            tiff = fetch(time_from, time_to)
+            # One extra request at most, before any indicator has been committed.
+            # Explicit dates and resumed durable windows are never changed.
+            if i == 0 and alternate is not None and _weak_native_coverage(tiff, req.geometry):
+                if durable and stop_requested():
+                    job["_cdse_deferred"] = list(req.indicators)
+                    break
+                time_from, time_to = _day_window(alternate.acquisition_day)
+                capture_datetime = alternate.acquisition_datetime
+                job["coverage_fallback_from"] = scene_id
+                scene_id = alternate.scene_id or f"cdse:{alternate.acquisition_day}"
+                if durable:
+                    job["_durable_window"] = [
+                        time_from,
+                        time_to,
+                        capture_datetime,
+                        scene_id,
+                        mosaicking_order,
+                    ]
+                tiff = fetch(time_from, time_to)
             native_product = tiff if isinstance(tiff, cdse_native_product.NativeProduct) else None
             if native_product is not None:
                 tiff = native_product.tiff
@@ -218,7 +297,7 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
                 delay = retry_delay(e)
                 if delay is not None:
                     # Do not keep hammering further indicators under a provider-wide hold.
-                    job["_cdse_retry"] = dict.fromkeys(req.indicators[i:], delay)
+                    job["_cdse_retry"] = dict.fromkeys(indicators[i:], delay)
                     break
         job["progress_pct"] = int((i + 1) / total * 100)
         ctx._jobs.set(job_id, job)

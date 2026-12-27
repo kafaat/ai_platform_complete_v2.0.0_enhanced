@@ -149,7 +149,7 @@ def compute_data_ages(
 
     دالّة نقيّة (لا I/O) لتُختبَر offline: تأخذ الآن (epoch) وآخر طابع لكلّ مصدر،
     وتُرجع قاموساً بأعمار جاهزة لـ``check_decision_freshness``:
-      • ndvi_age_days   = (now − ndvi_at) / 86400
+      • ndvi_age_days   = فرقُ أيّام UTC: للصورة يومٌ لا ساعة، كما تعدّه سائر القرّاء
       • soil_age_days   = (now − soil_at) / 86400
       • weather_age_hours = (now − weather_at) / 3600
 
@@ -167,8 +167,11 @@ def compute_data_ages(
             return None
         return max(0.0, (now_epoch - at) / 3600.0)
 
+    ndvi_age_days = None
+    if ndvi_at_epoch is not None:
+        ndvi_age_days = max(0.0, float(now_epoch // 86400 - ndvi_at_epoch // 86400))
     return {
-        "ndvi_age_days": _days(ndvi_at_epoch),
+        "ndvi_age_days": ndvi_age_days,
         "soil_age_days": _days(soil_at_epoch),
         "weather_age_hours": _hours(weather_at_epoch),
     }

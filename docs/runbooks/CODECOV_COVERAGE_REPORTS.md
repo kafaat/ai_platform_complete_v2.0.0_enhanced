@@ -35,7 +35,7 @@ steps runs in its own job, Integration Certifications 2, and uploads its own rep
 integration-late under the same rules.
 
 The uploads are flagged unit-tests / platform-unit-tests / decision-service-tests /
-integration-auth,
+integration-auth / integration-late / decision-033-pg16 / notification-nats,
 using the pre-existing pinned Codecov action and no implicit report search.
 scripts/ci/codecov_coverage_guard.py fails closed if generated XML has missing,
 duplicate, untracked, unmeasured, or out-of-scope source paths. Codecov merges
@@ -45,7 +45,7 @@ codecov.yml delays statuses and comments until every upload has arrived (after_n
 No threshold is configured or lowered.
 
 Acceptance not yet proven until provider CI:
-- All three report-generating steps and flagged uploads must pass on one head.
+- All report-generating steps and flagged uploads must pass on one head.
 - Compare Codecov's per-file line sets to the corresponding root-relative XML
   for #1367 and #1370, after this CI fix is merged and those PRs are updated.
 - 14.28 percent from Codecov and 172/182 (94.51 percent) measured locally on

@@ -396,3 +396,68 @@ def test_available_dates_merges_aoi_quality_and_applies_one_timeline_window(monk
     assert first["acquisition_datetime"] is None
     assert first["contributors"] == 2
     assert second["has_cog"] is False and second["aoi_cloud_pct"] is None
+
+
+def test_backfill_does_not_choose_a_scene_of_the_fields_corner(monkeypatch):
+    """A clear scene that shows a corner of the field is not its image of the month."""
+    monkeypatch.setattr(main, "AGENT_TOKEN", "test-token")
+
+    async def fake_search(bbox, dt_start, dt_end, max_cloud, limit):
+        corner = {**_scene(dt_start[:7], "corner", 0.0), "bbox": [43.0, 14.0, 44.0005, 16.0]}
+        whole = {**_scene(dt_start[:7], "whole", 25.0), "bbox": [43.0, 14.0, 45.0, 16.0]}
+        return {"count": 2, "items": [corner, whole]}
+
+    monkeypatch.setattr(field_routes, "_stac_search", fake_search)
+    resp = TestClient(main.app).post(
+        "/v1/fields/F-1/imagery/backfill",
+        headers={"x-agent-token": "test-token", "x-tenant-id": "T-1"},
+        json={
+            "tenant_id": "T-1",
+            "preset": "custom",
+            "from_date": "2026-01-01",
+            "to_date": "2026-01-31",
+            "indices": ["ndvi"],
+            "limit_per_month": 1,
+            "max_cloud_pct": 30,
+            "dry_run": True,
+            "clip_polygon_geojson": _poly(),
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    chosen = str(resp.json()["jobs"])
+    assert "S2_2026-01_whole" in chosen and "corner" not in chosen
+
+
+def test_backfill_judges_a_scene_by_the_fields_outline_not_by_its_box(monkeypatch):
+    """A triangle fills half of its box: a scene over the empty half shows little of the field."""
+    monkeypatch.setattr(main, "AGENT_TOKEN", "test-token")
+    triangle = {
+        "type": "Polygon",
+        "coordinates": [[[44.0, 15.0], [44.01, 15.0], [44.0, 15.01], [44.0, 15.0]]],
+    }
+
+    async def fake_search(bbox, dt_start, dt_end, max_cloud, limit, geometry=None):
+        # 70 % of the box from its east side, and 49 % of the triangle.
+        east = {**_scene(dt_start[:7], "east", 0.0), "bbox": [44.003, 14.0, 45.0, 16.0]}
+        # 70 % of the box from its west side, and 91 % of the triangle.
+        west = {**_scene(dt_start[:7], "west", 20.0), "bbox": [43.0, 14.0, 44.007, 16.0]}
+        return {"count": 2, "items": [east, west]}
+
+    monkeypatch.setattr(field_routes, "_stac_search", fake_search)
+    resp = TestClient(main.app).post(
+        "/v1/fields/F-1/imagery/backfill",
+        headers={"x-agent-token": "test-token", "x-tenant-id": "T-1"},
+        json={
+            "tenant_id": "T-1",
+            "preset": "custom",
+            "from_date": "2026-01-01",
+            "to_date": "2026-01-31",
+            "indices": ["ndvi"],
+            "limit_per_month": 1,
+            "max_cloud_pct": 30,
+            "dry_run": True,
+            "clip_polygon_geojson": triangle,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["monthly"][0]["selected_scene_ids"] == ["S2_2026-01_west"]

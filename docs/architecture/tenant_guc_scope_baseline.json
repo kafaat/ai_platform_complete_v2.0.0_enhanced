@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "b4b82e0ca14f74faa5506c2216780e05883c03ab",
+  "measured_on": "374c9fa74a26403dfa88ac19306c7fff669fc9ea",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "4fd42f23bde885f9c25f7df08973003a62afc7e28d093f5355d57b0789ca7738",
+  "measurement_input_digest": "4ac87a89c651dfe25284446a09ee0344ec7f7a3d8d967a8d0b24e2dd37829ce0",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "ce694c092deea7ac78b43742e24adfa2e49a99c4cf0890d5d25d0a9c35155c92",
+  "measurement_basis_digest": "7ab8d6a7eb86a36c219821273389cd9046918fe73ad113ab1e277925b861b688",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -120,7 +120,7 @@
     },
     {
       "path": "services/raster-service/backfill_scan_worker.py",
-      "sha256": "fe0f7cc6133c684d40457883302524eb678c98538c0034d001348f4e3c2143ec"
+      "sha256": "1983a3b7b708c6f16e77a15fba9753324b01bd199acde8397510220831b42a29"
     },
     {
       "path": "services/raster-service/cache_invalidation_worker.py",
@@ -188,7 +188,7 @@
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",
-      "sha256": "3684478e9355ec87b403bb594af414dbd7c94ea586707bda78e06320c5b403a5"
+      "sha256": "c712f16b0b87fa0b3a2d25d6ec2cd1f44884f117e9a000a61bf9724242576fec"
     },
     {
       "path": "services/sahool-platform/api/irrigation_reservation_adapter.py",
@@ -284,7 +284,7 @@
     },
     {
       "path": "services/soil-service/soil_store.py",
-      "sha256": "78958a86727f7ccff42f81092fc392e089c9438da6578c2090b526e4f7e33051"
+      "sha256": "9e307dc7781f87b21c642ac1e3fc7a0d194f6bfbfc271a48b8d3f6711357acef"
     },
     {
       "path": "services/vegetation-analysis-service/anomaly_store_pg.py",
@@ -320,7 +320,7 @@
     "services/soil-service/p1_store.py:11",
     "services/soil-service/p2_store.py:32",
     "services/soil-service/p3_store.py:27",
-    "services/soil-service/soil_store.py:134",
+    "services/soil-service/soil_store.py:138",
     "services/vegetation-analysis-service/anomaly_store_pg.py:74"
   ],
   "guc_names": [

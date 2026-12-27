@@ -28,7 +28,7 @@ async def read_freshness_page(
             LIMIT $2
         )
         SELECT p.field_id,
-               extract(epoch FROM i.last_ndvi_date::timestamptz)::float8 AS ndvi_at,
+               extract(epoch FROM i.last_ndvi_date::timestamp)::float8 AS ndvi_at,
                extract(epoch FROM w.weather_at)::float8 AS weather_at
         FROM page p
         LEFT JOIN imagery_automation_fields i ON i.field_id = p.field_id AND i.tenant_id = $1
