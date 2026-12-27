@@ -85,7 +85,9 @@ def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
     reasons: list[str] = []
     if quality is not None and quality < MIN_QUALITY_SCORE:
         reasons.append("quality_score_below_minimum")
-    reasons += refusal_reasons(layer, layer.get("qa_mask_version"))
+    # The name of a mask counts only where the mask was applied, as for every other reader.
+    applied = layer.get("cloud_mask_applied") is True
+    reasons += refusal_reasons(layer, layer.get("qa_mask_version") if applied else None)
     if layer.get("successor_unreadable"):
         reasons.append("successor_unreadable")
     instant = utc_instant(layer.get("acquisition_date"))

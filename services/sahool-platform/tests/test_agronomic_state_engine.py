@@ -441,7 +441,9 @@ def _image(coverage, **more):
 _IMAGE_TRUTHS = ("crop_vigor", "lai", "bare_soil_index", "spectral_salinity")
 
 
-@pytest.mark.parametrize("coverage", [0.0, 0.05, 0.59, float("nan")])
+@pytest.mark.parametrize(
+    "coverage", [0.0, 0.05, 0.59, -0.01, float("nan"), True, False, 1.01, float("inf"), "bad", {}]
+)
 def test_a_refused_image_feeds_no_truth_at_all(coverage):
     state = compose_field_state("f", [*_image(coverage), SignalInput(source="soil_ec", value=2.0)])
     assert not [k for k in state.operational_truths if k.startswith(_IMAGE_TRUTHS)]
@@ -449,10 +451,12 @@ def test_a_refused_image_feeds_no_truth_at_all(coverage):
     for source in ("ndvi", "bsi", "si"):  # each refused value is named, once
         named = [m for m in state.missing_signals if m.startswith(f"{source} (field_coverage")]
         assert len(named) == 1
+        judged = type(coverage) is float and 0 <= coverage <= 1
+        assert ("invalid" in named[0]) is not judged  # a share that is no share is not a low one
     assert state.operational_truths["salinity_class"] == "low"  # the soil sample stands
 
 
-@pytest.mark.parametrize("coverage", [0.60, 1.0, None])  # None: not measured, declared elsewhere
+@pytest.mark.parametrize("coverage", [0.60, 1.0, 1, None])  # None: not measured, declared elsewhere
 def test_an_accepted_image_feeds_all_its_truths(coverage):
     state = compose_field_state("f", _image(coverage))
     truths = state.operational_truths

@@ -276,7 +276,12 @@ async def _with_ndvi(monkeypatch, radar, *, indices="ndvi,ndre,rvi"):
     """/v1/indices with a good NDVI, an NDRE over a fifth of the field, and this radar image."""
     from routers import observability
 
-    clear = {"quality_score": 0.95, "cloud_pct": 5.0, "qa_mask_version": "sentinel2_scl/1"}
+    clear = {
+        "quality_score": 0.95,
+        "cloud_pct": 5.0,
+        "qa_mask_version": "sentinel2_scl/1",
+        "cloud_mask_applied": True,
+    }
     optical = {
         "ndvi": {**_image("ndvi", NEW), **clear},
         "ndre": {**_image("ndre", NEW, 0.2), **clear, "cloud_pct": 7.0},
