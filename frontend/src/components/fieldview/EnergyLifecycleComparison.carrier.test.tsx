@@ -110,12 +110,44 @@ describe('persisted blocked aquifer quota remains visible without attaching quan
     expect(screen.queryByTestId('aquifer-plan-evidence')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+  it.each([['scope', 'tenant-b:user-b'], ['tenant', 'tenant-b']] as const)(
+    'hides the quota when the signed-in %s changes under an open card', async (who, now) => {
+      const { input } = await load(blocked());
+      try {
+        mocks[who].mockReturnValue(now); // no property of the card changes, so it is not built again
+        fireEvent.change(input, { target: { value: input.value + ' ' } });
+        expect(screen.queryByTestId('aquifer-plan-evidence')).toBeNull();
+      } finally {
+        mocks[who].mockReturnValue(who === 'scope' ? 'tenant-a:user-a' : 'tenant-a');
+      }
+    });
   it.each([
     { tenant_id: 'tenant-b' }, { field_id: 'pivot-b' }, { season_id: 'old' },
     { persistence_status: 'not_persisted' }, { execution_allowed: true },
     { source_digests: { aquifer_allocation_digest: 'b'.repeat(64) } },
+    { status: 'unknown' }, { schedule_digest: 'short' }, { horizon_hours: 12 },
   ])('does not disclose invalid or foreign blocked evidence: %j', async fault => {
     await load({ ...blocked(), ...fault });
+    expect(screen.queryByTestId('aquifer-plan-evidence')).toBeNull();
+    // Refused as a record it cannot trust, never shown as this field's own block.
+    expect(screen.getByRole('alert').textContent).toContain('تعذر ربط توصية الري المحفوظة');
+    expect(screen.getByRole('alert').textContent).not.toContain('توصية الري محجوبة');
+  });
+  it('does not show another field\'s block when the reply carries no quota at all', async () => {
+    const { aquifer_allocation: _quota, source_digests: _digests, ...bare } = blocked();
+    await load({ ...bare, field_id: 'pivot-b' });
+    expect(screen.getByRole('alert').textContent).toContain('تعذر ربط توصية الري المحفوظة');
+  });
+  it.each(['verified', 'degraded'])('drops the quota of an attached %s plan once its scenario is edited', async status => {
+    mocks.post.mockReset().mockResolvedValueOnce({ data: { ...blocked(), status } });
+    render(<EnergyLifecycleComparison authScope="tenant-a:user-a" areaHa={50} fieldId="pivot-a" activeSeasonId="wheat"/>);
+    fireEvent.click(screen.getByRole('button', { name: 'تحميل قالب إدخال الأسعار' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: link })); });
+    const input = screen.getByLabelText('بنود الكميات والأسعار والافتراضات (JSON)') as HTMLTextAreaElement;
+    expect(input.value).toContain('d'.repeat(64));
+    expect(screen.getByTestId('aquifer-plan-evidence')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(input, { target: { value: input.value + ' ' } });
     expect(screen.queryByTestId('aquifer-plan-evidence')).toBeNull();
   });
 });
