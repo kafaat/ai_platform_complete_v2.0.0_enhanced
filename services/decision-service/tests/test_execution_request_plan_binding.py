@@ -248,8 +248,15 @@ def test_no_plan_refuses_a_close(monkeypatch, operation, command, target_type):
             "duration_exceeds_plan",
         ),
         (
-            _plan(constraints={}, planned_end=NOW + timedelta(minutes=2)),
-            {},
+            # NOW is the moment of collection: a window of two minutes ended in a slow run.
+            _plan(constraints={}, planned_end=NOW + timedelta(minutes=25)),
+            {
+                "command_payload": {
+                    "device_id": "valve-7",
+                    "command": "irrigate",
+                    "payload": {"field_id": "f1", "amount_mm": 10.0, "duration_sec": 1800},
+                }
+            },
             "duration_exceeds_plan_window",
         ),
         (
