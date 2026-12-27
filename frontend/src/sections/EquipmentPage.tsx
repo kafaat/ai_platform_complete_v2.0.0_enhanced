@@ -217,7 +217,7 @@ function LogMaintenanceForm({ equipment }: { equipment: Equipment }) {
           />
           <Input
             label="تاريخ التنفيذ" type="date"
-            value={performed} onChange={v => setPerformed(v)}
+            value={performed} onChange={v => { setPerformed(v); if (v) setStatus('done'); }}
           />
           <Input
             label="ملاحظات" style={{ gridColumn: '1 / -1' }}

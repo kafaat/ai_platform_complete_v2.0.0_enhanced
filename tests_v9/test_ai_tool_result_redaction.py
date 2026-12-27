@@ -202,6 +202,8 @@ def test_structured_redaction_covers_coordinate_keys_and_arrays():
         ("http://vllm.default.svc:8000/v1", False),
         ("http://box.local:8000/v1", False),
         ("http://evilinternal.com/v1", True),
+        ("http://gpu.notlocal/v1", True),
+        ("http://gpu.notinternal/v1", True),
         ("http://0.0.0.0:8000/v1", True),
         ("http://[gpu/v1", True),
     ],

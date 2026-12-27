@@ -50,6 +50,15 @@ it('a finished repair is sent as done, so the server can return the equipment to
   fireEvent.click(screen.getByRole('button', { name: 'حفظ الصيانة' }));
   await waitFor(() => expect(post).toHaveBeenCalledWith(
     '/api/v1/equipment/pump/maintenance', { kind: 'repair', status: 'done' }, expect.anything()));
+
+  // A performed date alone says it is done.
+  fireEvent.click(await screen.findByRole('button', { name: /تسجيل صيانة/ }));
+  fireEvent.change(screen.getAllByRole('combobox').slice(-2)[0], { target: { value: 'repair' } });
+  fireEvent.change(screen.getByLabelText(/تاريخ التنفيذ/), { target: { value: '2026-12-26' } });
+  fireEvent.click(screen.getByRole('button', { name: 'حفظ الصيانة' }));
+  await waitFor(() => expect(post).toHaveBeenLastCalledWith(
+    '/api/v1/equipment/pump/maintenance',
+    { kind: 'repair', status: 'done', performed_date: '2026-12-26' }, expect.anything()));
 });
 
 it('an inspection task offers the as-built entry for its own field, and another task does not', async () => {

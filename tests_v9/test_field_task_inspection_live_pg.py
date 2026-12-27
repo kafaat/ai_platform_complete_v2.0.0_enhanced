@@ -2813,6 +2813,8 @@ def test_a_finished_repair_returns_broken_equipment_to_work():
                 assert await log(pump, "repair", "done", performed_date=yesterday) == "operational"
                 # A breakdown sent late, with its own earlier day, is cleared by its repair.
                 assert await log(late, "breakdown", "planned", scheduled_date=old) == "broken"
+                # A newer breakdown that was cancelled is no breakdown.
+                assert await log(late, "breakdown", "cancelled") == "broken"
                 assert await log(late, "repair", "done", performed_date=old) == "operational"
                 assert await log(pump, "breakdown", "planned") == "broken"
                 assert await log(pump, "repair", "done") == "operational"

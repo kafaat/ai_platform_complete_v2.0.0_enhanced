@@ -351,4 +351,6 @@ def test_an_unreadable_registry_is_not_recorded_as_a_failed_swap(
     monkeypatch.setattr(mods.worker, "HttpRegistry", _Down)
     with pytest.raises(mods.adapter.RegistryError):
         getattr(mods.worker, f"execute_{kind}")(dict(command), TENANT_A)
-    assert len([p for p in posts if p["path"].endswith("/receipt")]) == receipts
+    failed = {"activation": "failed", "rollback": "rollback_failed"}[kind]
+    sent = [p["payload"]["receipt_state"] for p in posts if p["path"].endswith("/receipt")]
+    assert sent == [failed] * receipts

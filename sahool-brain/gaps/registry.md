@@ -8342,6 +8342,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **التقرير:** [`reports/ai_review_20261026.md`](../reports/ai_review_20261026.md).
 - **تحديث (2026-12-27):** أُصلح على فرع `claude/small-safety-gaps-20261227`، ويُغلق بدمجه. إيصالُ النجاح خارج `try` التبديل: إن ضاع لا يُرسَل إيصالُ فشل، والمحاولة التالية تعيده بالمفتاح نفسه. الشاهد: `services/model-registry-adapter/tests/test_claim_recovery.py::test_a_lost_receipt_does_not_report_the_swap_as_failed`.
 - **تتمّة (2026-12-27، بعد المراجعة المستقلّة):** إن لم يُؤكَّد التبديل وتعذّرت قراءة الحالة الحيّة فلا يُرسَل إيصال، لأنّ تبديلاً سابقاً قد يكون قائماً؛ ويُعاد الأمر. وجوابُ 404 عن الاسم يبقى فشلاً نهائيّاً.
+- **تتمّة ثانية (2026-12-27):** لا نهاية للإعادة ما دامت الحالة لا تُقرأ (رمزُ دخولٍ خاطئ مثلاً): بعد خمس محاولات يُعاد الأمر مرّةً كلّ 900 ثانية ويظهر في `/readyz` تحت `parked_items`، فالعلاج للمشغّل.
 
 ## MCP-STREAMABLE-HTTP-TRANSPORT-BROKEN-ON-HTTPX-028-01 — نقلُ MCP المتدفّق معطَّل
 
