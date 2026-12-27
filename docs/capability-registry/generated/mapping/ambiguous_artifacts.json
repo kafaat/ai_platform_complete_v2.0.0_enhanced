@@ -5261,7 +5261,7 @@
       },
       {
         "capability_id": "SOIL-003",
-        "score": 10,
+        "score": 12,
         "signals": [
           "content:lab result",
           "content:laboratory"
@@ -6457,7 +6457,7 @@
     "candidates": [
       {
         "capability_id": "SOIL-002",
-        "score": 9,
+        "score": 10,
         "signals": [
           "content:sampling plan",
           "content:Soil sampling",

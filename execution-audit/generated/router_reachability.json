@@ -1999,7 +1999,7 @@
     },
     {
       "kind": "router",
-      "line": 52,
+      "line": 59,
       "module": "services.sahool-platform.api.routers.soil_sampling",
       "node_id": "services.sahool-platform.api.routers.soil_sampling:router",
       "route_count": 9,
@@ -3163,7 +3163,7 @@
     },
     {
       "expression": "mod.router",
-      "line": 417,
+      "line": 461,
       "module": "services/sahool-platform/tests/test_lab_sampling_router.py",
       "prefix": null,
       "resolved": false,
@@ -3172,7 +3172,7 @@
     },
     {
       "expression": "mod.router",
-      "line": 710,
+      "line": 754,
       "module": "services/sahool-platform/tests/test_lab_sampling_router.py",
       "prefix": null,
       "resolved": false,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "086b6e7be049dd0cbfa6f4047d857af5433f805584464347ccb74098bfd33034",
+  "inventory_sha256": "68be45e89354549692208612a3c24370f44016b66b7785fddef5e94a90371fba",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -5445,7 +5445,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 52,
+      "line": 59,
       "module": "services.sahool-platform.api.routers.soil_sampling",
       "node_id": "services.sahool-platform.api.routers.soil_sampling:router",
       "route_count": 9,
@@ -6431,7 +6431,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_lab_sampling_router.py",
-      "line": 417,
+      "line": 461,
       "module": "services.sahool-platform.tests.test_lab_sampling_router",
       "source": null,
       "target_expression": "mod.router"
@@ -6439,7 +6439,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_lab_sampling_router.py",
-      "line": 710,
+      "line": 754,
       "module": "services.sahool-platform.tests.test_lab_sampling_router",
       "source": null,
       "target_expression": "mod.router"

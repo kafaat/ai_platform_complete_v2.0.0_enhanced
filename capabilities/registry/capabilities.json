@@ -358,7 +358,7 @@
         "GET /api/v1/fields/{field_id}/imagery/timeline @ services/sahool-platform/api/routers/field_workspace_imagery.py:95",
         "GET /api/v1/fields/{field_id}/indicator-observations/{view} @ services/sahool-platform/api/routers/indicators.py:172",
         "GET /api/v1/fields/{field_id}/input-traceability @ services/sahool-platform/api/routers/fields.py:2967",
-        "GET /api/v1/fields/{field_id}/lab-context @ services/sahool-platform/api/routers/soil_sampling.py:764",
+        "GET /api/v1/fields/{field_id}/lab-context @ services/sahool-platform/api/routers/soil_sampling.py:781",
         "GET /api/v1/fields/{field_id}/phenology @ services/sahool-platform/api/routers/phenology.py:236",
         "GET /api/v1/fields/{field_id}/prescriptions @ services/sahool-platform/api/routers/prescriptions.py:334",
         "GET /api/v1/fields/{field_id}/prescriptions/{prescription_id}/export @ services/sahool-platform/api/routers/prescriptions.py:378",
@@ -2929,19 +2929,19 @@
         "services/soil-service/main.py"
       ],
       "apis": [
-        "GET /api/v1/fields/{field_id}/lab-context @ services/sahool-platform/api/routers/soil_sampling.py:764",
-        "GET /api/v1/lab/samples @ services/sahool-platform/api/routers/soil_sampling.py:270",
-        "GET /api/v1/soil-sampling/depth @ services/sahool-platform/api/routers/soil_sampling.py:62",
-        "GET /api/v1/soil-sampling/protocol @ services/sahool-platform/api/routers/soil_sampling.py:68",
-        "GET /api/v1/soil-sampling/subsamples @ services/sahool-platform/api/routers/soil_sampling.py:56",
+        "GET /api/v1/fields/{field_id}/lab-context @ services/sahool-platform/api/routers/soil_sampling.py:781",
+        "GET /api/v1/lab/samples @ services/sahool-platform/api/routers/soil_sampling.py:288",
+        "GET /api/v1/soil-sampling/depth @ services/sahool-platform/api/routers/soil_sampling.py:69",
+        "GET /api/v1/soil-sampling/protocol @ services/sahool-platform/api/routers/soil_sampling.py:75",
+        "GET /api/v1/soil-sampling/subsamples @ services/sahool-platform/api/routers/soil_sampling.py:63",
         "GET /v1/fields/{field_id}/soil/sampling-plan @ services/raster-service/routers/soil_tiles.py:177",
         "GET /v1/fields/{field_id}/soil/sampling-plans/current @ services/soil-service/routers/p1_products.py:158",
         "GET /v1/fields/{field_id}/soil/sampling-zones.geojson @ services/raster-service/routers/soil_tiles.py:150",
         "POST /api/v1/fields/{field_id}/zone-sampling-plan @ services/sahool-platform/api/routers/productivity.py:90",
-        "POST /api/v1/lab/samples @ services/sahool-platform/api/routers/soil_sampling.py:332",
-        "POST /api/v1/lab/samples/{sample_id}/transition @ services/sahool-platform/api/routers/soil_sampling.py:620",
-        "POST /api/v1/lab/soil-results @ services/sahool-platform/api/routers/soil_sampling.py:411",
-        "POST /api/v1/lab/water-results @ services/sahool-platform/api/routers/soil_sampling.py:545",
+        "POST /api/v1/lab/samples @ services/sahool-platform/api/routers/soil_sampling.py:350",
+        "POST /api/v1/lab/samples/{sample_id}/transition @ services/sahool-platform/api/routers/soil_sampling.py:637",
+        "POST /api/v1/lab/soil-results @ services/sahool-platform/api/routers/soil_sampling.py:429",
+        "POST /api/v1/lab/water-results @ services/sahool-platform/api/routers/soil_sampling.py:563",
         "POST /v1/fields/{field_id}/soil/sampling-plan-copies @ services/soil-service/routers/plan_copies.py:55",
         "POST /v1/fields/{field_id}/soil/sampling-plan-copies/{plan_id}/origin @ services/soil-service/routers/plan_copies.py:96",
         "POST /v1/fields/{field_id}/soil/sampling-plans @ services/soil-service/routers/p1_products.py:74",
@@ -3018,8 +3018,8 @@
         "services/soil-service/main.py"
       ],
       "apis": [
-        "POST /api/v1/lab/soil-results @ services/sahool-platform/api/routers/soil_sampling.py:411",
-        "POST /api/v1/lab/water-results @ services/sahool-platform/api/routers/soil_sampling.py:545"
+        "POST /api/v1/lab/soil-results @ services/sahool-platform/api/routers/soil_sampling.py:429",
+        "POST /api/v1/lab/water-results @ services/sahool-platform/api/routers/soil_sampling.py:563"
       ],
       "ui_consumers": [],
       "mobile_consumers": [
