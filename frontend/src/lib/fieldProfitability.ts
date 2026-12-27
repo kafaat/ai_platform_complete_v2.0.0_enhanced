@@ -235,12 +235,40 @@ export interface EconomicStateBody {
   recommendations: EfficiencyRecommendation[];
 }
 
-export interface EconomicStateResponse {
+export interface EconomicStateResponse extends IncomeDisclosure {
+  currency?: string | null;
+  cost_coverage?: string;
+  unpriced_operations?: number;
+  incomplete_categories?: unknown[];
+  unpriced_in_other_currencies?: unknown[];
+  area_evidence?: { source: string | null; area_ha: number | null };
   season_id: string;
   economic_state: EconomicStateBody | null;
   note_ar?: string;
   disabled?: boolean;
   mixed_currency?: string[];
+}
+
+/** Use only the season owner's scoped, priced cost and area evidence for break-even. */
+export function seasonBreakEvenInputs(
+  response: EconomicStateResponse | null | undefined,
+  selectedCurrency: string | null | undefined,
+): { areaHa: number; totalCost: number; currency: string } | null {
+  const state = response?.economic_state;
+  const currency = response?.currency;
+  const area = response?.area_evidence;
+  if (!response || !state || response.disabled || response.mixed_currency?.length ||
+      state.season_id !== response.season_id || !currency || !/^[A-Z]{3}$/.test(currency) ||
+      (selectedCurrency && currency !== selectedCurrency)) return null;
+  if (response.cost_coverage !== 'recorded_operations' || response.unpriced_operations !== 0 ||
+      !Array.isArray(response.incomplete_categories) || response.incomplete_categories.length ||
+      !Array.isArray(response.unpriced_in_other_currencies) || response.unpriced_in_other_currencies.length ||
+      !Array.isArray(response.farm_book?.excluded) ||
+      response.farm_book.excluded.some((entry) => entry.entry_type !== 'income' && entry.entry_type !== 'payment')) return null;
+  if (!area?.source || typeof area.area_ha !== 'number' || !Number.isFinite(area.area_ha) || area.area_ha <= 0 ||
+      !Number.isFinite(state.total_cost) || state.total_cost <= 0 ||
+      state.cost_per_ha == null || !Number.isFinite(state.cost_per_ha) || state.cost_per_ha < 0) return null;
+  return { areaHa: area.area_ha, totalCost: state.total_cost, currency };
 }
 
 export interface EconomicIntensity {
