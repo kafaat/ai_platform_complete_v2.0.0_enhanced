@@ -139,11 +139,11 @@ decision-service,services/decision-service/main.py,3565,POST,/v1/context-snapsho
 decision-service,services/decision-service/main.py,3597,GET,/v1/context-snapshots/{snapshot_id},read_context_snapshot,versioned
 edge-inference,services/edge-inference/main.py,216,GET,/healthz,health_check,infra
 edge-inference,services/edge-inference/main.py,337,POST,/v1/inference/pest-detect,detect_pest,versioned
-edge-inference,services/edge-inference/main.py,452,POST,/v1/inference/yield-estimate,estimate_yield,versioned
-edge-inference,services/edge-inference/main.py,536,POST,/v1/sync/trigger,trigger_sync,versioned
-edge-inference,services/edge-inference/main.py,575,GET,/capabilities,capabilities,infra
-edge-inference,services/edge-inference/main.py,580,GET,/metrics,metrics,infra
-edge-inference,services/edge-inference/main.py,590,GET,/readyz,readyz,infra
+edge-inference,services/edge-inference/main.py,454,POST,/v1/inference/yield-estimate,estimate_yield,versioned
+edge-inference,services/edge-inference/main.py,538,POST,/v1/sync/trigger,trigger_sync,versioned
+edge-inference,services/edge-inference/main.py,577,GET,/capabilities,capabilities,infra
+edge-inference,services/edge-inference/main.py,582,GET,/metrics,metrics,infra
+edge-inference,services/edge-inference/main.py,592,GET,/readyz,readyz,infra
 field-management-service,services/field-management-service/fm_corrective_findings.py,377,POST,/internal/field-tasks/fields/{field_id}/corrective-findings,raise_finding,internal_s2s
 field-management-service,services/field-management-service/fm_corrective_findings.py,393,GET,/internal/field-tasks/fields/{field_id}/corrective-findings,list_findings,internal_s2s
 field-management-service,services/field-management-service/fm_corrective_findings.py,435,GET,/internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id},read_finding,internal_s2s
