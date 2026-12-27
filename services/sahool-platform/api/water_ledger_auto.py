@@ -1090,6 +1090,7 @@ def compute_daily_ledger_entry(
     root_zone_texture_fallback: bool = False,
     depletion_fraction_default: bool = False,
     depletion_fraction_expert: str | None = None,
+    depletion_fraction_expert_unread: bool = False,
     prev_applied_water_status: str | None = None,
     missing_prior_days: int = 0,
     missing_days_irrigation_mm: float | Sequence[float] = 0.0,
@@ -1245,6 +1246,8 @@ def compute_daily_ledger_entry(
         notes.append("depletion_fraction_default")
     if depletion_fraction_expert:
         notes.append(f"{EXPERT_FRACTION_NOTE}:{depletion_fraction_expert}")
+    if depletion_fraction_expert_unread:  # the table's p stands in until a pass reads it
+        notes.append("depletion_fraction_expert_unread")
     if irrigation_unobserved:
         # لا صفَّ ريٍّ لهذا اليوم: «لم يُرصَد سجلٌّ» لا «لم يُروَ». يبقى `irrigation_mm`
         # صفراً (لا بيانات تُضاف) والقيدُ أدنى تقدير — والثقةُ تهبط بإعلان.

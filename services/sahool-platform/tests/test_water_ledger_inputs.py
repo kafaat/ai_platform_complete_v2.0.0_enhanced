@@ -8,8 +8,10 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from api import water_ledger_inputs as wli
@@ -130,8 +132,10 @@ def _zone(monkeypatch, resolved, activation=None):
     from api import calibration_ingest
     from api import canonical_root_zone_profile as crz
 
-    async def _activation(conn, *, tenant_id, field_id, season_id):
-        assert (tenant_id, field_id, season_id) == ("t", "f", "s")
+    async def _activation(conn, *, tenant_id, field_id, season_id, crop_id):
+        assert (tenant_id, field_id, season_id, crop_id) == ("t", "f", "s", "maize")
+        if isinstance(activation, Exception):
+            raise activation
         return activation
 
     monkeypatch.setattr(calibration_ingest, "active_raw_activation", _activation)
@@ -144,7 +148,7 @@ def _zone(monkeypatch, resolved, activation=None):
     crop_kc = wli.daily_kc("maize", TODAY - timedelta(days=60), TODAY)
     zone = asyncio.run(
         wli.ledger_root_zone(
-            None,
+            SimpleNamespace(transaction=nullcontext),
             tenant_id="t",
             field_id="f",
             season_id="s",
@@ -181,6 +185,36 @@ def test_an_experts_fraction_replaces_the_table_in_both_root_zones(monkeypatch, 
     assert (zone["depletion_fraction_expert"], zone["depletion_fraction_default"]) == ("v-1", False)
     if isinstance(resolved, dict):
         assert zone["raw_mm"] == pytest.approx(zone["taw_mm"] * 0.3, abs=0.05)
+
+
+def test_an_unread_activation_costs_the_day_neither_its_row_nor_a_word(monkeypatch):
+    zone, _ = _zone(monkeypatch, _Profile(), RuntimeError("permission denied"))
+    assert zone["depletion_fraction"] == 0.55
+    assert zone["depletion_fraction_expert"] is None
+    assert zone["depletion_fraction_expert_unread"] is True
+    assert (
+        "depletion_fraction_expert_unread" in _entry(depletion_fraction_expert_unread=True)["notes"]
+    )
+    zone, _ = _zone(monkeypatch, _Profile())
+    assert zone["depletion_fraction_expert_unread"] is False
+
+
+def test_only_the_experts_own_note_names_an_activation():
+    from api.water_ledger_auto import expert_fraction_version
+
+    assert expert_fraction_version("auto:depletion_fraction_expert:v-1;x") == "v-1"
+    for other in ("auto:prior_from_calibrated_sensor:v-1", "auto:depletion_fraction_expert_unread"):
+        assert expert_fraction_version(other) is None
+
+
+def test_the_recommendation_says_whose_threshold_it_uses():
+    from api.irrigation_state_guard import apply_ledger_trigger_basis, ledger_trigger_basis
+
+    row = {"decision": "auto:depletion_fraction_expert:v-1", "taw_mm": 120.0, "raw_mm": 36.0}
+    for decision, told in ((row["decision"], "v-1"), ("auto:x", None)):
+        basis = ledger_trigger_basis({**row, "decision": decision}, None)
+        *_, provenance = apply_ledger_trigger_basis(basis, {}, {"limitations": []})
+        assert (provenance.get("raw") or {}).get("version") == told
 
 
 def test_the_row_names_the_activation_and_its_reader_keeps_the_fraction():

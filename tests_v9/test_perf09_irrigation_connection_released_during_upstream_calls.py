@@ -40,6 +40,7 @@ class Domain:
     def __init__(self):
         self.season_id = "s1"
         self.depletion_mm = 80.0
+        self.ledger_notes = "auto:irrigation_unobserved"
         self.elevation_m = 400.0
         # The coordinates the water state records (see the _field_weather_context stub).
         self.lat = 15.0
@@ -72,6 +73,8 @@ class Conn:
             return self.d.season_id
         if "elevation_m" in sql:
             return self.d.elevation_m
+        if "FROM calibration_audit" in sql:
+            return None
         if "area_ha" in sql:
             return self.d.area_ha
         if "irrigation_efficiency_pct" in sql:
@@ -109,6 +112,9 @@ class Conn:
                 "kc": 1.0,
                 "etc_mm": 5.0,
                 "rain_mm": 0.0,
+                "taw_mm": 100.0,
+                "raw_mm": 55.0,
+                "decision": self.d.ledger_notes,
             }
         if "canonical_irrigation_capability_graphs" in sql:
             now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
@@ -326,6 +332,10 @@ async def test_the_lease_does_not_change_the_recommendation(harness):
     ("change", "named"),
     [
         (lambda d: setattr(d, "depletion_mm", 20.0), "water_ledger"),
+        (
+            lambda d: setattr(d, "ledger_notes", "auto:depletion_fraction_expert:v-1"),
+            "water_ledger",
+        ),
         (lambda d: setattr(d, "season_id", "s2"), "season"),
         (lambda d: setattr(d, "elevation_m", 900.0), "field_elevation"),
         (lambda d: setattr(d, "lat", 16.1), "field_location"),
@@ -333,7 +343,16 @@ async def test_the_lease_does_not_change_the_recommendation(harness):
         (lambda d: setattr(d, "capability_digest", "e" * 64), "irrigation_capability"),
         (lambda d: setattr(d, "executability_digest", "f" * 64), "executability_gate"),
     ],
-    ids=["ledger", "season", "elevation", "location", "area", "capability", "gate"],
+    ids=[
+        "ledger",
+        "expert-threshold",
+        "season",
+        "elevation",
+        "location",
+        "area",
+        "capability",
+        "gate",
+    ],
 )
 async def test_a_domain_fact_that_changes_during_the_wait_is_refused_not_stored(
     harness, change, named

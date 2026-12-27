@@ -1095,6 +1095,9 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             root_zone_texture_fallback=zone["root_zone_texture_fallback"],
                             depletion_fraction_default=zone["depletion_fraction_default"],
                             depletion_fraction_expert=zone.get("depletion_fraction_expert"),
+                            depletion_fraction_expert_unread=zone.get(
+                                "depletion_fraction_expert_unread", False
+                            ),
                             missing_prior_days=missing_days,
                             missing_days_irrigation_mm=gap_irrigation_mm,
                             missing_days_irrigation_unobserved=gap_unobserved,

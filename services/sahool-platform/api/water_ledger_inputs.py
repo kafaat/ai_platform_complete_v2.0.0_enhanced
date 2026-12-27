@@ -935,9 +935,19 @@ async def ledger_root_zone(
     from api.soil_water import soil_water_params
 
     p, p_default = depletion_fraction(crop_kc.crop_id, etc_mm_day)
-    activation = await active_raw_activation(
-        conn, tenant_id=tenant_id, field_id=field_id, season_id=season_id
-    )
+    activation, expert_unread = None, False
+    try:
+        async with conn.transaction():
+            activation = await active_raw_activation(
+                conn,
+                tenant_id=tenant_id,
+                field_id=field_id,
+                season_id=season_id,
+                crop_id=crop_kc.crop_id,
+            )
+    except Exception as exc:  # noqa: BLE001 — an optional input must not cost the day its row
+        _log.warning("expert fraction read failed for %s: %s", field_id, type(exc).__name__)
+        expert_unread = True
     if activation is not None:
         p, p_default = float(activation["raw_fraction"]), False
     p_expert = activation["version"] if activation is not None else None
@@ -966,6 +976,7 @@ async def ledger_root_zone(
                 "depletion_fraction": p,
                 "depletion_fraction_default": p_default,
                 "depletion_fraction_expert": p_expert,
+                "depletion_fraction_expert_unread": expert_unread,
             }
         blocked_reason = str(profile.get("reason") or "canonical_root_zone_blocked")
     sw = soil_water_params(texture=texture, root_depth_m=None, raw_fraction=p)
@@ -980,6 +991,7 @@ async def ledger_root_zone(
         "depletion_fraction": p,
         "depletion_fraction_default": p_default,
         "depletion_fraction_expert": p_expert,
+        "depletion_fraction_expert_unread": expert_unread,
     }
 
 

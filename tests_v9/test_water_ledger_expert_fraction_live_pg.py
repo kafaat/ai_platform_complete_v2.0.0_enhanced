@@ -64,7 +64,7 @@ async def _field(w, *, irrigation="drip"):
     return field
 
 
-async def _change(w, field, action, fraction=0.3):
+async def _change(w, field, action, fraction=0.3, *, days=30, now=None):
     """The expert's change through the production writer, in one tenant transaction."""
     from api.calibration_ingest import (
         IrrigationCalibrationRequest,
@@ -100,10 +100,11 @@ async def _change(w, field, action, fraction=0.3):
                 raw_fraction=fraction if action == "activate" else None,
                 evidence_ref="trial-7",
                 evidence_sha256="a" * 64,
-                valid_until=dt.datetime.now(dt.UTC) + dt.timedelta(days=30)
+                valid_until=(now or dt.datetime.now(dt.UTC)) + dt.timedelta(days=days)
                 if action == "activate"
                 else None,
             ),
+            now=now,
         )
         return await irrigation_calibration_effect(conn, field, season)
 
@@ -154,6 +155,9 @@ def test_the_threshold_follows_the_expert_from_the_next_pass_and_returns_after_r
         # Same water, an earlier threshold: only the deficit moves.
         assert expert["depletion_mm"] == table["depletion_mm"]
         assert expert["confidence"] == table["confidence"]
+        # The rest of the day's notes are the day's own.
+        named = f";depletion_fraction_expert:{version}"
+        assert expert["decision"].replace(named, "") == table["decision"]
         assert float(expert["deficit_mm"]) == pytest.approx(
             max(float(expert["depletion_mm"]) - float(expert["raw_mm"]), 0.0), abs=0.01
         )
@@ -200,5 +204,71 @@ def test_a_withdrawn_override_leaves_the_table_threshold(monkeypatch):
         )
         await w.workers.run_water_ledger_once(w.pool)
         assert expert_fraction_version((await w.row(field, _today()))["decision"]) is not None
+
+    _live(monkeypatch, body)
+
+
+def test_an_activation_steers_the_day_only_while_it_holds_and_for_its_own_crop(monkeypatch):
+    async def body(w):
+        from api.water_ledger_auto import expert_fraction_version
+
+        async def named(field):
+            await w.workers.run_water_ledger_once(w.pool)
+            row = await w.row(field, _today())
+            return expert_fraction_version(row["decision"]) is not None
+
+        # Approved two hours ago for one hour.
+        expired = await _field(w)
+        past = dt.datetime.now(dt.UTC) - dt.timedelta(hours=2)
+        await _change(w, expired, "activate", days=1 / 24, now=past)
+        assert await named(expired) is False
+
+        # The season is rainfed though the field is not.
+        season = await _field(w)
+        await _change(w, season, "activate")
+        assert await named(season) is True
+        await w.admin.execute(
+            "UPDATE seasons SET irrigation_type = 'rainfed' WHERE field_id = $1", season
+        )
+        assert await named(season) is False
+
+        # The day's Kc is another crop's: the fraction was not approved for it.
+        other = await _field(w)
+        await _change(w, other, "activate")
+        assert await named(other) is True
+        crop = await w.admin.fetchval("SELECT crop FROM fields WHERE field_id = $1", other)
+        changed = "potato" if crop != "potato" else "wheat"
+        await w.admin.execute("UPDATE fields SET crop = $2 WHERE field_id = $1", other, changed)
+        assert await named(other) is False
+
+    _live(monkeypatch, body)
+
+
+def test_a_worker_that_cannot_read_the_activations_still_writes_the_day(monkeypatch):
+    async def body(w):
+        from api import calibration_ingest
+
+        field = await _field(w)
+
+        async def denied(conn, **_):
+            await conn.execute("SELECT 1 FROM a_table_that_is_not_there")
+
+        monkeypatch.setattr(calibration_ingest, "active_raw_activation", denied)
+        await w.workers.run_water_ledger_once(w.pool)
+        row = await w.row(field, _today())
+        assert row["depletion_mm"] is not None and _fraction(row) > 0.4
+        assert "depletion_fraction_expert_unread" in row["decision"]
+
+    _live(monkeypatch, body)
+
+
+def test_the_expert_is_told_when_there_is_no_balance_to_steer_yet(monkeypatch):
+    async def body(w):
+        field = await _field(w)
+        await w.admin.execute("DELETE FROM water_ledger WHERE field_id = $1", field)
+        effect = await _change(w, field, "activate")
+        assert effect == {"takes_effect": None, "reason": "no_water_ledger"}
+        await w.workers.run_water_ledger_once(w.pool)
+        assert _fraction(await w.row(field, _today())) == pytest.approx(0.3, abs=0.001)
 
     _live(monkeypatch, body)

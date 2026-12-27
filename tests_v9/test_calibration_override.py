@@ -302,19 +302,24 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
 @pytest.mark.parametrize(
     ("irrigation", "row", "expected"),
     [
-        ("drip", {"taw_mm": 100.0, "raw_mm": 50.0}, (False, "ledger_threshold_authoritative")),
         (
             "drip",
-            {"taw_mm": 100.0, "raw_mm": 50.0, "decision": "auto:daily_balance"},
+            {"taw_mm": 100.0, "raw_mm": 50.0, "depletion_mm": 12.0, "decision": "auto:x"},
+            (True, "next_ledger_run"),
+        ),
+        # A person's note on the worker's row: the worker still computes it on its next pass.
+        (
+            "drip",
+            {"taw_mm": 100.0, "raw_mm": 50.0, "depletion_mm": 12.0, "decision": "الحقل رطب"},
             (True, "next_ledger_run"),
         ),
         ("drip", {"taw_mm": None, "raw_mm": None, "depletion_mm": 12.0}, (True, None)),
         (
             "drip",
             {"taw_mm": None, "raw_mm": None, "depletion_mm": None},
-            (False, "ledger_depletion_unavailable"),
+            (None, "ledger_depletion_unavailable"),
         ),
-        ("drip", None, (False, "no_water_ledger")),
+        ("drip", None, (None, "no_water_ledger")),
         ("rainfed", {"taw_mm": None, "raw_mm": None}, (False, "rainfed_field")),
     ],
 )

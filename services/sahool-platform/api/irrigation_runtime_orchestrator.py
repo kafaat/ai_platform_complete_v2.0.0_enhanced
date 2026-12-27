@@ -48,6 +48,7 @@ from api.irrigation_source_binding import (
 from api.irrigation_state_guard import (
     changed_run_evidence,
     field_application_efficiency,
+    ledger_trigger_basis,
     net_volume_limitations,
     sealed_run_source,
 )
@@ -55,6 +56,7 @@ from api.lab_store import soil_opening_blocker
 from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
 from api.platform_runtime import UserSchema, tenant_connection
 from api.water_decision_bridge import ledger_opening_blocker
+from api.water_ledger_auto import expert_fraction_version
 from api.water_ledger_compute import last_entry_day
 from api.weather_service_client import get_hourly_etc_product
 from shared import automatic_irrigation_run as automatic_run
@@ -523,13 +525,20 @@ async def _domain_changed_since_snapshot(
     if active_season is None or str(active_season) != season_id:
         changed.append("season")
     ledger = await conn.fetchrow(
-        "SELECT ledger_date, depletion_mm, confidence, et0_mm, kc, etc_mm, rain_mm "
-        "FROM water_ledger WHERE field_id=$1 AND ledger_date<=$2 "
+        "SELECT ledger_date, depletion_mm, confidence, et0_mm, kc, etc_mm, rain_mm, decision, "
+        "taw_mm, raw_mm FROM water_ledger WHERE field_id=$1 AND ledger_date<=$2 "
         "AND (ledger_date<$2 OR COALESCE(depletion_mm, NULLIF(irrigation_mm, 0), NULLIF(rain_mm, 0)) IS NOT NULL) ORDER BY ledger_date DESC LIMIT 1",
         field_id,
         last_entry_day(),
     )
-    if _rowdict(ledger) != evidence.get("ledger"):
+    current = _rowdict(ledger) or {}
+    threshold = {key: current.pop(key, None) for key in ("decision", "taw_mm", "raw_mm")}
+    if (current or None) != evidence.get("ledger") or (
+        # The row's threshold may be another activation's by now, or the table's again.
+        ledger_trigger_basis(threshold) is not None
+        and expert_fraction_version(threshold["decision"])
+        != evidence.get("raw_calibration_version")
+    ):
         changed.append("water_ledger")
     row = await conn.fetchrow(
         "SELECT elevation_m, area_ha, lat, lon FROM fields WHERE field_id=$1", field_id

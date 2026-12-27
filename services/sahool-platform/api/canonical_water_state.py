@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from core.season_phenology import crop_kc_profile, resolve_crop_id, stage_kc
 
+from api.calibration_ingest import active_raw_activation
 from api.canonical_root_zone_profile import resolve_canonical_root_zone_profile
 from api.connection_lease import released
 from api.field_context import _field_weather_context
@@ -25,6 +26,7 @@ from api.irrigation_state_guard import (
     DEFAULT_MAX_LEDGER_AGE_HOURS,
     ledger_expert_fraction,
     ledger_row_age_hours,
+    ledger_trigger_basis,
 )
 from api.water_ledger_auto import (
     FORECAST_RAIN_LIMITATION,
@@ -182,6 +184,17 @@ async def resolve_canonical_water_state(
         }
     season_days = max(1.0, float(sum(kc_profile.stage_days)))
     phenology_progress = max(0.0, min(1.0, float(days_since_sowing) / season_days))
+    # The fraction the ledger's own threshold rests on: the expert's, or else p من FAO-56
+    # Table 22 للمحصول مُعدَّلاً بـETc القيد (لا 0.5 ثابتة لكلّ محصول). A person's row carries no
+    # threshold: the activation in force then steers it, as it does the recommendation.
+    expert_fraction = ledger_expert_fraction(ledger)
+    expert_version = expert_fraction_version(ledger.get("decision"))
+    if ledger_trigger_basis(dict(ledger), None) is None:
+        activation = await active_raw_activation(
+            conn, tenant_id=tenant_id, field_id=field_id, season_id=season_id
+        )
+        expert_fraction = activation["raw_fraction"] if activation else None
+        expert_version = activation["version"] if activation else None
     root_zone = await resolve_canonical_root_zone_profile(
         conn,
         tenant_id=tenant_id,
@@ -190,10 +203,7 @@ async def resolve_canonical_water_state(
         crop=crop_id or str(crop),
         variety=variety,
         phenology_progress=phenology_progress,
-        # The fraction the ledger's own threshold rests on: the expert's, or else p من FAO-56
-        # Table 22 للمحصول مُعدَّلاً بـETc القيد (لا 0.5 ثابتة لكلّ محصول).
-        raw_fraction=ledger_expert_fraction(ledger)
-        or depletion_fraction(crop_id, ledger["etc_mm"])[0],
+        raw_fraction=expert_fraction or depletion_fraction(crop_id, ledger["etc_mm"])[0],
     )
     if isinstance(root_zone, dict):
         return {
@@ -362,8 +372,8 @@ async def resolve_canonical_water_state(
     }
     if forecast_rain is not None:
         evidence["forecast_rain_in_chain"] = forecast_rain
-    if version := expert_fraction_version(ledger.get("decision")):
-        evidence["raw_calibration_version"] = version
+    if expert_version:
+        evidence["raw_calibration_version"] = expert_version
     weather_digest = _digest(forecast)
     soil_digest = root_zone.profile_digest
     season_digest = _digest(evidence["season"])
