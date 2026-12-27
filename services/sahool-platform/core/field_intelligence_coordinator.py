@@ -34,6 +34,7 @@ from core.agronomic_state_engine import (
     compose_field_state,
 )
 from core.salinity_policy import critical_ece_ar, surface_evidence_ar
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
 
 
 # ── الطبقة ١: Collectors — جلب الحقائق الخام فقط (ممنوع اتّخاذ قرار) ──
@@ -438,8 +439,10 @@ def _derive_policy(state: CanonicalFieldState, economics: dict | None = None) ->
     if effective == "salinity_limited":
         decision["actionable"] = True
         decision["action_type"] = "soil_remediation"
+        decision["requires_human_review"] = True  # a salinity figure alone starts no leaching
         decision["recommendations_ar"].append(
-            "الملوحة حرجة (تتجاوز المؤشّر الطيفي الإيجابي): غسيل + صرف + تجنّب اعتماد NDVI وحده."
+            "الملوحة حرجة (تتجاوز المؤشّر الطيفي الإيجابي): راجع مختصّاً ولا تعتمد NDVI وحده. "
+            f"{LEACHING_CHECKS_AR}."
         )
         decision["structured"] = {"issue": "salinity", "severity": "critical"}
     elif effective == "vigor_led":

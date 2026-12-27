@@ -102,7 +102,7 @@ def evaluate_deficit_irrigation(
             )
         elif etc_fraction < 80 and ec_ratio > 0.3:
             salt_risk = "medium"
-            warnings.append("عجز متوسّط مع ماء مالح — راقب ملوحة التربة؛ قد تحتاج ريّة غسل دورية")
+            warnings.append("عجز متوسّط مع ماء مالح — راقب ملوحة التربة والصرف")
     elif water_ec_ds_m is None:
         warnings.append("ملوحة ماء الري غير معروفة — لا يمكن تقييم خطر تراكم الأملاح بثقة")
 

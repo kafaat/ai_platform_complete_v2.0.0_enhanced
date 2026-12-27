@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from api.platform_runtime import require_permission
+from shared.agronomy.numeric_validation import FiniteNumericInput
 
 router = APIRouter()
 
@@ -36,13 +37,14 @@ class ProductivityObservationIn(BaseModel):
     ndvi_mean: float | None = Field(default=None, ge=-1, le=1)
     ndvi_cv: float | None = Field(default=None, ge=0)
     yield_rel: float | None = Field(default=None, ge=0)
-    soil_ec_dsm: float | None = Field(default=None, ge=0)
+    soil_ec_dsm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    soil_ec_method: str | None = None
     soil_ph: float | None = Field(default=None, ge=0, le=14)
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
 
 
-class ProductivityZonesRequest(BaseModel):
+class ProductivityZonesRequest(FiniteNumericInput):
     field_id: str = Field(..., min_length=1, max_length=128)
     observations: list[ProductivityObservationIn] = Field(default_factory=list)
 

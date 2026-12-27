@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
+
 SampleKind = Literal["soil", "water"]
 SampleStatus = Literal["planned", "collected", "submitted", "analyzed", "approved"]
 
@@ -87,8 +89,8 @@ def classify_soil_ec(ec_dsm: float | None) -> dict:
     if ec_dsm < 4.0:
         return {"class": "moderate", "note_ar": "ملوحة متوسطة — راقب المحصول الحساس"}
     if ec_dsm < 8.0:
-        return {"class": "high", "note_ar": "ملوحة مرتفعة — يحتاج إدارة ري وغسيل"}
-    return {"class": "severe", "note_ar": "ملوحة شديدة"}
+        return {"class": "high", "note_ar": f"ملوحة مرتفعة — راجع الريّ. {LEACHING_CHECKS_AR}"}
+    return {"class": "severe", "note_ar": f"ملوحة شديدة. {LEACHING_CHECKS_AR}"}
 
 
 def classify_organic_matter(om: float | None) -> dict:

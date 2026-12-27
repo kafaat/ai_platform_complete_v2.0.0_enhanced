@@ -23,6 +23,7 @@ from __future__ import annotations
 from typing import Any
 
 from core.salinity_policy import critical_ece_ar
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
 
 CRITICAL = "critical"
 WARNING = "warning"
@@ -108,8 +109,9 @@ def evaluate_alerts(
         add(
             CRITICAL,
             "salinity_critical",
-            "ملوحة حرجة: غسيل + تحسين الصرف عاجلاً، وتجنّب الريّ المالح؛ راعِ الكلس (CaCO3).",
+            f"ملوحة حرجة: راجع مختصّاً وتجنّب الريّ المالح. {LEACHING_CHECKS_AR}.",
             value=sal_risk,
+            requires_human_review=True,
         )
 
     elif critical := truths.get("critical_ece"):

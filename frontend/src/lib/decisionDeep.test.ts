@@ -98,6 +98,14 @@ describe('buildForLocationParams + hasLocationInput', () => {
     const p = buildForLocationParams({ location: ' الجوف ', soilPh: '8.2', lat: '', areaHa: 'x' });
     expect(p).toEqual({ location: 'الجوف', soil_ph: 8.2 });
   });
+  it('sends how the EC was measured, and only with an EC', () => {
+    expect(buildForLocationParams({ location: 'مأرب', soilEcDsm: '1.2', soilEcMethod: 'soil_water_1_5' }))
+      .toEqual({ location: 'مأرب', soil_ec_dsm: 1.2, soil_ec_method: 'soil_water_1_5' });
+    expect(buildForLocationParams({ location: 'مأرب', soilEcDsm: '1.2', soilEcMethod: '' }))
+      .toEqual({ location: 'مأرب', soil_ec_dsm: 1.2 });
+    expect(buildForLocationParams({ location: 'مأرب', soilEcMethod: 'saturated_paste' }))
+      .toEqual({ location: 'مأرب' });
+  });
   it('requires a name or a full lat/lon pair (server contract)', () => {
     expect(hasLocationInput({ location: 'مأرب' })).toBe(true);
     expect(hasLocationInput({ lat: 15.1, lon: 45.3 })).toBe(true);

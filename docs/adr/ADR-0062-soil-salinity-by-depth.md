@@ -50,6 +50,18 @@ the field had no laboratory EC even when it had one.
    of the same sample does not withdraw it; a later sample does. The check before an automatic
    opening reads the platform's own laboratory tables, which hold no confidence: an unsure critical
    reading pushed straight to soil-service asks for a person and does not stop that opening.
+10. **A limit of ECe is compared with ECe only.** An EC typed or sent without its method, or of a
+    diluted extract, reads lower than ECe: above the limit it warns as before, below it nothing is
+    known, and the answer says so (`shared/agronomy/crop_salinity.py`). It lifts no zone's score,
+    classes no zone alone, adds no confidence and excludes no salinity risk. A figure that is no
+    number is refused. The reverse error, a reading above ECe, is possible for pore water,
+    whose EC can exceed ECe: it then warns too early, never too late.
+11. **No sentence orders leaching or gypsum from a salinity figure.** Each one names what must be
+    checked first: drainage, water table and sodium. Critical salinity of the surface asks for a
+    person, so it is not executable even where direct execution is switched on, and the persisted
+    salinity state proposes leaching only with the soil's class known and the sodium safe. Irrigation
+    advice for a draining field still counts a leaching depth in its gross figure, as FAO-29 has it;
+    it names the checks beside the figure, and a person approves the advice.
 
 ## Alternatives
 

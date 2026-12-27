@@ -59,6 +59,35 @@ class MeasurementMethod(str, Enum):
     UNSPECIFIED = "unspecified"
 
 
+#: What must be known before salt is leached (owner's rule, ADR-0062). Said wherever salinity is
+#: told: a salinity figure alone never asks for more water.
+LEACHING_CHECKS_AR = "لا يُبدأ الغسيل قبل التحقّق من الصرف ومنسوب الماء الأرضيّ والصوديوم"
+
+#: The extracts an ECe limit is written for, in the laboratory's spelling and in soil-service's.
+ECE_METHODS = frozenset({"saturated_paste", MeasurementMethod.SATURATION_EXTRACT_25C.value})
+
+EC_METHOD_UNKNOWN_AR = (
+    "لم يُعلَن أنّها بالعجينة المشبعة (ECe)، والمستخلصات المخفّفة تقرأ أقلّ منها؛ "
+    "فالقيمة لا تنفي الملوحة"
+)
+
+
+def is_ece(method: object) -> bool:
+    """Is this the name of a saturated-paste extract? Anything else, or nothing, is not."""
+    return isinstance(method, str) and method in ECE_METHODS
+
+
+def below_ece_limit(ec_dsm: float, limit_dsm: float, method: object) -> bool | None:
+    """Is a soil EC at or below an ECe limit? ``None`` when that cannot be told.
+
+    A diluted extract (1:1 … 1:5) of the same soil reads lower than ECe, so a low figure of
+    another or an undeclared method rules nothing out; one above the limit still warns.
+    """
+    if ec_dsm > limit_dsm:
+        return False
+    return True if is_ece(method) and ec_dsm <= limit_dsm else None  # NaN is neither
+
+
 class ValueMeaning(str, Enum):
     """ما **يعنيه** الرقم. قيمتان بمعنيين مختلفين لا تُقارَنان ولو تطابق الاسم والوحدة."""
 

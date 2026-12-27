@@ -35,6 +35,7 @@ from core.season_phenology import resolve_crop_id, stage_kc
 
 from api.crop_cycle import cycle_days_to_maturity, is_perennial_crop
 from api.weather_advice import disease_risk, irrigation_advice
+from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
 
 # ─── نموذج التوصية الموحَّد ────────────────────────────────────────
 
@@ -367,9 +368,8 @@ def _salinity_caution_rec(ctx: RecommendationContext) -> Recommendation | None:
         title_ar="تنبيه ملوحة تربة حرجة — راجِع الريّ والصرف",
         detail_ar=(
             "الحالة الموحّدة للحقل تشير إلى ملوحة تربة حرجة (تحكُم رغم خُضرة المؤشّر "
-            "الطيفيّ). الريّ بماء هامشيّ قد يزيد تراكم الأملاح — راجِع كسر التملّح "
-            "(leaching) وكفاءة الصرف، وفضّل أصنافاً متحمّلة للملوحة. استشِر المهندس "
-            "الزراعيّ قبل زيادة الريّ."
+            "الطيفيّ). الريّ بماء هامشيّ قد يزيد تراكم الأملاح. وفضّل أصنافاً متحمّلة "
+            f"للملوحة، واستشِر المهندس الزراعيّ قبل زيادة الريّ. {LEACHING_CHECKS_AR}."
         ),
         source="canonical_field_state:arbitration(salinity>vigor) — إرشاد FAO 29 عامّ",
         safety=True,
