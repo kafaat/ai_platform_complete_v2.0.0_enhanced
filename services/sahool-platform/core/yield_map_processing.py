@@ -126,13 +126,18 @@ def process_yield_records(
     candidates: list[tuple[dict[str, Any], float, float | None]] = []
     seen: set[tuple[float, float, str | None]] = set()
     duplicates = 0
+    zeroes = invalid = 0
     limitations: list[str] = []
     for row in rows:
         y = _finite(row.get("yield_kg_ha"))
         lon = _finite(row.get("longitude"))
         lat = _finite(row.get("latitude"))
         moisture = _finite(row.get("moisture_pct"))
-        if y is None or y <= 0 or lon is None or lat is None:
+        if y == 0:
+            zeroes += 1
+            continue
+        if y is None or y < 0 or lon is None or lat is None:
+            invalid += 1
             continue
         identity = (
             round(lon, 8),
@@ -188,6 +193,10 @@ def process_yield_records(
 
     if standard_moisture_pct is None:
         limitations.append("standard_moisture_not_declared_no_moisture_normalization")
+    if zeroes:
+        limitations.append(f"zero_yield_excluded_requires_review:{zeroes}")
+    if invalid:
+        limitations.append(f"invalid_yield_or_location_excluded:{invalid}")
     if duplicates:
         limitations.append(f"duplicate_spatiotemporal_records_removed:{duplicates}")
     if outliers:

@@ -214,9 +214,15 @@ def _canonical_record(
     )
 
 
+def _check_crs(node: dict[str, Any]) -> None:
+    if "crs" in node and node["crs"] != {"type": "name", "properties": {"name": "EPSG:4326"}}:
+        raise ValueError("yield coordinates require EPSG:4326")
+
+
 def _parse_geojson(payload: dict[str, Any]) -> list[CanonicalYieldRecord]:
     if payload.get("type") != "FeatureCollection":
         raise ValueError("GeoJSON payload must be a FeatureCollection")
+    _check_crs(payload)
     features = payload.get("features")
     if not isinstance(features, list) or not features:
         raise ValueError("GeoJSON FeatureCollection must contain features")
@@ -230,6 +236,8 @@ def _parse_geojson(payload: dict[str, Any]) -> list[CanonicalYieldRecord]:
         geometry = feature.get("geometry")
         if not isinstance(geometry, dict) or geometry.get("type") != "Point":
             raise ValueError(f"feature {index} geometry must be Point")
+        _check_crs(feature)
+        _check_crs(geometry)
         coordinates = geometry.get("coordinates")
         if not isinstance(coordinates, list) or len(coordinates) < 2:
             raise ValueError(f"feature {index} Point coordinates are invalid")
@@ -257,6 +265,8 @@ def _parse_csv(payload: str, mapping: YieldMapColumnMapping) -> list[CanonicalYi
     reader = csv.DictReader(io.StringIO(payload))
     if reader.fieldnames is None:
         raise ValueError("CSV header is required")
+    if len(set(reader.fieldnames)) != len(reader.fieldnames):
+        raise ValueError("duplicate CSV column")
     required_columns = {mapping.longitude, mapping.latitude, mapping.yield_kg_ha}
     missing = sorted(required_columns - set(reader.fieldnames))
     if missing:

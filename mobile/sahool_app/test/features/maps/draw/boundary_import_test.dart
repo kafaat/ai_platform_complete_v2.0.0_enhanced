@@ -12,15 +12,31 @@ void main() {
     expect(b.notes, isEmpty);
   });
 
-  test('MultiPolygon with a hole says what was dropped', () {
-    final b = parseBoundaryText('''
+  test('MultiPolygon cannot silently change acreage', () {
+    expect(
+      () => parseBoundaryText('''
 {"type":"MultiPolygon","coordinates":[
  [[[44.2,15.35],[44.21,15.35],[44.21,15.36],[44.2,15.35]],
   [[44.205,15.352],[44.206,15.352],[44.206,15.353],[44.205,15.352]]],
- [[[45.2,15.35],[45.21,15.35],[45.21,15.36],[45.2,15.35]]]]}''');
-    expect(b.notes.join(' '), contains('2 أجزاء'));
-    expect(b.notes.join(' '), contains('ثقوب'));
+ [[[45.2,15.35],[45.21,15.35],[45.21,15.36],[45.2,15.35]]]]}'''),
+      throwsA(isA<BoundaryImportException>()),
+    );
   });
+
+  for (final text in [
+    '{"type":"Polygon","coordinates":[[[200,95],[1,0],[0,1],[200,95]]]}',
+    '<Polygon><outerBoundaryIs><coordinates>200,95 1,0 0,1 200,95</coordinates></outerBoundaryIs></Polygon>',
+    '{"type":"Polygon","coordinates":[[[0,0],[1,0],[0,1],[0,0]],[[0,0],[0,1],[1,1],[0,0]]]}',
+    '{"type":"Polygon","crs":{"type":"name","properties":{"name":"EPSG:3857"}},"coordinates":[[[0,0],[1,0],[0,1],[0,0]]]}',
+    '<Polygon><outerBoundaryIs><coordinates>0,0 1,0 0,1 0,0</coordinates></outerBoundaryIs><innerBoundaryIs/></Polygon>',
+  ]) {
+    test('reject loss or reprojection: $text', () {
+      expect(
+        () => parseBoundaryText(text),
+        throwsA(isA<BoundaryImportException>()),
+      );
+    });
+  }
 
   test('KML outer boundary, altitude ignored', () {
     final b = parseBoundaryText('''
