@@ -19,7 +19,7 @@ from typing import Any
 
 import asyncpg
 
-from shared.broker_url import broker_unavailable, is_event_subject
+from shared.broker_url import broker_unavailable, is_event_subject, valid_puback_sequence
 from shared.nats_stream_contract import STREAM_NAME
 from shared.runtime_worker_contracts import (
     RUNTIME_EVENT_ENVELOPE_COLUMNS,
@@ -255,6 +255,13 @@ async def _open_reply_inbox(nc: Any) -> tuple[str, Any]:
     return inbox, answers
 
 
+def _unique_ack_fields(pairs: list[tuple[str, Any]]) -> Json:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("ambiguous PubAck")
+    return fields
+
+
 def _require_stored(answer: Any, inbox: str) -> None:
     """Does the stream's answer (PubAck) say that the declared stream holds the event?"""
     if answer.subject != inbox:  # a stored message that a consumer was told to deliver here
@@ -262,18 +269,26 @@ def _require_stored(answer: Any, inbox: str) -> None:
     if (answer.headers or {}).get("Status"):  # "503": nobody listens on this subject
         raise EventNotStoredError(f"nats_no_stream_answered: {answer.headers['Status']}")
     try:
-        ack = json.loads(answer.data)
+        ack = json.loads(answer.data, object_pairs_hook=_unique_ack_fields)
         refusal, stream, seq = ack.get("error"), ack.get("stream"), ack.get("seq")
-    except (ValueError, AttributeError) as exc:
+    except (ValueError, AttributeError, TypeError, RecursionError) as exc:
         raise EventNotStoredError("nats_answer_is_no_puback") from exc
-    if refusal:
+    if "error" in ack:
         code = refusal.get("code") if isinstance(refusal, dict) else None
+        err_code = refusal.get("err_code") if isinstance(refusal, dict) else None
         said = f"{code}: {refusal.get('description')}" if code else "unnamed"
-        if code and refusal.get("err_code") in _EVENT_TOO_LARGE:
+        if (
+            type(code) is int
+            and code == 400
+            and type(err_code) is int
+            and err_code in _EVENT_TOO_LARGE
+        ):
             raise EventRefusedError(f"nats_stream_refused_event: {said}"[:200])
         raise EventNotStoredError(f"nats_stream_cannot_store: {said}"[:200])
-    if stream != STREAM_NAME or not seq:
+    if stream != STREAM_NAME:
         raise EventNotStoredError(f"nats_stored_elsewhere: {stream!r}"[:200])
+    if not valid_puback_sequence(seq):
+        raise EventNotStoredError("nats_invalid_puback_sequence")
 
 
 async def _publish_nats(
