@@ -53,6 +53,46 @@ describe('SeasonProfitabilityCard and the farm book', () => {
   });
 });
 
+describe('SeasonProfitabilityCard and work without a cost', () => {
+  const showLedger = (over: Partial<NonNullable<LedgerSummaryResponse['summary']>>) => render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SeasonProfitabilityCard hasSeason profitability={null} summary={{
+        summary: {
+          currency: 'USD', operation_count: 3, total_cost: 100, direct_cost: 100, indirect_cost: 0,
+          cost_breakdown: { water: 100, seed: null }, water_volume_m3: null, energy_kwh: null,
+          diesel_liters: null, equipment_hours: null, labor_hours: null, syncable_cost: 0, control_only: true,
+          cost_coverage: { operations_priced: 1, operations_unpriced: 1, operations_in_other_currencies: 1, complete: false },
+          ...over,
+        },
+      }} />
+    </QueryClientProvider>,
+  );
+
+  it('says how much work the cost leaves out, in the currency of the ledger', () => {
+    const { container } = showLedger({});
+    expect(screen.getByTestId('ledger-cost-coverage').textContent)
+      .toBe('الكلفة لا تشمل كلَّ العمل: من 3 عمليّة، 1 بلا كلفة مسجَّلة، و1 بعملة أخرى.');
+    expect(container.textContent).toContain('100 USD');
+    expect(container.textContent).not.toContain('YER');
+  });
+
+  it('shows no zero cost while no work has a price', () => {
+    const { container } = showLedger({
+      currency: null, total_cost: null, direct_cost: null, indirect_cost: null, cost_breakdown: { seed: null },
+      cost_coverage: { operations_priced: 0, operations_unpriced: 3, operations_in_other_currencies: 0, complete: false },
+    });
+    expect(container.textContent).not.toMatch(/\b0 (YER|USD)/);
+    expect(container.textContent).not.toContain('بتكلفة');
+    expect(screen.getByTestId('ledger-cost-coverage').textContent).toContain('3 بلا كلفة مسجَّلة.');
+  });
+
+  it('adds nothing when the cost covers all the work, or an older server does not say', () => {
+    showLedger({ cost_coverage: { operations_priced: 3, operations_unpriced: 0, operations_in_other_currencies: 0, complete: true } });
+    showLedger({ cost_coverage: undefined });
+    expect(screen.queryByTestId('ledger-cost-coverage')).toBeNull();
+  });
+});
+
 describe('SeasonProfitabilityCard owner-bound break-even', () => {
   const economics: EconomicStateResponse = {
     season_id: 's1', currency: 'USD', cost_coverage: 'recorded_operations',

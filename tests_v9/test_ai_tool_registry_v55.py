@@ -258,6 +258,25 @@ def test_what_is_nested_is_shown_to_the_approver_and_what_is_deeper_is_cut():
         assert "seen" not in str(AUDIT.redact_params({"filter": wrap(kept)}))
 
 
+def test_an_address_used_as_an_argument_name_is_masked_and_no_argument_is_lost():
+    red = AUDIT.redact_params(
+        {
+            "ali@farm.example": 1,
+            "sara@farm.example": {"omar@farm.example": 2},
+            "0f8fad5b-d9cb-469f-a165-70867728950e": 3,
+            "ali@farm.example token": "k",
+            "days": 7,
+        }
+    )
+    assert red == {
+        "[redacted-email]": 1,
+        "[redacted-email]#2": {"[redacted-email]": 2},
+        "[redacted-id]": 3,
+        "[redacted-email] token": "[redacted]",
+        "days": 7,
+    }
+
+
 def test_the_other_patterns_that_read_an_argument_do_not_hold_the_service():
     import random
     import re
