@@ -409,7 +409,7 @@ async def list_telemetry(
     limit: int = Query(100, ge=1, le=1000),
     user: UserSchema = Depends(require_permission(Permission.DEVICE_VIEW)),
 ):
-    from api.soil_evidence_bridge import CONFLICT_KEY_PREFIX, idempotency_key
+    from api.soil_evidence_bridge import CONFLICT_KEY_PREFIX
 
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
@@ -423,19 +423,7 @@ async def list_telemetry(
             limit,
         )
         # The log keeps what the device sent. Whether its observation was replaced since is written
-        # with the soil owner's record, whose key a reading from before the stored keys has too.
-        keys = [
-            r["measurement_key"]
-            or idempotency_key(
-                device_id=r["device_id"],
-                property_name=r["sensor_type"],
-                observed_at=r["recorded_at"],
-                depth_from_cm=r["depth_from_cm"],
-                depth_to_cm=r["depth_to_cm"],
-                channel_id=r["channel_id"],
-            )
-            for r in rows
-        ]
+        # with the soil owner's record, under the same key.
         replaced = {
             r["idempotency_key"]
             for r in await conn.fetch(
@@ -444,7 +432,7 @@ async def list_telemetry(
                      ON s.tenant_id = o.tenant_id AND s.superseded_observation_id = o.observation_id
                    WHERE o.tenant_id = $1::uuid AND o.idempotency_key = ANY($2::text[])""",
                 str(user.tenant_id),
-                keys,
+                [r["measurement_key"] for r in rows if r["measurement_key"]],
             )
         }
 
@@ -456,7 +444,11 @@ async def list_telemetry(
             "measurement_key": r["measurement_key"],
             # Another value of a reading already kept: listed after it when both name one instant.
             "measurement_conflict": (r["measurement_key"] or "").startswith(CONFLICT_KEY_PREFIX),
-            "measurement_superseded": key in replaced,
+            # None: a reading from before the stored keys. The depth and message its observation was
+            # recorded with were not kept, so neither answer would be certain.
+            "measurement_superseded": (
+                r["measurement_key"] in replaced if r["measurement_key"] else None
+            ),
             "received_at": r["received_at"].isoformat(),
             "recorded_at_declared": r["recorded_at_declared"],
             "channel_id": r["channel_id"],
@@ -470,7 +462,7 @@ async def list_telemetry(
             # عمر القراءة وقِدمها من الخادم بنافذة «online» نفسها — فلا تُعرَض قراءةٌ قديمة كحيّة.
             **telemetry_freshness(r["recorded_at"], now, _DEVICE_ONLINE_WINDOW_MIN),
         }
-        for r, key in zip(rows, keys, strict=True)
+        for r in rows
     ]
 
 

@@ -198,9 +198,9 @@ async def test_device_to_soil_replay(monkeypatch):
             == 5
         )
 
-        # A reading the soil record replaced stays in the log and says so, also when it was stored
-        # before the log kept keys; the others, of another depth, channel, time or tenant, do not.
-        def correction(owner, old_id):
+        # A reading the soil record replaced stays in the log and says so, whichever way its key was
+        # made; the others, of another depth, channel, time or tenant, do not.
+        def correction(owner, reading):
             body = bridge.build_observation(
                 tenant_id=owner,
                 field_id="wheat",
@@ -208,34 +208,43 @@ async def test_device_to_soil_replay(monkeypatch):
                 property_name="soil_moisture",
                 value=30,
                 unit="%",
-                observed_at=recent,
+                observed_at=reading["recorded_at"],
                 depth_from_cm=0,
                 depth_to_cm=20,
             ) | {"source_type": "field", "idempotency_key": f"correction-{uuid.uuid4()}"}
-            return SoilObservation.model_validate(body | {"supersedes_observation_id": old_id})
+            if owner == tenant:
+                body["supersedes_observation_id"] = reading["observation_id"]
+            return SoilObservation.model_validate(body)
 
-        correct = await conn.fetchrow(
-            "SELECT s.observation_id, t.telemetry_id FROM soil_observations s"
-            " JOIN device_telemetry t ON t.measurement_key = s.idempotency_key"
-            " WHERE t.recorded_at = $1 AND t.channel_id = 'a' AND t.depth_from_cm = 0",
-            recent,
-        )
+        timed, received = [
+            await conn.fetchrow(
+                "SELECT s.observation_id, t.telemetry_id, t.recorded_at FROM soil_observations s"
+                " JOIN device_telemetry t ON t.measurement_key = s.idempotency_key"
+                " WHERE t.channel_id = 'a' AND t.depth_from_cm = 0 AND t.recorded_at_declared"
+                f" IS {declared} ORDER BY t.recorded_at DESC LIMIT 1"
+            )
+            for declared in ("TRUE", "NOT TRUE")
+        ]
 
-        async def marked():
+        async def told():
             rows = await devices.list_telemetry("probe", 100, user)
             assert len(rows) == 5
-            return [
-                (r["depth_from_cm"], r["channel_id"], r["recorded_at"], r["value"])
+            return {
+                (r["recorded_at"], r["depth_from_cm"], r["channel_id"]): r["measurement_superseded"]
                 for r in rows
-                if r["measurement_superseded"]
-            ]
+            }
 
-        assert await marked() == []
-        for undo in ("another tenant's", "this tenant's", "from before the keys"):
+        nothing = await told()
+        assert len(nothing) == 5 and set(nothing.values()) == {False}
+        for owner, reading, keyless in (
+            (str(uuid.uuid4()), timed, False),
+            (tenant, timed, False),
+            (tenant, received, False),
+            (tenant, timed, True),  # stored before the log kept keys: not known, never a guess
+        ):
             step = conn.transaction()
             await step.start()
-            owner = str(uuid.uuid4()) if undo == "another tenant's" else tenant
-            new = correction(owner, None if owner != tenant else correct["observation_id"])
+            new = correction(owner, reading)
             await persist_observation_in_transaction(conn, new)
             if owner != tenant:
                 await conn.execute(
@@ -243,16 +252,17 @@ async def test_device_to_soil_replay(monkeypatch):
                     "(tenant_id, superseded_observation_id, replacement_observation_id)"
                     " VALUES ($1::uuid, $2, $3)",
                     owner,
-                    correct["observation_id"],
+                    reading["observation_id"],
                     new.observation_id,
                 )
-            if undo == "from before the keys":
+            if keyless:
                 await conn.execute(
                     "UPDATE device_telemetry SET measurement_key = NULL WHERE telemetry_id = $1",
-                    correct["telemetry_id"],
+                    reading["telemetry_id"],
                 )
-            expected = [(0, "a", recent.isoformat(), 22)] if owner == tenant else []
-            assert await marked() == expected, undo
+            answer = None if keyless else owner == tenant
+            place = (reading["recorded_at"].isoformat(), 0, "a")
+            assert await told() == nothing | {place: answer}, (owner == tenant, keyless)
             await step.rollback()
 
         stats = historical.Stats()
