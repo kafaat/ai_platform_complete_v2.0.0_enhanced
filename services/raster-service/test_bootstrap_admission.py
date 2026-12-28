@@ -214,6 +214,10 @@ async def test_pg_scoped_backfill_replay_coverage_and_quota(monkeypatch):
                 await admin.execute("ROLLBACK")
         status = await db.get_backfill_run_status(first, tenant_id=tenant)
         assert status["coverage"]["complete"] and status["coverage"]["sample_count"] == 24
+        await admin.execute("UPDATE backfill_runs SET items_failed=1")
+        status = await db.get_backfill_run_status(first, tenant_id=tenant)
+        assert not status["coverage"]["complete"] and not status["coverage"]["gaps"]
+        await admin.execute("UPDATE backfill_runs SET items_failed=0")
         await admin.execute(
             "UPDATE raster_assets SET geometry_revision=8 WHERE acquisition_date='2024-06-14'"
         )

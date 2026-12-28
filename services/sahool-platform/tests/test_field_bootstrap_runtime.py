@@ -219,6 +219,18 @@ async def test_the_shared_lock_covers_the_claim_and_never_the_pass(monkeypatch):
         assert seen == [(TENANT, [])] * passes
 
 
+@pytest.mark.asyncio
+async def test_a_pass_takes_several_fields_and_ends_before_the_next_period(monkeypatch):
+    """The scheduler calls every 60 seconds; a pass of one job would starve the fields again."""
+    monkeypatch.setenv("FIELD_BOOTSTRAP_ENABLED", "true")
+    monkeypatch.setenv("FIELD_BOOTSTRAP_TENANTS", TENANT)
+    once = AsyncMock(return_value={"claimed": 0, "errors": 0})
+    monkeypatch.setattr(runtime, "run_field_bootstrap_once", once)
+    await runtime.run_tenant(TENANT)
+    limits = once.await_args.kwargs
+    assert limits["batch_size"] >= 10 and 0 < limits["budget_seconds"] < 60
+
+
 @pytest.fixture
 async def pg_store(monkeypatch):
     import asyncpg

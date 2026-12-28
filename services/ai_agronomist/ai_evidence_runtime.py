@@ -2202,7 +2202,8 @@ async def build_evidence_response(
     # fingerprint: the same question would then write a second receipt (ADR-0055).
     field_view = None
     if (
-        endpoint_mode == "chat"
+        os.getenv("ADVISOR_FIELD_EVIDENCE_ENABLED", "false").strip().lower() == "true"
+        and endpoint_mode == "chat"
         and req.field_id
         and req.current_field_state is None
         and not day

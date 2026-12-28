@@ -275,6 +275,31 @@ async def test_gaps_that_never_fill_do_not_stop_the_recent_days_live_pg(
                 break
         assert asked == set(never)
 
+        # The owner fails for yesterday alone: an older day it does have is stored all the same.
+        async def stored():
+            return await admin.fetchval("SELECT count(*) FROM historical_weather_daily")
+
+        async def fails_for_yesterday(lat, lon, *, tenant_id, start_date, end_date):
+            if end_date == yesterday.isoformat():
+                raise RuntimeError("owner_502")
+            return canonical_owner(date.fromisoformat(start_date), date.fromisoformat(end_date))
+
+        before = await stored()
+        monkeypatch.setattr(archive.weather, "get_weather_historical", fails_for_yesterday)
+        with pytest.raises(RuntimeError, match="owner_502"):
+            await one_pass()
+        assert await stored() == before + 3
+
+        # It fails for everything: two questions, not one for every range.
+        async def down(*args, **kwargs):
+            calls.append(kwargs["end_date"])
+            raise RuntimeError("owner_502")
+
+        monkeypatch.setattr(archive.weather, "get_weather_historical", down)
+        with pytest.raises(RuntimeError, match="owner_502"):
+            await one_pass()
+        assert len(calls) == 2
+
 
 @pytest.mark.integration
 @pytest.mark.asyncio

@@ -82,10 +82,21 @@ def test_foreign_operation_and_missing_source_not_counted():
 
 
 @pytest.mark.parametrize(
-    "persisted,day,expected",
-    [(True, None, True), (False, None, False), (True, "2026-09-10", False)],
+    "enabled,persisted,day,expected",
+    [
+        ("true", True, None, True),
+        ("true", False, None, False),
+        ("true", True, "2026-09-10", False),
+        ("false", True, None, False),
+        (None, True, None, False),
+    ],
 )
-async def test_chat_attaches_view_only_after_owner_receipt(monkeypatch, persisted, day, expected):
+async def test_chat_attaches_view_only_when_enabled_and_after_owner_receipt(
+    monkeypatch, enabled, persisted, day, expected
+):
+    monkeypatch.delenv("ADVISOR_FIELD_EVIDENCE_ENABLED", raising=False)
+    if enabled:
+        monkeypatch.setenv("ADVISOR_FIELD_EVIDENCE_ENABLED", enabled)
     monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=snapshot()))
     monkeypatch.setattr(runtime, "_generation_allowed", lambda _: False)
     record = AsyncMock(return_value={"persisted": persisted})
@@ -121,6 +132,7 @@ async def test_the_same_question_later_is_the_same_advice(monkeypatch):
             "age_seconds": age,
         }
         rehash(state_)
+    monkeypatch.setenv("ADVISOR_FIELD_EVIDENCE_ENABLED", "true")
     assert view(first)["evidence_id"] != view(later)["evidence_id"]  # the digest does move
     monkeypatch.setattr(
         runtime, "_fetch_canonical_field_state", AsyncMock(side_effect=[first, later])
@@ -206,6 +218,9 @@ def test_overlay_pins_one_probed_generation_model_and_keeps_features_off():
     ):
         assert chart["sahool-platform"]["env"][flag] == "false"
         assert base["sahool-platform"]["environment"][flag] == "${" + flag + ":-false}"
+    flag = "ADVISOR_FIELD_EVIDENCE_ENABLED"
+    assert chart["sahool-ai-agronomist"]["env"][flag] == "false"
+    assert base["sahool-ai-agronomist"]["environment"][flag] == "${" + flag + ":-false}"
 
 
 def test_snapshot_clock_is_not_a_new_piece_of_evidence():

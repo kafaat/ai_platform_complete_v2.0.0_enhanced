@@ -361,15 +361,22 @@ async def sync_weather_history(
         rows = await _rows(conn, *scope, start, end)
     missing = [d for d in days if d not in rows]
     # Bound fragmented histories. The next pass resumes from remaining holes.
+    refusal = None
     for left, right in _ranges_for_pass(missing):
-        view = await weather.get_weather_historical(
-            point["lat"],
-            point["lon"],
-            start_date=left.isoformat(),
-            end_date=right.isoformat(),
-            tenant_id=tenant_id,
-        )
-        batch = _day_rows(view, left, right, point, geometry_digest, tenant_id, field_id)
+        try:
+            view = await weather.get_weather_historical(
+                point["lat"],
+                point["lon"],
+                start_date=left.isoformat(),
+                end_date=right.isoformat(),
+                tenant_id=tenant_id,
+            )
+            batch = _day_rows(view, left, right, point, geometry_digest, tenant_id, field_id)
+        except Exception as exc:  # noqa: BLE001 -- raised below, after another range was asked
+            if refusal is not None:
+                raise  # the owner, not the range
+            refusal = exc
+            continue
         if batch:
             async with connection_factory(tenant_id) as conn:
                 await _check_field(conn, *scope, lock=True)
@@ -381,6 +388,8 @@ async def sync_weather_history(
                        ON CONFLICT (tenant_id,source,source_record_id) DO NOTHING""",
                     batch,
                 )
+    if refusal is not None:
+        raise refusal
     if missing:
         async with connection_factory(tenant_id) as conn:
             await _check_field(conn, *scope)

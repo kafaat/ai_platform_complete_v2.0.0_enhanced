@@ -6,6 +6,8 @@ on:
       - 'services/sahool-platform/api/onboarding.py'
       - 'services/sahool-platform/api/freshness_store.py'
       - 'services/sahool-platform/api/spatial_sync.py'
+      - 'services/sahool-platform/api/raster_service_client.py'
+      - 'services/raster-service/raster_backfill_admission.py'
       - 'services/raster-service/bootstrap_admission.py'
       - 'services/raster-service/backfill_scan_worker.py'
       - 'services/raster-service/cdse_recovery_store.py'
