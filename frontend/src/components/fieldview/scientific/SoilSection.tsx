@@ -9,7 +9,11 @@ type Row = Record<string, unknown>;
 type Band = {top: number; bottom: number};
 // shared/contracts/soil/moisture_policy.py: SOIL_MOISTURE_SENSOR_TTL_S
 const SENSOR_TTL_MS = 4 * 3_600_000;
+// shared/contracts/soil/observation.py: OBSERVATION_CLOCK_SKEW_TOLERANCE_S
+const CLOCK_SKEW_MS = 120_000;
 const UNDECLARED_DEPTH = 'لم يصرّح الجهاز بعمقه، والنطاق افتراضي';
+// Readings stored before the platform recorded who named the depth.
+const UNSTATED_DEPTH = 'السجل لا يذكر هل صرّح الجهاز بعمقه';
 const record = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const present = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
@@ -38,8 +42,8 @@ function headline(r: Row | null, now: number) {
   const at = time(r.recorded_at);
   const label = r.unit_kind === 'vwc_pct' ? 'رطوبة حجمية' : 'نسبة الماء المتاح';
   // The stored band of a device that named no depth is the contract's default, not where it stands.
-  const band = r.depth_declared === false ? null : depths(r);
-  const depth = band ? `${band.top}–${band.bottom} سم` : 'لم يصرّح الجهاز بعمقه';
+  const band = r.depth_declared === true ? depths(r) : null;
+  const depth = band ? `${band.top}–${band.bottom} سم` : r.depth_declared === false ? 'لم يصرّح الجهاز بعمقه' : UNSTATED_DEPTH;
   const archive = now - at > SENSOR_TTL_MS ? 'قراءة أرشيفية · ' : '';
   return {band, note:`${archive}${label} ${r.soil_moisture_pct}٪ · ${depth} · جهاز ${r.device_id} · معرّف المعايرة ${r.calibration_id} · ${new Date(at).toISOString()}`};
 }
@@ -110,7 +114,7 @@ function salinity(properties: Row, until: number) {
 }
 
 const WITHHELD: Record<string, string> = {
-  not_accepted:'لم تُعتمد جودتها', replaced:'صُحّحت بقراءة أخرى', undated:'بلا وقت قياس من الجهاز', received_after_the_day:'وصلت بعد نهاية اليوم',
+  not_accepted:'لم تُعتمد جودتها', replaced:'صُحّحت بقراءة أخرى', undated:'بلا وقت قياس من الجهاز', received_after_the_day:'خُزّنت بعد نهاية اليوم',
   incomplete:'بلا وحدة أو جهاز أو معايرة أو قيمة صالحة', inconsistent:'بيانات غير متسقة',
 };
 
@@ -136,7 +140,7 @@ function daySeries(scope: Props, data: unknown, until: number, start: number): {
       row.unit_kind === 'available_pct' ? 'نسبة الماء المتاح' : null;
     if (!band || !unit || !present(id) || !present(row.device_id) || !present(row.calibration_id) ||
       row.quality_status !== 'accepted' || row.unit_declared !== true ||
-      !finite(value) || value < 0 || value > 100 || !(start <= at && at <= received && received <= until) ||
+      !finite(value) || value < 0 || value > 100 || !(start <= at && at <= until && at <= received + CLOCK_SKEW_MS && received <= until) ||
       (row.zone_id != null && !present(row.zone_id)) || (row.channel_id != null && !present(row.channel_id)) ||
       (row.tenant_id != null && row.tenant_id !== scope.tenantId) ||
       (row.field_id != null && row.field_id !== scope.fieldId)) {
@@ -146,16 +150,17 @@ function daySeries(scope: Props, data: unknown, until: number, start: number): {
     if (seen.has(id)) return {latest:null, view:<p role="status">تكرّر معرّف قياس. حُجب سجل الأعماق للمراجعة.</p>};
     seen.add(id);
     if (!latest || at > time(latest.recorded_at)) latest = row;
-    const declared = row.depth_declared !== false;
+    const declared = typeof row.depth_declared === 'boolean' ? row.depth_declared : null;
     const key = JSON.stringify([band.top, band.bottom, declared, row.device_id, row.channel_id, row.zone_id, unit, row.calibration_id]);
-    const label = `${declared ? `${band.top}–${band.bottom} سم` : UNDECLARED_DEPTH} · ${unit} ٪ · جهاز ${row.device_id} · قناة ${row.channel_id ?? 'غير محددة'} · منطقة ${row.zone_id ?? 'غير محددة'} · معايرة ${row.calibration_id}`;
+    const label = `${declared ? `${band.top}–${band.bottom} سم` :
+      declared === false ? UNDECLARED_DEPTH : `${UNSTATED_DEPTH} (المخزَّن ${band.top}–${band.bottom} سم)`} · ${unit} ٪ · جهاز ${row.device_id} · قناة ${row.channel_id ?? 'غير محددة'} · منطقة ${row.zone_id ?? 'غير محددة'} · معايرة ${row.calibration_id}`;
     if (!series.has(key)) series.set(key, {label,points:[]});
     const group = series.get(key)!;
     group.points.push({at,value,id});
   }
   return {latest, view:<div>
     <h5>قياسات الأعماق · {scope.asOf} UTC</h5>
-    {payload.truncated && <p role="status">سجل جزئي · اقتصر الفحص على أحدث 512 سجلًا مطابقًا.</p>}
+    {payload.truncated && <p role="status">سجل جزئي · اقتصر العرض على أحدث 512 قراءة{finite(payload.accepted) && ` من ${payload.accepted}`}.</p>}
     {withheld.size > 0 && <p role="status">حُجبت قراءات من هذا اليوم: {
       [...withheld].map(([why, count]) => `${count} ${WITHHELD[why] ?? why}`).join('، ')}.</p>}
     {!series.size ? <p>لا قياسات مؤهلة للأعماق في هذا اليوم.</p> :
@@ -204,7 +209,8 @@ export function SoilSection(props: Props) {
   const until = Math.min(now, start + 86_400_000 - 1);
   const rows = Array.isArray(history.data) && !history.isError ? history.data : [];
   const profile = selectProfile([current.isError ? null : current.data, ...rows], props, until);
-  const day = daySeries(props, daily.isError ? null : daily.data, until, start);
+  // The server judged the day by its own clock; this browser's may be a little behind it.
+  const day = daySeries(props, daily.isError ? null : daily.data, Math.min(now + CLOCK_SKEW_MS, start + 86_400_000 - 1), start);
   const moisture = headline(day.latest, now);
   return (
     <section aria-label="قطاع التربة" style={{overflowWrap:'anywhere'}}>

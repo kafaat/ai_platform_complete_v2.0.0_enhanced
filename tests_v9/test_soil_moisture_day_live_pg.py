@@ -141,6 +141,11 @@ async def test_the_readings_of_a_day_keep_their_depth_unit_place_and_zero(monkey
         await field.reading(field="other")
         await field.reading(tenant=str(uuid.uuid4()))
         await field.reading(source="laboratory")
+        temperature = await field.reading(20)
+        await field.admin.execute(
+            "UPDATE soil_observations SET property = 'soil_temperature' WHERE observation_id = $1",
+            temperature,
+        )
         answer = await field.day()
         assert (answer["tenant_id"], answer["field_id"]) == (field.tenant, field.id)
         assert (answer["day"], answer["withheld"], answer["truncated"]) == ("2026-12-20", {}, False)
@@ -204,6 +209,16 @@ async def test_a_long_day_shows_its_newest_readings_and_still_counts_the_rest(mo
         answer = await field.day()
         assert [s["observation_id"] for s in answer["samples"]] == keys[1:]
         assert answer["truncated"] is True and answer["withheld"] == {"not_accepted": 2}
+        assert answer["accepted"] == 4
+
+
+async def test_a_reading_corrected_after_the_day_is_gone_from_it_and_counted(monkeypatch):
+    async with _Field(monkeypatch) as field:
+        wrong = await field.reading(0.10)
+        await field.reading(0.30, replaces=wrong, arrives=timedelta(days=3))
+        answer = await field.day()
+        assert answer["samples"] == []
+        assert answer["withheld"] == {"replaced": 1, "received_after_the_day": 1}
 
 
 async def test_another_tenant_and_a_day_to_come_get_nothing(monkeypatch):

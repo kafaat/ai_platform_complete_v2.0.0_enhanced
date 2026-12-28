@@ -284,9 +284,10 @@ DAY_SERIES_LIMIT = 512
 async def soil_moisture_day(
     conn: Any, tenant_id: str, field_id: str, day: date, *, now: datetime | None = None
 ) -> dict[str, Any]:
-    """The accepted sensor readings of one UTC day, as they were known when it ended (display only,
-    never the input of a decision), and how many others were stored of it and why they are left out:
-    a day of unaccepted readings is not a day without readings."""
+    """The accepted sensor readings of one UTC day that the soil record held when it ended (display
+    only, never the input of a decision), and how many others were stored of it and why they are
+    left out: a day of unaccepted readings is not a day without readings. A reading corrected later
+    is left out as well, for it is known to be wrong; its correction came after the day."""
     now = now or datetime.now(UTC)
     start = datetime.combine(day, time.min, tzinfo=UTC)
     known = start + timedelta(days=1) if day < date.max else now
@@ -353,5 +354,6 @@ async def soil_moisture_day(
         "day": day.isoformat(),
         "samples": samples,
         "withheld": withheld,
+        "accepted": accepted,
         "truncated": accepted > DAY_SERIES_LIMIT,
     }
