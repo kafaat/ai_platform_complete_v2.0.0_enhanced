@@ -2,8 +2,10 @@
 
 The caller supplies an authorised scope, a field polygon and separately collected
 segment measurements. Positions use a single UTM zone in metres, not lon/lat.
-Each straight interval uses the START sample's full-width section switch, rate
-and interval fuel/energy. Separate intervals are flat-ended strips, so curved
+Each interval uses the START sample's switches, rates and interval fuel/energy.
+Optional contiguous sections run from the driver's right to left along the
+direction of travel, centered about the recorded antenna track. Every interval
+requires all its own states. The end-only sample needs no switch details. Curved
 turns must be sampled adequately. Fuel and energy belong to the ORIGINAL interval,
 never to a fraction selected on the map. No device or identity is authenticated
 by this local calculation, and nothing is booked, approved or dispatched.
@@ -11,19 +13,27 @@ by this local calculation, and nothing is booked, approved or dispatched.
 
 from __future__ import annotations
 
+from math import fsum, isclose
 from typing import Annotated, Literal
 
+import numpy as np
 from core.isoxml_vrt import _VENDOR_UNITS, MachineProfile, ProductProfile
 from core.machinery_as_applied import verify_machinery_as_applied
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
-from shapely.geometry import LineString, Point, Polygon, mapping
-from shapely.ops import substring, unary_union
+from shapely.geometry import LineString, Point, Polygon, mapping, shape
+from shapely.ops import polygonize, substring, unary_union
+from shapely.strtree import STRtree
 
 Name = Annotated[str, Field(min_length=1, max_length=160, pattern=r"^\S+$")]
 Metric = Annotated[float, Field(strict=True, ge=0, le=1e10, allow_inf_nan=False)]
 Positive = Annotated[float, Field(strict=True, gt=0, le=1e10, allow_inf_nan=False)]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 XY = tuple[Annotated[Metric, Field(ge=100000, le=900000)], Annotated[Metric, Field(le=10000000)]]
+
+
+# Radians within the machine's own width. On a curve the outer end of the boom travels further than
+# the inner one for the same output: at this angle it lays 5 % less there, and 5 % more inside.
+_TURN = 0.05
 
 
 class Record(BaseModel):
@@ -40,7 +50,18 @@ class Scope(Record):
     crs: Annotated[str, Field(pattern=r"^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$")]
 
 
+class Section(Record):
+    section_id: Name
+    width_m: Positive
+
+
+class SectionState(Record):
+    active: StrictBool
+    measured_rate: Metric | None = None
+
+
 class Sample(Record):
+    section_states: dict[Name, SectionState] | None = None
     sample_id: Name
     xy: XY
     observed_at: AwareDatetime
@@ -53,6 +74,7 @@ class Sample(Record):
 
 
 class Pass(Record):
+    sections: list[Section] | None = Field(default=None, min_length=1, max_length=128)
     scope: Scope
     pass_id: Name
     unit: Name
@@ -154,6 +176,233 @@ def _compatibility(req):
     return "declared_match_only"
 
 
+def _validate_sections(track):
+    layout = track.sections or []
+    ids = {section.section_id for section in layout}
+    if layout and (
+        len(ids) != len(layout)
+        or not isclose(fsum(section.width_m for section in layout), track.width_m, rel_tol=1e-12)
+    ):
+        raise ValueError("invalid section layout or total width")
+    if any(section.width_m < 0.001 for section in layout):
+        raise ValueError("unresolvable section width")
+    for i, sample in enumerate(track.samples):
+        states = sample.section_states
+        if states is None:
+            if layout and i < len(track.samples) - 1:
+                raise ValueError("missing section switches")
+            continue
+        if not layout or states.keys() != ids or sample.measured_rate is not None:
+            raise ValueError("section identity or rate source mismatch")
+        if sample.active != any(state.active for state in states.values()):
+            raise ValueError("master switch mismatch")
+        if any(
+            not state.active and state.measured_rate not in (0, None) for state in states.values()
+        ):
+            raise ValueError("positive rate on inactive section")
+
+
+def _intervals(req, track):
+    """Every active interval of a pass: its samples, its line, where along the pass it begins, the
+    unbroken run of recorded work it belongs to, where that run begins, and why it is no record."""
+    station, stood = 0.0, 0
+    runs = []
+    for i, (first, last) in enumerate(zip(track.samples[:-1], track.samples[1:], strict=True)):
+        dt = (last.observed_at - first.observed_at).total_seconds()
+        if dt <= 0:
+            raise ValueError("timestamps must increase")
+        line = LineString([first.xy, last.xy])
+        begin, station = station, station + line.length
+        if not first.active:
+            stood = i + 1
+            runs.append((station, []))
+            continue
+        # Since when the machine has not left the place that its positions are sure of.
+        while stood <= i and not _same_place(track.samples[stood], last):
+            stood += 1
+        standing = (last.observed_at - track.samples[stood].observed_at).total_seconds()
+        hole = None
+        if dt > req.max_gap_s or max(first.accuracy_m, last.accuracy_m) > req.max_accuracy_m:
+            hole = "gap_or_inaccurate"
+        elif standing > req.max_gap_s:
+            hole = "stationary"
+        if hole or not runs:
+            runs.append((begin, []))
+        run = runs[-1]
+        run[1].append((first, last, line, begin, hole))
+        if hole:
+            runs.append((station, []))
+    for origin, items in runs:
+        if items:
+            path = LineString([items[0][0].xy, *(item[1].xy for item in items)])
+            for first, last, line, begin, hole in items:
+                yield first, last, line, begin, path, origin, hole
+
+
+def _same_place(a, b):
+    return Point(a.xy).distance(Point(b.xy)) <= max(a.accuracy_m, b.accuracy_m)
+
+
+def _turns(path, accuracy, width, limit):
+    """Where a run turns: the ground its boom covered there. The two ends of a boom do not treat
+    a curve alike, and in a corner its inner end goes back over ground already treated. What each
+    part of such ground received does not follow from one rate and the positions.
+
+    ``limit`` is the bend, within the machine's own width, whose effect at the ends of the boom is
+    as large as the tolerance. Positions sure to their ``accuracy`` bend a straight line too, the
+    more the shorter it is looked at: what they explain is no turn, and is looked at over a longer
+    way. Each position counts by its own accuracy, so that a poor one hides no turn."""
+    xy = np.asarray(path.coords)
+    moved = np.concatenate([[True], np.any(np.diff(xy, axis=0) != 0, axis=1)])
+    xy, weight = xy[moved], 1 / np.maximum(np.asarray(accuracy)[moved], 0.01) ** 2
+    if len(xy) < 3:
+        return []
+    at = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+    turning, reach = np.zeros(len(at), dtype=bool), width / 2
+    for _ in range(6):
+        angles, unsure, apart = _bends(xy, at, weight, reach)
+        least = limit * np.maximum(1.0, 2 * apart / width)
+        turning |= (angles > least) & (angles > 4 * unsure)
+        inner = (at >= 0.9 * reach) & (at <= at[-1] - 0.9 * reach)
+        if not np.any(inner & (4 * unsure > least)):
+            break
+        reach *= 2
+    grounds = []
+    for i in np.flatnonzero(turning):
+        before, after = min(width, at[i] - at[i - 1]) / 2, min(width, at[i + 1] - at[i]) / 2
+        part = substring(path, at[i] - before, at[i] + after)
+        grounds.append(part.buffer(width / 2, cap_style=2))
+    grounds += _swung_end(xy, at, weight, width, limit)
+    grounds += _swung_end(xy[::-1], at[-1] - at[::-1], weight[::-1], width, limit)
+    return grounds
+
+
+def _bends(xy, at, weight, reach):
+    """At every position but the two ends: by how much the line through the positions up to
+    ``reach`` before it and the one through those after it differ in heading; how unsure that is;
+    and how far apart the two lines lie."""
+    middle = xy - xy.mean(axis=0)
+    sums = [
+        np.concatenate([[0.0], np.cumsum(weight * v)])
+        for v in (np.ones_like(at), at, at * at, *middle.T, *(middle.T * at))
+    ]
+    place = np.arange(1, len(at) - 1)
+    first = np.minimum(np.searchsorted(at, at[place] - reach - 1e-9), place - 1)
+    last = np.maximum(np.searchsorted(at, at[place] + reach + 1e-9) - 1, place + 1)
+
+    def line(lo, hi):
+        n, t, tt, x, y, tx, ty = (total[hi + 1] - total[lo] for total in sums)
+        spread = tt - t * t / n
+        return (tx - t * x / n) / spread, (ty - t * y / n) / spread, spread, t / n
+
+    (ax, ay, a_spread, a_at), (bx, by, b_spread, b_at) = line(first, place), line(place, last)
+    angles, unsure, apart = np.zeros((3, len(at)))
+    # The place itself is in both lines.
+    shared = weight[place] * (at[place] - a_at) / a_spread * (at[place] - b_at) / b_spread
+    angles[place] = np.abs(np.arctan2(ax * by - ay * bx, ax * bx + ay * by))
+    unsure[place] = np.sqrt(1 / a_spread + 1 / b_spread - 2 * shared)
+    apart[place] = b_at - a_at
+    return angles, unsure, apart
+
+
+def _swung_end(xy, at, weight, width, limit):
+    """The ground at the end of a run that was switched off when a turn had only begun. There is no
+    way after it to compare: the last positions are compared with the line of the way up to them,
+    from which a steady turn departs as the square of the way. A turn that has not yet left what
+    the positions are sure of cannot be seen."""
+    for i in range(int(np.searchsorted(at, at[-1] - width / 2)), len(at) - 1):
+        lo = min(int(np.searchsorted(at, at[i] - width / 2 - 1e-9)), i - 1)
+        if lo < 0:
+            continue
+        w, t, way = weight[lo : i + 1], at[lo : i + 1], xy[lo : i + 1]
+        t0, middle = w @ t / w.sum(), w @ way / w.sum()
+        spread = w @ (t - t0) ** 2
+        ahead = (w * (t - t0)) @ (way - middle) / spread
+        if (length := np.hypot(*ahead)) == 0:
+            continue
+        ahead = ahead / length
+        off = xy[i + 1 :] - middle
+        aside = ahead[0] * off[:, 1] - ahead[1] * off[:, 0]
+        square = ((at[i + 1 :] - at[i]) / (at[-1] - at[i])) ** 2
+        lever = weight[i + 1 :] * square / (weight[i + 1 :] @ square**2)
+        swung = lever @ aside  # how far beside the line the end lies
+        unsure = np.sqrt(
+            1 / (weight[i + 1 :] @ square**2)
+            + lever.sum() ** 2 / w.sum()
+            + (lever @ (at[i + 1 :] - t0)) ** 2 / spread
+        )
+        # As far as a curve at the limit departs from the line through its last half width.
+        way_on, half = at[-1] - at[i], width / 2
+        slight = limit / width * (way_on**2 + half * way_on + half**2 / 6)
+        if abs(swung) <= max(3 * unsure, slight):
+            continue
+        # The boom swings about the end, its inner half backwards and its outer half forwards; how
+        # far, the positions do not tell: a machine can turn on the spot between two of them.
+        return [LineString(xy[i:]).buffer(half, cap_style=2), Point(xy[-1]).buffer(half)]
+    return []
+
+
+def _across(path, at, width):
+    """The two ends of the boom at one place of a run. Its heading is taken over the machine's own
+    width: from one position to the next, two centimetres of noise swing a wide boom by a metre.
+    None on a turn too tight for one heading."""
+    ends = [path.interpolate(min(max(at + d, 0.0), path.length)) for d in (-width / 2, width / 2)]
+    walked = min(at + width / 2, path.length) - max(at - width / 2, 0.0)
+    chord = ends[0].distance(ends[1])
+    if chord < 0.9 * walked or chord == 0:
+        return None
+    x, y = (
+        (ends[1].y - ends[0].y) / chord * width / 2,
+        (ends[0].x - ends[1].x) / chord * width / 2,
+    )
+    here = path.interpolate(at)
+    return (here.x + x, here.y + y), (here.x - x, here.y - y)
+
+
+def _flat(line, lo, hi, width):
+    """The two ends of the boom at both places, square to this straight interval alone."""
+    (x, y), (u, v) = line.coords
+    east, north = (u - x) / line.length, (v - y) / line.length
+    ends = []
+    for at in (lo, hi):
+        a, b = x + east * at, y + north * at
+        dx, dy = north * width / 2, east * width / 2
+        ends.append(((a + dx, b - dy), (a - dx, b + dy)))
+    return ends
+
+
+def _swath(line, lo, hi, begin, path, origin, width, share=(0.0, 1.0)):
+    """The ground covered between two places of an interval. Neighbouring intervals share the edge
+    between them, so that one pass neither overlaps itself nor leaves wedges open. ``share`` is a
+    part of the boom, from the driver's right (0) to the left (1)."""
+    if line.length == 0:
+        return line.buffer(width / 2)
+    ends = [_across(path, begin - origin + at, width) for at in (lo, hi)]
+    if None in ends or not Polygon([*ends[0], *reversed(ends[1])]).is_valid:
+        ends = _flat(line, lo, hi, width)
+    first, last = (
+        [(rx + (lx - rx) * at, ry + (ly - ry) * at) for at in share] for (rx, ry), (lx, ly) in ends
+    )
+    strip = Polygon([*first, *reversed(last)])
+    # A step too short to have an area at these coordinates covers nothing.
+    return strip if strip.is_valid else Polygon()
+
+
+def _boom(track, sample):
+    """The working parts of the boom from one sample on: name, share of the width, rate."""
+    if not track.sections:
+        return [(None, (0.0, 1.0), sample.measured_rate)]
+    whole = fsum(section.width_m for section in track.sections)
+    parts, right = [], 0.0
+    for section in track.sections:
+        left = min(1.0, right + section.width_m / whole)
+        state = sample.section_states[section.section_id]
+        if state.active:
+            parts.append((section.section_id, (right, left), state.measured_rate))
+        right = left
+    return parts
+
+
 def _segments(req, track, boundary, seen):
     if track.scope != req.scope or track.unit != req.unit:
         raise ValueError("pass scope or unit mismatch")
@@ -161,39 +410,99 @@ def _segments(req, track, boundary, seen):
         if s.sample_id in seen or s.observed_at > req.as_of:
             raise ValueError("duplicate or future sample")
         seen.add(s.sample_id)
+    _validate_sections(track)
     total = LineString([s.xy for s in track.samples]).length
     start, stop = track.clip_m or (0, total)
-    if not 0 <= start < stop <= total:
+    if track.clip_m and not 0 <= start < stop <= total:
         raise ValueError("invalid pass clip")
-    station = 0.0
-    for first, last in zip(track.samples[:-1], track.samples[1:], strict=True):
-        dt = (last.observed_at - first.observed_at).total_seconds()
-        if dt <= 0:
-            raise ValueError("timestamps must increase")
-        line = LineString([first.xy, last.xy])
-        lo, hi = max(0, start - station), min(line.length, stop - station)
-        station += line.length
-        if hi <= lo or not first.active:
+    for first, last, line, begin, path, origin, hole in _intervals(req, track):
+        lo, hi = max(0, start - begin), min(line.length, stop - begin)
+        if hi < lo or (hi == lo and line.length > 0):
             continue
-        if dt > req.max_gap_s or max(first.accuracy_m, last.accuracy_m) > req.max_accuracy_m:
-            yield None, {"sample_id": first.sample_id, "status": "gap_or_inaccurate"}
+        source = {
+            "source_interval_line": mapping(line),
+            "source_interval_fuel_l": first.fuel_l,
+            "source_interval_energy_kwh": first.energy_kwh,
+        }
+        if hole or line.length == 0:
+            # A receiver that repeats its last position for a moment covers no ground and leaves no
+            # hole in the record; its fuel was still used.
+            yield (
+                None if hole else [],
+                {
+                    "sample_id": first.sample_id,
+                    "status": hole or "stationary",
+                    "accuracy_m": max(first.accuracy_m, last.accuracy_m),
+                    **source,
+                },
+            )
             continue
-        part = substring(line, lo, hi)
-        strip = part.buffer(track.width_m / 2, cap_style=2)
-        inside = strip.intersection(boundary)
+        pieces, details, outside = [], [], 0.0
+        for section_id, share, rate in _boom(track, first):
+            strip = _swath(line, lo, hi, begin, path, origin, track.width_m, share)
+            inside = strip.intersection(boundary)
+            outside += strip.difference(boundary).area
+            if inside.area > 0:
+                pieces.append((inside, rate))
+            if section_id is not None:
+                details.append(
+                    {
+                        "section_id": section_id,
+                        "measured_rate": rate,
+                        "covered_m2": inside.area,
+                        "geometry": mapping(inside) if inside.area > 0 else None,
+                    }
+                )
         yield (
-            inside,
+            pieces,
             {
                 "sample_id": first.sample_id,
                 "status": "observed",
-                "geometry": mapping(inside) if inside.area > 0 else None,
-                "outside_m2": strip.difference(boundary).area,
+                "geometry": mapping(unary_union([poly for poly, _ in pieces])) if pieces else None,
+                "outside_m2": outside,
                 "measured_rate": first.measured_rate,
-                "source_interval_line": mapping(line),
-                "source_interval_fuel_l": first.fuel_l,
-                "source_interval_energy_kwh": first.energy_kwh,
+                **({"sections": details} if details else {}),
+                **source,
             },
         )
+
+
+def _unrecorded(req, track, segments):
+    """Where the machine worked, or may have, without a usable record of what it applied: gaps,
+    inaccurate positions, and the active part of a pass that its clip leaves out."""
+    places = []
+    for pieces, row in segments:
+        if pieces is None:
+            line = shape(row["source_interval_line"])
+            swath = line.buffer(track.width_m / 2, cap_style=2 if line.length else 1)
+            places.append(swath.buffer(row["accuracy_m"]))
+    if track.clip_m:
+        for first, _, line, begin, path, origin, hole in _intervals(req, track):
+            stop = begin + line.length
+            for lo, hi in ((begin, track.clip_m[0]), (track.clip_m[1], stop)):
+                lo, hi = max(lo, begin) - begin, min(hi, stop) - begin
+                if hi > lo or (hole and hi == lo and line.length == 0):
+                    places.extend(
+                        _swath(line, lo, hi, begin, path, origin, track.width_m, share)
+                        for _, share, _ in _boom(track, first)
+                    )
+    return places
+
+
+def _off_target_m2(area, strips, target, tolerance_pct):
+    """How much of the zone received a rate outside the tolerance. The mean of a zone treated
+    double on one half and not at all on the other is right, and no part of it is."""
+    allowed = abs(target) * tolerance_pct / 100
+    near = [(poly, rate) for poly, rate in strips if area.intersection(poly).area > 0]
+    tree = STRtree([poly for poly, _ in near])
+    edges = unary_union([area.boundary, *(poly.boundary for poly, _ in near)])
+    off = 0.0
+    for face in polygonize(edges):
+        at = face.representative_point()
+        if area.contains(at):
+            received = fsum(near[i][1] for i in tree.query(at, predicate="within"))
+            off += face.area if abs(received - target) > allowed + 1e-9 * abs(target) else 0.0
+    return off
 
 
 def analyse_equipment(data: dict) -> dict:
@@ -204,17 +513,23 @@ def analyse_equipment(data: dict) -> dict:
     seen = set()
     passes = {}
     strips = []
+    unrecorded = []
+    turns = []
+    tolerance_pct = 100 * _TURN if req.comparison is None else req.comparison.tolerance_pct
     tracks = {}
     for track in req.passes:
         if track.pass_id in passes:
             raise ValueError("duplicate pass")
         segments = list(_segments(req, track, field, seen))
-        parts = [
-            (poly, row["measured_rate"])
-            for poly, row in segments
-            if poly is not None and poly.area > 0
-        ]
+        parts = [part for pieces, _ in segments for part in pieces or ()]
         strips.extend(parts)
+        unrecorded.extend(_unrecorded(req, track, segments))
+        runs = {}
+        for first, last, _, _, path, _, _ in _intervals(req, track):
+            _, accuracy = runs.setdefault(id(path), (path, [first.accuracy_m]))
+            accuracy.append(last.accuracy_m)
+        for path, accuracy in runs.values():
+            turns.extend(_turns(path, accuracy, track.width_m, min(_TURN, tolerance_pct / 100)))
         tracks[track.pass_id] = unary_union([poly for poly, _ in parts])
         latest = track.samples[-1]
         stale = (req.as_of - latest.observed_at).total_seconds() > req.max_age_s
@@ -237,9 +552,10 @@ def analyse_equipment(data: dict) -> dict:
             "stale": stale,
             "faults": sorted({s.fault for s in track.samples if s.fault}),
             "covered_m2": tracks[track.pass_id].area,
-            "has_gaps": any(poly is None for poly, _ in segments),
+            "has_gaps": any(pieces is None for pieces, _ in segments),
         }
     covered = unary_union([poly for poly, _ in strips])
+    turned = unary_union(turns)
     targets = {}
     zones = []
     for target in req.targets:
@@ -258,6 +574,15 @@ def analyse_equipment(data: dict) -> dict:
         applied = sum(n * rate for n, rate in measurements if rate is not None)
         gross = sum(n for n, _ in measurements)
         mean = applied / observed if observed and observed == gross else None
+        reached = covered.intersection(area).area
+        # What the zone itself received: twice over is twice the rate, a strip of it is a share.
+        # The mean over the traversals tells neither. Unknown wherever the record has a hole.
+        complete = not any(place.intersection(area).area > 1e-6 * area.area for place in unrecorded)
+        swung = turned.intersection(area).area
+        known = mean is not None and complete
+        received = (
+            applied / area.area if known and swung <= tolerance_pct / 100 * area.area else None
+        )
         if target.wheat_seed_class is not None and (req.crop, req.operation) != ("wheat", "seed"):
             raise ValueError("wheat seed class only valid for wheat seeding")
         targets[target.zone_id] = {
@@ -265,8 +590,17 @@ def analyse_equipment(data: dict) -> dict:
             "lab_reference_verified": False,
             "target_rate": target.rate,
             "mean_rate_over_traversals": mean,
-            "difference": None if mean is None else mean - target.rate,
-            "covered_m2": covered.intersection(area).area,
+            "mean_rate_over_zone": received,
+            "difference": None if received is None else received - target.rate,
+            "record_complete": complete and 0 < observed == gross,
+            # Beside the ground of its turns, which is counted apart.
+            "off_target_m2": None
+            if not known or req.comparison is None
+            else _off_target_m2(area.difference(turned), strips, target.rate, tolerance_pct),
+            "turned_m2": swung,
+            "covered_m2": reached,
+            "uncovered_m2": max(0.0, area.area - reached),
+            "repeated_m2": max(0.0, gross - reached),
             "target_m2": area.area,
             "missing_rate_m2_traversed": gross - observed,
             "lab_result_id": target.lab_result_id,
@@ -341,9 +675,9 @@ def _compare(req, targets):
     ):
         raise ValueError("artifact or prescription mismatch")
     rows = [
-        {"zone_id": zid, "unit": req.unit, "actual_rate": z["mean_rate_over_traversals"]}
+        {"zone_id": zid, "unit": req.unit, "actual_rate": z["mean_rate_over_zone"]}
         for zid, z in targets.items()
-        if z["mean_rate_over_traversals"] is not None
+        if z["mean_rate_over_zone"] is not None
     ]
     result = verify_machinery_as_applied(
         artifact_id=contract.artifact_id,
@@ -359,16 +693,30 @@ def _compare(req, targets):
         },
         allowed_rate_variance_pct=contract.tolerance_pct,
     )
+    allowed = {
+        zid: (contract.tolerance_pct / 100 + 1e-6) * z["target_m2"] for zid, z in targets.items()
+    }
+    known = {zid: z for zid, z in targets.items() if z["off_target_m2"] is not None}
+    uneven = {zid for zid, z in known.items() if z["off_target_m2"] > allowed[zid]}
+    turned = {
+        zid
+        for zid, z in known.items()
+        if zid not in uneven and z["off_target_m2"] + z["turned_m2"] > allowed[zid]
+    }
+    within = {v["zone_id"]: v["within_tolerance"] for v in result.zone_variances}
     return {
         "artifact_id": contract.artifact_id,
         "receipt_id": r.receipt_id,
-        "limitations": result.limitations,
+        "limitations": [
+            *result.limitations,
+            *(f"zone_unevenly_treated:{zid}" for zid in sorted(uneven)),
+            *(f"zone_treated_in_a_turn:{zid}" for zid in sorted(turned)),
+        ],
         "outcome_eligible": False,
-        "sampled_rates_within_tolerance": {
-            v["zone_id"] if isinstance(v, dict) else v.zone_id: v["within_tolerance"]
-            if isinstance(v, dict)
-            else v.within_tolerance
-            for v in result.zone_variances
+        # A zone without a complete record of its rate says so: null, never left out.
+        "zone_rates_within_tolerance": {
+            zid: False if zid in uneven else None if zid in turned else within.get(zid)
+            for zid in targets
         },
     }
 

@@ -44,4 +44,29 @@ void main() {
     expect(shallow.label, contains('0.0–20.0 سم'));
     expect(shallow.label, contains('v1'));
   });
+
+  test('a second value for one instant never replaces the first', () {
+    TelemetryPoint point(double value, {bool? conflict}) =>
+        TelemetryPoint.fromJson({
+          'device_id': 'probe',
+          'sensor_type': 'soil_moisture',
+          'value': value,
+          'unit': '%',
+          'recorded_at': '2026-12-24T11:00:00Z',
+          'measurement_key': 'k$value',
+          'measurement_conflict': ?conflict,
+        });
+
+    for (final raw in [
+      [point(22), point(55, conflict: true), point(44, conflict: true)],
+      [point(55, conflict: true), point(44, conflict: true), point(22)],
+    ]) {
+      final series = SensorSeries.group(raw);
+      expect(series, hasLength(2));
+      expect(series.first.latest!.value, 22);
+      expect(series.first.label, isNot(contains('قيمة ثانية')));
+      expect(series.last.points, hasLength(2));
+      expect(series.last.label, contains('قيمة ثانية مختلفة للوقت نفسه'));
+    }
+  });
 }

@@ -241,7 +241,10 @@ def observed_rain_by_date(historical: dict | None) -> dict[date, RainInput]:
             if previous is None or rank[candidate.rain_source] > rank[previous.rain_source]:
                 out[day] = candidate
                 conflicts.discard(day)
-            elif candidate.rain_source == previous.rain_source and candidate != previous:
+            elif (
+                rank[candidate.rain_source] == rank[previous.rain_source]
+                and rain != previous.rain_mm
+            ):
                 conflicts.add(day)
     return {day: total for day, total in out.items() if day not in conflicts}
 
@@ -980,14 +983,15 @@ async def ledger_root_zone(
             raw_fraction=p,
         )
         if not isinstance(profile, dict):
-            eligible = getattr(profile, "operational_eligible", False) is True
             return {
                 "taw_mm": float(profile.taw_mm),
                 "raw_mm": float(profile.raw_mm),
                 "root_depth_m": float(profile.root_depth_m),
-                # Measured hydraulics: what a calibrated sensor reading needs to become depletion.
-                "field_capacity": float(profile.field_capacity_weighted) if eligible else None,
-                "wilting_point": float(profile.wilting_point_weighted) if eligible else None,
+                # What a calibrated sensor reading needs to become depletion. TAW above rests on the
+                # same two values: a missing infiltration test or an old profile (``operational_
+                # eligible``) says nothing against them, and without them the day starts unmeasured.
+                "field_capacity": float(profile.field_capacity_weighted),
+                "wilting_point": float(profile.wilting_point_weighted),
                 "source": "canonical_root_zone",
                 "root_zone_texture_fallback": False,
                 "depletion_fraction": p,
@@ -1365,6 +1369,17 @@ SENSOR_READING_SQL = (
     " WHEN EXISTS (SELECT 1 FROM soil_observation_supersessions s"
     " WHERE s.tenant_id = o.tenant_id AND s.superseded_observation_id = o.observation_id)"
     " THEN 'reading_superseded'"
+    # A calibration is for a source and a depth, not for one of its channels: when two of them
+    # read different values there at one instant, nothing says which one it was fitted on.
+    " WHEN EXISTS (SELECT 1 FROM soil_observations c WHERE c.tenant_id = o.tenant_id"
+    " AND c.field_id = o.field_id AND c.property = o.property AND c.source_type = o.source_type"
+    " AND c.source_id = o.source_id AND c.observed_at = o.observed_at AND c.unit = o.unit"
+    " AND c.depth_from_cm IS NOT DISTINCT FROM o.depth_from_cm"
+    " AND c.depth_to_cm IS NOT DISTINCT FROM o.depth_to_cm"
+    " AND c.quality_status = ANY($7::text[]) AND c.value_json <> o.value_json"
+    " AND NOT EXISTS (SELECT 1 FROM soil_observation_supersessions s"
+    " WHERE s.tenant_id = c.tenant_id AND s.superseded_observation_id = c.observation_id))"
+    " THEN 'reading_channels_disagree'"
     " WHEN o.observed_at <= $5::timestamptz THEN 'reading_not_after_irrigation_stop'"
     " END AS refusal"
     " FROM soil_observations o"

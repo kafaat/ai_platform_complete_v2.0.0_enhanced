@@ -163,6 +163,9 @@ async def test_probe_channels_to_wheat_storage_and_withdrawal(monkeypatch):
             "provenance=provenance-'telemetry_received_at'",
             "provenance=jsonb_set(provenance,'{depth_declared}','false')",
             "provenance=jsonb_set(provenance,'{telemetry_received_at}',to_jsonb(observed_at-interval '1 second'))",
+            # Received by the soil owner before the device handed it in; or a reading of a zone.
+            "received_at=received_at - interval '1 minute'",
+            "zone_id='east'",
             "source_id='other'",
             "quality_status='suspect'",
             "unit='m3/m3'",

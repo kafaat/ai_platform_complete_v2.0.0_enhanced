@@ -81,6 +81,11 @@ describe('thermal and observed sources', () => {
     expect(show({stage_source:'calendar'})).not.toContain('1200 درجة يوم');
     expect(show({},'2020-04-30')).not.toMatch(/scout-a|1200 درجة يوم/);
   });
+  it("shows a record of the farm's own sowing morning, the evening before in UTC",()=>{
+    const at=(observed_at:string)=>show({bbch_observations:[{...ph.bbch_observations[0],observed_at}]});
+    expect(at('2020-02-29T21:30:00Z')).toContain('scout-a');
+    expect(at('2020-02-27T21:30:00Z')).not.toContain('scout-a');
+  });
   it.each([{field_id:'b'},{season_id:'b'},{tenant_id:'b'},{as_of:'2020-01-01'},{cultivar:'other'}])('drops foreign evidence %o',change=>{
     expect(show(change)).not.toMatch(/scout-a|1200 درجة يوم/);
   });

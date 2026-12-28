@@ -1,8 +1,21 @@
 import hashlib
+import json
+import sqlite3
+import sys
+from contextlib import closing
+from datetime import UTC, datetime
 
 import pytest
 
-from scripts.ops.fv_scout_review import Boundary, Signal, Visit, review
+from scripts.ops import fv_scout_review as scout
+from scripts.ops.fv_scout_review import (
+    Boundary,
+    Capture,
+    Signal,
+    Visit,
+    offline_visit,
+    review,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -74,3 +87,174 @@ def test_changed_photo(case):
     b, s, _, v = case
     with pytest.raises(ValueError, match="attachment"):
         review(b, s, photo=b"changed", visit=v)
+
+
+def _capture(v, **change):
+    reading = dict(
+        quantity="soil_water",
+        unit="%VWC",
+        value=0,
+        depth_cm=30,
+        instrument="probe",
+        calibration="cal1",
+    )
+    return Capture(**v.model_dump(exclude={"after"}), observations=[{**reading, **change}])
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        dict(unit="dS/m"),
+        dict(value=101),
+        dict(value=-1),
+        dict(value=True),
+        dict(depth_cm=0),
+        dict(calibration=" "),
+        dict(value=float("nan")),
+    ],
+)
+def test_bad_observation(case, bad):
+    with pytest.raises(ValueError):
+        _capture(case[-1], **bad)
+
+
+def test_reopen_visit(tmp_path, case):
+    b, s, image, v = case
+    c = _capture(v)
+    path = tmp_path / "visits.db"
+    with closing(sqlite3.connect(path)) as db:
+        out = offline_visit(db, b, s, capture=c, photo=image)
+        assert out["state"] == "awaiting_follow_up" and not out["uploaded"]
+    with closing(sqlite3.connect(path)) as db:
+        assert offline_visit(db, b, s, capture=c, photo=image) == out
+        with pytest.raises(ValueError, match="conflicting"):
+            offline_visit(db, b, s, capture=_capture(v, value=23), photo=image)
+        assert db.execute("select count(*) from fv_scout_capture").fetchone() == (1,)
+        completed = offline_visit(db, b, s, after=v.after)
+        assert completed["state"] == "human_review_required" and not completed["verified"]
+        assert completed["capture"]["observations"][0]["value"] == 0
+        assert completed["capture_sha256"] == out["capture_sha256"]
+        assert (
+            completed["comparison_sha256"]
+            != offline_visit(db, b, s, after=v.after.model_copy(update={"ndvi": 0.65}))[
+                "comparison_sha256"
+            ]
+        )
+        with pytest.raises(ValueError, match="no local"):
+            offline_visit(db, b, s.model_copy(update={"scene": "another"}))
+        with db:
+            db.execute("update fv_scout_capture set image=?", (b"tamper",))
+        with pytest.raises(ValueError, match="changed attachment"):
+            offline_visit(db, b, s)
+
+
+def test_failed_follow_up_rolls_back(case):
+    b, s, image, v = case
+    with closing(sqlite3.connect(":memory:")) as db:
+        with pytest.raises(ValueError, match="scope"):
+            offline_visit(
+                db,
+                b,
+                s,
+                capture=_capture(v),
+                photo=image,
+                after=v.after.model_copy(update={"field_id": "other"}),
+            )
+        with pytest.raises(ValueError, match="no local"):
+            offline_visit(db, b, s)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"task_id": "another"},
+        {"recorded": datetime(2025, 1, 1, 9, tzinfo=UTC)},  # before the scene that asked for it
+        {"recorded": datetime(2099, 1, 1, tzinfo=UTC)},
+    ],
+)
+def test_a_capture_of_another_task_or_time_is_not_saved(case, change):
+    b, s, image, v = case
+    with closing(sqlite3.connect(":memory:")) as db:
+        with pytest.raises(ValueError, match="wrong task or capture time"):
+            offline_visit(db, b, s, capture=_capture(v).model_copy(update=change), photo=image)
+        with pytest.raises(ValueError, match="no local"):
+            offline_visit(db, b, s)
+
+
+def test_one_instrument_reads_a_depth_once_and_no_negative_salinity(case):
+    capture = _capture(case[-1])
+    reading = capture.observations[0].model_dump()
+    whole = capture.model_dump()
+    Capture(**whole | {"observations": [reading, reading | {"depth_cm": 60}]})
+    with pytest.raises(ValueError, match="duplicate observation"):
+        Capture(**whole | {"observations": [reading, reading | {"value": 7}]})
+    salinity = {"quantity": "soil_ec", "unit": "dS/m"}
+    assert _capture(case[-1], **salinity, value=0)
+    with pytest.raises(ValueError, match="invalid measurement"):
+        _capture(case[-1], **salinity, value=-0.1)
+
+
+@pytest.mark.parametrize(
+    ("reading", "sound", "impossible"),
+    [
+        (dict(quantity="soil_temperature", unit="degC"), (-60, 80), (-500, -60.5, 80.5)),
+        (dict(quantity="soil_ec", unit="dS/m"), (0, 300), (300.5, 900)),
+        (dict(quantity="soil_water", unit="%VWC"), (0, 100), (100.5,)),
+    ],
+)
+def test_what_no_soil_can_be_is_not_recorded(case, reading, sound, impossible):
+    for value in sound:
+        assert _capture(case[-1], **reading, value=float(value), depth_cm=1000.0)
+    for value in impossible:
+        with pytest.raises(ValueError, match="invalid measurement"):
+            _capture(case[-1], **reading, value=float(value))
+    with pytest.raises(ValueError, match="1000"):
+        _capture(case[-1], **reading, value=float(sound[0]), depth_cm=90000.0)
+
+
+def test_changed_storage_is_not_read_as_the_visit(case):
+    b, s, image, v = case
+    with closing(sqlite3.connect(":memory:")) as db:
+        offline_visit(db, b, s, capture=_capture(v), photo=image)
+        # Another photo under the same words would need another digest in the words themselves.
+        payload = _capture(v, value=30).model_dump(mode="json")
+        with db:
+            db.execute(
+                "UPDATE fv_scout_capture SET payload=?",
+                (json.dumps(payload, sort_keys=True, ensure_ascii=False),),
+            )
+        with pytest.raises(ValueError, match="corrupt capture"):
+            offline_visit(db, b, s)
+
+
+def test_the_journal_command_saves_reopens_and_follows_up(case, tmp_path, monkeypatch, capsys):
+    b, s, image, v = case
+    files = {}
+    for name, content in (
+        ("boundary", b.model_dump_json()),
+        ("signal", s.model_dump_json()),
+        ("capture", _capture(v).model_dump_json()),
+        ("after", v.after.model_dump_json()),
+    ):
+        files[name] = tmp_path / name
+        files[name].write_text(content, encoding="utf-8")
+    files["photo"] = tmp_path / "photo"
+    files["photo"].write_bytes(image)
+    monkeypatch.setattr(scout.os, "umask", lambda mask: 0)
+
+    def call(*names, journal=True):
+        words = ["scout"] + (["--journal", str(tmp_path / "visits.db")] if journal else [])
+        for name in ("boundary", "signal", *names):
+            words += ["--" + name, str(files[name])]
+        monkeypatch.setattr(sys, "argv", words)
+        scout.main()
+        return json.loads(capsys.readouterr().out)
+
+    saved = call("capture", "photo")
+    assert saved["state"] == "awaiting_follow_up" and saved["local_capture_saved"]
+    assert call() == saved
+    assert call("after")["state"] == "human_review_required"
+    for names, journal in ((("capture",), True), (("photo",), True), (("after",), False)):
+        with pytest.raises(SystemExit):
+            call(*names, journal=journal)
+    assert "--" in capsys.readouterr().err

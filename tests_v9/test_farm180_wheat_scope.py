@@ -134,7 +134,7 @@ async def test_bbch_scope_live(monkeypatch):
     user = SimpleNamespace(tenant_id=tenant, farm_scope_loaded=False)
     try:
         await c.execute("""CREATE TEMP TABLE fields(tenant_id uuid,field_id text,crop text,lat float,lon float);
-        CREATE TEMP TABLE seasons(tenant_id uuid,field_id text,season_id text,crops jsonb,cultivar text,sowing_date date,season_end date,status text);
+        CREATE TEMP TABLE seasons(tenant_id uuid,field_id text,season_id text,crops jsonb,cultivar text,sowing_date date,season_end date,status text,created_at timestamptz DEFAULT clock_timestamp());
         CREATE TEMP TABLE phenology_observations(tenant_id uuid,field_id text,season_id text,crop_id text,cultivar_id text,observation_id text,stage text,source text,observed_at timestamptz,created_at timestamptz,evidence_digest text)""")
         await c.execute("INSERT INTO fields VALUES($1,'f','wheat',1,1)", tenant)
         await c.execute(
@@ -181,7 +181,40 @@ async def test_bbch_scope_live(monkeypatch):
         out = await ph.field_phenology("f", user)
         assert [o["observation_id"] for o in out["bbch_observations"]] == ["0"]
         assert out["stage_source"] == "gdd"
-        await c.execute("INSERT INTO seasons SELECT * FROM seasons")
-        assert not (await ph.field_phenology("f", user))["available"]
+
+        async def answers():
+            return await ph.field_phenology("f", user), await ph.field_stage_actions("f", user)
+
+        # The first day of the season is the farm's (UTC+3), which begins the evening before in UTC.
+        sowing = now.date() - timedelta(days=30)
+        await c.execute(
+            """UPDATE phenology_observations SET observed_at=($1::date - interval '2 hours')
+                AT TIME ZONE 'UTC' WHERE observation_id='0'""",
+            sowing,
+        )
+        assert len((await ph.field_phenology("f", user))["bbch_observations"]) == 1
+        await c.execute(
+            "UPDATE phenology_observations SET observed_at=observed_at - interval '2 hours'"
+            " WHERE observation_id='0'"
+        )
+        assert (await ph.field_phenology("f", user))["bbch_observations"] == []
+        # A harvest later than planned still grows, and /stage-actions says the same stage.
+        await c.execute("UPDATE seasons SET season_end=$1", now.date() - timedelta(days=1))
+        phenology, actions = await answers()
+        assert phenology["available"] and actions["available"]
+        assert phenology["current_stage"]["stage"] == actions["current_stage"]
+        # A second active season: the newest, on both.
+        await c.execute(
+            """INSERT INTO seasons(tenant_id,field_id,season_id,crops,sowing_date,status)
+               VALUES($1,'f','s2','["wheat"]',NULL,'active')""",
+            tenant,
+        )
+        phenology, actions = await answers()
+        assert phenology["season_id"] == "s2" and phenology["bbch_observations"] == []
+        assert phenology["reason_ar"] == actions["reason_ar"] == "لا يوجد تاريخ بذار للموسم النشط"
+        # A field the row policy hides answers as one that does not exist: its season is not told.
+        await c.execute("DELETE FROM fields")
+        phenology, _actions = await answers()
+        assert not phenology["available"] and phenology["season_id"] is None
     finally:
         await c.close()

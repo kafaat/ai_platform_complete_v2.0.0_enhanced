@@ -6,6 +6,8 @@ import { buildSoilWorkspaceSummary } from '../../../lib/soilWorkspace';
 type Props = {fieldId: string; tenantId: string; asOf: string; moisture: unknown};
 type Row = Record<string, unknown>;
 type Band = {top: number; bottom: number};
+// shared/contracts/soil/moisture_policy.py: SOIL_MOISTURE_SENSOR_TTL_S
+const SENSOR_TTL_MS = 4 * 3_600_000;
 const record = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const present = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
@@ -43,11 +45,11 @@ function sensor(scope: Props, until: number, now: number) {
     || !finite(pct) || pct < 0 || pct > 100) {
     return {note:'حُجبت القراءة لغياب دليل المعايرة أو عدم اعتماد الجودة أو الوحدة أو القيمة.', band:null};
   }
-  const band = depths(r);
-  const depth = band ? `${band.top}–${band.bottom} سم` : 'عمق غير موثق';
+  // The stored band of a device that named no depth is the contract's default, not where it stands.
+  const band = r.depth_declared === false ? null : depths(r);
+  const depth = band ? `${band.top}–${band.bottom} سم` : r.depth_declared === false ? 'لم يصرّح الجهاز بعمقه' : 'عمق غير موثق';
   const source = present(r.device_id) ? r.device_id : 'غير محدد';
-  // shared/contracts/soil/moisture_policy.py: SOIL_MOISTURE_SENSOR_TTL_S
-  const archive = now - at > 4 * 3_600_000 ? 'قراءة أرشيفية · ' : '';
+  const archive = now - at > SENSOR_TTL_MS ? 'قراءة أرشيفية · ' : '';
   return {band, note:`${archive}${label} ${pct}٪ · ${depth} · جهاز ${source} · معرّف المعايرة ${r.calibration_id} · ${new Date(at).toISOString()}`};
 }
 
@@ -56,30 +58,64 @@ const methods = [
   ['ec_unspecified','EC طريقة مجهولة'], ['bulk_ec','EC كتلي'], ['pore_water_ec','EC ماء المسام'],
 ] as const;
 
+type Reading = {text: string} | {refused: string; value?: number; unit?: string};
+
+/** Why a stored salinity reading is not shown as one, or its text. */
+function salinityReading(label: string, r: Row, until: number): Reading {
+  const lab = r.source_type === 'laboratory';
+  const at = time(r.observed_at);
+  const analysed = time(r.analysed_at);
+  const measured = finite(r.value) && r.value >= 0;
+  const refused = !measured ? 'قيمة غير صالحة' :
+    r.unit !== 'dS/m' ? 'وحدة أخرى' :
+    r.accepted === false ? 'لم تُعتمد' :
+    Number.isNaN(at) ? 'بلا تاريخ' :
+    at > until || analysed > until ? 'بعد وقت اللقطة' :
+    lab && r.analysed_at != null && !(at <= analysed) ? 'تاريخ التحليل غير متسق' : null;
+  if (refused) return measured ? {refused, value:r.value as number, unit:present(r.unit) ? r.unit : 'بلا وحدة'} : {refused};
+  const day = new Date(at).toISOString().slice(0,10);
+  const origin = lab ? `مختبر · منطقة ${present(r.zone_id) ? r.zone_id : 'غير محددة'} · ${day}` :
+    `${r.source_type} · ${day}${r.review ? ' · يحتاج تحققًا' : ''}`;
+  return {text:`${label} ${r.value} dS/m · ${origin}`};
+}
+
 function salinity(properties: Row, until: number) {
-  return methods.flatMap(([key, label]) => {
+  const readings = methods.flatMap(([key, label]) => {
     const p = record(properties[key]);
+    const listed = (Array.isArray(p.alternatives) ? p.alternatives : []).map(record);
+    if (p.value == null && !listed.length) return [];
+    const own = {...p, source_type:p.selected_source,
+      review:p.verification_required !== false || p.evidence_class !== 'measured'};
+    if (key === 'bulk_ec' || key === 'pore_water_ec') {
+      return [present(p.selected_source) ? salinityReading(label, own, until) :
+        {refused:'بلا مصدر', value:finite(p.value) ? p.value : undefined, unit:String(p.unit ?? 'بلا وحدة')}];
+    }
     // The composer stores every lab sample (including the selected one) in
     // alternatives. The enclosing field snapshot is not the sample location.
-    if (key !== 'bulk_ec' && key !== 'pore_water_ec') {
-      const samples: unknown[] = Array.isArray(p.alternatives) ? p.alternatives : [];
-      return samples.map(record).flatMap(sample => {
-        const sampled = time(sample.observed_at);
-        const analysed = time(sample.analysed_at);
-        if (sample.source_type !== 'laboratory' || sample.accepted !== true
-          || sample.unit !== 'dS/m' || !finite(sample.value) || sample.value < 0
-          || !(sampled <= until) || (sample.analysed_at != null && !(sampled <= analysed && analysed <= until))) return [];
-        const zone = present(sample.zone_id) ? sample.zone_id : 'غير محددة';
-        return [`${label} ${sample.value} dS/m · مختبر · منطقة ${zone} · ${new Date(sampled).toISOString().slice(0,10)}`];
-      });
-    }
-    const measured = p.evidence_class === 'measured';
-    const at = time(p.observed_at);
-    if (!finite(p.value) || p.value < 0 || p.unit !== 'dS/m' || !(at <= until)
-      || !present(p.selected_source)) return [];
-    const review = p.verification_required === false && measured ? '' : ' · يحتاج تحققًا';
-    return [`${label} ${p.value} dS/m · ${p.selected_source} · ${new Date(at).toISOString().slice(0,10)}${review}`];
+    // A snapshot of before it dated them lists the others without the selected one.
+    const isLab = (s: Row) => s.source_type === 'laboratory';
+    const samples = listed.filter(isLab);
+    const others = listed.filter(s => !isLab(s));
+    if (p.value != null && p.selected_source !== 'laboratory' && !others.some(s => 'observed_at' in s)) others.push(p);
+    return [
+      ...samples.map(s => salinityReading(label, {...s, accepted:s.accepted === true}, until)),
+      ...others.map(s => ({refused:'ليست عينة مختبر', value:finite(s.value) ? s.value : undefined,
+        unit:String(s.unit ?? p.unit ?? 'بلا وحدة')})),
+      ...(p.value != null && p.selected_source === 'laboratory' && !samples.some(s => 'observed_at' in s) ?
+        [{refused:'بلا سجل عينة', value:finite(p.value) ? p.value : undefined, unit:String(p.unit ?? 'بلا وحدة')}] : []),
+    ];
   });
+  const shown = readings.flatMap(r => 'text' in r ? [r.text] : []);
+  const refused = readings.flatMap(r => 'refused' in r ? [r] : []);
+  // Two units are not compared: the highest is named in each.
+  const highest = new Map<string, number>();
+  for (const {value, unit} of refused) {
+    if (value != null && unit) highest.set(unit, Math.max(value, highest.get(unit) ?? value));
+  }
+  const withheld = refused.length ? `حُجبت ${refused.length} من قراءات الملوحة (${
+    [...new Set(refused.map(r => r.refused))].join('، ')})${highest.size ? ` · أعلاها ${
+    [...highest].map(([unit, value]) => `${value} ${unit}`).join('، ')}` : ''} · يلزم التحقق منها` : null;
+  return {shown, withheld};
 }
 
 export function SoilSection(props: Props) {
@@ -105,13 +141,15 @@ export function SoilSection(props: Props) {
       <small>القراءة تخص وقت تسجيلها. لا تحدد وحدها جبهة البلل أو جرعة الري.</small>
       {(current.isError || history.isError) && <p role="status">تعذّرت قراءة جزء من سجل التربة.</p>}
       {current.isLoading || history.isLoading ? <p>جارٍ تحميل الطبقات…</p> :
-        profile ? <Profile profile={profile} sensorBand={moisture.band} asOf={asOf} /> :
+        profile ? <Profile profile={profile} sensorBand={moisture.band} asOf={asOf} now={now} /> :
           <p>لا لقطة متاحة لهذا الحقل حتى اليوم المختار ضمن السجل المسترجع.</p>}
     </section>
   );
 }
 
-type Layer = Band & {properties: Row};
+type Layer = {band: Band | null; properties: Row};
+const depthLabel = (band: Band | null) => band ? `${band.top}–${band.bottom}` : 'غير موثق';
+const UNDECLARED_DEPTH = 'لم يصرّح الجهاز بعمقه، والنطاق افتراضي';
 
 function layerMoisture(p: Row, effective: number, asOf: string) {
   const at = time(p.observed_at);
@@ -124,35 +162,54 @@ function layerMoisture(p: Row, effective: number, asOf: string) {
     p.unit === 'available_pct' ? 'نسبة الماء المتاح' : null;
   const pct = fractional ? p.value * 100 : p.value;
   if (!label || pct < 0 || pct > 100) return null;
-  return {pct, label, source:p.source_id, at:new Date(at).toISOString()};
+  return {pct, label, source:p.source_id, at,
+    depthDeclared:record(p.uncertainty).depth_declared !== false};
 }
 
-function MoistureLayers({profile,layers,asOf}: {profile: Row; layers: Layer[]; asOf: string}) {
+const MOISTURE_REASONS: Record<string, string> = {
+  soil_moisture_quality_not_accepted:'قراءة غير معايرة أو لم تُعتمد',
+  soil_moisture_not_fresh:'قراءة قديمة وقت اللقطة',
+  synthetic_selected_evidence:'بيانات اصطناعية',
+};
+
+/** The composer lists any two different values of one depth, whenever they were taken, and says
+ * which of them disagree now. A snapshot that doesn't say is taken for a disagreement. */
+const isConflict = (c: unknown) => record(c).simultaneous !== false;
+
+function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[]; asOf: string; now: number}) {
   if (!layers.some(l => l.properties.soil_moisture != null)) return null;
   // A different property can pass the global gate. The composer supplies moisture
   // disqualifications at profile level, without saying which band failed.
   const gate = record(profile.quality_gate);
-  if (gate.passed !== true || !Array.isArray(gate.reasons)
-    || gate.reasons.some(r => !present(r) || r.startsWith('soil_moisture_') || r === 'synthetic_selected_evidence')
-    || !Array.isArray(profile.conflicts) || profile.conflicts.some(c => {
-      const property = record(c).property;
-      return !present(property) || property === 'soil_moisture';
-    })) {
-    return <p>حُجبت رطوبة الطبقات لنقص دليل الجودة أو تعارض القراءات.</p>;
-  }
+  const reasons: unknown[] = Array.isArray(gate.reasons) ? gate.reasons : [null];
+  const conflicts: unknown[] = Array.isArray(profile.conflicts) ? profile.conflicts : [null];
+  const between = conflicts.filter(c => record(c).property === 'soil_moisture' && isConflict(c)).map(c => depths(record(c)));
+  const withheld = [...new Set([
+    ...(gate.passed !== true || reasons.some(r => !present(r)) || conflicts.some(c => !present(record(c).property))
+      ? ['نقص دليل الجودة'] : []),
+    ...reasons.filter(present).filter(r => r.startsWith('soil_moisture_') || r === 'synthetic_selected_evidence')
+      .map(r => MOISTURE_REASONS[r] ?? r),
+    ...(between.includes(null) ? ['تعارض القراءات'] : []),
+  ])];
+  if (withheld.length) return <p>حُجبت رطوبة الطبقات: {withheld.join('، ')}.</p>;
   const effective = time(profile.effective_at);
   return <>
     <table style={{width:'100%',textAlign:'start',fontSize:'0.9em'}}>
       <caption>رطوبة الطبقات · قراءات اللقطة ليوم {asOf} UTC</caption>
       <thead><tr><th scope="col">العمق سم</th><th scope="col">نوع النسبة والجهاز ووقت القياس</th></tr></thead>
-      <tbody>{layers.map(({top,bottom,properties}) => {
+      <tbody>{layers.map(({band,properties}, i) => {
         const reading = layerMoisture(record(properties.soil_moisture),effective,asOf);
-        return <tr key={top}>
-          <th scope="row"><bdi>{top}–{bottom}</bdi></th>
-          <td>{reading ? <>
-            {reading.label} {Number(reading.pct.toFixed(3))}٪ · <bdi>{reading.source}</bdi> · <bdi>{reading.at}</bdi>
+        const disputed = between.some(b => b?.top === band?.top && b?.bottom === band?.bottom);
+        return <tr key={i}>
+          <th scope="row"><bdi>{depthLabel(band)}</bdi></th>
+          <td>{properties.soil_moisture == null ? 'بلا قراءة' :
+            disputed ? 'حُجبت: قراءات مختلفة لهذا العمق، يلزم التحقق منها' :
+            !reading ? 'قراءة غير مؤهلة للعرض' : <>
+            {now - reading.at > SENSOR_TTL_MS && 'قراءة أرشيفية · '}
+            {reading.label} {Number(reading.pct.toFixed(3))}٪ · <bdi>{reading.source}</bdi> · <bdi>{new Date(reading.at).toISOString()}</bdi>
+            {!reading.depthDeclared && ` · ${UNDECLARED_DEPTH}`}
             <meter min={0} max={100} value={reading.pct} aria-label={reading.label} style={{width:'100%'}}/>
-          </> : 'بلا قراءة مؤهلة'}</td>
+          </>}</td>
         </tr>;
       })}</tbody>
     </table>
@@ -160,49 +217,57 @@ function MoistureLayers({profile,layers,asOf}: {profile: Row; layers: Layer[]; a
   </>;
 }
 
-function Profile({profile, sensorBand, asOf}: {profile: Row; sensorBand: Band | null; asOf:string}) {
+function Drawing({bands, root, sensorBand}: {bands: Band[]; root: number | null; sensorBand: Band | null}) {
+  const maximum = Math.max(bands[bands.length-1].bottom, root ?? 0, sensorBand?.bottom ?? 0);
+  const y = (depth: number) => 20 + (depth / maximum) * 180;
+  return <svg viewBox="0 0 300 225" style={{width:'100%',maxWidth:420}} role="img"
+    aria-label="العمق بالسنتيمتر من سطح التربة. الفراغات بلا طبقة موثقة." direction="ltr">
+    {bands.map(({top,bottom},i) => <g key={top}>
+      <rect x="68" y={y(top)} width="152" height={y(bottom)-y(top)}
+        fill={i%2 ? '#c29c70' : '#966740'} stroke="#493321" strokeWidth=".5" />
+      {y(bottom)-y(top) >= 16 && <text x="144" y={y((top+bottom)/2)+4} fontSize="12"
+        textAnchor="middle" fill={i%2 ? '#201810' : '#fff'}>{top}–{bottom}</text>}
+    </g>)}
+    {[0, maximum/2, maximum].map(depth => <text key={depth} x="60" y={y(depth)+4}
+      fontSize="12" textAnchor="end" fill="currentColor">{Number(depth.toFixed(2))}</text>)}
+    {root != null && <path d={`M68 ${y(root)}h152`} stroke="currentColor" strokeDasharray="5 3" strokeWidth="2" />}
+    {sensorBand && <rect x="233" y={y(sensorBand.top)} width="12" height={y(sensorBand.bottom)-y(sensorBand.top)} fill="#259dd7"/>}
+  </svg>;
+}
+
+function Profile({profile, sensorBand, asOf, now}: {profile: Row; sensorBand: Band | null; asOf:string; now:number}) {
   const summary = buildSoilWorkspaceSummary(profile, {});
   const raw: unknown[] = Array.isArray(profile.layers) ? profile.layers : [];
-  const layers = raw.map(record).flatMap(row => {
-    const band = depths(row);
-    return band ? [{...band, properties:record(row.properties)}] : [];
-  }).sort((a,b) => a.top - b.top);
-  if (!layers.length || layers.length !== raw.length || layers.some((l,i) => i > 0 && l.top < layers[i-1].bottom)) {
-    return <p>تعذّر رسم القطاع بسبب حدود ناقصة أو متداخلة.</p>;
-  }
+  const layers: Layer[] = raw.map(record).map(row => ({band:depths(row), properties:record(row.properties)}))
+    .sort((a,b) => (a.band?.top ?? Infinity) - (b.band?.top ?? Infinity) || 0);
+  if (!layers.length) return <p>لا طبقات في هذه اللقطة.</p>;
+  const bands = layers.flatMap(l => l.band ? [l.band] : []);
+  // Bands that overlap cannot be drawn as one column. What was measured in them is still said.
+  const drawable = bands.length === layers.length && bands.every((b,i) => i === 0 || b.top >= bands[i-1].bottom);
   const limit = record(profile.model_inputs).rootable_depth_cm;
   const root = finite(limit) && limit > 0 ? limit : null;
-  const maximum = Math.max(layers[layers.length-1].bottom, root ?? 0, sensorBand?.bottom ?? 0);
-  const y = (depth: number) => 20 + (depth / maximum) * 180;
   const available = time(profile.data_available_at);
+  const conflicting = Array.isArray(profile.conflicts) ? profile.conflicts.some(isConflict) : false;
   return <>
     <p>لقطة التربة · {new Date(time(profile.effective_at)).toISOString()} · {summary.evidenceLevel}</p>
     <small>بصمة الملف <bdi>{summary.profileHash}</bdi></small>
-    {(record(profile.quality_gate).passed !== true || summary.conflicts.length > 0) &&
+    {(record(profile.quality_gate).passed !== true || conflicting) &&
       <p>للمراجعة فقط · تعارض أو نقص في الجودة · {summary.qualityGate.reasons.join('، ')}</p>}
-    <svg viewBox="0 0 300 225" style={{width:'100%',maxWidth:420}} role="img"
-      aria-label="العمق بالسنتيمتر من سطح التربة. الفراغات بلا طبقة موثقة." direction="ltr">
-      {layers.map(({top,bottom},i) => <g key={top}>
-        <rect x="68" y={y(top)} width="152" height={y(bottom)-y(top)}
-          fill={i%2 ? '#c29c70' : '#966740'} stroke="#493321" strokeWidth=".5" />
-        {y(bottom)-y(top) >= 16 && <text x="144" y={y((top+bottom)/2)+4} fontSize="12"
-          textAnchor="middle" fill={i%2 ? '#201810' : '#fff'}>{top}–{bottom}</text>}
-      </g>)}
-      {[0, maximum/2, maximum].map(depth => <text key={depth} x="60" y={y(depth)+4}
-        fontSize="12" textAnchor="end" fill="currentColor">{Number(depth.toFixed(2))}</text>)}
-      {root != null && <path d={`M68 ${y(root)}h152`} stroke="currentColor" strokeDasharray="5 3" strokeWidth="2" />}
-      {sensorBand && <rect x="233" y={y(sensorBand.top)} width="12" height={y(sensorBand.bottom)-y(sensorBand.top)} fill="#259dd7"/>}
-    </svg>
-    <p>{root != null ? `الخط المتقطع حد قابلية التجذّر في التربة (${root} سم)، وليس عمق جذور مقاسًا.` : 'حد قابلية التجذّر غير متاح.'}
-      {sensorBand && ' الشريط الجانبي نطاق الحساس.'}</p>
-    <MoistureLayers profile={profile} layers={layers} asOf={asOf}/>
+    {drawable ? <Drawing bands={bands} root={root} sensorBand={sensorBand}/> :
+      <p>تعذّر رسم القطاع بسبب حدود ناقصة أو متداخلة. القياسات في الجداول أدناه.</p>}
+    <p>{root != null ? `${drawable ? 'الخط المتقطع ' : ''}حد قابلية التجذّر في التربة (${root} سم)، وليس عمق جذور مقاسًا.` : 'حد قابلية التجذّر غير متاح.'}
+      {drawable && sensorBand && ' الشريط الجانبي نطاق الحساس.'}</p>
+    <MoistureLayers profile={profile} layers={layers} asOf={asOf} now={now}/>
     <table style={{width:'100%',textAlign:'start',fontSize:'0.9em'}}>
       <caption>عينات الملوحة حسب الموقع والطريقة، وليست متوسط الحقل · دون استنتاج الغسيل</caption>
       <thead><tr><th scope="col">العمق سم</th><th scope="col">القيمة والمصدر والتاريخ</th></tr></thead>
-      <tbody>{layers.map(layer => <tr key={layer.top}>
-        <th scope="row"><bdi>{layer.top}–{layer.bottom}</bdi></th>
-        <td>{salinity(layer.properties, available).join(' / ') || 'غير متاح'}</td>
-      </tr>)}</tbody>
+      <tbody>{layers.map((layer, i) => {
+        const {shown, withheld} = salinity(layer.properties, available);
+        return <tr key={i}>
+          <th scope="row"><bdi>{depthLabel(layer.band)}</bdi></th>
+          <td>{shown.join(' / ') || 'غير متاح'}{' '}{withheld && <strong style={{display:'block'}}>{withheld}</strong>}</td>
+        </tr>;
+      })}</tbody>
     </table>
   </>;
 }

@@ -7,6 +7,7 @@
 
 from datetime import UTC, datetime
 
+import pytest
 from api.soil_telemetry import (
     SOIL_MOISTURE_MAX_PCT,
     SoilMoistureReading,
@@ -92,6 +93,11 @@ class TestShaping:
         assert d["device_id"] == "dev_42"
         assert d["unit"] == "%"
         assert d["recorded_at"] == "2026-06-11T09:00:00+00:00"
+
+    @pytest.mark.parametrize("stored, declared", [("true", True), ("false", False), (None, None)])
+    def test_the_answer_says_whether_the_device_named_its_depth(self, stored, declared):
+        r = pick_latest_soil_moisture([{**_row(40.0, _t(2026, 6, 1)), "depth_declared": stored}])
+        assert r.as_dict()["depth_declared"] is declared
 
 
 def _band(value, when, top, bottom, unit="available_pct"):

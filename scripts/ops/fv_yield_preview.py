@@ -12,6 +12,12 @@ the entire load manifest. Re-run with tickets and optionally --previous
 homogeneous allocation of non-overlapping equal-area samples in EPSG:4326,
 CSV columns longitude,latitude,yield_kg_ha,moisture_pct or PA-003 GeoJSON.
 Use null for unmeasured water or cost. No writes or authentication.
+Pass --manifest owner.json for a separately issued load register. Obtain its
+schema with --manifest-schema. The register must carry the same source digest,
+each load once and its exact net scale measurement before moisture adjustment.
+In this mode, omit field_variable_cost to suppress all margin estimates. Supply
+the independently reconciled field total in scope currency to check allocations.
+The register is operator-supplied evidence. Its origin is not authenticated.
 """
 
 from __future__ import annotations
@@ -88,6 +94,31 @@ class Ticket(Record):
     tare_kg: Value
     moisture_pct: Humidity
     source_digest: Digest
+
+
+class ExpectedLoad(Record):
+    load_id: Name
+    ticket_id: Name
+    combine_id: Name
+    scale_id: Name
+    scale_calibration_ref: Name
+    net_kg: Positive
+    moisture_pct: Humidity
+
+
+class LoadManifest(Record):
+    scope: Scope
+    revision: Name
+    source_digest: Digest
+    loads: list[ExpectedLoad] = Field(min_length=1, max_length=20000)
+    field_variable_cost: Value | None = None
+
+    @model_validator(mode="after")
+    def unique_loads(self):
+        for key in ("load_id", "ticket_id"):
+            if len({getattr(row, key) for row in self.loads}) != len(self.loads):
+                raise ValueError(f"duplicate manifest {key}")
+        return self
 
 
 class Snapshot(Record):
@@ -202,13 +233,52 @@ def _summary(items, price):
     )
 
 
+def _reconcile_manifest(snapshot: Snapshot, manifest: LoadManifest, digest: str):
+    if manifest.scope != snapshot.scope or manifest.source_digest != digest:
+        raise ValueError("manifest scope or source mismatch")
+    expected = {row.ticket_id: row for row in manifest.loads}
+    if set(expected) != {ticket.ticket_id for ticket in snapshot.tickets}:
+        raise ValueError("manifest coverage mismatch")
+    for ticket in snapshot.tickets:
+        load = expected[ticket.ticket_id]
+        net = Decimal(str(ticket.gross_kg)) - Decimal(str(ticket.tare_kg))
+        if net != Decimal(str(load.net_kg)) or any(
+            getattr(load, key) != getattr(ticket, key)
+            for key in ("combine_id", "scale_id", "scale_calibration_ref", "moisture_pct")
+        ):
+            raise ValueError("manifest measurement mismatch")
+    cost = manifest.field_variable_cost
+    if cost is not None:
+        allocations = [p.variable_cost for p in snapshot.passes]
+        if None in allocations or sum(Decimal(str(v)) for v in allocations) != Decimal(str(cost)):
+            raise ValueError("field cost allocations do not match manifest")
+    return {
+        "revision": manifest.revision,
+        "manifest_digest": _digest(manifest.model_dump()),
+        "load_tickets": {row.load_id: row.ticket_id for row in manifest.loads},
+        "field_variable_cost": cost,
+    }
+
+
 def preview(
-    snapshot: Snapshot, *, expected_scope: Scope, previous_report_digest: str | None = None
+    snapshot: Snapshot,
+    *,
+    expected_scope: Scope,
+    previous_report_digest: str | None = None,
+    manifest: LoadManifest | None = None,
 ):
     """Always recompute. Reject stale scale evidence, withhold incomplete economics."""
+    # Frozen models can still contain mutable lists. Recheck identity before aggregation.
+    snapshot.check_scope()
+    if manifest is not None:
+        manifest.unique_loads()
     if snapshot.scope != expected_scope:
         raise ValueError("scope mismatch")
     digest = source_digest(snapshot)
+    receipt = _reconcile_manifest(snapshot, manifest, digest) if manifest is not None else None
+    price = snapshot.price_per_tonne
+    if manifest is not None and manifest.field_variable_cost is None:
+        price = None
     standard = snapshot.standard_moisture_pct
     scale = defaultdict(float)
     for ticket in snapshot.tickets:
@@ -240,14 +310,14 @@ def preview(
         adjusted.append(item)
         passes[p.pass_id] = {
             **p.model_dump(exclude={"scope", "payload"}),
-            **_summary([item], snapshot.price_per_tonne),
+            **_summary([item], price),
             "monitor_standard_kg": kg,
             "processing_digest": qc,
         }
         for key, group in groups.items():
             group[getattr(p, key)].append(item)
     summaries = {
-        key: {label: _summary(values, snapshot.price_per_tonne) for label, values in group.items()}
+        key: {label: _summary(values, price) for label, values in group.items()}
         for key, group in groups.items()
     }
     treatments = summaries["treatment"]
@@ -273,10 +343,14 @@ def preview(
             "scale_custody_and_complete_loads_require_independent_review",
         ],
         "combine_factors": factors,
-        "field": _summary(adjusted, snapshot.price_per_tonne),
+        "field": _summary(adjusted, price),
         "groups": summaries,
         "passes": passes,
     }
+    if receipt is not None:
+        report["load_reconciliation"] = receipt
+        if manifest.field_variable_cost is None:
+            report["limitations"].append("margin_withheld_missing_field_cost_control")
     report_id = _digest(report)
     return {
         **report,
@@ -312,7 +386,14 @@ def main(argv=None):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--fingerprint", action="store_true")
     modes.add_argument("--schema", action="store_true")
+    modes.add_argument("--manifest-schema", action="store_true")
+    parser.add_argument("--manifest", type=Path, help="separate expected load register")
     args = parser.parse_args(argv)
+    if args.manifest and (args.fingerprint or args.schema or args.manifest_schema):
+        parser.error("--manifest requires a report")
+    if args.manifest_schema:
+        print(json.dumps(LoadManifest.model_json_schema(), indent=2))
+        return
     if args.schema:
         print(json.dumps(Snapshot.model_json_schema(), indent=2))
         return
@@ -326,7 +407,13 @@ def main(argv=None):
         if args.fingerprint:
             body = {"source_digest": source_digest(snapshot)}
         else:
-            body = preview(snapshot, expected_scope=scope, previous_report_digest=args.previous)
+            manifest = LoadManifest.model_validate(_read(args.manifest)) if args.manifest else None
+            body = preview(
+                snapshot,
+                expected_scope=scope,
+                previous_report_digest=args.previous,
+                manifest=manifest,
+            )
         print(json.dumps(body, ensure_ascii=False, allow_nan=False, indent=2))
     except (OSError, ValueError, TypeError, ArithmeticError, RecursionError) as exc:
         # Never echo caller-owned data in a validation error.

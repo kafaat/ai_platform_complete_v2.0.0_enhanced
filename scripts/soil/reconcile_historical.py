@@ -29,6 +29,7 @@ class Stats:
     deferred: int = 0
     reexamined: int = 0
     resolved: int = 0
+    conflicts: int = 0  # a second value at one instant: kept as sent, never an observation
 
 
 SOIL_READING_PROPERTIES = (
@@ -208,7 +209,9 @@ async def reconcile_soil_readings(conn, tenant_id: str, batch: int) -> Stats:
 # INNER JOIN hides telemetry whose device was never registered at all. Both passes read
 # the same shape so one row-level model decides eligibility, not two.
 _TELEMETRY_COLUMNS = """SELECT t.telemetry_id,t.device_id,t.sensor_type,t.value,t.unit,t.recorded_at,t.received_at,
-                  d.device_id AS joined_device_id, d.field_id
+                  d.device_id AS joined_device_id,
+                  COALESCE(to_jsonb(t)->>'field_id', d.field_id) AS field_id,
+                  to_jsonb(t)->>'measurement_key' AS measurement_key
            FROM device_telemetry t LEFT JOIN iot_devices d ON d.device_id=t.device_id"""
 
 
@@ -239,6 +242,11 @@ async def _process_telemetry_row(
         return "device_not_registered"
     if row["field_id"] is None:
         return "device_field_unbound"
+    if (row["measurement_key"] or "").startswith("dup_"):
+        # soil_evidence_bridge.conflict_key: a second value for a reading already recorded. It
+        # never becomes an observation, so it waits for nothing: counted, not deferred.
+        stats.conflicts += 1
+        return None
     mapping = TELEMETRY_MAP.get(row["sensor_type"])
     if not mapping:
         return "sensor_type_unmapped"

@@ -59,7 +59,9 @@ export function panelSVG(panel: HTMLElement) {
   root.setAttribute('width','800');root.setAttribute('height',String(y+28));
   root.setAttribute('viewBox','0 0 800 '+(y+28));
   root.setAttribute('font-family','Arial, sans-serif');
-  return {svg:new XMLSerializer().serializeToString(root),height:y+28};
+  // A control character in a name is not XML: the file would not open.
+  const svg=new XMLSerializer().serializeToString(root).replace(/[^\P{Cc}\t\n\r]/gu,'');
+  return {svg,height:y+28};
 }
 
 function save(url:string,name:string) {

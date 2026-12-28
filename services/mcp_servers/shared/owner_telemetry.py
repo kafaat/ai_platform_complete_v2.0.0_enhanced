@@ -29,6 +29,8 @@ SENSOR_SCHEMA = {
     "additionalProperties": False,
 }
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# What names one reading: another depth or channel of the same instant contradicts nothing.
+_ONE_READING = ("recorded_at", "channel_id", "depth_from_cm", "depth_to_cm")
 
 
 def platform_origin(value: str) -> str:
@@ -218,6 +220,14 @@ async def sensor_signal(
             "age_sec": age,
             "stale": stale,
             "stale_after_sec": stale_after,
+            # The one place this reading speaks of, and so does the conflict below.
+            **{name: row.get(name) for name in _ONE_READING[1:]},
+            # The device sent another value for this same instant: neither is judged here.
+            "measurement_conflict": any(
+                other.get("measurement_conflict") is True
+                for other in candidates
+                if all(other.get(name) == row.get(name) for name in _ONE_READING)
+            ),
         }
     except (httpx.HTTPError, TimeoutError):
         raise HTTPException(503, "telemetry_owner_unavailable") from None

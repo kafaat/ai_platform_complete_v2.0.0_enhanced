@@ -63,8 +63,12 @@ def test_current_accepted_paste_only_and_complete_root_depth():
         assert result.soil_ec_ds_m is None
         assert result.evidence["soil_ec"]["covered_share"] == pytest.approx(1 / 3, abs=1e-4)
     assert _wheat(_soil(), soil_ece_layers=[], soil_ec_ds_m=1).soil_ec_ds_m is None
-    conflict = _wheat(_soil(), soil_ece_layers=[top, deep], surface_status="conflicting")
-    assert conflict.soil_ec_ds_m is None
+    for status in ("conflicting", "other_extract", "unverified"):
+        disputed = _wheat(_soil(), soil_ece_layers=[top, deep], surface_status=status)
+        assert disputed.soil_ec_ds_m is None
+        assert disputed.evidence["soil_ec"]["surface_status"] == status
+        # What was sampled is still named.
+        assert len(disputed.evidence["soil_ec"]["samples"]) == 2
 
 
 def test_late_field_rain_wins_once_and_disputes_never_depend_on_delivery_order():

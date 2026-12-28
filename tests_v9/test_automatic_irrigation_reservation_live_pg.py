@@ -619,6 +619,27 @@ async def test_a_zone_refusal_does_not_change_an_existing_hold(auto):
     assert len(ctx["owner"].asked) == 1
 
 
+@pytest.mark.parametrize("field", ["f1", "dry"])
+@pytest.mark.parametrize("zones", [None, ["zone-1"]])
+async def test_a_person_can_always_be_sent_to_stop_an_irrigation(auto, field, zones):
+    """On a well or a canal, for a field or a part of it: a stop takes no water and waits for none."""
+    ctx = auto
+    named = {} if zones is None else {"target_zone_ids": zones}
+    authorization = ctx["owner"].authorize(ctx[field], **named)
+    kw = {"target_type": "task", "command_payload": {"command": "close_valve"}}
+    assert (await _execute(ctx, authorization, **kw))["state"] == "queued"
+    assert await _rows(ctx, authorization) == []
+
+
+async def test_a_person_can_be_sent_to_open_a_part_of_a_canal_field(auto):
+    """No well, so no quota to hold: the person's task needs no reservation."""
+    ctx = auto
+    authorization = ctx["owner"].authorize(ctx["dry"], target_zone_ids=["zone-1"])
+    kw = {"target_type": "task", "command_payload": {"command": "open_valve"}}
+    assert (await _execute(ctx, authorization, **kw))["state"] == "queued"
+    assert await _rows(ctx, authorization) == []
+
+
 @pytest.mark.parametrize(
     ("operation", "outcome"),
     [
@@ -1025,7 +1046,9 @@ async def test_an_unknown_outcome_keeps_the_water_and_the_retry_reuses_it(auto, 
     assert await _states(ctx, authorization) == ["reserved", "reserved"]
 
 
-async def test_a_reserved_retry_cannot_open_an_unknown_zone(auto):
+async def test_a_retry_of_held_water_still_reaches_the_owner_after_its_zone_was_renamed(auto):
+    """The hold was made for the whole field. Refusing its retry here would keep the water held and
+    leave the caller without the owner's answer."""
     ctx = auto
     await _budget(ctx, "1000")
     authorization = ctx["owner"].authorize(ctx["f1"])
@@ -1036,9 +1059,11 @@ async def test_a_reserved_retry_cannot_open_an_unknown_zone(auto):
     calls = len(ctx["owner"].asked)
     ctx["owner"].before = None
     ctx["owner"].plans[authorization]["target_zone_ids"] = ["UNKNOWN"]
-    assert await _refused(ctx, authorization) == (409, "target_zone_mismatch")
-    assert len(ctx["owner"].asked) == calls
-    assert await _rows(ctx, authorization) == before
+    out = await _execute(ctx, authorization)
+    assert out["water_reservation"]["reused"] is True
+    assert len(ctx["owner"].asked) == calls + 1
+    after = await _rows(ctx, authorization)
+    assert [r["reservation_id"] for r in after] == [r["reservation_id"] for r in before]
 
 
 async def test_a_lost_answer_is_replayed_and_never_reserves_twice(auto):

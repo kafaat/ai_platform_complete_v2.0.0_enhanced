@@ -48,11 +48,16 @@ class TelemetryRequest(BaseModel):
 
     @model_validator(mode="after")
     def _depth_pair(self) -> TelemetryRequest:
-        # Match the soil owner's NUMERIC(8,2) precision. Reject implicit rounding
-        # that could turn distinct depth intervals into a single series.
-        for depth in (self.depth_from_cm, self.depth_to_cm):
-            if depth is not None and (depth >= 1_000_000 or round(depth, 2) != depth):
+        # The soil owner keeps depths as NUMERIC(8,2). Round once here, so that the reading, its
+        # key and the owner's row say the same: six inches in a device's 32-bit float arrive as
+        # 15.239999771, and a tenth of a millimetre of depth is no reason to lose a measurement.
+        for name in ("depth_from_cm", "depth_to_cm"):
+            depth = getattr(self, name)
+            if depth is None:
+                continue
+            if round(depth, 2) >= 1_000_000:
                 raise ValueError("depth must fit numeric(8,2) centimetres")
+            setattr(self, name, abs(round(depth, 2)))  # abs: -0.0 is the surface too
         if (self.depth_from_cm is None) != (self.depth_to_cm is None):
             raise ValueError("depth_from_cm and depth_to_cm must be given together")
         if self.depth_from_cm is not None and self.depth_to_cm <= self.depth_from_cm:

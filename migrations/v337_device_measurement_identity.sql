@@ -16,6 +16,9 @@ ALTER TABLE device_telemetry
     ADD COLUMN IF NOT EXISTS measurement_key varchar(52);
 ALTER TABLE device_telemetry
     ADD COLUMN IF NOT EXISTS measurement_digest varchar(64);
+-- The field the device stood on when the reading came: the device may be moved before a repeat.
+ALTER TABLE device_telemetry
+    ADD COLUMN IF NOT EXISTS field_id varchar(50);
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_device_measurement_identity
     ON device_telemetry(tenant_id, device_id, measurement_key)

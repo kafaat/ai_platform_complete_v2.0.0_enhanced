@@ -80,7 +80,9 @@ export function GrowthSection(p: GrowthProps) {
     && typeof o.observation_id === 'string' && o.observation_id.trim()
     && typeof o.evidence_digest === 'string' && /^[a-f0-9]{64}$/.test(o.evidence_digest)
     && typeof o.observed_at === 'string' && day(o.observed_at.slice(0,10)) && /T.*(Z|[+-]\d\d:\d\d)$/.test(o.observed_at)
-    && Date.parse(o.observed_at) >= Date.parse(p.sowingDate) && Date.parse(o.observed_at) <= now
+    // The server binds each record to this season from the farm's own sowing morning on. That
+    // morning may still be the day before in UTC, so the first day is not judged again here.
+    && Date.parse(o.observed_at) >= Date.parse(p.sowingDate) - 86400000 && Date.parse(o.observed_at) <= now
     && Date.parse(o.observed_at) < Date.parse(p.asOf)+86400000) : [];
   const projected = scoped
     && ph.crop_id === 'wheat' && Array.isArray(ph.timeline) ? ph.timeline.map(row) : [];
