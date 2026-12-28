@@ -1331,6 +1331,51 @@ async def test_an_open_in_between_ends_the_deduplication_of_a_close_rule(
     assert harness._wire().count("CLOSE") == closes, "the window counts again from there"
 
 
+async def test_the_owners_sequence_of_two_closes_around_an_opening(service, world, valve, manual):
+    """C17 closes; its repeat 3 s later is ignored; O18 opens; C19 closes at once although the
+    rule rests for an hour; an old copy of O18 that arrives late moves nothing."""
+    tenant, field, device = world
+    wire = harness._Broker.published
+    rule = await harness._add_rule(tenant, field, device, "close_valve", {})
+    await _admin("UPDATE automation_rules SET cooldown_sec = 3600 WHERE rule_id = $1::uuid", rule)
+    accepted, applied = valve.cs.ACCEPT, []
+
+    async def dry():
+        return await service.evaluate_rules("soil_moisture", 42.0, tenant, field)
+
+    async def answered(count: int) -> None:
+        await _until(lambda: len(valve.got) == count)
+        await _until(lambda: _acked(tenant, "close" if valve.got[-1][0] == "CLOSE" else "open"))
+
+    await dry()  # C17
+    await answered(1)
+    await _admin(
+        "UPDATE device_commands_log SET sent_at = sent_at - interval '3 seconds' "
+        "WHERE tenant_id = $1::uuid",
+        tenant,
+    )
+    await dry()
+    assert harness._wire() == ["CLOSE"], "the repeat within the window is not sent"
+
+    await manual(tenant, device, "open_valve", {"duration_sec": 600})  # O18
+    await answered(2)
+    old_open = json.loads(wire[-1][1])
+    began = time.monotonic()
+    await dry()  # C19
+    assert harness._wire() == ["CLOSE", "OPEN", "CLOSE"]
+    assert time.monotonic() - began < 1.0
+    await answered(3)
+
+    applied = [(command, verdict) for command, _id, verdict, _at, _ctr in valve.got]
+    assert applied == [("CLOSE", accepted), ("OPEN", accepted), ("CLOSE", accepted)]
+    numbers = [got[4] for got in valve.got]
+    assert numbers == sorted(set(numbers)), "each command is numbered above the one before"
+    last = valve.state.last_ctr
+    await valve.receive(old_open)
+    assert valve.got[-1][0] == "OPEN" and valve.got[-1][2] == valve.cs.REJ_REPLAY
+    assert valve.state.last_ctr == last, "the device keeps the number of C19"
+
+
 # ══ C3. a CLOSE does not wait for an OPEN of another reading ═════════════════
 async def _listen(service, monkeypatch, *readings) -> asyncio.Task:
     """The real listener over a client that delivers ``readings`` (topic, value, device)."""
