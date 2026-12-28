@@ -26,11 +26,13 @@ import importlib.util
 import itertools
 import json
 import os
+import re
 import sys
 import time
 import types
 import uuid
 from datetime import UTC, datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -336,7 +338,13 @@ async def test_a_rule_written_from_now_on_is_on_the_clock_of_its_farm(runtime, w
             == "farm_local"
         )
 
-        async def told():
+        async def told(only: str | None = None):
+            await admin.execute(
+                "UPDATE automation_rules SET enabled = action_command = COALESCE($2, action_command)"
+                " WHERE tenant_id = $1::uuid",
+                tenant,
+                only,
+            )
             # The database stamps the last run with its own clock, which is not at this moment.
             await admin.execute(
                 "UPDATE automation_rules SET last_triggered = NULL WHERE tenant_id = $1::uuid",
@@ -366,8 +374,10 @@ async def test_a_rule_written_from_now_on_is_on_the_clock_of_its_farm(runtime, w
 
         await admin.execute("UPDATE farms SET timezone = 'Asia/Aden' WHERE farm_id = $1", farm)
         assert await told() == {"close_valve": True}  # the OPEN gives way to the CLOSE
+        assert await told("open_valve") == {"open_valve": True}
         moment = datetime(2026, 12, 28, 6, 30, tzinfo=UTC)
-        assert await told() == {}
+        assert await told("open_valve") == {}
+        assert await told("close_valve") == {"close_valve": True}  # at any hour
         moment = datetime(2026, 12, 28, 3, 30, tzinfo=UTC)
 
         # Another tenant's farm lends no clock, whatever the field's row says.
@@ -390,6 +400,69 @@ async def test_a_rule_written_from_now_on_is_on_the_clock_of_its_farm(runtime, w
                     "open_valve": "farm_timezone_unreadable",
                     "close_valve": True,
                 }
+    finally:
+        await admin.execute("UPDATE fields SET farm_id = NULL WHERE field_id = $1", field)
+        await admin.execute("DELETE FROM farms WHERE farm_id = $1", farm)
+        await admin.close()
+
+
+@pytest.mark.parametrize(
+    ("ran", "runs_again"),
+    [
+        ("2026-12-28T23:00:00", False),  # 02:00 on the 29th at the farm: that day's run is spent
+        ("2026-12-28T20:59:00", True),  # one minute before the farm's midnight: the day before
+        (None, True),
+    ],
+)
+async def test_a_converted_rule_does_not_run_twice_in_one_day_of_the_farm(
+    runtime, world, monkeypatch, ran, runs_again
+):
+    """The statement of ADR-0063, as written there. The day of the count moves with the clock."""
+    tenant, field, device = world
+    farm = "farm_" + uuid.uuid4().hex[:10]
+    adr = (Path(__file__).parents[1] / "docs/adr/ADR-0063-farm-local-time-for-rules.md").read_text(
+        encoding="utf-8"
+    )
+    [convert] = [b for b in re.findall(r"```sql\n(.*?)```", adr, re.S) if b.startswith("UPDATE")]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 28, 23, 30, tzinfo=UTC)
+
+    monkeypatch.setattr(runtime, "datetime", Clock)
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 60})
+        last = datetime.fromisoformat(ran).replace(tzinfo=UTC) if ran else None
+        rule = await admin.fetchval(
+            "UPDATE automation_rules SET max_daily_runs = 1, last_triggered = $2,"
+            " today_run_count = $3, last_reset_date = $4 WHERE tenant_id = $1::uuid"
+            " RETURNING rule_id",
+            tenant,
+            last,
+            int(bool(last)),
+            last and last.date(),
+        )
+        await admin.execute(
+            "INSERT INTO farms (farm_id, tenant_id, name, timezone)"
+            " VALUES ($1, $2::uuid, $1, 'Asia/Aden')",
+            farm,
+            tenant,
+        )
+        await admin.execute("UPDATE fields SET farm_id = $1 WHERE field_id = $2", farm, field)
+        hours = (
+            clock_time(0),
+            clock_time(6),
+            [1],
+        )  # 21:00 to 03:00 UTC on Monday, Tuesday at the farm
+        for changed in ("UPDATE 1", "UPDATE 0"):  # a converted rule is not converted again
+            assert (
+                await admin.execute(convert, uuid.UUID(tenant), rule, *hours, "Asia/Aden")
+                == changed
+            )
+        out = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+        assert [o["sent"] for o in out] == ([True] if runs_again else [])
     finally:
         await admin.execute("UPDATE fields SET farm_id = NULL WHERE field_id = $1", field)
         await admin.execute("DELETE FROM farms WHERE farm_id = $1", farm)

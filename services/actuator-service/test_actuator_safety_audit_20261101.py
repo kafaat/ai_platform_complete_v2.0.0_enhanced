@@ -491,6 +491,8 @@ def test_a_window_over_midnight_belongs_to_the_day_it_opened_on(
     row = {**_rule(), "time_window_start": start, "time_window_end": end, "days_of_week": days}
     db.rules[:] = [_closing(row) if closing else row]
     asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+    if closing:  # hours and days hold back an opening only (owner, 2026-12-28)
+        day = str(moment.date())
     assert bool(trace.mqtt) is (day is not None)
     assert [str(args[-1]) for _, args in db.counter_updates] == ([day] if day else [])
 
@@ -501,7 +503,7 @@ def test_a_window_over_midnight_belongs_to_the_day_it_opened_on(
         counted = {"last_reset_date": date.fromisoformat(last_day), "today_run_count": 1}
         db.rules[:] = [{**db.rules[0], **counted, "max_daily_runs": 1}]
         asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
-        assert bool(trace.mqtt) is (day is not None and last_day < day)
+        assert bool(trace.mqtt) is (closing or (day is not None and last_day < day))
 
 
 def _clocked(act, db, monkeypatch, utc: str, rule: dict, timezone="Asia/Aden") -> None:
@@ -566,6 +568,8 @@ def test_the_hours_and_days_of_a_rule_are_those_of_its_farm(
 ):
     act, db, trace = wired
     _clocked(act, db, monkeypatch, utc, _hours(*window, days=days, closing=closing))
+    if closing:
+        day = utc[:10]
     asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
     assert bool(trace.mqtt) is (day is not None)
     assert [str(args[-1]) for _, args in db.counter_updates] == ([day] if day else [])
@@ -601,39 +605,39 @@ def test_a_rule_nobody_converted_keeps_its_hours(wired, monkeypatch, basis, time
 # Berlin: on 28 March 2027 the hour from 02:00 does not exist, and 03:00 is 01:00 UTC; on
 # 31 October 2027 it comes twice, from 00:00 and from 01:00 UTC.
 @pytest.mark.parametrize(
-    ("window", "utc", "opens", "closes"),
+    ("window", "utc", "opens"),
     [
         # The hour that comes twice: the rule runs in the first one only.
-        (("02:15", "02:45"), "2027-10-31T00:14:59", False, False),
-        (("02:15", "02:45"), "2027-10-31T00:30:00", True, True),
-        (("02:15", "02:45"), "2027-10-31T00:50:00", False, False),
-        (("02:15", "02:45"), "2027-10-31T01:30:00", False, True),
+        (("02:15", "02:45"), "2027-10-31T00:14:59", False),
+        (("02:15", "02:45"), "2027-10-31T00:30:00", True),
+        (("02:15", "02:45"), "2027-10-31T00:50:00", False),
+        (("02:15", "02:45"), "2027-10-31T01:30:00", False),
         # Longer hours lose the second one as well: as much time to open in as on other days.
-        (("02:30", "04:00"), "2027-10-31T00:45:00", True, True),
-        (("02:30", "04:00"), "2027-10-31T01:00:00", False, False),
-        (("02:30", "04:00"), "2027-10-31T01:45:00", False, True),
-        (("02:30", "04:00"), "2027-10-31T02:00:00", True, True),
-        (("22:00", "06:00"), "2027-10-31T01:30:00", False, True),
-        (("02:30", "04:00"), "2027-10-31T03:00:00", True, True),
-        (("02:30", "04:00"), "2027-10-31T03:00:01", False, False),
+        (("02:30", "04:00"), "2027-10-31T00:45:00", True),
+        (("02:30", "04:00"), "2027-10-31T01:00:00", False),
+        (("02:30", "04:00"), "2027-10-31T01:45:00", False),
+        (("02:30", "04:00"), "2027-10-31T02:00:00", True),
+        (("22:00", "06:00"), "2027-10-31T01:30:00", False),
+        (("02:30", "04:00"), "2027-10-31T03:00:00", True),
+        (("02:30", "04:00"), "2027-10-31T03:00:01", False),
         # The hour that is skipped: nothing opens at another hour in its place.
-        (("02:15", "02:45"), "2027-03-28T00:59:59", False, False),
-        (("02:15", "02:45"), "2027-03-28T01:00:00", False, False),
-        (("02:15", "02:45"), "2027-03-28T01:30:00", False, False),
-        (("01:30", "03:30"), "2027-03-28T00:30:00", True, True),
-        (("01:30", "03:30"), "2027-03-28T01:30:00", True, True),
-        (("01:30", "03:30"), "2027-03-28T01:30:01", False, False),
+        (("02:15", "02:45"), "2027-03-28T00:59:59", False),
+        (("02:15", "02:45"), "2027-03-28T01:00:00", False),
+        (("02:15", "02:45"), "2027-03-28T01:30:00", False),
+        (("01:30", "03:30"), "2027-03-28T00:30:00", True),
+        (("01:30", "03:30"), "2027-03-28T01:30:00", True),
+        (("01:30", "03:30"), "2027-03-28T01:30:01", False),
         # Six in the morning stays six in the morning, one hour UTC apart.
-        (("06:00", "07:00"), "2027-03-27T05:30:00", True, True),
-        (("06:00", "07:00"), "2027-03-28T04:30:00", True, True),
-        (("06:00", "07:00"), "2027-03-28T05:30:00", False, False),
-        (("22:00", "06:00"), "2027-03-28T04:00:00", True, True),
-        (("22:00", "06:00"), "2027-03-28T04:00:01", False, False),
+        (("06:00", "07:00"), "2027-03-27T05:30:00", True),
+        (("06:00", "07:00"), "2027-03-28T04:30:00", True),
+        (("06:00", "07:00"), "2027-03-28T05:30:00", False),
+        (("22:00", "06:00"), "2027-03-28T04:00:00", True),
+        (("22:00", "06:00"), "2027-03-28T04:00:01", False),
     ],
 )
-def test_the_two_days_a_year_the_clock_is_moved(wired, monkeypatch, window, utc, opens, closes):
+def test_the_two_days_a_year_the_clock_is_moved(wired, monkeypatch, window, utc, opens):
     act, db, trace = wired
-    for closing, sent in ((False, opens), (True, closes)):
+    for closing, sent in ((False, opens), (True, True)):
         trace.mqtt.clear()
         _clocked(act, db, monkeypatch, utc, _hours(*window, closing=closing), "Europe/Berlin")
         asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
@@ -677,6 +681,17 @@ def test_without_the_clock_of_the_farm_nothing_opens_and_every_close_goes_out(
         ("open", "rejected"),
         ("close", "sent"),
     ]
+    assert [command for _, command, _ in trace.mqtt] == ["close"]
+
+
+@pytest.mark.parametrize("basis", ["utc", "farm_local"])
+def test_a_close_never_asks_for_the_clock_of_the_farm(wired, monkeypatch, basis):
+    """So neither a slow nor a locked farms table can keep it waiting."""
+    act, db, trace = wired
+    monkeypatch.setattr(act, "_field_clock", lambda *_: pytest.fail("the farm was read"))
+    rule = _hours("06:00", "07:00", days=[4], basis=basis, closing=True)
+    _clocked(act, db, monkeypatch, "2026-12-28T12:00:00", rule)
+    asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
     assert [command for _, command, _ in trace.mqtt] == ["close"]
 
 

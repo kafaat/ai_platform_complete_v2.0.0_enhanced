@@ -1,8 +1,9 @@
 # ADR-0063 — The hours of a farm are written on the farm's clock; what happened is kept in UTC
 
 - **Status:** Accepted. The owner decided it on 2026-12-28: «التوقيت المحلي لقواعد التشغيل، وUTC
-  للمرجعية والتوثيق، مع اشتراط اجتياز اختبارات التحويل وتأهيل A9 قبل النشر». That does not merge,
-  apply v338, convert a rule, state a farm's zone or deploy.
+  للمرجعية والتوثيق، مع اشتراط اجتياز اختبارات التحويل وتأهيل A9 قبل النشر»; and answered «نعم» to
+  «هل تعتمد إعفاء أوامر الإغلاق من قيود الوقت والعدد، وتأجيل الميزانية المائية لكل مزرعة إلى مرحلة
+  ثانية؟». That does not merge, apply v338, convert a rule, state a farm's zone or deploy.
 - **Date:** 2026-12-28
 - **Base:** the fifth carrier at `2cebc4510`.
 - **Scope of this step:** the automation rules of actuator-service (`_rule_day`, `_field_clock`),
@@ -23,27 +24,31 @@
 ## Rules
 
 1. **The zone is the farm's**: `farms.timezone`, the IANA name of a place (`Asia/Aden`), found
-   through the field the sensor stands on, inside the tenant. `UTC`, `localtime` and `Etc/GMT-3` are
+   through the field the reading came from, inside the tenant; so a rule that names no field runs on
+   the clock of whichever farm the reading is from. `UTC`, `localtime` and `Etc/GMT-3` are
    refused: the second is the server's own, and the third is three hours *ahead* of UTC. Nothing
    falls back to a phone, a server or a setting of the service.
 2. **Each rule says which clock it is written on** (`automation_rules.time_basis`): `farm_local`, the
    default for a rule written from v338 on, or `utc`. v338 marks every rule that exists `utc`, so its
    hours do not move. A person converts it (below).
-3. The clock governs `time_window_start/end`, `days_of_week` and the day `max_daily_runs` counts.
+3. For a rule that opens, the clock governs `time_window_start/end`, `days_of_week` and the day
+   `max_daily_runs` counts.
    `last_triggered`, `cooldown_sec`, `trigger_duration_sec` and the time a valve is open are elapsed
    time, and the command log is UTC, as before.
 4. **No usable zone, no opening.** The rule is recorded `rejected` with `farm_timezone_missing`,
    `farm_timezone_invalid` or `farm_timezone_unreadable`, once per window.
-5. **A close goes out without a zone.** The hours, days and daily limit that cannot be read do not
-   hold it back. A locked `farms` table delays it by one second at most.
-6. **When clocks are moved**, the hours are those on the wall. The hour that comes twice opens once:
-   an opening rule with hours uses the first of the two only, so it never has more time to open than
-   on another day. A close may use both. In the hour that is skipped nothing runs, and nothing is
-   moved to another hour in its place; a rule whose whole window is inside it, a close included, does
-   not run that night. (Yemen does not move its clocks.)
+5. **Hours, days and the daily limit do not hold back a close**, whatever the rule's clock, also in
+   a rule from before v338. It does not ask for the farm's zone. `cooldown_sec` and the window
+   against repeated commands still apply (see "What is left").
+6. **When clocks are moved**, the hours are those on the wall. Of the hour that comes twice, a rule
+   with hours opens in the first only, so it never has more time to open than on another day. In the
+   hour that is skipped nothing opens, and nothing is moved to another hour in its place: a rule
+   whose whole window is inside it does not open that night. (Yemen does not move its clocks.)
 
 ## Alternatives
 
+- *A close waits for its hours, and only an unknown zone frees it.* The first version of this branch.
+  Replaced by the owner's answer: a valve left open outside the hours of its closing rule stayed open.
 - *Read every rule in local time from now on.* Moves the hours of existing rules by three hours
   without anyone having looked at them. Refused by the owner's text.
 - *Store the zone with the rule.* Two places to state one fact about a farm, which then differ.
@@ -60,7 +65,7 @@ SELECT r.tenant_id, r.rule_id, r.name, r.field_id, r.action_device, r.action_com
   FROM automation_rules r
   LEFT JOIN fields x ON x.field_id = r.field_id AND x.tenant_id = r.tenant_id
   LEFT JOIN farms f ON f.farm_id = x.farm_id AND f.tenant_id = x.tenant_id
- WHERE r.time_basis = 'utc'
+ WHERE r.time_basis = 'utc'  -- without this line: also the rules written since
  ORDER BY r.tenant_id, r.field_id, r.rule_id;
 ```
 
@@ -72,10 +77,29 @@ For each rule its owner answers one question: were these hours meant as the farm
   06:00 in Yemen). **If a window's start passes midnight on the way, its `days_of_week` move one day
   too**: 22:00 UTC on Monday is 01:00 on Tuesday.
 
+One statement converts one rule: `$1` tenant, `$2` rule, `$3` and `$4` the hours and `$5` the days on
+the farm's clock (all three NULL if it has none), `$6` the farm's zone. It keeps the count of today's
+runs for the farm's own day, so that a rule converted after it ran does not run twice in that day. A
+rule whose hours pass midnight may miss one night instead.
+
+```sql
+UPDATE automation_rules
+   SET time_basis = 'farm_local',
+       time_window_start = $3, time_window_end = $4, days_of_week = $5,
+       last_reset_date = (last_triggered AT TIME ZONE $6)::date
+ WHERE tenant_id = $1 AND rule_id = $2 AND time_basis = 'utc';
+```
+
 A rule without hours, days and daily limit runs the same on either clock, but needs a zone to open
-once converted.
+once converted. A closing rule needs no conversion.
 
 ## Before deployment
+
+**List the closing rules that have hours, days or a daily limit, and show them to their owners.** From
+this version on they close whenever their condition holds. A pair "open at 06:00, close at 08:00" whose
+closing condition is always true (`soil_moisture > 0`) then closes at 06:00 too, and in one reading
+the CLOSE wins: that field is not irrigated. Its closing rule is replaced by the opening's own
+`duration_sec`, which every opening already needs.
 
 A9 qualification and the conversion tests (the owner's condition); then in this order: state
 `farms.timezone` for every farm (no screen or route changes it for an existing farm), apply v338,
@@ -84,6 +108,9 @@ UTC as today. `FEATURE_AUTOMATION_RULES_ACTUATION` stays off until then.
 
 ## What is left
 
+- `cooldown_sec` and the window against repeated commands can still hold back a close: one that went
+  out, a valve opened again, and a second close asked for inside the cooldown. The owner's answer
+  named time and count, not these (AUTOMATION-CLOSE-HELD-BY-COOLDOWN-01).
 - The water ledger's day per farm, instead of `WATER_LEDGER_TIMEZONE` for the whole server
   (WATER-LEDGER-DAY-IS-THE-SERVERS-SETTING-01).
 - A way to state or change the zone of a farm that exists (FARM-TIMEZONE-HAS-NO-EDITOR-01).

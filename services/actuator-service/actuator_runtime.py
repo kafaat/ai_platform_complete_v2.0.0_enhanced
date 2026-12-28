@@ -2424,14 +2424,13 @@ def _rule_day(row, now: datetime, zone: tzinfo = UTC) -> date | None:
 
     A window that starts after it ends crosses midnight (22:00 to 06:00). Its hours after midnight
     belong to the day it opened on: for ``days_of_week``, and so that a night has one daily limit.
-
-    When a clock is set back, one hour comes twice: an opening uses the first of the two only.
+    When a clock is set back, one hour comes twice: only the first of the two is in the window.
     """
     local = now.astimezone(zone)
     start, end, t = row["time_window_start"], row["time_window_end"], local.time()
     if not (start and end):
         return local.date()
-    if local.fold and not is_safe_direction(row["action_command"]):
+    if local.fold:
         return None
     if start <= end:
         return local.date() if start <= t <= end else None
@@ -2454,7 +2453,7 @@ async def _field_clock(tenant_id: str, field_id: str) -> tuple[tzinfo | None, st
                 field_id,
                 tenant_id,
             )
-    except Exception as exc:  # noqa: BLE001 - an opening is refused, a close goes on without it
+    except Exception as exc:  # noqa: BLE001 - the opening is refused, with the reason
         logger.error("the farm clock of %s could not be read: %r", field_id, exc)
         return None, "farm_timezone_unreadable"
     if not name:
@@ -2824,30 +2823,32 @@ async def _run_rules(
             if not matched:
                 continue
 
-            # The hours and days of a rule are the farm's (owner, 2026-12-28; ADR-0063). A rule from
-            # before v338 keeps the UTC it always ran on until a person converts it.
-            clock = UTC
-            if row.get("time_basis") == "farm_local":
-                farm_clock = farm_clock or await _field_clock(tenant_id, field_id)
-                clock, reason = farm_clock
-                if clock is None and not is_safe_direction(row["action_command"]):
-                    await _refuse_rule(row, reason, tenant_id, triggered)
+            # Hours, days and the daily limit hold back an opening only: a close goes out whatever
+            # they say, and without asking for a clock (owner, 2026-12-28; ADR-0063).
+            day = now.date()
+            if not is_safe_direction(row["action_command"]):
+                # They are the farm's. A rule from before v338 keeps the UTC it always ran on until
+                # a person converts it.
+                clock = UTC
+                if row.get("time_basis") == "farm_local":
+                    farm_clock = farm_clock or await _field_clock(tenant_id, field_id)
+                    clock, reason = farm_clock
+                    if clock is None:
+                        await _refuse_rule(row, reason, tenant_id, triggered)
+                        continue
+
+                # Check time window and day of week
+                day = _rule_day(row, now, clock)
+                if day is None or day.weekday() not in (row["days_of_week"] or list(range(7))):
                     continue
 
-            # Check time window and day of week. Without a clock neither can hold back a close.
-            day = _rule_day(row, now, clock) if clock else now.date()
-            if clock and (
-                day is None or day.weekday() not in (row["days_of_week"] or list(range(7)))
-            ):
-                continue
-
-            # Check daily runs
-            last_reset = row["last_reset_date"]
-            run_count = row["today_run_count"] or 0
-            if last_reset and last_reset < day:
-                run_count = 0
-            if clock and run_count >= (row["max_daily_runs"] or 999):
-                continue
+                # Check daily runs
+                last_reset = row["last_reset_date"]
+                run_count = row["today_run_count"] or 0
+                if last_reset and last_reset < day:
+                    run_count = 0
+                if run_count >= (row["max_daily_runs"] or 999):
+                    continue
 
             # Check cooldown
             last_trig = row["last_triggered"]
