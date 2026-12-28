@@ -11,7 +11,7 @@ from sys import executable
 import pytest
 from core.yield_map_processing import process_yield_records
 
-from scripts.ops.fv_yield_preview import Scope, Snapshot, preview, source_digest
+from scripts.ops.fv_yield_preview import LoadManifest, Scope, Snapshot, main, preview, source_digest
 
 pytestmark = pytest.mark.unit
 SCOPE = dict(
@@ -224,3 +224,130 @@ def test_conflicting_input_column(column):
     _reconcile(data)
     with pytest.raises(ValueError, match="contradicts|duplicate"):
         _report(data)
+
+
+def _register(data):
+    return dict(
+        scope=deepcopy(SCOPE),
+        source_digest=data["tickets"][0]["source_digest"],
+        revision="dispatch-1",
+        field_variable_cost=400,
+        loads=[
+            dict(
+                load_id="cart-" + machine,
+                ticket_id=machine,
+                combine_id=machine,
+                scale_id="weighbridge",
+                scale_calibration_ref="cert",
+                net_kg=weight,
+                moisture_pct=10,
+            )
+            for machine, weight in (("A", 7200), ("B", 9000))
+        ],
+    )
+
+
+def test_load_receipt_and_invalidation():
+    data = _data()
+    obj = _register(data)
+    report = _report(data, manifest=LoadManifest.model_validate(obj))
+    assert report["load_reconciliation"]["load_tickets"] == {"cart-A": "A", "cart-B": "B"}
+    assert report["field"]["estimated_margin_per_ha"] == pytest.approx(1115)
+    previous = report["report_digest"]
+    obj["revision"] = "dispatch-2"
+    assert _report(
+        data, manifest=LoadManifest.model_validate(obj), previous_report_digest=previous
+    )["previous_invalidated"]
+    assert _report(data, previous_report_digest=previous)["previous_invalidated"]
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("combine_id", "B"),
+        ("scale_id", "other"),
+        ("scale_calibration_ref", "expired"),
+        ("moisture_pct", 11),
+        ("net_kg", 7201),
+        ("ticket_id", "unlisted"),
+        ("ticket_id", "B"),
+        ("load_id", "cart-B"),
+    ],
+)
+def test_load_register_mismatch(key, value):
+    data = _data()
+    obj = _register(data)
+    obj["loads"][0][key] = value
+    with pytest.raises(ValueError, match="manifest"):
+        _report(data, manifest=LoadManifest.model_validate(obj))
+
+
+def test_register_coverage_at_load_level_even_when_combines_are_complete():
+    data = _data()
+    obj = _register(data)
+    extra = dict(obj["loads"][0], ticket_id="A2", load_id="cart-A2")
+    obj["loads"].append(extra)
+    with pytest.raises(ValueError, match="manifest coverage"):
+        _report(data, manifest=LoadManifest.model_validate(obj))
+    data["tickets"].append(dict(data["tickets"][0], ticket_id="A2"))
+    assert _report(data, manifest=LoadManifest.model_validate(obj))["field"][
+        "adjusted_kg"
+    ] == pytest.approx(23400)
+    obj["loads"].pop()
+    with pytest.raises(ValueError, match="manifest coverage"):
+        _report(data, manifest=LoadManifest.model_validate(obj))
+
+
+def test_register_scope_source_and_field_cost():
+    data = _data()
+    obj = _register(data)
+    for patch in (
+        dict(scope=dict(SCOPE, tenant_id="other")),
+        dict(source_digest="0" * 64),
+        dict(field_variable_cost=500),
+    ):
+        with pytest.raises(ValueError, match="manifest"):
+            _report(data, manifest=LoadManifest.model_validate({**obj, **patch}))
+    data["passes"][1].update(variable_cost=None, cost_allocation_ref=None)
+    _reconcile(data)
+    obj = _register(data)
+    with pytest.raises(ValueError, match="field cost"):
+        _report(data, manifest=LoadManifest.model_validate(obj))
+
+
+def test_manifest_cli_withholds_all_margins_without_total(tmp_path, capsys):
+    data = _data()
+    obj = _register(data)
+    obj.pop("field_variable_cost")
+    files = [tmp_path / p for p in ("snapshot", "scope", "manifest")]
+    for item, path in zip((data, SCOPE, obj), files, strict=True):
+        path.write_text(json.dumps(item))
+    argv = [str(files[0]), "--scope", str(files[1]), "--manifest", str(files[2])]
+    main(argv)
+    report = json.loads(capsys.readouterr().out)
+    assert report["field"]["adjusted_kg"] == pytest.approx(16200)
+    assert report["field"]["estimated_margin_per_ha"] is None
+    assert all(r["estimated_margin_per_ha"] is None for r in report["passes"].values())
+    assert all(
+        r["estimated_margin_per_ha"] is None
+        for group in report["groups"].values()
+        for r in group.values()
+    )
+    assert report["groups"]["treatment"]["T"]["margin_delta_vs_control_per_ha"] is None
+    files[2].write_text(json.dumps(dict(obj, field_variable_cost=1)))
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    assert exc.value.code == 2 and not capsys.readouterr().out
+
+
+def test_post_validation_replays_cannot_inflate_mass():
+    data = _data()
+    manifest = LoadManifest.model_validate(_register(data))
+    snapshot = Snapshot.model_validate(data)
+    snapshot.tickets.append(snapshot.tickets[0])
+    with pytest.raises(ValueError, match="duplicate ticket_id"):
+        preview(snapshot, expected_scope=EXPECTED, manifest=manifest)
+    snapshot.tickets.pop()
+    manifest.loads.append(manifest.loads[0])
+    with pytest.raises(ValueError, match="duplicate manifest"):
+        preview(snapshot, expected_scope=EXPECTED, manifest=manifest)
