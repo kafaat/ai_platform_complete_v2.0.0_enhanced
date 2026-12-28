@@ -2250,8 +2250,8 @@ async def test_a_plugin_execution_is_asked_for_once_and_not_lost_in_an_outage(
 async def test_a_plugin_execution_that_may_have_been_sent_is_not_asked_for_again(
     tmp_path, monkeypatch
 ):
-    """Only an error before any connection puts a request back, and only a row still as this
-    worker left it."""
+    """Only an error that proves the request did not arrive puts it back, and only a row still as
+    this worker left it."""
     _platform_path()
     from api import phase_runtime_workers as workers
 
@@ -2261,7 +2261,9 @@ async def test_a_plugin_execution_that_may_have_been_sent_is_not_asked_for_again
     seen: dict = {}
     async with _Stack(broker) as stack:
 
-        async def one_poll(name: str, meanwhile: str | None, error: Exception | None) -> None:
+        async def one_poll(
+            name: str, meanwhile: str | None, error: Exception | None, status: str = "planned"
+        ) -> None:
             """Two executions; ``meanwhile`` runs while the first is being sent.
 
             A claimed batch has no order: "first" is the one that was tried first."""
@@ -2270,13 +2272,14 @@ async def test_a_plugin_execution_that_may_have_been_sent_is_not_asked_for_again
                 await stack.admin.execute(
                     "INSERT INTO marketplace_plugin_execution_runs (tenant_id, app_id,"
                     " installation_id, execution_id, action, decision, required_permission,"
-                    " idempotency_key, payload_digest, sandbox_policy, created_at) VALUES"
+                    " idempotency_key, payload_digest, sandbox_policy, created_at, status) VALUES"
                     " ($1::uuid, 'a', 'i', $2, 'run', 'allow', 'p', $2, 'd', $3::jsonb,"
-                    " now() + make_interval(secs => $4))",
+                    " now() + make_interval(secs => $4), $5)",
                     tenant,
                     execution,
                     json.dumps({"network": "deny", "timeout_seconds": 5}),
                     float(number),
+                    status,
                 )
 
             async def send(_subject, payload, *, msg_id=None, one_try=False):
@@ -2292,7 +2295,7 @@ async def test_a_plugin_execution_that_may_have_been_sent_is_not_asked_for_again
                     answer = await workers.run_plugin_once(stack.pool)
                 except workers.EventsHeldError:
                     answer = "held"
-                except ConnectionError as exc:
+                except (ConnectionError, RuntimeError) as exc:
                     answer = str(exc)
                 rows = await stack.admin.fetch(
                     "SELECT status FROM marketplace_plugin_execution_runs"
@@ -2311,7 +2314,9 @@ async def test_a_plugin_execution_that_may_have_been_sent_is_not_asked_for_again
         runs = "UPDATE marketplace_plugin_execution_runs SET"
         away = workers.BrokerNotReachedError("away")
         await one_poll("dropped", None, ConnectionError("dropped after connecting"))
+        await one_poll("closed", None, RuntimeError("closed after sending"))
         await one_poll("away", None, away)
+        await one_poll("pending", None, away, "pending")
         await one_poll(
             "cancelled",
             f"{runs} status = 'cancelled' WHERE tenant_id = $1::uuid AND execution_id = $2",
@@ -2331,7 +2336,9 @@ async def test_a_plugin_execution_that_may_have_been_sent_is_not_asked_for_again
         )
     first = [True]  # one execution tried, once
     assert seen["dropped"] == ("dropped after connecting", first, ["queued", "planned"])
+    assert seen["closed"] == ("closed after sending", first, ["queued", "planned"])
     assert seen["away"] == ("held", first, ["planned", "planned"])  # one wait per poll
+    assert seen["pending"] == ("held", first, ["pending", "pending"])
     assert seen["cancelled"] == ("held", first, ["cancelled", "planned"])
     assert seen["taken"][1:] == (first, ["queued", "planned"])  # another worker's by then
     assert seen["claimed"] == ("held", first, ["queued", "planned"])  # held by another: left alone

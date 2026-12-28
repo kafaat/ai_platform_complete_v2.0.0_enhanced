@@ -184,7 +184,11 @@ class BrokerNotReachedError(ConnectionError):
 
 
 class EventRefusedError(RuntimeError):
-    """The server named a fault of what was sent and stored nothing."""
+    """The server says in its own words that it did not take what was sent."""
+
+
+#: Said by the server instead of taking the message. Any other error may come after it.
+_NOT_TAKEN = ("permissions violation for publish", "maximum payload violation")
 
 
 #: Longer than any event's name, far below the protocol line a server accepts (4096 bytes).
@@ -271,7 +275,9 @@ async def _publish_nats(
             if nc.last_error is before or not _refused_by_server(nc.last_error):
                 raise
         if nc.last_error is not before and _refused_by_server(nc.last_error):
-            raise EventRefusedError(f"nats_refused_event: {nc.last_error}")
+            taken = not any(words in str(nc.last_error).lower() for words in _NOT_TAKEN)
+            kind = RuntimeError if taken else EventRefusedError
+            raise kind(f"nats_refused_event: {nc.last_error}")
     finally:
         await nc.close()
 
@@ -420,8 +426,8 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                         one_try=True,
                     )
                 except (BrokerNotReachedError, EventRefusedError, ValueError) as exc:
-                    # Never sent (a ValueError is found before sending), or refused by the server,
-                    # so it waits again. Any other error leaves the loop: the request may have
+                    # Never sent (a ValueError is found before sending), or not taken by the
+                    # server, so it waits again. Any other error leaves the loop: the request may have
                     # been sent, and an execution is not asked for twice.
                     if isinstance(exc, BrokerNotReachedError):
                         outage = exc
