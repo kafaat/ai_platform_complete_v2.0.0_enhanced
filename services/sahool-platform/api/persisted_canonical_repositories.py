@@ -38,8 +38,8 @@ from api.canonical_phenology_state import (
     require_evidence_scope,
 )
 from api.canonical_salinity_state import CanonicalSalinityState
-from api.lab_store import _advisor_soil_rows
 from api.field_season_projection import first_season_crop
+from api.lab_store import _advisor_soil_rows
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
 logger = logging.getLogger(__name__)

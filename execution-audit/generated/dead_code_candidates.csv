@@ -89,6 +89,7 @@ medium,raster-service,function,dem_quality_from_num,services/raster-service/dem_
 medium,raster-service,function,stability_zones,services/raster-service/management_zones.py,70,0,review_before_delete,False,False,False
 medium,raster-service,function,single_scene_detail,services/raster-service/radiometry_containment.py,102,0,review_before_delete,False,False,False
 medium,raster-service,class,RawDataProcessResponse,services/raster-service/raster_api_models.py,186,0,review_before_delete,False,False,False
+medium,raster-service,function,image_unreadable,services/raster-service/raster_field_runtime.py,325,0,review_before_delete,False,False,False
 medium,raster-service,function,extract_trial_zonal_outcomes,services/raster-service/raster_processing_runtime.py,208,0,review_before_delete,False,False,False
 medium,raster-service,function,verify_provenance_match,services/raster-service/raster_provenance.py,130,0,review_before_delete,False,False,False
 medium,raster-service,function,dem_providers,services/raster-service/raster_scene_model.py,331,0,review_before_delete,False,False,False
@@ -115,8 +116,7 @@ medium,sahool-platform,function,energy_capability_to_mpc_constraints,services/sa
 medium,sahool-platform,function,build_canonical_hydraulic_capability,services/sahool-platform/api/canonical_hydraulic_capability.py,122,0,review_before_delete,False,False,False
 medium,sahool-platform,function,hydraulic_capability_to_mpc_constraints,services/sahool-platform/api/canonical_hydraulic_capability.py,368,0,review_before_delete,False,False,False
 medium,sahool-platform,function,irrigation_capability_graph_to_mpc_constraints,services/sahool-platform/api/canonical_irrigation_capability_graph.py,415,0,review_before_delete,False,False,False
-medium,sahool-platform,function,build_canonical_phenology_state,services/sahool-platform/api/canonical_phenology_state.py,203,0,review_before_delete,False,False,False
-medium,sahool-platform,function,state_payload,services/sahool-platform/api/canonical_phenology_state.py,344,0,review_before_delete,False,False,False
+medium,sahool-platform,function,state_payload,services/sahool-platform/api/canonical_phenology_state.py,432,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_salinity_state,services/sahool-platform/api/canonical_salinity_state.py,126,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_sprinkler_runoff_capability,services/sahool-platform/api/canonical_sprinkler_runoff_capability.py,58,0,review_before_delete,False,False,False
 medium,sahool-platform,function,sprinkler_capability_to_mpc_constraints,services/sahool-platform/api/canonical_sprinkler_runoff_capability.py,167,0,review_before_delete,False,False,False
@@ -134,12 +134,12 @@ medium,sahool-platform,function,intro_tolerance_contract_records,services/sahool
 medium,sahool-platform,function,contract_records,services/sahool-platform/api/crop_suitability.py,83,0,review_before_delete,False,False,False
 medium,sahool-platform,function,decision_is_executable,services/sahool-platform/api/decision_lineage.py,75,0,review_before_delete,False,False,False
 medium,sahool-platform,function,replayed_decision_matches,services/sahool-platform/api/decision_lineage.py,96,0,review_before_delete,False,False,False
-medium,sahool-platform,function,record_dispatch_decision,services/sahool-platform/api/decision_service_client.py,958,0,review_before_delete,False,False,False
-medium,sahool-platform,function,record_learning_update,services/sahool-platform/api/decision_service_client.py,980,0,review_before_delete,False,False,False
-medium,sahool-platform,function,list_decisions,services/sahool-platform/api/decision_service_client.py,1002,0,review_before_delete,False,False,False
-medium,sahool-platform,function,get_field_lineage,services/sahool-platform/api/decision_service_client.py,1016,0,review_before_delete,False,False,False
-medium,sahool-platform,function,get_reconciled_outcomes,services/sahool-platform/api/decision_service_client.py,1024,0,review_before_delete,False,False,False
-medium,sahool-platform,function,submit_irrigation_candidate,services/sahool-platform/api/decision_service_client.py,1138,0,review_before_delete,False,False,False
+medium,sahool-platform,function,record_dispatch_decision,services/sahool-platform/api/decision_service_client.py,959,0,review_before_delete,False,False,False
+medium,sahool-platform,function,record_learning_update,services/sahool-platform/api/decision_service_client.py,981,0,review_before_delete,False,False,False
+medium,sahool-platform,function,list_decisions,services/sahool-platform/api/decision_service_client.py,1003,0,review_before_delete,False,False,False
+medium,sahool-platform,function,get_field_lineage,services/sahool-platform/api/decision_service_client.py,1017,0,review_before_delete,False,False,False
+medium,sahool-platform,function,get_reconciled_outcomes,services/sahool-platform/api/decision_service_client.py,1025,0,review_before_delete,False,False,False
+medium,sahool-platform,function,submit_irrigation_candidate,services/sahool-platform/api/decision_service_client.py,1139,0,review_before_delete,False,False,False
 medium,sahool-platform,function,suggest_best_fit_plane,services/sahool-platform/api/earthworks.py,935,0,review_before_delete,False,False,False
 medium,sahool-platform,function,parse_survey_points_csv,services/sahool-platform/api/earthworks.py,1003,0,review_before_delete,False,False,False
 medium,sahool-platform,function,grid_from_survey_points,services/sahool-platform/api/earthworks.py,1061,0,review_before_delete,False,False,False
@@ -691,6 +691,8 @@ medium,shared,function,assess_agronomic_model_candidate,shared/mlops/agronomic_c
 medium,shared,function,register_dataset_version,shared/mlops/runtime.py,280,0,review_before_delete,False,False,False
 medium,shared,function,agricultural_evaluation_profile,shared/mlops/runtime.py,348,0,review_before_delete,False,False,False
 medium,shared,function,is_written,shared/notification_delivery_state.py,44,0,review_before_delete,False,False,False
+medium,shared,function,valid_index_mean,shared/observation_time.py,56,0,review_before_delete,False,False,False
+medium,shared,function,current_index_age,shared/observation_time.py,60,0,review_before_delete,False,False,False
 medium,shared,function,decide,shared/precision_agriculture/fertigation_plan.py,118,0,review_before_delete,False,False,False
 medium,shared,function,delivered_kg,shared/precision_agriculture/fertigation_plan.py,200,0,review_before_delete,False,False,False
 medium,shared,function,p2o5_from_p,shared/precision_agriculture/nutrient_units.py,20,0,review_before_delete,False,False,False

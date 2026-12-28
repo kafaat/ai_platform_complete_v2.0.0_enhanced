@@ -104,6 +104,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/e2e/scientific-wheat.spec.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/e2e/support/readability.ts",
     "kind": "web"
   },
@@ -237,6 +241,14 @@
   },
   {
     "path": "frontend/src/components/ToastContainer.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/UnreadableImages.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/UnreadableImages.tsx",
     "kind": "web"
   },
   {
@@ -692,6 +704,34 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/scientific/GrowthSection.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/GrowthSection.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/ScientificPanel.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/ScientificPanel.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/SoilSection.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/SoilSection.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/exportPanel.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/insights/MapIndicatorLegend.test.tsx",
     "kind": "web"
   },
@@ -993,6 +1033,14 @@
   },
   {
     "path": "frontend/src/components/maphub/indicatorTileUrl.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/maphub/linkedMaps.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/components/maphub/linkedMaps.ts",
     "kind": "web"
   },
   {
@@ -1993,6 +2041,14 @@
   },
   {
     "path": "frontend/src/lib/taskTypeLabels.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/lib/telemetrySeries.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/telemetrySeries.ts",
     "kind": "web"
   },
   {
@@ -3325,6 +3381,14 @@
   },
   {
     "path": "migrations/v336_drone_quality_records.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v337_device_measurement_identity.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v337_device_measurement_identity.sql",
     "kind": "database"
   },
   {
@@ -4780,6 +4844,10 @@
     "kind": "tests"
   },
   {
+    "path": "mobile/sahool_app/test/features/devices/measurement_identity_test.dart",
+    "kind": "tests"
+  },
+  {
     "path": "mobile/sahool_app/test/features/documents/documents_screen_test.dart",
     "kind": "tests"
   },
@@ -6144,10 +6212,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/raster-service/geo_summary_store.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/raster-service/gis_boundaries_read.py",
     "kind": "backend"
   },
@@ -6408,6 +6472,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_drone_inspection_gate.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_drone_quality.py",
     "kind": "tests"
   },
@@ -6440,11 +6508,11 @@
     "kind": "tests"
   },
   {
-    "path": "services/raster-service/test_geo_prepared.py",
+    "path": "services/raster-service/test_geo_review.py",
     "kind": "tests"
   },
   {
-    "path": "services/raster-service/test_geo_review.py",
+    "path": "services/raster-service/test_geo_snapshot_identity.py",
     "kind": "tests"
   },
   {
@@ -6477,10 +6545,6 @@
   },
   {
     "path": "services/raster-service/test_landsat_st_uncertainty.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/raster-service/test_layer_lookup_chronology.py",
     "kind": "tests"
   },
   {
@@ -9764,6 +9828,18 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_fv_equipment.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_fv_geo.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_fv_yield.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_gaps_v91.py",
     "kind": "tests"
   },
@@ -10629,6 +10705,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_water_decision_bridge.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_water_pumping_proposal.py",
     "kind": "tests"
   },
   {
@@ -12084,6 +12164,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advice_age_profile.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advice_facade_contract.py",
     "kind": "tests"
   },
@@ -12525,6 +12609,10 @@
   },
   {
     "path": "tests_v9/test_band_math_version_reuse.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_bbch_projection_live_pg.py",
     "kind": "tests"
   },
   {
@@ -13473,6 +13561,14 @@
   },
   {
     "path": "tests_v9/test_frontend_nginx_service_proxy_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_fv_activity_sync.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_fv_scout_review.py",
     "kind": "tests"
   },
   {

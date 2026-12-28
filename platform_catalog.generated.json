@@ -6467,7 +6467,7 @@
         "GET /api/v1/devices/{device_id}/telemetry",
         "POST /api/v1/devices/{device_id}/telemetry"
       ],
-      "idempotency_required": false,
+      "idempotency_required": true,
       "kind": "mixed",
       "owner": "sahool-platform",
       "producer": "sahool-platform",
@@ -18208,7 +18208,7 @@
     "capabilities": 860,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 102,
-    "capabilities_idempotent": 83,
+    "capabilities_idempotent": 84,
     "capabilities_season_scoped": 10,
     "capabilities_tenant_scoped": 482,
     "components": 37,
@@ -18481,7 +18481,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "8e01590f9ef5ba6837f0f513a99de9e930c91321c2a5029f30f4e44a75f90d94",
+  "fingerprint": "efb52eef258ef8e3aa7d4037116066e82e0db5a99411fa966162470a93e9cabe",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18535,16 +18535,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1582,
+      "edge_count": 1594,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 927,
+        "READS": 937,
         "ROUTES_TO": 86,
-        "WRITES": 494
+        "WRITES": 496
       }
     },
     "u3_wiring_ownership": {

@@ -274,7 +274,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "producer",
-          "line": 487,
+          "line": 555,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool.dlq.canonical_execution_learning"
@@ -311,7 +311,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "consumer",
-          "line": 165,
+          "line": 167,
           "queue": null,
           "resolution": "module_constant_loop",
           "subject": "sahool.events.agronomy.projection.requested"
@@ -330,7 +330,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "consumer",
-          "line": 165,
+          "line": 167,
           "queue": null,
           "resolution": "module_constant_loop",
           "subject": "sahool.events.irrigation.execution.completed"
@@ -349,7 +349,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "consumer",
-          "line": 165,
+          "line": 167,
           "queue": null,
           "resolution": "module_constant_loop",
           "subject": "sahool.events.season.closed"
@@ -369,7 +369,7 @@
           "dynamic_expr": null,
           "file": "services/vegetation-analysis-service/vegetation_runtime.py",
           "kind": "producer",
-          "line": 735,
+          "line": 746,
           "queue": null,
           "resolution": "local_token_template",
           "subject": "sahool.tenant.*.satellite.*.computed"
@@ -402,7 +402,7 @@
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
     "dynamic_contracts": 20,
-    "files_scanned": 1418,
+    "files_scanned": 1419,
     "matched_subjects": 0,
     "producer_only_subjects": 3,
     "production_certified": false,

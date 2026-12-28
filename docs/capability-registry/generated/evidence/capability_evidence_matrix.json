@@ -2074,6 +2074,9 @@
         "tests_v9/test_corrective_findings_assets_live_pg.py",
         "tests_v9/test_decision_advice_receipt_live_pg.py",
         "tests_v9/test_farm180_irrigation_journey_live_pg.py",
+        "tests_v9/test_farm180_measurement_identity_live_pg.py",
+        "tests_v9/test_farm180_root_storage_live_pg.py",
+        "tests_v9/test_farm180_wheat_scope.py",
         "tests_v9/test_farm_access_scope_live_pg.py",
         "tests_v9/test_farm_book_receipt_scope_live_pg.py",
         "tests_v9/test_farm_book_settlement_guards_live_pg.py",
@@ -2106,11 +2109,6 @@
         {
           "evidence_type": "unit",
           "path": "mobile/sahool_app/test/core/api_client_test.dart",
-          "signal": "filename:_test."
-        },
-        {
-          "evidence_type": "unit",
-          "path": "mobile/sahool_app/test/core/session_generation_test.dart",
           "signal": "filename:_test."
         },
         {
@@ -2275,16 +2273,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_farmland_approved_k_4r.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_farmland_fertilizer_integration.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_farmland_lifecycle.py",
           "signal": "filename:test_"
         },
@@ -2365,11 +2353,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_ui4_field_operating_contract_guard.py",
-          "signal": "filename:contract_without_integration_signal"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_w6_farmland_recovery.py",
           "signal": "filename:test_"
         },
@@ -2421,6 +2404,26 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_farm180_irrigation_journey_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_farm180_measurement_identity_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_farm180_root_storage.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_farm180_root_storage_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_farm180_wheat_scope.py",
           "signal": "pytest.mark.integration"
         },
         {
@@ -2597,7 +2600,6 @@
       "title": "Farm registry",
       "unit_test_paths": [
         "mobile/sahool_app/test/core/api_client_test.dart",
-        "mobile/sahool_app/test/core/session_generation_test.dart",
         "mobile/sahool_app/test/dashboard_carbon_not_measured_test.dart",
         "mobile/sahool_app/test/features/dashboard/dashboard_cubit_test.dart",
         "mobile/sahool_app/test/features/dashboard/dashboard_screen_test.dart",
@@ -2630,8 +2632,6 @@
         "services/sahool-platform/tests/test_farm_operations_ledger.py",
         "services/sahool-platform/tests/test_farmer_agency.py",
         "services/sahool-platform/tests/test_farmer_knowledge.py",
-        "services/sahool-platform/tests/test_farmland_approved_k_4r.py",
-        "services/sahool-platform/tests/test_farmland_fertilizer_integration.py",
         "services/sahool-platform/tests/test_farmland_lifecycle.py",
         "services/sahool-platform/tests/test_farmland_review.py",
         "services/sahool-platform/tests/test_farmland_water_cost_feasibility.py",
@@ -2648,12 +2648,12 @@
         "services/sahool-platform/tests/test_reports.py",
         "services/sahool-platform/tests/test_simple_farm_book.py",
         "services/sahool-platform/tests/test_ui20_field_workspace_backend_facade_guard.py",
-        "services/sahool-platform/tests/test_ui4_field_operating_contract_guard.py",
         "services/sahool-platform/tests/test_w6_farmland_recovery.py",
         "services/sahool-platform/tests/test_w6_farmland_reference.py",
         "shared/test_autonomous_farm_os_phase9.py",
         "tests_v9/test_calibration_candidate_product_wiring.py",
         "tests_v9/test_export_season_runs_for_golden.py",
+        "tests_v9/test_farm180_root_storage.py",
         "tests_v9/test_farm_access_backfill_diff.py",
         "tests_v9/test_farm_access_scope.py",
         "tests_v9/test_farm_book_corrections_and_categories.py",
@@ -10457,6 +10457,16 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_geo_prepared.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_geo_snapshot_job.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_indicator_observation_bundle.py",
           "signal": "filename:test_"
         },
@@ -10473,6 +10483,11 @@
         {
           "evidence_type": "unit",
           "path": "services/raster-service/test_indicator_values_integrity.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_layer_lookup_chronology.py",
           "signal": "filename:test_"
         },
         {
@@ -10802,22 +10817,7 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_field_ai_context_hardening_v49_5.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_field_intelligence_cloud.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_field_state_ndvi_enrichment.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_field_state_projection.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -10890,10 +10890,13 @@
         "services/raster-service/test_clip_grid.py",
         "services/raster-service/test_clip_polygon_all_paths.py",
         "services/raster-service/test_geo_cold.py",
+        "services/raster-service/test_geo_prepared.py",
+        "services/raster-service/test_geo_snapshot_job.py",
         "services/raster-service/test_indicator_observation_bundle.py",
         "services/raster-service/test_indicator_product_identity.py",
         "services/raster-service/test_indicator_provenance_transport.py",
         "services/raster-service/test_indicator_values_integrity.py",
+        "services/raster-service/test_layer_lookup_chronology.py",
         "services/raster-service/test_local_tile_revision.py",
         "services/raster-service/test_ndvi_batch.py",
         "services/raster-service/test_ndvi_batch_pg.py",
@@ -10956,10 +10959,7 @@
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_etc_dual_router.py",
         "tests_v9/test_evidence_contract_v62_3.py",
-        "tests_v9/test_field_ai_context_hardening_v49_5.py",
-        "tests_v9/test_field_intelligence_cloud.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
-        "tests_v9/test_field_state_projection.py",
         "tests_v9/test_kc_from_ndvi.py",
         "tests_v9/test_kc_ndvi.py",
         "tests_v9/test_ndvi_evidence_policy.py",
@@ -12031,6 +12031,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_replaced_image.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_rgba_cog_photometric.py",
           "signal": "filename:test_"
         },
@@ -12121,6 +12126,7 @@
         "services/raster-service/test_local_tile_revision.py",
         "services/raster-service/test_p2_tile_observability_static.py",
         "services/raster-service/test_raster_io_offload_r9.py",
+        "services/raster-service/test_replaced_image.py",
         "services/raster-service/test_rgba_cog_photometric.py",
         "services/raster-service/test_tiles.py",
         "services/raster-tiler-service/tests/test_raster_tiler_wrapper_routes.py",
@@ -15201,6 +15207,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_thermal_stage_alignment.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/weather-service/tests/test_p3_weather_service_runtime.py",
           "signal": "filename:test_"
         },
@@ -15309,6 +15320,7 @@
         "services/sahool-platform/tests/test_irrigation_recent_rain_and_soil_input_g8_g9.py",
         "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
         "services/sahool-platform/tests/test_season_state_weather_inputs.py",
+        "services/sahool-platform/tests/test_thermal_stage_alignment.py",
         "services/weather-service/tests/test_p3_weather_service_runtime.py",
         "services/weather-service/tests/test_raw_weather_processing.py",
         "tests_v9/test_canonical_water_state_mpc.py",

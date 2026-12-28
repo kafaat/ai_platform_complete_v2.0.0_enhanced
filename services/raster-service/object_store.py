@@ -17,9 +17,9 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-from contextlib import closing
 import re
 import time
+from contextlib import closing
 
 from shared.storage.s3_endpoint_security import (
     EndpointPolicyError,

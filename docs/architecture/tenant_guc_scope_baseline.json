@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "d93e29e2dc7922b86eefe2e1393fd95acd53164f",
+  "measured_on": "285a0832060c1437d0085ed31652a0e7447744b4",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "e252f5d6ffed8a417bee6507e061bfb2ba1a956c3edb65113d10ec58abb50435",
+  "measurement_input_digest": "329c4168fa3fe7817b6928a8bc0738032ffeab70fb64eaa993ed8793531dbb31",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "c602668141491a39a6cde772956f384268ed21f74319227ea23a1d933351b2d2",
+  "measurement_basis_digest": "0f457d0b1a320f0cf65cf41872701a5f68c2919b1ede2bd321acb2663df3b42f",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -52,7 +52,7 @@
     },
     {
       "path": "scripts/soil/reconcile_historical.py",
-      "sha256": "2fdccc2eebc6cd6c2840b694dedb9760a238d99d95d4fa576e2206eaa9f3d682"
+      "sha256": "48f471da4f8b83d65d4974e3d365806952f2dca937371f876ea71f2ca0b7ca3d"
     },
     {
       "path": "scripts/staging/c12_live_activation_receipt.py",
@@ -136,11 +136,15 @@
     },
     {
       "path": "services/raster-service/db_persist.py",
-      "sha256": "25a7dce9d0645429b0bb7ac2c391cc3842ed4d3dec35a47475b241cb09b0f8fa"
+      "sha256": "5844e6e363e952ed1c06c9463beacf46784521ff39d555c86606dd92f2d1d1f6"
     },
     {
       "path": "services/raster-service/follow_up_store.py",
       "sha256": "33fc9c1bb37470ded9a7e34d55ec9284bc09cc3db5e3535f39f2e04f46cd2cf9"
+    },
+    {
+      "path": "services/raster-service/geo_snapshot_job.py",
+      "sha256": "c2475a34f23cb4967615eed28c2ed75d602d015a70aea7090e479856bce93e87"
     },
     {
       "path": "services/raster-service/layer_lookup.py",
@@ -148,7 +152,7 @@
     },
     {
       "path": "services/raster-service/ndvi_batch.py",
-      "sha256": "22fda11a9ede2c1402642c9dd24618464befda2a516c07b129a617d241e8c76e"
+      "sha256": "ad7a959cdaf7e5124153d1528f1aaa8b47c6868e561dc80331e6a2eb2bd84d9b"
     },
     {
       "path": "services/raster-service/ndvi_revision_inventory.py",
@@ -172,7 +176,7 @@
     },
     {
       "path": "services/raster-service/raster_layer_publication.py",
-      "sha256": "bfad59beb3020dc7471bb8f96904fbfd24dd463ce827f9014ade511c0668139e"
+      "sha256": "2b617d0ea3c8284590def666892fdaea049ba9397598fa8a3a1cca50b30a7f8b"
     },
     {
       "path": "services/raster-service/routers/drone_quality_records.py",
@@ -208,7 +212,7 @@
     },
     {
       "path": "services/sahool-platform/api/platform_runtime.py",
-      "sha256": "4c9ed1fdbbe799aaf0bd75a8dc5f15a3d5660fa979422bf56b8bbb8f33b1c79c"
+      "sha256": "2cbb4238f73a0f1a26b8255fa79c37b0042bd6ffe2064fc0a3932cd11b0ab8d6"
     },
     {
       "path": "services/sahool-platform/api/routers/break_glass.py",
@@ -228,7 +232,7 @@
     },
     {
       "path": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
-      "sha256": "039c4f710c189c3a49277e2399667303b6bb812f67e45e3401673c0faa088cf4"
+      "sha256": "0b5ba577172c515287d56e2e26c1301c436bcd89afe2ea1f506f484e760f621b"
     },
     {
       "path": "services/scout-ingest-service/field_forms_api.py",
@@ -316,7 +320,7 @@
     "services/sahool-platform/api/phase_runtime_store.py:101",
     "services/sahool-platform/api/phase_runtime_workers.py:63",
     "services/sahool-platform/api/phase_runtime_workers.py:64",
-    "services/sahool-platform/workers/canonical_execution_learning_worker.py:204",
+    "services/sahool-platform/workers/canonical_execution_learning_worker.py:206",
     "services/soil-service/p1_store.py:11",
     "services/soil-service/p2_store.py:32",
     "services/soil-service/p3_store.py:27",
