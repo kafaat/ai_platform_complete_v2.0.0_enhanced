@@ -1419,7 +1419,9 @@ SENSOR_READING_SQL = (
     " AND o.observed_at < ($3::date::timestamp AT TIME ZONE $4)"
     " AND ($8::text IS NULL OR o.observation_id = $8::text)) q"
     # Of two channels that the farm accepts as one, the lower: the more limiting, and not a matter
-    # of ids. (Without that setting they only stand here with one value, and the id decides.) The raw indexes of two sources, each with a calibration of its own, do not compare.
+    # of ids. (Without that setting those of a named source only stand here with one value, and the
+    # id decides; one without a name is refused further on.) The raw indexes of two sources, each
+    # with a calibration of its own, do not compare.
     " ORDER BY (q.refusal IS NOT NULL), q.observed_at DESC,"
     " max(q.observation_id) OVER (PARTITION BY q.refusal IS NULL, q.observed_at, q.source_id,"
     " q.depth_from_cm, q.depth_to_cm) DESC,"

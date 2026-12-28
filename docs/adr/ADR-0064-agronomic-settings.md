@@ -18,8 +18,9 @@ for any key, was read by nobody for these, and kept no earlier value.
    minimum, maximum and where the value is used. What is not on it is a setting as before, with
    four refusals (422) of what was saved until now and then broke a reader or was read by none: an
    alert threshold that is no number, that no reading can reach or that has no known name; a name
-   that differs from an agronomic one in case or spaces; text the database cannot hold; and a value
-   over 256 KB. A threshold sent as text (`"20"`) is still a number.
+   with a space at either end or a character that is not seen, or that differs from an agronomic one
+   in case; text the database cannot hold; and a value over 256 KB. A row that was stored under such
+   a name before can no longer be changed through the route. A threshold sent as text (`"20"`) is still a number.
 2. **Unset is unset.** Nobody has set anything on the day this is deployed, and the system then does
    what it did before. No default and no suggestion is shown.
 3. **The limits keep typing errors out.** They never pass a limit of safety or of the owner: advice
