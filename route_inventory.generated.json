@@ -2706,7 +2706,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/processing.py",
-    "line": 28,
+    "line": 31,
     "method": "POST",
     "path": "/v1/process",
     "function": "process_raster"
@@ -2714,7 +2714,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/processing.py",
-    "line": 63,
+    "line": 66,
     "method": "POST",
     "path": "/v1/raw/process",
     "function": "process_raw_data"
@@ -2722,7 +2722,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/processing.py",
-    "line": 82,
+    "line": 85,
     "method": "POST",
     "path": "/v1/process/batch",
     "function": "process_batch"
@@ -7418,7 +7418,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/service_proxy.py",
-    "line": 309,
+    "line": 322,
     "method": "ANY",
     "path": "/api/edge/{path:path}",
     "function": "proxy_edge"
@@ -7426,7 +7426,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/service_proxy.py",
-    "line": 350,
+    "line": 363,
     "method": "ANY",
     "path": "/api/soil/{path:path}",
     "function": "proxy_soil"
@@ -7434,7 +7434,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/service_proxy.py",
-    "line": 370,
+    "line": 383,
     "method": "ANY",
     "path": "/api/segmentation/{path:path}",
     "function": "proxy_segmentation"
@@ -7442,7 +7442,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/service_proxy.py",
-    "line": 388,
+    "line": 401,
     "method": "ANY",
     "path": "/api/field-forms/{path:path}",
     "function": "proxy_field_forms"

@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8529,
+    "files_scanned": 8531,
     "files_by_kind": {
       "backend": 1369,
       "database": 431,
       "governance": 92,
       "mobile": 433,
       "other": 2384,
-      "tests": 3144,
+      "tests": 3146,
       "web": 676
     },
-    "unmapped_artifacts": 4014,
-    "ambiguous_artifacts": 329,
+    "unmapped_artifacts": 4015,
+    "ambiguous_artifacts": 330,
     "files_by_reading": {
-      "python_functional": 4723,
-      "raw": 3806
+      "python_functional": 4724,
+      "raw": 3807
     },
-    "test_dependency_files": 2463,
-    "test_dependency_edges": 8573,
+    "test_dependency_files": 2464,
+    "test_dependency_edges": 8582,
     "test_dependency_bounded_files": 1415,
     "test_dependency_unresolved_relations": 31
   },
@@ -2177,27 +2177,31 @@
       ],
       "events": [
         {
-          "value": "sahool.model.promotion.requested @ tests_v9/test_model_promotion_ack_live_pg.py:398",
-          "score": 14
+          "value": "sahool.model.promotion.requested @ tests_v9/test_model_promotion_ack_live_pg.py:401",
+          "score": 20
         },
         {
-          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1357",
+          "value": "sahool.model.rollback.requested @ tests_v9/test_model_promotion_ack_live_pg.py:517",
+          "score": 20
+        },
+        {
+          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1438",
           "score": 12
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:690",
+          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:771",
           "score": 12
         },
         {
-          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:562",
+          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:596",
           "score": 12
         },
         {
-          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:629",
+          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:684",
           "score": 12
         },
         {
-          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:393",
+          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:400",
           "score": 12
         },
         {
@@ -2233,6 +2237,15 @@
       "mobile": [],
       "tests": [
         {
+          "path": "tests_v9/test_model_promotion_ack_live_pg.py",
+          "score": 20,
+          "signals": [
+            "path:model promotion",
+            "content:model promotion",
+            "content:model rollback"
+          ]
+        },
+        {
           "path": "services/decision-service/tests/test_model_promotion_guardrail_direction.py",
           "score": 14,
           "signals": [
@@ -2250,14 +2263,6 @@
         },
         {
           "path": "tests/phase6/test_model_promotion_finite_phase13.py",
-          "score": 14,
-          "signals": [
-            "path:model promotion",
-            "content:model promotion"
-          ]
-        },
-        {
-          "path": "tests_v9/test_model_promotion_ack_live_pg.py",
           "score": 14,
           "signals": [
             "path:model promotion",
@@ -2414,7 +2419,7 @@
         "backend": 4,
         "routes": 95,
         "database": 60,
-        "events": 13,
+        "events": 14,
         "web": 0,
         "mobile": 0,
         "tests": 10,
@@ -10311,7 +10316,7 @@
           "score": 10
         },
         {
-          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1357",
+          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1438",
           "score": 9
         },
         {
@@ -10327,19 +10332,19 @@
           "score": 9
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:690",
+          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:771",
           "score": 9
         },
         {
-          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:562",
+          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:596",
           "score": 9
         },
         {
-          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:629",
+          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:684",
           "score": 9
         },
         {
-          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:393",
+          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:400",
           "score": 9
         }
       ],
@@ -23554,6 +23559,14 @@
           ]
         },
         {
+          "path": "services/raster-service/test_raster_pixel_contract.py",
+          "score": 9,
+          "signals": [
+            "content:sentinel",
+            "content:stac"
+          ]
+        },
+        {
           "path": "services/raster-service/test_sar_tillage_change_evidence.py",
           "score": 9,
           "signals": [
@@ -24437,7 +24450,7 @@
         "events": 31,
         "web": 6,
         "mobile": 0,
-        "tests": 74,
+        "tests": 75,
         "governance": 0,
         "other_evidence": 100
       },
@@ -27731,6 +27744,14 @@
           ]
         },
         {
+          "path": "services/raster-service/test_raster_pixel_contract.py",
+          "score": 12,
+          "signals": [
+            "content:cloud mask",
+            "content:scl"
+          ]
+        },
+        {
           "path": "services/raster-service/test_raster_validated_product.py",
           "score": 12,
           "signals": [
@@ -27885,7 +27906,7 @@
         "events": 1,
         "web": 0,
         "mobile": 0,
-        "tests": 16,
+        "tests": 17,
         "governance": 0,
         "other_evidence": 8
       },
@@ -36617,7 +36638,7 @@
           "score": 10
         },
         {
-          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1357",
+          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1438",
           "score": 10
         },
         {
@@ -36637,7 +36658,7 @@
           "score": 10
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:690",
+          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:771",
           "score": 10
         },
         {
@@ -36645,15 +36666,15 @@
           "score": 10
         },
         {
-          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:562",
+          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:596",
           "score": 10
         },
         {
-          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:629",
+          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:684",
           "score": 10
         },
         {
-          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:393",
+          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:400",
           "score": 10
         },
         {
@@ -40227,6 +40248,10 @@
     {
       "path": "frontend/src/lib/gisTemporalOps.ts",
       "kind": "web"
+    },
+    {
+      "path": "frontend/src/lib/harvestEntry.test.ts",
+      "kind": "tests"
     },
     {
       "path": "frontend/src/lib/harvestEntry.ts",
@@ -59465,6 +59490,28 @@
       ]
     },
     {
+      "path": "services/raster-service/test_raster_pixel_contract.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "SAT-005",
+          "score": 12,
+          "signals": [
+            "content:cloud mask",
+            "content:scl"
+          ]
+        },
+        {
+          "capability_id": "SAT-001",
+          "score": 9,
+          "signals": [
+            "content:sentinel",
+            "content:stac"
+          ]
+        }
+      ]
+    },
+    {
       "path": "services/raster-service/test_scene_cloud_unknown_never_clear.py",
       "kind": "tests",
       "candidates": [
@@ -68152,32 +68199,32 @@
         {
           "source": "services/raster-service/cdse_client.py",
           "kind": "import",
-          "line": 7
+          "line": 8
         },
         {
           "source": "services/raster-service/cdse_native_product.py",
           "kind": "import",
-          "line": 8
+          "line": 9
         },
         {
           "source": "services/raster-service/follow_up_runtime.py",
           "kind": "import",
-          "line": 223
+          "line": 333
         },
         {
           "source": "services/raster-service/raster_cdse_processing.py",
           "kind": "import",
-          "line": 11
+          "line": 13
         },
         {
           "source": "services/raster-service/scene_policy.py",
           "kind": "import",
-          "line": 12
+          "line": 14
         },
         {
           "source": "services/raster-service/stac_search.py",
           "kind": "import",
-          "line": 13
+          "line": 15
         }
       ],
       "unresolved": []
@@ -69684,9 +69731,24 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/raster-service/main.py",
+          "kind": "import",
+          "line": 296
+        },
+        {
           "source": "services/raster-service/raster_batch_job_store.py",
           "kind": "import",
           "line": 9
+        },
+        {
+          "source": "services/raster-service/raster_processing_runtime.py",
+          "kind": "import",
+          "line": 293
+        },
+        {
+          "source": "services/raster-service/raster_settings.py",
+          "kind": "import",
+          "line": 294
         }
       ],
       "unresolved": []
@@ -69934,6 +69996,46 @@
           "source": "services/raster-service/raster_persistence_policy.py",
           "kind": "import",
           "line": 4
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/raster-service/test_raster_pixel_contract.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/raster-service/indicator_batch_claim.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/raster-service/raster_api_models.py",
+          "kind": "import",
+          "line": 19
+        },
+        {
+          "source": "services/raster-service/raster_cloud_mask_strategies.py",
+          "kind": "import",
+          "line": 26
+        },
+        {
+          "source": "services/raster-service/raster_indices_evidence.py",
+          "kind": "import",
+          "line": 27
+        },
+        {
+          "source": "services/raster-service/raster_job_orchestration.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "services/raster-service/raster_processing_runtime.py",
+          "kind": "import",
+          "line": 14
         }
       ],
       "unresolved": []
@@ -71242,22 +71344,22 @@
         {
           "source": "services/raster-service/db_persist.py",
           "kind": "import",
-          "line": 189
+          "line": 192
         },
         {
           "source": "services/raster-service/raster_field_coverage.py",
           "kind": "import",
-          "line": 260
+          "line": 276
         },
         {
           "source": "services/raster-service/routers/__init__.py",
           "kind": "import",
-          "line": 190
+          "line": 193
         },
         {
           "source": "services/raster-service/routers/fields.py",
           "kind": "import",
-          "line": 190
+          "line": 193
         },
         {
           "source": "services/raster-service/time_series.py",
@@ -71315,7 +71417,7 @@
         {
           "source": "services/raster-service/time_series.py",
           "kind": "import",
-          "line": 8
+          "line": 9
         }
       ],
       "unresolved": []
@@ -71440,12 +71542,12 @@
         {
           "source": "services/raster-service/cdse_native_product.py",
           "kind": "import",
-          "line": 233
+          "line": 234
         },
         {
           "source": "services/raster-service/db_persist.py",
           "kind": "import",
-          "line": 250
+          "line": 251
         },
         {
           "source": "services/raster-service/field_series.py",
@@ -71455,27 +71557,27 @@
         {
           "source": "services/raster-service/landsat_st.py",
           "kind": "import",
-          "line": 234
+          "line": 235
         },
         {
           "source": "services/raster-service/layer_lookup.py",
           "kind": "import",
-          "line": 309
+          "line": 310
         },
         {
           "source": "services/raster-service/ndvi_batch.py",
           "kind": "import",
-          "line": 280
+          "line": 281
         },
         {
           "source": "services/raster-service/ndvi_revision.py",
           "kind": "import",
-          "line": 281
+          "line": 282
         },
         {
           "source": "services/raster-service/raster_cloud_mask_strategies.py",
           "kind": "import",
-          "line": 235
+          "line": 236
         },
         {
           "source": "services/raster-service/raster_field_runtime.py",
@@ -71485,7 +71587,7 @@
         {
           "source": "services/raster-service/raster_http_policy.py",
           "kind": "import",
-          "line": 406
+          "line": 407
         },
         {
           "source": "services/raster-service/raster_indicator_product.py",
@@ -71495,7 +71597,7 @@
         {
           "source": "services/raster-service/raster_security_context.py",
           "kind": "import",
-          "line": 251
+          "line": 252
         },
         {
           "source": "services/raster-service/raster_validated_product.py",
@@ -72474,12 +72576,12 @@
         {
           "source": "services/sahool-platform/core/field_intelligence_coordinator.py",
           "kind": "import",
-          "line": 635
+          "line": 656
         },
         {
           "source": "services/sahool-platform/core/spatial/indicators.py",
           "kind": "import",
-          "line": 649
+          "line": 670
         }
       ],
       "unresolved": []
@@ -99180,12 +99282,12 @@
         {
           "source": "services/vegetation-analysis-service/anomaly_requests.py",
           "kind": "loader",
-          "line": 592
+          "line": 674
         },
         {
           "source": "services/vegetation-analysis-service/anomaly_requests.py",
           "kind": "source_read",
-          "line": 593
+          "line": 675
         },
         {
           "source": "services/vegetation-analysis-service/baseline_engine.py",
@@ -111389,17 +111491,17 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 177
+          "line": 179
         },
         {
           "source": "services/sahool-platform/api/phase_runtime_store.py",
           "kind": "import",
-          "line": 177
+          "line": 179
         },
         {
           "source": "services/sahool-platform/api/phase_runtime_workers.py",
           "kind": "import",
-          "line": 177
+          "line": 179
         }
       ],
       "unresolved": []

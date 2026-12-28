@@ -541,7 +541,7 @@
     },
     {
       "kind": "router",
-      "line": 24,
+      "line": 26,
       "module": "services.raster-service.routers.processing",
       "node_id": "services.raster-service.routers.processing:router",
       "route_count": 3,
@@ -1954,7 +1954,7 @@
     },
     {
       "kind": "router",
-      "line": 33,
+      "line": 34,
       "module": "services.sahool-platform.api.routers.service_proxy",
       "node_id": "services.sahool-platform.api.routers.service_proxy:router",
       "route_count": 4,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "fffefbac847968f3a9217007ff3e7066fce5944f7c45cca05e6e768d8265e002",
+  "inventory_sha256": "2e97ae16309cc34bf4128e9d873fcab309154e3f6c009e42657c31cd76f43fb1",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -3845,7 +3845,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 24,
+      "line": 26,
       "module": "services.raster-service.routers.processing",
       "node_id": "services.raster-service.routers.processing:router",
       "route_count": 3,
@@ -5395,7 +5395,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 33,
+      "line": 34,
       "module": "services.sahool-platform.api.routers.service_proxy",
       "node_id": "services.sahool-platform.api.routers.service_proxy:router",
       "route_count": 4,
