@@ -997,7 +997,7 @@ def test_every_service_local_test_file_is_named_by_a_workflow(service: str) -> N
 KNOWN_UNNAMED = {
     # The step runs in the directory of the service, on its own requirements.
     "actuator-service": ["services/actuator-service/test_dispatch_bridge.py"],
-    # Live PostgreSQL: the first in an integration step; the second waits for one (PR 2199).
+    # Live PostgreSQL, each in an integration step; test_live_tests_are_wired.py watches the second.
     "field-management-service": [
         "services/field-management-service/test_fm_task_authority_live_pg.py",
         "services/field-management-service/tests/test_field_management_pg_isolation_integration.py",

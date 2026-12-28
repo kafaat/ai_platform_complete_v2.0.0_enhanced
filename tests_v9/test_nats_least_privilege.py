@@ -73,6 +73,7 @@ INBOX_CLIENTS = {
     "sahool-reservation-dispatch-relay-worker": PLATFORM
     / "api"
     / "irrigation_dispatch_relay_worker.py",
+    "sahool-phase-runtime-outbox-worker": PLATFORM / "api" / "phase_runtime_workers.py",
 }
 
 #: عمّالُ phase-runtime: وضعُ الأمر في compose ⇒ الدالّةُ التي تنشر.
@@ -406,7 +407,9 @@ def test_frozen_phase_workers_may_publish_exactly_what_their_code_publishes():
             f"  ناقص (يُرفَض صامتاً): {sorted(expected - set(_allow(users[service], 'publish')))}\n"
             f"  زائد: {sorted(set(_allow(users[service], 'publish')) - expected)}"
         )
-        assert users[service]["permissions"]["subscribe"] == {"deny": [">"]}
+        # Only the outbox worker reads anything: the stream's answer, in its own inbox.
+        reads = {"allow": [f"_INBOX_{service}.>"]} if fn == "run_outbox_once" else {"deny": [">"]}
+        assert users[service]["permissions"]["subscribe"] == reads, service
 
 
 def _phase_worker_event_subjects() -> dict[str, dict[str, str]]:
@@ -665,6 +668,51 @@ async def test_only_words_that_say_not_taken_prove_that_nothing_arrived(monkeypa
         _, exc = await _publish_on(monkeypatch, during=Error(f"nats: '{words}'"))
         assert isinstance(exc, RuntimeError) and str(exc).startswith("nats_refused_event"), words
         assert isinstance(exc, workers.EventRefusedError) is not_taken, words
+
+
+def _answer(body, status: str | None = None, subject: str = "asked"):
+    from types import SimpleNamespace
+
+    data = body if isinstance(body, bytes) else json.dumps(body).encode()
+    headers = {"Status": status} if status else None
+    return SimpleNamespace(data=data, headers=headers, subject=subject)
+
+
+@pytest.mark.unit
+def test_only_the_declared_streams_answer_says_the_event_is_stored():
+    """``published`` is written on this alone. What the stream says of the message counts against
+    the event; everything else is an outage, and the event waits."""
+    from shared.broker_url import broker_unavailable
+
+    workers = _platform_import("api.phase_runtime_workers")
+    stored = {"stream": STREAM, "seq": 7}
+    assert workers._require_stored(_answer(stored), "asked") is None
+    assert workers._require_stored(_answer(stored | {"duplicate": True}), "asked") is None
+
+    def error(code, err_code, words):
+        return _answer({"error": {"code": code, "err_code": err_code, "description": words}})
+
+    for answer in (
+        _answer(b"", "503"),
+        _answer({"stream": "other", "seq": 7}),
+        _answer({"stream": STREAM}),
+        _answer({"stream": STREAM, "seq": 0}),
+        _answer({}),
+        _answer(b"+OK"),
+        _answer([STREAM, 7]),
+        error(503, 10023, "insufficient resources"),
+        error(400, 10109, "invalid operation on sealed stream"),
+        _answer({"error": {"description": "no code"}} | stored),
+        _answer({"error": "text"} | stored),
+        _answer(stored, subject="sahool.events.x"),
+    ):
+        with pytest.raises(workers.EventNotStoredError) as held:
+            workers._require_stored(answer, "asked")
+        assert broker_unavailable(held.value), answer
+    for err_code in (10054, 10097):
+        with pytest.raises(workers.EventRefusedError) as refused:
+            workers._require_stored(error(400, err_code, "exceeds maximum allowed"), "asked")
+        assert not broker_unavailable(refused.value)
 
 
 @pytest.mark.unit
@@ -985,7 +1033,7 @@ def _expected() -> dict[str, dict[str, set[str]]]:
         "sahool-platform": {"publish": {"sahool.events.>"}, "subscribe": inbox("sahool-platform")},
         "sahool-phase-runtime-outbox-worker": {
             "publish": literals["run_outbox_once"] | {dotted(t) for t in _runtime_event_types()},
-            "subscribe": set(),
+            "subscribe": inbox("sahool-phase-runtime-outbox-worker"),
         },
         "sahool-plugin-runtime-worker": {
             "publish": literals["run_plugin_once"] | {dotted(h) for h in KNOWN_HOOKS},
@@ -2056,3 +2104,104 @@ async def test_live_monitoring_shows_tls_and_the_authenticated_identity(broker):
         assert {c.get("authorized_user") for c in conns} == {"sahool-platform"}
     finally:
         await nc.close()
+
+
+OUTBOX = "sahool-phase-runtime-outbox-worker"
+OUTBOX_SUBJECT = "sahool.events.phase9.execution_plan.created"
+
+
+@pytest.mark.integration
+async def test_live_the_outbox_worker_waits_for_the_streams_answer(broker, monkeypatch):
+    """With its own credential: stored means stored in ``sahool``, a second sending of one event is
+    not a second event, and without that answer the call fails."""
+    from nats.js.api import StreamConfig
+
+    workers = _platform_import("api.phase_runtime_workers")
+    monkeypatch.setenv("NATS_URL", broker.url(OUTBOX))
+
+    async def send(**kw):
+        await workers._publish_nats(
+            OUTBOX_SUBJECT, {"n": 1} | kw, msg_id="evt_1", one_try=True, stored=True
+        )
+
+    agent, _ = await _connect(broker, NOTIFICATION)
+    owner = agent.jetstream()
+    try:
+        with pytest.raises(workers.EventNotStoredError, match="nats_no_stream_answered"):
+            await send()
+        await owner.add_stream(StreamConfig(name=STREAM, subjects=["sahool.>"], max_msg_size=2048))
+        await send()
+        await send()
+        assert (await owner.stream_info(STREAM)).state.messages == 1
+        with pytest.raises(workers.EventRefusedError, match="nats_stream_refused_event: 400"):
+            await send(large="x" * 4096)
+        assert (await owner.stream_info(STREAM)).state.messages == 1
+    finally:
+        await agent.close()
+
+
+@pytest.mark.integration
+async def test_live_nobody_else_reads_or_writes_the_outbox_workers_answers(broker):
+    """A forged answer would mark an event published that nobody stored; a read one shows what the
+    worker sends. And the worker itself reads its answers and nothing else."""
+    theirs = f"_INBOX_{OUTBOX}.answer"
+    nc, worker = await _connect(broker, OUTBOX, **_inbox(OUTBOX))
+    got = []
+
+    async def keep(msg):
+        got.append(msg.data)
+
+    try:
+        await nc.subscribe(f"_INBOX_{OUTBOX}.>", cb=keep)
+        # A ``*`` inside a word is a letter, not a wildcard, and newer clients refuse to send it.
+        wider = ("_INBOX.>", "*.>", "_INBOX_sahool-platform.>", "*.answer", "$JS.>", ">")
+        for subject in (*wider, "sahool.events.>", OUTBOX_SUBJECT):
+            await nc.subscribe(subject, cb=keep)
+        await nc.flush()
+        await asyncio.sleep(0.2)
+        assert not worker.denied(f"_INBOX_{OUTBOX}.>")
+        for subject in (*wider, "sahool.events.>", OUTBOX_SUBJECT):
+            assert worker.denied(subject), f"the worker may read {subject}"
+        for user in sorted(set(_users()) - {OUTBOX}):
+            other, client = await _connect(broker, user, **_inbox(user))
+            try:
+                await other.publish(theirs, b"forged by " + user.encode())
+                for subject in (theirs, f"_INBOX_{OUTBOX}.>", "*.answer"):
+                    await other.subscribe(subject)
+                await other.flush()
+                await asyncio.sleep(0.1)
+                assert client.denied(theirs), f"{user} may use the worker's inbox"
+                for subject in (f"_INBOX_{OUTBOX}.>", "*.answer"):
+                    assert client.denied(subject), f"{user} may read {subject}"
+                said = [v for v in client.violations if "publish" in v and theirs.lower() in v]
+                assert said, f"{user} may answer in the stream's place"
+            finally:
+                await other.close()
+        assert got == [], got
+    finally:
+        await nc.close()
+
+
+@pytest.mark.integration
+async def test_live_a_broker_without_the_permission_holds_the_event(tmp_path, monkeypatch):
+    """The worker may start before the broker reads its new permissions: nothing is sent, and it is
+    not the event's fault."""
+    _require_live()
+    ours = f'subscribe: {{ allow: ["_INBOX_{OUTBOX}.>"] }}'
+    text = CONF.read_text(encoding="utf-8")
+    assert text.count(ours) == 1
+    old = tmp_path / "old.conf"
+    old.write_text(text.replace(ours, 'subscribe: { deny: [">"] }'), encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "CONF", old)
+    b = _Broker(tmp_path)
+    monkeypatch.setenv("SSL_CERT_DIR", f"{b.ca_dir}:/etc/ssl/certs")
+    workers = _platform_import("api.phase_runtime_workers")
+    try:
+        await _until_ready(b)
+        monkeypatch.setenv("NATS_URL", b.url(OUTBOX))
+        with pytest.raises(workers.BrokerNotReachedError, match="nats_reply_inbox_refused"):
+            await workers._publish_nats(OUTBOX_SUBJECT, {}, one_try=True, stored=True)
+        await workers._publish_nats(OUTBOX_SUBJECT, {}, one_try=True)
+    finally:
+        b.proc.terminate()
+        await asyncio.to_thread(b.proc.wait, 5)

@@ -203,7 +203,9 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
           {/* سعر التعادل — تكلفة السجلّ الفعليّة + غلّة متوقَّعة من المستخدم (إرشاديّ) */}
           {!breakEvenInputs && ((ledgerCost ?? 0) > 0 || (eco?.total_cost ?? 0) > 0) && (
             <div className="text-[11px]" style={{ color: T.muted }} data-testid="break-even-unavailable">
-              سعر التعادل غير متاح دون تكلفة موسمية مكتملة ومساحة وعملة موثّقتين من سجلّ المالك.
+              {economicState
+                ? 'سعر التعادل غير متاح دون تكلفة موسمية مكتملة بعملة واحدة ومساحة موثّقة من سجلّ المالك.'
+                : 'لم تصل بيانات تكلفة الموسم ومساحته، فلا يُحسب سعر التعادل.'}
             </div>
           )}
           {breakEvenInputs && (

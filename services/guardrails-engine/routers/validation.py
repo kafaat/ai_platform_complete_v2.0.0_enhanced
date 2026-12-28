@@ -28,7 +28,7 @@ router = APIRouter()
 async def validate_action(
     request: main.GuardrailsRequest, _svc: bool = Depends(main._require_service_token)
 ):
-    """Main validation endpoint — checks action against 3 tiers.
+    """Main validation endpoint — checks action against 4 tiers.
 
     أمان: يتطلّب توكن خدمة (X-Agent-Token) — لا يُقبل من جهة غير موثوقة.
     tenant_id يأتي في الطلب من خدمة موثوقة (supervisor تشتقّه من توكن

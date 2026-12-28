@@ -216,7 +216,10 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
   day-shaped dedup for those seconds, and its rows lack the key, which the relay computes.
 - `runtime_event_outbox` (`phase_runtime_workers.run_outbox_once`) is a separate relay with its
   own five-attempt dead letter that also counts outages; it is not changed here. (Since
-  2026-12-27 it holds its events through an outage too: `RUNTIME-OUTBOX-DEAD-LETTERS-ON-OUTAGE-01`.)
+  2026-12-27 it holds its events through an outage too: `RUNTIME-OUTBOX-DEAD-LETTERS-ON-OUTAGE-01`.
+  Since 2026-12-28 it marks an event published only on the PubAck of the `sahool` stream, read on a
+  reply inbox that its credential alone may read; no answer holds the events
+  of that type, as an outage does.)
 - Rollout: code before v318 keeps emitting through the 9-argument form (threads not stored); the
   relay reads the aggregate from `events` until `aggregate_key` exists, and with `NULL` threads;
   nothing is lost or duplicated in either order.

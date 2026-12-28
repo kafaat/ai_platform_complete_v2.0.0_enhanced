@@ -268,3 +268,81 @@ def _row() -> dict:
         "retry_count": 0,
         "nats_subject": "sahool.events.soil.observation.recorded",
     }
+
+
+def _phase_reply(monkeypatch, **fields):
+    import json
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(MAIN.parents[1]))
+    from api import phase_runtime_workers as workers
+
+    payload = {"stream": workers.STREAM_NAME, "seq": 7, **fields}
+    return workers, SimpleNamespace(
+        subject="asked", headers=None, data=json.dumps(payload).encode()
+    )
+
+
+_INVALID_SEQUENCES = [-1, 0, True, False, 1.0, "7", "bad", [1], {"n": 1}, None, 2**64]
+
+
+@pytest.mark.parametrize("seq", _INVALID_SEQUENCES)
+def test_phase_puback_requires_a_positive_uint64(monkeypatch, seq):
+    workers, answer = _phase_reply(monkeypatch, seq=seq)
+    with pytest.raises(workers.EventNotStoredError):
+        workers._require_stored(answer, "asked")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        {},
+        [],
+        False,
+        0,
+        "",
+        None,
+        {"code": True, "err_code": 10054},
+        {"code": "400", "err_code": 10097},
+        {"code": 400, "err_code": 10054.0},
+        {"code": 503, "err_code": 10054},
+        {"code": 401, "err_code": 10097},
+    ],
+)
+def test_malformed_refusal_neither_confirms_nor_exhausts_the_event(monkeypatch, error):
+    from shared.broker_url import broker_unavailable
+
+    workers, answer = _phase_reply(monkeypatch, error=error)
+    with pytest.raises(workers.EventNotStoredError) as held:
+        workers._require_stored(answer, "asked")
+    assert broker_unavailable(held.value)
+
+
+@pytest.mark.parametrize("seq", [1, 2**64 - 1])
+def test_duplicate_phase_puback_is_still_a_success(monkeypatch, seq):
+    workers, answer = _phase_reply(monkeypatch, seq=seq, duplicate=True)
+    assert workers._require_stored(answer, "asked") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("seq", _INVALID_SEQUENCES)
+async def test_shared_publisher_checks_sequence_before_confirming(seq):
+    from types import SimpleNamespace
+
+    from shared.broker_url import make_jetstream_publisher
+
+    class InvalidSequence(_RecordingJetStream):
+        async def publish(self, *args, **kwargs):
+            return SimpleNamespace(stream="sahool", seq=seq, duplicate=True)
+
+    publish = make_jetstream_publisher(_NatsConn(InvalidSequence()))
+    with pytest.raises(RuntimeError, match="JETSTREAM_PUBACK_MISSING"):
+        await publish("sahool.events.x", b"{}", msg_id="original")
+
+
+@pytest.mark.parametrize("extra", [b'"seq":0,', b'"stream":"other",'])
+def test_phase_puback_cannot_overwrite_earlier_fields(monkeypatch, extra):
+    workers, answer = _phase_reply(monkeypatch)
+    answer.data = b"{" + extra + answer.data[1:]
+    with pytest.raises(workers.EventNotStoredError):
+        workers._require_stored(answer, "asked")
