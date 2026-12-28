@@ -298,7 +298,7 @@
     },
     {
       "kind": "app",
-      "line": 375,
+      "line": 395,
       "module": "services.guardrails-engine.main",
       "node_id": "services.guardrails-engine.main:app",
       "route_count": 0,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "7c59a9325c2f8677bbbecb0ed3bc0b7d3594c1e754b02835ebc7b071c828e64b",
+  "inventory_sha256": "734b49e15f08559b3ae9263b0e5e72f7e4f20a2eec451d4286b5162ef4785752",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
