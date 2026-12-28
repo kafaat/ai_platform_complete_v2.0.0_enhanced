@@ -665,6 +665,22 @@ def _reflectance_cache_params(scale, offset):
     return (1.0 if scale is None else float(scale), 0.0 if offset is None else float(offset))
 
 
+def _optical_calibration(req, dtypes, applied: dict[int, tuple]) -> dict:
+    """What was really applied to each band read, whoever said it: the request, the file's own tags
+    or the fallback for Sentinel-2. The product's identity and its provenance are built on this."""
+    bands = {
+        str(idx): {"dtype": str(dtypes[idx - 1]), "scale": scale, "offset": offset or 0.0}
+        for idx, (scale, offset) in sorted(applied.items())  # ``or 0.0``: -0.0 is no offset either
+    }
+    optical = ("red", "nir", "green", "blue", "swir1", "rededge", "swir2")
+    read = {role: getattr(req.bands, role, None) for role in optical}
+    return {
+        "pixel_values": getattr(req, "pixel_values", None),
+        "roles": {role: int(idx) for role, idx in read.items() if idx in applied},
+        "bands": bands,
+    }
+
+
 def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, shared_cache=None):
     """مسار Element84 للصورة الخام (truecolor): يقرأ نطاقات RGB من VRT،
     يحوّلها إلى RGBA uint8، ويكتب COG ويرجع (stats, bounds_4326, res_m, meta)."""
@@ -703,6 +719,8 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
             clip_geom_src = transform_geom("EPSG:4326", target_crs, geom_in)
 
         read_context = _pixel_read_context(src, clip_geom_src)
+        applied: dict[int, tuple] = {}
+        src_dtypes = src.dtypes
 
         def _read_uint8(idx):
             """يُرجِع (لون uint8، قناع صلاحيّة) للنطاق.
@@ -735,6 +753,7 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
             if _sc is None and stored_dn and req.source_format == ctx.SourceFormat.sentinel2_l2a:
                 _sc = 0.0001
             _assert_transform_usable(ctx, req, src, idx, _sc, _of)
+            applied[int(idx)] = _reflectance_cache_params(_sc, _of)
             cache_key = (
                 "truecolor_uint8",
                 read_context,
@@ -823,6 +842,7 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
     except Exception as _e:  # noqa: BLE001
         stats["cog"] = {"written": False, "reason": str(_e)}
     meta = {
+        "optical_calibration": _optical_calibration(req, src_dtypes, applied),
         "cog_url": cog_url,
         "cog_crs": cog_crs,
         "srid": (src_crs.to_epsg() if src_crs is not None else 4326),
@@ -1009,6 +1029,7 @@ def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=Non
             _refl_params,
         )
         normalization_applied: dict[int, bool] = {}
+        applied: dict[int, tuple] = {}
 
         def band(idx):
             """يقرأ نطاقاً كـfloat32 مع قصّ اختياري + تحويل DN→انعكاس [0,1].
@@ -1022,6 +1043,7 @@ def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=Non
             # GDAL defaults (1, 0) do not attest that raw DN are reflectance.
             effective_scale = 1.0 if _sc is None else float(_sc)
             effective_offset = 0.0 if _of is None else float(_of)
+            applied[int(idx)] = (effective_scale, effective_offset)
             normalization_applied[idx] = bool(
                 np.isfinite(effective_scale)
                 and effective_scale > 0
@@ -1406,6 +1428,7 @@ def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=Non
             stats["cog"] = {"written": False, "reason": str(_e)}
         _ = formula  # موثّق أعلاه
         meta = {
+            "optical_calibration": _optical_calibration(req, src.dtypes, applied),
             "cog_url": cog_url,
             "cog_crs": cog_crs,
             "srid": (src_crs.to_epsg() if src_crs is not None else 4326),

@@ -97,7 +97,7 @@ def persist_raster_asset(
         # QA mask, or geometry revision from being collapsed into an older asset.
         import raster_quality
         from indicator_batch_claim import geometry_hash as _geometry_hash
-        from indicator_product_identity import ProductIdentity, declared_inputs_digest
+        from indicator_product_identity import ProductIdentity, pixel_inputs_digest
 
         _field_geometry_hash = _geometry_hash(
             getattr(req, "clip_polygon_geojson", None),
@@ -122,6 +122,7 @@ def persist_raster_asset(
         _provider = getattr(req, "provider", None) or _source_provider_map.get(
             getattr(getattr(req, "source_format", None), "value", ""), "cdse"
         )
+        calibration = meta.get("optical_calibration")
         _undeclared = None
         if "thermal" in stats:
             from landsat_st import product_identity
@@ -147,7 +148,7 @@ def persist_raster_asset(
                 _qa_mask_version,
                 provider=_provider,
                 field_id=req.field_id,
-                input_digest=declared_inputs_digest(req),
+                input_digest=pixel_inputs_digest(req, calibration),
             )
             # What the products of this scene share whatever each request declared of its pixels:
             # only the one published last is shown.
@@ -220,6 +221,8 @@ def persist_raster_asset(
                     "undeclared_legacy_key": _undeclared and _undeclared.legacy_key(),
                     "verified_stac_capture": getattr(req, "_verified_stac_capture", None),
                     "current_cog_uri": cog_url,
+                    # Whose numbers these are cannot be told from the request alone.
+                    **({"optical_calibration": calibration} if calibration is not None else {}),
                     "spatial_sampling": meta.get("spatial_sampling"),
                     "field_coverage": meta.get("field_coverage"),
                     # This belongs to the current COG and is replaced atomically

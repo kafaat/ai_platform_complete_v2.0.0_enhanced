@@ -10,6 +10,7 @@ ADDED = {
     "reflectance_scale",
     "reflectance_offset",
     "pixel_values",
+    "optical_identity_revision",
 }
 
 
