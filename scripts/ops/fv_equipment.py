@@ -251,12 +251,15 @@ def _turns(path, accuracy, width, limit):
     ``limit`` is the bend, within the machine's own width, whose effect at the ends of the boom is
     as large as the tolerance. Positions sure to their ``accuracy`` bend a straight line too, the
     more the shorter it is looked at: what they explain is no turn, and is looked at over a longer
-    way. Each position counts by its own accuracy, so that a poor one hides no turn."""
+    way. Each position counts by its own accuracy, so that a poor one hides no turn.
+
+    Also what a turn begun at either end may have swung over unseen: the ground, and how much."""
     xy = np.asarray(path.coords)
     moved = np.concatenate([[True], np.any(np.diff(xy, axis=0) != 0, axis=1)])
     xy, weight = xy[moved], 1 / np.maximum(np.asarray(accuracy)[moved], 0.01) ** 2
     if len(xy) < 3:
-        return []
+        ends = [Point(end).buffer(width / 2) for end in xy[[0, -1]]]
+        return [], [(end, width**2 / 4) for end in ends]
     at = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
     turning, reach = np.zeros(len(at), dtype=bool), width / 2
     for _ in range(6):
@@ -272,9 +275,12 @@ def _turns(path, accuracy, width, limit):
         before, after = min(width, at[i] - at[i - 1]) / 2, min(width, at[i + 1] - at[i]) / 2
         part = substring(path, at[i] - before, at[i] + after)
         grounds.append(part.buffer(width / 2, cap_style=2))
-    grounds += _swung_end(xy, at, weight, width, limit)
-    grounds += _swung_end(xy[::-1], at[-1] - at[::-1], weight[::-1], width, limit)
-    return grounds
+    unseen = []
+    for run in ((xy, at, weight), (xy[::-1], at[-1] - at[::-1], weight[::-1])):
+        swung, hidden = _swung_end(*run, width, limit)
+        grounds += swung
+        unseen += hidden
+    return grounds, unseen
 
 
 def _bends(xy, at, weight, reach):
@@ -309,7 +315,9 @@ def _swung_end(xy, at, weight, width, limit):
     """The ground at the end of a run that was switched off when a turn had only begun. There is no
     way after it to compare: the last positions are compared with the line of the way up to them,
     from which a steady turn departs as the square of the way. A turn that has not yet left what
-    the positions are sure of cannot be seen."""
+    the positions are sure of cannot be seen: then how much the boom may have swung over since the
+    last place from which a turn about its own inner end would show."""
+    half, bend, disc = width / 2, 1.0, Point(xy[-1]).buffer(width / 2)
     for i in range(int(np.searchsorted(at, at[-1] - width / 2)), len(at) - 1):
         lo = min(int(np.searchsorted(at, at[i] - width / 2 - 1e-9)), i - 1)
         if lo < 0:
@@ -332,14 +340,16 @@ def _swung_end(xy, at, weight, width, limit):
             + (lever @ (at[i + 1 :] - t0)) ** 2 / spread
         )
         # As far as a curve at the limit departs from the line through its last half width.
-        way_on, half = at[-1] - at[i], width / 2
+        way_on = at[-1] - at[i]
         slight = limit / width * (way_on**2 + half * way_on + half**2 / 6)
         if abs(swung) <= max(3 * unsure, slight):
+            if way_on**2 / width > max(3 * unsure, slight):
+                bend = min(bend, way_on / half)
             continue
         # The boom swings about the end, its inner half backwards and its outer half forwards; how
         # far, the positions do not tell: a machine can turn on the spot between two of them.
-        return [LineString(xy[i:]).buffer(half, cap_style=2), Point(xy[-1]).buffer(half)]
-    return []
+        return [LineString(xy[i:]).buffer(half, cap_style=2), disc], []
+    return [], [(disc, bend * half**2)]
 
 
 def _across(path, at, width):
@@ -514,7 +524,7 @@ def analyse_equipment(data: dict) -> dict:
     passes = {}
     strips = []
     unrecorded = []
-    turns = []
+    turns, unseen = [], []
     tolerance_pct = 100 * _TURN if req.comparison is None else req.comparison.tolerance_pct
     tracks = {}
     for track in req.passes:
@@ -529,7 +539,10 @@ def analyse_equipment(data: dict) -> dict:
             _, accuracy = runs.setdefault(id(path), (path, [first.accuracy_m]))
             accuracy.append(last.accuracy_m)
         for path, accuracy in runs.values():
-            turns.extend(_turns(path, accuracy, track.width_m, min(_TURN, tolerance_pct / 100)))
+            limit = min(_TURN, tolerance_pct / 100)
+            seen_turns, hidden = _turns(path, accuracy, track.width_m, limit)
+            turns += seen_turns
+            unseen += hidden
         tracks[track.pass_id] = unary_union([poly for poly, _ in parts])
         latest = track.samples[-1]
         stale = (req.as_of - latest.observed_at).total_seconds() > req.max_age_s
@@ -598,6 +611,9 @@ def analyse_equipment(data: dict) -> dict:
             if not known or req.comparison is None
             else _off_target_m2(area.difference(turned), strips, target.rate, tolerance_pct),
             "turned_m2": swung,
+            "turn_unseen_m2": fsum(
+                much * disc.intersection(area).area / disc.area for disc, much in unseen
+            ),
             "covered_m2": reached,
             "uncovered_m2": max(0.0, area.area - reached),
             "repeated_m2": max(0.0, gross - reached),
@@ -703,6 +719,12 @@ def _compare(req, targets):
         for zid, z in known.items()
         if zid not in uneven and z["off_target_m2"] + z["turned_m2"] > allowed[zid]
     }
+    unseen = {
+        zid
+        for zid, z in known.items()
+        if zid not in uneven | turned
+        and z["off_target_m2"] + z["turned_m2"] + z["turn_unseen_m2"] > allowed[zid]
+    }
     within = {v["zone_id"]: v["within_tolerance"] for v in result.zone_variances}
     return {
         "artifact_id": contract.artifact_id,
@@ -711,6 +733,7 @@ def _compare(req, targets):
             *result.limitations,
             *(f"zone_unevenly_treated:{zid}" for zid in sorted(uneven)),
             *(f"zone_treated_in_a_turn:{zid}" for zid in sorted(turned)),
+            *(f"turn_at_an_end_not_visible:{zid}" for zid in sorted(unseen)),
         ],
         "outcome_eligible": False,
         # A zone without a complete record of its rate says so: null, never left out.

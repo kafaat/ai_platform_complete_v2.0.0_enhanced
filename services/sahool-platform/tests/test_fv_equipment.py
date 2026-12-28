@@ -503,12 +503,64 @@ def test_work_that_ends_turning_on_the_spot_is_not_called_even(request_data):
     assert verdicts == (None,)
 
 
+def _unseen(result):
+    told = result["comparison"]["limitations"]
+    return [x.split(":")[1] for x in told if x.startswith("turn_at_an_end_not_visible:")]
+
+
 @pytest.mark.parametrize("back", [False, True])
-def test_a_poor_position_on_the_way_is_no_turn_at_the_end(request_data, back):
+@pytest.mark.parametrize(
+    ("accuracy", "verdict", "unseen"),
+    [(0.02, None, []), (0.2, True, ["end"]), (0.9, True, ["end"])],
+)
+def test_an_end_whose_positions_hide_a_turn_says_so(request_data, accuracy, verdict, unseen, back):
+    """Two metres into the turn a fifth of the zone is wrong, and the end lies 0.33 m aside."""
+    _driven(request_data, 12, 1, 0)
+    pass_ = _off_in_a_turn(24, 6, 2, 1, back=back, accuracy=accuracy)
+    request_data["targets"] = [
+        dict(zone_id="end", rate=210, ring=_box(-9, 1.8, 3, 11.9)),
+        dict(zone_id="way", rate=210, ring=_box(-20, -14, -9, 9)),
+    ]
+    result, verdicts = _compared(request_data, [pass_], ("end", "way"))
+    assert verdicts == (verdict, True)
+    assert _unseen(result) == unseen
+    assert result["zones"]["way"]["turn_unseen_m2"] == 0
+
+
+def test_a_run_of_two_positions_says_that_a_turn_would_not_show(request_data):
+    _driven(request_data, 12, 1, 0)
+    pass_ = _corner(24, 0)
+    pass_["samples"] = pass_["samples"][:2]
+    request_data["targets"] = [dict(zone_id="z", rate=210, ring=_box(-39.9, -39.1, -9, 9))]
+    result, verdicts = _compared(request_data, [pass_])
+    assert verdicts == (True,) and _unseen(result) == ["z"]
+
+
+@pytest.mark.parametrize(("width", "noise"), [(3, 0.02), (6, 0.1), (12, 0.05), (24, 0.02)])
+def test_a_whole_field_is_not_warned_of_the_ends_of_its_runs(request_data, width, noise):
+    result, verdicts = _compared(request_data, _driven(request_data, width, 1, noise, passes=8))
+    assert verdicts == (True,) and _unseen(result) == []
+    assert result["zones"]["z"]["turn_unseen_m2"] > 0
+
+
+def test_an_end_is_judged_by_all_its_positions_and_not_by_the_last_alone(request_data):
+    """The last one lies on the line of the way before the turn, by a poor fix that says so."""
+    _driven(request_data, 12, 1, 0)
+    pass_ = _off_in_a_turn(24, 6, 3, 0.5)
+    last = pass_["samples"][-1]
+    last |= dict(xy=(last["xy"][0], 1100.0), accuracy_m=0.9)
+    request_data["targets"] = [dict(zone_id="end", rate=210, ring=_box(-9, 1.8, 3, 11.9))]
+    result, verdicts = _compared(request_data, [pass_], ("end",))
+    assert verdicts == (None,) and result["zones"]["end"]["turned_m2"] > 50
+
+
+@pytest.mark.parametrize("back", [False, True])
+@pytest.mark.parametrize("place", [0, 2])
+def test_a_poor_position_on_the_way_is_no_turn_at_the_end(request_data, back, place):
     """Each position keeps its own accuracy when the run is looked at from its other end."""
     _driven(request_data, 12, 1, 0)
     pass_ = _corner(24, 0)
-    end = pass_["samples"][-3 if back else 2]
+    end = pass_["samples"][-1 - place if back else place]
     end |= dict(xy=(end["xy"][0], end["xy"][1] + 0.9), accuracy_m=0.9)
     request_data["targets"] = [dict(zone_id="inside", rate=210, ring=_box(-38, 38, -11, 11))]
     result, _ = _compared(request_data, [pass_], ("inside",))
