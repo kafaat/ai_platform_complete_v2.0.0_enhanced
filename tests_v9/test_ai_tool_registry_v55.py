@@ -151,7 +151,10 @@ def test_a_long_text_without_an_address_does_not_hold_the_service():
     import re
     import time
 
+    from services.ai_agronomist import ai_generation
+
     started = time.monotonic()
+    assert ai_generation._redact_text("a" * 200_000) == "a" * 200_000
     for text in ("a" * 200_000, "a" * 200_000 + "@", "a@" + "1." * 100_000):
         assert AUDIT.redact_params({"note": text}) == {"note": text}
     assert time.monotonic() - started < 5
@@ -209,6 +212,16 @@ def test_the_answer_of_a_held_call_carries_no_secret():
             assert call["input_hash"] == input_hash(params) != input_hash(shown)
 
 
+def test_a_field_that_is_no_identifier_is_not_shown():
+    params = {"field_id": {"api_key": "DEEP"}, "zone": "z1"}
+    for allowed in (None, set()):
+        records = []
+        answer = _asked(
+            "create_scouting_task", params, allowed_tools=allowed, audit_saver=records.append
+        )
+        assert answer["tool_calls"] and "DEEP" not in str([answer, records])
+
+
 def test_an_argument_longer_than_a_question_is_refused():
     from services.ai_agronomist import tool_governance as rules
 
@@ -245,6 +258,7 @@ def test_the_other_patterns_that_read_an_argument_do_not_hold_the_service():
     started = time.monotonic()
     vra._has_npk_grade("1" * 100_000)
     vra._has_npk_grade("1-" * 50_000)
+    vra._names_liming_material(["lot " * 1000] * 40, "batch 1 " * 20_000)
     rules._clean_str("<" * 100_000)
     rtk_survey._field_and_unit("( " * 50_000)
     assert time.monotonic() - started < 5
@@ -253,9 +267,11 @@ def test_the_other_patterns_that_read_an_argument_do_not_hold_the_service():
     amount = re.compile(r"\d[\d.]*(?:[-:]\d[\d.]*)+\s*" + unit)
     choice = random.Random(3)
     parts = ["1", "20", "0", ".", "-", ":", " ", "t", "kg", "%", "x", "mesh", "كغ", "ton"]
+    parts += ["lot", "batch", "دفعه", "|", "/"]
     for _ in range(20_000):
         name = "".join(choice.choice(parts) for _ in range(choice.randint(1, 12)))
         assert vra._without_quantities(name) == amount.sub(" ", name), name
+        assert vra._without_batch_numbers(name) == vra._BATCH_NUMBER.sub(" ", name), name
         ranges = [n[0] for n in vra._NUMBERS.finditer(name) if re.search("[-:]", n[0])]
         assert ranges == re.findall(r"\d[\d.]*(?:[-:]\d[\d.]*)+", name), name
         text = "".join(choice.choice("<>a/ ") for _ in range(choice.randint(1, 12)))

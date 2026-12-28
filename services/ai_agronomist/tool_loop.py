@@ -122,6 +122,9 @@ def run_tool_calls(
         name = str(call.get("tool") or "")
         raw_params = call.get("params")
         params = raw_params if isinstance(raw_params, dict) else {}
+        # Shown beside the redacted arguments, so only what can be an identifier.
+        field_id = params.get("field_id")
+        field_id = field_id if isinstance(field_id, (str, int)) else None
         call_id = str(call.get("id") or f"req-{idx}")
 
         # V58.2c — run-level tool budget across rounds: stop before over-spending.
@@ -158,7 +161,7 @@ def run_tool_calls(
                 "reason": "tool_not_in_allowed_tools",
                 "data": None,
                 "requires_approval": False,
-                "field_id": params.get("field_id"),
+                "field_id": field_id,
                 "result_summary": "blocked:tool_not_in_allowed_tools",
             }
             _record_audit(
@@ -199,7 +202,7 @@ def run_tool_calls(
                 "requires_approval": False,
                 "input_hash": input_h,
                 "params": redact_params(params),
-                "field_id": params.get("field_id"),
+                "field_id": field_id,
                 "result_summary": "skipped:duplicate_tool_call",
             }
             _record_audit(
@@ -257,7 +260,7 @@ def run_tool_calls(
                     "approval_id": req["id"],
                     "params": redact_params(params),
                     "input_hash": req["input_hash"],
-                    "field_id": params.get("field_id"),
+                    "field_id": field_id,
                     "result_summary": req["result_summary"],
                 }
             else:
@@ -272,7 +275,7 @@ def run_tool_calls(
                     "data": None,
                     "params": redact_params(params),
                     "input_hash": req["input_hash"],
-                    "field_id": params.get("field_id"),
+                    "field_id": field_id,
                     "result_summary": failure_reason,
                 }
         else:
@@ -295,7 +298,7 @@ def run_tool_calls(
             audit_record["provider"] = provider
         if model:
             audit_record["model"] = model
-        audit_record.setdefault("field_id", params.get("field_id"))
+        audit_record.setdefault("field_id", field_id)
         # V58.2b — sanitize the result before it re-enters the model context (tool-result
         # prompt-injection / poisoning defence). Pending-approval envelopes are NOT sanitized:
         # they carry approval metadata (approval_id/input_hash) the UI needs verbatim and are

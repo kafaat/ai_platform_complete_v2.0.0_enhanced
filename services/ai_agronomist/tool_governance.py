@@ -249,7 +249,7 @@ def malformed_result(tool_name: str, call_id: str, reason: str) -> dict[str, Any
 
 
 def _clean_str(s: str) -> str:
-    # After the last ">" no tag can end; looking for one from every "<" there took minutes.
+    # After the last ">" no tag can end; a search from every "<" there takes four times as long for twice the text.
     marked, end, rest = s.rpartition(">")
     s = _HTML_TAG.sub("", marked + end) + rest
     s = _ZERO_WIDTH.sub("", s)

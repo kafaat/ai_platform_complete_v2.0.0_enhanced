@@ -307,6 +307,8 @@ _NITRATE_FREE = re.compile(
 _NUMBERS = re.compile(r"\d[\d.]*(?:[-:]\d[\d.]*)*")
 _ITS_UNIT = re.compile(r"\s*(?:[%٪]|(?:mesh|kg|t|tons?|tonnes?)\b|مش\b|كغ|كجم|طن)")
 _BATCH_NUMBER = re.compile(r"(?:\b(?:batch|lot)\b|دفعه|تشغيله)[^\d|]*\d[\d/.:-]*")
+# Within one name (they are joined by "|") no batch number ends after the last digit.
+_UP_TO_LAST_NUMBER = re.compile(r"(.*\d[\d/.:-]*)(.*)", re.DOTALL)
 _OTHER_FERTILIZER_NAME = re.compile(
     r"nitrate|phosph|sul(?:ph|f)|gypsum|potas|urea|\b(?:npk|tsp|ssp|dap|map)\b|\d-\d"
     r"|نترات|فوسف|كبريت|جبس|بوتاس|يوريا"
@@ -331,7 +333,7 @@ def _product_grades(name: str) -> set[str]:
     Dates, batch numbers, granule sizes and weight ranges ("50-100 kg/ha") are not grades.
     "18-46%" stays a grade: it is how nitrogen-phosphorus products are often written.
     """
-    name = _BATCH_NUMBER.sub(" ", name)
+    name = _without_batch_numbers(name)
     name = re.sub(r"(\d) - (\d+(?:\.\d+)?) - (?=\d)", r"\1-\2-", name)
     return {
         found[0].replace(":", "-")
@@ -341,6 +343,14 @@ def _product_grades(name: str) -> set[str]:
         and not _is_weight_range(name, found)
         and all((_as_float(part) or 0) <= 100 for part in re.split("[-:]", found[0]))
     }
+
+
+def _without_batch_numbers(names: str) -> str:
+    out = []
+    for name in names.split("|"):
+        found = _UP_TO_LAST_NUMBER.fullmatch(name)
+        out.append(_BATCH_NUMBER.sub(" ", found[1]) + found[2] if found else name)
+    return "|".join(out)
 
 
 def _without_quantities(name: str) -> str:
