@@ -18,14 +18,25 @@ DECLARED_INPUTS = (
 )
 
 
-def declared_inputs_digest(req) -> str | None:
-    """Of what the request declares; ``None`` when it declares nothing, so that key is unchanged."""
+def pixel_inputs_digest(req, calibration: dict | None = None) -> str | None:
+    """Of what the request declares and, when ``calibration`` (``meta["optical_calibration"]``) is
+    known, of it instead of the declared scale and offset: which band was read as what, and what was
+    really applied to it. The file's own tags say that too, and can change under the same scene.
+    One that changes nothing is one too: without it, a corrected product would take the key of the
+    wrong one it replaces, and the observation store would call the two a conflict.
+
+    ``None`` when nothing is declared and no calibration is known (precomputed inputs, radar).
+    """
     said = {name: getattr(req, name, None) for name in DECLARED_INPUTS}
     said = {name: value for name, value in said.items() if value is not None}
-    if not said:
-        return None
     # 1 and 1.0 are one declaration.
     said = {n: float(v) if isinstance(v, int | float) else str(v) for n, v in said.items()}
+    if calibration is not None:
+        said.pop("reflectance_scale", None)
+        said.pop("reflectance_offset", None)
+        said["applied"] = calibration
+    if not said:
+        return None
     raw = json.dumps(said, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode()).hexdigest()
 

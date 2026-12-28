@@ -394,11 +394,13 @@ class SeasonIncome:
     def economic_state(self, season_id, summary, actuals, variances, unpriced):
         from core.farm_closed_loop import build_economic_state
 
-        # Unpriced work in either currency scope or excluded book expenses
-        # prevents a recorded subtotal from establishing a seasonal ratio.
+        # Unpriced work in either currency scope, work priced in another currency (amounts are
+        # never converted) or excluded book expenses prevents a recorded subtotal from
+        # establishing a seasonal ratio.
         recorded_costs_complete = (
             bool(actuals)
             and not any(unpriced)
+            and not summary.costs_in_other_currencies
             and not any(entry["entry_type"] == "expense" for entry in self.excluded_entries)
         )
         return build_economic_state(

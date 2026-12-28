@@ -324,8 +324,8 @@ soil_lab_results,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True
 soil_lab_tests,v50_soil_lab_tests.sql,54,True,True,True,True,True,,1,1,1,False,False,2,0
 soil_learning_attributions,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,4,4
 soil_learning_datasets,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,3,2
-soil_observation_supersessions,v159_soil_observation_supersession_current_pointer.sql,164,True,True,True,True,True,,0,0,0,False,False,7,3
-soil_observations,v155_soil_observations_profiles.sql,160,True,True,True,True,True,,0,0,0,False,False,9,4
+soil_observation_supersessions,v159_soil_observation_supersession_current_pointer.sql,164,True,True,True,True,True,,0,0,0,False,False,8,3
+soil_observations,v155_soil_observations_profiles.sql,160,True,True,True,True,True,,0,0,0,False,False,10,4
 soil_outcome_records,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,1,4
 soil_production_certifications,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,0,0
 soil_profile_current,v159_soil_observation_supersession_current_pointer.sql,164,True,True,True,True,True,,0,0,0,False,False,4,2

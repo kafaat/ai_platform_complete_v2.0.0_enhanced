@@ -2383,17 +2383,17 @@ async def update_season(
 async def field_soil_moisture(
     field_id: str,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    day: date | None = None,
 ):
-    """أحدث قراءة رطوبة تربة (٪) لأجهزة الحقل من telemetry الحيّ، أو null.
-
-    يقرأ من المخزن القانونيّ soil_observations (قراءات source_type='sensor')
-    ضمن سياق المستأجِر (RLS) بعد تأكيد أنّ الحقل يخصّه (404). يردّ القراءة + زمنها
-    + الجهاز المصدر، أو reading=null إن لا قراءة صالحة (لا بيانات وهميّة). 503 إن
-    تعذّرت القاعدة.
-    """
+    """أحدث قراءة للحقل أو null. مع day تعاد نقاط يوم UTC للعرض فقط مع علم الاقتطاع.
+    المصدر soil_observations ضمن RLS. الحقل غير المتاح 404 وتعذّر القاعدة 503."""
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, field_id)
+            if day is not None:
+                from api.soil_telemetry import soil_moisture_day
+
+                return await soil_moisture_day(conn, str(user.tenant_id), field_id, day)
             reading = await _latest_soil_moisture(conn, field_id)
     except HTTPException:
         raise

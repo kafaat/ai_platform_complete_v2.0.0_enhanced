@@ -122,3 +122,43 @@ class TestPickRootZone:
         ]
         r = pick_root_zone_soil_moisture(rows, max_age_s=3 * 3600)
         assert r.value_pct == 70.0
+
+
+def test_daily_display_preserves_depth_identity_zero_and_declared_units():
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from api.soil_telemetry import soil_moisture_day
+
+    at = datetime(2024, 1, 3, 10, tzinfo=UTC)
+    row = {
+        "device_id": "d",
+        "zone_id": "north",
+        "observation_id": "a",
+        "recorded_at": at,
+        "received_at": at,
+        "quality_status": "accepted",
+        "calibration_id": "C",
+        "value": 0,
+        "unit": "vwc",
+        "depth_from_cm": 0,
+        "depth_to_cm": 10,
+    }
+    conn = AsyncMock()
+    conn.fetch.return_value = [
+        dict(row, observation_id="b", depth_declared=True, value=0.25, unit="m3/m3", depth_from_cm=20, depth_to_cm=40),
+        dict(row, observation_id="other", calibration_id=" "),
+        dict(row, unit="%"),
+        dict(row, device_id=None),
+        dict(row, depth_to_cm=0),
+        dict(row, value=True),
+        row,
+    ]
+    result = asyncio.run(soil_moisture_day(conn, "tenant", "field", at.date()))
+    assert [s["depth_declared"] for s in result["samples"]] == [False, True]
+    assert result["truncated"] is False
+    assert [(s["depth_from_cm"], s["soil_moisture_pct"]) for s in result["samples"]] == [
+        (0, 0),
+        (20, 25),
+    ]
+    assert conn.fetch.await_args.args[1:3] == ("tenant", "field")

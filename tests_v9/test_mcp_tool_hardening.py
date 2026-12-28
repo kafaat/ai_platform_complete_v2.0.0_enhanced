@@ -299,6 +299,51 @@ def test_sentinel_fetches_the_map_only_for_boolean_true(sentinel, monkeypatch, i
     assert "spatial_evidence" not in json.loads(response.json()["content"][0]["text"])
 
 
+# The day is the same and the image is not: the tool answers neither the old mean over the new
+# map nor the reverse.
+def test_sentinel_refuses_a_map_of_other_images_than_the_summary(sentinel, monkeypatch):
+    import httpx
+    import respx
+
+    module, _ = sentinel
+    monkeypatch.setattr(module, "RASTER_SERVICE_URL", "http://raster.test")
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "local-fixture")
+    points = [
+        {"date": day, "mean": mean, "cloud_pct": 5, "scene_id": day, "source_uri": f"s3://{day}"}
+        for day, mean in (("2026-03-01", 0.6), ("2026-03-08", 0.4))
+    ]
+
+    async def timeseries_request(method, url, **kwargs):
+        return httpx.Response(200, json={"available": True, "points": points})
+
+    monkeypatch.setattr(module, "retry_request", timeseries_request)
+    evidence = {
+        "field_id": "field_01",
+        "index": "ndvi",
+        "date_a": "2026-03-01",
+        "date_b": "2026-03-08",
+        "status": "assessed",
+        "available": True,
+        "real_data": True,
+        "verdict_withheld": False,
+        "direction": "lower_is_worse",
+        "cloud_warning": False,
+        "image_sha256": ["other", "images"],
+    }
+    with respx.mock as raster:
+        raster.post("http://raster.test/v1/fields/field_01/change").respond(json=evidence)
+        response = _client(module.app).post(
+            "/v1/mcp/tools/call",
+            json={
+                "name": "analyze_field_change",
+                "arguments": {"field_id": "field_01", "include_map": True},
+            },
+            headers=_auth(),
+        )
+    assert response.status_code == 424, response.text
+    assert "images changed between" in response.text
+
+
 # The mapped comparison is NDVI-only: any other index is refused before raster-service
 # is asked for a map (mutant X04).
 @pytest.mark.parametrize("index", ["evi", "lst"])

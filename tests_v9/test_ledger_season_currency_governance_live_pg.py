@@ -672,6 +672,52 @@ def test_named_currency_summary_still_counts_every_operation(monkeypatch):
             f"the currency filters money, not the operations counted: {out['summary']}"
         )
         assert out["summary"]["cost_breakdown"] == {"water": 40}, out["summary"]
+        # Every operation has a price, and the total is still not the whole cost.
+        assert out["summary"]["cost_coverage"]["complete"] is False, out["summary"]
+
+    _run(monkeypatch, case)
+
+
+def test_the_summary_shows_no_zero_for_what_nobody_recorded(monkeypatch):
+    async def case(live, router):
+        async def summary(**named):
+            out = await router.farm_ledger_summary(
+                date_from=None,
+                date_to=None,
+                season_id=live.season_id,
+                user=_user(live.tenant),
+                **named,
+            )
+            return out["summary"]
+
+        measures = ("energy_kwh", "diesel_liters", "equipment_hours", "labor_hours")
+        money = ("total_cost", "direct_cost", "indirect_cost", "planned_cost")
+        empty = await summary()
+        assert [empty[k] for k in (*money, *measures)] == [None] * 8, empty
+        assert empty["cost_coverage"]["complete"] is True, "no work is left out of the total"
+
+        await _unpriced_operation(live, category="seed")
+        only = await summary()
+        assert (only["total_cost"], only["cost_breakdown"]) == (None, {"seed": None}), only
+
+        water = await live.operation(40, "USD")
+        await live.operation(0, "USD")
+        await _measure(live, "farm_energy_records", water, "kwh", 12)
+        some = await summary()
+        assert (some["total_cost"], some["direct_cost"], some["indirect_cost"]) == (40, 40, 0)
+        assert some["cost_breakdown"] == {"seed": None, "water": 40}, some
+        assert some["cost_coverage"] == {
+            "operations_priced": 2,  # a price of 0 is a price
+            "operations_unpriced": 1,
+            "operations_in_other_currencies": 0,
+            "complete": False,
+        }
+        assert [some[k] for k in measures] == [12, None, None, None], some
+
+        await live.operation(9000, "YER")
+        named = await summary(currency="USD")
+        assert named["cost_coverage"]["operations_in_other_currencies"] == 1, named
+        assert named["total_cost"] == 40, named
 
     _run(monkeypatch, case)
 
@@ -1302,5 +1348,135 @@ def test_economic_state_suppresses_incomplete_cost_share(monkeypatch, unpriced_c
         assert ("indirect_cost_share_high" in {r["code"] for r in state["recommendations"]}) == (
             unpriced_currency is None
         )
+
+    _run(monkeypatch, case)
+
+
+async def _economics(live, router, currency="USD"):
+    out = await router.get_economic_state(
+        live.season_id, currency=currency, user=_user(live.tenant)
+    )
+    return out["economic_state"]
+
+
+async def _measure(live, table, operation, column, value):
+    names = {"farm_water_records": "", "farm_energy_records": ", energy_source"}[table]
+    values = ", 'diesel'" if names else ""
+    await live.as_tenant(
+        live.tenant,
+        f"""INSERT INTO {table} (tenant_id, operation_id, record_date, {column}{names})
+            VALUES ($1::uuid, $2, $3, $4{values})""",
+        live.tenant,
+        operation,
+        date.today() - timedelta(days=1),
+        value,
+    )
+
+
+def test_a_cost_per_hectare_or_m3_is_withheld_while_part_of_the_costs_is_outside_it(monkeypatch):
+    """100 USD beside 4000 YER read as 40 per hectare; a book expense or work priced only in
+    another currency is a part of the cost as well. Amounts are never converted."""
+
+    async def case(live, router):
+        await live.on_a_farm()
+        water = await live.operation(100)
+        await _measure(live, "farm_water_records", water, "water_volume_m3", 50)
+        state = await _economics(live, router)
+        assert (state["cost_per_ha"], state["water_cost_per_m3"]) == (40, 2), state
+
+        await live.operation(0, "YER")  # nothing was paid in the other currency
+        assert (await _economics(live, router))["cost_per_ha"] == 40
+        yer = await live.operation(4000, "YER")
+        for currency, total in (("USD", 100), ("YER", 4000)):
+            state = await _economics(live, router, currency)
+            assert state["total_cost"] == total, state
+            assert (state["cost_per_ha"], state["water_cost_per_m3"]) == (None, None), state
+        await live.as_tenant(
+            live.tenant, "DELETE FROM farm_operation_ledger WHERE operation_id = $1", yer
+        )
+        assert (await _economics(live, router))["cost_per_ha"] == 40
+
+        spent = await live.book("expense", 1000)
+        state = await _economics(live, router)
+        assert (state["cost_per_ha"], state["water_cost_per_m3"]) == (None, None), state
+        await live.book("expense", 1000, reverses=spent)
+        assert (await _economics(live, router))["cost_per_ha"] == 40
+
+    _run(monkeypatch, case)
+
+
+def test_work_priced_in_another_currency_only_costs_no_zero_here(monkeypatch):
+    async def case(live, router):
+        from core.farm_operations_ledger import fetch_ledger_summary_for_season
+
+        # Nothing recorded at all is no zero either.
+        assert (await _economics(live, router))["cost_per_ha"] is None
+        water = await live.operation(4000, "YER")
+        await _measure(live, "farm_water_records", water, "water_volume_m3", 50)
+        await live.revenue(500, "USD")
+        state = await _economics(live, router)
+        assert (state["cost_per_ha"], state["water_cost_per_m3"]) == (None, None), state
+        async with router.tenant_connection(_user(live.tenant)) as conn:
+            summary = await fetch_ledger_summary_for_season(
+                conn, live.tenant, live.season_id, "USD"
+            )
+        assert (summary.cost_breakdown, summary.costs_in_other_currencies) == ({}, 1)
+
+    _run(monkeypatch, case)
+
+
+def test_the_fuel_of_a_tractor_does_not_hide_the_energy_of_a_metered_pump(monkeypatch):
+    """Only the kind of work tells a tractor from a diesel pump: an irrigation with fuel and no
+    water record is a pump, and its water beside the other's kWh would read as a cheaper m3."""
+
+    async def case(live, router):
+        async def is_now(kind):
+            await live.as_tenant(
+                live.tenant,
+                "UPDATE farm_operation_ledger SET operation_type = $2 WHERE operation_id = $1",
+                tractor,
+                kind,
+            )
+
+        pump = await live.operation(20)
+        await _measure(live, "farm_water_records", pump, "water_volume_m3", 100)
+        await _measure(live, "farm_energy_records", pump, "kwh", 100)
+        tractor = await live.operation(20)
+        await _measure(live, "farm_energy_records", tractor, "diesel_liters", 40)
+        for kind in (
+            "irrigation",
+            "fertilization",
+            "spray",
+            "pest_control",
+            "livestock_care",
+            "maintenance",
+            "other",
+            "ري",
+        ):
+            await is_now(kind)
+            state = await _economics(live, router)
+            assert state["energy_kwh_per_m3"] is None, (kind, state)
+            assert "energy_per_water_high" not in {r["code"] for r in state["recommendations"]}
+        await is_now("plowing")
+        state = await _economics(live, router)
+        assert state["energy_kwh_per_m3"] == 1, state
+        assert "energy_per_water_high" in {r["code"] for r in state["recommendations"]}, state
+
+        # The same record is a pump's when it names a well or its work has water.
+        for said, undone in (
+            ("well_id = 'w-1'", "well_id = NULL"),
+            ("pivot_id = 'p-1'", "pivot_id = NULL"),
+            ("diesel_liters = NULL", "diesel_liters = 40"),  # neither fuel nor kWh: unknown
+        ):
+            for change, expected in ((said, None), (undone, 1)):
+                await live.as_tenant(
+                    live.tenant,
+                    f"UPDATE farm_energy_records SET {change} WHERE operation_id = $1",
+                    tractor,
+                )
+                state = await _economics(live, router)
+                assert state["energy_kwh_per_m3"] == expected, (change, state)
+        await _measure(live, "farm_water_records", tractor, "water_volume_m3", 60)
+        assert (await _economics(live, router))["energy_kwh_per_m3"] is None
 
     _run(monkeypatch, case)

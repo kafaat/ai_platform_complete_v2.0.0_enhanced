@@ -5984,6 +5984,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/guardrails-engine/tiers/harvest_tier.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/indicators-service/__init__.py",
     "kind": "backend"
   },
@@ -6509,10 +6513,6 @@
   },
   {
     "path": "services/raster-service/test_indicator_grid_provenance_static.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/raster-service/test_indicator_product_identity.py",
     "kind": "tests"
   },
   {
@@ -12385,10 +12385,6 @@
   },
   {
     "path": "tests_v9/test_alert_senders_push_fcm_v1.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_alert_severity_rises_live_pg.py",
     "kind": "tests"
   },
   {

@@ -723,6 +723,70 @@ def test_completing_a_harvest_needs_its_own_phi_override(monkeypatch):
 # ─── the pre-harvest interval gate and corrections ───────────────────────────
 
 
+def test_many_newer_sprays_do_not_hide_an_older_one_that_still_restricts(monkeypatch):
+    """The gate read the newest 200 only: a field sprayed plot by plot outgrows any count."""
+
+    async def case(live, api):
+        await api.done("spraying", 10, product_name="مبيد", phi_days=21)
+        await live.admin.execute(
+            "INSERT INTO activities (activity_id, tenant_id, field_id, activity_type, status,"
+            " performed_on, details) SELECT $1 || n, $2::uuid, $3, 'spraying', 'done',"
+            ' current_date - 3, \'{"product_name": "زيت", "phi_days": 0}\''
+            " FROM generate_series(1, 200) n",
+            f"al-many-{uuid.uuid4().hex[:8]}-",
+            live.tenant,
+            live.field,
+        )
+        harvest = await api.planned_harvest()
+        assert await api.refused(harvest, "complete", 1) == (409, "phi_not_elapsed")
+
+    _run(monkeypatch, case)
+
+
+def test_the_advisors_context_counts_the_rows_beyond_its_limit(monkeypatch):
+    """Of 201 drawings the pack said there were 200, and of 51 alerts 50."""
+
+    async def case(live, api):
+        from api.platform_runtime import tenant_connection
+        from api.routers import field_ai_context as pack
+
+        reads = (
+            (pack._optional_drawings, "features", 201, "drawing_features", "feature_id"),
+            (pack._optional_alerts, "items", 51, "alerts", "alert_id"),
+            (pack._optional_recommendations, "items", 51, "recommendations", "rec_id"),
+        )
+        more = {
+            "drawing_features": (", kind, geometry", ", 'zone', '{}'::jsonb"),
+            "alerts": (", alert_type, severity", ", 'frost_risk', 'warning'"),
+            "recommendations": (", content_digest", ", n::text"),
+        }
+        for read, items, stored, table, key in reads:
+            columns, values = more[table]
+            async with tenant_connection(api.user) as conn:
+                empty, _ = await read(conn, live.field, live.tenant)
+            assert empty["total"] == empty["omitted_by_budget"] == 0
+            await live.admin.execute(
+                f"INSERT INTO {table} (tenant_id, field_id, {key}{columns})"  # noqa: S608
+                f" SELECT $1::uuid, f, gen_random_uuid()::text{values}"
+                " FROM generate_series(1, $2::int) n, unnest($3::text[]) f",
+                live.tenant,
+                stored,
+                [live.field, live.sibling_field],
+            )
+            async with tenant_connection(api.user) as conn:
+                block, warning = await read(conn, live.field, live.tenant)
+            assert warning is None and block["total"] == stored, table
+            assert block["omitted_by_budget"] == stored - len(block[items])
+            assert block["provenance"][0]["total"] == stored
+            if table != "recommendations":  # append-only; its rows are this tenant's alone
+                await live.admin.execute(
+                    f"DELETE FROM {table} WHERE tenant_id=$1::uuid",  # noqa: S608
+                    live.tenant,
+                )
+
+    _run(monkeypatch, case)
+
+
 def test_a_spray_correction_cannot_end_the_phi_restriction_without_the_owner(monkeypatch):
     """Spray yesterday, PHI 21: a manager could not complete the harvest, but could move the
     spray 30 days back (200) and then complete it."""

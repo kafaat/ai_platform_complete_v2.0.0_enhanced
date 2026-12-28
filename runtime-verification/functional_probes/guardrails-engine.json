@@ -24,7 +24,7 @@
         {
           "field": "tiers",
           "type": "number",
-          "equals": 3
+          "equals": 4
         }
       ]
     }

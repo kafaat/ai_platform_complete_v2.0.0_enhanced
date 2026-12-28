@@ -23027,6 +23027,7 @@
     {
       "code_readers": [
         "services/sahool-platform/api/seed_and_practices.py",
+        "services/sahool-platform/api/soil_telemetry.py",
         "services/sahool-platform/api/water_ledger_inputs.py",
         "services/soil-service/p4_measurements.py",
         "services/soil-service/seed_placement.py",
@@ -23068,6 +23069,7 @@
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/seed_and_practices.py",
+        "services/sahool-platform/api/soil_telemetry.py",
         "services/sahool-platform/api/water_ledger_inputs.py",
         "services/soil-service/p1_store.py",
         "services/soil-service/p4_measurements.py",

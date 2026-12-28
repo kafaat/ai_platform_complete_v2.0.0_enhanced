@@ -1,5 +1,5 @@
 {
-  "edge_count": 1583,
+  "edge_count": 1585,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -8402,6 +8402,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/soil_telemetry.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observation_supersessions",
+      "to": "db://soil_observation_supersessions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/water_ledger_inputs.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8433,6 +8443,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/seed_and_practices.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observations",
+      "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/soil_telemetry.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -15850,7 +15870,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 928,
+    "READS": 930,
     "ROUTES_TO": 86,
     "WRITES": 494
   },
@@ -15867,8 +15887,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1424,
-      "resolved": 1422,
+      "observed": 1426,
+      "resolved": 1424,
       "unresolved_component_paths": 0
     }
   }

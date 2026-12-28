@@ -3,6 +3,7 @@ import { Wallet, TrendingUp, TrendingDown, AlertTriangle, Scale, Gauge } from 'l
 import {
   incomeNotes,
   summarizeProfitability,
+  costCoverageNote,
   rankCostBreakdown,
   topVariances,
   formatMoney,
@@ -60,6 +61,9 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
   const topRec = variance?.recommendations?.[0] ?? null;
   const ledgerCost = summary?.summary?.total_cost ?? null;
   const opCount = summary?.summary?.operation_count ?? 0;
+  // The ledger's amounts are in the ledger answer's currency; the margin may have named none.
+  const ledgerCurrency = summary?.summary?.currency ?? view.currency;
+  const coverageNote = costCoverageNote(summary?.summary);
   const disabled = !!profitability?.disabled || !!summary?.disabled;
 
   // الحالة الاقتصاديّة العميقة: كثافات وحدة حقيقيّة + حالة موازنة + أوّل توصية كفاءة.
@@ -121,7 +125,7 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
           {/* الأرقام الأساسيّة — إيراد/تكلفة/هامش (حقيقيّة أو «—») */}
           <div className="grid grid-cols-3 gap-2">
             <Metric label="الإيراد" value={formatMoney(view.revenue, view.currency)} />
-            <Metric label="التكلفة" value={formatMoney(view.totalCost ?? ledgerCost, view.currency)} />
+            <Metric label="التكلفة" value={view.totalCost != null ? formatMoney(view.totalCost, view.currency) : formatMoney(ledgerCost, ledgerCurrency)} />
             <Metric
               label={view.incomplete ? 'هامش سجلّ العمليّات' : 'صافي الهامش'}
               value={formatMoney(view.grossMargin, view.currency)}
@@ -142,8 +146,12 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
           {!view.available && (
             <div className="text-[11px]" style={{ color: T.muted }}>
               {view.reason}
-              {opCount > 0 && !profitability?.note_ar ? ` (سُجِّلت ${opCount} عمليّة بتكلفة ${formatMoney(ledgerCost, view.currency)} — أضِف إيراداً لحساب الربحيّة).` : ''}
+              {opCount > 0 && ledgerCost != null && !profitability?.note_ar ? ` (سُجِّلت ${opCount} عمليّة بتكلفة ${formatMoney(ledgerCost, ledgerCurrency)} — أضِف إيراداً لحساب الربحيّة).` : ''}
             </div>
+          )}
+
+          {coverageNote && (
+            <div className="text-[11px]" style={{ color: T.muted }} data-testid="ledger-cost-coverage">{coverageNote}</div>
           )}
 
           {/* تفصيل التكلفة الأكبر — من السجلّ الفعليّ */}
@@ -151,7 +159,7 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
             <div className="flex flex-wrap gap-1.5">
               {slices.slice(0, 5).map((s) => (
                 <span key={s.category} className="text-[11px] px-2 py-0.5 rounded-full" style={{ border: `1px solid ${T.line}`, color: T.ink }}>
-                  <span style={{ color: T.faint }}>{catLabel(s.category)}:</span> {formatMoney(s.amount, view.currency)}
+                  <span style={{ color: T.faint }}>{catLabel(s.category)}:</span> {formatMoney(s.amount, ledgerCurrency)}
                 </span>
               ))}
             </div>
@@ -203,7 +211,9 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
           {/* سعر التعادل — تكلفة السجلّ الفعليّة + غلّة متوقَّعة من المستخدم (إرشاديّ) */}
           {!breakEvenInputs && ((ledgerCost ?? 0) > 0 || (eco?.total_cost ?? 0) > 0) && (
             <div className="text-[11px]" style={{ color: T.muted }} data-testid="break-even-unavailable">
-              سعر التعادل غير متاح دون تكلفة موسمية مكتملة ومساحة وعملة موثّقتين من سجلّ المالك.
+              {economicState
+                ? 'سعر التعادل غير متاح دون تكلفة موسمية مكتملة بعملة واحدة ومساحة موثّقة من سجلّ المالك.'
+                : 'لم تصل بيانات تكلفة الموسم ومساحته، فلا يُحسب سعر التعادل.'}
             </div>
           )}
           {breakEvenInputs && (

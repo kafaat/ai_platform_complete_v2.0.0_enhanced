@@ -7,6 +7,7 @@ Tiers:
   1. Chemical Safety — Banned substances, max dosages
   2. Environmental Safety — Water limits, carbon, soil health
   3. Economic Safety — Investment limits, ROI checks, farmer capacity
+  4. Harvest Safety — Pre-checks for the person who reviews every harvest
 
 Features:
   - Human-in-the-Loop for critical decisions
@@ -37,6 +38,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from tiers.chemical_tier import ChemicalSafetyTier
 from tiers.economic_tier import EconomicSafetyTier
 from tiers.environmental_tier import EnvironmentalSafetyTier
+from tiers.harvest_tier import HarvestSafetyTier
 
 from shared.security.access_tokens import decode_access_token
 from shared.security.cors_policy import parse_cors_origins
@@ -45,6 +47,9 @@ from shared.security.cors_policy import parse_cors_origins
 # BANNED_CHEMICALS also lists merely restricted substances under the same rule at
 # HIGH/MEDIUM severity (atrazine, glyphosate); those stay on the human-review path.
 PROHIBITED_RULES = frozenset({"banned_substance", "banned_for_crop"})
+
+# A person decides every one of these, whatever the checks say (owner decision, 2026-12-28).
+HUMAN_REVIEW_ACTIONS = frozenset({"harvest"})
 
 
 class GuardrailsRequest(BaseModel):
@@ -107,6 +112,7 @@ class SAHOOLGuardrailsEngine:
         self.chemical_tier = ChemicalSafetyTier()
         self.environmental_tier = EnvironmentalSafetyTier()
         self.economic_tier = EconomicSafetyTier()
+        self.harvest_tier = HarvestSafetyTier()
         self.human_workflow = HumanApprovalWorkflow()
         self.diff_generator = ActionDiffGenerator()
 
@@ -180,6 +186,11 @@ class SAHOOLGuardrailsEngine:
             )
             checks.append(econ_check)
 
+        if request.action_type == "harvest":
+            checks.append(
+                await self.harvest_tier.validate(request.action_data, request.farm_context)
+            )
+
         # Calculate overall risk
         overall_risk = self._calculate_overall_risk(checks)
 
@@ -200,6 +211,7 @@ class SAHOOLGuardrailsEngine:
         # Warnings and an explicit request for manual review create a durable workflow.
         allowed = (
             request.auto_approve_low_risk
+            and request.action_type not in HUMAN_REVIEW_ACTIONS
             and overall_risk == "LOW"
             and all(check["passed"] for check in checks)
         )
@@ -304,6 +316,14 @@ class SAHOOLGuardrailsEngine:
                 return f"✅ **تمت الموافقة التلقائية**\n\nإجراء {action_name} آمن ويحترم جميع معايير السلامة."
             else:
                 return f"⚠️ **تمت الموافقة مع تحذير**\n\nإجراء {action_name} مسموح به لكن يوجد ملاحظات:\n{self._format_findings(checks)}"
+
+        if requires_human and action_type in HUMAN_REVIEW_ACTIONS:
+            found = "\n".join(
+                f"• [{finding.get('severity')}] {finding.get('message_ar', '')}"
+                for check in checks
+                for finding in check.get("findings", [])
+            )
+            return f"🛑 **يتطلب موافقة بشرية**\n\nكل طلب {action_name} يراجعه شخص مختص قبل التنفيذ، مهما كانت نتيجة الفحوص الآلية.\n\n**نتائج الفحوص المسبقة:**\n{found}\n\nحُفظ طلب المراجعة. تسليم إشعارات الخبراء غير مهيّأ؛ تابع حالة الطلب عبر بوابة الموافقات."
 
         if requires_human:
             return f"🛑 **يتطلب موافقة بشرية**\n\nإجراء {action_name} يحمل مخاطر **{overall_risk}** ويتطلب مراجعة خبير زراعي قبل التنفيذ.\n\n**الأسباب:**\n{self._format_findings(checks)}\n\nحُفظ طلب المراجعة. تسليم إشعارات الخبراء غير مهيّأ؛ تابع حالة الطلب عبر بوابة الموافقات."

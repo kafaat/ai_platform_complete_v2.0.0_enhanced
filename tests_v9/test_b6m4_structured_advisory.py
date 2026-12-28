@@ -246,6 +246,7 @@ def test_catalog_bound_and_no_interpolation_of_labels():
         {"action_data": {}},
         {"required_tiers": frozenset()},
         {"required_tiers": frozenset({"made_up"})},
+        {"action_type": "harvest"},  # without its own check
         {"action_type": "pesticide"},
         {"tenant_id": "not-tenant"},
         {"farm_context": {"tenant_id": OTHER}},

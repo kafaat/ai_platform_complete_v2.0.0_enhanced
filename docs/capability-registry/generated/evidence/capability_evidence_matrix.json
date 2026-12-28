@@ -2068,6 +2068,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "tests_v9/test_alert_severity_rises_live_pg.py",
         "tests_v9/test_api_writes_persist_live_pg.py",
         "tests_v9/test_automatic_irrigation_reservation_live_pg.py",
         "tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py",
@@ -2096,8 +2097,7 @@
         "tests_v9/test_server_farm_scope_live_pg.py",
         "tests_v9/test_valve_flow_soak_records_live_pg.py",
         "tests_v9/test_weather_replay_http_live_pg.py",
-        "tests_v9/test_weather_save_point_in_field_live_pg.py",
-        "tests_v9/test_yield_server_features_live_pg.py"
+        "tests_v9/test_weather_save_point_in_field_live_pg.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -2368,6 +2368,11 @@
         },
         {
           "evidence_type": "integration",
+          "path": "tests_v9/test_alert_severity_rises_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
           "path": "tests_v9/test_api_writes_persist_live_pg.py",
           "signal": "pytest.mark.integration"
         },
@@ -2590,11 +2595,6 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_writeops_events_emitted.py",
           "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_yield_server_features_live_pg.py",
-          "signal": "pytest.mark.integration"
         }
       ],
       "title": "Farm registry",
@@ -10462,6 +10462,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_indicator_product_identity.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_indicator_provenance_transport.py",
           "signal": "pytest.mark.unit"
         },
@@ -10817,11 +10822,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_field_state_unification.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_kc_from_ndvi.py",
           "signal": "pytest.mark.unit"
         },
@@ -10891,6 +10891,7 @@
         "services/raster-service/test_clip_polygon_all_paths.py",
         "services/raster-service/test_geo_cold.py",
         "services/raster-service/test_indicator_observation_bundle.py",
+        "services/raster-service/test_indicator_product_identity.py",
         "services/raster-service/test_indicator_provenance_transport.py",
         "services/raster-service/test_indicator_values_integrity.py",
         "services/raster-service/test_local_tile_revision.py",
@@ -10959,7 +10960,6 @@
         "tests_v9/test_field_intelligence_cloud.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
         "tests_v9/test_field_state_projection.py",
-        "tests_v9/test_field_state_unification.py",
         "tests_v9/test_kc_from_ndvi.py",
         "tests_v9/test_kc_ndvi.py",
         "tests_v9/test_ndvi_evidence_policy.py",

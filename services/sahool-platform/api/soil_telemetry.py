@@ -271,3 +271,70 @@ def decision_soil_moisture(
     """
     soil = irrigation_soil_input(reading, now=now)
     return soil["usable_pct"], soil["soil_moisture_unit_kind"] or UNIT_AVAILABLE_PCT
+
+
+async def soil_moisture_day(conn, tenant_id: str, field_id: str, day):
+    """Read-only UTC scatter series. Never feed this projection to a decision."""
+    from datetime import UTC, time, timedelta
+    from math import isfinite
+
+    start = datetime.combine(day, time.min, tzinfo=UTC)
+    now = datetime.now(UTC)
+    limit = 512
+    samples = []
+    rows = []
+    if start <= now:
+        rows = await conn.fetch(
+            """SELECT observation_id, source_id AS device_id, zone_id, unit,
+                      provenance->>'channel_id' AS channel_id,
+                      (provenance->'depth_declared' = 'true'::jsonb) AS depth_declared,
+                      value_json AS value, observed_at AS recorded_at, received_at,
+                      depth_from_cm, depth_to_cm, calibration_id, quality_status
+                 FROM soil_observations
+                WHERE tenant_id = $1::uuid AND field_id = $2
+                  AND property = 'soil_moisture' AND source_type = 'sensor'
+                  AND observed_at >= $3 AND observed_at < $4 AND observed_at <= $5
+                  AND received_at < $4 AND received_at <= $5 AND received_at >= observed_at
+                  AND quality_status = 'accepted' AND quality_flags = '[]'::jsonb
+                  AND jsonb_typeof(value_json) = 'number'
+                  AND (provenance->'depth_declared' IS NULL OR provenance->'depth_declared' = 'true'::jsonb)
+                  AND provenance->>'observed_at_source' IS DISTINCT FROM 'server_receipt'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM soil_observation_supersessions s
+                       WHERE s.tenant_id = soil_observations.tenant_id
+                         AND s.superseded_observation_id = soil_observations.observation_id
+                  )
+                ORDER BY observed_at DESC, observation_id DESC LIMIT $6""",
+            tenant_id,
+            field_id,
+            start,
+            start + timedelta(days=1),
+            now,
+            limit + 1,
+        )
+    for row in reversed(rows[:limit]):
+        reading = pick_latest_soil_moisture([dict(row)])
+        if not reading or not reading.unit_declared:
+            continue
+        identifiers = (reading.device_id, reading.calibration_id, reading.observation_id)
+        if not all(isinstance(item, str) and item.strip() for item in identifiers):
+            continue
+        top, bottom = reading.depth_from_cm, reading.depth_to_cm
+        if top is None or bottom is None or not (0 <= top < bottom and isfinite(bottom)):
+            continue
+        samples.append(
+            {
+                **reading.as_dict(),
+                "zone_id": row["zone_id"],
+                "channel_id": row.get("channel_id"),
+                "depth_declared": row.get("depth_declared") is True,
+                "received_at": row["received_at"].isoformat(),
+            }
+        )
+    return {
+        "tenant_id": tenant_id,
+        "field_id": field_id,
+        "day": day.isoformat(),
+        "samples": samples,
+        "truncated": len(rows) > limit,
+    }

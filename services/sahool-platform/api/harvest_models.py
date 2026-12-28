@@ -21,7 +21,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median
-from typing import Annotated
+from typing import Annotated, Any
 
 from core import farm_operations_ledger as ledger
 from core.authorization import Permission, farm_restriction, has_permission
@@ -1474,7 +1474,7 @@ def _verify_history(rows, lots, events, *, target, issued_at):
 async def _load_history(conn, user, req, season_id, issued_at):
     tenant = str(user.tenant_id)
     target = await conn.fetchrow(
-        """SELECT s.season_id,s.sowing_date,f.area_ha
+        """SELECT s.season_id,s.sowing_date,s.cultivar,f.area_ha,f.region
              FROM seasons s JOIN fields f USING(tenant_id,field_id)
             WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND f.farm_id=$3 AND s.season_id=$4
               AND s.status='active' AND s.crops=jsonb_build_array($5::text)
@@ -1540,7 +1540,20 @@ async def _load_history(conn, user, req, season_id, issued_at):
     )
     if len(weights) != len(lots):
         return None
-    return _verify_history(rows, lots, weights, target=target, issued_at=issued_at)
+    history = _verify_history(rows, lots, weights, target=target, issued_at=issued_at)
+    return history and (history, target)
+
+
+def yield_prediction_scope(
+    *, crop_id: str, region: str, cultivar: str | None, model_version: str
+) -> dict[str, Any]:
+    """What one yield prediction speaks for: written with it, and asked for by its calibration."""
+    return {
+        "crop_id": crop_id,
+        "region": " ".join(region.split()).casefold(),
+        "cultivar": cultivar,
+        "model_version": model_version,
+    }
 
 
 async def attach_yield_forecast(conn, user, req, enriched, season_id):
@@ -1564,19 +1577,27 @@ async def attach_yield_forecast(conn, user, req, enriched, season_id):
         return
     issued = issued.astimezone(UTC)
     provenance = enriched["provenance"]
-    history = None
+    loaded = None
     reason = "insufficient_verified_history"
     try:
         async with conn.transaction():
-            history = await _load_history(conn, user, req, season_id, issued)
+            loaded = await _load_history(conn, user, req, season_id, issued)
     except (HTTPException, ValueError, ArithmeticError):
         reason = "invalid_harvest_evidence"
     except Exception as exc:
         logger.warning("yield history unavailable: %s", type(exc).__name__)
         reason = "yield_history_unavailable"
-    if not history:
+    if not loaded:
         provenance["yield_forecast"] = {"status": "unavailable", "reason": reason}
         return
+    history, target = loaded
+    if (target["region"] or "").strip():  # a field of no known region is in no region's calibration
+        provenance["yield_prediction_context"] = yield_prediction_scope(
+            crop_id=req.crop,
+            region=target["region"],
+            cultivar=target["cultivar"],
+            model_version=_METHOD,
+        )
     values = [item["actual_yield_t_ha"] for item in history]
     summary = {
         "method": _METHOD,
