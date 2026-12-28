@@ -82,9 +82,9 @@ evidence_graph_nodes,v149_evidence_graph_nodes_edges.sql,154,True,True,True,True
 execution_ledger,v68_execution_ledger.sql,73,True,True,False,False,True,,0,0,0,False,True,5,2
 execution_verification_event,v118_phase9_autonomous_farm_os.sql,124,True,True,True,True,True,,1,1,1,False,False,0,1
 experiment_evaluations,v119_phase10_continuous_learning.sql,125,True,True,True,True,True,,1,1,1,False,False,0,0
-external_field_observations,v199_external_field_observations.sql,204,True,True,True,True,True,,0,0,0,False,False,2,2
+external_field_observations,v199_external_field_observations.sql,204,True,True,True,True,True,,0,0,0,False,False,2,1
 external_ingest_sources,v198_external_ingest_sources.sql,203,True,True,True,True,True,,0,0,0,False,False,1,1
-external_submissions,v197_external_submissions_ingest.sql,202,True,True,True,True,True,,0,0,0,False,False,3,3
+external_submissions,v197_external_submissions_ingest.sql,202,True,True,True,True,True,,0,0,0,False,False,2,3
 farm_access_grants,v287_farm_access_grants.sql,273,True,True,True,True,True,,5,5,5,True,False,3,1
 farm_asset_revisions,v320_corrective_findings_assets_as_built.sql,303,True,True,True,True,True,,0,0,0,False,False,2,1
 farm_assets,v320_corrective_findings_assets_as_built.sql,303,True,True,True,True,True,,0,0,0,False,False,3,1
@@ -278,7 +278,7 @@ recommendation_reviews,v_ai_recommendation_runtime.sql,111,True,True,True,True,T
 recommendations,v77_recommendations.sql,82,True,True,True,True,True,,1,1,1,True,False,7,2
 retraining_jobs,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,True,True,,1,1,1,True,False,0,0
 review_decisions,v_ai_recommendation_runtime.sql,111,False,True,True,True,False,v183_decision_lineage_integrity_hardening.sql,1,1,1,True,False,0,0
-runtime_event_outbox,v106_phase9_10_runtime_strengthening.sql,112,True,True,True,True,True,,2,2,2,True,False,1,1
+runtime_event_outbox,v106_phase9_10_runtime_strengthening.sql,112,True,True,True,True,True,,2,2,2,True,False,2,1
 salinity_evidence_observations,v225_canonical_salinity_state.sql,222,True,True,True,True,True,,1,1,1,True,False,0,1
 scenario_runs,v119_phase10_continuous_learning.sql,125,True,True,True,True,True,,1,1,1,False,False,0,1
 scout_photo_detection_link_events,v266_scout_photo_detection_link_events.sql,252,True,True,True,True,True,,1,1,1,True,False,1,1

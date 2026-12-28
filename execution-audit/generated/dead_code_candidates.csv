@@ -558,8 +558,8 @@ medium,sahool-platform,class,TestHonesty,services/sahool-platform/tests/test_sea
 medium,sahool-platform,class,TestCriticalWindowCollisions,services/sahool-platform/tests/test_season_stage_risk.py,97,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestSecurityV91,services/sahool-platform/tests/test_security_v91.py,18,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestValidation,services/sahool-platform/tests/test_sensor_intake.py,10,0,review_before_delete,False,False,False
-medium,sahool-platform,class,TestObservationOutput,services/sahool-platform/tests/test_sensor_intake.py,96,0,review_before_delete,False,False,False
-medium,sahool-platform,class,TestBatchIngest,services/sahool-platform/tests/test_sensor_intake.py,109,0,review_before_delete,False,False,False
+medium,sahool-platform,class,TestObservationOutput,services/sahool-platform/tests/test_sensor_intake.py,103,0,review_before_delete,False,False,False
+medium,sahool-platform,class,TestBatchIngest,services/sahool-platform/tests/test_sensor_intake.py,116,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestRegistryBasics,services/sahool-platform/tests/test_skills_registry.py,22,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestEligibilityFiltering,services/sahool-platform/tests/test_skills_registry.py,55,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestSafetyClassification,services/sahool-platform/tests/test_skills_registry.py,92,0,review_before_delete,False,False,False
@@ -633,7 +633,7 @@ medium,shared,function,summarize_trial,shared/agronomy/sowing_depth_trial.py,107
 medium,shared,function,has_capability,shared/ai/capabilities.py,77,0,review_before_delete,False,False,False
 medium,shared,function,has_decision_keys,shared/ai/recommendation_runtime/decision_contracts.py,68,0,review_before_delete,False,False,False
 medium,shared,class,ReviewRepository,shared/ai/recommendation_runtime/human_review_repository.py,43,0,review_before_delete,False,False,False
-medium,shared,function,build_audit_record,shared/ai/tool_audit.py,54,0,review_before_delete,False,False,False
+medium,shared,function,build_audit_record,shared/ai/tool_audit.py,79,0,review_before_delete,False,False,False
 medium,shared,function,tool_names,shared/ai/tool_registry.py,336,0,review_before_delete,False,False,False
 medium,shared,function,tools_by_risk,shared/ai/tool_registry.py,340,0,review_before_delete,False,False,False
 medium,shared,function,tool_names_for,shared/ai/tool_schema.py,250,0,review_before_delete,False,False,False

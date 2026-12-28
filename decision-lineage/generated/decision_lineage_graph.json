@@ -2847,7 +2847,7 @@
       "kind": "lineage_stage",
       "stage": "authorization",
       "order": 6,
-      "evidence_count": 360,
+      "evidence_count": 359,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2895,7 +2895,6 @@
         "services/ai_agronomist/approval_authz.py",
         "services/ai_agronomist/approval_receipts.py",
         "services/ai_agronomist/main.py",
-        "services/ai_agronomist/tool_executor.py",
         "services/ai_agronomist/vra_prescription_engine.py",
         "services/auth/main.py",
         "services/auth/mfa_enrollment.py",
@@ -4576,7 +4575,7 @@
         "shared/iot_execution_runtime.py"
       ],
       "source_evidence_count": 77,
-      "target_evidence_count": 360,
+      "target_evidence_count": 359,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4633,7 +4632,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 360,
+      "source_evidence_count": 359,
       "target_evidence_count": 67,
       "static_supported": true,
       "runtime_verified": false
@@ -4784,5 +4783,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "c238b82c8b368444de9cccf8f147be12df12a017ace8d4839ffb35efcd288ee7"
+  "content_sha256": "15b1e0ee8e90cbc3177b107b0a2cfa2657c02d12c9f373d2c5f316beaaf9a8ab"
 }

@@ -1,5 +1,5 @@
 {
-  "edge_count": 1582,
+  "edge_count": 1581,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -7662,6 +7662,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/event_bus.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://runtime_event_outbox",
+      "to": "db://runtime_event_outbox",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/phase_runtime_workers.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8993,16 +9003,6 @@
     },
     {
       "evidence": "services/scout-ingest-service/main.py",
-      "from": "scout-ingest-service",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://external_submissions",
-      "to": "db://external_submissions",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/scout-ingest-service/tests/test_projection_live.py",
       "from": "scout-ingest-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -14902,16 +14902,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/scout-ingest-service/tests/test_projection_live.py",
-      "from": "scout-ingest-service",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://external_field_observations",
-      "to": "db://external_field_observations",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/scout-ingest-service/tests/test_ingest_live.py",
       "from": "scout-ingest-service",
       "from_kind": "component",
@@ -15842,7 +15832,7 @@
     "EMITS": 3,
     "READS": 926,
     "ROUTES_TO": 86,
-    "WRITES": 495
+    "WRITES": 494
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15857,8 +15847,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1423,
-      "resolved": 1421,
+      "observed": 1422,
+      "resolved": 1420,
       "unresolved_component_paths": 0
     }
   }

@@ -20,7 +20,7 @@
 | 3 | `decision` | `sahool-platform` | 264 |
 | 4 | `review` | `sahool-platform` | 561 |
 | 5 | `plan` | `decision-service` | 77 |
-| 6 | `authorization` | `sahool-platform` | 360 |
+| 6 | `authorization` | `sahool-platform` | 359 |
 | 7 | `request` | `decision-service` | 67 |
 | 8 | `receipt` | `decision-service` | 75 |
 | 9 | `outcome` | `sahool-platform` | 83 |
