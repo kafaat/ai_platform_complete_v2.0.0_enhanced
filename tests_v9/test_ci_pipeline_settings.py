@@ -247,6 +247,31 @@ UNIT_GATE_JOB = {
         }
     ],
 }
+_SUITE = (
+    'pytest -v -m "unit and not tree_writer" -n auto --maxprocesses=4 --cov=services --cov-report= '
+    "-p tests_v9.unit_part --unit-part={0}/2 --unit-part-record=unit-part-{0}.json "
+    "--junitxml=unit-par-{0}.xml"
+)
+# The commands the split rests on, whole and one directly after the other: `|| true` after one of
+# them hides its verdict, and a copy of the coverage taken later counts the service-local tests
+# towards the floor (review of PR 2174, N2 and N3).
+UNIT_RUNS = {
+    UNIT_PARTS[0]: [
+        _SUITE.format(1),
+        'pytest -v -m "unit and tree_writer" --cov=services --cov-append --cov-report= '
+        "--junitxml=unit-tw.xml",
+    ],
+    UNIT_PARTS[1]: [_SUITE.format(2), "cp .coverage coverage-data.suite-2"],
+    UNIT_REPORT: [
+        "python scripts/ci/unit_parts_guard.py --part unit-part-1.json=unit-par-1.xml "
+        "--part unit-part-2.json=unit-par-2.xml",
+        "python scripts/ci/unit_skip_inventory_guard.py --junit parallel=unit-par-1.xml "
+        "--junit parallel=unit-par-2.xml --junit tree_writer=unit-tw.xml",
+        "python -m coverage combine --keep --data-file=.coverage.suite "
+        "coverage-data.suite-1 coverage-data.suite-2\n"
+        "python -m coverage report --data-file=.coverage.suite --fail-under=43",
+    ],
+}
 # The only step of a unit part that may carry `if`: it reads the commits of a pull request.
 PR_STEP = (
     "labelled review findings in PR commits must name a registered gap ID",
@@ -320,6 +345,10 @@ def _unit_gate_problems(ci: dict) -> list[str]:
         if "if" in jobs[key] or jobs[key].get("continue-on-error") or _needs(jobs, key) != needs:
             problems.append(f"{key}: must block, and must need exactly {needs}")
         problems += _emptied(key, jobs[key], None)
+        runs = [(step.get("run") or "").strip() for step in jobs[key].get("steps") or []]
+        expected = UNIT_RUNS[key]
+        if not any(runs[at : at + len(expected)] == expected for at in range(len(runs))):
+            problems.append(f"{key}: its commands differ from UNIT_RUNS or no longer adjoin")
         for step in jobs[key].get("steps") or []:
             name = step.get("name", step.get("run", step.get("uses")))
             if "continue-on-error" in step or ("if" in step and (name, step["if"]) != PR_STEP):
@@ -524,6 +553,29 @@ def test_every_other_form_of_the_unit_gate_is_refused(change) -> None:
     ci = _ci()
     assert _lane_problems(ci, _required()) == []
     change(ci["jobs"])
+    assert _lane_problems(ci, _required())
+
+
+@pytest.mark.parametrize(
+    ("key", "at"), [(key, at) for key, runs in UNIT_RUNS.items() for at in range(len(runs))]
+)
+def test_a_command_of_the_split_cannot_lose_its_verdict(key, at) -> None:
+    ci = _ci()
+    (step,) = (
+        step
+        for step in ci["jobs"][key]["steps"]
+        if (step.get("run") or "").strip() == UNIT_RUNS[key][at]
+    )
+    step["run"] = step["run"].rstrip() + " || true"
+    assert _lane_problems(ci, _required())
+
+
+def test_the_floor_cannot_count_the_service_local_tests() -> None:
+    ci = _ci()
+    steps = ci["jobs"][UNIT_PARTS[1]]["steps"]
+    (copy,) = (step for step in steps if step.get("run") == UNIT_RUNS[UNIT_PARTS[1]][1])
+    steps.remove(copy)
+    steps.insert(-2, copy)
     assert _lane_problems(ci, _required())
 
 

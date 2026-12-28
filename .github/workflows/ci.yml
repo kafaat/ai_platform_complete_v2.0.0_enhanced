@@ -1029,7 +1029,7 @@ jobs:
           if out="$(python -I -S scripts/ci/pytest_failure_canary_guard.py)"; then status=0; else status=$?; fi
           printf '%s\n' "$out"
           [ "$status" -eq 0 ]
-          [ "${out##*$'\n'}" = "CANARY_OK 4" ]
+          [ "${out##*$'\n'}" = "CANARY_OK 5" ]
       - name: Hand the coverage data and the reports of part 1 to Unit Tests Report
         run: |
           cp .coverage coverage-data.suite-1
@@ -1210,7 +1210,7 @@ jobs:
           if out="$(python -I -S scripts/ci/pytest_failure_canary_guard.py)"; then status=0; else status=$?; fi
           printf '%s\n' "$out"
           [ "$status" -eq 0 ]
-          [ "${out##*$'\n'}" = "CANARY_OK 4" ]
+          [ "${out##*$'\n'}" = "CANARY_OK 5" ]
       - name: Hand the coverage data and the reports of part 2 to Unit Tests Report
         run: |
           cp .coverage coverage-data.all-2

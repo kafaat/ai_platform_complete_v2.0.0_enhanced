@@ -55,7 +55,7 @@
       "dynamic_expr": "payload",
       "file": "services/raster-service/raster_asset_persistence.py",
       "kind": "producer",
-      "line": 367,
+      "line": 369,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -115,7 +115,7 @@
       "dynamic_expr": "topic",
       "file": "services/video-processor/main.py",
       "kind": "producer",
-      "line": 571,
+      "line": 627,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -127,7 +127,7 @@
       "dynamic_expr": "subject",
       "file": "services/video-processor/stream_events.py",
       "kind": "producer",
-      "line": 164,
+      "line": 165,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -139,7 +139,7 @@
       "dynamic_expr": "topic",
       "file": "services/video-processor/stream_events.py",
       "kind": "producer",
-      "line": 189,
+      "line": 190,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
