@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -211,6 +212,41 @@ def test_many_newer_notices_do_not_push_out_an_older_critical_alert(monkeypatch)
                     name,
                     tenant,
                 )
+
+            async def packed():
+                async with platform_runtime.tenant_connection(user) as conn:
+                    answers = [
+                        await read(conn, name, tenant)
+                        for read in (
+                            field_ai_context._optional_alerts,
+                            field_ai_context._optional_drawings,
+                            field_ai_context._optional_recommendations,
+                        )
+                    ]
+                assert [warning for _, warning in answers] == [None] * 3
+                shown = [len(a.get("items", a.get("features"))) for a, _ in answers]
+                return [
+                    (a["total"], a["omitted_by_budget"] + n)
+                    for (a, _), n in zip(answers, shown, strict=True)
+                ]
+
+            async def open_alerts():
+                board = await indicators.indicators_dashboard(user)
+                return next(k["value"] for k in board["kpis"] if k["id"] == "open_alerts")
+
+            # A field with nothing recorded has none of each: that is an answer, not a failure.
+            assert (await packed(), await open_alerts()) == ([(0, 0)] * 3, 0)
+            await admin.execute(
+                "INSERT INTO alerts (alert_id, tenant_id, field_id, alert_type, severity,"
+                " title_ar, message_ar, status) VALUES ($1 || 'one', $2::uuid, $1, 'other',"
+                " 'info', 't', 'm', 'active')",
+                name,
+                tenant,
+            )
+            assert (await packed(), await open_alerts()) == ([(1, 1), (0, 0), (0, 0)], 1)
+            await admin.execute("DELETE FROM alerts WHERE tenant_id = $1::uuid", tenant)
+            async with admin.transaction():
+                await admin.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
                 await admin.execute(
                     "INSERT INTO alerts (alert_id, tenant_id, field_id, alert_type, severity,"
                     " title_ar, message_ar, status, created_at)"
@@ -228,6 +264,20 @@ def test_many_newer_notices_do_not_push_out_an_older_critical_alert(monkeypatch)
                     name,
                     tenant,
                 )
+                await admin.execute(
+                    "INSERT INTO drawing_features (feature_id, tenant_id, field_id, kind, geometry)"
+                    " SELECT $1 || n, $2::uuid, $1, 'note', '{}' FROM generate_series(1, 203) n",
+                    name,
+                    tenant,
+                )
+                await admin.execute(
+                    "INSERT INTO recommendations (rec_id, tenant_id, field_id, crop, issued_at)"
+                    " SELECT $1 || n, $2::uuid, $1, 'wheat', now() FROM generate_series(1, 57) n",
+                    name,
+                    tenant,
+                )
+            # More of each than one read takes: the pack says how many there are, and what it left.
+            assert await packed() == [(121, 121), (203, 203), (57, 57)]
             top = [f"{name}0", f"{name}1", f"{name}119"]
             queue = await field_priority_queue.field_priority_queue(name, 20, user)
             assert [i["id"] for i in queue["items"]][:2] == top[:2], queue["items"][:3]
@@ -263,12 +313,26 @@ def test_many_newer_notices_do_not_push_out_an_older_critical_alert(monkeypatch)
                     pack, _ = await field_ai_context._optional_alerts(conn, name, tenant)
                 assert top[2] not in [a["alert_id"] for a in pack["items"]]
                 assert pack["freshness_score"] == 1.0, (created, updated)
+            # Alerts of one moment keep one order: the same fifty are shown at every read.
+            async with admin.transaction():
+                await admin.execute("SET LOCAL session_replication_role = 'replica'")
+                await admin.execute(
+                    "UPDATE alerts SET severity = 'warning', created_at = $2"
+                    " WHERE tenant_id = $1::uuid",
+                    tenant,
+                    datetime(2026, 12, 1, tzinfo=UTC),
+                )
+            board = await indicators.indicators_dashboard(user)
+            same = sorted(f"{name}{n}" for n in range(120))
+            assert [a["alert_id"] for a in board["alerts"]] == same[:50]
             # A low task ranks beside a notice, a medium one beside a warning.
             ranks = field_priority_queue._SEVERITY_RANK
-            assert ranks["critical"] < ranks["warning"] == ranks["medium"] < ranks["info"]
+            assert ranks["critical"] < ranks["high"] < ranks["warning"] == ranks["medium"]
+            assert ranks["medium"] < ranks["low"] == ranks["info"]
         finally:
             await pool.close()
-            for table in ("alerts", "fields", "farms"):
+            await admin.execute("SET session_replication_role = 'replica'")  # append-only table
+            for table in ("recommendations", "drawing_features", "alerts", "fields", "farms"):
                 await admin.execute(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", tenant)
             await admin.close()
 

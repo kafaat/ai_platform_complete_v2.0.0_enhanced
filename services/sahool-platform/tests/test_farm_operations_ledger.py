@@ -15,6 +15,7 @@ from core.farm_operations_ledger import (
     WaterRecord,
     ai_feature_row,
     summarize_operational_records,
+    summary_payload,
     validate_operation_record,
     water_summary_from_row,
     water_summary_payload,
@@ -50,6 +51,33 @@ def test_water_summary_from_sql_row_keeps_unmeasured_water_unknown():
         "records_unmeasured": 0,
         "complete": True,
     }
+
+
+def test_the_summary_keeps_indirect_and_syncable_costs_apart():
+    row = {
+        "operation_count": 3,
+        "planned_operation_count": 0,
+        "planned_cost": None,
+        "operations_priced": 3,
+        "operations_unpriced": 0,
+        "total_cost": 100.0,
+        "indirect_cost": 30.0,
+        "syncable_cost": 40.0,
+        "water_volume_m3": None,
+        "water_records_total": 0,
+        "water_records_measured": 0,
+        "water_records_unmeasured": 0,
+        "energy_kwh": None,
+        "diesel_liters": None,
+        "equipment_hours": None,
+        "labor_hours": None,
+    }
+    some = summary_payload("USD", row, [])
+    assert (some["indirect_cost"], some["direct_cost"]) == (30.0, 70.0)
+    assert (some["syncable_cost"], some["control_only"]) == (40.0, False)
+    for nothing in (0.0, None):
+        none = summary_payload("USD", {**row, "syncable_cost": nothing}, [])
+        assert (none["syncable_cost"], none["control_only"]) == (0.0, True), nothing
 
 
 def test_router_summary_queries_do_not_coalesce_water_to_zero():
@@ -144,6 +172,14 @@ def test_ai_feature_row_is_descriptive_not_predictive():
     assert row["cost_per_ha"] == 50
     assert row["water_m3_per_ha"] == 30
     assert row["kwh_per_m3"] == 0.2
+    bare = ai_feature_row(summary, area_ha=0)  # a season with no area has no figure per hectare
+    assert (bare["cost_per_ha"], bare["water_m3_per_ha"], bare["kwh_per_m3"]) == (None, None, 0.2)
+    small = summarize_operational_records(
+        [op],
+        water=[WaterRecord("op1", "field1", "well1", None, 1, 0.5, "meter")],
+        energy=[EnergyRecord("op1", EnergySource.SOLAR, kwh=12)],
+    )
+    assert ai_feature_row(small, area_ha=2)["kwh_per_m3"] == 24
     assert row["provenance"] == {
         "source": "farm_operations_ledger",
         "prediction": False,

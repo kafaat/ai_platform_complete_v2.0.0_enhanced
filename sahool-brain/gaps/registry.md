@@ -12675,3 +12675,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - المصدر: `services/sahool-platform/core/farm_operations_ledger.py` (`fetch_ledger_summary_for_season`، ‏`energy_kwh`) و`services/sahool-platform/core/farm_closed_loop.py` (`energy_kwh_per_m3`، وتوصية `energy_per_water_high`).
 - الأثر: `energy_kwh` يجمع كهرباء كلّ الأعمال، ومنها ما لا يضخّ ماءً (مخزن مبرَّد، جرّار كهربائيّ). فحراثةٌ بـ50 كيلوواط ساعة بجوار مضخّة بـ100 لكلّ 100 م³ تعطي 1.5 بدل 1، وقد تظهر توصية «افحص المضخّة» بلا سبب. ووقود هذه الأعمال مستثنى أصلاً (`_JOBS_WITHOUT_A_PUMP`)، وكهرباؤها لا.
 - المقترح: مجموعُ كهرباء للضخّ وحده تُبنى عليه النسبة، مع بقاء المجموع الكلّيّ معروضاً. والاختبار يسجّل سلوك اليوم لا قاعدة.
+## DEVICE-TELEMETRY-SHOWS-A-CORRECTED-READING-01 — سجلّ الجهاز يعرض القراءة المصحَّحة بلا علامة
+
+- **الحالة:** open — وجدته مراجعةٌ مستقلّة بقراءة الشيفرة، ولم يُعَد إنتاجه على خادم.
+- **الخطورة:** منخفضة إلى متوسّطة.
+- **المصدر:** `services/sahool-platform/api/routers/devices.py` (`list_telemetry`)، و`services/mcp_servers/shared/owner_telemetry.py` (`sensor_snapshot`).
+- **العطل:** التصحيحُ يُكتَب في `soil_observation_supersessions`، و`device_telemetry` لا رابط لها به. فقائمةُ قراءات الجهاز وأداةُ MCP المبنيّة عليها قد تعيدان القيمةَ المستبدَلة بلا علامة. جوابُ MCP يقول إنّه ليس قراءةً حاكمة، وقرّاءُ `soil_observations` الذين فُحصوا يُسقطون المستبدَل أو يُعلّمونه.
+- **العلاج المقترَح:** علامةُ «صُحّحت» على صفّ القائمة من `soil_observations` المشتقّ منه، لا حذفُ الصفّ: سجلُّ الجهاز يقول ما أرسله الجهاز.
