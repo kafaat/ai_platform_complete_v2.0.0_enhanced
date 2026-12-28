@@ -2060,6 +2060,8 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
     from api import phase_runtime_workers as workers
     from nats.js.errors import NotFoundError
 
+    from shared import nats_stream_contract as contract
+
     broker = _Broker(tmp_path, repo_permissions=True, max_payload=4096)
     tenant, events = str(uuid.uuid4()), [f"evt_{uuid.uuid4().hex}" for _ in range(6)]
     created, too_large = "phase9.execution_plan.created", 2
@@ -2141,6 +2143,19 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
                 f"evt_{uuid.uuid4().hex}",
                 "phase9.plan created now x",
             )
+            # Nobody stores the event: it was marked published here, and lost.
+            await stack.js.delete_stream("sahool")
+            await poll("no_stream", url)
+            listener = await stack.nc.subscribe("sahool.events.>")
+            await stack.nc.flush()
+            await poll("only_a_listener", url)
+            await listener.unsubscribe()
+            await contract.ensure_stream(stack.js, apply=True)
+            await stack.admin.execute(
+                "UPDATE runtime_event_outbox SET status = 'pending', attempts = 0"
+                " WHERE tenant_id = $1::uuid",
+                tenant,
+            )
             await poll("back", url)
             stored: list = []
             for _ in range(50):  # the stream can count a message a moment before it serves it
@@ -2180,6 +2195,13 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
             assert reason in answer.lower() or reason in answer, (name, answer)
             assert password not in answer
         assert seconds < 15, name  # one wait per poll, whatever the number of events
+    # A claimed batch has no order: what is at fault itself may be tried before the outage is seen.
+    for name in ("no_stream", "only_a_listener"):
+        answers, rows, seconds = seen[name]
+        assert " events held: nats_" in str(answers[0]) or "timeout" in str(answers[0]).lower()
+        assert rows[3:6] == [("pending", 0, True)] * 3, (name, rows)
+        assert "published" not in {status for status, _, _ in rows}, name
+        assert seconds < 15, name
     answers, rows, _ = seen["back"]
     assert (answers, [status for status, _, _ in rows]) == (
         [7],
