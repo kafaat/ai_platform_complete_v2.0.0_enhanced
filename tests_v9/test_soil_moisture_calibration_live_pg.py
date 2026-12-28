@@ -1441,6 +1441,78 @@ async def test_a_lower_probe_without_a_calibration_does_not_stand_before_the_cal
         assert await _anchored(live) == _ANCHORS
 
 
+_CALIBRATED = ("m", 25.0, "probe-7", "18:00", "uncalibrated", (10, 30))
+
+
+@pytest.mark.parametrize(
+    ("accepted", "others", "anchors"),
+    [
+        # Of two sources at one instant the higher id comes first, as before the setting. What is
+        # refused, or older, does not lift the source it belongs to.
+        (None, [("a", 5.0, "probe-9", "18:00", "uncalibrated", (10, 30))], True),
+        (None, [("p", 5.0, "probe-9", "18:00", "uncalibrated", (10, 30))], False),
+        (
+            None,
+            [
+                ("p", 5.0, "probe-9", "18:00", "uncalibrated", (10, 30)),
+                ("z", 25.0, "probe-7", "18:00", "rejected", (10, 30)),
+            ],
+            False,
+        ),
+        (
+            None,
+            [
+                ("p", 5.0, "probe-9", "18:00", "uncalibrated", (10, 30)),
+                ("z", 25.0, "probe-7", "17:00", "uncalibrated", (10, 30)),
+            ],
+            False,
+        ),
+        # The setting is about one depth: the drier layer below does not stand for this one.
+        (5, [("a", 5.0, "probe-7", "18:00", "uncalibrated", (40, 60))], True),
+    ],
+)
+async def test_which_reading_is_looked_at_first(accepted, others, anchors):
+    async with _Measured() as live:
+        await live.admin.execute("DELETE FROM soil_observations WHERE field_id = $1", live.field)
+        if accepted:
+            await _accept(live, {"value": accepted, "decided_by": "Dr A., report 12"})
+        for name, value, source, clock, quality, depth in (_CALIBRATED, *others):
+            key = await _reading(
+                live.admin,
+                live.tenant,
+                live.field,
+                observed_at=_at(clock).isoformat(),
+                value=value,
+                source_id=source,
+                quality=quality,
+                observation_id=f"{name}-{uuid.uuid4().hex}",
+            )
+            await live.admin.execute(
+                "UPDATE soil_observations SET depth_from_cm = $2, depth_to_cm = $3"
+                " WHERE observation_id = $1",
+                key,
+                *depth,
+            )
+        assert (await _anchored(live))[0] is anchors
+
+
+async def test_an_older_reading_does_not_stand_in_for_two_nobody_could_compare():
+    """Under the strict rule the pair of 18:00 is out and 17:00 starts the day; under a setting the
+    pair may start it. Which of the two holds is not known while the setting is no value."""
+    async with _Measured(reading="17:00") as live:
+        for value in (25.0, 27.0):
+            await _reading(
+                live.admin,
+                live.tenant,
+                live.field,
+                observed_at=_at("18:00").isoformat(),
+                value=value,
+            )
+        assert await _anchored(live) == _ANCHORS
+        await _accept(live, _NO_VALUE)
+        assert (await live.prior())[1]["refusal"] == "sensor_read_failed:SettingRefused"
+
+
 async def _still_begins(live, trace):
     """What the evidence says now of a stored day that began with ``trace``."""
     row = {
@@ -1501,6 +1573,15 @@ async def test_a_stored_start_outlives_a_change_of_the_accepted_difference(monke
         # Further apart than it was made with is a disagreement still.
         await _reading(live.admin, live.tenant, live.field, observed_at=at, value=29.0)
         assert await _still_begins(live, trace) == disagree
+        await _accept(live, said(5))
+        assert await _still_begins(live, trace) == kept, "what the farm accepts now counts too"
+        # An unread setting hides nothing that the other evidence says.
+        await _accept(live, _NO_VALUE)
+        await live.admin.execute(
+            "UPDATE soil_regional_calibrations SET status = 'draft' WHERE field_id = $1", live.field
+        )
+        gone = await _still_begins(live, single)
+        assert gone.why is not None and "channels" not in gone.why, gone
 
 
 async def test_a_reading_before_the_stop_names_the_run_that_stopped_last():

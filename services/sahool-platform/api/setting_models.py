@@ -11,6 +11,7 @@ pydantic + stdlib + سجلّ القيم الزراعيّة (shared/agronomy/agro
 from __future__ import annotations
 
 import json
+import re
 
 from pydantic import BaseModel, Field
 
@@ -32,16 +33,19 @@ class SettingRequest(BaseModel):
 
 #: Written by the platform itself; the row's own ``created_at`` is what it means.
 _SYSTEM_KEYS = {("irrigation", "water_report_times_since")}
-_MAX_VALUE_CHARS = 262_144  # a farm's configuration may carry a small logo
+_MAX_VALUE_BYTES = 262_144  # a farm's configuration may carry a small logo
 
 
 def checked_setting(scope: str, key: str, value: dict | None) -> str:
     """The JSON to store, or ``SettingRefused``."""
+    if not key.isprintable() or key != key.strip():
+        # An invisible character makes another name of it, and the database refuses some.
+        raise SettingRefused("setting_unknown", "في اسم الإعداد مسافة أو محرف لا يُرى.")
     if (scope, key) in _SYSTEM_KEYS:
         raise SettingRefused("setting_is_written_by_the_system", "هذا الإعداد يكتبه النظام وحده.")
     if setting := AGRONOMIC_SETTINGS.get((scope, key)):
         value = checked_value(setting, value)
-    elif (name := key.strip().casefold()).startswith((ADVICE_AGE, MINIMUM_EFFICIENCY)) or name in {
+    elif (name := key.casefold()).startswith((ADVICE_AGE, MINIMUM_EFFICIENCY)) or name in {
         known for _, known in AGRONOMIC_SETTINGS
     }:
         # Under another scope, or with a spelling nobody reads: it would be saved and never used.
@@ -53,9 +57,11 @@ def checked_setting(scope: str, key: str, value: dict | None) -> str:
             raise SettingRefused("alert_threshold_invalid", f"عتبة تنبيه غير صالحة: {name}")
     try:
         text = json.dumps(value or {}, allow_nan=False, ensure_ascii=False)
-        text.encode()  # half of a character pair is no text, and the database refuses it
+        size = len(text.encode())  # raises for half of a character pair, which is no text
     except (ValueError, RecursionError) as exc:
         raise SettingRefused("setting_not_json", "في القيمة رقم غير منتهٍ أو تداخل عميق.") from exc
-    if len(text) > _MAX_VALUE_CHARS or "\\u0000" in text:
-        raise SettingRefused("setting_too_large", "القيمة أكبر من المسموح أو فيها محرف غير صالح.")
+    if re.search(r"(?<!\\)(?:\\\\)*\\u0000", text):  # the database holds no such character
+        raise SettingRefused("setting_not_json", "في القيمة محرف غير صالح.")
+    if size > _MAX_VALUE_BYTES:
+        raise SettingRefused("setting_too_large", "القيمة أكبر من المسموح (256 كيلوبايت).")
     return text

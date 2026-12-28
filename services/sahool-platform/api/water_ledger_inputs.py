@@ -1411,7 +1411,7 @@ SENSOR_READING_SQL = (
     " THEN 'reading_superseded'"
     f" WHEN {_OTHER_CHANNEL_SQL}{_FURTHER_APART_SQL}) THEN 'reading_channels_disagree'"
     " WHEN o.observed_at <= $5::timestamptz THEN 'reading_not_after_irrigation_stop'"
-    f" END AS refusal, {_OTHER_CHANNEL_SQL}) AS another_differs, $9::numeric IS NOT NULL AS judged"
+    f" END AS refusal, {_OTHER_CHANNEL_SQL}) AS another_differs"
     " FROM soil_observations o"
     " WHERE o.tenant_id = $1::uuid AND o.field_id = $2 AND o.property = 'soil_moisture'"
     " AND o.source_type = 'sensor'"
@@ -1419,11 +1419,11 @@ SENSOR_READING_SQL = (
     " AND o.observed_at < ($3::date::timestamp AT TIME ZONE $4)"
     " AND ($8::text IS NULL OR o.observation_id = $8::text)) q"
     # Of two channels that the farm accepts as one, the lower: the more limiting, and not a matter
-    # of ids. The raw indexes of two sources, each with a calibration of its own, do not compare.
+    # of ids. (Without that setting they only stand here with one value, and the id decides.) The raw indexes of two sources, each with a calibration of its own, do not compare.
     " ORDER BY (q.refusal IS NOT NULL), q.observed_at DESC,"
     " max(q.observation_id) OVER (PARTITION BY q.refusal IS NULL, q.observed_at, q.source_id,"
     " q.depth_from_cm, q.depth_to_cm) DESC,"
-    " CASE WHEN q.judged AND q.refusal IS NULL THEN q.value END, q.observation_id DESC LIMIT 1"
+    " CASE WHEN q.refusal IS NULL THEN q.value END, q.observation_id DESC LIMIT 1"
 )
 
 #: Yesterday's valve runs: how many have no stop time, the last stop, the volume they recorded. A

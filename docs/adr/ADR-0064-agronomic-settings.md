@@ -47,10 +47,14 @@ for any key, was read by nobody for these, and kept no earlier value.
 - An old decision-service does not say what is being done; the shortest age that is set then holds.
 - A changed value counts from the next snapshot, water day, question or sealing. A run that is already
   sealed is not measured again against a changed efficiency minimum; approval and its other checks stay.
-- **A stored water day keeps the difference it was made with.** Its evidence is asked for again on
-  every pass; a farm that later accepts less, or nothing, does not change days that are over.
+- **A stored water day keeps the difference its note names.** Its evidence is asked for again on
+  every pass; a farm that later accepts less, or nothing, does not change such a day. A day whose
+  sensor stood alone names none: when another channel of that instant arrives later, the day stands
+  for as long as the farm accepts their difference, its row does not say so, and it is withdrawn
+  when the farm no longer does. Without the setting it would be withdrawn on that arrival.
 - The farm's age limit is asked when an execution is requested, not again when a device adapter
-  claims the request; the longest age of a request in decision-service bounds that time
+  claims the request; the longest age of a request in decision-service bounds that time: one hour
+  unless `DECISION_EXECUTION_REQUEST_MAX_AGE_S` says otherwise, which has no upper limit
   (`ADVICE-FARM-AGE-NOT-ASKED-AT-CLAIM-01`).
 - With three sensors, the reading that is chosen is compared with each of the others. Two that lie on
   either side of it may be further apart from each other than the accepted difference.

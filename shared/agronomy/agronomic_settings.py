@@ -134,7 +134,8 @@ def checked_value(setting: AgronomicSetting, value: Mapping[str, Any] | None) ->
         or any("\ud800" <= c <= "\udfff" for c in decided_by)
     ):
         raise SettingRefused(
-            "setting_source_missing", "اكتب من قرّر القيمة ومستنده (3 إلى 300 حرف)."
+            "setting_source_missing",
+            "اكتب من قرّر القيمة ومستنده: 3 أحرف أو أرقام على الأقلّ، وحتى 300 محرف.",
         )
     return {"value": number, "decided_by": decided_by.strip()}
 
