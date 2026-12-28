@@ -84,8 +84,24 @@ def _after(call: list[str], option: str) -> str:
 
 def test_the_sharded_steps_are_found():
     assert list(STEPS) == ["Field task inspection", "Outbox event integrity"]
-    # test_live_tests_are_wired.py holds this one's numbers.
-    assert list(COUNTED_STEPS.keys() - STEPS.keys()) == ["Live proofs that"]
+    # Both single-database gates have independent collection checks.
+    assert COUNTED_STEPS.keys() - STEPS.keys() == {"Live proofs that", "Farm180 wheat scope,"}
+
+
+def test_wheat_gate_requires_all_three_files_and_every_case():
+    step = COUNTED_STEPS["Farm180 wheat scope,"]
+    assert step["env"]["FARM180_WHEAT_CERTIFICATION_REQUIRED"] == "1"
+    (call,) = _shards(step["run"])
+    files = [arg for arg in call if arg.endswith(".py")]
+    assert files == [
+        "tests_v9/test_farm180_wheat_scope.py",
+        "tests_v9/test_farm180_measurement_identity_live_pg.py",
+        "tests_v9/test_farm180_root_storage_live_pg.py",
+    ]
+    assert _after(call, "-m") == "integration"
+    assert call.count("--required-passes") == 1
+    assert int(_after(call, "--required-passes")) == len(_collect(*files)) == 16
+    assert not {"--deselect", "-k", "||", ";", "|", "&"} & set(call)
 
 
 @each_step

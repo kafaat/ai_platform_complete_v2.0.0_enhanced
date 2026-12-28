@@ -2,7 +2,7 @@
 """Backfill legacy soil_readings/device_telemetry into soil_observations.
 
 soil_readings keys are derived from the immutable legacy row identity; device_telemetry
-keys reuse the live platform bridge's reading identity (device, property, recorded_at) so
+keys reuse v337 measurement_key or the legacy device/property/recorded_at identity so
 a backfill after live ingestion does not count a forwarded reading twice. The script is
 restart-safe, tenant-scoped, batchable and records checkpoints in v157.
 """
@@ -216,7 +216,7 @@ def live_bridge_idempotency_key(device_id: str, property_name: str, observed_at)
     """The key the live platform bridge gives this reading, so a backfill does not re-add it.
 
     Mirrors ``services/sahool-platform/api/soil_evidence_bridge.py::idempotency_key`` for a
-    depth-less reading (``device_telemetry`` stores no depth and no device message id).
+    legacy depth-less reading. v337 keys are reused directly from the raw row.
     The old ``device_telemetry:<id>:<prop>`` key never matched the live key, so running the
     backfill after live ingestion wrote every forwarded reading a second time. Parity is
     pinned by ``tests_v9/test_telemetry_backfill_key_parity.py``; a mirror rather than an
@@ -248,10 +248,23 @@ async def _process_telemetry_row(
         """INSERT INTO soil_observations(
                observation_id,contract_version,tenant_id,field_id,property,value_json,unit,
                depth_from_cm,depth_to_cm,observed_at,received_at,source_type,source_id,
-               procedure_id,quality_status,quality_flags,confidence,idempotency_key,provenance)
-           VALUES ($1,'soil-observation.v1',$2::uuid,$3,$4,to_jsonb($5::numeric),$6,0,30,$7,$8,
-                   'sensor',$9,'device_telemetry_backfill','suspect','["depth_unknown","calibration_unknown"]'::jsonb,
-                   0.60,$10,jsonb_build_object('legacy_table','device_telemetry','legacy_id',$11::bigint))
+               procedure_id,quality_status,quality_flags,confidence,idempotency_key,provenance,
+               calibration_id)
+           SELECT $1,'soil-observation.v1',$2::uuid,$3,$4,to_jsonb($5::numeric),$6,
+                  COALESCE((raw->>'depth_from_cm')::numeric,0),
+                  COALESCE((raw->>'depth_to_cm')::numeric,30),$7,$8,
+                  'sensor',$9,'device_telemetry_backfill','suspect',
+                  CASE WHEN raw->>'depth_from_cm' IS NULL
+                       THEN '["depth_unknown","calibration_unknown"]'::jsonb
+                       ELSE '["calibration_unknown"]'::jsonb END,
+                  0.60,COALESCE(raw->>'measurement_key',$10),
+                  jsonb_strip_nulls(jsonb_build_object(
+                      'legacy_table','device_telemetry','legacy_id',$11::bigint,
+                      'channel_id',raw->>'channel_id','message_id',raw->>'message_id',
+                      'recorded_at_declared',raw->'recorded_at_declared')),
+                  raw->>'calibration_id'
+           FROM (SELECT to_jsonb(t) AS raw FROM device_telemetry t
+                 WHERE t.tenant_id=$2::uuid AND t.telemetry_id=$11::bigint) source
            ON CONFLICT DO NOTHING""",
         f"obs_legacy_dt_{row['telemetry_id']}_{prop}",
         tenant_id,

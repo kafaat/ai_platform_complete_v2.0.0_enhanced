@@ -16,6 +16,8 @@ const Map<String, String> kDeviceTypes = {
 /// أسماء القياسات المعروفة (telemetry_fields في device_registry.py).
 const Map<String, String> kSensorLabels = {
   'soil_moisture': 'رطوبة التربة',
+  'soil_temperature': 'حرارة التربة',
+  'pore_water_ec': 'موصلية ماء المسام',
   'air_temp': 'حرارة الهواء',
   'air_humidity': 'رطوبة الهواء',
   'rainfall': 'الهطول',
@@ -84,12 +86,32 @@ class Device {
   bool get isActuator => type == 'actuator';
 }
 
+typedef TelemetrySeriesId = ({
+  String? device,
+  String sensor,
+  String? unit,
+  double? from,
+  double? to,
+  String? channel,
+  String? calibration,
+  bool? declared,
+});
+
 class TelemetryPoint {
   const TelemetryPoint({
     required this.sensorType,
     required this.value,
     required this.unit,
     required this.recordedAt,
+    this.deviceId,
+    this.depthFromCm,
+    this.depthToCm,
+    this.channelId,
+    this.calibrationId,
+    this.receivedAt,
+    this.recordedAtDeclared,
+    this.measurementKey,
+    this.messageId,
   });
 
   factory TelemetryPoint.fromJson(Map<String, dynamic> m) => TelemetryPoint(
@@ -99,12 +121,41 @@ class TelemetryPoint {
         ? null
         : (m['unit'] as String).trim(),
     recordedAt: _instant(m['recorded_at']),
+    deviceId: m['device_id'] as String?,
+    depthFromCm: _toDouble(m['depth_from_cm']),
+    depthToCm: _toDouble(m['depth_to_cm']),
+    channelId: m['channel_id'] as String?,
+    calibrationId: m['calibration_id'] as String?,
+    recordedAtDeclared: m['recorded_at_declared'] as bool?,
+    receivedAt: _instant(m['received_at']),
+    measurementKey: m['measurement_key'] as String?,
+    messageId: m['message_id'] as String?,
   );
 
   final String sensorType;
   final double? value;
   final String? unit;
   final DateTime? recordedAt;
+  final String? deviceId;
+  final double? depthFromCm;
+  final double? depthToCm;
+  final String? channelId;
+  final String? calibrationId;
+  final DateTime? receivedAt;
+  final bool? recordedAtDeclared;
+  final String? measurementKey;
+  final String? messageId;
+
+  TelemetrySeriesId get seriesId => (
+    device: deviceId,
+    sensor: sensorType,
+    unit: unit,
+    from: depthFromCm,
+    to: depthToCm,
+    channel: channelId,
+    calibration: calibrationId,
+    declared: recordedAtDeclared,
+  );
 }
 
 /// سلسلة قراءات مستشعر واحد، تصاعديّاً بالزمن (للرسم).
@@ -118,19 +169,29 @@ class SensorSeries {
 
   TelemetryPoint? get latest => points.isEmpty ? null : points.last;
   String? get unit => latest?.unit;
-  String get label => sensorLabel(sensorType);
+  String get label => [
+    sensorLabel(sensorType),
+    if (latest?.depthFromCm != null && latest?.depthToCm != null)
+      '${latest!.depthFromCm}–${latest!.depthToCm} سم',
+    if (latest?.channelId != null) 'قناة ${latest!.channelId}',
+    if (latest?.calibrationId != null) 'معايرة معلنة ${latest!.calibrationId}',
+    if (latest?.recordedAtDeclared == false) 'وقت الوصول فقط',
+  ].join(' · ');
 
   /// يجمّع القراءات حسب المستشعر؛ قراءة بلا قيمة أو وقت لا تُرسَم.
   static List<SensorSeries> group(List<TelemetryPoint> raw) {
-    final by = <String, List<TelemetryPoint>>{};
+    final by = <TelemetrySeriesId, List<TelemetryPoint>>{};
+    final seen = <(TelemetrySeriesId, String)>{};
     for (final p in raw) {
       if (p.value == null || p.recordedAt == null) continue;
-      by.putIfAbsent(p.sensorType, () => []).add(p);
+      final key = p.measurementKey;
+      if (key != null && !seen.add((p.seriesId, key))) continue;
+      by.putIfAbsent(p.seriesId, () => []).add(p);
     }
     final out = [
       for (final e in by.entries)
         SensorSeries(
-          sensorType: e.key,
+          sensorType: e.key.sensor,
           points: e.value
             ..sort((a, b) => a.recordedAt!.compareTo(b.recordedAt!)),
         ),

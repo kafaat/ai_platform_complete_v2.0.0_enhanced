@@ -135,6 +135,7 @@ export const simulateSeason = (seasonId: string): Promise<SeasonSimResult> =>
 // + FIELD_VIEW). حقول sim_* تكون مملوءة فقط بعد تشغيل /simulate (تقديريّة)، وإلّا null
 // ⇒ تعرضها الواجهة كحالة "—" صادقة لا أرقاماً مُلفَّقة. لا fallback وهميّ.
 export interface SeasonSummary {
+  tenant_id?: string | null;
   season_id:        string;
   field_id:         string;
   crops:            string[];

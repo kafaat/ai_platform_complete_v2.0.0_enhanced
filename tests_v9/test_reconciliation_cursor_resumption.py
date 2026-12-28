@@ -49,7 +49,7 @@ REGISTRY = ROOT / "sahool-brain/gaps/registry.md"
 GAP_ID = "RECONCILIATION-CURSOR-SKIPS-ROWS-THAT-BECOME-ELIGIBLE-01"
 #: بصمةُ blob للمصدر الذي قِيس. تغيُّرُها يُفشِل الشاهدَ **عمداً**: بديلُ الاتّصال
 #: يحاكي محمولاتِ استعلاماتٍ بعينها، فمصدرٌ آخر يعني وصفاً لم يُراجَع.
-PINNED_BLOB = "b5f17e3afabf6ca2e6d58213de69e7cf0b08181b"
+PINNED_BLOB = "b78cea383467606a9bc7f6b0c45395ea6e8ab35c"
 TENANT = "00000000-0000-4000-8000-000000000001"
 FUTURE_SENSOR = "future_soil_sensor"
 SOURCE_NAME = "device_telemetry"

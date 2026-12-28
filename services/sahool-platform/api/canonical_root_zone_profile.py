@@ -17,7 +17,7 @@ from core.crop_intelligence.roots import build_root_state
 from core.salinity_policy import root_zone_ece
 
 from api.connection_lease import released
-from api.lab_store import soil_ece_evidence
+from api.lab_store import ECE_EXTRACTION_METHOD, soil_ece_evidence
 from api.soil_hydraulic_client import get_soil_hydraulic_profile
 
 SCHEMA_VERSION = "canonical_root_zone_profile.v1"
@@ -113,6 +113,7 @@ def build_canonical_root_zone_profile(
     now: datetime | None = None,
     soil_ec_evidence: dict[str, Any] | None = None,
     soil_ece_layers: list[dict[str, Any]] | None = None,
+    surface_status: str | None = None,
 ) -> CanonicalRootZoneProfile | dict[str, Any]:
     """Build the canonical profile or return a fail-closed blocked payload.
 
@@ -142,7 +143,6 @@ def build_canonical_root_zone_profile(
 
     root_depth_m = float(root_state["current_depth_m"])
     root_depth_cm = root_depth_m * 100.0
-    remaining_cm = root_depth_cm
     taw_mm = 0.0
     weighted_fc = 0.0
     weighted_wp = 0.0
@@ -160,8 +160,10 @@ def build_canonical_root_zone_profile(
     # storage (0-50 + 20-60 cm inflates TAW by 50 %) and lets an overlap mask
     # an uncovered depth (0-30 + 20-50 cm "covers" 60 cm). Fail closed on both.
     covered_to_cm = 0.0
-    for layer in sorted(layers, key=lambda x: float(x.get("depth_from_cm", 0))):
-        if remaining_cm <= 0 or covered_to_cm >= root_depth_cm - _DEPTH_TOLERANCE_CM:
+    if any(not isinstance(layer, dict) for layer in layers):
+        return {"status": "blocked", "reason": "invalid_soil_layer_geometry"}
+    for layer in sorted(layers, key=lambda x: _number(x.get("depth_from_cm")) or 0):
+        if covered_to_cm >= root_depth_cm - _DEPTH_TOLERANCE_CM:
             break
         top = _number(layer.get("depth_from_cm"))
         bottom = _number(layer.get("depth_to_cm"))
@@ -193,7 +195,6 @@ def build_canonical_root_zone_profile(
         weighted_wp += wp * included_cm
         weighted_awc += awc * included_cm
         total_depth_cm += included_cm
-        remaining_cm -= included_cm
         if infiltration is not None and infiltration > 0:
             infiltration_candidates.append(infiltration)
         if ksat is not None and ksat > 0:
@@ -225,7 +226,9 @@ def build_canonical_root_zone_profile(
     if generated_raw:
         try:
             generated = _utc_instant(str(generated_raw))
-            profile_age_days = max(0.0, (now - generated).total_seconds() / 86400.0)
+            profile_age_days = (now - generated).total_seconds() / 86400.0
+            if profile_age_days < 0:
+                limitations.append("soil hydraulic profile timestamp in future")
             if profile_age_days > MAX_PROFILE_AGE_DAYS:
                 limitations.append("soil hydraulic profile is stale")
         except (ValueError, OverflowError):
@@ -242,8 +245,36 @@ def build_canonical_root_zone_profile(
     if not measured_core:
         limitations.append("field capacity or wilting point includes pedotransfer evidence")
 
-    if soil_ece_layers:
-        soil_ec_evidence = root_zone_ece(soil_ece_layers, root_depth_cm)
+    if soil_ece_layers is not None:
+        # Never fill a missing ECe depth with ECw, another extract or a surface scalar.
+        verified = [
+            row
+            for row in soil_ece_layers
+            if row.get("accepted") is True
+            and row.get("ece") is True
+            and row.get("current") is True
+            and row.get("extraction_method") == ECE_EXTRACTION_METHOD
+            and row.get("analyte") == "ec_dsm"
+            and row.get("evidence_ref")
+            and _number(row.get("value")) is not None
+            and row["value"] >= 0
+        ]
+        soil_ec_evidence = root_zone_ece(verified, root_depth_cm)
+        soil_ec_evidence["samples"] = [
+            {
+                "evidence_ref": row["evidence_ref"],
+                "sampled_on": str(row["sampled_on"]) if row.get("sampled_on") else None,
+                "depth_from_cm": float(row["depth_from_cm"]),
+                "depth_to_cm": float(row["depth_to_cm"]),
+                "zone_id": row.get("zone_id"),
+                "ece_ds_m": row["value"],
+            }
+            for row in verified
+            if row["evidence_ref"] in soil_ec_evidence["evidence_refs"]
+        ]
+        if surface_status in {"conflicting", "other_extract", "unverified"}:
+            soil_ec_evidence.update(ece=None, surface_status=surface_status)
+            limitations.append("surface ECe requires review")
         soil_ec_ds_m = soil_ec_evidence["ece"]
     soil_ec = _number(soil_ec_ds_m)
     raw_mm = taw_mm * p
@@ -255,7 +286,7 @@ def build_canonical_root_zone_profile(
         measured_core
         and infiltration_mm_h is not None
         and profile_age_days is not None
-        and profile_age_days <= MAX_PROFILE_AGE_DAYS
+        and 0 <= profile_age_days <= MAX_PROFILE_AGE_DAYS
     )
     quality = "verified" if operational else "degraded"
     effective_at = str(generated_raw or now.isoformat())
@@ -424,7 +455,21 @@ async def resolve_canonical_root_zone_profile(
         root_policy=dict(policy),
         soil_profile=soil_profile,
         soil_ece_layers=salinity["layers"],
+        surface_status=salinity.get("surface_status"),
     )
     if isinstance(profile, CanonicalRootZoneProfile):
+        from api.water_ledger_inputs import measured_root_storage
+
+        storage = await measured_root_storage(
+            conn,
+            tenant_id=tenant_id,
+            field_id=field_id,
+            root_depth_cm=round(profile.root_depth_m * 100, 6),
+            now=_utc_instant(profile.generated_at),
+        )
+        snapshot = profile.to_dict()
+        del snapshot["profile_digest"]
+        snapshot["evidence"]["measured_storage"] = storage
+        profile = CanonicalRootZoneProfile(**snapshot, profile_digest=_digest(snapshot))
         await persist_canonical_root_zone_profile(conn, profile)
     return profile

@@ -53,6 +53,7 @@ class SeasonCreateRequest(BaseModel):
 
 
 class SeasonSummary(BaseModel):
+    tenant_id: str | None = None
     season_id: str
     field_id: str
     crops: list[str]
@@ -111,6 +112,7 @@ def _row_to_season(r) -> SeasonSummary:
         return float(v) if v is not None else None
 
     return SeasonSummary(
+        tenant_id=str(r["tenant_id"]) if "tenant_id" in keys else None,
         season_id=r["season_id"],
         field_id=r["field_id"],
         crops=_arr(r["crops"]),
