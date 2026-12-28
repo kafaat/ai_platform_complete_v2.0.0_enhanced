@@ -108,7 +108,9 @@ async def test_bbch_scope_live(monkeypatch):
     from types import SimpleNamespace
 
     import asyncpg
+    from api.routers import fields
     from api.routers import phenology as ph
+    from fastapi import HTTPException
 
     tenant = uuid.uuid4()
     now = datetime.now(UTC)
@@ -129,12 +131,18 @@ async def test_bbch_scope_live(monkeypatch):
     async def weather(*args):
         return {"accumulated_gdd": 300, "accumulated_gdd_through": now.date().isoformat()}
 
+    monkeypatch.setattr(fields, "tenant_connection", connection)
     monkeypatch.setattr(ph, "tenant_connection", connection)
     monkeypatch.setattr(ph, "_season_thermal_time", weather)
     user = SimpleNamespace(tenant_id=tenant, farm_scope_loaded=False)
     try:
         await c.execute("""CREATE TEMP TABLE fields(tenant_id uuid,field_id text,crop text,lat float,lon float);
-        CREATE TEMP TABLE seasons(tenant_id uuid,field_id text,season_id text,crops jsonb,cultivar text,sowing_date date,season_end date,status text);
+        CREATE TEMP TABLE seasons(tenant_id uuid,field_id text,season_id text,crops jsonb,cultivar text,sowing_date date,season_end date,status text,
+            irrigation_type text, seed_rate_kg_ha float, land_leveling_date date, plowing_date date,
+            stages jsonb, created_at timestamptz, target_yield_kg_ha float, plant_density float,
+            row_spacing_cm float, seed_variety_source text, maturity text, tillage_type text,
+            actual_yield_kg_ha float, notes_ar text, sim_yield_kg_ha float, sim_biomass_kg_ha float,
+            sim_gdd_total float, sim_lai_max float, sim_water_mm float, sim_ran_at timestamptz);
         CREATE TEMP TABLE phenology_observations(tenant_id uuid,field_id text,season_id text,crop_id text,cultivar_id text,observation_id text,stage text,source text,observed_at timestamptz,created_at timestamptz,evidence_digest text)""")
         await c.execute("INSERT INTO fields VALUES($1,'f','wheat',1,1)", tenant)
         await c.execute(
@@ -181,6 +189,29 @@ async def test_bbch_scope_live(monkeypatch):
         out = await ph.field_phenology("f", user)
         assert [o["observation_id"] for o in out["bbch_observations"]] == ["0"]
         assert out["stage_source"] == "gdd"
+        listed = await fields.list_seasons("f", user)
+        assert [(s.tenant_id, s.field_id, s.season_id) for s in listed] == [(str(tenant), "f", "s")]
+        monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+        restricted = SimpleNamespace(
+            tenant_id=tenant, farm_scope_loaded=True, farm_access_all=False
+        )
+        async with c.transaction():
+            with pytest.raises(HTTPException) as exc:
+                await fields.list_seasons("hidden", restricted)
+            assert exc.value.status_code == 404 and exc.value.detail == "field_not_found"
+
+        for sowing, end in [(None, None), (2, None), (-10, -2)]:
+            await c.execute(
+                "UPDATE pg_temp.seasons SET sowing_date=$1, season_end=$2",
+                now.date() + timedelta(days=sowing) if sowing is not None else None,
+                now.date() + timedelta(days=end) if end is not None else None,
+            )
+            result = await ph.field_phenology("f", user)
+            assert result["available"] is False and "البذر" in result["reason_ar"]
+        await c.execute(
+            "UPDATE pg_temp.seasons SET sowing_date=$1, season_end=NULL",
+            now.date() - timedelta(days=30),
+        )
         await c.execute("INSERT INTO seasons SELECT * FROM seasons")
         assert not (await ph.field_phenology("f", user))["available"]
     finally:

@@ -158,6 +158,27 @@ async def test_probe_channels_to_wheat_storage_and_withdrawal(monkeypatch):
         assert (await storage(owner=str(uuid.uuid4())))["storage_mm"] is None
         assert (await storage(now + timedelta(hours=4)))["storage_mm"] is None
         assert (await storage(observed - timedelta(seconds=1)))["storage_mm"] is None
+        # A negative corrected reading and a gap above a valid deep probe must
+        # both withhold the integral, even when the calibration itself is valid.
+        tx = conn.transaction()
+        await tx.start()
+        try:
+            await conn.execute(
+                "UPDATE pg_temp.soil_observations SET value_json='1'::jsonb WHERE calibration_id='A'"
+            )
+            assert await storage() == {
+                "available": False,
+                "reason": "corrected_reading_out_of_range",
+                "storage_mm": None,
+            }
+            await conn.execute("DELETE FROM pg_temp.soil_observations WHERE calibration_id='A'")
+            assert await storage() == {
+                "available": False,
+                "reason": "root_sample_gap_or_overlap",
+                "storage_mm": None,
+            }
+        finally:
+            await tx.rollback()
         for change in (
             "provenance=provenance-'depth_declared'",
             "provenance=provenance-'telemetry_received_at'",
