@@ -288,7 +288,7 @@ async def test_repair_requires_dated_evidence_to_restore_asset(
                 peer,
                 initial,
             )
-            for owner in ([peer, tenant] if newer_breakdown else [peer]):
+            for owner in [peer, tenant] if newer_breakdown else [peer]:
                 await conn.execute(
                     """
                     INSERT INTO equipment_maintenance

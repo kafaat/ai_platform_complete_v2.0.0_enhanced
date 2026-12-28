@@ -24,8 +24,7 @@ _SVC = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _T = "00000000-0000-0000-0000-0000000000cc"
 
 
-async def _admin_setup():
-    admin = await asyncpg.connect(ADMIN_URL, statement_cache_size=0)
+async def _admin_setup(admin):
     for f in (
         "migrations/v197_external_submissions_ingest.sql",
         "migrations/v198_external_ingest_sources.sql",
@@ -50,9 +49,8 @@ async def _admin_setup():
         GRANT EXECUTE ON FUNCTION claim_submissions_for_projection(INT, INT) TO sahool_ingest;
         GRANT EXECUTE ON FUNCTION complete_submission_projection(BIGINT, TEXT, TEXT) TO sahool_ingest;
     """)
-    await admin.execute(
-        "DELETE FROM external_field_observations; DELETE FROM external_submissions;"
-    )
+    # Submissions refuse DELETE (append-only), and a full schema has rows that refer to them.
+    await admin.execute("TRUNCATE external_field_observations, external_submissions CASCADE")
     # صفّان تحت المستأجِر: accepted (بحقل) + quarantined (بحقل) + accepted (بلا field_id).
     for key, _field, trust, payload in (
         ("k-accept", "fA", "accepted", {"field_id": "fA", "observed_property": "pest", "value": 3}),
@@ -79,9 +77,10 @@ async def worker_mod():
     if not ADMIN_URL:
         pytest.skip("TEST_ADMIN_URL unset")
     try:
-        await _admin_setup()
+        admin = await asyncpg.connect(ADMIN_URL, statement_cache_size=0)
     except Exception as exc:  # noqa: BLE001
         pytest.skip(f"admin PG unavailable: {type(exc).__name__}")
+    await _admin_setup(admin)  # an error in here is a failure, not a missing database
     os.environ["DATABASE_URL"] = "postgresql://sahool_ingest:ingpw@" + ADMIN_URL.split("@", 1)[1]
     os.environ["SCOUT_INGEST_PROJECTION_ENABLED"] = "1"
     if _SVC not in os.sys.path:

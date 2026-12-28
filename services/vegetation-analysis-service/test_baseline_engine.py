@@ -45,6 +45,18 @@ def test_previous_robust_and_stage_baselines():
     assert result[2].sample_size == 2
 
 
+def test_the_usual_value_is_of_the_twelve_images_before():
+    """An older image than those does not change what a field is compared with."""
+    values = ["0.90"] * 2 + ["0.40"] * 6 + ["0.60"] * 6 + ["0.55"]
+    entries = [
+        _entry(f"urn:sahool:observation:obs_{day:02}", f"2026-06-{day:02}T00:00:00Z", value)
+        for day, value in enumerate(values, 1)
+    ]
+    result = build_baselines(field_id="fld_demo", indicator="ndvi", entries=entries)
+    usual = next(item for item in result if item.baseline_type == "historical_robust_median")
+    assert (usual.sample_size, float(usual.expected_value)) == (12, 0.5)
+
+
 def test_baseline_requires_history():
     assert (
         build_baselines(

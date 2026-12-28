@@ -69,6 +69,9 @@ def test_too_few_points_and_bad_months_stay_honest():
         ("ndwi", 0.30, 0.30, "stable", "stable"),
         ("ndvi", 0.30, 0.31, "rising", "improving"),  # slow, still a direction
         ("ndvi", 0.30, 0.30005, "stable", "stable"),  # less than any image can tell
+        ("ndvi", 0.30, 0.300099, "stable", "stable"),  # the limit is 0.0001 a month
+        ("ndvi", 0.30, 0.300101, "rising", "improving"),
+        ("ndvi", 0.30, 0.299899, "falling", "declining"),
         (None, 0.30, 0.60, "rising", "context_dependent"),  # nobody said what the figures are of
         ("no_such_index", 0.30, 0.60, "rising", "context_dependent"),
     ],

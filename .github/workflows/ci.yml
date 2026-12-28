@@ -1129,6 +1129,11 @@ jobs:
       # The floor is read on the suite alone, as before: the groups below append to `.coverage`.
       - name: Keep the coverage of the suite apart from the service-local groups
         run: cp .coverage coverage-data.suite-2
+      # Marked `integration`, so the unit suite left it out, and no integration job has redis-server.
+      - name: Enrolment key on a live Redis with the service's own user (ACL, integration mark)
+        env:
+          REDIS_ACL_LIVE_REQUIRED: "1"
+        run: pytest -v -m integration tests_v9/test_auth_enrollment_redis_acl.py
       # raster-tiler-service: in-service tests sit outside `testpaths = tests_v9`, so
       # `-m unit` never collects them; TiTiler is stubbed, deps come from requirements-test.
       - name: raster-tiler-service wrapper route contracts
@@ -1159,7 +1164,7 @@ jobs:
       # `main` و`routers` يتصادمان بين الخدمات (مقيس: actuator ثمّ tts في عمليّةٍ واحدة
       # يكسر tts). والتخطّي يُفشِل الخطوة: حارسا actuator وtts يتخطّيان الملفّ كلّه إن
       # فشل استيراد `main`، فيُقرأ أخضرُهما شهادةً على ما لم يُقَس. المستثنى بسببه:
-      # اختباراتُ PG الحيّ (تتخطّى بلا قاعدة) و`local-ai-rag` (تبعيّاتٌ ثقيلة) و
+      # اختباراتُ PG الحيّ (تتخطّى بلا قاعدة) و
       # `sahool-platform/smoke_e2e_test.py` (سكربتٌ حيّ لا اختبار).
       - name: Service-local tests outside tests_v9 (one process per service, skips fail)
         run: |
@@ -1177,7 +1182,7 @@ jobs:
               echo "::error::skipped tests in a service-local group: $1"; exit 1
             fi
           }
-            run_group services/actuator-service/test_actuator_router_decomposition_guard.py services/actuator-service/test_actuator_safety.py services/actuator-service/test_dedup_compensation.py services/actuator-service/test_cmd_signing_v2.py services/actuator-service/test_killswitch_close_exemption.py services/actuator-service/test_actuator_delivery_state_20261103.py
+            run_group services/actuator-service/test_actuator_router_decomposition_guard.py services/actuator-service/test_actuator_safety.py services/actuator-service/test_dedup_compensation.py services/actuator-service/test_cmd_signing_v2.py services/actuator-service/test_killswitch_close_exemption.py services/actuator-service/test_actuator_delivery_state_20261103.py services/actuator-service/test_actuator_safety_audit_20261101.py
             run_group services/agriai-engine/tests/test_agriai_engine_static_route_smoke.py
             run_group services/ai_agronomist/test_ai_field_memory_v49.py services/ai_agronomist/test_ai_outcome_loop.py
             run_group services/auth/tests/test_router_decomposition_guard.py
@@ -1185,7 +1190,9 @@ jobs:
             # edge-inference: عقود AI-02/AI-03 (المصادقة قبل التحقّق · إيقاف مهمّة المزامنة)؛ كانت
             # تُشغَّل في `runtime-real-smoke.yml` وحدها وهي ليست فحصاً مطلوباً ⇒ تحمرّ ولا تحجب.
             run_group services/edge-inference/tests/test_edge_capabilities_and_fail_closed.py services/edge-inference/tests/test_entrypoint_validation_lifecycle.py services/edge-inference/tests/test_model_artifact_gate_endpoints.py
-            run_group services/field-management-service/tests/test_field_management_service_contract.py services/field-management-service/tests/test_field_task_routes_unit.py services/field-management-service/tests/test_scouting_tasks_unit.py services/field-management-service/tests/test_advice_domain_owner_guards.py
+            run_group services/field-management-service/tests/test_field_management_service_contract.py services/field-management-service/tests/test_field_task_routes_unit.py services/field-management-service/tests/test_scouting_tasks_unit.py services/field-management-service/tests/test_advice_domain_owner_guards.py services/field-management-service/tests/test_corrective_findings_assets_unit.py
+            run_group services/local-ai-rag/test_rag_offline_guards.py
+            run_group scripts/remote_sensing/test_rs10_technical_certification.py
             run_group services/field-segmentation/test_exg_preprocess.py services/field-segmentation/test_segmentation.py
             run_group services/guardrails-engine/test_guardrails_router_decomposition_guard.py
             run_group services/indicators-service/tests/test_indicators_service_honest_boundary.py services/indicators-service/tests/test_indicators_service_static_route_smoke.py services/indicators-service/tests/test_observation_runtime.py services/indicators-service/tests/test_observation_timeline.py services/indicators-service/tests/test_observation_store.py services/indicators-service/tests/test_observation_drain.py
@@ -2781,7 +2788,7 @@ jobs:
               -c "CREATE DATABASE sahool_outbox_integrity_$worker OWNER sahool_test TEMPLATE sahool_outbox_integrity"
           done
           pytest -v -m integration -rs tests_v9/test_outbox_event_integrity_live.py \
-            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 40 \
+            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 42 \
             --deselect tests_v9/test_outbox_event_integrity_live.py::test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order \
             --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
           pytest -v -m integration -rs -p tests_v9.required_passes --required-passes 1 \
@@ -2950,6 +2957,62 @@ jobs:
           DECISION_ADVICE_RECEIPT_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_decision_advice_receipt_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
+      # LIVE-TESTS-NO-CI-JOB-RAN-01: these files read a database URL that no other step gives them, or
+      # lie outside `testpaths` and were named by no step, so each one skipped or was never collected:
+      # tenant isolation (v237, v241, anomalies), detection provenance (v239), root policies, overlap,
+      # scout photos and season records, raster recovery and revisions. Each command has an exact
+      # number of passes (tests_v9/test_live_tests_are_wired.py), so a skip here is red. They run on
+      # copies: the scout files change roles and rows, and two of them build their own small schema.
+      - name: Live proofs that no other step runs (restricted role, on copies of the database)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_unrun
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_unrun
+          DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_unrun
+          MFA_TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_unrun
+          RASTER_TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_unrun
+          SAHOOL_FIELD_POSTGIS_TEST_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_unrun
+          W6_TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_unrun
+          CI_INTEGRATION_REQUIRED: "1"
+          PGPASSWORD: test_password
+          PYTHONPATH: .
+          COVERAGE_FILE: .coverage.integration-auth
+        run: |
+          psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
+            -c "DROP DATABASE IF EXISTS sahool_unrun" \
+            -c "CREATE DATABASE sahool_unrun OWNER sahool_test TEMPLATE sahool_test" \
+            -c "DROP DATABASE IF EXISTS sahool_scout_blank" \
+            -c "CREATE DATABASE sahool_scout_blank OWNER sahool_test TEMPLATE template0"
+          pytest -v -m integration -rs tests_v9/test_v237_tenant_isolation_live_pg.py \
+            tests_v9/test_v239_detection_provenance_live_pg.py \
+            tests_v9/test_v241_edge_idempotency_tenant_scoped.py \
+            tests_v9/test_perf05_alert_run_reads_shared_inputs_once_live_pg.py \
+            tests_v9/test_crop_root_policy_rls_integration.py \
+            tests_v9/test_mfa_totp_antireplay_v141.py tests_v9/test_auth_e2e.py \
+            tests_v9/test_rs_anomaly_pg_isolation_integration.py \
+            services/field-management-service/tests/test_field_management_pg_isolation_integration.py \
+            -p tests_v9.required_passes --required-passes 18 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+          PYTHONPATH=.:services/raster-service pytest -v -rs \
+            services/raster-service/test_backfill_admission_policy.py \
+            services/raster-service/test_cdse_recovery.py \
+            services/raster-service/test_ndvi_revision_inventory.py \
+            services/raster-service/test_ndvi_revision_resolution.py \
+            -p tests_v9.required_passes --required-passes 33 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+          PYTHONPATH=.:services/sahool-platform pytest -v -rs \
+            services/sahool-platform/tests/test_crop_georag_point_pg.py \
+            services/sahool-platform/tests/test_field_overlap_postgis.py \
+            services/sahool-platform/tests/test_geo05_report_evidence.py \
+            services/sahool-platform/tests/test_w6_offline_recovery.py \
+            -p tests_v9.required_passes --required-passes 8 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+          TEST_ADMIN_URL="$TEST_DATABASE_ADMIN_URL" pytest -v -m integration -rs \
+            services/scout-ingest-service/tests/test_media_live.py \
+            services/scout-ingest-service/tests/test_evidence_ledgers_live.py \
+            services/scout-ingest-service/tests/test_projection_live.py \
+            -p tests_v9.required_passes --required-passes 22 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+          TEST_ADMIN_URL=postgresql://sahool_test:test_password@localhost:5433/sahool_scout_blank \
+            pytest -v -m integration -rs services/scout-ingest-service/tests/test_ingest_live.py \
+            services/scout-ingest-service/tests/test_season_live.py \
+            -p tests_v9.required_passes --required-passes 6 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # Same rules as in integration-tests: one data file, one export, one guarded pinned upload.
       - name: Export live auth coverage with Git-relative paths

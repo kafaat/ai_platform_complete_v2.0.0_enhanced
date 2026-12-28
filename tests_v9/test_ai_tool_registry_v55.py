@@ -144,6 +144,176 @@ def test_audit_redacts_secrets_and_identifiers():
     assert red["days"] == 730
 
 
+def test_a_long_text_without_an_address_does_not_hold_the_service():
+    """The question may be short while a tool's arguments, or a stored note, are not. Twice the
+    text took four times as long: 200 000 characters, half a minute."""
+    import random
+    import re
+    import time
+
+    from services.ai_agronomist import ai_generation
+
+    started = time.monotonic()
+    assert ai_generation._redact_text("a" * 200_000) == "a" * 200_000
+    for text in ("a" * 200_000, "a" * 200_000 + "@", "a@" + "1." * 100_000):
+        assert AUDIT.redact_params({"note": text}) == {"note": text}
+    assert time.monotonic() - started < 5
+    # What is masked is what one plain pattern masks, at whatever character it begins.
+    plain = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+    choice = random.Random(5)
+    for _ in range(20_000):
+        text = "".join(choice.choice("ab1.@-+ %_عZ") for _ in range(choice.randint(1, 16)))
+        assert AUDIT.mask_emails(text) == plain.sub("[redacted-email]", text), text
+
+
+def test_a_secret_below_the_first_level_is_in_no_record_of_a_tool_call():
+    from services.ai_agronomist import tool_executor
+
+    params = {"filter": {"api_key": "DEEP", "by": ["x@y.org"]}, "days": 7}
+    clean = {"filter": {"api_key": "[redacted]", "by": ["[redacted-email]"]}, "days": 7}
+    who = {"tenant_id": "t", "actor": "a", "timestamp": "2026-12-28T00:00:00Z"}
+    record = AUDIT.build_audit_record(tool_name="x", params=params, outcome="denied", **who)
+    assert record["params"] == clean
+    asked = ("create_scouting_task", params, ["can_create_tasks"], None)
+    held = tool_executor.execute_read_tool(*asked, **who)
+    assert held["outcome"] == "pending_approval"
+    assert held["audit"]["params"] == held["candidate"]["params"] == clean
+
+
+def _asked(name, params, **more):
+    from services.ai_agronomist import tool_loop
+
+    who = {"tenant_id": "t", "actor": "a", "timestamp": "2026-12-28T00:00:00Z"}
+    call = {"tool": name, "params": params}
+    may = {"allowed_capabilities": ["can_create_tasks"], "fetcher": None}
+    return tool_loop.run_tool_calls([call, call], dedupe_seen=set(), **may, **who, **more)
+
+
+def test_the_answer_of_a_held_call_carries_no_secret():
+    from services.ai_agronomist.approval import input_hash
+
+    params = {"field_id": "f1", "zone": "z1", "filter": {"api_key": "DEEP"}, " Token ": "TOP"}
+    shown = params | {"filter": {"api_key": "[redacted]"}, " Token ": "[redacted]"}
+
+    def not_stored(_request):
+        raise RuntimeError("down")
+
+    for saver, outcome in ((None, "pending_approval"), (not_stored, "failed")):
+        records = []
+        answer = _asked(
+            "create_scouting_task", params, approval_saver=saver, audit_saver=records.append
+        )
+        held, again = answer["tool_calls"]
+        assert (held["outcome"], again["outcome"]) == (outcome, "duplicate_tool_call")
+        assert "DEEP" not in str([answer, records]) and "TOP" not in str([answer, records])
+        # The mark of the call is taken over what was asked: two secrets are two calls.
+        for call in (held, again, *answer["pending_approvals"], *records):
+            assert call["params"] == shown
+            assert call["input_hash"] == input_hash(params) != input_hash(shown)
+
+
+def test_a_field_that_is_no_identifier_is_not_shown():
+    params = {"field_id": {"api_key": "DEEP"}, "zone": "z1"}
+    for allowed in (None, set()):
+        records = []
+        answer = _asked(
+            "create_scouting_task", params, allowed_tools=allowed, audit_saver=records.append
+        )
+        assert answer["tool_calls"] and "DEEP" not in str([answer, records])
+
+
+def test_an_argument_longer_than_a_question_is_refused():
+    from services.ai_agronomist import tool_governance as rules
+
+    long = "a" * (rules.MAX_ARGUMENT_CHARS + 1)
+    for zone in (long, [long], {"a": [{"b": long}]}, {long: 1}):
+        refused = _asked("create_scouting_task", {"field_id": "f1", "zone": zone})
+        assert [c["reason"] for c in refused["tool_calls"]] == ["argument_too_long"] * 2
+        assert refused["pending_approvals"] == []
+    held = _asked("create_scouting_task", {"field_id": "f1", "zone": long[1:]})
+    assert held["tool_calls"][0]["outcome"] == "pending_approval"
+
+
+def test_what_is_nested_is_shown_to_the_approver_and_what_is_deeper_is_cut():
+    shape = {"type": "MultiPolygon", "coordinates": [[[[44.1, 15.3], [44.2, 15.3]]]]}
+    assert AUDIT.redact_params({"boundary": shape}) == {"boundary": shape}
+    assert AUDIT.redact_params({"by": ("x@y.org",)}) == {"by": ["[redacted-email]"]}
+    for wrap in (lambda inner: {"a": inner}, lambda inner: [inner]):
+        deep = {"token": "DEEP"}
+        for _ in range(20):
+            deep = wrap(deep)
+        shown = str(AUDIT.redact_params({"filter": deep}))
+        assert "[redacted-depth]" in shown and "DEEP" not in shown
+
+
+def test_the_other_patterns_that_read_an_argument_do_not_hold_the_service():
+    import random
+    import re
+    import time
+
+    from services.ai_agronomist import tool_governance as rules
+    from services.ai_agronomist import vra_prescription_engine as vra
+    from shared.precision_agriculture import rtk_survey
+
+    started = time.monotonic()
+    vra._has_npk_grade("1" * 100_000)
+    vra._has_npk_grade("1-" * 50_000)
+    vra._names_liming_material(["lot " * 1000] * 40, "batch 1 " * 20_000)
+    vra._product_grades("1-2 kg " * 20_000)
+    vra._names_liming_material("1-2 كيلو " * 20_000)
+    vra._product_grades("1-2 " * 100_000)
+    rules._clean_str("<" * 100_000)
+    rtk_survey._field_and_unit("( " * 50_000)
+    assert time.monotonic() - started < 5
+    # Both still take out what one plain pattern takes out.
+    unit = r"(?:[%٪]|(?:mesh|kg|t|tons?|tonnes?)\b|مش\b|كغ|كجم|طن)"
+    amount = re.compile(r"\d[\d.]*(?:[-:]\d[\d.]*)+\s*" + unit)
+    choice = random.Random(3)
+    parts = ["1", "20", "0", ".", "-", ":", " ", "t", "kg", "%", "x", "mesh", "كغ", "ton"]
+    parts += ["lot", "batch", "دفعه", "|", "/"]
+    for _ in range(20_000):
+        name = "".join(choice.choice(parts) for _ in range(choice.randint(1, 12)))
+        assert vra._without_quantities(name) == amount.sub(" ", name), name
+        assert vra._without_batch_numbers(name) == vra._BATCH_NUMBER.sub(" ", name), name
+        ranges = [n[0] for n in vra._NUMBERS.finditer(name) if re.search("[-:]", n[0])]
+        assert ranges == re.findall(r"\d[\d.]*(?:[-:]\d[\d.]*)+", name), name
+        text = "".join(choice.choice("<>a/ ") for _ in range(choice.randint(1, 12)))
+        assert rules._clean_str(text) == re.sub(r"<[^>]+>", "", text), text
+
+
+def test_a_product_name_is_one_short_text():
+    from services.ai_agronomist.vra_prescription_engine import generate_vra_prescription
+
+    zones = [{"zone_id": "z1", "productivity_class": "low", "area_ha": 1}]
+    base = {"zones": zones, "product_type": "fertilizer", "base_rate": 100, "allow_estimated": True}
+
+    def reason(**given):
+        return generate_vra_prescription({**base, **given})["readiness_gate"].get("reason")
+
+    refused = "product_name_is_not_a_short_text"
+    for field in ("product_type", "product_ref", "product_name", "nutrient"):
+        for value in (["TSP 0-46-0"], {"name": "TSP"}, "x" * 501):
+            assert reason(**{field: value}) == refused, (field, value)
+    for value in ("TSP 0-46-0", "x" * 500, None, 7):
+        assert reason(product_name=value) != refused, value
+    # Lime is held to the same names, and an empty one is no name.
+    assert reason(product_type="lime", product_name=["lime"]) == refused
+    for field in ("product_type", "product_ref", "product_name", "nutrient"):
+        for nothing in ("", [], {}):
+            assert reason(**{field: nothing}) == reason(**{field: None}) != refused, field
+
+
+def test_a_weight_range_is_a_grade_only_when_the_name_says_nutrients():
+    from services.ai_agronomist.vra_prescription_engine import _product_grades
+
+    assert _product_grades("x 50-100 kg") == set()
+    assert _product_grades("x 50-100 كيلو") == set()
+    assert _product_grades("np 18-46 kg") == {"18-46"}
+    assert _product_grades("18-46 kg | compound") == {"18-46"}
+    assert _product_grades("2-4 mm | np") == set()
+    assert _product_grades("18-46%") == {"18-46"}
+
+
 # ── تطابق جدول المستأجِر مع العقد + الترحيل ────────────────────────────────
 def test_tenant_capabilities_match_contract():
     assert tuple(TP.AGENT_CAPABILITIES) == CAP.CAPABILITIES

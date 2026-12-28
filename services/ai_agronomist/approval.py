@@ -15,10 +15,12 @@ import hmac
 import json
 import logging
 import os
-import re
 import uuid
 from collections.abc import Callable
 from typing import Any
+
+from shared.ai.tool_audit import redact_params as _redact
+from shared.ai.tool_audit import redact_value as _redact_value
 
 logger = logging.getLogger("ai_agronomist.approval")
 
@@ -27,45 +29,8 @@ STATUS_APPROVED = "approved"
 STATUS_DENIED = "denied"
 STATUSES = (STATUS_PENDING, STATUS_APPROVED, STATUS_DENIED)
 
-_SECRET_HINTS = ("token", "secret", "api_key", "apikey", "password", "authorization")
-# حاجزُ عمقٍ للتنقيح المتداخل: بنيةٌ عميقةٌ أو دوّارةٌ لا يجوز أن تُسقِطه صامتاً.
-_MAX_REDACT_DEPTH = 6
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-_UUID_RE = re.compile(
-    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
-)
-
 # حاقن إدامة سجلّ التدقيق (يكتب صفّاً في agent_tool_audit). بلا حاقن ⇒ لا كتابة دائمة.
 AuditSaver = Callable[["dict[str, Any]"], None]
-
-
-def _redact_value(value: Any, *, depth: int = 0) -> Any:
-    """تنقيحٌ **متداخل** — القواميسُ والقوائمُ تُنقَّح إلى العمق لا السطحَ وحدَه."""
-    if depth > _MAX_REDACT_DEPTH:  # حاجزُ عمقٍ: بنيةٌ دوّارةٌ أو عميقةٌ لا تُسقِط التنقيح
-        return "[redacted-depth]"
-    if isinstance(value, dict):
-        return _redact(value, depth=depth + 1)
-    if isinstance(value, (list, tuple)):
-        return [_redact_value(v, depth=depth + 1) for v in value]
-    if isinstance(value, str):
-        return _UUID_RE.sub("[redacted-id]", _EMAIL_RE.sub("[redacted-email]", value))
-    return value
-
-
-def _redact(params: dict[str, Any] | None, *, depth: int = 0) -> dict[str, Any]:
-    """نسخةُ **العرض** المُنقَّحة.
-
-    **العطلُ الذي وُجِد هذا لأجله (D04-أ):** كان التنقيحُ يمرّ على المستوى الأوّل
-    فقط. فـ``params.nested.api_key`` يبقى في سجلّ التدقيق بنصّه، وكذلك ما يقع تحت
-    قائمةٍ أو قاموسٍ متداخل. وسرٌّ في الطبقة الثانية مكشوفٌ كسرٍّ في الأولى سواءً.
-    """
-    out: dict[str, Any] = {}
-    for key, value in (params or {}).items():
-        if any(h in str(key).strip().lower() for h in _SECRET_HINTS):
-            out[key] = "[redacted]"
-        else:
-            out[key] = _redact_value(value, depth=depth)
-    return out
 
 
 def _stable_json(value: Any) -> str:

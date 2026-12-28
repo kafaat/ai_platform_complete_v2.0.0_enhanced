@@ -100,6 +100,19 @@ async def test_a_cell_both_images_hardly_share_has_no_change(compare):
     assert out["valid_pixels"] == 2 and out["coverage_pct"] == 50.0
 
 
+async def test_a_cell_neither_image_measured_has_no_value(compare):
+    """Its share of nothing is not half of it."""
+    crop, _ = field_of_two_crops(20)
+    crop[:10, :10] = NAN
+    for day in (A, B):
+        compare.save(day, crop)
+    paths = [compare.layers[day]["cog_url"].removeprefix("file://") for day in (A, B)]
+    for grid in cover.common_pixel_grids(*paths, 2, 2):
+        assert grid[0][0] is None and None not in (grid[0][1], *grid[1])
+    out = await compare(grid=2)
+    assert out["delta_grid"] == [[None, 0.0], [0.0, 0.0]] and out["valid_pixels"] == 3
+
+
 async def test_a_real_loss_under_a_partly_clouded_cell_is_kept(compare):
     crop, strong = field_of_two_crops()
     after = np.where(strong, 0.4, crop)

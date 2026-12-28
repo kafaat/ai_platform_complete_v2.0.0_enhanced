@@ -8,6 +8,7 @@ import {
   formatMoney,
   formatPercent,
   economicIntensities,
+  seasonBreakEvenInputs,
   budgetStatusLabel,
   type EconomicStateResponse,
   type LedgerSummaryResponse,
@@ -51,7 +52,7 @@ const catLabel = (c: string) => CATEGORY_LABEL[c] ?? c;
 
 /** ربحيّة الموسم: تعكس التكاليف/الإيرادات الفعليّة المُخزَّنة في سجلّ العمليّات (v100–v102).
  *  صدق: أرقام حقيقيّة فقط · «—» للمجهول · حالة صريحة عند تعطّل الميزة أو غياب السجلّ. */
-export default function SeasonProfitabilityCard({ hasSeason, profitability, summary, variance, economicState, areaHa, loading, currencies, currency, onCurrencyChange }: Props) {
+export default function SeasonProfitabilityCard({ hasSeason, profitability, summary, variance, economicState, loading, currencies, currency, onCurrencyChange }: Props) {
   const view = summarizeProfitability(profitability);
   const notes = incomeNotes(profitability);
   const slices = rankCostBreakdown(summary?.summary?.cost_breakdown);
@@ -63,16 +64,21 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
 
   // الحالة الاقتصاديّة العميقة: كثافات وحدة حقيقيّة + حالة موازنة + أوّل توصية كفاءة.
   const eco = economicState?.economic_state ?? null;
-  const intensities = economicIntensities(eco, view.currency);
+  // Unit intensities belong to the economic-state owner, not the profitability display fallback.
+  const ownerCurrency = economicState?.currency;
+  const intensityCurrency = ownerCurrency && /^[A-Z]{3}$/.test(ownerCurrency) &&
+    (!currency || currency === ownerCurrency) ? ownerCurrency : null;
+  const intensities = economicIntensities(eco, intensityCurrency);
   const effRec = eco?.recommendations?.[0] ?? null;
 
-  // سعر التعادل: تكلفة السجلّ الفعليّة + مساحة الحقل + غلّة متوقَّعة يُدخِلها المستخدم فقط.
+  // سعر التعادل من تكلفة ومساحة المالك الموثّقتين، لا من مجموع جزئيّ أو مساحة الواجهة.
+  const breakEvenInputs = seasonBreakEvenInputs(economicState, currency);
   const [yieldInput, setYieldInput] = useState('');
   const yieldTPerHa = useMemo(() => {
     const v = Number(yieldInput);
     return yieldInput.trim() !== '' && Number.isFinite(v) && v > 0 ? v : null;
   }, [yieldInput]);
-  const breakEvenQ = useBreakEven(areaHa ?? null, yieldTPerHa, ledgerCost);
+  const breakEvenQ = useBreakEven(breakEvenInputs?.areaHa ?? null, yieldTPerHa, breakEvenInputs?.totalCost ?? null);
 
   return (
     <section className="mb-3 rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }} data-testid="season-profitability" aria-label="ربحيّة الموسم">
@@ -195,7 +201,12 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
           )}
 
           {/* سعر التعادل — تكلفة السجلّ الفعليّة + غلّة متوقَّعة من المستخدم (إرشاديّ) */}
-          {ledgerCost != null && ledgerCost > 0 && areaHa != null && areaHa > 0 && (
+          {!breakEvenInputs && ((ledgerCost ?? 0) > 0 || (eco?.total_cost ?? 0) > 0) && (
+            <div className="text-[11px]" style={{ color: T.muted }} data-testid="break-even-unavailable">
+              سعر التعادل غير متاح دون تكلفة موسمية مكتملة ومساحة وعملة موثّقتين من سجلّ المالك.
+            </div>
+          )}
+          {breakEvenInputs && (
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: T.muted }} data-testid="break-even-tool">
               <Scale className="w-3.5 h-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
               <label htmlFor="be-yield" className="font-bold" style={{ color: T.ink }}>غلّة متوقَّعة (طن/هـ):</label>
@@ -212,7 +223,7 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
               />
               {breakEvenQ.data?.supported && breakEvenQ.data.break_even_price_per_t != null && (
                 <span style={{ color: T.ink }}>
-                  سعر التعادل ~<span className="font-bold">{formatMoney(breakEvenQ.data.break_even_price_per_t, view.currency)}</span>/طن
+                  سعر التعادل ~<span className="font-bold">{formatMoney(breakEvenQ.data.break_even_price_per_t, breakEvenInputs.currency)}</span>/طن
                   {breakEvenQ.data.total_yield_t != null ? ` (إنتاج ${breakEvenQ.data.total_yield_t} طن)` : ''}
                 </span>
               )}

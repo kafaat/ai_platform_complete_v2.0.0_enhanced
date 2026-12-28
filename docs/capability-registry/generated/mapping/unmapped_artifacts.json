@@ -14016,6 +14016,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_live_tests_are_wired.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_local_ai_rag_generation_deadline.py",
     "kind": "tests"
   },

@@ -649,6 +649,25 @@ async def test_what_the_server_says_of_itself_is_not_the_events_fault(monkeypatc
 
 
 @pytest.mark.unit
+async def test_only_words_that_say_not_taken_prove_that_nothing_arrived(monkeypatch):
+    """A plugin execution goes back to its queue on this type alone: the server may have taken the
+    message before it said anything else."""
+    from nats.errors import Error
+
+    workers = _platform_import("api.phase_runtime_workers")
+    for words, not_taken in (
+        ('Permissions Violation for Publish to "sahool.events.a"', True),
+        ("Maximum Payload Violation", True),
+        ('Permissions Violation for Subscription to "_INBOX.x"', False),
+        ("Account Expired", False),
+        ("Unknown Protocol Operation", False),
+    ):
+        _, exc = await _publish_on(monkeypatch, during=Error(f"nats: '{words}'"))
+        assert isinstance(exc, RuntimeError) and str(exc).startswith("nats_refused_event"), words
+        assert isinstance(exc, workers.EventRefusedError) is not_taken, words
+
+
+@pytest.mark.unit
 async def test_a_dropped_connection_is_a_refusal_only_when_the_server_named_one(monkeypatch):
     from nats.errors import ConnectionClosedError, Error
 

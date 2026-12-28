@@ -47,6 +47,10 @@ _REQUIRED_BY_TOOL: dict[str, list[str]] = {
     t.name: [p for p, spec in t.params.items() if not str(spec).endswith("?")] for t in TOOLS
 }
 
+# The longest text one argument may hold, as long as a question to the advisor. Every argument is
+# searched by many patterns (secrets, markup, product names) while the service waits.
+MAX_ARGUMENT_CHARS = 4000
+
 # result sanitization
 _HTML_TAG = re.compile(r"<[^>]+>")
 # Zero-width + bidirectional control chars (ZWSP/ZWNJ/ZWJ, LRM/RLM, embeddings/overrides,
@@ -206,10 +210,21 @@ def malformed_arguments_reason(call: dict[str, Any]) -> str | None:
     return None
 
 
+def _holds_long_text(value: Any) -> bool:
+    """A text above the limit at any depth; ``_nested_too_deeply`` has bounded the depth before."""
+    if isinstance(value, str):
+        return len(value) > MAX_ARGUMENT_CHARS
+    if isinstance(value, dict):
+        return any(_holds_long_text(item) for pair in value.items() for item in pair)
+    return isinstance(value, (list, tuple)) and any(map(_holds_long_text, value))
+
+
 def validate_tool_args(tool_name: str, params: Any) -> tuple[bool, str | None]:
     """(ok, reason). Malformed/missing-required/bad-enum ⇒ (False, reason)."""
     if not isinstance(params, dict):
         return False, "invalid_arguments_not_object"
+    if _holds_long_text(params):
+        return False, "argument_too_long"
     for req in _REQUIRED_BY_TOOL.get(tool_name, []):
         if params.get(req) in (None, ""):
             return False, f"missing_required:{req}"
@@ -234,7 +249,9 @@ def malformed_result(tool_name: str, call_id: str, reason: str) -> dict[str, Any
 
 
 def _clean_str(s: str) -> str:
-    s = _HTML_TAG.sub("", s)
+    # After the last ">" no tag can end; a search from every "<" there takes four times as long for twice the text.
+    marked, end, rest = s.rpartition(">")
+    s = _HTML_TAG.sub("", marked + end) + rest
     s = _ZERO_WIDTH.sub("", s)
     return s
 
