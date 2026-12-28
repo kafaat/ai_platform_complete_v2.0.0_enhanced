@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   verify:
-    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/codex/farm180-fv48-20261228' && github.event.created
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/codex/farm180-fv48-20261228' && github.event.before == '67caf21686af6616f2b32ded7130a20364288b07'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
