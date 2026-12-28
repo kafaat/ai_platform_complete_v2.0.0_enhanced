@@ -230,3 +230,99 @@ async def test_equipment_sql_scope_is_independent_of_rls(monkeypatch):
             assert foreign_status == "operational"
             assert own_status == "broken"
             assert await conn.fetchval("SELECT count(*) FROM equipment_maintenance") == 4
+
+
+@pytest.mark.parametrize(
+    ("initial", "performed", "newer_breakdown", "expected"),
+    [
+        ("broken", None, False, "broken"),
+        ("broken", None, True, "broken"),
+        ("broken", "2026-11-25", False, "operational"),
+        ("broken", "2026-11-25", True, "broken"),
+        ("retired", "2026-11-25", False, "retired"),
+        ("maintenance", "2026-11-25", False, "maintenance"),
+    ],
+)
+async def test_repair_requires_dated_evidence_to_restore_asset(
+    monkeypatch, initial, performed, newer_breakdown, expected
+):
+    """Undated repair history is auditable but does not restore pump readiness."""
+    import asyncpg
+    from api import main
+    from api.equipment_models import MaintenanceRequest
+    from api.routers import equipment
+    from core.canonical_schemas import UserRole, UserSchema
+
+    tenant, peer = uuid4(), uuid4()
+    user = UserSchema(
+        user_id=str(uuid4()), tenant_id=str(tenant), role=UserRole.MANAGER, name_ar="مراجع"
+    )
+    events = []
+
+    async def record_event(conn, actor, name, aggregate_type, aggregate_id, payload):
+        events.append((name, aggregate_id))
+
+    monkeypatch.setattr(equipment, "_emit_domain_event", record_event)
+    async with asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], min_size=1, max_size=1) as pool:
+        monkeypatch.setattr(main, "_DB_POOL", pool)
+        async with pool.acquire() as conn:
+            if os.getenv("EQUIPMENT_SCHEDULE_CERTIFICATION_REQUIRED") == "1":
+                assert (
+                    await conn.fetchval(
+                        "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+                    )
+                    is False
+                )
+            await conn.execute("""
+                CREATE TEMP TABLE equipment (LIKE public.equipment INCLUDING DEFAULTS);
+                CREATE TEMP TABLE equipment_maintenance
+                    (LIKE public.equipment_maintenance INCLUDING DEFAULTS);
+            """)
+            await conn.execute(
+                """
+                INSERT INTO equipment (equipment_id, tenant_id, name, type, status)
+                VALUES ('pump-a', $1, 'Pivot A pump', 'pump', $3),
+                       ('pump-a', $2, 'Peer pump', 'pump', 'broken')
+                """,
+                tenant,
+                peer,
+                initial,
+            )
+            for owner in ([peer, tenant] if newer_breakdown else [peer]):
+                await conn.execute(
+                    """
+                    INSERT INTO equipment_maintenance
+                        (maintenance_id, equipment_id, tenant_id, kind, status,
+                         scheduled_date, created_at)
+                    VALUES ($1, 'pump-a', $2, 'breakdown', 'planned',
+                            DATE '2026-12-01', TIMESTAMPTZ '2026-12-01 12:00:00+00')
+                    """,
+                    str(uuid4()),
+                    owner,
+                )
+        result = await equipment.log_maintenance(
+            "pump-a",
+            MaintenanceRequest(kind="repair", status="done", performed_date=performed),
+            idem=None,
+            user=user,
+        )
+        async with pool.acquire() as conn:
+            for owner, state in ((tenant, expected), (peer, "broken")):
+                assert (
+                    await conn.fetchval(
+                        "SELECT status FROM equipment WHERE equipment_id = 'pump-a' "
+                        "AND tenant_id = $1",
+                        owner,
+                    )
+                    == state
+                )
+            row = await conn.fetchrow(
+                "SELECT tenant_id, status, performed_date FROM equipment_maintenance "
+                "WHERE maintenance_id = $1",
+                result["maintenance_id"],
+            )
+            assert row["tenant_id"] == tenant
+            assert row["status"] == "done"
+            actual = row["performed_date"]
+            assert (actual.isoformat() if actual is not None else None) == performed
+        assert events == [("MAINTENANCE_LOGGED", result["maintenance_id"])]
