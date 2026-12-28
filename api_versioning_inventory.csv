@@ -909,7 +909,7 @@ sahool-platform,services/sahool-platform/api/routers/scenario.py,246,POST,/api/v
 sahool-platform,services/sahool-platform/api/routers/scenario.py,296,POST,/api/v1/scenario/rainfall,scenario_rainfall,versioned
 sahool-platform,services/sahool-platform/api/routers/scouting.py,83,GET,/api/v1/scouting/pins,list_scouting_pins,versioned
 sahool-platform,services/sahool-platform/api/routers/scouting.py,119,GET,/api/v1/scouting/taxonomy,scouting_taxonomy,versioned
-sahool-platform,services/sahool-platform/api/routers/season_workspace.py,335,GET,/api/v1/fields/{field_id}/season-workspace,season_workspace,versioned
+sahool-platform,services/sahool-platform/api/routers/season_workspace.py,350,GET,/api/v1/fields/{field_id}/season-workspace,season_workspace,versioned
 sahool-platform,services/sahool-platform/api/routers/seasonal_risk.py,28,GET,/api/v1/seasonal-risk/calendar,seasonal_risk_calendar_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/seasonal_risk.py,34,GET,/api/v1/seasonal-risk/stage-check,seasonal_risk_stage_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/seasonal_risk.py,40,GET,/api/v1/seasonal-risk/chill-hours,seasonal_risk_chill_endpoint,versioned
