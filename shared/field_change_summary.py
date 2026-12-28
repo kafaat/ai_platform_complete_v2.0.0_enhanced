@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 from datetime import date
@@ -89,6 +91,20 @@ class InsufficientObservations(ValueError):
     """أقلّ من مشاهدتَين حقيقيّتَين مؤهّلتَين للمقارنة."""
 
 
+def image_identity(point: dict[str, Any]) -> str | None:
+    """Which image a figure was read from: its scene, the field boundary it was cut to, its file
+    and the mean it gave. None when the producer names no scene or file.
+
+    The summary and the map are read by two requests. One day may hold another image by the
+    second one (reprocessed, or cut to a new boundary), and the day alone does not show it.
+    """
+    scene, uri, mean = (point.get(k) for k in ("scene_id", "source_uri", "mean"))
+    if not scene or not uri or not _finite(mean):
+        return None
+    named = [str(scene), point.get("geometry_revision"), str(uri), float(mean)]
+    return hashlib.sha256(json.dumps(named).encode()).hexdigest()
+
+
 def _qualified(
     points: list[dict[str, Any]], since: str | None, index: str = "ndvi"
 ) -> list[dict[str, Any]]:
@@ -112,7 +128,8 @@ def _qualified(
             continue
         if since and day < str(since)[:10]:
             continue
-        out.append({"date": day, "mean": mean})
+        identity = image_identity({**p, "mean": mean})
+        out.append({"date": day, "mean": mean, **({"image_sha256": identity} if identity else {})})
     out.sort(key=lambda r: r["date"])
     return out
 
@@ -269,6 +286,8 @@ def mapped_ndvi_evidence(summary: dict, change: dict) -> dict:
 
     Transform and cell centres use native CRS, not necessarily longitude/latitude.
     Percentages describe common valid cells only, never the entire field area.
+    A map of other images than the summary's is refused; one that does not name its images stays
+    an observation.
     """
     unavailable = InsufficientObservations("unverified or unavailable spatial comparison")
     start, end = summary["from"]["date"], summary["to"]["date"]
@@ -289,6 +308,14 @@ def mapped_ndvi_evidence(summary: dict, change: dict) -> dict:
         or change.get("cloud_warning") is not False
     ):
         raise unavailable
+
+    images = [summary[side].get("image_sha256") for side in ("from", "to")]
+    drawn = change.get("image_sha256")
+    named = all(images) and drawn is not None
+    if named and drawn != images:
+        raise InsufficientObservations(
+            "the field's images changed between the summary and the map; ask again"
+        )
 
     identity = change.get("grid_identity")
     if not isinstance(identity, dict):
@@ -344,6 +371,9 @@ def mapped_ndvi_evidence(summary: dict, change: dict) -> dict:
         raise unavailable
     fraction = valid / (rows * cols)
     thresholds, comparison = _map_context(change, fraction)
+    if not named:
+        comparison["status"] = "observation_only"
+        comparison["reason_codes"] = [*comparison["reason_codes"], "image_identity_missing"]
     return {
         "source": "raster-service/field-change",
         "evidence_type": "DERIVED",

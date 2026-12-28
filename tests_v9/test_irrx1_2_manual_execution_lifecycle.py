@@ -1,3 +1,4 @@
+import asyncio
 import importlib.util
 import sys
 from datetime import UTC, datetime, timedelta
@@ -259,6 +260,33 @@ def _state(**kw):
     }
     base.update(kw)
     return base
+
+
+@pytest.mark.parametrize("target", ["RECOMMENDED", "APPROVED", "STARTED"])
+def test_a_run_is_made_and_approved_before_its_window_opens_and_started_in_it(target):
+    asked = []
+
+    async def fetch(plan_id, *, tenant_id):
+        asked.append((plan_id, tenant_id))
+        return _state(advice_check={"refusal": None, "question": None})
+
+    def recheck():
+        return asyncio.run(
+            m.live_plan_recheck(
+                _row(valid_from=datetime.now(UTC) + timedelta(hours=1)),
+                "t",
+                fetch_state=fetch,
+                conn=None,  # nothing is asked of the field
+                target=m.ManualExecutionState[target],
+            )
+        )
+
+    if target == "STARTED":
+        with pytest.raises(m.ApprovedPlanRefused, match="EXECUTION_WINDOW_NOT_OPEN"):
+            recheck()
+    else:
+        assert recheck() == {}
+    assert asked == [("xplan_1", "t")]
 
 
 def test_an_unchanged_approved_plan_inside_its_window_may_start():

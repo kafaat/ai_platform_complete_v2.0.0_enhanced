@@ -65,14 +65,24 @@ def redact_params(params: dict[str, Any] | None, *, depth: int = 0) -> dict[str,
     **العطلُ الذي وُجِد هذا لأجله (D04-أ):** كان التنقيحُ يمرّ على المستوى الأوّل
     فقط. فـ``params.nested.api_key`` يبقى في سجلّ التدقيق بنصّه، وكذلك ما يقع تحت
     قائمةٍ أو قاموسٍ متداخل. وسرٌّ في الطبقة الثانية مكشوفٌ كسرٍّ في الأولى سواءً.
+
+    A model names the arguments too: an address or an identifier used as a *name* is masked like
+    one used as a value. Two names masked alike both stay, the later one numbered.
     """
     out: dict[str, Any] = {}
+    taken: dict[str, int] = {}  # a name's last number: thousands masked alike are counted once
     for key, value in (params or {}).items():
         low = str(key).strip().lower()
+        name = shown = _UUID_RE.sub("[redacted-id]", mask_emails(str(key)))
+        seen = taken.get(name, 1)
+        while shown in out:
+            seen += 1
+            shown = f"{name}#{seen}"
+        taken[name] = seen
         if any(h in low for h in _SECRET_PARAM_HINTS):
-            out[key] = "[redacted]"
+            out[shown] = "[redacted]"
         else:
-            out[key] = redact_value(value, depth=depth)
+            out[shown] = redact_value(value, depth=depth)
     return out
 
 

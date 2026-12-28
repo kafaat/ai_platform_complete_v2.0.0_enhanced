@@ -672,6 +672,52 @@ def test_named_currency_summary_still_counts_every_operation(monkeypatch):
             f"the currency filters money, not the operations counted: {out['summary']}"
         )
         assert out["summary"]["cost_breakdown"] == {"water": 40}, out["summary"]
+        # Every operation has a price, and the total is still not the whole cost.
+        assert out["summary"]["cost_coverage"]["complete"] is False, out["summary"]
+
+    _run(monkeypatch, case)
+
+
+def test_the_summary_shows_no_zero_for_what_nobody_recorded(monkeypatch):
+    async def case(live, router):
+        async def summary(**named):
+            out = await router.farm_ledger_summary(
+                date_from=None,
+                date_to=None,
+                season_id=live.season_id,
+                user=_user(live.tenant),
+                **named,
+            )
+            return out["summary"]
+
+        measures = ("energy_kwh", "diesel_liters", "equipment_hours", "labor_hours")
+        money = ("total_cost", "direct_cost", "indirect_cost", "planned_cost")
+        empty = await summary()
+        assert [empty[k] for k in (*money, *measures)] == [None] * 8, empty
+        assert empty["cost_coverage"]["complete"] is True, "no work is left out of the total"
+
+        await _unpriced_operation(live, category="seed")
+        only = await summary()
+        assert (only["total_cost"], only["cost_breakdown"]) == (None, {"seed": None}), only
+
+        water = await live.operation(40, "USD")
+        await live.operation(0, "USD")
+        await _measure(live, "farm_energy_records", water, "kwh", 12)
+        some = await summary()
+        assert (some["total_cost"], some["direct_cost"], some["indirect_cost"]) == (40, 40, 0)
+        assert some["cost_breakdown"] == {"seed": None, "water": 40}, some
+        assert some["cost_coverage"] == {
+            "operations_priced": 2,  # a price of 0 is a price
+            "operations_unpriced": 1,
+            "operations_in_other_currencies": 0,
+            "complete": False,
+        }
+        assert [some[k] for k in measures] == [12, None, None, None], some
+
+        await live.operation(9000, "YER")
+        named = await summary(currency="USD")
+        assert named["cost_coverage"]["operations_in_other_currencies"] == 1, named
+        assert named["total_cost"] == 40, named
 
     _run(monkeypatch, case)
 

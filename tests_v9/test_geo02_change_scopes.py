@@ -25,8 +25,8 @@ def pair():
         start, end = "2026-03-01", "2026-03-08"
         summary = summarize_field_change(
             [
-                {"date": start, "mean": 0.6, "cloud_pct": 5},
-                {"date": end, "mean": after, "cloud_pct": 4},
+                {"date": start, "mean": 0.6, "cloud_pct": 5, "scene_id": "a", "source_uri": "a"},
+                {"date": end, "mean": after, "cloud_pct": 4, "scene_id": "b", "source_uri": "b"},
             ],
             field_id="f",
             tenant_id="t",
@@ -40,6 +40,7 @@ def pair():
             date_b=end,
             available=True,
             real_data=True,
+            image_sha256=[summary[side]["image_sha256"] for side in ("from", "to")],
             grid_identity={
                 "crs": "EPSG:32638",
                 "geometry_revision": 9,
@@ -108,6 +109,15 @@ def test_comparable_pair_retains_reference_without_free_text_or_cause(reviewed):
     assert comparison["common_valid_fraction"] == 0.75
     assert mapped["scope"] == "observation_only" and mapped["cause_established"] is False
     assert "LEAK" not in str(mapped)
+
+
+def test_a_map_that_does_not_name_its_images_is_no_reviewed_comparison(reviewed):
+    summary, result = reviewed
+    del result["image_sha256"]
+    mapped = mapped_ndvi_evidence(summary, result)
+    assert mapped["comparison"]["status"] == "observation_only"
+    assert mapped["comparison"]["reason_codes"] == ["image_identity_missing"]
+    assert "غير مؤكدة" in mapped["note_ar"]
 
 
 @pytest.mark.parametrize(

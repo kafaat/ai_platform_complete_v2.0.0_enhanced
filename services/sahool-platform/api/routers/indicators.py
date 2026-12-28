@@ -28,6 +28,7 @@ from api.analytics_shapers import (
     _shape_map_layers,
 )
 from api.farm_scope import ON_VISIBLE_ALERT
+from api.field_context import most_severe_first
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
@@ -88,9 +89,9 @@ async def indicators_dashboard(
             )
             alert_rows = await conn.fetch(
                 "SELECT alert_id, field_id, alert_type, severity, title_ar, "
-                "message_ar, status, created_at FROM alerts "
+                "message_ar, status, created_at, count(*) OVER () AS total FROM alerts "
                 f"WHERE tenant_id = $1::uuid AND status = 'active' AND {ON_VISIBLE_ALERT} "
-                "ORDER BY created_at DESC LIMIT 50",
+                f"ORDER BY {most_severe_first('alerts')} LIMIT 50",
                 tid,
             )
     except HTTPException:
@@ -102,6 +103,7 @@ async def indicators_dashboard(
         fields_rows=fields_rows,
         active_field_ids=active_field_ids,
         alert_rows=alert_rows,
+        open_alerts=alert_rows[0]["total"] if alert_rows else 0,
     )
 
 
