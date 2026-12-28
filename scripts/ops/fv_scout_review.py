@@ -5,6 +5,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -17,7 +20,7 @@ if __package__:
     from .fv_geo import Boundary, _polygon
 else:
     from fv_geo import Boundary, _polygon
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from shapely.geometry import Point
 
 Name = Annotated[str, Field(min_length=1)]
@@ -133,13 +136,154 @@ def review(
     return result
 
 
+class Observation(BaseModel):
+    """Instrument observation at the task point, with explicit units and depth."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+    quantity: Literal["soil_water", "soil_ec", "soil_temperature"]
+    unit: Literal["%VWC", "dS/m", "degC"]
+    value: float = Field(strict=True)
+    depth_cm: float = Field(strict=True, gt=0)
+    instrument: Name
+    calibration: Name
+
+    @model_validator(mode="after")
+    def check_units(self):
+        if (
+            self.unit
+            != {"soil_water": "%VWC", "soil_ec": "dS/m", "soil_temperature": "degC"}[self.quantity]
+        ):
+            raise ValueError("measurement unit mismatch")
+        if (self.quantity == "soil_water" and not 0 <= self.value <= 100) or (
+            self.quantity == "soil_ec" and self.value < 0
+        ):
+            raise ValueError("invalid measurement")
+        return self
+
+
+class Capture(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    task_id: Name
+    recorded: AwareDatetime
+    photo_sha256: Hash
+    note: Name
+    observations: list[Observation] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def distinct(self):
+        if len({(o.quantity, o.depth_cm, o.instrument) for o in self.observations}) != len(
+            self.observations
+        ):
+            raise ValueError("duplicate observation")
+        return self
+
+
+def offline_visit(
+    db: sqlite3.Connection,
+    boundary: Boundary,
+    before: Signal,
+    *,
+    capture: Capture | None = None,
+    photo: bytes | None = None,
+    after: Signal | None = None,
+):
+    """Dedicated, operator-local SQLite. Never uploads or approves a visit.
+
+    Capture is immutable per task. Retry with the identical payload or re-open
+    by supplying the original boundary and signal. An after-scene is reviewed
+    on demand. A changed input can never reuse an old comparison.
+    """
+    proposal = review(boundary, before)
+    if "task_id" not in proposal or (capture is None) != (photo is None):
+        raise ValueError("expected an open task and a complete capture")
+    task = proposal["task_id"]
+
+    def validate(c, image):
+        if c.task_id != task or not before.observed <= c.recorded <= datetime.now(UTC):
+            raise ValueError("wrong task or capture time")
+        if not image or hashlib.sha256(image).hexdigest() != c.photo_sha256:
+            raise ValueError("changed attachment")
+        return json.dumps(c.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
+
+    if db.in_transaction:
+        raise ValueError("dedicated connection required")
+    if capture is not None:
+        payload = validate(capture, photo)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS fv_scout_capture(task TEXT PRIMARY KEY, payload TEXT NOT NULL, image BLOB NOT NULL, digest TEXT NOT NULL)"
+        )
+        if capture is not None:
+            digest = hashlib.sha256(payload.encode()).hexdigest()
+            db.execute(
+                "INSERT INTO fv_scout_capture VALUES (?,?,?,?) ON CONFLICT(task) DO NOTHING",
+                (task, payload, photo, digest),
+            )
+        row = db.execute(
+            "SELECT payload,image,digest FROM fv_scout_capture WHERE task=?", (task,)
+        ).fetchone()
+        if row is None:
+            raise ValueError("no local capture for task")
+        saved, image, fingerprint = row
+        if capture is not None and saved != payload:
+            raise ValueError("conflicting capture")
+        restored = Capture.model_validate_json(saved)
+        if (
+            validate(restored, image) != saved
+            or hashlib.sha256(saved.encode()).hexdigest() != fingerprint
+        ):
+            raise ValueError("corrupt capture")
+        if after is None:
+            result = dict(proposal, state="awaiting_follow_up")
+        else:
+            visit = Visit(**restored.model_dump(exclude={"observations"}), after=after)
+            result = review(boundary, before, visit=visit, photo=image)
+            result["comparison_sha256"] = hashlib.sha256(
+                json.dumps([fingerprint, after.model_dump(mode="json")], sort_keys=True).encode()
+            ).hexdigest()
+        result.update(
+            capture=restored.model_dump(mode="json"),
+            capture_sha256=fingerprint,
+            local_capture_saved=True,
+            uploaded=False,
+        )
+        return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--boundary", required=True, type=Path)
     parser.add_argument("--signal", required=True, type=Path)
     parser.add_argument("--visit", type=Path)
     parser.add_argument("--photo", type=Path)
+    parser.add_argument(
+        "--journal", type=Path, help="Private local SQLite journal, not a server sync"
+    )
+    parser.add_argument(
+        "--capture", type=Path, help="Visit with instrument readings, before a second scene exists"
+    )
+    parser.add_argument("--after", type=Path, help="Follow-up signal for the stored task")
     args = parser.parse_args()
+    if args.journal:
+        if args.visit or bool(args.capture) != bool(args.photo):
+            parser.error("journal requires --capture and --photo together, or neither")
+        os.umask(0o077)
+        with closing(sqlite3.connect(args.journal)) as db:
+            result = offline_visit(
+                db,
+                Boundary.model_validate_json(args.boundary.read_bytes()),
+                Signal.model_validate_json(args.signal.read_bytes()),
+                capture=Capture.model_validate_json(args.capture.read_bytes())
+                if args.capture
+                else None,
+                photo=args.photo.read_bytes() if args.photo else None,
+                after=Signal.model_validate_json(args.after.read_bytes()) if args.after else None,
+            )
+        print(json.dumps(result, ensure_ascii=False))
+        return
+    if args.capture or args.after:
+        parser.error("--journal required")
     print(
         json.dumps(
             review(

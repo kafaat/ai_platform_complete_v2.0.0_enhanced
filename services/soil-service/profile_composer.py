@@ -179,7 +179,8 @@ def _disagree(one: dict[str, Any], other: dict[str, Any]) -> bool:
 
 def _standing(ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What each named source says last, by quality, and every reading of none: a probe that has
-    caught up with another no longer contradicts it."""
+    caught up with another no longer contradicts it. Two probes sent under one name are one source here:
+    a gateway has to name them apart."""
     last: dict[tuple, datetime] = {}
 
     def key(item: dict[str, Any]) -> tuple:

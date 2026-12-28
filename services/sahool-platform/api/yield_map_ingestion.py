@@ -279,7 +279,7 @@ def _parse_csv(payload: str, mapping: YieldMapColumnMapping) -> list[CanonicalYi
     # Two columns of a name that is read: nothing says which one is meant. An export's empty or
     # repeated columns that nobody reads are no reason to refuse it.
     read = mapped_columns | {"zero_yield_observed", "zero_yield_evidence_id"}
-    if repeated := sorted(c for c in read if c and reader.fieldnames.count(c) > 1):
+    if repeated := sorted(c for c in read if reader.fieldnames.count(c) > 1):
         raise ValueError(f"duplicate CSV column: {', '.join(repeated)}")
     for index, row in enumerate(reader, start=1):
         if index > MAX_RECORDS:

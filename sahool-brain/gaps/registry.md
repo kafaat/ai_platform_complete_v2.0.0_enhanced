@@ -12677,7 +12677,9 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العطل:** عيّنةٌ غير معتمدة أو بلا تاريخ أو بوحدةٍ أخرى تُحذف بصمت بجانب قراءةٍ معتمدة منخفضة؛ وتداخلُ الأعماق (الافتراضيّ 0–30 مع غيره) يُخفي قسم التربة كلَّه.
 - **العلاج:** عددُ المحجوب وسببُه وأعلاه في الخليّة نفسها، ويُرفَض الرسمُ وحده. الشاهد: `SoilSection.test.tsx`.
 - **باقٍ:** اختبار المتصفّح `frontend/e2e/scientific-wheat.spec.ts` يُتخطّى دائماً في CI، إذ لا بناءَ يضبط `VITE_SCI_WHEAT_FIELD_ID`. ولا تُفعَّل اللوحة قبل اعتماد الحقل والموسم والمسح.
+
 ## LEDGER-MACHINE-KWH-READS-AS-PUMPING-01 — كهرباء آلة لا تضخّ تدخل في كيلوواط الساعة لكلّ متر مكعّب
+
 - **الحالة:** open — منخفضة، مسجّلة في 2026-12-28. وجدها مراجعٌ مستقلّ لاختبارات `claude/lab-gaps-2211-20261228`.
 - المصدر: `services/sahool-platform/core/farm_operations_ledger.py` (`fetch_ledger_summary_for_season`، `energy_kwh`) و`services/sahool-platform/core/farm_closed_loop.py` (`energy_kwh_per_m3`، وتوصية `energy_per_water_high`).
 - الأثر: `energy_kwh` يجمع كهرباء كلّ الأعمال، ومنها ما لا يضخّ ماءً (مخزن مبرَّد، جرّار كهربائيّ). فحراثةٌ بـ50 كيلوواط ساعة بجوار مضخّة بـ100 لكلّ 100 م³ تعطي 1.5 بدل 1، وقد تظهر توصية «افحص المضخّة» بلا سبب. ووقود هذه الأعمال مستثنى أصلاً (`_JOBS_WITHOUT_A_PUMP`)، وكهرباؤها لا.

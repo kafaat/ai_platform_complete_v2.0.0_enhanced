@@ -95,6 +95,7 @@ typedef TelemetrySeriesId = ({
   String? channel,
   String? calibration,
   bool? declared,
+  bool conflict,
 });
 
 class TelemetryPoint {
@@ -112,6 +113,7 @@ class TelemetryPoint {
     this.recordedAtDeclared,
     this.measurementKey,
     this.messageId,
+    this.conflict = false,
   });
 
   factory TelemetryPoint.fromJson(Map<String, dynamic> m) => TelemetryPoint(
@@ -130,6 +132,7 @@ class TelemetryPoint {
     receivedAt: _instant(m['received_at']),
     measurementKey: m['measurement_key'] as String?,
     messageId: m['message_id'] as String?,
+    conflict: m['measurement_conflict'] == true,
   );
 
   final String sensorType;
@@ -146,6 +149,9 @@ class TelemetryPoint {
   final String? measurementKey;
   final String? messageId;
 
+  /// قيمة ثانية مختلفة لوقتٍ سبقت له قراءة: لا تحلّ محلّ الأولى.
+  final bool conflict;
+
   TelemetrySeriesId get seriesId => (
     device: deviceId,
     sensor: sensorType,
@@ -155,6 +161,7 @@ class TelemetryPoint {
     channel: channelId,
     calibration: calibrationId,
     declared: recordedAtDeclared,
+    conflict: conflict,
   );
 }
 
@@ -176,6 +183,7 @@ class SensorSeries {
     if (latest?.channelId != null) 'قناة ${latest!.channelId}',
     if (latest?.calibrationId != null) 'معايرة معلنة ${latest!.calibrationId}',
     if (latest?.recordedAtDeclared == false) 'وقت الوصول فقط',
+    if (latest?.conflict == true) 'قيمة ثانية مختلفة للوقت نفسه',
   ].join(' · ');
 
   /// يجمّع القراءات حسب المستشعر؛ قراءة بلا قيمة أو وقت لا تُرسَم.
@@ -195,7 +203,11 @@ class SensorSeries {
           points: e.value
             ..sort((a, b) => a.recordedAt!.compareTo(b.recordedAt!)),
         ),
-    ]..sort((a, b) => b.latest!.recordedAt!.compareTo(a.latest!.recordedAt!));
+    ]..sort((a, b) {
+        final newest = b.latest!.recordedAt!.compareTo(a.latest!.recordedAt!);
+        if (newest != 0) return newest;
+        return (a.latest!.conflict ? 1 : 0) - (b.latest!.conflict ? 1 : 0);
+      });
     return out;
   }
 }

@@ -29,6 +29,8 @@ SENSOR_SCHEMA = {
     "additionalProperties": False,
 }
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# What names one reading: another depth or channel of the same instant contradicts nothing.
+_ONE_READING = ("recorded_at", "channel_id", "depth_from_cm", "depth_to_cm")
 
 
 def platform_origin(value: str) -> str:
@@ -222,7 +224,7 @@ async def sensor_signal(
             "measurement_conflict": any(
                 other.get("measurement_conflict") is True
                 for other in candidates
-                if other.get("recorded_at") == recorded
+                if all(other.get(name) == row.get(name) for name in _ONE_READING)
             ),
         }
     except (httpx.HTTPError, TimeoutError):
