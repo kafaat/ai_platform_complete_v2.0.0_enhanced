@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -286,7 +287,20 @@ def _png(width: int, height: int) -> bytes:
     from PIL import Image
 
     buffer = io.BytesIO()
-    Image.new("1", (width, height), 0).save(buffer, "PNG")
+    image = Image.new("1", (width, height), 0)
+    image.paste(1, (0, 0, (width + 1) // 2, height))  # half white: a picture of something
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def _one_colour(value, noise=0):
+    from PIL import Image
+
+    image = Image.new("RGB", (64, 48), (value,) * 3)
+    if noise:
+        image.paste((value + noise,) * 3, (0, 0, 32, 48))
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
     return buffer.getvalue()
 
 
@@ -403,11 +417,11 @@ def test_a_synced_detection_carries_the_gate_artifact_sha_and_the_input_digest(
 # ── W0-07 (scout-1) and W0-08 (scout-2) ─────────────────────────────────────────────────────
 
 
-def _pest(client, headers, field_id="field-unit"):
+def _pest(client, headers, field_id="field-unit", image=b"\xff\xd8\xff"):
     return client.post(
         "/v1/inference/pest-detect",
         data={"field_id": field_id},
-        files={"file": ("leaf.jpg", io.BytesIO(b"\xff\xd8\xff"), "image/jpeg")},
+        files={"file": ("leaf.jpg", io.BytesIO(image), "image/jpeg")},
         headers=headers,
     )
 
@@ -658,6 +672,263 @@ def test_a_model_matching_its_label_manifest_detects_with_a_taxonomy_code(monkey
     [detection] = response.json()["detections"]
     assert detection["class_name"] == "aphid", f"{detection}"
     assert detection["taxonomy_code"] == "aphid", f"{detection}"
+
+
+def _yield_of(client, image, field_id="field-unit"):
+    return client.post(
+        "/v1/inference/yield-estimate",
+        files=[("files", ("a.png", io.BytesIO(image), "image/png"))],
+        data={"image_count": "1", "field_id": field_id},
+        headers=_HEADERS,
+    )
+
+
+@pytest.mark.parametrize("score", [1.2, 95.0, -0.2, float("nan"), float("inf")])
+def test_a_score_that_is_no_share_alerts_nobody_and_queues_nothing(monkeypatch, tmp_path, score):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    from models import model_bundle
+
+    session = _FakeOnnxSession(_manifest_len(), score=score)
+    monkeypatch.setattr(model_bundle, "open_session", lambda _weights, _device: session)
+    client = TestClient(module.app)
+    refused = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8))
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["detail"]["detail"] == "pest_model_score_outside_0_1"
+    assert refused.json()["detail"]["reason"] == "pest_model_output_contract_violation"
+    assert "alert_ar" not in refused.text
+    assert _queued(tmp_path) == []
+    # The same service answers again as soon as the model does.
+    session.score = 1.0000001
+    healthy = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8))
+    assert healthy.status_code == 200, healthy.text
+    assert healthy.json()["detections"][0]["confidence"] == 1.0
+    assert healthy.json()["alert_ar"]
+    assert len(_queued(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("answer", [-1.0, -0.01, float("nan"), float("inf")])
+def test_a_yield_that_is_no_yield_is_refused_and_not_queued(monkeypatch, tmp_path, answer):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    from models import model_bundle
+
+    monkeypatch.setattr(
+        model_bundle, "open_session", lambda _w, _d: _FakeOnnxSession(0, yield_kg_ha=answer)
+    )
+    refused = _yield_of(TestClient(module.app), _png(8, 8))
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["detail"]["reason"] == "yield_model_output_contract_violation"
+    assert _queued(tmp_path) == []
+
+
+@pytest.mark.parametrize("answer", [0.0, -0.001])
+def test_a_yield_of_zero_is_a_yield(monkeypatch, tmp_path, answer):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    from models import model_bundle
+
+    monkeypatch.setattr(
+        model_bundle, "open_session", lambda _w, _d: _FakeOnnxSession(0, yield_kg_ha=answer)
+    )
+    found = _yield_of(TestClient(module.app), _png(8, 8))
+    assert found.status_code == 200, found.text
+    assert found.json()["estimated_yield_kg_ha"] == 0
+
+
+def test_no_more_is_sent_than_the_platform_takes_and_the_rest_is_said(monkeypatch, tmp_path):
+    """With 501 the farmer was alerted, and the platform refused the whole result."""
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    platform = EDGE.parent / "sahool-platform" / "api" / "edge_models.py"
+    limit = re.search(r"^_MAX_DETECTIONS = (\d+)$", platform.read_text(encoding="utf-8"), re.M)
+    assert int(limit.group(1)) == module.MAX_SENT_DETECTIONS
+    monkeypatch.setattr(module, "MAX_SENT_DETECTIONS", 1)
+    from models import model_bundle
+
+    class Two(_FakeOnnxSession):
+        def run(self, names, feeds):
+            out = super().run(names, feeds)
+            out[0][0, :4, 1] = (100, 100, 40, 40)
+            out[0][0, 4, 1] = 0.7
+            return out
+
+    monkeypatch.setattr(model_bundle, "open_session", lambda _w, _d: Two(_manifest_len()))
+    client = TestClient(module.app)
+    found = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8)).json()
+    assert [d["confidence"] for d in found["detections"]] == [0.95]
+    assert found["detections_omitted"] == 1
+    # The one left out is not the only one that can live on the crop, and so raise the alert.
+    scopes = iter(["out_of_scope", "in_scope"])
+
+    def scoped(detections, _crop):
+        return [d | {"crop_scope": next(scopes)} for d in detections]
+
+    monkeypatch.setattr(module, "apply_crop_scope", scoped)
+    found = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8)).json()
+    assert [d["crop_scope"] for d in found["detections"]] == ["in_scope"]
+
+
+def _saved(image, kind="PNG", **options):
+    buffer = io.BytesIO()
+    image.save(buffer, kind, **options)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("kind", ["PNG", "TIFF"])
+@pytest.mark.parametrize("orientation", range(1, 9))
+def test_a_photo_is_read_upright_whichever_way_the_phone_was_held(orientation, kind):
+    """The model read the stored rows: a leaf photographed upright lay on its side."""
+    from models.image_decode import decode_rgb
+    from PIL import Image, ImageOps
+
+    stored = Image.new("RGB", (40, 24), (20, 90, 30))
+    stored.paste((200, 40, 40), (0, 0, 10, 6))  # one corner tells all eight apart
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    data = _saved(stored, kind=kind, exif=exif)
+    seen = decode_rgb(data)
+    assert seen.size == ((40, 24) if orientation < 5 else (24, 40))
+    upright = ImageOps.exif_transpose(Image.open(io.BytesIO(_saved(stored, exif=exif))))
+    assert seen.tobytes() == upright.tobytes()
+
+
+def test_a_damaged_exif_block_is_no_reason_to_refuse_the_photo():
+    from models.image_decode import decode_rgb
+    from PIL import Image
+
+    stored = Image.new("RGB", (40, 24), (20, 90, 30))
+    stored.paste((200, 40, 40), (0, 0, 10, 6))
+    data = _saved(stored, exif=b"no TIFF header here")
+    with pytest.raises(SyntaxError):
+        Image.open(io.BytesIO(data)).getexif()
+    assert decode_rgb(data).tobytes() == stored.tobytes()
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+def test_what_lies_under_transparency_is_not_shown_to_a_model(mode):
+    from models.image_decode import TRANSPARENT_AS, decode_rgb
+    from PIL import Image
+
+    image = Image.new("RGBA", (16, 16), (200, 30, 30, 0))  # a red nobody can see
+    image.paste((30, 120, 40, 255), (0, 0, 8, 16))
+    if mode == "P":
+        flat = image.convert("RGB").quantize(2)
+        data = _saved(flat, transparency=flat.getpixel((12, 8)))
+    else:
+        data = _saved(image.convert(mode))
+    seen = decode_rgb(data)
+    assert seen.getpixel((12, 8)) == TRANSPARENT_AS
+    assert seen.getpixel((2, 8)) != TRANSPARENT_AS
+
+
+def test_a_16_bit_picture_is_not_called_one_colour():
+    """RGB conversion clips it to white, and the farmer was told to take it again."""
+    import numpy as np
+    from models.errors import ImageWithoutContent
+    from models.image_decode import decode_rgb
+    from PIL import Image
+
+    steps = np.arange(256, dtype=np.uint16).reshape(16, 16) * 200 + 300
+    for deep in (_saved(Image.fromarray(steps)), _saved(Image.fromarray(steps / 1.0), kind="TIFF")):
+        with pytest.raises(ValueError, match="unsupported_pixel_depth") as refused:
+            decode_rgb(deep)
+        assert not isinstance(refused.value, ImageWithoutContent)
+
+
+def test_the_flat_picture_among_several_is_named(monkeypatch, tmp_path):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    from models import model_bundle
+
+    monkeypatch.setattr(
+        model_bundle, "open_session", lambda _w, _d: _FakeOnnxSession(0, yield_kg_ha=2000.0)
+    )
+    pictures = [_png(8, 8), _one_colour(0), _png(8, 8)]
+    refused = TestClient(module.app).post(
+        "/v1/inference/yield-estimate",
+        files=[("files", (f"{i}.png", io.BytesIO(p), "image/png")) for i, p in enumerate(pictures)],
+        data={"image_count": "3", "field_id": "field-unit"},
+        headers=_HEADERS,
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["image_number"] == 2
+
+
+def test_a_photo_too_large_to_keep_as_evidence_is_not_diagnosed(monkeypatch, tmp_path):
+    """The detection passed at 10 MB and the store refused the photo it was made from at 8."""
+    from models.image_decode import DEFAULT_MAX_IMAGE_PIXELS
+
+    from shared.security import scout_photo
+
+    assert DEFAULT_MAX_IMAGE_PIXELS == scout_photo.MAX_PHOTO_PIXELS
+    client = TestClient(_load_edge(monkeypatch, tmp_path, approve=True).app)
+    whole = _png(8, 8) + b"\0" * scout_photo.MAX_PHOTO_BYTES
+    answers = {
+        n: _pest(client, _signed("/v1/inference/pest-detect"), image=whole[:n]).status_code
+        for n in (scout_photo.MAX_PHOTO_BYTES, scout_photo.MAX_PHOTO_BYTES + 1)
+    }
+    assert list(answers.values()) == [200, 413]
+    assert _yield_of(client, whole[: scout_photo.MAX_PHOTO_BYTES + 1]).status_code == 413
+
+
+def test_a_fault_of_the_labels_is_not_named_a_fault_of_the_answer(monkeypatch, tmp_path):
+    from models.errors import ModelOutputContractError
+    from models.pest_detector import EdgePestDetector
+
+    client = TestClient(_load_edge(monkeypatch, tmp_path, approve=True).app)
+
+    def unreadable(*_args, **_kwargs):
+        raise ModelOutputContractError("pest_label_manifest_unreadable")
+
+    monkeypatch.setattr(EdgePestDetector, "predict", unreadable)
+    refused = _pest(client, _signed("/v1/inference/pest-detect"), image=_png(8, 8))
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["detail"]["reason"] == "pest_model_label_contract_violation"
+
+
+@pytest.mark.parametrize("picture", [_one_colour(0), _one_colour(255), _one_colour(120, noise=8)])
+def test_a_picture_of_one_colour_is_taken_again_and_reaches_no_model(
+    monkeypatch, tmp_path, picture
+):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    from models import model_bundle
+
+    ran = []
+
+    class Watched(_FakeOnnxSession):
+        def run(self, names, feeds):
+            ran.append(names)
+            return super().run(names, feeds)
+
+    opened = {"kind": {}}
+    monkeypatch.setattr(
+        model_bundle, "open_session", lambda _w, _d: Watched(_manifest_len(), **opened["kind"])
+    )
+    client = TestClient(module.app)
+    pest = client.post(
+        "/v1/inference/pest-detect",
+        files={"file": ("a.png", io.BytesIO(picture), "image/png")},
+        headers=_HEADERS,
+    )
+    opened["kind"] = {"yield_kg_ha": 2000.0}
+    yld = _yield_of(client, picture)
+    for answer in (pest, yld):
+        assert answer.status_code == 422, answer.text
+        assert answer.json()["detail"]["reason"] == "image_shows_one_colour"
+        assert "أعد التصوير" in answer.json()["detail"]["message_ar"]
+    assert ran == [] and _queued(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "bands", [((60, 60, 60), (69, 60, 60)), ((40, 90, 30), (55, 105, 40)), ((0, 0, 0), (0, 0, 9))]
+)
+def test_a_dim_or_single_tint_picture_is_still_a_picture(bands):
+    """Only one flat colour is refused: a dark leaf, or a difference in one channel, is not."""
+    from models.image_decode import decode_rgb
+    from PIL import Image
+
+    first, second = bands
+    image = Image.new("RGB", (64, 48), first)
+    image.paste(second, (0, 0, 32, 48))
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    assert decode_rgb(buffer.getvalue()).size == (64, 48)
 
 
 def _replace(path, content):

@@ -837,6 +837,42 @@ def redact_context(value: Any) -> Any:
     return _redact_value("", value)
 
 
+_OUTLINE_MAX_BYTES = 6_000
+
+
+def _round_coordinates(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_round_coordinates(item) for item in value]
+    return round(value, 6) if isinstance(value, float) else value
+
+
+def _redact_field_profile(profile: Any) -> Any:
+    """The field row, redacted, with its outline whole or not there.
+
+    An outline cut to its first 50 corners is the outline of another field, and what is measured
+    against it is wrong. Six decimals are about 0.1 m on the ground.
+    """
+    if not isinstance(profile, dict):
+        return redact_context(profile)
+    outline = profile.get("geometry") or profile.get("geom")
+    if isinstance(outline, str):
+        try:
+            outline = json.loads(outline)
+        except ValueError:
+            outline = None
+    # ``geom`` is the same outline a second time (the PostGIS column): one copy is kept.
+    kept = redact_context({k: v for k, v in profile.items() if k not in ("geometry", "geom")})
+    if isinstance(outline, dict):
+        outline = _redact_value(
+            "", {k: _round_coordinates(v) for k, v in outline.items()}, limit_lists=False
+        )
+        if 0 < _json_size(outline) <= _OUTLINE_MAX_BYTES:
+            kept["geometry"] = outline
+        else:
+            kept["geometry_omitted_by_budget"] = True
+    return kept
+
+
 def _json_size(value: Any) -> int:
     try:
         return len(
@@ -1130,11 +1166,8 @@ def apply_final_context_budget(
         "actual_bytes_after_final_trim": 0,
         "trimmed": False,
     }
-    for section in (
-        "field_profile",
-        "crop_knowledge",
-    ):
-        payload[section] = redact_context(payload.get(section) or {})
+    payload["field_profile"] = _redact_field_profile(payload.get("field_profile") or {})
+    payload["crop_knowledge"] = redact_context(payload.get("crop_knowledge") or {})
     # Source records stay intact until the byte budget can report omissions.
     for section in ("imagery_timeline", "weather_history", "approved_soil_lab", "outcomes_context"):
         payload[section] = _redact_value("", payload.get(section) or {}, limit_lists=False)
@@ -1219,8 +1252,6 @@ def apply_final_context_budget(
         ("weather_history", "days"),
         ("weather_history", "monthly"),
         ("weather_history", "limitations"),
-        ("field_profile", "geometry"),
-        ("field_profile", "geom"),
         ("field_profile", "metadata"),
     )
     for section, key in details:
@@ -1234,6 +1265,8 @@ def apply_final_context_budget(
             block["details_omitted_by_budget"] = True
             flag_trim()
 
+    # The outline goes later, with its section: the zoning grid is judged against it, and old
+    # image dates are worth less than that.
     imagery = payload["imagery_timeline"]
     histories = _imagery_histories(imagery)
     if size() > _CONTEXT_MAX_BYTES:

@@ -40,10 +40,10 @@ STEP = (
     f'if out="$(python -I -S {GUARD})"; then status=0; else status=$?; fi\n'
     "printf '%s\\n' \"$out\"\n"
     '[ "$status" -eq 0 ]\n'
-    '[ "${out##*$\'\\n\'}" = "CANARY_OK 4" ]\n'
+    '[ "${out##*$\'\\n\'}" = "CANARY_OK 5" ]\n'
 )
 # What pytest reads on its way to the failing test, and the canary itself.
-NEEDED = (GUARD, CASE, "pytest.ini", "conftest.py", "tests_v9/conftest.py")
+NEEDED = (GUARD, CASE, "pytest.ini", "conftest.py", "tests_v9/conftest.py", "tests_v9/unit_part.py")
 # The jobs that carry the step, and what the test steps of each say, which it has to come
 # after. Which jobs these have to be is asked of the wiring guard below.
 JOBS = {
@@ -106,13 +106,13 @@ def test_the_canary_passes_on_this_repository() -> None:
     done = _canary(ROOT)
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.count("reported the failing test (status 1)") == len(canary.COMMANDS)
-    assert _last_line(done.stdout) == "CANARY_OK 4"
+    assert _last_line(done.stdout) == "CANARY_OK 5"
 
 
 def test_the_canary_passes_on_a_clean_copy(tmp_path) -> None:
     done = _canary(_copy(tmp_path))
     assert done.returncode == 0, done.stdout + done.stderr
-    assert _last_line(done.stdout) == "CANARY_OK 4"
+    assert _last_line(done.stdout) == "CANARY_OK 5"
 
 
 def test_the_canary_runs_from_the_repository_root_wherever_it_is_started(tmp_path) -> None:
@@ -192,9 +192,10 @@ def test_another_program_first_on_path_fails_the_canary(program, tmp_path) -> No
     (front / program).chmod(0o755)
     done = _canary(root, first_on_path=front)
     assert done.returncode == 1
-    half = len(canary.COMMANDS) // 2
-    assert done.stdout.count("::error::failure canary") == half
-    assert done.stdout.count("reported the failing test (status 1)") == half
+    hit = {"pytest": 3, "python": 2}[program]  # written out: a dropped command must fail here
+    assert done.stdout.count("::error::failure canary") == hit
+    reported = done.stdout.count("reported the failing test (status 1)")
+    assert reported == 5 - hit
     hidden = "`pytest -" if program == "pytest" else "`python -m pytest"
     for refusal in done.stdout.split("::error::failure canary: ")[1:]:
         assert refusal.startswith(hidden)
@@ -241,6 +242,24 @@ def test_a_plugin_the_ini_names_that_hides_the_failure_fails_the_canary(tmp_path
     done = _canary(root)
     assert done.returncode == 1
     assert done.stdout.count("::error::failure canary") == len(canary.COMMANDS)
+
+
+def test_a_hook_in_the_unit_parts_plugin_that_hides_the_failure_fails_the_canary(tmp_path) -> None:
+    """Review of PR 2174, N1: only the command that loads the plugin sees it."""
+    root = _copy(tmp_path)
+    with (root / "tests_v9/unit_part.py").open("a", encoding="utf-8") as file:
+        file.write(
+            "\n\n@pytest.hookimpl(hookwrapper=True)\n"
+            "def pytest_runtest_makereport(item, call):\n"
+            "    outcome = yield\n"
+            "    outcome.get_result().outcome = 'passed'\n"
+        )
+    assert _module_pytest(root) == 1
+    done = _canary(root)
+    assert done.returncode == 1
+    assert done.stdout.count("::error::failure canary") == 1
+    assert "-p tests_v9.unit_part" in done.stdout.split("::error::failure canary: ")[1]
+    assert "CANARY_OK" not in done.stdout
 
 
 def test_colour_forced_on_in_the_job_does_not_fail_the_canary(tmp_path) -> None:
@@ -315,6 +334,7 @@ def test_the_canary_runs_both_spellings_bare_and_with_what_the_steps_add() -> No
         ("pytest", "-n", "auto", "--maxprocesses=4", *canary.COVERED),
         ("python", "-m", "pytest"),
         ("python", "-m", "pytest", *canary.COVERED),
+        ("pytest", "-n", "auto", "--maxprocesses=4", *canary.COVERED, *canary.PLUGIN),
     )
     assert canary.COVERED == ("--cov=services", "--cov-append", "--cov-report=")
     assert canary.OPTIONS == ("-q", "-p", "no:cacheprovider", "--color=no")
@@ -388,7 +408,7 @@ def test_both_jobs_hold_the_same_step(workflow, job) -> None:
 def test_the_step_passes_on_a_clean_copy(tmp_path) -> None:
     done = _step(_copy(tmp_path / "tree"), STEP)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert _last_line(done.stdout) == "CANARY_OK 4"
+    assert _last_line(done.stdout) == "CANARY_OK 5"
 
 
 @pytest.mark.parametrize("module", ["pytest.py", "pluggy.py"])
@@ -454,11 +474,11 @@ def test_a_canary_that_says_the_last_line_and_fails_still_fails_the_step(tmp_pat
     root = _copy(tmp_path / "tree")
     front = tmp_path / "front"
     front.mkdir()
-    (front / "python").write_text("#!/bin/sh\necho CANARY_OK 4\nexit 3\n", encoding="utf-8")
+    (front / "python").write_text("#!/bin/sh\necho CANARY_OK 5\nexit 3\n", encoding="utf-8")
     (front / "python").chmod(0o755)
     done = _step(root, STEP, first_on_path=front)
     assert done.returncode != 0
-    assert "CANARY_OK 4" in done.stdout
+    assert "CANARY_OK 5" in done.stdout
 
 
 def _wiring_guard() -> ModuleType:
@@ -514,9 +534,6 @@ _LOADS_NOTHING = frozenset(
         *("--unit-part", "--unit-part-record"),
     }
 )
-# The one plugin a step names: a file of this repository that imports only what pytest itself has
-# already imported, so no planted module is loaded by it alone (tests_v9/test_unit_suite_parts.py).
-_REPOSITORY_PLUGIN = "-p=tests_v9.unit_part"
 # Compared by name alone: the steps write reports to files the canary must not write.
 _VALUE_NOT_COMPARED = frozenset({"--cov-report"})
 # A pytest command, its program as written: ``pytest``, a path to one (``.venv/bin/pytest``),
@@ -652,7 +669,6 @@ def _left_out(commands: list[tuple[str, list[str]]]) -> list[str]:
             problems.append(f"program {spelling!r}: the canary runs {sorted(spellings)}")
     for spelling in sorted(spellings):
         passed = {option for name, options in commands if name == spelling for option in options}
-        passed.discard(_REPOSITORY_PLUGIN)
         carried = {
             word
             for command in canary.COMMANDS

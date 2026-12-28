@@ -6120,6 +6120,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/field_series.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/follow_up_store.py",
     "kind": "backend"
   },
@@ -11340,10 +11344,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/vegetation-analysis-service/routers/anomalies.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/vegetation-analysis-service/routers/baselines.py",
     "kind": "backend"
   },
@@ -15741,6 +15741,10 @@
   },
   {
     "path": "tests_v9/test_video_stream_field_ownership_w0_07.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_video_stream_generation.py",
     "kind": "tests"
   },
   {

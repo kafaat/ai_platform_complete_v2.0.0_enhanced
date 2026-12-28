@@ -31,7 +31,7 @@ def asserted_tenant() -> str:
 
 
 async def archived_days(
-    field_id, index, tenant, cached_layers, list_asset_dates, *, required
+    field_id, index, tenant, cached_layers, list_asset_dates, *, required, since="", before=""
 ) -> set[str]:
     """كلّ تواريخ الصور الحقيقيّة المتاحة للحقل والمؤشّر: من طبقات هذا العامل ثمّ ``raster_assets``.
 
@@ -39,6 +39,9 @@ async def archived_days(
 
     With ``required`` the store alone answers, and a store that does not answer is said so:
     "no imagery" would advise a backfill. Otherwise the series goes on with what is cached.
+
+    ``since``/``before`` go to the store: it lists a bounded number of days, and those must be
+    the days asked about.
     """
     seen: set[str] = set()
     for layer in () if required else cached_layers:
@@ -46,19 +49,21 @@ async def archived_days(
             day = utc_day(layer.get("acquisition_date"))
             if day:
                 seen.add(day)
-    # A cached historical day does not exhaust the durable date index: a
+    # A cached historical day does not exhaust the durable date index of any indicator: a
     # different worker can publish a later acquisition between two requests.
-    if not seen or index == "ndvi":
-        try:
-            seen.update(
-                await list_asset_dates(field_id, index, tenant_id=tenant, required=required)
-            )
-        except Exception as e:  # noqa: BLE001 — لا نكسر السلسلة الزمنية عند غياب DB
-            if required:
-                raise HTTPException(503, "raster_lookup_failed") from e
-            raster_field_runtime.logger.warning(
-                "raster_assets dates rehydrate skipped (%s): %s", field_id, e
-            )
+    try:
+        ask = {"tenant_id": tenant, "required": required}
+        found = await list_asset_dates(field_id, index, **ask, since=since, before=before)
+        if not found and (since or before):
+            # Images on other days only is not "no imagery": the answer tells the two apart.
+            found = await list_asset_dates(field_id, index, **ask, limit=1, since="", before="")
+        seen.update(found)
+    except Exception as e:  # noqa: BLE001 — لا نكسر السلسلة الزمنية عند غياب DB
+        if required:
+            raise HTTPException(503, "raster_lookup_failed") from e
+        raster_field_runtime.logger.warning(
+            "raster_assets dates rehydrate skipped (%s): %s", field_id, e
+        )
     return seen
 
 

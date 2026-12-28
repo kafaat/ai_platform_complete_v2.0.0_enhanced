@@ -156,7 +156,7 @@ def test_index_normalization_keeps_discovered_dates_reachable(
     async def allow_field(field_id):
         assert field_id == "field-1"
 
-    async def asset_dates(field_id, index_name, tenant_id=None, *, required=False):
+    async def asset_dates(field_id, index_name, tenant_id=None, *, required=False, **window):
         key = (field_id, index_name, tenant_id)
         catalog = {("field-1", stored_index, "tenant-1"): ["2026-10-25"]}
         return catalog.get(key, []) if date_source == "database" else []
@@ -194,3 +194,33 @@ def test_index_normalization_keeps_discovered_dates_reachable(
     assert body["window"]["archived_dates"] == 1
     assert body["window"]["dates_selected"] == 1
     assert body["window"]["truncated"] is False
+
+
+@pytest.mark.parametrize("index", ["ndvi", "ndmi"])
+def test_a_day_this_worker_holds_does_not_hide_the_stored_ones(index):
+    """Another worker may have published a later image since."""
+    import field_series
+
+    held = {"index": index, "acquisition_date": "2026-09-05", "tenant_id": "t", "cog_url": "x"}
+    asked = []
+
+    async def stored(field_id, index, limit=800, **window):
+        asked.append((window["since"], window["before"]))
+        return [] if window["since"] else ["2026-10-05"]
+
+    async def days(**window):
+        return await field_series.archived_days(
+            "f", index, "t", [held], stored, required=False, **window
+        )
+
+    assert asyncio.run(days()) == {"2026-09-05", "2026-10-05"}
+    # A window the store has nothing in: it is asked whether there are images on other days.
+    asked.clear()
+    assert "2026-10-05" in asyncio.run(days(since="2027-01-01", before="2027-02-01"))
+    assert asked == [("2027-01-01", "2027-02-01"), ("", "")]
+
+
+def test_an_answer_without_points_still_names_the_older_slice():
+    window = {"archived_dates": 30, "next_before": "2026-09-25"}
+    assert policy.no_series("f1", "NDVI", ["2026-10-25"], window)["window"] == window
+    assert "window" not in policy.no_series("f1", "NDVI", ["2026-10-25"], None)

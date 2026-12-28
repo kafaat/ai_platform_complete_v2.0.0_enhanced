@@ -15,7 +15,7 @@ import hashlib
 import json
 import os
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
@@ -287,6 +287,43 @@ def canonicalize_timeseries(
     return output
 
 
+async def _raster_points(
+    client: httpx.AsyncClient,
+    field_id: str,
+    tenant_id: UUID,
+    indicator: str,
+    start: datetime,
+    end: datetime,
+) -> list[dict[str, Any]]:
+    """raster's points for the days of the season, all of them.
+
+    raster-service answers with the newest dates up to a cap. Asked without a window, the images
+    of later seasons fill that cap and the asked season loses its own; each answer that was cut
+    names where the older part begins (``window.next_before``), and is followed until none is.
+    """
+    points: list[dict[str, Any]] = []
+    before = (end.date() + timedelta(days=1)).isoformat()
+    while True:
+        response = await client.get(
+            f"{RASTER_SERVICE_URL}/v1/fields/{quote(field_id, safe='')}/timeseries",
+            params={"index": indicator, "since": start.date().isoformat(), "before": before},
+            headers={"X-Tenant-Id": str(tenant_id), "X-Agent-Token": RASTER_SERVICE_TOKEN},
+        )
+        if response.status_code in {401, 403}:
+            raise TimelineSourceError(502, "raster_service_authentication_failed")
+        if response.is_error:
+            raise TimelineSourceError(424, "raster_timeline_source_unavailable")
+        payload = response.json()
+        if payload.get("available") and payload.get("real_data"):
+            points = (payload.get("points") or []) + points
+        older = (payload.get("window") or {}).get("next_before")
+        if older is None:
+            return points
+        if not isinstance(older, str) or not older < before:
+            raise TimelineSourceError(424, "raster_timeline_source_unavailable")
+        before = older
+
+
 async def fetch_canonical_timeline(
     *,
     field_id: str,
@@ -334,23 +371,10 @@ async def fetch_canonical_timeline(
         if end < start:
             raise TimelineSourceError(409, "canonical_season_window_invalid")
         for indicator in indicators:
-            response = await client.get(
-                f"{RASTER_SERVICE_URL}/v1/fields/{quote(field_id, safe='')}/timeseries",
-                params={"index": indicator},
-                headers={"X-Tenant-Id": str(tenant_id), "X-Agent-Token": RASTER_SERVICE_TOKEN},
-            )
-            if response.status_code in {401, 403}:
-                raise TimelineSourceError(502, "raster_service_authentication_failed")
-            if response.is_error:
-                raise TimelineSourceError(424, "raster_timeline_source_unavailable")
-            payload = response.json()
-            if not payload.get("available") or not payload.get("real_data"):
-                if sources is not None:
-                    sources[indicator] = SOURCE_FALLBACK
-                continue
+            found = await _raster_points(client, field_id, tenant_id, indicator, start, end)
             points = [
                 p
-                for p in (payload.get("points") or [])
+                for p in found
                 if p.get("datetime")
                 and start.date() <= _parse_date(str(p["datetime"])).date() <= end.date()
             ]

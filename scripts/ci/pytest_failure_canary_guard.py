@@ -21,7 +21,8 @@ each bare and each with the options of those steps that make pytest load more mo
 ``--cov`` brings in coverage, and ``-n auto`` brings in xdist, which loads ``psutil`` to
 count processors. A ``coverage.py`` or a ``psutil.py`` at the root ended the steps that
 pass those options with status 0 and left a canary without them green (lab receipt
-1989-v1, T15, T16 and T20). The steps' other options are left out on purpose: they choose
+1989-v1, T15, T16 and T20). One command more loads the plugin of the two unit parts, for a
+hook in that file does the same (review of PR 2174, N1). The steps' other options are left out on purpose: they choose
 tests (``-m``), write files a later step reads (``--junitxml``, ``--cov-report=xml``) or
 fail for another reason (``--cov-fail-under``). tests_v9/test_pytest_failure_canary.py
 reads the steps and fails when one of them carries an option that is neither here nor
@@ -66,6 +67,9 @@ OPTIONS = ("-q", "-p", "no:cacheprovider", "--color=no")
 # What the test steps pass that makes pytest load more modules.
 PARALLEL = ("-n", "auto", "--maxprocesses=4")
 COVERED = ("--cov=services", "--cov-append", "--cov-report=")
+# The repository's own plugin, which the two parts of the unit suite load: a hook in it that turns
+# failures into passes hides them all. CASE belongs to part 1; the record goes nowhere.
+PLUGIN = ("-p", "tests_v9.unit_part", "--unit-part=1/2", "--unit-part-record=/dev/null")
 # The two spellings the test steps use, found on PATH as a step finds them; each bare, and
 # each with what the steps of that spelling add.
 COMMANDS = (
@@ -73,6 +77,7 @@ COMMANDS = (
     ("pytest", *PARALLEL, *COVERED),
     ("python", "-m", "pytest"),
     ("python", "-m", "pytest", *COVERED),
+    ("pytest", *PARALLEL, *COVERED, *PLUGIN),
 )
 # pytest's last line for one failed test: bare under -q, between rules otherwise.
 # Printed last, with the number of commands, when each of them reported the failure.

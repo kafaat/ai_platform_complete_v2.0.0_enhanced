@@ -1029,7 +1029,7 @@ jobs:
           if out="$(python -I -S scripts/ci/pytest_failure_canary_guard.py)"; then status=0; else status=$?; fi
           printf '%s\n' "$out"
           [ "$status" -eq 0 ]
-          [ "${out##*$'\n'}" = "CANARY_OK 4" ]
+          [ "${out##*$'\n'}" = "CANARY_OK 5" ]
       - name: Hand the coverage data and the reports of part 1 to Unit Tests Report
         run: |
           cp .coverage coverage-data.suite-1
@@ -1210,7 +1210,7 @@ jobs:
           if out="$(python -I -S scripts/ci/pytest_failure_canary_guard.py)"; then status=0; else status=$?; fi
           printf '%s\n' "$out"
           [ "$status" -eq 0 ]
-          [ "${out##*$'\n'}" = "CANARY_OK 4" ]
+          [ "${out##*$'\n'}" = "CANARY_OK 5" ]
       - name: Hand the coverage data and the reports of part 2 to Unit Tests Report
         run: |
           cp .coverage coverage-data.all-2
@@ -1902,6 +1902,11 @@ jobs:
             services/raster-service/test_ndvi_batch_pg.py \
             services/raster-service/test_drone_quality_record_pg.py \
             services/raster-service/test_raster_read_pool.py \
+            services/raster-service/test_cdse_timeline_pg.py \
+            services/raster-service/test_cdse_backfill_recovery_pg.py \
+            services/raster-service/test_cdse_shutdown_pg.py \
+            services/raster-service/test_ndvi_publication_pg.py \
+            services/raster-service/test_field_product_ownership_pg.py \
             --junitxml="$report_dir/certification.xml" \
             --cov=services --cov-config=config/coverage-live-integration.rc \
             --cov-append --cov-report=
@@ -2176,7 +2181,7 @@ jobs:
             tests_v9/test_scouting_verification_bridge_live_pg.py \
             tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py \
             tests_v9/test_scouting_draft_receipts_rls_live_pg.py \
-            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 103 --database-per-worker \
+            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 108 --database-per-worker \
             --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # FM-INSPECTION-PRE-V292-NO-CI-LANE-01: production runs this code before v292 is applied, so
       # the legacy journey is certified on a database migrated with the manifest minus v292 (the
@@ -3761,6 +3766,11 @@ jobs:
             services/raster-service/test_ndvi_batch_pg.py \
             services/raster-service/test_drone_quality_record_pg.py \
             services/raster-service/test_raster_read_pool.py \
+            services/raster-service/test_cdse_timeline_pg.py \
+            services/raster-service/test_cdse_backfill_recovery_pg.py \
+            services/raster-service/test_cdse_shutdown_pg.py \
+            services/raster-service/test_ndvi_publication_pg.py \
+            services/raster-service/test_field_product_ownership_pg.py \
             --junitxml="$report_dir/certification.xml"
       - name: Retain PostgreSQL 16 raster certification evidence
         if: always() && steps.raster_live_pg16.outcome != 'skipped'

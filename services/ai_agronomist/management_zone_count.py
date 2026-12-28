@@ -123,7 +123,8 @@ def recommend_zone_count(
     أو ``None`` عند تعذّر أيّ عنقدة (بيانات متجانسة/قليلة). صدق: اقتراح إحصائيّ يبقى
     بحاجة حكم أغرونوميّ + تحقّق ميدانيّ (لا قرار نهائيّ، لا اختراع عند التدهور).
     """
-    vals = _valid_values(values)
+    # Sorted: the sums below must not depend on the order the grid stores its cells in.
+    vals = sorted(_valid_values(values))
     distinct = len(set(vals))
     if distinct < 2:
         return None

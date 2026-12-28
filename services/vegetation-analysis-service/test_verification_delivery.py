@@ -396,6 +396,90 @@ def test_original_dto_rejects_unsupported_or_invalid_completions(harness, change
     assert db.get(ANOMALY, tenant_id=TENANT)["aggregate_version"] == 3
 
 
+@pytest.fixture
+def receiver_clock(monkeypatch):
+    """Set how far this server's clock is behind the one that wrote the completion."""
+    import anomaly_requests
+
+    behind = {"seconds": 0}
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW - timedelta(seconds=behind["seconds"])
+
+    monkeypatch.setattr(anomaly_requests, "datetime", Clock)
+    return lambda seconds: behind.update(seconds=seconds)
+
+
+NOW = datetime(2026, 12, 27, 12, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("seconds", [3, 300])
+def test_a_clock_a_little_behind_puts_the_result_off_and_then_takes_it(
+    harness, receiver_clock, seconds
+):
+    client, db = harness
+    data = body(completed_at=NOW.isoformat())
+    before = db.get(ANOMALY, tenant_id=TENANT)
+    receiver_clock(seconds)
+    early = client.post(path(), json=data, headers=headers(data))
+    assert (early.status_code, early.json()["detail"]) == (
+        503,
+        "verification_completed_at_ahead_of_receiver_clock",
+    )
+    assert db.get(ANOMALY, tenant_id=TENANT) == before, "nothing is recorded ahead of its time"
+    receiver_clock(0)
+    accepted = client.post(path(), json=data, headers=headers(data))
+    assert accepted.status_code == 200, accepted.text
+    # A clock set back again does not lose the receipt it already gave.
+    receiver_clock(seconds)
+    read = client.get(path("verification-context"), headers=headers(method="GET"))
+    assert read.status_code == 200, read.text
+    replay = client.post(path(), json=data, headers=headers(data))
+    assert replay.status_code == 200 and replay.json()["replayed"] is True, replay.text
+
+
+def test_a_completion_far_ahead_is_refused_for_good(harness, receiver_clock):
+    from anomaly_requests import COMPLETED_AT_SKEW
+
+    from shared.contracts.soil.moisture_policy import FUTURE_SKEW_TOLERANCE_S
+
+    assert COMPLETED_AT_SKEW.total_seconds() == FUTURE_SKEW_TOLERANCE_S
+    client, db = harness
+    data = body(completed_at=NOW.isoformat())
+    signed = headers(data)
+    receiver_clock(301)
+    assert client.post(path(), json=data, headers=signed).status_code == 422
+    assert db.get(ANOMALY, tenant_id=TENANT)["aggregate_version"] == 3
+
+
+async def test_the_public_callback_waits_for_its_clock_too(harness, receiver_clock, monkeypatch):
+    import main
+    import routers.anomalies as anomalies
+    from fastapi import HTTPException
+
+    _client, db = harness
+    monkeypatch.setattr(anomalies, "_store", AnomalyStoreFacade(db))
+    monkeypatch.setattr(anomalies, "_TASK_CALLBACK_TOKEN", TOKEN)
+    monkeypatch.setattr(main, "_verify_claims", lambda token: {"tenant_id": TENANT})
+    monkeypatch.setattr(main, "_tenant_from_claims", lambda claims: claims["tenant_id"])
+
+    async def send():
+        request = VerificationCompletion.model_validate(body(completed_at=NOW.isoformat()))
+        return await anomalies.accept_verification_result(
+            ANOMALY, request, task_service_token=TOKEN, token=object()
+        )
+
+    receiver_clock(3)
+    with pytest.raises(HTTPException) as early:
+        await send()
+    assert early.value.status_code == 503, early.value.detail
+    assert db.get(ANOMALY, tenant_id=TENANT)["aggregate_version"] == 3
+    receiver_clock(0)
+    assert (await send())["status"] == "inconclusive"
+
+
 def test_a_nonconfirmed_result_cannot_hide_mismatched_evidence_refs(harness):
     client, db = harness
     data = body(evidence_refs=["urn:sahool:evidence:missing"])

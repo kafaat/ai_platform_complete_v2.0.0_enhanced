@@ -10,6 +10,7 @@ from uuid import uuid4
 import httpx
 
 from shared.contracts.remote_sensing.verification_delivery import (
+    CLOCK_BEHIND,
     canonical_completion_digest,
     canonical_completion_payload,
     verification_request_binding,
@@ -31,6 +32,10 @@ CONFIGURATION_REFUSALS = frozenset(
         (403, "invalid_verification_tenant_assertion"),
     }
 )
+# Not applied either, and no operator is needed: the completion's time does not move and the
+# receiver's clock does, so the same delivery is accepted within minutes. A time further ahead
+# than the receiver allows is its 422, which stays final.
+NOT_APPLIED = CONFIGURATION_REFUSALS | {(503, CLOCK_BEHIND)}
 # Refusals of this request itself: the owner will never apply it, so retrying is pointless.
 # Every 409 from the receiver is an anomaly-store InvalidTransition (version conflict, result
 # already recorded, idempotency key reused with another body); 422 is an invalid request.
@@ -66,7 +71,7 @@ class VerificationRemoteError(RuntimeError):
 
 
 class VerificationRemoteRefused(VerificationRemoteError):
-    """The receiver identified itself and refused for a configuration reason; nothing applied."""
+    """The receiver identified itself and refused for its configuration or clock; nothing applied."""
 
 
 class VerificationRemoteRejected(VerificationRemoteError):
@@ -81,7 +86,7 @@ def classify_refusal(status: int, detail) -> type[VerificationRemoteError]:
         # A body without the receiver's detail (a proxy's 502/503/422, an HTML error page)
         # says nothing about the owner, so the outcome stays unknown.
         return VerificationRemoteError
-    if (status, detail) in CONFIGURATION_REFUSALS:
+    if (status, detail) in NOT_APPLIED:
         return VerificationRemoteRefused
     if status in {409, 422} or (status, detail) in CONTENT_REJECTIONS:
         return VerificationRemoteRejected
@@ -202,7 +207,7 @@ class VegetationVerificationClient:
                 named = (
                     response.status_code,
                     detail,
-                ) in CONFIGURATION_REFUSALS | CONTENT_REJECTIONS
+                ) in NOT_APPLIED | CONTENT_REJECTIONS
                 shown = detail if named else _sanitize(detail)
                 reason += f":{shown}"
             raise kind(reason, status=response.status_code, detail=detail)

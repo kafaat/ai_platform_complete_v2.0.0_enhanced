@@ -5,16 +5,18 @@ Two defenses on the governed tool loop:
 1. ``validate_tool_args`` — reject a call whose params are malformed / missing a required
    field / violate a known enum BEFORE execution, returning an explicit
    ``malformed_tool_call`` outcome instead of silently running with ``{}``.
-2. ``sanitize_tool_result`` — before a read-tool result is fed back to the LLM, cap its
+2. ``sanitize_tool_result`` — before a read-tool result leaves the loop, cap its
    size, allowlist fields, strip HTML/markdown/zero-width chars from strings, and tag the
    source. A tool result is untrusted input to the model — this blocks tool-result
-   prompt-injection ("tool poisoning").
+   prompt-injection ("tool poisoning"). ``for_model`` then cuts the copy the model reads to
+   ``_MAX_RESULT_BYTES``; the screen and the plan's owner keep the whole result.
 
 Pure Python + stdlib. Enum/required knowledge is read from the tool registry/schema.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from typing import Any
@@ -24,7 +26,8 @@ from shared.ai.tool_registry import TOOLS
 # Known enum constraints (mirror shared/ai/tool_schema); unknown params are unconstrained.
 _ENUMS: dict[str, set[str]] = {
     "source": {"truecolor", "ndvi", "multi_index", "falsecolor"},
-    "basis": {"multi_index", "ndvi_stability", "soil", "yield", "weather", "hybrid"},
+    # What the zoning engine can divide a field by (productivity_zones.SUPPORTED_BASES).
+    "basis": {"multi_index", "ndvi"},
     "lab_panel": {
         "fertility",
         "salinity",
@@ -82,11 +85,57 @@ _ALLOWED_RESULT_KEYS = {
     "readiness",
     "provider_native",
 }
-_MAX_RESULT_BYTES = 8000
+_MAX_RESULT_BYTES = 8000  # what the model reads
+_MAX_KEPT_BYTES = 64_000  # what one result keeps for the screen and for the plan's owner
+# What all results of one answer are cut towards. An answer above 256 KiB is not kept for a retry
+# (``agent_stores``), so the large results may take half of that; those the model reads whole
+# (``_MAX_RESULT_BYTES`` each) are never cut.
+_MAX_ANSWER_BYTES = 128_000
 _MAX_RESULT_LIST_ITEMS = 200
 _ZONE_GEOMETRY_LISTS = {
     "generate_productivity_zones": "productivity_zones",
     "generate_vra_prescription": "prescription_zones",
+}
+# What an item keeps when the result is too large, longest list of fields first. The last is
+# enough to name a zone or a point in the next call: the geometry is filled in from the proposal
+# itself (``ai_evidence_runtime``), so the model never has to repeat coordinates. A plan keeps
+# its positions as long as they fit: a point without one cannot be visited.
+_BRIEF_KEYS: dict[str, tuple[str, tuple[tuple[str, ...], ...]]] = {
+    "generate_productivity_zones": (
+        "productivity_zones",
+        (
+            ("zone_id", "productivity_class", "area_ha", "ndvi_centroid", "confidence"),
+            ("zone_id", "productivity_class", "area_ha"),
+        ),
+    ),
+    "plan_soil_sampling": (
+        "sample_points",
+        (
+            (
+                "sample_id",
+                "location_id",
+                "zone_id",
+                "productivity_class",
+                "priority",
+                "point",
+                "depth_cm",
+                "sampling_purpose",
+                "composite",
+                "indicators",
+                "indicator_sources",
+            ),
+            (
+                "sample_id",
+                "location_id",
+                "zone_id",
+                "productivity_class",
+                "priority",
+                "point",
+                "depth_cm",
+            ),
+            ("sample_id", "zone_id", "priority"),
+        ),
+    ),
 }
 
 
@@ -259,6 +308,72 @@ def _restore_zone_geometries(tool: Any, source: Any, sanitized: Any) -> list[dic
     return restored
 
 
+def _within_budget(
+    out: dict[str, Any], limit: int, geometries: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """``out`` cut to ``limit`` bytes: outlines first, then list details, then the data."""
+
+    def size() -> int:
+        return len(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+
+    try:
+        if size() > limit and geometries:
+            for zone in geometries:
+                zone["geometry"] = None
+                zone["geometry_omitted_reason"] = "result_budget"
+        data, brief = out.get("data"), _BRIEF_KEYS.get(str(out.get("tool")))
+        if brief and isinstance(data, dict) and isinstance(data.get(brief[0]), list):
+            key, stages = brief
+            for kept in stages:
+                if size() <= limit:
+                    break
+                data[key] = [
+                    {name: item[name] for name in kept if name in item}
+                    for item in data[key]
+                    if isinstance(item, dict)
+                ]
+                data["details_omitted_reason"] = "result_budget"
+        if size() > limit:
+            out["data"] = "[omitted:result_too_large]"
+            out["result_summary"] = "truncated_oversized_result"
+    except Exception:  # noqa: BLE001 — تسلسل فشل ⇒ لا نمرّر حمولة غير موثوقة
+        return {"tool": out.get("tool"), "outcome": out.get("outcome"), "data": None}
+    return out
+
+
+def for_model(result: dict[str, Any]) -> dict[str, Any]:
+    """The copy of a sanitized result the model reads, at most ``_MAX_RESULT_BYTES``."""
+    if not isinstance(result, dict) or not result.get("_sanitized"):
+        return result  # pending approvals carry no tool output
+    out = copy.deepcopy(result)
+    data, zone_key = out.get("data"), _ZONE_GEOMETRY_LISTS.get(str(out.get("tool")))
+    zones = data.get(zone_key) if isinstance(data, dict) and zone_key else None
+    drawn = [
+        zone
+        for zone in (zones if isinstance(zones, list) else [])
+        if isinstance(zone, dict) and zone.get("geometry") is not None
+    ]
+    cut = _within_budget(out, _MAX_RESULT_BYTES, drawn)
+    return {**cut, "_sanitized": True, "_source": "governed_tool"}
+
+
+def within_answer_budget(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The results of one answer, the largest cut to the model's copy until they fit together.
+
+    A sampling plan is cut last: its card is where the positions are read.
+    """
+    sizes = [len(json.dumps(item, ensure_ascii=False).encode("utf-8")) for item in results]
+    out, total = list(results), sum(sizes)
+    for i in sorted(
+        range(len(out)), key=lambda i: (out[i].get("tool") == "plan_soil_sampling", -sizes[i])
+    ):
+        if total <= _MAX_ANSWER_BYTES:
+            break
+        out[i] = for_model(out[i])
+        total += len(json.dumps(out[i], ensure_ascii=False).encode("utf-8")) - sizes[i]
+    return out
+
+
 def sanitize_tool_result(result: dict[str, Any]) -> dict[str, Any]:
     """Allowlist fields, strip HTML/zero-width, cap size, tag source. Never raises."""
     if not isinstance(result, dict):
@@ -266,18 +381,7 @@ def sanitize_tool_result(result: dict[str, Any]) -> dict[str, Any]:
     out = {k: _scrub(v) for k, v in result.items() if k in _ALLOWED_RESULT_KEYS}
     restored = _restore_zone_geometries(result.get("tool"), result.get("data"), out.get("data"))
     # size cap on the serialized payload (defence against oversized/poisoned results).
-    try:
-        blob = json.dumps(out, ensure_ascii=False).encode("utf-8")
-        if len(blob) > _MAX_RESULT_BYTES and restored:
-            for zone in restored:
-                zone["geometry"] = None
-                zone["geometry_omitted_reason"] = "result_budget"
-            blob = json.dumps(out, ensure_ascii=False).encode("utf-8")
-        if len(blob) > _MAX_RESULT_BYTES:
-            out["data"] = "[omitted:result_too_large]"
-            out["result_summary"] = "truncated_oversized_result"
-    except Exception:  # noqa: BLE001 — تسلسل فشل ⇒ لا نمرّر حمولة غير موثوقة
-        out = {"tool": out.get("tool"), "outcome": out.get("outcome"), "data": None}
+    out = _within_budget(out, _MAX_KEPT_BYTES, restored)
     out["_sanitized"] = True
     out["_source"] = "governed_tool"
     return out

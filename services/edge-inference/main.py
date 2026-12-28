@@ -13,7 +13,13 @@ from datetime import UTC, datetime
 
 import model_artifact_gate as artifact_gate
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile
-from models.errors import ImageTooLarge, ModelNotProvisioned, ModelOutputContractError
+from models.errors import (
+    ImageTooLarge,
+    ImageWithoutContent,
+    ModelNotProvisioned,
+    ModelOutputContractError,
+    ModelValueError,
+)
 from models.model_bundle import ModelBundle, ModelBundleStore
 from models.pest_detector import EdgePestDetector, apply_crop_scope
 from models.yield_estimator import EdgeYieldEstimator
@@ -22,6 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from sync_service import CloudSyncService
 
 # بلا try/except قصداً: غيابُ الوحدة عطلُ توصيلٍ يُرى لا يُبتلَع.
+from shared.security.scout_photo import MAX_PHOTO_BYTES
 from shared.security.service_tenant_assertion import (
     TenantAssertionError,
     verify_tenant_assertion,
@@ -128,7 +135,7 @@ def _require_approved_model(default_name: str) -> tuple[dict[str, object], Model
         {
             "reason": capability["reason"],
             "model": default_name,
-            "detail_ar": "حزمة النموذج غير جاهزة للاستدلال على هذه الحافة.",
+            "message_ar": "حزمة النموذج غير جاهزة للاستدلال على هذه الحافة.",
         },
     )
 
@@ -316,6 +323,14 @@ async def _sync_or_status(result_type: str, result: dict, tenant_id: str | None)
         raise HTTPException(503, "edge_sync_queue_or_identity_unavailable") from exc
 
 
+_RETAKE = {
+    "reason": "image_shows_one_colour",
+    "message_ar": "الصورة بلون واحد — أعد التصوير.",
+}
+# The platform refuses a result with more (edge_models._MAX_DETECTIONS), after the farmer was told.
+MAX_SENT_DETECTIONS = 500
+
+
 # المصادقة تبعيّةٌ لا نداءٌ داخل المعالِج: FastAPI يحلّ التبعيّات قبل رفع أخطاء تحقّق
 # Form، فالطالب بلا توكن يتلقّى 401 لا 422 يكشف مخطّط القيود (نمط المصادقة قبل التحقّق).
 @app.post("/v1/inference/pest-detect", dependencies=[Depends(_require_service_token)])
@@ -353,10 +368,9 @@ async def detect_pest(
     detector = get_pest_detector(bundle)
     # تحقّق من المدخل: حدّ الحجم (منع DoS) + نوع الملفّ. القراءة نفسها محدودة بالسقف+1
     # كي لا يُحمَّل رفعٌ ضخم كاملاً في الذاكرة قبل رفضه.
-    MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10MB كافٍ لصور المحاصيل
-    image_bytes = await file.read(MAX_IMAGE_BYTES + 1)
-    if len(image_bytes) > MAX_IMAGE_BYTES:
-        raise HTTPException(413, "حجم الصورة يتجاوز 10MB")
+    image_bytes = await file.read(MAX_PHOTO_BYTES + 1)
+    if len(image_bytes) > MAX_PHOTO_BYTES:
+        raise HTTPException(413, "حجم الصورة يتجاوز 8 ميغابايت")
     if file.content_type and not file.content_type.startswith("image/"):
         raise HTTPException(415, "الملفّ يجب أن يكون صورة")
     start = time.time()
@@ -377,13 +391,17 @@ async def detect_pest(
         raise HTTPException(
             503,
             {
-                "reason": "pest_model_label_contract_violation",
+                "reason": "pest_model_output_contract_violation"
+                if isinstance(e, ModelValueError)
+                else "pest_model_label_contract_violation",
                 "model": "pest_detector_int8.onnx",
                 "detail": str(e),
             },
         ) from e
     except ImageTooLarge as e:
         raise HTTPException(413, "أبعاد الصورة تتجاوز سقف البكسلات المسموح") from e
+    except ImageWithoutContent as e:
+        raise HTTPException(422, _RETAKE) from e
     except Exception as e:
         # صورة تالفة/غير صالحة → 400 واضح بدل 500
         raise HTTPException(400, "تعذّر معالجة الصورة — تأكّد أنّها صورة صالحة") from e
@@ -391,11 +409,16 @@ async def detect_pest(
     # crop_scope per detection; abstain classes (unknown/background/healthy) are not detections.
     scoped = apply_crop_scope(list(detections), request.crop)
     abstentions = [d for d in scoped if d.get("abstain")]
-    detections = [d for d in scoped if not d.get("abstain")]
+    detections = [d for d in scoped if not d.get("abstain")]  # the most confident first
+    omitted = max(0, len(detections) - MAX_SENT_DETECTIONS)
+    if omitted:  # what cannot live on the crop raises no alert, so it goes first
+        detections.sort(key=lambda d: d["crop_scope"] == "out_of_scope")
+    detections = detections[:MAX_SENT_DETECTIONS]
     result = {
         "field_id": request.field_id,
         "crop": request.crop,
         "detections": detections,
+        "detections_omitted": omitted,
         "abstentions": abstentions,
         "abstained": bool(abstentions) and not detections,
         "inference_time_ms": round(inference_time_ms, 2),
@@ -456,15 +479,16 @@ async def estimate_yield(
             status_code=400, detail=f"Expected {request.image_count} images, got {len(files)}"
         )
     all_features = []
-    MAX_IMAGE_BYTES = 10 * 1024 * 1024
-    for file in files[: request.image_count]:
-        image_bytes = await file.read(MAX_IMAGE_BYTES + 1)
-        if len(image_bytes) > MAX_IMAGE_BYTES:
-            raise HTTPException(413, "حجم إحدى الصور يتجاوز 10MB")
+    for number, file in enumerate(files[: request.image_count], start=1):
+        image_bytes = await file.read(MAX_PHOTO_BYTES + 1)
+        if len(image_bytes) > MAX_PHOTO_BYTES:
+            raise HTTPException(413, "حجم إحدى الصور يتجاوز 8 ميغابايت")
         try:
             features = estimator.extract_features(image_bytes)
         except ImageTooLarge as e:
             raise HTTPException(413, "أبعاد إحدى الصور تتجاوز سقف البكسلات المسموح") from e
+        except ImageWithoutContent as e:
+            raise HTTPException(422, {**_RETAKE, "image_number": number}) from e
         except Exception as e:
             raise HTTPException(400, "تعذّر معالجة إحدى الصور — تأكّد أنّها صور صالحة") from e
         all_features.append(features)
@@ -476,6 +500,15 @@ async def estimate_yield(
     except ValueError as e:
         # لا قياساتٌ بصريّة ⇒ مُدخَلٌ غيرُ صالح (422)، لا غلّةٌ صفر ولا 500 خام
         raise HTTPException(422, "yield_features_invalid_or_empty") from e
+    except ModelOutputContractError as e:
+        raise HTTPException(
+            503,
+            {
+                "reason": "yield_model_output_contract_violation",
+                "model": "yield_estimator_int8.onnx",
+                "detail": str(e),
+            },
+        ) from e
     except ModelNotProvisioned as e:
         # لا نموذج ONNX حقيقيّ ⇒ 503 صريح بدل رقم غلّة مُختلَق
         raise HTTPException(

@@ -10,6 +10,7 @@ import db_persist
 import layer_lookup
 import numpy as np
 import pytest
+import raster_field_coverage
 import rasterio
 from raster_indicator_product import from_grid_response
 from rasterio.transform import from_origin
@@ -17,6 +18,7 @@ from rasterio.transform import from_origin
 pytestmark = pytest.mark.unit
 
 ACQUIRED = "2026-09-01"
+PUBLISHED = {"product_identity_key": "rip_1", "mean": 0.5}
 AVAILABLE = "2026-09-03T08:30:00+00:00"
 TENANT = "00000000-0000-0000-0000-000000000001"
 
@@ -57,6 +59,7 @@ def test_rehydration_preserves_metadata_without_timestamp_fallback(monkeypatch, 
             data_available_at=AVAILABLE,
             cloud_mask_applied=True,
             quality_score=0.72,
+            published_observation=PUBLISHED,
             algorithm_version="historic.algorithm/2",
             qa_mask_version="historic.mask/3",
         )
@@ -83,6 +86,7 @@ def test_rehydration_preserves_metadata_without_timestamp_fallback(monkeypatch, 
         "created_at",
         "data_available_at",
         "quality_score",
+        "published_observation",
         "algorithm_version",
         "qa_mask_version",
     ):
@@ -118,12 +122,14 @@ def test_cog_grid_preserves_measured_quality_and_actual_algorithm(tmp_path, reco
             cloud_mask_applied=True,
             quality_score=0.72,
             confidence=0.95,
+            published_observation=PUBLISHED,
             algorithm_version="historic.algorithm/2",
             qa_mask_version="historic.mask/3",
         )
     result = layer_lookup.grid_from_cog(
         layer, "ndvi", "latest", 2, SimpleNamespace(to_gdal_path=lambda x: x)
     )
+    assert result["published_observation"] == layer.get("published_observation")
     product = result["indicator_product"]
     assert product.get("data_available_at") == layer.get("data_available_at")
     assert product["quality_score"] == layer.get("quality_score")
@@ -253,7 +259,10 @@ def test_new_layer_preserves_actual_processing_identities(tmp_path, recorded):
             10,
             {"cog_url": "file:///scene.tif"},
         ),
-        _persist_raster_asset=lambda *args, **kwargs: True,
+        # TEST_ONLY: what persistence says it queued reaches the layer kept in memory.
+        _persist_raster_asset=lambda req, uri, meta, *_, **_kw: (
+            meta.update(published_observation=PUBLISHED) or True
+        ),
     )
     req = ProcessRequest(
         field_id="fld_1",
@@ -269,6 +278,7 @@ def test_new_layer_preserves_actual_processing_identities(tmp_path, recorded):
     run_processing(ctx, "job_1", req)
     assert jobs["job_1"].get("publication_eligible") is True
     layer = next(iter(ctx._layers.values()))
+    assert layer["published_observation"] == PUBLISHED
     expected = (stats.get("validated_raster_product") or {}).get("provenance") or {}
     for key in ("algorithm_version", "qa_mask_version"):
         assert layer.get(key) == expected.get(key)
@@ -364,6 +374,10 @@ def test_reprocessing_same_identity_carries_current_cog_publication_time(monkeyp
         writes.append(kwargs)
         return True
 
+    async def measured(*_args):  # there is no image file here
+        return {"valid_pixel_ratio": 0.9}
+
+    monkeypatch.setattr(raster_field_coverage, "for_published_asset", measured)
     monkeypatch.setattr(db_persist, "insert_raster_asset", insert)
     req = ProcessRequest(
         field_id="fld_1",
@@ -375,14 +389,22 @@ def test_reprocessing_same_identity_carries_current_cog_publication_time(monkeyp
         provider="cdse",
     )
     times = ["2026-09-03T08:30:00+00:00", "2026-09-04T10:00:00+00:00"]
+    req.capture_datetime = f"{ACQUIRED}T10:15:00Z"
+    named = []
     for n, published in enumerate(times):
+        meta = {"data_available_at": published}
         assert persist_raster_asset(
             req,
             f"file:///scene-{n}.tif",
-            {"data_available_at": published},
+            meta,
             [44, 15, 45, 16],
-            {"valid_pixels": 4, "nodata_pixels": 0},
+            {"valid_pixels": 4, "nodata_pixels": 0, "mean": 0.5},
         )
+        named.append(meta["published_observation"])
+    key = writes[0]["product_identity_key"]
+    assert named == [{"product_identity_key": key, "mean": 0.5}] * 2, (
+        "the name of a fact, not a file"
+    )
     assert writes[0]["product_identity_key"] == writes[1]["product_identity_key"]
     assert writes[0]["cog_uri"] != writes[1]["cog_uri"]
     for write, published in zip(writes, times, strict=True):

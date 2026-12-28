@@ -10426,6 +10426,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_change_common_pixels.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_clip_grid.py",
           "signal": "filename:test_"
         },
@@ -10806,11 +10811,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_fvc.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_kc_from_ndvi.py",
           "signal": "pytest.mark.unit"
         },
@@ -10875,6 +10875,7 @@
         "services/raster-service/test_advisor_signed_grid.py",
         "services/raster-service/test_cache_qualification.py",
         "services/raster-service/test_cdse_ndvi_signed_reflectance.py",
+        "services/raster-service/test_change_common_pixels.py",
         "services/raster-service/test_clip_grid.py",
         "services/raster-service/test_clip_polygon_all_paths.py",
         "services/raster-service/test_geo_cold.py",
@@ -10947,7 +10948,6 @@
         "tests_v9/test_field_state_ndvi_enrichment.py",
         "tests_v9/test_field_state_projection.py",
         "tests_v9/test_field_state_unification.py",
-        "tests_v9/test_fvc.py",
         "tests_v9/test_kc_from_ndvi.py",
         "tests_v9/test_kc_ndvi.py",
         "tests_v9/test_ndvi_evidence_policy.py",
@@ -14440,6 +14440,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_soil_sampling_strategies_v61_1.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_zones_describe_the_final_map.py",
+          "signal": "pytest.mark.unit"
         }
       ],
       "title": "Soil sampling",
@@ -14451,7 +14456,8 @@
         "services/soil-service/test_soil_sampling_plan_origin.py",
         "tests_v9/test_soil_layer_v31_7.py",
         "tests_v9/test_soil_sampling_planner_v61.py",
-        "tests_v9/test_soil_sampling_strategies_v61_1.py"
+        "tests_v9/test_soil_sampling_strategies_v61_1.py",
+        "tests_v9/test_zones_describe_the_final_map.py"
       ]
     },
     {

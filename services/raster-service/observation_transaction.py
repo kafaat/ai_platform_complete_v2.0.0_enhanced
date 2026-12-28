@@ -7,6 +7,25 @@ from typing import Any
 PROVENANCE_PAYLOAD_KEY = "observation_payload"
 PROVENANCE_DIGEST_KEY = "observation_payload_sha256"
 
+# What of the queued observation a stored layer carries, as SQL text over ``raster_assets``.
+PUBLISHED_SQL = f"""jsonb_build_object(
+        'product_identity_key', provenance #> '{{{PROVENANCE_PAYLOAD_KEY},product_identity_key}}',
+        'mean', provenance #> '{{{PROVENANCE_PAYLOAD_KEY},stats,mean}}')::text"""
+
+
+def published(payload: Any) -> dict[str, Any] | None:
+    """Which product the queued observation is of, and its mean: ``None`` when nothing was queued.
+
+    Processing a scene again writes a new file for the same product, and the store keeps the first
+    delivery of a fact it already has. A reader of that store recognises the fact by these two; the
+    name of the file changes with every run."""
+    if not isinstance(payload, dict):
+        return None
+    if "stats" in payload:
+        payload = {**payload, "mean": (payload.get("stats") or {}).get("mean")}
+    found = {k: payload.get(k) for k in ("product_identity_key", "mean")}
+    return found if None not in found.values() else None
+
 
 def payload_sha256(payload: dict[str, Any]) -> str:
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)

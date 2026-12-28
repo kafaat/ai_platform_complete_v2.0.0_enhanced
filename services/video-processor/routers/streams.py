@@ -10,7 +10,9 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import UTC, datetime
+from weakref import WeakValueDictionary
 
 import main
 from fastapi import APIRouter, Depends, HTTPException
@@ -33,12 +35,18 @@ def _client() -> ZLMediaKitClient:
     return ZLMediaKitClient(base_url=main.ZLMEDIA_API_URL, secret=main.ZLMEDIAKIT_API_SECRET)
 
 
-def _recorded(stream_id: str, state: str, event: str):
-    """The registry entry in its new state; 404 when the stream ended during the media call."""
-    entry = registry.update_state(stream_id, state, last_event=event)
-    if entry is None:
-        raise HTTPException(404, "Stream not found")
-    return entry
+# خادم الوسائط لا يعرف إلّا المعرّف، والمعرّف قد يصير لبثٍّ آخر: أمرُ تسجيلٍ واحد لكلّ معرّف في
+# الوقت الواحد، فلا يتقاطع أمرُ البثّ الجديد مع أمرٍ قديم لم يُجَب بعد.
+_record_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _picture_key(entry) -> str:
+    """مفتاحُ صور هذا البثّ وحده. الجيلُ لا يكفي: يبدأ من 1 بعد إعادة التشغيل والصورُ باقية."""
+    return f"{entry.generation}-{re.sub('[^0-9]', '', str(entry.created_at))}"
 
 
 def _assert_registry_tenant(entry, user: dict) -> None:
@@ -66,6 +74,9 @@ async def create_stream(
     if body_tenant and body_tenant != "default" and body_tenant != token_tenant:
         raise HTTPException(403, "tenant_id mismatch: body must not override token tenant")
     body["tenant_id"] = token_tenant  # الربط الموثوق
+    source = main.stream_source(req)
+    if source is None:  # لا تُفتَح كاميرا لم يُسمِّها أحد (كانت USB 0 ضمناً)
+        raise HTTPException(422, "A stream needs a source: rtsp_url, http_url or usb_index")
 
     # W0-07 (scout-1): a bound field must belong to the token's tenant, or the edge would sync
     # this stream's detections into another tenant's field. Checked before anything is created.
@@ -95,21 +106,19 @@ async def create_stream(
     main.STREAMS[req.stream_id] = state
     state.task = asyncio.create_task(main.process_stream_loop(req.stream_id))
 
-    source = cfg.rtsp_url or cfg.http_url or f"usb:{cfg.usb_index}"
+    now = _now()
     # قيّد البثّ في السجلّ الخفيف وابثّ حدث البدء (best-effort — لا يُسقِط الإنشاء).
     entry = registry.register(
         stream_id=req.stream_id,
         tenant_id=token_tenant,
-        source_url=source,
-        created_at=datetime.now(UTC).isoformat(),
+        source_url=f"usb:{source}" if isinstance(source, int) else source,
+        created_at=now,
         state="pending",
         last_event="stream.started",
     )
     if dropped is not None:
-        await emit_stream_event(
-            build_stream_event("stream.stopped", dropped, ts=dropped.created_at)
-        )
-    started = build_stream_event("stream.started", entry, ts=entry.created_at)
+        await emit_stream_event(build_stream_event("stream.stopped", dropped, ts=now))
+    started = build_stream_event("stream.started", entry, ts=now)
     await emit_stream_event(started)
 
     # The capture URL stays private to StreamState/registry. Never echo RTSP
@@ -148,7 +157,7 @@ async def stop_stream(stream_id: str, user: dict = Depends(main._get_current_use
     entry = registry.update_state(stream_id, "stopped", last_event="stream.stopped")
     registry.remove(stream_id)
     if entry is not None:
-        await emit_stream_event(build_stream_event("stream.stopped", entry, ts=entry.created_at))
+        await emit_stream_event(build_stream_event("stream.stopped", entry, ts=_now()))
     return {"stream_id": stream_id, "status": "stopped"}
 
 
@@ -167,11 +176,11 @@ async def get_stream(stream_id: str, user: dict = Depends(main._get_current_user
         "stream_id": stream_id,
         "status": state.status,
         "frame_count": state.frame_count,
+        "last_frame_at": state.last_frame_at,
         "last_detection": state.last_detection,
+        "last_detection_at": state.last_detection_at,
         "config": cfg,
-        "source_configured": bool(
-            state.config.rtsp_url or state.config.http_url or state.config.usb_index is not None
-        ),
+        "source_configured": main.stream_source(state.config) is not None,
     }
 
 
@@ -187,9 +196,7 @@ async def list_streams(user: dict = Depends(main._get_current_user)):
                 "stream_id": sid,
                 "status": s.status,
                 "frame_count": s.frame_count,
-                "source_configured": bool(
-                    s.config.rtsp_url or s.config.http_url or s.config.usb_index is not None
-                ),
+                "source_configured": main.stream_source(s.config) is not None,
                 "source_type": "rtsp"
                 if s.config.rtsp_url
                 else ("http" if s.config.http_url else "usb"),
@@ -203,18 +210,37 @@ async def list_streams(user: dict = Depends(main._get_current_user)):
 
 
 @router.post("/v1/streams/{stream_id}/snapshot")
-async def snapshot(stream_id: str, user: dict = Depends(main._get_current_user)):
+async def snapshot(
+    stream_id: str,
+    allow_stale: bool = False,
+    user: dict = Depends(main._get_current_user),
+):
+    """آخر إطارٍ مُلتقَط، ووقتُ التقاطه وحالُ مصدره في الترويسات.
+
+    إطارٌ لم يعد يمثّل ما تراه الكاميرا الآن ⇒ 409، ويُعطى كصورةٍ سابقة بـ``allow_stale=true``."""
     state = main.STREAMS.get(stream_id)
     if not state or state.last_frame is None:
         raise HTTPException(404, "No frame available")
     # تقييد بالمستأجِر: كان بلا مصادقة ويُرجِع لقطة كاميرا حيّة لأيّ طالب
     main._assert_stream_tenant(state, user)
+    age = state.frame_age_sec
+    facts = {
+        "X-Frame-Captured-At": state.last_frame_at.isoformat()
+        if state.last_frame_at
+        else "unknown",
+        "X-Frame-Age-Seconds": "unknown" if age is None else str(round(age)),
+        "X-Frame-Stale": "false" if state.frame_is_current else "true",
+        "X-Stream-Status": state.status,
+        "X-Capture-Failures": str(state.error_count),
+    }
+    if not state.frame_is_current and not allow_stale:
+        raise HTTPException(409, "The last frame is stale; allow_stale=true returns it", facts)
     import cv2
 
     success2, buf = cv2.imencode(".jpg", state.last_frame)  # MED-VIDEO-01
     from fastapi.responses import Response
 
-    return Response(content=buf.tobytes(), media_type="image/jpeg")
+    return Response(content=buf.tobytes(), media_type="image/jpeg", headers=facts)
 
 
 # ══════════════════════════════════════════════════════════════
@@ -230,17 +256,71 @@ async def snapshot_zlm(stream_id: str, user: dict = Depends(main._get_current_us
     entry = registry.get(stream_id)
     _assert_registry_tenant(entry, user)
     # النداء متزامن (httpx.Client) — نُشغّله في خيط كي لا نحجب حلقة الأحداث.
-    result = await asyncio.to_thread(_client().snapshot, stream_id)
+    result = await asyncio.to_thread(_client().snapshot, stream_id, picture_key=_picture_key(entry))
+    if not registry.is_current(entry):  # الصورة قد تكون لكاميرا البثّ الذي أخذ المعرّف
+        raise HTTPException(404, "Stream not found")
     content = result.get("content")
     if result.get("ok") and content:
         from fastapi.responses import Response
 
+        capture = main.STREAMS.get(stream_id)
         return Response(
             content=content,
             media_type=result.get("content_type") or "image/jpeg",
+            # getSnap لا يقول متى التُقطت الصورة، وإن فشل الالتقاط أعاد آخر صورةٍ لهذا البثّ.
+            headers={
+                "X-Frame-Captured-At": "unknown",
+                "X-Stream-Status": capture.status if capture else "unknown",
+            },
         )
     # فشل ليّن: نُعيد الميتاداتا (لا نرفع) كي يقرّر العميل.
     return {"stream_id": stream_id, "snapshot": result}
+
+
+async def _record(stream_id: str, user: dict, *, start: bool) -> dict:
+    """أمرُ تسجيلٍ لبثٍّ بعينه: جوابٌ يصل بعد انتهائه لا يمسّ البثَّ الذي أخذ معرّفه ⇒ 404.
+
+    404 لا 409: قد يكون المعرّف صار لمستأجِرٍ آخر، ولا يُكشَف ذلك."""
+    entry = registry.get(stream_id)
+    _assert_registry_tenant(entry, user)
+    # بلا قطع: طلبٌ أُلغي في منتصفه لا يترك تسجيلاً بدأ بلا قيد ولا إيقاف (كحذف الوكيل).
+    order = asyncio.ensure_future(_run_record(entry, start=start))
+    order.add_done_callback(lambda done: done.cancelled() or done.exception())  # قد لا ينتظره أحد
+    return await asyncio.shield(order)
+
+
+async def _run_record(entry, *, start: bool) -> dict:
+    stream_id = entry.stream_id
+    lock = _record_locks.setdefault(stream_id, asyncio.Lock())
+    async with lock:
+        if not registry.is_current(entry):  # انتهى أثناء انتظار الأمر السابق
+            raise HTTPException(404, "Stream not found")
+        client = _client()
+        call = client.start_record if start else client.stop_record
+        result = await asyncio.to_thread(call, stream_id)
+        ok = bool(result.get("ok"))
+        if not ok:
+            state, kind = "error", "stream.error"
+        elif start:
+            state, kind = "recording", "recording.started"
+        else:
+            state, kind = "live", "recording.stopped"
+        updated = registry.update_state(
+            stream_id, state, last_event=kind, generation=entry.generation
+        )
+        if updated is None:
+            # قُبِل البدء (أو لم يُعرَف جوابه) لبثٍّ انتهى: ما يُسجَّل بالمعرّف لم يطلبه أحد.
+            if start and (ok or "status_code" not in result):
+                stopped = await asyncio.to_thread(client.stop_record, stream_id)
+                if not stopped.get("ok"):
+                    main.logger.warning(
+                        "[%s] recording started for an ended stream; its stop was not confirmed",
+                        stream_id,
+                    )
+            raise HTTPException(404, "Stream not found")
+        event = build_stream_event(kind, updated, ts=_now())
+    await emit_stream_event(event)
+    return {"stream_id": stream_id, "state": state, "ok": ok, "result": result}
 
 
 @router.post("/v1/streams/{stream_id}/record/start")
@@ -249,18 +329,7 @@ async def record_start(stream_id: str, user: dict = Depends(main._get_current_us
 
     نجاح ⇒ الحالة ``recording`` + ``recording.started``؛ فشل العميل ⇒ ``error`` +
     ``stream.error`` (fail-soft: لا نرفع على 4xx/5xx من خادم الوسائط)."""
-    entry = registry.get(stream_id)
-    _assert_registry_tenant(entry, user)
-    result = await asyncio.to_thread(_client().start_record, stream_id)
-    if result.get("ok"):
-        updated = _recorded(stream_id, "recording", "recording.started")
-        await emit_stream_event(
-            build_stream_event("recording.started", updated, ts=updated.created_at)
-        )
-        return {"stream_id": stream_id, "state": "recording", "ok": True, "result": result}
-    updated = _recorded(stream_id, "error", "stream.error")
-    await emit_stream_event(build_stream_event("stream.error", updated, ts=updated.created_at))
-    return {"stream_id": stream_id, "state": "error", "ok": False, "result": result}
+    return await _record(stream_id, user, start=True)
 
 
 @router.post("/v1/streams/{stream_id}/record/stop")
@@ -269,15 +338,4 @@ async def record_stop(stream_id: str, user: dict = Depends(main._get_current_use
 
     نجاح ⇒ الحالة ``live`` + ``recording.stopped``؛ فشل العميل ⇒ ``error`` +
     ``stream.error`` (fail-soft)."""
-    entry = registry.get(stream_id)
-    _assert_registry_tenant(entry, user)
-    result = await asyncio.to_thread(_client().stop_record, stream_id)
-    if result.get("ok"):
-        updated = _recorded(stream_id, "live", "recording.stopped")
-        await emit_stream_event(
-            build_stream_event("recording.stopped", updated, ts=updated.created_at)
-        )
-        return {"stream_id": stream_id, "state": "live", "ok": True, "result": result}
-    updated = _recorded(stream_id, "error", "stream.error")
-    await emit_stream_event(build_stream_event("stream.error", updated, ts=updated.created_at))
-    return {"stream_id": stream_id, "state": "error", "ok": False, "result": result}
+    return await _record(stream_id, user, start=False)

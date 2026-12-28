@@ -31,6 +31,7 @@ def test_pest_output_batch_contract(monkeypatch, declared, actual):
     assert session.get_outputs()[0].shape == [declared, width, 1]
     outputs = session.run(None, {"image": image})
     assert outputs[0].shape == (actual, width, 1)
+    outputs = [outputs[0] / 100]  # the graph emits indices; a score is at most 1
     detector = EdgePestDetector(str(path))
     if actual == 2:
         with pytest.raises(ModelOutputContractError, match="pest_model_batch_not_one"):

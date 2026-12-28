@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from models import onnx_providers
-from models.errors import ModelNotProvisioned, ModelOutputContractError
+from models.errors import ModelNotProvisioned, ModelOutputContractError, ModelValueError
 from models.image_decode import decode_rgb
 
 if TYPE_CHECKING:
@@ -360,15 +360,24 @@ class EdgePestDetector:
         boxes = preds[:, :YOLO_BOX_ROWS]
         scores = preds[:, YOLO_BOX_ROWS:]
 
-        # Normalize box coords to [0, 1] if they appear to be in input-pixel space.
-        in_w, in_h = self.input_size
-        scale = np.array([in_w, in_h, in_w, in_h], dtype=np.float32)
-        if float(np.nanmax(np.abs(boxes))) > 1.5:
-            boxes = boxes / scale
+        # A score is a share, 0 to 1. Anything else (raw logits, percent, NaN) means the head is
+        # not the one this contract describes: refuse the answer, never clip a value into range.
+        # Checked at the three decimals that are published, so 1.0000001 is still 1.
+        shown = np.round(scores.astype(np.float64), 3)
+        if not np.all((shown >= 0.0) & (shown <= 1.0)):  # False for NaN too
+            raise ModelValueError("pest_model_score_outside_0_1")
 
         class_ids = np.argmax(scores, axis=1)
         confidences = scores[np.arange(scores.shape[0]), class_ids].astype(np.float64)
         candidates = np.flatnonzero(confidences >= threshold)
+        accepted = boxes[candidates]
+        if not np.all(np.isfinite(accepted)):
+            raise ModelValueError("pest_model_box_not_finite")
+        # Boxes come normalized or in input pixels, and the contract does not say which. The
+        # accepted boxes decide: a discarded candidate must not move an accepted one.
+        in_w, in_h = self.input_size
+        if accepted.size and float(np.max(np.abs(accepted))) > 1.5:
+            boxes = boxes / np.array([in_w, in_h, in_w, in_h], dtype=np.float32)
         cx, cy, bw, bh = (boxes[candidates, k].astype(np.float64) for k in range(4))
         xyxy = np.stack([cx - bw / 2.0, cy - bh / 2.0, cx + bw / 2.0, cy + bh / 2.0], axis=1)
         kept = _nms_per_class(
