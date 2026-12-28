@@ -46,14 +46,14 @@ READS_A_DATABASE = re.compile(
     r"""(?:getenv\(|environ(?:\.get\(|\[))\s*["'](\w*(?:DATABASE|ADMIN|POSTGIS|POSTGRES|PG)\w*URL|\w*DSN)["']"""
 )
 # A test file as a command writes it: neither the end of a longer name nor the start of one (.bak).
-NAMES_A_TEST = re.compile(r"(?<![\w./-])(?:\./)?((?:[\w.-]+/)*test_\w+\.py)(?![\w/-]|\.\w)")
+NAMES_A_TEST = re.compile(r"(?<![\w./-])(?:\.{1,2}/)*((?:[\w.-]+/)*test_\w+\.py)(?![\w/-]|\.\w)")
 DATABASE_NAME = re.compile(r"(?:\w*URL|\w*DSN)")
 # What a command of the step may say to pytest beside its files: one more word could narrow the
 # run, or take the count of passes away.
 COMMAND = re.compile(
     r"pytest -v(?: -m integration)? -rs(?: [\w./-]+/test_\w+\.py)+"
     r" -p tests_v9\.required_passes --required-passes [1-9]\d*"
-    r" --cov=services --cov-config=\S+ --cov-append --cov-report="
+    r" --cov=services --cov-config=[\w./-]+ --cov-append --cov-report="
 )
 # The shared step of integration-general collects tests_v9 with TEST_DATABASE_URL alone. These
 # read another URL as well and fall back to that one, or need the other one for nothing they
@@ -163,7 +163,10 @@ def test_every_test_that_needs_a_database_is_run_somewhere():
     text = "\n".join(_without_comments((ROOT / p).read_text(encoding="utf-8")) for p in runners)
     unnamed = _unnamed(sources, text)
     listed = RUN_BY_THE_SHARED_STEP | RUN_ANOTHER_WAY
-    assert unnamed - listed == set(), "no CI step names these: they skip in every job"
+    assert unnamed - listed == set(), (
+        "no CI step names these by a path this reading follows (no $ROOT/, no absolute path): "
+        "they skip in every job"
+    )
     assert listed - unnamed == set(), "named by a step now, or gone: take them off the list"
 
 
@@ -200,6 +203,7 @@ def test_the_reading_finds_what_it_is_for():
         ("pytest {a}", "b"),
         ("pytest {b}", "a"),
         ("pytest ./{a}", "b"),
+        ("cd services/z && pytest ../x/tests/test_live.py", "b"),
         ("pytest {a}::test_one", "b"),
         ("pytest {a} {b}", ""),
         ("pytest '{a}' \"{b}\"", ""),
@@ -252,11 +256,11 @@ def test_every_command_requires_as_many_passes_as_it_collects():
 def test_the_steps_cannot_be_skipped_or_softened():
     assert set(STEP) == {"name", "env", "run"} == set(REDIS_STEP)
     assert STEP["env"]["CI_INTEGRATION_REQUIRED"] == "1"
-    # One line beside the five commands. Any other (exit 0, set +e, if false) could end the step
-    # early or hide a red command.
+    # One line beside the five commands, and nothing joined to it: another line or command (exit 0,
+    # set +e, if false) could end the step early or hide a red one.
     others = [line for line in _lines(STEP["run"]) if "pytest" not in line]
     assert [line[0] for line in others] == ["psql"]
-    assert "ON_ERROR_STOP=1" in others[0] and not {"||", "&&", "|", ";", "&"} & set(others[0])
+    assert "ON_ERROR_STOP=1" in others[0] and not re.search(r"[;&|`$()]", " ".join(others[0]))
     # The switch makes a missing redis-server a failure; pytest fails when it collects nothing.
     assert REDIS_STEP["env"] == {"REDIS_ACL_LIVE_REQUIRED": "1"}
     file = "tests_v9/test_auth_enrollment_redis_acl.py"
