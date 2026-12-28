@@ -107,12 +107,17 @@ once converted. A closing rule needs no conversion.
 
 ## Before deployment
 
-**While the condition of a closing rule holds, nobody can irrigate from that valve**, by hand, by a
-governed command or automatically, until the condition ends or the rule is switched off. An OPEN that
-was sent is closed at the next reading that meets the condition; one that still waits is refused
-(`superseded_by_close`, nothing sent), and an automatic run ends there. A rule without `cooldown_sec`
-(the default) always did this; one with a cooldown used to leave such a run alone until it ended. A
-standing condition also sends its CLOSE, and writes a row, up to once a minute.
+**While the condition of a closing rule holds, irrigation from that valve is cut short**, by hand, by
+a governed command or automatically, until the condition ends or the rule is switched off. An OPEN that
+was sent is closed at the next reading that meets the condition (and its `trigger_duration_sec`, if it
+has one); one that still waits is refused (`superseded_by_close`, nothing sent), and an automatic run
+ends there. A rule that nothing held back (no hours, days, daily limit or `cooldown_sec`) always did
+this; one with a cooldown used to leave such a run alone until it ended.
+
+A standing condition also sends its CLOSE, and writes a row, up to once per window. Two exceptions
+send it at every reading: a window of 0, and a device that refuses every CLOSE and never took one. A
+CLOSE that was sent and not confirmed counts as one that may have arrived: its repeat waits for the
+window, unless the valve was opened since.
 
 **List the closing rules that have hours, days, a daily limit or a cooldown, and show them to their
 owners.** From
