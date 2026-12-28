@@ -1,0 +1,40 @@
+name: Temporary verified audit blob for Farm180 2214
+on:
+  push:
+    branches: ['codex/only-2214-audit-3a8d9ea8c9']
+    paths: ['.github/workflows/temporary-farm180-2214-audit.yml']
+permissions: {}
+jobs:
+  audit-object:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - name: Materialize just the pinned audit blob without changing any refs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I - <<'PY'
+          import base64, gzip, hashlib, json, os, urllib.request
+          url='https://api.github.com/repos/kafaat/ai_platform_complete_v2.0.0_enhanced/git/blobs'
+          headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','Content-Type':'application/json'}
+          def api(path,body=None):
+              req=urllib.request.Request(url+path, data=body,headers=headers)
+              with urllib.request.urlopen(req,timeout=90) as r:
+                  return json.load(r)
+          obj=api('/623e601d983efc4fa0129a4f5185bfef9456da28')
+          if obj['sha']!='623e601d983efc4fa0129a4f5185bfef9456da28' or obj['encoding']!='base64':
+              raise SystemExit('unexpected compressed object')
+          data=gzip.decompress(base64.b64decode(obj['content']))
+          if len(data)!=29643524 or hashlib.sha256(data).hexdigest()!='1d102badd24338e666d85476424e2ccccd63f1998ece86f10f58da9deff8aba6':
+              raise SystemExit('invalid audit bytes')
+          expected='3a8d9ea8c91a6cd94a1bae8cbff056c1f8281163'
+          if hashlib.sha1(b'blob '+str(len(data)).encode()+b'\x00'+data).hexdigest()!=expected:
+              raise SystemExit('unexpected object identity')
+          result=api('',json.dumps(dict(encoding='base64',content=base64.b64encode(data).decode())).encode())
+          if result['sha']!=expected:
+              raise SystemExit('returned object mismatch')
+          print('VERIFIED',expected)
+          PY
