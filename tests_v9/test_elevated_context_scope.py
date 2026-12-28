@@ -119,10 +119,12 @@ def test_the_second_outbox_is_only_counted_here():
     path = os.path.join(BASE, "services/sahool-platform/api/event_bus.py")
     with open(path, encoding="utf-8") as f:
         source = f.read()
-    touched = re.findall(r"(\w+)\s+runtime_event_outbox\b", source)
-    assert touched == ["FROM"], touched
+    named = r'(\w+)\s+(?:"?public"?\s*\.\s*)?"?runtime_event_outbox\b'
+    assert re.findall(named, source) == ["FROM"]
     counted = source.split('RUNTIME_OUTBOX_SQL = """', 1)[1].split('"""', 1)[0]
-    assert "FROM runtime_event_outbox" in counted
-    columns = set(re.findall(r"\b(?:status|created_at|tenant_id|event_type|payload)\b", counted))
-    assert columns == {"status", "created_at"}
-    assert "*" not in counted.replace("count(*)", "")
+    words = set(re.findall(r"[a-z_]\w*", re.sub(r"'[^']*'", "", counted)))
+    assert words == {
+        *("count", "status", "held", "dead_letter", "now", "min", "created_at", "float8"),
+        *("oldest_held_age_seconds", "r", "rolsuper", "rolbypassrls", "pg_roles"),
+        *("rolname", "current_user", "sees_all_tenants", "runtime_event_outbox"),
+    }
