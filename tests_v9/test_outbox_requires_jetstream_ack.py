@@ -346,3 +346,23 @@ def test_phase_puback_cannot_overwrite_earlier_fields(monkeypatch, extra):
     answer.data = b"{" + extra + answer.data[1:]
     with pytest.raises(workers.EventNotStoredError):
         workers._require_stored(answer, "asked")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b'{"seq": 7}',  # stored, but nobody says where
+        b'{"stream": null, "seq": 7}',
+        b"[" * 200_000,  # too deep to read
+        b'{"error": {"code": 400.0, "err_code": 10054, "description": "x"}}',
+    ],
+)
+def test_an_answer_that_names_no_store_and_no_fault_leaves_the_event_waiting(monkeypatch, data):
+    """Neither published nor a try spent: only the stream may say either."""
+    from shared.broker_url import broker_unavailable
+
+    workers, answer = _phase_reply(monkeypatch)
+    answer.data = data
+    with pytest.raises(workers.EventNotStoredError) as held:
+        workers._require_stored(answer, "asked")
+    assert broker_unavailable(held.value)
