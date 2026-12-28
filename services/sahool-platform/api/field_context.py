@@ -434,7 +434,7 @@ async def read_ai_context_alerts(conn, field_id, tenant_id):
         rows = await conn.fetch(
             f"""
             SELECT to_jsonb(a.*) AS payload, count(*) OVER () AS total,
-                   max(a.created_at) OVER () AS newest_at
+                   max(greatest(a.created_at, a.updated_at)) OVER () AS newest_at
             FROM alerts a
             WHERE a.tenant_id = $1::uuid AND a.field_id = $2
             ORDER BY a.status = 'active' DESC, {most_severe_first("a")}
