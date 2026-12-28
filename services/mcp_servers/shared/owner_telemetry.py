@@ -207,14 +207,18 @@ async def sensor_signal(
         ):
             raise HTTPException(503, "telemetry_owner_response_invalid")
         stale = row.get("stale") is not False or age is None or age < 0 or age > stale_after
-        # A stale, future-dated or undated reading is not a current measurement: its
-        # number moves to a name no reader can mistake for one, and `value` stays None
-        # exactly as for a missing reading.
+        # None: a platform that does not say yet whether the soil record replaced the reading.
+        superseded = row.get("measurement_superseded")
+        current = not stale and superseded is not True
+        # A stale, future-dated, undated or since corrected reading is not a current
+        # measurement: its number moves to a name no reader can mistake for one, and
+        # `value` stays None exactly as for a missing reading.
         return {
             **base,
-            "status": "stale" if stale else "available",
-            "value": None if stale else value,
-            "last_observed_value_not_current": value if stale else None,
+            "status": "stale" if stale else "available" if current else "superseded",
+            "value": value if current else None,
+            "last_observed_value_not_current": None if current else value,
+            "measurement_superseded": superseded if isinstance(superseded, bool) else None,
             "unit": row["unit"],
             "observed_at": recorded,
             "age_sec": age,

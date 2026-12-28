@@ -409,6 +409,8 @@ async def list_telemetry(
     limit: int = Query(100, ge=1, le=1000),
     user: UserSchema = Depends(require_permission(Permission.DEVICE_VIEW)),
 ):
+    from api.soil_evidence_bridge import CONFLICT_KEY_PREFIX
+
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
             f"""SELECT device_id, sensor_type, value, unit, recorded_at, received_at,
@@ -420,7 +422,19 @@ async def list_telemetry(
             device_id,
             limit,
         )
-    from api.soil_evidence_bridge import CONFLICT_KEY_PREFIX
+        # The log keeps what the device sent. Whether its observation was replaced since is written
+        # with the soil owner's record, under the same key.
+        replaced = {
+            r["idempotency_key"]
+            for r in await conn.fetch(
+                """SELECT o.idempotency_key FROM soil_observations o
+                   JOIN soil_observation_supersessions s
+                     ON s.tenant_id = o.tenant_id AND s.superseded_observation_id = o.observation_id
+                   WHERE o.tenant_id = $1::uuid AND o.idempotency_key = ANY($2::text[])""",
+                str(user.tenant_id),
+                [r["measurement_key"] for r in rows if r["measurement_key"]],
+            )
+        }
 
     now = datetime.now(UTC)
     return [
@@ -430,6 +444,11 @@ async def list_telemetry(
             "measurement_key": r["measurement_key"],
             # Another value of a reading already kept: listed after it when both name one instant.
             "measurement_conflict": (r["measurement_key"] or "").startswith(CONFLICT_KEY_PREFIX),
+            # None: a reading from before the stored keys. The depth and message its observation was
+            # recorded with were not kept, so neither answer would be certain.
+            "measurement_superseded": (
+                r["measurement_key"] in replaced if r["measurement_key"] else None
+            ),
             "received_at": r["received_at"].isoformat(),
             "recorded_at_declared": r["recorded_at_declared"],
             "channel_id": r["channel_id"],

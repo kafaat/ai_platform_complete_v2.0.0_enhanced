@@ -53,6 +53,10 @@ async def test_device_to_soil_replay(monkeypatch):
             ("v24_iot_devices.sql", "device_telemetry"),
             ("v155_soil_observations_profiles.sql", "soil_observations"),
             ("v157_soil_projection_jobs_reconciliation.sql", "soil_profile_projection_jobs"),
+            (
+                "v159_soil_observation_supersession_current_pointer.sql",
+                "soil_observation_supersessions",
+            ),
         ):
             await conn.execute(_temp_table(filename, table))
         await conn.execute("""CREATE UNIQUE INDEX jobs_active ON soil_profile_projection_jobs
@@ -193,6 +197,73 @@ async def test_device_to_soil_replay(monkeypatch):
             AND s.quality_status='uncalibrated'""")
             == 5
         )
+
+        # A reading the soil record replaced stays in the log and says so, whichever way its key was
+        # made; the others, of another depth, channel, time or tenant, do not.
+        def correction(owner, reading):
+            body = bridge.build_observation(
+                tenant_id=owner,
+                field_id="wheat",
+                device_id="probe",
+                property_name="soil_moisture",
+                value=30,
+                unit="%",
+                observed_at=reading["recorded_at"],
+                depth_from_cm=0,
+                depth_to_cm=20,
+            ) | {"source_type": "field", "idempotency_key": f"correction-{uuid.uuid4()}"}
+            if owner == tenant:
+                body["supersedes_observation_id"] = reading["observation_id"]
+            return SoilObservation.model_validate(body)
+
+        timed, received = [
+            await conn.fetchrow(
+                "SELECT s.observation_id, t.telemetry_id, t.recorded_at FROM soil_observations s"
+                " JOIN device_telemetry t ON t.measurement_key = s.idempotency_key"
+                " WHERE t.channel_id = 'a' AND t.depth_from_cm = 0 AND t.recorded_at_declared"
+                f" IS {declared} ORDER BY t.recorded_at DESC LIMIT 1"
+            )
+            for declared in ("TRUE", "NOT TRUE")
+        ]
+
+        async def told():
+            rows = await devices.list_telemetry("probe", 100, user)
+            assert len(rows) == 5
+            return {
+                (r["recorded_at"], r["depth_from_cm"], r["channel_id"]): r["measurement_superseded"]
+                for r in rows
+            }
+
+        nothing = await told()
+        assert len(nothing) == 5 and set(nothing.values()) == {False}
+        for owner, reading, keyless in (
+            (str(uuid.uuid4()), timed, False),
+            (tenant, timed, False),
+            (tenant, received, False),
+            (tenant, timed, True),  # stored before the log kept keys: not known, never a guess
+        ):
+            step = conn.transaction()
+            await step.start()
+            new = correction(owner, reading)
+            await persist_observation_in_transaction(conn, new)
+            if owner != tenant:
+                await conn.execute(
+                    "INSERT INTO soil_observation_supersessions"
+                    "(tenant_id, superseded_observation_id, replacement_observation_id)"
+                    " VALUES ($1::uuid, $2, $3)",
+                    owner,
+                    reading["observation_id"],
+                    new.observation_id,
+                )
+            if keyless:
+                await conn.execute(
+                    "UPDATE device_telemetry SET measurement_key = NULL WHERE telemetry_id = $1",
+                    reading["telemetry_id"],
+                )
+            answer = None if keyless else owner == tenant
+            place = (reading["recorded_at"].isoformat(), 0, "a")
+            assert await told() == nothing | {place: answer}, (owner == tenant, keyless)
+            await step.rollback()
 
         stats = historical.Stats()
         for row in await conn.fetch(historical._TELEMETRY_COLUMNS):

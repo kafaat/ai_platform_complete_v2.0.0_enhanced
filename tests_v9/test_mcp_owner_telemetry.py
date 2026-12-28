@@ -131,6 +131,28 @@ async def test_stale_and_future_readings_never_report_available(kwargs):
 
 
 @pytest.mark.asyncio
+async def test_a_reading_the_soil_record_replaced_is_not_offered_as_the_current_value():
+    row = dict(
+        sensor_type="soil_moisture",
+        value=22,
+        unit="%",
+        recorded_at=(datetime.now(UTC) - timedelta(seconds=10)).isoformat(),
+        stale=False,
+        stale_after_sec=900,
+    )
+
+    async def told(**more):
+        signal = await read(Owner(rows=[row | more]))
+        names = ("status", "value", "last_observed_value_not_current", "measurement_superseded")
+        return tuple(signal[name] for name in names)
+
+    assert await told(measurement_superseded=True) == ("superseded", None, 22, True)
+    assert await told(measurement_superseded=False) == ("available", 22, None, False)
+    assert await told() == ("available", 22, None, None)  # an older platform does not say
+    assert await told(measurement_superseded=True, stale=True) == ("stale", None, 22, True)
+
+
+@pytest.mark.asyncio
 async def test_a_second_value_of_the_same_instant_is_told():
     def row(value, seconds, conflict=False, sensor="soil_moisture"):
         at = (now - timedelta(seconds=seconds)).isoformat()

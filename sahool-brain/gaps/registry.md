@@ -12717,6 +12717,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/routers/devices.py` (`list_telemetry`)، و`services/mcp_servers/shared/owner_telemetry.py` (`sensor_snapshot`).
 - **العطل:** التصحيحُ يُكتَب في `soil_observation_supersessions`، و`device_telemetry` لا رابط لها به. فقائمةُ قراءات الجهاز وأداةُ MCP المبنيّة عليها قد تعيدان القيمةَ المستبدَلة بلا علامة. جوابُ MCP يقول إنّه ليس قراءةً حاكمة، وقرّاءُ `soil_observations` الذين فُحصوا يُسقطون المستبدَل أو يُعلّمونه.
 - **العلاج المقترَح:** علامةُ «صُحّحت» على صفّ القائمة من `soil_observations` المشتقّ منه، لا حذفُ الصفّ: سجلُّ الجهاز يقول ما أرسله الجهاز.
+- **تتمّة (2026-12-28):** أُصلح الخادمُ وأداةُ MCP في الفرع `claude/telemetry-corrected-mark-20261228`، بلا دمج: `measurement_superseded` لكلّ صفّ في `list_telemetry`، بالمفتاح نفسه الذي كُتبت به ملاحظةُ التربة، والصفُّ يبقى في السجلّ. والصفوفُ الأقدم من المفاتيح جوابُها `null` (غير معروف): عمقُها ورقمُ رسالتها لم يُحفظا، فالمفتاحُ المشتقّ يخطئ في الاتجاهين (وجدته المراجعة). وأداةُ MCP لا تعرض قراءةً صُحّحت قيمةً حاليّة (`status: superseded`). الشاهد حيّ في `tests_v9/test_farm180_measurement_identity_live_pg.py`. **الباقي:** شاشتا الويب (`DevicesPage` و`HybridMonitor`) والهاتف لا تعرضان العلامة بعد؛ ملفّاتُها في الطلب المفتوح 2216، فتُضاف بعده.
 
 ## SOIL-OBSERVATION-POSTED-WITHOUT-DEPTH-UNMARKED-01 — قراءة تربة تُرسَل مباشرة بلا عمق تُخزَّن 0–30 بلا علامة
 
