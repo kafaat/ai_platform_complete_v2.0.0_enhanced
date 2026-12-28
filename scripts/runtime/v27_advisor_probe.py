@@ -7,6 +7,7 @@ Use one or more --query flags with reviewed Arabic and English questions.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import inspect
 import json
 import re
@@ -185,7 +186,15 @@ def main(argv=None):
                     "--hybrid-query=" + query,
                     "--timeout=60",
                 )
-                output["transport"].append(result)
+                # Bind a saved transport receipt to its exact question without
+                # copying the farmer's text into the evidence report.
+                output["transport"].append(
+                    {
+                        **result,
+                        "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
+                        "crop": args.crop,
+                    }
+                )
                 if not (
                     result.get("status") == "PASS"
                     and result.get("read_only") is True

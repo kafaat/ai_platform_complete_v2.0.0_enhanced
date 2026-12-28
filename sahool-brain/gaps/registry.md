@@ -12710,3 +12710,24 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — مسجَّلة 2026-12-28 عند نقل محاذاة BBCH من #2186 إلى `claude/bbch-alignment-20261228`.
 - **المصدر:** `services/sahool-platform/api/canonical_phenology_state.py` (`observed_at.date() < sowing_date`) والاستعلامان المقابلان في `api/persisted_canonical_repositories.py`.
 - **الأثر:** رصدٌ بين 00:00 و03:00 محليًّا يوم الزراعة يُوسم `PRE_SOWING`. الأثر ضيّق لأنّ الإنبات لا يُرصد يوم الزراعة، ولا شيفرة إنتاج تُرسل هذه الطلبات اليوم.
+
+## FIELD-BOOTSTRAP-EVIDENCE-STAYS-PROVISIONAL-01 — يومُ طقسٍ متأخّر يَسِم فترته كلَّها «أوّليّة» ولا يزول الوسم
+
+- **الحالة:** open — منخفضة. وجدتها المراجعة المستقلّة لـ[#2220](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2220)، ولم تُصلَح في الفرع `claude/advisor-evidence-core-20261228`.
+- **المصدر:** `_day_rows` في `services/sahool-platform/api/freshness_store.py`.
+- **العطل:** الجودة تُؤخذ من جواب المزوّد عن النطاق كلّه. فيومٌ واحد لم يصل بعد يحفظ بقيّة الأيام `provisional`، والسجلّ لا يُعاد جلبُه بعد حفظه.
+- **الأثر:** تحذيرٌ زائد للمستشار، لا قيمة خاطئة.
+
+## FIELD-BOOTSTRAP-BOUNDARY-EDIT-ENDS-PREPARATION-01 — تعديل الحدود يُنهي تهيئة الحقل ولا تبدأ تهيئة جديدة
+
+- **الحالة:** open — مسجّلة في 2026-12-28، والميزة مطفأة افتراضيّاً.
+- **المصدر:** `advance` في `shared/field_bootstrap.py` (`superseded`)، و`register_field_creation_intents` في `services/sahool-platform/api/onboarding.py` لا يُستدعى إلّا عند الإنشاء.
+- **العطل:** حقلٌ صُحِّحت حدوده بعد يومٍ من إنشائه يبقى بلا تاريخ صور أو طقس للحدود الجديدة، ولا تنبيه بذلك.
+- **المقترح:** تسجيل تهيئةٍ جديدة مع مراجعة الحدود، بعد قرارٍ في كلفتها من حصّة المزوّد.
+
+## FIELD-EVIDENCE-VIEW-HAS-NO-DATE-OR-DEPTH-01 — ملخّص أدلّة الحقل لا يذكر تاريخ القياس ولا عمقه
+
+- **الحالة:** open — منخفضة. من المراجعة المستقلّة نفسها.
+- **المصدر:** `build_field_view` في `services/ai_agronomist/field_evidence_view.py`.
+- **العطل:** يذكر مسار القياس وبصمته فقط، فتبدو قيمةُ تربةٍ قديمة كأيّ ملاحظة. والأحداثُ التي يقصّها حدُّ الحجم تسقط بلا إشارة.
+- **الأثر:** الملخّص لا يدخل في الجواب ولا في نصّ النموذج ولا في بصمة المشورة. لا يُبنى عليه عرضٌ قبل إضافتها.

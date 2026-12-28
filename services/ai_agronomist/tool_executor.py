@@ -411,7 +411,9 @@ def weather_history(pack: dict[str, Any], field_id: Any, days: Any) -> dict[str,
     if start is None or end is None or end < start:
         reason = "loaded_window_unknown"
         return _unavailable(base, reason, _WEATHER_NOTES_AR[reason])
-    loaded = {"start": start.isoformat(), "end": end.isoformat(), "days": (end - start).days}
+    # Archived windows count complete calendar dates. Legacy packs report elapsed days.
+    length = (end - start).days + int(window.get("inclusive_dates") is True)
+    loaded = {"start": start.isoformat(), "end": end.isoformat(), "days": length}
     if days != loaded["days"]:
         reason = "requested_window_not_loaded"
         return _unavailable(base, reason, _WEATHER_NOTES_AR[reason], loaded_window=loaded)

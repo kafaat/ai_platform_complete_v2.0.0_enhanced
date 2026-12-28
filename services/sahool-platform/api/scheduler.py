@@ -405,9 +405,11 @@ def register_default_tasks(
         )
     # D1: تسليمُ نيّات إبطال كاش الراستر إلى مالكها بعد الالتزام. يُسجَّل هنا لا في
     # main.py (سقفُ أسطره ممتلئ)، ومسبحُه يُقرأ عند كلّ تكّة من main (العقد في الوحدة).
+    from api.onboarding import register_bootstrap_tasks
     from api.spatial_sync import register_dispatch_task
 
     register_dispatch_task(scheduler, cluster_singleton)
+    register_bootstrap_tasks(scheduler, cluster_singleton, _jobs_pool)
 
     # ADR-0049: تسويةُ الريّ الآليّ من إيصالات الصمّام. مُطفأة افتراضاً (العلم يُقرأ في الوحدة).
     # ADR-0060: مُشغِّل فتحات الريّ الآليّ المُعتمَد، مُطفأ افتراضاً كذلك.

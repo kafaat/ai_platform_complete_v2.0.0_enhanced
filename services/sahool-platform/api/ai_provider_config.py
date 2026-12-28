@@ -304,6 +304,9 @@ def resolve_ai_provider(requested_model: str | None = None) -> AIProviderConfig:
     base_url = f"{root_url}/v1"
     local_default = shared_model or (os.getenv("LOCAL_LLM_MODEL") or DEFAULT_LOCAL_MODEL).strip()
     model = _resolve_model("local", local_default, requested_model)
+    explicit = shared_model or (os.getenv("LOCAL_LLM_MODEL") or "").strip()
+    if explicit and explicit not in {entry["id"] for entry in catalog}:
+        model = ""
     token = (os.getenv("OLLAMA_API_KEY") or "ollama").strip()
     headers = {"content-type": "application/json", "authorization": f"Bearer {token}"}
     return AIProviderConfig(

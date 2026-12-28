@@ -18,15 +18,21 @@ from __future__ import annotations
 
 import hashlib as _bootstrap_hashlib
 import json as _bootstrap_json
+import logging
+import os
+import time
 from datetime import UTC as _BootstrapTimezoneUTC
 from datetime import datetime as _BootstrapDatetime
+from functools import partial
 from uuid import UUID as _BootstrapUUID
 from uuid import uuid4 as _bootstrap_uuid4
 
 from pydantic import BaseModel
 
+from shared.field_bootstrap import OWNERS
 from shared.field_bootstrap import ClaimedJob as _ClaimedBootstrapJob
 from shared.field_bootstrap import LeaseLost as _BootstrapLeaseLost
+from shared.field_bootstrap import OwnerBusy as _BootstrapOwnerBusy
 from shared.field_bootstrap import new_journal as _new_bootstrap_journal
 from shared.field_bootstrap import validate_journal as _validate_bootstrap_journal
 
@@ -348,7 +354,10 @@ class PlatformBootstrapStore:
                 "(result->'lease'->>'expires_at')::timestamptz <= clock_timestamp()) "
                 "AND (status='running' OR result->'journal'->>'next_attempt_at' IS NULL OR "
                 "(result->'journal'->>'next_attempt_at')::timestamptz <= clock_timestamp()) "
-                "ORDER BY priority,id LIMIT $3",
+                # The longest overdue first. By id, a few fields that stay incomplete would come
+                # back every time and hide every field created after them.
+                "ORDER BY priority, "
+                "(result->'journal'->>'next_attempt_at')::timestamptz NULLS FIRST, id LIMIT $3",
                 self.tenant_id,
                 _BOOTSTRAP_JOB_TYPE,
                 limit,
@@ -494,12 +503,12 @@ async def run_field_bootstrap_once(
     handlers: dict,
     load_current_geometry_digest,
     batch_size: int = 20,
+    budget_seconds: float | None = None,
 ) -> dict:
     """One bounded scheduler pass for ONE explicitly authorized tenant.
 
-    Registration in the application's existing scheduler and production handler
-    wiring are separate rollout steps; this function does not discover tenants
-    from a privileged pool. Geometry loader must read from its owner, scoped to
+    The scheduler supplies scoped owner handlers and an explicit allow-list.
+    This function does not discover tenants from a privileged pool. Geometry loader must read from its owner, scoped to
     the supplied tenant and field, and return the digest of current guarded JSON.
     """
     import os as _bootstrap_os
@@ -510,7 +519,10 @@ async def run_field_bootstrap_once(
         return {"enabled": False, "claimed": 0, "completed": 0, "lease_lost": 0, "errors": 0}
     store = PlatformBootstrapStore(connection_factory, tenant_id=tenant_id)
     counts = {"enabled": True, "claimed": 0, "completed": 0, "lease_lost": 0, "errors": 0}
+    began = time.monotonic()
     for job_id in await store.due_job_ids(limit=batch_size):
+        if budget_seconds is not None and time.monotonic() - began >= budget_seconds:
+            break  # The rest stay due and are the oldest of the next pass.
         job = await store.claim(job_id)
         if job is None:
             continue
@@ -559,6 +571,10 @@ async def register_field_creation_intents(
     tracking = await register_field_tracking_intents(
         conn, tenant_id=tenant_id, field_id=field_id, geometry=geometry, lat=lat, lon=lon
     )
+    if os.getenv("FIELD_BOOTSTRAP_ENABLED", "").strip().lower() != "true":
+        return {**tracking, "bootstrap": False}
+    if str(tenant_id) not in rollout():
+        return {**tracking, "bootstrap": False}
     bootstrap = await maybe_enqueue_field_bootstrap(
         conn,
         tenant_id=tenant_id,
@@ -566,3 +582,317 @@ async def register_field_creation_intents(
         geometry=geometry,
     )
     return {**tracking, "bootstrap": bootstrap is not None}
+
+
+# Tenant-scoped handlers for the creation journal. The scheduler only runs opted-in partitions.
+log = logging.getLogger(__name__)
+
+
+def rollout(flag="FIELD_BOOTSTRAP_ENABLED") -> tuple[str, ...]:
+    if os.getenv(flag, "").strip().lower() != "true":
+        return ()
+    try:
+        return tuple(
+            sorted(
+                {
+                    str(_BootstrapUUID(t.strip()))
+                    for t in os.getenv("FIELD_BOOTSTRAP_TENANTS", "").split(",")
+                    if t.strip()
+                }
+            )
+        )
+    except ValueError:
+        log.error("Field bootstrap disabled: invalid tenant partition")
+        return ()
+
+
+def scoped_connection(tenant_id):
+    from core.canonical_schemas import UserRole, UserSchema
+
+    from api.platform_runtime import tenant_connection
+
+    return tenant_connection(
+        UserSchema(
+            user_id="system-scheduler",
+            tenant_id=tenant_id,
+            role=UserRole.OWNER,
+            name_ar="نظام الجدولة",
+        )
+    )
+
+
+def bootstrap_geometry_digest(value):
+    return _bootstrap_hashlib.sha256(
+        _bootstrap_json.dumps(
+            value, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode()
+    ).hexdigest()
+
+
+async def boundary(conn, tenant_id, field_id):
+    row = await conn.fetchrow(
+        """SELECT f.geometry, f.lat, f.lon, (SELECT max(h.revision) FROM field_geometry_history h
+            WHERE h.tenant_id=f.tenant_id AND h.field_id=f.field_id) AS revision
+            FROM fields f WHERE tenant_id=$1::uuid AND field_id=$2""",
+        tenant_id,
+        field_id,
+    )
+    if row is None:
+        return None
+    geometry = row["geometry"]
+    if isinstance(geometry, str):
+        geometry = _bootstrap_json.loads(geometry)
+    return {**row, "geometry": geometry, "geometry_digest": bootstrap_geometry_digest(geometry)}
+
+
+def receipt(req, **data):
+    return {
+        **data,
+        "source_authority": OWNERS[req["step"]],
+        "step": req["step"],
+        "scope_key": req["scope_key"],
+        "request_key": req["request_key"],
+    }
+
+
+async def soil(req, previous):
+    from api.canonical_soil_state import resolve_canonical_soil_state
+
+    profile = await resolve_canonical_soil_state(
+        tenant_id=req["tenant_id"], field_id=req["field_id"]
+    )
+    if not profile:
+        # Unreachable, or this new field has no profile yet: both are answered by asking later.
+        raise _BootstrapOwnerBusy("soil_profile_unavailable")
+    evidence = {
+        v["evidence_class"]
+        for layer in profile["layers"]
+        for v in layer["properties"].values()
+        if v.get("value") is not None
+    }
+    ref = "soil:" + profile["profile_hash"]
+    if (
+        profile["quality_gate"]["passed"] is not True
+        or not evidence
+        or not evidence <= {"measured", "modelled"}
+    ):
+        return receipt(req, status="partial", evidence_id=ref)
+    return receipt(
+        req,
+        status="completed",
+        evidence_id=ref,
+        evidence_class="measured" if evidence == {"measured"} else "modelled",
+    )
+
+
+async def imagery(req, previous, revision):
+    from api.raster_service_client import get_imagery_backfill_status, start_imagery_backfill
+
+    tenant, field = req["tenant_id"], req["field_id"]
+    ref = (previous or {}).get("remote_reference")
+    if not ref:
+        plan = await start_imagery_backfill(
+            field,
+            tenant_id=tenant,
+            payload={
+                "preset": "custom",
+                "from_date": req["start_date"],
+                "to_date": req["end_date"],
+                "indices": ["ndvi"],
+                "limit_per_month": 1,
+                "apply_cloud_mask": True,
+                "geometry_revision": revision,
+                "bootstrap_key": req["request_key"],
+            },
+        )
+        if (
+            plan.get("mode") != "async"
+            or plan.get("field_id") != field
+            or type(plan.get("run_id")) is not int
+            or plan["run_id"] <= 0
+        ):
+            raise RuntimeError("backfill_not_admitted")
+        return receipt(req, status="pending", remote_reference=str(plan["run_id"]))
+    run = await get_imagery_backfill_status(field, int(ref), tenant_id=tenant)
+    if (
+        run.get("field_id") != field
+        or run.get("id") != int(ref)
+        or run.get("bootstrap_key") != req["request_key"]
+        or run.get("geometry_revision") != revision
+    ):
+        raise RuntimeError("backfill_receipt_mismatch")
+    if run.get("status") in {"planned", "searching", "queued", "processing", "retry_wait"}:
+        return receipt(req, status="pending", remote_reference=ref)
+    coverage = run.get("coverage") or {}
+    complete = (
+        run.get("status") == "completed"
+        and coverage.get("complete") is True
+        and coverage.get("gaps") == []
+        and coverage.get("start_date") == req["start_date"]
+        and coverage.get("end_date") == req["end_date"]
+        and type(coverage.get("sample_count")) is int
+        and coverage["sample_count"] >= 24
+    )
+    return receipt(
+        req,
+        status="completed" if complete else "partial",
+        evidence_id="backfill:" + ref,
+        remote_reference=ref,
+        coverage=coverage,
+    )
+
+
+# Quota, capacity, or an owner that is restarting. The request key makes asking again safe.
+_OWNER_BUSY_STATUSES = frozenset({429, 502, 503, 504})
+_PASS_JOBS = 20
+_PASS_SECONDS = 45.0
+
+
+class Owners:
+    def __init__(self, factory):
+        self.factory = factory
+
+    async def current_digest(self, *, tenant_id, field_id):
+        async with self.factory(tenant_id) as conn:
+            row = await boundary(conn, tenant_id, field_id)
+        return row and row["geometry_digest"]
+
+    async def handle(self, req, previous):
+        from fastapi import HTTPException
+
+        try:
+            return await self._handle(req, previous)
+        except HTTPException as exc:
+            if exc.status_code not in _OWNER_BUSY_STATUSES:
+                raise
+            raise _BootstrapOwnerBusy(
+                f"owner_http_{exc.status_code}",
+                retry_after=(exc.headers or {}).get("Retry-After"),
+            ) from exc
+
+    async def _handle(self, req, previous):
+        from api.freshness_store import sync_weather_history
+        from api.weather_automation import weather_automation
+
+        tenant, field, step = req["tenant_id"], req["field_id"], req["step"]
+        if step == "soil":
+            return await soil(req, previous)
+        if step == "weather_history":
+            data = await sync_weather_history(
+                connection_factory=self.factory,
+                **{
+                    k: req[k]
+                    for k in ("tenant_id", "field_id", "geometry_digest", "start_date", "end_date")
+                },
+            )
+            return receipt(req, **data)
+        async with self.factory(tenant) as conn:
+            row = await boundary(conn, tenant, field)
+            if not row or row["geometry_digest"] != req["geometry_digest"] or not row["revision"]:
+                raise RuntimeError("field_boundary_unconfirmed")
+            if step == "weather_subscription":
+                if row["lat"] is None or row["lon"] is None:
+                    raise RuntimeError("centroid_missing")
+                lat, lon = float(row["lat"]), float(row["lon"])
+                await weather_automation.register_on_connection(
+                    conn, field_id=field, lat=lat, lon=lon
+                )
+                if not await weather_automation.is_registered_cell(conn, field, lat, lon):
+                    raise RuntimeError("weather_registration_unconfirmed")
+                return receipt(
+                    req, status="completed", evidence_id="weather_automation_locations:" + field
+                )
+            if step == "canonical_refresh":
+                from api.field_state_projection import recompute_field_state
+
+                await recompute_field_state(conn, field)
+                snapshot = await conn.fetchval(
+                    "SELECT to_jsonb(s)::text FROM field_state s WHERE tenant_id=$1::uuid AND field_id=$2",
+                    tenant,
+                    field,
+                )
+                if not snapshot:
+                    raise RuntimeError("state_not_persisted")
+                # Projection completion grants no authority to prescribe or execute.
+                return receipt(
+                    req,
+                    status="completed",
+                    evidence_id="field_state:" + field,
+                    state_digest=bootstrap_geometry_digest(_bootstrap_json.loads(snapshot)),
+                    agronomy_ready=False,
+                )
+        if step == "imagery_history":
+            return await imagery(req, previous, row["revision"])
+        raise ValueError("unknown_step")
+
+
+async def run_tenant(tenant_id):
+    from api.freshness_store import history_enabled
+
+    if tenant_id not in rollout():
+        return
+    owners = Owners(scoped_connection)
+    result = await run_field_bootstrap_once(
+        connection_factory=partial(scoped_connection, tenant_id),
+        tenant_id=tenant_id,
+        handlers={
+            name: owners.handle
+            for name in OWNERS
+            if name != "weather_history" or history_enabled(tenant_id)
+        },
+        load_current_geometry_digest=owners.current_digest,
+        batch_size=_PASS_JOBS,
+        budget_seconds=_PASS_SECONDS,
+    )
+    if result["claimed"] or result["errors"]:
+        log.info("Field bootstrap pass %s", result)
+
+
+async def refresh_history(tenant_id):
+    from api.freshness_store import history_enabled, refresh_subscribed_history
+
+    if history_enabled(tenant_id):
+        result = await refresh_subscribed_history(
+            connection_factory=scoped_connection, tenant_id=tenant_id
+        )
+        log.info("Weather history pass %s", result)
+
+
+def register_bootstrap_tasks(scheduler, singleton, pool):
+    from api.spatial_sync import recover_cdse_admission
+
+    def register(name, period, handler, flag="FIELD_BOOTSTRAP_ENABLED"):
+        if not rollout(flag):
+            return
+
+        async def sweep():
+            for tenant in rollout(flag):
+                try:
+                    await handler(tenant)
+                except Exception as exc:
+                    log.error("%s tenant pass failed: %s", name, type(exc).__name__)
+
+        # The scheduler's cluster lock also holds the admission lock and a connection that every
+        # scheduled job of this pool shares, irrigation included. It covers only the claim of the
+        # period. The pass calls owners over HTTP, so it runs after both are released. Two passes
+        # may overlap: jobs are leased and archive rows are keyed.
+        claimed = []
+
+        async def claim_period():
+            claimed.append(True)
+
+        claim = singleton(claim_period, task_name=name, pool_getter=pool)
+
+        async def run():
+            claimed.clear()
+            await claim()
+            if claimed:
+                await sweep()
+
+        if hasattr(claim, "bind_period"):
+            run.bind_period = claim.bind_period
+        scheduler.register(name, period, run)
+
+    register("field_bootstrap", 60, run_tenant)
+    register("field_weather_history", 86400, refresh_history, "ADVISOR_WEATHER_HISTORY_ENABLED")
+    register("field_cdse_admission", 60, recover_cdse_admission, "FIELD_IMAGERY_RECOVERY_ENABLED")

@@ -35,18 +35,30 @@ async def connection(tenant):
         await conn.close(timeout=5)
 
 
+class AdmissionConflict(ValueError):
+    """The same field change cannot admit a second payload or gate generation."""
+
+
+def _identity(tenant, field, request, gate):
+    return [
+        tenant,
+        field,
+        {**request, "indicators": sorted(request["indicators"])},
+        [gate.get("gate_generation"), gate.get("environment_id")] if gate else None,
+    ]
+
+
 async def enqueue(tenant, field, req, gate):
     request = req.model_dump(mode="json")
     request["indicators"] = list(dict.fromkeys(request["indicators"]))
-    # Sort only for deduplication: keep the original execution order in the durable record.
+    fixed_intent = request.get("admission_key")
+    if not fixed_intent:
+        request.pop("admission_key", None)  # preserve existing unkeyed identities
+    # Keep the original execution order. Lock keyed retries across payload and gate changes.
+    identity = _identity(tenant, field, request, gate)
     key = hashlib.sha256(
         json.dumps(
-            [
-                tenant,
-                field,
-                {**request, "indicators": sorted(request["indicators"])},
-                [gate.get("gate_generation"), gate.get("environment_id")] if gate else None,
-            ],
+            [tenant, field, fixed_intent] if fixed_intent else identity,
             sort_keys=True,
             allow_nan=False,
             separators=(",", ":"),
@@ -56,13 +68,18 @@ async def enqueue(tenant, field, req, gate):
     async with connection(tenant) as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", prefix)
         existing = await conn.fetchrow(
-            "SELECT job_id,status FROM raster_batch_jobs WHERE tenant_id=$1::uuid "
-            "AND claim_key LIKE $2 AND status IN ('pending','processing') LIMIT 1",
+            "SELECT job_id,status,request_payload FROM raster_batch_jobs WHERE tenant_id=$1::uuid "
+            "AND claim_key LIKE $2 "
+            + ("LIMIT 1" if fixed_intent else "AND status IN ('pending','processing') LIMIT 1"),
             tenant,
             prefix + "%",
         )
         if existing:
-            return dict(existing)
+            if fixed_intent:
+                prior = _obj(existing["request_payload"])
+                if _identity(tenant, field, prior["request"], prior.get("gate")) != identity:
+                    raise AdmissionConflict("cdse_admission_conflict")
+            return {"job_id": existing["job_id"], "status": existing["status"]}
         job_id = "cdseq_" + uuid.uuid4().hex
         await conn.execute(
             "INSERT INTO raster_batch_jobs (claim_key,job_id,tenant_id,field_id,status,request_payload)"

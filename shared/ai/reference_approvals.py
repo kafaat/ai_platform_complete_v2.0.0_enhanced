@@ -199,11 +199,20 @@ def index_approvals(manifest) -> dict[tuple[str, str], dict]:
     }
 
 
+def _unique_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ApprovalManifestError("duplicate approval field")
+        fields[key] = value
+    return fields
+
+
 def load_manifest(path: Path | str | None = None):
     target = Path(path) if path is not None else MANIFEST_PATH
     try:
-        return json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        return json.loads(target.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields)
+    except (OSError, ValueError, RecursionError) as exc:
         raise ApprovalManifestError(f"approval manifest unreadable: {exc}") from exc
 
 
@@ -236,10 +245,33 @@ def generation_hold_reason(
     region=None,
     jurisdiction=None,
     as_of: date | None = None,
+    retrieved: bool = False,
 ) -> str | None:
     """Why this excerpt stays out of generation; ``None`` only for an approved excerpt."""
     if approvals is None:
         return "approval_manifest_invalid"
+    if (
+        item.get("tenant_id") == "__seed_quarantine__"
+        or item.get("source_type") == "legacy_seed_quarantine"
+        or item.get("provenance_status") == "legacy_unverified_quarantine"
+    ):
+        return "quarantined_reference"
+    spatial = item.get("spatial_scope")
+    if retrieved and spatial is not None:
+        if not isinstance(spatial, dict):
+            return "spatial_scope_invalid"
+        for key in ("tenant_id", "field_id"):
+            value = spatial.get(key)
+            if value is not None and (
+                not isinstance(value, str) or not value.strip() or value != item.get(key)
+            ):
+                return "spatial_scope_mismatch"
+        for key, expected in (("crop", crop), ("region", region), ("jurisdiction", jurisdiction)):
+            value = spatial.get(key)
+            if value is not None and (
+                not normalize_scope(value) or normalize_scope(value) != normalize_scope(expected)
+            ):
+                return "spatial_scope_mismatch"
     text = excerpt_text(item)
     if text is None:
         return "excerpt_has_no_text"
@@ -279,6 +311,19 @@ def generation_hold_reason(
         scope.get("jurisdiction")
     ):
         return "jurisdiction_not_applicable"
+    # A reviewed field upload acquires publisher and locator at publication.
+    # Recheck their binding on canonical read-back, without making legacy
+    # records that predate reviewed uploads assert nonexistent source fields.
+    source = record.get("source") or {}
+    if retrieved and any(key in source for key in ("source_uri", "license", "locator")):
+        for key in ("publisher", "source_uri", "license", "locator"):
+            actual = item.get("section" if key == "locator" else key)
+            if key in source and actual != source[key]:
+                return "reviewed_provenance_mismatch"
+        if item.get("jurisdiction") is not None and normalize_scope(
+            item["jurisdiction"]
+        ) != normalize_scope(scope.get("jurisdiction")):
+            return "jurisdiction_not_applicable"
     return None
 
 

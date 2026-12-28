@@ -835,9 +835,12 @@ async def insert_backfill_run(
         )
         RETURNING id
     """
+    from bootstrap_admission import BootstrapRefusal
+
     try:
         await conn.execute("SELECT set_config('app.current_tenant', $1, false)", str(tenant_id))
-        run_id = await conn.fetchval(
+        run_id = await _submit_backfill_run(
+            conn,
             sql,
             str(tenant_id),
             field_id,
@@ -856,6 +859,8 @@ async def insert_backfill_run(
             json.dumps(admission_plan) if admission_plan else None,
         )
         return int(run_id) if run_id is not None else None
+    except BootstrapRefusal:
+        raise
     except Exception as e:  # noqa: BLE001 — غياب الجدول لا يُفشل الطلب (يسقط للمسار المتزامن)
         logger.warning("backfill_runs insert skipped: %s", e)
         return None
@@ -880,7 +885,7 @@ async def get_backfill_run_status(run_id: int, tenant_id: str | None = None) -> 
         )
         run = await conn.fetchrow(
             """
-            SELECT id, field_id, status, months_scanned, scenes_selected, jobs_scheduled,
+            SELECT id, field_id, preset, from_date, to_date, geometry_revision, status, months_scanned, scenes_selected, jobs_scheduled,
                    items_persisted, items_failed, items_skipped, error,
                    cdse_retry_attempts, cdse_retry_due_at::text AS retry_due_at,
                    cdse_retry_started_at::text AS retry_started_at,
@@ -918,6 +923,17 @@ async def get_backfill_run_status(run_id: int, tenant_id: str | None = None) -> 
             int(run_id),
         )
         out = dict(run)
+        preset = out.pop("preset", None)
+        out.pop("from_date", None)
+        out.pop("to_date", None)
+        if tenant_id and (preset or "").startswith("bootstrap:"):
+            from bootstrap_admission import coverage
+
+            out["bootstrap_key"] = preset.removeprefix("bootstrap:")
+            if run["status"] in {"completed", "completed_with_errors"}:
+                out["coverage"] = await coverage(conn, tenant_id, run)
+        else:
+            out.pop("geometry_revision", None)
         out["item_counts"] = item_counts
         out["failed_items"] = [dict(r) for r in failed[:50]]
         out["failed_items_truncated"] = len(failed) > 50
@@ -1868,3 +1884,36 @@ async def fetch_field_geometry_with_revision(
         return None
     finally:
         await conn.close()
+
+
+async def _submit_backfill_run(conn, sql, *args):
+    from bootstrap_admission import BootstrapRefusal, recent_quota_refusal
+
+    tenant, field, preset, start, end = args[:5]
+    if not preset or not preset.startswith("bootstrap:"):
+        return await conn.fetchval(sql, *args)
+    async with conn.transaction():
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"{tenant}/{field}/{preset}"
+        )
+        prior = await conn.fetchrow(
+            """SELECT id,from_date::text AS first_day,to_date::text AS last_day,geometry_revision
+               FROM backfill_runs WHERE tenant_id=$1::uuid AND field_id=$2 AND preset=$3
+               ORDER BY id LIMIT 1""",
+            tenant,
+            field,
+            preset,
+        )
+        if prior:
+            if (prior["first_day"], prior["last_day"], prior["geometry_revision"]) != (
+                start,
+                end,
+                args[8],
+            ):
+                raise BootstrapRefusal(409, "bootstrap_request_conflict")
+            return prior["id"]
+        # A previous CDSE explicit credit refusal is evidence; absence of one
+        # is NOT evidence that the account has a particular remaining balance.
+        if await recent_quota_refusal(conn, tenant):
+            raise BootstrapRefusal(429, "cdse_quota_exhausted", headers={"Retry-After": "3600"})
+        return await conn.fetchval(sql, *args)

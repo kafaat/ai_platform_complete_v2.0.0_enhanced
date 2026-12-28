@@ -42,12 +42,42 @@ OPTICAL_BACKFILL_INDICES = frozenset(
 )
 
 
-async def admit_historical_backfill(tenant_id, *, inline_scan: bool):
+async def check_workers(tenant, req, provider, revision):
+    import cdse_client
+    import cdse_recovery
+    import observation_sweep
+
+    if (
+        provider != "cdse"
+        or not cdse_client.is_configured()
+        or revision is None
+        or revision != req.geometry_revision
+        or req.clip_polygon_geojson is not None
+        or [i.value for i in req.indices] != ["ndvi"]
+        or req.limit_per_month != 1
+        or not req.apply_cloud_mask
+    ):
+        raise HTTPException(503, "bootstrap_cdse_only")
+    if (
+        tenant not in cdse_recovery.store.partitions()
+        or not cdse_recovery.readiness()["worker_running"]
+    ):
+        raise HTTPException(503, "cdse_recovery_partition_unavailable")
+    if tenant not in observation_sweep.tenants() or not observation_sweep.state()["running"]:
+        raise HTTPException(503, "observation_sweep_partition_unavailable")
+
+
+async def admit_historical_backfill(
+    tenant_id, *, inline_scan: bool, req=None, window=None, revision=None
+):
     """The live provider selection for a non-preview optical backfill, or ``(None, None)``.
 
     A CDSE selection is refused with 503 before any run or network call when the tenant is not
     served (static policy) or the scan worker cannot take it (``scan_policy.blocked``).
     """
+    bootstrap = req is not None and req.bootstrap_key
+    if bootstrap and not inline_scan:
+        raise HTTPException(422, "bootstrap_requires_optical_submission")
     if not inline_scan:
         return None, None
     provider, stamp = await scan_policy.historical_selection()
@@ -63,6 +93,15 @@ async def admit_historical_backfill(tenant_id, *, inline_scan: bool):
         finally:
             if conn is not None:
                 await conn.close()
+    if bootstrap:
+        if (
+            not req.from_date
+            or not req.to_date
+            or not window
+            or not 730 <= (window[1] - window[0]).days + 1 <= 731
+        ):
+            raise HTTPException(422, "bootstrap_history_window_required")
+        await check_workers(tenant_id, req, provider, revision)
     return provider, stamp
 
 
@@ -78,7 +117,7 @@ async def durable_cdse_admission(owner, field_id: str, req, gate_decision):
     """The durable CDSE receipt when the recovery store is configured, else ``None``.
 
     Without the store, a deployment that expects an ownership source refuses with 503; only a
-    DB-less development run falls through to the route's non-durable job.
+    DB-less development run with an unkeyed request falls through to the route's non-durable job.
     """
     import cdse_recovery
 
@@ -86,7 +125,9 @@ async def durable_cdse_admission(owner, field_id: str, req, gate_decision):
         return await cdse_recovery.admit(
             owner, field_id, req, gate_decision.evidence() if gate_decision else None
         )
-    if raster_security_context._ownership_source_expected(None):
+    if getattr(req, "admission_key", None) or raster_security_context._ownership_source_expected(
+        None
+    ):
         raise HTTPException(503, "cdse_recovery_store_unavailable")
     return None
 
