@@ -2393,6 +2393,80 @@ async def test_only_an_allowed_plugin_execution_is_asked_for(tmp_path, monkeypat
     assert off == judged | {"switched off": "blocked"}
 
 
+async def test_a_refused_plugin_execution_waits_and_holds_no_other(tmp_path, monkeypatch, caplog):
+    """A refusal took the worker out of its loop: the request was lost, marked as sent, and the
+    rest of its batch stayed claimed until the lease ran out."""
+    _platform_path()
+    from api import phase_runtime_workers as workers
+
+    broker = _Broker(tmp_path, repo_permissions=True, max_payload=4096)
+    granted = broker.conf.read_text(encoding="utf-8")
+    subject = '"sahool.plugin.execution.requested"'
+    assert granted.count(subject) == 1
+    broker.conf.write_text(granted.replace(subject, '"sahool.nothing"'), encoding="utf-8")
+    tenant, batch = str(uuid.uuid4()), 3
+    names = [f"exec_{n}_{tenant}" + "x" * 5000 for n in range(batch)] + [f"exec_{tenant}"]
+    monkeypatch.setenv("PLUGIN_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv("PLUGIN_EXECUTOR_URL", "http://executor.invalid")
+    login = "nats://sahool-plugin-runtime-worker:" + broker.env["NATS_PLUGIN_WORKER_PASSWORD"]
+    monkeypatch.setenv("NATS_URL", f"{login}@127.0.0.1:{broker.port}")
+    async with _Stack(broker) as stack:
+        for number, name in enumerate(names):
+            await stack.admin.execute(
+                "INSERT INTO marketplace_plugin_execution_runs (tenant_id, app_id,"
+                " installation_id, execution_id, action, decision, required_permission,"
+                " idempotency_key, payload_digest, sandbox_policy, created_at) VALUES"
+                " ($1::uuid, 'a', 'i', $2, 'run', 'allow', 'p', $2, 'd', $3::jsonb,"
+                " now() - make_interval(hours => $4))",
+                tenant,
+                name,
+                json.dumps({"network": "deny", "timeout_seconds": 5}),
+                batch + 1 - number,
+            )
+
+        async def poll() -> list:
+            await workers.run_plugin_once(stack.pool, batch_size=batch)
+            rows = await stack.admin.fetch(
+                "SELECT status, claim_token IS NULL AS free FROM marketplace_plugin_execution_runs"
+                " WHERE tenant_id = $1::uuid ORDER BY created_at",
+                tenant,
+            )
+            assert all(row["free"] for row in rows)
+            return [row["status"] for row in rows]
+
+        def said() -> list[str]:
+            lines = [r.getMessage() for r in caplog.records]
+            return [line.rsplit("(", 1)[1] for line in lines if "plugin execution" in line]
+
+        try:
+            first, after_first = await poll(), said()
+            second, after_second = await poll(), said()
+            broker.stop()
+            broker.conf.write_text(granted, encoding="utf-8")
+            await broker.start()
+            heard = await nats.connect(broker.url)
+            sub = await heard.subscribe("sahool.plugin.execution.requested")
+            await heard.flush()
+            for _ in range(60):  # 3 polls in 4 take it
+                healed = await poll()
+                if healed[-1] != "planned":
+                    break
+            await poll()
+            sent = [json.loads((await sub.next_msg(5)).data)["execution_id"]]
+            with pytest.raises(nats.errors.TimeoutError):
+                await sub.next_msg(0.5)
+            await heard.close()
+        finally:
+            await stack.admin.execute(
+                "DELETE FROM marketplace_plugin_execution_runs WHERE tenant_id = $1::uuid", tenant
+            )
+    assert first == second == ["planned"] * (batch + 1)
+    assert len(after_first) == batch and all("nats_event_too_large" in w for w in after_first)
+    assert len(after_second) == batch + 1, "the later one was tried, the others were not said twice"
+    assert "nats_refused_event" in after_second[-1]
+    assert (healed, sent) == (["planned"] * batch + ["queued"], names[batch:])
+
+
 async def test_refused_plugin_events_do_not_hold_the_later_ones(tmp_path, monkeypatch, caplog):
     """A refused plugin event has no attempt limit. A batch of them, the oldest, was claimed on
     every poll and no later event was ever tried. An outage refuses none, and is waited for once."""

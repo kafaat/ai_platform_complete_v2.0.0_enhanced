@@ -183,6 +183,10 @@ class BrokerNotReachedError(ConnectionError):
     """No connection was made, so nothing was sent: only here is a second sending safe."""
 
 
+class EventRefusedError(RuntimeError):
+    """The server named a fault of what was sent and stored nothing."""
+
+
 #: Longer than any event's name, far below the protocol line a server accepts (4096 bytes).
 _MAX_SUBJECT = 512
 
@@ -267,7 +271,7 @@ async def _publish_nats(
             if nc.last_error is before or not _refused_by_server(nc.last_error):
                 raise
         if nc.last_error is not before and _refused_by_server(nc.last_error):
-            raise RuntimeError(f"nats_refused_event: {nc.last_error}")
+            raise EventRefusedError(f"nats_refused_event: {nc.last_error}")
     finally:
         await nc.close()
 
@@ -358,6 +362,10 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
         return processed
 
 
+#: Executions this process asked for and the server refused.
+_REFUSED_EXECUTIONS: set[Any] = set()
+
+
 async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
     plugin_enabled = env_bool("PLUGIN_EXECUTION_ENABLED", False)
     executor_url = os.getenv("PLUGIN_EXECUTOR_URL")
@@ -371,7 +379,13 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                     "t.id, t.tenant_id, t.execution_id, t.decision, t.status, t.sandbox_policy"
                 ),
                 where="status IN ('planned','pending')",
+                # As with the events below: a batch of refused ones must not hold the others.
+                order_by=(
+                    "id = ANY($1::uuid[]),"
+                    " CASE WHEN id = ANY($1::uuid[]) THEN random() END, created_at"
+                ),
                 batch_size=batch_size,
+                params=(list(_REFUSED_EXECUTIONS),),
             )
 
         outage = None
@@ -405,10 +419,20 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                         },
                         one_try=True,
                     )
-                except BrokerNotReachedError as exc:
-                    # Never sent, so it waits again. After a connection it may have been sent,
-                    # and an execution is not asked for twice: that error leaves the loop.
-                    outage = exc
+                except (BrokerNotReachedError, EventRefusedError, ValueError) as exc:
+                    # Never sent (a ValueError is found before sending), or refused by the server,
+                    # so it waits again. Any other error leaves the loop: the request may have
+                    # been sent, and an execution is not asked for twice.
+                    if isinstance(exc, BrokerNotReachedError):
+                        outage = exc
+                    elif row["id"] not in _REFUSED_EXECUTIONS:
+                        # The row keeps no reason: said once by each process, not every poll.
+                        _REFUSED_EXECUTIONS.add(row["id"])
+                        logging.getLogger(__name__).error(
+                            "plugin execution %s: not sent (%s)",
+                            row["execution_id"],
+                            _failure_words(exc),
+                        )
                     async with conn.transaction():
                         await _set_tenant(conn, row["tenant_id"])
                         await conn.execute(
