@@ -72,6 +72,74 @@ describe('قطاع القمح', () => {
     expect(screen.getByText(said).textContent).toMatch(/حُجبت 1 .*يلزم التحقق/);
   });
 
+  it('shows an accepted critical sample though the selected reading has no value', async () => {
+    mount({...profile,layers:[{...top,properties:{ec:{...ec,value:null,alternatives:[{...sample,value:null},{...sample,value:14}]}}}]});
+    expect(await screen.findByText(/ECe 14 dS\/m/)).toBeTruthy();
+    expect(screen.getByText(/حُجبت 1 .*قيمة غير صالحة/)).toBeTruthy();
+  });
+
+  it('takes a sample that does not say it was accepted for one that was not', async () => {
+    const {accepted: _accepted, ...unsaid} = {...sample,value:17};
+    mount({...profile,layers:[{...top,properties:{ec:{...ec,alternatives:[sample,unsaid]}}}]});
+    expect(await screen.findByText(/حُجبت 1 .*لم تُعتمد.*أعلاها 17 dS\/m/)).toBeTruthy();
+    expect(screen.queryByText(/ECe 17/)).toBeNull();
+  });
+
+  const meter = {source_type:'field',observed_at:at,value:17,unit:'dS/m',accepted:true};
+  it('names a critical field meter reading beside a low laboratory one', async () => {
+    mount({...profile,layers:[{...top,properties:{ec:{...ec,alternatives:[sample,meter]}}}]});
+    expect(await screen.findByText(/ECe 2 dS\/m/)).toBeTruthy();
+    expect(screen.getByText(/حُجبت 1 .*ليست عينة مختبر.*أعلاها 17 dS\/m/)).toBeTruthy();
+    expect(screen.queryByText(/ECe 17/)).toBeNull();
+  });
+
+  it('counts each field meter reading once, in a new snapshot and an old one', async () => {
+    const selected = {...ec,selected_source:'field',value:2};
+    const {observed_at: _at, unit: _unit, accepted: _accepted, ...bare} = meter;
+    const layer = (alternatives: unknown[]) => ({...profile,layers:[{...top,properties:{ec:{...selected,alternatives}}}]});
+    const {unmount} = mount(layer([{...meter,value:2},meter]));
+    expect(await screen.findByText(/حُجبت 2 .*ليست عينة مختبر.*أعلاها 17 dS\/m/)).toBeTruthy();
+    unmount();
+    mount(layer([bare]));
+    expect(await screen.findByText(/حُجبت 2 .*ليست عينة مختبر.*أعلاها 17 dS\/m/)).toBeTruthy();
+  });
+
+  it('says when a laboratory value has no sample record, and a sensor one no source', async () => {
+    const layer = (properties: unknown) => ({...profile,layers:[{...top,properties}]});
+    const {unmount} = mount(layer({ec:{...ec,value:9,alternatives:[]}}));
+    expect(await screen.findByText(/حُجبت 1 .*بلا سجل عينة.*أعلاها 9 dS\/m/)).toBeTruthy();
+    unmount();
+    mount(layer({bulk_ec:{...ec,value:9,selected_source:null,alternatives:[]}}));
+    expect(await screen.findByText(/حُجبت 1 .*بلا مصدر.*أعلاها 9 dS\/m/)).toBeTruthy();
+  });
+
+  it.each([[true,/EC كتلي 3 dS\/m · sensor .*يحتاج تحققًا/],[false,/EC كتلي 3 dS\/m · sensor · 2024-01-03\s*$/]])(
+    'marks a bulk EC whose quality was not accepted (%s)', async (verification_required, said) => {
+      mount({...profile,layers:[{...top,properties:{bulk_ec:{...ec,value:3,selected_source:'sensor',verification_required,alternatives:[]}}}]});
+      expect(await screen.findByText(said)).toBeTruthy();
+    });
+
+  it('keeps a layer whose depth is not documented, and speaks of no line it did not draw', async () => {
+    mount({...profile,layers:[top,{properties:{ec:{...ec,alternatives:[{...sample,value:14}]}}}]});
+    expect(await screen.findByText(/غير موثق/)).toBeTruthy();
+    const rows = [...screen.getByRole('table',{name:/الملوحة/}).querySelectorAll('tbody tr')].map(r=>r.textContent);
+    expect(rows[1]).toMatch(/غير موثق.*ECe 14 dS/);
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getByText(/55 سم/).textContent).not.toMatch(/الخط المتقطع/);
+  });
+
+  it('names the dashed line it drew', async () => {
+    mount(profile);
+    expect((await screen.findByText(/55 سم/)).textContent).toMatch(/الخط المتقطع/);
+  });
+
+  it.each([[undefined,true],[true,true],[false,false]])(
+    'asks for a review of a conflict of another property unless it is told apart in time (%s)', async (simultaneous, asked) => {
+      mount({...profile,conflicts:[{property:'ph',depth_from_cm:0,depth_to_cm:10,simultaneous}]});
+      expect(await screen.findByText(/ECe 2 dS/)).toBeTruthy();
+      expect(screen.queryByText(/للمراجعة فقط/) !== null).toBe(asked);
+    });
+
   it('says nothing is withheld when nothing is', async () => {
     mount(profile);
     expect(await screen.findByText(/ECe 2 dS/)).toBeTruthy();
@@ -174,7 +242,14 @@ describe('رطوبة طبقات لقطة التربة', () => {
   it('withholds only the depth whose readings differ at one time', async () => {
     mount({...snapshot,conflicts:[{property:'soil_moisture',depth_from_cm:0,depth_to_cm:10,simultaneous:true}]});
     expect(await screen.findByText(/sensor-B/)).toBeTruthy();
-    expect(screen.getByText(/قراءات مختلفة في الوقت نفسه/)).toBeTruthy();
+    expect(screen.getByText(/قراءات مختلفة لهذا العمق/)).toBeTruthy();
+    expect(screen.queryByText(/sensor-A/)).toBeNull();
+  });
+
+  it('withholds the band in dispute and not another that begins at the same depth', async () => {
+    mount({...snapshot,layers:[snapshot.layers[0],{depth_from_cm:0,depth_to_cm:30,properties:{soil_moisture:{...measured,source_id:'sensor-C'}}}],
+      conflicts:[{property:'soil_moisture',depth_from_cm:0,depth_to_cm:10,simultaneous:true}]});
+    expect(await screen.findByText(/sensor-C/)).toBeTruthy();
     expect(screen.queryByText(/sensor-A/)).toBeNull();
   });
 

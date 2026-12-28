@@ -213,6 +213,106 @@ def test_a_zone_is_compared_by_what_it_received(request_data, widths, rate, with
     assert result["comparison"]["zone_rates_within_tolerance"] == {"z": within}
 
 
+def _pass(name, x0, x1, width, *rates, y=1005, **more):
+    """One pass in as many straight intervals as rates."""
+    step = (x1 - x0) / len(rates)
+    samples = [
+        dict(
+            sample_id=f"{name}-{i}",
+            xy=[500000 + x0 + i * step, y],
+            observed_at=f"2026-01-02T00:00:0{i}Z",
+            active=True,
+            accuracy_m=0.1,
+            measured_rate=rate,
+        )
+        for i, rate in enumerate([*rates, 0])
+    ]
+    return dict(pass_id=name, unit="seeds/ha", width_m=width, samples=samples) | more
+
+
+def _compared(data, passes, zones=("z",)):
+    data["passes"] = [p | {"scope": data["scope"]} for p in passes]
+    hashes = dict(package_sha256="a" * 64, prescription_digest="b" * 64, device_id="d")
+    receipt = dict(scope=data["scope"], receipt_id="r", observed_at=data["as_of"], **hashes)
+    data["comparison"] = dict(artifact_id="a", tolerance_pct=5, receipt=receipt, **hashes)
+    result = analyse_equipment(data)
+    verdicts = result["comparison"]["zone_rates_within_tolerance"]
+    return result, tuple(verdicts[z] for z in zones)
+
+
+@pytest.mark.parametrize(
+    "passes",
+    [
+        [_pass("p", 0, 5, 10, 420)],  # one half double, the other untouched
+        [_pass("p", 0, 5, 10, 210), _pass("q", 0, 5, 10, 210)],  # one half twice, the other never
+        [_pass("p", 0, 10, 10, 0, 420)],  # one pass, none and then double
+        [_pass("p", 0, 10, 10, 189, 231)],  # a tenth too little and a tenth too much
+    ],
+)
+def test_a_right_mean_does_not_hide_an_uneven_zone(request_data, passes):
+    result, verdicts = _compared(request_data, passes)
+    assert result["zones"]["z"]["mean_rate_over_zone"] == pytest.approx(210)
+    assert verdicts == (False,)
+    assert "zone_unevenly_treated:z" in result["comparison"]["limitations"]
+
+
+def test_rates_and_joins_inside_the_tolerance_are_no_unevenness(request_data):
+    passes = [
+        _pass("p", 0, 10, 5.05, 205, 215, y=1002.5),
+        _pass("q", 0, 10, 5, 210, y=1007.5),
+    ]
+    result, verdicts = _compared(request_data, passes)
+    assert verdicts == (True,)
+    assert result["comparison"]["limitations"] == [
+        x for x in result["comparison"]["limitations"] if "uneven" not in x
+    ]
+    assert 0 < result["zones"]["z"]["off_target_m2"] < 5
+
+
+def test_what_was_applied_without_a_record_leaves_the_zone_unknown(request_data):
+    whole = _pass("p", 0, 10, 10, 210)
+    # A second pass whose positions are apart by more than the permitted gap, one of an
+    # inaccurate position, and one worked outside its clip: all were active over the zone.
+    late = _pass("q", 0, 10, 10, 210)
+    late["samples"][1]["observed_at"] = "2026-01-02T00:00:05Z"
+    unsure = _pass("q", 0, 10, 10, 210)
+    unsure["samples"][0]["accuracy_m"] = 3
+    clipped = _pass("q", 0, 10, 10, 210, clip_m=(0, 1e-3))
+    for second in (late, unsure, clipped):
+        result, verdicts = _compared(deepcopy(request_data), [whole, second])
+        zone = result["zones"]["z"]
+        assert verdicts == (None,)
+        assert zone["record_complete"] is False
+        assert zone["mean_rate_over_zone"] is None and zone["off_target_m2"] is None
+    two = [
+        _pass("p", 0, 10, 10, 210, clip_m=(0, 5.0)),
+        _pass("q", 0, 10, 10, 210, clip_m=(5.0, 10.0)),
+    ]
+    assert _compared(request_data, two)[1] == (None,)
+
+
+def test_each_zone_is_judged_by_its_own_ground(request_data):
+    request_data["targets"] = [
+        dict(zone_id="a", rate=210, ring=ring(0, 4)),
+        dict(zone_id="b", rate=210, ring=ring(4, 10)),
+    ]
+    twice = [_pass("p", 0, 10, 10, 210), _pass("q", 0, 4, 10, 210)]
+    result, verdicts = _compared(deepcopy(request_data), twice, ("a", "b"))
+    assert verdicts == (False, True)
+    a, b = (result["zones"][z] for z in "ab")
+    assert (a["repeated_m2"], b["repeated_m2"]) == (pytest.approx(40), pytest.approx(0))
+    result, verdicts = _compared(deepcopy(request_data), [_pass("p", 0, 4, 10, 210)], ("a", "b"))
+    a, b = (result["zones"][z] for z in "ab")
+    # No pass of this file reached the other zone: another machine may have. That is no verdict.
+    assert verdicts == (True, None) and not b["record_complete"]
+    assert (a["uncovered_m2"], b["uncovered_m2"]) == (pytest.approx(0), pytest.approx(60))
+    # A gap over one zone says nothing of the other.
+    gap = _pass("q", 0, 3, 10, 210)
+    gap["samples"][0]["accuracy_m"] = 0.9
+    gap["samples"][1]["observed_at"] = "2026-01-02T00:00:05Z"
+    assert _compared(request_data, [_pass("p", 0, 10, 10, 210), gap], ("a", "b"))[1] == (None, True)
+
+
 def test_vri_no_scope():
     with pytest.raises(ValueError):
         preview_vri({})

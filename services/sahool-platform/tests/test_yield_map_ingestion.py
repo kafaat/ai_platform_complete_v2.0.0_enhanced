@@ -185,6 +185,14 @@ def test_a_file_may_name_wgs84_as_its_tool_writes_it_and_nothing_else(where, crs
             parse_yield_map(request)
 
 
+def test_every_name_a_file_carries_is_read_not_only_the_first():
+    request = _geojson_request()
+    request.payload["crs"] = _named("EPSG:4326")
+    request.payload["features"][1]["crs"] = _named("EPSG:3857")
+    with pytest.raises(ValueError, match="EPSG:4326"):
+        parse_yield_map(request)
+
+
 @pytest.mark.parametrize(
     "header, row, repeated",
     [
@@ -195,6 +203,18 @@ def test_a_file_may_name_wgs84_as_its_tool_writes_it_and_nothing_else(where, crs
             "longitude,latitude,yield_kg_ha,moisture_pct,moisture_pct",
             "44.2,15.4,4000,12,30",
             "moisture_pct",
+        ),
+        (
+            "longitude,latitude,yield_kg_ha,zero_yield_evidence_id,"
+            "zero_yield_observed,zero_yield_observed",
+            "44.2,15.4,0,photo-1,false,true",
+            "zero_yield_observed",
+        ),
+        (
+            "longitude,latitude,yield_kg_ha,zero_yield_observed,"
+            "zero_yield_evidence_id,zero_yield_evidence_id",
+            "44.2,15.4,0,true,photo-1,photo-2",
+            "zero_yield_evidence_id",
         ),
     ],
 )

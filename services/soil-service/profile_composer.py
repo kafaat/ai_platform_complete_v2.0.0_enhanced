@@ -20,7 +20,6 @@ from shared.contracts.soil import (
 from shared.contracts.soil.moisture_policy import (
     DYNAMIC_PROPERTY_TTL_S,
     FRESH,
-    FUTURE_SKEW_TOLERANCE_S,
     QUALITY_ACCEPTED,
     classify_freshness,
     normalize_quality,
@@ -55,6 +54,8 @@ _DYNAMIC_SOURCE_PRIORITY = {
     "soilgrids": 10,
 }
 _LAB_EC_PROPERTIES = frozenset(LAB_EC_PROPERTIES_BY_METHOD.values())
+# Their quality is not told by the snapshot's gate, which another accepted property can pass.
+_MARKED_EC = {"ec", SENSOR_EC_PROPERTY, "pore_water_ec"}
 _DYNAMIC_PROPERTIES = {"soil_moisture", "soil_temperature", "pore_water_ec"}
 _CLASS_BY_SOURCE = {
     "laboratory": SoilEvidenceClass.MEASURED,
@@ -127,7 +128,7 @@ def _alternative(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _lab_ec_reading(row: dict[str, Any]) -> dict[str, Any]:
-    """One laboratory EC with what tells whether it still speaks for its depth and place."""
+    """One EC with what tells whether it still speaks for its depth and place."""
     origin = _provenance(row).get("sampling_origin")
     # The platform names the zone in the sample's origin; a direct push in the row's own column.
     zone = (origin.get("zone_id") if isinstance(origin, dict) else None) or row.get("zone_id")
@@ -143,9 +144,34 @@ def _lab_ec_reading(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _same_moment(one: dict[str, Any], other: dict[str, Any]) -> bool:
-    apart = _ts(one.get("observed_at")) - _ts(other.get("observed_at"))
-    return abs(apart.total_seconds()) <= FUTURE_SKEW_TOLERANCE_S
+def _ec_readings(ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every laboratory EC of a layer, then the first four of other sources and the highest one.
+
+    Salinity is judged from every laboratory reading, each with its own day and place: the
+    selected one alone hid a critical one of another zone or sample. It is listed too, for its
+    day and place. A field meter's reading is no laboratory ECe, and its source says so; dropped
+    in silence, a critical one beside a low laboratory result was seen by nobody."""
+    laboratory = [item for item in ranked if item.get("source_type") == "laboratory"]
+    others = [item for item in ranked if item.get("source_type") != "laboratory"]
+    numeric = [item for item in others if type(item.get("value_json")) in (int, float)]
+    shown = others[:4]
+    if numeric:
+        highest = max(numeric, key=lambda item: item["value_json"])
+        shown += [] if any(item is highest for item in shown) else [highest]
+    return [_lab_ec_reading(item) for item in [*laboratory, *shown]]
+
+
+def _disagree(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Two different values that cannot both be the layer's moisture now. One probe's successive
+    readings are its record, not a disagreement; two sources disagree while both still count as
+    current."""
+    if str(one.get("value_json")) == str(other.get("value_json")):
+        return False
+    apart = abs((_ts(one.get("observed_at")) - _ts(other.get("observed_at"))).total_seconds())
+    source = (one.get("source_type"), one.get("source_id"))
+    if one.get("source_id") and source == (other.get("source_type"), other.get("source_id")):
+        return apart == 0
+    return apart <= DYNAMIC_PROPERTY_TTL_S
 
 
 def _is_rejected(row: dict[str, Any]) -> bool:
@@ -260,14 +286,7 @@ def compose_snapshot(
                     gate_reasons.append(reason)
             alternatives = [_alternative(item) for item in ranked[1:5]]
             if property_name in _LAB_EC_PROPERTIES:
-                # Salinity is judged from every laboratory reading of the layer, each with its own
-                # day and place: the selected one alone hid a critical one of another zone or
-                # sample. The selected one is listed too, for its day and place.
-                alternatives = [
-                    _lab_ec_reading(item)
-                    for item in ranked
-                    if item.get("source_type") == "laboratory"
-                ] or alternatives
+                alternatives = _ec_readings(ranked)
             values = {str(item.get("value_json")) for item in ranked}
             if len(values) > 1:
                 conflict = {
@@ -278,13 +297,8 @@ def compose_snapshot(
                     "candidate_count": len(ranked),
                 }
                 if property_name in _DYNAMIC_PROPERTIES:
-                    # Moisture that changed since yesterday is no disagreement: say whether a
-                    # differing reading was taken when the selected one was.
-                    conflict["simultaneous"] = any(
-                        str(item.get("value_json")) != str(selected.get("value_json"))
-                        and _same_moment(item, selected)
-                        for item in ranked
-                    )
+                    # Moisture that changed since yesterday is no disagreement.
+                    conflict["simultaneous"] = any(_disagree(item, selected) for item in ranked)
                 conflicts.append(conflict)
             source_type = str(selected["source_type"])
             sources.add(source_type)
@@ -300,7 +314,10 @@ def compose_snapshot(
                 # Another accepted property can pass the whole snapshot gate.
                 verification_required=(
                     source_type not in {"laboratory", "sensor", "field"}
-                    or (property_name == "ec" and not _decision_eligible(selected, now))
+                    or (
+                        property_name in _MARKED_EC
+                        and normalize_quality(selected.get("quality_status")) != QUALITY_ACCEPTED
+                    )
                 ),
                 uncertainty=dict(provenance.get("uncertainty") or {})
                 # The device named no depth: the layer it stands in is the contract's default.
