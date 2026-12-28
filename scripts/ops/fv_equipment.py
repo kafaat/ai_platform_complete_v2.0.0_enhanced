@@ -243,27 +243,28 @@ def _same_place(a, b):
     return Point(a.xy).distance(Point(b.xy)) <= max(a.accuracy_m, b.accuracy_m)
 
 
-def _turns(path, width, accuracy, limit):
+def _turns(path, accuracy, width, limit):
     """Where a run turns: the ground its boom covered there. The two ends of a boom do not treat
     a curve alike, and in a corner its inner end goes back over ground already treated. What each
     part of such ground received does not follow from one rate and the positions.
 
     ``limit`` is the bend, within the machine's own width, whose effect at the ends of the boom is
-    as large as the tolerance. Positions sure to ``accuracy`` bend a straight line too, the more
-    the shorter it is looked at: what they explain is no turn, and is looked at over a longer way."""
+    as large as the tolerance. Positions sure to their ``accuracy`` bend a straight line too, the
+    more the shorter it is looked at: what they explain is no turn, and is looked at over a longer
+    way. Each position counts by its own accuracy, so that a poor one hides no turn."""
     xy = np.asarray(path.coords)
-    xy = xy[np.concatenate([[True], np.any(np.diff(xy, axis=0) != 0, axis=1)])]
+    moved = np.concatenate([[True], np.any(np.diff(xy, axis=0) != 0, axis=1)])
+    xy, weight = xy[moved], 1 / np.maximum(np.asarray(accuracy)[moved], 0.01) ** 2
     if len(xy) < 3:
         return []
     at = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
-    turning, reach = np.zeros(len(at), bool), width / 2
+    turning, reach = np.zeros(len(at), dtype=bool), width / 2
     for _ in range(6):
-        angles, sure, apart = _bends(xy, at, reach)
+        angles, unsure, apart = _bends(xy, at, weight, reach)
         least = limit * np.maximum(1.0, 2 * apart / width)
-        unsure = 4 * accuracy * sure
-        turning |= (angles > least) & (angles > unsure)
+        turning |= (angles > least) & (angles > 4 * unsure)
         inner = (at >= 0.9 * reach) & (at <= at[-1] - 0.9 * reach)
-        if not np.any(inner & (unsure > least)):
+        if not np.any(inner & (4 * unsure > least)):
             break
         reach *= 2
     grounds = []
@@ -271,18 +272,18 @@ def _turns(path, width, accuracy, limit):
         before, after = min(width, at[i] - at[i - 1]) / 2, min(width, at[i + 1] - at[i]) / 2
         part = substring(path, at[i] - before, at[i] + after)
         grounds.append(part.buffer(width / 2, cap_style=2))
-    grounds += _swung_end(xy, at, width, accuracy, limit)
-    grounds += _swung_end(xy[::-1], at[-1] - at[::-1], width, accuracy, limit)
+    grounds += _swung_end(xy, at, weight, width, limit)
+    grounds += _swung_end(xy[::-1], at[-1] - at[::-1], weight[::-1], width, limit)
     return grounds
 
 
-def _bends(xy, at, reach):
+def _bends(xy, at, weight, reach):
     """At every position but the two ends: by how much the line through the positions up to
-    ``reach`` before it and the one through those after it differ in heading; by how much an error
-    of one metre in the positions would change that; and how far apart the two lines lie."""
+    ``reach`` before it and the one through those after it differ in heading; how unsure that is;
+    and how far apart the two lines lie."""
     middle = xy - xy.mean(axis=0)
     sums = [
-        np.concatenate([[0.0], np.cumsum(v)])
+        np.concatenate([[0.0], np.cumsum(weight * v)])
         for v in (np.ones_like(at), at, at * at, *middle.T, *(middle.T * at))
     ]
     place = np.arange(1, len(at) - 1)
@@ -295,35 +296,49 @@ def _bends(xy, at, reach):
         return (tx - t * x / n) / spread, (ty - t * y / n) / spread, spread, t / n
 
     (ax, ay, a_spread, a_at), (bx, by, b_spread, b_at) = line(first, place), line(place, last)
-    shared = (at[place] - a_at) / a_spread * (at[place] - b_at) / b_spread  # the place is in both
-    angles, sure, apart = np.zeros((3, len(at)))
+    angles, unsure, apart = np.zeros((3, len(at)))
+    # The place itself is in both lines.
+    shared = weight[place] * (at[place] - a_at) / a_spread * (at[place] - b_at) / b_spread
     angles[place] = np.abs(np.arctan2(ax * by - ay * bx, ax * bx + ay * by))
-    sure[place] = np.sqrt(1 / a_spread + 1 / b_spread - 2 * shared)
+    unsure[place] = np.sqrt(1 / a_spread + 1 / b_spread - 2 * shared)
     apart[place] = b_at - a_at
-    return angles, sure, apart
+    return angles, unsure, apart
 
 
-def _swung_end(xy, at, width, accuracy, limit):
+def _swung_end(xy, at, weight, width, limit):
     """The ground at the end of a run that was switched off when a turn had only begun. There is no
-    way after it to compare: the last position is compared with the line of the way up to it. A
-    turn that has not yet left what the positions are sure of cannot be seen."""
+    way after it to compare: the last positions are compared with the line of the way up to them,
+    from which a steady turn departs as the square of the way. A turn that has not yet left what
+    the positions are sure of cannot be seen."""
     for i in range(int(np.searchsorted(at, at[-1] - width / 2)), len(at) - 1):
         lo = min(int(np.searchsorted(at, at[i] - width / 2 - 1e-9)), i - 1)
         if lo < 0:
             continue
-        t, way = at[lo : i + 1], xy[lo : i + 1]
-        far, spread = at[-1] - t.mean(), ((t - t.mean()) ** 2).sum()
-        ahead = (t - t.mean()) @ (way - way.mean(axis=0)) / spread
+        w, t, way = weight[lo : i + 1], at[lo : i + 1], xy[lo : i + 1]
+        t0, middle = w @ t / w.sum(), w @ way / w.sum()
+        spread = w @ (t - t0) ** 2
+        ahead = (w * (t - t0)) @ (way - middle) / spread
         if (length := np.hypot(*ahead)) == 0:
             continue
         ahead = ahead / length
-        off = xy[-1] - way.mean(axis=0)
-        aside = ahead[0] * off[1] - ahead[1] * off[0]
-        bend = 2 * aside / (at[-1] - at[i])  # what a steady turn has reached by then
-        unsure = 3 * accuracy * np.sqrt(1 + 1 / len(t) + far * far / spread)
-        if abs(aside) <= unsure or abs(bend) <= 2 * limit:
+        off = xy[i + 1 :] - middle
+        aside = ahead[0] * off[:, 1] - ahead[1] * off[:, 0]
+        square = ((at[i + 1 :] - at[i]) / (at[-1] - at[i])) ** 2
+        lever = weight[i + 1 :] * square / (weight[i + 1 :] @ square**2)
+        swung = lever @ aside  # how far beside the line the end lies
+        unsure = np.sqrt(
+            1 / (weight[i + 1 :] @ square**2)
+            + lever.sum() ** 2 / w.sum()
+            + (lever @ (at[i + 1 :] - t0)) ** 2 / spread
+        )
+        # As far as a curve at the limit departs from the line through its last half width.
+        way_on, half = at[-1] - at[i], width / 2
+        slight = limit / width * (way_on**2 + half * way_on + half**2 / 6)
+        if abs(swung) <= max(3 * unsure, slight):
             continue
-        return [LineString(xy[i:]).buffer(width / 2, cap_style=2)]
+        # The boom swings about the end, its inner half backwards and its outer half forwards; how
+        # far, the positions do not tell: a machine can turn on the spot between two of them.
+        return [LineString(xy[i:]).buffer(half, cap_style=2), Point(xy[-1]).buffer(half)]
     return []
 
 
@@ -509,13 +524,12 @@ def analyse_equipment(data: dict) -> dict:
         parts = [part for pieces, _ in segments for part in pieces or ()]
         strips.extend(parts)
         unrecorded.extend(_unrecorded(req, track, segments))
-        paths = {id(path): path for *_, path, _, _ in _intervals(req, track)}
-        accuracy = max(sample.accuracy_m for sample in track.samples)
-        turns.extend(
-            ground
-            for path in paths.values()
-            for ground in _turns(path, track.width_m, accuracy, min(_TURN, tolerance_pct / 100))
-        )
+        runs = {}
+        for first, last, _, _, path, _, _ in _intervals(req, track):
+            _, accuracy = runs.setdefault(id(path), (path, [first.accuracy_m]))
+            accuracy.append(last.accuracy_m)
+        for path, accuracy in runs.values():
+            turns.extend(_turns(path, accuracy, track.width_m, min(_TURN, tolerance_pct / 100)))
         tracks[track.pass_id] = unary_union([poly for poly, _ in parts])
         latest = track.samples[-1]
         stale = (req.as_of - latest.observed_at).total_seconds() > req.max_age_s
