@@ -2223,11 +2223,35 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
                     break
                 await asyncio.sleep(0.1)
             kept = (await stack.js.stream_info("sahool")).state.messages
+            # Among healthy events the oldest leave first, in whatever order they were written:
+            # with more events than a poll takes, one could otherwise wait for ever.
+            await stack.admin.execute(
+                "DELETE FROM runtime_event_outbox WHERE tenant_id = $1::uuid", tenant
+            )
+            ages = [n * 7 % 30 for n in range(30)]  # hours, every one once
+            await stack.admin.executemany(
+                "INSERT INTO runtime_event_outbox (tenant_id, event_id, aggregate_type,"
+                " aggregate_id, event_type, created_at) VALUES ($1::uuid, $2, 'plan', 'p1', $3,"
+                " now() - make_interval(hours => $4))",
+                [(tenant, f"evt_{uuid.uuid4().hex}", created, age) for age in ages],
+            )
+            left_first = []
+            for _ in range(3):
+                await workers.run_outbox_once(stack.pool, batch_size=5)
+                left_first.append(
+                    await stack.admin.fetchval(
+                        "SELECT (extract(epoch FROM now() - min(created_at)) / 3600)::int"
+                        " FROM runtime_event_outbox WHERE tenant_id = $1::uuid"
+                        " AND status = 'pending'",
+                        tenant,
+                    )
+                )
         finally:
             await stack.admin.execute(
                 "DELETE FROM runtime_event_outbox WHERE tenant_id = $1::uuid", tenant
             )
 
+    assert left_first == [24, 19, 14]
     assert [(b["current_state"], b["last_success_at"]) for b in beats] == [("waiting", None)] * 2
     assert beats[1]["last_error"].startswith("6 events held: nats_connect_failed"), beats
     held = [("pending", 0, True)] * 6
