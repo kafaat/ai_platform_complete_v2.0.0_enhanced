@@ -239,12 +239,22 @@ async def test_a_grid_of_other_rows_than_columns_keeps_its_shape(tmp_path):
 
 
 async def test_the_pixels_read_of_a_large_image_are_bounded(compare, monkeypatch):
-    """Memory follows the bound, not the image: rows between the compared spots are not read."""
+    """Native reads stay bounded even when a change falls between sample rows."""
     monkeypatch.setattr(cover, "COMPARED_PIXELS_SIDE", 96)
+    read = cover._native_intersections
+    windows = []
+
+    def bounded(src, y, x, bounds):
+        windows.append((len(y), len(x)))
+        return read(src, y, x, bounds)
+
+    monkeypatch.setattr(cover, "_native_intersections", bounded)
     crop, _ = field_of_two_crops(640)
     after = crop.copy()
-    after[5] = -0.9  # the spots of a 96 pixel read lie on rows 3, 10, 16, ...
+    after[5] = -0.9
     compare.save(A, crop)
     compare.save(B, after)
     out = await compare(grid=8)
-    assert {v for row in out["delta_grid"] for v in row} == {0.0}
+    assert windows and max(max(shape) for shape in windows) <= 96
+    assert out["delta_grid"][0] == pytest.approx([-1.4 / 80] * 8, abs=1e-4)
+    assert out["delta_grid"][1:] == [[0.0] * 8] * 7
