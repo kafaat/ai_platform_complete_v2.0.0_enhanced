@@ -540,6 +540,19 @@ def test_camera_zero_is_a_source_when_named(vp):
     assert sys.modules["routers.streams"].registry.get("cam").source_url == "usb:0"
 
 
+@pytest.mark.parametrize("name", ["rtsp_url", "http_url"])
+def test_a_camera_with_an_address_is_registered_under_it(vp, name):
+    address = f"{name[:4]}://93.184.216.34/live"
+
+    async def run():
+        await vp.create_stream(
+            vp.CreateStreamRequest(stream_id="cam", **{name: address}), user=OWNER
+        )
+
+    asyncio.run(run())
+    assert sys.modules["routers.streams"].registry.get("cam").source_url == address
+
+
 # ── the model is one the edge route serves ──
 def test_a_model_no_route_serves_is_refused(vp):
     body = {"stream_id": "cam", "usb_index": 1, "ai_model": "crop_growth_demo"}
