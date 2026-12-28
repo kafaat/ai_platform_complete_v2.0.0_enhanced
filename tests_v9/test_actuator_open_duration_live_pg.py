@@ -274,6 +274,34 @@ async def test_a_rule_with_a_bounded_duration_reaches_the_device_with_it(runtime
     assert body["id"] == rows[0]["command_id"]
 
 
+@pytest.mark.parametrize(("ahead", "counted"), [(-1, 1), (0, 4), (1, 4)])
+async def test_a_late_write_never_moves_the_day_of_the_count_back(runtime, world, ahead, counted):
+    """The count belongs to the newest day it was written for: a run that began before midnight
+    and ends after another one has counted must not open that day's limit again."""
+    tenant, field, device = world
+    rule = await _add_rule(tenant, field, device, "close_valve", {})
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        today = datetime.now(UTC).date()
+        stored = today + timedelta(days=ahead)
+        await admin.execute(
+            "UPDATE automation_rules SET today_run_count = 3, last_reset_date = $2,"
+            " max_daily_runs = 50 WHERE rule_id = $1::uuid",
+            rule,
+            stored,
+        )
+        out = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+        assert [o["sent"] for o in out] == [True], out
+        row = await admin.fetchrow(
+            "SELECT today_run_count, last_reset_date FROM automation_rules"
+            " WHERE rule_id = $1::uuid",
+            rule,
+        )
+        assert tuple(row) == (counted, max(stored, today))
+    finally:
+        await admin.close()
+
+
 @pytest.mark.parametrize("sensor", ["soil_ec", "EC", "bulk-ec", "water_salinity", "ec_dsm"])
 async def test_a_salinity_reading_closes_and_never_opens(runtime, world, sensor):
     """The owner, 2026-12-26: no leaching or irrigation starts from a salinity warning alone."""
