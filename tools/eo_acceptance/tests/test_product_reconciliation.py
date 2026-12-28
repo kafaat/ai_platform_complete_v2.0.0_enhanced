@@ -172,6 +172,16 @@ def test_the_comparison_reports_products_and_refuses_an_ambiguous_one():
     assert not report["correctness_pass"]
 
 
+def test_a_catalogue_with_one_product_more_or_none_at_all_does_not_pass():
+    one, two = catalogue(item(NAME)), catalogue(item(NAME), item(NEXT_TILE))
+    more, fewer = stac.compare(one, two), stac.compare(two, one)
+    assert more["products"]["all_matched"] and len(more["new_only"]) == 1
+    assert len(fewer["old_only"]) == 1
+    empty = stac.compare({}, {})
+    assert empty["products"]["all_matched"] is False
+    assert not any(report["correctness_pass"] for report in (more, fewer, empty))
+
+
 @pytest.mark.parametrize("status", ["UNRESOLVED", "ABSENT", "AMBIGUOUS"])
 def test_a_product_without_its_match_never_passes(monkeypatch, status):
     """The same keys and the same metadata on both sides, and still not known to be the same."""
@@ -219,6 +229,12 @@ def odata(**changed):
         "ContentDate": {"Start": "2026-10-08T07:44:31.024000Z"},
         **changed,
     }
+
+
+def test_an_asset_that_is_not_named_after_a_band_says_nothing_about_its_file():
+    renamed = cdse()
+    renamed["assets"] = {"red": renamed["assets"]["B04_10m"]}
+    assert only(renamed, item(NAME)) == ("MATCHED", "SAME_PRODUCT_NAME")
 
 
 def test_an_item_whose_files_and_properties_agree_with_its_name_is_matched():
