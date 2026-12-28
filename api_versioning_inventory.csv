@@ -174,9 +174,9 @@ field-management-service,services/field-management-service/fm_task_inspection.py
 field-management-service,services/field-management-service/fm_verification.py,85,GET,/internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-context,verification_context,internal_s2s
 field-management-service,services/field-management-service/fm_verification.py,130,POST,/internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-links,create_verification_link,internal_s2s
 field-management-service,services/field-management-service/fm_verification.py,158,POST,/internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments,approve_verification_assessment,internal_s2s
-field-management-service,services/field-management-service/fm_verification.py,211,GET,/internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id},verification_delivery,internal_s2s
-field-management-service,services/field-management-service/fm_verification.py,236,GET,/internal/field-tasks/fields/{field_id}/verification-assessments/{assessment_id},verification_assessment,internal_s2s
-field-management-service,services/field-management-service/fm_verification.py,546,POST,/internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver,deliver_verification,internal_s2s
+field-management-service,services/field-management-service/fm_verification.py,212,GET,/internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id},verification_delivery,internal_s2s
+field-management-service,services/field-management-service/fm_verification.py,237,GET,/internal/field-tasks/fields/{field_id}/verification-assessments/{assessment_id},verification_assessment,internal_s2s
+field-management-service,services/field-management-service/fm_verification.py,547,POST,/internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver,deliver_verification,internal_s2s
 field-management-service,services/field-management-service/main.py,261,GET,/healthz,healthz,infra
 field-management-service,services/field-management-service/main.py,266,GET,/health,legacy_health,infra
 field-management-service,services/field-management-service/main.py,271,GET,/readyz,readyz,infra

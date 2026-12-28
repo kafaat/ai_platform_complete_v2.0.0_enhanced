@@ -242,21 +242,27 @@ def test_many_newer_notices_do_not_push_out_an_older_critical_alert(monkeypatch)
                 asked = await nl_gis._dispatch_alert_filter(conn, {})
             assert warning is None and [a["alert_id"] for a in pack["items"]][:3] == top
             assert [i["severity"] for i in asked["items"]][:3] == ["critical", "warning", "info"]
-            # Fifty old warnings are what is read; the alert of today still says how fresh it is.
-            async with admin.transaction():  # a trigger dates every other edit today
-                await admin.execute("SET LOCAL session_replication_role = 'replica'")
-                await admin.execute(
-                    "UPDATE alerts SET severity = 'warning', created_at = now() - interval"
-                    " '300 days', updated_at = now() - interval '300 days'"
-                    " WHERE tenant_id = $1::uuid AND alert_id <> $2",
-                    tenant,
-                    top[2],
-                )
-            await admin.execute("UPDATE alerts SET updated_at = now() WHERE alert_id = $1", top[2])
-            async with platform_runtime.tenant_connection(user) as conn:
-                pack, _ = await field_ai_context._optional_alerts(conn, name, tenant)
-            assert top[2] not in [a["alert_id"] for a in pack["items"]]
-            assert pack["freshness_score"] == 1.0
+            # Fifty old warnings are what is read; the notice they push out still says how fresh
+            # the list is, by its creation and by its last edit alike.
+            old, now = "now() - interval '300 days'", "now()"
+            for created, updated in ((now, old), (old, now)):
+                async with admin.transaction():  # a trigger dates every other edit today
+                    await admin.execute("SET LOCAL session_replication_role = 'replica'")
+                    await admin.execute(
+                        f"UPDATE alerts SET severity = 'warning', created_at = {old},"
+                        f" updated_at = {old} WHERE tenant_id = $1::uuid AND alert_id <> $2",
+                        tenant,
+                        top[2],
+                    )
+                    await admin.execute(
+                        f"UPDATE alerts SET created_at = {created}, updated_at = {updated}"
+                        " WHERE alert_id = $1",
+                        top[2],
+                    )
+                async with platform_runtime.tenant_connection(user) as conn:
+                    pack, _ = await field_ai_context._optional_alerts(conn, name, tenant)
+                assert top[2] not in [a["alert_id"] for a in pack["items"]]
+                assert pack["freshness_score"] == 1.0, (created, updated)
             # A low task ranks beside a notice, a medium one beside a warning.
             ranks = field_priority_queue._SEVERITY_RANK
             assert ranks["critical"] < ranks["warning"] == ranks["medium"] < ranks["info"]

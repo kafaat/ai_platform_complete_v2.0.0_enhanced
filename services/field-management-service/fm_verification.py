@@ -195,9 +195,10 @@ async def evidence_state(caller, field_id, delivery) -> dict:
     """Whether what ``delivery`` rests on still holds. The checks lock the rows they read, so a
     reader gives way to a writer (before a deadlock is looked for) and says it does not know."""
     async with caller_connection(caller) as conn:
-        await conn.execute("SELECT set_config('lock_timeout', '300ms', true)")
         try:
-            await delivery_basis(conn, caller, field_id, delivery)
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('lock_timeout', '300ms', true)")
+                await delivery_basis(conn, caller, field_id, delivery)
         except HTTPException as changed:
             return {"state": "changed", "reason": str(changed.detail)}
         except Exception as exc:
@@ -217,7 +218,7 @@ async def verification_delivery(
     # receipt says what the owner accepted that day; ``evidence`` says whether that still holds.
     enabled()
     try:
-        async with caller_connection(caller) as conn:
+        async with caller_connection(caller) as conn, conn.transaction():
             # Who may read is asked of locked rows too: a long write of the field is a 503 here.
             await conn.execute("SELECT set_config('lock_timeout', '2s', true)")
             reviewer = caller.can(INSPECTION_REVIEW)
