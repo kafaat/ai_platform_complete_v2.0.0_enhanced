@@ -59,7 +59,11 @@ def _stage_basis(resolved: dict, weather: dict | None) -> dict:
         "stage_fallback": resolved.get("stage_fallback"),
         "stage_fallback_reason": resolved.get("stage_fallback_reason"),
         "accumulated_gdd": resolved.get("accumulated_gdd"),
-        "accumulated_gdd_through": weather.get("accumulated_gdd_through"),
+        "accumulated_gdd_through": (
+            weather.get("accumulated_gdd_through")
+            if resolved.get("stage_source") == "gdd"
+            else None
+        ),
         "weather_unavailable": list(weather.get("unavailable") or []),
     }
 
@@ -113,7 +117,8 @@ def _shape_phenology(
             "available": False,
             "reason_ar": "لا توجد كتلة مراحل نموّ (phenology) لهذا المحصول",
         }
-    stage, resolved = resolve_stage(crop_id, das, (weather or {}).get("accumulated_gdd"))
+    gdd = (weather or {}).get("accumulated_gdd") if das >= 0 else None
+    stage, resolved = resolve_stage(crop_id, das, gdd)
     # Kc والخطّ الزمنيّ يتبعان المرحلة المحلَّلة نفسها (W1-10 review): مرحلة حراريّة مع Kc
     # وحالات خطّ زمن تقويميّة تُظهِر للعميل «المرحلة late والقادمة mid».
     kc_day = stage_equivalent_day(crop_id, das, resolved)
@@ -125,7 +130,9 @@ def _shape_phenology(
         "sowing_date": sowing_date.isoformat(),
         "days_after_sowing": das,
         "current_stage": stage,
-        "current_stage_kc": stage_kc(crop_id, kc_day if kc_day is not None else das),
+        "current_stage_kc": (
+            stage_kc(crop_id, kc_day if kc_day is not None else das) if das >= 0 else None
+        ),
         "current_stage_kc_day": kc_day,
         **_stage_basis(resolved, weather),
         "timeline_status_basis": "gdd" if resolved.get("stage_source") == "gdd" else "calendar",
@@ -154,7 +161,8 @@ def _shape_stage_actions(
         }
     ref = today or date.today()
     das = (ref - sowing_date).days
-    stage, resolved = resolve_stage(crop_id, das, (weather or {}).get("accumulated_gdd"))
+    gdd = (weather or {}).get("accumulated_gdd") if das >= 0 else None
+    stage, resolved = resolve_stage(crop_id, das, gdd)
     if stage is None:
         return {
             "available": False,
@@ -184,11 +192,11 @@ def _shape_stage_actions(
 
 
 async def _active_season_crop_and_sowing(conn, field_id: str):
-    """يقرأ (اسم المحصول، تاريخ البذار، lat، lon) للموسم النشط للحقل — كما ``main``.
+    """يقرأ المحصول وتاريخَي البذار والنهاية وإحداثيات الحقل للموسم النشط.
 
-    SELECT crops, sowing_date FROM seasons WHERE field_id=$1 AND status='active'
+    SELECT crops, sowing_date, season_end FROM seasons WHERE field_id=$1 AND status='active'
     ORDER BY created_at DESC LIMIT 1. يتدهور لمحصول الحقل (fields.crop) إن غاب
-    أوّل محصول للموسم. غياب الموسم ⇒ (محصول الحقل، None، lat، lon).
+    أوّل محصول للموسم. عند غيابه يبقى محصول الحقل وتبقى تواريخ الموسم غائبة.
     """
     field_row = await conn.fetchrow(
         "SELECT crop, lat, lon FROM fields WHERE field_id = $1", field_id
@@ -197,17 +205,19 @@ async def _active_season_crop_and_sowing(conn, field_id: str):
     lat = field_row["lat"] if field_row is not None else None
     lon = field_row["lon"] if field_row is not None else None
     season = await conn.fetchrow(
-        "SELECT crops, sowing_date FROM seasons "
+        "SELECT crops, sowing_date, season_end FROM seasons "
         "WHERE field_id = $1 AND status = 'active' ORDER BY created_at DESC LIMIT 1",
         field_id,
     )
     if season is None:
-        return fallback_crop, None, lat, lon
+        return fallback_crop, None, None, lat, lon
     crop = _first_season_crop(season["crops"], fallback_crop)
-    return crop, season["sowing_date"], lat, lon
+    return crop, season["sowing_date"], season.get("season_end"), lat, lon
 
 
-async def _season_thermal_time(user, crop, sowing_date, lat, lon) -> dict | None:
+async def _season_thermal_time(
+    user, crop, sowing_date, lat, lon, *, today=None, as_of=None
+) -> dict | None:
     """GDD المتراكم للموسم من weather-service بعد تحرير الاتّصال (W1-10)، بلا توقّع.
 
     best-effort: تعذّر الطقس ⇒ ``accumulated_gdd`` None والسبب في ``unavailable``، فتبقى
@@ -215,16 +225,14 @@ async def _season_thermal_time(user, crop, sowing_date, lat, lon) -> dict | None
     """
     if sowing_date is None or resolve_crop_id(crop) is None:
         return None
-    from datetime import UTC, datetime
-
     from api.field_season_projection import gather_season_weather_inputs
     from api.weather_service_client import get_gdd_product, get_weather_historical
 
-    today = datetime.now(UTC).date()
+    today = today or datetime.now(UTC).date()
     return await gather_season_weather_inputs(
         crop=crop,
         sowing_date=sowing_date,
-        as_of=today,
+        as_of=as_of or today,
         today=today,
         lat=lat,
         lon=lon,
@@ -303,7 +311,9 @@ async def field_phenology(
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("قراءة مراحل نموّ الموسم", e) from e
-    weather = await _season_thermal_time(user, crop, sowing_date, lat, lon)
+    weather = await _season_thermal_time(
+        user, crop, sowing_date, lat, lon, today=now.date(), as_of=now.date()
+    )
     return {
         **_shape_phenology(crop, sowing_date, today=now.date(), weather=weather),
         "tenant_id": tenant,
@@ -328,10 +338,16 @@ async def field_stage_actions(
     """
     try:
         async with tenant_connection(user) as conn:
-            crop, sowing_date, lat, lon = await _active_season_crop_and_sowing(conn, field_id)
+            crop, sowing_date, season_end, lat, lon = await _active_season_crop_and_sowing(
+                conn, field_id
+            )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("قراءة إجراءات الطور الحاليّ", e) from e
-    weather = await _season_thermal_time(user, crop, sowing_date, lat, lon)
-    return _shape_stage_actions(crop, sowing_date, weather=weather)
+    today = datetime.now(UTC).date()
+    as_of = min(today, season_end) if season_end is not None else today
+    weather = await _season_thermal_time(
+        user, crop, sowing_date, lat, lon, today=today, as_of=as_of
+    )
+    return _shape_stage_actions(crop, sowing_date, today=as_of, weather=weather)

@@ -21,6 +21,7 @@ from api.farm_scope import (
     enforcement_requested,
     require_server_farm_scope,
 )
+from api.lab_store import advice_field_dependencies
 from api.persisted_canonical_repositories import (
     field_material_digest,
     log_contradicting_schedules,
@@ -331,6 +332,8 @@ async def internal_ai_advice_event(
     """Record evidence-only AI advice as a domain event through the platform outbox."""
     # W0-05 (routes-5): the body's tenant_id must be the tenant the caller signed for.
     await asyncio.to_thread(verify_platform_internal_tenant, request, req.tenant_id)
+    from shared.ai.advice_audit_receipt import r36_profile_enabled
+
     service_actor = _service_user(req.tenant_id, "service:ai_agronomist")
     actor = await asyncio.to_thread(
         _internal_actor,
@@ -378,6 +381,14 @@ async def internal_ai_advice_event(
                 validation=validation,
                 field_digest=payload.get(FIELD_DIGEST_KEY),
             )
+            if req.field_id and r36_profile_enabled():
+                from shared.ai.structured_advisory import digest
+
+                dependencies = await advice_field_dependencies(conn, req.tenant_id, req.field_id)
+                payload["advice_dependencies"] = dependencies
+                payload["advice_fingerprint"] = digest(
+                    [payload["advice_fingerprint"], dependencies]
+                )
             receipt = await _existing_advice_receipt(
                 conn, req.tenant_id, entity_type, entity_id, payload["advice_fingerprint"]
             )
@@ -479,6 +490,10 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
         conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
     ):
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, refusal)
+    if field_id and contract.r36_profile_enabled():
+        current = await advice_field_dependencies(conn, tenant_id, field_id)
+        if row["advice_dependencies"] != current:
+            raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "receipt_dependencies_changed")
     return contract.signed_stamp(
         event_id=row["event_id"],
         tenant_id=row["tenant_id"],

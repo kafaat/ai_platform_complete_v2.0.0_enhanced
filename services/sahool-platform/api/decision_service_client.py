@@ -216,7 +216,8 @@ SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, en
        actor_id, payload_hash, occurred_at,
        payload->>'field_id' AS field_id, payload->>'runtime' AS runtime,
        payload->'advisory_validation'->>'status' AS validation_status,
-       payload->>'field_material_digest' AS field_digest
+       payload->>'field_material_digest' AS field_digest,
+       payload->>'advice_dependencies' AS advice_dependencies
   FROM events
  WHERE event_id = $1::uuid AND tenant_id = $2::uuid AND event_type = 'ai.suggestion.generated'
 """
