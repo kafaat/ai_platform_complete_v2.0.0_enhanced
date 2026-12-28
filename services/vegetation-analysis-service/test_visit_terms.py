@@ -1,4 +1,4 @@
-"""The terms a visit is asked for with: the severities in their order, the newest evaluation kept,
+"""The terms a visit is asked for with: the severities in their order, what counts as other terms,
 and a renewal that starts from what the visit was asked for with (lab receipt 2185-v1)."""
 
 from itertools import combinations
@@ -24,14 +24,14 @@ def _terms(severity: str, day: int, run: str = "run") -> dict:
     }
 
 
-@pytest.mark.parametrize(("milder", "worse"), combinations(GRADES, 2))
+@pytest.mark.parametrize(("milder", "worse"), list(combinations(GRADES, 2)))
 def test_every_grade_is_worse_than_the_ones_below_it(milder, worse):
     assert is_more_severe({"severity": worse}, {"severity": milder})
     assert not is_more_severe({"severity": milder}, {"severity": worse})
     assert not is_more_severe({"severity": worse}, {"severity": worse})
 
 
-@pytest.mark.parametrize(("milder", "worse"), combinations(GRADES, 2))
+@pytest.mark.parametrize(("milder", "worse"), list(combinations(GRADES, 2)))
 def test_a_visit_given_back_is_asked_for_again_at_its_own_grade(milder, worse):
     payload = {
         **_terms(milder, 0),
@@ -69,3 +69,19 @@ def test_a_visit_dated_again_starts_from_what_it_was_asked_for_with():
     _, payload, _ = plan_renewal("verification_requested", payload, None, idempotency_key="k")
     asked = payload["verification_reservation"]["evaluation"]
     assert (asked["severity"], asked["detection_run_ref"]) == ("high", "run-1")
+
+
+def test_a_visit_that_has_its_task_keeps_its_terms():
+    worse = _terms("critical", 1)
+    assert plan_evaluation("triaged", _terms("low", 0), "task-1", evaluation=worse) is None
+
+
+def test_a_visit_stored_without_its_terms_is_dated_by_the_first_detection():
+    """Older rows hold a reservation without an evaluation."""
+    _, payload, _ = plan_reservation(
+        "triaged", _terms("high", 0), None, idempotency_key="k", reserved_from_version=1
+    )
+    del payload["verification_reservation"]["evaluation"]
+    _, payload, _ = plan_renewal("verification_requested", payload, None, idempotency_key="k")
+    asked = payload["verification_reservation"]["evaluation"]
+    assert (asked["severity"], asked["detection_run_ref"]) == ("high", "run-0")
