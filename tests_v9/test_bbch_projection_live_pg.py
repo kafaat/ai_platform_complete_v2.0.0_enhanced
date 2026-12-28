@@ -673,6 +673,31 @@ async def test_a_projection_never_holds_the_season_while_the_field_is_being_dele
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "held", ["fields WHERE field_id=$1 FOR UPDATE", "seasons WHERE field_id=$1 FOR UPDATE"]
+)
+async def test_a_projection_waits_a_short_time_and_is_asked_again(projection_db, held):
+    """A lock held for long costs the worker no connection, and the request is not refused."""
+    from api.idempotency import LOCK_WAIT_S, WriteInProgress
+
+    admin, pool = projection_db
+    owner = await _seed(admin)
+    envelope = await _queue(admin, owner, state_payload(owner.state()), [])
+    holder = admin.transaction()
+    await holder.start()
+    try:
+        await admin.execute("SELECT 1 FROM " + held, owner.field)
+        with pytest.raises(WriteInProgress):
+            await asyncio.wait_for(handle_envelope(pool, envelope), LOCK_WAIT_S + 5)
+    finally:
+        await holder.rollback()
+    assert await _counts(admin, owner) == (0, 0, 0, 0)
+    assert (await handle_envelope(pool, envelope))["status"] == "processed"
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SHOW lock_timeout") == "0"
+
+
+@pytest.mark.asyncio
 async def test_a_claim_cannot_be_dated_after_its_request_was_received(projection_db):
     admin, pool = projection_db
     owner = await _seed(admin)
