@@ -3406,7 +3406,7 @@
     },
     {
       "expression": "module.router",
-      "line": 173,
+      "line": 172,
       "module": "services/scout-ingest-service/tests/test_evidence_ledgers_live.py",
       "prefix": null,
       "resolved": false,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "95c1c1bbd3b48b6fb621340962e7b62ac1df18e9bd1b13495b18288739cef56e",
+  "inventory_sha256": "36f60e3c275c5b855db08cac6dd1287743d09a4fb3f95d968e84a6a38b2d9867",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -6623,7 +6623,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/scout-ingest-service/tests/test_evidence_ledgers_live.py",
-      "line": 173,
+      "line": 172,
       "module": "services.scout-ingest-service.tests.test_evidence_ledgers_live",
       "source": null,
       "target_expression": "module.router"

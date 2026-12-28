@@ -13,6 +13,14 @@
         ]
       },
       {
+        "capability_id": "SEC-001",
+        "score": 12,
+        "signals": [
+          "content:rls",
+          "content:tenant isolation"
+        ]
+      },
+      {
         "capability_id": "OPS-004",
         "score": 12,
         "signals": [
@@ -27,14 +35,6 @@
           "content:field water source",
           "content:Field water-source binding",
           "content:source binding"
-        ]
-      },
-      {
-        "capability_id": "DEC-010",
-        "score": 12,
-        "signals": [
-          "content:model activation",
-          "content:model promotion"
         ]
       }
     ]
