@@ -185,3 +185,44 @@ def test_after_comparison_is_evaluated_against_its_own_median(case):
     assert result["follow_up_basis"]["below_field"]
     assert result["follow_up_basis"]["scene"] == "later"
     assert result["comparison_basis"]["scene"] == "scene"
+
+
+def test_visit_refuses_unmanaged_transactions(case):
+    import sqlite3
+    from contextlib import closing
+
+    from scripts.ops.fv_scout_review import offline_visit
+
+    if not hasattr(sqlite3.Connection, "autocommit"):
+        pytest.skip("Python 3.12+")
+    b, s, image, v = case
+    with closing(sqlite3.connect(":memory:", autocommit=True)) as db:
+        with pytest.raises(ValueError, match="dedicated"):
+            offline_visit(db, b, s, capture=_capture(v), photo=image)
+        assert not db.in_transaction
+
+
+def test_private_journal_permissions(tmp_path):
+    from contextlib import closing
+
+    from scripts.ops.fv_scout_review import _private_journal
+
+    path = tmp_path / "journal.db"
+    tmp_path.chmod(0o755)
+    with pytest.raises(ValueError, match="private directory"):
+        _private_journal(path)
+    assert not path.exists()
+    tmp_path.chmod(0o700)
+    with closing(_private_journal(path)) as db:
+        assert db.execute("SELECT 1").fetchone() == (1,)
+    assert path.stat().st_mode & 0o077 == 0
+    path.chmod(0o644)
+    with pytest.raises(ValueError, match="private journal"):
+        _private_journal(path)
+    path.chmod(0o600)
+    with closing(_private_journal(path)) as db:
+        assert db.execute("SELECT 1").fetchone() == (1,)
+    alias = tmp_path / "alias"
+    alias.symlink_to(path)
+    with pytest.raises(ValueError, match="private journal"):
+        _private_journal(alias)

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import stat
 from contextlib import closing
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -227,7 +228,7 @@ def offline_visit(
             raise ValueError("changed attachment")
         return json.dumps(c.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
 
-    if db.in_transaction:
+    if db.in_transaction or getattr(db, "autocommit", None) is True:
         raise ValueError("dedicated connection required")
     if capture is not None:
         payload = validate(capture, photo)
@@ -273,6 +274,25 @@ def offline_visit(
         return result
 
 
+def _private_journal(path: Path):
+    parent = path.parent.stat()
+    if parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
+        raise ValueError("journal requires a private directory")
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        path.touch(mode=0o600, exist_ok=False)
+    else:
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or info.st_mode & 0o077
+            or info.st_nlink != 1
+        ):
+            raise ValueError("expected a private journal file")
+    return sqlite3.connect(path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--boundary", required=True, type=Path)
@@ -291,7 +311,7 @@ def main():
         if args.visit or bool(args.capture) != bool(args.photo):
             parser.error("journal requires --capture and --photo together, or neither")
         os.umask(0o077)
-        with closing(sqlite3.connect(args.journal)) as db:
+        with closing(_private_journal(args.journal)) as db:
             result = offline_visit(
                 db,
                 Boundary.model_validate_json(args.boundary.read_bytes()),

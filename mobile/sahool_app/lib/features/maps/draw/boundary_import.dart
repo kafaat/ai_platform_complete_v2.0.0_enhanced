@@ -6,6 +6,7 @@
 import 'dart:convert';
 
 import 'package:latlong2/latlong.dart';
+import 'package:xml/xml.dart';
 
 class ImportedBoundary {
   const ImportedBoundary(this.ring, this.notes);
@@ -107,27 +108,28 @@ ImportedBoundary parseGeoJsonBoundary(String text) {
   return ImportedBoundary(_ringFromCoords(polys.single.single), const []);
 }
 
-final _coordsTag = RegExp(
-  r'<(?:\w+:)?coordinates[^>]*>([\s\S]*?)</(?:\w+:)?coordinates>',
-);
-final _outerTag = RegExp(
-  r'<(?:\w+:)?outerBoundaryIs[^>]*>([\s\S]*?)</(?:\w+:)?outerBoundaryIs>',
-);
-final _innerTag = RegExp(r'<(?:\w+:)?innerBoundaryIs');
-
 ImportedBoundary parseKmlBoundary(String text) {
-  final outers = _outerTag.allMatches(text).toList();
-  if (outers.isEmpty) {
-    throw const BoundaryImportException(
-      'لا يوجد Polygon (outerBoundaryIs) في KML.',
-    );
+  final XmlDocument document;
+  try {
+    document = XmlDocument.parse(text);
+  } on XmlException {
+    throw const BoundaryImportException('ملف KML غير صالح.');
   }
-  final coordsMatch = _coordsTag.firstMatch(outers.first.group(1)!);
-  if (coordsMatch == null) {
-    throw const BoundaryImportException('حدّ KML بلا إحداثيّات.');
+  final elements = document.descendants.whereType<XmlElement>();
+  Iterable<XmlElement> named(String name) =>
+      elements.where((element) => element.name.local == name);
+  final outers = named('outerBoundaryIs');
+  final coordinates = named('coordinates');
+  if (outers.length != 1 ||
+      named('innerBoundaryIs').isNotEmpty ||
+      named('Polygon').length != 1 ||
+      coordinates.length != 1 ||
+      !named('Polygon').single.descendants.contains(outers.single) ||
+      !outers.single.descendants.contains(coordinates.single)) {
+    throw const BoundaryImportException('يلزم حد KML واحد بلا ثقوب.');
   }
   final ring = <LatLng>[];
-  for (final tuple in coordsMatch.group(1)!.trim().split(RegExp(r'\s+'))) {
+  for (final tuple in coordinates.single.innerText.trim().split(RegExp(r'\s+'))) {
     if (tuple.isEmpty) continue;
     final parts = tuple.split(',');
     final lon = parts.isNotEmpty ? double.tryParse(parts[0]) : null;
@@ -141,11 +143,6 @@ ImportedBoundary parseKmlBoundary(String text) {
       throw BoundaryImportException('إحداثيّة KML غير صالحة: «$tuple».');
     }
     ring.add(LatLng(lat, lon));
-  }
-  if (outers.length != 1 ||
-      _innerTag.hasMatch(text) ||
-      _coordsTag.allMatches(text).length != 1) {
-    throw const BoundaryImportException('يلزم حد KML واحد بلا ثقوب.');
   }
   return ImportedBoundary(ring, const []);
 }

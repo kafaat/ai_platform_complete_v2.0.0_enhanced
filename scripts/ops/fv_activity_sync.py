@@ -117,7 +117,7 @@ def _pages(client, grant, layer, token, authorize):
             return token
         if res.status_code not in (200, 206):
             raise RuntimeError(f"FieldView {layer} HTTP {res.status_code}")
-        records = res.json()["results"]
+        records = res.json(object_pairs_hook=_unique_properties)["results"]
         if not isinstance(records, list):
             raise ValueError("expected results array")
         for record in records:
@@ -152,7 +152,7 @@ def sync(db, client, grant, *, tenant, advisor, rescan=False, load_registry=None
     )
     db.execute("""CREATE TABLE IF NOT EXISTS fv_activity(scope TEXT,layer TEXT,activity TEXT,
                     revision TEXT,digest TEXT,summary TEXT, PRIMARY KEY(scope,layer,activity))""")
-    if db.in_transaction:
+    if db.in_transaction or getattr(db, "autocommit", None) is True:
         raise ValueError("dedicated connection required")
     counts = {"indexed": 0, "ignored": 0, "repeated": 0}
     unobserved = 0
@@ -281,16 +281,17 @@ def portfolio(db, bindings, *, tenant, advisor):
     return rows
 
 
-def _load_registry(path):
-    def unique(pairs):
-        record = {}
-        for name, value in pairs:
-            if name in record:
-                raise ValueError("ambiguous registry property")
-            record[name] = value
-        return record
+def _unique_properties(pairs):
+    record = {}
+    for name, value in pairs:
+        if name in record:
+            raise ValueError("ambiguous JSON property")
+        record[name] = value
+    return record
 
-    raw = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+
+def _load_registry(path):
+    raw = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_properties)
     if not isinstance(raw, list):
         raise ValueError("expected a grant list")
     return [Binding.model_validate(v) for v in raw]

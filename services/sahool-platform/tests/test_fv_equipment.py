@@ -245,6 +245,8 @@ def sectional(data):
 
 def test_section_clip_and_rate_weight_by_actual_traversal(request_data):
     track = sectional(request_data)
+    track["samples"][0]["energy_kwh"] = 4
+    track["samples"][1]["energy_kwh"] = 0
     track["clip_m"] = [2, 9]
     track["samples"][1]["section_states"]["left"] = {"active": False}
     request_data["yield_points"] = {"on": [500007, 1003.5], "off": [500007, 1006]}
@@ -256,6 +258,7 @@ def test_section_clip_and_rate_weight_by_actual_traversal(request_data):
     assert result["yield_assignments"]["off"]["status"] == "uncovered"
     rows = result["passes"]["p"]["segments"]
     assert len(rows) == 2 and sum(row["source_interval_fuel_l"] for row in rows) == 3
+    assert [row["source_interval_energy_kwh"] for row in rows] == [4, 0]
     assert [s["section_id"] for s in rows[1]["sections"]] == ["right"]
     assert not result["execution_allowed"]
 
