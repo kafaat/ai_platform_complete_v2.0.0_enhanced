@@ -545,7 +545,6 @@
       "integration_test_paths": [
         "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
         "services/decision-service/tests/test_snapshot_id_validation.py",
-        "tests_v9/test_actuator_open_duration_live_pg.py",
         "tests_v9/test_automatic_irrigation_reservation_live_pg.py",
         "tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py"
       ],
@@ -610,11 +609,6 @@
           "evidence_type": "unit",
           "path": "tests/irrigation/test_gate_b_dispatch_relay_and_contract.py",
           "signal": "filename:contract_without_integration_signal"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_actuator_open_duration_live_pg.py",
-          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
@@ -2068,6 +2062,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "tests_v9/test_actuator_open_duration_live_pg.py",
         "tests_v9/test_alert_severity_rises_live_pg.py",
         "tests_v9/test_api_writes_persist_live_pg.py",
         "tests_v9/test_automatic_irrigation_reservation_live_pg.py",
@@ -2281,11 +2276,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_farmland_fertilizer_integration.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_farmland_lifecycle.py",
           "signal": "filename:test_"
         },
@@ -2378,6 +2368,11 @@
           "evidence_type": "unit",
           "path": "shared/test_autonomous_farm_os_phase9.py",
           "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_actuator_open_duration_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
@@ -2632,7 +2627,6 @@
         "services/sahool-platform/tests/test_farmer_agency.py",
         "services/sahool-platform/tests/test_farmer_knowledge.py",
         "services/sahool-platform/tests/test_farmland_approved_k_4r.py",
-        "services/sahool-platform/tests/test_farmland_fertilizer_integration.py",
         "services/sahool-platform/tests/test_farmland_lifecycle.py",
         "services/sahool-platform/tests/test_farmland_review.py",
         "services/sahool-platform/tests/test_farmland_water_cost_feasibility.py",

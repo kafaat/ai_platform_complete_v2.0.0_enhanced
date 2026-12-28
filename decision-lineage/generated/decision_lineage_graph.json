@@ -3538,7 +3538,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 554,
+      "evidence_count": 555,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3600,6 +3600,7 @@
         "migrations/v330_season_learning_refresh.sql",
         "migrations/v331_harvest_reconciliation.sql",
         "migrations/v336_drone_quality_records.sql",
+        "migrations/v338_automation_schedule_basis.sql",
         "migrations/v46_lifecycle_event_sync.sql",
         "migrations/v49_zone_key_recommendation_outcomes.sql",
         "migrations/v51_review_round2_fixes.sql",
@@ -4783,7 +4784,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 83,
-      "target_evidence_count": 554,
+      "target_evidence_count": 555,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4793,5 +4794,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "b6873843ae69f2c9d27c4dfdfc17abf77247f111eff6d4fac733a011050480b5"
+  "content_sha256": "2a494af181963cfa4f990964e1a622794c82990d04b31fa6e27bf08546715d75"
 }

@@ -6025,7 +6025,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e3e78f1671cb2a50357df35022d6e4a1e3fa08601b990905eb89fcd1b2180b41"
+          "content": "3000cb9407cd5a56873f48a251102a82e8b13983c1dc0ea8774fd56e782720f7"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -9705,7 +9705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4e8f2d20a786c514666d54aa26fdf08a5c8814169954db4e2e53d21092cfc376"
+          "content": "099657375ceceb26e1f31f6151ce05e300e857ebccc03c5d29f7f83ce5f73b7c"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -12629,6 +12629,26 @@
         }
       ],
       "name": "migrations/v336_drone_quality_records.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0cb82568c8fe01f637cf1ae8f373554d81a11d33467f827d32d16d84cc9f82f3"
+        }
+      ],
+      "name": "migrations/v338_automation_schedule_basis.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "66ee82164d325640482fe707e23d0db37a8f612e0844dceaef84811dd4f1146b"
+        }
+      ],
+      "name": "migrations/v338_automation_schedule_basis.sql",
       "type": "file"
     },
     {
@@ -20255,7 +20275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f2e9c6a259cbd16d092d112e46d60cec3c0f021d0b7ab060f91d5885c69b61f9"
+          "content": "1a5f7e1cba9e553ca2cf27a16da1c9fbaf540f0b025dba4de1d72289f36bddbd"
         }
       ],
       "name": "services/actuator-service/Dockerfile",
@@ -20265,7 +20285,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a0b4c633d6bca6715167029a95e3b977d71bc622651e9f3c3f0643c82a368982"
+          "content": "31a331a5cfb10c516cde7babb9aef0fc0d3b6cb5750ef11b0783c7e12e717778"
+        }
+      ],
+      "name": "services/actuator-service/RULE_CLOCK.md",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "aaaa145aece5726d2564fc6eb1bb8443976ec921cb83b2719cdc6f6b6c9131db"
         }
       ],
       "name": "services/actuator-service/actuator_runtime.py",
@@ -20425,7 +20455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3e592167f480974f88d6ed10f6a9b0ea7c05318fb7a7e705b61d738d10d63b06"
+          "content": "0b93586643861238104572db63de66e5ab935994fe8bc71737b7f30fd2a055ec"
         }
       ],
       "name": "services/actuator-service/test_actuator_safety_audit_20261101.py",

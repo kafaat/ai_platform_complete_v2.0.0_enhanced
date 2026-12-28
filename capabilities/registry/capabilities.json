@@ -3541,7 +3541,16 @@
         "receipts": [],
         "audit_events": []
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "type": "repository",
+          "path": "migrations/v338_automation_schedule_basis.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v338_automation_schedule_basis.sql"
+        }
+      ],
       "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=4, tests=10, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,

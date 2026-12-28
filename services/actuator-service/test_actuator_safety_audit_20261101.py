@@ -184,6 +184,8 @@ def _rule(device="valve-a", *, field=None, duration=0, threshold=10, tenant=TENA
         "last_triggered": None,
         "today_run_count": 0,
         "last_reset_date": None,
+        "schedule_basis": "farm_local",
+        "farm_timezone": "UTC",
         "time_window_start": None,
         "time_window_end": None,
         "days_of_week": None,
@@ -496,6 +498,148 @@ def test_a_window_over_midnight_belongs_to_the_day_it_opened_on(
         db.rules[:] = [{**db.rules[0], **counted, "max_daily_runs": 1}]
         asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
         assert bool(trace.mqtt) is (day is not None and last_day < day)
+
+
+def _evaluate_at(wired, monkeypatch, stamp, row):
+    act, db, trace = wired
+    moment = datetime.fromisoformat(stamp).replace(tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz)
+
+    monkeypatch.setattr(act, "datetime", Clock)
+    db.rules[:] = [row]
+    asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+    assert len(trace.mqtt) <= 1
+    assert len(db.counter_updates) == len(trace.mqtt)
+    if trace.mqtt:
+        assert trace.mqtt[0][:2] == ("valve-a", row["action_command"])
+        return db.counter_updates[0][1][-1]
+    return None
+
+
+@pytest.mark.parametrize(
+    ("basis", "window", "weekday", "expected"),
+    [
+        ("farm_local", (0, 2), 1, date(2026, 12, 29)),
+        ("farm_local", (21, 23), 0, None),
+        ("farm_local", (22, 6), 0, date(2026, 12, 28)),
+        ("farm_local", (22, 6), 1, None),
+        ("legacy_utc", (0, 2), 1, None),
+        ("legacy_utc", (21, 23), 0, date(2026, 12, 28)),
+    ],
+)
+@pytest.mark.parametrize("closing", [False, True])
+def test_rule_schedule_basis(wired, monkeypatch, basis, window, weekday, expected, closing):
+    # Monday 21:30 UTC is Tuesday 00:30 in Aden, still part of Monday's overnight window.
+    row = dict(
+        _rule(),
+        schedule_basis=basis,
+        farm_timezone="Asia/Aden",
+        time_window_start=time(window[0]),
+        time_window_end=time(window[1]),
+        days_of_week=[weekday],
+    )
+    rule = _closing(row) if closing else row
+    assert _evaluate_at(wired, monkeypatch, "2026-12-28T21:30", rule) == expected
+
+
+@pytest.mark.parametrize(
+    ("basis", "zone"),
+    [
+        ("farm_local", None),
+        ("farm_local", ""),
+        ("farm_local", "Unknown/Farm"),
+        ("farm_local", "../UTC"),
+        ("farm_local", "/usr/share/zoneinfo/UTC"),
+        ("farm_local", "localtime"),
+        ("farm_local", "Factory"),
+        ("farm_local", "right/UTC"),
+        ("farm_local", "posix/UTC"),
+        ("farm_local", "posixrules"),
+        ("unknown", "Asia/Aden"),
+    ],
+)
+@pytest.mark.parametrize("closing", [False, True])
+def test_bad_farm_clock_allows_only_a_close(wired, monkeypatch, basis, zone, closing):
+    row = dict(_rule(), schedule_basis=basis, farm_timezone=zone)
+    if closing:
+        # Even the UTC fallback would be outside this window and weekday.
+        row = _closing(row)
+        row.update(time_window_start=time(8), time_window_end=time(9), days_of_week=[4])
+    day = _evaluate_at(wired, monkeypatch, "2026-12-28T21:30", row)
+    assert day == (date(2026, 12, 28) if closing else None)
+
+
+@pytest.mark.parametrize(
+    ("stamp", "hour", "closing", "fires"),
+    [
+        ("2026-11-01T05:30", 1, False, True),  # first 01:30
+        ("2026-11-01T06:30", 1, False, False),  # repeated 01:30
+        ("2026-11-01T06:30", 1, True, True),
+        ("2026-03-08T06:59", 2, False, False),  # 01:59 jumps to 03:00
+        ("2026-03-08T07:00", 2, False, False),
+        ("2026-03-08T07:00", 3, False, True),
+    ],
+)
+def test_farm_clock_dst_transitions(wired, monkeypatch, stamp, hour, closing, fires):
+    row = dict(
+        _rule(),
+        farm_timezone="America/New_York",
+        time_window_start=time(hour),
+        time_window_end=time(hour, 59),
+    )
+    rule = _closing(row) if closing else row
+    day = _evaluate_at(wired, monkeypatch, stamp, rule)
+    assert day == (date.fromisoformat(stamp[:10]) if fires else None)
+
+
+@pytest.mark.parametrize(
+    ("window", "cooldown", "fires"),
+    [
+        (False, 60, True),  # new local day, 60 elapsed seconds
+        (False, 61, False),  # local midnight does not reset cooldown
+        (True, 60, False),  # overnight quota still belongs to Monday
+    ],
+)
+def test_local_quota_and_elapsed_cooldown(wired, monkeypatch, window, cooldown, fires):
+    row = dict(
+        _rule(),
+        farm_timezone="Asia/Aden",
+        last_reset_date=date(2026, 12, 28),
+        today_run_count=1,
+        max_daily_runs=1,
+        last_triggered=datetime(2026, 12, 28, 20, 59, tzinfo=UTC),
+        cooldown_sec=cooldown,
+    )
+    if window:
+        row.update(time_window_start=time(20), time_window_end=time(6))
+    day = _evaluate_at(wired, monkeypatch, "2026-12-28T21:00", row)
+    assert day == (date(2026, 12, 29) if fires else None)
+
+
+@pytest.mark.parametrize(
+    ("stamp", "prior", "cooldown", "fires"),
+    [
+        # The wall clock advances an hour and a minute in 60 elapsed seconds.
+        ("2026-03-08T07:00", "2026-03-08T06:59", 61, False),
+        # 01:59 EDT to 02:00 EST takes an hour and a minute.
+        ("2026-11-01T07:00", "2026-11-01T05:59", 3660, True),
+    ],
+)
+def test_cooldown_measures_elapsed_seconds_across_dst(
+    wired, monkeypatch, stamp, prior, cooldown, fires
+):
+    row = dict(
+        _rule(),
+        farm_timezone="America/New_York",
+        last_triggered=datetime.fromisoformat(prior).replace(tzinfo=UTC),
+        cooldown_sec=cooldown,
+    )
+    day = _evaluate_at(wired, monkeypatch, stamp, row)
+    assert day == (date.fromisoformat(stamp[:10]) if fires else None)
 
 
 # ══ A4 ═══════════════════════════════════════════════════════════════════

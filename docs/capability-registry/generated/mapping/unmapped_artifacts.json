@@ -3328,6 +3328,14 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v338_automation_schedule_basis.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v338_automation_schedule_basis.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v33_fields_extended.sql",
     "kind": "database"
   },
@@ -5022,6 +5030,10 @@
   {
     "path": "scripts/staging/scout_photo_stage9_catalog_gate.sql",
     "kind": "database"
+  },
+  {
+    "path": "services/actuator-service/RULE_CLOCK.md",
+    "kind": "backend"
   },
   {
     "path": "services/actuator-service/cmd_signing_v2.py",

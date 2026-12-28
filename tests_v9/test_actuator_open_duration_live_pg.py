@@ -97,13 +97,20 @@ async def world():
     """One tenant, one field, one actuator in it. Seeded and removed as the owner."""
     tenant = str(uuid.uuid4())
     field = "fld_" + uuid.uuid4().hex[:10]
+    farm = "farm_" + uuid.uuid4().hex
     device = "valve-" + uuid.uuid4().hex[:8]
     admin = await asyncpg.connect(_ADMIN_DSN)
     try:
         await admin.execute(
-            "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2::uuid)",
+            "INSERT INTO farms (tenant_id, farm_id, name, timezone) VALUES ($1::uuid, $2, $2, 'UTC')",
+            tenant,
+            farm,
+        )
+        await admin.execute(
+            "INSERT INTO fields (field_id, name, tenant_id, farm_id) VALUES ($1, $1, $2::uuid, $3)",
             field,
             tenant,
+            farm,
         )
         await admin.execute(
             """INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id, status)
@@ -121,6 +128,7 @@ async def world():
             await admin.execute(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", tenant)
         await admin.execute("DELETE FROM iot_devices WHERE device_id = $1", device)
         await admin.execute("DELETE FROM fields WHERE field_id = $1", field)
+        await admin.execute("DELETE FROM farms WHERE farm_id = $1", farm)
     finally:
         await admin.close()
 
@@ -209,7 +217,9 @@ async def process(runtime, monkeypatch):
         pool.terminate()
 
 
-async def _add_rule(tenant: str, field: str, device: str, command: str, payload: dict) -> str:
+async def _add_rule(
+    tenant: str, field: str | None, device: str, command: str, payload: dict
+) -> str:
     admin = await asyncpg.connect(_ADMIN_DSN)
     try:
         return str(
@@ -272,6 +282,93 @@ async def test_a_rule_with_a_bounded_duration_reaches_the_device_with_it(runtime
     assert topic == f"sahool/actuator/{device}/command"
     assert (body["cmd"], body["payload"]["duration_ms"]) == ("OPEN", 600_000)
     assert body["id"] == rows[0]["command_id"]
+
+
+@pytest.mark.parametrize("basis", ["farm_local", "legacy_utc"])
+@pytest.mark.parametrize("fieldless", [False, True])
+async def test_rule_schedule_day_and_utc_audit(runtime, world, monkeypatch, basis, fieldless):
+    """Monday 21:30 UTC is Tuesday 00:30 in Aden, including for a fieldless rule."""
+    tenant, field, device = world
+    instant = datetime(2026, 1, 5, 21, 30, tzinfo=UTC)
+
+    class _Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr(runtime, "datetime", _Frozen)
+    await _admin("UPDATE farms SET timezone = 'Asia/Aden' WHERE tenant_id = $1::uuid", tenant)
+    rule = await _add_rule(
+        tenant, None if fieldless else field, device, "open_valve", {"duration_sec": 60}
+    )
+    if basis == "legacy_utc":
+        await _admin(
+            "UPDATE automation_rules SET schedule_basis = 'legacy_utc' WHERE rule_id = $1::uuid",
+            rule,
+        )
+    # Leave new rules on the database default. Exhaust yesterday's quota on each clock.
+    scheduled = instant if basis == "legacy_utc" else instant + timedelta(hours=3)
+    await _admin(
+        """UPDATE automation_rules SET time_window_start = $2, time_window_end = $3,
+                  days_of_week = ARRAY[$4::integer], last_reset_date = $5,
+                  max_daily_runs = 1, today_run_count = 1 WHERE rule_id = $1::uuid""",
+        rule,
+        scheduled.time().replace(minute=0),
+        scheduled.time().replace(minute=59),
+        1 if basis == "legacy_utc" else 0,  # Start with the other clock's weekday.
+        scheduled.date() - timedelta(days=1),
+    )
+    await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert _wire() == [] and await _rows(tenant) == []
+    await _admin(
+        "UPDATE automation_rules SET days_of_week = ARRAY[$2::integer] WHERE rule_id = $1::uuid",
+        rule,
+        scheduled.weekday(),
+    )
+    before = await runtime._pool.fetchval("SELECT clock_timestamp()")
+    out = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert _wire() == ["OPEN"], out
+    async with runtime._pool.acquire() as conn, conn.transaction():
+        await runtime._set_tenant(conn, tenant)
+        [row] = await conn.fetch(
+            """SELECT schedule_basis, last_reset_date, today_run_count, last_triggered,
+                      queued_at, published_at, clock_timestamp() AS checked_at
+                 FROM automation_rules JOIN device_commands_log USING (tenant_id, rule_id)
+                WHERE rule_id = $1::uuid""",
+            rule,
+        )
+    assert row["schedule_basis"] == basis
+    assert (row["last_reset_date"], row["today_run_count"]) == (scheduled.date(), 1)
+    assert row["queued_at"] == instant
+    assert before <= row["published_at"] <= row["last_triggered"] <= row["checked_at"]
+
+
+@pytest.mark.parametrize("problem", ["no_farm", "other_tenant", "missing_zone", "invalid_zone"])
+async def test_unavailable_farm_clock_holds_only_openings(runtime, world, problem):
+    tenant, field, device = world
+    if problem == "no_farm":
+        await _admin("UPDATE fields SET farm_id = NULL WHERE field_id = $1", field)
+    elif problem == "other_tenant":
+        await _admin(
+            "UPDATE farms SET tenant_id = $2::uuid WHERE tenant_id = $1::uuid", tenant, uuid.uuid4()
+        )
+    else:
+        await _admin(
+            "UPDATE farms SET timezone = $2 WHERE tenant_id = $1::uuid",
+            tenant,
+            None if problem == "missing_zone" else "Invalid/Farm",
+        )
+
+    # Evaluate separately: a CLOSE in the same reading would itself suppress the OPEN.
+    await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 60})
+    await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert _wire() == []
+    assert all(row["delivery_state"] is None for row in await _rows(tenant))
+
+    close = await _add_rule(tenant, field, device, "close_valve", {})
+    out = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert _wire() == ["CLOSE"], out
+    assert [row["rule_id"] for row in await _rows(tenant) if row["status"] == "sent"] == [close]
 
 
 @pytest.mark.parametrize(("ahead", "counted"), [(-1, 1), (0, 4), (1, 4)])

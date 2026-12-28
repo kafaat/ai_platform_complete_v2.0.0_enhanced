@@ -316,6 +316,7 @@
       "v334_as_applied_evidence_append_only.sql",
       "v335_as_applied_run_openings.sql",
       "v336_drone_quality_records.sql",
+      "v338_automation_schedule_basis.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9739,6 +9740,7 @@
       "v334_as_applied_evidence_append_only.down.sql",
       "v335_as_applied_run_openings.down.sql",
       "v336_drone_quality_records.down.sql",
+      "v338_automation_schedule_basis.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10065,6 +10067,7 @@
       "v334_as_applied_evidence_append_only.sql",
       "v335_as_applied_run_openings.sql",
       "v336_drone_quality_records.sql",
+      "v338_automation_schedule_basis.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10231,13 +10234,14 @@
       "v333_harvest_farm_snapshot.down.sql",
       "v335_as_applied_run_openings.down.sql",
       "v336_drone_quality_records.down.sql",
+      "v338_automation_schedule_basis.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 316,
+    "manifest_entries": 317,
     "manifest_missing_count": 0,
     "policies": 258,
     "policy_declarations": 258,
@@ -10245,7 +10249,7 @@
     "rls_enabled": 250,
     "rls_forced": 233,
     "runtime_verified": false,
-    "sql_files": 367,
+    "sql_files": 369,
     "surviving_policies": 251,
     "tables": 381,
     "tenant_column_unknown": 0,
@@ -15964,6 +15968,7 @@
     },
     {
       "code_readers": [
+        "services/actuator-service/actuator_runtime.py",
         "services/field-management-service/fm_farm_scope.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/farm_scope.py",
@@ -16771,6 +16776,7 @@
     },
     {
       "code_readers": [
+        "services/actuator-service/actuator_runtime.py",
         "services/field-management-service/fm_farm_assets.py",
         "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_gateway.py",

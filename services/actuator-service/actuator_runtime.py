@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import asyncpg
 import httpx
@@ -2418,8 +2419,27 @@ def _sustained_trigger_ready(
     return (now - start) >= duration
 
 
+def _schedule_clock(row, now: datetime) -> datetime | None:
+    """Map a UTC instant to the rule's wall clock, never to the host's default zone."""
+    if row["schedule_basis"] == "legacy_utc":
+        return now
+    zone = row["farm_timezone"]
+    if (
+        row["schedule_basis"] != "farm_local"
+        or not isinstance(zone, str)
+        or not re.fullmatch(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*", zone)
+        or zone in {"Factory", "localtime", "posixrules"}
+        or zone.startswith(("posix/", "right/"))
+    ):
+        return None
+    try:
+        return now.astimezone(ZoneInfo(zone))
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return None
+
+
 def _rule_day(row, now: datetime) -> date | None:
-    """The UTC day of the schedule ``now`` falls in; ``None`` outside its window.
+    """The operating day of the schedule ``now`` falls in; ``None`` outside its window.
 
     A window that starts after it ends crosses midnight (22:00 to 06:00). Its hours after midnight
     belong to the day it opened on: for ``days_of_week``, and so that a night has one daily limit.
@@ -2657,7 +2677,12 @@ async def evaluate_rules(
                        trigger_duration_sec, action_device, action_command,
                        action_payload, max_daily_runs, cooldown_sec,
                        last_triggered, today_run_count, last_reset_date,
-                       time_window_start, time_window_end, days_of_week
+                       time_window_start, time_window_end, days_of_week,
+                       -- A pre-v338 row must still allow a safety close during rollout.
+                       to_jsonb(automation_rules)->>'schedule_basis' AS schedule_basis,
+                       (SELECT f.timezone FROM fields x
+                        JOIN farms f ON f.tenant_id = x.tenant_id AND f.farm_id = x.farm_id
+                        WHERE x.tenant_id = $1::uuid AND x.field_id = $3) AS farm_timezone
                 FROM automation_rules
                 WHERE enabled = true
                   AND tenant_id = $1::uuid
@@ -2763,10 +2788,22 @@ async def _run_rules(
             if not matched:
                 continue
 
-            # Check time window and day of week
-            day = _rule_day(row, now)
-            if day is None or day.weekday() not in (row["days_of_week"] or list(range(7))):
-                continue
+            # Only the schedule and its daily quota use civil time. UTC elapsed
+            # time below stays monotone across a DST change. Never repeat an OPEN.
+            wall = _schedule_clock(row, now)
+            if wall is None:
+                logger.warning("Rule %s: unavailable schedule clock at %s", row["rule_id"], now)
+                if not is_safe_direction(row["action_command"]):
+                    continue
+                # No trustworthy local window. Allow a matched safety CLOSE,
+                # using UTC only to label its counter, never to authorize OPEN.
+                day = now.date()
+            else:
+                if wall.fold and not is_safe_direction(row["action_command"]):
+                    continue
+                day = _rule_day(row, wall)
+                if day is None or day.weekday() not in (row["days_of_week"] or list(range(7))):
+                    continue
 
             # Check daily runs
             last_reset = row["last_reset_date"]

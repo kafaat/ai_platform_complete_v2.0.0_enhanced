@@ -1375,9 +1375,12 @@ async def test_a_close_does_not_wait_for_a_slow_open_of_an_earlier_reading(
 
     monkeypatch.setattr(service, "MQTTClient", SlowOpen)
     await _admin(
-        "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2::uuid)",
+        """INSERT INTO fields (field_id, name, tenant_id, farm_id)
+           SELECT $1, $1, tenant_id, farm_id FROM fields
+           WHERE tenant_id = $2::uuid AND field_id = $3""",
         other_field,
         tenant,
+        field,
     )
     listener = None
     try:

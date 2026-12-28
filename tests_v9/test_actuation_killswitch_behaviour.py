@@ -363,6 +363,8 @@ def _always_firing_rule() -> dict:
         "last_triggered": None,
         "today_run_count": 0,
         "last_reset_date": None,
+        "schedule_basis": "farm_local",
+        "farm_timezone": "UTC",
         "time_window_start": None,
         "time_window_end": None,
         "days_of_week": None,

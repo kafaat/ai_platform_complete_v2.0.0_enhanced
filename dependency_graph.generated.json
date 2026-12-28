@@ -1,5 +1,5 @@
 {
-  "edge_count": 1582,
+  "edge_count": 1584,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -682,7 +682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:4934",
+      "evidence": "services/actuator-service/actuator_runtime.py:4971",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -799,6 +799,26 @@
       "relation": "READS",
       "resource": "db://device_telemetry",
       "to": "db://device_telemetry",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/actuator-service/actuator_runtime.py",
+      "from": "actuator-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farms",
+      "to": "db://farms",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/actuator-service/actuator_runtime.py",
+      "from": "actuator-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
       "to_kind": "resource"
     },
     {
@@ -15840,7 +15860,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 927,
+    "READS": 929,
     "ROUTES_TO": 86,
     "WRITES": 494
   },
@@ -15857,8 +15877,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1423,
-      "resolved": 1421,
+      "observed": 1425,
+      "resolved": 1423,
       "unresolved_component_paths": 0
     }
   }

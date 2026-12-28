@@ -538,7 +538,7 @@ tables:
   farms:
     owner: field-management-service
     writers: [field-management-service]
-    readers: [sahool-platform, scripts]  # scripts: SC-1 operator backfill/diff (scripts/ops/farm_access_common.py)
+    readers: [actuator-service, sahool-platform, scripts]  # scripts: SC-1 operator backfill/diff (scripts/ops/farm_access_common.py)
     source: "migrations/v19_farms.sql"
   feature_definitions_runtime:
     owner: sahool-platform
@@ -780,7 +780,7 @@ tables:
         mutate fields.
     owner: field-management-service
     writers: [field-management-service]
-    readers: [sahool-platform, scout-ingest-service]  # field resolution, photo grants
+    readers: [actuator-service, sahool-platform, scout-ingest-service]  # field resolution, photo grants
     source: "migrations/v9_foundation.sql"
   geometry_editing_sessions:
     owner: field-management-service
