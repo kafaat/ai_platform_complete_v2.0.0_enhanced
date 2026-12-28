@@ -412,6 +412,49 @@ def water_summary_payload(row: Any) -> dict[str, Any]:
     }
 
 
+def summary_payload(currency: str | None, row: Any, breakdown_rows: Any) -> dict[str, Any]:
+    """The ``summary`` of ``GET /farm-ledger/summary``: what is not recorded is ``None``, not 0.
+
+    ``cost_coverage`` says how much of the finished work the total covers: work without a price,
+    and work priced in a currency this report does not count. A total over part of the work is a
+    subtotal, and a category with no amount in this currency has none to show.
+    """
+    done, priced, unpriced = (
+        int(row[k]) for k in ("operation_count", "operations_priced", "operations_unpriced")
+    )
+    total = _amount(row["total_cost"])
+    indirect = None if total is None else float(row["indirect_cost"] or 0.0)
+    syncable = float(row["syncable_cost"] or 0.0)
+    return {
+        "currency": currency,
+        "operation_count": done,  # منجَزة حتى اليوم فقط
+        "total_cost": total,
+        "cost_coverage": {
+            "operations_priced": priced,
+            "operations_unpriced": unpriced,
+            "operations_in_other_currencies": done - priced - unpriced,
+            "complete": priced == done,
+        },
+        "planned_operation_count": row["planned_operation_count"],
+        "planned_cost": _amount(row["planned_cost"]),
+        "direct_cost": None if total is None else total - indirect,
+        "indirect_cost": indirect,
+        "cost_breakdown": {r["category"]: _amount(r["amount"]) for r in breakdown_rows},
+        **water_summary_payload(row),
+        "energy_kwh": _amount(row["energy_kwh"]),
+        "diesel_liters": _amount(row["diesel_liters"]),
+        "equipment_hours": _amount(row["equipment_hours"]),
+        "labor_hours": _amount(row["labor_hours"]),
+        "syncable_cost": syncable,
+        "control_only": syncable == 0.0,
+        "provenance": {"source": "farm_operations_ledger", "erp_synced": False},
+    }
+
+
+def _amount(value: Any) -> float | None:
+    return None if value is None else float(value)
+
+
 # ─── إدامة السجلّات الفرعيّة لعمليّةٍ واحدة ──────────────────────────────────────────
 # نُقِلت من راوتر `farm_operations_ledger` (راتشِت حجم الراوترات: لا راوترَ يكبر) — الكاتبُ
 # ما زال sahool-platform والمعاملةُ هي معاملةُ المُنادي؛ لا اتّصالَ يُفتح هنا.

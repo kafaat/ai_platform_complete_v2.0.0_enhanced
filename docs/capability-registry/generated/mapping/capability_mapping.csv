@@ -12,7 +12,7 @@ DEC-010,decision,Model lifecycle and activation,True,5,4,95,60,14,0,0,10,0
 FM-001,farm_management,Tenant and organization management,True,6,17,2,50,12,1,0,51,0
 FM-002,farm_management,Farm registry,True,7,48,59,100,67,28,36,100,0
 FM-003,farm_management,Field registry and boundaries,True,7,15,56,5,57,3,2,20,1
-FM-004,farm_management,Season lifecycle,True,7,36,82,82,51,21,21,83,0
+FM-004,farm_management,Season lifecycle,True,7,36,82,82,51,20,21,83,0
 FM-005,farm_management,Crop and cultivar catalog,True,5,15,0,0,18,5,1,9,0
 FM-006,farm_management,Farm economics,True,4,1,0,0,2,3,0,2,0
 FM-007,farm_management,Inventory and procurement,True,7,9,19,8,1,1,4,9,0

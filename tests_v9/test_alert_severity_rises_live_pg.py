@@ -175,3 +175,101 @@ def test_a_frost_that_turns_critical_is_told_again(monkeypatch):
     assert said == [["warning"], [], ["critical"], [], [], ["warning"], ["critical"], []]
     assert rules == route == both  # the first is not lost, nor told twice
     assert told == [*["warning", "critical"] * 2, "warning"]
+
+
+def test_many_newer_notices_do_not_push_out_an_older_critical_alert(monkeypatch):
+    """The priority queue kept the newest twenty and ordered those by severity; the dashboard
+    counted the fifty it listed."""
+    asyncpg = pytest.importorskip("asyncpg")
+    if not ADMIN or not APP:
+        if os.getenv("FRESHNESS_CERTIFICATION_REQUIRED"):
+            pytest.fail("this step certifies the live database, and its DSNs are missing")
+        pytest.skip("declared skip (not a pass): no live PostgreSQL admin and app DSNs")
+
+    from api import platform_runtime
+    from api.routers import field_ai_context, field_priority_queue, indicators, nl_gis
+    from core.canonical_schemas import UserRole, UserSchema
+
+    tenant, name = str(uuid.uuid4()), f"asq_{uuid.uuid4().hex[:10]}"
+    user = UserSchema(user_id="7", tenant_id=tenant, role=UserRole.OWNER, name_ar="u")
+
+    async def scenario():
+        admin = await asyncpg.connect(ADMIN)
+        pool = await asyncpg.create_pool(APP, min_size=1, max_size=3)
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
+        try:
+            async with admin.transaction():
+                await admin.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+                await admin.execute(
+                    "INSERT INTO farms (farm_id, name, tenant_id) VALUES ($1, $1, $2::uuid)",
+                    name,
+                    tenant,
+                )
+                await admin.execute(
+                    "INSERT INTO fields (field_id, name, tenant_id, farm_id)"
+                    " VALUES ($1, $1, $2::uuid, $1)",
+                    name,
+                    tenant,
+                )
+                await admin.execute(
+                    "INSERT INTO alerts (alert_id, tenant_id, field_id, alert_type, severity,"
+                    " title_ar, message_ar, status, created_at)"
+                    " SELECT $1 || n, $2::uuid, $1, 'other',"
+                    " CASE n WHEN 0 THEN 'critical' WHEN 1 THEN 'warning' ELSE 'info' END, 't',"
+                    " 'm', 'active', now() - interval '9 days' + n * interval '1 minute'"
+                    " FROM generate_series(0, 119) n",
+                    name,
+                    tenant,
+                )
+                await admin.execute(
+                    "INSERT INTO alerts (alert_id, tenant_id, field_id, alert_type, severity,"
+                    " title_ar, message_ar, status) VALUES ($1 || 'done', $2::uuid, $1, 'other',"
+                    " 'critical', 't', 'm', 'resolved')",
+                    name,
+                    tenant,
+                )
+            top = [f"{name}0", f"{name}1", f"{name}119"]
+            queue = await field_priority_queue.field_priority_queue(name, 20, user)
+            assert [i["id"] for i in queue["items"]][:2] == top[:2], queue["items"][:3]
+            queue = await field_priority_queue.farm_priority_queue(name, 30, user)
+            assert [i["id"] for i in queue["items"]][:2] == top[:2]
+            board = await indicators.indicators_dashboard(user)
+            assert [a["alert_id"] for a in board["alerts"]][:3] == top
+            kpi = next(k for k in board["kpis"] if k["id"] == "open_alerts")
+            assert (kpi["value"], len(board["alerts"])) == (120, 50)
+            async with platform_runtime.tenant_connection(user) as conn:
+                pack, warning = await field_ai_context._optional_alerts(conn, name, tenant)
+                asked = await nl_gis._dispatch_alert_filter(conn, {})
+            assert warning is None and [a["alert_id"] for a in pack["items"]][:3] == top
+            assert [i["severity"] for i in asked["items"]][:3] == ["critical", "warning", "info"]
+            # Fifty old warnings are what is read; the notice they push out still says how fresh
+            # the list is, by its creation and by its last edit alike.
+            old, now = "now() - interval '300 days'", "now()"
+            for created, updated in ((now, old), (old, now)):
+                async with admin.transaction():  # a trigger dates every other edit today
+                    await admin.execute("SET LOCAL session_replication_role = 'replica'")
+                    await admin.execute(
+                        f"UPDATE alerts SET severity = 'warning', created_at = {old},"
+                        f" updated_at = {old} WHERE tenant_id = $1::uuid AND alert_id <> $2",
+                        tenant,
+                        top[2],
+                    )
+                    await admin.execute(
+                        f"UPDATE alerts SET created_at = {created}, updated_at = {updated}"
+                        " WHERE alert_id = $1",
+                        top[2],
+                    )
+                async with platform_runtime.tenant_connection(user) as conn:
+                    pack, _ = await field_ai_context._optional_alerts(conn, name, tenant)
+                assert top[2] not in [a["alert_id"] for a in pack["items"]]
+                assert pack["freshness_score"] == 1.0, (created, updated)
+            # A low task ranks beside a notice, a medium one beside a warning.
+            ranks = field_priority_queue._SEVERITY_RANK
+            assert ranks["critical"] < ranks["warning"] == ranks["medium"] < ranks["info"]
+        finally:
+            await pool.close()
+            for table in ("alerts", "fields", "farms"):
+                await admin.execute(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", tenant)
+            await admin.close()
+
+    asyncio.run(scenario())

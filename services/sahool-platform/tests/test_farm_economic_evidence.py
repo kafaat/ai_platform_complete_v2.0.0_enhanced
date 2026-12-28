@@ -99,6 +99,31 @@ def test_all_unmeasured_and_measured_zero_remain_distinct():
     assert unknown.water_cost_per_m3 is zero.water_cost_per_m3 is None
 
 
+def test_a_season_without_an_area_or_any_water_record_has_no_ratio_and_no_fault():
+    s = _summary(price={"water": 5}, volume=None, measured=0)
+    for area in (None, 0):
+        state = build_economic_state("synthetic-wheat-a-2030", s, area_ha=area)
+        assert (state.cost_per_ha, state.water_m3_per_ha, state.water_cost_per_m3) == (None,) * 3
+        assert state.energy_kwh_per_m3 is None
+        assert "energy_per_water_high" not in {r.code for r in state.recommendations}
+
+
+def test_a_small_plot_with_little_water_and_cost_keeps_its_ratios():
+    """Zero is the limit of every ratio; less than one hectare, m3, kWh or unit of money is not."""
+    s = replace(
+        _summary(price={"water": 0.25}, volume=0.5),
+        total_cost=0.8,
+        direct_cost=0.4,
+        indirect_cost=0.4,
+        energy_kwh=0.75,
+    )
+    state = build_economic_state("synthetic-plot-2030", s, area_ha=0.5)
+    ratios = (state.cost_per_ha, state.water_m3_per_ha, state.water_cost_per_m3)
+    assert (*ratios, state.energy_kwh_per_m3) == (1.6, 1, 0.5, 1.5)
+    codes = {r.code for r in state.recommendations}
+    assert {"energy_per_water_high", "indirect_cost_share_high"} <= codes
+
+
 def test_high_recorded_water_alone_remains_a_valid_lower_bound_warning():
     s = _summary(price={}, volume=450_000, measured=1, unmeasured=1)
     state = build_economic_state("synthetic-wheat-a-2029", s, area_ha=50)

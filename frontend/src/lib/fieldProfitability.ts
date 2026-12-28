@@ -5,11 +5,20 @@
 
 /** ملخّص رقابي من /api/v1/farm-ledger/summary (summary=null عند التعطّل). */
 export interface LedgerSummary {
+  /** عملةُ كلّ مبلغٍ هنا؛ null حين لا كلفةَ مسجَّلة. */
+  currency?: string | null;
   operation_count: number;
-  total_cost: number;
-  direct_cost: number;
-  indirect_cost: number;
-  cost_breakdown: Record<string, number>;
+  /** null: عملٌ مسجَّل لا كلفةَ له بهذه العملة — ليس صفراً. وكذلك كلُّ بند. */
+  total_cost: number | null;
+  cost_coverage?: {
+    operations_priced: number;
+    operations_unpriced: number;
+    operations_in_other_currencies: number;
+    complete: boolean;
+  };
+  direct_cost: number | null;
+  indirect_cost: number | null;
+  cost_breakdown: Record<string, number | null>;
   /** U04: null حين لا حجمَ ماءٍ مقيساً — الغائب ليس صفراً. */
   water_volume_m3: number | null;
   water_measurement?: {
@@ -18,10 +27,11 @@ export interface LedgerSummary {
     records_unmeasured: number;
     complete: boolean;
   };
-  energy_kwh: number;
-  diesel_liters: number;
-  equipment_hours: number;
-  labor_hours: number;
+  /** null: لم يُسجَّل قياس. */
+  energy_kwh: number | null;
+  diesel_liters: number | null;
+  equipment_hours: number | null;
+  labor_hours: number | null;
   syncable_cost: number;
   control_only: boolean;
 }
@@ -193,12 +203,23 @@ export function mixedCurrencies(e: unknown): string[] | null {
 }
 
 /** يرتّب تفصيل التكلفة تنازليّاً (أكبر بند أولاً)؛ يتجاهل البنود الصفريّة/السالبة. */
-export function rankCostBreakdown(breakdown: Record<string, number> | null | undefined): CostSlice[] {
+export function rankCostBreakdown(breakdown: Record<string, number | null> | null | undefined): CostSlice[] {
   if (!breakdown) return [];
   return Object.entries(breakdown)
     .map(([category, amount]) => ({ category, amount: Number(amount) || 0 }))
     .filter((s) => s.amount > 0)
     .sort((a, b) => b.amount - a.amount);
+}
+
+/** ما لا يشمله مجموعُ الكلفة؛ null حين يشمل كلَّ العمل أو لم يقل الخادمُ شيئاً. */
+export function costCoverageNote(summary: LedgerSummary | null | undefined): string | null {
+  const c = summary?.cost_coverage;
+  if (!c || c.complete) return null;
+  const parts = [
+    c.operations_unpriced > 0 ? `${c.operations_unpriced} بلا كلفة مسجَّلة` : '',
+    c.operations_in_other_currencies > 0 ? `${c.operations_in_other_currencies} بعملة أخرى` : '',
+  ].filter(Boolean);
+  return `الكلفة لا تشمل كلَّ العمل: من ${summary.operation_count} عمليّة، ${parts.join('، و')}.`;
 }
 
 /** أعلى الانحرافات بالقيمة المطلقة (أهمّها للانتباه) — الأكبر أثراً أولاً. */
