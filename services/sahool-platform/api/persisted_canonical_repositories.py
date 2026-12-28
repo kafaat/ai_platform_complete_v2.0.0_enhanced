@@ -538,11 +538,23 @@ async def persist_phenology_projection(
     scope = PhenologyEvidenceScope(
         state.tenant_id, state.field_id, state.season_id, state.crop_id, state.cultivar_id
     )
+    from api.idempotency import take_lock
+
     # The field first, as its deletion does: the other order lets the two wait for each other.
-    await conn.fetchval(
+    # Neither is waited for without a limit: the worker asks again later, and has four connections.
+    await take_lock(
+        conn,
         "SELECT 1 FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR KEY SHARE",
         scope.tenant_id,
         scope.field_id,
+    )
+    await take_lock(
+        conn,
+        "SELECT 1 FROM seasons WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3"
+        " FOR NO KEY UPDATE",
+        scope.tenant_id,
+        scope.field_id,
+        scope.season_id,
     )
     owner = await conn.fetchrow(
         """
