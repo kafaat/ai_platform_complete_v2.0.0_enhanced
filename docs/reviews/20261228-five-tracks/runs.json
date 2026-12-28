@@ -1,0 +1,892 @@
+{
+  "985": {
+    "commit_sha": "ef9dcc40e6d7905cb0c99d1e202d24fbe0cf7f80",
+    "runs": [
+      [
+        "Python quality (Ruff and scoped type gates, report-only project types, no deployment)",
+        52191731987,
+        "failure"
+      ],
+      [
+        "Owned HTTP PostgreSQL NATS flow acceptance (no deployment)",
+        52191731895,
+        "failure"
+      ],
+      [
+        "Workflow quality (pinned offline analysis, no deployment)",
+        52191731956,
+        "failure"
+      ],
+      [
+        "Device lab runtime suites (owned PostgreSQL, no deployment)",
+        52191731884,
+        "failure"
+      ],
+      [
+        "Durable orchestration bridge (owned acceptance, no deployment)",
+        52191731994,
+        "failure"
+      ],
+      [
+        "Fast lane (speculative early signal; lab-contracts stays the only verdict)",
+        52191731995,
+        "failure"
+      ],
+      [
+        "Owned Playwright file acceptance (no deployment)",
+        52191731978,
+        "failure"
+      ],
+      [
+        "Chromium weighted bridge (owned acceptance, no deployment)",
+        52191731981,
+        "failure"
+      ],
+      [
+        "Lab contracts (networked bootstrap, no deployment)",
+        52191731931,
+        "failure"
+      ],
+      [
+        "Chromium resource campaign (advisory, no deployment)",
+        52191731929,
+        "failure"
+      ]
+    ]
+  },
+  "2185": {
+    "commit_sha": "c1f4cf01c7bde9a777139df01437aff19f2f3a8d",
+    "runs": [
+      [
+        "Capability Governance",
+        52190360665,
+        "success"
+      ],
+      [
+        "ai-agronomist-main-decomposition",
+        52185883283,
+        "success"
+      ],
+      [
+        "auth-main-decomposition",
+        52185883285,
+        "success"
+      ],
+      [
+        "P2 Main Decomposition Guard",
+        52185883482,
+        "success"
+      ],
+      [
+        "NATS Compose Acceptance",
+        52185883509,
+        "success"
+      ],
+      [
+        "runtime-container-deep-contract",
+        52185883632,
+        "success"
+      ],
+      [
+        "raw-weather-processing-contract",
+        52185883492,
+        "success"
+      ],
+      [
+        "Report Index",
+        52185883506,
+        "success"
+      ],
+      [
+        "Nginx Weather Edge Paths",
+        52185883571,
+        "success"
+      ],
+      [
+        "Secret History Scan",
+        52185883247,
+        "success"
+      ],
+      [
+        "P1 Main Decomposition Guard",
+        52185883481,
+        "success"
+      ],
+      [
+        "platform-main-subinventory",
+        52185883281,
+        "success"
+      ],
+      [
+        "Service Inventory Drift",
+        52185883716,
+        "success"
+      ],
+      [
+        "production-certification-checklist",
+        52185883705,
+        "success"
+      ],
+      [
+        "Indicators Container Contract",
+        52185883298,
+        "success"
+      ],
+      [
+        "Edge Production Readiness Policy",
+        52185883404,
+        "success"
+      ],
+      [
+        "raster-pixel-qa-indicator",
+        52185883235,
+        "success"
+      ],
+      [
+        "vegetation-container-contract",
+        52185883256,
+        "success"
+      ],
+      [
+        "Scene Provenance UI",
+        52185883523,
+        "success"
+      ],
+      [
+        "Contract and Capabilities Schema Guard",
+        52185883567,
+        "success"
+      ],
+      [
+        "vegetation-agriai-production",
+        52185883636,
+        "success"
+      ],
+      [
+        "GitHub Actions Security",
+        52185883245,
+        "success"
+      ],
+      [
+        "Production Honesty Guard",
+        52185883651,
+        "success"
+      ],
+      [
+        "health-readiness-schema",
+        52185883484,
+        "success"
+      ],
+      [
+        "Imagery Follow-up PG16",
+        52185883553,
+        "success"
+      ],
+      [
+        "Realtime Voice Worker",
+        52185883323,
+        "success"
+      ],
+      [
+        "Edge Model Contract",
+        52185883598,
+        "success"
+      ],
+      [
+        "Field Workspace Production Closure",
+        52185883563,
+        "success"
+      ],
+      [
+        "raw-data-processing-contract",
+        52185883621,
+        "success"
+      ],
+      [
+        "Raster Service Gates",
+        52185883299,
+        "success"
+      ],
+      [
+        "Railway Dockerfile PR build",
+        52185883371,
+        "success"
+      ],
+      [
+        "Docker Build Matrix Verifier",
+        52185883732,
+        "success"
+      ],
+      [
+        "Platform Route Budget",
+        52185883566,
+        "success"
+      ],
+      [
+        "Pip Mirror Contract",
+        52185883468,
+        "success"
+      ],
+      [
+        "AI Container Contract",
+        52185883369,
+        "success"
+      ],
+      [
+        "Route Residual Classification",
+        52185883610,
+        "success"
+      ],
+      [
+        "Raster Validated Product Contract",
+        52185883532,
+        "success"
+      ],
+      [
+        "Raster Topographic QA Contract",
+        52185883721,
+        "success"
+      ],
+      [
+        "Immutable CI mirror verification",
+        52185883383,
+        "success"
+      ],
+      [
+        "Runtime Real Smoke",
+        52185883524,
+        "success"
+      ],
+      [
+        "Notification Queue Rollout",
+        52185883461,
+        "success"
+      ],
+      [
+        "Diagnostic Inventory",
+        52185883252,
+        "success"
+      ],
+      [
+        "Realtime Mobile",
+        52185883542,
+        "success"
+      ],
+      [
+        "Production Evidence Pack",
+        52185883597,
+        "success"
+      ],
+      [
+        "Sahool Production Gates",
+        52185883263,
+        "success"
+      ],
+      [
+        "No Report-only Change",
+        52185883581,
+        "success"
+      ],
+      [
+        "Realtime Web Call",
+        52185883585,
+        "success"
+      ],
+      [
+        "Capability Governance",
+        52185883589,
+        "success"
+      ],
+      [
+        "SAHOOL v9.1.0 CI",
+        52185883455,
+        "success"
+      ]
+    ]
+  },
+  "2187": {
+    "commit_sha": "fc32624b27845388db79078d1780ba43533e5c79",
+    "runs": [
+      [
+        "Capability Governance",
+        52192531818,
+        "queued"
+      ],
+      [
+        "Runtime Real Smoke",
+        52192482097,
+        "queued"
+      ],
+      [
+        "Capability Governance",
+        52192481894,
+        "cancelled"
+      ],
+      [
+        "Scene Provenance UI",
+        52192481999,
+        "queued"
+      ],
+      [
+        "Sahool Production Gates",
+        52192482049,
+        "queued"
+      ],
+      [
+        "P2 Main Decomposition Guard",
+        52192481998,
+        "queued"
+      ],
+      [
+        "Production Evidence Pack",
+        52192481910,
+        "success"
+      ],
+      [
+        "P1 Main Decomposition Guard",
+        52192481873,
+        "success"
+      ],
+      [
+        "production-certification-checklist",
+        52192482007,
+        "success"
+      ],
+      [
+        "Raster Topographic QA Contract",
+        52192481904,
+        "success"
+      ],
+      [
+        "Diagnostic Inventory",
+        52192481878,
+        "in_progress"
+      ],
+      [
+        "Contract and Capabilities Schema Guard",
+        52192481971,
+        "success"
+      ],
+      [
+        "Service Inventory Drift",
+        52192481893,
+        "failure"
+      ],
+      [
+        "Pip Mirror Contract",
+        52192481900,
+        "success"
+      ],
+      [
+        "health-readiness-schema",
+        52192481779,
+        "success"
+      ],
+      [
+        "SAHOOL v9.1.0 CI",
+        52192481847,
+        "queued"
+      ],
+      [
+        "Report Index",
+        52192482042,
+        "success"
+      ],
+      [
+        "Realtime Web Call",
+        52192482064,
+        "in_progress"
+      ],
+      [
+        "ai-agronomist-main-decomposition",
+        52192482009,
+        "success"
+      ],
+      [
+        "Route Residual Classification",
+        52192482210,
+        "success"
+      ],
+      [
+        "raw-weather-processing-contract",
+        52192482143,
+        "success"
+      ],
+      [
+        "Docker Build Matrix Verifier",
+        52192481985,
+        "success"
+      ],
+      [
+        "Nginx Weather Edge Paths",
+        52192482000,
+        "success"
+      ],
+      [
+        "auth-main-decomposition",
+        52192482084,
+        "success"
+      ],
+      [
+        "No Report-only Change",
+        52192482015,
+        "success"
+      ],
+      [
+        "Edge Model Contract",
+        52192481991,
+        "success"
+      ],
+      [
+        "Field Workspace Production Closure",
+        52192482019,
+        "success"
+      ],
+      [
+        "Production Honesty Guard",
+        52192481913,
+        "success"
+      ],
+      [
+        "NATS Compose Acceptance",
+        52192482006,
+        "success"
+      ],
+      [
+        "Indicators Container Contract",
+        52192481867,
+        "success"
+      ],
+      [
+        "platform-main-subinventory",
+        52192481996,
+        "success"
+      ],
+      [
+        "Platform Route Budget",
+        52192481864,
+        "failure"
+      ],
+      [
+        "Secret History Scan",
+        52192481849,
+        "success"
+      ],
+      [
+        "raw-data-processing-contract",
+        52192482003,
+        "success"
+      ],
+      [
+        "Notification Queue Rollout",
+        52192481778,
+        "in_progress"
+      ],
+      [
+        "Raster Validated Product Contract",
+        52192481854,
+        "success"
+      ],
+      [
+        "Railway Dockerfile PR build",
+        52192482023,
+        "queued"
+      ]
+    ]
+  },
+  "2189": {
+    "commit_sha": "f18b5adcc3241ef7dd5c279e3e889ac24924ab37",
+    "runs": [
+      [
+        "Capability Governance",
+        52193049722,
+        "queued"
+      ],
+      [
+        "ai-agronomist-main-decomposition",
+        52193012129,
+        "success"
+      ],
+      [
+        "Nginx Weather Edge Paths",
+        52193012128,
+        "success"
+      ],
+      [
+        "Capability Governance",
+        52193012071,
+        "cancelled"
+      ],
+      [
+        "P1 Main Decomposition Guard",
+        52193012067,
+        "queued"
+      ],
+      [
+        "Report Index",
+        52193012064,
+        "in_progress"
+      ],
+      [
+        "Scene Provenance UI",
+        52193012139,
+        "queued"
+      ],
+      [
+        "Runtime Real Smoke",
+        52193012090,
+        "queued"
+      ],
+      [
+        "auth-main-decomposition",
+        52193012093,
+        "queued"
+      ],
+      [
+        "No Report-only Change",
+        52193012105,
+        "queued"
+      ],
+      [
+        "Service Inventory Drift",
+        52193012075,
+        "queued"
+      ],
+      [
+        "Notification Queue Rollout",
+        52193012112,
+        "queued"
+      ],
+      [
+        "raster-pixel-qa-indicator",
+        52193012155,
+        "queued"
+      ],
+      [
+        "Production Honesty Guard",
+        52193012111,
+        "queued"
+      ],
+      [
+        "Raster Topographic QA Contract",
+        52193012117,
+        "queued"
+      ],
+      [
+        "Route Residual Classification",
+        52193012069,
+        "queued"
+      ],
+      [
+        "Secret History Scan",
+        52193012096,
+        "queued"
+      ],
+      [
+        "platform-main-subinventory",
+        52193012150,
+        "success"
+      ],
+      [
+        "Edge Model Contract",
+        52193012077,
+        "in_progress"
+      ],
+      [
+        "health-readiness-schema",
+        52193011455,
+        "success"
+      ],
+      [
+        "Contract and Capabilities Schema Guard",
+        52193011468,
+        "success"
+      ],
+      [
+        "Field Workspace Production Closure",
+        52193011822,
+        "in_progress"
+      ],
+      [
+        "Production Evidence Pack",
+        52193011590,
+        "success"
+      ],
+      [
+        "Raster Service Gates",
+        52193011524,
+        "in_progress"
+      ],
+      [
+        "Diagnostic Inventory",
+        52193012035,
+        "in_progress"
+      ],
+      [
+        "runtime-container-deep-contract",
+        52193011517,
+        "success"
+      ],
+      [
+        "Imagery Follow-up PG16",
+        52193012005,
+        "in_progress"
+      ],
+      [
+        "Sahool Production Gates",
+        52193011989,
+        "queued"
+      ],
+      [
+        "SAHOOL v9.1.0 CI",
+        52193011996,
+        "pending"
+      ],
+      [
+        "raw-data-processing-contract",
+        52193011634,
+        "in_progress"
+      ],
+      [
+        "Docker Build Matrix Verifier",
+        52193011528,
+        "in_progress"
+      ],
+      [
+        "raw-weather-processing-contract",
+        52193011471,
+        "queued"
+      ],
+      [
+        "production-certification-checklist",
+        52193011602,
+        "queued"
+      ],
+      [
+        "P2 Main Decomposition Guard",
+        52193011985,
+        "queued"
+      ],
+      [
+        "Railway Dockerfile PR build",
+        52193012004,
+        "pending"
+      ],
+      [
+        "NATS Compose Acceptance",
+        52193011575,
+        "queued"
+      ],
+      [
+        "Raster Validated Product Contract",
+        52193011486,
+        "success"
+      ],
+      [
+        "Indicators Container Contract",
+        52193011549,
+        "success"
+      ],
+      [
+        "Pip Mirror Contract",
+        52193012036,
+        "success"
+      ]
+    ]
+  },
+  "2191": {
+    "commit_sha": "47cea0eccdf57dea86e12022fb0c2eb3cf21b77e",
+    "runs": [
+      [
+        "Field Workspace Production Closure",
+        52193077759,
+        "queued"
+      ],
+      [
+        "Route Residual Classification",
+        52193077542,
+        "queued"
+      ],
+      [
+        "Production Honesty Guard",
+        52193077593,
+        "queued"
+      ],
+      [
+        "Notification Queue Rollout",
+        52193077521,
+        "queued"
+      ],
+      [
+        "SAHOOL v9.1.0 CI",
+        52193077568,
+        "pending"
+      ],
+      [
+        "Scene Provenance UI",
+        52193077546,
+        "pending"
+      ],
+      [
+        "Raster Topographic QA Contract",
+        52193077519,
+        "queued"
+      ],
+      [
+        "Service Inventory Drift",
+        52193077810,
+        "queued"
+      ],
+      [
+        "Contract and Capabilities Schema Guard",
+        52193077834,
+        "queued"
+      ],
+      [
+        "Raster Validated Product Contract",
+        52193077745,
+        "pending"
+      ],
+      [
+        "Edge Model Contract",
+        52193077812,
+        "queued"
+      ],
+      [
+        "production-certification-checklist",
+        52193077534,
+        "queued"
+      ],
+      [
+        "raster-pixel-qa-indicator",
+        52193077561,
+        "queued"
+      ],
+      [
+        "raw-data-processing-contract",
+        52193077490,
+        "queued"
+      ],
+      [
+        "Pip Mirror Contract",
+        52193077612,
+        "queued"
+      ],
+      [
+        "Production Evidence Pack",
+        52193077473,
+        "queued"
+      ],
+      [
+        "Indicators Container Contract",
+        52193077597,
+        "queued"
+      ],
+      [
+        "Raster Service Gates",
+        52193077680,
+        "queued"
+      ],
+      [
+        "Runtime Real Smoke",
+        52193077484,
+        "pending"
+      ],
+      [
+        "runtime-container-deep-contract",
+        52193077760,
+        "queued"
+      ],
+      [
+        "health-readiness-schema",
+        52193077583,
+        "queued"
+      ],
+      [
+        "ai-agronomist-main-decomposition",
+        52193077572,
+        "queued"
+      ],
+      [
+        "Nginx Weather Edge Paths",
+        52193077578,
+        "queued"
+      ],
+      [
+        "Diagnostic Inventory",
+        52193077556,
+        "queued"
+      ],
+      [
+        "Railway Dockerfile PR build",
+        52193077527,
+        "pending"
+      ],
+      [
+        "platform-main-subinventory",
+        52193077513,
+        "queued"
+      ],
+      [
+        "No Report-only Change",
+        52193077730,
+        "queued"
+      ],
+      [
+        "Report Index",
+        52193077552,
+        "queued"
+      ],
+      [
+        "P1 Main Decomposition Guard",
+        52193077723,
+        "queued"
+      ],
+      [
+        "auth-main-decomposition",
+        52193077690,
+        "queued"
+      ],
+      [
+        "P2 Main Decomposition Guard",
+        52193077554,
+        "queued"
+      ],
+      [
+        "Docker Build Matrix Verifier",
+        52193077565,
+        "queued"
+      ],
+      [
+        "raw-weather-processing-contract",
+        52193077769,
+        "queued"
+      ],
+      [
+        "NATS Compose Acceptance",
+        52193077873,
+        "queued"
+      ],
+      [
+        "Imagery Follow-up PG16",
+        52193077584,
+        "queued"
+      ],
+      [
+        "Secret History Scan",
+        52193077498,
+        "queued"
+      ],
+      [
+        "Sahool Production Gates",
+        52193077510,
+        "queued"
+      ],
+      [
+        "Capability Governance",
+        52193077627,
+        "queued"
+      ]
+    ]
+  }
+}

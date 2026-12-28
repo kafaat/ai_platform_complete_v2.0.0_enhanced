@@ -1,0 +1,417 @@
+{
+  "2094": {
+    "head": "2dac7aecf69395be5277ff515cce0d4a978dbf8e",
+    "changed_paths": 71,
+    "overlap": []
+  },
+  "2116": {
+    "head": "02ea30b4fde4f498d086b82b5d0f1900d78b1970",
+    "changed_paths": 42,
+    "overlap": [
+      "SERVICE_REGISTRY.md",
+      "api_versioning_inventory.csv",
+      "api_versioning_inventory.generated.json",
+      "decision-lineage/generated/DECISION_LINEAGE_REPORT.md",
+      "decision-lineage/generated/decision_lineage_graph.json",
+      "decision-lineage/generated/decision_lineage_nodes.csv",
+      "docs/architecture/generated/platform_route_budget_inventory.json",
+      "docs/architecture/generated/platform_route_governance_attestation.json",
+      "docs/architecture/generated/platform_route_ownership_inventory.json",
+      "docs/architecture/platform_extraction_map.json",
+      "execution-audit/generated/duplicate_definitions.json",
+      "execution-audit/generated/route_conflicts.json",
+      "execution-audit/generated/router_reachability.json",
+      "governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256",
+      "governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256",
+      "release/FILE_CHECKSUMS.sha256",
+      "release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json",
+      "release/SAHOOL_RELEASE_MANIFEST_20260626.json",
+      "release/SBOM_MINIMAL.json",
+      "route_inventory.csv",
+      "route_inventory.generated.json",
+      "service_inventory.csv",
+      "service_inventory.generated.json"
+    ]
+  },
+  "2122": {
+    "head": "aa178deeb6d1cd3aa24d6e015d9341c4a9db89cf",
+    "changed_paths": 68,
+    "overlap": [
+      "docs/architecture/platform_extraction_map.json"
+    ]
+  },
+  "2130": {
+    "head": "dba4114ed8b69404de87d116e6e9f44c341979d8",
+    "changed_paths": 65,
+    "overlap": [
+      "SERVICE_REGISTRY.md",
+      "api_versioning_inventory.csv",
+      "api_versioning_inventory.generated.json",
+      "capabilities/generated/capability_link_candidates.csv",
+      "capabilities/registry/capabilities.json",
+      "decision-lineage/generated/DECISION_LINEAGE_REPORT.md",
+      "decision-lineage/generated/decision_lineage_graph.json",
+      "decision-lineage/generated/decision_lineage_nodes.csv",
+      "docs/architecture/generated/platform_route_budget_inventory.json",
+      "docs/architecture/generated/platform_route_governance_attestation.json",
+      "docs/architecture/generated/platform_route_ownership_inventory.json",
+      "docs/architecture/platform_extraction_map.json",
+      "docs/capability-registry/generated/evidence/capability_evidence_matrix.json",
+      "docs/capability-registry/generated/evidence/evidence_manifest.json",
+      "docs/capability-registry/generated/impact/impact_index_summary.json",
+      "docs/capability-registry/generated/management/management_manifest.json",
+      "docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md",
+      "docs/capability-registry/generated/mapping/ambiguous_artifacts.json",
+      "docs/capability-registry/generated/mapping/capability_mapping.csv",
+      "docs/capability-registry/generated/mapping/capability_mapping.json",
+      "docs/capability-registry/generated/mapping/mapping_manifest.json",
+      "docs/capability-registry/generated/mapping/unmapped_artifacts.json",
+      "execution-audit/generated/.audit.sha256",
+      "execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md",
+      "execution-audit/generated/dead_code_candidates.csv",
+      "execution-audit/generated/duplicate_definitions.json",
+      "execution-audit/generated/execution_audit_summary.json",
+      "execution-audit/generated/execution_dependency_audit.json",
+      "execution-audit/generated/route_conflicts.json",
+      "execution-audit/generated/route_handlers.csv",
+      "governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256",
+      "release/FILE_CHECKSUMS.sha256",
+      "release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json",
+      "release/SAHOOL_RELEASE_MANIFEST_20260626.json",
+      "release/SBOM_MINIMAL.json",
+      "route_inventory.csv",
+      "route_inventory.generated.json",
+      "service_inventory.csv",
+      "service_inventory.generated.json"
+    ]
+  },
+  "2135": {
+    "head": "ad94abdbdfbeb3918daeca6bbcf62822252ff7ca",
+    "changed_paths": 67,
+    "overlap": [
+      "SERVICE_REGISTRY.md",
+      "api_versioning_inventory.csv",
+      "api_versioning_inventory.generated.json",
+      "capabilities/generated/capability_link_candidates.csv",
+      "capabilities/registry/capabilities.json",
+      "decision-lineage/generated/DECISION_LINEAGE_REPORT.md",
+      "decision-lineage/generated/decision_lineage_graph.json",
+      "decision-lineage/generated/decision_lineage_nodes.csv",
+      "docs/architecture/generated/platform_route_budget_inventory.json",
+      "docs/architecture/generated/platform_route_governance_attestation.json",
+      "docs/architecture/generated/platform_route_ownership_inventory.json",
+      "docs/architecture/platform_extraction_map.json",
+      "docs/capability-registry/generated/evidence/capability_evidence_matrix.json",
+      "docs/capability-registry/generated/evidence/evidence_manifest.json",
+      "docs/capability-registry/generated/impact/impact_index_summary.json",
+      "docs/capability-registry/generated/management/management_manifest.json",
+      "docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md",
+      "docs/capability-registry/generated/mapping/ambiguous_artifacts.json",
+      "docs/capability-registry/generated/mapping/capability_mapping.csv",
+      "docs/capability-registry/generated/mapping/capability_mapping.json",
+      "docs/capability-registry/generated/mapping/mapping_manifest.json",
+      "docs/capability-registry/generated/mapping/unmapped_artifacts.json",
+      "execution-audit/generated/.audit.sha256",
+      "execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md",
+      "execution-audit/generated/dead_code_candidates.csv",
+      "execution-audit/generated/duplicate_definitions.json",
+      "execution-audit/generated/execution_audit_summary.json",
+      "execution-audit/generated/execution_dependency_audit.json",
+      "execution-audit/generated/route_conflicts.json",
+      "execution-audit/generated/route_handlers.csv",
+      "governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256",
+      "release/FILE_CHECKSUMS.sha256",
+      "release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json",
+      "release/SAHOOL_RELEASE_MANIFEST_20260626.json",
+      "release/SBOM_MINIMAL.json",
+      "route_inventory.csv",
+      "route_inventory.generated.json",
+      "service_inventory.csv",
+      "service_inventory.generated.json"
+    ]
+  },
+  "2140": {
+    "head": "325d5e56fdf547a3d8de7dc6ad0b70b651152bcf",
+    "changed_paths": 20,
+    "overlap": [
+      "SERVICE_REGISTRY.md",
+      "docs/capability-registry/generated/impact/impact_index_summary.json",
+      "docs/capability-registry/generated/management/management_manifest.json",
+      "docs/capability-registry/generated/mapping/capability_mapping.json",
+      "docs/capability-registry/generated/mapping/mapping_manifest.json",
+      "execution-audit/generated/.audit.sha256",
+      "execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md",
+      "execution-audit/generated/execution_audit_summary.json",
+      "execution-audit/generated/execution_dependency_audit.json",
+      "governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256",
+      "release/FILE_CHECKSUMS.sha256",
+      "release/SAHOOL_RELEASE_MANIFEST_20260626.json",
+      "release/SBOM_MINIMAL.json",
+      "service_inventory.csv",
+      "service_inventory.generated.json"
+    ]
+  },
+  "2144": {
+    "head": "b6373bf1b236259b6cd1e1f97f2baed628cc0b57",
+    "changed_paths": 35,
+    "overlap": [
+      "SERVICE_REGISTRY.md",
+      "capabilities/generated/capability_link_candidates.csv",
+      "capabilities/registry/capabilities.json",
+      "decision-lineage/generated/DECISION_LINEAGE_REPORT.md",
+      "decision-lineage/generated/decision_lineage_graph.json",
+      "decision-lineage/generated/decision_lineage_nodes.csv",
+      "docs/capability-registry/generated/evidence/capability_evidence_matrix.json",
+      "docs/capability-registry/generated/evidence/evidence_manifest.json",
+      "docs/capability-registry/generated/impact/impact_index_summary.json",
+      "docs/capability-registry/generated/management/management_manifest.json",
+      "docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md",
+      "docs/capability-registry/generated/mapping/capability_mapping.json",
+      "docs/capability-registry/generated/mapping/mapping_manifest.json",
+      "execution-audit/generated/.audit.sha256",
+      "execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md",
+      "execution-audit/generated/dead_code_candidates.csv",
+      "execution-audit/generated/duplicate_definitions.json",
+      "execution-audit/generated/execution_audit_summary.json",
+      "execution-audit/generated/execution_dependency_audit.json",
+      "governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256",
+      "release/FILE_CHECKSUMS.sha256",
+      "release/SAHOOL_RELEASE_MANIFEST_20260626.json",
+      "release/SBOM_MINIMAL.json",
+      "service_inventory.csv",
+      "service_inventory.generated.json"
+    ]
+  },
+  "2149": {
+    "head": "255175948a53dbc9074139bedc759448a3de8500",
+    "changed_paths": 34,
+    "overlap": [
+      "SERVICE_REGISTRY.md",
+      "api_versioning_inventory.csv",
+      "api_versioning_inventory.generated.json",
+      "capabilities/generated/capability_link_candidates.csv",
+      "capabilities/registry/capabilities.json",
+      "docs/architecture/generated/platform_route_budget_inventory.json",
+      "docs/architecture/generated/platform_route_governance_attestation.json",
+      "docs/architecture/generated/platform_route_ownership_inventory.json",
+      "docs/architecture/platform_extraction_map.json",
+      "docs/capability-registry/generated/impact/impact_index_summary.json",
+      "docs/capability-registry/generated/management/management_manifest.json",
+      "docs/capability-registry/generated/mapping/capability_mapping.json",
+      "docs/capability-registry/generated/mapping/mapping_manifest.json",
+      "execution-audit/generated/.audit.sha256",
+      "execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md",
+      "execution-audit/generated/execution_audit_summary.json",
+      "execution-audit/generated/execution_dependency_audit.json",
+      "execution-audit/generated/route_conflicts.json",
+      "execution-audit/generated/route_handlers.csv",
+      "execution-audit/generated/router_reachability.json",
+      "governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256",
+      "release/FILE_CHECKSUMS.sha256",
+      "release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json",
+      "release/SAHOOL_RELEASE_MANIFEST_20260626.json",
+      "release/SBOM_MINIMAL.json",
+      "route_inventory.csv",
+      "route_inventory.generated.json",
+      "service_inventory.csv",
+      "service_inventory.generated.json"
+    ]
+  },
+  "2172": {
+    "head": "e4eb767bbbd50f00e472f3607b462ff3b67f8a9b",
+    "changed_paths": 7,
+    "overlap": [
+      "release/FILE_CHECKSUMS.sha256",
+      "release/SAHOOL_RELEASE_MANIFEST_20260626.json",
+      "release/SBOM_MINIMAL.json"
+    ]
+  },
+  "2175": {
+    "head": "f5d14fb89521d2af4f3672d92854cd480256902a",
+    "changed_paths": 25,
+    "overlap": []
+  },
+  "2176": {
+    "head": "965866ad4010be94e41e16532497ab2da7bf0607",
+    "changed_paths": 23,
+    "overlap": [
+      "api_versioning_inventory.csv",
+      "api_versioning_inventory.generated.json"
+    ]
+  },
+  "2177": {
+    "head": "79a7de7990f991bfd46dc835d0b61571a8553393",
+    "changed_paths": 34,
+    "overlap": [
+      "api_versioning_inventory.csv",
+      "api_versioning_inventory.generated.json"
+    ]
+  },
+  "2178": {
+    "head": "9588ff6ab8226bf5d79714efd839b10bd49b5b1b",
+    "changed_paths": 18,
+    "overlap": [
+      "api_versioning_inventory.csv",
+      "api_versioning_inventory.generated.json"
+    ]
+  },
+  "2179": {
+    "head": "1bc84512b79672f8ddd089177366104c2f625934",
+    "changed_paths": 11,
+    "overlap": [
+      "api_versioning_inventory.csv",
+      "api_versioning_inventory.generated.json"
+    ]
+  },
+  "2180": {
+    "head": "8410f49eaa816dbfc8fad5ba961d45dee55d2e7e",
+    "changed_paths": 23,
+    "overlap": [
+      "api_versioning_inventory.csv",
+      "api_versioning_inventory.generated.json"
+    ]
+  },
+  "2181": {
+    "head": "3a771cc79bceffb7a0b79bd42fb9674d3389c917",
+    "changed_paths": 14,
+    "overlap": []
+  },
+  "2182": {
+    "head": "266eac8816ee566fb7c54f070e6c8bf606479f45",
+    "changed_paths": 9,
+    "overlap": []
+  },
+  "2183": {
+    "head": "e92b5fa89495cb7467db79bc7cdcf98208c80695",
+    "changed_paths": 7,
+    "overlap": [
+      "docs/architecture/platform_extraction_map.json"
+    ]
+  },
+  "2184": {
+    "head": "1e2136731fb7a439b84474f2e8067edce08a07d3",
+    "changed_paths": 13,
+    "overlap": []
+  },
+  "2185": {
+    "head": "c1f4cf01c7bde9a777139df01437aff19f2f3a8d",
+    "changed_paths": 146,
+    "overlap": [
+      "SERVICE_REGISTRY.md",
+      "api_versioning_inventory.csv",
+      "api_versioning_inventory.generated.json",
+      "capabilities/generated/capability_link_candidates.csv",
+      "capabilities/generated/capability_traceability.csv",
+      "capabilities/registry/capabilities.json",
+      "decision-lineage/generated/DECISION_LINEAGE_REPORT.md",
+      "decision-lineage/generated/decision_lineage_graph.json",
+      "decision-lineage/generated/decision_lineage_nodes.csv",
+      "docs/capability-registry/generated/evidence/capability_evidence_matrix.json",
+      "docs/capability-registry/generated/evidence/evidence_manifest.json",
+      "docs/capability-registry/generated/impact/impact_index_summary.json",
+      "docs/capability-registry/generated/management/management_manifest.json",
+      "docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md",
+      "docs/capability-registry/generated/mapping/ambiguous_artifacts.json",
+      "docs/capability-registry/generated/mapping/capability_mapping.csv",
+      "docs/capability-registry/generated/mapping/capability_mapping.json",
+      "docs/capability-registry/generated/mapping/mapping_manifest.json",
+      "docs/capability-registry/generated/mapping/unmapped_artifacts.json",
+      "event-audit/generated/event_contract_graph.json",
+      "execution-audit/generated/.audit.sha256",
+      "execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md",
+      "execution-audit/generated/dead_code_candidates.csv",
+      "execution-audit/generated/duplicate_definitions.json",
+      "execution-audit/generated/execution_audit_summary.json",
+      "execution-audit/generated/execution_dependency_audit.json",
+      "execution-audit/generated/route_conflicts.json",
+      "execution-audit/generated/route_handlers.csv",
+      "execution-audit/generated/router_reachability.json",
+      "governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256",
+      "governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256",
+      "release/FILE_CHECKSUMS.sha256",
+      "release/SAHOOL_RELEASE_MANIFEST_20260626.json",
+      "release/SBOM_MINIMAL.json",
+      "route_inventory.csv",
+      "route_inventory.generated.json",
+      "service_inventory.csv",
+      "service_inventory.generated.json"
+    ]
+  },
+  "2186": {
+    "head": "37d954257f318f862b3d1033514ca1ff38f06ac1",
+    "changed_paths": 79,
+    "overlap": [
+      "SERVICE_REGISTRY.md",
+      "api_versioning_inventory.csv",
+      "api_versioning_inventory.generated.json",
+      "capabilities/generated/capability_link_candidates.csv",
+      "capabilities/registry/capabilities.json",
+      "database-audit/generated/database_contract_graph.json",
+      "database-audit/generated/database_tables.csv",
+      "decision-lineage/generated/DECISION_LINEAGE_REPORT.md",
+      "decision-lineage/generated/decision_lineage_graph.json",
+      "decision-lineage/generated/decision_lineage_nodes.csv",
+      "dependency_graph.generated.json",
+      "docs/architecture/PLATFORM_CATALOG.generated.md",
+      "docs/architecture/generated/platform_route_budget_inventory.json",
+      "docs/architecture/generated/platform_route_governance_attestation.json",
+      "docs/architecture/generated/platform_route_ownership_inventory.json",
+      "docs/architecture/platform_extraction_map.json",
+      "docs/capability-registry/generated/evidence/capability_evidence_matrix.json",
+      "docs/capability-registry/generated/evidence/evidence_manifest.json",
+      "docs/capability-registry/generated/impact/impact_index_summary.json",
+      "docs/capability-registry/generated/management/management_manifest.json",
+      "docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md",
+      "docs/capability-registry/generated/mapping/capability_mapping.csv",
+      "docs/capability-registry/generated/mapping/capability_mapping.json",
+      "docs/capability-registry/generated/mapping/mapping_manifest.json",
+      "docs/capability-registry/generated/mapping/unmapped_artifacts.json",
+      "event-audit/generated/event_contract_graph.json",
+      "execution-audit/generated/.audit.sha256",
+      "execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md",
+      "execution-audit/generated/dead_code_candidates.csv",
+      "execution-audit/generated/duplicate_definitions.json",
+      "execution-audit/generated/execution_audit_summary.json",
+      "execution-audit/generated/execution_dependency_audit.json",
+      "execution-audit/generated/route_conflicts.json",
+      "execution-audit/generated/route_handlers.csv",
+      "execution-audit/generated/router_reachability.json",
+      "frontend/src/lib/platformCatalog.generated.ts",
+      "governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256",
+      "governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256",
+      "platform_catalog.generated.json",
+      "release/FILE_CHECKSUMS.sha256",
+      "release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json",
+      "release/SAHOOL_RELEASE_MANIFEST_20260626.json",
+      "release/SBOM_MINIMAL.json",
+      "route_inventory.csv",
+      "route_inventory.generated.json",
+      "runtime_capability_manifest.generated.json",
+      "service_inventory.csv",
+      "service_inventory.generated.json"
+    ]
+  },
+  "2187": {
+    "head": "fc32624b27845388db79078d1780ba43533e5c79",
+    "changed_paths": 6,
+    "overlap": [
+      "docs/architecture/generated/platform_route_budget_inventory.json",
+      "docs/architecture/generated/platform_route_ownership_inventory.json"
+    ]
+  },
+  "2188": {
+    "head": "e309b577e364cb77edd69d6c4e33d0d73dd5524a",
+    "changed_paths": 4,
+    "overlap": []
+  },
+  "2189": {
+    "head": "f18b5adcc3241ef7dd5c279e3e889ac24924ab37",
+    "changed_paths": 5,
+    "overlap": []
+  },
+  "2191": {
+    "head": "47cea0eccdf57dea86e12022fb0c2eb3cf21b77e",
+    "changed_paths": 4,
+    "overlap": []
+  }
+}

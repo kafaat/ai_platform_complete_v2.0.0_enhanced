@@ -1,0 +1,55 @@
+path	open_prs	resolution
+SERVICE_REGISTRY.md	2186,2185,2149,2144,2140,2135,2130,2116	preserve main until final regeneration and drift check
+api_versioning_inventory.csv	2186,2185,2180,2179,2178,2177,2176,2149,2135,2130,2116	preserve main until final regeneration and drift check
+api_versioning_inventory.generated.json	2186,2185,2180,2179,2178,2177,2176,2149,2135,2130,2116	preserve main until final regeneration and drift check
+capabilities/generated/capability_link_candidates.csv	2186,2185,2149,2144,2135,2130	preserve main until final regeneration and drift check
+capabilities/generated/capability_traceability.csv	2185	preserve main until final regeneration and drift check
+capabilities/registry/capabilities.json	2186,2185,2149,2144,2135,2130	reconcile owner inputs before generation
+database-audit/generated/database_contract_graph.json	2186	preserve main until final regeneration and drift check
+database-audit/generated/database_tables.csv	2186	preserve main until final regeneration and drift check
+decision-lineage/generated/DECISION_LINEAGE_REPORT.md	2186,2185,2144,2135,2130,2116	preserve main until final regeneration and drift check
+decision-lineage/generated/decision_lineage_graph.json	2186,2185,2144,2135,2130,2116	preserve main until final regeneration and drift check
+decision-lineage/generated/decision_lineage_nodes.csv	2186,2185,2144,2135,2130,2116	preserve main until final regeneration and drift check
+dependency_graph.generated.json	2186	preserve main until final regeneration and drift check
+docs/architecture/PLATFORM_CATALOG.generated.md	2186	preserve main until final regeneration and drift check
+docs/architecture/generated/platform_route_budget_inventory.json	2187,2186,2149,2135,2130,2116	preserve main until final regeneration and drift check
+docs/architecture/generated/platform_route_governance_attestation.json	2186,2149,2135,2130,2116	preserve main until final regeneration and drift check
+docs/architecture/generated/platform_route_ownership_inventory.json	2187,2186,2149,2135,2130,2116	preserve main until final regeneration and drift check
+docs/architecture/platform_extraction_map.json	2186,2183,2149,2135,2130,2122,2116	reconcile owner inputs before generation
+docs/capability-registry/generated/evidence/capability_evidence_matrix.json	2186,2185,2144,2135,2130	preserve main until final regeneration and drift check
+docs/capability-registry/generated/evidence/evidence_manifest.json	2186,2185,2144,2135,2130	preserve main until final regeneration and drift check
+docs/capability-registry/generated/impact/impact_index_summary.json	2186,2185,2149,2144,2140,2135,2130	preserve main until final regeneration and drift check
+docs/capability-registry/generated/management/management_manifest.json	2186,2185,2149,2144,2140,2135,2130	preserve main until final regeneration and drift check
+docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md	2186,2185,2144,2135,2130	preserve main until final regeneration and drift check
+docs/capability-registry/generated/mapping/ambiguous_artifacts.json	2185,2135,2130	preserve main until final regeneration and drift check
+docs/capability-registry/generated/mapping/capability_mapping.csv	2186,2185,2135,2130	preserve main until final regeneration and drift check
+docs/capability-registry/generated/mapping/capability_mapping.json	2186,2185,2149,2144,2140,2135,2130	preserve main until final regeneration and drift check
+docs/capability-registry/generated/mapping/mapping_manifest.json	2186,2185,2149,2144,2140,2135,2130	preserve main until final regeneration and drift check
+docs/capability-registry/generated/mapping/unmapped_artifacts.json	2186,2185,2135,2130	preserve main until final regeneration and drift check
+event-audit/generated/EVENT_CONTRACT_REPORT.md		preserve main until final regeneration and drift check
+event-audit/generated/event_contract_graph.json	2186,2185	preserve main until final regeneration and drift check
+event-audit/generated/event_contract_summary.json		preserve main until final regeneration and drift check
+execution-audit/generated/.audit.sha256	2186,2185,2149,2144,2140,2135,2130	preserve main until final regeneration and drift check
+execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md	2186,2185,2149,2144,2140,2135,2130	preserve main until final regeneration and drift check
+execution-audit/generated/dead_code_candidates.csv	2186,2185,2144,2135,2130	preserve main until final regeneration and drift check
+execution-audit/generated/duplicate_definitions.json	2186,2185,2144,2135,2130,2116	preserve main until final regeneration and drift check
+execution-audit/generated/execution_audit_summary.json	2186,2185,2149,2144,2140,2135,2130	preserve main until final regeneration and drift check
+execution-audit/generated/execution_dependency_audit.json	2186,2185,2149,2144,2140,2135,2130	preserve main until final regeneration and drift check
+execution-audit/generated/route_conflicts.json	2186,2185,2149,2135,2130,2116	preserve main until final regeneration and drift check
+execution-audit/generated/route_handlers.csv	2186,2185,2149,2135,2130	preserve main until final regeneration and drift check
+execution-audit/generated/router_reachability.json	2186,2185,2149,2116	preserve main until final regeneration and drift check
+frontend/src/lib/platformCatalog.generated.ts	2186	preserve main until final regeneration and drift check
+governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256	2186,2185,2149,2144,2140,2135,2130,2116	preserve main until final regeneration and drift check
+governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256	2186,2185,2116	preserve main until final regeneration and drift check
+platform_catalog.generated.json	2186	preserve main until final regeneration and drift check
+release/FILE_CHECKSUMS.sha256	2186,2185,2172,2149,2144,2140,2135,2130,2116	preserve main until final regeneration and drift check
+release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json	2186,2149,2135,2130,2116	preserve main until final regeneration and drift check
+release/SAHOOL_RELEASE_MANIFEST_20260626.json	2186,2185,2172,2149,2144,2140,2135,2130,2116	preserve main until final regeneration and drift check
+release/SBOM_MINIMAL.json	2186,2185,2172,2149,2144,2140,2135,2130,2116	preserve main until final regeneration and drift check
+route_inventory.csv	2186,2185,2149,2135,2130,2116	preserve main until final regeneration and drift check
+route_inventory.generated.json	2186,2185,2149,2135,2130,2116	preserve main until final regeneration and drift check
+runtime_capability_manifest.generated.json	2186	preserve main until final regeneration and drift check
+service_inventory.csv	2186,2185,2149,2144,2140,2135,2130,2116	preserve main until final regeneration and drift check
+service_inventory.generated.json	2186,2185,2149,2144,2140,2135,2130,2116	preserve main until final regeneration and drift check
+services/soil-service/profile_composer.py		manual SAL review against main; no PR overlap
+services/soil-service/routers/canonical.py		manual SAL review against main; no PR overlap
