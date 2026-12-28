@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8538,
+    "files_scanned": 8553,
     "files_by_kind": {
-      "backend": 1369,
+      "backend": 1372,
       "database": 431,
       "governance": 92,
       "mobile": 433,
-      "other": 2384,
-      "tests": 3153,
-      "web": 676
+      "other": 2389,
+      "tests": 3159,
+      "web": 677
     },
-    "unmapped_artifacts": 4019,
+    "unmapped_artifacts": 4027,
     "ambiguous_artifacts": 331,
     "files_by_reading": {
-      "python_functional": 4731,
-      "raw": 3807
+      "python_functional": 4744,
+      "raw": 3809
     },
-    "test_dependency_files": 2471,
-    "test_dependency_edges": 8658,
-    "test_dependency_bounded_files": 1418,
+    "test_dependency_files": 2476,
+    "test_dependency_edges": 8666,
+    "test_dependency_bounded_files": 1423,
     "test_dependency_unresolved_relations": 31
   },
   "capabilities": [
@@ -21404,6 +21404,24 @@
           ]
         },
         {
+          "path": "services/sahool-platform/core/fv_yield.py",
+          "score": 29,
+          "signals": [
+            "content:yield map",
+            "content:Yield map ingestion",
+            "explicit_id"
+          ]
+        },
+        {
+          "path": "services/sahool-platform/core/fv_geo.py",
+          "score": 28,
+          "signals": [
+            "content:yield map",
+            "content:Yield map ingestion",
+            "explicit_id"
+          ]
+        },
+        {
           "path": "services/sahool-platform/api/event_catalog.py",
           "score": 8,
           "signals": [
@@ -21473,6 +21491,10 @@
         {
           "value": "yield_map_records @ tests_v9/test_v215_yield_map_ingestion_static.py:18",
           "score": 48
+        },
+        {
+          "value": "fv_reviews @ services/sahool-platform/core/fv_geo.py:161",
+          "score": 28
         },
         {
           "path": "migrations/v259_yield_map_observed_zero.sql",
@@ -21569,6 +21591,20 @@
           ]
         },
         {
+          "path": "scripts/ops/fv_geo_review.py",
+          "score": 20,
+          "signals": [
+            "explicit_id"
+          ]
+        },
+        {
+          "path": "scripts/ops/fv_yield_preview.py",
+          "score": 20,
+          "signals": [
+            "explicit_id"
+          ]
+        },
+        {
           "path": "docs/architecture/platform_shrink_ratchet.json",
           "score": 11,
           "signals": [
@@ -21582,15 +21618,15 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 4,
+        "backend": 6,
         "routes": 4,
-        "database": 12,
+        "database": 13,
         "events": 1,
         "web": 0,
         "mobile": 0,
         "tests": 5,
         "governance": 0,
-        "other_evidence": 3
+        "other_evidence": 5
       },
       "coverage_dimensions": 5,
       "mapped": true
@@ -27243,6 +27279,14 @@
           ]
         },
         {
+          "path": "scripts/ops/fv_scout_review.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "scripts/raster_pg/required_cases.py",
           "score": 8,
           "signals": [
@@ -27316,7 +27360,7 @@
         "mobile": 5,
         "tests": 100,
         "governance": 0,
-        "other_evidence": 37
+        "other_evidence": 38
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -39595,6 +39639,14 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/components/maphub/linkedMaps.test.ts",
+      "kind": "tests"
+    },
+    {
+      "path": "frontend/src/components/maphub/linkedMaps.ts",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/maphub/weather/README.md",
       "kind": "web"
     },
@@ -47223,6 +47275,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/sahool-platform/core/fv_equipment.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/sahool-platform/core/guardrails.py",
       "kind": "backend"
     },
@@ -48360,6 +48416,18 @@
     },
     {
       "path": "services/sahool-platform/tests/test_food_grain_varieties_catalog.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/sahool-platform/tests/test_fv_equipment.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/sahool-platform/tests/test_fv_geo.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/sahool-platform/tests/test_fv_yield.py",
       "kind": "tests"
     },
     {
@@ -52072,6 +52140,14 @@
     },
     {
       "path": "tests_v9/test_frontend_nginx_service_proxy_guard.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_fv_activity_sync.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_fv_scout_review.py",
       "kind": "tests"
     },
     {
@@ -77173,6 +77249,60 @@
           "source": "services/sahool-platform/api/agronomic_consistency.py",
           "kind": "import",
           "line": 4
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_fv_equipment.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/ops/fv_equipment_preview.py",
+          "kind": "import",
+          "line": 218
+        },
+        {
+          "source": "services/sahool-platform/core/fv_equipment.py",
+          "kind": "import",
+          "line": 7
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_fv_geo.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/core/fv_geo.py",
+          "kind": "import",
+          "line": 6
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_fv_yield.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/ops/fv_yield_preview.py",
+          "kind": "source_read",
+          "line": 200
+        },
+        {
+          "source": "services/sahool-platform/core/fv_yield.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/sahool-platform/core/yield_map_processing.py",
+          "kind": "import",
+          "line": 13
         }
       ],
       "unresolved": []
@@ -105826,6 +105956,32 @@
           "source": "tests_v9/_nginx_contract.py",
           "kind": "import",
           "line": 24
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_fv_activity_sync.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/ops/fv_activity_sync.py",
+          "kind": "import",
+          "line": 9
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_fv_scout_review.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/ops/fv_scout_review.py",
+          "kind": "import",
+          "line": 5
         }
       ],
       "unresolved": []

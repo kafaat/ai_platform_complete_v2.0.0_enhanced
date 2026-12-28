@@ -45,7 +45,7 @@ OPS-007,operations,Maintenance,True,7,2,4,29,2,7,1,5,0
 OPS-008,operations,Workforce and worker identity,True,2,1,7,0,0,0,0,0,0
 PA-001,precision,Management zones,True,6,9,35,8,4,2,0,13,0
 PA-002,precision,Variable rate prescription,True,1,2,0,0,0,0,0,0,0
-PA-003,precision,Yield map ingestion,True,5,4,4,12,1,0,0,5,0
+PA-003,precision,Yield map ingestion,True,5,6,4,13,1,0,0,5,0
 PA-004,precision,As-applied data,True,4,1,0,42,2,0,0,3,0
 PA-005,precision,Machine telemetry,True,1,1,0,0,0,0,0,0,0
 SAT-001,satellite,Satellite scene search,True,6,50,100,20,31,6,0,76,0

@@ -996,6 +996,14 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/maphub/linkedMaps.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/components/maphub/linkedMaps.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/maphub/weather/README.md",
     "kind": "web"
   },
@@ -8624,6 +8632,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/core/fv_equipment.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/core/guardrails.py",
     "kind": "backend"
   },
@@ -9761,6 +9773,18 @@
   },
   {
     "path": "services/sahool-platform/tests/test_food_grain_varieties_catalog.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_fv_equipment.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_fv_geo.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_fv_yield.py",
     "kind": "tests"
   },
   {
@@ -13473,6 +13497,14 @@
   },
   {
     "path": "tests_v9/test_frontend_nginx_service_proxy_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_fv_activity_sync.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_fv_scout_review.py",
     "kind": "tests"
   },
   {
