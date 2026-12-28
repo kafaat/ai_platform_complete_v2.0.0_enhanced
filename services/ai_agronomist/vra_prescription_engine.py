@@ -302,9 +302,10 @@ _NITRATE_FREE = re.compile(
     r"|\b(?:خال(?:ي|يه)? من|بدون|بلا) (?:ال)?ني?ترات\b"
 )
 # "5-10-15 t/ha" or "10-20-40 mesh" is an amount or a size, not a grade.
-_QUANTITY = re.compile(
-    r"\d[\d.]*(?:[-:]\d[\d.]*)+\s*(?:[%٪]|(?:mesh|kg|t|tons?|tonnes?)\b|مش\b|كغ|كجم|طن)"
-)
+# The numbers are found first and as a whole, then what follows them: one pattern for both begins
+# again at every digit of a long number.
+_NUMBERS = re.compile(r"\d[\d.]*(?:[-:]\d[\d.]*)*")
+_ITS_UNIT = re.compile(r"\s*(?:[%٪]|(?:mesh|kg|t|tons?|tonnes?)\b|مش\b|كغ|كجم|طن)")
 _BATCH_NUMBER = re.compile(r"(?:\b(?:batch|lot)\b|دفعه|تشغيله)[^\d|]*\d[\d/.:-]*")
 _OTHER_FERTILIZER_NAME = re.compile(
     r"nitrate|phosph|sul(?:ph|f)|gypsum|potas|urea|\b(?:npk|tsp|ssp|dap|map)\b|\d-\d"
@@ -334,16 +335,27 @@ def _product_grades(name: str) -> set[str]:
     name = re.sub(r"(\d) - (\d+(?:\.\d+)?) - (?=\d)", r"\1-\2-", name)
     return {
         found[0].replace(":", "-")
-        for found in re.finditer(r"\d[\d.]*(?:[-:]\d[\d.]*)+", name)
-        if not re.match(r"\s*(?:mm|مم|ملم)\b", name[found.end() :])
+        for found in _NUMBERS.finditer(name)
+        if re.search("[-:]", found[0])
+        and not re.match(r"\s*(?:mm|مم|ملم)\b", name[found.end() :])
         and not _is_weight_range(name, found)
         and all((_as_float(part) or 0) <= 100 for part in re.split("[-:]", found[0]))
     }
 
 
+def _without_quantities(name: str) -> str:
+    out, at = [], 0
+    for found in _NUMBERS.finditer(name):
+        unit = _ITS_UNIT.match(name, found.end()) if re.search("[-:]", found[0]) else None
+        if unit:
+            out += [name[at : found.start()], " "]
+            at = unit.end()
+    return "".join([*out, name[at:]])
+
+
 def _has_npk_grade(name: str) -> bool:
     """True when the name states an N-P-K grade with some nutrient; no lime carries one."""
-    for grade in _product_grades(_QUANTITY.sub(" ", name)):
+    for grade in _product_grades(_without_quantities(name)):
         parts = grade.split("-")
         npk = [_as_float(part) or 0 for part in parts[:3]]
         # "03-11-24" is a date: a grade has no zero before a digit.

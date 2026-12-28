@@ -18,6 +18,8 @@ from collections.abc import Callable
 from threading import Event
 from typing import Any
 
+from shared.ai.tool_audit import redact_params
+
 from . import tool_governance
 from .agent_stores import ApprovalWriteUnconfirmedError
 from .approval import build_approval_request, emit_audit, input_hash
@@ -196,7 +198,7 @@ def run_tool_calls(
                 "data": None,
                 "requires_approval": False,
                 "input_hash": input_h,
-                "params": params,
+                "params": redact_params(params),
                 "field_id": params.get("field_id"),
                 "result_summary": "skipped:duplicate_tool_call",
             }
@@ -253,7 +255,7 @@ def run_tool_calls(
                     "requires_approval": plan["requires_approval"],
                     "data": None,
                     "approval_id": req["id"],
-                    "params": params,
+                    "params": redact_params(params),
                     "input_hash": req["input_hash"],
                     "field_id": params.get("field_id"),
                     "result_summary": req["result_summary"],
@@ -268,7 +270,7 @@ def run_tool_calls(
                     "capability": plan["capability"],
                     "requires_approval": plan["requires_approval"],
                     "data": None,
-                    "params": params,
+                    "params": redact_params(params),
                     "input_hash": req["input_hash"],
                     "field_id": params.get("field_id"),
                     "result_summary": failure_reason,

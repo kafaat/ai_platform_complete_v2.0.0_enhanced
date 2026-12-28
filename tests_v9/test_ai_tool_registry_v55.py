@@ -177,6 +177,91 @@ def test_a_secret_below_the_first_level_is_in_no_record_of_a_tool_call():
     assert held["audit"]["params"] == held["candidate"]["params"] == clean
 
 
+def _asked(name, params, **more):
+    from services.ai_agronomist import tool_loop
+
+    who = {"tenant_id": "t", "actor": "a", "timestamp": "2026-12-28T00:00:00Z"}
+    call = {"tool": name, "params": params}
+    may = {"allowed_capabilities": ["can_create_tasks"], "fetcher": None}
+    return tool_loop.run_tool_calls([call, call], dedupe_seen=set(), **may, **who, **more)
+
+
+def test_the_answer_of_a_held_call_carries_no_secret():
+    from services.ai_agronomist.approval import input_hash
+
+    params = {"field_id": "f1", "zone": "z1", "filter": {"api_key": "DEEP"}, " Token ": "TOP"}
+    shown = params | {"filter": {"api_key": "[redacted]"}, " Token ": "[redacted]"}
+
+    def not_stored(_request):
+        raise RuntimeError("down")
+
+    for saver, outcome in ((None, "pending_approval"), (not_stored, "failed")):
+        records = []
+        answer = _asked(
+            "create_scouting_task", params, approval_saver=saver, audit_saver=records.append
+        )
+        held, again = answer["tool_calls"]
+        assert (held["outcome"], again["outcome"]) == (outcome, "duplicate_tool_call")
+        assert "DEEP" not in str([answer, records]) and "TOP" not in str([answer, records])
+        # The mark of the call is taken over what was asked: two secrets are two calls.
+        for call in (held, again, *answer["pending_approvals"], *records):
+            assert call["params"] == shown
+            assert call["input_hash"] == input_hash(params) != input_hash(shown)
+
+
+def test_an_argument_longer_than_a_question_is_refused():
+    from services.ai_agronomist import tool_governance as rules
+
+    long = "a" * (rules.MAX_ARGUMENT_CHARS + 1)
+    for zone in (long, [long], {"a": [{"b": long}]}, {long: 1}):
+        refused = _asked("create_scouting_task", {"field_id": "f1", "zone": zone})
+        assert [c["reason"] for c in refused["tool_calls"]] == ["argument_too_long"] * 2
+        assert refused["pending_approvals"] == []
+    held = _asked("create_scouting_task", {"field_id": "f1", "zone": long[1:]})
+    assert held["tool_calls"][0]["outcome"] == "pending_approval"
+
+
+def test_what_is_nested_is_shown_to_the_approver_and_what_is_deeper_is_cut():
+    shape = {"type": "MultiPolygon", "coordinates": [[[[44.1, 15.3], [44.2, 15.3]]]]}
+    assert AUDIT.redact_params({"boundary": shape}) == {"boundary": shape}
+    assert AUDIT.redact_params({"by": ("x@y.org",)}) == {"by": ["[redacted-email]"]}
+    for wrap in (lambda inner: {"a": inner}, lambda inner: [inner]):
+        deep = {"token": "DEEP"}
+        for _ in range(20):
+            deep = wrap(deep)
+        shown = str(AUDIT.redact_params({"filter": deep}))
+        assert "[redacted-depth]" in shown and "DEEP" not in shown
+
+
+def test_the_other_patterns_that_read_an_argument_do_not_hold_the_service():
+    import random
+    import re
+    import time
+
+    from services.ai_agronomist import tool_governance as rules
+    from services.ai_agronomist import vra_prescription_engine as vra
+    from shared.precision_agriculture import rtk_survey
+
+    started = time.monotonic()
+    vra._has_npk_grade("1" * 100_000)
+    vra._has_npk_grade("1-" * 50_000)
+    rules._clean_str("<" * 100_000)
+    rtk_survey._field_and_unit("( " * 50_000)
+    assert time.monotonic() - started < 5
+    # Both still take out what one plain pattern takes out.
+    unit = r"(?:[%٪]|(?:mesh|kg|t|tons?|tonnes?)\b|مش\b|كغ|كجم|طن)"
+    amount = re.compile(r"\d[\d.]*(?:[-:]\d[\d.]*)+\s*" + unit)
+    choice = random.Random(3)
+    parts = ["1", "20", "0", ".", "-", ":", " ", "t", "kg", "%", "x", "mesh", "كغ", "ton"]
+    for _ in range(20_000):
+        name = "".join(choice.choice(parts) for _ in range(choice.randint(1, 12)))
+        assert vra._without_quantities(name) == amount.sub(" ", name), name
+        ranges = [n[0] for n in vra._NUMBERS.finditer(name) if re.search("[-:]", n[0])]
+        assert ranges == re.findall(r"\d[\d.]*(?:[-:]\d[\d.]*)+", name), name
+        text = "".join(choice.choice("<>a/ ") for _ in range(choice.randint(1, 12)))
+        assert rules._clean_str(text) == re.sub(r"<[^>]+>", "", text), text
+
+
 # ── تطابق جدول المستأجِر مع العقد + الترحيل ────────────────────────────────
 def test_tenant_capabilities_match_contract():
     assert tuple(TP.AGENT_CAPABILITIES) == CAP.CAPABILITIES
