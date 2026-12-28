@@ -157,6 +157,10 @@ def test_a_long_text_without_an_address_does_not_hold_the_service():
     assert ai_generation._redact_text("a" * 200_000) == "a" * 200_000
     for text in ("a" * 200_000, "a" * 200_000 + "@", "a@" + "1." * 100_000):
         assert AUDIT.redact_params({"note": text}) == {"note": text}
+    # Nor do many names that all read the same once masked: 20 000 took half a minute.
+    names = AUDIT.redact_params({f"u{n}@farm.org": n for n in range(20_000)})
+    assert list(names)[::19_999] == ["[redacted-email]", "[redacted-email]#20000"]
+    assert list(names.values()) == list(range(20_000))
     assert time.monotonic() - started < 5
     # What is masked is what one plain pattern masks, at whatever character it begins.
     plain = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")

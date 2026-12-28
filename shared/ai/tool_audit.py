@@ -70,13 +70,15 @@ def redact_params(params: dict[str, Any] | None, *, depth: int = 0) -> dict[str,
     one used as a value. Two names masked alike both stay, the later one numbered.
     """
     out: dict[str, Any] = {}
+    taken: dict[str, int] = {}  # a name's last number: thousands masked alike are counted once
     for key, value in (params or {}).items():
         low = str(key).strip().lower()
         name = shown = _UUID_RE.sub("[redacted-id]", mask_emails(str(key)))
-        seen = 1
+        seen = taken.get(name, 1)
         while shown in out:
             seen += 1
             shown = f"{name}#{seen}"
+        taken[name] = seen
         if any(h in low for h in _SECRET_PARAM_HINTS):
             out[shown] = "[redacted]"
         else:
