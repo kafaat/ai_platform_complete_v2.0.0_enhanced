@@ -2702,7 +2702,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1208,
+    "line": 1211,
     "method": "GET",
     "path": "/v1/fields/{field_id}/timeseries",
     "handler": "field_timeseries",
@@ -2711,7 +2711,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1280,
+    "line": 1283,
     "method": "GET",
     "path": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png",
     "handler": "field_tile",
@@ -2720,7 +2720,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1359,
+    "line": 1362,
     "method": "GET",
     "path": "/v1/fields/{field_id}/available-dates",
     "handler": "field_available_dates",
@@ -2729,7 +2729,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1472,
+    "line": 1475,
     "method": "GET",
     "path": "/v1/fields/{field_id}/terrain",
     "handler": "field_terrain",
@@ -2738,7 +2738,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1540,
+    "line": 1543,
     "method": "GET",
     "path": "/v1/fields/{field_id}/tilejson",
     "handler": "field_tilejson",
@@ -8300,7 +8300,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/settings.py",
-    "line": 27,
+    "line": 37,
     "method": "PUT",
     "path": "/api/v1/settings",
     "handler": "upsert_setting",
@@ -8309,7 +8309,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/settings.py",
-    "line": 60,
+    "line": 141,
     "method": "GET",
     "path": "/api/v1/settings",
     "handler": "list_settings",

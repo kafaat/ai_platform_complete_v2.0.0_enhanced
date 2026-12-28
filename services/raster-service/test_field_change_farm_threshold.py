@@ -1,4 +1,8 @@
-"""Who set the smallest change the map classifies (ADR-0064), and what is said when it is unread."""
+"""Who set the smallest change the map classifies (ADR-0064), and what is said when it is unread.
+
+Without a database, so whoever looks the farm's value up has to say that it was not read. The value
+itself is read in ``test_drone_quality_record_pg.py``.
+"""
 
 from __future__ import annotations
 
@@ -9,48 +13,24 @@ import db_persist
 import field_pair_review
 import pytest
 
-from shared.agronomy import agronomic_settings
-
-
-def _ask(index="ndvi", *, said=(), tenant="t-1"):
-    request = SimpleNamespace(index=index, slight_threshold=0.1, model_fields_set={"index", *said})
-    return asyncio.run(field_pair_review.change_from(tenant, request))
-
 
 @pytest.mark.parametrize(
-    "asked", [{"index": "ndmi"}, {"tenant": None}, {"said": ["slight_threshold"]}]
+    ("asked", "source"),
+    [
+        ({}, "service_default_farm_value_unread"),
+        ({"index": "ndmi"}, "service_default"),  # the setting is NDVI's alone
+        ({"tenant": None}, "service_default"),
+        ({"said": ["slight_threshold"]}, "request"),
+    ],
 )
-def test_the_farms_ndvi_value_is_not_looked_up_for_what_it_does_not_govern(monkeypatch, asked):
-    async def looked():
-        raise AssertionError("looked up")
-
-    monkeypatch.setattr(db_persist, "_connect", looked)
-    expected = "request" if "said" in asked else "service_default"
-    assert _ask(**asked) == (0.1, expected)
-
-
-@pytest.mark.parametrize("fails_at", ["no database", "the tenant", "the read"])
-def test_a_farms_value_that_cannot_be_read_is_said_and_the_connection_goes_back(
-    monkeypatch, fails_at
+def test_the_farms_value_is_looked_up_for_ndvi_alone_and_said_when_unread(
+    monkeypatch, asked, source
 ):
-    closed = []
-
-    async def close():
-        closed.append(True)
-
-    async def execute(*_):
-        if fails_at == "the tenant":
-            raise OSError("gone")
-
-    async def read(*_):
-        raise OSError("gone")
-
-    async def connect():
-        if fails_at == "no database":
-            return None
-        return SimpleNamespace(execute=execute, close=close)
-
-    monkeypatch.setattr(db_persist, "_connect", connect)
-    monkeypatch.setattr(agronomic_settings, "read_settings", read)
-    assert _ask() == (0.1, "service_default_farm_value_unread")
-    assert closed == ([] if fails_at == "no database" else [True])
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "")
+    request = SimpleNamespace(
+        index=asked.get("index", "ndvi"),
+        slight_threshold=0.1,
+        model_fields_set={"index", *asked.get("said", ())},
+    )
+    found = asyncio.run(field_pair_review.change_from(asked.get("tenant", "t-1"), request))
+    assert found == (0.1, source)
