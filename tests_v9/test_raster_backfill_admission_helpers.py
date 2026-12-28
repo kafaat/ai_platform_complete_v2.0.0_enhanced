@@ -242,11 +242,9 @@ def test_bootstrap_only_admits_a_bounded_optical_submission(monkeypatch):
     from datetime import date
     from unittest.mock import AsyncMock
 
-    import bootstrap_admission
-
     calls = _policy(monkeypatch)
     check = AsyncMock()
-    monkeypatch.setattr(bootstrap_admission, "check_workers", check)
+    monkeypatch.setattr(rba, "check_workers", check)
     req = SimpleNamespace(bootstrap_key="key", from_date="2024-01-01", to_date="2025-12-31")
     with pytest.raises(HTTPException) as exc:
         _run(rba.admit_historical_backfill("t", inline_scan=False, req=req))

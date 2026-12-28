@@ -9,31 +9,6 @@ class BootstrapRefusal(HTTPException):
     """Preserve the bootstrap refusal through the legacy best-effort insert."""
 
 
-async def check_workers(tenant, req, provider, revision):
-    import cdse_client
-    import cdse_recovery
-    import observation_sweep
-
-    if (
-        provider != "cdse"
-        or not cdse_client.is_configured()
-        or revision is None
-        or revision != req.geometry_revision
-        or req.clip_polygon_geojson is not None
-        or [i.value for i in req.indices] != ["ndvi"]
-        or req.limit_per_month != 1
-        or not req.apply_cloud_mask
-    ):
-        raise HTTPException(503, "bootstrap_cdse_only")
-    if (
-        tenant not in cdse_recovery.store.partitions()
-        or not cdse_recovery.readiness()["worker_running"]
-    ):
-        raise HTTPException(503, "cdse_recovery_partition_unavailable")
-    if tenant not in observation_sweep.tenants() or not observation_sweep.state()["running"]:
-        raise HTTPException(503, "observation_sweep_partition_unavailable")
-
-
 async def recent_quota_refusal(conn, tenant):
     return await conn.fetchval(
         """SELECT EXISTS (SELECT 1 FROM raster_batch_jobs j

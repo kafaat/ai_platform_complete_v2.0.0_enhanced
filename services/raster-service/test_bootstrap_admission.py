@@ -15,6 +15,7 @@ import cdse_recovery_store as store
 import db_persist as db
 import observation_sweep
 import pytest
+import raster_backfill_admission as admission
 from fastapi import HTTPException
 from ndvi_revision import SIGNED_NATIVE
 from raster_api_models import HistoricalBackfillRequest, ProcessCdseRequest
@@ -29,17 +30,17 @@ async def test_bootstrap_refuses_unserved_partition_and_fallback(monkeypatch):
     monkeypatch.setenv("RASTER_OBSERVATION_SWEEP_TENANTS", tenant)
     monkeypatch.setitem(cdse_recovery._STATE, "worker_running", True)
     monkeypatch.setitem(observation_sweep._STATE, "running", True)
-    await bootstrap.check_workers(tenant, req, "cdse", 9)
+    await admission.check_workers(tenant, req, "cdse", 9)
     for selected, provider, revision in [
         (tenant, "element84", 9),
         (str(uuid4()), "cdse", 9),
         (tenant, "cdse", 10),
     ]:
         with pytest.raises(HTTPException):
-            await bootstrap.check_workers(selected, req, provider, revision)
+            await admission.check_workers(selected, req, provider, revision)
     monkeypatch.setitem(observation_sweep._STATE, "running", False)
     with pytest.raises(HTTPException, match="observation_sweep_partition_unavailable"):
-        await bootstrap.check_workers(tenant, req, "cdse", 9)
+        await admission.check_workers(tenant, req, "cdse", 9)
 
 
 @pytest.mark.asyncio

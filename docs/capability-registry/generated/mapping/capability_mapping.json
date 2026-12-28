@@ -66764,7 +66764,7 @@
         {
           "source": "services/raster-service/ndvi_revision.py",
           "kind": "import",
-          "line": 19
+          "line": 20
         },
         {
           "source": "services/raster-service/observation_sweep.py",
@@ -66774,7 +66774,12 @@
         {
           "source": "services/raster-service/raster_api_models.py",
           "kind": "import",
-          "line": 20
+          "line": 21
+        },
+        {
+          "source": "services/raster-service/raster_backfill_admission.py",
+          "kind": "import",
+          "line": 18
         }
       ],
       "unresolved": []
@@ -117084,11 +117089,6 @@
           "source": "services/raster-service/backfill_admission_policy.py",
           "kind": "import",
           "line": 29
-        },
-        {
-          "source": "services/raster-service/bootstrap_admission.py",
-          "kind": "import",
-          "line": 245
         },
         {
           "source": "services/raster-service/cdse_recovery.py",

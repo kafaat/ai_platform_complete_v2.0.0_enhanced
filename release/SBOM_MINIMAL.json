@@ -25015,7 +25015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b4b37d1ffdeaa6179fa7bc6f39272d713a07375ef173b57ef94ab4db0496a1d5"
+          "content": "6f2b8be0847535ef53701a5623af3b3ada1469073bd5ed86df70d302dec48728"
         }
       ],
       "name": "services/raster-service/bootstrap_admission.py",
@@ -25555,7 +25555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "041c8779cffd5c5045fdfb5f9d43ec65afc01cf1297944a79b30f877aa265705"
+          "content": "c49d29242114599657c2d57fce7db004e32e95f35cfcf3fe007e458064c184a9"
         }
       ],
       "name": "services/raster-service/raster_backfill_admission.py",
@@ -26405,7 +26405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dc4927875d23d46c59c6f2d5f4d7121b427ef5f8d989b4328d13bd898e2f3bae"
+          "content": "6624215c70c48497c845ac8ac836b538feede99d84a458a7c4f093cf9664ebe3"
         }
       ],
       "name": "services/raster-service/test_bootstrap_admission.py",
