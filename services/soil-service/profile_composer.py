@@ -178,9 +178,8 @@ def _disagree(one: dict[str, Any], other: dict[str, Any]) -> bool:
 
 
 def _standing(ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """What each named source says last, by quality, and every reading of the selected one's own
-    source or of none: a probe that has caught up with another no longer contradicts it."""
-    selected = ranked[0]
+    """What each named source says last, by quality, and every reading of none: a probe that has
+    caught up with another no longer contradicts it."""
     last: dict[tuple, datetime] = {}
 
     def key(item: dict[str, Any]) -> tuple:
@@ -193,9 +192,7 @@ def _standing(ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         item
         for item in ranked
-        if not item.get("source_id")
-        or key(item)[:2] == key(selected)[:2]
-        or _ts(item.get("observed_at")) == last[key(item)]
+        if not item.get("source_id") or _ts(item.get("observed_at")) == last[key(item)]
     ]
 
 

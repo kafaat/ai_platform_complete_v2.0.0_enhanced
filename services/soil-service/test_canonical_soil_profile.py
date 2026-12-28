@@ -411,6 +411,9 @@ def test_a_probe_is_judged_by_what_it_says_last(later, quality, conflict):
     rows = [probe("one", 21, 0), probe("two", later, 0.1, quality), probe("two", 35, 3)]
     snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
     assert snapshot.conflicts[0]["simultaneous"] is conflict
+    unnamed = [r | {"source_id": None} for r in rows]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=unnamed)
+    assert snapshot.conflicts[0]["simultaneous"] is True, "which probe said which is not known"
 
 
 def test_the_highest_meter_reading_is_the_highest_of_its_unit():

@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from math import cos, sin
 
 import pytest
+from shapely.geometry import Polygon
 
 from scripts.ops.fv_equipment import analyse_equipment, preview_vri
 
@@ -370,6 +371,60 @@ def test_a_turn_too_tight_for_one_heading_keeps_flat_ends(request_data):
     assert result["passes"]["p"]["covered_m2"] == pytest.approx(36)
 
 
+@pytest.mark.parametrize("between", ["off", "gap"])
+def test_a_line_and_the_way_back_are_two_runs_of_one_pass(request_data, between):
+    """The heading of a line's end is not taken from the next line, nor across a gap."""
+    _driven(request_data, 12, 1, 0)
+    pass_ = _pass("p", 0, 10, 12, 210)
+    turn = [(x, 1100) for x in range(500100, 500141, 4)] + [
+        (x, 1112) for x in range(500140, 500099, -4)
+    ]
+    start = datetime(2026, 1, 2, tzinfo=UTC)
+    pass_["samples"] = [
+        dict(
+            sample_id=str(i),
+            xy=xy,
+            observed_at=(
+                start + timedelta(seconds=i + (between == "gap" and i > 10) * 60)
+            ).isoformat(),
+            active=between == "gap" or i != 10,
+            accuracy_m=0.02,
+            measured_rate=210,
+        )
+        for i, xy in enumerate(turn)
+    ]
+    request_data["passes"] = [pass_ | {"scope": request_data["scope"]}]
+    result = analyse_equipment(request_data)
+    assert result["passes"]["p"]["covered_m2"] == pytest.approx(2 * 40 * 12)
+    assert result["repeated_traversal_m2"] == pytest.approx(0, abs=1e-6)
+    assert result["passes"]["p"]["has_gaps"] is (between == "gap")
+
+
+def test_the_heading_is_that_of_the_run_and_not_of_the_way_there(request_data):
+    """The same noisy field, reached over a long way with the machine switched off."""
+    tracks = _driven(request_data, 24, 0.5, 0.02)
+    for track in tracks:
+        first = track["samples"][0]
+        way = dict(first, sample_id=f"{track['pass_id']}-way", active=False)
+        way["xy"] = (first["xy"][0] - 90, first["xy"][1])
+        way["observed_at"] = "2026-01-01T23:59:59Z"
+        track["samples"].insert(0, way)
+    assert _compared(request_data, tracks)[1] == (True,)
+
+
+def test_a_short_run_in_a_tight_turn_is_no_folded_strip(request_data):
+    """The inner end of the boom goes backwards there."""
+    _driven(request_data, 12, 1, 0)
+    pass_ = _pass("p", 0, 10, 5, *[210] * 6)
+    for i, sample in enumerate(pass_["samples"]):
+        sample["xy"] = [500100 + 2 * sin(i / 4), 1100 + 2 * cos(i / 4)]
+    request_data["passes"] = [pass_ | {"scope": request_data["scope"]}]
+    segments = analyse_equipment(request_data)["passes"]["p"]["segments"]
+    assert len(segments) == 6
+    # Each is its own length by the full width.
+    assert all(Polygon(s["geometry"]["coordinates"][0]).area > 2.4 for s in segments)
+
+
 def test_standing_still_while_working_is_no_record_of_a_rate(request_data):
     def track(seconds):
         made = _pass("p", 0, 10, 10, *[210] * (len(seconds) - 1))
@@ -393,7 +448,12 @@ def test_standing_still_while_working_is_no_record_of_a_rate(request_data):
         assert result["passes"]["p"]["has_gaps"] is True
         assert status in {s["status"] for s in result["passes"]["p"]["segments"]}
     clipped = track([0, 1, 31, 32]) | {"clip_m": (6.0, 10.0)}
-    assert _compared(request_data, [clipped, _pass("q", 0, 6, 10, 210)])[1] == (None,)
+    assert _compared(deepcopy(request_data), [clipped, _pass("q", 0, 6, 10, 210)])[1] == (None,)
+    # Its boom reached beyond the place where it stood, into ground that the clip keeps.
+    request_data["targets"] = [dict(zone_id="z", rate=210, ring=ring(7, 10))]
+    assert _compared(deepcopy(request_data), [clipped])[1] == (None,)
+    moving = track([0, 1, 2, 3]) | {"clip_m": (6.0, 10.0)}
+    assert _compared(request_data, [moving])[1] == (True,)
 
 
 def test_what_was_applied_without_a_record_leaves_the_zone_unknown(request_data):
