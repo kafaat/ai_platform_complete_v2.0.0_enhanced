@@ -14,6 +14,8 @@ import {
   Droplets, FlaskConical, Bug, Wheat, LayoutList,
 } from 'lucide-react';
 import { useFieldRecommendation, useFieldRecommendations } from '../hooks/useApi';
+import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
+import FarmChecks from './FarmChecks';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { ErrorState, LoadingState, EmptyState } from '../components/StateViews';
 import SpeakButton from '../components/SpeakButton';
@@ -119,10 +121,13 @@ export function UnifiedRecommendations({ fieldId }: { fieldId: string }) {
   const recs = data?.recommendations ?? [];
   if (recs.length === 0) {
     return (
-      <EmptyState
-        title="لا توصيات متاحة"
-        hint="لم نتمكّن من توليد توصيات لهذا الحقل بعد — حدّد موقع الحقل وموسمه النشط."
-      />
+      <div className="space-y-3">
+        <FarmChecks snapshot={data?.farm_checks} fieldId={fieldId} />
+        <EmptyState
+          title="لا توصيات متاحة"
+          hint="لم نتمكّن من توليد توصيات لهذا الحقل بعد — حدّد موقع الحقل وموسمه النشط."
+        />
+      </div>
     );
   }
 
@@ -134,6 +139,7 @@ export function UnifiedRecommendations({ fieldId }: { fieldId: string }) {
   return (
     <div className="space-y-3">
       {data && <FieldStateBanner data={data} />}
+      <FarmChecks snapshot={data?.farm_checks} fieldId={fieldId} />
       {data && !data.weather_available && (
         <p className="text-xs text-amber-300 bg-[#2a2310] rounded-lg px-3 py-2">
           الطقس غير متاح حاليّاً — تُعرض توصيات التسميد/الحصاد فقط (لا ريّ/أمراض). لا بيانات وهميّة.
@@ -183,6 +189,11 @@ function RecCard({ rec }: { rec: FieldRecommendation }) {
 }
 
 export default function RecommendationPage() {
+  const session = useAuthSessionQueryIdentity();
+  return <RecommendationView key={JSON.stringify(session)} />;
+}
+
+function RecommendationView() {
   const [crop, setCrop] = useState(CROPS[0]);
   const [farmId, setFarmId] = useState('');
   const [growthStage, setGrowthStage] = useState('');
@@ -202,7 +213,7 @@ export default function RecommendationPage() {
     });
   };
 
-  const res = mut.data;
+  const res = mut.variables?.field_id === fieldId ? mut.data : undefined;
   const rec = (res?.recommendation ?? {}) as Record<string, unknown>;
   const grade = asText(rec.quality_grade || 'UNKNOWN').toUpperCase();
   const gradeColor = GRADE_COLOR[grade] ?? '#6b7280';
@@ -351,6 +362,7 @@ export default function RecommendationPage() {
               </div>
             </div>
 
+            <FarmChecks snapshot={res.farm_checks} fieldId={fieldId} />
             {/* BackendDetail toggle */}
             <button onClick={() => setShowBackend(s => !s)}
               className="flex items-center gap-1.5 text-xs text-sahool-muted hover:text-slate-200">

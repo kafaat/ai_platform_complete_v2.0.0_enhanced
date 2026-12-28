@@ -458,7 +458,11 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
     """Owner lookup: the cited receipt is a persisted advice event of this tenant and field."""
     import re
 
-    from api.decision_service_client import ADVICE_RECEIPT_SQL, advice_field_refusal
+    from api.decision_service_client import (
+        ADVICE_RECEIPT_SQL,
+        advice_field_refusal,
+        field_advice_age_policy,
+    )
     from shared.ai import advice_audit_receipt as contract
 
     row = await conn.fetchrow(ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
@@ -480,6 +484,7 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
     ):
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, refusal)
     return contract.signed_stamp(
+        farm_age_policy=await field_advice_age_policy(conn, tenant_id=tenant_id, field_id=field_id),
         event_id=row["event_id"],
         tenant_id=row["tenant_id"],
         field_id=field_id,

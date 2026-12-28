@@ -3,10 +3,11 @@
 //          (الري · المهامّ · خط الحقل الزمني).
 //   UI-W7: تبويبا التقارير/التوصيات غير المربوطين يقولان «غير مربوط» لا «لا يوجد» (فراغ غير مقيس).
 //   UI-W8: عنوان المهمّة يُشتقّ من task_type الذي يعيده الخادم بترجمة صفحة المهام نفسها.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { useAuthStore } from '../hooks/useAuth';
 
 const irrigation = vi.hoisted(() => ({ advice: vi.fn(), schedules: vi.fn() }));
 const tasks = vi.hoisted(() => ({ get: vi.fn() }));
@@ -207,7 +208,30 @@ describe('UI-W7: connected reports and recommendations preserve source/error mea
     expect(await screen.findByText('تعذّر تحميل تقرير الحقل')).toBeInTheDocument();
     expect(screen.queryByText('لا توجد تنبيهات في آخر استجابة ناجحة.')).not.toBeInTheDocument();
   });
+  const original = useAuthStore.getState();
+  afterEach(() => {
+    cleanup();
+    useAuthStore.setState(original);
+  });
+
+  function signIn() {
+    useAuthStore.setState({
+      tenantId: 'farm-tenant', isAuthenticated: true, isDemoMode: false, token: 'test-session',
+      user: { id: 1, role: 'owner', email: 'owner@example.invalid', tenant_id: 'farm-tenant' },
+    });
+  }
+
+  it('waits for the authenticated account before fetching field recommendations', async () => {
+    useAuthStore.setState({ user: null, token: null, tenantId: null, isAuthenticated: false });
+    connected.recommendations.mockResolvedValue({ field_id: 'f-1', recommendations: [] });
+    withClient([], <FieldWorkspaceRecommendationsPanel fieldId="f-1" />);
+    expect(connected.recommendations).not.toHaveBeenCalled();
+    act(() => signIn());
+    await waitFor(() => expect(connected.recommendations).toHaveBeenCalledWith('f-1'));
+  });
+
   it('shows backend recommendations with their source and review requirement', async () => {
+    signIn();
     connected.recommendations.mockResolvedValue({ field_id: 'f-1', weather_available: true, requires_review: true, recommendations: [{ category: 'irrigation', priority: 'high', title_ar: 'توصية مصدرية', detail_ar: 'راجع الرطوبة', source: 'محرك المنصة' }] });
     withClient([], <FieldWorkspaceRecommendationsPanel fieldId="f-1" />);
     expect(await screen.findByText('توصية مصدرية')).toBeInTheDocument();
@@ -216,6 +240,7 @@ describe('UI-W7: connected reports and recommendations preserve source/error mea
     expect(connected.recommendations).toHaveBeenCalledWith('f-1');
   });
   it('does not call recommendation failure an empty result', async () => {
+    signIn();
     connected.recommendations.mockRejectedValue(httpError(403));
     withClient([], <FieldWorkspaceRecommendationsPanel fieldId="f-1" />);
     expect(await screen.findByText('تعذّر جلب توصيات الحقل')).toBeInTheDocument();

@@ -458,7 +458,7 @@ async def read_ai_context_recommendations(conn, field_id, tenant_id):
     async with conn.transaction():  # savepoint: an optional read must not abort the pack
         rows = await conn.fetch(
             """
-            SELECT to_jsonb(r.*) AS payload, count(*) OVER () AS total
+            SELECT to_jsonb(r.*) #- '{provenance,farm_checks}' AS payload, count(*) OVER () AS total
             FROM recommendations r
             WHERE r.tenant_id = $1::uuid AND r.field_id = $2
             ORDER BY COALESCE(r.issued_at, r.created_at) DESC NULLS LAST

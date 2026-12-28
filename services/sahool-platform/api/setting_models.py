@@ -10,11 +10,15 @@ self-contained: pydantic + stdlib فقط. single-consumer: api/routers/settings.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # ─── الإعدادات (Settings) — منصّة/مزرعة/ريّ/إشعارات — (v28) ───────
 class SettingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
     scope: str = Field(pattern="^(platform|farm|irrigation|notification)$")
     key: str = Field(min_length=1, max_length=80)
     value: dict | None = None
+    farm_id: str | None = Field(default=None, min_length=1, max_length=50, pattern=r"^[^\x00]+$")
+    expected_version: int | None = Field(default=None, strict=True, ge=0)

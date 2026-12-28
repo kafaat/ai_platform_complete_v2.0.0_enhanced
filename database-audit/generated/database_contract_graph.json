@@ -15970,8 +15970,10 @@
     {
       "code_readers": [
         "services/field-management-service/fm_farm_scope.py",
+        "services/sahool-platform/api/decision_service_client.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/farm_scope.py",
+        "services/sahool-platform/api/farm_settings.py",
         "services/sahool-platform/api/routers/farms.py",
         "services/sahool-platform/api/routers/field_priority_queue.py",
         "services/sahool-platform/api/routers/fields.py",
@@ -16374,6 +16376,7 @@
         "services/raster-service/follow_up_runtime.py",
         "services/raster-service/routers/drone_quality_records.py",
         "services/raster-service/test_drone_quality_record_pg.py",
+        "services/sahool-platform/api/farm_recommendation_checks.py",
         "services/sahool-platform/api/imagery_automation.py",
         "services/sahool-platform/api/routers/field_intelligence.py",
         "services/sahool-platform/api/routers/fields.py",
@@ -16795,7 +16798,9 @@
         "services/raster-service/test_raster_read_pool.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
+        "services/sahool-platform/api/decision_service_client.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
+        "services/sahool-platform/api/farm_recommendation_checks.py",
         "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
@@ -17624,6 +17629,7 @@
       "code_readers": [
         "services/actuator-service/actuator_runtime.py",
         "services/actuator-service/test_actuator_delivery_state_20261103.py",
+        "services/sahool-platform/api/farm_recommendation_checks.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
@@ -22544,6 +22550,7 @@
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
+        "services/sahool-platform/api/farm_recommendation_checks.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/field_state_projection.py",
@@ -22619,6 +22626,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_settings.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/recommendations.py",
@@ -22627,6 +22635,7 @@
         "services/sahool-platform/api/water_ledger_auto.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/farm_settings.py",
         "services/sahool-platform/api/routers/settings.py",
         "services/sahool-platform/api/water_ledger_auto.py"
       ],
@@ -23031,6 +23040,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_recommendation_checks.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/seed_and_practices.py",
@@ -23073,6 +23083,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_recommendation_checks.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/seed_and_practices.py",

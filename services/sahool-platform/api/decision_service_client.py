@@ -242,6 +242,30 @@ async def advice_field_refusal(
     return None if present == digest else FIELD_CHANGED
 
 
+async def field_advice_age_policy(conn: Any, *, tenant_id: str, field_id: str | None) -> str | None:
+    """Use the field owner's binding, never a request farm or the caller's age preference."""
+    if field_id is None or not os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS"):
+        return None
+    from api.farm_settings import read_farm_settings
+    from shared.ai.advice_audit_receipt import UNVERIFIED, AdviceReceiptRefused, farm_age_snapshot
+
+    field = await conn.fetchrow(
+        """SELECT f.farm_id FROM fields f
+            WHERE f.field_id = $1 AND f.tenant_id = $2::uuid
+              AND (f.farm_id IS NULL OR EXISTS (
+                  SELECT 1 FROM farms m WHERE m.tenant_id = f.tenant_id AND m.farm_id = f.farm_id
+              ))""",
+        field_id,
+        tenant_id,
+    )
+    if field is None:
+        raise AdviceReceiptRefused(UNVERIFIED, "field_mismatch")
+    if field["farm_id"] is None:  # pre-farm fields retain the bounded environment policy
+        return None
+    settings = await read_farm_settings(conn, str(field["farm_id"]))
+    return farm_age_snapshot(settings["advice_max_age_hours"])
+
+
 async def asked_advice_refusal(conn: Any, question: dict[str, Any], tenant_id: str) -> str | None:
     """The answer to what decision-service cannot see: ``question`` names the receipt and its field."""
     receipt_id, field_id = str(question["receipt_id"]), str(question["field_id"])
@@ -250,9 +274,17 @@ async def asked_advice_refusal(conn: Any, question: dict[str, Any], tenant_id: s
         return "receipt_not_persisted"
     if row["field_id"] != field_id:
         return "field_mismatch"
-    return await advice_field_refusal(
+    if refusal := await advice_field_refusal(
         conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
-    )
+    ):
+        return refusal
+    if os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS"):
+        from shared.ai.advice_audit_receipt import farm_age_revision
+
+        current = await field_advice_age_policy(conn, tenant_id=tenant_id, field_id=field_id)
+        if farm_age_revision(current) != question.get("farm_age_revision"):
+            return "advice_age_policy_changed"
+    return None
 
 
 async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> None:

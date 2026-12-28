@@ -2710,6 +2710,7 @@ async def field_recommendations(
     رشيق: عند تعذّر الطقس (أو غياب إحداثيّات الحقل) نُرجع توصيات التسميد/الحصاد
     فقط — لا بيانات وهميّة. 503 فقط إن لم تتوفّر أيّة توصية.
     """
+    from api.farm_recommendation_checks import field_review
     from api.field_state_projection import recompute_field_state
     from api.recommendations_hub import RecommendationContext, build_recommendations
     from api.weather_service_client import current_reading, forecast_readings
@@ -2783,15 +2784,14 @@ async def field_recommendations(
         "crop": crop,
         "stage": stage,
         "weather_available": weather_available,
-        # الحالة القانونيّة الموحّدة تحكم تطبيق التوصيات (مصدر حقيقة واحد): نمط
-        # التنفيذ != auto ⇒ requires_review (تحتاج تأكيد المهندس/المزارع قبل التنفيذ).
+        # يُضاف طلب المراجعة من فحوص المزرعة إلى ما تفرضه حالة الحقل.
         "field_state": {
             "validity": field_state["validity"],
             "execution_mode": field_state["execution_mode"],
             "confidence_level": field_state.get("confidence_level"),
             "reasons_ar": field_state.get("reasons_ar", []),
         },
-        "requires_review": field_state["execution_mode"] != "auto",
+        **await field_review(user, field_id, field_state),
         "recommendations": [r.to_dict() for r in recs],
     }
 

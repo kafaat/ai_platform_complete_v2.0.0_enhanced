@@ -262,7 +262,7 @@
       ],
       "kind": "service",
       "incoming": 11,
-      "outgoing": 35,
+      "outgoing": 36,
       "orphan": false
     },
     {
@@ -913,7 +913,7 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 24,
+      "incoming": 25,
       "outgoing": 1,
       "orphan": false
     },
@@ -1314,6 +1314,12 @@
       "target": "soil-service",
       "kind": "shared-contract",
       "evidence": "services/sahool-platform/api/device_registry.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/api/farm_recommendation_checks.py"
     },
     {
       "source": "platform",
@@ -2303,12 +2309,12 @@
   "cycles": [],
   "summary": {
     "nodes": 114,
-    "edges": 220,
+    "edges": 221,
     "orphans": 8,
     "cycles": 0,
     "code_edges": 61,
-    "contract_edges": 19,
+    "contract_edges": 20,
     "compose_edges": 140
   },
-  "content_sha256": "307cbbb52e4545bfa158ed56efdef3990530c3d0a6b32fbe01a2637bab9d9df9"
+  "content_sha256": "1c1add1d019425f09988f4b339db85e023353fb208444a129bf3d851e5cabc21"
 }

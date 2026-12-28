@@ -165,6 +165,13 @@ def test_arabic_summaries():
     return results
 
 
+def test_farm_setting_summary_keeps_revision_and_values_private():
+    from api.event_replay import _summarize_ar
+
+    payload = {"change_id": "private", "old_value": 0.1, "new_value": 0.2}
+    assert _summarize_ar("farm.setting_changed", payload) == "تغيّر إعداد المزرعة"
+
+
 def test_the_timeline_says_no_more_than_the_event_does():
     """A recovered reservation group is released whole or held whole, never «some of it»; a
     custody event may be a quality check, and an execution result may be a failure."""

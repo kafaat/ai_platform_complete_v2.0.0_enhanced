@@ -643,6 +643,16 @@ _STAMP_FIELDS = frozenset(
 )
 # Signed into the stamp when the record leaves for decision-service (``seal_body``).
 BODY_DIGEST = "body_sha256"
+# A bounded canonical string (like the remaining signed fields). Present only after
+# the owner enables age checks and the field's farm has a managed age policy.
+FARM_AGE_KEY = "farm_age_policy"
+ADVICE_MAX_AGE_HOURS = {
+    "irrigation": 24,
+    "fertigation": 24,
+    "soil": 48,
+    "pesticides": 48,
+    "other": 72,
+}
 # The database that dates the advice and the service that reads the date keep separate clocks.
 CLOCK_SKEW_S = 60
 _HEX128 = re.compile(r"[a-f0-9]{128}\Z")
@@ -674,8 +684,8 @@ def _key_bytes(name: str) -> bytes | None:
 def _signature_message(block: Mapping[str, Any]) -> bytes:
     # The stamp is not included in the citation walk. Bound every signed field here before
     # encoding it, so a forged deeply nested extra field cannot exhaust the verifier.
-    if len(block) > len(_STAMP_FIELDS) + 2 or (
-        set(block) - {_SIGNATURE, BODY_DIGEST} != _STAMP_FIELDS
+    if len(block) > len(_STAMP_FIELDS) + 3 or (
+        set(block) - {_SIGNATURE, BODY_DIGEST, FARM_AGE_KEY} != _STAMP_FIELDS
     ):
         raise AdviceReceiptRefused(UNVERIFIED, "receipt_signature_invalid")
     value = {key: item for key, item in block.items() if key != _SIGNATURE}
@@ -722,9 +732,11 @@ def sign_configured_stamp(block: dict[str, Any]) -> dict[str, Any]:
     return {**block, _SIGNATURE: signature}
 
 
-def signed_stamp(**fields: Any) -> dict[str, Any]:
+def signed_stamp(*, farm_age_policy: str | None = None, **fields: Any) -> dict[str, Any]:
     """``stamp`` with the owner's signature, where signing is configured."""
     block = stamp(**fields)
+    if farm_age_policy is not None:
+        block[FARM_AGE_KEY] = farm_age_policy
     _check_age(block, None)  # what cites it is not known here: check_advice_age asks again
     return sign_configured_stamp(block)
 
@@ -876,19 +888,94 @@ def _age_limit(limits: Mapping[str, int], *sources: Any) -> int:
     return min(found) if found else general if generic else shortest
 
 
+def _bounded_age_limits(block: Mapping[str, Any] | None = None) -> dict[str, int]:
+    """Apply ADR-0055 to *any* owner profile, including old overlarge settings."""
+    from shared.security.specialty_authority import SPECIALTIES
+
+    limits = _age_limits()
+    if not limits:
+        return {}
+
+    # Cap even a global setting, a missing specialty and a too-large legacy limit.
+    # An omitted fertigation key adds NO shorter general limit to a named operation.
+    fallback = limits.get(_ANY_KIND, min(limits.values()))
+    bounded = {
+        kind: min(
+            limits.get(kind, fallback),
+            ADVICE_MAX_AGE_HOURS.get(kind, ADVICE_MAX_AGE_HOURS[_ANY_KIND]) * 3600,
+        )
+        for kind in SPECIALTIES | {_ANY_KIND}
+    }
+    bounded[_FERTIGATION] = min(
+        limits.get(_FERTIGATION, ADVICE_MAX_AGE_HOURS[_FERTIGATION] * 3600),
+        bounded["irrigation"],
+        bounded["soil"],
+    )
+    if block is not None and FARM_AGE_KEY in block:
+        # Only the owner's signed stamp, never an age or farm supplied alongside it.
+        try:
+            snapshot = json.loads(block[FARM_AGE_KEY])
+            applied = snapshot["effective_seconds"]
+            if set(applied) != bounded.keys() or not all(
+                type(n) is int and n > 0 for n in applied.values()
+            ):
+                raise ValueError
+            # A service with a tighter environment still applies its own limit.
+            bounded = {kind: min(n, applied[kind]) for kind, n in bounded.items()}
+        except (KeyError, TypeError, ValueError, AttributeError, RecursionError) as exc:
+            raise AdviceReceiptRefused(UNVERIFIED, "receipt_age_policy_invalid") from exc
+    return bounded
+
+
+def farm_age_snapshot(row: Mapping[str, Any]) -> str | None:
+    """Freeze the applied policy beside its farm, configured values and revision (ADR-0055)."""
+    limits = _bounded_age_limits()
+    if not limits or row["version"] == 0:
+        return None
+    hours = row["value"]
+    for kind, n in hours.items():
+        if type(n) is not int or not 1 <= n <= ADVICE_MAX_AGE_HOURS.get(kind, 0):
+            raise AdviceReceiptRefused(
+                UNAVAILABLE, "receipt_age_configuration_unavailable", status_code=503
+            )
+        limits[kind] = min(limits[kind], n * 3600)
+    # The farm has a single general selector for operations with no dedicated
+    # control. Keep any more restrictive service-specific ceiling.
+    if _ANY_KIND in hours:
+        for kind in limits.keys() - ADVICE_MAX_AGE_HOURS.keys():
+            limits[kind] = min(limits[kind], hours[_ANY_KIND] * 3600)
+    limits[_FERTIGATION] = min(limits[_FERTIGATION], limits["irrigation"], limits["soil"])
+    return json.dumps(
+        {
+            "farm_id": row["farm_id"],
+            "version": row["version"],
+            "value": hours,
+            "effective_seconds": limits,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def farm_age_revision(snapshot: str | None) -> str | None:
+    """Compare what the owner used with its current policy without echoing settings in a 409."""
+    return hashlib.sha256(snapshot.encode()).hexdigest() if snapshot is not None else None
+
+
 def check_advice_age(block: Mapping[str, Any], *sources: Any) -> None:
     """Refuse advice older than the owner's limit for the operation that ``sources`` name."""
-    limits = _age_limits()
+    limits = _bounded_age_limits(block)
     if limits:
         _check_age(block, _age_limit(limits, *sources))
 
 
 def _check_age(block: Mapping[str, Any], limit: int | None) -> None:
     """No limit unless the owner set one. ``None``: older than every one of them."""
-    limits = _age_limits()
-    if not limits:
-        return
-    limit = max(limits.values()) if limit is None else limit
+    if limit is None:
+        limits = _bounded_age_limits(block)
+        if not limits:
+            return
+        limit = max(limits.values())
     try:
         occurred = datetime.fromisoformat(block["occurred_at"])
         age = (datetime.now(UTC) - occurred).total_seconds()  # a date without a zone raises

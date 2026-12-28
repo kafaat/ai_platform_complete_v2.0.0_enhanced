@@ -8,9 +8,11 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -58,9 +60,39 @@ def test_recommendations_route_through_canonical_state():
     # تمرّ عبر الحالة: تستدعي recompute_field_state وتُرفِق field_state + requires_review
     assert "recompute_field_state" in body, "التوصيات لا تستدعي recompute_field_state"
     assert '"field_state"' in body, "الاستجابة لا تُرفِق كتلة field_state"
-    assert '"requires_review"' in body, "الاستجابة لا تُرفِق requires_review"
-    # البوّابة الحاكمة: requires_review = نمط التنفيذ ليس auto
-    assert 'execution_mode"] != "auto"' in body
+    # نتحقّق من الربط في الاستجابة نفسها ومن بوّابة المراجعة في الدالة المستدعاة.
+    handler = ast.parse(body).body[0]
+    assert "from api.farm_recommendation_checks import field_review" in body
+    response = handler.body[-1]
+    assert isinstance(response, ast.Return) and isinstance(response.value, ast.Dict)
+    # لا يجوز نسخ النتيجة ثم تجاوزها بمفتاح آخر أو توسعة قاموس آخر.
+    expanded = []
+    for key, value in zip(response.value.keys, response.value.values, strict=True):
+        if key is None:
+            expanded.append(ast.unparse(value))
+        else:
+            assert isinstance(key, ast.Constant)
+            assert key.value not in {"requires_review", "farm_checks"}
+    assert expanded == ["await field_review(user, field_id, field_state)"]
+
+    source = (Path(CORE) / "api/farm_recommendation_checks.py").read_text(encoding="utf-8")
+    review = next(
+        node
+        for node in ast.parse(source).body
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "field_review"
+    )
+    result = review.body[-1]
+    assert isinstance(result, ast.Return) and isinstance(result.value, ast.Dict)
+    gates = [
+        value
+        for key, value in zip(result.value.keys, result.value.values, strict=True)
+        if isinstance(key, ast.Constant) and key.value == "requires_review"
+    ]
+    assert len(gates) == 1
+    expected = ast.parse(
+        'field_state["execution_mode"] != "auto" or checks["requires_review"]', mode="eval"
+    )
+    assert ast.dump(gates[0]) == ast.dump(expected.body)
 
 
 def test_recommendations_endpoint_registered(core_on_path):

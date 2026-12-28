@@ -9,12 +9,13 @@
 // ═══════════════════════════════════════════════════════════════
 import { useEffect, useState } from 'react';
 import {
-  Settings, Bell, Globe, Shield, Server,
+  Settings, Bell, Globe, Shield, Server, Sprout,
   Check, Loader2, Eye, EyeOff, RefreshCw,
   Wifi, WifiOff, KeyRound, Lock, Copy, AlertTriangle, CheckCircle2,
   Mail, Phone, BadgeCheck, Users, Trash2, UserPlus, Share2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import FarmSettings from './FarmSettings';
 import NotificationSettingsPage from './NotificationSettingsPage';
 import SharingPanel from '../components/sharing/SharingPanel';
 import { useAllServicesHealth, type ServiceHealth } from '../hooks/useApi';
@@ -33,10 +34,11 @@ import {
 } from '../services/api';
 import { isAssignableRole } from '../services/api/auth';
 
-type Tab = 'general' | 'notifications' | 'services' | 'security' | 'sharing' | 'team';
+type Tab = 'general' | 'farm' | 'notifications' | 'services' | 'security' | 'sharing' | 'team';
 
 const BASE_TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id:'general',       label:'عام',         icon:Globe  },
+  { id:'farm',          label:'المزرعة',      icon:Sprout },
   { id:'notifications', label:'الإشعارات',   icon:Bell   },
   { id:'services',      label:'الاتصالات',   icon:Server },
   { id:'security',      label:'الأمان',      icon:Shield },
@@ -115,6 +117,8 @@ export default function SettingsPage() {
           <p style={{ color: T.muted }}>المستشار الذكي يستخدم إعداد الخدمة الخلفية؛ لا يحتاج إدخال مفتاح API في هذه الشاشة.</p>
         </Section>
       )}
+
+      {tab === 'farm' && <FarmSettings />}
 
       {/* ── Notifications ─────────────────────────────────────── */}
       {tab === 'notifications' && <NotificationSettingsPage />}

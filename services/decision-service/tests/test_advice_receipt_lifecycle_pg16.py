@@ -360,10 +360,11 @@ async def test_fertigation_has_the_shorter_age_of_water_and_soil(world, name):
 async def test_an_irrigation_whose_command_is_fertigation_has_the_age_of_soil_too(
     world, name, told
 ):
-    limits = "irrigation=172800,soil=86400"
+    # Keep the witness inside the approved 24h irrigation ceiling, beyond soil's 12h.
+    limits = "irrigation=86400,soil=43200"
     for told_now, passes in ((told, False), ({"command": "open_valve"}, True)):
         world.env.delenv(MAX_AGE, raising=False)
-        await world.start(task="irrigation", age_s=30 * 3600)
+        await world.start(task="irrigation", age_s=18 * 3600)
         world.told = told_now
         await world.until(name)
         world.env.setenv(MAX_AGE, limits)

@@ -1,5 +1,5 @@
 {
-  "edge_count": 1592,
+  "edge_count": 1603,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -172,7 +172,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "frontend/src/services/api.ts:577",
+      "evidence": "frontend/src/services/api.ts:578",
       "from": "frontend",
       "from_kind": "component",
       "protocol": "ui",
@@ -4522,6 +4522,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/decision_service_client.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farms",
+      "to": "db://farms",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4533,6 +4543,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/farm_scope.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farms",
+      "to": "db://farms",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_settings.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4669,6 +4689,16 @@
       "relation": "READS",
       "resource": "db://field_evidence_snapshots",
       "to": "db://field_evidence_snapshots",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_recommendation_checks.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_geometry_history",
+      "to": "db://field_geometry_history",
       "to_kind": "resource"
     },
     {
@@ -5002,7 +5032,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/decision_service_client.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_recommendation_checks.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6189,6 +6239,16 @@
       "relation": "READS",
       "resource": "db://inventory_items",
       "to": "db://inventory_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_recommendation_checks.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://iot_devices",
+      "to": "db://iot_devices",
       "to_kind": "resource"
     },
     {
@@ -7942,6 +8002,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/farm_recommendation_checks.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/field_aggregate_ports.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8342,6 +8412,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/farm_settings.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://settings",
+      "to": "db://settings",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/field_context.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8442,6 +8522,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/farm_recommendation_checks.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observation_supersessions",
+      "to": "db://soil_observation_supersessions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/field_context.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8489,6 +8579,16 @@
       "relation": "READS",
       "resource": "db://soil_observation_supersessions",
       "to": "db://soil_observation_supersessions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_recommendation_checks.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observations",
+      "to": "db://soil_observations",
       "to_kind": "resource"
     },
     {
@@ -14742,6 +14842,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/farm_settings.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://settings",
+      "to": "db://settings",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/settings.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -15940,9 +16050,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 937,
+    "READS": 947,
     "ROUTES_TO": 86,
-    "WRITES": 494
+    "WRITES": 495
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15957,8 +16067,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1433,
-      "resolved": 1431,
+      "observed": 1444,
+      "resolved": 1442,
       "unresolved_component_paths": 0
     }
   }

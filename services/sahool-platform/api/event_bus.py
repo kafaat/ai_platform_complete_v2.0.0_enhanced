@@ -692,6 +692,7 @@ class EventType(str, Enum):  # noqa: UP042 (intentional str-mixin for JSON/Pydan
     # إنشاء مهمّة (جسر الطقس→مهمّة: tasks/from-operation-plan) — يُصدِره _emit_domain_event.
     TASK_CREATED = "task.created"
     FARM_CREATED = "farm.created"
+    FARM_SETTING_CHANGED = "farm.setting_changed"
     IRRIGATION_SCHEDULE_CREATED = "irrigation.schedule.created"
     # أحداث الصمّامات (تسجيل + تغيير حالة) — لازمة لنقاط /irrigation/valves.
     IRRIGATION_VALVE_REGISTERED = "irrigation.valve.registered"

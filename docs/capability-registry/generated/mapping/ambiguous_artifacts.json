@@ -2239,6 +2239,29 @@
     ]
   },
   {
+    "path": "frontend/src/sections/SettingsPage.tsx",
+    "kind": "web",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 11,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "SEC-004",
+        "score": 10,
+        "signals": [
+          "content:MFA",
+          "dedup:MFA=mfa",
+          "content:totp"
+        ]
+      }
+    ]
+  },
+  {
     "path": "frontend/src/sections/SpatialIndicatorsPage.tsx",
     "kind": "web",
     "candidates": [
@@ -5130,6 +5153,14 @@
     "path": "services/sahool-platform/api/decision_service_client.py",
     "kind": "backend",
     "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
       {
         "capability_id": "SOIL-001",
         "score": 8,

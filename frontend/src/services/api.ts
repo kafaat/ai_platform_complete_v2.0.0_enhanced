@@ -1,3 +1,4 @@
+import type { FarmChecksSnapshot } from '../lib/farmSettings';
 import { fieldBoundary } from '../lib/fieldBoundary';
 import type { ScoutPhotoEvidenceContext } from '../lib/pestEscalationLineage';
 import type { InspectionPlanReference } from '../lib/inspectionMaintenancePlan';
@@ -1628,6 +1629,7 @@ export interface FieldRecommendationInput {
   district_id?: string;
 }
 export interface RecommendationResult {
+  farm_checks?: FarmChecksSnapshot;
   delivered: boolean;
   rec_id?: string;
   // مخرجات المحرّك الحقيقيّ: {status, headline, quality_grade, confidence, ...}
@@ -2079,6 +2081,7 @@ export interface RecFieldState {
 }
 
 export interface FieldRecommendationsResult {
+  farm_checks?: FarmChecksSnapshot;
   field_id:           string;
   crop:               string | null;
   stage:              string;
