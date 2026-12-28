@@ -46,28 +46,35 @@ def test_retry_classification(status, header, expected):
 async def test_unserved_partition_rejects_before_writing(monkeypatch):
     monkeypatch.delenv("RASTER_CDSE_RECOVERY_TENANTS", raising=False)
     monkeypatch.delenv("RASTER_FOLLOWUP_TENANTS", raising=False)
+    monkeypatch.setitem(recovery._STATE, "worker_running", True)
     with pytest.raises(HTTPException) as exc:
         await recovery.admit(str(uuid.uuid4()), "field", None, None)
     assert exc.value.status_code == 503
+    assert exc.value.detail == "cdse_recovery_partition_unavailable"
 
 
-_NO_TENANT = "RASTER_CDSE_RECOVERY_TENANTS and RASTER_FOLLOWUP_TENANTS are both empty"
+_NO_TENANT = (
+    "no tenant is configured for CDSE (RASTER_CDSE_RECOVERY_TENANTS, RASTER_FOLLOWUP_TENANTS): "
+    "every /process-cdse request that asks for a job is refused with 503"
+)
 
 
 @pytest.mark.parametrize(
-    "dsn,recovery_tenants,followup_tenants,warned",
+    "dsn,recovery_tenants,followup_tenants,enabled,warned",
     [
-        ("postgresql://db/none", "", "", True),
-        ("postgresql://db/none", str(uuid.UUID(int=1)), "", False),
-        ("postgresql://db/none", "", str(uuid.UUID(int=1)), False),
-        ("", "", "", False),
+        ("postgresql://db/none", "", "", "true", True),
+        ("postgresql://db/none", ",", str(uuid.UUID(int=1)), "true", True),
+        ("postgresql://db/none", "", "", "false", False),
+        ("postgresql://db/none", str(uuid.UUID(int=1)), "", "true", False),
+        ("postgresql://db/none", "", str(uuid.UUID(int=1)), "true", False),
+        ("", "", "", "true", False),
     ],
 )
 @pytest.mark.asyncio
 async def test_startup_says_when_no_tenant_is_served(
-    monkeypatch, dsn, recovery_tenants, followup_tenants, warned
+    monkeypatch, dsn, recovery_tenants, followup_tenants, enabled, warned
 ):
-    """With a database and no tenant every CDSE request is refused, and startup says so."""
+    """With CDSE, a database and no tenant every CDSE request is refused, and startup says so."""
     import follow_up_runtime
     import observation_sweep
     import raster_app_lifecycle
@@ -83,6 +90,9 @@ async def test_startup_says_when_no_tenant_is_served(
         yield
 
     monkeypatch.setenv("DATABASE_URL", dsn)
+    monkeypatch.setenv("CDSE_ENABLED", enabled)
+    monkeypatch.setenv("CDSE_CLIENT_ID", "id")
+    monkeypatch.setenv("CDSE_CLIENT_SECRET", "placeholder")
     monkeypatch.setenv("RASTER_CDSE_RECOVERY_TENANTS", recovery_tenants)
     monkeypatch.setenv("RASTER_FOLLOWUP_TENANTS", followup_tenants)
     monkeypatch.setattr(db_role_guard, "assert_dsn_role_rls_safe", nothing)
@@ -101,8 +111,8 @@ async def test_startup_says_when_no_tenant_is_served(
     )
     async with lifespan(MagicMock()):
         pass
-    said = [call.args[0] for call in log.warning.call_args_list if _NO_TENANT in call.args[0]]
-    assert len(said) == int(warned)
+    said = [call.args for call in log.warning.call_args_list if "/process-cdse" in str(call)]
+    assert said == ([(_NO_TENANT,)] if warned else [])
 
 
 def test_the_cloud_policy_setting_reaches_every_raster_process():

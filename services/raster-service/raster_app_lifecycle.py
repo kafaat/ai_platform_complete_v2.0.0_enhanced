@@ -57,8 +57,9 @@ def make_lifespan(
         partitions = cdse_recovery.store.partitions()
         if cdse_recovery.refuses_every_tenant():
             logger.warning(
-                "RASTER_CDSE_RECOVERY_TENANTS and RASTER_FOLLOWUP_TENANTS are both empty: "
-                "every /process-cdse request is refused with 503"
+                "no tenant is configured for CDSE (RASTER_CDSE_RECOVERY_TENANTS, "
+                "RASTER_FOLLOWUP_TENANTS): every /process-cdse request that asks for a job "
+                "is refused with 503"
             )
         recovery_task = (
             asyncio.create_task(cdse_recovery.serve(partitions))
