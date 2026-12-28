@@ -223,6 +223,11 @@ def _may_be_uncovered(exc: BaseException) -> bool:
     return isinstance(exc, (TimeoutError, asyncio.TimeoutError))
 
 
+def valid_puback_sequence(seq: object) -> bool:
+    """JetStream assigns positive uint64 sequences. JSON true is not sequence 1."""
+    return type(seq) is int and 0 < seq < 2**64
+
+
 def make_jetstream_publisher(nats_conn):
     """ناشرٌ **مُقِرّ** للصندوق الصادر — `OUTBOX-RELAY-MARKS-SENT-WITHOUT-JETSTREAM-ACK-01`.
 
@@ -330,7 +335,7 @@ def make_jetstream_publisher(nats_conn):
             raise
         # حزامٌ ثانٍ: عميلٌ يُرجِع `None` أو إقراراً بلا تسلسلٍ لا يُثبِت دواماً — وبلا
         # هذا الشرط يعود `sent` يعني «لم يُرفَع استثناء» لا «خُزِّنت».
-        if ack is None or getattr(ack, "seq", None) in (None, 0):
+        if ack is None or not valid_puback_sequence(getattr(ack, "seq", None)):
             raise RuntimeError(
                 f"JETSTREAM_PUBACK_MISSING: {subject} — نُشِر بلا إقرارِ تخزين، فلا يُوسَم الحدثُ `sent`."
             )
