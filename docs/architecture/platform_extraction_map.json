@@ -2313,7 +2313,7 @@
       "function": "field_etc_dual",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/etc-dual",
-      "line": 251,
+      "line": 258,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/etc_dual.py::POST /api/v1/fields/{field_id}/etc-dual::field_etc_dual"
@@ -2563,7 +2563,7 @@
       "function": "field_data_completeness",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/data-completeness",
-      "line": 54,
+      "line": 55,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/field_completeness.py::GET /api/v1/fields/{field_id}/data-completeness::field_data_completeness"
