@@ -324,6 +324,26 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
                     await event_bus._probe_outbox_backlog_uncached(bound, flag=True, timeout=5.0)
                 )["runtime"]
 
+        async def read_by_a_worker_role(qual, *, own=True):
+            """A role under row security with a policy of its own, as v113 gives sahool_jobs, or
+            beside another role that has one."""
+            role = f"rob_{uuid.uuid4().hex[:12]}"
+            opened_to = role if own else "pg_monitor"
+            async with pool.acquire() as conn:
+                undo = conn.transaction()
+                await undo.start()
+                try:
+                    await conn.execute(f"CREATE ROLE {role}")
+                    await conn.execute(f"GRANT SELECT ON runtime_event_outbox TO {role}")
+                    await conn.execute(
+                        f"CREATE POLICY {role} ON runtime_event_outbox TO {opened_to}"
+                        f" USING ({qual})"
+                    )
+                    await conn.execute(f"SET LOCAL ROLE {role}")
+                    return await event_bus.runtime_outbox_backlog(conn)
+                finally:
+                    await undo.rollback()
+
         try:
             assert not APP_DSN or (await undercounted())["scope"] == "tenant_scoped_undercount"
             before = (await probe())["runtime"]
@@ -336,6 +356,10 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
                 [(f"{tag}-{n}", *row) for n, row in enumerate(rows)],
             )
             after = (await probe())["runtime"]
+            opened, closed = [await read_by_a_worker_role(qual) for qual in ("true", "false")]
+            others = await read_by_a_worker_role("true", own=False)
+            assert opened == {**after, "oldest_held_age_seconds": opened["oldest_held_age_seconds"]}
+            assert closed["scope"] == others["scope"] == "tenant_scoped_undercount"
             await pool.execute("DELETE FROM runtime_event_outbox WHERE event_id LIKE $1", f"{tag}%")
             monkeypatch.setattr(event_bus, "RUNTIME_OUTBOX_SQL", "SELECT pg_sleep(30)")
             slow = await probe(timeout=1.0)

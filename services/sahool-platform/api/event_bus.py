@@ -490,14 +490,20 @@ async def outbox_backlog(conn, *, flag_enabled: bool) -> dict[str, Any]:
 #: The second outbox (v106): phase 9 execution plans and autonomy cycles (``persist_runtime_event``),
 #: sent by ``phase_runtime_workers``. Plugin events have a table of their own and are not counted
 #: here. ``failed`` is tried again; ``dead_letter`` is final, and only the worker's log has the cause.
+#: ``sees_all_tenants``: a role past row security, or one whose own policy opens every row (v113).
 RUNTIME_OUTBOX_SQL = """
 SELECT
     count(*) FILTER (WHERE status <> 'dead_letter') AS held,
     count(*) FILTER (WHERE status = 'dead_letter') AS dead_letter,
     EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status <> 'dead_letter')))::float8
         AS oldest_held_age_seconds,
-    (SELECT r.rolsuper OR r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user)
-        AS sees_all_tenants
+    NOT row_security_active('runtime_event_outbox') OR EXISTS (
+        SELECT 1 FROM pg_policy p
+        WHERE p.polrelid = 'runtime_event_outbox'::regclass AND p.polpermissive
+          AND p.polcmd IN ('*', 'r') AND pg_get_expr(p.polqual, p.polrelid) = 'true'
+          AND EXISTS (SELECT 1 FROM unnest(p.polroles) AS r(id)
+                      WHERE r.id = 0 OR pg_has_role(r.id, 'USAGE'))
+    ) AS sees_all_tenants
 FROM runtime_event_outbox
 WHERE status IN ('pending', 'failed', 'dead_letter')
 """

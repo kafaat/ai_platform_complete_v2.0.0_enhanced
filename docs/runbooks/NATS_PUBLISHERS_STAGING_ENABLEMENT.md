@@ -123,7 +123,7 @@
 | `sahool_platform_outbox_dead_letter` | 0. أيُّ زيادة تستوجب الفحص |
 | `sahool_platform_outbox_backlog_all_tenants` | 1 |
 | `sahool_platform_outbox_backlog_probe_ok` | 1 |
-| `sahool_platform_runtime_outbox_probe_ok` | 1 |
+| `sahool_platform_runtime_outbox_probe_ok` | 1. الصفر: تعذّرت القراءة، أو قُرئت بدورٍ محصور بمستأجره (`JOBS_DATABASE_URL` غائب) فلا يُعتدّ بأعدادها |
 | `sahool_platform_runtime_outbox_held` | قريب من الصفر |
 | `sahool_platform_runtime_outbox_oldest_held_age_seconds` | ثوانٍ |
 | `sahool_platform_runtime_outbox_dead_letter` | 0 |

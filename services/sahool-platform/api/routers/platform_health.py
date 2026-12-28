@@ -194,8 +194,8 @@ async def _w301_event_relay_gauges() -> list[str]:
     runtime = backlog.get("runtime") or {}
     lines += _gauge(
         "sahool_platform_runtime_outbox_probe_ok",
-        "1 when the runtime_event_outbox probe succeeded",
-        1 if runtime.get("status") == "ok" else 0,
+        "1 when the runtime_event_outbox probe read the rows of every tenant",
+        1 if runtime.get("status") == "ok" and runtime["scope"] == "all_tenants" else 0,
     )
     if runtime.get("status") == "ok":
         lines += [

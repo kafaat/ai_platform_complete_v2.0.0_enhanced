@@ -239,15 +239,16 @@ groups:
           description: "Rows of runtime_event_outbox were refused until their attempts ran out: by NATS, or by the worker as too large or badly addressed. Rows older than the worker's fix for outages may have ended so in one. They are not sent again by themselves. The cause is in the log of sahool-phase-runtime-outbox-worker; the steps are in docs/runbooks/NATS_PUBLISHERS_STAGING_ENABLEMENT.md."
 
       - alert: SahoolOutboxProbeBlind
-        # Without a reading the alerts above have no series to judge, so they stay silent.
-        expr: sahool_platform_outbox_backlog_probe_ok == 0 or sahool_platform_runtime_outbox_probe_ok == 0
+        # Without a reading the alerts above have no series to judge, so they stay silent. A role
+        # held to one tenant reads 0 where others have rows, which would keep them silent too.
+        expr: sahool_platform_outbox_backlog_probe_ok == 0 or sahool_platform_outbox_backlog_all_tenants == 0 or sahool_platform_runtime_outbox_probe_ok == 0
         for: 10m
         labels:
           severity: warning
           domain: events
         annotations:
           summary: "The platform cannot count its waiting events"
-          description: "The count of event_outbox or runtime_event_outbox has failed for 10 minutes: held and given up events are unknown, not zero. The reason is in the platform's log, and under outbox in /readyz while the database answers (disabled there means the platform has no database)."
+          description: "The count of event_outbox or runtime_event_outbox has failed for 10 minutes, or sees the rows of one tenant only: held and given up events are unknown, not zero. The reason is in the platform's log, and under outbox in /readyz while the database answers: disabled there means the platform has no database, and scope tenant_scoped_undercount that JOBS_DATABASE_URL is missing or names a role held to one tenant."
 
       - alert: SahoolPluginSandboxViolation
         expr: rate(sahool_plugin_sandbox_violations_total[5m]) > 0

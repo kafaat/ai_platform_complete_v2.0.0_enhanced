@@ -125,6 +125,8 @@ def test_the_second_outbox_is_only_counted_here():
     words = set(re.findall(r"[a-z_]\w*", re.sub(r"'[^']*'", "", counted)))
     assert words == {
         *("count", "status", "held", "dead_letter", "now", "min", "created_at", "float8"),
-        *("oldest_held_age_seconds", "r", "rolsuper", "rolbypassrls", "pg_roles"),
-        *("rolname", "current_user", "sees_all_tenants", "runtime_event_outbox"),
+        *("oldest_held_age_seconds", "sees_all_tenants", "runtime_event_outbox"),
+        # Which rows the role itself may see, from the catalogue.
+        *("row_security_active", "pg_policy", "p", "polrelid", "regclass", "polpermissive"),
+        *("polcmd", "polqual", "polroles", "pg_get_expr", "unnest", "r", "id", "pg_has_role"),
     }
