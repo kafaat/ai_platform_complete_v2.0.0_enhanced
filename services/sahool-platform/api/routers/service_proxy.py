@@ -134,9 +134,7 @@ async def _assert_form_field_in_tenant(request: Request, user: UserSchema) -> No
 
 
 async def _assert_seed_placement_scope(request: Request, user: UserSchema) -> None:
-    """A measured seed depth is written on a field the caller may write to and under that field's
-    running season, if that season was sown when it was measured. Asked in its own short
-    transaction: no connection waits for soil-service."""
+    """Require a writable field and a dated active season before forwarding a seed depth."""
     try:
         body = json.loads(await request.body())
     except (ValueError, RecursionError):
@@ -175,7 +173,9 @@ async def _assert_seed_placement_scope(request: Request, user: UserSchema) -> No
         raise _db_unavailable("إثبات موسم قياس عمق البذر", e) from e
     if not running:
         raise HTTPException(409, "الموسم المذكور ليس موسماً نشطاً لهذا الحقل")
-    if running["sowing_date"] is not None and measured_day < running["sowing_date"]:
+    if running["sowing_date"] is None:
+        raise HTTPException(409, "placement_sowing_date_required")
+    if measured_day < running["sowing_date"]:
         # Measured last season and entered after the rotation: it would tell of another crop.
         raise HTTPException(409, "placement_time_before_sowing")
 
