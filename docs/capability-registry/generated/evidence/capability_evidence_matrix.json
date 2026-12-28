@@ -2068,6 +2068,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "tests_v9/test_alert_severity_rises_live_pg.py",
         "tests_v9/test_api_writes_persist_live_pg.py",
         "tests_v9/test_automatic_irrigation_reservation_live_pg.py",
         "tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py",
@@ -2365,6 +2366,11 @@
           "evidence_type": "unit",
           "path": "shared/test_autonomous_farm_os_phase9.py",
           "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_alert_severity_rises_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
