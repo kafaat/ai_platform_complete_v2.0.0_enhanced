@@ -469,6 +469,24 @@ async def test_a_converted_rule_does_not_run_twice_in_one_day_of_the_farm(
         await admin.close()
 
 
+async def test_a_close_is_repeated_at_once_only_after_an_opening(runtime, world):
+    """Whatever the cooldown of its rule. While the valve stays closed, once per window."""
+    tenant, field, device = world
+    await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 60})
+    await _add_rule(tenant, field, device, "close_valve", {})
+    await _admin(
+        "UPDATE automation_rules SET cooldown_sec = 3600, trigger_threshold = CASE action_command"
+        " WHEN 'open_valve' THEN 30 ELSE 60 END, trigger_operator = CASE action_command"
+        " WHEN 'open_valve' THEN '<' ELSE '>' END WHERE tenant_id = $1::uuid",
+        tenant,
+    )
+    sent = []
+    for value in (70.0, 70.0, 20.0, 70.0, 70.0):
+        out = await runtime.evaluate_rules("soil_moisture", value, tenant, field)
+        sent.append([o["command"] for o in out if o["sent"]])
+    assert sent == [["close_valve"], [], ["open_valve"], ["close_valve"], []]
+
+
 @pytest.mark.parametrize("sensor", ["soil_ec", "EC", "bulk-ec", "water_salinity", "ec_dsm"])
 async def test_a_salinity_reading_closes_and_never_opens(runtime, world, sensor):
     """The owner, 2026-12-26: no leaching or irrigation starts from a salinity warning alone."""

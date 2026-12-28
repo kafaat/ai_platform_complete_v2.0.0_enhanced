@@ -2823,8 +2823,8 @@ async def _run_rules(
             if not matched:
                 continue
 
-            # Hours, days and the daily limit hold back an opening only: a close goes out whatever
-            # they say, and without asking for a clock (owner, 2026-12-28; ADR-0063).
+            # Hours, days, the daily limit and the cooldown hold back an opening only: a close goes
+            # out whatever they say, and without asking for a clock (ADR-0063).
             day = now.date()
             if not is_safe_direction(row["action_command"]):
                 # They are the farm's. A rule from before v338 keeps the UTC it always ran on until
@@ -2850,10 +2850,10 @@ async def _run_rules(
                 if run_count >= (row["max_daily_runs"] or 999):
                     continue
 
-            # Check cooldown
-            last_trig = row["last_triggered"]
-            if last_trig and (now - last_trig).total_seconds() < (row["cooldown_sec"] or 0):
-                continue
+                # Check cooldown
+                last_trig = row["last_triggered"]
+                if last_trig and (now - last_trig).total_seconds() < (row["cooldown_sec"] or 0):
+                    continue
 
             if matched:
                 device = row["action_device"]

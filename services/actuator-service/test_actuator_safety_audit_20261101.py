@@ -684,6 +684,19 @@ def test_without_the_clock_of_the_farm_nothing_opens_and_every_close_goes_out(
     assert [command for _, command, _ in trace.mqtt] == ["close"]
 
 
+def test_the_cooldown_of_a_rule_holds_back_an_opening_only(wired, monkeypatch):
+    act, db, trace = wired
+    for closing in (False, True):
+        for ago, sent in ((299, closing), (300, True)):
+            trace.mqtt.clear()
+            now = datetime(2026, 12, 28, 12, tzinfo=UTC)
+            rule = {**_rule(), "cooldown_sec": 300, "last_triggered": now - timedelta(seconds=ago)}
+            rule = _closing(rule) if closing else rule
+            _clocked(act, db, monkeypatch, "2026-12-28T12:00:00", rule)
+            asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+            assert bool(trace.mqtt) is sent, (closing, ago)
+
+
 @pytest.mark.parametrize("basis", ["utc", "farm_local"])
 def test_a_close_never_asks_for_the_clock_of_the_farm(wired, monkeypatch, basis):
     """So neither a slow nor a locked farms table can keep it waiting."""

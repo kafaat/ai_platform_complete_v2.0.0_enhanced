@@ -38,9 +38,10 @@
 4. **No usable zone, no opening.** The rule is recorded `rejected` with `farm_timezone_missing`,
    `farm_timezone_invalid` or `farm_timezone_unreadable`, once per window.
 5. **Hours, days and the daily limit do not hold back a close**, whatever the rule's clock, also in
-   a rule from before v338. It does not ask for the farm's zone. `cooldown_sec` still
-   applies (see "What is left"), and a CLOSE repeated within seconds is still sent once; after an
-   opening in between it is sent again.
+   a rule from before v338. It does not ask for the farm's zone. Neither does the
+   rule's `cooldown_sec` hold it back (recommended, waits for the owner's word; it stands on a branch
+   of its own until then). While the valve stays closed the same CLOSE is sent once per
+   `ACTUATOR_DEDUP_WINDOW_SEC` (60 s); after an opening it is sent again at once.
 6. **When clocks are moved**, the hours are those on the wall. Of the hour that comes twice, a rule
    with hours opens in the first only, so it never has more time to open than on another day. In the
    hour that is skipped nothing opens, and nothing is moved to another hour in its place: a rule
@@ -122,9 +123,6 @@ feature off before rolling the service back.
 
 ## What is left
 
-- `cooldown_sec` can still hold back a close: one that went out, a valve opened again, and a second
-  close asked for inside the cooldown. The owner's answer named time and count, not this
-  (AUTOMATION-CLOSE-HELD-BY-COOLDOWN-01).
 - The water ledger's day per farm, instead of `WATER_LEDGER_TIMEZONE` for the whole server
   (WATER-LEDGER-DAY-IS-THE-SERVERS-SETTING-01).
 - A way to state or change the zone of a farm that exists (FARM-TIMEZONE-HAS-NO-EDITOR-01).
