@@ -59,7 +59,11 @@ def _stage_basis(resolved: dict, weather: dict | None) -> dict:
         "stage_fallback": resolved.get("stage_fallback"),
         "stage_fallback_reason": resolved.get("stage_fallback_reason"),
         "accumulated_gdd": resolved.get("accumulated_gdd"),
-        "accumulated_gdd_through": weather.get("accumulated_gdd_through"),
+        "accumulated_gdd_through": (
+            weather.get("accumulated_gdd_through")
+            if resolved.get("stage_source") == "gdd"
+            else None
+        ),
         "weather_unavailable": list(weather.get("unavailable") or []),
     }
 
@@ -113,7 +117,8 @@ def _shape_phenology(
             "available": False,
             "reason_ar": "لا توجد كتلة مراحل نموّ (phenology) لهذا المحصول",
         }
-    stage, resolved = resolve_stage(crop_id, das, (weather or {}).get("accumulated_gdd"))
+    gdd = (weather or {}).get("accumulated_gdd") if das >= 0 else None
+    stage, resolved = resolve_stage(crop_id, das, gdd)
     # Kc والخطّ الزمنيّ يتبعان المرحلة المحلَّلة نفسها (W1-10 review): مرحلة حراريّة مع Kc
     # وحالات خطّ زمن تقويميّة تُظهِر للعميل «المرحلة late والقادمة mid».
     kc_day = stage_equivalent_day(crop_id, das, resolved)
@@ -125,7 +130,9 @@ def _shape_phenology(
         "sowing_date": sowing_date.isoformat(),
         "days_after_sowing": das,
         "current_stage": stage,
-        "current_stage_kc": stage_kc(crop_id, kc_day if kc_day is not None else das),
+        "current_stage_kc": (
+            stage_kc(crop_id, kc_day if kc_day is not None else das) if das >= 0 else None
+        ),
         "current_stage_kc_day": kc_day,
         **_stage_basis(resolved, weather),
         "timeline_status_basis": "gdd" if resolved.get("stage_source") == "gdd" else "calendar",
@@ -154,7 +161,8 @@ def _shape_stage_actions(
         }
     ref = today or date.today()
     das = (ref - sowing_date).days
-    stage, resolved = resolve_stage(crop_id, das, (weather or {}).get("accumulated_gdd"))
+    gdd = (weather or {}).get("accumulated_gdd") if das >= 0 else None
+    stage, resolved = resolve_stage(crop_id, das, gdd)
     if stage is None:
         return {
             "available": False,

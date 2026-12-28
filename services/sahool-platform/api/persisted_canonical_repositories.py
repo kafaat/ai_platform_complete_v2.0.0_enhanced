@@ -147,8 +147,14 @@ def _phenology_owner_matches(
         owner_crop == crop_id
         and owner_cultivar == cultivar_id
         and owner["owner_sowing_date"] == sowing_date
-        and owner["owner_status"] in {"active", "closed"}
-        and (owner["owner_season_end"] is None or as_of.date() <= owner["owner_season_end"])
+        and (
+            # The end of a running season is only planned: a late harvest still stands in the field.
+            owner["owner_status"] == "active"
+            or (
+                owner["owner_status"] == "closed"
+                and (owner["owner_season_end"] is None or as_of.date() <= owner["owner_season_end"])
+            )
+        )
     )
 
 

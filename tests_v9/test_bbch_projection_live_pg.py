@@ -19,6 +19,7 @@ ensure_platform_path()
 from api.canonical_phenology_state import (  # noqa: E402
     PhenologyEvidenceScope,
     PhenologyObservation,
+    RemoteSensingStageEvidence,
     build_canonical_phenology_state,
     state_payload,
 )
@@ -573,3 +574,150 @@ async def test_backdated_observation_withholds_the_previously_current_projection
             await load_phenology_state(app, field_id=owner.field, season_id=owner.season)
             == corrected
         )
+
+
+async def _read(pool, owner, **kwargs):
+    async with pool.acquire() as app, app.transaction():
+        await _scope(app, owner.tenant)
+        return await load_phenology_state(
+            app, field_id=owner.field, season_id=owner.season, **kwargs
+        )
+
+
+async def _project(admin, pool, owner, state, evidence=(), **queue):
+    envelope = await _queue(admin, owner, state_payload(state), evidence or [], **queue)
+    return envelope, await handle_envelope(pool, envelope)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("sowing_date", timedelta(days=-3)),
+        ("cultivar", "another"),
+        ("crops", '["barley"]'),
+        ("status", "planned"),
+    ],
+)
+async def test_a_season_corrected_after_the_projection_withholds_it(projection_db, column, value):
+    admin, pool = projection_db
+    owner = await _seed(admin)
+    state = owner.state()
+    assert (await _project(admin, pool, owner, state))[1]["inserted"] is True
+    assert await _read(pool, owner) == state
+    if isinstance(value, timedelta):
+        value = owner.sowing_date + value
+    cast = "::jsonb" if column == "crops" else ""
+    await admin.execute(
+        f"UPDATE seasons SET {column}=$2{cast} WHERE season_id=$1", owner.season, value
+    )
+    assert await _read(pool, owner) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "ended_days_ago", "accepted"),
+    [
+        ("planned", None, False),
+        # A running season outlives its planned end until its harvest is recorded.
+        ("active", 3, True),
+        ("closed", 3, False),
+        ("closed", -3, True),
+    ],
+)
+async def test_the_state_belongs_to_a_season_that_was_growing(
+    projection_db, status, ended_days_ago, accepted
+):
+    admin, pool = projection_db
+    owner = await _seed(admin)
+    end = None if ended_days_ago is None else owner.as_of.date() - timedelta(days=ended_days_ago)
+    await admin.execute(
+        "UPDATE seasons SET status=$2, season_end=$3 WHERE season_id=$1", owner.season, status, end
+    )
+    _, result = await _project(admin, pool, owner, owner.state())
+    assert result["status"] == ("processed" if accepted else "rejected")
+    assert (await _read(pool, owner) is not None) is accepted
+
+
+@pytest.mark.asyncio
+async def test_a_claim_cannot_be_dated_after_its_request_was_received(projection_db):
+    admin, pool = projection_db
+    owner = await _seed(admin)
+    envelope = await _queue(admin, owner, state_payload(owner.state()), [])
+    await admin.execute(
+        "UPDATE canonical_projection_requests SET created_at=$2 WHERE request_id=$1",
+        UUID(envelope["payload"]["request_id"]),
+        owner.as_of - timedelta(minutes=1),
+    )
+    assert (await handle_envelope(pool, envelope))["status"] == "rejected"
+    assert await _counts(admin, owner) == (0, 0, 0, 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope_change", [None, "field_id", "season_id", "missing"])
+async def test_remote_sensing_evidence_is_bound_to_the_season_too(projection_db, scope_change):
+    admin, pool = projection_db
+    owner = await _seed(admin)
+    remote = RemoteSensingStageEvidence(
+        owner.state().canonical_stage, owner.as_of - timedelta(days=1), 0.9, "d" * 64, owner.scope
+    )
+    evidence = _evidence([remote])[0]
+    if scope_change == "missing":
+        evidence.pop("scope")
+    elif scope_change:
+        evidence["scope"][scope_change] = str(uuid4())
+    _, result = await _project(
+        admin,
+        pool,
+        owner,
+        owner.state(remote_sensing=remote),
+        {"observations": [], "remote_sensing": evidence},
+    )
+    assert result["status"] == ("rejected" if scope_change else "processed")
+
+
+@pytest.mark.asyncio
+async def test_a_request_of_another_tenant_is_not_carried_out_for_the_event_s_tenant(projection_db):
+    """The worker's row policy hides it; the check behind it is asked without the policy."""
+    from workers.canonical_execution_learning_worker import _process_projection_request
+
+    admin, _pool = projection_db
+    owner = await _seed(admin)
+    envelope = await _queue(admin, owner, state_payload(owner.state()), [])
+    request = envelope["payload"]["request_id"]
+    async with admin.transaction():
+        result = await _process_projection_request(
+            admin, request_id=request, tenant_id=str(uuid4())
+        )
+    assert result["status"] == "rejected"
+    assert await _counts(admin, owner) == (0, 0, 0, 0)
+
+
+@pytest.mark.asyncio
+async def test_an_old_capture_cannot_return_under_a_new_name_and_date(projection_db):
+    admin, pool = projection_db
+    owner = await _seed(admin)
+    old = _observation(owner, "development", digit="a", days_ago=30)
+    past = owner.state(observations=[old], as_of=owner.as_of - timedelta(days=29))
+    assert (await _project(admin, pool, owner, past, _evidence([old])))[1]["inserted"] is True
+    renamed = replace(
+        old, observation_id=f"new-{uuid4().hex}", observed_at=owner.as_of - timedelta(days=1)
+    )
+    again = owner.state(observations=[renamed])
+    assert again.status == "observed"
+    _, result = await _project(admin, pool, owner, again, _evidence([renamed]))
+    assert result["status"] == "rejected"
+    assert await _counts(admin, owner) == (1, 1, 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_an_observed_stage_ends_with_its_observation_not_with_the_projection(projection_db):
+    admin, pool = projection_db
+    owner = await _seed(admin)
+    seen = _observation(owner, "development", digit="a", days_ago=15)
+    state = owner.state(observations=[seen])
+    assert state.status == "observed"
+    assert (await _project(admin, pool, owner, state, _evidence([seen])))[1]["inserted"] is True
+    assert await _read(pool, owner, as_of=owner.as_of + timedelta(days=5)) == state
+    # Seven days on the projection is a week old, and what was seen is 22 days old.
+    assert await _read(pool, owner, as_of=owner.as_of + timedelta(days=7)) is None
