@@ -851,3 +851,32 @@ def test_a_stored_row_without_numbers_is_not_the_image_that_has_a_mean():
     row = _row()
     del row["payload"]["stats"]
     assert _merge([point], [row]) == ([point], 0)
+
+
+@pytest.mark.parametrize(
+    ("shown", "stored"),
+    [
+        ("pik_1", {}),
+        ({"product_identity_key": "pik_1", "mean": None}, {}),
+        ({"product_identity_key": 7, "mean": 0.61}, {"product_identity_key": 7}),
+        ({"product_identity_key": " ", "mean": 0.61}, {"product_identity_key": " "}),
+        ({"product_identity_key": "pik_1", "mean": "0.61"}, {"stats": {"mean": "0.61"}}),
+        ({"product_identity_key": "pik_1", "mean": True}, {"stats": {"mean": 1.0}}),
+        ({"product_identity_key": "pik_1", "mean": 0.61}, {"stats": None}),
+    ],
+)
+def test_a_malformed_word_on_what_is_shown_matches_no_stored_row(shown, stored):
+    """The stored row is of the same file and says the same malformed thing."""
+    point = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE")
+    point["published_observation"] = shown
+    row = _row()
+    row["payload"] |= {"product_identity_key": "pik_1"} | stored
+    assert _merge([point], [row]) == ([point], 0)
+
+
+def test_a_shown_image_without_a_file_name_is_not_a_stored_row_without_one():
+    point = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE")
+    point["source_uri"] = " "
+    row = _row()
+    row["payload"]["cog_uri"] = " "
+    assert _merge([point], [row]) == ([point], 0)
