@@ -43,12 +43,15 @@ _AUTH_DOMAIN_TABLES = {
 # نفسه، يُكتَب صفّ لكلّ محاولة تحت سياق sahool_jobs ذاته. عليه RLS+FORCE (v140) وtenant_id
 # من الحدث، لكنّ العامل **يكتب فقط** (INSERT) بـtenant_id الصحيح للحدث تحت BYPASSRLS — لا
 # مسار قراءة عابر للمستأجرين هنا. ضمن النطاق عمداً (قراءة المستأجِر تُعزَل بـRLS).
+# runtime_event_outbox (v106): the platform's readiness probe counts its rows over all tenants, as it
+# counts event_outbox. Counting is all it may do: test_the_second_outbox_is_only_counted_here.
 _JOBS_SCOPE = {
     "services/sahool-platform/api/event_bus.py": {
         "event_outbox",
         "events",
         "processed_events",
         "outbox_delivery_attempts",
+        "runtime_event_outbox",
     },
     "services/sahool-platform/api/weather_automation.py": {
         "weather_automation_cache",
@@ -108,3 +111,18 @@ def test_jobs_context_scoped(path, scope):
     assert out_of_scope == set(), (
         f"{path} (يعمل بدور sahool_jobs المتجاوِز) يلمس جداول خارج نطاقه: {sorted(out_of_scope)}"
     )
+
+
+def test_the_second_outbox_is_only_counted_here():
+    """Its rows belong to tenants: this file may name the table once, to count, and take from it
+    nothing that is a tenant's own. Its worker (phase_runtime_workers) reads and writes the rows."""
+    path = os.path.join(BASE, "services/sahool-platform/api/event_bus.py")
+    with open(path, encoding="utf-8") as f:
+        source = f.read()
+    touched = re.findall(r"(\w+)\s+runtime_event_outbox\b", source)
+    assert touched == ["FROM"], touched
+    counted = source.split('RUNTIME_OUTBOX_SQL = """', 1)[1].split('"""', 1)[0]
+    assert "FROM runtime_event_outbox" in counted
+    columns = set(re.findall(r"\b(?:status|created_at|tenant_id|event_type|payload)\b", counted))
+    assert columns == {"status", "created_at"}
+    assert "*" not in counted.replace("count(*)", "")
