@@ -536,6 +536,42 @@ def test_a_run_of_two_positions_says_that_a_turn_would_not_show(request_data):
     assert verdicts == (True,) and _unseen(result) == ["z"]
 
 
+def test_both_ends_of_a_run_of_two_positions_may_hide_a_turn(request_data):
+    _driven(request_data, 12, 1, 0)
+    pass_ = _corner(24, 0)
+    pass_["samples"] = pass_["samples"][:2]
+    (x0, _), (x1, _) = (sample["xy"] for sample in pass_["samples"])
+    middle, reach = (x0 + x1) / 2 - 500200, 14
+    request_data["targets"] = [
+        dict(zone_id="first", rate=210, ring=_box(middle - reach, middle, -12, 12)),
+        dict(zone_id="last", rate=210, ring=_box(middle, middle + reach, -12, 12)),
+    ]
+    zones = _compared(request_data, [pass_], ("first", "last"))[0]["zones"]
+    unseen = [zones[zid]["turn_unseen_m2"] for zid in ("first", "last")]
+    assert unseen == [pytest.approx(144, rel=0.01)] * 2
+
+
+def test_what_may_be_unseen_is_added_to_what_is_seen_to_be_off_target(request_data):
+    """Neither the ground left out nor the ends of the runs reach the tolerance alone."""
+    passes = _driven(request_data, 24, 1, 0.02, passes=8)
+    whole = request_data["targets"][0]["ring"]
+    x1 = max(x for x, _ in whole)
+
+    def judged(more):
+        ring = [[x + more if x == x1 else x, y] for x, y in whole]
+        request_data["targets"] = [dict(zone_id="z", rate=210, ring=ring)]
+        result, verdicts = _compared(request_data, passes)
+        zone = result["zones"]["z"]
+        shares = [zone[k] / zone["target_m2"] for k in ("off_target_m2", "turn_unseen_m2")]
+        return verdicts, _unseen(result), shares
+
+    length = x1 - min(x for x, _ in whole)
+    assert judged(0)[:2] == ((True,), [])
+    verdicts, unseen, (off, hidden) = judged(length * 0.065)
+    assert verdicts == (True,) and unseen == ["z"], (off, hidden)
+    assert off < 0.05 and hidden < 0.05 < off + hidden
+
+
 @pytest.mark.parametrize(("width", "noise"), [(3, 0.02), (6, 0.1), (12, 0.05), (24, 0.02)])
 def test_a_whole_field_is_not_warned_of_the_ends_of_its_runs(request_data, width, noise):
     result, verdicts = _compared(request_data, _driven(request_data, width, 1, noise, passes=8))
