@@ -12769,3 +12769,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `build_field_view` في `services/ai_agronomist/field_evidence_view.py`.
 - **العطل:** يذكر مسار القياس وبصمته فقط، فتبدو قيمةُ تربةٍ قديمة كأيّ ملاحظة. والأحداثُ التي يقصّها حدُّ الحجم تسقط بلا إشارة.
 - **الأثر:** الملخّص لا يدخل في الجواب ولا في نصّ النموذج ولا في بصمة المشورة. لا يُبنى عليه عرضٌ قبل إضافتها.
+
+## FIELD-BOOTSTRAP-BUSY-REASON-NOT-KEPT-01 — سجلُّ المرحلة لا يقول لماذا يُنتظَر المالك
+
+- **الحالة:** open — منخفضة. عند 429 أو 502 أو 504 يُحفَظ `owner_busy` وحده (`shared/field_bootstrap.py`، فرع `OwnerBusy`)، والسبب المحدّد (مثل `cdse_quota_exhausted`، أو `owner_http_429` الذي تحمله الحالة نفسها) لا يصل إلى السجلّ. موعد إعادة المحاولة صحيح. وجده قياس A9 المستقلّ (28-12-2026).

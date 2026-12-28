@@ -303,6 +303,8 @@ async def test_gaps_that_never_fill_do_not_stop_the_recent_days_live_pg(
         # It does not answer: one question, so that the step ends as a wait within its own limit.
         from fastapi import HTTPException
 
+        from shared.field_bootstrap import HANDLER_TIMEOUT_SECONDS
+
         async def hangs(*args, **kwargs):
             calls.append(kwargs["end_date"])
             raise HTTPException(504, "weather-service timeout")
@@ -311,6 +313,28 @@ async def test_gaps_that_never_fill_do_not_stop_the_recent_days_live_pg(
         with pytest.raises(HTTPException, match="weather-service timeout"):
             await one_pass()
         assert len(calls) == 1
+
+        # It refuses late, or answers late, and is then silent: all the ranges share one limit that
+        # ends before the step's, and what was answered is kept.
+        assert archive._ASK_SECONDS < HANDLER_TIMEOUT_SECONDS
+        monkeypatch.setattr(archive, "_ASK_SECONDS", 1.0)
+        for first in ("refuses", "answers"):
+
+            async def then_silent(lat, lon, *, tenant_id, start_date, end_date, first=first):
+                calls.append(end_date)
+                if len(calls) > 1:
+                    await asyncio.Event().wait()
+                await asyncio.sleep(0.1)
+                if first == "refuses":
+                    raise HTTPException(502, "bad gateway")
+                return canonical_owner(date.fromisoformat(start_date), date.fromisoformat(end_date))
+
+            before = await stored()
+            monkeypatch.setattr(archive.weather, "get_weather_historical", then_silent)
+            with pytest.raises(HTTPException) as late:
+                await one_pass()
+            assert late.value.status_code == 504 and len(calls) == 2, first
+            assert await stored() == before + (first == "answers")
 
 
 @pytest.mark.integration

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -12,13 +13,18 @@ from uuid import uuid4
 
 from core.operational_truth import HISTORY_OWNER as SOURCE
 from core.operational_truth import content_digest
+from fastapi import HTTPException
 
 from api import weather_service_client as weather
 from api.onboarding import _require_bootstrap_tenant, rollout
 from api.onboarding import bootstrap_geometry_digest as geometry_hash
 from api.soil_telemetry import pick_latest_soil_moisture
+from shared.field_bootstrap import HANDLER_TIMEOUT_SECONDS
 
 PAGE_SIZE = 100
+#: How long one pass may ask the owner of the weather, over all its ranges. The rest of the step's
+#: own limit is for the database: a step that is cut off counts a wait as a failure.
+_ASK_SECONDS = HANDLER_TIMEOUT_SECONDS - 5
 
 
 async def read_freshness_page(
@@ -355,6 +361,7 @@ async def sync_weather_history(
     start, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
     days = _dates(start, end)
     scope = tenant_id, field_id, geometry_digest
+    asked_until = asyncio.get_running_loop().time() + _ASK_SECONDS
 
     async with connection_factory(tenant_id) as conn:
         point = await _check_field(conn, *scope)
@@ -364,17 +371,20 @@ async def sync_weather_history(
     refusal = None
     for left, right in _ranges_for_pass(missing):
         try:
-            view = await weather.get_weather_historical(
-                point["lat"],
-                point["lon"],
-                start_date=left.isoformat(),
-                end_date=right.isoformat(),
-                tenant_id=tenant_id,
-            )
+            async with asyncio.timeout_at(asked_until):
+                view = await weather.get_weather_historical(
+                    point["lat"],
+                    point["lon"],
+                    start_date=left.isoformat(),
+                    end_date=right.isoformat(),
+                    tenant_id=tenant_id,
+                )
             batch = _day_rows(view, left, right, point, geometry_digest, tenant_id, field_id)
+        except TimeoutError as exc:
+            # Slow over all its ranges. What came is stored, and the rest is a wait.
+            raise HTTPException(504, "weather_history_pass_timeout") from exc
         except Exception as exc:  # noqa: BLE001 -- raised below, after another range was asked
-            # The owner and not the range. One that does not answer is asked no second time either: two
-            # of its time limits outlast the step's, which then counts a wait as a failure.
+            # The owner and not the range. One that does not answer is asked no second time either.
             if refusal is not None or getattr(exc, "status_code", None) == 504:
                 raise
             refusal = exc
