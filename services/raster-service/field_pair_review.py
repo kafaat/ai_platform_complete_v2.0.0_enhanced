@@ -16,6 +16,8 @@ from pathlib import Path
 
 from raster_api_models import ChangeComparisonEvidence
 
+from shared.field_change_summary import image_identity
+
 logger = logging.getLogger("raster-service")
 PIXELS_UNREAD = "change_source_pixels_unavailable"
 
@@ -119,6 +121,17 @@ def compare_field_pair(tenant, field, req, before, after):
         slight_threshold=req.slight_threshold,
         severe_threshold=req.severe_threshold,
     )
+    # Whoever read the two means in an earlier request can tell whether these are their images.
+    result["image_sha256"] = [
+        image_identity(
+            {
+                **((g.get("indicator_product") or {}).get("provenance") or {}),
+                "geometry_revision": (g.get("grid_identity") or {}).get("geometry_revision"),
+                "mean": (g.get("stats") or {}).get("mean"),
+            }
+        )
+        for g in (before, after)
+    ]
     if common is None:
         result["reason_codes"] = [PIXELS_UNREAD]
         result["interpretation_ar"] = "تعذّرت قراءة إحدى الصورتين، فلا مقارنة بينهما الآن."

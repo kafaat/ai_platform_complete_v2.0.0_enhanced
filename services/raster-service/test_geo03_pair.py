@@ -37,6 +37,7 @@ def pair(tmp_path, monkeypatch):
                 rows=2,
                 cols=2,
             ),
+            stats={"mean": value},
             indicator_product=dict(
                 quality_gate_passed=True, provenance=dict(scene_id=day, algorithm_version="v2")
             ),
@@ -114,6 +115,46 @@ def test_review_is_bound_to_actual_pixels_provenance_tenant_and_dates(pair):
     before["grid"][0][0] = 0.6
     before["indicator_product"]["provenance"]["scene_id"] = "replacement"
     assert compare()["comparison"]["status"] == "observation_only"
+
+
+@pytest.mark.parametrize("side", ["2026-03-01", "2026-03-11"])
+@pytest.mark.parametrize("change", ["scene", "boundary", "file", "values"])
+def test_the_map_is_refused_when_an_image_changed_after_the_summary(pair, side, change):
+    """Both requests of the MCP tool, over the same reader: the summary first, then the map."""
+    from raster_field_runtime import _timeseries_point
+
+    from shared.field_change_summary import (
+        InsufficientObservations,
+        mapped_ndvi_evidence,
+        summarize_field_change,
+    )
+
+    compare, grids, *_ = pair
+    points = [_timeseries_point(grid, day) for day, grid in grids.items()]
+    summary = summarize_field_change(points, field_id="f", tenant_id="t")
+    mapped = mapped_ndvi_evidence(summary, compare())
+    assert mapped["comparison"]["status"] == "reported_comparable"
+    assert "file:" not in json.dumps([summary, mapped]), "no storage address leaves the service"
+
+    grid, again = grids[side], compare()
+    provenance = grid["indicator_product"]["provenance"]
+    if change == "scene":
+        provenance["scene_id"] = "another"
+    elif change == "boundary":
+        for each in grids.values():  # one boundary for both, as after an edit of the field
+            each["grid_identity"]["geometry_revision"] = 5
+    elif change == "values":
+        grid["stats"] = {"mean": grid["stats"]["mean"] + 0.001}
+    if change == "file":  # the reader of this test names the file, so its answer is edited
+        summary = summarize_field_change(
+            [{**p, "source_uri": "s3://old"} if p["datetime"] == side else p for p in points],
+            field_id="f",
+            tenant_id="t",
+        )
+    else:
+        again = compare()
+    with pytest.raises(InsufficientObservations, match="changed between"):
+        mapped_ndvi_evidence(summary, again)
 
 
 @pytest.mark.parametrize(

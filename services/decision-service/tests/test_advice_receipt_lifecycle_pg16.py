@@ -301,6 +301,10 @@ async def test_the_platforms_own_names_of_irrigation_have_its_age(world, command
     # What a person's task tells them to open is irrigation under either key.
     assert refusal(target_type="task", layers=[{command: "open_valve"}]) == refused
     assert refusal(target_type="task", layers=[{command: "close"}]) is None
+    # Closing the valve of a fertigation is a close: no age of any advice holds it back.
+    layers = [{command: "close", "operation_type": "fertigation"}]
+    for target in ("equipment", "task"):
+        assert refusal(target_type=target, layers=layers) is None, target
 
 
 async def test_work_that_is_not_irrigation_keeps_its_own_age(world):

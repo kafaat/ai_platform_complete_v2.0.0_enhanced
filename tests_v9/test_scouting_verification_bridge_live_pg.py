@@ -497,6 +497,68 @@ def test_real_owner_context_review_outbox_delivery_and_replay(monkeypatch, tmp_p
             assert remote["status"] == "confirmed" and remote["aggregate_version"] == 4
             assert remote["task_ref"] == f"urn:sahool:task:{live.task_a}"
             assert (await live.deliver()).json() == delivery.json()
+
+            async def receipt(name):
+                path = f"/internal/field-tasks/fields/{live.field}/verification-deliveries/"
+                read = await live.fm.get(path + live.delivery_id, headers=live.headers(name))
+                assert read.status_code == 200, read.text
+                body = read.json()
+                evidence = body.pop("evidence")
+                assert body == delivery.json(), "what the owner accepted is not rewritten"
+                return evidence["state"], evidence["reason"]
+
+            async def bounded(geometry):
+                await live.admin.execute(
+                    "UPDATE fields SET geometry=$1::jsonb WHERE tenant_id=$2::uuid AND field_id=$3",
+                    json.dumps(geometry),
+                    live.tenant,
+                    live.field,
+                )
+
+            ring = live.geometry["coordinates"][0]
+            wider = [[x + (0.001 if x > 44.2 else 0), y] for x, y in ring]
+            away = [[x + 1, y] for x, y in ring]
+            people = ("inspector", "reviewer")
+            assert [await receipt(name) for name in people] == [("current", None)] * 2
+            # A reader gives way to whoever is writing the link, and never calls that a change.
+            async with live.admin.transaction():
+                await live.admin.execute(
+                    "SELECT 1 FROM scouting_verification_links WHERE anomaly_task_id=$1 FOR UPDATE",
+                    live.task_a,
+                )
+                assert await receipt("reviewer") == ("unknown", "evidence_being_written")
+            # Whether this person may read it at all cannot be left unknown: they are asked to retry.
+            async with live.admin.transaction():
+                await live.admin.execute(
+                    "SELECT 1 FROM fields WHERE field_id=$1 FOR UPDATE", live.field
+                )
+                path = f"/internal/field-tasks/fields/{live.field}/verification-deliveries/"
+                read = await asyncio.wait_for(
+                    live.fm.get(path + live.delivery_id, headers=live.headers("reviewer")), 10
+                )
+                assert read.status_code == 503, read.text
+            # The first release stored evidence without `equipment_id`; that is no change either.
+            async with live.admin.transaction():
+                await live.admin.execute("SET LOCAL session_replication_role = 'replica'")
+                old = await live.admin.fetchval(
+                    "WITH o AS (SELECT assessment_id, (assessment_text::jsonb"
+                    " #- '{inspection,evidence,equipment_id}')::text AS t"
+                    " FROM scouting_verification_assessments WHERE field_id=$1)"
+                    " UPDATE scouting_verification_assessments a SET assessment_text=o.t,"
+                    " assessment_digest=encode(sha256(convert_to(o.t,'UTF8')),'hex')"
+                    " FROM o WHERE a.assessment_id=o.assessment_id RETURNING a.assessment_text",
+                    live.field,
+                )
+            assert "equipment_id" not in json.loads(old)["inspection"]["evidence"]
+            assert await receipt("reviewer") == ("current", None)
+            # Drawn back as it was, the boundary is a later revision still, as for a delivery.
+            for coordinates, reason in (
+                (wider, "delivery_scope_changed"),
+                (away, "inspection_site_not_in_current_field_boundary"),
+                (ring, "delivery_scope_changed"),
+            ):
+                await bounded(live.geometry | {"coordinates": [coordinates]})
+                assert [await receipt(name) for name in people] == [("changed", reason)] * 2
             assert live.anomaly_store.get(live.anomaly_ref, tenant_id=live.tenant) == remote
             assert await live.task_record(live.task_a) == live.original_a
             assert await live.task_record(live.task_b) == before_b

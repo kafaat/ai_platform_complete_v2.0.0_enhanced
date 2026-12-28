@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from api.api_models import ExternalPriorBlendRequest
 from api.calibration_ingest import evaluate_prediction_candidate
+from api.harvest_models import yield_prediction_scope
 from api.learning_feedback import (
     ON_VISIBLE_RECOMMENDATION_OUTCOME,
     list_pending_learning_proposals,
@@ -182,12 +183,9 @@ async def _evaluate_scoped_prediction(user, crop_id, region, cultivar, model_ver
             422, detail="scoped_calibration_requires_crop_region_model_and_past_cutoff"
         )
     cutoff = cutoff.astimezone(UTC)
-    scope = {
-        "crop_id": crop_id,
-        "region": region,
-        "cultivar": cultivar,
-        "model_version": model_version,
-    }
+    scope = yield_prediction_scope(
+        crop_id=crop_id, region=region, cultivar=cultivar, model_version=model_version
+    )
     try:
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
