@@ -65,6 +65,9 @@ async def read_freshness_page(
             WHERE o.tenant_id = $2::uuid AND o.field_id = f.field_id
               AND o.property = 'soil_moisture' AND o.source_type = 'sensor'
               AND o.quality_status <> 'rejected'
+              AND NOT EXISTS (SELECT 1 FROM soil_observation_supersessions r
+                               WHERE r.tenant_id = o.tenant_id
+                                 AND r.superseded_observation_id = o.observation_id)
             ORDER BY o.observed_at DESC
             LIMIT 50
         ) s

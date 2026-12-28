@@ -702,13 +702,14 @@ def test_the_summary_shows_no_zero_for_what_nobody_recorded(monkeypatch):
 
         water = await live.operation(40, "USD")
         await live.operation(0, "USD")
+        await live.operation(None, "USD")  # recorded in this currency, and still without a price
         await _measure(live, "farm_energy_records", water, "kwh", 12)
         some = await summary()
         assert (some["total_cost"], some["direct_cost"], some["indirect_cost"]) == (40, 40, 0)
         assert some["cost_breakdown"] == {"seed": None, "water": 40}, some
         assert some["cost_coverage"] == {
             "operations_priced": 2,  # a price of 0 is a price
-            "operations_unpriced": 1,
+            "operations_unpriced": 2,
             "operations_in_other_currencies": 0,
             "complete": False,
         }

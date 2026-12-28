@@ -289,6 +289,38 @@ def test_a_run_is_made_and_approved_before_its_window_opens_and_started_in_it(ta
     assert asked == [("xplan_1", "t")]
 
 
+def test_a_decision_service_too_old_to_say_is_asked_for_all_it_lists(monkeypatch):
+    """It lists fifty decisions unless more are asked for, and the plan's may be an older one."""
+    monkeypatch.syspath_prepend(str(P.parents[1]))
+    from api import decision_service_client
+
+    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE, RECEIPT_KEY
+
+    listed = [{"decision_id": f"dec_{n}", "decision_value": {}} for n in range(200, 1, -1)]
+    listed.append({"decision_id": "dec_1", "decision_value": {RECEIPT_KEY: {"receipt_id": "r"}}})
+
+    async def decisions(path, *, tenant_id, params):
+        assert (path, tenant_id, params["field_id"]) == ("/v1/decisions", "t", "f")
+        return {"decisions": listed[: params.get("limit", 50)]}
+
+    monkeypatch.setattr(decision_service_client, "decision_get_json", decisions)
+
+    async def old(plan_id, *, tenant_id):
+        return _state(field_id="f")
+
+    def recheck():
+        return asyncio.run(
+            m.live_plan_recheck(
+                _row(), "t", fetch_state=old, conn=None, target=m.ManualExecutionState.APPROVED
+            )
+        )
+
+    with pytest.raises(m.ApprovedPlanRefused, match=CHECK_UNAVAILABLE):
+        recheck()
+    listed[-1]["decision_value"] = {}  # the same decision, resting on no advice
+    assert recheck() == {}
+
+
 def test_an_unchanged_approved_plan_inside_its_window_may_start():
     assert m.approved_plan_violation(_row(), _state(), now=datetime.now(UTC)) is None
 

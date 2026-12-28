@@ -1551,6 +1551,29 @@ async def test_the_platform_refuses_by_kind_before_anything_is_stored(
         await resolve()
 
 
+async def test_a_stamp_is_read_with_the_rights_of_the_person_it_is_read_for(monkeypatch):
+    """The gate's own reader sees every farm of the tenant; it speaks only where nobody asks."""
+    monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
+    importlib.import_module("api.main")
+    internal = importlib.import_module("api.routers.internal_service")
+    from core.canonical_schemas import UserRole, UserSchema
+
+    monkeypatch.setattr(internal.platform_runtime, "_DB_POOL", None)
+    of_the_gate, reader = internal.advice_gate_reader, []
+
+    def gate(tenant_id):
+        reader.append(tenant_id)
+        return of_the_gate(tenant_id)
+
+    monkeypatch.setattr(internal, "advice_gate_reader", gate)
+    scope = {"tenant_id": TENANT, "field_id": FIELD, "receipt_id": RECEIPT}
+    person = UserSchema(user_id="7", tenant_id=TENANT, role=UserRole.AGRONOMIST, name_ar="u")
+    for named, asked in (({"reader": person}, []), ({}, [TENANT])):
+        with pytest.raises((contract.AdviceReceiptRefused, HTTPException)) as unread:
+            await internal.resolve_advice_receipt(**scope, **named)
+        assert unread.value.status_code == 503 and reader == asked
+
+
 async def test_the_routes_that_keep_a_citation_say_what_it_is_for(
     platform, monkeypatch, receipt_signature_keys
 ):
