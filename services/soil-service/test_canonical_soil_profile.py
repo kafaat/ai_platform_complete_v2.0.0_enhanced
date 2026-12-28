@@ -388,6 +388,46 @@ def test_two_equal_moistures_of_one_time_do_not_hide_an_older_difference_as_one(
     assert snapshot.conflicts[0]["simultaneous"] is False
 
 
+@pytest.mark.parametrize(
+    ("later", "quality", "conflict"),
+    [
+        (21, "accepted", False),  # it has caught up
+        (30, "accepted", True),
+        (21, "suspect", True),  # a doubtful reading takes nothing back
+    ],
+)
+def test_a_probe_is_judged_by_what_it_says_last(later, quality, conflict):
+    def probe(name, value, hours, status="accepted"):
+        made = row(
+            obs_id=f"{name}{hours}",
+            prop="soil_moisture",
+            value=value,
+            source="sensor",
+            quality=status,
+            observed_at=NOW - timedelta(hours=hours),
+        )
+        return made | {"source_id": name}
+
+    rows = [probe("one", 21, 0), probe("two", later, 0.1, quality), probe("two", 35, 3)]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    assert snapshot.conflicts[0]["simultaneous"] is conflict
+    unnamed = [r | {"source_id": None} for r in rows]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=unnamed)
+    assert snapshot.conflicts[0]["simultaneous"] is True, "which probe said which is not known"
+
+
+def test_the_highest_meter_reading_is_the_highest_of_its_unit():
+    rows = [row(obs_id="lab", prop="ec", value=2.0, source="laboratory")]
+    for at, (value, unit) in enumerate([*[(3.0, "dS/m")] * 4, (17.0, "dS/m"), (40.0, "mS/m")]):
+        when = NOW - timedelta(hours=at)
+        made = row(obs_id=f"f{at}", prop="ec", value=value, source="field", observed_at=when)
+        rows.append(made | {"unit": unit})
+    rows.append(row(obs_id="flag", prop="ec", value=True, source="smartphone"))
+    ec = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    listed = [(x["value"], x["unit"]) for x in ec.layers[0].properties["ec"].alternatives]
+    assert listed == [(2.0, "dS/m"), *[(3.0, "dS/m")] * 4, (17.0, "dS/m"), (40.0, "mS/m")]
+
+
 def test_a_critical_field_meter_reading_is_listed_beside_a_low_laboratory_one():
     rows = [row(obs_id="lab", prop="ec", value=2.0, source="laboratory")]
     # Four newer readings of the meter outrank its highest one.

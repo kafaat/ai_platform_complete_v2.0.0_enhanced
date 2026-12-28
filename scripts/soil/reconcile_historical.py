@@ -29,6 +29,7 @@ class Stats:
     deferred: int = 0
     reexamined: int = 0
     resolved: int = 0
+    conflicts: int = 0  # a second value at one instant: kept as sent, never an observation
 
 
 SOIL_READING_PROPERTIES = (
@@ -242,8 +243,10 @@ async def _process_telemetry_row(
     if row["field_id"] is None:
         return "device_field_unbound"
     if (row["measurement_key"] or "").startswith("dup_"):
-        # soil_evidence_bridge.conflict_key: a second value for a reading already recorded.
-        return "measurement_identity_conflict"
+        # soil_evidence_bridge.conflict_key: a second value for a reading already recorded. It
+        # never becomes an observation, so it waits for nothing: counted, not deferred.
+        stats.conflicts += 1
+        return None
     mapping = TELEMETRY_MAP.get(row["sensor_type"])
     if not mapping:
         return "sensor_type_unmapped"

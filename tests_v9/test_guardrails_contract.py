@@ -417,6 +417,58 @@ def test_a_refusal_for_another_day_is_shown_with_its_day_and_moves_nothing(gr_mo
     assert safe in result.arabic_explanation and "2026-10-10" in result.arabic_explanation
 
 
+@pytest.mark.parametrize(
+    "phi,day,safe,asked,moves",
+    [
+        # The refusal is of the day asked for: that day is not said twice.
+        ({"earliest_safe_date": "2026-10-25"}, HARVEST_DAY, "2026-10-25", None, True),
+        ({}, HARVEST_DAY, None, None, False),
+        # It is of another day, or the request names no day: the reviewer reads which.
+        (
+            {"harvest_date": "2026-10-10", "earliest_safe_date": "2026-10-25"},
+            HARVEST_DAY,
+            "2026-10-25",
+            "2026-10-10",
+            True,
+        ),
+        ({"harvest_date": "2026-10-10"}, HARVEST_DAY, None, "2026-10-10", False),
+        ({"harvest_date": "2026-10-10"}, None, None, "2026-10-10", False),
+        ({"harvest_date": None}, HARVEST_DAY, None, None, False),
+        ({"harvest_date": None}, None, None, None, False),
+        # The first safe day is the day asked for: nothing to move it to.
+        (
+            {"harvest_date": "2026-10-10", "earliest_safe_date": HARVEST_DAY},
+            HARVEST_DAY,
+            HARVEST_DAY,
+            "2026-10-10",
+            False,
+        ),
+    ],
+)
+def test_a_refusal_says_the_same_days_in_both_languages(gr_mod, phi, day, safe, asked, moves):
+    result, rules, _ = _harvest(gr_mod, _phi(allowed=False, **phi), day)
+    said = result.tier_checks[-1]["findings"][-1]
+    assert rules[-1] == said["rule"] == "phi_not_elapsed"
+    assert said["message"] == (
+        "The pre-harvest interval of a recorded spray has not passed"
+        + (f" before {safe}" if safe else "")
+        + (f" (attached check: {asked})" if asked else "")
+    )
+    assert said["message_ar"] == (
+        "لم تمضِ فترة الأمان (PHI) لرشّة مسجَّلة على الحقل"
+        + (f" قبل {safe}" if safe else "")
+        + (f" (الفحص المرفق ليوم {asked})" if asked else "")
+    )
+    moved = [s["suggested_value"] for s in result.suggested_modifications]
+    assert moved == ([safe] if moves else [])
+
+
+def test_a_first_safe_day_without_a_harvest_day_proves_nothing(gr_mod):
+    result, rules, _ = _harvest(gr_mod, _phi(earliest_safe_date="2026-10-25"), None)
+    assert rules == ["harvest_date_missing", "phi_not_proven"]
+    assert result.allowed is False
+
+
 def test_the_advisory_preview_reads_the_answer_to_a_harvest(gr_mod):
     from shared.ai.structured_advisory import TIERS, _evaluation_summary
 

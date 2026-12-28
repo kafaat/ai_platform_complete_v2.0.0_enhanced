@@ -1303,7 +1303,13 @@ async def test_two_channels_that_disagree_at_one_depth_do_not_start_the_day():
         other = await _reading(live.admin, live.tenant, live.field, observed_at=at, value=40.0)
         dr, trace = await live.prior()
         assert (dr, trace["refusal"]) == (None, "no_sensor_reading:reading_channels_disagree")
-        for change in ("source_id = 'probe-8'", "quality_status = 'rejected'", "depth_to_cm = 60"):
+        for change in (
+            "source_id = 'probe-8'",
+            "quality_status = 'rejected'",
+            "depth_to_cm = 60",
+            "field_id = 'another'",
+            "property = 'soil_temperature'",
+        ):
             await live.admin.execute(
                 f"UPDATE soil_observations SET {change} WHERE observation_id = $1", other
             )
@@ -1311,9 +1317,20 @@ async def test_two_channels_that_disagree_at_one_depth_do_not_start_the_day():
             assert trace.get("refusal") != "no_sensor_reading:reading_channels_disagree", change
             await live.admin.execute(
                 "UPDATE soil_observations SET source_id = 'probe-7', depth_to_cm = 30,"
-                " quality_status = 'uncalibrated' WHERE observation_id = $1",
+                " quality_status = 'uncalibrated', property = 'soil_moisture', field_id = $2"
+                " WHERE observation_id = $1",
                 other,
+                live.field,
             )
+        # The way out of it: the wrong one is corrected.
+        await live.admin.execute(
+            "INSERT INTO soil_observation_supersessions (tenant_id, superseded_observation_id,"
+            " replacement_observation_id, reason) VALUES ($1::uuid, $2, $3, 'wrong channel')",
+            live.tenant,
+            other,
+            same,
+        )
+        assert await _anchored(live) == _ANCHORS
         assert same != other
 
 
