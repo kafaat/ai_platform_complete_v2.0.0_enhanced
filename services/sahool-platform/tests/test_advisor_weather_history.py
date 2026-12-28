@@ -300,6 +300,18 @@ async def test_gaps_that_never_fill_do_not_stop_the_recent_days_live_pg(
             await one_pass()
         assert len(calls) == 2
 
+        # It does not answer: one question, so that the step ends as a wait within its own limit.
+        from fastapi import HTTPException
+
+        async def hangs(*args, **kwargs):
+            calls.append(kwargs["end_date"])
+            raise HTTPException(504, "weather-service timeout")
+
+        monkeypatch.setattr(archive.weather, "get_weather_historical", hangs)
+        with pytest.raises(HTTPException, match="weather-service timeout"):
+            await one_pass()
+        assert len(calls) == 1
+
 
 @pytest.mark.integration
 @pytest.mark.asyncio

@@ -373,8 +373,10 @@ async def sync_weather_history(
             )
             batch = _day_rows(view, left, right, point, geometry_digest, tenant_id, field_id)
         except Exception as exc:  # noqa: BLE001 -- raised below, after another range was asked
-            if refusal is not None:
-                raise  # the owner, not the range
+            # The owner and not the range. One that does not answer is asked no second time either: two
+            # of its time limits outlast the step's, which then counts a wait as a failure.
+            if refusal is not None or getattr(exc, "status_code", None) == 504:
+                raise
             refusal = exc
             continue
         if batch:
