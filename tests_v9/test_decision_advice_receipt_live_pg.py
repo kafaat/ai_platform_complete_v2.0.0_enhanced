@@ -711,12 +711,12 @@ class _Field:
         corners = corners[start:] + corners[:start]
         await self.patch(geometry={"type": "Polygon", "coordinates": [[*corners, corners[0]]]})
 
-    async def carried_out(self, receipt, *, field=None, tenant=None):
+    async def carried_out(self, receipt, *, field=None, tenant=None, **said):
         """The answer decision-service gets when the decision is to be carried out."""
         from api import decision_service_client as client
         from fastapi import HTTPException
 
-        question = {"receipt_id": receipt, "field_id": field or self.w.field}
+        question = {"receipt_id": receipt, "field_id": field or self.w.field, **said}
         try:
             return await client._require_unchanged_field(question, tenant or self.w.a)
         except HTTPException as refused:
@@ -1011,6 +1011,64 @@ def test_soil_results_that_cannot_be_read_are_not_no_soil_results(monkeypatch):
             body = {"tenant_id": w.a, "field_id": w.field, "question": "unread"}
             r = await w.client.post(ADVICE_PATH, json=body, headers=_signed(w.a))
             assert r.status_code == 503 and await w.events("unread") == 0, r.text[:300]
+
+    asyncio.run(run())
+
+
+def test_advice_older_than_the_farm_allows_is_not_carried_out(monkeypatch):
+    """ADR-0064: the farm's own age limit, for the work that is being done, before it starts."""
+
+    async def run():
+        async with _world(monkeypatch) as w:
+            from api.persisted_canonical_repositories import field_material_digest
+
+            f = _Field(w)
+            digest = await field_material_digest(w.admin, tenant_id=w.a, field_id=w.field)
+            told = {"runtime": "ai_agronomist", "field_material_digest": digest}
+            old = await w.plant(told, days_ago=1)  # a few seconds over 24 hours
+            fresh = await w.plant(told)
+
+            async def allow(kind, hours, *, by=w.a):
+                w.act_as(by)
+                scope = "irrigation" if kind in ("irrigation", "fertigation") else "farm"
+                value = {"value": hours, "decided_by": "Dr A., report 12"} if hours else {}
+                body = {"scope": scope, "key": f"advice_max_age_hours.{kind}", "value": value}
+                r = await w.client.put("/api/v1/settings", json=body)
+                assert r.status_code == 200, r.text[:300]
+                w.act_as(w.a)
+
+            irrigation = {"operations": [{"operation_type": "irrigation"}]}
+            soil = {"operations": [{"decision_type": "soil"}]}
+
+            async def refused(receipt, said):
+                answer = await f.carried_out(receipt, **said)
+                if answer is None:
+                    return False
+                assert answer[0] == 409, answer
+                assert answer[1]["reason"] == "advice_older_than_farm_limit"
+                assert "إعدادات المزرعة" in answer[1]["message_ar"]
+                return True
+
+            await allow("irrigation", 5, by=w.b)
+            assert not await refused(old, irrigation), "unset, and another company's limit"
+            await allow("irrigation", 24)
+            assert await refused(old, irrigation) and not await refused(fresh, irrigation)
+            assert not await refused(old, soil), "nothing was set for the soil"
+            assert await refused(old, {}), "an older decision-service does not name the work"
+            await allow("soil", 48)
+            assert not await refused(old, soil) and await refused(old, irrigation)
+            await allow("irrigation", None)
+            assert not await refused(old, irrigation)
+
+            # What is stored and not understood is not unset: nobody decides without it.
+            await w.admin.execute(
+                "UPDATE settings SET value = '{\"value\": 900}' WHERE tenant_id = $1::uuid", w.a
+            )
+            unread = (503, "advice_field_check_unavailable")
+            assert await f.carried_out(fresh, **irrigation) == unread
+            await w.admin.execute("DELETE FROM settings WHERE tenant_id = $1::uuid", w.a)
+            assert not await refused(old, irrigation)
+            await w.admin.execute("DELETE FROM settings WHERE tenant_id = $1::uuid", w.b)
 
     asyncio.run(run())
 

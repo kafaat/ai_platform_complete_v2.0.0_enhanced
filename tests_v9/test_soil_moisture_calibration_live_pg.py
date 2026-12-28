@@ -1334,6 +1334,52 @@ async def test_two_channels_that_disagree_at_one_depth_do_not_start_the_day():
         assert same != other
 
 
+async def _accept(live, value, *, tenant=None):
+    """The farm's accepted difference between two sensors, as its settings route stores it."""
+    await live.admin.execute(
+        "INSERT INTO settings (setting_id, tenant_id, scope, key, value) VALUES"
+        " ('set_' || gen_random_uuid(), $1::uuid, 'farm', 'soil_moisture_accepted_difference',"
+        " $2::jsonb) ON CONFLICT (tenant_id, scope, key) DO UPDATE SET value = EXCLUDED.value",
+        tenant or live.tenant,
+        json.dumps(value),
+    )
+
+
+async def test_two_sensors_within_the_farms_accepted_difference_start_the_day():
+    """ADR-0064. The reading of 25 % anchors; its neighbour of the same minute reads 27 %."""
+
+    def said(number):
+        return {"value": number, "decided_by": "Dr A., report 12"}
+
+    async with _Measured() as live:
+        at, alone = _at("18:00").isoformat(), (await live.prior())[0]
+        assert alone is not None
+        await _reading(live.admin, live.tenant, live.field, observed_at=at, value=27.0)
+
+        async def refusal():
+            dr, trace = await live.prior()
+            assert (dr is None) is ("refusal" in trace), trace
+            return dr, trace.get("refusal")
+
+        apart = (None, "no_sensor_reading:reading_channels_disagree")
+        assert await refusal() == apart, "no setting: any difference is a disagreement"
+        await _accept(live, said(5), tenant=str(uuid.uuid4()))
+        assert await refusal() == apart, "another company's setting"
+        for value, starts in (
+            (said(2), True),  # exactly as far apart as accepted
+            (said(1.9), False),
+            (said(5), True),
+            ({}, False),  # unset again
+            ({"value": 900, "decided_by": "typed around the route"}, False),
+        ):
+            await _accept(live, value)
+            assert await refusal() == ((alone, None) if starts else apart), value
+        # The lower of the two is used, whichever was stored last.
+        await _accept(live, said(2))
+        await _reading(live.admin, live.tenant, live.field, observed_at=at, value=26.0)
+        assert await refusal() == (alone, None)
+
+
 async def test_a_reading_before_the_stop_names_the_run_that_stopped_last():
     async with _Measured(reading="08:00") as live:
         await live.automatic(_at("06:00"))

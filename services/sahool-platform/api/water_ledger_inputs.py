@@ -1394,7 +1394,9 @@ SENSOR_READING_SQL = (
     " AND o.observed_at >= (($3::date - 1)::timestamp AT TIME ZONE $4)"
     " AND o.observed_at < ($3::date::timestamp AT TIME ZONE $4)"
     " AND ($8::text IS NULL OR o.observation_id = $8::text)) q"
-    " ORDER BY (q.refusal IS NOT NULL), q.observed_at DESC, q.observation_id DESC LIMIT 1"
+    # Of two that the farm accepts as one, the lower: the more limiting, and not a matter of ids.
+    " ORDER BY (q.refusal IS NOT NULL), q.observed_at DESC,"
+    " CASE WHEN q.refusal IS NULL THEN q.value END, q.observation_id DESC LIMIT 1"
 )
 
 #: Yesterday's valve runs: how many have no stop time, the last stop, the volume they recorded. A

@@ -372,6 +372,47 @@ def test_moisture_that_changed_is_told_from_two_readings_of_one_time(apart, prob
     assert [c["simultaneous"] for c in snapshot.conflicts] == [same_time]
 
 
+@pytest.mark.parametrize(
+    ("values", "unit", "accepted", "disputed"),
+    [
+        ((21, 24), "%", None, True),
+        ((21, 24), "%", 3, False),
+        ((21, 24), "%", 2.9, True),
+        ((30.3, 28.3), "%", 2, False),  # not exact in binary
+        ((0.21, 0.24), "m3/m3", 3, False),  # the setting is in percentage points
+        ((0.21, 0.24), "m3/m3", 2.9, True),
+        ((21, 24), "raw", 3, True),  # nobody knows how large a step of it is
+    ],
+)
+def test_two_probes_within_the_accepted_difference_are_not_in_dispute(
+    values, unit, accepted, disputed
+):
+    rows = [
+        row(obs_id=f"r{n}", prop="soil_moisture", value=value, source="sensor")
+        | {"source_id": f"probe-{n}", "unit": unit}
+        for n, value in enumerate(values)
+    ]
+    snapshot = compose_snapshot(
+        tenant_id=TENANT, field_id="f1", observations=rows, accepted_difference=accepted
+    )
+    (conflict,) = snapshot.conflicts
+    assert conflict["simultaneous"] is disputed
+    # Listed still, with what settled it.
+    assert conflict.get("accepted_difference") == (None if disputed else accepted)
+
+
+@pytest.mark.parametrize("other", ["laboratory", "field"])
+def test_the_accepted_difference_is_between_two_sensors(other):
+    rows = [
+        row(obs_id=source, prop="soil_moisture", value=value, source=source) | {"unit": "%"}
+        for source, value in (("sensor", 21), (other, 22))
+    ]
+    snapshot = compose_snapshot(
+        tenant_id=TENANT, field_id="f1", observations=rows, accepted_difference=5
+    )
+    assert snapshot.conflicts[0]["simultaneous"] is True
+
+
 def test_two_equal_moistures_of_one_time_do_not_hide_an_older_difference_as_one():
     rows = [
         row(obs_id="a", prop="soil_moisture", value=21, source="sensor"),

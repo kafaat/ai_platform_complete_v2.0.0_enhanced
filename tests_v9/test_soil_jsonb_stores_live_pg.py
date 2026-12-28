@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import os
 import secrets
 import sys
@@ -175,6 +176,52 @@ def test_hydraulic_rebuild_returns_the_stored_profile_built_from_numeric_values(
             pool, tenant, "soil_hydraulic_profiles", "field_id", field_id
         )
         assert latest == out
+
+    _run(case)
+
+
+def test_the_farms_accepted_difference_settles_two_probes_of_one_depth(soil):
+    """ADR-0064: read from the settings with the observations, for this tenant and no other."""
+    from shared.contracts.soil import SoilObservation
+
+    soil_store = soil["soil_store"]
+
+    async def case(pool, tenant, field_id):
+        for probe, value in (("one", 21.0), ("two", 24.0)):
+            made = _observation(tenant, field_id, "soil_moisture", value, "%")
+            made = made.model_dump() | {"source_type": "sensor", "source_id": probe}
+            await soil_store.persist_observation(pool, SoilObservation.model_validate(made))
+
+        async def accept(value, owner=tenant):
+            async with soil_store.tenant_transaction(pool, owner) as conn:
+                await conn.execute(
+                    "INSERT INTO settings (setting_id, tenant_id, scope, key, value) VALUES"
+                    " ('set_' || gen_random_uuid(), $1::uuid, 'farm',"
+                    " 'soil_moisture_accepted_difference', $2::jsonb)"
+                    " ON CONFLICT (tenant_id, scope, key) DO UPDATE SET value = EXCLUDED.value",
+                    owner,
+                    json.dumps(value),
+                )
+
+        async def disputed():
+            snapshot = await soil_store.rebuild_snapshot_locked(
+                pool, tenant_id=tenant, field_id=field_id
+            )
+            (conflict,) = snapshot.conflicts
+            return conflict["simultaneous"]
+
+        by = {"decided_by": "Dr A., report 12"}
+        assert await disputed()
+        await accept({"value": 5, **by}, str(uuid.uuid4()))
+        assert await disputed(), "another company's setting"
+        for value, settled in (
+            ({"value": 3, **by}, True),
+            ({"value": 2, **by}, False),
+            ({"value": 900, **by}, False),  # not a value the route would store
+            ({}, False),
+        ):
+            await accept(value)
+            assert await disputed() is not settled, value
 
     _run(case)
 
