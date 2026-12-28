@@ -85,3 +85,14 @@ def test_a_visit_stored_without_its_terms_is_dated_by_the_first_detection():
     _, payload, _ = plan_renewal("verification_requested", payload, None, idempotency_key="k")
     asked = payload["verification_reservation"]["evaluation"]
     assert (asked["severity"], asked["detection_run_ref"]) == ("high", "run-0")
+
+
+@pytest.mark.parametrize("asked", GRADES)
+def test_a_visit_with_no_later_reading_is_dated_again_as_it_was(asked):
+    """No reading is worse than none, not even than an "info"."""
+    assert not is_more_severe(None, {"severity": asked})
+    _, payload, _ = plan_reservation(
+        "triaged", _terms(asked, 0), None, idempotency_key="k", reserved_from_version=1
+    )
+    _, payload, _ = plan_renewal("verification_requested", payload, None, idempotency_key="k")
+    assert payload["verification_reservation"]["evaluation"]["severity"] == asked

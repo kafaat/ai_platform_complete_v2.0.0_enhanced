@@ -508,6 +508,7 @@ def test_a_rollback_asked_for_in_an_outage_is_asked_for_afterwards(
             with pytest.raises(live.workers.EventsHeldError):
                 await live.workers.run_model_registry_once(live.owner)
             assert await state() == ("planned", None)
+            assert "not sent" not in caplog.text, "an outage is not this request's refusal"
             for _ in range(2):
                 await live.workers.run_model_registry_once(live.owner)
                 assert await state() == ("planned", None)
