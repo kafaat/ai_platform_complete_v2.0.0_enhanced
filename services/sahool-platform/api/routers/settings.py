@@ -83,7 +83,7 @@ async def upsert_setting(
 async def _history_kept(conn) -> bool:
     return bool(
         await conn.fetchval(
-            "SELECT EXISTS (SELECT FROM pg_trigger WHERE tgname = 'settings_keep_history'"
+            "SELECT EXISTS (SELECT FROM pg_trigger WHERE tgname = 'settings_keep_changes'"
             " AND tgrelid = 'public.settings'::regclass AND tgenabled <> 'D')"
         )
     )
@@ -114,10 +114,11 @@ async def _agronomic_settings(conn, tenant_id: str) -> dict:
     kept, history = await _history_kept(conn), []
     if kept:
         history = await conn.fetch(
-            "SELECT h.scope, h.key, h.previous_value, h.new_value, h.changed_by, h.changed_at"
-            " FROM settings_history h"
+            "SELECT s.scope, s.key, c.change FROM settings s"
             " JOIN unnest($2::text[], $3::text[]) AS asked(scope, key) USING (scope, key)"
-            " WHERE h.tenant_id = $1::uuid ORDER BY h.change_seq DESC LIMIT 100",
+            " CROSS JOIN LATERAL jsonb_array_elements(s.changes) WITH ORDINALITY AS c(change, at)"
+            " WHERE s.tenant_id = $1::uuid"
+            " ORDER BY c.change ->> 'changed_at' DESC, s.key, c.at DESC LIMIT 100",
             tenant_id,
             scopes,
             keys,
@@ -126,12 +127,7 @@ async def _agronomic_settings(conn, tenant_id: str) -> dict:
         "settings": items,
         "history_kept": kept,
         "history": [
-            {
-                **{k: row[k] for k in ("scope", "key", "changed_by")},
-                "previous": _json_value(row["previous_value"]),
-                "new": _json_value(row["new_value"]),
-                "changed_at": row["changed_at"].isoformat(),
-            }
+            {"scope": row["scope"], "key": row["key"], **_json_value(row["change"])}
             for row in history
         ],
     }

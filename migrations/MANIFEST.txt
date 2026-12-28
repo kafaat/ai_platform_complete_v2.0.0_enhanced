@@ -997,9 +997,9 @@ v337_device_measurement_identity.sql
 # v338: which clock the hours and days of an automation rule are written on (ADR-0063). Rules that
 #   exist keep UTC; a rule written from now on is on the farm's own clock. BEFORE the actuator.
 v338_automation_rule_time_basis.sql
-# v339: what a setting was before, who changed it and when (ADR-0064): append-only
-#   settings_history filled by a trigger on settings. No row rewritten. Before v240.
-v339_settings_history.sql
+# v339: what an agronomic setting was before, who changed it and when (ADR-0064): settings.changes,
+#   filled by a trigger alone. No value rewritten. Before v240.
+v339_settings_keep_changes.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

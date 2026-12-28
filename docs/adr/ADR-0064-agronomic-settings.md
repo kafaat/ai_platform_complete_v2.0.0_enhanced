@@ -22,9 +22,10 @@ for any key, was read by nobody for these, and kept no earlier value.
    ages stop at the owner's maxima of 2026-12-26 (24, 48 and 72 hours). They recommend nothing.
 4. **A value names who decided it** (`decided_by`), and is refused (422) without.
 5. **A value that cannot be read is not unset.** Each reader names it: see the table.
-6. **The previous value is kept** (v339): one append-only row per change, written by a trigger in the
-   transaction of the change, with the account and the time in UTC. Until v339 is applied an agronomic
-   value is refused with 503; other settings are saved as before.
+6. **The previous value is kept** (v339) in `settings.changes`, with the account the writer names and
+   the time in UTC. A trigger alone writes that column, in the statement of the change; what a writer
+   puts there is not used. Only values that name who decided them are kept. Until v339 is applied an
+   agronomic value is refused with 503; other settings are saved as before.
 7. **A result says when a setting had a part in it.**
 8. Who may save is unchanged: `SETTINGS_MANAGE` (owner, manager). Who may see: `SETTINGS_VIEW`.
 
@@ -57,6 +58,9 @@ as the Farm180 installation; code faults. The day of the water budget follows th
 - *A table of its own for these values.* A second place for the settings of one tenant.
 - *History written by the route.* Every other writer would have to remember it; a trigger cannot
   forget.
+- *History in a table of its own.* Built first. The platform may get no new domain table without the
+  owner's exception, and a list of a few numbers does not need one. The price: a row of `settings`
+  that is deleted takes its history with it. No route deletes one.
 - *Defaults from the literature.* Then nobody could tell a decision from a guess.
 - *Limits in the screen only.* The API is open to every client that may save.
 
@@ -65,7 +69,7 @@ as the Farm180 installation; code faults. The day of the water budget follows th
 - v339 may be applied before or after the platform. Before it, agronomic values cannot be saved.
 - The platform, soil-service, raster-service and decision-service are independent: a service from
   before this step does what it did.
-- Rollback: `migrations/v339_settings_history.down.sql` refuses while the history holds changes.
+- Rollback: `migrations/v339_settings_keep_changes.down.sql` refuses while the history holds changes.
 
 ## What is left
 

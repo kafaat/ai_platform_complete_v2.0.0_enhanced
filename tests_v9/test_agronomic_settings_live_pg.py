@@ -190,34 +190,57 @@ async def test_the_plain_list_gives_the_stored_objects(monkeypatch):
         await office.save(crops, scope="platform", key="tenant_config")
         listed = (await office.client.get(PATH, params={"scope": "platform"})).json()
         assert [(row["key"], row["value"]) for row in listed] == [("tenant_config", crops)]
+        kept = "SELECT changes::text FROM settings WHERE tenant_id = $1::uuid"
+        assert await office.admin.fetchval(kept, office.a) == "[]", "no specialist's decision"
 
 
-async def test_the_history_cannot_be_edited(monkeypatch):
+async def test_no_writer_edits_the_history(monkeypatch):
+    """Whatever a statement puts in the column: the application role and the owner of the table."""
     async with _office(monkeypatch) as office:
         office.act("first")
         await office.save(_said(2))
+        _item, before = await office.read()
         for role in (APP, ADMIN):
             conn = await asyncpg.connect(role)
             try:
                 await conn.execute("SELECT set_config('app.current_tenant', $1, false)", office.a)
-                for change in ("UPDATE settings_history SET changed_by = 'x'",) + (
-                    "DELETE FROM settings_history",
-                ):
-                    with pytest.raises(
-                        (
-                            asyncpg.InsufficientPrivilegeError,
-                            asyncpg.ObjectNotInPrerequisiteStateError,
-                        )
-                    ):
-                        await conn.execute(change + " WHERE tenant_id = $1::uuid", office.a)
+                done = await conn.execute(
+                    "UPDATE settings SET changes = '[]' WHERE tenant_id = $1::uuid AND key = $2",
+                    office.a,
+                    KEY["key"],
+                )
+                assert done == "UPDATE 1"
+                await conn.execute(
+                    "INSERT INTO settings (setting_id, tenant_id, scope, key, value, changes)"
+                    " VALUES ($1, $2::uuid, 'farm', $3, '{}', '[{\"new\": 1}]')",
+                    f"set_{uuid.uuid4()}",
+                    office.a,
+                    f"made-up-{role == ADMIN}",
+                )
             finally:
                 await conn.close()
-        assert len((await office.read())[1]["history"]) == 1
+        assert (await office.read())[1]["history"] == before["history"]
+        made_up = await office.admin.fetch(
+            "SELECT changes::text FROM settings WHERE tenant_id = $1::uuid AND key LIKE 'made-up%'",
+            office.a,
+        )
+        assert [row["changes"] for row in made_up] == ["[]", "[]"]
+
+
+async def test_changes_of_several_settings_are_listed_newest_first(monkeypatch):
+    async with _office(monkeypatch) as office:
+        office.act("first")
+        ndvi = {"key": "ndvi_change_from"}
+        for number, name in ((2, {}), (0.05, ndvi), (3, {}), (0.06, ndvi)):
+            await office.save(_said(number), **name)
+        history = (await office.read())[1]["history"]
+        assert [h["new"]["value"] for h in history] == [0.06, 3.0, 0.05, 2.0]
+        assert [h["key"] for h in history[:2]] == ["ndvi_change_from", KEY["key"]]
 
 
 async def test_without_the_history_an_agronomic_value_is_not_saved_and_others_are(monkeypatch):
     """As before v339 is applied: its trigger is off while the routes are asked."""
-    switch = "ALTER TABLE settings {} TRIGGER settings_keep_history"
+    switch = "ALTER TABLE settings {} TRIGGER settings_keep_changes"
     async with _office(monkeypatch) as office:
         office.act("first")
         await office.admin.execute(switch.format("DISABLE"))
@@ -246,8 +269,8 @@ async def test_it_is_not_taken_back_while_it_holds_changes(monkeypatch):
         office.act("first")
         await office.save(_said(2))
         down, up = (
-            _statements("v339_settings_history.down.sql"),
-            _statements("v339_settings_history.sql"),
+            _statements("v339_settings_keep_changes.down.sql"),
+            _statements("v339_settings_keep_changes.sql"),
         )
         undo = office.admin.transaction()
         await undo.start()
@@ -255,11 +278,14 @@ async def test_it_is_not_taken_back_while_it_holds_changes(monkeypatch):
             with pytest.raises(asyncpg.RaiseError, match="holds changes"):
                 async with office.admin.transaction():
                     await office.admin.execute(down)
-            await office.admin.execute("ALTER TABLE settings_history DISABLE TRIGGER USER")
-            await office.admin.execute("DELETE FROM settings_history")
+            await office.admin.execute("ALTER TABLE settings DISABLE TRIGGER USER")
+            await office.admin.execute("UPDATE settings SET changes = '[]'")
             await office.admin.execute(down)
-            left = await office.admin.fetchval("SELECT to_regclass('public.settings_history')")
-            assert left is None
+            left = await office.admin.fetchval(
+                "SELECT count(*) FROM pg_attribute WHERE attrelid = 'settings'::regclass"
+                " AND attname = 'changes' AND NOT attisdropped"
+            )
+            assert left == 0
             value = await office.admin.fetchval(
                 "SELECT value::text FROM settings WHERE tenant_id = $1::uuid", office.a
             )
