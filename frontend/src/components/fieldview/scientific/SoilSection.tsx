@@ -22,7 +22,7 @@ function selectProfile(payloads: unknown[], scope: Props, until: number) {
   return payloads.map(record).filter(p =>
     p.contract_version === 'soil-profile.v1' && p.tenant_id === scope.tenantId &&
     p.field_id === scope.fieldId && p.zone_id == null &&
-    time(p.effective_at) <= until && time(p.data_available_at) <= until &&
+    time(p.effective_at) <= time(p.data_available_at) && time(p.data_available_at) <= until &&
     typeof p.profile_hash === 'string' && /^[a-f0-9]{64}$/.test(p.profile_hash))
     .sort((a,b) => time(b.effective_at) - time(a.effective_at) ||
       time(b.data_available_at) - time(a.data_available_at))[0];
@@ -105,13 +105,62 @@ export function SoilSection(props: Props) {
       <small>القراءة تخص وقت تسجيلها. لا تحدد وحدها جبهة البلل أو جرعة الري.</small>
       {(current.isError || history.isError) && <p role="status">تعذّرت قراءة جزء من سجل التربة.</p>}
       {current.isLoading || history.isLoading ? <p>جارٍ تحميل الطبقات…</p> :
-        profile ? <Profile profile={profile} sensorBand={moisture.band} /> :
+        profile ? <Profile profile={profile} sensorBand={moisture.band} asOf={asOf} /> :
           <p>لا لقطة متاحة لهذا الحقل حتى اليوم المختار ضمن السجل المسترجع.</p>}
     </section>
   );
 }
 
-function Profile({profile, sensorBand}: {profile: Row; sensorBand: Band | null}) {
+type Layer = Band & {properties: Row};
+
+function layerMoisture(p: Row, effective: number, asOf: string) {
+  const at = time(p.observed_at);
+  if (p.selected_source !== 'sensor' || p.evidence_class !== 'measured' || p.verification_required !== false
+    || !present(p.source_id) || !finite(p.value) || !(at <= effective)
+    || new Date(at).toISOString().slice(0,10) !== asOf) return null;
+  // Unlike the field telemetry endpoint, soil-profile.v1 preserves the original units.
+  const fractional = p.unit === 'm3/m3' || p.unit === 'm³/m³';
+  const label = fractional || p.unit === 'vwc_pct' ? 'رطوبة حجمية' :
+    p.unit === 'available_pct' ? 'نسبة الماء المتاح' : null;
+  const pct = fractional ? p.value * 100 : p.value;
+  if (!label || pct < 0 || pct > 100) return null;
+  return {pct, label, source:p.source_id, at:new Date(at).toISOString()};
+}
+
+function MoistureLayers({profile,layers,asOf}: {profile: Row; layers: Layer[]; asOf: string}) {
+  if (!layers.some(l => l.properties.soil_moisture != null)) return null;
+  // A different property can pass the global gate. The composer supplies moisture
+  // disqualifications at profile level, without saying which band failed.
+  const gate = record(profile.quality_gate);
+  if (gate.passed !== true || !Array.isArray(gate.reasons)
+    || gate.reasons.some(r => !present(r) || r.startsWith('soil_moisture_') || r === 'synthetic_selected_evidence')
+    || !Array.isArray(profile.conflicts) || profile.conflicts.some(c => {
+      const property = record(c).property;
+      return !present(property) || property === 'soil_moisture';
+    })) {
+    return <p>حُجبت رطوبة الطبقات لنقص دليل الجودة أو تعارض القراءات.</p>;
+  }
+  const effective = time(profile.effective_at);
+  return <>
+    <table style={{width:'100%',textAlign:'start',fontSize:'0.9em'}}>
+      <caption>رطوبة الطبقات · قراءات اللقطة ليوم {asOf} UTC</caption>
+      <thead><tr><th scope="col">العمق سم</th><th scope="col">نوع النسبة والجهاز ووقت القياس</th></tr></thead>
+      <tbody>{layers.map(({top,bottom,properties}) => {
+        const reading = layerMoisture(record(properties.soil_moisture),effective,asOf);
+        return <tr key={top}>
+          <th scope="row"><bdi>{top}–{bottom}</bdi></th>
+          <td>{reading ? <>
+            {reading.label} {Number(reading.pct.toFixed(3))}٪ · <bdi>{reading.source}</bdi> · <bdi>{reading.at}</bdi>
+            <meter min={0} max={100} value={reading.pct} aria-label={reading.label} style={{width:'100%'}}/>
+          </> : 'بلا قراءة مؤهلة'}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+    <small>سجل وصفي بلا إثبات معايرة أو تزامن بين الأعماق. لا تُقارن الرطوبة الحجمية بنسبة الماء المتاح.</small>
+  </>;
+}
+
+function Profile({profile, sensorBand, asOf}: {profile: Row; sensorBand: Band | null; asOf:string}) {
   const summary = buildSoilWorkspaceSummary(profile, {});
   const raw: unknown[] = Array.isArray(profile.layers) ? profile.layers : [];
   const layers = raw.map(record).flatMap(row => {
@@ -146,6 +195,7 @@ function Profile({profile, sensorBand}: {profile: Row; sensorBand: Band | null})
     </svg>
     <p>{root != null ? `الخط المتقطع حد قابلية التجذّر في التربة (${root} سم)، وليس عمق جذور مقاسًا.` : 'حد قابلية التجذّر غير متاح.'}
       {sensorBand && ' الشريط الجانبي نطاق الحساس.'}</p>
+    <MoistureLayers profile={profile} layers={layers} asOf={asOf}/>
     <table style={{width:'100%',textAlign:'start',fontSize:'0.9em'}}>
       <caption>عينات الملوحة حسب الموقع والطريقة، وليست متوسط الحقل · دون استنتاج الغسيل</caption>
       <thead><tr><th scope="col">العمق سم</th><th scope="col">القيمة والمصدر والتاريخ</th></tr></thead>

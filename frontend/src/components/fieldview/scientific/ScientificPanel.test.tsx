@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {wheatSeason} from './ScientificPanel';
+import {replayDay,wheatSeason} from './ScientificPanel';
 import type {SeasonSummary} from '../../../services/api';
 import {panelSVG} from './exportPanel';
 
@@ -32,4 +32,14 @@ describe('scientific field gate',()=>{
     expect(xml).not.toMatch(/<image|onclick|example.invalid|<script/);
     expect(new DOMParser().parseFromString(xml,'image/svg+xml').querySelector('parsererror')).toBeNull();
   });
+});
+
+describe('UTC event replay',()=>{
+  const now=Date.parse('2026-03-04T10:00:00Z');
+  it('keeps owner days and converts offsets before filtering',()=>{
+    expect(replayDay('2026-03-04',now)).toBe('2026-03-04');
+    expect(replayDay('2026-03-04T01:00:00+03:00',now)).toBe('2026-03-03');
+  });
+  it.each(['2026-03-04T10:00:01Z','2026-03-04T02:00:00','2026-02-29','2026-03-03T24:00Z','2026-03-05'])(
+    'rejects future, ambiguous or invalid event %s',value=>expect(replayDay(value,now)).toBeNull());
 });
