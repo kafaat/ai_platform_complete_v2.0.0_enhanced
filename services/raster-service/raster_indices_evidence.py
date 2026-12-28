@@ -22,6 +22,7 @@ from scene_policy import MIN_FIELD_VALID_RATIO
 
 MIN_QUALITY_SCORE = 0.55
 RADAR_INDICES = frozenset({"rvi", "sar"})  # radar sees through cloud
+DISPLAY_IMAGE = "truecolor"  # a picture for the map: it has no index value
 
 
 def _number(value: Any) -> float | None:
@@ -52,9 +53,12 @@ def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
     drone = (
         isinstance(inspection, dict)
         or drone_quality.is_drone(payload)
-        or payload.get("source") == drone_quality.DRONE
+        # ``satellite`` is the name raster_assets keeps the source format under.
+        or drone_quality.DRONE in (payload.get("source"), payload.get("satellite"))
     )
     reasons = []
+    if payload.get("index") == DISPLAY_IMAGE:
+        reasons.append("display_image_not_a_measurement")
     if drone:
         inspection = inspection if isinstance(inspection, dict) else {}
         if inspection.get("accepted") is not True:
@@ -70,6 +74,30 @@ def refusal_reasons(payload: dict[str, Any], mask: str | None) -> list[str]:
     return reasons
 
 
+def _quality_reasons(layer: dict[str, Any]) -> tuple[float | None, list[str]]:
+    """The recorded score of a layer, and why its own quality metadata refuses it.
+
+    Confidence stands in only for a score that is absent. What was recorded and is no share of one
+    is not an absent score: it is refused and not repeated as a figure.
+    """
+    recorded = layer.get("quality_score")
+    if recorded is None:
+        recorded = layer.get("confidence")
+    quality = _number(recorded)
+    if quality is not None and not 0 <= quality <= 1:
+        quality = None
+    reasons = []
+    if recorded is not None and quality is None:
+        reasons.append("quality_score_invalid")
+    elif quality is not None and quality < MIN_QUALITY_SCORE:
+        reasons.append("quality_score_below_minimum")
+    if layer.get("quality_gate_passed", True) is not True:
+        reasons.append("upstream_quality_gate_failed")
+    if layer.get("real_data", True) is not True:
+        reasons.append("not_real_data")
+    return quality, reasons
+
+
 def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
     """Per-index evidence record from the layer's own QA metadata (never recomputed).
 
@@ -81,10 +109,7 @@ def assess_layer(layer: dict[str, Any]) -> dict[str, Any]:
     """
     coverage = layer.get("field_coverage")
     field_ratio = _number(coverage.get("valid_pixel_ratio")) if isinstance(coverage, dict) else None
-    quality = _number(layer.get("quality_score"))
-    reasons: list[str] = []
-    if quality is not None and quality < MIN_QUALITY_SCORE:
-        reasons.append("quality_score_below_minimum")
+    quality, reasons = _quality_reasons(layer)
     # The name of a mask counts only where the mask was applied, as for every other reader.
     applied = layer.get("cloud_mask_applied") is True
     reasons += refusal_reasons(layer, layer.get("qa_mask_version") if applied else None)

@@ -86,7 +86,7 @@ async def imagery_timeseries_analyze(req: SeasonAnalysisRequest, x_agent_token: 
 
     values, metadata = _prepare(req)
 
-    return {**ts.build_time_series(values, value_key="mean"), **metadata}
+    return {**ts.build_time_series(values, value_key="mean", index=req.index), **metadata}
 
 
 @router.post("/v1/imagery/timeseries/parallel")
@@ -110,7 +110,7 @@ async def imagery_timeseries_parallel(
 
     values, metadata = _prepare(req)
     result = await ts.build_time_series_parallel(
-        values, _passthrough, max_concurrency=max_concurrency
+        values, _passthrough, max_concurrency=max_concurrency, index=req.index
     )
     return {**result, **metadata}
 

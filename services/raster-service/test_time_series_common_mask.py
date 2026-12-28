@@ -48,7 +48,8 @@ def test_coverage_shift_gives_a_spurious_trend_only_without_the_common_mask():
         [
             {"datetime": "2026-01-10", "mean": _own_mean(a)},
             {"datetime": "2026-03-10", "mean": _own_mean(b)},
-        ]
+        ],
+        index="ndvi",
     )
     assert old["trend"]["direction"] == "improving"  # the old path reads coverage as growth
 
@@ -185,7 +186,9 @@ def _field_geometry() -> dict:
     return transform_geom("EPSG:32638", "EPSG:4326", {"type": "Polygon", "coordinates": [ring]})
 
 
-async def _route(monkeypatch, tmp_path, scenes, revisions=None, *, lookup=None, **kwargs):
+async def _route(
+    monkeypatch, tmp_path, scenes, revisions=None, *, lookup=None, index="ndvi", **kwargs
+):
     import db_persist
     from routers import fields
 
@@ -212,8 +215,21 @@ async def _route(monkeypatch, tmp_path, scenes, revisions=None, *, lookup=None, 
     monkeypatch.setattr(fields, "_real_field_grid", real_grid)
     monkeypatch.setattr(db_persist, "fetch_field_geometry_with_revision", lookup or saved_geometry)
     return await fields.field_timeseries(
-        "field-1", index="ndvi", dates=",".join(grids), grid=16, **kwargs
+        "field-1", index=index, dates=",".join(grids), grid=16, **kwargs
     )
+
+
+@pytest.mark.parametrize(
+    ("index", "judged"),
+    [("ndvi", "improving"), ("salinity", "declining"), ("ndwi", "context_dependent")],
+)
+async def test_the_route_judges_a_rise_by_the_index_asked_for(monkeypatch, tmp_path, index, judged):
+    low, high = _scene(2, 18) * 0.5, _scene(2, 18)
+    scenes = [("2026-01-10", low, 0), ("2026-03-10", high, 0)]
+    plain = await _route(monkeypatch, tmp_path, scenes, index=index)
+    masked = await _route(monkeypatch, tmp_path, scenes, index=index, common_mask=True)
+    for trend in (plain["trend"], masked["trend"], masked["unmasked_trend"]):
+        assert (trend["movement"], trend["direction"]) == ("rising", judged)
 
 
 async def test_route_flag_uses_the_common_mask_and_keeps_the_old_keys(monkeypatch, tmp_path):

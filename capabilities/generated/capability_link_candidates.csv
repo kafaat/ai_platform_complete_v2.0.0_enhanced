@@ -604,7 +604,7 @@ FM-002,test,tests_v9/test_farm_scope_remaining_live_pg.py,3,applied
 FM-002,test,tests_v9/test_farm_water_ledger_projection.py,3,applied
 FM-002,test,tests_v9/test_farm_water_ledger_projection_live_pg.py,3,applied
 FM-002,test,tests_v9/test_server_farm_scope_live_pg.py,3,applied
-FM-003,api,ANY /api/field-forms/{path:path} @ services/sahool-platform/api/routers/service_proxy.py:388,2,applied
+FM-003,api,ANY /api/field-forms/{path:path} @ services/sahool-platform/api/routers/service_proxy.py:401,2,applied
 FM-003,api,DELETE /api/v1/fields/{field_id} @ services/sahool-platform/api/routers/fields.py:1612,4,applied
 FM-003,api,DELETE /api/v1/gis/cloud-native/locks/{field_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:663,2,applied
 FM-003,api,GET / @ services/field-management-service/main.py:337,3,applied
@@ -2129,7 +2129,7 @@ OPS-003,test,tests_v9/test_scouting_draft_transport.py,3,applied
 OPS-003,test,tests_v9/test_scouting_pins_persistence.py,3,applied
 OPS-003,test,tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py,3,applied
 OPS-003,test,tests_v9/test_scouting_verification_bridge_live_pg.py,3,applied
-OPS-004,api,ANY /api/field-forms/{path:path} @ services/sahool-platform/api/routers/service_proxy.py:388,6,applied
+OPS-004,api,ANY /api/field-forms/{path:path} @ services/sahool-platform/api/routers/service_proxy.py:401,6,applied
 OPS-004,api,GET /internal/field-forms/download @ services/scout-ingest-service/field_forms_api.py:394,6,applied
 OPS-004,api,POST /internal/field-forms/assignments @ services/scout-ingest-service/field_forms_api.py:362,6,applied
 OPS-004,api,POST /internal/field-forms/definitions @ services/scout-ingest-service/field_forms_api.py:195,6,applied
@@ -2667,9 +2667,9 @@ SAT-009,api,POST /v1/imagery/scenes/rank @ services/raster-service/routers/image
 SAT-009,api,POST /v1/imagery/search @ services/raster-service/routers/imagery_search.py:125,3,applied
 SAT-009,api,POST /v1/imagery/timeseries/analyze @ services/raster-service/routers/timeseries_routes.py:78,3,applied
 SAT-009,api,POST /v1/imagery/timeseries/parallel @ services/raster-service/routers/timeseries_routes.py:93,3,applied
-SAT-009,api,POST /v1/process @ services/raster-service/routers/processing.py:28,3,applied
-SAT-009,api,POST /v1/process/batch @ services/raster-service/routers/processing.py:82,3,applied
-SAT-009,api,POST /v1/raw/process @ services/raster-service/routers/processing.py:63,3,applied
+SAT-009,api,POST /v1/process @ services/raster-service/routers/processing.py:31,3,applied
+SAT-009,api,POST /v1/process/batch @ services/raster-service/routers/processing.py:85,3,applied
+SAT-009,api,POST /v1/raw/process @ services/raster-service/routers/processing.py:66,3,applied
 SAT-009,api,POST /v1/registry/cogs @ services/raster-service/routers/registry_writes.py:148,5,applied
 SAT-009,api,POST /v1/salinity/calibrate @ services/raster-service/routers/analysis.py:196,3,applied
 SAT-009,api,POST /v1/salinity/classify @ services/raster-service/routers/analysis.py:189,3,applied
@@ -2825,6 +2825,7 @@ SAT-009,test,services/raster-service/test_raster_io_offload_r9.py,3,applied
 SAT-009,test,services/raster-service/test_raster_map_deep_hardening_static.py,3,applied
 SAT-009,test,services/raster-service/test_raster_observable_content.py,3,applied
 SAT-009,test,services/raster-service/test_raster_persistence_policy.py,3,applied
+SAT-009,test,services/raster-service/test_raster_pixel_contract.py,3,applied
 SAT-009,test,services/raster-service/test_raster_pixel_geometry.py,3,applied
 SAT-009,test,services/raster-service/test_raster_publication_gate.py,3,applied
 SAT-009,test,services/raster-service/test_raster_quality_gate_wiring_static.py,3,applied

@@ -227,10 +227,10 @@ market_sales_listings,v9_market.sql,5,True,True,False,False,True,,0,0,0,False,Tr
 market_suppliers,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,1,0
 marketplace_apps,v121_marketplace_ecosystem.sql,127,False,False,True,True,False,,1,1,1,True,False,1,1
 marketplace_installations,v121_marketplace_ecosystem.sql,127,True,True,True,True,True,,0,0,0,False,False,0,1
-marketplace_plugin_execution_runs,v110_phase12_plugin_sandbox_runtime.sql,116,True,True,True,True,True,,2,2,2,True,False,0,0
+marketplace_plugin_execution_runs,v110_phase12_plugin_sandbox_runtime.sql,116,True,True,True,True,True,,2,2,2,True,False,0,1
 marketplace_plugin_output_validations,v110_phase12_plugin_sandbox_runtime.sql,116,True,True,True,True,True,,1,1,1,True,False,0,0
 marketplace_plugin_quota_ledger,v110_phase12_plugin_sandbox_runtime.sql,116,True,True,True,True,True,,1,1,1,True,False,0,0
-marketplace_plugin_runtime_events,v110_phase12_plugin_sandbox_runtime.sql,116,True,True,True,True,True,,2,2,2,True,False,0,0
+marketplace_plugin_runtime_events,v110_phase12_plugin_sandbox_runtime.sql,116,True,True,True,True,True,,2,2,2,True,False,1,0
 master_data,v26_master_data.sql,30,True,True,False,False,True,,0,0,0,False,True,1,1
 mfa_audit_events,v128_mfa_hardening.sql,134,True,True,True,True,True,,1,2,2,True,False,0,1
 mfa_recovery_codes,v128_mfa_hardening.sql,134,True,True,True,True,True,,1,2,2,True,False,2,2

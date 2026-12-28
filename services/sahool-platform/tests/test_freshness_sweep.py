@@ -13,6 +13,18 @@ _NOW = 1_700_000_000.0
 # ─── compute_data_ages: المنطق النقيّ ──────────────────────────────────────
 
 
+def test_an_image_of_last_evening_is_a_day_old_after_midnight():
+    midnight = _NOW - _NOW % _DAY
+    ages = compute_data_ages(
+        midnight + _HOUR,
+        ndvi_at_epoch=midnight - _HOUR,
+        soil_at_epoch=midnight - _HOUR,
+        weather_at_epoch=None,
+    )
+    assert ages["ndvi_age_days"] == 1.0
+    assert ages["soil_age_days"] == pytest.approx(2 / 24)  # a sample has its hour
+
+
 def test_fresh_ages_below_thresholds():
     ages = compute_data_ages(
         _NOW,

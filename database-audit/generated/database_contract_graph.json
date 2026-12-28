@@ -19836,7 +19836,9 @@
     },
     {
       "code_readers": [],
-      "code_writers": [],
+      "code_writers": [
+        "services/sahool-platform/api/phase_runtime_workers.py"
+      ],
       "created_in": "v110_phase12_plugin_sandbox_runtime.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -19916,7 +19918,9 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/phase_runtime_workers.py"
+      ],
       "code_writers": [],
       "created_in": "v110_phase12_plugin_sandbox_runtime.sql",
       "has_tenant_id": true,

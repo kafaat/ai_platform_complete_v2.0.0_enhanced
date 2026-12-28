@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "700fd4bbf07db9b0386fe94043db8a2689da886caa151bc82fc8e525e6f99482"
+    "policy_sha256": "e2a9c1d48a510aadf6090e3460f359dafcb18008146dfc02d42cc43f4e7037d0"
   },
   "routes": [
     {
