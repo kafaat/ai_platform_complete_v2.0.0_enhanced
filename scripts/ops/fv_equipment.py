@@ -13,7 +13,7 @@ by this local calculation, and nothing is booked, approved or dispatched.
 
 from __future__ import annotations
 
-from math import fsum, isclose, pi, tan
+from math import fsum, isclose
 from typing import Annotated, Literal
 
 import numpy as np
@@ -258,25 +258,19 @@ def _turns(path, accuracy, width, limit):
     if len(xy) < 3:
         return []
     at = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
-    bend, reach = np.zeros(len(at)), width / 2
+    turning, reach = np.zeros(len(at), dtype=bool), width / 2
     for _ in range(6):
         angles, unsure, apart = _bends(xy, at, weight, reach)
         least = limit * np.maximum(1.0, 2 * apart / width)
-        found = (angles > least) & (angles > 4 * unsure)
-        bend[found] = np.maximum(bend[found], angles[found])
+        turning |= (angles > least) & (angles > 4 * unsure)
         inner = (at >= 0.9 * reach) & (at <= at[-1] - 0.9 * reach)
         if not np.any(inner & (4 * unsure > least)):
             break
         reach *= 2
-    # The boom swings beyond the end of the run too.
-    out = [(xy[k] - xy[n]) / np.hypot(*(xy[k] - xy[n])) * width for k, n in ((0, 1), (-1, -2))]
-    longer = LineString([xy[0] + out[0], *xy, xy[-1] + out[1]])
     grounds = []
-    for i in np.flatnonzero(bend):
-        swing = width / 2 * tan(min(bend[i], pi / 2) / 2)
-        before = max(swing, min(width, at[i] - at[i - 1]) / 2)
-        after = max(swing, min(width, at[i + 1] - at[i]) / 2)
-        part = substring(longer, width + at[i] - before, width + at[i] + after)
+    for i in np.flatnonzero(turning):
+        before, after = min(width, at[i] - at[i - 1]) / 2, min(width, at[i + 1] - at[i]) / 2
+        part = substring(path, at[i] - before, at[i] + after)
         grounds.append(part.buffer(width / 2, cap_style=2))
     grounds += _swung_end(xy, at, weight, width, limit)
     grounds += _swung_end(xy[::-1], at[-1] - at[::-1], weight[::-1], width, limit)
