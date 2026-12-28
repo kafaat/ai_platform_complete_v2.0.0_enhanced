@@ -15,21 +15,21 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8536,
+    "files_scanned": 8546,
     "files_by_kind": {
       "backend": 1369,
       "database": 431,
       "governance": 92,
       "mobile": 433,
       "other": 2384,
-      "tests": 3151,
-      "web": 676
+      "tests": 3152,
+      "web": 685
     },
-    "unmapped_artifacts": 4018,
+    "unmapped_artifacts": 4026,
     "ambiguous_artifacts": 330,
     "files_by_reading": {
       "python_functional": 4729,
-      "raw": 3807
+      "raw": 3817
     },
     "test_dependency_files": 2469,
     "test_dependency_edges": 8638,
@@ -12775,6 +12775,15 @@
           ]
         },
         {
+          "path": "frontend/src/components/fieldview/scientific/TerrainSection.test.tsx",
+          "score": 17,
+          "signals": [
+            "content:dem",
+            "path:terrain",
+            "content:terrain"
+          ]
+        },
+        {
           "path": "frontend/src/hooks/useApi.terrain.test.tsx",
           "score": 17,
           "signals": [
@@ -12798,6 +12807,14 @@
           "signals": [
             "path:dem",
             "content:dem"
+          ]
+        },
+        {
+          "path": "frontend/src/components/fieldview/scientific/TerrainSection.tsx",
+          "score": 14,
+          "signals": [
+            "path:terrain",
+            "content:terrain"
           ]
         },
         {
@@ -13745,7 +13762,7 @@
         "routes": 100,
         "database": 11,
         "events": 56,
-        "web": 20,
+        "web": 22,
         "mobile": 4,
         "tests": 51,
         "governance": 0,
@@ -38656,6 +38673,10 @@
       "kind": "tests"
     },
     {
+      "path": "frontend/e2e/scientific-wheat.spec.ts",
+      "kind": "tests"
+    },
+    {
       "path": "frontend/e2e/support/readability.ts",
       "kind": "web"
     },
@@ -39241,6 +39262,34 @@
     },
     {
       "path": "frontend/src/components/fieldview/referenceClauseLimit.ts",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/scientific/GrowthSection.test.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/scientific/GrowthSection.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/scientific/ScientificPanel.test.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/scientific/ScientificPanel.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/scientific/SoilSection.test.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/scientific/SoilSection.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/scientific/exportPanel.ts",
       "kind": "web"
     },
     {

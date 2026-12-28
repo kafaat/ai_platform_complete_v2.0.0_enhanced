@@ -104,6 +104,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/e2e/scientific-wheat.spec.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/e2e/support/readability.ts",
     "kind": "web"
   },
@@ -689,6 +693,34 @@
   },
   {
     "path": "frontend/src/components/fieldview/referenceClauseLimit.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/GrowthSection.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/GrowthSection.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/ScientificPanel.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/ScientificPanel.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/SoilSection.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/SoilSection.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/exportPanel.ts",
     "kind": "web"
   },
   {
