@@ -46,6 +46,7 @@ from api.farm_scope import (
     require_server_farm_scope,
 )
 from api.feature_registry import is_enabled
+from api.idempotency import take_lock
 from api.platform_runtime import _emit_domain_event
 from api.recommendations_hub import recommendation_issued_at
 
@@ -703,6 +704,13 @@ async def check_lot_write(conn, user, *, field_id=None, lot_id=None):
 async def _harvest_records(conn, user, scope, *, lock):
     tenant_id = scope[0]
     await require_server_farm_scope(conn, user)
+    if lock:
+        # The field before the season, as its deletion does; the query below locks the season first.
+        await take_lock(
+            conn,
+            "SELECT 1 FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
+            *scope[:2],
+        )
     season = await conn.fetchrow(
         """SELECT s.season_id,s.field_id,s.crops,s.sowing_date,s.season_end,s.status,s.actual_yield_kg_ha,
                   s.harvest_digest,s.harvested_area_ha,s.harvest_reconciled_by,s.row_version,f.farm_id,
