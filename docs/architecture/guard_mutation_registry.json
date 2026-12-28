@@ -3218,10 +3218,17 @@
         },
         {
           "expect": "test_the_publisher_refuses_an_acknowledgement_that_proves_nothing",
-          "find": "        if ack is None or getattr(ack, \"seq\", None) in (None, 0):\n",
+          "find": "        if ack is None or not valid_puback_sequence(getattr(ack, \"seq\", None)):\n",
           "replace": "        if False:  # mutated: يُقبَل إقرارٌ لا يُثبِت تخزيناً\n",
           "test": "tests_v9/test_outbox_requires_jetstream_ack.py",
           "why": "عميلٌ يُرجِع `None` أو إقراراً بلا تسلسل يجعل `await` ينجح صامتاً، فيعود `sent` يعني «لم يُرفَع استثناء». والفرقُ بين النجاح وعدم الفشل هو كلُّ ما يحرسه هذا الشرط."
+        },
+        {
+          "expect": "test_shared_publisher_checks_sequence_before_confirming",
+          "find": "    return type(seq) is int and 0 < seq < 2**64\n",
+          "replace": "    return seq not in (None, 0)  # mutated: accept malformed sequence numbers\n",
+          "test": "tests_v9/test_outbox_requires_jetstream_ack.py",
+          "why": "A negative or boolean sequence previously confirmed storage despite the invalid acknowledgement."
         },
         {
           "expect": "test_an_unreachable_broker_is_classified_as_an_outage",

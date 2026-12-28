@@ -32,7 +32,7 @@
       "raw": 3807
     },
     "test_dependency_files": 2471,
-    "test_dependency_edges": 8675,
+    "test_dependency_edges": 8677,
     "test_dependency_bounded_files": 1418,
     "test_dependency_unresolved_relations": 31
   },
@@ -2201,23 +2201,23 @@
           "score": 20
         },
         {
-          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1558",
+          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1573",
           "score": 12
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:891",
+          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:906",
           "score": 12
         },
         {
-          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:716",
+          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:731",
           "score": 12
         },
         {
-          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:804",
+          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:819",
           "score": 12
         },
         {
-          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:510",
+          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:525",
           "score": 12
         },
         {
@@ -10337,7 +10337,7 @@
           "score": 10
         },
         {
-          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1558",
+          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1573",
           "score": 9
         },
         {
@@ -10353,19 +10353,19 @@
           "score": 9
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:891",
+          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:906",
           "score": 9
         },
         {
-          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:716",
+          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:731",
           "score": 9
         },
         {
-          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:804",
+          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:819",
           "score": 9
         },
         {
-          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:510",
+          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:525",
           "score": 9
         }
       ],
@@ -14156,6 +14156,10 @@
           "score": 26
         },
         {
+          "value": "sahool.events.x @ tests_v9/test_outbox_requires_jetstream_ack.py:340",
+          "score": 26
+        },
+        {
           "value": "canonical_execution_learning_worker.py @ tests_v9/test_nats_least_privilege.py:68",
           "score": 24
         },
@@ -14453,10 +14457,6 @@
         },
         {
           "value": "irrigation.valve.registered @ services/sahool-platform/api/event_bus.py:697",
-          "score": 21
-        },
-        {
-          "value": "irrigation.valve.state_changed @ services/sahool-platform/api/event_bus.py:698",
           "score": 21
         },
         {
@@ -15143,7 +15143,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "events": 179
+        "events": 180
       },
       "evidence_counts": {
         "backend": 8,
@@ -36699,7 +36699,7 @@
           "score": 10
         },
         {
-          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1558",
+          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1573",
           "score": 10
         },
         {
@@ -36719,7 +36719,7 @@
           "score": 10
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:891",
+          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:906",
           "score": 10
         },
         {
@@ -36727,15 +36727,15 @@
           "score": 10
         },
         {
-          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:716",
+          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:731",
           "score": 10
         },
         {
-          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:804",
+          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:819",
           "score": 10
         },
         {
-          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:510",
+          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:525",
           "score": 10
         },
         {
@@ -113674,6 +113674,11 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 278
+        },
+        {
           "source": "services/sahool-platform/api/event_bus.py",
           "kind": "import",
           "line": 45
@@ -113687,6 +113692,11 @@
           "source": "services/sahool-platform/api/main.py",
           "kind": "source_read",
           "line": 28
+        },
+        {
+          "source": "services/sahool-platform/api/phase_runtime_workers.py",
+          "kind": "import",
+          "line": 278
         },
         {
           "source": "shared/broker_url.py",
