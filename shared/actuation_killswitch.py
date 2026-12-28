@@ -138,6 +138,17 @@ def sends_a_person_to_stop(
     )
 
 
+def tells_a_person_only_to_stop(target_type: Any, layers: list[Mapping[str, Any]]) -> bool:
+    """A task that names a stop and nothing else, whatever plan it stands under. A task that names
+    no command tells of its plan, so it is not one."""
+    task = layers[0] if layers else {}
+    return (
+        target_type == "task"
+        and bool(told_commands(task))
+        and _says_only_stop(task, stop_named=True, places=set())
+    )
+
+
 def acts(target_type: Any, layers: Iterable[Mapping[str, Any]]) -> bool:
     """Everything but a device's CLOSE, which must never wait for the state of some advice.
 

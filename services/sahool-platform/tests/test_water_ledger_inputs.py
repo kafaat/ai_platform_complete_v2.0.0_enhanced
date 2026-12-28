@@ -169,6 +169,15 @@ def test_the_canonical_root_zone_is_used_with_the_crop_depletion_fraction(monkey
     assert kwargs["raw_fraction"] == 0.55, "p ثابتة 0.5 بدل جدول FAO-56 للمحصول"
 
 
+def test_a_profile_not_ready_for_operation_still_gives_its_field_capacity(monkeypatch):
+    # No infiltration test, or an old profile: TAW is used all the same, and it rests on these two
+    # values. Without them a calibrated probe cannot correct the day.
+    profile = _Profile()
+    profile.operational_eligible = False
+    zone, _ = _zone(monkeypatch, profile)
+    assert (zone["taw_mm"], zone["field_capacity"], zone["wilting_point"]) == (140.0, 0.31, 0.15)
+
+
 def test_a_blocked_root_zone_falls_back_to_texture_with_a_flag(monkeypatch):
     zone, _ = _zone(monkeypatch, {"status": "blocked", "reason": "no_soil_profile"})
     assert zone["root_zone_texture_fallback"] is True

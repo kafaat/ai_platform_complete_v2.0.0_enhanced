@@ -702,13 +702,14 @@ def test_the_summary_shows_no_zero_for_what_nobody_recorded(monkeypatch):
 
         water = await live.operation(40, "USD")
         await live.operation(0, "USD")
+        await live.operation(None, "USD")  # recorded in this currency, and still without a price
         await _measure(live, "farm_energy_records", water, "kwh", 12)
         some = await summary()
         assert (some["total_cost"], some["direct_cost"], some["indirect_cost"]) == (40, 40, 0)
         assert some["cost_breakdown"] == {"seed": None, "water": 40}, some
         assert some["cost_coverage"] == {
             "operations_priced": 2,  # a price of 0 is a price
-            "operations_unpriced": 1,
+            "operations_unpriced": 2,
             "operations_in_other_currencies": 0,
             "complete": False,
         }
@@ -1386,6 +1387,11 @@ def test_a_cost_per_hectare_or_m3_is_withheld_while_part_of_the_costs_is_outside
 
         await live.operation(0, "YER")  # nothing was paid in the other currency
         assert (await _economics(live, router))["cost_per_ha"] == 40
+        cent = await live.operation(0.5, "YER")  # a price below one counts too
+        assert (await _economics(live, router))["cost_per_ha"] is None
+        await live.as_tenant(
+            live.tenant, "DELETE FROM farm_operation_ledger WHERE operation_id = $1", cent
+        )
         yer = await live.operation(4000, "YER")
         for currency, total in (("USD", 100), ("YER", 4000)):
             state = await _economics(live, router, currency)
@@ -1443,16 +1449,26 @@ def test_the_fuel_of_a_tractor_does_not_hide_the_energy_of_a_metered_pump(monkey
         await _measure(live, "farm_energy_records", pump, "kwh", 100)
         tractor = await live.operation(20)
         await _measure(live, "farm_energy_records", tractor, "diesel_liters", 40)
-        for kind in (
-            "irrigation",
-            "fertilization",
-            "spray",
-            "pest_control",
-            "livestock_care",
-            "maintenance",
-            "other",
-            "ري",
-        ):
+        from core.farm_operations_ledger import OperationType
+
+        no_pump = {
+            "land_preparation",
+            "plowing",
+            "planting",
+            "sowing",
+            "harvest",
+            "transport",
+            "packaging",
+            "storage",
+        }
+        named = {kind.value for kind in OperationType} | {"spray", "spraying", "ري"}
+        may_pump = {"irrigation", "fertilization", "pest_control", "livestock_care"}
+        assert may_pump | {"maintenance", "other"} <= named - no_pump
+        for kind in sorted(no_pump):
+            await is_now(kind)
+            state = await _economics(live, router)
+            assert state["energy_kwh_per_m3"] == 1, (kind, state)
+        for kind in sorted(named - no_pump):
             await is_now(kind)
             state = await _economics(live, router)
             assert state["energy_kwh_per_m3"] is None, (kind, state)
@@ -1476,6 +1492,12 @@ def test_the_fuel_of_a_tractor_does_not_hide_the_energy_of_a_metered_pump(monkey
                 )
                 state = await _economics(live, router)
                 assert state["energy_kwh_per_m3"] == expected, (change, state)
+        # A machine that says kWh too is counted as measured. That its kWh then joins the pump's is
+        # today's behaviour, not a rule: LEDGER-MACHINE-KWH-READS-AS-PUMPING-01.
+        both = "UPDATE farm_energy_records SET kwh = $2 WHERE operation_id = $1"
+        await live.as_tenant(live.tenant, both, tractor, 50)
+        assert (await _economics(live, router))["energy_kwh_per_m3"] == 1.5
+        await live.as_tenant(live.tenant, both, tractor, None)
         await _measure(live, "farm_water_records", tractor, "water_volume_m3", 60)
         assert (await _economics(live, router))["energy_kwh_per_m3"] is None
 

@@ -1,7 +1,7 @@
 {
  "$comment": "فرزُ مخالفات ملكيّة الكتابة: كلُّ صفٍّ مقيسٌ بمحرّك db_writer_ownership_guard نفسِه (write_sites + العقد + الأساس)، والصنفُ مشتقٌّ بقاعدةٍ صريحة (derive_category في الحارس) لا مختار، وعددُ الكُتّاب بُعدٌ مستقلٌّ عن الصنف. المصنوعةُ تصنّف ولا تحكم ولا تحلّ: status=triaged لكلّ صفّ. تُولَّد مع الأساس بـ--generate ويُقاس بياتُها صفّاً صفّاً في --check. 'owner_writes_table: false' تعني «لم يُرصد موضع» بحدّ الماسح (حرفيّاتُ SQL في بايثون؛ ملفّاتُ SQLite-only خارج النطاق وتُرى في excluded_write_sites) لا «لا يكتب». 'deployment_evidence' لقطةٌ مؤرَّخة من مراجعةٍ خارجيّة لا حالةٌ حيّة، وcutover_ready فيها false دائماً.",
  "baseline": "docs/architecture/db_writer_ownership_baseline.json",
- "measured_on": "486e5769f4a95149630c11fb7d963690157e7a2c",
+ "measured_on": "1b88a4e720437d255fbc5c9de59ebd4484cace80",
  "category_vocabulary": [
   "owner-name-not-in-tree",
   "tooling-writer",
@@ -16,11 +16,11 @@
    "dual-writer": 1
   },
   "multiple_non_owner_writers": 0,
-  "excluded_write_sites": 15,
+  "excluded_write_sites": 18,
   "excluded_by_contract_state": {
    "not_authorised": 2,
    "authorised": 9,
-   "outside_contract": 4
+   "outside_contract": 7
   }
  },
  "rows": {
@@ -2314,6 +2314,45 @@
     "postgres_driver_imports": []
    },
    "contract_state": "not_authorised"
+  },
+  "fv_activity::scripts": {
+   "files": [
+    "scripts/ops/fv_activity_sync.py"
+   ],
+   "reason": "sqlite_only_backend",
+   "evidence": {
+    "driver_imports": [
+     "sqlite3"
+    ],
+    "postgres_driver_imports": []
+   },
+   "contract_state": "outside_contract"
+  },
+  "fv_reviews::scripts": {
+   "files": [
+    "scripts/ops/fv_geo.py"
+   ],
+   "reason": "sqlite_only_backend",
+   "evidence": {
+    "driver_imports": [
+     "sqlite3"
+    ],
+    "postgres_driver_imports": []
+   },
+   "contract_state": "outside_contract"
+  },
+  "fv_scout_capture::scripts": {
+   "files": [
+    "scripts/ops/fv_scout_review.py"
+   ],
+   "reason": "sqlite_only_backend",
+   "evidence": {
+    "driver_imports": [
+     "sqlite3"
+    ],
+    "postgres_driver_imports": []
+   },
+   "contract_state": "outside_contract"
   },
   "irrigation_configs::sahool-platform": {
    "files": [

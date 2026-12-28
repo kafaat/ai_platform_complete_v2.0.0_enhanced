@@ -132,6 +132,7 @@ def test_route_agro_gdd_length_mismatch_is_byte_compatible():
     for k in ("daily_gdd", "accumulated_gdd", "limitations", "valid_period", "quality_status"):
         assert body[k] == direct[k], k
     assert any("length mismatch" in lim for lim in body["limitations"])
+    assert body["quality_status"] == "degraded"
     # التشخيصات تُفصح عن الأطوال الأصليّة (3 مقابل 2).
     assert body["diagnostics"]["input_t_min_count"] == 3
     assert body["diagnostics"]["input_t_max_count"] == 2

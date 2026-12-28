@@ -246,6 +246,7 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
                 app.dependency_overrides[dep.call] = lambda: actor
 
     await season(target, today - timedelta(days=10), "active")
+    await conn.execute("UPDATE seasons SET cultivar='Saba' WHERE season_id=$1", target)
     path = "/api/v1/recommendations"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
 
@@ -304,6 +305,19 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
         assert view["method"] == "verified_harvest_median.v1" and not view["calibrated"]
         assert view["sample_size"] == 3
         assert [view["observed_min_t_ha"], view["observed_max_t_ha"]] == [2.3, 4.5]
+        # A field of no known region is in no region's calibration, and keeps its forecast.
+        for nowhere in (None, "  "):
+            region = conn.transaction()
+            await region.start()
+            try:
+                await conn.execute("UPDATE fields SET region=$1 WHERE field_id=$2", nowhere, field)
+                unplaced = await issue()
+                assert unplaced["recommendation"]["predicted_yield_t_ha"] == 3.6, nowhere
+                stored = (await client.get(f"{path}/{unplaced['rec_id']}")).json()
+                named = stored["explanation"]["provenance"]
+                assert "yield_forecast" in named and "yield_prediction_context" not in named
+            finally:
+                await region.rollback()
         # The same proven seasons with the newest one sown before the previous harvest ended.
         seen = {}
         verify = harvest._verify_history
@@ -324,7 +338,7 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
         lineage = full["explanation"]["provenance"]["yield_forecast"]
         assert [item["harvest_digest"] for item in lineage["history"]] == sources
         assert lineage["as_of"] == full["issued_at"]
-        about = {"crop_id": "wheat", "region": "ibb north", "cultivar": None}
+        about = {"crop_id": "wheat", "region": "ibb north", "cultivar": "Saba"}
         about["model_version"] = view["method"]
         assert full["explanation"]["provenance"]["yield_prediction_context"] == about
         feedback = {
@@ -435,9 +449,10 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
         with monkeypatch.context() as clock:
             clock.setattr(learning, "datetime", AfterHarvest)
             for region, cultivar, pairs in (
-                ("IBB North", None, 1),
-                ("taiz", None, 0),
-                ("ibb north", "saba", 0),
+                ("IBB North", "Saba", 1),
+                ("taiz", "Saba", 0),
+                ("ibb north", "Red", 0),
+                ("ibb north", None, 0),
             ):
                 found = await learning.prediction_calibration_status(
                     crop_id="wheat",

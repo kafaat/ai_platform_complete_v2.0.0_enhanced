@@ -7,6 +7,7 @@ import pytest
 
 from shared.field_change_summary import (
     InsufficientObservations,
+    image_identity,
     mapped_ndvi_evidence,
     summarize_field_change,
 )
@@ -118,6 +119,30 @@ def test_a_map_that_does_not_name_its_images_is_no_reviewed_comparison(reviewed)
     assert mapped["comparison"]["status"] == "observation_only"
     assert mapped["comparison"]["reason_codes"] == ["image_identity_missing"]
     assert "غير مؤكدة" in mapped["note_ar"]
+
+
+def test_an_image_named_only_in_the_summary_or_only_in_the_map_is_not_compared(reviewed):
+    """One day without a stored identity on both sides: nothing says the images are the same."""
+    summary, result = reviewed
+    summary["from"]["image_sha256"] = result["image_sha256"][0] = None
+    mapped = mapped_ndvi_evidence(summary, result)
+    assert mapped["comparison"]["status"] == "observation_only"
+    assert mapped["comparison"]["reason_codes"] == ["image_identity_missing"]
+
+
+def test_an_image_has_an_identity_only_when_its_scene_file_and_mean_are_known():
+    point = {"scene_id": "a", "source_uri": "s3://a", "mean": 1, "geometry_revision": 3}
+    assert image_identity(point)
+    # A whole mean is the same figure whether the answer wrote 1 or 1.0.
+    assert image_identity(point) == image_identity({**point, "mean": 1.0})
+    for missing in (
+        {"scene_id": None},
+        {"scene_id": ""},
+        {"source_uri": None},
+        {"mean": None},
+        {"mean": float("nan")},
+    ):
+        assert image_identity({**point, **missing}) is None, missing
 
 
 @pytest.mark.parametrize(

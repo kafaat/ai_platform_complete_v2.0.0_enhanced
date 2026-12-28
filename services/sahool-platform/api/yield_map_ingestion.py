@@ -19,6 +19,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from api.geospatial_integrity import embedded_crs_names, validate_embedded_crs
+
 PARSER_VERSION = "yield-map-v3"
 LEGACY_PARSER_VERSION = "yield-map-v2"
 MAPPING_KEY = "_sahool_column_mapping_v1"
@@ -222,6 +224,9 @@ def _parse_geojson(payload: dict[str, Any]) -> list[CanonicalYieldRecord]:
         raise ValueError("GeoJSON FeatureCollection must contain features")
     if len(features) > MAX_RECORDS:
         raise ValueError(f"record count exceeds {MAX_RECORDS}")
+    # The same names of WGS84 a field boundary may carry (QGIS and ogr2ogr write CRS84).
+    if any(validate_embedded_crs(name) for name in embedded_crs_names(payload)):
+        raise ValueError("yield coordinates require EPSG:4326")
 
     records: list[CanonicalYieldRecord] = []
     for index, feature in enumerate(features, start=1):
@@ -271,6 +276,11 @@ def _parse_csv(payload: str, mapping: YieldMapColumnMapping) -> list[CanonicalYi
         mapping.harvested_at,
         mapping.source_record_id,
     }
+    # Two columns of a name that is read: nothing says which one is meant. An export's empty or
+    # repeated columns that nobody reads are no reason to refuse it.
+    read = mapped_columns | {"zero_yield_observed", "zero_yield_evidence_id"}
+    if repeated := sorted(c for c in read if reader.fieldnames.count(c) > 1):
+        raise ValueError(f"duplicate CSV column: {', '.join(repeated)}")
     for index, row in enumerate(reader, start=1):
         if index > MAX_RECORDS:
             raise ValueError(f"record count exceeds {MAX_RECORDS}")

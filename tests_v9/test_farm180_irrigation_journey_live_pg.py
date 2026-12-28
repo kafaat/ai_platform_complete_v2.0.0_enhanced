@@ -129,7 +129,7 @@ CARRIED = {
     ),
     "no_other_water_today": (
         "a person's report of 0 mm, without which the next day has no advice",
-        "phase_runtime_workers.py:1041 irrigation_unobserved",
+        "phase_runtime_workers.py: irrigation_unobserved",
     ),
 }
 
@@ -149,6 +149,13 @@ def signed_identities():
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("SAHOOL_JWT_SECRET", JWT_SECRET)
         mp.setenv("JWT_SECRET", JWT_SECRET)
+        # Collection of device tests can initialize the platform before this
+        # fixture. Keep both services on this test's ephemeral key in that case.
+        # The context restores both cached values after the journey.
+        runtime = sys.modules.get("api.platform_runtime")
+        if runtime is not None and not runtime.JWT_PUBLIC_KEY:
+            mp.setattr(runtime, "JWT_SECRET", JWT_SECRET)
+            mp.setattr(runtime, "JWT_VERIFY_KEY", JWT_SECRET)
         mp.setenv("DECISION_REQUIRE_SIGNED_APPROVER", "true")
         mp.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "true")  # production's default
         for flag in RUN_FLAGS:  # read by the decision-service process when it starts
@@ -922,6 +929,45 @@ async def test_the_next_morning_has_advice_without_a_person(farm):
         raise GapStillOpen(advice["limitations"])
 
 
+async def test_daily_report_is_required_only_without_measured_water(farm):
+    """What the product does today; whether it stays so is not decided yet (the gap above).
+    A zero report belongs to one field and one day."""
+    await farm.budget(SHARE_M3)
+    await _irrigate_a(farm)
+    await farm.tick()
+    measured = await farm.advice("A")
+    assert measured["inputs"]["applied_water_status"] == "recorded"
+    assert measured["status"] == "recommendation_ready"
+    assert measured["recommendation"]["target_refill_mm"] == pytest.approx(62 * 0.8)
+    assert "no_other_water_today" not in farm.carried
+
+    async def withheld():
+        advice = await farm.advice("A")
+        assert (advice["status"], advice["recommendation"]) == ("insufficient_data", None)
+        assert advice["inputs"]["applied_water_status"] == "unrecorded"
+        assert advice["inputs"]["irrigation_known"] is False
+        assert advice["inputs"]["depletion_mm"] is None
+
+    await farm.next_morning()
+    await withheld()  # Yesterday's meter reading cannot stand in for today's water.
+    await farm.report_no_other_water("C")
+    await farm.next_morning()
+    await withheld()  # Nor can a neighbouring field's declaration or a worker replay.
+
+    await farm.report_no_other_water("A")
+    await farm.next_morning()
+    today = await farm.ledger("A", 0)
+    assert today["irrigation_mm"] == 0
+    assert (await farm.ledger("A", 1))["irrigation_mm"] == pytest.approx(A_STORED_MM)
+    released = await farm.advice("A")
+    assert released["status"] == "recommendation_ready"
+    assert released["inputs"]["applied_water_status"] == "recorded"
+    assert released["inputs"]["irrigation_known"] is True
+    assert released["recommendation"]["target_refill_mm"] == pytest.approx(
+        (62 + today["etc_mm"]) * 0.8, abs=0.06
+    )
+
+
 # ── 2. a run nobody measured ────────────────────────────────────────────────────────────────
 async def test_an_unmeasured_run_changes_no_number_and_withholds_the_next_advice(farm):
     """Field C has a valve and no meter: 0.3 mm over 40 ha is the same 120 m3."""
@@ -1035,12 +1081,11 @@ async def test_the_product_turns_the_advised_net_depth_into_gross_volume(farm):
         _today(),
     )
     response = await farm.platform.post(path, json=body, headers=headers)
-    if response.status_code == 500:
-        raise GapStillOpen(response.text)
     assert response.status_code == 200, response.text
     advice = response.json()
     value = json.loads((await farm.queued(advice["decision_id"]))["decision_value"])
     source = value["manual_execution_source"]
+    assert advice["recommendation"]["target_refill_mm"] == pytest.approx(51.2)
     assert source["target_depth_mm"] == pytest.approx(51.2 / 0.8)
     assert source["target_volume_m3"] == pytest.approx(64 * 4 * 10)
 
@@ -1080,6 +1125,8 @@ async def test_a_broken_connection_delays_the_close_and_loses_no_water(farm, mon
     await farm.device_ack(close, noon + 29 * MIN)
     await farm.metered(noon - 2 * MIN, noon + 31 * MIN, 130)  # 10 m3 above the reservation
     await farm.tick()
+    # A worker retry after the link recovers cannot debit the same meter delta twice.
+    await farm.sweep()
     assert [b["m3"] for b in await farm.booked(run)] == [130.0]
     assert await farm.aquifer() == (130, 0, 0, SHARE_M3 - 130)
     assert (await farm.ledger("A", 1))["irrigation_mm"] == pytest.approx(130 / 40 * 0.8)
@@ -1685,9 +1732,8 @@ async def test_one_decision_opens_the_valve_once_for_half_an_hour_at_most(farm):
     assert "execution_plan_already_exists" in json.dumps(again)
 
 
-async def test_a_zone_can_be_irrigated_but_never_settled(farm):
-    """FARM180-ZONE-RUN-NEVER-SETTLES-01: E is two zones, 30 and 20 ha. A plan for one zone
-    reserves and opens; its measured water is never booked, and the reservation stays held."""
+async def test_a_zone_without_area_never_reserves_or_opens(farm):
+    """FARM180-ZONE-RUN-NEVER-SETTLES-01: no area means no whole-field charge."""
     await farm.budget(SHARE_M3)
     zone = f"farm180-zone-{uuid.uuid4().hex[:8]}"
     for name in (zone, f"{zone}-b"):
@@ -1699,18 +1745,12 @@ async def test_a_zone_can_be_irrigated_but_never_settled(farm):
         )
     noon = _local_noon(1)
     _, req = await farm.prepared("E", mm=0.4, opened=noon, zones=[farm.fields["E"], zone])
-    answer = await farm.execute("E", req, zone=zone)
-    # 0.4 mm over the whole 50 ha, although the plan is for one zone: zones have no area here.
-    assert Decimal(answer["water_reservation"]["reserved_m3"]) == 200
-    assert await farm.dispatch() == 1
-    await farm.device_ack(req, noon)
-    await farm.closed("E", noon + 25 * MIN)
-    await farm.tick()
-    (item,) = [i for i in await farm.sweep() if i["command_id"] == req["command_id"]]
-    assert item["outcome"] == "unsettled" and item["reasons"] == ["PLAN_ZONE_AREA_UNKNOWN"]
-    assert await farm.booked(req) == []
-    used, reserved, _, _ = await farm.aquifer("E")
-    assert used == 0 and abs(reserved - 200) < ROUNDING
+    for named in (zone, None):
+        refused = await farm.execute("E", req, zone=named, expect=409)
+        assert "target_zone_mismatch" in json.dumps(refused)
+        assert await farm.dispatch() == 0
+        used, reserved, _, _ = await farm.aquifer("E")
+        assert used == reserved == 0
     # A plan for the zone alone does not even open the valve.
     _, alone = await farm.prepared("C", mm=0.3, opened=noon, zones=[zone])
     refused = await farm.execute("C", alone, zone=zone, expect=409)

@@ -2817,7 +2817,13 @@ def test_a_finished_repair_returns_broken_equipment_to_work():
                 assert await log(late, "breakdown", "cancelled") == "broken"
                 assert await log(late, "repair", "done", performed_date=old) == "operational"
                 assert await log(pump, "breakdown", "planned") == "broken"
-                assert await log(pump, "repair", "done") == "operational"
+                # An undated repair is history, not proof of restored readiness.
+                assert await log(pump, "repair", "done") == "broken"
+                # Explicitly dated repair remains the positive control.
+                assert (
+                    await log(pump, "repair", "done", performed_date=today.isoformat())
+                    == "operational"
+                )
                 assert await log(retired, "repair", "done") == "retired"
             finally:
                 for table in ("equipment_maintenance", "equipment"):

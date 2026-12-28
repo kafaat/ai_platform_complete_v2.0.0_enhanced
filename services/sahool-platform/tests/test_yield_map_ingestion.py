@@ -156,6 +156,79 @@ def test_geojson_parser_rejects_invalid_measurements(payload, message):
         parse_yield_map(_geojson_request(payload=payload))
 
 
+def _named(name):
+    return {"type": "name", "properties": {"name": name}}
+
+
+@pytest.mark.parametrize("where", ["collection", "feature", "geometry"])
+@pytest.mark.parametrize(
+    "crs, accepted",
+    [
+        (None, True),
+        (_named("EPSG:4326"), True),
+        (_named("urn:ogc:def:crs:OGC:1.3:CRS84"), True),
+        (_named("urn:ogc:def:crs:EPSG::4326"), True),
+        (_named("EPSG:3857"), False),
+        (_named("urn:ogc:def:crs:EPSG::32638"), False),
+        ({"type": "link", "properties": {"href": "x"}}, False),
+    ],
+)
+def test_a_file_may_name_wgs84_as_its_tool_writes_it_and_nothing_else(where, crs, accepted):
+    request = _geojson_request()
+    first = request.payload["features"][0]
+    node = {"collection": request.payload, "feature": first, "geometry": first["geometry"]}[where]
+    node["crs"] = crs
+    if accepted:
+        assert len(parse_yield_map(request).records) == 2
+    else:
+        with pytest.raises(ValueError, match="EPSG:4326"):
+            parse_yield_map(request)
+
+
+def test_every_name_a_file_carries_is_read_not_only_the_first():
+    request = _geojson_request()
+    request.payload["crs"] = _named("EPSG:4326")
+    request.payload["features"][1]["crs"] = _named("EPSG:3857")
+    with pytest.raises(ValueError, match="EPSG:4326"):
+        parse_yield_map(request)
+
+
+@pytest.mark.parametrize(
+    "header, row, repeated",
+    [
+        ("longitude,latitude,yield_kg_ha,,", "44.2,15.4,4000,,", None),
+        ("longitude,latitude,yield_kg_ha,note,note", "44.2,15.4,4000,a,b", None),
+        ("longitude,latitude,yield_kg_ha,yield_kg_ha", "44.2,15.4,4000,9000", "yield_kg_ha"),
+        (
+            "longitude,latitude,yield_kg_ha,moisture_pct,moisture_pct",
+            "44.2,15.4,4000,12,30",
+            "moisture_pct",
+        ),
+        (
+            "longitude,latitude,yield_kg_ha,zero_yield_evidence_id,"
+            "zero_yield_observed,zero_yield_observed",
+            "44.2,15.4,0,photo-1,false,true",
+            "zero_yield_observed",
+        ),
+        (
+            "longitude,latitude,yield_kg_ha,zero_yield_observed,"
+            "zero_yield_evidence_id,zero_yield_evidence_id",
+            "44.2,15.4,0,true,photo-1,photo-2",
+            "zero_yield_evidence_id",
+        ),
+    ],
+)
+def test_only_a_repeated_column_that_is_read_refuses_the_file(header, row, repeated):
+    request = YieldMapIngestRequest(
+        source_name="m.csv", source_format="csv", idempotency_key="m", payload=f"{header}\n{row}\n"
+    )
+    if repeated is None:
+        assert parse_yield_map(request).records[0].yield_kg_ha == 4000
+    else:
+        with pytest.raises(ValueError, match=f"duplicate CSV column: {repeated}"):
+            parse_yield_map(request)
+
+
 def test_parser_rejects_duplicate_source_record_ids():
     request = _geojson_request()
     request.payload["features"][1]["id"] = "p-1"

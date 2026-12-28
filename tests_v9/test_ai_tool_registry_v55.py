@@ -144,6 +144,15 @@ def test_audit_redacts_secrets_and_identifiers():
     assert red["days"] == 730
 
 
+def test_two_secret_names_that_read_the_same_once_masked_both_stay():
+    red = AUDIT.redact_params({"token a@b.com": "x", "token c@d.org": "y", "e@f.net": "z"})
+    assert red == {
+        "token [redacted-email]": "[redacted]",
+        "token [redacted-email]#2": "[redacted]",
+        "[redacted-email]": "z",
+    }
+
+
 def test_a_long_text_without_an_address_does_not_hold_the_service():
     """The question may be short while a tool's arguments, or a stored note, are not. Twice the
     text took four times as long: 200 000 characters, half a minute."""
@@ -153,7 +162,7 @@ def test_a_long_text_without_an_address_does_not_hold_the_service():
 
     from services.ai_agronomist import ai_generation
 
-    started = time.monotonic()
+    started = time.process_time()
     assert ai_generation._redact_text("a" * 200_000) == "a" * 200_000
     for text in ("a" * 200_000, "a" * 200_000 + "@", "a@" + "1." * 100_000):
         assert AUDIT.redact_params({"note": text}) == {"note": text}
@@ -161,7 +170,7 @@ def test_a_long_text_without_an_address_does_not_hold_the_service():
     names = AUDIT.redact_params({f"u{n}@farm.org": n for n in range(20_000)})
     assert list(names)[::19_999] == ["[redacted-email]", "[redacted-email]#20000"]
     assert list(names.values()) == list(range(20_000))
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 5
     # What is masked is what one plain pattern masks, at whatever character it begins.
     plain = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
     choice = random.Random(5)
@@ -290,7 +299,7 @@ def test_the_other_patterns_that_read_an_argument_do_not_hold_the_service():
     from services.ai_agronomist import vra_prescription_engine as vra
     from shared.precision_agriculture import rtk_survey
 
-    started = time.monotonic()
+    started = time.process_time()
     vra._has_npk_grade("1" * 100_000)
     vra._has_npk_grade("1-" * 50_000)
     vra._names_liming_material(["lot " * 1000] * 40, "batch 1 " * 20_000)
@@ -299,7 +308,7 @@ def test_the_other_patterns_that_read_an_argument_do_not_hold_the_service():
     vra._product_grades("1-2 " * 100_000)
     rules._clean_str("<" * 200_000)
     rtk_survey._field_and_unit("( " * 50_000)
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 5
     # Both still take out what one plain pattern takes out.
     unit = r"(?:[%٪]|(?:mesh|kg|t|tons?|tonnes?)\b|مش\b|كغ|كجم|طن)"
     amount = re.compile(r"\d[\d.]*(?:[-:]\d[\d.]*)+\s*" + unit)

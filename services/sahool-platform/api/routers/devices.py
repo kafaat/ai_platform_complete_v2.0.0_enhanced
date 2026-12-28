@@ -37,7 +37,7 @@ from api.farm_scope import (
     refuse_ungranted_field,
     refuse_ungranted_row,
 )
-from api.idempotency import _idem_key, _idempotent, model_digest
+from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.platform_runtime import _db_unavailable, get_pool, require_permission, tenant_connection
 
 router = APIRouter()
@@ -248,20 +248,81 @@ async def ingest_telemetry(
         device = await conn.fetchrow(_DEVICE_FIELD, device_id)
         if device is None:
             raise HTTPException(status_code=404, detail=_NO_DEVICE)
-        await conn.execute(
-            """INSERT INTO device_telemetry
-                (tenant_id, device_id, sensor_type, value, unit, recorded_at)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6)""",
-            str(user.tenant_id),
-            device_id,
-            req.sensor_type,
-            req.value,
-            req.unit,
-            recorded,
+        from api.soil_evidence_bridge import conflict_key, idempotency_key
+
+        key = idempotency_key(
+            device_id=device_id,
+            property_name=req.sensor_type,
+            observed_at=recorded,
+            message_id=None if declared else req.message_id,
+            depth_from_cm=req.depth_from_cm,
+            depth_to_cm=req.depth_to_cm,
+            channel_id=req.channel_id,
         )
+        digest = request_digest([req.unit, req.value, req.calibration_id])
+        field_id = device["field_id"]
+
+        async def store(identity: str) -> bool:
+            result = await conn.execute(
+                """INSERT INTO device_telemetry
+                    (tenant_id, device_id, sensor_type, value, unit, recorded_at, received_at,
+                     depth_from_cm, depth_to_cm, calibration_id, channel_id, message_id,
+                     recorded_at_declared, measurement_key, measurement_digest, field_id)
+                   VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                           $16)
+                   ON CONFLICT (tenant_id, device_id, measurement_key)
+                   WHERE measurement_key IS NOT NULL DO NOTHING""",
+                str(user.tenant_id),
+                device_id,
+                req.sensor_type,
+                req.value,
+                req.unit,
+                recorded,
+                now,
+                req.depth_from_cm,
+                req.depth_to_cm,
+                req.calibration_id,
+                req.channel_id,
+                req.message_id,
+                declared,
+                identity,
+                digest,
+                field_id,
+            )
+            return result != "INSERT 0 0"
+
+        received_at, conflict = now, False
+        duplicate = not await store(key)
+        if duplicate:
+            # A repeat goes on to the soil owner with its first receipt and the field it was taken
+            # on: the device may have been moved since. A reading that came before the device was
+            # linked takes the field of its first repeat after that.
+            previous = await conn.fetchrow(
+                """UPDATE device_telemetry SET field_id = COALESCE(field_id, $5)
+                   WHERE tenant_id=$1::uuid AND device_id=$2 AND measurement_key=$3
+                     AND measurement_digest=$4
+                   RETURNING recorded_at, received_at, field_id""",
+                str(user.tenant_id),
+                device_id,
+                key,
+                digest,
+                field_id,
+            )
+            if previous is None:
+                # Another value for the same probe, depth and instant. Both are kept and neither is
+                # judged here; the soil record holds the first and is not given a second.
+                conflict = True
+                duplicate = not await store(conflict_key(key, digest))
+            else:
+                recorded, received_at = previous["recorded_at"], previous["received_at"]
+                field_id = previous["field_id"]
+                skew_s = (recorded - received_at).total_seconds()
         # القراءة = نبضة صحّة **حين تكون حديثة** (نافذة «online» نفسها): قراءةٌ مؤرَّخةٌ
         # قديمة (رفعُ مخزونٍ مؤجَّل) لا تجعل جهازاً صامتاً «online».
-        if not telemetry_freshness(recorded, now, _DEVICE_ONLINE_WINDOW_MIN)["stale"]:
+        if (
+            not duplicate
+            and not telemetry_freshness(recorded, now, _DEVICE_ONLINE_WINDOW_MIN)["stale"]
+        ):
             await conn.execute(
                 "UPDATE iot_devices SET last_seen_at = NOW(), status = 'online' "
                 "WHERE device_id = $1",
@@ -272,13 +333,21 @@ async def ingest_telemetry(
     # حكمٌ زراعيّ — كلُّ مستهلكي رطوبة التربة يقرؤون `soil_observations`. تُحوَّل القراءةُ
     # إلى **مالكِ** ذلك الجدول (`soil-service`) لا تُكتَب من هنا، فالمنصّةُ قارئةٌ بالعقد.
     agronomic = await _forward_agronomic_reading(
-        user, device_id, device["field_id"], req, recorded, declared, skew_s
+        user, device_id, field_id, req, recorded, declared, skew_s, received_at, conflict
     )
 
     # الردُّ يقول ما بلغ وما لم يبلغ. «سُجّلت القراءة» وحدَها كانت **صادقةً حرفيّاً وكاذبةً
     # دلاليّاً**: القراءةُ سُجِّلت في جدولٍ لا يقرؤه قرار، فيبقى الدافعُ واثقاً بأنّها
     # تُستعمَل. الرفضُ كان سيُعلِمه فوراً؛ فالقبولُ يجب أن يُعلِمه بحدوده.
     body = {"device_id": device_id, "message_ar": "سُجّلت القراءة"}
+    if duplicate:
+        body["duplicate"] = True
+    if conflict:
+        body["measurement_conflict"] = True
+        body["message_ar"] = (
+            "سُجّلت القراءة، وللمجسّ نفسه قراءةٌ أخرى مختلفة بالوقت والعمق نفسيهما. إن كان للجهاز أكثر من "
+            "مجسّ فأرسل رقم القناة (channel_id)."
+        )
     if skew_s > 0:
         body["device_clock_skew_s"] = round(skew_s, 3)
     if agronomic is not None:
@@ -287,7 +356,15 @@ async def ingest_telemetry(
 
 
 async def _forward_agronomic_reading(
-    user, device_id: str, field_id, req, recorded, declared=True, skew_s=0.0
+    user,
+    device_id: str,
+    field_id,
+    req,
+    recorded,
+    declared=True,
+    skew_s=0.0,
+    received_at=None,
+    conflict=False,
 ):
     """يُحوّل القراءةَ الزراعيّة إلى مالكِ `soil_observations`، ويُعيد نتيجةً مُسمّاة.
 
@@ -301,6 +378,8 @@ async def _forward_agronomic_reading(
     if not field_id:
         # جهازٌ بلا حقل: لا مستهلكَ زراعيَّ يمكن أن تبلغه القراءة. يُقال، لا يُفترَض.
         return {"reached": False, "reason": "device_not_linked_to_field"}
+    if conflict:
+        return {"reached": False, "reason": "measurement_identity_conflict"}
     try:
         return await forward_observation(
             tenant_id=str(user.tenant_id),
@@ -313,7 +392,9 @@ async def _forward_agronomic_reading(
             depth_from_cm=req.depth_from_cm,
             depth_to_cm=req.depth_to_cm,
             calibration_id=req.calibration_id,
+            channel_id=req.channel_id,
             message_id=req.message_id,
+            telemetry_received_at=received_at,
             observed_at_declared=declared,
             quality_flags=["device_clock_skew"] if skew_s > 0 else None,
         )
@@ -330,16 +411,32 @@ async def list_telemetry(
 ):
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
-            f"""SELECT sensor_type, value, unit, recorded_at
+            f"""SELECT device_id, sensor_type, value, unit, recorded_at, received_at,
+                      depth_from_cm, depth_to_cm, channel_id, calibration_id, message_id,
+                      recorded_at_declared, measurement_key
                FROM device_telemetry WHERE device_id = $1 AND {_ON_VISIBLE_READING}
-               ORDER BY recorded_at DESC LIMIT $2""",
+               ORDER BY recorded_at DESC, COALESCE(measurement_key LIKE 'dup\\_%', FALSE),
+                        telemetry_id DESC LIMIT $2""",
             device_id,
             limit,
         )
+    from api.soil_evidence_bridge import CONFLICT_KEY_PREFIX
+
     now = datetime.now(UTC)
     return [
         {
+            "device_id": r["device_id"],
             "sensor_type": r["sensor_type"],
+            "measurement_key": r["measurement_key"],
+            # Another value of a reading already kept: listed after it when both name one instant.
+            "measurement_conflict": (r["measurement_key"] or "").startswith(CONFLICT_KEY_PREFIX),
+            "received_at": r["received_at"].isoformat(),
+            "recorded_at_declared": r["recorded_at_declared"],
+            "channel_id": r["channel_id"],
+            "calibration_id": r["calibration_id"],
+            "message_id": r["message_id"],
+            "depth_from_cm": float(r["depth_from_cm"]) if r["depth_from_cm"] is not None else None,
+            "depth_to_cm": float(r["depth_to_cm"]) if r["depth_to_cm"] is not None else None,
             "value": float(r["value"]),
             "unit": r["unit"],
             "recorded_at": r["recorded_at"].isoformat() if r["recorded_at"] else None,

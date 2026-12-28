@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useDevices, useDeviceTelemetry, useEquipment } from '../hooks/useApi';
 import { useSelectedField } from '../hooks/useSelectedField';
+import { telemetryLabel, telemetrySeries, telemetrySeriesKey } from '../lib/telemetrySeries';
 import type { TelemetryPoint } from '../services/api';
 import { fmtDateAr } from '../lib/dates';
 import {
@@ -99,16 +100,10 @@ export default function HybridMonitor() {
   const activeDevice = fieldDevices.find((d) => d.device_id === deviceId) ?? fieldDevices[0];
 
   const telemetryQ = useDeviceTelemetry(activeDevice?.device_id ?? '', 30);
-  // أحدث قراءة لكلّ نوع حسّاس (التتبّع مُرتَّب تنازليّاً عادةً؛ نحفظ الأوّل لكلّ نوع).
+  // أحدث قراءة لكلّ جهاز وعمق وقناة ووحدة ومعايرة.
   const latestBySensor = useMemo(() => {
     const points: TelemetryPoint[] = Array.isArray(telemetryQ.data) ? telemetryQ.data : [];
-    const m = new Map<string, TelemetryPoint>();
-    for (const p of points) {
-      const k = (p.sensor_type ?? '').toLowerCase();
-      const prev = m.get(k);
-      if (!prev || new Date(p.recorded_at).getTime() > new Date(prev.recorded_at).getTime()) m.set(k, p);
-    }
-    return Array.from(m.values());
+    return telemetrySeries(points).map(group => group[0]);
   }, [telemetryQ.data]);
 
   const equipment = Array.isArray(equipQ.data) ? equipQ.data : [];
@@ -201,10 +196,10 @@ export default function HybridMonitor() {
                   {latestBySensor
                     .filter(isPercentGauge)
                     .map((p) => (
-                      <div key={p.sensor_type} className="flex flex-col items-center" style={{ gap: 4 }}>
+                      <div key={telemetrySeriesKey(p)} className="flex flex-col items-center" style={{ gap: 4 }}>
                         <RadialGauge
                           pct={Math.round(p.value)}
-                          label={sensorAr(p.sensor_type)}
+                          label={telemetryLabel(p, sensorAr(p.sensor_type))}
                           color={p.stale ? T.faint : T.info}
                         />
                         <StaleBadge p={p} />
@@ -216,9 +211,9 @@ export default function HybridMonitor() {
                   .filter((p) => !isPercentGauge(p))
                   .map((p) => (
                     <Row
-                      key={p.sensor_type}
+                      key={telemetrySeriesKey(p)}
                       icon={sensorIcon(p.sensor_type)}
-                      label={sensorAr(p.sensor_type)}
+                      label={telemetryLabel(p, sensorAr(p.sensor_type))}
                       value={
                         <span className="inline-flex items-center gap-2">
                           <b style={{ color: T.ink }}>{p.value}{p.unit ? ` ${p.unit}` : ''}</b>

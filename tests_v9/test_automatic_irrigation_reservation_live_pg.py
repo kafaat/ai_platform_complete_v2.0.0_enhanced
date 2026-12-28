@@ -418,6 +418,9 @@ async def test_a_field_without_a_well_is_requested_exactly_as_before(auto):
         ctx["project"],
     )
     await _assign(ctx, "dry", canal)
+    unknown = ctx["owner"].authorize(ctx["dry"], target_zone_ids=["UNKNOWN"])
+    assert await _refused(ctx, unknown) == (409, "target_zone_mismatch")
+    assert ctx["owner"].asked == [] and await _rows(ctx, unknown) == []
     out = await _execute(ctx, authorization)
     assert "water_reservation" not in out and await _rows(ctx, authorization) == []
 
@@ -601,6 +604,40 @@ async def test_a_zone_plan_resolves_its_field_from_the_owner_records(auto):
     await _budget(ctx, "2500")
     authorization = ctx["owner"].authorize(None, target_zone_ids=[ctx["f1"]])
     assert (await _execute(ctx, authorization))["water_reservation"]["reused"] is False
+
+
+async def test_a_zone_refusal_does_not_change_an_existing_hold(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    previous = ctx["owner"].authorize(ctx["f1"])
+    await _execute(ctx, previous)
+    before = await _rows(ctx, previous)
+    assert len(before) == 2
+    mixed = ctx["owner"].authorize(ctx["f1"], target_zone_ids=[ctx["f1"], "zone-1"])
+    assert await _refused(ctx, mixed) == (409, "target_zone_mismatch")
+    assert await _rows(ctx, mixed) == [] and await _rows(ctx, previous) == before
+    assert len(ctx["owner"].asked) == 1
+
+
+@pytest.mark.parametrize("field", ["f1", "dry"])
+@pytest.mark.parametrize("zones", [None, ["zone-1"]])
+async def test_a_person_can_always_be_sent_to_stop_an_irrigation(auto, field, zones):
+    """On a well or a canal, for a field or a part of it: a stop takes no water and waits for none."""
+    ctx = auto
+    named = {} if zones is None else {"target_zone_ids": zones}
+    authorization = ctx["owner"].authorize(ctx[field], **named)
+    kw = {"target_type": "task", "command_payload": {"command": "close_valve"}}
+    assert (await _execute(ctx, authorization, **kw))["state"] == "queued"
+    assert await _rows(ctx, authorization) == []
+
+
+async def test_a_person_can_be_sent_to_open_a_part_of_a_canal_field(auto):
+    """No well, so no quota to hold: the person's task needs no reservation."""
+    ctx = auto
+    authorization = ctx["owner"].authorize(ctx["dry"], target_zone_ids=["zone-1"])
+    kw = {"target_type": "task", "command_payload": {"command": "open_valve"}}
+    assert (await _execute(ctx, authorization, **kw))["state"] == "queued"
+    assert await _rows(ctx, authorization) == []
 
 
 @pytest.mark.parametrize(
@@ -1007,6 +1044,26 @@ async def test_an_unknown_outcome_keeps_the_water_and_the_retry_reuses_it(auto, 
     assert out["water_reservation"]["reused"] is True
     assert [r["reservation_id"] for r in await _rows(ctx, authorization)] == before
     assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+async def test_a_retry_of_held_water_still_reaches_the_owner_after_its_zone_was_renamed(auto):
+    """The hold was made for the whole field. Refusing its retry here would keep the water held and
+    leave the caller without the owner's answer."""
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    await _owner_says(ctx, 503, "unknown")
+    assert (await _refused(ctx, authorization))[0] == 503
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+    before = await _rows(ctx, authorization)
+    calls = len(ctx["owner"].asked)
+    ctx["owner"].before = None
+    ctx["owner"].plans[authorization]["target_zone_ids"] = ["UNKNOWN"]
+    out = await _execute(ctx, authorization)
+    assert out["water_reservation"]["reused"] is True
+    assert len(ctx["owner"].asked) == calls + 1
+    after = await _rows(ctx, authorization)
+    assert [r["reservation_id"] for r in after] == [r["reservation_id"] for r in before]
 
 
 async def test_a_lost_answer_is_replayed_and_never_reserves_twice(auto):
@@ -2775,6 +2832,7 @@ async def test_the_same_authorization_id_in_two_tenants_is_two_reservations(auto
         **mine,
         "tenant_id": str(other["tenant"]),
         "field_id": other["f1"],
+        "target_zone_ids": [other["f1"]],
     }
     other["owner"] = ctx["owner"]
     out = await _execute(other, authorization)

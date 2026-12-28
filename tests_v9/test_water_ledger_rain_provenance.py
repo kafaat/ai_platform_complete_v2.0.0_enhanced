@@ -153,6 +153,17 @@ def test_declared_gauge_rain_is_not_relabelled_as_a_model(kind):
     assert updates[0]["rain_provenance"]["source"] == "gauge-7"
 
 
+@pytest.mark.parametrize("second_mm, known", [(2.0, True), (3.0, False)])
+def test_one_total_told_twice_is_no_conflict(second_mm, known):
+    payload = _archive()
+    again = payload["days"][0] | {
+        "precipitation_mm": second_mm,
+        "source_snapshot_id": "another-snapshot",
+    }
+    payload["days"].append(again)
+    assert bool(rain.observed_rain_by_date(payload)) is known
+
+
 def test_missing_metadata_cannot_certify_reanalysis_or_measurement():
     from api.water_ledger_auto import ledger_chain_forecast_rain
 

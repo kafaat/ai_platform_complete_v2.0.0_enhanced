@@ -15,6 +15,7 @@ import { useAuthStore } from '../hooks/useAuth';
 import { canMutate } from '../lib/permissions';
 import { toastStore } from '../services/websocket';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
+import { telemetryLabel, telemetrySeries } from '../lib/telemetrySeries';
 import type { Device, DeviceType, TelemetryPoint } from '../services/api';
 import { asApiError } from '../services/api';
 import { Card, Button, Pill, SectionLabel } from '../components/ds/atoms';
@@ -143,8 +144,9 @@ function DeviceTelemetry({ device }: { device: Device }) {
   }
 
   // سلسلة بسيطة شبيهة بالـsparkline لأحدث نوع استشعار (بيانات حقيقيّة فقط).
-  const latestType = points[0]?.sensor_type;
-  const series = points.filter(p => p.sensor_type === latestType).slice(0, 24).reverse();
+  const latest = telemetrySeries(points)[0];
+  const latestType = telemetryLabel(latest[0]);
+  const series = latest.slice(0, 24).reverse();
   const vals = series.map(p => p.value);
   const min = Math.min(...vals);
   const max = Math.max(...vals);
@@ -152,7 +154,7 @@ function DeviceTelemetry({ device }: { device: Device }) {
 
   type TelemetryRow = TelemetryPoint & Record<string, unknown>;
   const columns: Column<TelemetryRow>[] = [
-    { key: 'sensor_type', label: 'المستشعر', render: (p) => <span style={{ color: T.brownSoft }}>{p.sensor_type}</span> },
+    { key: 'sensor_type', label: 'المستشعر', render: (p) => <span style={{ color: T.brownSoft }}>{telemetryLabel(p)}</span> },
     {
       key: 'value', label: 'القيمة',
       render: (p) => (
@@ -163,7 +165,9 @@ function DeviceTelemetry({ device }: { device: Device }) {
     },
     {
       key: 'recorded_at', label: 'الوقت',
-      render: (p) => <span className="text-xs" style={{ color: T.muted }}>{fmtTime(p.recorded_at)}</span>,
+      render: (p) => <span className="text-xs" style={{ color: T.muted }}>{fmtTime(p.recorded_at)}
+        {p.received_at && p.recorded_at_declared && <span className="block">الوصول {fmtTime(p.received_at)}</span>}
+      </span>,
     },
   ];
 

@@ -115,7 +115,7 @@ async def _latest_soil_moisture(conn, field_id: str, *, root_zone: bool = False)
     """أحدث قراءة رطوبة تربة (٪) لأجهزة الحقل، أو None إن لا قراءة صالحة.
 
     يجلب قراءات soil_moisture من مخزن soil_observations القانوني ضمن سياق
-    المستأجِر (RLS)، ثمّ يلتقط أحدثها الصالحة عبر
+    المستأجِر (RLS) إلّا ما صُحّح بغيره، ثمّ يلتقط أحدثها الصالحة عبر
     المنطق النقيّ pick_latest_soil_moisture (يتجاهل القيم خارج النطاق المعقول).
     يُعيد كائن SoilMoistureReading أو None — لا يرفع استثناء عند غياب البيانات
     (القرار يتدبّر None برشاقة: يعتمد احتياج الريّ بدلاً منها).
@@ -130,12 +130,15 @@ async def _latest_soil_moisture(conn, field_id: str, *, root_zone: bool = False)
         """SELECT value_json AS value, unit, observed_at AS recorded_at,
                   source_id AS device_id,
                   observation_id, quality_status, calibration_id, confidence,
-                  depth_from_cm, depth_to_cm
+                  depth_from_cm, depth_to_cm, provenance->>'depth_declared' AS depth_declared
              FROM soil_observations
             WHERE field_id = $1
               AND property = 'soil_moisture'
               AND source_type = 'sensor'
               AND quality_status <> 'rejected'
+              AND NOT EXISTS (SELECT 1 FROM soil_observation_supersessions s
+                               WHERE s.tenant_id = soil_observations.tenant_id
+                                 AND s.superseded_observation_id = soil_observations.observation_id)
             ORDER BY observed_at DESC
             LIMIT 50""",
         field_id,
@@ -155,7 +158,8 @@ async def _latest_soil_moisture(conn, field_id: str, *, root_zone: bool = False)
                 """SELECT value_json AS value, unit, observed_at AS recorded_at,
                           source_id AS device_id,
                           observation_id, quality_status, calibration_id, confidence,
-                          depth_from_cm, depth_to_cm
+                          depth_from_cm, depth_to_cm,
+                          provenance->>'depth_declared' AS depth_declared
                      FROM (SELECT o.*, row_number() OVER (
                                       PARTITION BY depth_from_cm, depth_to_cm
                                       ORDER BY observed_at DESC) AS place
@@ -164,6 +168,10 @@ async def _latest_soil_moisture(conn, field_id: str, *, root_zone: bool = False)
                               AND property = 'soil_moisture'
                               AND source_type = 'sensor'
                               AND quality_status <> 'rejected'
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM soil_observation_supersessions s
+                                   WHERE s.tenant_id = o.tenant_id
+                                     AND s.superseded_observation_id = o.observation_id)
                               AND observed_at >= $2) current
                     WHERE place <= 50""",
                 field_id,

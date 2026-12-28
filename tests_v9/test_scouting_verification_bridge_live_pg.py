@@ -577,6 +577,99 @@ def test_real_owner_context_review_outbox_delivery_and_replay(monkeypatch, tmp_p
     run(target())
 
 
+def test_a_receipt_says_changed_evidence_and_never_a_failed_read(monkeypatch, tmp_path):
+    async def target():
+        async with BridgeLive(monkeypatch, tmp_path) as live:
+            assert (await live.link()).status_code == 200
+            await live.approve_inspection()
+            assert (await live.assess()).status_code == 200
+            path = f"/internal/field-tasks/fields/{live.field}/verification-deliveries/"
+
+            async def read():
+                return await live.fm.get(path + live.delivery_id, headers=live.headers("reviewer"))
+
+            async def evidence():
+                answer = await read()
+                assert answer.status_code == 200, answer.text
+                return tuple(answer.json()["evidence"].values())
+
+            assert await evidence() == ("current", None)
+            # Two people may read at once: neither the link nor the inspection is held to write.
+            async with live.admin.transaction():
+                await live.admin.execute(
+                    "SELECT 1 FROM scouting_verification_links WHERE field_id=$1 FOR SHARE",
+                    live.field,
+                )
+                await live.admin.execute(
+                    "SELECT 1 FROM field_tasks WHERE field_id=$1 FOR SHARE", live.field
+                )
+                assert await evidence() == ("current", None)
+            # A writer who holds the inspection is given way to at once, not after a deadlock check.
+            async with live.admin.transaction():
+                await live.admin.execute(
+                    "SELECT 1 FROM field_tasks WHERE task_id=$1::uuid FOR UPDATE", live.task_b
+                )
+                limits = []
+                basis = live.fm_verification.delivery_basis
+
+                async def watched(conn, *about, **named):
+                    limits.append(await conn.fetchval("SHOW lock_timeout"))
+                    return await basis(conn, *about, **named)
+
+                monkeypatch.setattr(live.fm_verification, "delivery_basis", watched)
+                answer = asyncio.create_task(evidence())
+                done, _ = await asyncio.wait({answer}, timeout=20)
+                assert done, "the reader waits as long as the writer writes"
+                assert answer.result() == ("unknown", "evidence_being_written")
+                assert limits == ["300ms"]
+            # What the database gave up for the sake of another session is asked again; any other
+            # failure of it is no answer about the evidence.
+            for sqlstate, said in (
+                ("40P01", ("unknown", "evidence_being_written")),
+                ("40001", ("unknown", "evidence_being_written")),
+                ("22012", None),
+            ):
+
+                async def failing(conn, *_about, state=sqlstate, **_named):
+                    await conn.execute(
+                        f"DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE='{state}'; END $$"
+                    )
+
+                monkeypatch.setattr(live.fm_verification, "delivery_basis", failing)
+                if said:
+                    assert await evidence() == said, sqlstate
+                else:
+                    assert (await read()).status_code == 503
+            monkeypatch.setattr(live.fm_verification, "delivery_basis", basis)
+            assert await evidence() == ("current", None)
+
+            async def assessed_on(change):
+                async with live.admin.transaction():
+                    await live.admin.execute("SET LOCAL session_replication_role = 'replica'")
+                    await live.admin.execute(
+                        "WITH o AS (SELECT assessment_id, jsonb_set(assessment_text::jsonb,"
+                        " '{inspection,evidence}', assessment_text::jsonb"
+                        " #> '{inspection,evidence}' || $2::jsonb)::text AS t"
+                        " FROM scouting_verification_assessments WHERE field_id=$1)"
+                        " UPDATE scouting_verification_assessments a SET assessment_text=o.t,"
+                        " assessment_digest=encode(sha256(convert_to(o.t,'UTF8')),'hex')"
+                        " FROM o WHERE a.assessment_id=o.assessment_id",
+                        live.field,
+                        json.dumps(change),
+                    )
+
+            # The machine the assessment named is not the one the inspection holds now.
+            for change, said in (
+                ({"equipment_id": "pump-1"}, ("changed", "delivery_inspection_evidence_changed")),
+                ({"equipment_id": None}, ("current", None)),
+                ({"notes": "other"}, ("changed", "delivery_inspection_evidence_changed")),
+            ):
+                await assessed_on(change)
+                assert await evidence() == said, change
+
+    run(target())
+
+
 def test_assessment_and_outbox_roll_back_together_on_actual_insert_failure(monkeypatch, tmp_path):
     async def target():
         async with BridgeLive(monkeypatch, tmp_path) as live:

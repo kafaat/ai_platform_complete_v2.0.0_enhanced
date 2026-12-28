@@ -81,6 +81,7 @@ async def _seed(conn, tenant, other, prefix):
         (tenant, "001", "soil_temperature", "45", "%", 5, "sensor", "accepted"),
         (other, "001", "soil_moisture", "45", "%", 6, "sensor", "accepted"),
         (tenant, "002", "soil_moisture", "44", "%", 1, "sensor", "accepted"),
+        (tenant, "001", "soil_moisture", "45", "%", 8, "sensor", "accepted"),  # corrected below
     ]
     observations.extend(
         (tenant, "002", "soil_moisture", "101", "%", hour, "sensor", "accepted")
@@ -94,6 +95,13 @@ async def _seed(conn, tenant, other, prefix):
                 observations
             )
         ],
+    )
+    await conn.execute(
+        "INSERT INTO soil_observation_supersessions (tenant_id, superseded_observation_id,"
+        " replacement_observation_id, reason) VALUES ($1, $2, $3, 'corrected')",
+        tenant,
+        prefix + "7",
+        prefix + "0",
     )
 
 
@@ -193,6 +201,18 @@ async def test_a_busy_surface_sensor_does_not_hide_a_dry_deeper_layer(weather_ro
     reading = await _latest_soil_moisture(conn, field, root_zone=True)
     assert (reading.value_pct, reading.depth_from_cm) == (14.0, 40.0)
     assert (await _latest_soil_moisture(conn, field)).value_pct == 38.0
+    # A device that named no depth stands in the default band: both readers say so.
+    assert reading.depth_declared is None
+    await conn.execute("RESET ROLE")
+    await conn.execute(
+        "UPDATE soil_observations SET provenance = provenance || '{\"depth_declared\": false}'"
+        " WHERE field_id = $1",
+        field,
+    )
+    await conn.execute(f"SET LOCAL ROLE {role}")
+    for root_zone in (True, False):
+        found = await _latest_soil_moisture(conn, field, root_zone=root_zone)
+        assert found.as_dict()["depth_declared"] is False
     # Fifty newer readings nobody can use hide it no more than fifty good ones do; a rejected one
     # never counts.
     await conn.execute("RESET ROLE")
@@ -207,6 +227,124 @@ async def test_a_busy_surface_sensor_does_not_hide_a_dry_deeper_layer(weather_ro
     reading = await _latest_soil_moisture(conn, field, root_zone=True)
     assert (reading.value_pct, reading.depth_from_cm) == (14.0, 40.0)
     await conn.execute("RESET ROLE")
+
+
+async def test_the_driest_current_layer_is_read_from_the_readings_of_this_field(weather_rows):
+    """More than fifty newer surface readings: every depth is asked for by itself."""
+    from api.device_registry import get_device_type
+    from api.field_context import _latest_soil_moisture
+
+    conn, tenant, prefix, role = weather_rows
+    limit = get_device_type("soil_moisture_sensor")["max_reading_age_s"] / 60
+    await conn.execute("SELECT set_config('app.current_tenant', $1::text, true)", str(tenant))
+
+    async def put(field, value, minutes, *, band=(40, 60), source="sensor", replaces=None):
+        """Readings of one value, each so many minutes before noon; the key of the last one."""
+        for minute in minutes:
+            key = str(uuid4())
+            await conn.execute(
+                """INSERT INTO soil_observations (observation_id, idempotency_key,
+                    contract_version, tenant_id, field_id, property, value_json, unit,
+                    depth_from_cm, depth_to_cm, observed_at, received_at, source_type,
+                    quality_status, confidence)
+                VALUES ($1, $1, 'soil-observation.v1', $2, $3, 'soil_moisture',
+                    to_jsonb($4::float8), '%', $5, $6, '2025-06-01 12:00+00'::timestamptz
+                    - $7::float8 * interval '1 minute', now(), $8, 'accepted', 1)""",
+                key,
+                tenant,
+                prefix + field,
+                value,
+                *band,
+                minute,
+                source,
+            )
+        if replaces:
+            await conn.execute(
+                "INSERT INTO soil_observation_supersessions (tenant_id, superseded_observation_id,"
+                " replacement_observation_id, reason) VALUES ($1, $2, $3, 'corrected')",
+                tenant,
+                replaces,
+                key,
+            )
+        return key
+
+    async def told(field):
+        await conn.execute(f"SET LOCAL ROLE {role}")
+        reading = await _latest_soil_moisture(conn, prefix + field, root_zone=True)
+        await conn.execute("RESET ROLE")
+        return reading and (reading.value_pct, reading.depth_from_cm, reading.depth_to_cm)
+
+    top = (0, 20)
+    for field in ("alone", "typed", "deep", "wide", "fixed"):
+        await put(field, 38.0, range(60), band=top)
+    # A dry layer of the neighbour, and a figure a person typed, are not this field's sensor.
+    await put("neighbour", 5.0, [120])
+    assert await told("alone") == (38.0, *top)
+    await put("typed", 3.0, [120], source="manual")
+    assert await told("typed") == (38.0, *top)
+    # Of a busy deep layer the newest readings count, past one that cannot be read.
+    await put("deep", 900.0, [100])
+    await put("deep", 14.0, [101])
+    await put("deep", 30.0, range(102, 160))
+    assert await told("deep") == (14.0, 40.0, 60.0)
+    # Two layers may begin at one depth.
+    await put("wide", 12.0, [120], band=(0, 60))
+    assert await told("wide") == (12.0, 0.0, 60.0)
+    # No surface reading can be read: the layer is current beside the oldest of the fifty.
+    await put("broken", 900.0, range(0, 100, 2), band=top)
+    await put("broken", 16.0, [97 + limit])
+    assert await told("broken") == (16.0, 40.0, 60.0)
+    await put("broken", 11.0, [99 + limit], band=(60, 80))
+    assert await told("broken") == (16.0, 40.0, 60.0)
+    # A corrected reading is not a reading any more, neither here nor in the newest fifty.
+    wrong = await put("fixed", 6.0, [120])
+    assert await told("fixed") == (6.0, 40.0, 60.0)
+    await put("fixed", 25.0, [120], replaces=wrong)
+    assert await told("fixed") == (25.0, 40.0, 60.0)
+    wrong = await put("few", 6.0, [0])
+    await put("few", 25.0, [1], replaces=wrong)
+    assert await told("few") == (25.0, 40.0, 60.0)
+    assert await told("empty") is None
+
+
+async def test_a_correction_of_another_tenant_hides_no_reading(weather_rows):
+    """The queries say it themselves, for a connection that sees the rows of every tenant."""
+    from api.field_context import _latest_soil_moisture
+    from api.freshness_store import read_freshness_page
+
+    conn, tenant, prefix, _ = weather_rows
+    field = prefix + "001"
+    insert = """INSERT INTO soil_observations (observation_id, idempotency_key, contract_version,
+            tenant_id, field_id, property, value_json, unit, depth_from_cm, depth_to_cm,
+            observed_at, received_at, source_type, quality_status, confidence)
+        SELECT k, k, 'soil-observation.v1', $1, $2, 'soil_moisture', to_jsonb($3::float8), '%',
+            $4::float8, $4::float8 + 20,
+            '2025-06-01 12:00+00'::timestamptz - n * interval '1 minute', now(),
+            'sensor', 'accepted', 1
+        FROM (SELECT n, gen_random_uuid()::text AS k FROM generate_series(0, $5::int) n) i
+        RETURNING observation_id, observed_at"""
+
+    async def put(value, depth, last):
+        rows = await conn.fetch(insert, tenant, field, value, depth, last)
+        await conn.executemany(
+            "INSERT INTO soil_observation_supersessions (tenant_id, superseded_observation_id,"
+            " replacement_observation_id) VALUES ($1, $2, $3)",
+            [(uuid4(), row["observation_id"], prefix + "0") for row in rows],
+        )
+
+    async def told():
+        reading = await _latest_soil_moisture(conn, field, root_zone=True)
+        return reading.value_pct, reading.depth_from_cm
+
+    await put(14.0, 40.0, 0)
+    assert await told() == (14.0, 40.0)
+    noon = datetime(2025, 6, 1, 12, tzinfo=UTC).timestamp()
+    assert [row[2] for row in await read_freshness_page(conn, tenant, None) if row[0] == field] == [
+        noon
+    ]
+    # With a busy depth every depth is asked for by itself, and that query says it too.
+    await put(38.0, 0.0, 59)
+    assert await told() == (14.0, 40.0)
 
 
 async def test_batch_matches_scoped_per_field_reads_with_two_queries_per_page(weather_rows):
