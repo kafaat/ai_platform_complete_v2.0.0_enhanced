@@ -53,6 +53,7 @@ platform,soil-service,code-reference,services/sahool-platform/api/soil_evidence_
 platform,soil-service,code-reference,services/sahool-platform/api/soil_hydraulic_client.py
 platform,soil-service,code-reference,services/sahool-platform/core/field_intelligence_adapters.py
 platform,soil-service,shared-contract,services/sahool-platform/api/agronomic_context_composer.py
+platform,soil-service,shared-contract,services/sahool-platform/api/canonical_root_zone_profile.py
 platform,soil-service,shared-contract,services/sahool-platform/api/device_registry.py
 platform,soil-service,shared-contract,services/sahool-platform/api/irrigation_engineering_workspace.py
 platform,soil-service,shared-contract,services/sahool-platform/api/irrigation_recommendation_policy.py
