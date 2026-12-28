@@ -60,6 +60,7 @@ DEC-001,test,tests/architecture/test_capability_evidence_maturity_engine.py,3,ap
 DEC-001,test,tests/architecture/test_path3_evidence_bundle.py,3,applied
 DEC-001,test,tests/architecture/test_runtime_evidence_ingestion.py,3,applied
 DEC-001,test,tests/architecture/test_runtime_evidence_trust_hardening.py,3,applied
+DEC-001,test,tests_v9/test_adv_field_evidence.py,3,applied
 DEC-001,test,tests_v9/test_advisor_dated_evidence_helpers.py,3,applied
 DEC-001,test,tests_v9/test_ai_evidence_quality_not_measured.py,3,applied
 DEC-001,test,tests_v9/test_capability_mapping_dependency_evidence.py,3,applied
@@ -1059,6 +1060,7 @@ FM-003,test,services/sahool-platform/tests/test_field_aggregate_ports.py,3,appli
 FM-003,test,services/sahool-platform/tests/test_field_ai_context_outcomes_loop.py,3,applied
 FM-003,test,services/sahool-platform/tests/test_field_ai_context_v45_static.py,3,applied
 FM-003,test,services/sahool-platform/tests/test_field_auto_imagery_revision.py,3,applied
+FM-003,test,services/sahool-platform/tests/test_field_bootstrap_runtime.py,3,applied
 FM-003,test,services/sahool-platform/tests/test_field_bound_decision_playbook_w1_17.py,3,applied
 FM-003,test,services/sahool-platform/tests/test_field_boundary_contracts.py,5,applied
 FM-003,test,services/sahool-platform/tests/test_field_boundary_graph.py,5,applied
@@ -1108,6 +1110,7 @@ FM-003,test,shared/test_field_runtime_cohesion.py,3,applied
 FM-003,test,tests/architecture/test_frontend_fetch_boundary_ratchet.py,3,applied
 FM-003,test,tests/test_fields_create_contract_static.py,3,applied
 FM-003,test,tests_v9/field_task_owner_inprocess.py,2,applied
+FM-003,test,tests_v9/test_adv_field_evidence.py,3,applied
 FM-003,test,tests_v9/test_advisor_field_sync.py,3,applied
 FM-003,test,tests_v9/test_ai_advisor_readiness_and_field_binding.py,3,applied
 FM-003,test,tests_v9/test_ai_agronomist_field_id_path_s2.py,3,applied
@@ -2705,6 +2708,7 @@ SAT-009,test,services/raster-service/test_backfill_worker_schema_drift_visibilit
 SAT-009,test,services/raster-service/test_band_math_zones.py,3,applied
 SAT-009,test,services/raster-service/test_batch_single_open_certification.py,3,applied
 SAT-009,test,services/raster-service/test_batch_single_open_metrics.py,3,applied
+SAT-009,test,services/raster-service/test_bootstrap_admission.py,3,applied
 SAT-009,test,services/raster-service/test_boundary_clip_query.py,3,applied
 SAT-009,test,services/raster-service/test_c1_native_sampling.py,3,applied
 SAT-009,test,services/raster-service/test_c7_latest_cache_provenance.py,3,applied
@@ -3140,6 +3144,7 @@ WX-003,api,GET /api/v1/weather/history/records @ services/sahool-platform/api/ro
 WX-003,api,GET /v1/weather/historical @ services/weather-service/main.py:32,3,applied
 WX-003,api,POST /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:96,4,applied
 WX-003,service,services/weather-service/main.py,10,applied
+WX-003,test,services/sahool-platform/tests/test_advisor_weather_history.py,3,applied
 WX-004,api,POST /v1/weather/agro/et0 @ services/weather-service/main.py:39,3,applied
 WX-004,api,POST /v1/weather/agro/et0/series @ services/weather-service/main.py:40,3,applied
 WX-004,service,services/weather-service/main.py,10,applied

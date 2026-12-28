@@ -76,6 +76,7 @@ def partition_generation_references(
                 region=region,
                 jurisdiction=jurisdiction,
                 as_of=as_of,
+                retrieved=True,
             )
         )
         if reason is None:

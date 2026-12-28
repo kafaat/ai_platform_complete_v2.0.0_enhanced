@@ -1,0 +1,32 @@
+# Optional layer on docker-compose.v9.yml. Provision and probe exactly one digest-pinned
+# local model. Enabling generation is a separate operator decision, default false.
+x-advisor-local: &advisor-local
+  AI_PROVIDER: local
+  AI_MODEL: ${LOCAL_LLM_MODEL:-llama3.2:3b}
+  AI_MODELS: ${LOCAL_LLM_MODEL:-llama3.2:3b}
+  LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-llama3.2:3b}
+  OLLAMA_BASE_URL: http://sahool-ollama:11434
+services:
+  sahool-ollama-generation:
+    image: python:3.11-slim-bookworm
+    restart: "no"
+    security_opt: [no-new-privileges:true]
+    environment:
+      OLLAMA_BASE_URL: http://sahool-ollama:11434
+      OLLAMA_PROVISION_SCOPE: generation
+      OLLAMA_REQUIRED_GENERATION_MODEL: ${LOCAL_LLM_MODEL:-llama3.2:3b}
+      OLLAMA_REQUIRED_GENERATION_DIGEST: ${OLLAMA_REQUIRED_GENERATION_DIGEST:?reviewed model digest required}
+    entrypoint: [python, /provision_ollama_models.py]
+    volumes:
+      - ./scripts/ollama/provision_models.py:/provision_ollama_models.py:ro
+    depends_on:
+      sahool-ollama-models:
+        condition: service_completed_successfully
+    networks: [sahool-internal]
+  sahool-ai-agronomist:
+    environment: *advisor-local
+    depends_on:
+      sahool-ollama-generation:
+        condition: service_completed_successfully
+  sahool-platform:
+    environment: *advisor-local

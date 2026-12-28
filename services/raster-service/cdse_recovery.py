@@ -42,6 +42,8 @@ async def admit(tenant, field, req, gate):
         raise HTTPException(503, "cdse_recovery_partition_unavailable")
     try:
         job = await store.enqueue(tenant, field, req, gate)
+    except store.AdmissionConflict as exc:
+        raise HTTPException(409, "cdse_admission_conflict") from exc
     except Exception as exc:
         log.warning("CDSE job admission failed: %s", type(exc).__name__)
         raise HTTPException(503, "cdse_recovery_store_unavailable") from exc

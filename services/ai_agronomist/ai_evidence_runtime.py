@@ -2197,6 +2197,27 @@ async def build_evidence_response(
     sampling_plans = plan_copies_for_platform(
         list(provider_tool_calls) + list(tool_result.get("tool_calls") or []), req.field_id
     )
+    # Keep the private summary out of prompts and tools. Do not displace other receipts.
+    field_view = None
+    if (
+        endpoint_mode == "chat"
+        and req.field_id
+        and req.current_field_state is None
+        and not day
+        and not voice_read_only
+        and len(evidence_ids) < MAX_ADVICE_EVIDENCE_IDS
+    ):
+        from .field_evidence_view import build_field_view
+
+        field_view = build_field_view(
+            field_state,
+            tenant_id=tenant_id,
+            field_id=req.field_id,
+            evidence_ids=evidence_ids,
+            history=history,
+        )
+        if field_view:
+            evidence_ids.append(field_view["evidence_id"])
     audit_event = await _record_ai_advice_event(
         tenant_id=tenant_id,
         field_id=req.field_id,
@@ -2214,6 +2235,10 @@ async def build_evidence_response(
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
         **({"field_digest": field_digest} if field_digest else {}),
     )
+    if field_view and audit_event.get("persisted") is True:
+        annotations["field_evidence"] = field_view
+    elif field_view:
+        evidence_ids = evidence_ids[:-1]
     validation = audit_event.get("advisory_validation")
     if model_output is not None and isinstance(validation, dict):
         if (

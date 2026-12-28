@@ -52,6 +52,7 @@ if __file__ != "<stdin>":
         sys.path.insert(0, str(_REPO_ROOT))
 
 from shared.ai.rag_readiness import rag_operational_ready  # noqa: E402
+from shared.ai.structured_advisory import digest as advisory_digest  # noqa: E402
 
 DEFAULT_OLLAMA_URL = "http://sahool-ollama:11434"
 DEFAULT_QDRANT_URL = "http://sahool-qdrant:6333"
@@ -657,6 +658,8 @@ def certify(
             hit_count=len(rows),
             hybrid_hit_count=len(hybrid_rows),
             hybrid_chunk_ids=hybrid_rows[:5],
+            # Bind every ranked result without storing the private excerpts.
+            annotations_sha256=advisory_digest(rows),
             ranking_trace=rankings[:5],
         )
         if hybrid_ok

@@ -248,6 +248,7 @@ BACKFILL_PRESET_MONTHS = {
 
 
 class HistoricalBackfillRequest(BaseModel):
+    bootstrap_key: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     tenant_id: str | None = None
     preset: HistoricalBackfillPreset = HistoricalBackfillPreset.last_2_years
     from_date: str | None = None
@@ -580,6 +581,7 @@ class ProcessFromStacRequest(BaseModel):
 
 
 class ProcessCdseRequest(BaseModel):
+    admission_key: str | None = Field(default=None, pattern=r"^[a-f0-9-]{36}$")
     tenant_id: str | None = None
     indicators: list[str] = ["ndvi"]
     bbox: list[float]

@@ -87,6 +87,7 @@ sahool-agriai-engine,sahool-weather-mcp,compose-depends-on,docker-compose.v9.yml
 sahool-agriai-engine,sahool-wofost-mcp,compose-depends-on,docker-compose.v9.yml
 sahool-ai-agronomist,sahool-guardrails-engine,compose-depends-on,docker-compose.v9.yml
 sahool-ai-agronomist,sahool-knowledge-graph,compose-depends-on,docker-compose.v9.yml
+sahool-ai-agronomist,sahool-ollama-generation,compose-depends-on,docker-compose.advisor-local.yml
 sahool-ai-agronomist,sahool-rag-retrieval,compose-depends-on,docker-compose.v9.yml
 sahool-ai-agronomist,sahool-redis-state,compose-depends-on,docker-compose.v9.yml
 sahool-auth,sahool-migrate,compose-depends-on,docker-compose.v9.yml
@@ -150,6 +151,7 @@ sahool-notification-agent,sahool-redis,compose-depends-on,docker-compose.v9.yml
 sahool-notification-agent,sahool-tts-service,compose-depends-on,docker-compose.v9.yml
 sahool-odoo,sahool-migrate,compose-depends-on,docker-compose.v9.yml
 sahool-odoo,sahool-postgres,compose-depends-on,docker-compose.v9.yml
+sahool-ollama-generation,sahool-ollama-models,compose-depends-on,docker-compose.advisor-local.yml
 sahool-ollama-models,sahool-ollama,compose-depends-on,docker-compose.v9.yml
 sahool-pg-exporter,sahool-migrate,compose-depends-on,docker-compose.v9.yml
 sahool-pg-exporter,sahool-postgres,compose-depends-on,docker-compose.v9.yml

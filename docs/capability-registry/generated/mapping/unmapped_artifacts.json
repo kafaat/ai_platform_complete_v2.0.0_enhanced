@@ -5212,6 +5212,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/ai_agronomist/field_evidence_view.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/ai_agronomist/guardrail_metrics.py",
     "kind": "backend"
   },
@@ -6116,6 +6120,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/bootstrap_admission.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/cache_invalidation_worker.py",
     "kind": "backend"
   },
@@ -6377,6 +6385,10 @@
   },
   {
     "path": "services/raster-service/test_batch_single_open_metrics.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_bootstrap_admission.py",
     "kind": "tests"
   },
   {
@@ -7124,10 +7136,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/freshness_store.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/geo_import.py",
     "kind": "backend"
   },
@@ -7265,10 +7273,6 @@
   },
   {
     "path": "services/sahool-platform/api/nutrient_4r.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/onboarding.py",
     "kind": "backend"
   },
   {
@@ -7805,10 +7809,6 @@
   },
   {
     "path": "services/sahool-platform/api/soil_water.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/spatial_sync.py",
     "kind": "backend"
   },
   {
@@ -9673,6 +9673,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_field_auto_imagery_revision.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
     "kind": "tests"
   },
   {
@@ -12084,6 +12088,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_adv_field_evidence.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advice_facade_contract.py",
     "kind": "tests"
   },
@@ -12117,6 +12125,10 @@
   },
   {
     "path": "tests_v9/test_advisor_request_replay.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_retrieval_quality.py",
     "kind": "tests"
   },
   {

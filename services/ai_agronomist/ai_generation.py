@@ -293,7 +293,13 @@ def public_provider_snapshot(requested_model: str | None = None) -> dict[str, An
     تدقيق V51 (لقطة مزوّد واحدة يستهلكها الـruntime/الواجهة)."""
     provider = _normalize_provider(os.getenv("AI_PROVIDER"))
     cfg = resolve_generation(requested_model)
+    explicit = (os.getenv("AI_MODEL") or "").strip() or (os.getenv("LOCAL_LLM_MODEL") or "").strip()
     return {
+        "configuration_issue": (
+            "local_model_outside_catalog"
+            if provider == "local" and explicit and explicit not in _catalog_ids("local")
+            else None
+        ),
         "generation_enabled": generation_enabled(),
         "provider": provider,
         "provider_class": "external"
@@ -449,6 +455,14 @@ def resolve_generation(requested_model: str | None = None) -> GenConfig | None:
         return GenConfig("anthropic", f"{base.rstrip('/')}/v1/messages", headers, model, "messages")
 
     # المحلّيّ (Ollama) عبر OpenAI-compatible Chat Completions.
+    # Do not silently substitute another model for an explicit local operator choice.
+    explicit = shared_model or (os.getenv("LOCAL_LLM_MODEL") or "").strip()
+    if (
+        explicit
+        and (shared_model or (os.getenv("AI_MODELS") or "").strip())
+        and explicit not in _catalog_ids("local")
+    ):
+        return None
     model = _resolve_model(
         "local",
         shared_model or (os.getenv("LOCAL_LLM_MODEL") or "llama3.2:3b").strip(),
@@ -457,6 +471,9 @@ def resolve_generation(requested_model: str | None = None) -> GenConfig | None:
     if not model:
         return None
     base = (os.getenv("OLLAMA_BASE_URL") or DEFAULT_OLLAMA_BASE_URL).strip()
+    base = base.rstrip("/").removesuffix("/v1")
+    if not base:
+        return None
     token = (os.getenv("OLLAMA_API_KEY") or "ollama").strip()
     headers = {"content-type": "application/json", "authorization": f"Bearer {token}"}
     return GenConfig(

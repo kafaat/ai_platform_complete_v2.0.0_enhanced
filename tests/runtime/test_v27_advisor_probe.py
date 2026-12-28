@@ -1,3 +1,4 @@
+import hashlib
 import json
 from unittest.mock import Mock
 
@@ -68,6 +69,10 @@ def test_pass_is_transport_only(calls, capsys):
     receipt = json.loads(capsys.readouterr().out)
     assert receipt["status"] == "PASS_TRANSPORT" and not receipt["answers_certified"]
     assert len(receipt["transport"]) == 2
+    assert [r["query_sha256"] for r in receipt["transport"]] == [
+        hashlib.sha256(q.encode()).hexdigest() for q in ("القمح", "wheat")
+    ]
+    assert all(r["crop"] == "wheat" for r in receipt["transport"])
     for call in calls.call_args_list[1:]:
         assert "--require-generation" not in call.args
         assert "--field-id=fld_1" in call.args

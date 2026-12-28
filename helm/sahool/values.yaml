@@ -174,6 +174,10 @@ workloads:
     publicHttpsEgress: true
     env:
       SERVICE_NAME: sahool-platform
+      FIELD_BOOTSTRAP_ENABLED: "false"
+      FIELD_BOOTSTRAP_TENANTS: ""
+      FIELD_IMAGERY_RECOVERY_ENABLED: "false"
+      ADVISOR_WEATHER_HISTORY_ENABLED: "false"
       # DATA-01: task writes go to their owner; without the address the platform answers 503.
       FIELD_SERVICE_URL: http://sahool-field-management:8000
       RUNTIME_ROLE_REQUIRED: "sahool_app"
@@ -221,6 +225,10 @@ workloads:
       mountPath: /data/rasters
     env:
       SERVICE_NAME: sahool-raster-service
+      RASTER_CDSE_RECOVERY_TENANTS: ""
+      RASTER_FOLLOWUP_TENANTS: ""
+      RASTER_OBSERVATION_SWEEP_TENANTS: ""
+      RASTER_BACKFILL_TENANTS: ""
       RUNTIME_ROLE_REQUIRED: "sahool_app"
       CDSE_CLOUD_POLICY: "strict"
       CDSE_PROCESS_MIN_INTERVAL_SECONDS: "2.0"

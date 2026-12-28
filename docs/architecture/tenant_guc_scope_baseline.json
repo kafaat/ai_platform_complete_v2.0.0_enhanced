@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "ff0b90caec25c78ac030ac8e34e31e0315cc0aa0",
+  "measured_on": "31173b695d5bd5ace6f6ae8a03decb68ae2b8198",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "b83ee2e44d50d0918fae31dc727fa06e2f610b1d95c9d1d3c5eb8df33be949a0",
+  "measurement_input_digest": "3a464dfc8ecc117c307667cf7fc78fbec1f85d1c3c48d7584ed6119d58114294",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "a78d1485efc54ea21e3ffbc7a37ef69602bbe537dd14eae342d8e5d3a727e0bf",
+  "measurement_basis_digest": "71c6c088e61a01e7b7a1ae873080b6a20cce11e3ce9812b20cb043ead44b2292",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -132,11 +132,11 @@
     },
     {
       "path": "services/raster-service/cdse_recovery_store.py",
-      "sha256": "cb39281151f68f9cf62970268540ad88018f63f7c5e2cdef89e0cd71f5cc8c09"
+      "sha256": "3267c574d54ce4d76dc444ded07f5acaf6bac7b8d2933f398547f5e002160e7c"
     },
     {
       "path": "services/raster-service/db_persist.py",
-      "sha256": "25a7dce9d0645429b0bb7ac2c391cc3842ed4d3dec35a47475b241cb09b0f8fa"
+      "sha256": "37cbd1b0425780a1499a0c4579083df8599419de1b08d51ac0c52bb4fc52ffa7"
     },
     {
       "path": "services/raster-service/follow_up_store.py",
@@ -188,7 +188,7 @@
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",
-      "sha256": "c712f16b0b87fa0b3a2d25d6ec2cd1f44884f117e9a000a61bf9724242576fec"
+      "sha256": "31fe9361c720202fa2a22e18f3012b466dbeb527042de0d3d02348272f5fea77"
     },
     {
       "path": "services/sahool-platform/api/irrigation_reservation_adapter.py",

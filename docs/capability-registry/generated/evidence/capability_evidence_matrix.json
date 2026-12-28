@@ -15439,6 +15439,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "services/sahool-platform/tests/test_advisor_weather_history.py",
         "tests_v9/test_weather_replay_http_live_pg.py"
       ],
       "learning_linked": false,
@@ -15448,6 +15449,11 @@
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
       "test_evidence_attribution": [
+        {
+          "evidence_type": "integration",
+          "path": "services/sahool-platform/tests/test_advisor_weather_history.py",
+          "signal": "pytest.mark.integration"
+        },
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_weather_replay_http_live_pg.py",
