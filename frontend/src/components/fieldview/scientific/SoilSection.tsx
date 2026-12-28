@@ -183,7 +183,7 @@ export function SoilSection(props: Props) {
     <section aria-label="قطاع التربة" style={{overflowWrap:'anywhere'}}>
       <h4>التربة والماء · {asOf} UTC</h4>
       {!daily.isLoading && !daily.isError && <p>{moisture.note}</p>}
-      <small>القراءة تخص وقت تسجيلها. لا تحدد وحدها جبهة البلل أو جرعة الري.</small>
+      <small>يعرض السجل التصحيحات المعروفة حتى نهاية اليوم المحدد بتوقيت UTC، أو حتى الآن لليوم الجاري. القراءة تخص وقت تسجيلها. لا تحدد وحدها جبهة البلل أو جرعة الري.</small>
       {daily.isError ? <p role="status">تعذّر تحميل سجل الأعماق.</p> :
         daily.isLoading ? <p>جارٍ تحميل قياسات الأعماق…</p> :
           day.view}

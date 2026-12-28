@@ -26,13 +26,13 @@
       "web": 686
     },
     "unmapped_artifacts": 4031,
-    "ambiguous_artifacts": 330,
+    "ambiguous_artifacts": 331,
     "files_by_reading": {
       "python_functional": 4737,
       "raw": 3822
     },
     "test_dependency_files": 2475,
-    "test_dependency_edges": 8705,
+    "test_dependency_edges": 8712,
     "test_dependency_bounded_files": 1418,
     "test_dependency_unresolved_relations": 31
   },
@@ -4834,7 +4834,7 @@
           "score": 11
         },
         {
-          "value": "soil-observation.v1 @ tests_v9/test_farm180_root_storage_live_pg.py:63",
+          "value": "soil-observation.v1 @ tests_v9/test_farm180_root_storage_live_pg.py:64",
           "score": 11
         },
         {
@@ -12733,6 +12733,10 @@
         {
           "value": "sahool.events.test @ tests_v9/test_outbox_idempotent_consumption.py:121",
           "score": 8
+        },
+        {
+          "value": "soil-observation.v1 @ tests_v9/test_farm180_root_storage_live_pg.py:64",
+          "score": 8
         }
       ],
       "web": [
@@ -13417,6 +13421,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_farm180_root_storage_live_pg.py",
+          "score": 8,
+          "signals": [
+            "content:dem",
+            "content:slope"
+          ]
+        },
+        {
           "path": "tests_v9/test_outbox_idempotent_consumption.py",
           "score": 8,
           "signals": [
@@ -13804,10 +13816,10 @@
         "backend": 38,
         "routes": 100,
         "database": 11,
-        "events": 56,
+        "events": 57,
         "web": 22,
         "mobile": 4,
-        "tests": 51,
+        "tests": 52,
         "governance": 0,
         "other_evidence": 39
       },
@@ -62270,6 +62282,28 @@
       ]
     },
     {
+      "path": "tests_v9/test_farm180_root_storage_live_pg.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "FM-002",
+          "score": 11,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
+          "capability_id": "GIS-003",
+          "score": 8,
+          "signals": [
+            "content:dem",
+            "content:slope"
+          ]
+        }
+      ]
+    },
+    {
       "path": "tests_v9/test_field_state_projection.py",
       "kind": "tests",
       "candidates": [
@@ -103177,27 +103211,37 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 15
+          "line": 16
         },
         {
           "source": "services/sahool-platform/api/canonical_root_zone_profile.py",
           "kind": "import",
-          "line": 15
+          "line": 16
+        },
+        {
+          "source": "services/sahool-platform/api/device_models.py",
+          "kind": "import",
+          "line": 84
+        },
+        {
+          "source": "services/sahool-platform/api/soil_evidence_bridge.py",
+          "kind": "import",
+          "line": 93
         },
         {
           "source": "services/sahool-platform/api/water_ledger_inputs.py",
           "kind": "import",
-          "line": 71
+          "line": 72
         },
         {
           "source": "tests_v9/sahool_platform_path.py",
           "kind": "import",
-          "line": 6
+          "line": 7
         },
         {
           "source": "tests_v9/test_canonical_root_zone_profile.py",
           "kind": "import",
-          "line": 8
+          "line": 9
         }
       ],
       "unresolved": []
@@ -103227,6 +103271,21 @@
           "line": 18
         },
         {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 224
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 225
+        },
+        {
+          "source": "services/sahool-platform/api/routers/fields.py",
+          "kind": "import",
+          "line": 225
+        },
+        {
           "source": "services/sahool-platform/api/soil_evidence_bridge.py",
           "kind": "import",
           "line": 19
@@ -103235,6 +103294,11 @@
           "source": "services/sahool-platform/api/water_ledger_inputs.py",
           "kind": "import",
           "line": 20
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 226
         },
         {
           "source": "tests_v9/sahool_platform_path.py",
@@ -103277,9 +103341,14 @@
           "line": 111
         },
         {
-          "source": "services/sahool-platform/api/routers/phenology.py",
+          "source": "services/sahool-platform/api/routers/fields.py",
           "kind": "import",
           "line": 111
+        },
+        {
+          "source": "services/sahool-platform/api/routers/phenology.py",
+          "kind": "import",
+          "line": 112
         },
         {
           "source": "tests_v9/sahool_platform_path.py",

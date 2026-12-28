@@ -2425,7 +2425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6c97ea40652390f1ea381071728e6b08dd7e815eb3cb8382f6171a9f670ecea4"
+          "content": "4534c1d8ae1f4c57148e4ee3a3090c7810af4eef5e0b51d5e7019ad5f02340b2"
         }
       ],
       "name": "frontend/src/components/fieldview/scientific/SoilSection.tsx",
@@ -32985,7 +32985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "333e133a29fe0c3cb3841cb12615bc7510afd3c592198ce52538e3be62102fcc"
+          "content": "e8cb107da9c374f3a0f38f65c6fcf69b9191a1305090ba15a1abbfad4f81c9b9"
         }
       ],
       "name": "services/sahool-platform/api/soil_telemetry.py",

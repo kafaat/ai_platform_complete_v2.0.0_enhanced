@@ -7523,6 +7523,28 @@
     ]
   },
   {
+    "path": "tests_v9/test_farm180_root_storage_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 11,
+        "signals": [
+          "path:farm",
+          "content:farm"
+        ]
+      },
+      {
+        "capability_id": "GIS-003",
+        "score": 8,
+        "signals": [
+          "content:dem",
+          "content:slope"
+        ]
+      }
+    ]
+  },
+  {
     "path": "tests_v9/test_field_state_projection.py",
     "kind": "tests",
     "candidates": [

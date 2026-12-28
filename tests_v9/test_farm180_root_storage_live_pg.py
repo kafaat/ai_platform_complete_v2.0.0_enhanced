@@ -26,7 +26,8 @@ async def test_probe_channels_to_wheat_storage_and_withdrawal(monkeypatch):
     now = datetime.now(UTC)
     observed = now - timedelta(minutes=5)
     field = "Farm180"
-    conn = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
+    pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], min_size=1, max_size=1)
+    conn = await pool.acquire()
     try:
         # Only the DDL of the three tables used here. No writes to shared tenant data.
         migrations = Path(__file__).resolve().parents[1] / "migrations"
@@ -158,6 +159,27 @@ async def test_probe_channels_to_wheat_storage_and_withdrawal(monkeypatch):
         assert (await storage(owner=str(uuid.uuid4())))["storage_mm"] is None
         assert (await storage(now + timedelta(hours=4)))["storage_mm"] is None
         assert (await storage(observed - timedelta(seconds=1)))["storage_mm"] is None
+        # A negative corrected reading and a gap above a valid deep probe must
+        # both withhold the integral, even when the calibration itself is valid.
+        tx = conn.transaction()
+        await tx.start()
+        try:
+            await conn.execute(
+                "UPDATE pg_temp.soil_observations SET value_json='1'::jsonb WHERE calibration_id='A'"
+            )
+            assert await storage() == {
+                "available": False,
+                "reason": "corrected_reading_out_of_range",
+                "storage_mm": None,
+            }
+            await conn.execute("DELETE FROM pg_temp.soil_observations WHERE calibration_id='A'")
+            assert await storage() == {
+                "available": False,
+                "reason": "root_sample_gap_or_overlap",
+                "storage_mm": None,
+            }
+        finally:
+            await tx.rollback()
         for change in (
             "provenance=provenance-'depth_declared'",
             "provenance=provenance-'telemetry_received_at'",
@@ -198,5 +220,64 @@ async def test_probe_channels_to_wheat_storage_and_withdrawal(monkeypatch):
             "UPDATE pg_temp.soil_regional_calibrations SET status='withdrawn' WHERE calibration_id='B'"
         )
         assert (await storage())["storage_mm"] is None
+        # Reuse the same PostgreSQL session (including its temporary tables) through the route.
+        from api import platform_runtime
+        from api.routers import fields
+        from core.canonical_schemas import UserRole, UserSchema
+        from fastapi import HTTPException
+
+        await conn.execute("CREATE TEMP TABLE fields(field_id text PRIMARY KEY)")
+        await conn.execute("INSERT INTO pg_temp.fields VALUES ($1)", field)
+        await conn.execute(
+            "UPDATE pg_temp.soil_observations SET quality_status='accepted', received_at=observed_at, unit='vwc_pct'"
+        )
+        # A correction linked at the next UTC midnight must not rewrite this historical view.
+        past = observed - timedelta(days=2)
+        await conn.execute(
+            "UPDATE pg_temp.soil_observations SET observed_at=$1, received_at=$1", past
+        )
+        await conn.execute("""
+            INSERT INTO pg_temp.soil_observations
+            SELECT (jsonb_populate_record(o, '{"observation_id":"revised","idempotency_key":"revised"}')).*
+            FROM pg_temp.soil_observations o WHERE calibration_id='A'
+        """)
+        cutoff = datetime.combine(past.date() + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
+        await conn.execute(
+            """INSERT INTO pg_temp.soil_observation_supersessions
+               (tenant_id, superseded_observation_id, replacement_observation_id, created_at)
+               VALUES ($1::uuid, $2, 'revised', $3)""",
+            tenant,
+            sample["layers"][0]["observation_id"],
+            cutoff,
+        )
+        await pool.release(conn)
+        conn = None
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
+        viewer = UserSchema(
+            user_id=str(uuid.uuid4()), tenant_id=tenant, role=UserRole.VIEWER, name_ar="قارئ"
+        )
+        day = past.date()
+        series = await fields.field_soil_moisture(field, viewer, day)
+        assert series["day"] == day.isoformat()
+        assert series["tenant_id"] == tenant
+        assert {point["channel_id"] for point in series["samples"]} == {"A", "B"}
+        assert all(point["depth_declared"] for point in series["samples"])
+        assert {point["observation_id"] for point in series["samples"]} == {
+            layer["observation_id"] for layer in sample["layers"]
+        }
+        await pool.execute(
+            "UPDATE pg_temp.soil_observation_supersessions SET created_at=$1",
+            cutoff - timedelta(microseconds=1),
+        )
+        corrected = await fields.field_soil_moisture(field, viewer, day)
+        assert {point["observation_id"] for point in corrected["samples"]} == {
+            "revised",
+            sample["layers"][1]["observation_id"],
+        }
+        with pytest.raises(HTTPException) as missing:
+            await fields.field_soil_moisture("absent", viewer, day)
+        assert missing.value.status_code == 404
     finally:
-        await conn.close()
+        if conn is not None:
+            await pool.release(conn)
+        await pool.close()

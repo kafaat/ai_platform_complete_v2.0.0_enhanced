@@ -285,14 +285,12 @@ async def soil_moisture_day(conn, tenant_id: str, field_id: str, day):
     rows = []
     if start <= now:
         rows = await conn.fetch(
-            """SELECT observation_id, source_id AS device_id, zone_id, unit,
-                      provenance->>'channel_id' AS channel_id,
+            """SELECT observation_id, source_id AS device_id, zone_id, unit, provenance->>'channel_id' AS channel_id,
                       (provenance->'depth_declared' = 'true'::jsonb) AS depth_declared,
-                      value_json AS value, observed_at AS recorded_at, received_at,
-                      depth_from_cm, depth_to_cm, calibration_id, quality_status
+                      value_json AS value, observed_at AS recorded_at, received_at, depth_from_cm, depth_to_cm,
+                      calibration_id, quality_status
                  FROM soil_observations
-                WHERE tenant_id = $1::uuid AND field_id = $2
-                  AND property = 'soil_moisture' AND source_type = 'sensor'
+                WHERE tenant_id = $1::uuid AND field_id = $2 AND property = 'soil_moisture' AND source_type = 'sensor'
                   AND observed_at >= $3 AND observed_at < $4 AND observed_at <= $5
                   AND received_at < $4 AND received_at <= $5 AND received_at >= observed_at
                   AND quality_status = 'accepted' AND quality_flags = '[]'::jsonb
@@ -302,8 +300,10 @@ async def soil_moisture_day(conn, tenant_id: str, field_id: str, day):
                   AND NOT EXISTS (
                       SELECT 1 FROM soil_observation_supersessions s
                        WHERE s.tenant_id = soil_observations.tenant_id
-                         AND s.superseded_observation_id = soil_observations.observation_id
-                  )
+                         AND ((s.superseded_observation_id = soil_observations.observation_id
+                               AND s.created_at < $4 AND s.created_at <= $5)
+                          OR (s.replacement_observation_id = soil_observations.observation_id
+                               AND (s.created_at >= $4 OR s.created_at > $5))))
                 ORDER BY observed_at DESC, observation_id DESC LIMIT $6""",
             tenant_id,
             field_id,

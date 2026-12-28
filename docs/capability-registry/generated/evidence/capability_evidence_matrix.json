@@ -4562,6 +4562,7 @@
       "integration_test_paths": [
         "frontend/e2e/terrain-surface.spec.ts",
         "tests_v9/test_d4d5_idempotency_irrigation_live_pg.py",
+        "tests_v9/test_farm180_root_storage_live_pg.py",
         "tests_v9/test_v241_edge_idempotency_tenant_scoped.py"
       ],
       "learning_linked": false,
@@ -4740,6 +4741,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_dem_quality_and_registry_v63_6.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_farm180_root_storage_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
