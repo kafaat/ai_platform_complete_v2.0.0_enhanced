@@ -348,6 +348,9 @@ async def test_fertigation_has_the_shorter_age_of_water_and_soil(world, name):
         {"cmd": "fertigation_start"},
         {"command": "open_valve", "payload": {"operation_type": "fertigation"}},
         {"action_type": "FERTIGATION"},
+        {"action": "fertigation"},
+        {"command": "close", "action": "fertigation"},
+        {"steps": [{"command": "fertigation"}]},
     ],
 )
 async def test_an_irrigation_whose_command_is_fertigation_has_the_age_of_soil_too(
@@ -448,10 +451,14 @@ async def test_the_plan_of_a_stop_or_without_advice_has_nothing_to_answer(world,
         {"valve": "close"},
         {"valve": "close", "operation": "stop_irrigation"},
         {"task": "stop_irrigation"},
+        # A task to stop that says more than that: water is still stopped in the field as it is now.
+        {"task": "stop_irrigation", "told": {"instruction": "stop"}},
     ],
 )
 async def test_a_stop_and_what_cites_no_advice_are_asked_nothing(world, asked_nothing):
-    await world.start(**asked_nothing)
+    told = asked_nothing.get("told", {})
+    await world.start(**{key: value for key, value in asked_nothing.items() if key != "told"})
+    world.told = told
     await world.until("request")
     world.advice = None
     assert (out := await world.step("request"))["status"] == "ok", out

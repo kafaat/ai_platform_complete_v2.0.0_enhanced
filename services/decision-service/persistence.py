@@ -586,7 +586,7 @@ def _stored_advice_refusal(
 
     A verifier without its keys raises (503), so that nobody takes it for a verdict.
     """
-    from shared.actuation_killswitch import is_safe_direction
+    from shared.actuation_killswitch import is_safe_direction, told_commands
     from shared.ai.advice_audit_receipt import (
         BODY_DIGEST,
         RECEIPT_KEY,
@@ -604,11 +604,14 @@ def _stored_advice_refusal(
         if operation in (MANUAL_IRRIGATION_OPERATION, automatic_run.OPERATION):
             operation = "irrigation"  # the platform's own names, which the policy does not list
         done.append({"operation_type": operation})
-    if layers is not None and _tells_to_open(target_type, layers):
+    told_to_open = layers is not None and _tells_to_open(target_type, layers)
+    if told_to_open:
         done.append({"operation_type": "irrigation"})
-    if layers is not None and _opens_water(layers):
-        named = _layer_values(layers, ("command", "cmd", "operation_type", "action_type"))
-        # An irrigation whose command says fertigation is held to the age of the soil as well.
+    if layers and (told_to_open or _opens_water(layers)):
+        # An irrigation whose command or task says fertigation, wherever it says so, is held to the
+        # age of the soil as well.
+        named = _layer_values(layers, ("operation_type", "action_type"))
+        named += told_commands(layers[0])
         done += [
             {"operation_type": name}
             for name in named

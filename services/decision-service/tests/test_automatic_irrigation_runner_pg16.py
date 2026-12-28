@@ -331,6 +331,7 @@ async def test_each_opening_on_advice_asks_for_its_field_again(world, monkeypatc
         advisory_validation_status="verified",
     )
     cites = {"advice_receipt_id": advice, "advice_audit_receipt": stamp}
+    cites = receipts.seal_body({"decision_value": cites}, "decision_value")["decision_value"]
     run = await world.plan(value=cites)
     for number in (1, 2, 3):
         asked = await world.ask(run, number)
