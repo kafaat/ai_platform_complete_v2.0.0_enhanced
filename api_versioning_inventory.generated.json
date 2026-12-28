@@ -5798,7 +5798,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_priority_queue.py",
-    "line": 117,
+    "line": 119,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/priority-queue",
     "handler": "field_priority_queue",
@@ -5807,7 +5807,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_priority_queue.py",
-    "line": 179,
+    "line": 181,
     "method": "GET",
     "path": "/api/v1/farms/{farm_id}/priority-queue",
     "handler": "farm_priority_queue",
@@ -6779,7 +6779,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/indicators.py",
-    "line": 42,
+    "line": 43,
     "method": "GET",
     "path": "/api/v1/indicators/catalog",
     "handler": "indicators_catalog",
@@ -6788,7 +6788,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/indicators.py",
-    "line": 54,
+    "line": 55,
     "method": "GET",
     "path": "/api/v1/indicators/map-layers",
     "handler": "indicators_map_layers",
@@ -6797,7 +6797,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/indicators.py",
-    "line": 67,
+    "line": 68,
     "method": "GET",
     "path": "/api/v1/indicators/dashboard",
     "handler": "indicators_dashboard",
@@ -6806,7 +6806,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/indicators.py",
-    "line": 172,
+    "line": 174,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/indicator-observations/{view}",
     "handler": "field_indicator_observations",
@@ -7427,7 +7427,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/nl_gis.py",
-    "line": 386,
+    "line": 387,
     "method": "POST",
     "path": "/api/v1/nl-gis/query",
     "handler": "nl_gis_query_endpoint",

@@ -418,14 +418,23 @@ async def read_ai_context_drawings(conn, field_id, tenant_id):
     return rows
 
 
+def most_severe_first(alerts: str) -> str:
+    """The ORDER BY of a list of alerts that stops at a limit: the newest first would drop an
+    older critical alert behind newer notices."""
+    return (
+        f"CASE {alerts}.severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,"
+        f" {alerts}.created_at DESC NULLS LAST, {alerts}.alert_id"
+    )
+
+
 async def read_ai_context_alerts(conn, field_id, tenant_id):
     async with conn.transaction():  # savepoint: an optional read must not abort the pack
         rows = await conn.fetch(
-            """
+            f"""
             SELECT to_jsonb(a.*) AS payload, count(*) OVER () AS total
             FROM alerts a
             WHERE a.tenant_id = $1::uuid AND a.field_id = $2
-            ORDER BY COALESCE(a.created_at, a.updated_at) DESC NULLS LAST
+            ORDER BY a.status = 'active' DESC, {most_severe_first("a")}
             LIMIT 50
             """,
             tenant_id,

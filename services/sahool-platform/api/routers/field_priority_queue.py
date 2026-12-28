@@ -18,6 +18,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.field_context import most_severe_first
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
@@ -27,7 +28,8 @@ from api.platform_runtime import (
 
 router = APIRouter()
 
-_SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+# Tasks say high/medium/low; stored alerts say critical/warning/info.
+_SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "warning": 2, "low": 3, "info": 3}
 _TYPE_RANK = {"alert": 0, "task": 1, "recommendation": 2, "weather_window": 3, "imagery": 4}
 
 
@@ -131,11 +133,11 @@ async def field_priority_queue(
             await _assert_field_in_tenant(conn, field_id)
             alert_rows, warning = await _optional_fetch(
                 conn,
-                """
+                f"""
                 SELECT alert_id, field_id, alert_type, severity, title_ar, message_ar, created_at
                 FROM alerts
                 WHERE field_id = $1 AND status = 'active'
-                ORDER BY created_at DESC
+                ORDER BY {most_severe_first("alerts")}
                 LIMIT $2
                 """,
                 field_id,
@@ -189,12 +191,12 @@ async def farm_priority_queue(
             await _assert_farm_in_tenant(conn, farm_id)
             alert_rows, warning = await _optional_fetch(
                 conn,
-                """
+                f"""
                 SELECT a.alert_id, a.field_id, a.alert_type, a.severity, a.title_ar, a.message_ar, a.created_at
                 FROM alerts a
                 JOIN fields f ON f.field_id = a.field_id
                 WHERE f.farm_id = $1 AND a.status = 'active'
-                ORDER BY a.created_at DESC
+                ORDER BY {most_severe_first("a")}
                 LIMIT $2
                 """,
                 farm_id,

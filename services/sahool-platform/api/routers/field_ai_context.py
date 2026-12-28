@@ -288,7 +288,7 @@ async def _optional_alerts(
             "total": total,
             "omitted_by_budget": omitted + total - len(rows),
             "freshness_score": _freshness_score(
-                alerts, ("created_at", "updated_at", "occurred_at")
+                raw_alerts, ("created_at", "updated_at", "occurred_at")
             ),
             "provenance": [_source_provenance("alerts", "available", table="alerts", total=total)],
         }, None

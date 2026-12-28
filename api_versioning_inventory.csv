@@ -643,8 +643,8 @@ sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,696,G
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,729,GET,/api/v1/fields/{field_id}/evidence-graph/nodes,field_evidence_graph_nodes,versioned
 sahool-platform,services/sahool-platform/api/routers/field_portfolio.py,36,POST,/api/v1/field-portfolio/optimize,optimize_portfolio,versioned
 sahool-platform,services/sahool-platform/api/routers/field_portfolio.py,77,POST,/api/v1/field-portfolio/allocate,allocate_portfolio_endpoint,versioned
-sahool-platform,services/sahool-platform/api/routers/field_priority_queue.py,117,GET,/api/v1/fields/{field_id}/priority-queue,field_priority_queue,versioned
-sahool-platform,services/sahool-platform/api/routers/field_priority_queue.py,179,GET,/api/v1/farms/{farm_id}/priority-queue,farm_priority_queue,versioned
+sahool-platform,services/sahool-platform/api/routers/field_priority_queue.py,119,GET,/api/v1/fields/{field_id}/priority-queue,field_priority_queue,versioned
+sahool-platform,services/sahool-platform/api/routers/field_priority_queue.py,181,GET,/api/v1/farms/{farm_id}/priority-queue,farm_priority_queue,versioned
 sahool-platform,services/sahool-platform/api/routers/field_readiness.py,58,GET,/api/v1/fields/{field_id}/readiness,field_readiness,versioned
 sahool-platform,services/sahool-platform/api/routers/field_single.py,23,GET,/api/v1/field/operational-state,field_operational_state_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/field_twin.py,41,GET,/api/v1/fields/{field_id}/twin,get_field_twin,versioned
@@ -752,10 +752,10 @@ sahool-platform,services/sahool-platform/api/routers/harvest_traceability.py,600
 sahool-platform,services/sahool-platform/api/routers/harvest_traceability.py,647,POST,/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation,reconcile_field_harvest,versioned
 sahool-platform,services/sahool-platform/api/routers/high_value_crops.py,24,GET,/api/v1/high-value-crops/list,high_value_crops_list_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/high_value_crops.py,30,GET,/api/v1/high-value-crops/detail,high_value_crops_detail_endpoint,versioned
-sahool-platform,services/sahool-platform/api/routers/indicators.py,42,GET,/api/v1/indicators/catalog,indicators_catalog,versioned
-sahool-platform,services/sahool-platform/api/routers/indicators.py,54,GET,/api/v1/indicators/map-layers,indicators_map_layers,versioned
-sahool-platform,services/sahool-platform/api/routers/indicators.py,67,GET,/api/v1/indicators/dashboard,indicators_dashboard,versioned
-sahool-platform,services/sahool-platform/api/routers/indicators.py,172,GET,/api/v1/fields/{field_id}/indicator-observations/{view},field_indicator_observations,versioned
+sahool-platform,services/sahool-platform/api/routers/indicators.py,43,GET,/api/v1/indicators/catalog,indicators_catalog,versioned
+sahool-platform,services/sahool-platform/api/routers/indicators.py,55,GET,/api/v1/indicators/map-layers,indicators_map_layers,versioned
+sahool-platform,services/sahool-platform/api/routers/indicators.py,68,GET,/api/v1/indicators/dashboard,indicators_dashboard,versioned
+sahool-platform,services/sahool-platform/api/routers/indicators.py,174,GET,/api/v1/fields/{field_id}/indicator-observations/{view},field_indicator_observations,versioned
 sahool-platform,services/sahool-platform/api/routers/indices.py,24,GET,/api/v1/indices/coverage-report,indices_coverage_report,versioned
 sahool-platform,services/sahool-platform/api/routers/internal_service.py,108,GET,/internal/fields/{field_id}/state,internal_field_state,internal_s2s
 sahool-platform,services/sahool-platform/api/routers/internal_service.py,326,POST,/internal/events/ai-advice,internal_ai_advice_event,internal_s2s
@@ -824,7 +824,7 @@ sahool-platform,services/sahool-platform/api/routers/me.py,27,GET,/api/v1/me,me,
 sahool-platform,services/sahool-platform/api/routers/ndvi_analysis.py,44,POST,/api/v1/fields/{field_id}/ndvi-analysis,field_ndvi_analysis,versioned
 sahool-platform,services/sahool-platform/api/routers/niche_crops.py,24,GET,/api/v1/niche-crops/list,niche_crops_list_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/niche_crops.py,30,GET,/api/v1/niche-crops/detail,niche_crops_detail_endpoint,versioned
-sahool-platform,services/sahool-platform/api/routers/nl_gis.py,386,POST,/api/v1/nl-gis/query,nl_gis_query_endpoint,versioned
+sahool-platform,services/sahool-platform/api/routers/nl_gis.py,387,POST,/api/v1/nl-gis/query,nl_gis_query_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/nl_sql.py,75,POST,/api/v1/nl-sql,nl_sql_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/notifications.py,87,GET,/api/v1/notifications/preferences,get_notification_preferences,versioned
 sahool-platform,services/sahool-platform/api/routers/notifications.py,117,PUT,/api/v1/notifications/preferences,update_notification_preferences,versioned

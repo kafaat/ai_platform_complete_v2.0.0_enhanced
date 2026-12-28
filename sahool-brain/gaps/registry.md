@@ -10013,6 +10013,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open.
 - **المصدر:** `services/raster-service/raster_http_policy.py` (`discovered_window`) يعيد `window.truncated` و`next_before`؛ `frontend/src/hooks/useApi.ts` (`useFieldTimeseries`) يوثّق النوع ولا يوجد مستهلك يعرضه أو يطلب الشريحة الأقدم.
 - **العلاج المقترح:** إظهار «أحدث N من M» وزرّ تحميل الأقدم في شاشات السلسلة.
+- **تحديث (2026-12-28):** السقف الافتراضيّ ٣٦٦ تاريخاً (`TIMESERIES_MAX_DATES`)، فلا يبلغه حقلٌ إلّا بعد سنوات من الصور. و`SatellitePage.tsx` و`AnalyzeCabin.tsx` و`useApi.ts` معدَّلة في المسودّة #2094 المفتوحة، فيُؤجَّل إلى ما بعدها.
 
 ## ORPHAN-REMEDIATION-20261201
 
@@ -12658,3 +12659,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `_latest_soil_moisture` في `services/sahool-platform/api/field_context.py`، ومستهلكها نصيحةُ الريّ في `api/routers/field_workspace_weather.py` (`root_zone=True`).
 - **العطل:** القارئ يختار أجفَّ طبقةٍ حاليّة بين الأعماق، لكنّه يأخذ أحدث ٥٠ قراءة للحقل كلّه أوّلاً. حسّاسٌ سطحيّ يقرأ كلّ دقيقة يملؤها وحده، فتغيب طبقةٌ عميقة جافّة قراءتُها قبل ساعتين وما زالت ضمن عمر الحسّاس، وتقول النصيحة إنّ منطقة الجذور مرتاحة.
 - **العلاج:** حين تمتلئ الخمسون يُقرأ كلُّ عمقٍ ما زال حاليّاً. الشاهد حيّ: `tests_v9/test_freshness_page_live_pg.py::test_a_busy_surface_sensor_does_not_hide_a_dry_deeper_layer`.
+
+## ALERT-LISTS-CUT-BY-DATE-BEFORE-SEVERITY-01 — قوائم التنبيهات المحدودة تُقصّ بالتاريخ قبل الخطورة
+
+- **الحالة:** open — أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج.
+- **المصدر:** `services/sahool-platform/api/routers/field_priority_queue.py` (الحقل ٢٠ والمزرعة ٣٠)، و`routers/indicators.py` (٥٠)، و`routers/nl_gis.py`، و`read_ai_context_alerts` في `api/field_context.py` (٥٠).
+- **العطل:** تُؤخذ أحدثُ التنبيهات حتّى السقف، ثمّ تُرتَّب بالخطورة. تنبيهٌ حرجٌ نشطٌ تلاه عشرون إشعاراً يختفي من قائمة الأولويّات ومن حزمة المستشار. وعدّاد «تنبيهات مفتوحة» في اللوحة كان يعدّ القائمة المقصوصة فلا يتجاوز ٥٠. ودرجة `info` كانت تُرتَّب مع `warning`.
+- **العلاج:** الأشدُّ أوّلاً داخل الاستعلام (`most_severe_first`)، والعدّاد من المخزَّن كلّه. الشاهد حيّ: `tests_v9/test_alert_severity_rises_live_pg.py`.
+- **باقٍ:** `GET /api/v1/alerts` والتقرير الموجز (آخر ٥) قائمتان زمنيّتان بالقصد؛ الأولى تقبل مرشّح خطورة وترقيماً.

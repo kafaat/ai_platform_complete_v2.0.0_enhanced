@@ -174,6 +174,7 @@ def _shape_indicators_dashboard(
     fields_rows,
     active_field_ids: set[str],
     alert_rows,
+    open_alerts: int | None = None,
 ) -> dict:
     """يبني لوحة المؤشّرات المُجمَّعة من صفوف الحقول/المواسم/التنبيهات — نقيّ.
 
@@ -242,7 +243,9 @@ def _shape_indicators_dashboard(
             "id": "open_alerts",
             "category": "operations",
             "name_ar": "تنبيهات مفتوحة",
-            "value": len(alert_rows),
+            "value": len(alert_rows)
+            if open_alerts is None
+            else open_alerts,  # the list stops at a limit
             "unit": "تنبيه",
             "status": "critical" if alert_rows else "good",
         },

@@ -2663,7 +2663,7 @@
       "function": "farm_priority_queue",
       "method": "GET",
       "path": "/api/v1/farms/{farm_id}/priority-queue",
-      "line": 178,
+      "line": 180,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/field_priority_queue.py::GET /api/v1/farms/{farm_id}/priority-queue::farm_priority_queue"
@@ -2673,7 +2673,7 @@
       "function": "field_priority_queue",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/priority-queue",
-      "line": 116,
+      "line": 118,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/field_priority_queue.py::GET /api/v1/fields/{field_id}/priority-queue::field_priority_queue"
@@ -3743,7 +3743,7 @@
       "function": "field_indicator_observations",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/indicator-observations/{view}",
-      "line": 171,
+      "line": 173,
       "target_owner": "indicators-service",
       "owner_type": "bff-facade-to-indicators",
       "route_key": "api/routers/indicators.py::GET /api/v1/fields/{field_id}/indicator-observations/{view}::field_indicator_observations"
@@ -3753,7 +3753,7 @@
       "function": "indicators_catalog",
       "method": "GET",
       "path": "/api/v1/indicators/catalog",
-      "line": 41,
+      "line": 42,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/indicators.py::GET /api/v1/indicators/catalog::indicators_catalog"
@@ -3763,7 +3763,7 @@
       "function": "indicators_dashboard",
       "method": "GET",
       "path": "/api/v1/indicators/dashboard",
-      "line": 66,
+      "line": 67,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/indicators.py::GET /api/v1/indicators/dashboard::indicators_dashboard"
@@ -3773,7 +3773,7 @@
       "function": "indicators_map_layers",
       "method": "GET",
       "path": "/api/v1/indicators/map-layers",
-      "line": 53,
+      "line": 54,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/indicators.py::GET /api/v1/indicators/map-layers::indicators_map_layers"
@@ -4335,7 +4335,7 @@
       "function": "nl_gis_query_endpoint",
       "method": "POST",
       "path": "/api/v1/nl-gis/query",
-      "line": 385,
+      "line": 386,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/nl_gis.py::POST /api/v1/nl-gis/query::nl_gis_query_endpoint"
