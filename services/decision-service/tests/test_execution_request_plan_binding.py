@@ -922,6 +922,14 @@ def test_the_question_names_everything_that_is_being_done(record, asks, operatio
     assert said == operations
 
 
+@pytest.mark.parametrize("stop", ["close_valve", "stop_irrigation"])
+def test_a_plan_to_stop_is_asked_nothing_of_its_advice(stop):
+    from shared.ai.advice_audit_receipt import RECEIPT_KEY
+
+    source = {"field_id": "f1", "decision_value": {RECEIPT_KEY: {"event_id": "ev-1"}}}
+    assert persistence._advice_field_question(source, plan_operation=stop, vouched=None) is None
+
+
 @pytest.mark.parametrize(
     ("name", "check"),
     [

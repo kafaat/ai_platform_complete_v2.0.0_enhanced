@@ -15,13 +15,18 @@ for any key, was read by nobody for these, and kept no earlier value.
 ## Rules
 
 1. **One list**, `shared/agronomy/agronomic_settings.py`, for writer, readers and screen: name, unit,
-   minimum, maximum and where the value is used. What is not on it is a setting as before.
+   minimum, maximum and where the value is used. What is not on it is a setting as before, with
+   four refusals (422) of what was saved until now and then broke a reader or was read by none: an
+   alert threshold that is no number, that no reading can reach or that has no known name; a name
+   that differs from an agronomic one in case or spaces; text the database cannot hold; and a value
+   over 256 KB. A threshold sent as text (`"20"`) is still a number.
 2. **Unset is unset.** Nobody has set anything on the day this is deployed, and the system then does
    what it did before. No default and no suggestion is shown.
 3. **The limits keep typing errors out.** They never pass a limit of safety or of the owner: advice
    ages stop at the owner's maxima of 2026-12-26 (24, 48 and 72 hours). They recommend nothing.
 4. **A value names who decided it** (`decided_by`), and is refused (422) without.
-5. **A value that cannot be read is not unset.** Each reader names it: see the table.
+5. **A value that cannot be read is not unset.** Each reader names it: see the table. A stored value
+   that is no value stops the work it is for and no other.
 6. **The previous value is kept** (v339) in `settings.changes`, with the account the writer names and
    the time in UTC. A trigger alone writes that column, in the statement of the change; what a writer
    puts there is not used. Only values that name who decided them are kept. Until v339 is applied an
@@ -31,9 +36,9 @@ for any key, was read by nobody for these, and kept no earlier value.
 
 | Setting | Range | Unset | Set | Cannot be read | Said in |
 |---|---|---|---|---|---|
-| Accepted difference between two moisture sensors of one depth | 0.1–10 points | any difference is a dispute | not a dispute up to it; the lower of two readings of one instant starts the water day | as unset | the snapshot's `conflicts[].accepted_difference`; the day's note `calibrated_difference_accepted:<points>` |
+| Accepted difference between two moisture sensors of one depth | 0.1–10 points | any difference is a dispute | not a dispute up to it; the lower of two channels of one probe that read at one instant starts the water day | the soil snapshot: as unset. The water day: no new start from readings that differ; one that is stored stays | the snapshot's `conflicts[].accepted_difference`; the day's note `calibrated_difference_accepted:<points>` |
 | Smallest NDVI change between two images drawn as a change | 0.02–0.2 | 0.1, the service's | that value, unless the request names one | 0.1 | `thresholds.slight_from` |
-| Age of advice at the start of an execution, by kind | 1 h to the owner's maximum | the deployment's own limit alone | the shorter of the two | the start is refused | `advice_older_than_farm_limit` |
+| Age of advice at the start of an execution, by kind | 1 h to the owner's maximum | the deployment's own limit alone | the shorter of the two | the start of that work is refused | `advice_older_than_farm_limit` |
 | Lowest acceptable application efficiency, by irrigation method | 20–95 % | no minimum | a warning beside manual advice; an automatic run is not sealed | the same warning, by its own name; no automatic run | the advice's `limitations` and `application.farm_minimum_efficiency`; the refusal `automatic_application_efficiency_below_farm_minimum` |
 
 ## What follows from it
@@ -42,6 +47,11 @@ for any key, was read by nobody for these, and kept no earlier value.
 - An old decision-service does not say what is being done; the shortest age that is set then holds.
 - A changed value counts from the next snapshot, water day, question or sealing. A run that is already
   sealed is not measured again against a changed efficiency minimum; approval and its other checks stay.
+- **A stored water day keeps the difference it was made with.** Its evidence is asked for again on
+  every pass; a farm that later accepts less, or nothing, does not change days that are over.
+- The farm's age limit is asked when an execution is requested, not again when a device adapter
+  claims the request; the longest age of a request in decision-service bounds that time
+  (`ADVICE-FARM-AGE-NOT-ASKED-AT-CLAIM-01`).
 - With three sensors, the reading that is chosen is compared with each of the others. Two that lie on
   either side of it may be further apart from each other than the accepted difference.
 - The NDVI value governs the change map. No alert is raised from the change between two images today;

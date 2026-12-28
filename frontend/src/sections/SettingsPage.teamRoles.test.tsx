@@ -8,7 +8,8 @@ import SettingsPage from './SettingsPage';
 import { changeUserRole, deactivateUser, listTeamUsers } from '../services/api';
 import { isAssignableRole } from '../services/api/auth';
 
-vi.mock('../hooks/useAuth', () => ({ useAuthStore: () => ({ user: { role: 'owner' } }) }));
+const signedIn = vi.hoisted(() => ({ role: 'owner' }));
+vi.mock('../hooks/useAuth', () => ({ useAuthStore: () => ({ user: signedIn }) }));
 vi.mock('../hooks/useApi', () => ({ useAllServicesHealth: () => ({ data: [], isLoading: false, refetch: vi.fn() }) }));
 vi.mock('../hooks/useConnectionStatus', () => ({ useConnectionStatus: () => true }));
 vi.mock('./NotificationSettingsPage', () => ({ default: () => null }));
@@ -43,10 +44,13 @@ describe('team members and roles (C-37)', () => {
     for (const r of ['owner', 'admin', 'platform_admin', '', null, undefined]) expect(isAssignableRole(r)).toBe(false);
   });
 
-  it('opens the agronomic settings, editable for who manages the tenant', () => {
-    render(<SettingsPage />);
-    fireEvent.click(screen.getByRole('button', { name: /القيم الزراعيّة/ }));
-    expect(screen.getByText('agronomic panel, edit: true')).toBeInTheDocument();
+  it.each([['owner', true], ['viewer', false]])('opens the agronomic settings for %s, editable: %s', (role, edit) => {
+    signedIn.role = role;
+    try {
+      render(<SettingsPage />);
+      fireEvent.click(screen.getByRole('button', { name: /القيم الزراعيّة/ }));
+      expect(screen.getByText(`agronomic panel, edit: ${edit}`)).toBeInTheDocument();
+    } finally { signedIn.role = 'owner'; }
   });
 
   it('offers only expert/farmer/viewer and locks protected owner/admin rows', async () => {

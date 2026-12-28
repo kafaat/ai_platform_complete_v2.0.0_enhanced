@@ -46,7 +46,11 @@ from api.water_ledger_auto import (
     run_closed_sql,
     start_not_checked,
 )
-from shared.agronomy.agronomic_settings import SENSOR_DIFFERENCE, read_settings
+from shared.agronomy.agronomic_settings import (
+    AGRONOMIC_SETTINGS,
+    SENSOR_DIFFERENCE,
+    read_settings,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -1407,16 +1411,19 @@ SENSOR_READING_SQL = (
     " THEN 'reading_superseded'"
     f" WHEN {_OTHER_CHANNEL_SQL}{_FURTHER_APART_SQL}) THEN 'reading_channels_disagree'"
     " WHEN o.observed_at <= $5::timestamptz THEN 'reading_not_after_irrigation_stop'"
-    f" END AS refusal, {_OTHER_CHANNEL_SQL}) AS another_differs"
+    f" END AS refusal, {_OTHER_CHANNEL_SQL}) AS another_differs, $9::numeric IS NOT NULL AS judged"
     " FROM soil_observations o"
     " WHERE o.tenant_id = $1::uuid AND o.field_id = $2 AND o.property = 'soil_moisture'"
     " AND o.source_type = 'sensor'"
     " AND o.observed_at >= (($3::date - 1)::timestamp AT TIME ZONE $4)"
     " AND o.observed_at < ($3::date::timestamp AT TIME ZONE $4)"
     " AND ($8::text IS NULL OR o.observation_id = $8::text)) q"
-    # Of two that the farm accepts as one, the lower: the more limiting, and not a matter of ids.
+    # Of two channels that the farm accepts as one, the lower: the more limiting, and not a matter
+    # of ids. The raw indexes of two sources, each with a calibration of its own, do not compare.
     " ORDER BY (q.refusal IS NOT NULL), q.observed_at DESC,"
-    " CASE WHEN q.refusal IS NULL THEN q.value END, q.observation_id DESC LIMIT 1"
+    " max(q.observation_id) OVER (PARTITION BY q.refusal IS NULL, q.observed_at, q.source_id,"
+    " q.depth_from_cm, q.depth_to_cm) DESC,"
+    " CASE WHEN q.judged AND q.refusal IS NULL THEN q.value END, q.observation_id DESC LIMIT 1"
 )
 
 #: Yesterday's valve runs: how many have no stop time, the last stop, the volume they recorded. A
@@ -1704,37 +1711,51 @@ async def _anchor_window(conn, day, read=_read) -> tuple[AnchorWindow, object]:
     return replace(window, unread=len(known) < len(evidence)), water
 
 
-async def accepted_sensor_difference(conn, tenant_id) -> Decimal | None:
-    """How far apart two sensors of one depth may read, as the farm set it (ADR-0064).
-
-    ``None`` is the strict rule that any difference is a disagreement; it also holds when the
-    setting cannot be read.
-    """
+async def accepted_sensor_difference(conn, tenant_id) -> tuple[float | None, Exception | None]:
+    """How far apart two sensors of one depth may read, as the farm set it (ADR-0064), and what
+    kept it from being read. Unset is ``(None, None)``: any difference is a disagreement."""
     try:
         found = await read_settings(conn, tenant_id, [SENSOR_DIFFERENCE])
-    except Exception as exc:  # noqa: BLE001 — the strict rule holds, and the log says why
+    except Exception as exc:  # noqa: BLE001 — ``_sensor_reading`` decides what that stops
         _log.warning("accepted sensor difference not read: %s", type(exc).__name__)
-        return None
-    number = found.get(SENSOR_DIFFERENCE)
-    return None if number is None else Decimal(str(number))
+        return None, exc
+    return found.get(SENSOR_DIFFERENCE), None
 
 
 async def _sensor_reading(
-    conn, day, window: AnchorWindow, only: str | None = None, read=_read, unread=None
+    conn, day, window: AnchorWindow, start: MeasuredStart | None = None, read=_read, unread=None
 ):
-    """The reading that anchors, or ``(None, why)`` naming what kept the newest one out."""
-    accepted = await accepted_sensor_difference(conn, day[0])
-    reading = await read(
-        conn,
-        "fetchrow",
-        SENSOR_READING_SQL,
-        *day,
-        window.not_before,
-        PROBE_INDEX_UNIT,
-        list(ANCHOR_QUALITY_STATUSES),
-        only,
-        accepted,
-    )
+    """The reading that anchors, or ``(None, why)`` naming what kept the newest one out.
+
+    With ``start``, of its own reading only. It holds under the difference it was made with, also
+    when the farm sets a smaller one later or none. A setting that could not be read is no evidence
+    either way: where it could change the answer the reading counts as not read.
+    """
+
+    async def ask(difference):
+        return await read(
+            conn,
+            "fetchrow",
+            SENSOR_READING_SQL,
+            *day,
+            window.not_before,
+            PROBE_INDEX_UNIT,
+            list(ANCHOR_QUALITY_STATUSES),
+            start.observation_id if start else None,
+            None if difference is None else Decimal(str(difference)),
+        )
+
+    accepted, failed = await accepted_sensor_difference(conn, day[0])
+    if start is not None and start.accepted_difference is not None:
+        accepted = max(accepted or 0.0, start.accepted_difference)
+    reading = await ask(accepted)
+    if failed is not None and reading is not None and reading is not _UNREAD:
+        widest = await ask(AGRONOMIC_SETTINGS[SENSOR_DIFFERENCE].maximum)
+        same = ("observation_id", "refusal")
+        if widest is _UNREAD or [widest[k] for k in same] != [reading[k] for k in same]:
+            if start is None:
+                raise failed
+            reading = _UNREAD
     if reading is _UNREAD:
         reading = unread
     if reading is None:
@@ -1786,9 +1807,7 @@ async def _start_refusal(conn, day, start: MeasuredStart, read=_read) -> Withdra
     if not why:
         late = window.not_before is not None and start.observed_at <= window.not_before
         unread = {"refusal": "reading_not_after_irrigation_stop" if late else None, "unread": True}
-        reading, refused = await _sensor_reading(
-            conn, day, window, start.observation_id, read, unread
-        )
+        reading, refused = await _sensor_reading(conn, day, window, start, read, unread)
         why = refused if refused != "no_sensor_reading" else None
         not_read = not_read or (reading or {}).get("unread", False)
         if not why:

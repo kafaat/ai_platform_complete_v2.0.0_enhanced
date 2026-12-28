@@ -12771,3 +12771,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — مسجَّلة 2026-12-28 مع ADR-0064؛ تنتظر دمج المسودات التي تعدّل الملفّين نفسيهما.
 - **المصدر:** `frontend/src/components/fieldview/soil/SoilSection.tsx` (`conflicts[].accepted_difference`) و`frontend/src/sections/SatellitePage.tsx` (`thresholds.slight_from`).
 - **الأثر:** الخادم يذكره في الجواب ولا تراه الشاشة: خريطة رُسمت بحدّ المزرعة تبدو كخريطة الحدّ الافتراضيّ.
+
+## ADVICE-FARM-AGE-NOT-ASKED-AT-CLAIM-01 — حدّ المزرعة لعمر النصيحة لا يُسأل عنه ثانيةً عند استلام الجهاز للطلب
+
+- **الحالة:** open — مسجَّلة 2026-12-28 من المراجعة المستقلّة لفرع ADR-0064.
+- **المصدر:** `services/decision-service/persistence.py` (`create_execution_request` يسأل المنصّة، والاستلام يفحص حدّ النشر وعمر الطلب وحدهما).
+- **الأثر:** طلبٌ قُبل ونصيحته تحت الحدّ قد يُستلَم بعده بقليل. يحدّه أقصى عمرٍ للطلب (`_execution_request_max_age_s`)، فلا يتجاوز الفرقُ تلك المدّة.
+- **شرط الإغلاق:** أن يحمل الطلبُ لحظةَ انتهاء النصيحة بحدّ المزرعة فيرفضه الاستلام، أو قرارٌ مكتوب بأنّ عمر الطلب يكفي.

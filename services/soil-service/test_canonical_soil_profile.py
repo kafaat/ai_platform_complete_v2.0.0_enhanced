@@ -413,6 +413,39 @@ def test_the_accepted_difference_is_between_two_sensors(other):
     assert snapshot.conflicts[0]["simultaneous"] is True
 
 
+def test_the_accepted_difference_is_between_values_of_one_unit():
+    rows = [
+        row(obs_id=unit, prop="soil_moisture", value=value, source="sensor")
+        | {"unit": unit, "source_id": unit}
+        for unit, value in (("%", 21), ("vwc_pct", 22))
+    ]
+    snapshot = compose_snapshot(
+        tenant_id=TENANT, field_id="f1", observations=rows, accepted_difference=5
+    )
+    assert snapshot.conflicts[0]["simultaneous"] is True
+
+
+def test_the_accepted_difference_is_not_named_where_it_had_no_part():
+    """An older reading is no dispute of today, with the setting or without it."""
+    rows = [
+        row(obs_id="now", prop="soil_moisture", value=21, source="sensor")
+        | {"unit": "%", "source_id": "probe-1"},
+        row(
+            obs_id="old",
+            prop="soil_moisture",
+            value=22,
+            source="sensor",
+            observed_at=NOW - timedelta(days=3),
+        )
+        | {"unit": "%", "source_id": "probe-2"},
+    ]
+    for accepted in (None, 5):
+        (conflict,) = compose_snapshot(
+            tenant_id=TENANT, field_id="f1", observations=rows, accepted_difference=accepted
+        ).conflicts
+        assert conflict["simultaneous"] is False and "accepted_difference" not in conflict
+
+
 def test_two_equal_moistures_of_one_time_do_not_hide_an_older_difference_as_one():
     rows = [
         row(obs_id="a", prop="soil_moisture", value=21, source="sensor"),

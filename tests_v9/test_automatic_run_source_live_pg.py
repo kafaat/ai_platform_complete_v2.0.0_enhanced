@@ -546,6 +546,25 @@ async def test_an_efficiency_below_the_farms_minimum_is_not_run_automatically(
             _minimum, (note,) = await told()
             assert note.startswith(reason)
 
+        async def minimum_of(name):
+            await method(name)
+            return await irrigation_state_guard.farm_efficiency_minimum(
+                farm.admin, farm.tenant, field
+            )
+
+        assert await minimum_of("rainfed") is None, "no method of irrigation to compare"
+        await accept("subsurface", 90)
+        assert await minimum_of("subsurface") == {"minimum": 0.9, "method": "subsurface"}
+        # One value that is no value stops its own method and those nobody can name.
+        await farm.admin.execute(
+            "UPDATE settings SET value = '{\"value\": 900}' WHERE tenant_id = $1::uuid"
+            " AND key LIKE '%.subsurface'",
+            farm.tenant,
+        )
+        assert await minimum_of("subsurface") == {"problem": "farm_efficiency_minimum_unread"}
+        assert await minimum_of("drip") == {"minimum": 0.85, "method": "drip"}
+        assert "problem" in await minimum_of(None)
+
         await method("drip")
         await farm.admin.execute(
             "UPDATE settings SET value = '{\"value\": 900}' WHERE tenant_id = $1::uuid", farm.tenant

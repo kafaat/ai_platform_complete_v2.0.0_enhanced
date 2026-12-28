@@ -14,6 +14,7 @@ import os
 import sys
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -127,6 +128,8 @@ async def test_every_change_keeps_what_was_there_who_changed_it_and_when(monkeyp
         ]
         stamps = [h["changed_at"] for h in body["history"]]
         assert stamps == sorted(stamps, reverse=True) and all(s.endswith("+00:00") for s in stamps)
+        now = datetime.now(UTC)
+        assert all(abs(now - datetime.fromisoformat(s)) < timedelta(minutes=5) for s in stamps)
 
 
 async def test_a_refused_value_changes_nothing_and_says_why(monkeypatch):

@@ -32,7 +32,7 @@ class SettingRequest(BaseModel):
 
 #: Written by the platform itself; the row's own ``created_at`` is what it means.
 _SYSTEM_KEYS = {("irrigation", "water_report_times_since")}
-_MAX_VALUE_CHARS = 16_384
+_MAX_VALUE_CHARS = 262_144  # a farm's configuration may carry a small logo
 
 
 def checked_setting(scope: str, key: str, value: dict | None) -> str:
@@ -41,8 +41,8 @@ def checked_setting(scope: str, key: str, value: dict | None) -> str:
         raise SettingRefused("setting_is_written_by_the_system", "هذا الإعداد يكتبه النظام وحده.")
     if setting := AGRONOMIC_SETTINGS.get((scope, key)):
         value = checked_value(setting, value)
-    elif key.startswith((ADVICE_AGE, MINIMUM_EFFICIENCY)) or key in {
-        name for _, name in AGRONOMIC_SETTINGS
+    elif (name := key.strip().casefold()).startswith((ADVICE_AGE, MINIMUM_EFFICIENCY)) or name in {
+        known for _, known in AGRONOMIC_SETTINGS
     }:
         # Under another scope, or with a spelling nobody reads: it would be saved and never used.
         raise SettingRefused("setting_unknown", "لا يوجد إعداد زراعيّ بهذا الاسم في هذا النطاق.")
@@ -52,7 +52,8 @@ def checked_setting(scope: str, key: str, value: dict | None) -> str:
         if (name := refused_threshold(value or {})) is not None:
             raise SettingRefused("alert_threshold_invalid", f"عتبة تنبيه غير صالحة: {name}")
     try:
-        text = json.dumps(value or {}, allow_nan=False)
+        text = json.dumps(value or {}, allow_nan=False, ensure_ascii=False)
+        text.encode()  # half of a character pair is no text, and the database refuses it
     except (ValueError, RecursionError) as exc:
         raise SettingRefused("setting_not_json", "في القيمة رقم غير منتهٍ أو تداخل عميق.") from exc
     if len(text) > _MAX_VALUE_CHARS or "\\u0000" in text:

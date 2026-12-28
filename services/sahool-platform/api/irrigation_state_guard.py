@@ -695,9 +695,10 @@ async def farm_efficiency_minimum(conn, tenant_id: str, field_id: str) -> dict |
         for scope, key in AGRONOMIC_SETTINGS
         if key.startswith(MINIMUM_EFFICIENCY)
     }
+    broken: set = set()
     try:
-        found = await read_settings(conn, tenant_id, names.values())
-        if not found:
+        found = await read_settings(conn, tenant_id, names.values(), broken=broken)
+        if not found and not broken:
             return None
         season = await active_season_row(conn, field_id)
         named = await field_irrigation_type(conn, field_id, season)
@@ -709,6 +710,8 @@ async def farm_efficiency_minimum(conn, tenant_id: str, field_id: str) -> dict |
     method = named if named in names else normalize_method(named)[0]
     if method not in names:
         return {"problem": "farm_efficiency_minimum_method_unknown"}
+    if names[method] in broken:
+        return {"problem": "farm_efficiency_minimum_unread"}
     minimum = found.get(names[method])
     return None if minimum is None else {"minimum": minimum / 100, "method": method}
 

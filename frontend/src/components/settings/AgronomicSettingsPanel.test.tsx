@@ -47,6 +47,8 @@ describe('agronomic settings (ADR-0064)', () => {
     fireEvent.change(number, { target: { value: '11' } });
     expect(save).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('خارج الحدود');
+    fireEvent.change(number, { target: { value: '0.05' } });
+    expect(save).toBeDisabled();
     fireEvent.change(number, { target: { value: '2.5' } });
     fireEvent.change(who, { target: { value: ' ' } });
     expect(save).toBeDisabled();
@@ -75,6 +77,9 @@ describe('agronomic settings (ADR-0064)', () => {
     const row = within(await group(PROBE));
     expect(row.getByText('قيمة مخزّنة غير صالحة')).toBeInTheDocument();
     expect(row.queryByText('غير محدد')).toBeNull();
+    fireEvent.click(row.getByRole('button', { name: `تعديل ${PROBE}` }));
+    fireEvent.click(row.getByRole('button', { name: /غير محدد/ })); // the way out of it
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/settings', { scope: 'farm', key: 'soil_moisture_accepted_difference', value: {} }));
   });
 
   it('lists what changed, from what, and by which account', async () => {

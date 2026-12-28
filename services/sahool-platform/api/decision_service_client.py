@@ -260,10 +260,17 @@ async def asked_advice_refusal(conn: Any, question: dict[str, Any], tenant_id: s
     )
     if refusal:
         return refusal
-    names = advice_age_names()
-    found = await read_settings(conn, tenant_id, names.values())
+    names, broken = advice_age_names(), set()
+    found = await read_settings(conn, tenant_id, names.values(), broken=broken)
     limits = {kind: found[name] for kind, name in names.items() if name in found}
-    return farm_age_refusal(limits, question.get(OPERATIONS_KEY), row["occurred_at"])
+    asked = question.get(OPERATIONS_KEY), row["occurred_at"]
+    if refusal := farm_age_refusal(limits, *asked):
+        return refusal
+    # A stored value that is no value stops the work it is for, and no other: under a limit that
+    # no advice meets, is this work refused?
+    if farm_age_refusal({k: -1 for k, name in names.items() if name in broken}, *asked):
+        raise ValueError("the farm's age of advice for this work is not a value")
+    return None
 
 
 def advice_refusal_detail(reason: str) -> dict[str, str]:

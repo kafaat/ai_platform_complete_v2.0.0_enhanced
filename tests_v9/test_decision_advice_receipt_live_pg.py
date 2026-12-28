@@ -1066,6 +1066,18 @@ def test_advice_older_than_the_farm_allows_is_not_carried_out(monkeypatch):
             )
             unread = (503, "advice_field_check_unavailable")
             assert await f.carried_out(fresh, **irrigation) == unread
+            # It stops the work it is for and no other; work that nobody named may be that work.
+            await w.admin.execute("DELETE FROM settings WHERE tenant_id = $1::uuid", w.a)
+            await allow("pesticides", 24)
+            await w.admin.execute(
+                "UPDATE settings SET value = '{\"value\": 900}' WHERE tenant_id = $1::uuid", w.a
+            )
+            spraying = {"operations": [{"operation_type": "pesticides"}]}
+            assert await f.carried_out(fresh, **spraying) == unread
+            assert await f.carried_out(fresh) == unread
+            assert not await refused(old, irrigation)
+            await allow("irrigation", 24)
+            assert await refused(old, irrigation) and not await refused(fresh, irrigation)
             await w.admin.execute("DELETE FROM settings WHERE tenant_id = $1::uuid", w.a)
             assert not await refused(old, irrigation)
             await w.admin.execute("DELETE FROM settings WHERE tenant_id = $1::uuid", w.b)

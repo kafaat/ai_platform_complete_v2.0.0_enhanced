@@ -71,6 +71,8 @@ def test_unset_is_stored_as_nothing_and_read_as_unset(empty):
         ({"value": 2, "decided_by": "  a "}, "setting_source_missing"),
         ({"value": 2, "decided_by": None}, "setting_source_missing"),
         ({"value": 2, "decided_by": "x" * 301}, "setting_source_missing"),
+        ({"value": 2, "decided_by": "\u200b" * 3}, "setting_source_missing"),
+        ({"value": 2, "decided_by": "Dr A.\ud800"}, "setting_source_missing"),
     ],
 )
 def test_a_value_without_who_decided_it_is_refused(value, code):
@@ -89,9 +91,13 @@ def test_a_stored_value_the_writer_would_refuse_is_no_value_and_not_unset(stored
         ("platform", "ndvi_change_from", {"value": 0.05}, "setting_unknown"),
         ("farm", "advice_max_age_hours.irrigation", {}, "setting_unknown"),
         ("irrigation", "minimum_application_efficiency_pct.driip", {}, "setting_unknown"),
+        ("farm", "NDVI_change_from", {}, "setting_unknown"),
+        ("farm", "ndvi_change_from ", {}, "setting_unknown"),
+        ("irrigation", " Advice_max_age_hours.irrigation", {}, "setting_unknown"),
         ("irrigation", "water_report_times_since", {}, "setting_is_written_by_the_system"),
+        ("farm", "note", {"a": "\ud800"}, "setting_not_json"),
         ("farm", "note", {"a": float("inf")}, "setting_not_json"),
-        ("farm", "note", {"a": "x" * 20_000}, "setting_too_large"),
+        ("farm", "note", {"a": "x" * 270_000}, "setting_too_large"),
         ("farm", "note", {"a": "\x00"}, "setting_too_large"),
         (
             "platform",
@@ -101,7 +107,9 @@ def test_a_stored_value_the_writer_would_refuse_is_no_value_and_not_unset(stored
         ),
         ("platform", "alert_thresholds", {"NDVI_DROP_WARN": -0.1}, "alert_threshold_invalid"),
         ("platform", "alert_thresholds", {"NDVI_DROP": 0.1}, "alert_threshold_invalid"),
-        ("platform", "alert_thresholds", {"HEAVY_RAIN_MM": "20"}, "alert_threshold_invalid"),
+        ("platform", "alert_thresholds", {"HEAVY_RAIN_MM": "much"}, "alert_threshold_invalid"),
+        ("platform", "alert_thresholds", {"HEAVY_RAIN_MM": "nan"}, "alert_threshold_invalid"),
+        ("platform", "alert_thresholds", {"HEAVY_RAIN_MM": True}, "alert_threshold_invalid"),
     ],
 )
 def test_what_nobody_could_use_is_not_saved(scope, key, value, code):
@@ -113,7 +121,8 @@ def test_what_nobody_could_use_is_not_saved(scope, key, value, code):
     [
         ("alert_thresholds", {"NDVI_DROP_WARN": 0.05, "FROST_RISK_TMIN_C": -2}),
         ("alert_thresholds", {}),
-        ("tenant_config", {"crops": ["wheat"]}),
+        ("alert_thresholds", {"HEAVY_RAIN_MM": "20"}),
+        ("tenant_config", {"crops": ["wheat"], "logo": "x" * 100_000, "name": "مزرعة"}),
         ("recommendation_engines", {"disabled": ["x"]}),
     ],
 )
@@ -223,6 +232,13 @@ def test_without_a_minimum_nothing_is_added():
 def test_a_minimum_nobody_could_compare_is_named():
     (note,) = _stated(0.55, {"problem": "farm_efficiency_minimum_unread"})["limitations"]
     assert note.startswith("farm_efficiency_minimum_unread — ")
+
+
+def test_an_efficiency_nobody_recorded_is_below_any_minimum():
+    from api.irrigation_state_guard import below_farm_minimum
+
+    assert below_farm_minimum(None, FLOOD_60) == "application_efficiency_below_farm_minimum"
+    assert below_farm_minimum(None, None) is None
 
 
 def test_no_irrigation_no_note_and_an_unknown_efficiency_has_its_own():

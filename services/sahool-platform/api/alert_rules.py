@@ -370,13 +370,17 @@ def evaluate_field_alerts(
 
 def refused_threshold(policy: dict) -> str | None:
     """The first entry of a policy about to be saved that its reader would ignore, or that no
-    reading could ever reach or always would."""
+    reading could ever reach or always would. A number sent as text is read as that number."""
     names = AlertThresholds.__dataclass_fields__
     for name, value in policy.items():
-        if name not in names or isinstance(value, bool) or not isinstance(value, (int, float)):
+        if name not in names or isinstance(value, bool):
             return str(name)[:80]
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return name
         low, high = _THRESHOLD_LIMITS[name]
-        if not low <= value <= high:  # NaN fails too
+        if not low <= number <= high:  # NaN fails too
             return name
     return None
 

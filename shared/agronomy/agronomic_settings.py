@@ -127,7 +127,12 @@ def checked_value(setting: AgronomicSetting, value: Mapping[str, Any] | None) ->
             "setting_out_of_range",
             f"{setting.label_ar}: رقم بين {setting.minimum:g} و{setting.maximum:g} {setting.unit_ar}.",
         )
-    if not isinstance(decided_by, str) or not 3 <= len(decided_by.strip()) <= 300:
+    if (
+        not isinstance(decided_by, str)
+        or not 3 <= len(decided_by.strip()) <= 300
+        or sum(c.isalnum() for c in decided_by) < 3  # invisible characters name nobody
+        or any("\ud800" <= c <= "\udfff" for c in decided_by)
+    ):
         raise SettingRefused(
             "setting_source_missing", "اكتب من قرّر القيمة ومستنده (3 إلى 300 حرف)."
         )
@@ -156,9 +161,12 @@ SETTINGS_SQL = (
 )
 
 
-async def read_settings(conn: Any, tenant_id: str, names: Any) -> dict[tuple[str, str], float]:
+async def read_settings(
+    conn: Any, tenant_id: str, names: Any, *, broken: set[tuple[str, str]] | None = None
+) -> dict[tuple[str, str], float]:
     """The set ones among ``names``. In a savepoint: the caller's transaction outlives a failure,
-    which is raised, because "could not be read" is not "unset"."""
+    which is raised, because "could not be read" is not "unset". A caller that can tell which of
+    them it needs passes ``broken``: the ones whose stored value is no value are named there."""
     names = list(names)
     async with conn.transaction():
         rows = await conn.fetch(
@@ -167,7 +175,13 @@ async def read_settings(conn: Any, tenant_id: str, names: Any) -> dict[tuple[str
     found = {}
     for row in rows:
         name = (row["scope"], row["key"])
-        number = stored_number(AGRONOMIC_SETTINGS[name], row["value"])
+        try:
+            number = stored_number(AGRONOMIC_SETTINGS[name], row["value"])
+        except ValueError:
+            if broken is None:
+                raise
+            broken.add(name)
+            continue
         if number is not None:
             found[name] = number
     return found
