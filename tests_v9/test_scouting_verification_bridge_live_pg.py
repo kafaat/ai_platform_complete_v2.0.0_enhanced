@@ -520,6 +520,27 @@ def test_real_owner_context_review_outbox_delivery_and_replay(monkeypatch, tmp_p
             away = [[x + 1, y] for x, y in ring]
             people = ("inspector", "reviewer")
             assert [await receipt(name) for name in people] == [("current", None)] * 2
+            # A reader gives way to whoever is writing the link, and never calls that a change.
+            async with live.admin.transaction():
+                await live.admin.execute(
+                    "SELECT 1 FROM scouting_verification_links WHERE anomaly_task_id=$1 FOR UPDATE",
+                    live.task_a,
+                )
+                assert await receipt("reviewer") == ("unknown", "evidence_being_written")
+            # The first release stored evidence without `equipment_id`; that is no change either.
+            async with live.admin.transaction():
+                await live.admin.execute("SET LOCAL session_replication_role = 'replica'")
+                old = await live.admin.fetchval(
+                    "WITH o AS (SELECT assessment_id, (assessment_text::jsonb"
+                    " #- '{inspection,evidence,equipment_id}')::text AS t"
+                    " FROM scouting_verification_assessments WHERE field_id=$1)"
+                    " UPDATE scouting_verification_assessments a SET assessment_text=o.t,"
+                    " assessment_digest=encode(sha256(convert_to(o.t,'UTF8')),'hex')"
+                    " FROM o WHERE a.assessment_id=o.assessment_id RETURNING a.assessment_text",
+                    live.field,
+                )
+            assert "equipment_id" not in json.loads(old)["inspection"]["evidence"]
+            assert await receipt("reviewer") == ("current", None)
             # Drawn back as it was, the boundary is a later revision still, as for a delivery.
             for coordinates, reason in (
                 (wider, "delivery_scope_changed"),

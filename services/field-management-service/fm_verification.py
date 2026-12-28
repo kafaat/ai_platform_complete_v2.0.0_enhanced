@@ -191,6 +191,22 @@ def delivery_view(row):
     )
 
 
+async def evidence_state(caller, field_id, delivery) -> dict:
+    """Whether what ``delivery`` rests on still holds. The checks lock the rows they read, so a
+    reader gives way to a writer (before a deadlock is looked for) and says it does not know."""
+    async with caller_connection(caller) as conn:
+        await conn.execute("SELECT set_config('lock_timeout', '300ms', true)")
+        try:
+            await delivery_basis(conn, caller, field_id, delivery)
+        except HTTPException as changed:
+            return {"state": "changed", "reason": str(changed.detail)}
+        except Exception as exc:
+            if getattr(exc, "sqlstate", "") not in {"55P03", "40P01", "40001"}:
+                raise
+            return {"state": "unknown", "reason": "evidence_being_written"}
+    return {"state": "current", "reason": None}
+
+
 @router.get("/fields/{field_id}/verification-deliveries/{delivery_id}")
 async def verification_delivery(
     field_id: str,
@@ -209,12 +225,7 @@ async def verification_delivery(
             row = await load_delivery(conn, caller, field_id, delivery_id)
             if not reviewer and row["reviewer"] != caller.user_id:
                 raise HTTPException(404, "verification_delivery_not_found")
-            evidence = {"state": "current", "reason": None}
-            try:
-                await delivery_basis(conn, caller, field_id, row)
-            except HTTPException as changed:
-                evidence = {"state": "changed", "reason": str(changed.detail)}
-            return {**delivery_view(row), "evidence": evidence}
+        return {**delivery_view(row), "evidence": await evidence_state(caller, field_id, row)}
     except Exception as exc:
         raise storage_error(exc) from exc
 

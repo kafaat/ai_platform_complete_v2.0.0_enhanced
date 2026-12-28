@@ -593,6 +593,9 @@ async def delivery_basis(conn, caller, field_id, delivery, *, lock=False):
         assessor=delivery["reviewer"],
         write=lock,
     )
-    if inspection != json.loads(delivery["assessment_text"])["inspection"]:
+    assessed = json.loads(delivery["assessment_text"])["inspection"]
+    # An assessment written before evidence named its equipment said nothing about any.
+    assessed["evidence"].setdefault("equipment_id", None)
+    if inspection != assessed:
         raise HTTPException(409, "delivery_inspection_evidence_changed")
     return link
