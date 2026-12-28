@@ -209,21 +209,25 @@ async def process(runtime, monkeypatch):
         pool.terminate()
 
 
-async def _add_rule(tenant: str, field: str, device: str, command: str, payload: dict) -> str:
+async def _add_rule(
+    tenant: str, field: str, device: str, command: str, payload: dict, basis: str = "utc"
+) -> str:
     admin = await asyncpg.connect(_ADMIN_DSN)
     try:
         return str(
             await admin.fetchval(
                 """INSERT INTO automation_rules
                      (tenant_id, field_id, name, trigger_sensor, trigger_operator,
-                      trigger_threshold, action_device, action_command, action_payload)
-                   VALUES ($1::uuid, $2, 'r', 'soil_moisture', '>', 10, $3, $4, $5::jsonb)
+                      trigger_threshold, action_device, action_command, action_payload,
+                      time_basis)
+                   VALUES ($1::uuid, $2, 'r', 'soil_moisture', '>', 10, $3, $4, $5::jsonb, $6)
                    RETURNING rule_id""",
                 tenant,
                 field,
                 device,
                 command,
                 json.dumps(payload),
+                basis,
             )
         )
     finally:
@@ -299,6 +303,96 @@ async def test_a_late_write_never_moves_the_day_of_the_count_back(runtime, world
         )
         assert tuple(row) == (counted, max(stored, today))
     finally:
+        await admin.close()
+
+
+async def test_a_rule_written_from_now_on_is_on_the_clock_of_its_farm(runtime, world, monkeypatch):
+    """ADR-0063, on the real tables: the farm is found through the field, inside the tenant."""
+    tenant, field, device = world
+    farm = "farm_" + uuid.uuid4().hex[:10]
+    moment = datetime(2026, 12, 28, 3, 30, tzinfo=UTC)  # 06:30 in Yemen
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment
+
+    monkeypatch.setattr(runtime, "datetime", Clock)
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        for command, payload in (("open_valve", {"duration_sec": 60}), ("close_valve", {})):
+            await _add_rule(tenant, field, device, command, payload)
+        await admin.execute(
+            "UPDATE automation_rules SET time_basis = DEFAULT, time_window_start = '06:00',"
+            " time_window_end = '07:00' WHERE tenant_id = $1::uuid",
+            tenant,
+        )
+        assert (
+            await admin.fetchval(
+                "SELECT string_agg(DISTINCT time_basis, ',') FROM automation_rules"
+                " WHERE tenant_id = $1::uuid",
+                tenant,
+            )
+            == "farm_local"
+        )
+
+        async def told():
+            # The database stamps the last run with its own clock, which is not at this moment.
+            await admin.execute(
+                "UPDATE automation_rules SET last_triggered = NULL WHERE tenant_id = $1::uuid",
+                tenant,
+            )
+            runtime._dedup_last_fired.clear()
+            runtime._rule_rejection_logged.clear()
+            out = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+            return {
+                o["command"]: o.get("rejected") or o.get("reason") or o["sent"]
+                for o in out
+                if not (o["command"] == "open_valve" and o.get("reason") == "superseded_by_close")
+            }
+
+        # A field on no farm, then on a farm whose clock nobody stated.
+        missing = {"open_valve": "farm_timezone_missing", "close_valve": True}
+        assert await told() == missing
+        await admin.execute(
+            "INSERT INTO farms (farm_id, tenant_id, name) VALUES ($1, $2::uuid, $1)", farm, tenant
+        )
+        await admin.execute("UPDATE fields SET farm_id = $1 WHERE field_id = $2", farm, field)
+        assert await told() == missing
+        assert [(r["command"], r["status"]) for r in await _rows(tenant)] == [
+            ("close_valve", "sent"),
+            ("open_valve", "rejected"),
+        ] * 2
+
+        await admin.execute("UPDATE farms SET timezone = 'Asia/Aden' WHERE farm_id = $1", farm)
+        assert await told() == {"close_valve": True}  # the OPEN gives way to the CLOSE
+        moment = datetime(2026, 12, 28, 6, 30, tzinfo=UTC)
+        assert await told() == {}
+        moment = datetime(2026, 12, 28, 3, 30, tzinfo=UTC)
+
+        # Another tenant's farm lends no clock, whatever the field's row says.
+        await admin.execute(
+            "UPDATE farms SET tenant_id = $2 WHERE farm_id = $1", farm, uuid.uuid4()
+        )
+        assert await told() == missing
+        await admin.execute(
+            "UPDATE farms SET tenant_id = $2 WHERE farm_id = $1", farm, uuid.UUID(tenant)
+        )
+
+        # A farm that cannot be read holds an opening, and does not keep a close waiting.
+        busy = await asyncpg.connect(_ADMIN_DSN)
+        async with contextlib.AsyncExitStack() as held:
+            held.push_async_callback(busy.close)
+            await held.enter_async_context(busy.transaction())
+            await busy.execute("LOCK TABLE farms IN ACCESS EXCLUSIVE MODE")
+            async with asyncio.timeout(4):
+                assert await told() == {
+                    "open_valve": "farm_timezone_unreadable",
+                    "close_valve": True,
+                }
+    finally:
+        await admin.execute("UPDATE fields SET farm_id = NULL WHERE field_id = $1", field)
+        await admin.execute("DELETE FROM farms WHERE farm_id = $1", farm)
         await admin.close()
 
 

@@ -1,0 +1,89 @@
+# ADR-0063 — The hours of a farm are written on the farm's clock; what happened is kept in UTC
+
+- **Status:** Accepted. The owner decided it on 2026-12-28: «التوقيت المحلي لقواعد التشغيل، وUTC
+  للمرجعية والتوثيق، مع اشتراط اجتياز اختبارات التحويل وتأهيل A9 قبل النشر». That does not merge,
+  apply v338, convert a rule, state a farm's zone or deploy.
+- **Date:** 2026-12-28
+- **Base:** the fifth carrier at `2cebc4510`.
+- **Scope of this step:** the automation rules of actuator-service (`_rule_day`, `_field_clock`),
+  `shared/farm_clock.py`, migration v338, and the time zone in the two "new farm" forms.
+- **Not in this step:** the day of the water ledger and of the daily water budget. It is still one
+  setting for the whole server (`WATER_LEDGER_TIMEZONE`, default `Asia/Aden`), which is the farm's
+  own day for every farm in Yemen and wrong for a farm elsewhere. See "What is left".
+
+## The owner's table
+
+| What | Clock |
+|---|---|
+| Irrigation schedules; windows that allow or forbid | the farm's |
+| Daily water budget | the farm's day |
+| Execution times, receipts, audit, synchronisation | UTC |
+| How long a valve is open; safety limits | elapsed time |
+
+## Rules
+
+1. **The zone is the farm's**: `farms.timezone`, the IANA name of a place (`Asia/Aden`), found
+   through the field the sensor stands on, inside the tenant. `UTC`, `localtime` and `Etc/GMT-3` are
+   refused: the second is the server's own, and the third is three hours *ahead* of UTC. Nothing
+   falls back to a phone, a server or a setting of the service.
+2. **Each rule says which clock it is written on** (`automation_rules.time_basis`): `farm_local`, the
+   default for a rule written from v338 on, or `utc`. v338 marks every rule that exists `utc`, so its
+   hours do not move. A person converts it (below).
+3. The clock governs `time_window_start/end`, `days_of_week` and the day `max_daily_runs` counts.
+   `last_triggered`, `cooldown_sec`, `trigger_duration_sec` and the time a valve is open are elapsed
+   time, and the command log is UTC, as before.
+4. **No usable zone, no opening.** The rule is recorded `rejected` with `farm_timezone_missing`,
+   `farm_timezone_invalid` or `farm_timezone_unreadable`, once per window.
+5. **A close goes out without a zone.** The hours, days and daily limit that cannot be read do not
+   hold it back. A locked `farms` table delays it by one second at most.
+6. **When clocks are moved**, the hours are those on the wall. The hour that comes twice opens once:
+   an opening rule with hours uses the first of the two only, so it never has more time to open than
+   on another day. A close may use both. In the hour that is skipped nothing runs, and nothing is
+   moved to another hour in its place; a rule whose whole window is inside it, a close included, does
+   not run that night. (Yemen does not move its clocks.)
+
+## Alternatives
+
+- *Read every rule in local time from now on.* Moves the hours of existing rules by three hours
+  without anyone having looked at them. Refused by the owner's text.
+- *Store the zone with the rule.* Two places to state one fact about a farm, which then differ.
+- *Convert the hours to UTC when the rule is written.* Right for Yemen, wrong twice a year elsewhere,
+  and a window's day of the week moves with it.
+
+## Converting a rule from before v338
+
+Read-only list, with a role that sees every tenant (forced RLS otherwise shows nothing):
+
+```sql
+SELECT r.tenant_id, r.rule_id, r.name, r.field_id, r.action_device, r.action_command, r.enabled,
+       r.time_window_start, r.time_window_end, r.days_of_week, f.farm_id, f.timezone
+  FROM automation_rules r
+  LEFT JOIN fields x ON x.field_id = r.field_id AND x.tenant_id = r.tenant_id
+  LEFT JOIN farms f ON f.farm_id = x.farm_id AND f.tenant_id = x.tenant_id
+ WHERE r.time_basis = 'utc'
+ ORDER BY r.tenant_id, r.field_id, r.rule_id;
+```
+
+For each rule its owner answers one question: were these hours meant as the farm's, or as UTC?
+
+- *Meant as the farm's* (06:00 was to be six in the morning): set `time_basis = 'farm_local'` and leave
+  the hours. The rule moves to the time that was meant.
+- *Meant as UTC*: set `farm_local` and write the hours as the farm's clock shows them (03:00 becomes
+  06:00 in Yemen). **If a window's start passes midnight on the way, its `days_of_week` move one day
+  too**: 22:00 UTC on Monday is 01:00 on Tuesday.
+
+A rule without hours, days and daily limit runs the same on either clock, but needs a zone to open
+once converted.
+
+## Before deployment
+
+A9 qualification and the conversion tests (the owner's condition); then in this order: state
+`farms.timezone` for every farm (no screen or route changes it for an existing farm), apply v338,
+deploy actuator-service, convert the rules one by one. Before v338 the service reads every rule in
+UTC as today. `FEATURE_AUTOMATION_RULES_ACTUATION` stays off until then.
+
+## What is left
+
+- The water ledger's day per farm, instead of `WATER_LEDGER_TIMEZONE` for the whole server
+  (WATER-LEDGER-DAY-IS-THE-SERVERS-SETTING-01).
+- A way to state or change the zone of a farm that exists (FARM-TIMEZONE-HAS-NO-EDITOR-01).

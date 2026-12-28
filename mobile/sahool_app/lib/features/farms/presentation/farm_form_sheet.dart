@@ -31,6 +31,8 @@ class _FarmFormSheetState extends State<FarmFormSheet> {
   final _name = TextEditingController();
   final _region = TextEditingController();
   final _location = TextEditingController();
+  // توقيت المزرعة (ADR-0063): يُقترَح توقيت اليمن ويُعدَّل، ولا يُؤخذ من الهاتف.
+  final _timezone = TextEditingController(text: 'Asia/Aden');
   final _area = TextEditingController();
   final _description = TextEditingController();
   final IdempotencyKey _key = IdempotencyKey.generate();
@@ -42,6 +44,7 @@ class _FarmFormSheetState extends State<FarmFormSheet> {
     _name.dispose();
     _region.dispose();
     _location.dispose();
+    _timezone.dispose();
     _area.dispose();
     _description.dispose();
     super.dispose();
@@ -64,6 +67,7 @@ class _FarmFormSheetState extends State<FarmFormSheet> {
         'name': _name.text.trim(),
         if (_trimmed(_region) != null) 'region': _trimmed(_region),
         if (_trimmed(_location) != null) 'location': _trimmed(_location),
+        if (_trimmed(_timezone) != null) 'timezone': _trimmed(_timezone),
         if (parseLocalizedNum(_area.text) != null)
           'area_ha': parseLocalizedNum(_area.text),
         if (_trimmed(_description) != null)
@@ -113,6 +117,13 @@ class _FarmFormSheetState extends State<FarmFormSheet> {
           label: 'الموقع (اختياريّ)',
           controller: _location,
           prefixIcon: Icons.place_outlined,
+        ),
+        AppTextField(
+          key: const ValueKey('farm_timezone'),
+          label: 'المنطقة الزمنية (مثل Asia/Aden)',
+          controller: _timezone,
+          validator: (v) =>
+              (v ?? '').trim().length > 40 ? 'الاسم أطول من 40 حرفاً' : null,
         ),
         AppNumberField(
           key: const ValueKey('farm_area'),
