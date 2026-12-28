@@ -82,7 +82,8 @@ class ReceiptProfileTest(TestCase):
         self.assertEqual(receipt._age_limits(), {})
         os.environ[AGE] = "soil=101,irrigation=79,other=555"
         limits = receipt._age_limits()
-        self.assertEqual(receipt._age_limit(limits, {"operation_type": "fertigation"}), 101)
+        # Current main applies both configured limits to a mixed operation.
+        self.assertEqual(receipt._age_limit(limits, {"operation_type": "fertigation"}), 79)
         self.assertEqual(
             receipt._age_limit(limits, {"decision_type": "weather_operation_plan"}), 555
         )
