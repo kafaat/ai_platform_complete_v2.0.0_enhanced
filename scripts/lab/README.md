@@ -136,7 +136,7 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 71. Aquifer budget allocation (restricted role)
 72. Stored hourly schedule readers (real-PG, restricted role)
 73. Farm180 wheat scope, telemetry and root storage (restricted role)
-    - Requires TEST_DATABASE_URL and at least 16 passes across the three wheat test files.
+    - Requires TEST_DATABASE_URL and at least 18 passes across the three wheat test files.
 74. Farm irrigation journey, end to end (restricted role)
 75. Recommendation policy read rolls back to a savepoint (restricted role)
 76. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
