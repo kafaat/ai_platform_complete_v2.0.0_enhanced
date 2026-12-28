@@ -96,13 +96,16 @@ def test_cloud_mask_is_measured_before_commit(rows, weak):
     assert processing._weak_native_coverage(product(rows), GEOM) == weak
 
 
+@pytest.mark.parametrize("durable", [True, False])
 @pytest.mark.parametrize("second", ["ndmi", "truecolor"])
-def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, second):
+def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, second, durable):
     client = Mock()
     monkeypatch.setattr(cdse_client, "get_client", lambda: client)
     client.search_scenes.return_value = [scene(day, FIELD) for day in [26, 24, 22]]
     client.process_index.side_effect = [product(5), product(6), product(7)]
-    jobs = {"j": {"job_id": "j", "_durable_anchor": "2026-10-27T00:00:00+00:00"}}
+    jobs = {"j": {"job_id": "j"}}
+    if durable:
+        jobs["j"]["_durable_anchor"] = "2026-10-27T00:00:00+00:00"
     published = []
 
     def run(jid, request):
@@ -141,7 +144,18 @@ def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, seco
     ]
     assert client.process_index.call_args_list[0].kwargs["index"] == "ndvi"
     assert published == ["2026-10-24", "2026-10-24"]
-    assert jobs["j"]["_durable_window"][3] == "24"
+    if durable:
+        assert jobs["j"]["_durable_window"][3] == "24"
+    # The mask that judges the field's cover comes with every index and with no picture, the
+    # user's cloud limit goes with each request, and a queued job leaves the waiting to its queue.
+    asked = [
+        (c.kwargs["index"], c.kwargs["with_native_qa"], c.kwargs["max_cloud_pct"])
+        for c in client.process_index.call_args_list
+    ]
+    assert asked == [("ndvi", True, 30), ("ndvi", True, 30), (second, second != "truecolor", 30)]
+    assert {
+        c.kwargs.get("externally_scheduled", False) for c in client.process_index.call_args_list
+    } == {durable}
 
 
 @pytest.mark.asyncio
