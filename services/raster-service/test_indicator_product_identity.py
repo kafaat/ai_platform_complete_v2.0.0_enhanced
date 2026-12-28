@@ -1,7 +1,7 @@
 from indicator_product_identity import (
     DECLARED_INPUTS,
     ProductIdentity,
-    declared_inputs_digest,
+    pixel_inputs_digest,
     plan_multi_indicator_batch,
 )
 
@@ -41,9 +41,44 @@ def test_two_declarations_of_the_same_pixels_are_two_products():
         base | {"sun_azimuth_deg": 120},
         base | {"sun_altitude_deg": 120},
     ]
-    digests = [declared_inputs_digest(SimpleNamespace(**each)) for each in said]
+    digests = [pixel_inputs_digest(SimpleNamespace(**each)) for each in said]
     assert digests[0] is None and len(set(digests)) == len(said)
     again = SimpleNamespace(reflectance_offset=0.0, reflectance_scale=0.0001)
-    assert declared_inputs_digest(again) == digests[1], "0 and 0.0 are one declaration"
+    assert pixel_inputs_digest(again) == digests[1], "0 and 0.0 are one declaration"
     nothing = SimpleNamespace(**dict.fromkeys(DECLARED_INPUTS))
-    assert declared_inputs_digest(nothing) is None
+    assert pixel_inputs_digest(nothing) is None
+
+
+def _applied(roles, *pairs):
+    """``meta["optical_calibration"]``: the bands are numbered as the file has them."""
+    return {
+        "roles": roles,
+        "bands": {
+            str(n): {"dtype": "uint16", "scale": scale, "offset": offset}
+            for n, (scale, offset) in enumerate(pairs, 1)
+        },
+    }
+
+
+def test_the_calibration_really_applied_is_the_product_whoever_said_it():
+    from types import SimpleNamespace
+
+    silent = SimpleNamespace()
+    loud = SimpleNamespace(reflectance_scale=0.0001, reflectance_offset=0.0)
+    ndvi = {"red": 1, "nir": 2}
+    dn, moved = (0.0001, 0.0), (0.0001, -0.1)
+
+    tagged = pixel_inputs_digest(silent, _applied(ndvi, dn, dn))
+    assert tagged == pixel_inputs_digest(loud, _applied(ndvi, dn, dn))
+    # The same calibration of the same roles, in a file that orders its bands otherwise.
+    assert tagged == pixel_inputs_digest(silent, _applied({"red": 2, "nir": 1}, dn, dn))
+    others = [
+        pixel_inputs_digest(silent, _applied(ndvi, moved, moved)),
+        pixel_inputs_digest(silent, _applied(ndvi, dn, moved)),
+        pixel_inputs_digest(silent, _applied(ndvi, moved, dn)),
+        pixel_inputs_digest(SimpleNamespace(pixel_values="raw_dn"), _applied(ndvi, dn, dn)),
+        pixel_inputs_digest(SimpleNamespace(sun_azimuth_deg=120), _applied(ndvi, dn, dn)),
+    ]
+    assert len({tagged, *others}) == 6 and None not in others
+    # Nothing declared and nothing applied keeps the key that such a product already has.
+    assert pixel_inputs_digest(silent, _applied(ndvi, (1.0, 0.0), (1.0, 0.0))) is None
