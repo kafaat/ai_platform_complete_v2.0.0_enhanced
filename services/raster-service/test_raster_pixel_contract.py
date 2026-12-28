@@ -573,4 +573,4 @@ def test_rgb_calibration_records_sentinel_fallback_and_override(tmp_path):
     assert calibration(reflectance_offset=-0.1)["bands"]["3"]["offset"] == -0.1
     # -0.0 is no other calibration, and a band that the picture does not read is not in it.
     assert repr(calibration(reflectance_offset=-0.0)) == repr(implicit)
-    assert calibration(bands=RGB["bands"] | {"nir": 4}) == implicit
+    assert calibration(bands=BandMapping(red=1, green=2, blue=3, nir=4)) == implicit
