@@ -504,3 +504,50 @@ def test_a_drone_image_is_one_whichever_name_the_word_is_kept_under(name):
     accepted = {"drone_quality": {"accepted": True, "reasons": []}}
     assert assess_layer(drone | accepted)["sufficient"] is True
     assert assess_layer(GOOD | {name: "sentinel2_l2a"})["sufficient"] is True
+
+
+def test_product_key_tracks_the_effective_pixel_calibration(tmp_path, monkeypatch):
+    """Same scene, same algorithm, different optical products must not share a row."""
+    import db_persist
+    from raster_asset_persistence import persist_raster_asset
+
+    path = _scene(tmp_path, 2000, 6000, dtype="uint16", nodata=0, scale=0.0001)
+    inserted = []
+
+    async def record(**kwargs):
+        inserted.append(kwargs)
+        return True
+
+    monkeypatch.setattr(db_persist, "insert_raster_asset", record)
+    monkeypatch.setattr(db_persist, "ATOMIC_OUTBOX", True)
+
+    def store(**overrides):
+        req = _request(
+            path,
+            field_id="fld_calibration",
+            tenant_id="11111111-2222-4333-8444-555555555555",
+            scene_id="SCENE_01",
+            capture_datetime="2026-09-01",
+            **overrides,
+        )
+        stats, bounds, _, meta = raster_processing_runtime.process_pixels(
+            req, "p", upload_dir=str(tmp_path)
+        )
+        assert persist_raster_asset(req, path.as_uri(), meta, bounds, stats)
+        return inserted[-1]["product_identity_key"], stats["mean"]
+
+    original, first = store(pixel_values="raw_dn")
+    explicit, _ = store(pixel_values="raw_dn", reflectance_scale=0.0001, reflectance_offset=0.0)
+    changed, second = store(pixel_values="raw_dn", reflectance_offset=-0.1)
+    repeated, _ = store(pixel_values="raw_dn", reflectance_offset=-0.1)
+    implicit, _ = store()
+    assert first == pytest.approx(0.5)
+    assert second == pytest.approx(2 / 3)
+    assert original == explicit and changed == repeated
+    assert len({original, changed, implicit}) == 3
+    with rasterio.open(path, "r+") as src:
+        src.offsets = (0.0, -0.1)
+    per_band, _ = store(pixel_values="raw_dn")
+    assert per_band not in {original, changed, implicit}
+    params = inserted[-1]["provenance"]["optical_calibration"]["bands"]
+    assert params["1"]["offset"] == 0.0 and params["2"]["offset"] == -0.1

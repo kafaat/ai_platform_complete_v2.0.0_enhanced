@@ -1009,6 +1009,7 @@ def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=Non
             _refl_params,
         )
         normalization_applied: dict[int, bool] = {}
+        transforms: dict[int, dict] = {}
 
         def band(idx):
             """يقرأ نطاقاً كـfloat32 مع قصّ اختياري + تحويل DN→انعكاس [0,1].
@@ -1022,6 +1023,11 @@ def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=Non
             # GDAL defaults (1, 0) do not attest that raw DN are reflectance.
             effective_scale = 1.0 if _sc is None else float(_sc)
             effective_offset = 0.0 if _of is None else float(_of)
+            transforms[int(idx)] = {
+                "dtype": src.dtypes[idx - 1],
+                "scale": effective_scale,
+                "offset": effective_offset or 0.0,  # normalize negative zero
+            }
             normalization_applied[idx] = bool(
                 np.isfinite(effective_scale)
                 and effective_scale > 0
@@ -1405,7 +1411,20 @@ def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=Non
         except Exception as _e:  # noqa: BLE001 — حفظ COG اختياري لا يُفشل الحساب
             stats["cog"] = {"written": False, "reason": str(_e)}
         _ = formula  # موثّق أعلاه
+        # Resolve tags and explicit overrides before keying the persisted product.
+        # Record every read band, including shared-cache hits and role permutations.
+        calibration = {
+            "version": 1,
+            "pixel_values": getattr(req, "pixel_values", None),
+            "roles": {
+                role: int(getattr(b, role))
+                for role in ("red", "nir", "green", "blue", "swir1", "rededge", "swir2")
+                if getattr(b, role, None) in transforms
+            },
+            "bands": {str(idx): params for idx, params in transforms.items()},
+        }
         meta = {
+            "optical_calibration": calibration,
             "cog_url": cog_url,
             "cog_crs": cog_crs,
             "srid": (src_crs.to_epsg() if src_crs is not None else 4326),

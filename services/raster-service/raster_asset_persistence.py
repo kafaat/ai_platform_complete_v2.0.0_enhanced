@@ -7,6 +7,8 @@ names so ``main.py`` can re-export them for existing tests/routers.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import uuid
@@ -121,6 +123,7 @@ def persist_raster_asset(
         _provider = getattr(req, "provider", None) or _source_provider_map.get(
             getattr(getattr(req, "source_format", None), "value", ""), "cdse"
         )
+        calibration = meta.get("optical_calibration")
         if "thermal" in stats:
             from landsat_st import product_identity
 
@@ -135,6 +138,12 @@ def persist_raster_asset(
                 req.apply_cloud_mask,
             )
         else:
+            digest = None
+            if calibration is not None:
+                canonical = json.dumps(
+                    calibration, sort_keys=True, separators=(",", ":"), allow_nan=False
+                )
+                digest = hashlib.sha256(canonical.encode()).hexdigest()
             _product_identity = ProductIdentity(
                 str(req.tenant_id or ""),
                 _field_geometry_hash,
@@ -144,6 +153,7 @@ def persist_raster_asset(
                 or raster_quality.ALGORITHM_VERSION,
                 _qa_mask_version,
                 provider=_provider,
+                input_digest=digest,
                 field_id=req.field_id,
             )
 
@@ -209,6 +219,7 @@ def persist_raster_asset(
                     "provider": getattr(req, "provider", None),
                     "verified_stac_capture": getattr(req, "_verified_stac_capture", None),
                     "current_cog_uri": cog_url,
+                    **({"optical_calibration": calibration} if calibration is not None else {}),
                     "spatial_sampling": meta.get("spatial_sampling"),
                     "field_coverage": meta.get("field_coverage"),
                     # This belongs to the current COG and is replaced atomically
