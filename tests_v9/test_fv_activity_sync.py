@@ -210,9 +210,11 @@ def test_registry_rejects_duplicate_revocation(tmp_path, grant):
 
     path = tmp_path / "grants.json"
     good = "[" + grant.model_dump_json() + "]"
-    path.write_text(good)
+    path.write_text(good, encoding="utf-8")
     assert _load_registry(path) == [grant]
-    path.write_text(good.replace('"revoked":false', '"revoked":true,"revoked":false'))
+    path.write_text(
+        good.replace('"revoked":false', '"revoked":true,"revoked":false'), encoding="utf-8"
+    )
     with pytest.raises(ValueError, match="ambiguous"):
         _load_registry(path)
 
