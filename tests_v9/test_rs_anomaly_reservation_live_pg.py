@@ -253,6 +253,32 @@ async def test_a_request_without_an_evaluation_reserves_the_newest_and_an_overdu
         current = await store.get(ref, tenant_id=tenant)
         assert current["aggregate_version"] == 3, current
         assert current["payload"]["verification_reservation"]["state"] == "pending", current
+
+        # A pending visit takes a worse evaluation, brought or stored, and never a milder one.
+        _, second, other, ref = await _seeded()
+        try:
+            await second.reserve_verification(
+                ref, expected_version=1, idempotency_key=KEY, tenant_id=other, evaluation=older
+            )
+            await second.record_evaluation(
+                ref, evaluation={**asked_by, "severity": "medium"}, tenant_id=other
+            )
+            for version, brought, stands in (
+                (2, None, "medium"),
+                (3, asked_by, "critical"),
+                (4, older, "critical"),
+            ):
+                row = await second.renew_verification_deadline(
+                    ref,
+                    expected_version=version,
+                    idempotency_key=KEY,
+                    tenant_id=other,
+                    evaluation=brought,
+                )
+                evaluation = row["payload"]["verification_reservation"]["evaluation"]
+                assert evaluation["severity"] == stands, evaluation
+        finally:
+            await second.close()
     finally:
         await store.close()
 

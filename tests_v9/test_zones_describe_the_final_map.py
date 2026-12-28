@@ -192,6 +192,40 @@ def test_layers_that_are_each_enough_can_be_too_few_together():
     assert sum(z["pixel_area"] for z in out["zones"]) == 11 * 16
 
 
+# A strong field with a weak strip along one side, 4 columns of 10.
+_STRIP = _grid(10, 10, lambda r, c: 0.8 if c < 6 else 0.2)
+
+
+@pytest.mark.parametrize(
+    ("layer", "reason"),
+    [
+        (lambda r, c: (r + c) / 20 if c < 6 else None, "hides_an_ndvi_class"),
+        (lambda r, c: (r + c) / 20 if c < 8 else None, "hides_an_ndvi_class"),
+        (lambda r, c: 0.4 if c < 6 else None, "hides_an_ndvi_class"),
+        (lambda r, c: 0.4, "one_value_everywhere"),
+        (lambda r, c: (r + c) / 20 if c * 10 + r < 59 else None, "too_few_cells_shared_with_ndvi"),
+    ],
+)
+def test_a_layer_never_takes_the_weak_strip_off_the_map(layer, reason):
+    """60 of the 100 cells were enough, whichever 60: a layer that ends where the weak strip
+    begins left a map of the strong part alone, and a higher confidence."""
+    alone, _ = _map(_STRIP, 2)
+    out, _ = _map(_STRIP, 2, ndmi=_grid(10, 10, layer))
+    assert out["layers_left_out"] == {"ndmi": reason}
+    assert out["zones"] == alone["zones"] and sum(z["pixel_area"] for z in out["zones"]) == 100
+
+
+def test_what_a_layer_says_of_ground_ndvi_did_not_see_does_not_count():
+    ndvi = [[None] * 10, *_STRIP[1:]]
+    out, _ = _map(ndvi, 2, ndmi=_grid(10, 10, lambda r, c: 0.4 if r else c / 10))
+    assert out["layers_left_out"] == {"ndmi": "one_value_everywhere"}
+
+
+def test_a_layer_that_sees_enough_of_every_class_is_used():
+    out, _ = _map(_STRIP, 2, ndmi=_grid(10, 10, lambda r, c: _STRIP[r][c] if r < 6 else None))
+    assert out["feature_names"] == ["ndvi", "ndmi"] and not out["layers_left_out"]
+
+
 def _outline(bbox):
     w, s, e, n = bbox
     return {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}

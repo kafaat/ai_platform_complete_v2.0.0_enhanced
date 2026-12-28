@@ -181,19 +181,21 @@ def test_propose_default_basis_is_multi_index_capable():
 
 
 def test_zoning_never_imputes_an_unobserved_pixel_or_attaches_an_unaligned_layer():
-    ndvi = [[0.1, 0.2], [0.8, 0.9]]
-    data = {"bbox": _BBOX, "zone_count": 2, "ndvi_grid": ndvi, "ndmi_grid": [[0, None], [1, 1]]}
+    ndvi = [[0.1, 0.1, 0.1], [0.8, 0.9, 0.9]]
+    ndmi = [[0, 0.1, None], [1, 1, 1]]
+    data = {"bbox": _BBOX, "zone_count": 2, "ndvi_grid": ndvi, "ndmi_grid": ndmi}
     assert PZ.propose_productivity_zones(data)["feature_names"] == ["ndvi"]
-    data["grid_metadata"] = _metadata()
+    data["grid_metadata"] = _metadata(2, 3)
     result = PZ.propose_productivity_zones(data)
     assert set(result["indicator_sources"]) == {"ndvi", "ndmi"}
-    assert C._feature_vectors([ndvi, data["ndmi_grid"]], 2, 2)[0] == [(0, 0), (1, 0), (1, 1)]
+    cells = C._feature_vectors([ndvi, ndmi], 2, 3)[0]
+    assert cells == [(0, 0), (0, 1), (1, 0), (1, 1), (1, 2)]
     for key, value in (
         ("scene_id", "other"),
         ("acquisition_date", "2025-01-01"),
-        ("grid_identity", dict(_metadata()["ndmi"]["grid_identity"], geometry_revision=9)),
+        ("grid_identity", dict(_metadata(2, 3)["ndmi"]["grid_identity"], geometry_revision=9)),
     ):
-        data["grid_metadata"] = _metadata()
+        data["grid_metadata"] = _metadata(2, 3)
         data["grid_metadata"]["ndmi"][key] = value
         assert PZ.propose_productivity_zones(data)["feature_names"] == ["ndvi"]
     assert PZ.propose_productivity_zones(data, evidence_context={"ndvi_grid": ndvi})[

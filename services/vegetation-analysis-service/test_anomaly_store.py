@@ -1,5 +1,7 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
-from anomaly_store import AnomalyStore, InvalidTransition
+from anomaly_store import AnomalyStore, InvalidTransition, plan_evaluation, plan_renewal
 
 
 def _payload():
@@ -132,3 +134,97 @@ def test_concurrent_reservations_have_one_winner(tmp_path):
         thread.join()
     assert sorted(outcomes) == ["aggregate_version_conflict"] * 4 + ["reserved"], outcomes
     assert store.get(ref)["aggregate_version"] == 2, "exactly one reservation was written"
+
+
+def _evaluated(severity, detected, window_h):
+    return {
+        "severity": severity,
+        "detected_at": detected.isoformat(),
+        "verification_deadline": (detected + timedelta(hours=window_h)).isoformat(),
+        "reason_codes": ["below_field_history"],
+        "detection_run_ref": f"{severity}@{detected.isoformat()}",
+    }
+
+
+def _waiting(asked, latest=None):
+    """An anomaly whose visit was asked for on ``asked``, and nobody knows whether its task exists."""
+    held = {"idempotency_key": "k", "state": "pending", "evaluation": asked}
+    return dict(asked) | {"verification_reservation": held, "latest_evaluation": latest or asked}
+
+
+def test_a_reading_is_not_refused_as_milder_than_the_first_detection():
+    """Nobody asked on the first detection: a record without a stored evaluation takes the next."""
+    asked = {"severity": "low", "detected_at": "2026-12-20T00:00:00+00:00"}
+    held = {"idempotency_key": "k", "state": "pending", "evaluation": asked}
+    first = {"severity": "high", "detected_at": "2026-12-19T00:00:00+00:00", "reason_codes": ["a"]}
+    new = {"severity": "medium", "detected_at": "2026-12-21T00:00:00+00:00", "reason_codes": ["b"]}
+    planned = plan_evaluation(
+        "triaged", {**first, "verification_reservation": held}, None, evaluation=new
+    )
+    assert planned is not None
+    assert planned[1]["latest_evaluation"]["severity"] == "medium"
+
+
+def test_a_milder_reading_does_not_replace_a_worse_one_while_the_answer_is_awaited():
+    now = datetime.now(UTC)
+    low, critical, again, high = (
+        _evaluated(name, now - timedelta(hours=ago), window)
+        for name, ago, window in (
+            ("low", 5, 168),
+            ("critical", 4, 24),
+            ("low", 3, 168),
+            ("high", 2, 48),
+        )
+    )
+    payload = _waiting(low)
+    _, payload, _ = plan_evaluation("verification_requested", payload, None, evaluation=critical)
+    for milder in (again, high):
+        assert plan_evaluation("verification_requested", payload, None, evaluation=milder) is None
+    for brought in (None, high):
+        _, renewed, _ = plan_renewal(
+            "verification_requested", dict(payload), None, idempotency_key="k", evaluation=brought
+        )
+        assert renewed["verification_reservation"]["evaluation"]["severity"] == "critical"
+    # Nobody was asked yet: the newest reading stands, milder or not.
+    free = dict(low) | {"latest_evaluation": critical}
+    assert (
+        plan_evaluation("detected", free, None, evaluation=again)[1]["latest_evaluation"] == again
+    )
+
+
+@pytest.mark.parametrize(("brought", "asked_with"), [("critical", "critical"), ("low", "medium")])
+def test_a_renewal_takes_what_the_request_brings_only_if_it_is_worse(brought, asked_with):
+    now = datetime.now(UTC)
+    payload = _waiting(_evaluated("medium", now - timedelta(hours=1), 72))
+    _, renewed, _ = plan_renewal(
+        "verification_requested",
+        payload,
+        None,
+        idempotency_key="k",
+        evaluation=_evaluated(brought, now, 24),
+    )
+    assert renewed["verification_reservation"]["evaluation"]["severity"] == asked_with
+
+
+def test_a_worse_reading_never_moves_the_visit_later():
+    now = datetime.now(UTC)
+    medium = _evaluated("medium", now - timedelta(hours=70), 72)
+    critical = _evaluated("critical", now, 24)
+    _, renewed, _ = plan_renewal(
+        "verification_requested", _waiting(medium, critical), None, idempotency_key="k"
+    )
+    asked = renewed["verification_reservation"]["evaluation"]
+    assert asked["severity"] == "critical"
+    assert asked["verification_deadline"] == medium["verification_deadline"]
+    assert "visit_overdue_since" not in asked, "that day is still ahead"
+    window = datetime.fromisoformat(asked["verification_deadline"]) - datetime.fromisoformat(
+        asked["deadline_counted_from"]
+    )
+    assert window == timedelta(hours=24), "should this day pass too, a critical visit gets 24 h"
+    # Early in the first window the worse one is due sooner, by its own severity.
+    early = _evaluated("medium", now - timedelta(hours=1), 72)
+    _, renewed, _ = plan_renewal(
+        "verification_requested", _waiting(early, critical), None, idempotency_key="k"
+    )
+    asked = renewed["verification_reservation"]["evaluation"]
+    assert asked["verification_deadline"] == critical["verification_deadline"]

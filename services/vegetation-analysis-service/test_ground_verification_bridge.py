@@ -210,6 +210,30 @@ async def test_an_unreadable_2xx_body_is_unconfirmed_not_a_crash(monkeypatch, se
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("named", [None, "", " ", "urn:sahool:task:", True, 1.5, ["t"], {}])
+async def test_an_answer_that_names_no_task_names_none(monkeypatch, service_env, named):
+    """A null became the task "urn:sahool:task:None", attached to the anomaly for good."""
+    listed = {**ANOMALY, "task_ref": named}
+
+    async def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"items": [listed]})
+        return httpx.Response(201, json={"persisted": True, "task_ref": named})
+
+    _route_to(monkeypatch, handler)
+    bridge = GroundVerificationBridge("http://fm")
+    with pytest.raises(RuntimeError, match="task_service_status_unreadable"):
+        await bridge.find_scouting_task(anomaly=ANOMALY, tenant_id=TENANT)
+    with pytest.raises(RuntimeError, match="task_service_missing_task_ref"):
+        await bridge.create_scouting_task(
+            anomaly=ANOMALY, tenant_id=TENANT, idempotency_key="f" * 64
+        )
+    listed["task_ref"] = 17  # a number is a name
+    found = await bridge.find_scouting_task(anomaly=ANOMALY, tenant_id=TENANT)
+    assert found == "urn:sahool:task:17"
+
+
+@pytest.mark.asyncio
 async def test_an_anomaly_of_another_tenant_is_refused(monkeypatch, service_env):
     async def handler(request):
         raise AssertionError("a tenant mismatch must not reach the owner")
@@ -1117,6 +1141,56 @@ async def test_an_unanswered_visit_not_yet_due_is_sent_again_as_it_was(visits):
     assert visits.owner.reads == []
 
 
+@pytest.mark.parametrize("automatic", [False, True])
+async def test_a_field_that_got_worse_while_nobody_knew_is_visited_as_such(visits, automatic):
+    """Low at T0 and unanswered; critical an hour later. The visit went out as low, due days on."""
+    visits.measure("previous_valid", -10)
+    visits.owner.answer, visits.owner.stores = 503, False
+    await visits.detect(False)
+    await visits.ask()
+    visits.owner.answer, visits.owner.stores = 201, True
+    visits.at(1)
+    visits.measure("same_phenological_stage", -40)
+    if automatic:
+        await visits.detect(True, visits.bridge)
+    else:
+        await visits.detect(False)
+        await visits.ask()
+    first, last = visits.owner.posts
+    assert (first["priority"], last["priority"]) == ("low", "critical")
+    assert last["verification_deadline"] == (T0 + 25 * HOUR).isoformat(), last
+    assert _overdue_since(last) == [] and len(visits.owner.reads) == 1
+    assert visits.stored()["task_ref"], visits.stored()
+
+
+async def test_a_worse_reading_does_not_replace_the_task_its_owner_holds(visits):
+    visits.measure("previous_valid", -10)
+    visits.owner.answer, visits.owner.stores = 503, True
+    await visits.detect(False)
+    await visits.ask()
+    visits.owner.answer = 201
+    visits.at(1)
+    visits.measure("same_phenological_stage", -40)
+    await visits.detect(True, visits.bridge)
+    assert len(visits.owner.posts) == 1 and len(visits.owner.tasks) == 1
+    assert visits.stored()["task_ref"].endswith(next(iter(visits.owner.tasks)))
+
+
+async def test_a_visit_overdue_and_worse_keeps_the_day_it_was_first_due(visits):
+    visits.measure("previous_valid", -10)
+    visits.owner.answer, visits.owner.stores = 503, False
+    await visits.detect(False)
+    await visits.ask()
+    due = visits.owner.posts[0]["verification_deadline"]
+    visits.owner.answer, visits.owner.stores = 201, True
+    visits.at(24 * 30)
+    visits.measure("same_phenological_stage", -40)
+    await visits.detect(True, visits.bridge)
+    last = visits.owner.posts[-1]
+    assert last["priority"] == "critical" and _overdue_since(last) == [due], last
+    assert last["verification_deadline"] == (T0 + (24 * 30 + 24) * HOUR).isoformat(), last
+
+
 @pytest.mark.parametrize(
     "listing",
     [
@@ -1191,7 +1265,7 @@ async def test_a_reservation_older_than_this_rule_is_retried_as_it_was_first_sen
         idempotency_key=scouting.routes._verification_key(first["anomaly_ref"]),
         tenant_id=TENANT,
     )
-    scouting.measure("same_phenological_stage", -40)
+    scouting.measure("same_phenological_stage", -10)
     healthy = _Bridge("urn:sahool:task:t1")
     await scouting.detect(bridge=healthy)
     assert [_terms(c["anomaly"]) for c in healthy.calls] == [_terms(first["payload"])]
