@@ -309,9 +309,12 @@ def test_every_part_of_an_asset_is_compared(part):
     assert not stac.compare(scene("1"), scene("2"))["correctness_pass"]
 
 
-@pytest.mark.parametrize("invalid", [
-    NAME.replace("20261008T074431", "20260230T074431"),
-    NAME.replace("20261008T105906", "20261008T255906"),
-])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        NAME.replace("20261008T074431", "20260230T074431"),
+        NAME.replace("20261008T105906", "20261008T255906"),
+    ],
+)
 def test_impossible_product_times_cannot_prove_a_match(invalid):
     assert only(item(invalid), item(invalid)) == ("UNRESOLVED", "IDENTITY_CONTRADICTORY")
