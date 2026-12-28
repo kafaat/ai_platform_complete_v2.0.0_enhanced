@@ -321,7 +321,7 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
         try:
             before = (await probe())["runtime"]
             rows = [("pending", 0, 90), ("failed", 2, 4000), ("dead_letter", 5, 9e6)]
-            rows += [("dead_letter", 5, 1), ("published", 1, 9e6)]
+            rows += [("dead_letter", 5, 1), ("dead_letter", 5, 2), ("published", 1, 9e6)]
             await pool.executemany(
                 "INSERT INTO runtime_event_outbox (event_id, aggregate_type, aggregate_id,"
                 " event_type, status, attempts, created_at)"
@@ -332,13 +332,21 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
             await pool.execute("DELETE FROM runtime_event_outbox WHERE event_id LIKE $1", f"{tag}%")
             monkeypatch.setattr(event_bus, "RUNTIME_OUTBOX_SQL", "SELECT pg_sleep(30)")
             slow = await probe(timeout=1.0)
-            return before, after, slow
+            # Both slow: one limit covers the two readings, not one each. The pool holds a single
+            # connection, so a probe that took two at once could not have read anything above.
+            monkeypatch.setattr(event_bus, "OUTBOX_BACKLOG_SQL", "SELECT pg_sleep(30), $1, $2, $3")
+            started = asyncio.get_running_loop().time()
+            both = await probe(timeout=1.0)
+            return before, after, slow, both, asyncio.get_running_loop().time() - started
         finally:
             await pool.execute("DELETE FROM runtime_event_outbox WHERE event_id LIKE $1", f"{tag}%")
             await pool.close()
 
-    before, after, slow = asyncio.run(case())
-    assert (after["held"], after["dead_letter"]) == (before["held"] + 2, before["dead_letter"] + 2)
+    before, after, slow, both, took = asyncio.run(case())
+    assert (after["held"], after["dead_letter"]) == (before["held"] + 2, before["dead_letter"] + 3)
     assert 4000 <= after["oldest_held_age_seconds"] < 9e6  # neither the dead nor the sent one
     assert slow["status"] == "ok" and "held" in slow  # the first outbox is still known
     assert slow["runtime"] == {"status": "error", "error": "TimeoutError"}
+    assert after["scope"] == "all_tenants"
+    assert (both["status"], both["runtime"]["status"]) == ("error", "error")
+    assert took < 1.8

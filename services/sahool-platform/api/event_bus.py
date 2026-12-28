@@ -487,14 +487,17 @@ async def outbox_backlog(conn, *, flag_enabled: bool) -> dict[str, Any]:
     return outbox_backlog_summary(dict(row) if row is not None else None, flag_enabled=flag_enabled)
 
 
-#: The second outbox (v106): plugin, model and feature events, sent by ``phase_runtime_workers``.
-#: ``failed`` is tried again there; ``dead_letter`` is final, and only the worker's log has the cause.
+#: The second outbox (v106): phase 9 execution plans and autonomy cycles (``persist_runtime_event``),
+#: sent by ``phase_runtime_workers``. Plugin events have a table of their own and are not counted
+#: here. ``failed`` is tried again; ``dead_letter`` is final, and only the worker's log has the cause.
 RUNTIME_OUTBOX_SQL = """
 SELECT
     count(*) FILTER (WHERE status <> 'dead_letter') AS held,
     count(*) FILTER (WHERE status = 'dead_letter') AS dead_letter,
     EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status <> 'dead_letter')))::float8
-        AS oldest_held_age_seconds
+        AS oldest_held_age_seconds,
+    (SELECT r.rolsuper OR r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user)
+        AS sees_all_tenants
 FROM runtime_event_outbox
 WHERE status IN ('pending', 'failed', 'dead_letter')
 """
@@ -509,6 +512,7 @@ async def runtime_outbox_backlog(conn) -> dict[str, Any]:
         "held": row["held"],
         "dead_letter": row["dead_letter"],
         "oldest_held_age_seconds": None if age is None else round(age, 1),
+        "scope": "all_tenants" if row["sees_all_tenants"] else "tenant_scoped_undercount",
     }
 
 

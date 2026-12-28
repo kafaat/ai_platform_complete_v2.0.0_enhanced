@@ -670,6 +670,7 @@ def test_outbox_alerts_and_panels_read_gauges_the_platform_exposes(client):
             "SahoolOutboxPublishFailures",
             "SahoolRuntimeOutboxBacklogGrowing",
             "SahoolRuntimeOutboxDeadLetter",
+            "SahoolOutboxProbeBlind",
         )
     }
     assert alerts == {
@@ -686,6 +687,10 @@ def test_outbox_alerts_and_panels_read_gauges_the_platform_exposes(client):
             "sahool_platform_runtime_outbox_oldest_held_age_seconds"
         },
         "SahoolRuntimeOutboxDeadLetter": {"sahool_platform_runtime_outbox_dead_letter"},
+        "SahoolOutboxProbeBlind": {
+            "sahool_platform_outbox_backlog_probe_ok",
+            "sahool_platform_runtime_outbox_probe_ok",
+        },
     }
     read = {m for expr in rules.values() for m in gauge.findall(expr)}
     for path in sorted((root / "grafana/dashboards/json").glob("*.json")):
@@ -765,6 +770,42 @@ def test_a_runtime_outbox_nobody_could_read_is_not_an_empty_one(
     lines = client.get("/metrics").text.splitlines()
     assert {ln.removeprefix(prefix) for ln in lines if ln.startswith(prefix)} == says
     assert f"sahool_platform_outbox_backlog_probe_ok {int(main_outbox == 'ok')}" in lines
+
+
+def _outbox_rule(alert: str) -> str:
+    import yaml
+
+    root = Path(__file__).resolve().parents[3]
+    groups = yaml.safe_load((root / "prometheus/alerts.yml").read_text(encoding="utf-8"))["groups"]
+    (rule,) = [r for g in groups for r in g["rules"] if r.get("alert") == alert]
+    return rule["expr"]
+
+
+@pytest.mark.parametrize(
+    "alert,gauge,quiet,firing",
+    [
+        ("SahoolRuntimeOutboxBacklogGrowing", "oldest_held_age_seconds", 300, 301),
+        ("SahoolRuntimeOutboxDeadLetter", "dead_letter", 0, 1),
+    ],
+)
+def test_the_second_outbox_alerts_fire_at_their_threshold_whatever_the_switch(
+    alert, gauge, quiet, firing
+):
+    expr = _outbox_rule(alert)
+    for value, expected in ((firing, True), (quiet, False)):
+        assert _fires(expr, {f"sahool_platform_runtime_outbox_{gauge}": value}) is expected
+
+
+@pytest.mark.parametrize(("first", "second"), [(1, 1), (0, 1), (1, 0), (0, 0)])
+def test_an_outbox_nobody_can_count_raises_an_alert_of_its_own(first, second):
+    gauges = {
+        "sahool_platform_outbox_backlog_probe_ok": first,
+        "sahool_platform_runtime_outbox_probe_ok": second,
+    }
+    fires = any(
+        _fires(term, gauges) for term in _outbox_rule("SahoolOutboxProbeBlind").split(" or ")
+    )
+    assert fires is (0 in (first, second))
 
 
 async def test_backlog_probe_without_a_pool_is_disabled_not_zero(monkeypatch):

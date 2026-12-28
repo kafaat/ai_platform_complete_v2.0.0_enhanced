@@ -225,7 +225,7 @@ groups:
           severity: warning
           domain: events
         annotations:
-          summary: "Plugin, model and feature events are held and not leaving"
+          summary: "Execution plan and autonomy cycle events are held and not leaving"
           description: "The oldest row of runtime_event_outbox has waited more than 5 minutes. Nothing is lost: check that sahool-phase-runtime-outbox-worker runs, its log, and NATS."
 
       - alert: SahoolRuntimeOutboxDeadLetter
@@ -235,8 +235,19 @@ groups:
           severity: critical
           domain: events
         annotations:
-          summary: "Plugin, model or feature events were given up"
+          summary: "Execution plan or autonomy cycle events were given up"
           description: "NATS refused rows of runtime_event_outbox until their attempts ran out (an outage never does that). They are not sent again by themselves. The cause is in the log of sahool-phase-runtime-outbox-worker; the steps are in docs/runbooks/NATS_PUBLISHERS_STAGING_ENABLEMENT.md."
+
+      - alert: SahoolOutboxProbeBlind
+        # Without a reading the four alerts above have no series to judge, so they stay silent.
+        expr: sahool_platform_outbox_backlog_probe_ok == 0 or sahool_platform_runtime_outbox_probe_ok == 0
+        for: 10m
+        labels:
+          severity: warning
+          domain: events
+        annotations:
+          summary: "The platform cannot count its waiting events"
+          description: "The count of event_outbox or runtime_event_outbox has failed for 10 minutes: held and given up events are unknown, not zero. The reason is under outbox in /readyz and in the platform's log."
 
       - alert: SahoolPluginSandboxViolation
         expr: rate(sahool_plugin_sandbox_violations_total[5m]) > 0

@@ -84,9 +84,6 @@ _ALLOWLIST_JUSTIFIED: dict[str, str] = {
     "services/sahool-platform/api/phase_runtime_workers.py::runtime_event_outbox": (
         "phase runtime worker: tenant GUC set tx-locally before write (RLS-scoped outbox)"
     ),
-    "services/sahool-platform/api/event_bus.py::runtime_event_outbox": (
-        "backlog probe: counts and an age only, cross-tenant by design like the worker's own read"
-    ),
     "services/sahool-platform/api/phase_runtime_workers.py::marketplace_plugin_runtime_events": (
         "phase runtime worker: tenant GUC set tx-locally before write (RLS-scoped)"
     ),
