@@ -162,6 +162,16 @@ async def test_device_to_soil_replay(monkeypatch):
         same = [r for r in rows if r["recorded_at"] == recent.isoformat()]
         assert [r["measurement_conflict"] for r in same] == [False] * 3 + [True] * 3
         assert same[-1]["value"] == 44 and not rows[-1]["measurement_conflict"]
+        # A reading from before the keys is no conflict either.
+        await conn.execute(
+            "INSERT INTO device_telemetry (tenant_id, device_id, sensor_type, value, recorded_at)"
+            " VALUES ($1, 'probe', 'soil_moisture', 7, $2)",
+            tenant,
+            recent,
+        )
+        rows = await devices.list_telemetry("probe", 100, user)
+        assert [r["measurement_conflict"] for r in rows[:7]] == [False] * 4 + [True] * 3
+        await conn.execute("DELETE FROM device_telemetry WHERE measurement_key IS NULL")
         await conn.execute("DELETE FROM device_telemetry WHERE measurement_key LIKE 'dup_%'")
         rows = await devices.list_telemetry("probe", 100, user)
         assert len(rows) == 4

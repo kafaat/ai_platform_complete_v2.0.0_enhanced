@@ -416,6 +416,24 @@ def test_a_probe_is_judged_by_what_it_says_last(later, quality, conflict):
     assert snapshot.conflicts[0]["simultaneous"] is True, "which probe said which is not known"
 
 
+def test_a_laboratory_and_a_sensor_of_one_name_are_two_sources():
+    readings = [("sensor", 21, 0), ("manual", 35, 0.1), ("sensor", 21.0, 3)]
+    rows = [
+        row(
+            obs_id=str(i),
+            prop="soil_moisture",
+            value=value,
+            source=kind,
+            quality="accepted",
+            observed_at=NOW - timedelta(hours=hours),
+        )
+        | {"source_id": "station-1"}
+        for i, (kind, value, hours) in enumerate(readings)
+    ]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    assert snapshot.conflicts[0]["simultaneous"] is True
+
+
 def test_the_highest_meter_reading_is_the_highest_of_its_unit():
     rows = [row(obs_id="lab", prop="ec", value=2.0, source="laboratory")]
     for at, (value, unit) in enumerate([*[(3.0, "dS/m")] * 4, (17.0, "dS/m"), (40.0, "mS/m")]):

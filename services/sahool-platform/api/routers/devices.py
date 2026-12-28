@@ -428,7 +428,7 @@ async def list_telemetry(
             "device_id": r["device_id"],
             "sensor_type": r["sensor_type"],
             "measurement_key": r["measurement_key"],
-            # A second value for an instant that already had one: after it, and never in its place.
+            # Another value of a reading already kept: listed after it when both name one instant.
             "measurement_conflict": (r["measurement_key"] or "").startswith(CONFLICT_KEY_PREFIX),
             "received_at": r["received_at"].isoformat(),
             "recorded_at_declared": r["recorded_at_declared"],

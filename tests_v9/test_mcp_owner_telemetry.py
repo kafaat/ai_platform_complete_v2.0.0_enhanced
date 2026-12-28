@@ -147,7 +147,9 @@ async def test_a_second_value_of_the_same_instant_is_told():
     now = datetime.now(UTC)
     told = await read(Owner(rows=[row(22, 10), row(44, 10, True)]))
     assert (told["value"], told["measurement_conflict"]) == (22, True)
-    for other in (row(44, 20, True), row(44, 10, True, "soil_temperature")):
+    deeper = row(44, 10, True) | {"depth_from_cm": 30, "depth_to_cm": 60}
+    elsewhere = row(44, 10, True) | {"channel_id": "b"}
+    for other in (row(44, 20, True), row(44, 10, True, "soil_temperature"), deeper, elsewhere):
         assert (await read(Owner(rows=[row(22, 10), other])))["measurement_conflict"] is False
 
 
