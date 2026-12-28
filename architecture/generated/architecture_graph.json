@@ -262,7 +262,7 @@
       ],
       "kind": "service",
       "incoming": 11,
-      "outgoing": 34,
+      "outgoing": 35,
       "orphan": false
     },
     {
@@ -913,7 +913,7 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 23,
+      "incoming": 24,
       "outgoing": 1,
       "orphan": false
     },
@@ -1302,6 +1302,12 @@
       "target": "soil-service",
       "kind": "shared-contract",
       "evidence": "services/sahool-platform/api/agronomic_context_composer.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/api/canonical_root_zone_profile.py"
     },
     {
       "source": "platform",
@@ -2297,12 +2303,12 @@
   "cycles": [],
   "summary": {
     "nodes": 114,
-    "edges": 219,
+    "edges": 220,
     "orphans": 8,
     "cycles": 0,
     "code_edges": 61,
-    "contract_edges": 18,
+    "contract_edges": 19,
     "compose_edges": 140
   },
-  "content_sha256": "11fb4394d3bfc010aad6c020487374b14bc7e42187002871ba303bf53b174c1c"
+  "content_sha256": "307cbbb52e4545bfa158ed56efdef3990530c3d0a6b32fbe01a2637bab9d9df9"
 }

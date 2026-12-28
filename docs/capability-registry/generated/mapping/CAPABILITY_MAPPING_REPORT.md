@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **8539**
+- Files scanned: **8577**
 - Ambiguous artifacts queued: **330**
-- Unmapped artifacts queued: **4018**
+- Unmapped artifacts queued: **4040**
 
 ## Capability coverage
 
@@ -31,7 +31,7 @@
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 4 | 95 | 60 | 14 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 12 | 1 | 0 | 51 | 6 |
-| FM-002 | farm_management | 48 | 59 | 100 | 67 | 28 | 36 | 100 | 7 |
+| FM-002 | farm_management | 48 | 59 | 100 | 68 | 28 | 36 | 100 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 20 | 7 |
 | FM-004 | farm_management | 36 | 82 | 82 | 51 | 20 | 21 | 83 | 7 |
 | FM-005 | farm_management | 15 | 0 | 0 | 18 | 5 | 1 | 9 | 5 |
@@ -40,7 +40,7 @@
 | FM-008 | farm_management | 10 | 32 | 5 | 3 | 0 | 0 | 11 | 5 |
 | GIS-001 | gis | 0 | 0 | 1 | 0 | 1 | 0 | 1 | 3 |
 | GIS-002 | gis | 2 | 4 | 0 | 0 | 4 | 0 | 2 | 4 |
-| GIS-003 | gis | 38 | 100 | 11 | 56 | 20 | 4 | 51 | 7 |
+| GIS-003 | gis | 38 | 100 | 11 | 56 | 22 | 4 | 51 | 7 |
 | GIS-004 | gis | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 3 |
 | INT-001 | farm_management | 0 | 3 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-002 | farm_management | 8 | 19 | 9 | 100 | 0 | 0 | 27 | 5 |
@@ -66,12 +66,12 @@
 | OPS-008 | operations | 1 | 7 | 0 | 0 | 0 | 0 | 0 | 2 |
 | PA-001 | precision | 9 | 35 | 8 | 4 | 2 | 0 | 13 | 6 |
 | PA-002 | precision | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
+| PA-003 | precision | 4 | 4 | 13 | 1 | 0 | 0 | 5 | 5 |
 | PA-004 | precision | 1 | 0 | 42 | 2 | 0 | 0 | 3 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | SAT-001 | satellite | 50 | 100 | 20 | 31 | 6 | 0 | 76 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
-| SAT-003 | satellite | 66 | 50 | 6 | 100 | 39 | 5 | 100 | 7 |
+| SAT-003 | satellite | 66 | 50 | 7 | 100 | 39 | 5 | 100 | 7 |
 | SAT-004 | satellite | 9 | 4 | 5 | 10 | 3 | 0 | 12 | 6 |
 | SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 17 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
@@ -92,7 +92,7 @@
 | SOIL-004 | soil | 3 | 6 | 7 | 1 | 0 | 0 | 0 | 4 |
 | SOIL-005 | soil | 8 | 0 | 0 | 9 | 0 | 0 | 5 | 3 |
 | WX-001 | weather | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
-| WX-002 | weather | 15 | 21 | 6 | 45 | 8 | 1 | 28 | 7 |
+| WX-002 | weather | 15 | 21 | 6 | 45 | 8 | 1 | 29 | 7 |
 | WX-003 | weather | 2 | 6 | 4 | 0 | 0 | 0 | 1 | 4 |
 | WX-004 | weather | 3 | 0 | 23 | 1 | 0 | 0 | 10 | 4 |
 | WX-005 | weather | 3 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |

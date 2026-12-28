@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "ff0b90caec25c78ac030ac8e34e31e0315cc0aa0",
+  "measured_on": "2cebc4510cf4ff3d051cc30e7e2a988034815ee7",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "b83ee2e44d50d0918fae31dc727fa06e2f610b1d95c9d1d3c5eb8df33be949a0",
+  "measurement_input_digest": "8c06faa6e2a3b421ecac150dcbf0deb69c6a2c0b79276c66840343ae44f6ddcb",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "a78d1485efc54ea21e3ffbc7a37ef69602bbe537dd14eae342d8e5d3a727e0bf",
+  "measurement_basis_digest": "3930c72240fbc0408673d8628bb9e692cedc2a07e4c4f951f84bbffe57db33e6",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -52,7 +52,7 @@
     },
     {
       "path": "scripts/soil/reconcile_historical.py",
-      "sha256": "2fdccc2eebc6cd6c2840b694dedb9760a238d99d95d4fa576e2206eaa9f3d682"
+      "sha256": "33f77f4ac129b21142ca2ed6648c0d0cecf03d924d28b722654e8bbdd81e7eae"
     },
     {
       "path": "scripts/staging/c12_live_activation_receipt.py",
@@ -228,7 +228,7 @@
     },
     {
       "path": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
-      "sha256": "039c4f710c189c3a49277e2399667303b6bb812f67e45e3401673c0faa088cf4"
+      "sha256": "0b5ba577172c515287d56e2e26c1301c436bcd89afe2ea1f506f484e760f621b"
     },
     {
       "path": "services/scout-ingest-service/field_forms_api.py",
@@ -296,7 +296,7 @@
     },
     {
       "path": "shared/actuation_killswitch.py",
-      "sha256": "e969c94bf0f357a8a07927cbe9ed3b8473bfb23647b7068b2d708292b4622dd4"
+      "sha256": "f07983a6fcd987942a849ce51d38e372e50a6cb587def29e9f181001a8a44a50"
     },
     {
       "path": "shared/dependency_readiness.py",
@@ -316,7 +316,7 @@
     "services/sahool-platform/api/phase_runtime_store.py:101",
     "services/sahool-platform/api/phase_runtime_workers.py:63",
     "services/sahool-platform/api/phase_runtime_workers.py:64",
-    "services/sahool-platform/workers/canonical_execution_learning_worker.py:204",
+    "services/sahool-platform/workers/canonical_execution_learning_worker.py:206",
     "services/soil-service/p1_store.py:11",
     "services/soil-service/p2_store.py:32",
     "services/soil-service/p3_store.py:27",

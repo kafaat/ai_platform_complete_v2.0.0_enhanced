@@ -712,6 +712,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/scientific/ScientificPanel.view.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/scientific/SoilSection.test.tsx",
     "kind": "web"
   },
@@ -6493,10 +6497,6 @@
   },
   {
     "path": "services/raster-service/test_final_field_imagery_runtime_contract_static_20260626.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/raster-service/test_geo03_pair.py",
     "kind": "tests"
   },
   {
@@ -12596,6 +12596,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_bbch_projection_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_bff_execution_plan_operation_canonical.py",
     "kind": "tests"
   },
@@ -15405,6 +15409,10 @@
   },
   {
     "path": "tests_v9/test_soil_lab_workflow_behavior_v66.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_soil_moisture_day_live_pg.py",
     "kind": "tests"
   },
   {
