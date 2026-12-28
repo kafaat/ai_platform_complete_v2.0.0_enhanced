@@ -538,6 +538,12 @@ async def persist_phenology_projection(
     scope = PhenologyEvidenceScope(
         state.tenant_id, state.field_id, state.season_id, state.crop_id, state.cultivar_id
     )
+    # The field first, as its deletion does: the other order lets the two wait for each other.
+    await conn.fetchval(
+        "SELECT 1 FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR KEY SHARE",
+        scope.tenant_id,
+        scope.field_id,
+    )
     owner = await conn.fetchrow(
         """
         SELECT s.crops AS owner_crops, s.cultivar AS owner_cultivar,
@@ -545,7 +551,7 @@ async def persist_phenology_projection(
                s.status AS owner_status
         FROM seasons s JOIN fields f USING (tenant_id, field_id)
         WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.season_id=$3
-        FOR NO KEY UPDATE OF s FOR SHARE OF f
+        FOR NO KEY UPDATE OF s
         """,
         scope.tenant_id,
         scope.field_id,

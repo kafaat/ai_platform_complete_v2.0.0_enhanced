@@ -640,6 +640,39 @@ async def test_the_state_belongs_to_a_season_that_was_growing(
 
 
 @pytest.mark.asyncio
+async def test_a_projection_never_holds_the_season_while_the_field_is_being_deleted(projection_db):
+    """Deletion locks the field, then its seasons: in the other order each waits for the other."""
+    admin, pool = projection_db
+    owner = await _seed(admin)
+    envelope = await _queue(admin, owner, state_payload(owner.state()), [])
+    deletion = admin.transaction()
+    await deletion.start()
+    worker = None
+    try:
+        me = await admin.fetchval("SELECT pg_backend_pid()")
+        await admin.execute("SELECT 1 FROM fields WHERE field_id=$1 FOR UPDATE", owner.field)
+        worker = asyncio.create_task(handle_envelope(pool, envelope))
+        for _ in range(200):
+            if await admin.fetchval(
+                "SELECT count(*) FROM pg_locks WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid))",
+                me,
+            ):
+                break
+            await asyncio.sleep(0.02)
+        else:
+            pytest.fail("the worker never waited for the field")
+        await admin.execute("SET LOCAL lock_timeout = '2s'")
+        assert await admin.fetchval(
+            "SELECT 1 FROM seasons WHERE season_id=$1 FOR UPDATE", owner.season
+        )
+    finally:
+        await deletion.rollback()
+        if worker is not None:
+            result = await asyncio.wait_for(worker, 10)
+    assert result["status"] == "processed"
+
+
+@pytest.mark.asyncio
 async def test_a_claim_cannot_be_dated_after_its_request_was_received(projection_db):
     admin, pool = projection_db
     owner = await _seed(admin)
