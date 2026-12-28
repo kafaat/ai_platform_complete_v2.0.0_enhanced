@@ -207,8 +207,11 @@ class LedgerSummary:
     water_records_total: int = 0
     water_records_measured: int = 0
     water_records_unmeasured: int = 0
+    # Fuel of a job that moved no water (a tractor) is not a pump whose kWh is missing.
     energy_records_total: int = 0
     energy_records_measured: int = 0
+    # Priced operations in another currency than the report's: its cost is then a part only.
+    costs_in_other_currencies: int = 0
 
     @property
     def energy_measurement_complete(self) -> bool:
@@ -1136,6 +1139,7 @@ async def fetch_ledger_summary_for_season(
         )
         SELECT
             COUNT(*)::int AS operation_count,
+            (COUNT(*) FILTER (WHERE cost_amount > 0 AND NOT ({money})))::int AS costs_in_other_currencies,
             COALESCE(SUM(cost_amount) FILTER (WHERE {money}), 0)::float AS total_cost,
             COALESCE(SUM(cost_amount) FILTER (WHERE {money} AND cost_category IN ('administration','overhead','supervision','security','management')), 0)::float AS indirect_cost,
             COALESCE(SUM(cost_amount) FILTER (WHERE {money} AND sync_status IN ('ready_for_sync','synced','sync_failed')), 0)::float AS syncable_cost,
@@ -1143,7 +1147,10 @@ async def fetch_ledger_summary_for_season(
             (SELECT COUNT(*) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_total,
             (SELECT COUNT(water_volume_m3) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_measured,
             COALESCE((SELECT SUM(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id), 0)::float AS energy_kwh,
-            (SELECT COUNT(*) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id)::int AS energy_records_total,
+            (SELECT COUNT(*) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id
+              WHERE e.kwh IS NOT NULL OR e.diesel_liters IS NULL
+                 OR e.well_id IS NOT NULL OR e.pivot_id IS NOT NULL
+                 OR EXISTS (SELECT 1 FROM farm_water_records w WHERE w.operation_id = ops.operation_id))::int AS energy_records_total,
             (SELECT COUNT(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id)::int AS energy_records_measured,
             COALESCE((SELECT SUM(diesel_liters) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id), 0)::float AS diesel_liters,
             COALESCE((SELECT SUM(hours_worked) FROM farm_equipment_records q JOIN ops ON ops.operation_id = q.operation_id), 0)::float AS equipment_hours,
@@ -1173,6 +1180,7 @@ async def fetch_ledger_summary_for_season(
         energy_kwh=float(row["energy_kwh"] or 0.0),
         energy_records_total=int(row["energy_records_total"]),
         energy_records_measured=int(row["energy_records_measured"]),
+        costs_in_other_currencies=int(row["costs_in_other_currencies"]),
         diesel_liters=float(row["diesel_liters"] or 0.0),
         equipment_hours=float(row["equipment_hours"] or 0.0),
         labor_hours=float(row["labor_hours"] or 0.0),
