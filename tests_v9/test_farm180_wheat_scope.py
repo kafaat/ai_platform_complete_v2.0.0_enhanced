@@ -6,7 +6,6 @@ import pytest
 from sahool_platform_path import ensure_platform_path
 
 ensure_platform_path()
-from scripts.farmland.wheat_snapshot import review  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -66,6 +65,8 @@ def sample():
     ],
 )
 def test_snapshot(bad):
+    from scripts.farmland.wheat_snapshot import review
+
     data = sample()
     now = datetime(2026, 3, 2, tzinfo=UTC)
     assert review(data, "t", "f", now)["survey"] == data["survey"]

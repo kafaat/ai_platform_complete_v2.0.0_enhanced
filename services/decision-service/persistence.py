@@ -586,7 +586,7 @@ def _stored_advice_refusal(
 
     A verifier without its keys raises (503), so that nobody takes it for a verdict.
     """
-    from shared.actuation_killswitch import is_safe_direction
+    from shared.actuation_killswitch import is_safe_direction, told_commands
     from shared.ai.advice_audit_receipt import (
         BODY_DIGEST,
         RECEIPT_KEY,
@@ -604,8 +604,19 @@ def _stored_advice_refusal(
         if operation in (MANUAL_IRRIGATION_OPERATION, automatic_run.OPERATION):
             operation = "irrigation"  # the platform's own names, which the policy does not list
         done.append({"operation_type": operation})
-    if layers is not None and _tells_to_open(target_type, layers):
+    told_to_open = layers is not None and _tells_to_open(target_type, layers)
+    if told_to_open:
         done.append({"operation_type": "irrigation"})
+    if layers and (told_to_open or _opens_water(layers)):
+        # An irrigation whose command or task says fertigation, wherever it says so, is held to the
+        # age of the soil as well.
+        named = _layer_values(layers, ("operation_type", "action_type"))
+        named += told_commands(layers[0])
+        done += [
+            {"operation_type": name}
+            for name in named
+            if normalize_operation_type(name).startswith("fertigation")
+        ]
     try:
         citation = check_stamped_receipt(
             record["decision_value"],
@@ -625,6 +636,53 @@ def _stored_advice_refusal(
             raise
         return {"status": "conflict", "reason": exc.reason}
     return None
+
+
+def _advice_field_question(
+    advice_source: Any, *, plan_operation: Any, vouched: str | None
+) -> dict[str, Any] | None:
+    """What the platform must answer before a decision that cites advice is carried out: is the
+    field still the one the advice was about? This service does not see the field. ``vouched`` is
+    the receipt whose field the platform has just found unchanged. Call it after
+    ``_stored_advice_refusal``, which proved the stamp. A plan to stop is asked nothing: water is
+    stopped in the field as it is now."""
+    from shared.actuation_killswitch import is_safe_direction
+    from shared.ai.advice_audit_receipt import FIELD_UNCHECKED, RECEIPT_KEY
+
+    if is_safe_direction(plan_operation):
+        return None
+    record = _jsonish(advice_source)
+    value = record["decision_value"]
+    stamp = value.get(RECEIPT_KEY) if isinstance(value, dict) else None
+    if stamp is None or record["field_id"] is None or vouched == stamp["event_id"]:
+        return None
+    return {
+        "status": "conflict",
+        "reason": FIELD_UNCHECKED,
+        "question": {"receipt_id": stamp["event_id"], "field_id": record["field_id"]},
+    }
+
+
+def _plan_advice_check(advice_source: Any, *, tenant_id: str, plan_operation: Any) -> dict:
+    """What a manual run needs to know of the advice behind its plan: why this service refuses it,
+    or what the platform has to look at. A manual run asks for no execution request, so nothing else
+    would tell. Reading a plan never fails for it: a check that cannot be made is a refusal here,
+    and a run that is over is recorded whatever it says. A plan to stop is asked nothing."""
+    from shared.actuation_killswitch import is_safe_direction
+    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE, AdviceReceiptRefused
+
+    if is_safe_direction(plan_operation):
+        return {"refusal": None, "question": None}
+    try:
+        refused = _stored_advice_refusal(
+            advice_source, tenant_id=tenant_id, plan_operation=plan_operation
+        )
+    except AdviceReceiptRefused:  # a verifier without its keys
+        refused = {"reason": CHECK_UNAVAILABLE}
+    if refused:
+        return {"refusal": refused["reason"], "question": None}
+    asked = _advice_field_question(advice_source, plan_operation=plan_operation, vouched=None)
+    return {"refusal": None, "question": asked and asked["question"]}
 
 
 async def persist_decision_record(
@@ -3497,6 +3555,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                        COALESCE(d.season_id, d.decision_value->>'season_id') AS season_id,
                        d.decision_value->$4 AS automatic_source,
                        d.decision_value->$5 AS ledger_version, d.decision_type, d.decision_value,
+                       to_jsonb(d) AS advice_source,
                        a.dispatch_authorization_id, a.authorized_at,
                        x.execution_request_id, x.target_type, x.target_id, x.command_payload,
                        x.status AS request_state, x.receipt_status, x.receipt_payload,
@@ -3575,6 +3634,10 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
         "decision_value_digest": plan_digest,
         "current_decision_value_digest": row["current_decision_value_digest"],
         "bound": bound,
+        # Whether the advice the decision cites, if any, may still be acted on (ADR-0055).
+        "advice_check": _plan_advice_check(
+            row["advice_source"], tenant_id=tenant_id, plan_operation=row["operation_type"]
+        ),
         "field_id": row["field_id"],
         "decided_at": _iso(row["decided_at"]),
         "season_id": row["season_id"],
@@ -4754,8 +4817,10 @@ async def create_execution_request(
     requested_by: str,
     payload: Any,
     ledger_version: str | None = None,
+    field_unchanged: str | None = None,
 ) -> dict[str, Any]:
-    """``ledger_version``: the version the platform has just found unchanged, by its signed word."""
+    """``ledger_version``: the version the platform has just found unchanged, by its signed word.
+    ``field_unchanged``: the advice receipt whose field it has just found unchanged."""
     request_hash = _execution_request_hash(
         dispatch_authorization_id=dispatch_authorization_id, payload=payload
     )
@@ -4814,19 +4879,37 @@ async def create_execution_request(
                 return {"status": "conflict", "reason": violation}
             run_opening = None
             layers = _command_layers(payload.command_payload)
+            opens_a_run = normalize_operation_type(
+                auth["plan_operation_type"]
+            ) == automatic_run.OPERATION and _opens_water(layers)
             waits = _acts(payload.target_type, layers) and not _sends_a_person_to_stop(
                 auth, payload.target_type, layers
             )
-            if waits and (
-                refused := _stored_advice_refusal(
+            if waits:
+                if refused := _stored_advice_refusal(
                     auth["advice_source"],
                     tenant_id=tenant_id,
                     plan_operation=auth["plan_operation_type"],
                     target_type=payload.target_type,
                     layers=layers,
-                )
-            ):
-                return refused
+                ):
+                    return refused
+                if question := _advice_field_question(
+                    auth["advice_source"],
+                    plan_operation=auth["plan_operation_type"],
+                    vouched=field_unchanged,
+                ):
+                    # Requested already, under another key? Then nothing new can come of this one,
+                    # whatever became of the field, and it is answered below as such.
+                    if not await conn.fetchval(
+                        "SELECT EXISTS (SELECT 1 FROM decision_execution_requests"
+                        " WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2"
+                        " AND COALESCE(run_opening, 0) = $3)",
+                        tenant_id,
+                        dispatch_authorization_id,
+                        layers[1][automatic_run.OPENING_KEY] if opens_a_run else 0,
+                    ):
+                        return question
             if waits and (
                 refusal := await _ledger_opening_refusal(
                     conn,
@@ -4847,9 +4930,7 @@ async def create_execution_request(
                 )
                 reason = "execution_request_already_exists" if requested else None
                 return {"status": "conflict", "reason": reason or refusal}
-            if normalize_operation_type(
-                auth["plan_operation_type"]
-            ) == automatic_run.OPERATION and _opens_water(layers):
+            if opens_a_run:
                 run_opening = layers[1][automatic_run.OPENING_KEY]
                 refusal = await _admit_automatic_opening(
                     conn,

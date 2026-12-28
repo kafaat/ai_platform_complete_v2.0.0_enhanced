@@ -36,6 +36,7 @@ class Store:
         )
         self.inserts = 0
         self.locked = None
+        self.asked = []  # the plans whose advice was looked at
 
     @asynccontextmanager
     async def transaction(self):
@@ -105,12 +106,17 @@ def handler():
     from api.farm_scope import (
         refuse_ungranted_field,  # the real one: off, it asks nothing
     )
+    from api.irrigation_manual_execution import ManualExecutionState
 
     store = Store()
 
     @asynccontextmanager
     async def tenant_connection(user):
         yield store
+
+    async def live_plan_recheck(row, tenant, *, conn, target):
+        assert (conn, target) == (store, ManualExecutionState.RECOMMENDED)
+        store.asked.append((tenant, row["execution_plan_id"]))
 
     tree = ast.parse(PATH.read_text(encoding="utf-8"))
     node = next(
@@ -128,6 +134,8 @@ def handler():
         "HTTPException": HTTPException,
         "tenant_connection": tenant_connection,
         "refuse_ungranted_field": refuse_ungranted_field,
+        "ManualExecutionState": ManualExecutionState,
+        "_live_plan_recheck": live_plan_recheck,
         "Depends": lambda value: value,
         "require_permission": lambda value: value,
         "Permission": SimpleNamespace(IRRIGATION_MANAGE="irrigation:manage"),
@@ -153,6 +161,7 @@ def test_exact_replay_returns_same_execution(handler):
     first, replay = call(), call()
     assert first["idempotent"] is False and replay["idempotent"] is True
     assert first["execution_id"] == replay["execution_id"]
+    assert store.asked == [(TENANT, "plan-a")]  # a replay makes nothing, so nothing is asked
     assert store.db.execute("SELECT count(*) FROM executions").fetchone()[0] == 1
 
 

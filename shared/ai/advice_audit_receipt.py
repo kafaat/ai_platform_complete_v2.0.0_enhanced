@@ -72,6 +72,26 @@ VALIDATED = "verified"
 
 REQUIRED = "ADVICE_AUDIT_RECEIPT_REQUIRED"
 UNVERIFIED = "ADVICE_AUDIT_RECEIPT_UNVERIFIED"
+# What the advice was given about, as one digest: the field's boundary, crop, irrigation and active
+# season when the advisor read them. The platform makes it, the advisor hands it back with the
+# advice, and the advice event keeps it under this name.
+FIELD_DIGEST_KEY = "field_material_digest"
+# The field is no longer the one the advice was about, or is gone.
+FIELD_CHANGED = "field_changed_since_advice"
+# The advice was stored without that digest, so nobody can show that the field is the same.
+FIELD_NOT_RECORDED = "field_state_not_recorded_with_advice"
+_FIELD_REFUSALS_AR = {
+    FIELD_CHANGED: "تغيّر الحقل بعد النصيحة التي بُني عليها القرار: حدوده أو محصوله أو ريّه أو موسمه. "
+    "اطلب نصيحةً جديدة وسجّل قراراً جديداً.",
+    FIELD_NOT_RECORDED: "صدرت النصيحة قبل أن يُحفَظ معها وصفُ الحقل، فلا يمكن إثبات أنّه لم يتغيّر بعدها. "
+    "اطلب نصيحةً جديدة وسجّل قراراً جديداً.",
+}
+# decision-service cannot see the field. It asks the platform with this reason, and the platform
+# asks again with the receipt it looked for under this name in the query.
+FIELD_UNCHECKED = "advice_field_state_unchecked"
+FIELD_UNCHANGED_KEY = "advice_field_unchanged"
+# Whoever had to look could not. Always a 503, never "unchanged".
+CHECK_UNAVAILABLE = "advice_field_check_unavailable"
 UNAVAILABLE = "ADVICE_AUDIT_RECEIPT_UNAVAILABLE"
 
 # What one body may make the scan read. Real decisions are far smaller.
@@ -117,7 +137,12 @@ class AdviceReceiptRefused(Exception):
         self.status_code = status_code
 
     def detail(self) -> dict[str, str]:
-        return {"code": self.code, "reason": self.reason}
+        words = _FIELD_REFUSALS_AR.get(self.reason)
+        return {
+            "code": self.code,
+            "reason": self.reason,
+            **({"message_ar": words} if words else {}),
+        }
 
 
 @dataclass(frozen=True)
@@ -704,6 +729,33 @@ def signed_stamp(**fields: Any) -> dict[str, Any]:
     return sign_configured_stamp(block)
 
 
+def advice_fingerprint(req: Any, *, actor_id: str, validation=None, field_digest=None) -> str:
+    """What makes two advice events the same advice: caller, question, evidence, output, the
+    answer shown, what the owner's validation said (a later verdict is a new event), and the state
+    of the field (the same question asked again after a change is new advice)."""
+    from shared.ai.structured_advisory import digest
+
+    return digest(
+        {
+            "tenant_id": req.tenant_id,
+            "actor_id": actor_id,
+            "field_id": req.field_id,
+            FIELD_DIGEST_KEY: field_digest,
+            "endpoint_mode": req.endpoint_mode,
+            "question": req.question,
+            "evidence_ids": list(req.evidence_ids),
+            "confidence": req.confidence,
+            "selected_imagery_date": req.selected_imagery_date,
+            "model_output": None if req.model_output is None else digest(req.model_output),
+            "answer_digest": req.answer_digest,
+            "validation": [(validation or {}).get("status"), (validation or {}).get("reason")],
+            "soil_sampling_plans": digest(req.soil_sampling_plans)
+            if req.soil_sampling_plans
+            else None,
+        }
+    )
+
+
 def _body_digest(body: Mapping[str, Any], carrier_key: str) -> str:
     """The body as the wire carries it, the stamp itself left out."""
     rest = {**body, carrier_key: {k: v for k, v in body[carrier_key].items() if k != RECEIPT_KEY}}
@@ -763,11 +815,14 @@ def check_decision_receipt(payload: Any, carrier_key: str, *, tenant_id: str) ->
 
 
 _ANY_KIND = "other"
+# Water and fertilizer at once. Its specialty, which says who approves it, is and stays ``soil``.
+_FERTIGATION = "fertigation"
 
 
 def _age_limits() -> dict[str, int]:
     """The owner's limits in seconds by kind of operation: one number for all, or a list such as
-    ``irrigation=86400,soil=172800,other=604800``. The kinds are the specialties of ADR-0052."""
+    ``irrigation=86400,soil=172800,other=604800``. The kinds are the specialties of ADR-0052, and
+    ``fertigation``: a word for how long advice lasts, not for who may approve."""
     from shared.security.specialty_authority import SPECIALTIES
 
     raw = os.getenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "")
@@ -778,7 +833,7 @@ def _age_limits() -> dict[str, int]:
         kind, _, seconds = part.partition("=")
         if (
             kind in limits
-            or kind not in SPECIALTIES | {_ANY_KIND}
+            or kind not in SPECIALTIES | {_ANY_KIND, _FERTIGATION}
             or not re.fullmatch(r"[1-9][0-9]{0,8}", seconds)
         ):
             raise AdviceReceiptRefused(
@@ -792,6 +847,7 @@ def _age_limit(limits: Mapping[str, int], *sources: Any) -> int:
     """The limit for what ``sources`` say is being done; the shortest one where that is not clear.
 
     A record may name its operation in more than one place, and the shortest of them holds.
+    Fertigation is an irrigation and work on the soil: its own limit can only shorten those two.
     """
     from shared.security.specialty_authority import GENERIC_DECISION_TYPES, resolve_operation
 
@@ -810,6 +866,9 @@ def _age_limit(limits: Mapping[str, int], *sources: Any) -> int:
             known, specialty = resolve_operation(kind)
             if kind in GENERIC_DECISION_TYPES:
                 generic = True
+            elif kind.startswith(_FERTIGATION):
+                own = {_FERTIGATION} & limits.keys()
+                found |= {limits.get(k, general) for k in {"irrigation", "soil"} | own}
             elif known:
                 found.add(limits.get(specialty or _ANY_KIND, general))
             elif key != "category":  # a category is a free label; the others name an operation

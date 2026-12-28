@@ -15017,6 +15017,7 @@
     {
       "code_readers": [
         "services/sahool-platform/api/data_lineage.py",
+        "services/sahool-platform/api/decision_service_client.py",
         "services/sahool-platform/api/event_bus.py",
         "services/sahool-platform/api/event_replay.py",
         "services/sahool-platform/api/farm_scope.py",

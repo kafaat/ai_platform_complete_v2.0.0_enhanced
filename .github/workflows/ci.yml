@@ -2909,6 +2909,12 @@ jobs:
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_hourly_schedule_readers_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
+      - name: Farm180 wheat scope, telemetry and root storage (restricted role)
+        env:
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_farm180_wheat_scope.py tests_v9/test_farm180_measurement_identity_live_pg.py tests_v9/test_farm180_root_storage_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
       # The whole irrigation loop of a 180 ha farm through the real routes, with decision-service
       # and weather-service processes. Its strict xfails are the steps the product does not do yet.
       - name: Farm irrigation journey, end to end (restricted role)

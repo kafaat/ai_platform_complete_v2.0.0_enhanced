@@ -259,7 +259,11 @@ Measured on `main` (c7701008):
     than the limit is refused, both when it is recorded and at each later step. An unreadable limit
     answers 503. The value is the owner's to choose. It is one number, or a list by kind of
     operation (`irrigation=86400,soil=172800,pesticides=172800,other=604800`; the kinds are the
-    specialties of ADR-0052, `other` is the general limit). The kind is read from the type of the
+    specialties of ADR-0052, `other` is the general limit). Fertigation is water and fertilizer at
+    once, so a name that starts with `fertigation` has the shorter limit of `irrigation` and `soil`;
+    a key of its own (`fertigation=43200`) can shorten that and never lengthen it. This is a word for
+    how long advice lasts only: who approves fertigation is still the specialty `soil`. An irrigation
+    whose command or task says fertigation is held to both. The kind is read from the type of the
     decision, or from the operation it declares when its type is general. Where a record names two
     kinds, the shorter limit holds; where it names none, or one that the policy does not know, the
     shortest of the list. (decision-service files a decision sent without a type as
@@ -271,10 +275,86 @@ Measured on `main` (c7701008):
     `close_valve` or `off`; under another name it is held like any plan. A task that names a
     command which is not a CLOSE is held to the age of irrigation. A device's CLOSE is asked nothing, nor is a
     person's task to stop (see the item on a plan to stop, below). Give a list only once
-    all three services run a version that reads it: an older one answers 503 to it. The numbers
-    above are an example: the owner has approved none yet.
+    all three services run a version that reads it: an older one answers 503 to it, and to the key
+    `fertigation`. The owner approved these longest ages on 2026-12-26, and that they stay switched
+    off: irrigation and fertigation 24 hours, fertilization and protection 48 hours, general
+    operations 72 hours; the numbers in the list above are only an example of its form. The owner's
+    table of the same day also recommends 7 days for planning; that figure was not part of the
+    approval. They are maxima to calibrate downward: `irrigation=86400,soil=172800,pesticides=172800,other=259200`.
+    There is no key for planning, because no decision is filed under that name. Nothing checks yet
+    that a configured number stays under its maximum.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so
     the retry is answered 409.
+- **Advice holds for the field it was given about.** The advice event keeps one SHA-256 of the
+  field's material state (`field_material_digest`): its boundary, crop and irrigation type, and of
+  its active season the id, crops, cultivar, sowing date, irrigation type and status, and the
+  approved soil results the advisor reads. The platform compares it with the present state, so it
+  does not matter when a change was made, by whom, or whether it left an event. A difference, or a
+  field that is gone, is `field_changed_since_advice`: 422 when a decision that cites the advice is
+  recorded, 409 when that decision is to be carried out or the advisor's own approval is approved or
+  resumed. No setting switches this on, and it needs no signature keys.
+  - It is the field **as the advisor read it**: the platform gives the digest with the state
+    (`GET /internal/fields/{id}/state?ai_context=true`), taken before the rest of that answer, and
+    the advisor hands it back with the advice. Without it, which is also when another service
+    gave the advisor the field's state itself, the platform takes the field as it is when the
+    advice is recorded.
+  - It is part of what makes two advice events the same, so the same question asked again after a
+    change gets a new receipt.
+  - Not a change: the same boundary saved again, also from another corner (its coordinates are
+    rounded to `1e-7` degree, about a centimetre); the same crops again; a planned season;
+    notes, targets, a harvest and a simulated yield; a soil result that nobody approved yet, or that
+    is approved again or published. A field that is changed back is the field the advice was about.
+  - **Any newly approved soil analysis of the field voids the advice given before it, advice about
+    irrigation too**, and so does a correction, from the moment it is entered, or a result withdrawn.
+    Each result counts with its id, zone, analyte, method, unit, depths, sampling date and value, so a
+    second measurement with the same number is a change. A sample older than one already approved for
+    the same measurement is read by nobody and changes nothing. They are the rows of the advisor's
+    own query (`lab_store._advisor_soil_rows`), however many: past 256 the advisor is shown none, and
+    a change is still seen. If they cannot be read nothing is said about the field: 503 when it is
+    compared, when the advisor asks for the field's state and when advice is recorded without a
+    digest; water that already ran is recorded.
+  - The text is compared as it is written. **Another letter case of a crop, and one more point on
+    a straight edge of the boundary, void the advice** although the field is the same: advice is
+    asked for again, never followed wrongly.
+  - **Advice stored before this version has no digest** and is refused as
+    `field_state_not_recorded_with_advice`: nobody can show that its field is the same. The answer
+    says to ask for new advice.
+  - decision-service does not see the field. Before an execution request that acts on cited advice
+    it answers 409 with the reason `advice_field_state_unchecked`, the receipt and its field. The
+    platform's client compares, and asks again with the receipt under `advice_field_unchanged`,
+    signed like the word on a ledger row (method, path and query, tenant, one minute). If the
+    platform cannot compare it answers 503 `advice_field_check_unavailable` and nothing is
+    requested. A second request for what was already requested is told so, and nobody is asked.
+  - **A person's irrigation opens no execution request**, so the plan says it: `advice_check` of
+    `GET /v1/execution-plans/{id}` holds what decision-service refuses today (age, signature, a
+    withdrawn key) or the same question. The platform refuses to create, approve and start a manual
+    run on it, and so needs decision-service to answer at all three. A check that is there but
+    cannot be read is `advice_field_check_unavailable` (503). **What was already irrigated is never
+    refused for its advice**: it is recorded with the reason among its `plan_violations` (ADR-0046).
+    A confirm still needs decision-service to give the plan: while it is down the answer is 409
+    `APPROVED_PLAN_RECHECK_UNAVAILABLE`, to be sent again.
+  - An older decision-service sends no `advice_check`. The platform then looks for the decision among
+    the newest 200 of the field (`GET /v1/decisions`): one that is seen to cite advice waits
+    (503); one that is not found, or a list the service refuses to give, goes on as before. An
+    answer that is not such a list stops the run (503), and at a confirm it is the recorded reason.
+  - A device's CLOSE, whatever is requested under a plan to stop, and the stopping or cancelling of
+    a manual run are never asked.
+  - Not covered: advice for the farm as a whole, which names no field; a change between the request
+    and its claim by the adapter, which may be up to 3600 s by default
+    (`DECISION_EXECUTION_REQUEST_MAX_AGE_S`); a change during a manual run or after the last opening
+    of an automatic one (each later opening asks again, and a changed field ends the run);
+    approval, plan and authorization of a decision, which open nothing; other data of the field,
+    such as its `irrigation_efficiency_pct`, a water analysis, a soil analysis kept only in the
+    older tables, a satellite image or its water balance (the ledger's own proposals have their own
+    check). A new PostGIS may write a boundary differently: advice from before it is then refused,
+    never passed.
+  - Order of rollout: the platform first, then decision-service, then the advisor. **Until
+    decision-service is updated, an opening by a device or a task on cited advice is not checked for
+    its field at all**: only the older one's own refusals (age, signature) stand, and a person's
+    irrigation is held as said above. An older platform passes the 409 on, and what cites advice
+    waits. An older advisor hands nothing back, and the platform's own reading is used. Advice of
+    the day before the rollout has to be asked for again.
+    `DECISION_SERVICE_TOKEN` must be at least 32 characters, or the platform cannot sign (503).
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same
   evidence and output, produce one event and one receipt. This is intended.
 - Downstream of a decision (review, execution plan, dispatch authorization, execution request)

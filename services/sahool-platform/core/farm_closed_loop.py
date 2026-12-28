@@ -200,15 +200,25 @@ def build_economic_state(
     area_ha: float | None = None,
     profitability: ProfitabilitySummary | None = None,
     variances: Iterable[VarianceLine] = (),
+    recorded_costs_complete: bool = True,
 ) -> EconomicState:
     area = _non_negative(area_ha, field_name="area_ha") if area_ha is not None else None
-    cost_per_ha = summary.total_cost / area if area and area > 0 else None
+    cost_per_ha = None
+    if recorded_costs_complete and area and area > 0:
+        cost_per_ha = summary.total_cost / area
     # U04: حجمُ الماء None حين لا قياس — النِّسَبُ المشتقّة تبقى None لا صفراً/قسمةً على None.
-    volume = summary.water_volume_m3
+    # A measured subtotal is not a complete season denominator.
+    volume = summary.water_volume_m3 if summary.water_measurement_complete else None
     water_per_ha = volume / area if (area and area > 0 and volume is not None) else None
-    water_cost = summary.cost_breakdown.get("water", 0.0)
-    water_cost_per_m3 = water_cost / volume if (volume is not None and volume > 0) else None
-    energy_kwh_per_m3 = summary.energy_kwh / volume if (volume is not None and volume > 0) else None
+    water_cost = summary.cost_breakdown.get("water")
+    water_cost_per_m3 = None
+    if recorded_costs_complete and water_cost is not None and volume is not None and volume > 0:
+        water_cost_per_m3 = water_cost / volume
+    energy_kwh_per_m3 = (
+        summary.energy_kwh / volume
+        if (summary.energy_measurement_complete and volume is not None and volume > 0)
+        else None
+    )
 
     variance_list = list(variances)
     if any(v.severity == "critical" for v in variance_list):
@@ -228,7 +238,11 @@ def build_economic_state(
         gross_margin = profitability.gross_margin
         profitability_status = "profitable" if profitability.gross_margin >= 0 else "loss"
 
-    recs = tuple(generate_efficiency_recommendations(summary, area_ha=area))
+    recs = tuple(
+        generate_efficiency_recommendations(
+            summary, area_ha=area, recorded_costs_complete=recorded_costs_complete
+        )
+    )
     return EconomicState(
         season_id=season_id,
         status="computed",
@@ -257,6 +271,7 @@ def generate_efficiency_recommendations(
     *,
     area_ha: float | None = None,
     max_items: int = 6,
+    recorded_costs_complete: bool = True,
 ) -> list[EfficiencyRecommendation]:
     """توصيات تحفظية من مؤشرات فعلية فقط؛ لا ML ولا توقعات."""
     recs: list[EfficiencyRecommendation] = []
@@ -273,7 +288,12 @@ def generate_efficiency_recommendations(
                     {"water_m3_per_ha": water_per_ha, "threshold": 8000},
                 )
             )
-    if (summary.water_volume_m3 or 0) > 0 and summary.energy_kwh > 0:
+    if (
+        summary.water_measurement_complete
+        and summary.energy_measurement_complete
+        and (summary.water_volume_m3 or 0) > 0
+        and summary.energy_kwh > 0
+    ):
         kwh_per_m3 = summary.energy_kwh / summary.water_volume_m3
         if kwh_per_m3 > 0.8:
             recs.append(
@@ -285,7 +305,7 @@ def generate_efficiency_recommendations(
                     {"kwh_per_m3": kwh_per_m3, "threshold": 0.8},
                 )
             )
-    if summary.indirect_cost > 0 and summary.total_cost > 0:
+    if recorded_costs_complete and summary.indirect_cost > 0 and summary.total_cost > 0:
         indirect_pct = summary.indirect_cost / summary.total_cost * 100.0
         if indirect_pct > 25:
             recs.append(
