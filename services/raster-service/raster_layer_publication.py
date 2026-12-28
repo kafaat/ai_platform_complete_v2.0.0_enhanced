@@ -1,4 +1,4 @@
-"""Revalidate issued native NDVI URLs against their own durable publication row."""
+"""Revalidate issued layer URLs against their own durable publication row."""
 
 from __future__ import annotations
 
@@ -23,10 +23,16 @@ async def require_native_layer_publication(layer: dict, *, tenant_id: str | None
     durable row. Match this URL's raw COG and observation identity, never the
     field/day ranking winner. An explicitly addressed ready predecessor remains
     readable. Unavailable authority is distinct from confirmed withdrawal.
+
+    Any other producer's or index's layer is registered only once its row is stored: it must be
+    ready there under its own file. One without a tenant has no row to ask for, and is left alone.
     """
     algorithm = layer.get("algorithm_version")
     native = algorithm in (ndvi_revision.LEGACY_NATIVE, ndvi_revision.SIGNED_NATIVE)
     if not native and layer.get("signed_ndvi_verified") is not True:
+        cog_uri = layer.get("cog_url") or layer.get("raster_url")
+        if db_persist.DATABASE_URL and layer.get("tenant_id") and layer.get("field_id") and cog_uri:
+            await _require_row(layer, _OWN_FILE, tenant_id, layer["field_id"], cog_uri)
         return
 
     # Historical development layers can exist without a database. A signed
@@ -80,6 +86,29 @@ async def require_native_layer_publication(layer: dict, *, tenant_id: str | None
           AND (a.algorithm_version <> '{ndvi_revision.SIGNED_NATIVE}'
                OR {ndvi_revision.signed_receipt_sql("a")})
     )"""
+    await _require_row(
+        layer,
+        sql,
+        tenant_id,
+        layer["field_id"],
+        date.fromisoformat(day),
+        layer["scene_id"],
+        revision,
+        geometry,
+        algorithm,
+        cog_uri,
+    )
+
+
+_OWN_FILE = """SELECT EXISTS (
+    SELECT 1 FROM raster_assets a
+    WHERE a.tenant_id = $1::uuid AND a.field_id = $2 AND a.cog_uri = $3
+      AND a.asset_status = 'ready'
+      AND (a.valid_pixel_ratio IS NULL OR a.valid_pixel_ratio > 0)
+)"""
+
+
+async def _require_row(layer: dict, sql: str, tenant_id: str | None, *identity) -> None:
     conn = await connect_read(db_persist.DATABASE_URL, db_persist._connect)
     if conn is None:
         raise HTTPException(
@@ -89,19 +118,9 @@ async def require_native_layer_publication(layer: dict, *, tenant_id: str | None
         # A direct connection closes below; an ASGI pool lease resets its GUCs
         # before reuse. Session scope must survive this autocommit statement.
         await conn.execute("SELECT set_config('app.current_tenant',$1,false)", tenant_id)
-        published = await conn.fetchval(
-            sql,
-            tenant_id,
-            layer["field_id"],
-            date.fromisoformat(day),
-            layer["scene_id"],
-            revision,
-            geometry,
-            algorithm,
-            cog_uri,
-        )
+        published = await conn.fetchval(sql, tenant_id, *identity)
     except Exception as exc:
-        logger.warning("native layer publication unavailable: %s", type(exc).__name__)
+        logger.warning("layer publication unavailable: %s", type(exc).__name__)
         raise HTTPException(
             503, "تعذّر إثبات إتاحة الطبقة — أعد المحاولة لاحقاً", headers=PRIVATE_NO_STORE
         ) from exc

@@ -173,9 +173,12 @@ def test_missing_provider_identity_is_not_filled_from_catalogue(tiles):
         native.decode_response(archive_bytes(product_bytes(), tiles=tiles), "script")
 
 
-def test_actual_pixel_processor_emits_observed_mask_quality_and_time(tmp_path):
+def test_actual_pixel_processor_emits_observed_mask_quality_and_time(tmp_path, monkeypatch):
+    import object_store
     from raster_processing_runtime import process_precomputed_pixels
 
+    keys: list[str] = []
+    monkeypatch.setattr(object_store, "upload_cog", lambda path, key: keys.append(key) or "s3://x")
     req, _ = request(tmp_path)
     stats, _, _, _ = process_precomputed_pixels(req, "layer", upload_dir=str(tmp_path))
     product = stats["validated_raster_product"]
@@ -186,6 +189,8 @@ def test_actual_pixel_processor_emits_observed_mask_quality_and_time(tmp_path):
     assert stats["quality_score"] == product["quality_score"]
     assert stats["quality_score_semantics"] == "sahool.raster_pixel_qa/1"
     assert stats["quality_flags"]["qa_layer_present"] is True
+    (name,) = (key.removeprefix(f"{req.field_id}/") for key in keys)
+    assert object_store.WRITTEN_ONCE.fullmatch(name)
 
 
 def test_native_quality_and_algorithm_survive_actual_persistence_adapter(tmp_path, monkeypatch):

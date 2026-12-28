@@ -64,11 +64,13 @@ def make_lifespan(
             await asyncio.sleep(0)  # expose the actual worker state before serving HTTP
         try:
             from geo_snapshot_files import configured_files
+            from geo_snapshot_job import running
             from raster_read_pool import serve as serve_read_pool
 
             async with serve_read_pool(database_url_getter()):
-                with configured_files():
-                    yield
+                with configured_files() as snapshots:
+                    async with running(snapshots):
+                        yield
         finally:
             if recovery_task is not None:
                 recovery_task.cancel()

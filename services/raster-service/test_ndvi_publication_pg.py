@@ -71,7 +71,7 @@ def publication(monkeypatch, tmp_path):
     tenants = {tenant}
     stack = ExitStack()
 
-    def insert(row, status="ready"):
+    def insert(row, status="ready", index="ndvi"):
         key = uuid4().hex
         tenants.add(row["tenant_id"])
         qa = {
@@ -96,7 +96,7 @@ def publication(monkeypatch, tmp_path):
                 scene_id=row["scene_id"],
                 acquisition_date=row["acquisition_date"],
                 satellite="sentinel-2",
-                index_name="ndvi",
+                index_name=index,
                 cloud_pct=0.0,
                 srid=4326,
                 cog_uri=row["cog_url"],
@@ -203,6 +203,7 @@ def publication(monkeypatch, tmp_path):
     primary = insert(layer)
     try:
         yield SimpleNamespace(
+            connection=connection,
             tenant=tenant,
             layer_id=layer_id,
             layer=layer,
@@ -342,6 +343,69 @@ def test_signed_authority_outage_blocks_without_confirming_withdrawal(
     response = case.request(instance, path)
     assert response.status_code == 503
     assert len(instance.rendered) == before
+    assert instance.module.LAYERS[case.layer_id]["asset_status"] == "ready"
+    monkeypatch.setattr(db, "DATABASE_URL", DB)
+    assert case.request(instance, path).status_code == 200
+
+
+@pytest.mark.parametrize("path", PATHS)
+@pytest.mark.parametrize("index", ["ndvi", "ndmi"])
+@pytest.mark.parametrize("outcome", ["stale", "deleted", "empty", "rewritten"])
+def test_an_issued_address_of_any_producer_follows_its_own_row(publication, path, index, outcome):
+    """No request for the field has come since: the address itself asks."""
+    case = publication
+    row = {
+        **case.layer,
+        "index": index,
+        "algorithm_version": "another-producer/1",
+        "cog_url": f"https://objects.example/{index}-{case.layer_id}.tif",
+        "signed_ndvi_verified": False,
+    }
+    key = case.insert(row, index=index)
+    instance = case.worker(row)
+    assert case.request(instance, path).status_code == 200
+    # Another file of the same observation neither revokes this address nor stands for it.
+    other = case.insert({**row, "cog_url": "https://objects.example/other.tif"}, index=index)
+    case.change(other, case.tenant, "stale")
+    assert case.request(instance, path).status_code == 200
+    case.change(other, case.tenant, "ready")
+    if outcome == "rewritten":
+
+        async def rewrite():
+            async with case.connection(case.tenant) as conn:
+                done = await conn.execute(
+                    "UPDATE raster_assets SET cog_uri='https://objects.example/new.tif' "
+                    "WHERE product_identity_key=$1",
+                    key,
+                )
+                assert done == "UPDATE 1"
+
+        asyncio.run(rewrite())
+    else:
+        case.change(key, case.tenant, outcome)
+    before = len(instance.rendered)
+    assert case.request(instance, path).status_code == 404
+    assert len(instance.rendered) == before
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_an_outage_does_not_confirm_another_producers_withdrawal(monkeypatch, publication, path):
+    case = publication
+    row = {
+        **case.layer,
+        "algorithm_version": "another-producer/1",
+        "cog_url": "https://objects.example/another.tif",
+        "signed_ndvi_verified": False,
+    }
+    case.insert(row)
+    instance = case.worker(row)
+
+    async def authorized(_layer_id):
+        return case.tenant
+
+    monkeypatch.setattr(db, "layer_owner_tenant", authorized)
+    monkeypatch.setattr(db, "DATABASE_URL", "postgresql://127.0.0.1:1/unreachable")
+    assert case.request(instance, path).status_code == 503
     assert instance.module.LAYERS[case.layer_id]["asset_status"] == "ready"
     monkeypatch.setattr(db, "DATABASE_URL", DB)
     assert case.request(instance, path).status_code == 200

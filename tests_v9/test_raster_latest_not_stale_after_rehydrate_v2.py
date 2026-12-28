@@ -51,7 +51,7 @@ def test_latest_consults_db_and_returns_newest_not_stale_rehydrate(rm, monkeypat
     rm._REQ_TENANT.set(tenant)
 
     # قاعدة وهميّة: طلب تاريخ محدّد يُعيد القديم؛ طلب latest يُعيد الأحدث.
-    async def fake_fetch(field_id, index, date, tenant_id=None):
+    async def fake_fetch(field_id, index, date, tenant_id=None, confirm_absence=False):
         newest = {
             "cog_url": "file:///tmp/newest.tif",
             "acquisition_date": "2026-06-10",

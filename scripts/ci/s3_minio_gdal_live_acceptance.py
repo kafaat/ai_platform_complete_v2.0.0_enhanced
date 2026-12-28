@@ -72,6 +72,33 @@ def _health(endpoint: str) -> int:
         return exc.code
 
 
+def _written_once(raster, client, bucket: str, tmp: Path, image: bytes) -> str:
+    """The store itself must refuse a second image under an NDVI name, also from eight at once."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def upload(name: str, content: bytes, key: str) -> bool:
+        (tmp / name).write_bytes(content)
+        try:
+            raster.upload_cog(str(tmp / name), key)
+        except raster.ObjectStoreUploadError as exc:
+            assert "already holds another image" in str(exc), exc
+            return False
+        return True
+
+    def held(key: str) -> bytes:
+        return client.get_object(Bucket=bucket, Key=key)["Body"].read()
+
+    first, raced = "synthetic/ndvi_00000001.tif", "synthetic/ndvi_00000002.tif"
+    assert upload("one", image, first) and not upload("two", image + b"2", first)
+    assert upload("one", image, first), "the same image again is a repeated request, not a fault"
+    assert held(first) == image
+    images = [image + bytes([n]) for n in range(8)]
+    with ThreadPoolExecutor(8) as pool:
+        stored = list(pool.map(lambda n: upload(f"raced{n}", images[n], raced), range(8)))
+    assert stored.count(True) == 1 and held(raced) == images[stored.index(True)]
+    return "PASS"
+
+
 def run(endpoint: str, report: Path) -> dict:
     import numpy as np
     import rasterio
@@ -147,6 +174,7 @@ def run(endpoint: str, report: Path) -> dict:
         with rasterio.Env():
             with rasterio.open(f"/vsis3/{bucket}/{cog_key}") as ds:
                 assert np.array_equal(ds.read(1), arr)
+        write_once = _written_once(raster, client, bucket, Path(tmp), Path(cog).read_bytes())
     result = {
         "schema": "sahool.s3-minio-gdal-disposable-acceptance.v1",
         "observed_at": datetime.now(UTC).isoformat(),
@@ -158,6 +186,7 @@ def run(endpoint: str, report: Path) -> dict:
         "boto3_addressing": "path",
         "path_double_bucket": False,
         "native_gdal_vsi_cog": "PASS",
+        "ndvi_name_written_once": write_once,
         "actual_minio": True,
         "docker_image_id": os.environ.get("S3_TEST_IMAGE_ID", "NOT_CAPTURED"),
         "docker_image_ref": os.environ.get("S3_TEST_MINIO_IMAGE", "NOT_CAPTURED"),

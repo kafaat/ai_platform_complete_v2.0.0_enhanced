@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 // الذي يفشل في vitest بـ«URL must be of scheme file»).
 const hooks = readFileSync(resolve(__dirname, '../hooks/useApi.ts'), 'utf8');
 const apiClient = readFileSync(resolve(__dirname, '../services/api/client.ts'), 'utf8');
+const satellitePage = readFileSync(resolve(__dirname, './SatellitePage.tsx'), 'utf8');
 
 describe('Satellite runtime fixes', () => {
   it('تحليل الآن يستخدم imagery refresh القانوني لا vegetation /v1/analyze بمعرّف fld_*', () => {
@@ -18,5 +19,13 @@ describe('Satellite runtime fixes', () => {
     expect(apiClient).toContain('const isAuthEndpoint');
     expect(apiClient).toContain("url.startsWith('/auth/')");
     expect(apiClient).toContain('if (isAuthEndpoint');
+  });
+});
+
+describe('SatellitePage unreadable images', () => {
+  it('names them beside the NDVI chart, and only there', () => {
+    expect(satellitePage).toContain(
+      "{gridIndex === 'ndvi' && <UnreadableImages dates={tsData?.unreadable_dates} />}",
+    );
   });
 });

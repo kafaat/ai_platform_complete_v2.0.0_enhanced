@@ -52,7 +52,7 @@ async def _points(monkeypatch, grid_payload):
     async def allow_field(field_id: str, **kwargs):
         return None
 
-    async def real_grid(field_id, index, date, grid):
+    async def real_grid(field_id, index, date, grid, *, confirmed):
         return grid_payload
 
     monkeypatch.setattr(fields, "_require_field_tenant", allow_field)

@@ -1,12 +1,18 @@
 """Current NDVI batch: service boundary, source pixels and local cache coherence."""
 
 import os
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
+from threading import Event
 
 import field_series
 import layer_lookup
 import ndvi_batch
 import numpy as np
+import object_store
 import pytest
+import raster_field_runtime as runtime
 import raster_security_context as security
 import raster_settings
 import rasterio
@@ -312,7 +318,7 @@ def test_another_fields_new_file_does_not_hide_a_healthy_image(tmp_path, layer, 
     monkeypatch.setattr(indicator_grid, "source_pixel_stats", neighbour_arrives)
     asked = {**layer, "_report_cog_io_failure": True}
     assert _read(asked)["stats"]["mean"] == 0.25
-    assert len(seen) == 1 and not ndvi_batch._summaries
+    assert len(seen) == 1 and len(ndvi_batch._summaries) == 1
 
 
 def test_an_image_that_lost_its_georeferencing_is_unreadable(tmp_path, layer):
@@ -357,3 +363,128 @@ def test_the_route_takes_the_tenants_prepared_summaries_first(api, monkeypatch):
     assert warmed == [(TENANT, [])]
     assert client.post(PATH, headers={"X-Tenant-Id": TENANT}, json=BODY).status_code == 401
     assert len(warmed) == 1
+
+
+def _key(layer):
+    return layer_lookup._local_cache_key(layer, "ndvi", DAY, 16, TENANT)
+
+
+@pytest.mark.parametrize("change", ["pipe", "link", "file", "written"])
+def test_a_file_replaced_while_it_is_identified_has_no_identity(
+    tmp_path, layer, monkeypatch, change
+):
+    """The figures of one file must not be kept under what was seen of another."""
+    path, other = tmp_path / "field.tif", tmp_path / "other"
+    path.write_bytes(b"first")
+    other.write_bytes(b"other")
+    look, lookups = os.lstat, []
+
+    def replaced(name, *args, **kwargs):
+        seen = look(name, *args, **kwargs)
+        if os.fspath(name) == str(path) and not lookups:
+            lookups.append(name)
+            if change == "written":
+                path.write_bytes(b"again")
+                os.utime(path, ns=(1, 1))
+                return seen
+            path.unlink()
+            if change == "pipe":
+                os.mkfifo(path)
+            elif change == "link":
+                path.symlink_to(other)
+            else:
+                other.rename(path)
+        return seen
+
+    assert _key(layer)
+    monkeypatch.setattr(os, "lstat", replaced)
+    pool = ThreadPoolExecutor(1)
+    try:
+        assert pool.submit(_key, layer).result(timeout=5) is None
+    finally:
+        if change == "pipe":  # lets go of a reader that waits for somebody to write
+            os.close(os.open(path, os.O_RDWR | os.O_NONBLOCK))
+        pool.shutdown()
+    assert lookups
+
+
+@pytest.mark.parametrize("kind", ["pipe", "directory"])
+def test_what_is_not_a_file_is_refused_before_gdal(tmp_path, layer, monkeypatch, kind):
+    """GDAL would wait on a pipe for ever, and hold one of the few image threads."""
+    path = tmp_path / "field.tif"
+    os.mkfifo(path) if kind == "pipe" else path.mkdir()
+    monkeypatch.setattr(rasterio, "open", lambda *a, **k: pytest.fail("reached GDAL"))
+    with pytest.raises(layer_lookup.CogReadFailure):
+        _read({**layer, "_report_cog_io_failure": True})
+    with pytest.raises(layer_lookup.CogReadFailure):
+        runtime._grid_from_cog({**layer, "_report_cog_io_failure": True}, "ndvi", DAY, 16)
+    assert not object_store.exists_locally(str(path))
+
+
+@pytest.fixture
+def first_reading(layer, tmp_path, monkeypatch):
+    """Four readers of one unread image; ``opens`` holds the first until ``go`` is set."""
+    _write(tmp_path / "field.tif", [0.25] * 4)
+    monkeypatch.setattr(ndvi_batch, "_summaries", OrderedDict())
+    real, opens, go = rasterio.open, [], Event()
+
+    def opening(*args, **kwargs):
+        opens.append(args[0])
+        if len(opens) == 1:
+            go.wait(20)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(rasterio, "open", opening)
+    pool = ThreadPoolExecutor(4)
+
+    def ask(n):
+        return [pool.submit(copy_context().run, _read, layer) for _ in range(n)]
+
+    try:
+        yield ask, opens, go
+    finally:
+        go.set()
+        pool.shutdown()
+    assert not getattr(ndvi_batch, "_reading", None), "nobody reads, so nothing is held"
+
+
+def _until(true):
+    for _ in range(2000):
+        if true():
+            return
+        Event().wait(0.005)
+    pytest.fail("never happened")
+
+
+def test_an_image_four_requests_need_at_once_is_opened_once(first_reading, monkeypatch):
+    ask, opens, go = first_reading
+    monkeypatch.setattr(ndvi_batch, "_WAIT_SECONDS", 15, raising=False)  # nobody may need it
+    answers = ask(4)
+
+    def all_arrived():
+        waiting = sum(users for _, users in getattr(ndvi_batch, "_reading", {}).values())
+        return waiting == 4 or len(opens) == 4
+
+    _until(all_arrived)
+    go.set()
+    assert [a.result(10)["stats"]["mean"] for a in answers] == [0.25] * 4
+    assert len(opens) == 1
+
+
+def test_a_reader_that_hangs_keeps_the_others_only_for_the_set_time(first_reading, monkeypatch):
+    ask, opens, _ = first_reading
+    monkeypatch.setattr(ndvi_batch, "_WAIT_SECONDS", 0.05, raising=False)
+    (stuck,) = ask(1)
+    _until(lambda: opens)
+    assert [a.result(10)["stats"]["mean"] for a in ask(3)] == [0.25] * 3
+    assert not stuck.done()
+
+
+def test_a_reading_that_fails_lets_the_next_one_try(first_reading, tmp_path, layer):
+    ask, _, go = first_reading
+    sound = (tmp_path / "field.tif").read_bytes()
+    (tmp_path / "field.tif").write_bytes(b"no image")
+    go.set()
+    assert ask(1)[0].result(10) is None
+    (tmp_path / "field.tif").write_bytes(sound)
+    assert ask(1)[0].result(10)["stats"]["mean"] == 0.25
