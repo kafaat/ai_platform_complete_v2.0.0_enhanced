@@ -102,3 +102,58 @@ describe('قطاع القمح', () => {
     expect(screen.queryByRole('region')).toBeNull();
   });
 });
+
+describe('رطوبة طبقات لقطة التربة', () => {
+  const measured = {value:0.254,unit:'m³/m³',observed_at:at,source_id:'sensor-A',selected_source:'sensor',
+    evidence_class:'measured',verification_required:false};
+  const snapshot = {...profile,quality_gate:{passed:true,reasons:['soil_hydraulic_inputs_incomplete']},conflicts:[],
+    layers:[
+      {...top,properties:{soil_moisture:measured}},
+      {depth_from_cm:10,depth_to_cm:30,properties:{}},
+      {depth_from_cm:30,depth_to_cm:60,properties:{soil_moisture:{...measured,source_id:'sensor-B',unit:'available_pct',value:0}}},
+    ]};
+
+  it('keeps VWC and available water distinct, including zero, missing bands and observation time', async () => {
+    mount(snapshot, [], {moisture:null});
+    const table = await screen.findByRole('table',{name:/رطوبة الطبقات/});
+    const rows = [...table.querySelectorAll('tbody tr')].map(r=>r.textContent);
+    expect(rows[0]).toMatch(/0–10.*رطوبة حجمية 25.4٪.*sensor-A.*08:30:00/);
+    expect(rows[1]).toMatch(/10–30.*بلا قراءة/);
+    expect(rows[2]).toMatch(/30–60.*الماء المتاح 0٪.*sensor-B/);
+    expect(table.querySelectorAll('meter')).toHaveLength(2);
+  });
+
+  it.each([{unit:'%'},{value:1.2},{value:false},{value:-0.1},{unit:'vwc_pct',value:101},
+    {source_id:''},{selected_source:'model'},{verification_required:true},{evidence_class:'proxy'},
+    {observed_at:'2024-01-03T08:30:01Z'},{observed_at:'2024-01-02T23:59:59Z'}])('drops ineligible layer %j', async patch => {
+    mount({...snapshot,layers:[{...top,properties:{soil_moisture:{...measured,...patch}}},snapshot.layers[2]]});
+    expect(await screen.findByText(/sensor-B/)).toBeTruthy();
+    expect(screen.queryByText(/sensor-A/)).toBeNull();
+  });
+
+  it.each([{passed:false,reasons:[]},{passed:true},{passed:true,reasons:['soil_moisture_quality_not_accepted']},
+    {passed:true,reasons:['soil_moisture_not_fresh']},{passed:true,reasons:['synthetic_selected_evidence']}])(
+    'does not treat a gate passed by another property as moisture approval %j', async quality_gate=>{
+      mount({...snapshot,quality_gate});
+      expect(await screen.findByText(/حُجبت رطوبة الطبقات/)).toBeTruthy();
+      expect(screen.queryByText(/sensor-[AB]/)).toBeNull();
+    });
+
+  it('withholds conflicted moisture', async () => {
+    mount({...snapshot,conflicts:[{property:'soil_moisture'}]});
+    expect(await screen.findByText(/حُجبت رطوبة الطبقات/)).toBeTruthy();
+    expect(screen.queryByText(/sensor-[AB]/)).toBeNull();
+  });
+
+  it('rejects snapshots available before their measurements', async () => {
+    mount({...snapshot,data_available_at:'2024-01-03T08:29:59Z'});
+    expect(await screen.findByText(/لا لقطة متاحة/)).toBeTruthy();
+  });
+
+  it('does not carry profile readings to another day', async () => {
+    const {rerender} = mount(snapshot);
+    expect(await screen.findByText(/sensor-A/)).toBeTruthy();
+    rerender(<SoilSection {...props} asOf="2024-01-04" />);
+    expect(screen.queryByText(/sensor-[AB]/)).toBeNull();
+  });
+});
