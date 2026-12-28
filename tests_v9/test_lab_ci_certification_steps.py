@@ -195,6 +195,11 @@ def test_shared_integration_defers_only_required_c3_modules() -> None:
     assert "if" not in c3 and not c3.get("continue-on-error")
 
 
+# Its commands' numbers are compared with what they collect in test_live_tests_are_wired.py.
+COUNTED_STEP = "Live proofs that no other step runs (restricted role, on copies of the database)"
+COUNTED = "-p tests_v9.required_passes --required-passes"
+
+
 def _has_required_gate(step: dict, call: str) -> bool:
     if step["name"] == RASTER_STEP:
         tokens = shlex.split(call)
@@ -203,7 +208,9 @@ def _has_required_gate(step: dict, call: str) -> bool:
         }
         return RASTER_ADAPTER in plugins and f"no:{RASTER_ADAPTER}" not in plugins
     words = shlex.split(call)
-    if "tests_v9.required_passes" in words:  # a skip leaves the call short of its passes
+    if step["name"] == COUNTED_STEP:  # its numbers are held exactly, so a skip leaves it short
+        if words.count("tests_v9.required_passes") != 1 or words.count("--required-passes") != 1:
+            return False
         return int(words[words.index("--required-passes") + 1]) > 0
     switches = {
         k: str(v)
@@ -242,11 +249,10 @@ def test_every_pytest_call_names_existing_files_and_an_enforced_gate() -> None:
         (RASTER_STEP, {}, f"pytest -p {RASTER_ADAPTER}_optional services/a.py"),
         (RASTER_STEP, {}, f"pytest -p {RASTER_ADAPTER} -p no:{RASTER_ADAPTER} services/a.py"),
         ("legacy step", {"OLD_CERTIFICATION_REQUIRED": "0"}, "pytest tests_v9/a.py"),
-        (
-            "legacy step",
-            {"OLD_CERTIFICATION_REQUIRED": "1"},
-            "pytest -p tests_v9.required_passes --required-passes 0 tests_v9/a.py",
-        ),
+        ("legacy step", {}, f"pytest {COUNTED} 1 tests_v9/a.py"),
+        (COUNTED_STEP, {}, f"pytest {COUNTED} 0 tests_v9/a.py"),
+        (COUNTED_STEP, {}, f"pytest {COUNTED} 9 --required-passes 0 tests_v9/a.py"),
+        (COUNTED_STEP, {"OLD_CERTIFICATION_REQUIRED": "1"}, "pytest tests_v9/a.py"),
     ],
 )
 def test_raster_adapter_exception_cannot_weaken_other_certification_gates(

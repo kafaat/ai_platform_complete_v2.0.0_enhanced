@@ -106,10 +106,9 @@ def _provision_admin_role() -> str:
             "jobs_role=sahool_jobs",
             "-v",
             "dbname=" + ADMIN_URL.rsplit("/", 1)[1],
-            "-f",
-            _HELPER,
         ],
-        env={**os.environ, "SCOUT_GRANT_ADMIN_DB_PASSWORD": _ADMIN_PW},
+        # Set inside psql: CI's psql is a wrapper that passes on the PG variables alone.
+        input=f"\\setenv SCOUT_GRANT_ADMIN_DB_PASSWORD {_ADMIN_PW}\n\\i {_HELPER}\n",
         capture_output=True,
         text=True,
         check=False,
