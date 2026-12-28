@@ -1,5 +1,7 @@
 -- Without the column every rule is read in UTC: a rule written on a farm's clock would then run
 -- hours away from its time. Convert those back, or remove them, first.
+BEGIN;
+SET LOCAL lock_timeout = '2s';
 DO $$
 BEGIN
     LOCK TABLE automation_rules IN ACCESS EXCLUSIVE MODE;
@@ -11,3 +13,4 @@ BEGIN
     END IF;
     ALTER TABLE automation_rules DROP COLUMN IF EXISTS time_basis;
 END $$;
+COMMIT;

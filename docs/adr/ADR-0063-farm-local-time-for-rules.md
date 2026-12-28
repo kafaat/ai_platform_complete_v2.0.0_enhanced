@@ -69,13 +69,16 @@ SELECT r.tenant_id, r.rule_id, r.name, r.field_id, r.action_device, r.action_com
  ORDER BY r.tenant_id, r.field_id, r.rule_id;
 ```
 
-For each rule its owner answers one question: were these hours meant as the farm's, or as UTC?
+A rule that names no field shows no farm here: it takes the clock of whichever field a reading is
+from, so its hours are written for all of them at once. For each rule its owner answers one question:
+were these hours meant as the farm's, or as UTC?
 
 - *Meant as the farm's* (06:00 was to be six in the morning): set `time_basis = 'farm_local'` and leave
   the hours. The rule moves to the time that was meant.
 - *Meant as UTC*: set `farm_local` and write the hours as the farm's clock shows them (03:00 becomes
   06:00 in Yemen). **If a window's start passes midnight on the way, its `days_of_week` move one day
-  too**: 22:00 UTC on Monday is 01:00 on Tuesday.
+  too**: 22:00 UTC on Monday is 01:00 on Tuesday. A rule with days and no hours needs hours written,
+  or its day moves by three hours: 03:00 to 02:59:59.999999 in Yemen, with the same days.
 
 One statement converts one rule: `$1` tenant, `$2` rule, `$3` and `$4` the hours and `$5` the days on
 the farm's clock (all three NULL if it has none), `$6` the farm's zone. It keeps the count of today's
@@ -101,10 +104,17 @@ closing condition is always true (`soil_moisture > 0`) then closes at 06:00 too,
 the CLOSE wins: that field is not irrigated. Its closing rule is replaced by the opening's own
 `duration_sec`, which every opening already needs.
 
-A9 qualification and the conversion tests (the owner's condition); then in this order: state
-`farms.timezone` for every farm (no screen or route changes it for an existing farm), apply v338,
-deploy actuator-service, convert the rules one by one. Before v338 the service reads every rule in
-UTC as today. `FEATURE_AUTOMATION_RULES_ACTUATION` stays off until then.
+A9 qualification and the conversion tests (the owner's condition); then in this order, with
+`FEATURE_AUTOMATION_RULES_ACTUATION` off until the end:
+
+1. Give every field with an opening rule a farm, and every such farm its `timezone`. No screen or
+   route does the second for a farm that exists.
+2. Apply v338. It waits two seconds at most for the table; run it again if it gives up.
+3. Deploy actuator-service. Before v338 it reads every rule in UTC, as today.
+4. Convert the rules one by one.
+
+An older image reads every rule in UTC, converted ones and new ones too, and says nothing. Switch the
+feature off before rolling the service back.
 
 ## What is left
 
