@@ -3017,7 +3017,7 @@ jobs:
             services/raster-service/test_cdse_recovery.py \
             services/raster-service/test_ndvi_revision_inventory.py \
             services/raster-service/test_ndvi_revision_resolution.py \
-            -p tests_v9.required_passes --required-passes 40 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+            -p tests_v9.required_passes --required-passes 41 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
           PYTHONPATH=.:services/sahool-platform pytest -v -rs \
             services/sahool-platform/tests/test_crop_georag_point_pg.py \
             services/sahool-platform/tests/test_field_overlap_postgis.py \
