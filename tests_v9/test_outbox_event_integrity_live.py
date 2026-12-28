@@ -2262,7 +2262,9 @@ async def test_a_plugin_execution_that_may_have_been_sent_is_not_asked_for_again
     async with _Stack(broker) as stack:
 
         async def one_poll(name: str, meanwhile: str | None, error: Exception | None) -> None:
-            """Two executions; ``meanwhile`` runs while the first is being sent."""
+            """Two executions; ``meanwhile`` runs while the first is being sent.
+
+            A claimed batch has no order: "first" is the one that was tried first."""
             tenant, tried = str(uuid.uuid4()), []
             for number, execution in enumerate(("a", "b")):
                 await stack.admin.execute(
@@ -2280,7 +2282,7 @@ async def test_a_plugin_execution_that_may_have_been_sent_is_not_asked_for_again
             async def send(_subject, payload, *, msg_id=None, one_try=False):
                 tried.append((payload["execution_id"], one_try))
                 if meanwhile and len(tried) == 1:
-                    await stack.admin.execute(meanwhile, tenant)
+                    await stack.admin.execute(meanwhile, tenant, tried[0][0])
                 if error is not None:
                     raise error
 
@@ -2294,10 +2296,12 @@ async def test_a_plugin_execution_that_may_have_been_sent_is_not_asked_for_again
                     answer = str(exc)
                 rows = await stack.admin.fetch(
                     "SELECT status FROM marketplace_plugin_execution_runs"
-                    " WHERE tenant_id = $1::uuid ORDER BY execution_id",
+                    " WHERE tenant_id = $1::uuid ORDER BY execution_id <> $2",
                     tenant,
+                    tried[0][0],
                 )
-                seen[name] = answer, tried, [row["status"] for row in rows]
+                modes = [one_try for _, one_try in tried]
+                seen[name] = answer, modes, [row["status"] for row in rows]
             finally:
                 await stack.admin.execute(
                     "DELETE FROM marketplace_plugin_execution_runs WHERE tenant_id = $1::uuid",
@@ -2310,22 +2314,22 @@ async def test_a_plugin_execution_that_may_have_been_sent_is_not_asked_for_again
         await one_poll("away", None, away)
         await one_poll(
             "cancelled",
-            f"{runs} status = 'cancelled' WHERE tenant_id = $1::uuid AND execution_id = 'a'",
+            f"{runs} status = 'cancelled' WHERE tenant_id = $1::uuid AND execution_id = $2",
             away,
         )
         await one_poll(
             "taken",
             f"{runs} claim_token = gen_random_uuid() WHERE tenant_id = $1::uuid"
-            " AND execution_id = 'b'",
+            " AND execution_id <> $2",
             None,
         )
         await one_poll(
             "claimed",
             f"{runs} claim_token = gen_random_uuid() WHERE tenant_id = $1::uuid"
-            " AND execution_id = 'a'",
+            " AND execution_id = $2",
             away,
         )
-    first = [("a", True)]
+    first = [True]  # one execution tried, once
     assert seen["dropped"] == ("dropped after connecting", first, ["queued", "planned"])
     assert seen["away"] == ("held", first, ["planned", "planned"])  # one wait per poll
     assert seen["cancelled"] == ("held", first, ["cancelled", "planned"])
