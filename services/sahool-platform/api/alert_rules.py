@@ -265,6 +265,24 @@ def _heat_stress(ctx: FieldAlertContext, t: AlertThresholds) -> GeneratedAlert |
     )
 
 
+SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
+
+
+def says_nothing_new(told: tuple, active: list[tuple]) -> bool:
+    """Whether an active alert of a field already tells this: ``(type, severity, title)``.
+
+    The same matter at the same severity or a worse one. A warning still open does not hold back
+    the critical alert that follows it. ``other`` is many matters: there the title names them.
+    """
+    kind, severity, title = told
+    return any(
+        kind == known
+        and (kind != "other" or title == named)
+        and SEVERITY_RANK.get(severity, 0) <= SEVERITY_RANK.get(level, 0)
+        for known, level, named in active
+    )
+
+
 def _frost_risk(ctx: FieldAlertContext, t: AlertThresholds) -> GeneratedAlert | None:
     """خطر صقيع: حرارة صغرى متوقّعة تحت العتبة."""
     tmin = ctx.tmin_c

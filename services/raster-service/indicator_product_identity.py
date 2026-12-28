@@ -7,6 +7,28 @@ import json
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
+# What a request says of its own pixels, and of the light on them. Two answers computed on
+# different declarations are two products, though the scene and the index are the same.
+DECLARED_INPUTS = (
+    "reflectance_scale",
+    "reflectance_offset",
+    "pixel_values",
+    "sun_azimuth_deg",
+    "sun_altitude_deg",
+)
+
+
+def declared_inputs_digest(req) -> str | None:
+    """Of what the request declares; ``None`` when it declares nothing, so that key is unchanged."""
+    said = {name: getattr(req, name, None) for name in DECLARED_INPUTS}
+    said = {name: value for name, value in said.items() if value is not None}
+    if not said:
+        return None
+    # 1 and 1.0 are one declaration.
+    said = {n: float(v) if isinstance(v, int | float) else str(v) for n, v in said.items()}
+    raw = json.dumps(said, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
 
 @dataclass(frozen=True)
 class ProductIdentity:

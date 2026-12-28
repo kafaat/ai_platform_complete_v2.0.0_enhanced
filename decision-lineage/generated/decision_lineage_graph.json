@@ -3533,7 +3533,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 549,
+      "evidence_count": 551,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3708,6 +3708,7 @@
         "services/model-registry-adapter/tests/test_runtime_contract.py",
         "services/model-registry-adapter/worker.py",
         "services/raster-service/change_detection.py",
+        "services/raster-service/db_persist.py",
         "services/raster-service/eo_season.py",
         "services/raster-service/indicator_batch_claim.py",
         "services/raster-service/observation_outbox.py",
@@ -3727,6 +3728,7 @@
         "services/raster-service/test_change_direction_policy.py",
         "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_element84_vrt_defect_witnesses.py",
+        "services/raster-service/test_field_product_ownership_pg.py",
         "services/raster-service/test_local_tile_revision.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_quotient_index_validity.py",
@@ -4772,7 +4774,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 83,
-      "target_evidence_count": 549,
+      "target_evidence_count": 551,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4782,5 +4784,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "1f6e67d51fcb7a01b46e81b3e86115b3054f945b85a656b7ebbf9893ccf6cca6"
+  "content_sha256": "c238b82c8b368444de9cccf8f147be12df12a017ace8d4839ffb35efcd288ee7"
 }

@@ -1,5 +1,5 @@
 {
-  "edge_count": 1583,
+  "edge_count": 1582,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -682,7 +682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:4905",
+      "evidence": "services/actuator-service/actuator_runtime.py:4934",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -2893,16 +2893,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/reports.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://alerts",
-      "to": "db://alerts",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/weather.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -15850,7 +15840,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 927,
+    "READS": 926,
     "ROUTES_TO": 86,
     "WRITES": 495
   },
@@ -15867,8 +15857,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1424,
-      "resolved": 1422,
+      "observed": 1423,
+      "resolved": 1421,
       "unresolved_component_paths": 0
     }
   }

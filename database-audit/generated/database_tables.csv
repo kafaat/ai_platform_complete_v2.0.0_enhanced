@@ -12,7 +12,7 @@ agent_proposals,v120_phase11_federated_agents.sql,126,True,True,True,True,True,,
 agent_queries,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,True,0,0
 agent_reputation_scores,v111_phase11_federated_agent_runtime.sql,117,True,True,True,True,True,,1,1,1,True,False,0,0
 agent_tool_audit,v126_agent_tool_audit.sql,132,True,True,True,True,True,,0,0,0,False,False,0,0
-alerts,v36_alerts.sql,40,True,True,False,False,True,,0,0,0,False,True,12,5
+alerts,v36_alerts.sql,40,True,True,False,False,True,,0,0,0,False,True,11,5
 approval_workflows,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,True,1,1
 as_applied_irrigation_observations,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,2,1
 as_applied_irrigation_receipts,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,5,2

@@ -20,7 +20,7 @@ import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import NamedTuple
@@ -1540,7 +1540,8 @@ _dedup_last_fired: dict[tuple[str, str, str, str], float] = {}
 
 # A3: بداية استمرار شرط القاعدة (tenant, field, rule_id) → time.monotonic(). داخل العمليّة
 # كـ_dedup_last_fired؛ إعادة تشغيلٍ تُصفّرها (أي تُؤخّر الإطلاق، لا تُعجّله — الاتّجاه الآمن).
-_trigger_since: dict[tuple[str, str, str], float] = {}
+# ومعها زمنُ آخر قراءةٍ طابقت: ما بين قراءتين متباعدتين لم يره أحد.
+_trigger_since: dict[tuple[str, str, str], tuple[float, float]] = {}
 
 _pool: asyncpg.Pool | None = None
 
@@ -2378,16 +2379,27 @@ async def _compensate(
 # ══════════════════════════════════════════════════════════════
 # Scene Linkage Engine
 # ══════════════════════════════════════════════════════════════
+# A silence this many times the rule's duration ends the count. A sensor that reports every five
+# minutes is never exactly on time: allowed the duration itself, "dry for five minutes" would never
+# open with it. The reading may also have waited its turn behind a slow evaluation.
+SILENCE_ALLOWED = 1.5
+
+
 def _sustained_trigger_ready(
     key: tuple[str, str, str],
     matched: bool,
     now: float,
     duration_sec,
-    store: dict[tuple[str, str, str], float],
+    store: dict[tuple[str, str, str], tuple[float, float]],
+    *,
+    opens: bool = True,
 ) -> bool:
     """دالّة نقيّة (A3): هل دام الشرط ``trigger_duration_sec`` دون قراءةٍ تنقضه؟
 
     قراءةٌ لا تطابق ⇒ تُصفّر النافذة. مدّة 0/فارغة ⇒ السلوك اللحظيّ السابق.
+
+    A long silence proves nothing for an opening: two dry readings an hour apart are not five dry
+    minutes. It starts the count again. A close is not held back by readings that did not come.
     """
     if not matched:
         store.pop(key, None)
@@ -2398,8 +2410,28 @@ def _sustained_trigger_ready(
         duration = 0.0
     if duration <= 0:
         return True
-    start = store.setdefault(key, now)
+    start, last = store.get(key, (now, now))
+    if opens and now - last > SILENCE_ALLOWED * duration:
+        logger.warning("rule %s: no reading for %.0f s, its duration starts again", key, now - last)
+        start = now
+    store[key] = (start, now)
     return (now - start) >= duration
+
+
+def _rule_day(row, now: datetime) -> date | None:
+    """The UTC day of the schedule ``now`` falls in; ``None`` outside its window.
+
+    A window that starts after it ends crosses midnight (22:00 to 06:00). Its hours after midnight
+    belong to the day it opened on: for ``days_of_week``, and so that a night has one daily limit.
+    """
+    start, end, t = row["time_window_start"], row["time_window_end"], now.time()
+    if not (start and end):
+        return now.date()
+    if start <= end:
+        return now.date() if start <= t <= end else None
+    if t >= start:
+        return now.date()
+    return now.date() - timedelta(days=1) if t <= end else None
 
 
 def _reading_value(payload) -> float | None:
@@ -2726,24 +2758,20 @@ async def _run_rules(
                 time.monotonic(),
                 row["trigger_duration_sec"],
                 _trigger_since,
+                opens=not is_safe_direction(row["action_command"]),
             )
             if not matched:
                 continue
 
-            # Check day of week
-            if now.weekday() not in (row["days_of_week"] or list(range(7))):
+            # Check time window and day of week
+            day = _rule_day(row, now)
+            if day is None or day.weekday() not in (row["days_of_week"] or list(range(7))):
                 continue
-
-            # Check time window
-            if row["time_window_start"] and row["time_window_end"]:
-                t = now.time()
-                if not (row["time_window_start"] <= t <= row["time_window_end"]):
-                    continue
 
             # Check daily runs
             last_reset = row["last_reset_date"]
             run_count = row["today_run_count"] or 0
-            if last_reset and last_reset < now.date():
+            if last_reset and last_reset < day:
                 run_count = 0
             if run_count >= (row["max_daily_runs"] or 999):
                 continue
@@ -3044,12 +3072,13 @@ async def _run_rules(
                             """UPDATE automation_rules
                                 SET last_triggered = NOW(),
                                     today_run_count = CASE
-                                        WHEN last_reset_date = CURRENT_DATE THEN today_run_count + 1
+                                        WHEN last_reset_date >= $3::date THEN today_run_count + 1
                                         ELSE 1 END,
-                                    last_reset_date = CURRENT_DATE
+                                    last_reset_date = GREATEST(last_reset_date, $3::date)
                                 WHERE rule_id = $1 AND tenant_id = $2::uuid""",
                             row["rule_id"],
                             tenant_id,
+                            day,
                         )
 
                 # استمرارٌ استُهلِك: الإطلاق التالي يتطلّب نافذةً كاملة جديدة.
