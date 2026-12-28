@@ -569,6 +569,16 @@ async def test_a_task_that_tells_to_open_has_the_age_of_irrigation(world, name, 
         assert out["status"] == "ok", out
 
 
+async def test_the_platform_is_told_that_a_task_opens_water(world):
+    """For the age the farm allows (ADR-0064): the plan itself only says that soil is sampled."""
+    await world.start(kind="recommendation", task="soil_sampling")
+    world.told = {"steps": [{"command": "open"}]}
+    await world.until("request")
+    world.advice = None  # the platform has not looked at the field yet
+    named = (await world.step("request"))["question"]["operations"]
+    assert named[:2] == [{"operation_type": "soil_sampling"}, {"operation_type": "irrigation"}]
+
+
 async def test_an_opening_stored_before_the_rule_is_not_handed_over(world):
     await world.start(task="stop_irrigation")
     world.told = {"action": "open_valve"}
