@@ -403,6 +403,8 @@ def test_a_critical_field_meter_reading_is_listed_beside_a_low_laboratory_one():
         *(("field", v) for v in (3.0, 3.1, 3.2, 3.3, 17.0)),
     ]
     assert all(x["observed_at"] and x["unit"] == "dS/m" and x["accepted"] for x in listed)
+    few = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows[:3])
+    assert [x["value"] for x in few.layers[0].properties["ec"].alternatives] == [2.0, 3.0, 3.1]
 
 
 @pytest.mark.parametrize("quality, marked", [("accepted", False), ("uncalibrated", True)])

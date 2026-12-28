@@ -284,6 +284,20 @@ def test_what_was_applied_without_a_record_leaves_the_zone_unknown(request_data)
         assert verdicts == (None,)
         assert zone["record_complete"] is False
         assert zone["mean_rate_over_zone"] is None and zone["off_target_m2"] is None
+    late_clip = _pass("q", 0, 10, 10, 210, clip_m=(9.999, 10.0))
+    assert _compared(deepcopy(request_data), [whole, late_clip])[1] == (None,)
+    # What a clip leaves out while the machine was switched off applied nothing.
+    off = _pass("q", 0, 20, 10, 210, 210, clip_m=(10.0, 20.0))
+    off["samples"][0]["active"] = False
+    off["samples"][1]["active"] = False
+    assert _compared(deepcopy(request_data), [whole, off])[1] == (True,)
+    # A swath beside the zone may have been over it by as much as its position is unsure.
+    beside = _pass("q", 0, 10, 2, 210, y=1012)
+    beside["samples"][1]["observed_at"] = "2026-01-02T00:00:05Z"
+    request_data["max_accuracy_m"] = 3
+    assert _compared(deepcopy(request_data), [whole, beside])[1] == (True,)
+    beside["samples"][0]["accuracy_m"] = 2
+    assert _compared(deepcopy(request_data), [whole, beside])[1] == (None,)
     two = [
         _pass("p", 0, 10, 10, 210, clip_m=(0, 5.0)),
         _pass("q", 0, 10, 10, 210, clip_m=(5.0, 10.0)),
