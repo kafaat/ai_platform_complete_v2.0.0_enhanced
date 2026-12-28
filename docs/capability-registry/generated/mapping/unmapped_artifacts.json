@@ -5932,6 +5932,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/guardrails-engine/tiers/harvest_tier.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/indicators-service/__init__.py",
     "kind": "backend"
   },
@@ -6457,10 +6461,6 @@
   },
   {
     "path": "services/raster-service/test_indicator_grid_provenance_static.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/raster-service/test_indicator_product_identity.py",
     "kind": "tests"
   },
   {

@@ -2060,9 +2060,12 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
     from api import phase_runtime_workers as workers
     from nats.js.errors import NotFoundError
 
+    from shared import nats_stream_contract as contract
+
     broker = _Broker(tmp_path, repo_permissions=True, max_payload=4096)
     tenant, events = str(uuid.uuid4()), [f"evt_{uuid.uuid4().hex}" for _ in range(6)]
     created, too_large = "phase9.execution_plan.created", 2
+    monkeypatch.setattr(workers, "_UNSTORED_TYPES", {})
     seen: dict = {}
 
     async with _Stack(broker) as stack:
@@ -2141,6 +2144,74 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
                 f"evt_{uuid.uuid4().hex}",
                 "phase9.plan created now x",
             )
+            # Nobody stores the event: it was marked published here, and lost.
+            await stack.js.delete_stream("sahool")
+            await poll("no_stream", url)
+            listener = await stack.nc.subscribe("sahool.events.>")
+            await stack.nc.flush()
+            await poll("only_a_listener", url)
+            await listener.unsubscribe()
+            # The stream stores the other type alone. Its event is the newest of eight and a poll
+            # takes six, but a type that nobody stored goes last: the healthy one leaves.
+            other = "phase9.autonomy_cycle.completed"
+            await stack.js.add_stream(name="sahool", subjects=[f"sahool.events.{other}"])
+            await stack.admin.execute(
+                "INSERT INTO runtime_event_outbox (tenant_id, event_id, aggregate_type,"
+                " aggregate_id, event_type) VALUES ($1::uuid, $2, 'plan', 'p1', $3)",
+                tenant,
+                f"evt_{uuid.uuid4().hex}",
+                other,
+            )
+            with pytest.raises(workers.EventsHeldError, match="nats_no_stream_answered"):
+                await workers.run_outbox_once(stack.pool, batch_size=6)
+            partly = await stack.admin.fetch(
+                "SELECT event_type, status FROM runtime_event_outbox"
+                " WHERE tenant_id = $1::uuid AND event_type IN ($2, $3)",
+                tenant,
+                created,
+                other,
+            )
+            await stack.admin.execute(
+                "DELETE FROM runtime_event_outbox WHERE tenant_id = $1::uuid AND event_type = $2",
+                tenant,
+                other,
+            )
+            # No stream for either type, and then one for the newer: the older type's queue is
+            # longer than a poll, and the one that is stored again leaves all the same.
+            await stack.js.delete_stream("sahool")
+            queue, newest = [f"evt_{uuid.uuid4().hex}" for _ in range(8)], f"evt_{uuid.uuid4().hex}"
+            for event_id in (*queue, newest):
+                await stack.admin.execute(
+                    "INSERT INTO runtime_event_outbox (tenant_id, event_id, aggregate_type,"
+                    " aggregate_id, event_type, created_at) VALUES ($1::uuid, $2, 'plan', 'p1',"
+                    " $3, now() - make_interval(hours => $4))",
+                    tenant,
+                    event_id,
+                    other if event_id == newest else created,
+                    0 if event_id == newest else 2,
+                )
+            with pytest.raises(workers.EventsHeldError):
+                await workers.run_outbox_once(stack.pool)
+            both = set(workers._UNSTORED_TYPES)
+            await stack.js.add_stream(name="sahool", subjects=[f"sahool.events.{other}"])
+            for _ in range(4):
+                with contextlib.suppress(workers.EventsHeldError):
+                    await workers.run_outbox_once(stack.pool, batch_size=6)
+            still = list(workers._UNSTORED_TYPES)
+            again = await stack.admin.fetchval(
+                "SELECT status FROM runtime_event_outbox WHERE event_id = $1", newest
+            )
+            await stack.admin.execute(
+                "DELETE FROM runtime_event_outbox WHERE event_id = ANY($1::text[])",
+                [*queue, newest],
+            )
+            await stack.js.delete_stream("sahool")
+            await contract.ensure_stream(stack.js, apply=True)
+            await stack.admin.execute(
+                "UPDATE runtime_event_outbox SET status = 'pending', attempts = 0"
+                " WHERE tenant_id = $1::uuid",
+                tenant,
+            )
             await poll("back", url)
             stored: list = []
             for _ in range(50):  # the stream can count a message a moment before it serves it
@@ -2180,6 +2251,17 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
             assert reason in answer.lower() or reason in answer, (name, answer)
             assert password not in answer
         assert seconds < 15, name  # one wait per poll, whatever the number of events
+    # A claimed batch has no order: what is at fault itself may be tried before the outage is seen.
+    for name in ("no_stream", "only_a_listener"):
+        answers, rows, seconds = seen[name]
+        assert " events held: nats_no_" in str(answers[0]), (name, answers)
+        assert rows[3:6] == [("pending", 0, True)] * 3, (name, rows)
+        assert "published" not in {status for status, _, _ in rows}, name
+        assert seconds < 15, name
+    assert {row["status"] for row in partly if row["event_type"] == other} == {"published"}
+    assert "published" not in {row["status"] for row in partly if row["event_type"] == created}
+    assert (both, still) == ({created, other}, [created])
+    assert again == "published"
     answers, rows, _ = seen["back"]
     assert (answers, [status for status, _, _ in rows]) == (
         [7],

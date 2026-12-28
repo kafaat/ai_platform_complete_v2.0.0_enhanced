@@ -224,7 +224,14 @@ def test_a_field_that_is_no_identifier_is_not_shown():
 
 def test_an_argument_longer_than_a_question_is_refused():
     from services.ai_agronomist import tool_governance as rules
+    from services.ai_agronomist.advisor_request import AdvisorQuery
 
+    (question,) = [
+        rule.max_length
+        for rule in AdvisorQuery.model_fields["question"].metadata
+        if hasattr(rule, "max_length")
+    ]
+    assert rules.MAX_ARGUMENT_CHARS == question == 4000
     long = "a" * (rules.MAX_ARGUMENT_CHARS + 1)
     for zone in (long, [long], {"a": [{"b": long}]}, {long: 1}):
         refused = _asked("create_scouting_task", {"field_id": "f1", "zone": zone})
@@ -244,6 +251,11 @@ def test_what_is_nested_is_shown_to_the_approver_and_what_is_deeper_is_cut():
             deep = wrap(deep)
         shown = str(AUDIT.redact_params({"filter": deep}))
         assert "[redacted-depth]" in shown and "DEEP" not in shown
+        kept = "seen"
+        for _ in range(6):  # as deep as is still shown
+            kept = wrap(kept)
+        assert AUDIT.redact_params({"filter": kept}) == {"filter": kept}
+        assert "seen" not in str(AUDIT.redact_params({"filter": wrap(kept)}))
 
 
 def test_the_other_patterns_that_read_an_argument_do_not_hold_the_service():
@@ -262,7 +274,7 @@ def test_the_other_patterns_that_read_an_argument_do_not_hold_the_service():
     vra._product_grades("1-2 kg " * 20_000)
     vra._names_liming_material("1-2 كيلو " * 20_000)
     vra._product_grades("1-2 " * 100_000)
-    rules._clean_str("<" * 100_000)
+    rules._clean_str("<" * 200_000)
     rtk_survey._field_and_unit("( " * 50_000)
     assert time.monotonic() - started < 5
     # Both still take out what one plain pattern takes out.

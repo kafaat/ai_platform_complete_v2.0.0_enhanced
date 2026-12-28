@@ -45,13 +45,15 @@ REDIS_STEP = next(
 READS_A_DATABASE = re.compile(
     r"""(?:getenv\(|environ(?:\.get\(|\[))\s*["'](\w*(?:DATABASE|ADMIN|POSTGIS|POSTGRES|PG)\w*URL|\w*DSN)["']"""
 )
+# A test file as a command writes it: neither the end of a longer name nor the start of one (.bak).
+NAMES_A_TEST = re.compile(r"(?<![\w./-])(?:\.{1,2}/)*((?:[\w.-]+/)*test_\w+\.py)(?![\w/-]|\.\w)")
 DATABASE_NAME = re.compile(r"(?:\w*URL|\w*DSN)")
 # What a command of the step may say to pytest beside its files: one more word could narrow the
 # run, or take the count of passes away.
 COMMAND = re.compile(
     r"pytest -v(?: -m integration)? -rs(?: [\w./-]+/test_\w+\.py)+"
     r" -p tests_v9\.required_passes --required-passes [1-9]\d*"
-    r" --cov=services --cov-config=\S+ --cov-append --cov-report="
+    r" --cov=services --cov-config=[\w./-]+ --cov-append --cov-report="
 )
 # The shared step of integration-general collects tests_v9 with TEST_DATABASE_URL alone. These
 # read another URL as well and fall back to that one, or need the other one for nothing they
@@ -121,15 +123,30 @@ def _takes_a_database(text: str) -> bool:
     return any(DATABASE_NAME.fullmatch(name) for name in names)
 
 
+def _named(paths: set[str], runners: str) -> set[str]:
+    """The files ``runners`` names: by the whole path, or by an ending only one file has.
+
+    Two services may both have a tests/test_live.py; a bare name then says nothing about either.
+    """
+    named = set()
+    for word in set(NAMES_A_TEST.findall(runners)):
+        ends = {path for path in paths if path.endswith(f"/{word}")}
+        if word in paths:
+            named.add(word)
+        elif len(ends) == 1:
+            named |= ends
+    return named
+
+
 def _unnamed(sources: dict[str, str], runners: str) -> set[str]:
     """The files that can skip for want of a database and that nothing in ``runners`` names."""
     found = set()
+    named = _named(set(sources), runners)
     for path, text in sources.items():
         urls = set(READS_A_DATABASE.findall(text))
         if path.startswith("tests_v9/"):
             urls.discard("TEST_DATABASE_URL")
-        name = rf"(?<![\w-]){re.escape(Path(path).name)}(?!\w)"
-        if "skip" not in text or re.search(name, runners):
+        if "skip" not in text or path in named:
             continue
         if urls or _takes_a_database(text):
             found.add(path)
@@ -146,7 +163,10 @@ def test_every_test_that_needs_a_database_is_run_somewhere():
     text = "\n".join(_without_comments((ROOT / p).read_text(encoding="utf-8")) for p in runners)
     unnamed = _unnamed(sources, text)
     listed = RUN_BY_THE_SHARED_STEP | RUN_ANOTHER_WAY
-    assert unnamed - listed == set(), "no CI step names these: they skip in every job"
+    assert unnamed - listed == set(), (
+        "no CI step names these by a path this reading follows (no $ROOT/, no absolute path): "
+        "they skip in every job"
+    )
     assert listed - unnamed == set(), "named by a step now, or gone: take them off the list"
 
 
@@ -177,9 +197,38 @@ def test_the_reading_finds_what_it_is_for():
             assert READS_A_DATABASE.findall(spelling.format(name)) == [name]
 
 
+@pytest.mark.parametrize(
+    ("command", "left"),
+    [
+        ("pytest {a}", "b"),
+        ("pytest {b}", "a"),
+        ("pytest ./{a}", "b"),
+        ("cd services/z && pytest ../x/tests/test_live.py", "b"),
+        ("pytest {a}::test_one", "b"),
+        ("pytest {a} {b}", ""),
+        ("pytest '{a}' \"{b}\"", ""),
+        ("cd services/x && pytest tests/test_live.py", "ab"),
+        ("pytest x/tests/test_live.py", "b"),
+        ("pytest test_live.py", "ab"),
+        ("cp {a}.bak {b}.orig", "ab"),
+        ("pytest services/z/tests/test_live.py", "ab"),
+        ("pytest services/x/tests/my_test_live.py", "ab"),
+        ("", "ab"),
+    ],
+)
+def test_a_name_two_files_share_hides_neither(command, left):
+    files = {"a": "services/x/tests/test_live.py", "b": "services/y/tests/test_live.py"}
+    text = 'DSN = os.getenv("{}")\npytest.skip("no database")\n'.format("TEST_DATABASE_ADMIN_URL")
+    found = _unnamed(dict.fromkeys(files.values(), text), command.format(**files))
+    assert found == {files[one] for one in left}
+
+
+def _lines(run: str) -> list[list[str]]:
+    return [shlex.split(line) for line in run.replace("\\\n", " ").splitlines()]
+
+
 def _calls(run: str) -> list[list[str]]:
-    lines = [shlex.split(line) for line in run.replace("\\\n", " ").splitlines()]
-    return [line for line in lines if "pytest" in line]
+    return [line for line in _lines(run) if "pytest" in line]
 
 
 def _collected(call: list[str]) -> int:
@@ -204,9 +253,50 @@ def test_every_command_requires_as_many_passes_as_it_collects():
         assert int(_after(call, "--required-passes")) == _collected(call), call
 
 
+def _only_plain_commands(run: str) -> bool:
+    """One psql line beside the pytest commands, and nothing joined to any: another line or command
+    (exit 0, set +e, if false), a here-document or a comment could end the step early or hide a red
+    command."""
+    others = [line for line in _lines(run) if "pytest" not in line]
+    return (
+        [line[0] for line in others] == ["psql"]
+        and "ON_ERROR_STOP=1" in others[0]
+        and not re.search(r"[;&|`()<>#]", run)
+    )
+
+
+# Each is refused by one character of the check alone; brackets come in pairs, so either will do.
+SOFTENED = [
+    "; exit 0",
+    " || true",
+    " &",
+    " <<E",
+    " >log",
+    " `true`",
+    " $(true)",
+    " # \\\nexit 0",
+    "\nset +e",
+]
+PSQL_END = 'template0"\n'
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [(PSQL_END, PSQL_END[:-1] + joined + "\n") for joined in SOFTENED]
+    + [
+        ("pytest", "A=1 || B=1 pytest"),
+        ("ON_ERROR_STOP=1", "ON_ERROR_STOP=0"),
+    ],
+)
+def test_a_softened_step_is_seen(before, after):
+    assert before in STEP["run"]
+    assert not _only_plain_commands(STEP["run"].replace(before, after, 1))
+
+
 def test_the_steps_cannot_be_skipped_or_softened():
     assert set(STEP) == {"name", "env", "run"} == set(REDIS_STEP)
     assert STEP["env"]["CI_INTEGRATION_REQUIRED"] == "1"
+    assert _only_plain_commands(STEP["run"])
     # The switch makes a missing redis-server a failure; pytest fails when it collects nothing.
     assert REDIS_STEP["env"] == {"REDIS_ACL_LIVE_REQUIRED": "1"}
     file = "tests_v9/test_auth_enrollment_redis_acl.py"

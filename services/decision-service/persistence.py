@@ -608,8 +608,8 @@ def _stored_advice_refusal(
     if told_to_open:
         done.append({"operation_type": "irrigation"})
     if layers and (told_to_open or _opens_water(layers)):
-        # An irrigation whose command or task says fertigation, wherever it says so, is held to the
-        # age of the soil as well.
+        # An irrigation that says fertigation, under a command key at any depth or as the type on
+        # either layer, is held to the age of the soil as well.
         named = _layer_values(layers, ("operation_type", "action_type"))
         named += told_commands(layers[0])
         done += [

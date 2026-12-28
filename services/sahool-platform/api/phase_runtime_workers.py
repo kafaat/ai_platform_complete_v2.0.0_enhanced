@@ -20,6 +20,7 @@ from typing import Any
 import asyncpg
 
 from shared.broker_url import broker_unavailable, is_event_subject
+from shared.nats_stream_contract import STREAM_NAME
 from shared.runtime_worker_contracts import (
     RUNTIME_EVENT_ENVELOPE_COLUMNS,
     build_actuator_worker_action,
@@ -191,6 +192,25 @@ class EventRefusedError(RuntimeError):
 _NOT_TAKEN = ("permissions violation for publish", "maximum payload violation")
 
 
+class EventNotStoredError(ConnectionError):
+    """No proof that the declared stream stored the event, and nothing says that the event is at
+    fault: it waits, as in an outage, and its ``Nats-Msg-Id`` drops a second copy."""
+
+
+#: Where the outbox worker reads the stream's answers. Its credential may read nothing else, and
+#: no other worker's may read this (nats/nats.conf).
+OUTBOX_INBOX_PREFIX = "_INBOX_sahool-phase-runtime-outbox-worker"
+
+
+#: The stream's own codes for "this message is too large" (its body, its header). Every other one is
+#: about the stream, also when it is a 400: a sealed stream takes nothing until somebody opens it.
+_EVENT_TOO_LARGE = (10054, 10097)
+
+#: Event types whose last event no stream stored, the latest one last: they are claimed after the
+#: others and in this order, so a long queue of one type keeps no other type waiting.
+_UNSTORED_TYPES: dict[str, None] = {}
+
+
 #: Longer than any event's name, far below the protocol line a server accepts (4096 bytes).
 _MAX_SUBJECT = 512
 
@@ -221,12 +241,54 @@ def _failure_words(error: Exception) -> str:
     return f"{type(error).__name__}{said}"
 
 
+async def _open_reply_inbox(nc: Any) -> tuple[str, Any]:
+    """An inbox the server lets this worker read, or an error raised before anything is sent."""
+    before = nc.last_error
+    inbox = nc.new_inbox()
+    answers = await nc.subscribe(inbox, max_msgs=1)
+    # As for a publish: the first PONG can come back before the server has read the line.
+    await nc.flush(timeout=5)
+    await nc.flush(timeout=5)
+    if nc.last_error is not before and _refused_by_server(nc.last_error):
+        # The broker's permissions are older than this worker: not the fault of any event.
+        raise BrokerNotReachedError(f"nats_reply_inbox_refused: {nc.last_error}"[:200])
+    return inbox, answers
+
+
+def _require_stored(answer: Any, inbox: str) -> None:
+    """Does the stream's answer (PubAck) say that the declared stream holds the event?"""
+    if answer.subject != inbox:  # a stored message that a consumer was told to deliver here
+        raise EventNotStoredError("nats_answer_is_not_to_us")
+    if (answer.headers or {}).get("Status"):  # "503": nobody listens on this subject
+        raise EventNotStoredError(f"nats_no_stream_answered: {answer.headers['Status']}")
+    try:
+        ack = json.loads(answer.data)
+        refusal, stream, seq = ack.get("error"), ack.get("stream"), ack.get("seq")
+    except (ValueError, AttributeError) as exc:
+        raise EventNotStoredError("nats_answer_is_no_puback") from exc
+    if refusal:
+        code = refusal.get("code") if isinstance(refusal, dict) else None
+        said = f"{code}: {refusal.get('description')}" if code else "unnamed"
+        if code and refusal.get("err_code") in _EVENT_TOO_LARGE:
+            raise EventRefusedError(f"nats_stream_refused_event: {said}"[:200])
+        raise EventNotStoredError(f"nats_stream_cannot_store: {said}"[:200])
+    if stream != STREAM_NAME or not seq:
+        raise EventNotStoredError(f"nats_stored_elsewhere: {stream!r}"[:200])
+
+
 async def _publish_nats(
-    subject: str, payload: Json, *, msg_id: str | None = None, one_try: bool = False
+    subject: str,
+    payload: Json,
+    *,
+    msg_id: str | None = None,
+    one_try: bool = False,
+    stored: bool = False,
 ) -> None:
-    """``one_try`` is for a caller whose row stays held: its next poll is the retry. By default
-    the client keeps trying a broker that is down for two minutes, as long as the health check
-    of the worker waits, and the claimed rows stay claimed meanwhile."""
+    """``stored`` returns only when the declared stream says it holds the event; it needs the
+    reply inbox, which only the outbox worker's credential may read. ``one_try`` is for a caller
+    whose row stays held: its next poll is the retry. By default the client keeps trying a broker
+    that is down for two minutes, as long as the health check of the worker waits, and the claimed
+    rows stay claimed meanwhile."""
     nats_url = os.getenv("NATS_URL") or os.getenv("SAHOOL_NATS_URL")
     action = build_outbox_action(
         nats_url=nats_url, event_type=subject.replace("sahool.", ""), attempts=0, max_attempts=1
@@ -243,7 +305,13 @@ async def _publish_nats(
 
         # `allow_reconnect` alone still retries a broker that does not answer sixty times.
         few = {"allow_reconnect": False, "max_reconnect_attempts": 1, "reconnect_time_wait": 0.5}
-        nc = await nats.connect(nats_url, connect_timeout=5, **(few if one_try else {}))
+        # Only ``stored`` opens an inbox, so the prefix says nothing for the other workers.
+        nc = await nats.connect(
+            nats_url,
+            connect_timeout=5,
+            inbox_prefix=OUTBOX_INBOX_PREFIX,
+            **(few if one_try else {}),
+        )
     except Exception as exc:
         # No connection (broker down, refused credential, TLS, no client) is never the fault of
         # the event being sent. `shared.broker_url.broker_unavailable` reads this type.
@@ -251,6 +319,8 @@ async def _publish_nats(
         words = f": {exc}"[:160] if type(exc).__module__.startswith("nats.") else ""
         raise BrokerNotReachedError(f"nats_connect_failed: {type(exc).__name__}{words}") from exc
     try:
+        if stored:
+            inbox, answers = await _open_reply_inbox(nc)
         # The client keeps the last error it saw, also that of a first login that failed before
         # this connection was made: only what comes after this line is about the event.
         before = nc.last_error
@@ -265,7 +335,7 @@ async def _publish_nats(
         size = len(data) + len(f"NATS/1.0\r\nNats-Msg-Id: {msg_id}\r\n\r\n" if msg_id else "")
         if size > nc.max_payload:
             raise ValueError(f"nats_event_too_large: {size} > {nc.max_payload}")
-        await nc.publish(subject, data, headers=headers)
+        await nc.publish(subject, data, headers=headers, **({"reply": inbox} if stored else {}))
         # The client buffers the event but writes the PING of flush() at once, so the first PONG
         # comes back before the server has read the event. The second one comes after it.
         try:
@@ -278,6 +348,13 @@ async def _publish_nats(
             taken = not any(words in str(nc.last_error).lower() for words in _NOT_TAKEN)
             kind = RuntimeError if taken else EventRefusedError
             raise kind(f"nats_refused_event: {nc.last_error}")
+        if stored:
+            try:
+                answer = await answers.next_msg(timeout=5)
+            except TimeoutError as exc:
+                # With a consumer on the subject and no stream for it, nobody answers at all.
+                raise EventNotStoredError("nats_no_answer") from exc
+            _require_stored(answer, inbox)
     finally:
         await nc.close()
 
@@ -287,7 +364,7 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
 
     An unreachable broker is an outage, not the event's failure (ADR-0050): the claimed rows go
     back as they were, with no attempt spent, the next poll tries again, and `EventsHeldError`
-    says so to the loop.
+    says so to the loop. An event that no stream stored holds only the events of its own type.
     """
     max_attempts = int(os.getenv("OUTBOX_MAX_ATTEMPTS", "5"))
     nats_url = os.getenv("NATS_URL") or os.getenv("SAHOOL_NATS_URL")
@@ -300,13 +377,16 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 table="runtime_event_outbox",
                 columns=RUNTIME_EVENT_ENVELOPE_COLUMNS["outbox"],
                 where="status IN ('pending','failed') AND attempts < $1",
+                order_by="array_position($2::text[], event_type) NULLS FIRST, created_at",
                 batch_size=batch_size,
-                params=(max_attempts,),
+                params=(max_attempts, list(_UNSTORED_TYPES)),
             )
 
         processed = 0
         outage = None if nats_url else ConnectionError("nats_url_missing")
+        unstored: dict[str, Exception] = {}
         for row in rows:
+            held = None
             action = build_outbox_action(
                 nats_url=nats_url,
                 event_type=row["event_type"],
@@ -315,8 +395,9 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
             )
             try:
                 # الشبكةُ خارج أيّ معاملة — لا أقفالَ محبوسةٌ أثناء I/O.
-                if outage is not None:
-                    raise outage
+                held = outage or unstored.get(row["event_type"])
+                if held is not None:
+                    raise held
                 if action["action"] != "publish_nats":
                     raise RuntimeError(action.get("reason") or "outbox_not_publishable")
                 subject = action["receipt"]["subject"]
@@ -325,12 +406,20 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                     runtime_event_envelope(row),
                     msg_id=str(row["event_id"]),
                     one_try=True,
+                    stored=True,
                 )
                 assignments = "status='published', attempts=attempts+1, published_at=now()"
                 params: tuple[Any, ...] = ()
+                _UNSTORED_TYPES.pop(row["event_type"], None)
             except Exception as exc:  # noqa: BLE001 — each event is settled on its own
                 if broker_unavailable(exc):
-                    outage = exc
+                    held = exc
+                    if isinstance(exc, EventNotStoredError):
+                        unstored[row["event_type"]] = exc
+                        _UNSTORED_TYPES.pop(row["event_type"], None)
+                        _UNSTORED_TYPES[row["event_type"]] = None
+                    else:
+                        outage = exc
                     assignments, params = "attempts=attempts", ()
                 else:
                     next_status = (
@@ -357,7 +446,8 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                     assignments=assignments,
                     params=params,
                 )
-            processed += outage is None
+            processed += held is None
+        outage = outage or next(iter(unstored.values()), None)
         if outage is not None:
             waiting = await conn.fetchval(
                 "SELECT count(*) FROM runtime_event_outbox"

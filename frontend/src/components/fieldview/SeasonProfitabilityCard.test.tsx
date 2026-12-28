@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { kongApi } from '../../services/api';
 import type { EconomicStateResponse, ExcludedBookEntry, LedgerSummaryResponse, ProfitabilityResponse } from '../../lib/fieldProfitability';
 import SeasonProfitabilityCard from './SeasonProfitabilityCard';
 
@@ -71,17 +72,49 @@ describe('SeasonProfitabilityCard owner-bound break-even', () => {
       syncable_cost: 0, control_only: true,
     },
   };
+  // The margin shown beside it is in another currency and must lend nothing to the calculation.
+  const localSale: ProfitabilityResponse = {
+    season_id: 's1',
+    profitability: {
+      season_id: 's1', revenue: 9000, total_cost: 60, gross_margin: 8940, margin_percent: null,
+      yield_quantity: null, unit: null, cost_per_unit: null, revenue_per_unit: null, currency: 'YER',
+    },
+    farm_book: { excluded: [] },
+  };
   function renderEconomics(economicState: EconomicStateResponse | null) {
     return render(
       <QueryClientProvider client={new QueryClient()}>
-        <SeasonProfitabilityCard hasSeason summary={partialSummary} economicState={economicState} currency="USD" areaHa={80} />
+        <SeasonProfitabilityCard hasSeason profitability={localSale} summary={partialSummary} economicState={economicState} currency="USD" areaHa={80} />
       </QueryClientProvider>,
     );
   }
+  afterEach(() => { vi.restoreAllMocks(); });
   it('does not offer a break-even calculation on a raw subtotal when the owner response is absent', () => {
     renderEconomics(null);
     expect(screen.queryByTestId('break-even-tool')).toBeNull();
-    expect(screen.getByTestId('break-even-unavailable')).toBeTruthy();
+    expect(screen.getByTestId('break-even-unavailable').textContent).toContain('لم تصل');
+  });
+  it('withholds the calculation while the server gives no cost per hectare', () => {
+    // e.g. 100 USD beside work priced in YER: the server keeps the subtotal and no ratio.
+    renderEconomics({ ...economics, excluded_currencies: ['YER'], economic_state: { ...economics.economic_state!, cost_per_ha: null } });
+    expect(screen.queryByTestId('break-even-tool')).toBeNull();
+    expect(screen.getByTestId('break-even-unavailable').textContent).toContain('بعملة واحدة');
+  });
+  it('withholds the calculation when the answer is in another currency than the one shown', () => {
+    renderEconomics({ ...economics, currency: 'EUR' });
+    expect(screen.queryByTestId('break-even-tool')).toBeNull();
+  });
+  it('prices a typed yield from the owner cost and area, in the owner currency', async () => {
+    const get = vi.spyOn(kongApi, 'get').mockResolvedValue({ data: { supported: true, break_even_price_per_t: 0.5, total_yield_t: 200 } });
+    renderEconomics(economics);
+    fireEvent.change(screen.getByLabelText(/غلّة متوقَّعة/), { target: { value: '4' } });
+    await waitFor(() => expect(screen.getByTestId('break-even-tool').textContent).toContain('سعر التعادل'));
+    expect(get.mock.calls.map(([url, config]) => [url, config?.params])).toEqual([
+      ['/api/v1/economics/break-even', { area_ha: 50, yield_t_per_ha: 4, total_cost: 100 }],
+    ]);
+    const price = screen.getByTestId('break-even-tool').textContent ?? '';
+    expect(price).toContain('USD');
+    expect(price).not.toContain('YER');
   });
   it('does not offer the calculation when another currency contains unpriced work', () => {
     renderEconomics({ ...economics, unpriced_in_other_currencies: [{}] });

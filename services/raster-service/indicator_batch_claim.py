@@ -40,6 +40,8 @@ def batch_claim_key(req: Any) -> str:
         req.bands.model_dump(mode="json") if hasattr(req.bands, "model_dump") else dict(req.bands)
     )
     payload = {
+        # A job of before published under a key that did not hold the calibration really applied.
+        "optical_identity_revision": 1,
         "tenant_id": str(req.tenant_id),
         "field_id": str(req.field_id or ""),
         "scene_id": str(req.scene_id or ""),
