@@ -993,11 +993,11 @@ def test_every_service_local_test_file_is_named_by_a_workflow(service: str) -> N
     )
 
 
-# Files for steps this module does not read: test_live_tests_are_wired.py watches the live ones.
+# Files this module does not follow: nothing here notices when their step goes.
 KNOWN_UNNAMED = {
     # The step runs in the directory of the service, on its own requirements.
     "actuator-service": ["services/actuator-service/test_dispatch_bridge.py"],
-    # Live PostgreSQL, for the integration jobs.
+    # Live PostgreSQL: the first in an integration step; the second waits for one (PR 2199).
     "field-management-service": [
         "services/field-management-service/test_fm_task_authority_live_pg.py",
         "services/field-management-service/tests/test_field_management_pg_isolation_integration.py",
@@ -1010,6 +1010,11 @@ def test_no_other_file_of_these_services_is_left_unnamed(service: str) -> None:
     base = ROOT / "services" / service
     files = {p.relative_to(ROOT).as_posix() for p in base.rglob("test_*.py")}
     assert _unnamed(files, _workflow_commands()) == KNOWN_UNNAMED[service]
+
+
+def test_a_certification_script_test_outside_the_services_is_named() -> None:
+    path = "scripts/remote_sensing/test_rs10_technical_certification.py"
+    assert _unnamed({path}, _workflow_commands()) == []
 
 
 def test_excluded_paths_are_not_counted_as_named() -> None:
