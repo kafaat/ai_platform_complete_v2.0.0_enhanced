@@ -2315,9 +2315,9 @@
    },
    "contract_state": "not_authorised"
   },
-  "fv_reviews::sahool-platform": {
+  "fv_reviews::scripts": {
    "files": [
-    "services/sahool-platform/core/fv_geo.py"
+    "scripts/ops/fv_geo.py"
    ],
    "reason": "sqlite_only_backend",
    "evidence": {

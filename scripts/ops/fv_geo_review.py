@@ -1,7 +1,7 @@
 """Run with PYTHONPATH=services/sahool-platform. Offline review, no production writes.
 
 Inputs: --scope is an authorised JSON object with tenant_id, original_field and
-registry (list of core.fv_geo.Boundary, one corresponding season per field).
+registry (list of scripts.ops.fv_geo.Boundary, one corresponding season per field).
 --request is a PA-003 YieldMapIngestRequest. For reports, --region is a bare
 GeoJSON geometry, or --pivot is a JSON api.pivot_geometry.PivotSpec object.
 """
@@ -13,7 +13,10 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from core.fv_geo import HarvestReview
+if __package__:
+    from .fv_geo import HarvestReview
+else:
+    from fv_geo import HarvestReview
 
 
 def read(path):

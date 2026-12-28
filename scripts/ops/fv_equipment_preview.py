@@ -8,7 +8,10 @@ import argparse
 import json
 import sys
 
-from core.fv_equipment import Request, analyse_equipment, preview_vri
+if __package__:
+    from .fv_equipment import Request, analyse_equipment, preview_vri
+else:
+    from fv_equipment import Request, analyse_equipment, preview_vri
 
 
 def _unique(items):

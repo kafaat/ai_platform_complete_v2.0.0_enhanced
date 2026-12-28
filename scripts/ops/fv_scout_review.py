@@ -12,7 +12,11 @@ from typing import Annotated, Literal
 from uuid import NAMESPACE_URL, uuid5
 
 from api.scouting_pins import make_pin
-from core.fv_geo import Boundary, _polygon
+
+if __package__:
+    from .fv_geo import Boundary, _polygon
+else:
+    from fv_geo import Boundary, _polygon
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from shapely.geometry import Point
 

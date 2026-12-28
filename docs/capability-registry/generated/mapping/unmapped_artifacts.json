@@ -8632,10 +8632,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/core/fv_equipment.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/core/guardrails.py",
     "kind": "backend"
   },

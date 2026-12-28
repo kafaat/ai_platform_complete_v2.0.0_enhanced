@@ -35365,36 +35365,6 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "25d70d3ee2e915799165de622ae505e6167034c431242e96d1ffea09c7468fd1"
-        }
-      ],
-      "name": "services/sahool-platform/core/fv_equipment.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "61acd57155d59361ae04c07ae477112534475583ff5cde25e525af19c550f1d2"
-        }
-      ],
-      "name": "services/sahool-platform/core/fv_geo.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "a9158629019ab3684d6c46de224e32d7803ad67d16918005a7f268c9564ac28a"
-        }
-      ],
-      "name": "services/sahool-platform/core/fv_yield.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
           "content": "98a5b76d22363a9639327d9783a2f23582022a4c666bcf0dca21534aed58dc0d"
         }
       ],
@@ -39545,7 +39515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d72b1254bc617d0c4d9fecd57db227b84dff7b65e0af173c7ef41004175c4120"
+          "content": "cd987e1d835c919f030892df5335e06cb3f6ea644514bd0e756148240e2d0146"
         }
       ],
       "name": "services/sahool-platform/tests/test_fv_equipment.py",
@@ -39555,7 +39525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5bb76877628a8e31b9867291b92529546dcbfa57f19060330af5d4ef3e58a92b"
+          "content": "c39ffb7687c8a823b3471621b015718e57e8ca583d0888324985d06fc4d48177"
         }
       ],
       "name": "services/sahool-platform/tests/test_fv_geo.py",
@@ -39565,7 +39535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d2315db5a4595650e2750805d7ff2fa16edbcf816ac8dedee05429d247900175"
+          "content": "42878353fe292c43b607216a79cd18c54e775dbb95134a1c82461fcfb07fd631"
         }
       ],
       "name": "services/sahool-platform/tests/test_fv_yield.py",

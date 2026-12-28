@@ -15,20 +15,20 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8553,
+    "files_scanned": 8552,
     "files_by_kind": {
-      "backend": 1372,
+      "backend": 1369,
       "database": 431,
       "governance": 92,
       "mobile": 433,
-      "other": 2389,
+      "other": 2391,
       "tests": 3159,
       "web": 677
     },
-    "unmapped_artifacts": 4027,
+    "unmapped_artifacts": 4026,
     "ambiguous_artifacts": 331,
     "files_by_reading": {
-      "python_functional": 4744,
+      "python_functional": 4743,
       "raw": 3809
     },
     "test_dependency_files": 2476,
@@ -21404,24 +21404,6 @@
           ]
         },
         {
-          "path": "services/sahool-platform/core/fv_yield.py",
-          "score": 29,
-          "signals": [
-            "content:yield map",
-            "content:Yield map ingestion",
-            "explicit_id"
-          ]
-        },
-        {
-          "path": "services/sahool-platform/core/fv_geo.py",
-          "score": 28,
-          "signals": [
-            "content:yield map",
-            "content:Yield map ingestion",
-            "explicit_id"
-          ]
-        },
-        {
           "path": "services/sahool-platform/api/event_catalog.py",
           "score": 8,
           "signals": [
@@ -21493,7 +21475,7 @@
           "score": 48
         },
         {
-          "value": "fv_reviews @ services/sahool-platform/core/fv_geo.py:161",
+          "value": "fv_reviews @ scripts/ops/fv_geo.py:160",
           "score": 28
         },
         {
@@ -21591,14 +21573,25 @@
           ]
         },
         {
-          "path": "scripts/ops/fv_geo_review.py",
-          "score": 20,
+          "path": "scripts/ops/fv_yield_preview.py",
+          "score": 29,
           "signals": [
+            "content:yield map",
+            "content:Yield map ingestion",
             "explicit_id"
           ]
         },
         {
-          "path": "scripts/ops/fv_yield_preview.py",
+          "path": "scripts/ops/fv_geo.py",
+          "score": 28,
+          "signals": [
+            "content:yield map",
+            "content:Yield map ingestion",
+            "explicit_id"
+          ]
+        },
+        {
+          "path": "scripts/ops/fv_geo_review.py",
           "score": 20,
           "signals": [
             "explicit_id"
@@ -21618,7 +21611,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 6,
+        "backend": 4,
         "routes": 4,
         "database": 13,
         "events": 1,
@@ -21626,7 +21619,7 @@
         "mobile": 0,
         "tests": 5,
         "governance": 0,
-        "other_evidence": 5
+        "other_evidence": 6
       },
       "coverage_dimensions": 5,
       "mapped": true
@@ -47272,10 +47265,6 @@
     },
     {
       "path": "services/sahool-platform/core/field_trial_design.py",
-      "kind": "backend"
-    },
-    {
-      "path": "services/sahool-platform/core/fv_equipment.py",
       "kind": "backend"
     },
     {
@@ -77259,14 +77248,14 @@
       "unbounded_reasons": [],
       "edges": [
         {
-          "source": "scripts/ops/fv_equipment_preview.py",
+          "source": "scripts/ops/fv_equipment.py",
           "kind": "import",
-          "line": 218
+          "line": 8
         },
         {
-          "source": "services/sahool-platform/core/fv_equipment.py",
+          "source": "scripts/ops/fv_equipment_preview.py",
           "kind": "import",
-          "line": 7
+          "line": 219
         }
       ],
       "unresolved": []
@@ -77277,9 +77266,9 @@
       "unbounded_reasons": [],
       "edges": [
         {
-          "source": "services/sahool-platform/core/fv_geo.py",
+          "source": "scripts/ops/fv_geo.py",
           "kind": "import",
-          "line": 6
+          "line": 7
         }
       ],
       "unresolved": []
@@ -77291,18 +77280,18 @@
       "edges": [
         {
           "source": "scripts/ops/fv_yield_preview.py",
-          "kind": "source_read",
-          "line": 200
+          "kind": "import",
+          "line": 14
         },
         {
-          "source": "services/sahool-platform/core/fv_yield.py",
-          "kind": "import",
-          "line": 12
+          "source": "scripts/ops/fv_yield_preview.py",
+          "kind": "source_read",
+          "line": 201
         },
         {
           "source": "services/sahool-platform/core/yield_map_processing.py",
           "kind": "import",
-          "line": 13
+          "line": 12
         }
       ],
       "unresolved": []

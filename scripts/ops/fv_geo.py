@@ -17,10 +17,9 @@ from statistics import fmean, median
 
 from api.pivot_geometry import PivotSpec, generate_pivot_polygon
 from api.yield_map_ingestion import YieldMapIngestRequest, parse_yield_map
+from core.spatial.pipeline import polygon_area_ha
 from pydantic import BaseModel, ConfigDict, Field
 from shapely.geometry import Point, mapping, shape
-
-from core.spatial.pipeline import polygon_area_ha
 
 
 class Boundary(BaseModel):

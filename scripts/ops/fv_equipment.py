@@ -13,12 +13,11 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
+from core.isoxml_vrt import _VENDOR_UNITS, MachineProfile, ProductProfile
+from core.machinery_as_applied import verify_machinery_as_applied
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 from shapely.geometry import LineString, Point, Polygon, mapping
 from shapely.ops import substring, unary_union
-
-from .isoxml_vrt import _VENDOR_UNITS, MachineProfile, ProductProfile
-from .machinery_as_applied import verify_machinery_as_applied
 
 Name = Annotated[str, Field(min_length=1, max_length=160, pattern=r"^\S+$")]
 Metric = Annotated[float, Field(strict=True, ge=0, le=1e10, allow_inf_nan=False)]

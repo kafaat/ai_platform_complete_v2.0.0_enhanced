@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1090,
+      "evidence_count": 1088,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -630,8 +630,6 @@
         "services/sahool-platform/core/field_intelligence_coordinator.py",
         "services/sahool-platform/core/field_state_replay_bridge.py",
         "services/sahool-platform/core/field_twin.py",
-        "services/sahool-platform/core/fv_equipment.py",
-        "services/sahool-platform/core/fv_yield.py",
         "services/sahool-platform/core/gdd_phenology.py",
         "services/sahool-platform/core/guardrails.py",
         "services/sahool-platform/core/harvest_feedback.py",
@@ -1139,7 +1137,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 695,
+      "evidence_count": 694,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1552,7 +1550,6 @@
         "services/sahool-platform/core/field_intelligence_coordinator.py",
         "services/sahool-platform/core/field_lifecycle.py",
         "services/sahool-platform/core/field_state_replay_bridge.py",
-        "services/sahool-platform/core/fv_equipment.py",
         "services/sahool-platform/core/guardrails.py",
         "services/sahool-platform/core/harvest_feedback.py",
         "services/sahool-platform/core/historical_season_context.py",
@@ -2160,7 +2157,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 567,
+      "evidence_count": 564,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2514,9 +2511,6 @@
         "services/sahool-platform/core/farm_closed_loop.py",
         "services/sahool-platform/core/farm_costing.py",
         "services/sahool-platform/core/field_intelligence_coordinator.py",
-        "services/sahool-platform/core/fv_equipment.py",
-        "services/sahool-platform/core/fv_geo.py",
-        "services/sahool-platform/core/fv_yield.py",
         "services/sahool-platform/core/guardrails.py",
         "services/sahool-platform/core/harvest_feedback.py",
         "services/sahool-platform/core/historical_loader.py",
@@ -3345,7 +3339,7 @@
       "kind": "lineage_stage",
       "stage": "receipt",
       "order": 8,
-      "evidence_count": 78,
+      "evidence_count": 77,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -3421,7 +3415,6 @@
         "services/sahool-platform/api/routers/decision_review.py",
         "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/water_ledger_auto.py",
-        "services/sahool-platform/core/fv_equipment.py",
         "services/sahool-platform/core/machinery_as_applied.py",
         "services/sahool-platform/tests/test_advice_domain_write_guards.py",
         "services/sahool-platform/tests/test_advice_field_unchanged.py",
@@ -3549,7 +3542,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 556,
+      "evidence_count": 553,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3915,9 +3908,6 @@
         "services/sahool-platform/core/field_event_sourcing.py",
         "services/sahool-platform/core/field_intelligence_adapters.py",
         "services/sahool-platform/core/field_state_replay_bridge.py",
-        "services/sahool-platform/core/fv_equipment.py",
-        "services/sahool-platform/core/fv_geo.py",
-        "services/sahool-platform/core/fv_yield.py",
         "services/sahool-platform/core/harvest_feedback.py",
         "services/sahool-platform/core/historical_loader.py",
         "services/sahool-platform/core/identity.py",
@@ -4242,8 +4232,8 @@
         "services/sahool-platform/api/agronomic_state_consumers.py",
         "services/sahool-platform/api/api_models.py"
       ],
-      "source_evidence_count": 1090,
-      "target_evidence_count": 695,
+      "source_evidence_count": 1088,
+      "target_evidence_count": 694,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4354,7 +4344,7 @@
         "services/sahool-platform/api/routers/evidence_map.py",
         "services/sahool-platform/api/routers/execution_feedback.py"
       ],
-      "source_evidence_count": 695,
+      "source_evidence_count": 694,
       "target_evidence_count": 264,
       "static_supported": true,
       "runtime_verified": false
@@ -4467,7 +4457,7 @@
         "services/sahool-platform/tests/test_learning_source_lineage.py"
       ],
       "source_evidence_count": 264,
-      "target_evidence_count": 567,
+      "target_evidence_count": 564,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4529,7 +4519,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 567,
+      "source_evidence_count": 564,
       "target_evidence_count": 77,
       "static_supported": true,
       "runtime_verified": false
@@ -4705,7 +4695,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py"
       ],
       "source_evidence_count": 68,
-      "target_evidence_count": 78,
+      "target_evidence_count": 77,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4733,7 +4723,7 @@
         "services/vegetation-analysis-service/post_execution_bridge.py",
         "services/vegetation-analysis-service/routers/outcomes.py"
       ],
-      "source_evidence_count": 78,
+      "source_evidence_count": 77,
       "target_evidence_count": 83,
       "static_supported": true,
       "runtime_verified": false
@@ -4796,7 +4786,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 83,
-      "target_evidence_count": 556,
+      "target_evidence_count": 553,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4806,5 +4796,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "11d7f4cc03af4d0fe7fcb9234757f10d2d64f49f2546723ff22d74a1bb90c619"
+  "content_sha256": "4cf7094fcb5ef853049895243d750817bb720a3b919be409ba5646b3b3eedd48"
 }

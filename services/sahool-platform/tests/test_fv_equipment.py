@@ -4,7 +4,8 @@ import json
 from copy import deepcopy
 
 import pytest
-from core.fv_equipment import analyse_equipment, preview_vri
+
+from scripts.ops.fv_equipment import analyse_equipment, preview_vri
 
 
 def ring(a, b):

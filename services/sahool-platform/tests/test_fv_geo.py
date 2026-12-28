@@ -3,7 +3,8 @@
 import sqlite3
 
 import pytest
-from core.fv_geo import HarvestReview
+
+from scripts.ops.fv_geo import HarvestReview
 
 pytestmark = pytest.mark.unit
 

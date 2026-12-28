@@ -9,8 +9,9 @@ from subprocess import run
 from sys import executable
 
 import pytest
-from core.fv_yield import Scope, Snapshot, preview, source_digest
 from core.yield_map_processing import process_yield_records
+
+from scripts.ops.fv_yield_preview import Scope, Snapshot, preview, source_digest
 
 pytestmark = pytest.mark.unit
 SCOPE = dict(
