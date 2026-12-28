@@ -38,8 +38,9 @@
 4. **No usable zone, no opening.** The rule is recorded `rejected` with `farm_timezone_missing`,
    `farm_timezone_invalid` or `farm_timezone_unreadable`, once per window.
 5. **Hours, days and the daily limit do not hold back a close**, whatever the rule's clock, also in
-   a rule from before v338. It does not ask for the farm's zone. `cooldown_sec` and the window
-   against repeated commands still apply (see "What is left").
+   a rule from before v338. It does not ask for the farm's zone. `cooldown_sec` still
+   applies (see "What is left"), and a CLOSE repeated within seconds is still sent once; after an
+   opening in between it is sent again.
 6. **When clocks are moved**, the hours are those on the wall. Of the hour that comes twice, a rule
    with hours opens in the first only, so it never has more time to open than on another day. In the
    hour that is skipped nothing opens, and nothing is moved to another hour in its place: a rule
@@ -81,9 +82,12 @@ were these hours meant as the farm's, or as UTC?
   or its day moves by three hours: 03:00 to 02:59:59.999999 in Yemen, with the same days.
 
 One statement converts one rule: `$1` tenant, `$2` rule, `$3` and `$4` the hours and `$5` the days on
-the farm's clock (all three NULL if it has none), `$6` the farm's zone. It keeps the count of today's
-runs for the farm's own day, so that a rule converted after it ran does not run twice in that day. A
-rule whose hours pass midnight may miss one night instead.
+the farm's clock (all three NULL if it has none; days count from 0, Monday), `$6` the farm's zone. It
+moves the day of the last run to the farm's, so that a rule with a daily limit of one, converted after
+it ran, does not run twice in that day. A rule whose hours pass midnight may miss one night instead.
+With a limit above one, convert it on a day of the farm in which it has not run yet: its count was
+made for the day in UTC. Run it with the tenant's context set, or as a role that passes RLS:
+`UPDATE 0` means a rule that is not seen as well as one already converted.
 
 ```sql
 UPDATE automation_rules
@@ -118,9 +122,9 @@ feature off before rolling the service back.
 
 ## What is left
 
-- `cooldown_sec` and the window against repeated commands can still hold back a close: one that went
-  out, a valve opened again, and a second close asked for inside the cooldown. The owner's answer
-  named time and count, not these (AUTOMATION-CLOSE-HELD-BY-COOLDOWN-01).
+- `cooldown_sec` can still hold back a close: one that went out, a valve opened again, and a second
+  close asked for inside the cooldown. The owner's answer named time and count, not this
+  (AUTOMATION-CLOSE-HELD-BY-COOLDOWN-01).
 - The water ledger's day per farm, instead of `WATER_LEDGER_TIMEZONE` for the whole server
   (WATER-LEDGER-DAY-IS-THE-SERVERS-SETTING-01).
 - A way to state or change the zone of a farm that exists (FARM-TIMEZONE-HAS-NO-EDITOR-01).
