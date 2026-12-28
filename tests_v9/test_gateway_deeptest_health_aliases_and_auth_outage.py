@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shutil
@@ -248,10 +249,14 @@ def test_indicators_metrics_alias_is_no_wider_than_root_metrics():
 # ── ② real nginx ───────────────────────────────────────────────────────────
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def _free_ports(count: int) -> list[int]:
+    """Different ports: all are held until the last is chosen. One given twice puts two of the
+    harness's servers behind one listener, and the first of them answers for both (a 503)."""
+    with contextlib.ExitStack() as held:
+        sockets = [held.enter_context(socket.socket()) for _ in range(count)]
+        for s in sockets:
+            s.bind(("127.0.0.1", 0))
+        return [s.getsockname()[1] for s in sockets]
 
 
 _UPSTREAMS = (
@@ -358,8 +363,8 @@ def test_real_nginx_serves_aliases_and_maps_auth_outage_to_503(tmp_path: Path) -
     (tmp_path / "proxy_params.conf").write_text(
         (_CONF.parent / "proxy_params.conf").read_text(encoding="utf-8"), encoding="utf-8"
     )
-    port, auth_port = _free_port(), _free_port()
-    ports = {name: _free_port() for name in _UPSTREAMS}
+    port, auth_port, *upstream_ports = _free_ports(2 + len(_UPSTREAMS))
+    ports = dict(zip(_UPSTREAMS, upstream_ports, strict=True))
     conf_path = tmp_path / "nginx.conf"
     conf_path.write_text(_real_conf(tmp_path, port, ports, auth_port), encoding="utf-8")
     check = subprocess.run(
