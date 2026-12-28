@@ -106,7 +106,7 @@ farm_revenue_records,v101_farm_budget_costing.sql,106,True,True,True,True,True,,
 farm_season_budget_lines,v101_farm_budget_costing.sql,106,True,True,True,True,True,,1,1,1,True,False,2,1
 farm_season_projects,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,5,0
 farm_water_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,6,1
-farms,v19_farms.sql,23,True,True,False,False,True,,2,2,2,True,True,10,1
+farms,v19_farms.sql,23,True,True,False,False,True,,2,2,2,True,True,11,1
 feature_definitions_runtime,v108_phase10_feature_store_model_registry_runtime.sql,114,True,True,True,True,True,,1,1,1,True,False,0,1
 feature_lineage_registry,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,True,True,,1,1,1,True,False,0,0
 feature_set_specs,v119_phase10_continuous_learning.sql,125,True,True,True,True,True,,1,1,1,False,False,0,1
@@ -324,8 +324,8 @@ soil_lab_results,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True
 soil_lab_tests,v50_soil_lab_tests.sql,54,True,True,True,True,True,,1,1,1,False,False,2,0
 soil_learning_attributions,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,4,4
 soil_learning_datasets,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,3,2
-soil_observation_supersessions,v159_soil_observation_supersession_current_pointer.sql,164,True,True,True,True,True,,0,0,0,False,False,10,3
-soil_observations,v155_soil_observations_profiles.sql,160,True,True,True,True,True,,0,0,0,False,False,10,4
+soil_observation_supersessions,v159_soil_observation_supersession_current_pointer.sql,164,True,True,True,True,True,,0,0,0,False,False,11,3
+soil_observations,v155_soil_observations_profiles.sql,160,True,True,True,True,True,,0,0,0,False,False,11,4
 soil_outcome_records,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,1,4
 soil_production_certifications,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,0,0
 soil_profile_current,v159_soil_observation_supersession_current_pointer.sql,164,True,True,True,True,True,,0,0,0,False,False,4,2

@@ -5267,7 +5267,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 451,
+    "line": 470,
     "method": "GET",
     "path": "/api/v1/devices/fleet-health",
     "handler": "devices_fleet_health",
@@ -7616,7 +7616,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/phenology.py",
-    "line": 277,
+    "line": 274,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/phenology",
     "handler": "field_phenology",
@@ -7625,7 +7625,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/phenology.py",
-    "line": 316,
+    "line": 315,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/stage-actions",
     "handler": "field_stage_actions",

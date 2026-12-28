@@ -1,5 +1,5 @@
 {
-  "edge_count": 1592,
+  "edge_count": 1595,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -682,7 +682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:4934",
+      "evidence": "services/actuator-service/actuator_runtime.py:4979",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -799,6 +799,26 @@
       "relation": "READS",
       "resource": "db://device_telemetry",
       "to": "db://device_telemetry",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/actuator-service/actuator_runtime.py",
+      "from": "actuator-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farms",
+      "to": "db://farms",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/actuator-service/actuator_runtime.py",
+      "from": "actuator-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
       "to_kind": "resource"
     },
     {
@@ -5812,16 +5832,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/tests/test_persisted_canonical_writers.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://fields",
-      "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8462,6 +8472,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/devices.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observation_supersessions",
+      "to": "db://soil_observation_supersessions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/seed_and_practices.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8503,6 +8523,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/freshness_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observations",
+      "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/devices.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -15940,7 +15970,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 937,
+    "READS": 940,
     "ROUTES_TO": 86,
     "WRITES": 494
   },
@@ -15957,8 +15987,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1433,
-      "resolved": 1431,
+      "observed": 1436,
+      "resolved": 1434,
       "unresolved_component_paths": 0
     }
   }

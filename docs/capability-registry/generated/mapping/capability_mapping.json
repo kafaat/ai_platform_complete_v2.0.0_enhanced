@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8577,
+    "files_scanned": 8583,
     "files_by_kind": {
       "backend": 1370,
-      "database": 433,
+      "database": 435,
       "governance": 92,
       "mobile": 433,
-      "other": 2392,
-      "tests": 3169,
-      "web": 688
+      "other": 2394,
+      "tests": 3170,
+      "web": 689
     },
     "unmapped_artifacts": 4040,
-    "ambiguous_artifacts": 330,
+    "ambiguous_artifacts": 331,
     "files_by_reading": {
-      "python_functional": 4752,
-      "raw": 3825
+      "python_functional": 4754,
+      "raw": 3829
     },
-    "test_dependency_files": 2483,
-    "test_dependency_edges": 8740,
-    "test_dependency_bounded_files": 1422,
+    "test_dependency_files": 2484,
+    "test_dependency_edges": 8751,
+    "test_dependency_bounded_files": 1423,
     "test_dependency_unresolved_relations": 31
   },
   "capabilities": [
@@ -416,10 +416,6 @@
       ],
       "routes": [
         {
-          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3738",
-          "score": 8
-        },
-        {
           "value": "/v1/execution-requests/{execution_request_id}/remote-sensing-outcome @ services/vegetation-analysis-service/routers/outcomes.py:65",
           "score": 8
         },
@@ -697,14 +693,6 @@
           ]
         },
         {
-          "path": "tests_v9/test_actuator_open_duration_live_pg.py",
-          "score": 8,
-          "signals": [
-            "content:Execution request",
-            "dedup:Execution request=execution request"
-          ]
-        },
-        {
           "path": "tests_v9/test_automatic_irrigation_reservation_live_pg.py",
           "score": 8,
           "signals": [
@@ -764,12 +752,12 @@
       "production_certified": false,
       "evidence_counts": {
         "backend": 9,
-        "routes": 6,
+        "routes": 5,
         "database": 21,
         "events": 12,
         "web": 0,
         "mobile": 0,
-        "tests": 15,
+        "tests": 14,
         "governance": 0,
         "other_evidence": 4
       },
@@ -3900,6 +3888,14 @@
           ]
         },
         {
+          "path": "services/actuator-service/actuator_runtime.py",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "services/field-management-service/fm_gateway.py",
           "score": 9,
           "signals": [
@@ -4135,6 +4131,10 @@
         },
         {
           "value": "/api/v1/reports/season/{season_id}/summary @ services/sahool-platform/api/routers/reports.py:289",
+          "score": 12
+        },
+        {
+          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3978",
           "score": 12
         },
         {
@@ -4624,14 +4624,6 @@
           "score": 12
         },
         {
-          "value": "farm_assets @ migrations/v320_corrective_findings_assets_as_built.sql:603",
-          "score": 12
-        },
-        {
-          "value": "farm_assets @ migrations/v320_corrective_findings_assets_as_built.sql:604",
-          "score": 12
-        },
-        {
           "value": "farm_assets @ tests_v9/test_corrective_findings_assets_live_pg.py:1795",
           "score": 12
         },
@@ -4646,6 +4638,10 @@
         {
           "value": "actuator_command_outbox @ migrations/v118_phase9_autonomous_farm_os.sql:19",
           "score": 11
+        },
+        {
+          "value": "automation_rules @ migrations/v338_automation_rule_time_basis.sql:11",
+          "score": 10
         },
         {
           "value": "farm_production_units @ tests_v9/test_ledger_scope_tuple_consistency.py:91",
@@ -4670,6 +4666,10 @@
             "content:farm",
             "content:farms"
           ]
+        },
+        {
+          "value": "custody_chain_events @ tests_v9/test_harvest_custody_live_pg.py:221",
+          "score": 9
         }
       ],
       "events": [
@@ -5009,6 +5009,14 @@
         },
         {
           "path": "frontend/src/lib/fieldFarmerMetrics.ts",
+          "score": 14,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
+          "path": "frontend/src/sections/FarmCreatePage.test.tsx",
           "score": 14,
           "signals": [
             "path:farm",
@@ -5726,6 +5734,14 @@
           ]
         },
         {
+          "path": "services/sahool-platform/tests/test_farm_timezone_is_a_place.py",
+          "score": 14,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
           "path": "services/sahool-platform/tests/test_farmer_agency.py",
           "score": 14,
           "signals": [
@@ -5966,6 +5982,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_actuator_open_duration_live_pg.py",
+          "score": 12,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "tests_v9/test_api_writes_persist_live_pg.py",
           "score": 12,
           "signals": [
@@ -6115,6 +6139,14 @@
           "signals": [
             "path:farm",
             "content:farm"
+          ]
+        },
+        {
+          "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
+          "score": 10,
+          "signals": [
+            "content:farm",
+            "content:farms"
           ]
         },
         {
@@ -6270,31 +6302,7 @@
           ]
         },
         {
-          "path": "tests_v9/test_harvest_entry_live_pg.py",
-          "score": 9,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "tests_v9/test_weather_replay_http_live_pg.py",
-          "score": 9,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "tests_v9/test_weather_save_point_in_field_live_pg.py",
-          "score": 9,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "tests_v9/test_writeops_events_emitted.py",
+          "path": "tests_v9/test_harvest_custody_live_pg.py",
           "score": 9,
           "signals": [
             "content:farm",
@@ -6334,6 +6342,15 @@
         {
           "path": "scripts/ops/farm_access_backfill.py",
           "score": 19,
+          "signals": [
+            "path:farm",
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
+          "path": "docs/adr/ADR-0063-farm-local-time-for-rules.md",
+          "score": 18,
           "signals": [
             "path:farm",
             "content:farm",
@@ -6383,6 +6400,14 @@
         },
         {
           "path": "scripts/farmland/suitability_policy_impact.py",
+          "score": 14,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
+          "path": "shared/farm_clock.py",
           "score": 14,
           "signals": [
             "path:farm",
@@ -6674,19 +6699,19 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 41,
-        "tests": 9
+        "database": 47,
+        "tests": 13
       },
       "evidence_counts": {
-        "backend": 48,
-        "routes": 59,
+        "backend": 49,
+        "routes": 60,
         "database": 100,
         "events": 68,
-        "web": 28,
+        "web": 29,
         "mobile": 36,
         "tests": 100,
         "governance": 0,
-        "other_evidence": 46
+        "other_evidence": 48
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -8269,11 +8294,11 @@
           "score": 14
         },
         {
-          "value": "/api/v1/fields/{field_id}/phenology @ services/sahool-platform/api/routers/phenology.py:276",
+          "value": "/api/v1/fields/{field_id}/phenology @ services/sahool-platform/api/routers/phenology.py:273",
           "score": 12
         },
         {
-          "value": "/api/v1/fields/{field_id}/stage-actions @ services/sahool-platform/api/routers/phenology.py:315",
+          "value": "/api/v1/fields/{field_id}/stage-actions @ services/sahool-platform/api/routers/phenology.py:314",
           "score": 12
         },
         {
@@ -29670,7 +29695,7 @@
           "score": 9
         },
         {
-          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3738",
+          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3978",
           "score": 9
         },
         {
@@ -42059,6 +42084,10 @@
       "kind": "database"
     },
     {
+      "path": "migrations/v338_automation_rule_time_basis.down.sql",
+      "kind": "database"
+    },
+    {
       "path": "migrations/v33_fields_extended.sql",
       "kind": "database"
     },
@@ -52383,10 +52412,6 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_harvest_custody_live_pg.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_harvest_feedback_product_wiring.py",
       "kind": "tests"
     },
@@ -58536,6 +58561,14 @@
           ]
         },
         {
+          "capability_id": "FM-002",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "capability_id": "DEC-005",
           "score": 8,
           "signals": [
@@ -58571,6 +58604,28 @@
           "signals": [
             "content:Dispatch authorization",
             "dedup:Dispatch authorization=dispatch authorization"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "FM-002",
+          "score": 10,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
+          "capability_id": "SEC-001",
+          "score": 8,
+          "signals": [
+            "content:rls",
+            "content:Tenant RLS"
           ]
         }
       ]
@@ -61906,19 +61961,19 @@
       "kind": "tests",
       "candidates": [
         {
+          "capability_id": "FM-002",
+          "score": 12,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "capability_id": "SEC-001",
           "score": 9,
           "signals": [
             "content:rls",
             "content:row level security"
-          ]
-        },
-        {
-          "capability_id": "DEC-004",
-          "score": 8,
-          "signals": [
-            "content:Execution request",
-            "dedup:Execution request=execution request"
           ]
         }
       ]
@@ -63326,17 +63381,17 @@
         {
           "source": "services/actuator-service/actuator_runtime.py",
           "kind": "loader",
-          "line": 68
+          "line": 69
         },
         {
           "source": "services/actuator-service/actuator_runtime.py",
           "kind": "source_read",
-          "line": 69
+          "line": 70
         },
         {
           "source": "services/actuator-service/routers/commands.py",
           "kind": "import",
-          "line": 723
+          "line": 942
         }
       ],
       "unresolved": []
@@ -76198,6 +76253,19 @@
       "unresolved": []
     },
     {
+      "test": "services/sahool-platform/tests/test_farm_timezone_is_a_place.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/api_models.py",
+          "kind": "import",
+          "line": 6
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/sahool-platform/tests/test_farmer_agency.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -77363,7 +77431,7 @@
         {
           "source": "scripts/ops/fv_equipment_preview.py",
           "kind": "import",
-          "line": 886
+          "line": 974
         }
       ],
       "unresolved": []
@@ -91462,38 +91530,39 @@
       ],
       "bounded": false,
       "unbounded_reasons": [
-        "dynamic_loader"
+        "dynamic_loader",
+        "reads_repository_data_file"
       ],
       "edges": [
         {
           "source": "services/actuator-service/actuator_runtime.py",
           "kind": "loader",
-          "line": 163
+          "line": 165
         },
         {
           "source": "services/actuator-service/cmd_signing_v2.py",
           "kind": "import",
-          "line": 3432
+          "line": 3672
         },
         {
           "source": "services/actuator-service/routers/commands.py",
           "kind": "import",
-          "line": 921
+          "line": 1161
         },
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 3737
+          "line": 3977
         },
         {
           "source": "shared/__init__.py",
           "kind": "import",
-          "line": 41
+          "line": 43
         },
         {
           "source": "shared/automatic_irrigation_run.py",
           "kind": "import",
-          "line": 41
+          "line": 43
         }
       ],
       "unresolved": []
@@ -96416,22 +96485,52 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 19
+          "line": 20
+        },
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 789
         },
         {
           "source": "services/sahool-platform/api/canonical_phenology_state.py",
           "kind": "import",
-          "line": 19
+          "line": 20
+        },
+        {
+          "source": "services/sahool-platform/api/field_season_projection.py",
+          "kind": "import",
+          "line": 789
+        },
+        {
+          "source": "services/sahool-platform/api/idempotency.py",
+          "kind": "import",
+          "line": 682
         },
         {
           "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
           "kind": "import",
-          "line": 26
+          "line": 27
+        },
+        {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 789
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 790
+        },
+        {
+          "source": "services/sahool-platform/api/routers/phenology.py",
+          "kind": "import",
+          "line": 790
         },
         {
           "source": "tests_v9/sahool_platform_path.py",
           "kind": "import",
-          "line": 15
+          "line": 16
         }
       ],
       "unresolved": []
@@ -103379,7 +103478,7 @@
         {
           "source": "services/sahool-platform/api/device_models.py",
           "kind": "import",
-          "line": 249
+          "line": 320
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
@@ -107535,24 +107634,44 @@
       ],
       "edges": [
         {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 338
+        },
+        {
           "source": "services/sahool-platform/api/field_context.py",
           "kind": "import",
           "line": 316
         },
         {
+          "source": "services/sahool-platform/api/harvest_models.py",
+          "kind": "import",
+          "line": 338
+        },
+        {
+          "source": "services/sahool-platform/api/idempotency.py",
+          "kind": "import",
+          "line": 339
+        },
+        {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 343
+          "line": 420
         },
         {
           "source": "services/sahool-platform/api/routers/harvest_traceability.py",
           "kind": "import",
-          "line": 344
+          "line": 421
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 340
         },
         {
           "source": "services/sahool-platform/core/engines/harvest_traceability.py",
           "kind": "import",
-          "line": 435
+          "line": 512
         }
       ],
       "unresolved": []
