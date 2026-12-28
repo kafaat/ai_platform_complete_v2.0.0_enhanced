@@ -1397,7 +1397,16 @@ def test_the_fuel_of_a_tractor_does_not_hide_the_energy_of_a_metered_pump(monkey
         await _measure(live, "farm_energy_records", pump, "kwh", 100)
         tractor = await live.operation(20)
         await _measure(live, "farm_energy_records", tractor, "diesel_liters", 40)
-        for kind in ("irrigation", "fertilization", "spray", "maintenance", "other", "ري"):
+        for kind in (
+            "irrigation",
+            "fertilization",
+            "spray",
+            "pest_control",
+            "livestock_care",
+            "maintenance",
+            "other",
+            "ري",
+        ):
             await is_now(kind)
             state = await _economics(live, router)
             assert state["energy_kwh_per_m3"] is None, (kind, state)

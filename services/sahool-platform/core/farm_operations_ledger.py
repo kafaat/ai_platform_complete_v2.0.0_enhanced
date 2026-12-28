@@ -1127,7 +1127,7 @@ async def fetch_season_revenue(conn, tenant_id: str, season_id: str, currency=No
 
 
 #: Work whose fuel moves no irrigation water. Any other type (irrigation, fertilization, spraying,
-#: ``other``, a word nobody knows) may run a pump, so its fuel leaves the season's kWh incomplete.
+#: watering animals, ``other``, a word nobody knows) may run a pump, so its fuel leaves the season's kWh incomplete.
 _JOBS_WITHOUT_A_PUMP = (
     "land_preparation",
     "plowing",
@@ -1137,7 +1137,6 @@ _JOBS_WITHOUT_A_PUMP = (
     "transport",
     "packaging",
     "storage",
-    "livestock_care",
 )
 
 
