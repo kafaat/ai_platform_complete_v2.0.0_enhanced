@@ -40,9 +40,12 @@
 5. **Hours, days and the daily limit do not hold back a close**, whatever the rule's clock, also in
    a rule from before v338. It does not ask for the farm's zone. Neither does the
    rule's `cooldown_sec` hold it back (owner, 2026-12-28). While the valve stays closed the same
-   CLOSE is sent once per `ACTUATOR_DEDUP_WINDOW_SEC` (60 s). It is sent again at once after an
-   opening, or when nobody can tell: the database gives no answer, or no CLOSE that may have reached
-   the valve is on record. The sensor's condition and how long it must hold stay as they are.
+   CLOSE is sent once per `ACTUATOR_DEDUP_WINDOW_SEC` (60 s; 0 means at every reading). The window
+   does not hold it back after an opening, or when nobody can tell: the database gives no answer, or
+   no CLOSE that may have reached the valve is on record. The sensor's condition and how long it must
+   hold (`trigger_duration_sec`, counted anew after each CLOSE) stay as they are, so it goes out at the
+   next reading that meets both. A valve opened by hand without the service knowing is closed when
+   the window ends.
 6. **When clocks are moved**, the hours are those on the wall. Of the hour that comes twice, a rule
    with hours opens in the first only, so it never has more time to open than on another day. In the
    hour that is skipped nothing opens, and nothing is moved to another hour in its place: a rule
@@ -104,7 +107,15 @@ once converted. A closing rule needs no conversion.
 
 ## Before deployment
 
-**List the closing rules that have hours, days or a daily limit, and show them to their owners.** From
+**While the condition of a closing rule holds, nobody can irrigate from that valve**, by hand, by a
+governed command or automatically, until the condition ends or the rule is switched off. An OPEN that
+was sent is closed at the next reading that meets the condition; one that still waits is refused
+(`superseded_by_close`, nothing sent), and an automatic run ends there. A rule without `cooldown_sec`
+(the default) always did this; one with a cooldown used to leave such a run alone until it ended. A
+standing condition also sends its CLOSE, and writes a row, up to once a minute.
+
+**List the closing rules that have hours, days, a daily limit or a cooldown, and show them to their
+owners.** From
 this version on they close whenever their condition holds. A pair "open at 06:00, close at 08:00" whose
 closing condition is always true (`soil_moisture > 0`) then closes at 06:00 too, and in one reading
 the CLOSE wins: that field is not irrigated. Its closing rule is replaced by the opening's own

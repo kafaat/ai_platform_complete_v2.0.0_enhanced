@@ -697,6 +697,15 @@ def test_the_cooldown_of_a_rule_holds_back_an_opening_only(wired, monkeypatch):
             assert bool(trace.mqtt) is sent, (closing, ago)
 
 
+def test_a_missing_zone_is_told_while_the_rule_is_cooling_down_too(wired, monkeypatch):
+    act, db, trace = wired
+    now = datetime(2026, 12, 28, 12, tzinfo=UTC)
+    rule = _hours("00:00", "23:59") | {"cooldown_sec": 300, "last_triggered": now}
+    _clocked(act, db, monkeypatch, "2026-12-28T12:00:00", rule, timezone=None)
+    [out] = asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+    assert out["rejected"] == "farm_timezone_missing" and trace.mqtt == []
+
+
 @pytest.mark.parametrize("basis", ["utc", "farm_local"])
 def test_a_close_never_asks_for_the_clock_of_the_farm(wired, monkeypatch, basis):
     """So neither a slow nor a locked farms table can keep it waiting."""

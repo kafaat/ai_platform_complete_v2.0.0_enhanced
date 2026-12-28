@@ -487,6 +487,22 @@ async def test_a_close_is_repeated_at_once_only_after_an_opening(runtime, world)
     assert sent == [["close_valve"], [], ["open_valve"], ["close_valve"], []]
 
 
+async def test_a_standing_close_condition_ends_a_manual_opening_at_the_next_reading(
+    runtime, world, manual
+):
+    """The cooldown of the closing rule no longer shields it (ADR-0063, "Before deployment")."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    await _add_rule(tenant, field, device, "close_valve", {})
+    await _admin(
+        "UPDATE automation_rules SET cooldown_sec = 3600 WHERE tenant_id = $1::uuid", tenant
+    )
+    await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    await manual(tenant, device, "open_valve", {"duration_sec": 60})
+    await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert _wire() == ["CLOSE", "OPEN", "CLOSE"]
+
+
 async def test_an_opening_still_waits_for_the_cooldown_of_its_rule(runtime, world):
     tenant, field, device = world
     await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 60})
