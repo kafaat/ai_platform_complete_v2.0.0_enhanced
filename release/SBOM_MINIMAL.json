@@ -29705,7 +29705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "68290c09b089b054d88c4f82c2b38a190d8d026dfaa4b9fc31288eed1d57c340"
+          "content": "4d948432fa95901c8843c406246aeb82140609e12c3f15c5588b6d083a766ddc"
         }
       ],
       "name": "services/sahool-platform/api/farm_ledger_amounts.py",
@@ -31535,7 +31535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7887ef38a58215a463f58c796cdc838cc611b7a2e1b491f8e0084e7d8bf36798"
+          "content": "826b76986a896d0278341b89b138cd8d478c10f4d453ccfa70164cd0777ee0f0"
         }
       ],
       "name": "services/sahool-platform/api/routers/farm_operations_ledger.py",
@@ -35155,7 +35155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9d7ae32a40bbcdc98b3328fb9ed914fc2804b16c4fb78b981bebfcd0d80174c0"
+          "content": "4e2177aafb36aad5e2404bded8046037627d28e3e605e82b5ab871bfc0b10d5e"
         }
       ],
       "name": "services/sahool-platform/core/farm_closed_loop.py",
@@ -35195,7 +35195,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "84b44abf71ca60c6b0c6b597763daf688b392af952ebc939b2ae0679c86d7293"
+          "content": "1bb4e858fe1922a555ecd89904eaff7b7cceea98ef4a6a3edcc8b9fd862c2f1b"
         }
       ],
       "name": "services/sahool-platform/core/farm_operations_ledger.py",
@@ -38855,7 +38855,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8c0e523c7f1932d7fab878ddb39e79f8a9c5588e885dc25a570a52613cc47e15"
+          "content": "fadad637f0486868be96fdf0efdba36bfb1ff2ce467ebd55759f7581d326751b"
         }
       ],
       "name": "services/sahool-platform/tests/test_farm_closed_loop.py",
@@ -38869,6 +38869,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_farm_costing.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "82788eebde9062ddbf82c5cd07532b2a7ff97d38bbf926e504eb56b2efe8ee6c"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_farm_economic_evidence.py",
       "type": "file"
     },
     {
@@ -38925,7 +38935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1c2f5836abf586089746eca56532893e5681b0676e627766a693950e4394ea62"
+          "content": "04b14a653e19ae0f389e5baa65f821dde878c46629889883d833706fe3da7ce1"
         }
       ],
       "name": "services/sahool-platform/tests/test_farm_operations_ledger.py",

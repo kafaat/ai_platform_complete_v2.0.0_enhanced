@@ -391,6 +391,25 @@ class SeasonIncome:
             currency=self.currency,
         )
 
+    def economic_state(self, season_id, summary, actuals, variances, unpriced):
+        from core.farm_closed_loop import build_economic_state
+
+        # Unpriced work in either currency scope or excluded book expenses
+        # prevents a recorded subtotal from establishing a seasonal ratio.
+        recorded_costs_complete = (
+            bool(actuals)
+            and not any(unpriced)
+            and not any(entry["entry_type"] == "expense" for entry in self.excluded_entries)
+        )
+        return build_economic_state(
+            season_id,
+            summary,
+            area_ha=self.field_area_ha,
+            profitability=self.profitability(season_id, actuals),
+            variances=variances,
+            recorded_costs_complete=recorded_costs_complete,
+        )
+
     def verdict(self, state: dict) -> dict:
         """No profit or loss is stated while money of the season is outside the margin."""
         outside = any(e["entry_type"] in ("income", "expense") for e in self.excluded_entries)

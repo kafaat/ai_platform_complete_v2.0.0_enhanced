@@ -220,7 +220,10 @@ def test_partially_measured_water_sums_only_measured_records_and_declares_the_ga
     assert summary.water_volume_m3 == 60
     assert summary.water_records_measured == 1 and summary.water_records_unmeasured == 1
     assert summary.water_measurement_complete is False
-    assert ai_feature_row(summary, area_ha=2)["water_m3_per_ha"] == 30
+    row = ai_feature_row(summary, area_ha=2)
+    assert row["water_volume_m3"] == 60
+    assert row["water_m3_per_ha"] is None
+    assert row["kwh_per_m3"] is None
 
 
 def test_no_water_records_at_all_is_unknown_and_trivially_complete():
