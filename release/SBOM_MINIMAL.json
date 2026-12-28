@@ -795,7 +795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ffb34b95e764046489c9094ecdcd8a7fe08208c7eb9bca74fc7231426c0a28b5"
+          "content": "820691cc03f5694e6583670e86bc02af6b76093234de5eadc9732dd968b1cf08"
         }
       ],
       "name": "frontend/src/components/FieldIndicatorMap.boundary.test.tsx",
@@ -825,7 +825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d576fbd025caca4591c2a686182e402aa7d3acac08518a87c06717c1c98a4483"
+          "content": "da732b7116c10c58349e344aeb832def95c64c27f06f7f430c4651917a30e6c0"
         }
       ],
       "name": "frontend/src/components/FieldIndicatorMap.tsx",
@@ -16565,7 +16565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2d9b953646274bfbb237bb4c7e17fe2d64ed2cf805ea93d0293a9ad7f4392ec2"
+          "content": "57cfd198565f0759baffc810360f689229d2391dfe6643e3c094307e9cafa97d"
         }
       ],
       "name": "mobile/sahool_app/lib/features/maps/draw/boundary_import.dart",
@@ -18415,7 +18415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ed183a86c2936e69c3df9cfc2783e61e1ee447f17425cd1c6be152a637ca6080"
+          "content": "8fd0fe19012010fa52ff7be8e5b17d8d0029a3996370aab2efc4481a7c8a102c"
         }
       ],
       "name": "mobile/sahool_app/pubspec.lock",
@@ -18425,7 +18425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7f82cc7c7df8e5bfe1448a9a62504326bdbc38bc363bb8ea880954ae857e2359"
+          "content": "1f7fc97b66a6aff4277c57bfad516000318f48e92f228f9f99dcddd303fda5bb"
         }
       ],
       "name": "mobile/sahool_app/pubspec.yaml",
@@ -19455,7 +19455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1a720d0919499f4049d7c8d4160071d2b0063a280293f02f4e423946591fbff7"
+          "content": "faf1d8a25324f6c2b0c7f54904aa00878ce9f62f0ec7584ac929fbcd82e8828c"
         }
       ],
       "name": "mobile/sahool_app/test/features/maps/draw/boundary_import_test.dart",
@@ -39525,7 +39525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f9ac247eef566958245fed5459dd3a8a7e8f41ddc361fd812cc5f2d6875d13c2"
+          "content": "2bc4732b69049b59d4b4c62ab979b1f163609d5da21d5a87f42f4ea3f266cdb0"
         }
       ],
       "name": "services/sahool-platform/tests/test_fv_equipment.py",
