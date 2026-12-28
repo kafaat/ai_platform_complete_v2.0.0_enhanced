@@ -47,6 +47,8 @@ LABELS = {
     "pesticide": "مقترح معالجة آفة",
     "harvest": "مقترح حصاد",
 }
+# The checks of guardrails-engine, by the names it gives them.
+TIERS = frozenset({"chemical", "environmental", "economic", "harvest"})
 
 
 class AdvisoryRejected(ValueError):
@@ -274,14 +276,16 @@ class OwnerCandidate:
             or not self.farm_context
             or not isinstance(self.required_tiers, frozenset)
             or not self.required_tiers
-            or not self.required_tiers <= {"chemical", "environmental", "economic"}
+            or not self.required_tiers <= TIERS
         ):
             raise AdvisoryRejected("owner_candidate_invalid")
         # Owner chooses required tiers according to its existing contract; it may
-        # not omit chemical/environmental for the corresponding action kind.
+        # not omit chemical/environmental/harvest for the corresponding action kind.
         minimum = {"environmental"}
         if self.action_type in {"pesticide", "fertilization"}:
             minimum.add("chemical")
+        if self.action_type == "harvest":
+            minimum.add("harvest")
         if not minimum <= self.required_tiers:
             raise AdvisoryRejected("candidate_required_tiers_incomplete")
         for scope_key, expected in (("tenant_id", tenant), ("field_id", self.field_id)):
@@ -454,11 +458,7 @@ def _evaluation_summary(response: Any, required: frozenset[str]) -> dict:
         return blocked
     tiers = {}
     for check in checks:
-        if (
-            not isinstance(check, dict)
-            or check.get("tier") not in {"chemical", "environmental", "economic"}
-            or check["tier"] in tiers
-        ):
+        if not isinstance(check, dict) or check.get("tier") not in TIERS or check["tier"] in tiers:
             return blocked
         tiers[check["tier"]] = check
     if not required <= set(tiers) or any(

@@ -21,7 +21,7 @@ router = APIRouter()
 @router.get("/healthz")
 @router.get("/health")
 async def healthz():
-    return {"status": "alive", "service": "guardrails-engine", "tiers": 3}
+    return {"status": "alive", "service": "guardrails-engine", "tiers": 4}
 
 
 @router.get("/readyz", dependencies=[Depends(require_all_routers_loaded)])

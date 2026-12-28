@@ -378,6 +378,12 @@ def _harvest(gr_mod, phi=None, day=HARVEST_DAY, **request):
         (_phi(allowed=False), HARVEST_DAY, "HIGH", ["phi_not_elapsed"]),
         (_phi(allowed=False, harvest_date="2026-10-19"), HARVEST_DAY, "HIGH", ["phi_not_elapsed"]),
         (_phi(earliest_safe_date="2026-10-21"), HARVEST_DAY, "HIGH", ["phi_not_elapsed"]),
+        # The first safe day is safe, but an answer that names one contradicts "allowed".
+        (_phi(earliest_safe_date=HARVEST_DAY), HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
+        (_phi(earliest_safe_date="25/10/2026"), HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
+        (_phi(blocking_spray={"phi_days": 14}), HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
+        (_phi(override={"by": "42"}), HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
+        (_phi(limitations=None), HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
     ],
 )
 def test_a_person_reviews_every_harvest_with_the_checks_in_front_of_them(
@@ -388,7 +394,7 @@ def test_a_person_reviews_every_harvest_with_the_checks_in_front_of_them(
     assert result.approval_workflow_id == "persisted-review"
     assert (result.overall_risk, found) == (risk, rules)
     assert result.tier_checks[-1]["passed"] is (risk != "HIGH")
-    # The stored review carries the same findings and risk as the answer.
+    # The approvers are chosen from the same findings and risk as the answer gives.
     assert create.await_args.kwargs["checks"] == result.tier_checks
     assert create.await_args.kwargs["risk_level"] == risk
     for finding in result.tier_checks[-1]["findings"]:
@@ -401,6 +407,27 @@ def test_an_early_harvest_is_told_the_first_safe_day(gr_mod):
         ("harvest_date", "2026-10-25")
     ]
     assert "2026-10-25" in result.arabic_explanation
+
+
+@pytest.mark.parametrize("safe,day", [("2026-10-15", HARVEST_DAY), ("2026-10-25", None)])
+def test_a_refusal_for_another_day_is_shown_with_its_day_and_moves_nothing(gr_mod, safe, day):
+    phi = _phi(allowed=False, harvest_date="2026-10-10", earliest_safe_date=safe)
+    result, rules, _ = _harvest(gr_mod, phi, day)
+    assert rules[-1] == "phi_not_elapsed" and result.suggested_modifications == []
+    assert safe in result.arabic_explanation and "2026-10-10" in result.arabic_explanation
+
+
+def test_the_advisory_preview_reads_the_answer_to_a_harvest(gr_mod):
+    from shared.ai.structured_advisory import TIERS, _evaluation_summary
+
+    def preview(phi):
+        result, _, _ = _harvest(gr_mod, phi, evaluation_only=True)
+        answer = json.loads(result.model_dump_json())
+        assert {check["tier"] for check in answer["tier_checks"]} <= TIERS
+        return _evaluation_summary(answer, frozenset({"environmental", "harvest"}))["status"]
+
+    assert preview(_phi()) == "review_required"
+    assert preview(None) == preview(_phi(allowed=False)) == "blocked"
 
 
 def test_a_harvest_evaluation_stores_no_review(gr_mod):
@@ -437,7 +464,10 @@ def test_a_harvest_review_is_stored_and_needs_a_second_person(gr_mod, storage):
         request = gr_mod.GuardrailsRequest(
             action_type="harvest",
             action_data={"harvest_date": HARVEST_DAY},
-            farm_context={"harvest_phi_check": _phi(allowed=False)},
+            farm_context={
+                "field_id": "F1",
+                "harvest_phi_check": _phi(allowed=False, earliest_safe_date="2026-10-25"),
+            },
             user_id=42,
             tenant_id=TENANT,
         )
@@ -449,6 +479,15 @@ def test_a_harvest_review_is_stored_and_needs_a_second_person(gr_mod, storage):
             "HIGH",
         )
         assert row["required_roles"] == ["admin", "agronomist"]
+        # The person who decides reads the request and what was checked, from the stored review.
+        seen = await eng.human_workflow.get_status(result.approval_workflow_id, TENANT)
+        assert seen["harvest_review"] == {
+            "action_data": {"harvest_date": HARVEST_DAY},
+            "field_id": "F1",
+            "findings": result.tier_checks[-1]["findings"],
+            "suggestions": result.tier_checks[-1]["suggestions"],
+        }
+        assert [f["rule"] for f in seen["harvest_review"]["findings"]] == ["phi_not_elapsed"]
         said = [
             (await eng.human_workflow.approve(result.approval_workflow_id, who, role, TENANT))[
                 "status"

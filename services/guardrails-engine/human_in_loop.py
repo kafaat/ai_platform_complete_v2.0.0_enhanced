@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import asyncpg
+from tiers.harvest_tier import HarvestSafetyTier
 
 logger = logging.getLogger(__name__)
 DATABASE_URL = os.getenv("DATABASE_URL", "")
@@ -141,6 +142,25 @@ async def _pending_error(conn, row) -> dict | None:
         )
         return {"error": "Workflow expired; submit a new validation", "status": "expired"}
     return None
+
+
+async def _harvest_review(row) -> dict:
+    """What the reviewer of a harvest decides on: the request, and its pre-checks.
+
+    The findings are read again from the stored request, by the tier that judged it: it asks
+    nothing but the request itself, so they are the same ones.
+    """
+    action, context = (
+        json.loads(value) if isinstance(value, str) else value or {}
+        for value in (row["action_data"], row["farm_context"])
+    )
+    check = await HarvestSafetyTier().validate(action, context)
+    return {
+        "action_data": action,
+        "field_id": context.get("field_id"),
+        "findings": check["findings"],
+        "suggestions": check["suggestions"],
+    }
 
 
 def _role_error(row, expert_role: str) -> dict | None:
@@ -352,7 +372,7 @@ class HumanApprovalWorkflow:
                 return None
             error = await _pending_error(conn, row)
             status = error["status"] if error else row["status"]
-            return {
+            answer = {
                 "workflow_id": row["workflow_id"],
                 "tenant_id": str(row["tenant_id"]),
                 "status": status,
@@ -367,3 +387,6 @@ class HumanApprovalWorkflow:
                 "expires_at": row["expires_at"].isoformat() if row["expires_at"] else None,
                 "notification_delivery": "not_configured",
             }
+            if row["action_type"] == "harvest":
+                answer["harvest_review"] = await _harvest_review(row)
+            return answer

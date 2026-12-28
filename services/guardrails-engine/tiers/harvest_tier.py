@@ -45,7 +45,8 @@ class HarvestSafetyTier:
         findings.append(self._pre_harvest_interval(harvest_day, farm_context.get(PHI_CHECK)))
         if findings[-1]["rule"] == "phi_not_elapsed":
             safe = _day(farm_context[PHI_CHECK].get("earliest_safe_date"))
-            if safe is not None:
+            # Never an earlier day than the one asked for: the refusal may be of another day.
+            if safe and harvest_day and safe > harvest_day:
                 suggestions.append(
                     {
                         "field": "harvest_date",
@@ -66,9 +67,12 @@ class HarvestSafetyTier:
         check = check if isinstance(check, dict) else {}
         allowed, safe = check.get("allowed"), _day(check.get("earliest_safe_date"))
         about_this_day = harvest_day is not None and _day(check.get("harvest_date")) == harvest_day
-        # A refusal stands whichever day it was given for: the reviewer must see it.
+        # A refusal stands whichever day it was given for: the reviewer must see it, and that day.
         if allowed is False or (safe and harvest_day and harvest_day < safe):
+            asked = _day(check.get("harvest_date"))
             until = f" قبل {safe.isoformat()}" if safe else ""
+            if asked and not about_this_day:
+                until += f" (الفحص المرفق ليوم {asked.isoformat()})"
             return _finding(
                 "HIGH",
                 "phi_not_elapsed",
@@ -77,7 +81,11 @@ class HarvestSafetyTier:
                 f"لم تمضِ فترة الأمان (PHI) لرشّة مسجَّلة على الحقل{until}",
             )
         limits = check.get("limitations")
-        if allowed is not True or not about_this_day or limits != []:
+        # A refusal that somebody overrode, or an answer that contradicts itself, proves nothing.
+        clean = all(
+            check.get(k) is None for k in ("blocking_spray", "earliest_safe_date", "override")
+        )
+        if allowed is not True or not about_this_day or limits != [] or not clean:
             return _finding(
                 "MEDIUM",
                 "phi_not_proven",
@@ -88,6 +96,8 @@ class HarvestSafetyTier:
         return _finding(
             "PASS",
             "phi_elapsed",
-            "The platform's check: the interval of every recorded spray has passed",
-            "بحسب فحص المنصّة المرفق: انقضت فترة الأمان (PHI) لكلّ رشّة مسجَّلة",
+            "The attached platform check: no recorded interval is still running on this day. "
+            "It does not name an older spray whose interval was not recorded",
+            "بحسب فحص المنصّة المرفق: لا فترة أمان (PHI) مسجَّلة ما زالت سارية في هذا اليوم. "
+            "ولا يذكر الفحص رشّةً أقدم لم تُسجَّل فترتها",
         )
