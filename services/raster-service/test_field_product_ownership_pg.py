@@ -267,3 +267,128 @@ def test_legacy_audit_requires_field_evidence_before_tenant_scoped_quarantine(mo
             await clear(other)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_product_keyed_by_an_older_release_leaves_the_map_too(monkeypatch, staged):
+    monkeypatch.setattr(db, "DATABASE_URL", DB)
+
+    async def run():
+        t = str(uuid4())
+        plain = product(t, "fld_older_release")
+        said = replace(plain, input_digest="offset -0.1")
+        # The key before the field was in it, and the one before the provider was: the second says
+        # nothing of whose image it is, so the row has to.
+        old = {
+            plain.previous_key(): ("fld_older_release", "element84", "stale"),
+            plain.legacy_key(): ("fld_older_release", "ELEMENT84", "stale"),
+        }
+        kept = {
+            plain.legacy_key(): ("fld_older_release", "cdse", "ready"),
+            plain.previous_key(): ("fld_another", "element84", "ready"),
+        }
+        try:
+            for former in (old, kept):
+                await clear(t)
+                for key, (field, provider, _) in former.items():
+                    row = args(
+                        plain, f"file:///{key}.tif", field_id=field, product_identity_key=key
+                    )
+                    row |= {"previous_product_identity_key": None, "quality_score": 0.95}
+                    row |= {
+                        "legacy_product_identity_key": None,
+                        "provenance": {"provider": provider},
+                    }
+                    assert await db.insert_raster_asset(**row)
+                shared = {
+                    "undeclared_product_key": plain.key(),
+                    "undeclared_previous_key": plain.previous_key(),
+                    "undeclared_legacy_key": plain.legacy_key(),
+                }
+                new = args(said, "file:///new.tif", asset_status="pending" if staged else "ready")
+                assert await db.insert_raster_asset(
+                    **new | {"provenance": {"provider": "element84", **shared}}
+                )
+                if staged:
+                    target = {"product_identity_key": said.key(), "cog_uri": "file:///new.tif"}
+                    assert await db.set_raster_asset_status(tenant_id=t, status="ready", **target)
+                now = {r["product_identity_key"]: r["asset_status"] for r in await rows(t)}
+                assert now == {said.key(): "ready"} | {k: v[2] for k, v in former.items()}
+        finally:
+            await clear(t)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_the_calibration_published_last_is_the_shown_one(monkeypatch, staged):
+    """Each calibration has a row of its own, and a row keeps its ``created_at``: ranked by that, a
+    wrong calibration stayed on the map after the right one was processed again."""
+    monkeypatch.setattr(db, "DATABASE_URL", DB)
+
+    async def run():
+        t = str(uuid4())
+        plain = product(t, "fld_calibrated")
+        said = {
+            "plain": plain,
+            "right": replace(plain, input_digest="offset -0.1"),
+            "wrong": replace(plain, input_digest="offset -0.2"),
+        }
+        # Nothing here is a calibration of that image.
+        others = [
+            replace(plain, field_id="fld_neighbour"),
+            replace(plain, scene_id="another-scene"),
+            replace(plain, qa_mask_version="mask/2"),
+        ]
+
+        async def store(p, uri, *, valid=1.0):
+            shared = replace(p, input_digest=None).key()
+            evidence = {"provider": p.provider, "current_cog_uri": uri}
+            changes = {
+                "provenance": evidence | {"undeclared_product_key": shared},
+                "asset_status": "pending" if staged else "ready",
+                "valid_pixel_ratio": valid,
+                "quality_score": 0.1 if p in others else 0.9,
+            }
+            assert await db.insert_raster_asset(**args(p, uri, **changes))
+
+        async def promote(p, uri):
+            target = {"tenant_id": t, "product_identity_key": p.key(), "cog_uri": uri}
+            return await db.set_raster_asset_status(**target, status="ready")
+
+        async def publish(p, uri, *, valid=1.0):
+            await store(p, uri, valid=valid)
+            assert not staged or await promote(p, uri) is (valid > 0)
+
+        async def status():
+            return {r["product_identity_key"]: r["asset_status"] for r in await rows(t)}
+
+        try:
+            # A row of the release before this one says nothing of what it shares.
+            assert await db.insert_raster_asset(**args(plain, "file:///old.tif"))
+            for p in others:
+                await publish(p, "file:///" + p.key() + ".tif")
+            for n, name in enumerate(["right", "wrong", "right", "plain", "wrong", "plain"]):
+                p, uri = said[name], f"file:///{n}.tif"
+                await publish(p, uri)
+                shown = await db.fetch_latest_asset(p.field_id, "ndvi", "2025-03-15", tenant_id=t)
+                of_scene = {q.key() for q in said.values()}
+                ready = {k for k, v in (await status()).items() if v == "ready"}
+                assert ready & of_scene == {p.key()}, name
+                assert ready >= {q.key() for q in others}
+                assert shown["cog_url"] == uri
+            # An image with no valid pixel is not published, and takes nothing off the map.
+            await publish(said["right"], "file:///masked.tif", valid=0.0)
+            assert (await status())[plain.key()] == "ready"
+            # Two at once leave one, not none.
+            for n in range(40):
+                pair = [(said[name], f"file:///{name}{n}.tif") for name in ("right", "wrong")]
+                await asyncio.gather(*(store(*one) for one in pair))
+                if staged:
+                    assert all(await asyncio.gather(*(promote(*one) for one in pair)))
+                now = await status()
+                assert sorted(now[p.key()] for p, _ in pair) == ["ready", "stale"]
+        finally:
+            await clear(t)
+
+    asyncio.run(run())

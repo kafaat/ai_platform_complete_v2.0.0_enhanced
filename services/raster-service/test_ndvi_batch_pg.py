@@ -214,6 +214,11 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             listed = await db_persist.list_available_asset_dates(fid, tenant)
             assert shown["scene_id"] == "later"
             assert [row["scene_id"] for row in listed if row["date"] == day] == ["later"]
+            # A page of the timeline holds its first day and not its last, which the next one holds.
+            older = await db_persist.list_asset_dates(fid, "ndvi", tenant_id=tenant, before=day)
+            newer = await db_persist.list_asset_dates(fid, "ndvi", tenant_id=tenant, since=day)
+            assert older and day not in older and newer[0] == day
+            assert older + newer == await db_persist.list_asset_dates(fid, "ndvi", tenant_id=tenant)
             # The store answers the connection and refuses the query: neither "no imagery" nor
             # an older day. Every table is out of reach of this search path.
             lost = DSN + ("&" if "?" in DSN else "?") + "search_path=pg_catalog"

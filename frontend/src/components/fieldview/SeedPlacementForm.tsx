@@ -9,6 +9,7 @@ const REFUSALS: Record<string, string> = {
   placement_sample_already_recorded: 'رقم العينة مسجّل بقياس آخر. استعمل رقمًا جديدًا، أو اختر القياس الذي تصحّحه.',
   placement_correction_of_another_season: 'القياس المراد تصحيحه ليس من هذا الموسم.',
   soil_observation_supersession_target_invalid_or_already_replaced: 'صُحّح هذا القياس من قبل. أعد قراءة الأدلة الحقلية.',
+  placement_sowing_date_required: 'سجّل تاريخ البذر في بيانات الموسم ثم أعد إرسال القياس.',
   placement_time_before_sowing: 'وقت القياس قبل تاريخ بذر هذا الموسم المسجّل. راجع وقت القياس، أو تاريخ البذر في بيانات الموسم.',
   placement_time_too_old: 'وقت القياس أقدم من أي موسم مزروع. راجع التاريخ.',
 };

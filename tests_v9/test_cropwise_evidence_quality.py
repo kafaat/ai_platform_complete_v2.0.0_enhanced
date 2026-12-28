@@ -623,8 +623,20 @@ def test_the_period_starts_in_the_week_and_a_steady_week_says_nothing_more(monke
     assert "عبر الأسبوع" not in row["summary"]["ar"]
     (alone,) = _week(monkeypatch, [0.8])["fields"]
     assert (alone["status"], alone["period_change"]) == ("not_assessable", None)
-    (from_zero,) = _week(monkeypatch, [0.0, 0.4])["fields"]
-    assert from_zero["period_change"]["deviation_percent"] is None
+
+
+def test_a_change_from_zero_is_not_told_as_no_change(monkeypatch):
+    """0 to 0.6: no percentage exists, and the week read as "below the policy threshold"."""
+    undefined = "period_change_percent_undefined"
+    for values in ([0.0, 0.4], [0.0, 0.6, 0.6]):
+        (row,) = _week(monkeypatch, values)["fields"]
+        assert row["period_change"]["deviation_percent"] is None
+        assert undefined in row["reason_codes"], row
+        assert "صفر" in row["summary"]["ar"] and "zero" in row["summary"]["en"]
+        assert "لم يتجاوز" not in row["summary"]["ar"]
+    for values in ([0.0, 0.0], [0.5, 0.5], [0.8, 0.5]):
+        (row,) = _week(monkeypatch, values)["fields"]
+        assert undefined not in row["reason_codes"], row
 
 
 def test_the_change_over_the_week_is_judged_as_the_pair_is(monkeypatch):

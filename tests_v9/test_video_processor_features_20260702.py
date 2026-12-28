@@ -194,7 +194,8 @@ def test_build_stream_event_canonical_shape():
     )
     for kind in sorted(se.VALID_KINDS):
         ev = se.build_stream_event(kind, entry, ts="2026-07-02T01:00:00+00:00")
-        assert set(ev) == {"kind", "stream_id", "tenant_id", "source_type", "state", "ts"}
+        assert set(ev) == set(se.PUBLIC_EVENT_FIELDS)
+        assert ev["stream_created_at"] == entry.created_at and ev["stream_generation"] == 0
         assert ev["kind"] == kind
         assert ev["stream_id"] == "s1"
         assert ev["tenant_id"] == "tenant_a"

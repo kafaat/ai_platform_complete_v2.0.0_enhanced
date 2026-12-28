@@ -5379,6 +5379,14 @@
         ]
       },
       {
+        "capability_id": "GIS-003",
+        "score": 9,
+        "signals": [
+          "content:dem",
+          "content:terrain"
+        ]
+      },
+      {
         "capability_id": "SAT-003",
         "score": 8,
         "signals": [

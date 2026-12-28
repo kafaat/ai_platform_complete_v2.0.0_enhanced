@@ -12912,7 +12912,6 @@
         "services/sahool-platform/api/routers/operations.py",
         "services/sahool-platform/api/routers/policy_learning.py",
         "services/sahool-platform/api/routers/reports.py",
-        "services/sahool-platform/api/routers/weather.py",
         "services/sahool-platform/api/scheduler.py",
         "services/sahool-platform/tests/test_operations_summary_endpoint.py"
       ],

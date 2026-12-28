@@ -155,10 +155,10 @@ def decide(inputs: FertigationInputs) -> FertigationDecision:
     if not inputs.recipe_resolved:
         blockers.append("recipe_unresolved")
     frac = inputs.injection_fraction
-    if not (isinstance(frac, (int, float)) and 0 < frac <= 1):
+    if not (_finite_nonneg(frac) and 0 < frac <= 1):
         blockers.append("injection_fraction_unresolved")
     limit = inputs.max_injection_concentration_mg_l
-    if not (isinstance(limit, (int, float)) and limit > 0):
+    if not (_finite_nonneg(limit) and limit > 0):
         blockers.append("injection_concentration_limit_unresolved")
     blockers.extend(inputs.injector.missing())
     if blockers:

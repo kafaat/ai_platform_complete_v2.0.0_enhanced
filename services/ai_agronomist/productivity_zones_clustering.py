@@ -15,6 +15,7 @@ Everything remains a *proposal* — saving zones is a separate high-risk approva
 from __future__ import annotations
 
 import math
+from collections import Counter
 from datetime import date
 from typing import Any
 
@@ -280,26 +281,40 @@ WHOLE_FIELD_SHARE = 0.98
 
 
 def _layers_sharing_the_field(
-    grid: NdviGrid, aux: dict[str, NdviGrid]
+    grid: NdviGrid, aux: dict[str, NdviGrid], k: int
 ) -> tuple[dict[str, NdviGrid], dict[str, str]]:
     """Layers that, taken together, still leave enough of the NDVI cells to classify.
 
     Only cells every layer observed are clustered, so one patchy layer can empty the map while
     the grid's outline still covers the whole field. Such a layer is left out, and said so.
+
+    Enough of the field, and enough of each class NDVI alone tells apart in it: a layer that
+    covers 60 % of a field and misses its weak strip would take the strip off the map. A layer
+    with one value everywhere tells no cell from another, and is left out too.
     """
-    cells = {
-        (r, c)
-        for r, row in enumerate(grid)
-        for c, v in enumerate(row)
-        if _finite_number(v) and -1 <= v <= 1
+    labels = _ndvi_rank_labels(grid, _flatten_valid(grid), k)
+    if labels is None:
+        return {}, dict.fromkeys(aux, "too_few_cells_shared_with_ndvi")
+    of_class = {
+        (r, c): rank
+        for r, row in enumerate(labels)
+        for c, rank in enumerate(row)
+        if rank is not None
     }
-    floor = MIN_FIELD_SHARE * len(cells)
+    cells, whole = set(of_class), Counter(of_class.values())
     kept: dict[str, NdviGrid] = {}
     left_out: dict[str, str] = {}
     for name, layer in aux.items():
         shared = {(r, c) for r, c in cells if _finite_number(layer[r][c])}
-        if len(shared) < floor:
+        left = Counter(of_class[cell] for cell in shared)
+        if len(shared) < MIN_FIELD_SHARE * len(of_class):
             left_out[name] = "too_few_cells_shared_with_ndvi"
+            continue
+        if any(left[rank] < MIN_FIELD_SHARE * n for rank, n in whole.items()):
+            left_out[name] = "hides_an_ndvi_class"
+            continue
+        if len({layer[r][c] for r, c in shared}) < 2:
+            left_out[name] = "one_value_everywhere"
             continue
         kept[name], cells = layer, shared
     return kept, left_out
@@ -426,7 +441,7 @@ def zones_from_ndvi_grid(
             return None
         k = recommendation["recommended_k"]
 
-    aligned, left_out = _layers_sharing_the_field(grid, _aligned_aux(rows, cols, aux_grids))
+    aligned, left_out = _layers_sharing_the_field(grid, _aligned_aux(rows, cols, aux_grids), k)
     feature_names = ["ndvi"]
     ranked = None
     if aligned:

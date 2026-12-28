@@ -33,7 +33,9 @@ TENANT_PRIVATE_IMAGE_HEADERS: dict[str, str] = {
 }
 
 # سقف تواريخ /timeseries الصريحة: سنة يوميّة كاملة (366) تتجاوز أيّ تواتر Sentinel-2/Landsat.
-TIMESERIES_MAX_DATES = int(os.getenv("RASTER_TIMESERIES_MAX_DATES", "366"))
+# ودون 800 دائماً: قائمةُ الأرشيف (db_persist.list_asset_dates) تقف عندها، فسقفٌ يبلغها لا يرى
+# أنّ وراء الصفحة صوراً أقدم، فتبدو الصفحةُ الأولى كلَّ الأرشيف.
+TIMESERIES_MAX_DATES = min(int(os.getenv("RASTER_TIMESERIES_MAX_DATES", "366")), 799)
 
 
 def validate_xyz(z: int, x: int, y: int) -> None:
