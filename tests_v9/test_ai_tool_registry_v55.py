@@ -144,6 +144,39 @@ def test_audit_redacts_secrets_and_identifiers():
     assert red["days"] == 730
 
 
+def test_a_long_text_without_an_address_does_not_hold_the_service():
+    """The question may be short while a tool's arguments, or a stored note, are not. Twice the
+    text took four times as long: 200 000 characters, half a minute."""
+    import random
+    import re
+    import time
+
+    started = time.monotonic()
+    for text in ("a" * 200_000, "a" * 200_000 + "@", "a@" + "1." * 100_000):
+        assert AUDIT.redact_params({"note": text}) == {"note": text}
+    assert time.monotonic() - started < 5
+    # What is masked is what one plain pattern masks, at whatever character it begins.
+    plain = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+    choice = random.Random(5)
+    for _ in range(20_000):
+        text = "".join(choice.choice("ab1.@-+ %_عZ") for _ in range(choice.randint(1, 16)))
+        assert AUDIT.mask_emails(text) == plain.sub("[redacted-email]", text), text
+
+
+def test_a_secret_below_the_first_level_is_in_no_record_of_a_tool_call():
+    from services.ai_agronomist import tool_executor
+
+    params = {"filter": {"api_key": "DEEP", "by": ["x@y.org"]}, "days": 7}
+    clean = {"filter": {"api_key": "[redacted]", "by": ["[redacted-email]"]}, "days": 7}
+    who = {"tenant_id": "t", "actor": "a", "timestamp": "2026-12-28T00:00:00Z"}
+    record = AUDIT.build_audit_record(tool_name="x", params=params, outcome="denied", **who)
+    assert record["params"] == clean
+    asked = ("create_scouting_task", params, ["can_create_tasks"], None)
+    held = tool_executor.execute_read_tool(*asked, **who)
+    assert held["outcome"] == "pending_approval"
+    assert held["audit"]["params"] == held["candidate"]["params"] == clean
+
+
 # ── تطابق جدول المستأجِر مع العقد + الترحيل ────────────────────────────────
 def test_tenant_capabilities_match_contract():
     assert tuple(TP.AGENT_CAPABILITIES) == CAP.CAPABILITIES

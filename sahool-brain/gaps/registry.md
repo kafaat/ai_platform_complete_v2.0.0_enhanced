@@ -12440,3 +12440,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العطل:** `linear_trend` (`services/raster-service/time_series.py`) لا يعرف المؤشّر: ارتفاعُ الملوحة من 0.05 إلى 0.40 «improving»، وانغلاقُ الغطاء في NDWI من −0.40 إلى −0.78 «declining».
 - **الأثر:** جوابُ API فقط؛ قارئُ الاتّجاه في الويب (`AnalyzeCabin`) يطلب NDVI.
 - **شرط الإغلاق:** يأخذ الاتّجاهُ مؤشّرَه ويقرأ `shared/field_change_summary.py` الذي يعرف ما الأعلى فيه أسوأ وما لا اتّجاه له.
+
+## ADVISOR-REDACTION-QUADRATIC-AND-SHALLOW-01 — نصٌّ طويل يوقف المستشار، وسرٌّ متداخل يبقى في سجلّ الاستدعاء
+
+- **الحالة:** open — أُصلح في الفرع `claude/audit-redaction-20261228`، بلا دمج.
+- **المقيس:** نمطُ البريد في `services/ai_agronomist/{ai_generation,approval,tool_executor}.py` و`shared/ai/tool_audit.py` يعيد البحث من كلّ حرف: 64 ألف حرف بلا «@» = 3.2 ث، و128 ألفاً = 12.9 ث، والمفسّر ممسوكٌ طوال ذلك فتقف الخدمةُ كلّها. وحدُّ طول السؤال (4000) لا يشمل وسائطَ `tool_calls`: استدعاءٌ واحد بـ48 ألف حرف أوقف `run_tool_calls` 3.4 ث ولو رُفِض.
+- **والثاني:** `redact_params` المشتركة ونسخةُ `tool_executor` كانتا تنقّحان المستوى الأوّل وحده، فيبقى `params.filter.api_key` في جواب الاستدعاء (وما يُحفَظ في السجلّ الدائم كان مُنقَّحاً في `approval.emit_audit`).
+- **الإصلاح:** منقّحٌ واحد في `shared/ai/tool_audit.py` تستعمله الثلاثة، زمنُه بطول النصّ، ومتداخل. قورن بالنمط القديم على 600 ألف نصّ قصير بلا فرق.
