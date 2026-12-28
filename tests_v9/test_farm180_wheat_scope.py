@@ -9,6 +9,9 @@ ensure_platform_path()
 
 pytestmark = pytest.mark.integration
 
+if os.getenv("FARM180_WHEAT_CERTIFICATION_REQUIRED") == "1" and not os.getenv("TEST_DATABASE_URL"):
+    raise RuntimeError("Farm180 wheat certification requires TEST_DATABASE_URL")
+
 
 def sample():
     from api.gis_geometry_guard import guard_field_geometry

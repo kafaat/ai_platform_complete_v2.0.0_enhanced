@@ -5766,6 +5766,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_farm180_wheat_scope.py",
+          "score": 14,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
           "path": "tests_v9/test_farm_book_corrections_and_categories.py",
           "score": 14,
           "signals": [
@@ -5971,14 +5979,6 @@
           "signals": [
             "content:farm",
             "content:farms"
-          ]
-        },
-        {
-          "path": "tests_v9/test_farm180_wheat_scope.py",
-          "score": 12,
-          "signals": [
-            "path:farm",
-            "content:farm"
           ]
         },
         {
@@ -103229,27 +103229,27 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 14
+          "line": 17
         },
         {
           "source": "scripts/farmland/wheat_snapshot.py",
           "kind": "import",
-          "line": 68
+          "line": 71
         },
         {
           "source": "services/sahool-platform/api/gis_geometry_guard.py",
           "kind": "import",
-          "line": 14
+          "line": 17
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 108
+          "line": 111
         },
         {
           "source": "services/sahool-platform/api/routers/phenology.py",
           "kind": "import",
-          "line": 108
+          "line": 111
         },
         {
           "source": "tests_v9/sahool_platform_path.py",
