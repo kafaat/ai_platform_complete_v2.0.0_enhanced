@@ -1361,10 +1361,20 @@ def test_a_cost_per_hectare_or_m3_is_withheld_while_part_of_the_costs_is_outside
 
 def test_work_priced_in_another_currency_only_costs_no_zero_here(monkeypatch):
     async def case(live, router):
-        await live.operation(4000, "YER")
+        from core.farm_operations_ledger import fetch_ledger_summary_for_season
+
+        # Nothing recorded at all is no zero either.
+        assert (await _economics(live, router))["cost_per_ha"] is None
+        water = await live.operation(4000, "YER")
+        await _measure(live, "farm_water_records", water, "water_volume_m3", 50)
         await live.revenue(500, "USD")
         state = await _economics(live, router)
         assert (state["cost_per_ha"], state["water_cost_per_m3"]) == (None, None), state
+        async with router.tenant_connection(_user(live.tenant)) as conn:
+            summary = await fetch_ledger_summary_for_season(
+                conn, live.tenant, live.season_id, "USD"
+            )
+        assert (summary.cost_breakdown, summary.costs_in_other_currencies) == ({}, 1)
 
     _run(monkeypatch, case)
 
@@ -1381,17 +1391,19 @@ def test_the_fuel_of_a_tractor_does_not_hide_the_energy_of_a_metered_pump(monkey
         assert "energy_per_water_high" in {r["code"] for r in state["recommendations"]}, state
 
         # The same record is a pump's when it names a well or its work has water.
-        await live.as_tenant(
-            live.tenant,
-            "UPDATE farm_energy_records SET well_id = 'w-1' WHERE operation_id = $1",
-            tractor,
-        )
-        assert (await _economics(live, router))["energy_kwh_per_m3"] is None
-        await live.as_tenant(
-            live.tenant,
-            "UPDATE farm_energy_records SET well_id = NULL WHERE operation_id = $1",
-            tractor,
-        )
+        for said, undone in (
+            ("well_id = 'w-1'", "well_id = NULL"),
+            ("pivot_id = 'p-1'", "pivot_id = NULL"),
+            ("diesel_liters = NULL", "diesel_liters = 40"),  # neither fuel nor kWh: unknown
+        ):
+            for change, expected in ((said, None), (undone, 1)):
+                await live.as_tenant(
+                    live.tenant,
+                    f"UPDATE farm_energy_records SET {change} WHERE operation_id = $1",
+                    tractor,
+                )
+                state = await _economics(live, router)
+                assert state["energy_kwh_per_m3"] == expected, (change, state)
         await _measure(live, "farm_water_records", tractor, "water_volume_m3", 60)
         assert (await _economics(live, router))["energy_kwh_per_m3"] is None
 
