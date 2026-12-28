@@ -146,6 +146,27 @@ async def _latest_soil_moisture(conn, field_id: str, *, root_zone: bool = False)
         from api.device_registry import get_device_type
 
         max_age_s = (get_device_type("soil_moisture_sensor") or {}).get("max_reading_age_s")
+        newest = pick_latest_soil_moisture([dict(r) for r in rows])
+        if len(rows) == 50 and newest and max_age_s is not None:
+            # One busy depth fills the newest 50 by itself: ask for every depth still current.
+            rows = await conn.fetch(
+                """SELECT value_json AS value, unit, observed_at AS recorded_at,
+                          source_id AS device_id,
+                          observation_id, quality_status, calibration_id, confidence,
+                          depth_from_cm, depth_to_cm
+                     FROM (SELECT o.*, row_number() OVER (
+                                      PARTITION BY depth_from_cm, depth_to_cm
+                                      ORDER BY observed_at DESC) AS place
+                             FROM soil_observations o
+                            WHERE field_id = $1
+                              AND property = 'soil_moisture'
+                              AND source_type = 'sensor'
+                              AND quality_status <> 'rejected'
+                              AND observed_at >= $2) current
+                    WHERE place <= 50""",
+                field_id,
+                newest.recorded_at - timedelta(seconds=float(max_age_s)),
+            )
         return pick_root_zone_soil_moisture([dict(r) for r in rows], max_age_s=max_age_s)
     return pick_latest_soil_moisture([dict(r) for r in rows])
 

@@ -170,6 +170,32 @@ async def weather_rows(database_urls):
         await conn.close()
 
 
+async def test_a_busy_surface_sensor_does_not_hide_a_dry_deeper_layer(weather_rows):
+    """The newest 50 readings of a field were all of one depth; irrigation advice read those."""
+    from api.field_context import _latest_soil_moisture
+
+    conn, tenant, prefix, role = weather_rows
+    field = prefix + "001"
+    insert = """INSERT INTO soil_observations (
+            observation_id, idempotency_key, contract_version, tenant_id, field_id, property,
+            value_json, unit, depth_from_cm, depth_to_cm, observed_at, received_at,
+            source_type, quality_status, confidence
+        ) SELECT k, k, 'soil-observation.v1', $1, $2, 'soil_moisture', to_jsonb($3::float8), '%',
+            $4::float8, $4::float8 + 20,
+            '2025-06-01 12:00+00'::timestamptz - n * $5::float8 * interval '1 minute', now(),
+            'sensor', 'accepted', 1
+        FROM (SELECT n, gen_random_uuid()::text AS k FROM generate_series($6::int, $7::int) n) i"""
+    await conn.execute(insert, tenant, field, 38.0, 0.0, 1.0, 0, 59)  # each minute for an hour
+    await conn.execute(insert, tenant, field, 14.0, 40.0, 60.0, 2, 3)  # two and three hours old
+    await conn.execute(insert, tenant, field, 9.0, 60.0, 60.0, 5, 6)  # past the sensor's age
+    await conn.execute(f"SET LOCAL ROLE {role}")
+    await conn.execute("SELECT set_config('app.current_tenant', $1::text, true)", str(tenant))
+    reading = await _latest_soil_moisture(conn, field, root_zone=True)
+    assert (reading.value_pct, reading.depth_from_cm) == (14.0, 40.0)
+    assert (await _latest_soil_moisture(conn, field)).value_pct == 38.0
+    await conn.execute("RESET ROLE")
+
+
 async def test_batch_matches_scoped_per_field_reads_with_two_queries_per_page(weather_rows):
     from api.freshness_store import PAGE_SIZE, read_freshness_page
 

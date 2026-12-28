@@ -12651,3 +12651,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العطل:** `GET /api/v1/farm-ledger/summary` يغلّف المجاميع بـ`COALESCE(…, 0)`: بندٌ كلُّ عمله بلا سعر كلفتُه 0، وطاقةٌ لم تُقَس 0، ولا شيء في الجواب يقول كم من العمل خارج المجموع. وبطاقةُ الموسم تعرض «0 YER»، وتسمّي مبلغَ الدفتر بالريال حين لا هامشَ يحمل عملة.
 - **الإصلاح:** ما لم يُسجَّل `null`، و`cost_coverage` يعدّ العملَ المسعَّر وغيرَ المسعَّر وما سُعِّر بعملةٍ أخرى. والبطاقةُ تقوله وتأخذ عملةَ الدفتر من جوابه.
 - **الشاهد:** `tests_v9/test_ledger_season_currency_governance_live_pg.py::test_the_summary_shows_no_zero_for_what_nobody_recorded`.
+
+## SOIL-MOISTURE-NEWEST-50-HIDES-A-DRY-DEPTH-01 — أحدثُ خمسين قراءة رطوبة قد تكون كلُّها من عمقٍ واحد
+
+- **الحالة:** open — أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج.
+- **المصدر:** `_latest_soil_moisture` في `services/sahool-platform/api/field_context.py`، ومستهلكها نصيحةُ الريّ في `api/routers/field_workspace_weather.py` (`root_zone=True`).
+- **العطل:** القارئ يختار أجفَّ طبقةٍ حاليّة بين الأعماق، لكنّه يأخذ أحدث ٥٠ قراءة للحقل كلّه أوّلاً. حسّاسٌ سطحيّ يقرأ كلّ دقيقة يملؤها وحده، فتغيب طبقةٌ عميقة جافّة قراءتُها قبل ساعتين وما زالت ضمن عمر الحسّاس، وتقول النصيحة إنّ منطقة الجذور مرتاحة.
+- **العلاج:** حين تمتلئ الخمسون يُقرأ كلُّ عمقٍ ما زال حاليّاً. الشاهد حيّ: `tests_v9/test_freshness_page_live_pg.py::test_a_busy_surface_sensor_does_not_hide_a_dry_deeper_layer`.
