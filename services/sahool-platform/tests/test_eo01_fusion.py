@@ -49,5 +49,8 @@ def test_no_weight_goes_to_a_radar_that_is_not_there():
     assert clear.confidence.value == "high" and clear.notes == []
     assert clouded.confidence.value == "medium", "the picture alone cannot be sure under a cloud"
     assert "لا رادار" in clouded.notes[0] and "تحويل" not in clouded.notes[0]
+    unsure = IndexReading("ndvi", 0.8, 0.3, 1, "optical")
+    assert fuse_health([unsure], 0).confidence.value == "low"
+    assert fuse_health([unsure], 60).confidence.value == "low", "a cloud makes nothing surer"
     with_radar = fuse_health([ndvi, rvi], 60)
     assert with_radar.confidence.value == "high" and "تحويل الوزن إلى SAR" in with_radar.notes[0]

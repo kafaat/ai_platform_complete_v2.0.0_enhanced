@@ -836,3 +836,18 @@ def test_same_uri_preserves_legacy_and_matching_evidence():
         for item in (point, point | {"published_observation": shown}):
             (merged,), stored = _merge([item], [_row(product_identity_key=key)])
             assert stored == 1 and merged["mean"] == pytest.approx(0.61)
+
+
+def test_a_publication_that_says_nothing_leaves_the_same_file_the_same_image():
+    point = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE")
+    point["published_observation"] = {"product_identity_key": None, "mean": None}
+    (merged,), stored = _merge([point], [_row()])
+    assert stored == 1 and merged["mean"] == pytest.approx(0.61)
+
+
+def test_a_stored_row_without_numbers_is_not_the_image_that_has_a_mean():
+    point = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE")
+    point["published_observation"] = {"product_identity_key": "pik_1", "mean": 0.61}
+    row = _row()
+    del row["payload"]["stats"]
+    assert _merge([point], [row]) == ([point], 0)

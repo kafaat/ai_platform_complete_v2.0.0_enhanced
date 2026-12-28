@@ -656,7 +656,8 @@ def test_a_change_from_zero_is_not_told_as_no_change(monkeypatch):
         assert undefined in row["reason_codes"], row
         assert "صفر" in row["summary"]["ar"] and "zero" in row["summary"]["en"]
         assert "لم يتجاوز" not in row["summary"]["ar"]
-    for values in ([0.0, 0.0], [0.5, 0.5], [0.8, 0.5]):
+    # Nothing changed, a small change with a percentage, and two alerts, one in a week from zero.
+    for values in ([0.0, 0.0], [0.5, 0.5], [0.5, 0.49], [0.8, 0.5], [0.0, 0.8, 0.5]):
         (row,) = _week(monkeypatch, values)["fields"]
         assert undefined not in row["reason_codes"], row
 
