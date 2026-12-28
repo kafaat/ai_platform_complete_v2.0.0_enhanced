@@ -272,6 +272,11 @@ UNIT_RUNS = {
         "python -m coverage report --data-file=.coverage.suite --fail-under=43",
     ],
 }
+# How often the commands of each job name the coverage of the suite's parts: a copy taken again
+# later would count the service-local tests towards the floor.
+SUITE_DATA = {UNIT_PARTS[0]: (1, 0), UNIT_PARTS[1]: (0, 1), UNIT_REPORT: (2, 1)}
+# The report reads the parts of its own run, and no other.
+UNIT_DOWNLOAD = {"pattern": "unit-tests-part-*", "merge-multiple": True}
 # The only step of a unit part that may carry `if`: it reads the commits of a pull request.
 PR_STEP = (
     "labelled review findings in PR commits must name a registered gap ID",
@@ -295,8 +300,9 @@ def _emptied(part: str, job: dict, job_env: dict | None) -> list[str]:
     for step in job.get("steps") or []:
         env, run = set(step.get("env") or {}), step.get("run") or ""
         shared = part == "integration-general" and run.strip() == SHARED_RUN
-        refused = {"BASH_ENV"} if shared else {"BASH_ENV", "PYTEST_ADDOPTS"}
-        words = ("PYTEST_ADDOPTS", "BASH_ENV", "GITHUB_ENV")
+        # A module of PYTEST_PLUGINS loads before any option is read; a hook in it can hide failures.
+        refused = {"BASH_ENV", "PYTEST_PLUGINS"} | (set() if shared else {"PYTEST_ADDOPTS"})
+        words = ("PYTEST_ADDOPTS", "PYTEST_PLUGINS", "BASH_ENV", "GITHUB_ENV")
         if (
             {"shell", "working-directory"} & set(step)
             or env & refused
@@ -349,6 +355,13 @@ def _unit_gate_problems(ci: dict) -> list[str]:
         expected = UNIT_RUNS[key]
         if not any(runs[at : at + len(expected)] == expected for at in range(len(runs))):
             problems.append(f"{key}: its commands differ from UNIT_RUNS or no longer adjoin")
+        named = tuple(sum(run.count(f"coverage-data.suite-{k}") for run in runs) for k in (1, 2))
+        if named != SUITE_DATA[key]:
+            problems.append(f"{key}: names the coverage of the parts {named} times")
+        for step in jobs[key].get("steps") or []:
+            taken = step.get("uses", "").startswith("actions/download-artifact@")
+            if taken and step.get("with") != UNIT_DOWNLOAD:
+                problems.append(f"{key}: takes something else than the parts of this run")
         for step in jobs[key].get("steps") or []:
             name = step.get("name", step.get("run", step.get("uses")))
             if "continue-on-error" in step or ("if" in step and (name, step["if"]) != PR_STEP):
@@ -532,6 +545,7 @@ def test_every_other_form_of_the_integration_gate_is_refused(change) -> None:
                 ("continue-on-error", True),
                 ("needs", ["lint"]),
                 ("env", {"PYTEST_ADDOPTS": "--collect-only"}),
+                ("env", {"PYTEST_PLUGINS": "quiet"}),
                 ("defaults", {"run": {"shell": "bash -n {0}"}}),
             )
         ),
@@ -545,6 +559,7 @@ def test_every_other_form_of_the_integration_gate_is_refused(change) -> None:
                 ("continue-on-error", True),
                 ("shell", "bash -n {0}"),
                 ("env", {"BASH_ENV": "x"}),
+                ("env", {"PYTEST_PLUGINS": "quiet"}),
             )
         ),
     ],
@@ -577,6 +592,38 @@ def test_the_floor_cannot_count_the_service_local_tests() -> None:
     steps.remove(copy)
     steps.insert(-2, copy)
     assert _lane_problems(ci, _required())
+
+
+def test_the_coverage_of_a_part_is_copied_once() -> None:
+    for part, data in zip(UNIT_PARTS, ("suite-1", "suite-2"), strict=True):
+        ci = _ci()
+        again = {"name": "again", "run": f"cp .coverage coverage-data.{data}"}
+        ci["jobs"][part]["steps"].insert(-1, again)
+        assert _lane_problems(ci, _required()), part
+
+
+@pytest.mark.parametrize("other", [{"run-id": "1"}, {"repository": "a/b"}, {"pattern": "*"}])
+def test_the_report_reads_the_parts_of_its_own_run(other) -> None:
+    ci = _ci()
+    steps = ci["jobs"][UNIT_REPORT]["steps"]
+    (taken,) = (step for step in steps if "download-artifact" in step.get("uses", ""))
+    taken["with"] |= other
+    assert _lane_problems(ci, _required())
+
+
+@pytest.mark.parametrize(
+    ("job", "script"),
+    [
+        ("lint", "ci_invoked_locale_preamble_guard"),
+        ("unit-tests-part-2", "guard_locale_survival_guard"),
+    ],
+)
+def test_the_guards_are_run_under_a_c_locale(job, script) -> None:
+    """A guard that dies printing its verdict in a C locale reads as one that blocks, and every
+    runner here is UTF-8: only these two steps see it."""
+    run = f"python scripts/ci/{script}.py"
+    (step,) = (s for s in _ci()["jobs"][job]["steps"] if script in (s.get("run") or ""))
+    assert {key: value for key, value in step.items() if key != "name"} == {"run": run}
 
 
 @pytest.mark.parametrize("bad", ["failure", "cancelled", "skipped", None])
@@ -630,6 +677,7 @@ def test_the_required_check_is_red_when_a_half_did_not_succeed(half: str, bad: s
         ("test", "working-directory", "/tmp"),
         ("first", "env", {"PYTEST_ADDOPTS": "--collect-only"}),
         ("test", "env", {"BASH_ENV": "x"}),
+        ("test", "env", {"PYTEST_PLUGINS": "quiet"}),
         ("first", "run", 'echo "PYTEST_ADDOPTS=--collect-only" >> "$GITHUB_ENV"'),
     ],
 )
