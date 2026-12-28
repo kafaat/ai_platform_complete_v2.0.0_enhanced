@@ -384,7 +384,8 @@ async def read_ai_context_drawings(conn, field_id, tenant_id):
     async with conn.transaction():  # savepoint: an optional read must not abort the pack
         rows = await conn.fetch(
             """
-            SELECT feature_id, kind, workflow, properties, measurements, validation, version, updated_at
+            SELECT feature_id, kind, workflow, properties, measurements, validation, version,
+                   updated_at, count(*) OVER () AS total
             FROM drawing_features
             WHERE tenant_id = $1::uuid AND field_id = $2 AND deleted_at IS NULL
             ORDER BY updated_at DESC
@@ -400,7 +401,7 @@ async def read_ai_context_alerts(conn, field_id, tenant_id):
     async with conn.transaction():  # savepoint: an optional read must not abort the pack
         rows = await conn.fetch(
             """
-            SELECT to_jsonb(a.*) AS payload
+            SELECT to_jsonb(a.*) AS payload, count(*) OVER () AS total
             FROM alerts a
             WHERE a.tenant_id = $1::uuid AND a.field_id = $2
             ORDER BY COALESCE(a.created_at, a.updated_at) DESC NULLS LAST
@@ -416,7 +417,7 @@ async def read_ai_context_recommendations(conn, field_id, tenant_id):
     async with conn.transaction():  # savepoint: an optional read must not abort the pack
         rows = await conn.fetch(
             """
-            SELECT to_jsonb(r.*) AS payload
+            SELECT to_jsonb(r.*) AS payload, count(*) OVER () AS total
             FROM recommendations r
             WHERE r.tenant_id = $1::uuid AND r.field_id = $2
             ORDER BY COALESCE(r.issued_at, r.created_at) DESC NULLS LAST
@@ -429,8 +430,8 @@ async def read_ai_context_recommendations(conn, field_id, tenant_id):
 
 
 # ─── بوّابة PHI على تسجيل الحصاد (create_activity[harvest] + create_harvest_lot) ───
-# آخر رشّات الحقل المنفَّذة حتى تاريخ الحصاد (RLS عبر conn المستأجِر). سقف 200 صفّاً:
-# أحدث الرشّات هي ما يحكم فترة الأمان، والأقدم انقضت فترته عمليّاً.
+# كلّ رشّات الحقل المنفَّذة حتى تاريخ الحصاد (RLS عبر conn المستأجِر)، بلا سقف: رشّةٌ أقدم
+# بفترةٍ أطول قد تكون هي الحاجبة، وحقلٌ يُرَشّ منطقةً منطقة يتجاوز أيّ سقفٍ للعدد.
 # و``input_journal`` (v319) عبر to_jsonb فيُقرأ NULL على مخطَّطٍ بلا v319 بدل خطأ عمود: رشّةٌ
 # نُقِل تاريخها للأمام تبقى تحجب الأيّام التي كانت تحجبها (``_restriction_start``).
 _DONE_SPRAYS_SQL = """
@@ -443,7 +444,6 @@ _DONE_SPRAYS_SQL = """
           SELECT 1 FROM jsonb_array_elements(j.journal) e
           WHERE (e ->> 'performed_on_from')::date <= $2))
     ORDER BY performed_on DESC, created_at DESC
-    LIMIT 200
 """
 
 

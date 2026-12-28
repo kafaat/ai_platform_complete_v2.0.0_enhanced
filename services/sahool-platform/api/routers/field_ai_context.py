@@ -125,6 +125,11 @@ def _budget_list(
     return trimmed, max(0, len(items) - len(trimmed))
 
 
+def _stored_total(rows: list) -> int:
+    """How many the field has; the read itself stops at its limit."""
+    return int(rows[0]["total"]) if rows else 0
+
+
 def _parse_dt(value: Any) -> datetime | None:
     if value is None:
         return None
@@ -222,6 +227,7 @@ async def _optional_drawings(
 ) -> tuple[dict[str, Any], str | None]:
     try:
         rows = await context_reads.read_ai_context_drawings(conn, field_id, tenant_id)
+        total = _stored_total(rows)
         raw_features = [
             {
                 "id": r["feature_id"],
@@ -245,15 +251,15 @@ async def _optional_drawings(
             "available": True,
             "features": features,
             "counts_by_kind": by_kind,
-            "total": len(raw_features),
-            "omitted_by_budget": omitted,
+            "total": total,
+            "omitted_by_budget": omitted + total - len(rows),
             "freshness_score": _freshness_score(features, ("updated_at",)),
             "provenance": [
                 _source_provenance(
                     "drawing_features",
                     "available",
                     table="drawing_features",
-                    total=len(raw_features),
+                    total=total,
                 )
             ],
         }, None
@@ -271,6 +277,7 @@ async def _optional_alerts(
 ) -> tuple[dict[str, Any], str | None]:
     try:
         rows = await context_reads.read_ai_context_alerts(conn, field_id, tenant_id)
+        total = _stored_total(rows)
         raw_alerts = [context_reads.redact_context(_normalise_row_dict(r["payload"])) for r in rows]
         alerts, omitted = _budget_list(
             raw_alerts, max_items=context_reads.CONTEXT_MAX_ITEMS["alerts"]
@@ -278,14 +285,12 @@ async def _optional_alerts(
         return {
             "available": True,
             "items": alerts,
-            "total": len(raw_alerts),
-            "omitted_by_budget": omitted,
+            "total": total,
+            "omitted_by_budget": omitted + total - len(rows),
             "freshness_score": _freshness_score(
                 alerts, ("created_at", "updated_at", "occurred_at")
             ),
-            "provenance": [
-                _source_provenance("alerts", "available", table="alerts", total=len(raw_alerts))
-            ],
+            "provenance": [_source_provenance("alerts", "available", table="alerts", total=total)],
         }, None
     except Exception as exc:  # noqa: BLE001
         return {"available": False, "items": [], "total": 0}, f"تعذّر جلب التنبيهات: {exc}"
@@ -296,6 +301,7 @@ async def _optional_recommendations(
 ) -> tuple[dict[str, Any], str | None]:
     try:
         rows = await context_reads.read_ai_context_recommendations(conn, field_id, tenant_id)
+        total = _stored_total(rows)
         raw_recommendations = [
             context_reads.redact_context(_normalise_row_dict(r["payload"])) for r in rows
         ]
@@ -305,8 +311,8 @@ async def _optional_recommendations(
         return {
             "available": True,
             "items": recommendations,
-            "total": len(raw_recommendations),
-            "omitted_by_budget": omitted,
+            "total": total,
+            "omitted_by_budget": omitted + total - len(rows),
             "freshness_score": _freshness_score(
                 recommendations, ("created_at", "updated_at", "issued_at")
             ),
@@ -315,7 +321,7 @@ async def _optional_recommendations(
                     "recommendations",
                     "available",
                     table="recommendations",
-                    total=len(raw_recommendations),
+                    total=total,
                 )
             ],
         }, None
