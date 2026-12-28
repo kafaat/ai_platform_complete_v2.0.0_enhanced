@@ -299,3 +299,110 @@ def test_staging_enablement_holds_then_delivers_once_and_dedups_a_replay_in_the_
             await admin.close()
 
     asyncio.run(case())
+
+
+def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
+    """``runtime_event_outbox`` had no reader: its dead letters were known to a log line only."""
+    if not ADMIN_DSN:
+        if REQUIRED:
+            pytest.fail("this step certifies the live database, and its DSN is missing")
+        pytest.skip("declared skip (not a pass): no live PostgreSQL DSN")
+    _platform_path()
+    from api import event_bus
+
+    tag = f"rob-{uuid.uuid4().hex}"
+
+    async def case():
+        pool = await asyncpg.create_pool(ADMIN_DSN, min_size=1, max_size=1)
+
+        async def probe(timeout=5.0):
+            return await event_bus._probe_outbox_backlog_uncached(pool, flag=True, timeout=timeout)
+
+        async def undercounted():
+            async with asyncpg.create_pool(APP_DSN, min_size=1, max_size=1) as bound:
+                return (
+                    await event_bus._probe_outbox_backlog_uncached(bound, flag=True, timeout=5.0)
+                )["runtime"]
+
+        async def read_by_a_worker_role(qual, *, opened_to="{role}", verb="ALL", also="SELECT 1"):
+            """A role under row security with a policy of its own, as v113 gives sahool_jobs, or
+            beside another role that has one."""
+            role = f"rob_{uuid.uuid4().hex[:12]}"
+            opened_to = opened_to.format(role=role)
+            async with pool.acquire() as conn:
+                undo = conn.transaction()
+                await undo.start()
+                try:
+                    await conn.execute(f"CREATE ROLE {role}")
+                    await conn.execute(f"GRANT SELECT ON runtime_event_outbox TO {role}")
+                    await conn.execute(
+                        f"CREATE POLICY {role} ON runtime_event_outbox FOR {verb} TO {opened_to}"
+                        f" USING ({qual})"
+                    )
+                    await conn.execute(also.format(role=role))
+                    await conn.execute(f"SET LOCAL ROLE {role}")
+                    return await event_bus.runtime_outbox_backlog(conn)
+                finally:
+                    await undo.rollback()
+
+        try:
+            assert not APP_DSN or (await undercounted())["scope"] == "tenant_scoped_undercount"
+            before = (await probe())["runtime"]
+            rows = [("pending", 0, 90), ("failed", 2, 4000), ("dead_letter", 5, 9e6)]
+            rows += [("dead_letter", 5, 1), ("dead_letter", 5, 2), ("published", 1, 9e6)]
+            await pool.executemany(
+                "INSERT INTO runtime_event_outbox (event_id, aggregate_type, aggregate_id,"
+                " event_type, status, attempts, created_at)"
+                " VALUES ($1, 't', 't', 't', $2, $3, now() - make_interval(secs => $4))",
+                [(f"{tag}-{n}", *row) for n, row in enumerate(rows)],
+            )
+            after = (await probe())["runtime"]
+            opened, closed = [await read_by_a_worker_role(qual) for qual in ("true", "false")]
+            everyone = await read_by_a_worker_role("true", opened_to="PUBLIC")
+            to_read = await read_by_a_worker_role("true", verb="SELECT")
+            others = await read_by_a_worker_role("true", opened_to="pg_monitor")
+            # A member that must first take the role on, and a second policy that closes rows.
+            idle = await read_by_a_worker_role(
+                "true",
+                opened_to="pg_monitor",
+                also="ALTER ROLE {role} NOINHERIT; GRANT pg_monitor TO {role}",
+            )
+            fenced = await read_by_a_worker_role(
+                "true",
+                also="CREATE POLICY {role}_r ON runtime_event_outbox AS RESTRICTIVE"
+                " TO {role} USING (tenant_id IS NOT NULL)",
+            )
+            assert opened == {**after, "oldest_held_age_seconds": opened["oldest_held_age_seconds"]}
+            # A restrictive policy opens nothing, whatever it says.
+            unopened = await read_by_a_worker_role(
+                "false",
+                also="CREATE POLICY {role}_r ON runtime_event_outbox AS RESTRICTIVE"
+                " TO {role} USING (true)",
+            )
+            assert everyone["scope"] == to_read["scope"] == "all_tenants"
+            blind = {seen["scope"] for seen in (closed, others, idle, fenced, unopened)}
+            assert blind == {"tenant_scoped_undercount"}
+            await pool.execute("DELETE FROM runtime_event_outbox WHERE event_id LIKE $1", f"{tag}%")
+            monkeypatch.setattr(event_bus, "RUNTIME_OUTBOX_SQL", "SELECT pg_sleep(30)")
+            slow = await probe(timeout=1.0)
+            # Both slow: one limit covers the two readings, not one each.
+            monkeypatch.setattr(
+                event_bus,
+                "OUTBOX_BACKLOG_SQL",
+                "SELECT pg_sleep(30), $1::int, $2::text, $3::float8",
+            )
+            started = asyncio.get_running_loop().time()
+            both = await probe(timeout=1.0)
+            return before, after, slow, both, asyncio.get_running_loop().time() - started
+        finally:
+            await pool.execute("DELETE FROM runtime_event_outbox WHERE event_id LIKE $1", f"{tag}%")
+            await pool.close()
+
+    before, after, slow, both, took = asyncio.run(case())
+    assert (after["held"], after["dead_letter"]) == (before["held"] + 2, before["dead_letter"] + 3)
+    assert 4000 <= after["oldest_held_age_seconds"] < 9e6  # neither the dead nor the sent one
+    assert slow["status"] == "ok" and "held" in slow  # the first outbox is still known
+    assert slow["runtime"] == {"status": "error", "error": "TimeoutError"}
+    assert after["scope"] == "all_tenants"
+    assert both["error"] == both["runtime"]["error"] == "TimeoutError"
+    assert took < 1.8
