@@ -1,6 +1,6 @@
 import { useAuthSessionQueryIdentity } from '../../../hooks/useAuth';
 import { useQuery } from '@tanstack/react-query';
-import { fetchSoilProfileHistory, fetchSoilProfileSnapshot } from '../../../services/api';
+import { kongApi, fetchSoilProfileHistory, fetchSoilProfileSnapshot } from '../../../services/api';
 import { buildSoilWorkspaceSummary } from '../../../lib/soilWorkspace';
 
 type Props = {fieldId: string; tenantId: string; asOf: string; moisture: unknown};
@@ -8,6 +8,7 @@ type Row = Record<string, unknown>;
 type Band = {top: number; bottom: number};
 // shared/contracts/soil/moisture_policy.py: SOIL_MOISTURE_SENSOR_TTL_S
 const SENSOR_TTL_MS = 4 * 3_600_000;
+const UNDECLARED_DEPTH = 'لم يصرّح الجهاز بعمقه، والنطاق افتراضي';
 const record = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const present = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
@@ -36,6 +37,8 @@ function sensor(scope: Props, until: number, now: number) {
   const at = time(r.recorded_at);
   const pct = r.soil_moisture_pct;
   if (payload.field_id !== scope.fieldId || (payload.tenant_id != null && payload.tenant_id !== scope.tenantId)
+    || (r.tenant_id != null && r.tenant_id !== scope.tenantId) || (r.field_id != null && r.field_id !== scope.fieldId)
+    || (r.received_at != null && !(at <= time(r.received_at) && time(r.received_at) <= until))
     || !(at <= until) || new Date(at).toISOString().slice(0,10) !== scope.asOf) {
     return {note:'لا قراءة حساس مطابقة لليوم المختار.', band:null};
   }
@@ -118,6 +121,80 @@ function salinity(properties: Row, until: number) {
   return {shown, withheld};
 }
 
+const WITHHELD: Record<string, string> = {
+  not_accepted:'لم تُعتمد جودتها', replaced:'صُحّحت بقراءة أخرى', received_after_the_day:'وصلت بعد نهاية اليوم',
+  incomplete:'بلا وحدة أو جهاز أو معايرة أو قيمة صالحة', inconsistent:'بيانات غير متسقة',
+};
+
+function DaySeries({scope, data, until, start}: {scope: Props; data: unknown; until: number; start: number}) {
+  const payload = record(data);
+  if (payload.tenant_id !== scope.tenantId || payload.field_id !== scope.fieldId ||
+    payload.day !== scope.asOf || !Array.isArray(payload.samples) || payload.samples.length > 512 ||
+    typeof payload.truncated !== 'boolean') {
+    return <p role="status">سجل الأعماق غير متاح لهذا النطاق.</p>;
+  }
+  const withheld = new Map(Object.entries(record(payload.withheld)).filter((e): e is [string, number] => finite(e[1]) && e[1] > 0));
+  const seen = new Set<string>();
+  const series = new Map<string, {label: string; points: {at: number; value: number; id: string}[]}>();
+  for (const raw of payload.samples) {
+    const row = record(raw);
+    const at = time(row.recorded_at);
+    const received = time(row.received_at);
+    const id = row.observation_id;
+    const value = row.soil_moisture_pct;
+    const band = depths(row);
+    const unit = row.unit_kind === 'vwc_pct' ? 'رطوبة حجمية' :
+      row.unit_kind === 'available_pct' ? 'نسبة الماء المتاح' : null;
+    if (!band || !unit || !present(id) || !present(row.device_id) || !present(row.calibration_id) ||
+      row.quality_status !== 'accepted' || row.unit_declared !== true ||
+      !finite(value) || value < 0 || value > 100 || !(start <= at && at <= received && received <= until) ||
+      (row.zone_id != null && !present(row.zone_id)) ||
+      (row.tenant_id != null && row.tenant_id !== scope.tenantId) ||
+      (row.field_id != null && row.field_id !== scope.fieldId)) {
+      withheld.set('inconsistent', (withheld.get('inconsistent') ?? 0) + 1);
+      continue;
+    }
+    if (seen.has(id)) return <p role="status">تكرّر معرّف قياس. حُجب سجل الأعماق للمراجعة.</p>;
+    seen.add(id);
+    const declared = row.depth_declared !== false;
+    const key = JSON.stringify([band.top, band.bottom, declared, row.device_id, row.zone_id, unit, row.calibration_id]);
+    const label = `${declared ? `${band.top}–${band.bottom} سم` : UNDECLARED_DEPTH} · ${unit} ٪ · جهاز ${row.device_id} · منطقة ${row.zone_id ?? 'غير محددة'} · معايرة ${row.calibration_id}`;
+    if (!series.has(key)) series.set(key, {label,points:[]});
+    const group = series.get(key)!;
+    group.points.push({at,value,id});
+  }
+  return <div>
+    <h5>قياسات الأعماق · {scope.asOf} UTC</h5>
+    {payload.truncated && <p role="status">سجل جزئي · اقتصر الفحص على أحدث 512 سجلًا مطابقًا.</p>}
+    {withheld.size > 0 && <p role="status">حُجبت قراءات من هذا اليوم: {
+      [...withheld].map(([why, count]) => `${count} ${WITHHELD[why] ?? why}`).join('، ')}.</p>}
+    {!series.size ? <p>لا قياسات مؤهلة للأعماق في هذا اليوم.</p> :
+      <p>كل نقطة قراءة منفردة. الفراغ بلا قياس. معرّف المعايرة لا يثبت صحتها الفيزيائية.</p>}
+    {Array.from(series, ([key,{label,points}]) => <div key={key} style={{breakInside:'avoid'}}>
+      <strong>{label}</strong>
+      <svg viewBox="0 0 320 132" direction="ltr" role="img" aria-label={label + ' حسب الساعة العالمية'}
+        style={{width:'100%',maxWidth:600}}>
+        {[0,50,100].map(v => <g key={v}>
+          <text x="26" y={110-v*.94} textAnchor="end" fontSize="10" fill="currentColor">{v}</text>
+          <path d={`M32 ${106-v*.94}h276`} stroke="currentColor" opacity=".3"/>
+        </g>)}
+        {[0,6,12,18,24].map(h => <text key={h} x={32+276*h/24} y="124" textAnchor="middle"
+          fontSize="10" fill="currentColor">{h}</text>)}
+        {points.map(p => <circle key={p.id} cx={32+276*(p.at-start)/86400000} cy={106-p.value*.94}
+          r="3" fill="#1484aa"><title>{new Date(p.at).toISOString()} · {p.value}٪</title></circle>)}
+      </svg>
+      <details>
+        <summary>جدول القراءات ({points.length})</summary>
+        <table style={{width:'100%'}}><caption>{label}</caption>
+          <thead><tr><th scope="col">UTC</th><th scope="col">٪</th><th scope="col">معرّف القياس</th></tr></thead>
+          <tbody>{points.map(p => <tr key={p.id}><th scope="row"><bdi>{new Date(p.at).toISOString().slice(11,23)}</bdi></th>
+            <td>{p.value}</td><td><bdi>{p.id}</bdi></td></tr>)}</tbody>
+        </table>
+      </details>
+    </div>)}
+  </div>;
+}
+
 export function SoilSection(props: Props) {
   const {tenantId, fieldId, asOf} = props;
   const session = useAuthSessionQueryIdentity();
@@ -129,6 +206,9 @@ export function SoilSection(props: Props) {
     queryFn: () => fetchSoilProfileSnapshot(fieldId)});
   const history = useQuery({...options, queryKey:['scientific','soil-history',session,fieldId],
     queryFn: () => fetchSoilProfileHistory(fieldId)});
+  const daily = useQuery({...options, queryKey:['scientific','moisture-day',session,fieldId,asOf],
+    queryFn: async ({signal}) => (await kongApi.get('/api/v1/fields/' + encodeURIComponent(fieldId) +
+      '/soil-moisture', {params:{day:asOf}, signal})).data ?? null});
   if (!enabled) return null;
   const until = Math.min(now, start + 86_400_000 - 1);
   const rows = Array.isArray(history.data) && !history.isError ? history.data : [];
@@ -139,6 +219,9 @@ export function SoilSection(props: Props) {
       <h4>التربة والماء · {asOf} UTC</h4>
       <p>{moisture.note}</p>
       <small>القراءة تخص وقت تسجيلها. لا تحدد وحدها جبهة البلل أو جرعة الري.</small>
+      {daily.isError ? <p role="status">تعذّر تحميل سجل الأعماق.</p> :
+        daily.isLoading ? <p>جارٍ تحميل قياسات الأعماق…</p> :
+          <DaySeries data={daily.data} scope={props} until={until} start={start}/>}
       {(current.isError || history.isError) && <p role="status">تعذّرت قراءة جزء من سجل التربة.</p>}
       {current.isLoading || history.isLoading ? <p>جارٍ تحميل الطبقات…</p> :
         profile ? <Profile profile={profile} sensorBand={moisture.band} asOf={asOf} now={now} /> :
@@ -149,7 +232,6 @@ export function SoilSection(props: Props) {
 
 type Layer = {band: Band | null; properties: Row};
 const depthLabel = (band: Band | null) => band ? `${band.top}–${band.bottom}` : 'غير موثق';
-const UNDECLARED_DEPTH = 'لم يصرّح الجهاز بعمقه، والنطاق افتراضي';
 
 function layerMoisture(p: Row, effective: number, asOf: string) {
   const at = time(p.observed_at);
