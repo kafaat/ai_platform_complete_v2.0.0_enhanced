@@ -117,7 +117,8 @@ function Values({ farmId, data, onRefused }: { farmId: string; data: AgronomicSe
                   <button type="button" onClick={() => { onRefused(null); setEditing(id); }} aria-label={`تعديل ${setting.label_ar}`}
                     style={{ fontSize: 13, color: T.green, fontWeight: 700 }}>تعديل</button>
                 )}
-                {data.can_manage && editing === id && <EditForm farmId={farmId} setting={setting} onDone={() => setEditing(null)} onRefused={onRefused} />}
+                {data.can_manage && editing === id && <EditForm farmId={farmId} setting={setting} onDone={() => setEditing(null)}
+                  onRefused={(error) => { setEditing(null); onRefused(error); }} />}
               </div>
             );
           })}
