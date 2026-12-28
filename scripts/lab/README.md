@@ -139,6 +139,7 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 74. Recommendation policy read rolls back to a savepoint (restricted role)
 75. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
 76. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
+77. Live proofs that no other step runs (restricted role, on copies of the database)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires every case
 it names without skips, failures or duplicates. These include NDVI ownership and date-window

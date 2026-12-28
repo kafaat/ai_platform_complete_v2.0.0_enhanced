@@ -12513,6 +12513,15 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **السبب:** المنصّة ترفض قياساً سبق `sowing_date` (`services/sahool-platform/api/routers/service_proxy.py`)، والتاريخُ اختياريّ في نموذج الموسم في الويب، فإن غاب بقي حدُّ soil-service وحده (400 يوم).
 - **شرط الإغلاق:** حدٌّ بديل عند غياب التاريخ (مثل نهاية الموسم السابق في الحقل)، أو طلبُ التاريخ قبل تسجيل العمق.
 - **تحديث (2026-12-27، الفرع `claude/trend-direction-by-index-20261227`، غير مدموج):** الاتّجاهُ يأخذ مؤشّرَه: ارتفاعُ الملوحة وMSI `declining`، وNDWI والتربةُ العارية `context_dependent`. و`movement` (`rising`/`falling`/`stable`) يقول ما قيس بلا حكم. ومسارا `/v1/imagery/timeseries/analyze` و`/parallel` يقبلان `index`، ومن لم يذكره لا يُحكَم له بتحسّنٍ ولا تدهور. الشاهد: `services/raster-service/test_time_series_trend_axis.py::test_better_or_worse_is_the_indexs_to_say`.
+
+## LIVE-TESTS-NO-CI-JOB-RAN-01 — اختباراتُ قاعدةٍ حيّة تتخطّاها كلُّ وظائف CI بصمت
+
+- **الحالة:** open — أُصلح في الفرع `claude/unrun-live-tests-20261228`، بلا دمج.
+- **المقيس:** في سجلّات CI للرأس `7edf75292` (الحاملة #2195) لم يعمل أيٌّ من اختبارات القاعدة في 22 ملفّاً: بعضُها يقرأ رابطَ قاعدةٍ لا تعطيه أيُّ خطوة (`TEST_DATABASE_ADMIN_URL` أو `RASTER_TEST_DATABASE_URL` أو `MFA_TEST_DATABASE_URL`) فيُتخطّى، وبعضُها خارج `testpaths` ولا تسمّيه خطوةٌ فلا يُجمَع أصلاً. منها عزلُ المستأجرين (v237 وv241)، وأصلُ كشف الآفات (v239)، وعزلُ سياسات الجذور والشذوذ، وصورُ الكشّافة وسجلّاتُ المواسم، واستعادةُ تنزيلات raster.
+- **النتيجة:** كلُّها نجحت على قاعدةٍ مبنيّة من MANIFEST كقاعدة CI (87 اختباراً)، فالعطلُ في التشغيل لا في المنتج. واستثناءٌ واحد في الاختبار نفسه: `services/scout-ingest-service/tests/test_projection_live.py` كان يحوّل كلَّ خطأٍ في تهيئته إلى تخطٍّ، ويحذف من جدولٍ يمنع الحذف، فلا يعمل على قاعدةٍ فيها صفوف.
+- **الإصلاح:** خطوةٌ واحدة في `integration-certifications-late` على نسختين من القاعدة، ولكلّ أمرٍ فيها عددُ نجاحٍ مضبوط؛ وخطوةٌ لاختبار مفتاح التسجيل على Redis حيّ في `unit-tests-part-2`. و`tests_v9/test_live_tests_are_wired.py` يفشل إن قرأ ملفٌّ رابطَ قاعدةٍ وتخطّى ولم تسمّه خطوة.
+- **ما بقي بلا تشغيل (يحتاج مكدّساً حيّاً أو أداةً لا قاعدةً):** `tests_v9/test_end_to_end.py` و`test_supervisor_agent.py` و`test_smoke_e2e.py` و`test_spatial_e2e_smoke.py` و`test_guardrails.py` و`test_vegetation.py` (خدماتٌ شغّالة)، و`test_valve_alert_rules_promtool.py` (promtool)، و`test_wofost_pcse_offline_integration.py` (PCSE)، واختبارُ `boto3` في `test_blob_store_presign_public_endpoint.py`.
+- **شرط الإغلاق:** الدمج، ثمّ نجاحُ الخطوتين في CI على main.
 ## AUTOMATION-RULE-WINDOW-OVER-MIDNIGHT-NEVER-RUNS-01 — قاعدةُ أتمتةٍ نافذتُها تعبر منتصف الليل لا تعمل أبداً
 
 - **الحالة:** open — أُصلح في الفرع `claude/rule-window-alert-severity-20261228`، بلا دمج.

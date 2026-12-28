@@ -63,12 +63,13 @@ def _collect(*selection: str) -> list[str]:
 WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 JOBS = yaml.safe_load(WORKFLOW)["jobs"]
 CERTIFICATION_JOBS = ("integration-tests", "integration-certifications-late")
-STEPS = {
+COUNTED_STEPS = {
     " ".join(step["name"].split()[:3]): step
     for job in CERTIFICATION_JOBS
     for step in JOBS[job]["steps"]
     if "tests_v9.required_passes" in step.get("run", "")
 }
+STEPS = {name: step for name, step in COUNTED_STEPS.items() if " --dist " in step["run"]}
 each_step = pytest.mark.parametrize("name", STEPS)
 
 
@@ -83,6 +84,8 @@ def _after(call: list[str], option: str) -> str:
 
 def test_the_sharded_steps_are_found():
     assert list(STEPS) == ["Field task inspection", "Outbox event integrity"]
+    # test_live_tests_are_wired.py holds this one's numbers.
+    assert list(COUNTED_STEPS.keys() - STEPS.keys()) == ["Live proofs that"]
 
 
 @each_step
@@ -135,10 +138,13 @@ def test_a_run_that_hangs_fails_soon_and_shows_where(tmp_path):
         _pytest("-c", os.devnull, "-n", "1", "test_x.py", cwd=tmp_path, seconds=5)
 
 
-@each_step
+@pytest.mark.parametrize("name", COUNTED_STEPS)
 def test_a_failure_of_any_command_turns_the_step_red(name, tmp_path):
     """The step's own text under GitHub's own shell, with every program replaced by a stub."""
-    assert set(STEPS[name]) == {"name", "env", "run"}, "no `if`, `shell` or `continue-on-error`"
+    text = COUNTED_STEPS[name]["run"]
+    assert set(COUNTED_STEPS[name]) == {"name", "env", "run"}, (
+        "no `if`, `shell` or `continue-on-error`"
+    )
     for job in CERTIFICATION_JOBS:
         assert not {"if", "continue-on-error"} & set(JOBS[job])
         # Either one replaces the shell below: `defaults` drops its -e, BASH_ENV runs a file first.
@@ -153,7 +159,7 @@ def test_a_failure_of_any_command_turns_the_step_red(name, tmp_path):
 
     def step(fails: int) -> tuple[int, list[str]]:
         calls.write_text("", encoding="utf-8")
-        shell = ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", STEPS[name]["run"]]
+        shell = ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", text]
         path = f"{tmp_path}:/usr/bin:/bin"
         done = subprocess.run(
             shell, env={"PATH": path, "FAILS": str(fails)}, timeout=30, check=False
@@ -161,8 +167,9 @@ def test_a_failure_of_any_command_turns_the_step_red(name, tmp_path):
         return done.returncode, calls.read_text(encoding="utf-8").split()
 
     green, ran = step(0)
-    assert green == 0 and ran.count("pytest") == len(_shards(STEPS[name]["run"]))
-    assert ran.count("psql") >= 4, "every worker's database is created by a command of its own"
+    assert green == 0 and ran.count("pytest") == len(re.findall(r"(?<!\S)pytest(?= )", text))
+    databases = 4 if name in STEPS else 1
+    assert ran.count("psql") >= databases, "every worker's database has a command of its own"
     for number, program in enumerate(ran, 1):
         red, before = step(number)
         assert red != 0 and len(before) == number, f"{program} (call {number}) failed unnoticed"
