@@ -314,6 +314,9 @@ def rain_reconcile_start(
 #: note from before 2026-12-26 has no ``@<calibration id>``.
 CALIBRATED_START_NOTE = "calibrated_start"
 CALIBRATED_REVISION_NOTE = "calibrated_revision"
+#: ``calibrated_difference_accepted:<points>``: another sensor of that depth read otherwise at the
+#: same instant, within what the farm accepts (ADR-0064). Without that setting there is no start.
+CALIBRATED_DIFFERENCE_NOTE = "calibrated_difference_accepted"
 #: ``calibrated_sensor_not_used:<reason>[:<detail>][:<run>]`` on a day that could not anchor.
 CALIBRATED_NOT_USED_NOTE = "calibrated_sensor_not_used"
 #: ``calibrated_sensor_anchor_withdrawn:<mm it had>:<reason>[:<run>]``.
@@ -333,6 +336,7 @@ class MeasuredStart:
     calibration_id: str = ""  # "": not recorded
     calibration_revision: str | None = None
     observation_revision: str | None = None
+    accepted_difference: float | None = None  # only when another sensor differed within it
 
     def note(self) -> str:
         evidence = "@".join(
@@ -350,6 +354,8 @@ class MeasuredStart:
                 f"{CALIBRATED_REVISION_NOTE}:v1:{quote(self.calibration_id, safe='')}:"
                 f"{self.calibration_revision}:{self.observation_revision}"
             )
+        if self.accepted_difference is not None:
+            notes.append(f"{CALIBRATED_DIFFERENCE_NOTE}:{self.accepted_difference:g}")
         return notes
 
 
@@ -384,6 +390,10 @@ def measured_start(row) -> MeasuredStart | None:
                 and start.observation_id
                 and start.note() == note
             ):
+                for said in notes:
+                    kind, _, points = said.partition(":")
+                    if kind == CALIBRATED_DIFFERENCE_NOTE and re.fullmatch(r"\d+(\.\d+)?", points):
+                        start = replace(start, accepted_difference=float(points))
                 revisions = [n for n in notes if n.partition(":")[0] == CALIBRATED_REVISION_NOTE]
                 if len(revisions) != 1:
                     return start
@@ -420,7 +430,12 @@ def _is_anchor_note(note: str) -> bool:
         note in {CALIBRATED_ANCHOR_NOTE, CALIBRATED_RAIN_UNKNOWN_NOTE, _DISAGREES_NOTE}
         or note.startswith("irrigation_response_")
         or note.partition(":")[0]
-        in {CALIBRATED_START_NOTE, CALIBRATED_REVISION_NOTE, CALIBRATED_NOT_CHECKED_NOTE}
+        in {
+            CALIBRATED_START_NOTE,
+            CALIBRATED_REVISION_NOTE,
+            CALIBRATED_DIFFERENCE_NOTE,
+            CALIBRATED_NOT_CHECKED_NOTE,
+        }
     )
 
 
@@ -1353,6 +1368,26 @@ PROBE_INDEX_UNIT = "%"
 #: correct, ``accepted`` is accepted. A superseded observation (v159) is excluded.
 ANCHOR_QUALITY_STATUSES = ("accepted", "uncalibrated")
 
+#: A calibration is for a source and a depth, not for one of its channels: when two of them read
+#: different values there at one instant, nothing says which one it was fitted on.
+_OTHER_CHANNEL_SQL = (
+    "EXISTS (SELECT 1 FROM soil_observations c WHERE c.tenant_id = o.tenant_id"
+    " AND c.field_id = o.field_id AND c.property = o.property AND c.source_type = o.source_type"
+    " AND c.source_id = o.source_id AND c.observed_at = o.observed_at AND c.unit = o.unit"
+    " AND c.depth_from_cm IS NOT DISTINCT FROM o.depth_from_cm"
+    " AND c.depth_to_cm IS NOT DISTINCT FROM o.depth_to_cm"
+    " AND c.quality_status = ANY($7::text[]) AND c.value_json <> o.value_json"
+    " AND NOT EXISTS (SELECT 1 FROM soil_observation_supersessions s"
+    " WHERE s.tenant_id = c.tenant_id AND s.superseded_observation_id = c.observation_id)"
+)
+#: Unless the farm accepts that much between two sensors (ADR-0064; NULL: it did not say).
+_FURTHER_APART_SQL = (
+    " AND NOT COALESCE(CASE WHEN jsonb_typeof(c.value_json) = 'number'"
+    " AND jsonb_typeof(o.value_json) = 'number'"
+    " THEN abs((c.value_json #>> '{}')::numeric - (o.value_json #>> '{}')::numeric)"
+    " <= $9::numeric END, FALSE)"
+)
+
 #: The newest sensor reading of the local day before the ledger date that may anchor. When none
 #: may, the newest refused one with its reason (``refusal``), so the day can say why. ``$5`` is
 #: the end of that day's last irrigation (NULL when it had none); ``$8`` asks about that one
@@ -1370,24 +1405,9 @@ SENSOR_READING_SQL = (
     " WHEN EXISTS (SELECT 1 FROM soil_observation_supersessions s"
     " WHERE s.tenant_id = o.tenant_id AND s.superseded_observation_id = o.observation_id)"
     " THEN 'reading_superseded'"
-    # A calibration is for a source and a depth, not for one of its channels: when two of them
-    # read different values there at one instant, nothing says which one it was fitted on.
-    " WHEN EXISTS (SELECT 1 FROM soil_observations c WHERE c.tenant_id = o.tenant_id"
-    " AND c.field_id = o.field_id AND c.property = o.property AND c.source_type = o.source_type"
-    " AND c.source_id = o.source_id AND c.observed_at = o.observed_at AND c.unit = o.unit"
-    " AND c.depth_from_cm IS NOT DISTINCT FROM o.depth_from_cm"
-    " AND c.depth_to_cm IS NOT DISTINCT FROM o.depth_to_cm"
-    " AND c.quality_status = ANY($7::text[]) AND c.value_json <> o.value_json"
-    # Unless the farm accepts that much between two sensors (ADR-0064; NULL: it did not say).
-    " AND NOT COALESCE(CASE WHEN jsonb_typeof(c.value_json) = 'number'"
-    " AND jsonb_typeof(o.value_json) = 'number'"
-    " THEN abs((c.value_json #>> '{}')::numeric - (o.value_json #>> '{}')::numeric)"
-    " <= $9::numeric END, FALSE)"
-    " AND NOT EXISTS (SELECT 1 FROM soil_observation_supersessions s"
-    " WHERE s.tenant_id = c.tenant_id AND s.superseded_observation_id = c.observation_id))"
-    " THEN 'reading_channels_disagree'"
+    f" WHEN {_OTHER_CHANNEL_SQL}{_FURTHER_APART_SQL}) THEN 'reading_channels_disagree'"
     " WHEN o.observed_at <= $5::timestamptz THEN 'reading_not_after_irrigation_stop'"
-    " END AS refusal"
+    f" END AS refusal, {_OTHER_CHANNEL_SQL}) AS another_differs"
     " FROM soil_observations o"
     " WHERE o.tenant_id = $1::uuid AND o.field_id = $2 AND o.property = 'soil_moisture'"
     " AND o.source_type = 'sensor'"
@@ -1720,7 +1740,8 @@ async def _sensor_reading(
     if reading is None:
         return None, "no_sensor_reading"
     if reading["refusal"] is None:
-        return dict(reading), None
+        apart = float(accepted) if accepted is not None and reading["another_differs"] else None
+        return {**dict(reading), "accepted_difference": apart}, None
     after_run = window.run if reading["refusal"] == "reading_not_after_irrigation_stop" else None
     return None, _reason("no_sensor_reading", reading["refusal"], after_run)
 
@@ -1943,6 +1964,7 @@ async def _calibrated_sensor_prior(conn, day, zone):
         trace["calibration_id"],
         _calibration_revision(record),
         _observation_revision(normalized),
+        reading["accepted_difference"],
     )
     trace["day_notes"] = start.evidence_notes()
     if _rain_unknown(water):

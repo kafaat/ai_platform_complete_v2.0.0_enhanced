@@ -1359,25 +1359,34 @@ async def test_two_sensors_within_the_farms_accepted_difference_start_the_day():
         async def refusal():
             dr, trace = await live.prior()
             assert (dr is None) is ("refusal" in trace), trace
-            return dr, trace.get("refusal")
+            said = [n for n in trace["day_notes"] if n.startswith("calibrated_difference")]
+            return dr, trace.get("refusal"), said
 
-        apart = (None, "no_sensor_reading:reading_channels_disagree")
+        apart = (None, "no_sensor_reading:reading_channels_disagree", [])
         assert await refusal() == apart, "no setting: any difference is a disagreement"
         await _accept(live, said(5), tenant=str(uuid.uuid4()))
         assert await refusal() == apart, "another company's setting"
-        for value, starts in (
-            (said(2), True),  # exactly as far apart as accepted
-            (said(1.9), False),
-            (said(5), True),
-            ({}, False),  # unset again
-            ({"value": 900, "decided_by": "typed around the route"}, False),
+        for value, note in (
+            (said(2), "2"),  # exactly as far apart as accepted
+            (said(1.9), None),
+            (said(5), "5"),
+            ({}, None),  # unset again
+            ({"value": 900, "decided_by": "typed around the route"}, None),
         ):
             await _accept(live, value)
-            assert await refusal() == ((alone, None) if starts else apart), value
+            started = (alone, None, [f"calibrated_difference_accepted:{note}"])
+            assert await refusal() == (started if note else apart), value
         # The lower of the two is used, whichever was stored last.
         await _accept(live, said(2))
         await _reading(live.admin, live.tenant, live.field, observed_at=at, value=26.0)
-        assert await refusal() == (alone, None)
+        assert (await refusal())[:2] == (alone, None)
+        # Alone, the setting had no part in it and the day does not name it.
+        await live.admin.execute(
+            "UPDATE soil_observations SET quality_status = 'rejected' WHERE field_id = $1"
+            " AND value_json <> '25.0'::jsonb",
+            live.field,
+        )
+        assert await refusal() == (alone, None, [])
 
 
 async def test_a_reading_before_the_stop_names_the_run_that_stopped_last():
