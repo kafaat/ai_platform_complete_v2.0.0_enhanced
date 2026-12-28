@@ -156,6 +156,8 @@ class PhenologyProjectionConn(ProjectionConn):
     async def fetchval(self, sql, *args):
         if "FROM phenology_observations" in sql:
             return False
+        if "FROM fields" in sql and "FOR KEY SHARE" in sql:
+            return 1  # the lock taken before the season's: no write
         return await super().fetchval(sql, *args)
 
 
