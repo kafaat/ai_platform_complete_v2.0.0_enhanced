@@ -2778,6 +2778,9 @@ async def field_recommendations(
             raise
         raise _db_unavailable("قراءة سياق الحقل للتوصيات", e) from e
 
+    from api.farm_recommendation_checks import farm_checks
+
+    checks = await farm_checks(user, field_id)
     return {
         "field_id": field_id,
         "crop": crop,
@@ -2791,7 +2794,8 @@ async def field_recommendations(
             "confidence_level": field_state.get("confidence_level"),
             "reasons_ar": field_state.get("reasons_ar", []),
         },
-        "requires_review": field_state["execution_mode"] != "auto",
+        "farm_checks": checks,
+        "requires_review": field_state["execution_mode"] != "auto" or checks["requires_review"],
         "recommendations": [r.to_dict() for r in recs],
     }
 

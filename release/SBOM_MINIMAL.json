@@ -3955,7 +3955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "020415d9d7c604609a4f67b022fb73355b842f7be33f64624494693c74fcef81"
+          "content": "4126238d6b62765074aae81e0354868576d11a35a31f00357d0cc1f0a09cb039"
         }
       ],
       "name": "frontend/src/hooks/useApi.ts",
@@ -4979,6 +4979,16 @@
         }
       ],
       "name": "frontend/src/lib/farmAssets.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ee6f688a8b10d9dc26f92c5ed2ed50e91cff49895b918845cb2d22b4d29613cb"
+        }
+      ],
+      "name": "frontend/src/lib/farmSettings.ts",
       "type": "file"
     },
     {
@@ -6155,7 +6165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9cea90aedccf199e7989715dea72b9719a9489ba5177ab8750c128d6e36df59b"
+          "content": "2b93d42f3adb4fe72cf952216eed2d666c1849f82836dde49b0f569b726ee8c5"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -7445,6 +7455,26 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "97252004faa4db544ef1c36242a455e4ebc23ec297f7dde3b3c9430012a35f7b"
+        }
+      ],
+      "name": "frontend/src/sections/FarmChecks.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3c96f1b3b00d676fac22d2495fbbdcdd8be081e165dc55cadeb80e4f3831350a"
+        }
+      ],
+      "name": "frontend/src/sections/FarmChecks.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "a31f647bcb79cbb7ec252ada646f5aadd243b84addec933bba6d69a9a3493226"
         }
       ],
@@ -7459,6 +7489,26 @@
         }
       ],
       "name": "frontend/src/sections/FarmMapOverview.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c2899b0b95cc5b7627d7d597b709dbd7631454491969e24177e345b67f428bbf"
+        }
+      ],
+      "name": "frontend/src/sections/FarmSettings.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d658c38dc1199e79005e147489ab36b36d6a66ba61dfe2acdeff093aced624e3"
+        }
+      ],
+      "name": "frontend/src/sections/FarmSettings.tsx",
       "type": "file"
     },
     {
@@ -8575,7 +8625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c6cd4ab1204dc67cc8771e4fecfb80a242494aaf9b46bf823a74b089cd8395b5"
+          "content": "956695c1575130c78c6303d4ca927db7dcf5fbd718a5575545984d4c7bd0814d"
         }
       ],
       "name": "frontend/src/sections/RecommendationPage.tsx",
@@ -8765,7 +8815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b9e432796b7dfaa8d4f169be325bedb15f9edf1d6624d8cdf14d9ad25f5f560b"
+          "content": "b9b47cebeb8a50b6dda1ce5f895c5101be92fd1a9da60ecd90be0285e92fd8c5"
         }
       ],
       "name": "frontend/src/sections/SettingsPage.tsx",
@@ -9625,7 +9675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "929a142f4086ae137a9e499a9967972b9170b0066f3fc4b8c3e9cac6c405090a"
+          "content": "389a0e2663c42b235d50fa6130a98005957786b9cc72c31753ffddb60c168d16"
         }
       ],
       "name": "frontend/src/services/api.ts",
@@ -22295,7 +22345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2ad7f6f3e1bd637edcc7b5d89136dd3b5ec7e291da3f5c2c789214a108235d8f"
+          "content": "db135273ec7b7c2545043fbfd35a55e8cad3955de91484c9885237b647dab499"
         }
       ],
       "name": "services/decision-service/persistence.py",
@@ -22475,7 +22525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "def6557099243e4d9a6dc54833b0fd50f1d635daba8174c61c075e63cf77e83b"
+          "content": "2d7d7db0dee0d4a95cd60933ff3f7ec4dd9fb5b6e72152d98da791e3ec04e647"
         }
       ],
       "name": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
@@ -29685,7 +29735,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "627008d82958e62a47e06785671252a1d352c4ec737c6fb7f368d5a518883839"
+          "content": "027dbf79d9eb055664f3684b048570f2bf78fd79a6fa98269a41a9e715c6b499"
         }
       ],
       "name": "services/sahool-platform/api/decision_service_client.py",
@@ -29775,7 +29825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "76baf389876d94234646095158763b69c18603572c7ebc5f978e42d78e2a49fe"
+          "content": "c7690e513ef72e88ab031b568f86403e9ca22a482b588d6c9d08750d80ba2fed"
         }
       ],
       "name": "services/sahool-platform/api/event_bus.py",
@@ -29905,10 +29955,30 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "1798e5cf323a1ab86a0bb47f94e632f9dcade5d69593453231bbf48f14498e1f"
+        }
+      ],
+      "name": "services/sahool-platform/api/farm_recommendation_checks.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "dc9a320349f3f65a9edef81c86f823b4d2eea25d4f6eba4f0e49fd48cf092502"
         }
       ],
       "name": "services/sahool-platform/api/farm_scope.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "60a76264b4416f3e58e7af3fd210a545622d110a846449331b22f4f3e5817535"
+        }
+      ],
+      "name": "services/sahool-platform/api/farm_settings.py",
       "type": "file"
     },
     {
@@ -29995,7 +30065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "797812f794fbb8489d70d8f0f45ab59b63ed116562dd23894b79b1b759078799"
+          "content": "da36a1665bc85d49bd97bf5dea7d239863f227f0987cdb9234c8374d535bb1c7"
         }
       ],
       "name": "services/sahool-platform/api/field_context.py",
@@ -31865,7 +31935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1e2800d1bd84d0a64a6c656ea3346a3984a649c529409faae195faf3224ed6bd"
+          "content": "3338c053aacc7232581fe16cc7e1d29a1e37026f1a9d21f6e6a7c1f7a906b354"
         }
       ],
       "name": "services/sahool-platform/api/routers/fields.py",
@@ -31975,7 +32045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4cd8ad1e76376b3105ed55a5cd3c1a2e5b5c47bfca231dbe1882f94c6c00607b"
+          "content": "a867c963850399a1b275fa7a85c07e7b2053079b6f24159f793ca2532517c562"
         }
       ],
       "name": "services/sahool-platform/api/routers/internal_service.py",
@@ -32425,7 +32495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cc15b434dbbc9992c0a6cd7d13c09ed2fc337c301b296aea109f2fb672b68ae7"
+          "content": "27b43919c6d069d405d453894a2a0808eed556d4e3c5a0a55aaa5d8021e1e16c"
         }
       ],
       "name": "services/sahool-platform/api/routers/recommendations.py",
@@ -32535,7 +32605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8899d3477c49a72d64b1fe2970d2ffc7450ddb4c820a320fd639b9f29bded067"
+          "content": "8ff1887208cff95878db7e738329a67e1a15259016ae317542b7a277a04e53a6"
         }
       ],
       "name": "services/sahool-platform/api/routers/season_workspace.py",
@@ -32595,7 +32665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6ce768398895570a091e87edaa58c1d8c664688bbc76ff4bcb38f4165edefde4"
+          "content": "a98ceebf77bc37b058ad6fbd15fde395aa06a0b4dcf8d6e7f053f78eba886a6f"
         }
       ],
       "name": "services/sahool-platform/api/routers/settings.py",
@@ -32945,7 +33015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "40d510060ee1ea631cd8515836128dee0e042589dab7d359d9716519220b22ba"
+          "content": "692cf80886a87360435e16bd0cb0ad7c73354f2036a38dab6dd7e7611ad060c3"
         }
       ],
       "name": "services/sahool-platform/api/setting_models.py",
@@ -46855,7 +46925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a666b4af30507665e9240cb462a4965e8192b3ebc2e583258557ebfbc2154cad"
+          "content": "349a26d11852ac026450cbf208538464e3737b3193050abf95984b1357adc80c"
         }
       ],
       "name": "shared/ai/advice_audit_receipt.py",

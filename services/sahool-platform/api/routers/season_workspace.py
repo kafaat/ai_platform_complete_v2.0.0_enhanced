@@ -16,6 +16,7 @@ from core.canonical_schemas import UserSchema
 from core.salinity_policy import is_current_salinity_date
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.farm_recommendation_checks import farm_checks
 from api.field_context import (
     _field_season_context,
     _historical_rain_3d_mm,
@@ -491,6 +492,7 @@ async def season_workspace(
                 ctx.rain_mm_3d = await _historical_rain_3d_mm(lat, lon, _fc3)
                 weather_available = True
             recs = [r.to_dict() for r in build_recommendations(ctx, enabled_ids=enabled_ids)]
+            checks = await farm_checks(user, field_id, expected_farm=field.get("farm_id") or "")
             recommendations = {
                 "field_id": field_id,
                 "crop": crop,
@@ -502,9 +504,12 @@ async def season_workspace(
                     "confidence_level": (state or {}).get("confidence_level"),
                     "reasons_ar": (state or {}).get("reasons_ar", []),
                 },
+                "farm_checks": checks,
                 "requires_review": not readiness["operational_ready"],
                 "recommendations": recs,
             }
+            if checks["requires_review"]:
+                recommendations["requires_review"] = True
         except Exception as e:  # noqa: BLE001
             gaps.append(
                 {

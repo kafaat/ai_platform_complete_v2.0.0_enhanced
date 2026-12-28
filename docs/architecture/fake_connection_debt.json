@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "154495438bba7926521a52aa30dc63dcc0e42285",
+  "measured_on": "7f4509418b70361a6d003a295c4c964f410d7717",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -107,6 +107,7 @@
     "tests_v9/test_element84_legacy_inventory.py",
     "tests_v9/test_eo_operational_quality_contract.py",
     "tests_v9/test_erp_sync_recovery.py",
+    "tests_v9/test_farm_recommendation_checks.py",
     "tests_v9/test_field_forms_api_integration.py",
     "tests_v9/test_field_forms_sync_binding_p02.py",
     "tests_v9/test_field_state_ndvi_enrichment.py",
@@ -906,6 +907,16 @@
         "tests_v9/test_auth_session_claim_boundaries.py"
       ],
       "justification": "Three Connection.fetchrow stand-ins supply fixed account flags or a controlled account-read failure to real auth handlers. The cases verify an unavailable phone capability never advertises an unbound historical flag as trusted, refresh preparation does not consume its predecessor on a read/signing error, and login/refresh derive the same identity from the current account row including NULL and tenant reassignment. They do not execute SQL, enforce tenant isolation/RLS, persist account changes, or prove Redis atomicity. The independent Redis process witness is separate and locally blocked by socket permissions; AA-05 remains partial in docs/runbooks/SAHOOL_R5_REPAIR_ACCEPTANCE_20261215.md. This admission names the application-unit boundary without adding proven_live evidence or weakening detection."
+    },
+    {
+      "kind": "farm_recommendation_checks_application_fixture_20261228",
+      "date": "2026-12-28",
+      "before": 158,
+      "after": 159,
+      "sites": [
+        "tests_v9/test_farm_recommendation_checks.py"
+      ],
+      "justification": "One unit fixture supplies sensor, field and grant rows, records parameters and forces read outages. It checks comparison rules and how the routes pass review flags and provenance to persistence. Its connection does not execute SQL or certify grants, isolation or durable writes. The separate tests_v9/test_server_farm_scope_live_pg.py::test_farm_setting_round_trip_grants_conflicts_and_audit runs the consumer with real settings and grants on a restricted PostgreSQL role and synthetic field and probe inputs. No database claim is settled by this admission."
     }
   ]
 }

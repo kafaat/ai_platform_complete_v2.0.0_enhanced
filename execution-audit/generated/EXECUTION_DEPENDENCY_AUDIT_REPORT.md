@@ -4,9 +4,9 @@
 
 ## Summary
 
-- Python files parsed: **2548**
+- Python files parsed: **2550**
 - FastAPI-style route handlers: **1130**
-- Static function-call edges: **169324**
+- Static function-call edges: **169555**
 - Registration/dynamic-import edges (not tool executions): **1216**
 - Unresolved decorator applications for review: **3146**
 - Dead-code candidates: **708**
@@ -24,7 +24,7 @@
 | `raster-service` | `_require_layer_tenant` | function | `services/raster-service/raster_main_runtime.py` | 89 |
 | `raster-service` | `_require_layer_tenant_authorized` | function | `services/raster-service/raster_main_runtime.py` | 93 |
 | `sahool-platform` | `_require_field_in_caller_tenant` | function | `services/sahool-platform/api/routers/automation.py` | 54 |
-| `sahool-platform` | `_latest_published_soil` | function | `services/sahool-platform/api/routers/season_workspace.py` | 104 |
+| `sahool-platform` | `_latest_published_soil` | function | `services/sahool-platform/api/routers/season_workspace.py` | 105 |
 | `sahool-platform` | `_min_conf` | function | `services/sahool-platform/core/crop_inference.py` | 42 |
 | `sahool-platform` | `_Day` | class | `services/sahool-platform/tests/test_season_spatial_provenance.py` | 95 |
 

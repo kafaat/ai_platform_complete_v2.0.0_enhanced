@@ -25,6 +25,7 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
+from api.farm_recommendation_checks import attach_farm_checks, visible_provenance
 from api.farm_scope import (
     ON_VISIBLE_RECOMMENDATION,
     on_the_fields_farm,
@@ -234,6 +235,7 @@ async def recommendations(
     if runtime_outcome is not None:
         return runtime_outcome
     resp = handle_recommendation_request(api_req)
+    await attach_farm_checks(user, req, resp)
     enriched = getattr(resp, "enriched", None)
     if not enriched:
         return JSONResponse(status_code=resp.status_code, content=resp.body)
@@ -332,6 +334,7 @@ async def recommendations_for_field(
         return runtime_outcome
 
     resp = handle_recommendation_request(api_req)
+    await attach_farm_checks(user, req, resp)
     enriched = getattr(resp, "enriched", None)
     persisted = False
     issued_season = None
@@ -789,7 +792,7 @@ async def get_recommendation(
         "recommendation": _jb(row["recommendation"]),
         # الشرح (forensic): نسخ النماذج + مصدر الطقس + لقطة المدخلات + حالات مشابهة.
         "explanation": {
-            "provenance": _jb(row["provenance"]),
+            "provenance": visible_provenance(user, row, _jb(row["provenance"])),
             "cross_reference": _jb(row["cross_reference"]),
         },
         "issued_at": row["issued_at"].isoformat() if row["issued_at"] else None,

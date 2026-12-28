@@ -313,6 +313,12 @@ async def test_workspace_projection_failure_does_not_poison_context_query(monkey
     async def no_soil_analysis(conn, **kwargs):  # W1-03 lab_store reader, stubbed at its level
         return None
 
+    # Keep the independent farm policy neutral. A failed policy lookup would
+    # itself require review and mask a regression in the season readiness gate.
+    async def unset_farm_checks(user, field_id, *, expected_farm):
+        return {"status": "unset", "requires_review": False}
+
+    monkeypatch.setattr(sw, "farm_checks", unset_farm_checks)
     monkeypatch.setattr(sw, "latest_approved_soil_analysis", no_soil_analysis)
     monkeypatch.setattr(sw, "latest_approved_soil_analyte", no_soil_analysis)
     monkeypatch.setattr(sw, "tenant_connection", tenant_connection)

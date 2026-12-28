@@ -90,3 +90,50 @@ def test_bad_scope_422(app_mod):
         headers={"Authorization": f"Bearer {_raw_token(m, 'owner', tenant)}"},
     )
     assert r.status_code == 422, r.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("key", "selector", "valid", "invalid"),
+    [
+        ("sensor_difference", "soil_moisture", [0, 3.5, 100], [-1, 101]),
+        ("ndvi_change", "absolute", [0, 0.1, 2], [-0.1, 2.01]),
+        ("irrigation_min_efficiency_pct", "pivot", [0.1, 90, 100], [0, -1, 101]),
+        *[
+            ("advice_max_age_hours", kind, [1, cap], [0, 1.5, cap + 1])
+            for kind, cap in [
+                ("irrigation", 24),
+                ("fertigation", 24),
+                ("soil", 48),
+                ("pesticides", 48),
+                ("other", 72),
+            ]
+        ],
+    ],
+)
+def test_farm_setting_scales_and_caps(app_mod, key, selector, valid, invalid):
+    from api.farm_settings import valid_value
+
+    assert valid_value(key, {})
+    for v in valid:
+        assert valid_value(key, {selector: v})
+    for v in invalid + [True, False, None, "1", float("nan"), float("inf"), -float("inf")]:
+        assert not valid_value(key, {selector: v})
+    assert not valid_value(key, {"unknown": 1})
+    assert not valid_value(key, None)
+
+
+@pytest.mark.unit
+def test_setting_request_cannot_supply_a_version_string_or_actor(app_mod):
+    from api.setting_models import SettingRequest
+    from pydantic import ValidationError
+
+    for extra in (
+        {"expected_version": "0"},
+        {"expected_version": True},
+        {"updated_by": "owner"},
+        {"tenant_id": str(uuid.uuid4())},
+        {"farm_id": ""},
+    ):
+        with pytest.raises(ValidationError):
+            SettingRequest(scope="farm", key="ndvi_change", value={}, **extra)

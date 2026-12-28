@@ -647,7 +647,12 @@ def _advice_field_question(
     ``_stored_advice_refusal``, which proved the stamp. A plan to stop is asked nothing: water is
     stopped in the field as it is now."""
     from shared.actuation_killswitch import is_safe_direction
-    from shared.ai.advice_audit_receipt import FIELD_UNCHECKED, RECEIPT_KEY
+    from shared.ai.advice_audit_receipt import (
+        FARM_AGE_KEY,
+        FIELD_UNCHECKED,
+        RECEIPT_KEY,
+        farm_age_revision,
+    )
 
     if is_safe_direction(plan_operation):
         return None
@@ -656,11 +661,10 @@ def _advice_field_question(
     stamp = value.get(RECEIPT_KEY) if isinstance(value, dict) else None
     if stamp is None or record["field_id"] is None or vouched == stamp["event_id"]:
         return None
-    return {
-        "status": "conflict",
-        "reason": FIELD_UNCHECKED,
-        "question": {"receipt_id": stamp["event_id"], "field_id": record["field_id"]},
-    }
+    question = {"receipt_id": stamp["event_id"], "field_id": record["field_id"]}
+    if revision := farm_age_revision(stamp.get(FARM_AGE_KEY)):
+        question["farm_age_revision"] = revision
+    return {"status": "conflict", "reason": FIELD_UNCHECKED, "question": question}
 
 
 def _plan_advice_check(advice_source: Any, *, tenant_id: str, plan_operation: Any) -> dict:

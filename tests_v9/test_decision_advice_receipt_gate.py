@@ -1388,6 +1388,7 @@ def test_an_unreadable_age_limit_is_not_read_as_none(monkeypatch, receipt_signat
     assert refused.value.status_code == 503
 
 
+# Oversized legacy general settings are capped at the approved 72 hours (ADR-0055).
 _BY_KIND = "irrigation=86400,soil=172800,pesticides=172800,other=604800"
 _H = 3600
 
@@ -1399,13 +1400,13 @@ _H = 3600
         ([{"decision_type": " Irrigation_Plan "}], 24 * _H),
         ([{"decision_type": " Fungicide_Application "}], 48 * _H),
         ([{"decision_type": "soil_execution"}], 48 * _H),
-        ([{"decision_type": "crop_decision_candidate"}], 168 * _H),
-        ([{"decision_type": "energy_saving"}], 168 * _H),  # not listed: the general one
+        ([{"decision_type": "crop_decision_candidate"}], 72 * _H),
+        ([{"decision_type": "energy_saving"}], 72 * _H),  # not listed: the general one
         # A general type says nothing: the operation declared beside or inside it does.
-        ([{"decision_type": "recommendation"}], 168 * _H),
+        ([{"decision_type": "recommendation"}], 72 * _H),
         ([{"decision_type": "recommendation"}, {"category": "fertilizer"}], 48 * _H),
         ([{"category": "irrigation"}, {"decision_type": "recommendation"}], 24 * _H),
-        ([{"decision_type": "recommendation"}, {"category": "from Monday"}], 168 * _H),
+        ([{"decision_type": "recommendation"}, {"category": "from Monday"}], 72 * _H),
         # Two named: the shorter. None, or one the policy does not know: the shortest.
         ([{"action_type": "irrigation"}, {"decision_type": "soil_execution"}], 24 * _H),
         ([{"decision_type": "crop_twin", "action_type": "open_the_gate"}], 24 * _H),
@@ -1586,7 +1587,7 @@ async def test_the_routes_that_keep_a_citation_say_what_it_is_for(
     monkeypatch.setenv("CROP_TWIN_DIRECT_DECISION_ENABLED", "1")
     monkeypatch.setattr(irrigation_plan, "_auto_persist_enabled", lambda: True)
     user = UserSchema(user_id="7", tenant_id=TENANT, role=UserRole.OWNER, name_ar="u")
-    age = timedelta(hours=30)
+    age = timedelta(hours=23)
 
     async def resolve(**_scope):
         return _dated((datetime.now(UTC) - age).isoformat())
@@ -1620,6 +1621,8 @@ async def test_the_routes_that_keep_a_citation_say_what_it_is_for(
                 yield refused.detail["reason"]
 
     assert [said async for said in asked()] == ["accepted", "accepted"]
+    age = timedelta(hours=25)  # a larger environment value cannot extend irrigation to 48h
+    assert [said async for said in asked()] == ["accepted", "receipt_expired"]
     age = timedelta(hours=49)
     assert [said async for said in asked()] == ["accepted", "receipt_expired"]
 
@@ -1710,3 +1713,108 @@ def test_keys_change_without_a_gap_and_the_old_one_can_be_withdrawn(
     with pytest.raises(contract.AdviceReceiptRefused) as refused:
         _check_signed(_stamp())
     assert refused.value.status_code == 503
+
+
+@pytest.mark.parametrize(
+    ("kind", "hours"),
+    [
+        ("irrigation", 24),
+        ("fertigation", 24),
+        ("soil_execution", 48),
+        ("fungicide_application", 48),
+        ("recommendation", 72),
+        ("unknown", 24),
+    ],
+)
+def test_age_configuration_cannot_exceed_approved_ceiling(
+    monkeypatch, receipt_signature_keys, kind, hours
+):
+    """The one global value and a missing specialty must observe the owner's ceilings too."""
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "604800")
+    source = {"decision_type": kind}
+    for margin in (-60, 60):
+        when = datetime.now(UTC) - timedelta(hours=hours, seconds=margin)
+        if margin < 0:
+            contract.check_advice_age(_dated(when.isoformat()), source)
+        else:
+            with pytest.raises(contract.AdviceReceiptRefused) as refused:
+                contract.check_advice_age(_dated(when.isoformat()), source)
+            assert refused.value.reason == "receipt_expired"
+
+
+def test_signed_farm_age_limits_are_checked_at_execution(monkeypatch, receipt_signature_keys):
+    persistence = importlib.import_module("services.decision-service.persistence")
+    policy = {
+        "farm_id": "farm-1",
+        "version": 4,
+        "value": {"irrigation": 2, "soil": 48, "pesticides": 5},
+    }
+    monkeypatch.delenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", raising=False)
+    assert contract.farm_age_snapshot(policy) is None
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "irrigation=86400,soil=7200,other=259200")
+    block = contract.signed_stamp(
+        farm_age_policy=contract.farm_age_snapshot(policy),
+        event_id=RECEIPT,
+        tenant_id=TENANT,
+        field_id=FIELD,
+        payload_hash="b" * 64,
+        occurred_at=(datetime.now(UTC) - timedelta(hours=3)).isoformat(),
+        advisory_validation_status=None,
+    )
+    snapshot = json.loads(block[contract.FARM_AGE_KEY])
+    assert snapshot["version"] == 4 and snapshot["farm_id"] == "farm-1"
+    assert snapshot["value"] == policy["value"]
+    assert snapshot["effective_seconds"]["soil"] == 7200
+    assert snapshot["effective_seconds"]["irrigation"] == 7200
+    carrier = {contract.RECEIPT_ID_KEY: RECEIPT, contract.RECEIPT_KEY: block}
+    for name in ("irrigation", "fertigation", "fertilizer_rate"):
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            contract.check_stamped_receipt(
+                {**carrier, "decision_type": name, "advice_max_age_hours": {"irrigation": 24}},
+                tenant_id=TENANT,
+                field_id=FIELD,
+            )
+        assert refused.value.reason == "receipt_expired"
+    with pytest.raises(contract.AdviceReceiptRefused) as changed:
+        _check_signed({**block, contract.FARM_AGE_KEY: "{}"})
+    assert changed.value.reason == "receipt_signature_invalid"
+    body = contract.seal_body(
+        {"field_id": FIELD, "decision_type": "recommendation", "decision_value": carrier},
+        "decision_value",
+    )
+    assert persistence._stored_advice_refusal(body, tenant_id=TENANT) is None
+    assert persistence._stored_advice_refusal(
+        body, tenant_id=TENANT, plan_operation="irrigation"
+    ) == {"status": "conflict", "reason": "receipt_expired"}
+    assert persistence._plan_advice_check(body, tenant_id=TENANT, plan_operation="close_valve") == {
+        "refusal": None,
+        "question": None,
+    }
+    question = persistence._advice_field_question(
+        body, plan_operation="recommendation", vouched=None
+    )["question"]
+    assert question["farm_age_revision"] == contract.farm_age_revision(block[contract.FARM_AGE_KEY])
+    policy["version"] += 1
+    assert question["farm_age_revision"] != contract.farm_age_revision(
+        contract.farm_age_snapshot(policy)
+    )
+
+
+@pytest.mark.unit
+def test_general_farm_ceiling_covers_every_specialty_without_a_control(monkeypatch):
+    import json
+
+    from shared.ai.advice_audit_receipt import ADVICE_MAX_AGE_HOURS, farm_age_snapshot
+    from shared.security.specialty_authority import SPECIALTIES
+
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "other=259200,energy=1800")
+    snapshot = farm_age_snapshot({"farm_id": "f", "version": 1, "value": {"other": 1}})
+    limits = json.loads(snapshot)["effective_seconds"]
+    for kind in SPECIALTIES - ADVICE_MAX_AGE_HOURS.keys():
+        assert limits[kind] <= 3600
+    assert limits["energy"] == 1800
+    assert limits["irrigation"] == 86400
+    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "other=3600,energy=21600")
+    for edit in ({}, {"irrigation": 1}):
+        snapshot = farm_age_snapshot({"farm_id": "f", "version": 2, "value": edit})
+        assert json.loads(snapshot)["effective_seconds"]["energy"] == 21600

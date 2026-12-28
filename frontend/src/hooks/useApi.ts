@@ -2447,13 +2447,13 @@ export function useDiseaseRisk(fieldId?: string): UseQueryResult<DiseaseRisk, Er
 export function useFieldRecommendations(
   fieldId?: string,
 ): UseQueryResult<FieldRecommendationsResult, Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const session = useAuthSessionQueryIdentity();
   return useQuery<FieldRecommendationsResult, Error>({
-    queryKey: QK.fieldRecs(tid, fieldId ?? 'none'),
+    queryKey: [...QK.fieldRecs(session?.[0] ?? UNAUTH_TENANT_KEY, fieldId ?? 'none'), session],
     queryFn:  () => fetchFieldRecommendations(fieldId as string),
-    staleTime:10 * 60_000,
+    staleTime: 0, gcTime: 0,
     retry:    false,
-    enabled:  !!fieldId,
+    enabled:  !!fieldId && !!session,
   });
 }
 

@@ -170,6 +170,18 @@ class Live:
                 await self.admin.execute(
                     "DELETE FROM farm_ledger_entries WHERE tenant_id = $1::uuid", self.tenant
                 )
+                await self.admin.execute(
+                    "DELETE FROM event_outbox WHERE event_id IN (SELECT event_id FROM events "
+                    "WHERE tenant_id=$1::uuid AND event_type IN ('farm.setting_changed','ai.suggestion.generated'))",
+                    self.tenant,
+                )
+                await self.admin.execute(
+                    "DELETE FROM events WHERE tenant_id=$1::uuid AND event_type IN ('farm.setting_changed','ai.suggestion.generated')",
+                    self.tenant,
+                )
+                await self.admin.execute(
+                    "DELETE FROM settings WHERE tenant_id=$1::uuid", self.tenant
+                )
             for tenant in (self.tenant, self.other):
                 for table in (
                     "farm_access_grants",
@@ -819,5 +831,306 @@ def test_agriai_requires_current_grant_and_exact_owner_field_binding(monkeypatch
                 live.farm_a,
             )
             await check(agronomist, "a", live.farm_a, 404)
+
+    _run(monkeypatch, flag, case)
+
+
+async def _check_recommendation_settings(monkeypatch, live):
+    """Live companion to tests_v9/test_farm_recommendation_checks.py.
+
+    Use the real application role, settings and grants. Only measurements and
+    field details are synthetic, local to the test's own PostgreSQL session.
+    """
+    from api import platform_runtime
+    from api.farm_recommendation_checks import farm_checks
+
+    async def evidence(conn):
+        await conn.execute("""
+            CREATE TEMP TABLE fields(tenant_id uuid, field_id text, farm_id text,
+                geometry jsonb, irrigation_type text, irrigation_efficiency_pct numeric);
+            CREATE TEMP TABLE seasons(tenant_id uuid, field_id text, season_id text, status text,
+                sowing_date date, season_end date, created_at timestamptz, irrigation_type text);
+            CREATE TEMP TABLE iot_devices(tenant_id uuid, field_id text, device_id text, type text, metadata jsonb);
+            CREATE TEMP TABLE soil_observations(tenant_id uuid, field_id text, observation_id text,
+                source_id text, source_type text, property text, unit text, depth_from_cm numeric,
+                depth_to_cm numeric, observed_at timestamptz, received_at timestamptz,
+                quality_status text, quality_flags jsonb, value_json jsonb, provenance jsonb, calibration_id text);
+            CREATE TEMP TABLE soil_observation_supersessions(tenant_id uuid, superseded_observation_id text);
+        """)
+        await conn.execute(
+            """INSERT INTO pg_temp.fields VALUES ($1,'f',$2,
+               '{"type":"Polygon","coordinates":[[[44,14],[46,14],[46,16],[44,16],[44,14]]]}',
+               'pivot',75)""",
+            live.tenant,
+            live.farm_a,
+        )
+        await conn.execute(
+            """INSERT INTO pg_temp.iot_devices
+               SELECT $1::uuid, 'f', id, 'soil_moisture', jsonb_build_object('installation',
+                 jsonb_build_object('verified',true,'crs','EPSG:4326','tenant_id',$1::uuid,
+                    'field_id','f','device_id',id,'lat',15,'lon',45,'height_m',1))
+               FROM unnest(ARRAY['a','b','old','flagged','inferred','invalid','uncal']) AS id""",
+            live.tenant,
+        )
+        await conn.execute(
+            """INSERT INTO pg_temp.soil_observations
+               SELECT tenant_id, field_id, device_id, device_id, 'sensor','soil_moisture',
+                  'vwc_pct',0,10,now()-interval '10 minutes',now(),'accepted',
+                  CASE WHEN device_id='flagged' THEN '["bad"]' ELSE '[]' END::jsonb,
+                  to_jsonb(CASE device_id WHEN 'a' THEN 15 WHEN 'b' THEN 25 ELSE 99 END),
+                  CASE device_id WHEN 'invalid' THEN '{"depth_declared":"true"}'::jsonb
+                     ELSE jsonb_build_object('depth_declared',device_id<>'inferred','channel_id','left') END,
+                  CASE WHEN device_id<>'uncal' THEN 'cal-' || device_id END
+               FROM pg_temp.iot_devices
+               UNION ALL
+               SELECT tenant_id, field_id, 'a-right', device_id, 'sensor','soil_moisture',
+                  'vwc_pct',0,10,now()-interval '10 minutes',now(),'accepted','[]','20',
+                  '{"depth_declared":true,"channel_id":"right"}','cal-a'
+               FROM pg_temp.iot_devices WHERE device_id='a'"""
+        )
+        await conn.execute(
+            "INSERT INTO pg_temp.soil_observation_supersessions VALUES ($1,'old')", live.tenant
+        )
+
+    async with asyncpg.create_pool(DSN, min_size=1, max_size=1, init=evidence) as pool:
+        with monkeypatch.context() as mp:
+            mp.setattr(platform_runtime, "_DB_POOL", pool)
+            snapshot = await farm_checks(_user(live.tenant, "agronomist", "reader"), "f")
+            denied = await farm_checks(_user(live.tenant, "agronomist", "no-grant"), "f")
+    assert denied == {"status": "restricted", "requires_review": True}
+    assert snapshot["farm_id"] == live.farm_a
+    floor = snapshot["checks"]["irrigation_min_efficiency_pct"]
+    assert floor["version"] == 2 and floor["threshold"] == 80 and floor["status"] == "alert"
+    sensors = snapshot["checks"]["sensor_difference"]
+    assert sensors["status"] == "alert" and sensors["difference"] == 10
+    assert sensors["observation_ids"] == ["a", "b"] and sensors["threshold"] == 9
+
+
+@pytest.mark.parametrize("flag", [None, "on"], ids=["flag-off", "flag-on"])
+def test_farm_setting_round_trip_grants_conflicts_and_audit(monkeypatch, flag):
+    """Run on the already certified live-PG job, including when farm RLS is optional."""
+
+    async def case(main, live):
+        from api import platform_runtime
+
+        a, b = live.farm_a, live.farm_b
+        key = "irrigation_min_efficiency_pct"
+        path = "/api/v1/settings"
+        sub = "farm-manager-" + live.tag
+        await live.grant(sub, a)
+        await live.grant(sub, b, active=False)
+        await live.grant("reader", a)
+
+        def headers(role, uid, tenant=None):
+            user = _user(tenant or live.tenant, role, uid)
+            return {"Authorization": "Bearer " + main.create_token(user)}
+
+        owner = headers("owner", "farm-owner")
+        manager = headers("manager", sub)
+        reader = headers("agronomist", "reader")
+        other = headers("owner", "foreign", live.other)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=main.app, raise_app_exceptions=False),
+            base_url="http://platform",
+        ) as client:
+
+            async def put(farm, version, pct, auth=owner):
+                return await client.put(
+                    path,
+                    headers=auth,
+                    json={
+                        "scope": "farm",
+                        "farm_id": farm,
+                        "key": key,
+                        "expected_version": version,
+                        "value": {} if pct is None else {"pivot": pct},
+                    },
+                )
+
+            async def get(farm, auth=owner, **params):
+                return await client.get(
+                    path, headers=auth, params={"scope": "farm", "farm_id": farm, **params}
+                )
+
+            async def current(farm):
+                response = await get(farm)
+                assert response.status_code == 200, response.text
+                assert len(response.json()) == 4
+                return next(r for r in response.json() if r["key"] == key)
+
+            assert (await current(a))["version"] == 0
+            assert (await get(b, manager)).status_code == 404
+            assert (await put(b, 0, 50, manager)).status_code == 404
+            assert (await put(a, 0, 50, reader)).status_code == 403
+            assert (await get(a, other)).status_code == 404
+            assert (await put(live.farm_other, 0, 70)).status_code == 404
+            assert (await put(a, 0, 105)).status_code == 422
+            for body in [
+                {"scope": "farm", "key": key, "value": {"pivot": 55}},
+                {"scope": "platform", "key": key, "value": {"pivot": 40}},
+                {
+                    "scope": "farm",
+                    "key": "valve_open_limit",
+                    "farm_id": a,
+                    "expected_version": 0,
+                    "value": {},
+                },
+                {"scope": "platform", "key": "fs1:rev:x:1", "value": {}},
+                {"scope": "farm", "key": f"fs1:{a}:eff", "value": {}},
+            ]:
+                assert (await client.put(path, headers=owner, json=body)).status_code == 422
+
+            # Two first writes can never both win, even from different pool connections.
+            results = await asyncio.gather(put(a, 0, 71, manager), put(a, 0, 72, manager))
+            assert sorted(r.status_code for r in results) == [200, 409], [r.text for r in results]
+            first = (await current(a))["value"]
+            assert first in [{"pivot": 71}, {"pivot": 72}]
+            assert (await put(b, 0, 82)).status_code == 200
+            assert (await current(b))["value"] == {"pivot": 82}
+            assert (await current(a))["value"] == first
+            assert (await put(a, 1, first["pivot"])).json()["version"] == 1
+            assert (await put(a, 1, 80)).json()["version"] == 2
+            assert (await put(a, 1, 81)).status_code == 409
+            assert (await get(a, reader)).json()[0]["can_manage"] is False
+            assert (await get(a, reader, history_key=key, version=2)).status_code == 404
+            audit = (await get(a, manager, history_key=key, version=2)).json()[0]
+            assert audit["before"] == first and audit["after"] == {"pivot": 80}
+            assert audit["updated_by"] == "farm-owner" and audit["updated_at"]
+            events = await live.admin.fetch(
+                "SELECT payload::text FROM events WHERE tenant_id=$1::uuid AND entity_id=$2 "
+                "AND event_type='farm.setting_changed'",
+                live.tenant,
+                a,
+            )
+            assert len(events) == 2
+            assert any(audit["change_id"] in r[0] for r in events)
+            assert all("pivot" not in r[0] for r in events)
+            assert (await client.get(path, headers=owner)).json() == []
+            assert (await client.get(path, params={"scope": "farm"}, headers=reader)).json() == []
+            legacy = {"scope": "platform", "key": "locale", "value": {"lang": "ar"}}
+            assert (await client.put(path, headers=owner, json=legacy)).status_code == 200
+            assert (await client.get(path, headers=owner)).json()[0]["value"] == {"lang": "ar"}
+
+            async def broken(*args, **kwargs):
+                raise RuntimeError("audit sink unavailable")
+
+            with monkeypatch.context() as mp:
+                mp.setattr(platform_runtime, "_emit_domain_event", broken)
+                assert (await put(a, 2, 91)).status_code >= 500
+            assert (await current(a))["version"] == 2
+            assert (await current(a))["value"] == {"pivot": 80}
+            sensor = await client.put(
+                path,
+                headers=owner,
+                json={
+                    "scope": "farm",
+                    "farm_id": a,
+                    "key": "sensor_difference",
+                    "expected_version": 0,
+                    "value": {"soil_moisture": 9},
+                },
+            )
+            assert sensor.status_code == 200, sensor.text
+            await _check_recommendation_settings(monkeypatch, live)
+            assert (await put(a, 2, None)).json()["version"] == 3
+            assert (await current(a))["value"] == {}
+            await live.admin.execute(
+                """UPDATE settings SET value=jsonb_set(value,'{after,pivot}', '105'::jsonb)
+                   WHERE tenant_id=$1::uuid AND setting_id=$2""",
+                live.tenant,
+                audit["change_id"],
+            )
+            assert (await get(a, manager, history_key=key, version=2)).status_code == 503
+            assert (await get(a, manager, history_key=key, version=3)).status_code == 200
+            await live.admin.execute(
+                "UPDATE settings SET value='{}'::jsonb WHERE tenant_id=$1::uuid AND key=$2",
+                live.tenant,
+                f"fs1:{a}:eff",
+            )
+            assert (await get(a)).status_code == 503
+            assert (await get(b)).status_code == 200
+
+    _run(monkeypatch, flag, case)
+
+
+@pytest.mark.parametrize("flag", [None, "on"], ids=["flag-off", "flag-on"])
+def test_farm_setting_advice_owner_rechecks_current_policy(monkeypatch, flag):
+    """The actual field row binds the signed age policy. A later edit invalidates it."""
+    import json
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from shared.ai import advice_audit_receipt as contract
+
+    async def case(main, live):
+        from api import decision_service_client as client
+        from api import farm_settings, platform_runtime
+        from api.routers import internal_service
+        from api.setting_models import SettingRequest
+
+        field = f"n06-a-0-{live.tag}"
+        user = _user(live.tenant, "owner", "age-owner")
+        receipt = str(uuid.uuid4())
+        owner_key = Ed25519PrivateKey.generate()
+        monkeypatch.setenv("ADVICE_RECEIPT_SIGNATURE_REQUIRED", "1")
+        monkeypatch.setenv(
+            "ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", owner_key.private_bytes_raw().hex()
+        )
+        monkeypatch.setenv(
+            "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", owner_key.public_key().public_bytes_raw().hex()
+        )
+
+        async def unchanged(*args, **kwargs):
+            # Isolate the material-change check from the separate settings check.
+            return None
+
+        monkeypatch.setattr(client, "advice_field_refusal", unchanged)
+        await live.admin.execute(
+            "INSERT INTO events(event_id,event_type,entity_type,entity_id,tenant_id,actor_id,"
+            "payload,payload_hash,source,occurred_at) VALUES($1::uuid,'ai.suggestion.generated',"
+            "'field',$2,$3::uuid,$4,$5::jsonb,$6,'web',now())",
+            receipt,
+            field,
+            live.tenant,
+            contract.ADVICE_EVENT_ACTOR,
+            json.dumps({"field_id": field, "runtime": contract.ADVICE_RUNTIME}),
+            "a" * 64,
+        )
+        async with platform_runtime.tenant_connection(user) as db:
+
+            async def save(version, hours):
+                req = SettingRequest(
+                    scope="farm",
+                    farm_id=live.farm_a,
+                    key="advice_max_age_hours",
+                    value={"irrigation": hours},
+                    expected_version=version,
+                )
+                await farm_settings.save_farm_setting(db, user, req)
+
+            async def verify():
+                return await internal_service.verify_advice_receipt(
+                    db, tenant_id=live.tenant, field_id=field, receipt_id=receipt
+                )
+
+            await save(0, 2)
+            monkeypatch.delenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", raising=False)
+            assert contract.FARM_AGE_KEY not in await verify()
+            monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "86400")
+            policy = (await verify())[contract.FARM_AGE_KEY]
+            snapshot = json.loads(policy)
+            assert snapshot["farm_id"] == live.farm_a and snapshot["version"] == 1
+            assert snapshot["effective_seconds"]["irrigation"] == 7200
+            question = {
+                "receipt_id": receipt,
+                "field_id": field,
+                "farm_age_revision": contract.farm_age_revision(policy),
+            }
+            assert await client.asked_advice_refusal(db, question, live.tenant) is None
+            await save(1, 1)
+            assert (
+                await client.asked_advice_refusal(db, question, live.tenant)
+                == "advice_age_policy_changed"
+            )
 
     _run(monkeypatch, flag, case)
