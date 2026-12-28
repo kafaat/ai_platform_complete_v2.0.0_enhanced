@@ -1720,6 +1720,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/lib/harvestEntry.test.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/src/lib/harvestEntry.ts",
     "kind": "web"
   },

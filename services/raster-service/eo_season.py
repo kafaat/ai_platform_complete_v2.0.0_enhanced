@@ -132,6 +132,9 @@ class SeasonAnalysisRequest(TimeSeriesAnalyzeRequest):
         season = self.season
         if season is None:
             return self.scene_values, {}
+        if self.index and self.index.strip().lower() != season.indicator:
+            raise ValueError("mixed field, tenant, season or indicator")
+        self.index = season.indicator
         reference = None
         best = {}
         seen = set()

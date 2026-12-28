@@ -50,12 +50,12 @@ def client(monkeypatch):
         yield test_client
 
 
-def _post(client, endpoint, scenes):
+def _post(client, endpoint, scenes, **extra):
     # Sending raw text also exercises nonstandard NaN/Infinity accepted by the
     # JSON parser; the error response itself must still be valid JSON.
     return client.post(
         f"/v1/imagery/timeseries/{endpoint}",
-        content=json.dumps({"scene_values": scenes}),
+        content=json.dumps({"scene_values": scenes, **extra}),
         headers={"Content-Type": "application/json", "X-Agent-Token": "timeseries-test-token"},
     )
 
@@ -172,6 +172,17 @@ def test_valid_generic_values_and_missing_observations_keep_their_contract(clien
     if endpoint == "parallel":
         assert result["scenes_failed"] == 0
     json.dumps(result, allow_nan=False)
+
+
+@pytest.mark.parametrize("endpoint", ["analyze", "parallel"])
+@pytest.mark.parametrize(
+    ("index", "judged"),
+    [("ndvi", "improving"), ("salinity", "declining"), (None, "context_dependent")],
+)
+def test_the_caller_says_what_its_figures_are_of(client, endpoint, index, judged):
+    scenes = [{"date": "2026-01-15", "mean": 0.05}, {"date": "2026-02-15", "mean": 0.4}]
+    trend = _post(client, endpoint, scenes, index=index).json()["trend"]
+    assert (trend["movement"], trend["direction"], trend["index"]) == ("rising", judged, index)
 
 
 @pytest.mark.parametrize("endpoint", ["analyze", "parallel"])

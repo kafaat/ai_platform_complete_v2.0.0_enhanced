@@ -32,6 +32,7 @@ import os
 import subprocess
 import sys
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import unquote, urlsplit, urlunsplit
@@ -65,6 +66,7 @@ pytestmark.append(pytest.mark.skipif(not _DSN, reason="needs TEST_DATABASE_ADMIN
 _ALIAS = "yield-production"
 _TABLES = (
     "model_promotion_history_runtime",
+    "model_rollback_history_runtime",
     "model_serving_aliases_runtime",
     "model_versions_runtime",
 )
@@ -381,7 +383,8 @@ def test_a_promotion_whose_publish_fails_stays_queued_and_is_sent_on_recovery(
             monkeypatch.setattr(live.workers, "_publish_nats", flaky)
             await live.persist(_promotion("p-6"), model_id="m-b")
 
-            assert await live.cycle("p-6") is True
+            with pytest.raises(live.workers.EventsHeldError):  # said to the loop
+                await live.cycle("p-6")
             row = await live.promotion("p-6")
             assert (row["status"], row["status_reason"]) == (
                 "pending",
@@ -408,6 +411,196 @@ def test_a_promotion_whose_publish_fails_stays_queued_and_is_sent_on_recovery(
     _run(body())
 
 
+def test_an_outage_is_said_once_and_waited_for_once(monkeypatch, migrated_db):
+    """The worker counted the held promotions as done: its heartbeat read healthy all through."""
+
+    async def body():
+        async with Live(monkeypatch, migrated_db) as one, Live(monkeypatch, migrated_db) as two:
+            monkeypatch.setenv("MODEL_SERVING_ENABLED", "true")
+            monkeypatch.setenv("MODEL_SERVING_BACKEND_URL", "http://serving.invalid")
+            monkeypatch.setenv("MODEL_SERVING_ROLLBACK_ENABLED", "true")
+            tried: list[str] = []
+            async with one.owner.acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO model_rollback_history_runtime (tenant_id, rollback_id, alias,"
+                    " from_model_id, to_model_id, reason) VALUES ($1,'r-0','other','b','a','x')",
+                    one.tenant,
+                )
+
+            async def down(subject, payload, *, msg_id=None, one_try=False):
+                tried.append(payload.get("promotion_id") or payload["rollback_id"])
+                raise ConnectionError("nats is restarting")
+
+            monkeypatch.setattr(one.workers, "_publish_nats", down)
+            for live in (one, two):
+                await live.persist(_promotion("p-held"), model_id="m-b")
+            with pytest.raises(one.workers.EventsHeldError, match="nats is restarting"):
+                await one.workers.run_model_registry_once(one.owner)
+            assert tried == ["p-held"]  # the rollback does not wait for the broker again
+            async with one.owner.acquire() as conn:
+                await conn.execute(
+                    "DELETE FROM model_rollback_history_runtime WHERE tenant_id = $1", one.tenant
+                )
+            for live in (one, two):
+                row = await live.promotion("p-held")
+                assert (row["status"], row["claim_token"]) == ("pending", None)
+
+            async def refused(subject, payload, *, msg_id=None, one_try=False):
+                tried.append(payload["promotion_id"])
+                raise RuntimeError("nats_refused_event")
+
+            # A refusal is one event's own: the other is still tried, and nothing is "held".
+            monkeypatch.setattr(one.workers, "_publish_nats", refused)
+            await one.workers.run_model_registry_once(one.owner)
+            assert tried == ["p-held"] * 3
+            for live in (one, two):
+                async with live.owner.acquire() as conn:  # not left for the next test's worker
+                    await conn.execute(
+                        "DELETE FROM model_promotion_history_runtime WHERE tenant_id = $1",
+                        live.tenant,
+                    )
+
+    _run(body())
+
+
+def test_a_rollback_asked_for_in_an_outage_is_asked_for_afterwards(
+    monkeypatch, migrated_db, caplog
+):
+    """It was marked queued before it was sent: an outage at that moment lost the request."""
+
+    async def body():
+        async with Live(monkeypatch, migrated_db) as live:
+            monkeypatch.setenv("MODEL_SERVING_ROLLBACK_ENABLED", "true")
+            monkeypatch.setenv("MODEL_SERVING_BACKEND_URL", "http://serving.invalid")
+            async with live.owner.acquire() as conn:
+                row_id = await conn.fetchval(
+                    "INSERT INTO model_rollback_history_runtime (tenant_id, rollback_id, alias,"
+                    " from_model_id, to_model_id, reason) VALUES ($1,'r-1',$2,'m-b','m-a','x')"
+                    " RETURNING id",
+                    live.tenant,
+                    _ALIAS,
+                )
+
+            async def state():
+                async with live.owner.acquire() as conn:
+                    return tuple(
+                        await conn.fetchrow(
+                            "SELECT status, claim_token FROM model_rollback_history_runtime"
+                            " WHERE id=$1",
+                            row_id,
+                        )
+                    )
+
+            answers = [
+                live.workers.BrokerNotReachedError("nats is restarting"),
+                RuntimeError("nats_refused_event"),
+                RuntimeError("nats_refused_event"),
+                None,
+            ]
+            sent: list[tuple] = []
+
+            async def answer(subject, payload, *, msg_id=None, one_try=False):
+                sent.append((subject, payload["rollback_id"], msg_id, one_try))
+                if (error := answers.pop(0)) is not None:
+                    raise error
+
+            monkeypatch.setattr(live.workers, "_publish_nats", answer)
+            with pytest.raises(live.workers.EventsHeldError):
+                await live.workers.run_model_registry_once(live.owner)
+            assert await state() == ("planned", None)
+            for _ in range(2):
+                await live.workers.run_model_registry_once(live.owner)
+                assert await state() == ("planned", None)
+            await live.workers.run_model_registry_once(live.owner)
+            assert await state() == ("queued", None)
+            await live.workers.run_model_registry_once(live.owner)
+            once = ("sahool.model.rollback.requested", "r-1", f"model-rollback-requested:{row_id}")
+            assert sent == [(*once, True)] * 4
+            said = [m for m in caplog.messages if "model rollback r-1: not sent" in m]
+            assert len(said) == 1, "a refusal is said once, not every poll"
+
+    _run(body())
+
+
+def test_a_held_rollback_does_not_undo_a_newer_promotion(monkeypatch, migrated_db):
+    """Kept through an outage, it was sent after the promotion recorded meanwhile."""
+
+    async def body():
+        async with Live(monkeypatch, migrated_db) as live:
+            monkeypatch.setenv("MODEL_SERVING_ENABLED", "true")
+            monkeypatch.setenv("MODEL_SERVING_ROLLBACK_ENABLED", "true")
+            monkeypatch.setenv("MODEL_SERVING_BACKEND_URL", "http://serving.invalid")
+
+            async def ask(rollback_id):
+                async with live.owner.acquire() as conn:
+                    await conn.execute(
+                        "INSERT INTO model_rollback_history_runtime (tenant_id, rollback_id,"
+                        " alias, from_model_id, to_model_id, reason)"
+                        " VALUES ($1,$2,$3,'m-b','m-a','x')",
+                        live.tenant,
+                        rollback_id,
+                        _ALIAS,
+                    )
+
+            await ask("r-old")
+            await live.persist(_promotion("p-new", target="m-c"), model_id="m-c")
+            await ask("r-new")  # asked for after the promotion: it is meant to undo it
+            await live.workers.run_model_registry_once(live.owner)
+            asked = [p.get("promotion_id") or p["rollback_id"] for _, p in live.published]
+            assert asked == ["p-new", "r-new"]
+            async with live.owner.acquire() as conn:
+                rows = await conn.fetch(
+                    "SELECT rollback_id, status FROM model_rollback_history_runtime"
+                    " WHERE tenant_id = $1",
+                    live.tenant,
+                )
+            assert dict(map(tuple, rows)) == {"r-old": "skipped", "r-new": "queued"}
+
+    _run(body())
+
+
+@pytest.mark.parametrize("newer", ["switched off", "blocked", "same moment", "another alias"])
+def test_a_rollback_is_skipped_only_for_a_newer_promotion_that_goes_out(
+    monkeypatch, migrated_db, newer
+):
+    """With promotions switched off in an incident, a rollback is what is still wanted."""
+
+    async def body():
+        async with Live(monkeypatch, migrated_db) as live:
+            monkeypatch.setenv(
+                "MODEL_SERVING_ENABLED", "false" if newer == "switched off" else "true"
+            )
+            monkeypatch.setenv("MODEL_SERVING_ROLLBACK_ENABLED", "true")
+            monkeypatch.setenv("MODEL_SERVING_BACKEND_URL", "http://serving.invalid")
+            await live.persist(_promotion("p-new", target="m-c"), model_id="m-c")
+            async with live.owner.acquire() as conn:
+                if newer == "blocked":
+                    await conn.execute(
+                        "UPDATE model_promotion_history_runtime SET status = 'blocked'"
+                        " WHERE tenant_id = $1",
+                        live.tenant,
+                    )
+                await conn.execute(
+                    "INSERT INTO model_rollback_history_runtime (tenant_id, rollback_id,"
+                    " alias, from_model_id, to_model_id, reason, created_at)"
+                    " SELECT $1, 'r', $2, 'm-b', 'm-a', 'x', created_at - $3::interval"
+                    " FROM model_promotion_history_runtime WHERE tenant_id = $1",
+                    live.tenant,
+                    _ALIAS + ("-other" if newer == "another alias" else ""),
+                    timedelta(minutes=0 if newer == "same moment" else 1),
+                )
+            await live.workers.run_model_registry_once(live.owner)
+            assert "r" in [p.get("rollback_id") for _, p in live.published]
+            async with live.owner.acquire() as conn:
+                status = await conn.fetchval(
+                    "SELECT status FROM model_rollback_history_runtime WHERE tenant_id = $1",
+                    live.tenant,
+                )
+            assert status == "queued"
+
+    _run(body())
+
+
 def test_a_retried_older_promotion_never_overwrites_a_newer_alias(monkeypatch, migrated_db):
     """Devin on #1587: A's publish fails, B's succeeds, and the retry of A wrote A over B.
 
@@ -424,7 +617,7 @@ def test_a_retried_older_promotion_never_overwrites_a_newer_alias(monkeypatch, m
             async def a_fails_once(subject, payload, *, msg_id=None, one_try=False):
                 if payload["promotion_id"] == "p-a" and "p-a" not in failed:
                     failed.add("p-a")
-                    raise ConnectionError("nats is restarting")
+                    raise RuntimeError("nats_refused_event")
                 sent.append(payload["promotion_id"])
 
             failed: set[str] = set()

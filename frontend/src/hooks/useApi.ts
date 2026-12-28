@@ -484,7 +484,9 @@ export interface FieldTimeseriesResponse {
   requested_dates?: string[];
   monthly_composite?: { month: string; median: number; mean: number; min: number; max: number; scene_count: number }[];
   trend?: {
-    slope: number | null; direction: string; points: number; first?: number; last?: number;
+    // direction judges the index (a rise of salinity is "declining"); movement only says how it moved.
+    slope: number | null; direction: string; movement?: 'rising' | 'falling' | 'stable'; index?: string | null;
+    points: number; first?: number; last?: number;
     fit_quality?: 'linear' | 'nonlinear' | 'undetermined'; r2?: number | null;
     reason?: string; common_coverage_ratio?: number | null; min_common_coverage?: number;
   };

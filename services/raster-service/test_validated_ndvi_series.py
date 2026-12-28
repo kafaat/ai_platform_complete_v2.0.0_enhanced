@@ -192,6 +192,7 @@ async def test_a_stored_image_without_its_measurements_is_not_validated(
         (0.0, "landsat_qa_pixel/1", False),
         (None, "landsat_qa_pixel/1", False),
         (40, "landsat_qa_pixel/2", True),
+        (40, "landsat_qa_pixel/3", True),
         (40, "", False),
         # The share may be that of the whole scene: a masked field can be clear under it.
         (100.0, "sentinel2_scl/1", True),

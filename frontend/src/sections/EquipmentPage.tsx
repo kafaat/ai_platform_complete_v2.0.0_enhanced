@@ -203,7 +203,13 @@ function LogMaintenanceForm({ equipment }: { equipment: Equipment }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Select<MaintenanceKind>
             label="النوع" required
-            value={kind} onChange={v => setKind(v)}
+            value={kind}
+            // "Done" said of a repair is not said of a breakdown, nor the other way: either leaves a
+            // broken asset "operational".
+            onChange={v => {
+              setKind(v);
+              if ((v === 'breakdown') !== (kind === 'breakdown')) setChosen(c => (c === 'done' ? null : c));
+            }}
             options={KIND_OPTIONS.map(k => ({ value: k, label: KIND_LABELS[k] }))}
           />
           <Select<'planned' | 'done'>

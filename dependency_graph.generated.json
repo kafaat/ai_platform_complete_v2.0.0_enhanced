@@ -1,5 +1,5 @@
 {
-  "edge_count": 1581,
+  "edge_count": 1583,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -7262,6 +7262,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/phase_runtime_workers.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://marketplace_plugin_runtime_events",
+      "to": "db://marketplace_plugin_runtime_events",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/master_data.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13962,6 +13972,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/phase_runtime_workers.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://marketplace_plugin_execution_runs",
+      "to": "db://marketplace_plugin_execution_runs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/master_data.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -15830,9 +15850,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 926,
+    "READS": 927,
     "ROUTES_TO": 86,
-    "WRITES": 494
+    "WRITES": 495
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15847,8 +15867,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1422,
-      "resolved": 1420,
+      "observed": 1424,
+      "resolved": 1422,
       "unresolved_component_paths": 0
     }
   }

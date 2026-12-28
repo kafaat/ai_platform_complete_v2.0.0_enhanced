@@ -334,9 +334,9 @@ raster-service,services/raster-service/routers/observation_feed.py,105,GET,/inte
 raster-service,services/raster-service/routers/observation_feed.py,137,POST,/internal/v1/observation-outbox/acknowledgements,acknowledge_observations,internal_s2s
 raster-service,services/raster-service/routers/observation_feed.py,158,POST,/internal/v1/observation-outbox/requeue,requeue_observations,internal_s2s
 raster-service,services/raster-service/routers/observation_feed.py,185,POST,/internal/v1/ndvi/current-batch,current_ndvi_batch,internal_s2s
-raster-service,services/raster-service/routers/processing.py,28,POST,/v1/process,process_raster,versioned
-raster-service,services/raster-service/routers/processing.py,63,POST,/v1/raw/process,process_raw_data,versioned
-raster-service,services/raster-service/routers/processing.py,82,POST,/v1/process/batch,process_batch,versioned
+raster-service,services/raster-service/routers/processing.py,31,POST,/v1/process,process_raster,versioned
+raster-service,services/raster-service/routers/processing.py,66,POST,/v1/raw/process,process_raw_data,versioned
+raster-service,services/raster-service/routers/processing.py,85,POST,/v1/process/batch,process_batch,versioned
 raster-service,services/raster-service/routers/registry_writes.py,108,POST,/v1/fields/{field_id}/cache-invalidations,enqueue_field_cache_invalidation,versioned
 raster-service,services/raster-service/routers/registry_writes.py,148,POST,/v1/registry/cogs,register_cog_entry,versioned
 raster-service,services/raster-service/routers/soil_tiles.py,38,GET,/v1/soil/tiles/{prop}/{depth}/{z}/{x}/{y}.png,soil_tile,versioned

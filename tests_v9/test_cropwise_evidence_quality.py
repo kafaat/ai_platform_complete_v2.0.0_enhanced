@@ -489,7 +489,7 @@ def test_scouting_evaluation_counts_abstentions_and_rejects_field_leakage():
     # The same week of another year is another week.
     years = [*rows, {**rows[0], "week": "2025-W28"}]
     assert module.evaluate_scouting(field_weeks=years, training_fields=set(), k=2)["selected"] == 3
-    for week in ("2026-W54", "2025-W53", "2026-28", "W28", 202628, None):
+    for week in ("2026-W54", "2025-W53", "2026-28", "W28", "٢٠٢٦-W٢٨", 202628, None):
         with pytest.raises(ValueError, match="iso_week"):
             module.evaluate_scouting(
                 field_weeks=[{**rows[0], "week": week}], training_fields=set(), k=2
@@ -584,6 +584,88 @@ def test_bad_report_row_cannot_crash_other_fields(monkeypatch, bad_date):
     assert rows["fld_bad"]["status"] == "not_assessable"
     assert "invalid_observation_timestamp" in rows["fld_bad"]["reason_codes"]
     assert rows["fld_good"]["status"] == "review_requested"
+
+
+def _week(monkeypatch, values):
+    from datetime import UTC, datetime
+
+    monkeypatch.setitem(sys.modules, "baseline_engine", B)
+    monkeypatch.setitem(sys.modules, "anomaly_engine", A)
+    weekly = load(
+        "cropwise_weekly_period", "services/vegetation-analysis-service/weekly_insights.py"
+    )
+    return weekly.build_weekly_insights(
+        tenant_id=str(UUID(int=1)),
+        week_end=datetime(2026, 7, len(values), tzinfo=UTC),
+        fields=[{"field_id": "fld_a", "season_id": "sea_probe", "entries": entries(values)}],
+    )
+
+
+def test_a_slow_fall_over_the_week_is_told_though_no_pair_alerts(monkeypatch):
+    """0.80 to 0.588 in seven images: every step is about 5 %, the week lost 26 %."""
+    report = _week(monkeypatch, [0.80, 0.76, 0.722, 0.686, 0.652, 0.619, 0.588])
+    (row,) = report["fields"]
+    assert (row["status"], row["signals"]) == ("no_material_change", [])  # the policy is unchanged
+    assert float(row["period_change"]["deviation_percent"]) == pytest.approx(-26.5)
+    assert row["period_change"]["observations"] == 7
+    assert "period_change_above_policy_threshold" in row["reason_codes"]
+    assert "عبر الأسبوع" in row["summary"]["ar"]
+    assert "reaches the policy threshold" in row["summary"]["en"]
+    assert report["limits"] == ["field_mean_only", "growth_stage_not_used"]
+
+
+def test_the_period_starts_in_the_week_and_a_steady_week_says_nothing_more(monkeypatch):
+    fall_before = [0.90, 0.85, 0.81] + [0.80, 0.80, 0.80, 0.80, 0.80, 0.80, 0.80, 0.80]
+    (row,) = _week(monkeypatch, fall_before)["fields"]
+    assert row["period_change"]["first_observation_ref"] == "obs4"
+    assert float(row["period_change"]["deviation"]) == 0
+    assert "period_change_above_policy_threshold" not in row["reason_codes"]
+    assert "عبر الأسبوع" not in row["summary"]["ar"]
+    (alone,) = _week(monkeypatch, [0.8])["fields"]
+    assert (alone["status"], alone["period_change"]) == ("not_assessable", None)
+    (from_zero,) = _week(monkeypatch, [0.0, 0.4])["fields"]
+    assert from_zero["period_change"]["deviation_percent"] is None
+
+
+def test_the_change_over_the_week_is_judged_as_the_pair_is(monkeypatch):
+    reached = "period_change_above_policy_threshold"
+    (row,) = _week(monkeypatch, [0.5, 0.482, 0.465])["fields"]  # exactly 7 %
+    assert float(row["period_change"]["deviation_percent"]) == -7 and reached in row["reason_codes"]
+    (row,) = _week(monkeypatch, [0.5, 0.483, 0.466])["fields"]
+    assert reached not in row["reason_codes"]
+    (row,) = _week(monkeypatch, [-0.1, -0.104, -0.108])["fields"]  # a fall below zero is a fall
+    assert float(row["period_change"]["deviation_percent"]) == pytest.approx(-8)
+    (row,) = _week(monkeypatch, [0.8, 0.5])["fields"]  # an alert keeps its own words
+    assert row["status"] == "review_requested" and reached not in row["reason_codes"]
+    assert "عبر الأسبوع" not in row["summary"]["ar"]
+    # Two weeks without an image is no week's change.
+    gap = entries([0.8, 0.8]) + [{**entries([0.5])[0], "observation_ref": "late"}]
+    gap[-1]["acquired_at"] = "2026-07-12T00:00:00Z"
+    weekly = sys.modules["cropwise_weekly_period"]
+    assert weekly._period_change(gap, since=_july(1), until=_july(12)) is None
+
+
+def _july(day):
+    from datetime import UTC, datetime
+
+    return datetime(2026, 7, day, tzinfo=UTC)
+
+
+def test_the_week_starts_at_its_first_image_however_many_it_has(monkeypatch):
+    many = entries([0.8 - i / 100 for i in range(28)])
+    for index, item in enumerate(many):
+        item["acquired_at"] = f"2026-07-{1 + index // 4:02}T{index % 4 * 6:02}:00:00Z"
+    _week(monkeypatch, [0.8])
+    report = sys.modules["cropwise_weekly_period"].build_weekly_insights(
+        tenant_id=str(UUID(int=1)),
+        week_end=_july(8),
+        fields=[
+            {"field_id": "a", "season_id": "s", "entries": many},
+            {"field_id": "b", "season_id": "s", "entries": [], "current_stage": "tillering"},
+        ],
+    )
+    assert report["fields"][0]["period_change"]["first_observation_ref"] == "obs1"
+    assert "growth_stage_not_used" in report["limits"]  # not used for one of the two
 
 
 def test_null_evidence_is_validation_error_not_type_error():
