@@ -286,3 +286,15 @@ async def test_the_pixels_held_of_a_large_image_are_bounded(compare, monkeypatch
     before, after = cover.common_pixel_grids(*paths, 8, 8)
     assert np.allclose(np.subtract(after, before), -0.1)
     assert set(asked) == {20} and len(asked) >= 2 * 640 // 20
+
+
+async def test_a_coarser_image_is_read_under_the_middle_of_each_finer_pixel(tmp_path):
+    """Three columns over seven: the finer pixels' middles fall 2, 3 and 2 times into them. Read
+    from their left edges, the middle column of the coarse image takes two."""
+    fine, coarse = tmp_path / "fine.tif", tmp_path / "coarse.tif"
+    for path, row in ((fine, [0.5] * 7), (coarse, [0.0, 0.7, 0.0])):
+        shape = {"height": 1, "width": len(row), "count": 1, "dtype": "float32"}
+        with rasterio.open(path, "w", driver="GTiff", nodata=NAN, **shape) as out:
+            out.write(np.array([row], dtype="float32"), 1)
+    before, after = cover.common_pixel_grids(str(fine), str(coarse), 1, 1)
+    assert before == [[0.5]] and after == [[0.3]]

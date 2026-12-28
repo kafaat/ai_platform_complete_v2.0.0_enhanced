@@ -215,6 +215,12 @@ def test_a_layer_never_takes_the_weak_strip_off_the_map(layer, reason):
     assert out["zones"] == alone["zones"] and sum(z["pixel_area"] for z in out["zones"]) == 100
 
 
+def test_what_a_layer_says_of_ground_ndvi_did_not_see_does_not_count():
+    ndvi = [[None] * 10, *_STRIP[1:]]
+    out, _ = _map(ndvi, 2, ndmi=_grid(10, 10, lambda r, c: 0.4 if r else c / 10))
+    assert out["layers_left_out"] == {"ndmi": "one_value_everywhere"}
+
+
 def test_a_layer_that_sees_enough_of_every_class_is_used():
     out, _ = _map(_STRIP, 2, ndmi=_grid(10, 10, lambda r, c: _STRIP[r][c] if r < 6 else None))
     assert out["feature_names"] == ["ndvi", "ndmi"] and not out["layers_left_out"]

@@ -122,11 +122,7 @@ def fuse_health(
         clouded_without_radar = not any(r.family == "sar" for r in rs)
         notes.append(
             f"غطاء سحب {cloud_cover_pct:.0f}% — "
-            + (
-                "لا رادار بديل، فالتقدير من البصري وحده"
-                if clouded_without_radar
-                else "تحويل الوزن إلى SAR"
-            )
+            + ("لا رادار بديل" if clouded_without_radar else "تحويل الوزن إلى SAR")
         )
         for r in rs:
             if r.family == "optical":

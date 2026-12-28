@@ -150,6 +150,31 @@ async def _connect():
         return None
 
 
+async def _hold_scene_product(conn, tenant_id, key) -> None:
+    """One publication at a time decides which calibration of a scene is the shown one."""
+    if key:
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            json.dumps(["raster_scene_product", str(tenant_id or "").lower(), key]),
+        )
+
+
+async def _withdraw_other_calibrations(conn, tenant_id, field_id, own_key, key) -> None:
+    """The scene has just been published on what one request declared of its pixels: products of
+    the same scene on other declarations are shown no more. Published again, one comes back."""
+    if key:
+        await conn.execute(
+            "UPDATE raster_assets SET asset_status = 'stale' "
+            "WHERE tenant_id IS NOT DISTINCT FROM $1::uuid AND field_id = $2 "
+            "AND asset_status = 'ready' AND product_identity_key <> $3 AND (product_identity_key = $4 "
+            "OR provenance ->> 'undeclared_product_key' = $4)",
+            tenant_id,
+            field_id,
+            own_key,
+            key,
+        )
+
+
 async def insert_raster_asset(
     *,
     field_id: str | None,
@@ -284,7 +309,9 @@ async def insert_raster_asset(
             "SELECT set_config('app.current_tenant', $1, false)",
             str(tenant_id) if tenant_id else "",
         )
+        undeclared_key = (provenance or {}).get("undeclared_product_key")
         async with conn.transaction():
+            await _hold_scene_product(conn, tenant_id, undeclared_key)
             if product_identity_key and any(
                 k and k != product_identity_key
                 for k in (previous_product_identity_key, legacy_product_identity_key)
@@ -347,6 +374,10 @@ async def insert_raster_asset(
                 qa_mask_version,
                 field_geometry_hash,
             )
+            if asset_status == "ready" and result == "INSERT 0 1":
+                await _withdraw_other_calibrations(
+                    conn, tenant_id, field_id, product_identity_key, undeclared_key
+                )
             if ATOMIC_OUTBOX and asset_status == "ready" and result == "INSERT 0 1":
                 await _queue_ready(
                     conn,
@@ -394,10 +425,18 @@ async def set_raster_asset_status(
             "UPDATE raster_assets SET asset_status = $1 "
             "WHERE product_identity_key = $2 AND cog_uri = $3 AND asset_status = 'pending'"
         )
-        if ATOMIC_OUTBOX and status == "ready":
+        if status == "ready":
             async with conn.transaction():
+                undeclared_key = await conn.fetchval(
+                    "SELECT provenance ->> 'undeclared_product_key' FROM raster_assets "
+                    "WHERE product_identity_key = $1 AND tenant_id IS NOT DISTINCT FROM $2::uuid",
+                    product_identity_key,
+                    tenant_id,
+                )
+                await _hold_scene_product(conn, tenant_id, undeclared_key)
                 row = await conn.fetchrow(
-                    update + " AND tenant_id = $4::uuid RETURNING field_id, provenance, index_name",
+                    update + " AND tenant_id IS NOT DISTINCT FROM $4::uuid"
+                    " RETURNING field_id, provenance, index_name",
                     status,
                     product_identity_key,
                     cog_uri,
@@ -405,15 +444,19 @@ async def set_raster_asset_status(
                 )
                 if row is None:
                     return False
-                await _queue_ready(
-                    conn,
-                    tenant_id,
-                    row["field_id"],
-                    product_identity_key,
-                    cog_uri,
-                    row["provenance"],
-                    row["index_name"],
+                await _withdraw_other_calibrations(
+                    conn, tenant_id, row["field_id"], product_identity_key, undeclared_key
                 )
+                if ATOMIC_OUTBOX:
+                    await _queue_ready(
+                        conn,
+                        tenant_id,
+                        row["field_id"],
+                        product_identity_key,
+                        cog_uri,
+                        row["provenance"],
+                        row["index_name"],
+                    )
             return True
         result = await conn.execute(update, status, product_identity_key, cog_uri)
         return str(result or "").rsplit(" ", 1)[-1] not in ("", "0")

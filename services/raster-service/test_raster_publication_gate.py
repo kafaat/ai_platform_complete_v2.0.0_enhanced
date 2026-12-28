@@ -411,8 +411,10 @@ def test_what_a_request_declares_of_its_pixels_is_in_the_products_key(monkeypatc
     """Two offsets give two values. With one key the second overwrote the first's row, and the
     canonical store, which keeps the first delivery, met a conflict."""
     keys: list = []
+    shared = set()  # by it ``db_persist`` withdraws what was published on another declaration
 
     async def insert_asset(**kwargs):
+        shared.add(kwargs["provenance"]["undeclared_product_key"])
         keys.append(
             [kwargs[f"{which}product_identity_key"] for which in ("", "previous_", "legacy_")]
         )
@@ -425,6 +427,7 @@ def test_what_a_request_declares_of_its_pixels_is_in_the_products_key(monkeypatc
         monkeypatch.setitem(globals(), "_req", lambda said=said: plain.model_copy(update=said))
         assert _persist("file:///data/uploads/ndvi_x.tif") is True
     assert len({key for row in keys for key in row}) == 9, "no declaration takes another's old row"
+    assert shared == {keys[0][0]}
 
 
 def test_failed_promotion_is_not_persisted(monkeypatch):

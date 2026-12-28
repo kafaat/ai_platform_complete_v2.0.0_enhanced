@@ -127,7 +127,7 @@ def plan_evaluation(
     ``None`` when there is nothing to write: the terms are the same, a newer one is stored, or a
     visit was already asked for (its terms are settled, and its owner's snapshot of this record
     must not change under it). While nobody knows whether its task exists they are not settled:
-    ``plan_renewal`` may still ask on worse ones.
+    ``plan_renewal`` may still ask on worse ones, so a milder one does not take their place.
     """
     if task_ref or not (current in {"detected", "triaged"} or _pending_reservation(payload)):
         return None
@@ -140,6 +140,8 @@ def plan_evaluation(
         return None
     seen, now = _moment(known.get("detected_at")), _moment(new.get("detected_at"))
     if seen and now and now < seen:
+        return None
+    if _pending_reservation(payload) and is_more_severe(known, new):
         return None
     payload["latest_evaluation"] = new
     return current, payload, None
@@ -255,17 +257,22 @@ def plan_renewal(
     """Date a pending visit again, once its owner has said that it holds no task for it.
 
     ``evaluation`` is the one the request brings, if any. The visit takes the worse of it and the
-    newest stored one when that is more severe than what it was asked for with, and keeps the day
-    it was first due."""
+    stored one when that is more severe than what it was asked for with. It keeps the day it was
+    first due, and is never due later than that day while it is still ahead."""
     reservation = _bound_reservation(current, payload, idempotency_key)
     asked = reservation.get("evaluation") or _first_evaluation(payload)
     worst = asked
     for known in (payload.get("latest_evaluation"), evaluation):
         worst = known if is_more_severe(known, worst) else worst
-    payload["verification_reservation"] = {
-        **reservation,
-        "evaluation": _dated_for(worst, asked, datetime.now(UTC)),
-    }
+    now = datetime.now(UTC)
+    dated = _dated_for(worst, asked, now)
+    first_due, due = (_moment(item.get("verification_deadline")) for item in (asked, dated))
+    if first_due and due and now < first_due < due:
+        start = _moment(dated.get("deadline_counted_from") or dated.get("detected_at"))
+        dated["verification_deadline"] = asked["verification_deadline"]
+        if start:  # the window its severity gives it stays readable, should this day pass too
+            dated["deadline_counted_from"] = (first_due - (due - start)).isoformat()
+    payload["verification_reservation"] = {**reservation, "evaluation": dated}
     return current, payload, task_ref
 
 

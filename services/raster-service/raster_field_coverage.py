@@ -295,7 +295,7 @@ def common_pixel_grids(path_a, path_b, rows, cols, *, bounds=None):
 
     Every pixel is read, a strip at a time: evenly spaced ones would fall on the rows of a crop
     in one image and between them in the other, and show a change of the spacing as one of the
-    field. A coarser image gives each of its pixels to all the finer ones above it.
+    field. Each compared pixel takes the coarser image's pixel under its middle.
 
     ``bounds`` refuses pixels outside the index's own range before they enter an average.
     Blocking: call via ``run_raster_io``. An image that cannot be read raises.
