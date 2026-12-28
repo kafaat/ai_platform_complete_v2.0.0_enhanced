@@ -574,3 +574,26 @@ def test_rgb_calibration_records_sentinel_fallback_and_override(tmp_path):
     # -0.0 is no other calibration, and a band that the picture does not read is not in it.
     assert repr(calibration(reflectance_offset=-0.0)) == repr(implicit)
     assert calibration(bands=BandMapping(red=1, green=2, blue=3, nir=4)) == implicit
+
+
+@pytest.mark.parametrize("options", [{}, RGB], ids=["ndvi", "truecolor"])
+def test_a_band_taken_from_the_batch_cache_is_recorded_as_a_read_one(tmp_path, options):
+    path = _scene(tmp_path, 2001, 3001, 1501, 4, dtype="uint16", nodata=0, scale=0.0002)
+    with rasterio.open(path, "r+") as src:
+        src.offsets = (0.0, -0.01, 0.0, 0.0)
+    ctx = raster_processing_runtime.make_processing_context(upload_dir=str(tmp_path))
+    cache, recorded = {}, []
+    with rasterio.open(path) as src:
+        for _ in range(2):
+            before = len(cache)
+            _, _, _, meta = raster_processing_runtime.raster_pixel_processing.process_pixels(
+                ctx,
+                _request(path, **options),
+                "p",
+                shared_src=src,
+                shared_cache=cache,
+            )
+            recorded.append(meta["optical_calibration"])
+    assert before == len(cache) > 0  # the second one read nothing
+    assert recorded[0] == recorded[1]
+    assert recorded[0]["bands"]["2"] == {"dtype": "uint16", "scale": 0.0002, "offset": -0.01}

@@ -82,5 +82,9 @@ def test_the_calibration_really_applied_is_the_product_whoever_said_it():
         pixel_inputs_digest(SimpleNamespace(sun_azimuth_deg=120), _applied(ndvi, dn, dn)),
     ]
     assert len({tagged, *others}) == 6 and None not in others
-    # Nothing declared and nothing applied keeps the key that such a product already has.
-    assert pixel_inputs_digest(silent, _applied(ndvi, (1.0, 0.0), (1.0, 0.0))) is None
+    # Pixels taken as they are: said or not, one product, and not the key of a release that did not
+    # know its calibration (that row may be the wrong product which this one corrects).
+    as_is = _applied(ndvi, (1.0, 0.0), (1.0, 0.0))
+    said = SimpleNamespace(reflectance_scale=1, reflectance_offset=0)
+    assert pixel_inputs_digest(silent, as_is) == pixel_inputs_digest(said, as_is)
+    assert pixel_inputs_digest(silent, as_is) not in {None, tagged, *others}
