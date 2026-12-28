@@ -8,6 +8,7 @@ import os
 from collections.abc import AsyncIterator
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -779,3 +780,44 @@ async def test_an_observed_stage_ends_with_its_observation_not_with_the_projecti
     assert await _read(pool, owner, as_of=owner.as_of + timedelta(days=5)) == state
     # Seven days on the projection is a week old, and what was seen is 22 days old.
     assert await _read(pool, owner, as_of=owner.as_of + timedelta(days=7)) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["field_phenology", "field_stage_actions"])
+async def test_a_request_across_midnight_reads_one_day(projection_db, monkeypatch, route):
+    """The stage, the weather and ``as_of`` of one answer belong to the day the request began on."""
+    from api import field_season_projection, platform_runtime
+    from api.routers import phenology
+
+    admin, pool = projection_db
+    owner = await _seed(admin)
+    # Not the day of the test run: a second look at the real clock has to show.
+    began = owner.as_of.date() - timedelta(days=9)
+    ticks = iter([datetime(began.year, began.month, began.day, 23, 59, 59, tzinfo=UTC)])
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return next(ticks, datetime.combine(began + timedelta(days=1), datetime.min.time(), tz))
+
+    asked, shaped = [], []
+
+    async def weather(**kwargs):
+        asked.append((kwargs["as_of"], kwargs["today"]))
+
+    def shape(_crop, sowing_date, *, today=None, weather=None):
+        shaped.append((sowing_date, today))
+        return {}
+
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
+    monkeypatch.setattr(phenology, "datetime", Clock)
+    monkeypatch.setattr(phenology, "_shape_phenology", shape)
+    monkeypatch.setattr(phenology, "_shape_stage_actions", shape)
+    monkeypatch.setattr(field_season_projection, "gather_season_weather_inputs", weather)
+    user = SimpleNamespace(tenant_id=owner.tenant, user_id="reader", role="viewer")
+
+    out = await getattr(phenology, route)(owner.field, user)
+
+    assert asked == [(began, began)]
+    assert shaped == [(owner.sowing_date, began)]
+    assert out.get("as_of", began.isoformat()) == began.isoformat()
