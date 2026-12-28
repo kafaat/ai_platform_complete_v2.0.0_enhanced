@@ -133,7 +133,7 @@ def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, seco
         lookback_days=10,
         date_from=None,
         date_to=None,
-        max_cloud_pct=30,
+        max_cloud_pct=37,
         tenant_id="t",
     )
     processing.run_cdse_processing(ctx, "j", "f", req)
@@ -152,7 +152,8 @@ def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, seco
         (c.kwargs["index"], c.kwargs["with_native_qa"], c.kwargs["max_cloud_pct"])
         for c in client.process_index.call_args_list
     ]
-    assert asked == [("ndvi", True, 30), ("ndvi", True, 30), (second, second != "truecolor", 30)]
+    assert asked == [("ndvi", True, 37), ("ndvi", True, 37), (second, second != "truecolor", 37)]
+    assert client.search_scenes.call_args.kwargs["max_cloud_pct"] == 37
     assert {
         c.kwargs.get("externally_scheduled", False) for c in client.process_index.call_args_list
     } == {durable}
