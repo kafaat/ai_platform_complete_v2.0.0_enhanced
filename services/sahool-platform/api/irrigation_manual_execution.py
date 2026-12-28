@@ -356,7 +356,78 @@ def executed_times_contradict_run(row: Any, executed_from: datetime, executed_un
 
 
 class ApprovedPlanRefused(Exception):  # noqa: N818 — a refusal with a named reason, not a fault
-    """The live approved-plan re-check refused the action; ``str(exc)`` is the named reason."""
+    """The live approved-plan re-check refused the action; ``str(exc)`` is the named reason, and
+    ``detail`` what the route answers: for advice that no longer holds, with words for a person."""
+
+    def __init__(self, reason: str, *, status_code: int = 409, detail: Any = None) -> None:
+        super().__init__(reason)
+        self.status_code = status_code
+        self.detail = detail or reason
+
+
+# The states that ask decision-service about the plan. A stop or a cancellation asks nothing.
+_ASKS_THE_PLAN = frozenset(
+    {
+        ManualExecutionState.RECOMMENDED,
+        ManualExecutionState.APPROVED,
+        ManualExecutionState.STARTED,
+        ManualExecutionState.CONFIRMED,
+    }
+)
+
+
+async def _decision_cites_advice(state: dict[str, Any], tenant_id: str) -> bool:
+    """Whether the plan's decision is known to cite advice, from a decision-service too old to say
+    so with the plan. It lists the newest 200 decisions of a field; one it does not list, or a list
+    it does not give, tells nothing. An answer that is no such list raises."""
+    from fastapi import HTTPException
+
+    from api.decision_service_client import decision_get_json
+    from shared.ai.advice_audit_receipt import RECEIPT_KEY
+
+    params = {"field_id": state.get("field_id"), "limit": 200}
+    try:
+        listed = await decision_get_json("/v1/decisions", tenant_id=tenant_id, params=params)
+    except HTTPException:
+        return False
+    for decision in listed["decisions"]:
+        if decision["decision_id"] == state.get("decision_id"):
+            value = decision["decision_value"]
+            value = json.loads(value) if isinstance(value, str) else value
+            return value is not None and value.get(RECEIPT_KEY) is not None
+    return False
+
+
+async def _advice_refusal(conn: Any, state: dict[str, Any], tenant_id: str) -> str | None:
+    """Why the advice behind an approved plan may no longer be acted on, or ``None`` (ADR-0055).
+
+    A manual run asks for no execution request, so it is asked here: decision-service says what it
+    refuses, and names the receipt whose field only the platform sees. ``CHECK_UNAVAILABLE`` when
+    that cannot be read. The caller's transaction outlives the failed read.
+    """
+    from api.decision_service_client import asked_advice_refusal
+    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE
+
+    try:
+        if "advice_check" not in state:
+            return CHECK_UNAVAILABLE if await _decision_cites_advice(state, tenant_id) else None
+        refusal, question = (state["advice_check"][key] for key in ("refusal", "question"))
+        if refusal is not None:
+            return refusal if isinstance(refusal, str) and refusal else CHECK_UNAVAILABLE
+        if question is None:
+            return None
+        async with conn.transaction():
+            return await asked_advice_refusal(conn, question, tenant_id)
+    except Exception:  # noqa: BLE001 -- whatever went wrong, nobody said that the advice holds
+        return CHECK_UNAVAILABLE
+
+
+def _refuse_advice(reason: str) -> None:
+    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE, UNVERIFIED, AdviceReceiptRefused
+
+    if reason == CHECK_UNAVAILABLE:
+        raise ApprovedPlanRefused(reason, status_code=503)
+    raise ApprovedPlanRefused(reason, detail=AdviceReceiptRefused(UNVERIFIED, reason).detail())
 
 
 async def live_plan_recheck(
@@ -364,6 +435,8 @@ async def live_plan_recheck(
     tenant_id: str,
     *,
     fetch_state: Any,
+    conn: Any,
+    target: ManualExecutionState,
     executed_from: datetime | None = None,
     executed_until: datetime | None = None,
 ) -> dict[str, Any]:
@@ -375,7 +448,13 @@ async def live_plan_recheck(
     on the lifecycle event as evidence, with the ``violations`` a confirm records instead of
     refusing. A confirm whose reported times contradict the recorded run is refused, so that a
     typing error is corrected before anything is booked.
+
+    ``target`` is the state asked for. A run is created (``recommended``), approved and started only
+    while the advice behind its plan holds; the rest is asked at start and at confirm. ``{}`` for a
+    transition that asks nothing, or of which nothing is kept.
     """
+    if target not in _ASKS_THE_PLAN:
+        return {}
     try:
         state = await fetch_state(row["execution_plan_id"], tenant_id=tenant_id)
     except Exception as exc:  # noqa: BLE001 — any failure to read the live state refuses the action
@@ -385,6 +464,11 @@ async def live_plan_recheck(
         ) from exc
     from datetime import UTC
 
+    void = await _advice_refusal(conn, state, tenant_id)
+    if void and target != ManualExecutionState.CONFIRMED:
+        _refuse_advice(void)
+    if target in (ManualExecutionState.RECOMMENDED, ManualExecutionState.APPROVED):
+        return {}
     violations = approved_plan_violations(
         dict(row),
         state,
@@ -408,6 +492,8 @@ async def live_plan_recheck(
         "planned_start",
         "planned_end",
     )
+    # Water that ran on advice that no longer holds is recorded with the reason, never refused.
+    violations += [void] if void else []
     return {**{key: state.get(key) for key in evidence}, "violations": violations}
 
 

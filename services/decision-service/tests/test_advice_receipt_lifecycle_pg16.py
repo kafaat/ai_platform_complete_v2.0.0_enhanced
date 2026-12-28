@@ -76,6 +76,7 @@ class World:
         self.operation = operation if valve else task
         self.told = {}  # what a person's task names as a command
         self.zones = []
+        self.advice = None  # the receipt after which the platform finds the field unchanged
         body = {
             "decision_id": f"dec_{tag}",
             "stage": "candidate",
@@ -87,7 +88,7 @@ class World:
         if cites:
             with self.env.context() as platform:
                 platform.setenv(SIGN, self.owner.private_bytes_raw().hex())
-                advice = str(uuid4())
+                self.advice = advice = str(uuid4())
                 body["decision_value"] |= {
                     "advice_receipt_id": advice,
                     "advice_audit_receipt": receipts.signed_stamp(
@@ -188,6 +189,7 @@ class World:
                     idempotency_key=uuid4().hex,
                     **target,
                 ),
+                field_unchanged=self.advice,
             )
             self.request = out.get("execution_request_id")
         else:
@@ -320,6 +322,49 @@ async def test_a_command_that_opens_water_is_an_irrigation_whatever_its_plan_is_
     assert (await world.step(name))["reason"] == "receipt_expired"
 
 
+@pytest.mark.parametrize("name", STEPS)
+async def test_fertigation_has_the_shorter_age_of_water_and_soil(world, name):
+    """30 hours old: the same advice still serves work on the soil, and no fertigation."""
+    old, limits = 30 * 3600, "irrigation=86400,soil=172800"
+    for kind, passes in ((" Fertigation ", False), ("soil_execution", True)):
+        world.env.delenv(MAX_AGE, raising=False)
+        await world.start(kind=kind, task=kind.strip().lower(), age_s=old)
+        await world.until(name)
+        before = await world.rows()
+        world.env.setenv(MAX_AGE, limits)
+        out = await world.step(name)
+        if passes:
+            assert out["status"] == "ok", out
+        else:
+            assert out == {"status": "conflict", "reason": "receipt_expired"}
+            assert await world.rows() == before
+
+
+@pytest.mark.parametrize("name", ["request", "claim"])
+@pytest.mark.parametrize(
+    "told",
+    [
+        {"command": " Fertigation "},
+        {"cmd": "fertigation_start"},
+        {"command": "open_valve", "payload": {"operation_type": "fertigation"}},
+        {"action_type": "FERTIGATION"},
+    ],
+)
+async def test_an_irrigation_whose_command_is_fertigation_has_the_age_of_soil_too(
+    world, name, told
+):
+    limits = "irrigation=172800,soil=86400"
+    for told_now, passes in ((told, False), ({"command": "open_valve"}, True)):
+        world.env.delenv(MAX_AGE, raising=False)
+        await world.start(task="irrigation", age_s=30 * 3600)
+        world.told = told_now
+        await world.until(name)
+        world.env.setenv(MAX_AGE, limits)
+        out = await world.step(name)
+        assert (out["status"] == "ok") is passes, out
+        assert passes or out["reason"] == "receipt_expired"
+
+
 async def test_a_stop_waits_no_less_than_its_decision_allows(world):
     """A plan to stop is no irrigation, and its name is unknown to the policy: neither may hold it."""
     world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
@@ -335,6 +380,81 @@ async def test_a_task_is_an_irrigation_when_it_tells_a_person_to_open(world, com
     world.told = {"command": command}
     world.env.setenv(MAX_AGE, _IRRIGATION_IS_SHORT)
     assert ((await world.step("request"))["status"] == "ok") is ok
+
+
+@pytest.mark.parametrize("valve", [None, "open_valve"])
+async def test_what_cites_advice_waits_for_the_word_on_its_field(world, valve):
+    """The platform sees the field; this service asks it, and says which receipt it is about."""
+    await world.start(valve=valve)
+    await world.until("request")
+    receipt, before = world.advice, await world.rows()
+    for word in (None, str(uuid4())):
+        world.advice = word
+        out = await world.step("request")
+        assert (out["status"], out["reason"]) == ("conflict", receipts.FIELD_UNCHECKED)
+        assert out["question"] == {"receipt_id": receipt, "field_id": "f-1"}
+    assert await world.rows() == before
+    world.advice = receipt
+    assert (await world.step("request"))["status"] == "ok"
+
+
+@pytest.mark.parametrize("valve", [None, "open_valve"])
+async def test_a_second_request_is_told_of_the_first_and_not_of_the_field(world, valve):
+    """Nothing new can come of it, so nobody is asked and no refusal blames the field."""
+    await world.start(valve=valve)
+    await world.until("claim")
+    world.advice, before = None, await world.rows()
+    out = await world.step("request")
+    assert (out["status"], out["reason"]) == ("conflict", "execution_request_already_exists"), out
+    assert "question" not in out and await world.rows() == before
+
+
+async def _check(world):
+    state = await persistence.get_execution_plan_state(
+        tenant_id=TENANT, execution_plan_id=world.plan
+    )
+    return state["advice_check"]
+
+
+@pytest.mark.parametrize("valve", [None, "open_valve"])
+async def test_the_plan_says_what_a_manual_run_must_have_answered(world, valve):
+    """No execution request is made for a manual run: only its plan can say that advice is behind it."""
+    await world.start(valve=valve)
+    await world.until("authorize")
+    question = {"receipt_id": world.advice, "field_id": "f-1"}
+    assert await _check(world) == {"refusal": None, "question": question}
+    world.env.setenv(MAX_AGE, "60")
+    assert await _check(world) == {"refusal": "receipt_expired", "question": None}
+    # The plan is read to stop and to settle too, so a verifier without its key fails no reading.
+    world.env.delenv(MAX_AGE)
+    world.env.delenv(VERIFY)
+    assert await _check(world) == {"refusal": receipts.CHECK_UNAVAILABLE, "question": None}
+
+
+@pytest.mark.parametrize(
+    "asked_nothing", [{"cites": False}, {"valve": "close", "operation": "stop_irrigation"}]
+)
+async def test_the_plan_of_a_stop_or_without_advice_has_nothing_to_answer(world, asked_nothing):
+    await world.start(**asked_nothing)
+    await world.until("authorize")
+    world.env.setenv(MAX_AGE, "60")
+    assert await _check(world) == {"refusal": None, "question": None}
+
+
+@pytest.mark.parametrize(
+    "asked_nothing",
+    [
+        {"cites": False, "valve": "open_valve"},
+        {"valve": "close"},
+        {"valve": "close", "operation": "stop_irrigation"},
+        {"task": "stop_irrigation"},
+    ],
+)
+async def test_a_stop_and_what_cites_no_advice_are_asked_nothing(world, asked_nothing):
+    await world.start(**asked_nothing)
+    await world.until("request")
+    world.advice = None
+    assert (out := await world.step("request"))["status"] == "ok", out
 
 
 @pytest.mark.parametrize("name", STEPS)
