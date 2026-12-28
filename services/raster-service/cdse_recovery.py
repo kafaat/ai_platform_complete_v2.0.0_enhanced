@@ -24,6 +24,11 @@ def readiness():
     }
 
 
+def refuses_every_tenant() -> bool:
+    """A database is configured and no tenant is served: ``admit`` answers 503 to every request."""
+    return bool(store.dsn()) and not store.partitions()
+
+
 def _seconds(env, default, minimum, maximum):
     try:
         value = float(os.getenv(env, str(default)))

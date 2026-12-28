@@ -12669,3 +12669,40 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العلاج:** الأشدُّ أوّلاً داخل الاستعلام (`most_severe_first`)، والعدّاد من المخزَّن كلّه. الشاهد حيّ: `tests_v9/test_alert_severity_rises_live_pg.py`.
 - **باقٍ:** `GET /api/v1/alerts` والتقرير الموجز (آخر ٥) قائمتان زمنيّتان بالقصد؛ الأولى تقبل مرشّح خطورة وترقيماً.
 - **تتمّة (2026-12-28، المراجعة المستقلّة):** الترتيبُ بالشدّة جعل عمرَ التنبيهات في حزمة المستشار يُحسب من الأشدّ لا من الأحدث. صار الاستعلامُ يعيد تاريخ الأحدث (`newest_at`)، في الفرع نفسه، بلا دمج.
+
+## CDSE-FAILURE-NEVER-ASKED-AGAIN-01 — فشلُ CDSE عند إنشاء الحقل لا يُعاد طلبه (F2)
+
+- **الحالة:** open — مسجَّلة 2026-12-28 بكلمة المالك، من مراجعة تقرير تتبّع المستشار. ثبتت بقراءة الشيفرة، بلا قياس حيّ.
+- **المصدر:** `services/sahool-platform/api/imagery_automation.py` (`trigger_field_imagery_processing`، `_try_cdse`، `_trigger_indicators`).
+- **العطل:** `provider_failed` يزيد `check_errors` ويعود. والفحصُ اليوميّ (`scan_all`) لا يستدعي `_try_cdse`: يبحث في الكتالوج ويعالج عبر `/v1/process/batch`، والمشهدُ بلا `raster_url` يُسجَّل بلا معالجة. فالحقلُ قد يبقى بلا مؤشّر حتّى يطلبه أحد. وElement84 محجوبٌ بالقصد (`ELEMENT84_VRT_CONTAINED`)، فليس بديلاً.
+- **عولج في `claude/cdse-settings-20261228`:** وعدُ `.env.example` بالارتداد إلى Element84 وحده.
+- **شرط الإغلاق:** طلبٌ فاشل يُعاد بحدٍّ وتراجع، وسببُه ظاهرٌ على صفّ المتابعة، مع اختبارٍ يفشل فيه المزوّد مرّةً ثمّ ينجح.
+
+## CDSE-REFUSED-WHILE-NO-TENANT-IS-LISTED-01 — القائمتان الفارغتان ترفضان كلّ طلب CDSE (F5)
+
+- **الحالة:** open — مسجَّلة 2026-12-28 بكلمة المالك. ثبتت بقراءة الشيفرة وباختبار القبول، بلا قياس على خادم.
+- **المصدر:** `services/raster-service/cdse_recovery.py` (`admit`) و`cdse_recovery_store.py` (`partitions`)؛ الافتراضيّ في `docker-compose.v9.yml` و`.env.example`.
+- **العطل:** عند وجود قاعدة بيانات وفراغ `RASTER_CDSE_RECOVERY_TENANTS` و`RASTER_FOLLOWUP_TENANTS` يُجاب كلُّ `/process-cdse` بـ503، فلا صورةَ CDSE لأيّ حقل. وكنسةُ الأرصاد تقف كذلك بفراغ `RASTER_OBSERVATION_SWEEP_TENANTS`. و`helm/sahool/values.yaml` لا يمرّر أيًّا من هذه المفاتيح. وكلُّ مستأجرٍ جديد يحتاج إضافةً يدويّة.
+- **عولج في `claude/cdse-settings-20261228`:** تحذيرٌ عند الإقلاع يسمّي المفتاحين، وسطرٌ في `.env.example`. الرفضُ نفسه باقٍ كما هو.
+- **شرط الإغلاق:** قرارُ المالك: قائمةٌ يدويّة تُضبط لكلّ بيئة، أو اكتشافُ المستأجرين من القاعدة؛ ثمّ طلبٌ حيّ يُقبل لمستأجرٍ حقيقيّ.
+
+## IMAGERY-TWELVE-MONTHS-NOT-STARTED-BY-FIELD-CREATION-01 — إنشاء الحقل لا يبدأ استرجاع 12 شهراً (F4)
+
+- **الحالة:** open — مسجَّلة 2026-12-28 بكلمة المالك؛ التشغيل الآليّ يستهلك رصيد المعالجة، فيحتاج قراره.
+- **المصدر:** `services/raster-service/routers/fields.py` (`field_historical_backfill`)؛ لا مستدعيَ له في `create_field` ولا `import_field` في `services/sahool-platform/api/routers/fields.py`.
+- **العطل:** كان النصّ يقول إنّ `auto_12_months` يعمل آليّاً بعد إنشاء الحقل، ولا شيء يستدعيه.
+- **عولج في `claude/cdse-settings-20261228`:** النصّ وحده صار يقول ما يحدث.
+- **شرط الإغلاق:** قرارُ المالك بالتشغيل الآليّ وسقفِه، أو بإبقائه يدويّاً. وهو مرتبطٌ بمرحلة «تاريخ صور» في `M4-BOOTSTRAP-JOURNAL-CORE-LANDED-DISABLED-01`.
+
+## M4-BOOTSTRAP-JOURNAL-CORE-LANDED-DISABLED-01 — تحديث 2026-12-28: لا مجدوِلَ يستدعي النواة (F3)
+
+- **الحالة:** open — كما هي؛ هذا تحديثٌ للفجوة القائمة لا فجوةٌ جديدة.
+- **المصدر:** `services/sahool-platform/api/onboarding.py` (`run_field_bootstrap_once`)؛ لا مستدعيَ له خارج الاختبارات على `2941b6fce`.
+- **الأثر:** ضبطُ `FIELD_BOOTSTRAP_ENABLED=true` وحده يُدخل المهامَّ في الطابور ولا يشغّلها أحد. فالتفعيل يحتاج تسجيلَ المشغّل في `api/scheduler.py` وتمريرَ الراية في Compose وHelm، وبعد قرار المالك.
+
+## ADVISOR-WEATHER-HISTORY-FETCHED-ON-EVERY-REQUEST-01 — تاريخُ الطقس يُجلب من المزوّد مع كلّ سؤال (F6)
+
+- **الحالة:** open — مسجَّلة 2026-12-28 بكلمة المالك. ثبتت بقراءة الشيفرة؛ زمنُ الطلب وكلفتُه غير مقيسين.
+- **المصدر:** `services/sahool-platform/api/routers/field_ai_context.py` (`_optional_weather_history`) ← `services/weather-service/weather_runtime.py` (`historical_weather`)، ولا تخزينَ مؤقّتاً في المسار.
+- **العطل:** المدى الماضي نفسُه يُطلب من Open-Meteo مع كلّ حزمة سياق، فيتوقّف تاريخُ الطقس كلُّه عند تعذّر المزوّد. و`historical_weather_daily` لا يكتبه إلّا مسارُ الإدخال الصريح في `api/routers/operational_truth.py`.
+- **شرط الإغلاق:** قراءةٌ من مخزنٍ مؤرَّخ لكلّ حقل، مع بقاء المصدر والتغطية ظاهرين، وتحديثُ الأيّام القريبة التي يراجعها المزوّد لاحقاً.

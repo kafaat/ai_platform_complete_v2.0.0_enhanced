@@ -290,7 +290,7 @@ async def field_historical_backfill(
     """Create a switchable historical imagery backfill plan/job for a field.
 
     Presets:
-      • auto_12_months: run automatically after creating a field.
+      • auto_12_months: twelve months. Only this request starts it; creating a field does not.
       • extended_3_years: user/admin toggle for season comparison.
       • research_5_years: enterprise/research toggle.
       • custom: explicit from/to or months.

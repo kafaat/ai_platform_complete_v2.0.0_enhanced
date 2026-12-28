@@ -6,12 +6,16 @@ import asyncio
 import os
 import sys
 import uuid
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import MagicMock
 
 import cdse_recovery as recovery
 import cdse_recovery_store as store
 import httpx
 import pytest
+import yaml
 from cdse_retry_policy import retry_delay
 from fastapi import HTTPException
 from raster_api_models import ProcessCdseRequest
@@ -45,6 +49,75 @@ async def test_unserved_partition_rejects_before_writing(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         await recovery.admit(str(uuid.uuid4()), "field", None, None)
     assert exc.value.status_code == 503
+
+
+_NO_TENANT = "RASTER_CDSE_RECOVERY_TENANTS and RASTER_FOLLOWUP_TENANTS are both empty"
+
+
+@pytest.mark.parametrize(
+    "dsn,recovery_tenants,followup_tenants,warned",
+    [
+        ("postgresql://db/none", "", "", True),
+        ("postgresql://db/none", str(uuid.UUID(int=1)), "", False),
+        ("postgresql://db/none", "", str(uuid.UUID(int=1)), False),
+        ("", "", "", False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_startup_says_when_no_tenant_is_served(
+    monkeypatch, dsn, recovery_tenants, followup_tenants, warned
+):
+    """With a database and no tenant every CDSE request is refused, and startup says so."""
+    import follow_up_runtime
+    import observation_sweep
+    import raster_app_lifecycle
+    import raster_read_pool
+
+    from shared import db_role_guard
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    @asynccontextmanager
+    async def no_pool(_dsn):
+        yield
+
+    monkeypatch.setenv("DATABASE_URL", dsn)
+    monkeypatch.setenv("RASTER_CDSE_RECOVERY_TENANTS", recovery_tenants)
+    monkeypatch.setenv("RASTER_FOLLOWUP_TENANTS", followup_tenants)
+    monkeypatch.setattr(db_role_guard, "assert_dsn_role_rls_safe", nothing)
+    monkeypatch.setattr(follow_up_runtime, "configured_tenants", lambda: ())
+    monkeypatch.setattr(follow_up_runtime, "startup_check", nothing)
+    monkeypatch.setattr(observation_sweep, "skip_reason", lambda: "test")
+    monkeypatch.setattr(recovery, "serve", nothing)
+    monkeypatch.setattr(raster_read_pool, "serve", no_pool)
+    log = MagicMock()
+    lifespan = raster_app_lifecycle.make_lifespan(
+        logger=log,
+        object_store_module=MagicMock(),
+        database_url_getter=lambda: dsn,
+        layer_evict_enabled=lambda: False,
+        layer_evict_subscriber=nothing,
+    )
+    async with lifespan(MagicMock()):
+        pass
+    said = [call.args[0] for call in log.warning.call_args_list if _NO_TENANT in call.args[0]]
+    assert len(said) == int(warned)
+
+
+def test_the_cloud_policy_setting_reaches_every_raster_process():
+    """``CDSE_CLOUD_POLICY`` in ``.env`` has to reach the processes that read it."""
+    root = Path(__file__).resolve().parents[2]
+    services = yaml.safe_load((root / "docker-compose.v9.yml").read_text("utf-8"))["services"]
+    for name in ("sahool-raster-service", "sahool-raster-backfill-scan-worker"):
+        assert services[name]["environment"]["CDSE_CLOUD_POLICY"] == "${CDSE_CLOUD_POLICY:-strict}"
+    values = yaml.safe_load((root / "helm/sahool/values.yaml").read_text("utf-8"))
+    found = [
+        block["sahool-raster-service"]["env"]["CDSE_CLOUD_POLICY"]
+        for block in values.values()
+        if isinstance(block, dict) and "sahool-raster-service" in block
+    ]
+    assert found == ["strict"]
 
 
 @pytest.fixture
