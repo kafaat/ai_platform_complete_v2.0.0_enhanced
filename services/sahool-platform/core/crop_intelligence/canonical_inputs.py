@@ -13,6 +13,7 @@ from core.crop_intelligence.knowledge_layer import (
     build_crop_knowledge_snapshot,
     resolve_thermal_knowledge,
 )
+from core.gdd_phenology import complete_gdd_total
 
 CANONICAL_WEATHER_PRODUCT_ID = "canonical_weather_state"
 
@@ -84,7 +85,9 @@ def resolve_phenology_inputs(
                 "limitations": [*limitations, "canonical_weather_gdd_unavailable"],
                 "source": "canonical_weather_state",
             }
-        cumulative = _finite_non_negative(product.get("accumulated_gdd"))
+        cumulative = complete_gdd_total(product)
+        if cumulative is None:
+            limitations.append("canonical_weather_gdd_unavailable")
         if state.get("state_id"):
             evidence_ids.append(str(state["state_id"]))
         if state.get("source_snapshot_id"):

@@ -421,10 +421,16 @@ def test_active_season_state_reads_thermal_time_from_weather_service(monkeypatch
             ],
         }
 
-    async def gdd(*, daily_t_min, base_c, **_kw):
+    async def gdd(*, daily_t_min, base_c, upper_cutoff_c, method, start_date, end_date, **_kw):
         calls.append(f"gdd:{base_c}")
         n = len(daily_t_min)
         return {
+            "valid_period": {"start_date": start_date, "end_date": end_date, "days": n},
+            "thresholds_used": {
+                "base_c": base_c,
+                "upper_cutoff_c": upper_cutoff_c,
+                "method": method,
+            },
             "daily_gdd": [15.0] * n,
             "accumulated_gdd": 15.0 * n,
             "quality_status": "validated",

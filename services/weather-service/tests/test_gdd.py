@@ -61,6 +61,17 @@ def test_accumulate_skips_non_finite_not_fabricated():
     assert total == round(daily[0] + daily[2], 3)
 
 
+def test_reversed_extrema_do_not_count_toward_gdd():
+    with pytest.raises(ValueError, match="minimum temperature exceeds maximum"):
+        gdd_daily(t_max_c=10.0, t_min_c=22.0, base_c=0.0)
+
+    out = gdd_agro_product(daily_t_min=[10, 22], daily_t_max=[22, 10], base_c=0)
+    assert out["daily_gdd"] == [16.0, None]
+    assert out["accumulated_gdd"] == 16.0
+    assert out["quality_status"] == "degraded"
+    assert any("reversed" in reason for reason in out["limitations"])
+
+
 def test_product_contract_full():
     out = gdd_agro_product(
         daily_t_min=[18.0, 19.0, 20.0],

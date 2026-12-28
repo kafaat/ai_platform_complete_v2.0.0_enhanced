@@ -20,6 +20,7 @@ from typing import Literal
 
 from core.canonical_schemas import UserSchema
 from core.economic_scenarios import compare_economic_scenarios
+from core.gdd_phenology import complete_gdd_total, valid_temperature_pair
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, StrictBool
 
@@ -261,6 +262,12 @@ async def scenario_planting_date(
     t_base = params["t_base"]
     t_upper = params["t_upper"]
 
+    if any(
+        not valid_temperature_pair(day.get("t_min_c"), day.get("t_max_c"))
+        for day in (*req.temps_baseline, *req.temps_scenario)
+    ):
+        raise HTTPException(status_code=422, detail={"reason": "invalid_daily_temperature"})
+
     async def _cumulative(temps: list[dict]) -> float:
         try:
             engine = await get_gdd_product(
@@ -277,19 +284,22 @@ async def scenario_planting_date(
                     detail="weather-engine GDD unavailable — fail-closed (no local GDD fallback)",
                 ) from exc
             raise
-        cum = engine.get("accumulated_gdd")
+        cum = complete_gdd_total(engine, len(temps), require_series=True)
         if cum is None:
             raise HTTPException(
                 status_code=422,
                 detail={"reason": "gdd_insufficient", "limitations": engine.get("limitations")},
             )
-        return float(cum)
+        return cum
 
     base_cum = await _cumulative(req.temps_baseline)
     scen_cum = await _cumulative(req.temps_scenario)
     base = stage_result_from_cumulative(req.crop, base_cum, len(req.temps_baseline))
     scen = stage_result_from_cumulative(req.crop, scen_cum, len(req.temps_scenario))
-    return whatif_planting_date(req.crop, base, scen)
+    return {
+        **whatif_planting_date(req.crop, base, scen),
+        "stage_kind": "thermal_landmark",
+    }
 
 
 @router.post("/api/v1/scenario/rainfall")

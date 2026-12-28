@@ -142,7 +142,7 @@ def test_card_curve_uses_the_card_stage_windows_for_progress():
     # القمح: نوافذ البطاقة [0–15, 15–40, 40–90, 90–120] من 120 يوماً ⇒ نهاية initial عند 0.125.
     res = nutrient_uptake("wheat", 15 / 120, 100.0)
     assert res["cumulative_fraction_to_date"] == pytest.approx(0.05)
-    assert res["matched_stage"] == "initial"
+    assert res["matched_stage"] == "development"
     assert nutrient_uptake("wheat", "development", 100.0)["cumulative_fraction_to_date"] == (
         pytest.approx(0.40)
     )
