@@ -2202,6 +2202,24 @@ async def test_live_a_broker_without_the_permission_holds_the_event(tmp_path, mo
         with pytest.raises(workers.BrokerNotReachedError, match="nats_reply_inbox_refused"):
             await workers._publish_nats(OUTBOX_SUBJECT, {}, one_try=True, stored=True)
         await workers._publish_nats(OUTBOX_SUBJECT, {}, one_try=True)
+
+        # The first PONG can come back before the refusal: with one question the worker missed
+        # about 8 refusals in 100, and charged them to the event. Hence many first connections.
+        async def opened() -> bool:
+            nc, _ = await _connect(b, OUTBOX, inbox_prefix=workers.OUTBOX_INBOX_PREFIX)
+            try:
+                await workers._open_reply_inbox(nc)
+                return True
+            except workers.BrokerNotReachedError as exc:
+                assert "nats_reply_inbox_refused" in str(exc)
+                return False
+            finally:
+                await nc.close()
+
+        missed = 0
+        for _ in range(60):
+            missed += sum(await asyncio.gather(*(opened() for _ in range(10))))
+        assert missed == 0, f"{missed} of 600 refusals were not seen"
     finally:
         b.proc.terminate()
         await asyncio.to_thread(b.proc.wait, 5)
