@@ -32,7 +32,7 @@
       "raw": 3822
     },
     "test_dependency_files": 2475,
-    "test_dependency_edges": 8683,
+    "test_dependency_edges": 8686,
     "test_dependency_bounded_files": 1418,
     "test_dependency_unresolved_relations": 31
   },
@@ -113866,9 +113866,24 @@
       ],
       "edges": [
         {
+          "source": "tests_v9/test_farm180_measurement_identity_live_pg.py",
+          "kind": "source_read",
+          "line": 98
+        },
+        {
+          "source": "tests_v9/test_farm180_root_storage_live_pg.py",
+          "kind": "source_read",
+          "line": 99
+        },
+        {
+          "source": "tests_v9/test_farm180_wheat_scope.py",
+          "kind": "source_read",
+          "line": 97
+        },
+        {
           "source": "tests_v9/test_outbox_event_integrity_live.py",
           "kind": "source_read",
-          "line": 188
+          "line": 204
         }
       ],
       "unresolved": []
