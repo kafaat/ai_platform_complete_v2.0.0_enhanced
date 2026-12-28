@@ -835,6 +835,24 @@ async def test_backlog_probe_without_a_pool_is_disabled_not_zero(monkeypatch):
     assert out == {"status": "disabled"}, f"no pool must not read as an empty backlog: {out}"
 
 
+def test_metrics_answer_without_a_pool(client, monkeypatch):
+    """That answer names no second outbox, and the whole page once hung on it being there."""
+    from api import main
+    from api.routers import platform_health
+
+    async def _disabled():
+        return {"status": "disabled"}
+
+    monkeypatch.setattr(main, "_JOBS_POOL", None)
+    monkeypatch.setattr(platform_health, "_outbox_backlog", _disabled)
+    page = client.get("/metrics")
+    lines = page.text.splitlines()
+    assert page.status_code == 200
+    assert "sahool_platform_outbox_backlog_probe_ok 0" in lines
+    assert "sahool_platform_runtime_outbox_probe_ok 0" in lines
+    assert not [ln for ln in lines if ln.startswith("sahool_platform_runtime_outbox_held")]
+
+
 async def test_backlog_probe_is_cached_and_single_flight(monkeypatch):
     """/readyz and /metrics are unauthenticated: a flood must not take one jobs-pool connection
     per request (max 4, shared with the relay). Concurrent and repeated calls inside the cache

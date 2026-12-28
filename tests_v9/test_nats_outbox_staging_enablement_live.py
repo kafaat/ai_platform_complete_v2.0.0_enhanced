@@ -301,7 +301,7 @@ def test_staging_enablement_holds_then_delivers_once_and_dedups_a_replay_in_the_
     asyncio.run(case())
 
 
-def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
+def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch, caplog):
     """``runtime_event_outbox`` had no reader: its dead letters were known to a log line only."""
     if not ADMIN_DSN:
         if REQUIRED:
@@ -317,6 +317,13 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
 
         async def probe(timeout=5.0):
             return await event_bus._probe_outbox_backlog_uncached(pool, flag=True, timeout=timeout)
+
+        async def connections_used():
+            """How many a pool that may open four has opened after one probe."""
+            async with asyncpg.create_pool(ADMIN_DSN, min_size=0, max_size=4) as wide:
+                seen = await event_bus._probe_outbox_backlog_uncached(wide, flag=True, timeout=5.0)
+                assert seen["status"] == seen["runtime"]["status"] == "ok", seen
+                return wide.get_size()
 
         async def undercounted():
             async with asyncpg.create_pool(APP_DSN, min_size=1, max_size=1) as bound:
@@ -347,6 +354,7 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
 
         try:
             assert not APP_DSN or (await undercounted())["scope"] == "tenant_scoped_undercount"
+            assert await connections_used() == 1
             before = (await probe())["runtime"]
             rows = [("pending", 0, 90), ("failed", 2, 4000), ("dead_letter", 5, 9e6)]
             rows += [("dead_letter", 5, 1), ("dead_letter", 5, 2), ("published", 1, 9e6)]
@@ -398,7 +406,10 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
             await pool.execute("DELETE FROM runtime_event_outbox WHERE event_id LIKE $1", f"{tag}%")
             await pool.close()
 
-    before, after, slow, both, took = asyncio.run(case())
+    with caplog.at_level("WARNING", logger=event_bus.logger.name):
+        before, after, slow, both, took = asyncio.run(case())
+    said = [r.getMessage() for r in caplog.records if "backlog probe failed" in r.getMessage()]
+    assert said == ["outbox backlog probe failed: TimeoutError"] * 3  # one, then the two
     assert (after["held"], after["dead_letter"]) == (before["held"] + 2, before["dead_letter"] + 3)
     assert 4000 <= after["oldest_held_age_seconds"] < 9e6  # neither the dead nor the sent one
     assert slow["status"] == "ok" and "held" in slow  # the first outbox is still known
