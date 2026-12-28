@@ -175,8 +175,8 @@ field-management-service,services/field-management-service/fm_verification.py,85
 field-management-service,services/field-management-service/fm_verification.py,130,POST,/internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-links,create_verification_link,internal_s2s
 field-management-service,services/field-management-service/fm_verification.py,158,POST,/internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments,approve_verification_assessment,internal_s2s
 field-management-service,services/field-management-service/fm_verification.py,211,GET,/internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id},verification_delivery,internal_s2s
-field-management-service,services/field-management-service/fm_verification.py,234,GET,/internal/field-tasks/fields/{field_id}/verification-assessments/{assessment_id},verification_assessment,internal_s2s
-field-management-service,services/field-management-service/fm_verification.py,544,POST,/internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver,deliver_verification,internal_s2s
+field-management-service,services/field-management-service/fm_verification.py,236,GET,/internal/field-tasks/fields/{field_id}/verification-assessments/{assessment_id},verification_assessment,internal_s2s
+field-management-service,services/field-management-service/fm_verification.py,546,POST,/internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver,deliver_verification,internal_s2s
 field-management-service,services/field-management-service/main.py,261,GET,/healthz,healthz,infra
 field-management-service,services/field-management-service/main.py,266,GET,/health,legacy_health,infra
 field-management-service,services/field-management-service/main.py,271,GET,/readyz,readyz,infra
@@ -632,7 +632,7 @@ sahool-platform,services/sahool-platform/api/routers/farms.py,35,POST,/api/v1/fa
 sahool-platform,services/sahool-platform/api/routers/farms.py,105,GET,/api/v1/farms,list_farms,versioned
 sahool-platform,services/sahool-platform/api/routers/farms.py,140,GET,/api/v1/farms/{farm_id}/fields,list_farm_fields,versioned
 sahool-platform,services/sahool-platform/api/routers/features.py,60,GET,/api/v1/features,get_features,versioned
-sahool-platform,services/sahool-platform/api/routers/field_ai_context.py,618,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,versioned
+sahool-platform,services/sahool-platform/api/routers/field_ai_context.py,617,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,versioned
 sahool-platform,services/sahool-platform/api/routers/field_completeness.py,55,GET,/api/v1/fields/{field_id}/data-completeness,field_data_completeness,versioned
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,547,POST,/api/v1/field-intelligence/analyze,field_intelligence_analyze,versioned
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,607,GET,/api/v1/field-intelligence/analyze/jobs/{job_id},field_intelligence_analyze_job_status,versioned
