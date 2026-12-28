@@ -32,13 +32,16 @@ from __future__ import annotations
 import asyncio
 import json
 import math
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from core.eo_stage_mismatch import detect_eo_stage_mismatch
 from core.gdd_phenology import (
+    complete_gdd_total,
     phenology_progress,
     project_next_critical_window,
     stage_equivalent_day,
+    valid_temperature_pair,
 )
 from core.season_phenology import resolve_crop_id, stage_kc
 from core.season_stage_risk import critical_window_collisions, stage_weather_risks
@@ -175,6 +178,12 @@ def assemble_field_season_state(
     crop_id = resolve_crop_id(crop)
     ref = today or date.today()
     days_after_sowing = (ref - sowing_date).days if sowing_date is not None else None
+    if days_after_sowing is not None and days_after_sowing < 0:
+        accumulated_gdd = None
+    valid_gdd = _finite_or_none(accumulated_gdd)
+    accumulated_gdd = valid_gdd if valid_gdd is not None and valid_gdd >= 0 else None
+    if accumulated_gdd is None:
+        accumulated_gdd_through = None
 
     # ① التقويم
     calendar = evaluate_season_calendar(crop, sowing_date, season_end)
@@ -187,7 +196,8 @@ def assemble_field_season_state(
     # Kc على منحنى البطاقة في الموضع الموافق للمرحلة المحلَّلة (حراريّة أو تقويميّة)، لكي لا
     # يقول الردّ «مرحلة late» مع Kc مرحلةٍ تقويميّة أخرى.
     kc_day = stage_equivalent_day(crop_id, days_after_sowing, pheno)
-    current_kc = stage_kc(crop_id, kc_day if kc_day is not None else days_after_sowing)
+    kc_age = kc_day if kc_day is not None else days_after_sowing
+    current_kc = stage_kc(crop_id, kc_age) if kc_age is not None and kc_age >= 0 else None
 
     # ④ مخاطر المرحلة (تُغذّى بالطقس + الماء)
     risk_signals = dict(weather_signals or {})
@@ -434,6 +444,8 @@ _WEATHER_SOURCE_ERRORS = (HTTPException, ValueError, TypeError, KeyError, Timeou
 _UNAVAILABLE_ORDER = (
     "field_location_missing",
     "sowing_date_missing",
+    "future_as_of",
+    "season_not_yet_sown",
     "crop_card_gdd_base_missing",
     "archive_window_inside_reanalysis_lag",
     "weather_historical_unavailable",
@@ -476,14 +488,49 @@ def forecast_stage_signals(days: list[dict]) -> dict:
     return signals
 
 
-def _validated_gdd_total(product: object, expected_days: int) -> float | None:
-    """The engine's accumulated GDD only when every day was computed (degraded ⇒ None)."""
-    from api.season_simulation import validated_engine_daily_series
-
-    validated_engine_daily_series(product, "daily_gdd", expected_days)
-    if product.get("quality_status") != "validated":  # type: ignore[union-attr]
+def _validated_gdd_total(
+    product: object, *, start_date: str, end_date: str, expected_days: int, policy: dict
+) -> float | None:
+    """Bind the Weather result to the requested dates and crop policy."""
+    if not isinstance(product, dict) or product.get("quality_status") != "validated":
         return None
-    return _finite_or_none(product.get("accumulated_gdd"))  # type: ignore[union-attr]
+    period = product.get("valid_period")
+    if not isinstance(period, dict) or (
+        period.get("start_date"),
+        period.get("end_date"),
+        period.get("days"),
+    ) != (start_date, end_date, expected_days):
+        return None
+    thresholds = product.get("thresholds_used")
+    keys = ("base_c", "upper_cutoff_c", "method")
+    if not isinstance(thresholds, dict) or any(
+        key not in thresholds or isinstance(thresholds[key], bool) or thresholds[key] != policy[key]
+        for key in keys
+    ):
+        return None
+    return complete_gdd_total(product, expected_days, require_series=True)
+
+
+def _forecast_start_matches_reference(forecast: dict, start: date, today: date) -> bool:
+    if start == today:
+        return True
+    zone_name = forecast.get("timezone")
+    period = forecast.get("range")
+    if (
+        not isinstance(zone_name, str)
+        or not isinstance(period, dict)
+        or period.get("start") != start.isoformat()
+    ):
+        return False
+    try:
+        zone = ZoneInfo(zone_name)
+    except (ValueError, ZoneInfoNotFoundError):
+        return False
+    # The caller supplies a UTC date. At either edge of that day, a valid local
+    # forecast can begin on the neighboring date (for example after 21:00 UTC in Aden).
+    earliest = datetime.combine(today, time.min, tzinfo=UTC).astimezone(zone).date()
+    latest = datetime.combine(today, time.max, tzinfo=UTC).astimezone(zone).date()
+    return earliest <= start <= latest
 
 
 async def gather_season_weather_inputs(
@@ -540,6 +587,12 @@ async def gather_season_weather_inputs(
         return out
     if sowing_date is None:
         missing.append("sowing_date_missing")
+        return out
+    if as_of > today:
+        missing.append("future_as_of")
+        return out
+    if sowing_date > as_of:
+        missing.append("season_not_yet_sown")
         return out
 
     crop_id = resolve_crop_id(crop)
@@ -608,14 +661,20 @@ async def gather_season_weather_inputs(
                     tenant_id=tenant_id,
                 )
             )
-            total = _validated_gdd_total(product, len(days))
+            total = _validated_gdd_total(
+                product,
+                start_date=sowing_date.isoformat(),
+                end_date=end.isoformat(),
+                expected_days=len(days),
+                policy=policy,
+            )
         except _WEATHER_SOURCE_ERRORS:
             missing.append("weather_gdd_unavailable")
             return
         if total is None:
             missing.append("weather_gdd_incomplete")
             return
-        out["accumulated_gdd"] = round(total, 1)
+        out["accumulated_gdd"] = total
         out["accumulated_gdd_through"] = end.isoformat()
         out["gdd_provenance"] = weather_product_provenance("engine_gdd", product)
 
@@ -627,12 +686,21 @@ async def gather_season_weather_inputs(
         try:
             forecast = await bounded(get_forecast(lat_f, lon_f, days=SEASON_FORECAST_DAYS))
             rows = forecast.get("days")
-            if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+            if not isinstance(rows, list) or not rows:
                 raise ValueError("forecast has no daily rows")
+            rows = rows[:SEASON_FORECAST_DAYS]
+            first = date.fromisoformat(rows[0]["date"]) if isinstance(rows[0], dict) else None
+            if first is None or not _forecast_start_matches_reference(forecast, first, today):
+                raise ValueError("forecast start is outside the provider calendar")
+            if any(
+                not isinstance(row, dict)
+                or row.get("date") != (first + timedelta(days=index)).isoformat()
+                for index, row in enumerate(rows)
+            ):
+                raise ValueError("forecast daily rows must be contiguous")
         except _WEATHER_SOURCE_ERRORS:
             missing.append("weather_forecast_unavailable")
             return
-        rows = rows[:SEASON_FORECAST_DAYS]
         daily = [
             {
                 "date": r.get("date"),
@@ -644,6 +712,8 @@ async def gather_season_weather_inputs(
         ]
         if policy is not None:
             try:
+                if any(not valid_temperature_pair(d["tmin_c"], d["tmax_c"]) for d in daily):
+                    raise ValueError("forecast daily temperatures are invalid")
                 fc_gdd = await bounded(
                     get_gdd(
                         daily_t_min=[d["tmin_c"] for d in daily],
@@ -656,7 +726,16 @@ async def gather_season_weather_inputs(
                         tenant_id=tenant_id,
                     )
                 )
-                if _validated_gdd_total(fc_gdd, len(daily)) is None:
+                if (
+                    _validated_gdd_total(
+                        fc_gdd,
+                        start_date=daily[0]["date"],
+                        end_date=daily[-1]["date"],
+                        expected_days=len(daily),
+                        policy=policy,
+                    )
+                    is None
+                ):
                     raise ValueError("forecast GDD incomplete")
                 for d, g in zip(daily, fc_gdd["daily_gdd"], strict=True):
                     d["gdd"] = g

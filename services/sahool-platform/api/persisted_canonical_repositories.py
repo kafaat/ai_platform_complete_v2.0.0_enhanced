@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
+from core.season_phenology import resolve_crop_id
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from api.canonical_irrigation_capability_graph import build_canonical_irrigation_capability_graph
@@ -25,8 +26,19 @@ from api.canonical_nutrient_ledger import (
     ledger_inconsistencies,
     nutrient_requirement_changes,
 )
-from api.canonical_phenology_state import CanonicalPhenologyState, PhenologyObservation
+from api.canonical_phenology_state import (
+    PHENOLOGY_MAX_AGE_DAYS,
+    PHENOLOGY_MIN_CONFIDENCE,
+    PHENOLOGY_PROJECTION_CONTRACT,
+    CanonicalPhenologyState,
+    PhenologyEvidenceScope,
+    PhenologyObservation,
+    RemoteSensingStageEvidence,
+    build_canonical_phenology_state,
+    require_evidence_scope,
+)
 from api.canonical_salinity_state import CanonicalSalinityState
+from api.field_season_projection import first_season_crop
 from api.lab_store import _advisor_soil_rows
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
@@ -126,16 +138,87 @@ async def load_season_cultivar(conn: Any, *, season_id: str) -> str | None:
     return cultivar or None
 
 
+def _phenology_owner_matches(
+    owner: Any, *, crop_id: str, cultivar_id: str | None, sowing_date: Any, as_of: datetime
+) -> bool:
+    owner_crop = resolve_crop_id(first_season_crop(owner["owner_crops"]))
+    owner_cultivar = (owner["owner_cultivar"] or "").strip() or None
+    return (
+        owner_crop == crop_id
+        and owner_cultivar == cultivar_id
+        and owner["owner_sowing_date"] == sowing_date
+        and owner["owner_status"] in {"active", "closed"}
+        and (owner["owner_season_end"] is None or as_of.date() <= owner["owner_season_end"])
+    )
+
+
 async def load_phenology_state(
-    conn: Any, *, field_id: str, season_id: str
+    conn: Any, *, field_id: str, season_id: str, as_of: datetime | None = None
 ) -> CanonicalPhenologyState | None:
+    """Return current owner-bound context, with no fallback to older stored projections."""
+    cutoff = as_of if as_of is not None else datetime.now(UTC)
+    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+        raise ValueError("phenology read cutoff must be timezone-aware")
+    oldest = cutoff - timedelta(days=PHENOLOGY_MAX_AGE_DAYS)
     row = await conn.fetchrow(
-        "SELECT * FROM canonical_phenology_states WHERE field_id=$1 AND season_id=$2 "
-        "ORDER BY as_of DESC, created_at DESC LIMIT 1",
+        """
+        SELECT p.*, s.crops AS owner_crops, s.cultivar AS owner_cultivar,
+               s.sowing_date AS owner_sowing_date, s.season_end AS owner_season_end,
+               s.status AS owner_status,
+               observations.has_current_observation, observations.has_omitted_observation,
+               EXISTS (
+                   SELECT 1 FROM events e
+                   WHERE e.tenant_id=p.tenant_id AND e.entity_type='field'
+                     AND e.entity_id=p.field_id AND e.event_type='agronomy.phenology.projected'
+                     AND e.payload->>'season_id'=p.season_id
+                     AND e.payload->>'state_digest'=p.state_digest
+                     AND e.payload->>'projection_contract'=$6
+               ) AS has_qualified_projection
+        FROM canonical_phenology_states p
+        JOIN seasons s USING (tenant_id, field_id, season_id)
+        JOIN fields f USING (tenant_id, field_id)
+        CROSS JOIN LATERAL (
+            SELECT bool_or(p.observation_ids ? o.observation_id
+                           AND p.evidence_digests ? o.evidence_digest
+                           AND o.stage=p.observed_stage AND o.confidence >= $5
+                           AND o.observed_at >= $4
+                           AND (o.observed_at AT TIME ZONE 'UTC')::date >= p.sowing_date
+                   ) AS has_current_observation,
+                   bool_or(NOT (p.observation_ids ? o.observation_id)) AS has_omitted_observation
+            FROM phenology_observations o
+            WHERE o.tenant_id=p.tenant_id AND o.field_id=p.field_id
+              AND o.season_id=p.season_id AND o.crop_id=p.crop_id
+              AND o.cultivar_id IS NOT DISTINCT FROM p.cultivar_id
+              AND o.observed_at <= p.as_of
+              AND ((o.observed_at >= p.as_of - make_interval(hours => $7)
+                    AND (o.observed_at AT TIME ZONE 'UTC')::date >= p.sowing_date)
+                   OR p.evidence_digests ? o.evidence_digest)
+        ) observations
+        WHERE p.field_id=$1 AND p.season_id=$2 AND p.as_of BETWEEN $4 AND $3
+        ORDER BY p.as_of DESC, p.created_at DESC LIMIT 1
+        """,
         field_id,
         season_id,
+        cutoff,
+        oldest,
+        PHENOLOGY_MIN_CONFIDENCE,
+        PHENOLOGY_PROJECTION_CONTRACT,
+        PHENOLOGY_MAX_AGE_DAYS * 24,
     )
-    if not row:
+    if (
+        not row
+        or not row["has_qualified_projection"]
+        or row["has_omitted_observation"]
+        or not _phenology_owner_matches(
+            row,
+            crop_id=row["crop_id"],
+            cultivar_id=row["cultivar_id"],
+            sowing_date=row["sowing_date"],
+            as_of=row["as_of"],
+        )
+    ):
+        return None
+    if row["status"] == "observed" and not row["has_current_observation"]:
         return None
     return CanonicalPhenologyState(
         tenant_id=str(row["tenant_id"]),
@@ -394,6 +477,7 @@ async def _emit_projection_event(
     season_id: str,
     digest: str,
     as_of: Any,
+    projection_contract: str | None = None,
 ) -> str | None:
     payload = {
         "field_id": field_id,
@@ -401,6 +485,8 @@ async def _emit_projection_event(
         "state_digest": digest,
         "projection": event_type.removesuffix(".projected"),
     }
+    if projection_contract is not None:
+        payload["projection_contract"] = projection_contract
     event_id = await conn.fetchval(
         _EMIT_PROJECTION_SQL,
         event_type,
@@ -429,53 +515,171 @@ async def persist_phenology_projection(
     conn: Any,
     state: CanonicalPhenologyState,
     observations: list[PhenologyObservation],
+    *,
+    remote_sensing: RemoteSensingStageEvidence | None = None,
+    received_at: datetime | None = None,
 ) -> tuple[bool, str | None]:
-    """Persist raw observations, canonical state, and outbox event atomically.
+    """Rebuild the claimed projection from owner-bound evidence, then write it atomically."""
+    now = datetime.now(UTC)
+    if received_at is not None and (received_at.tzinfo is None or received_at.utcoffset() is None):
+        raise ValueError("phenology receipt time must be timezone-aware")
+    cutoff = min(received_at, now) if received_at is not None else now
+    if state.as_of.tzinfo is None or state.as_of.utcoffset() is None or state.as_of > cutoff:
+        raise ValueError("phenology projection time invalid")
+    # The queue has no owner measurement or sealed cutoff for an asserted GDD total.
+    if state.accumulated_gdd is not None:
+        raise ValueError("phenology GDD lacks owner evidence")
+    scope = PhenologyEvidenceScope(
+        state.tenant_id, state.field_id, state.season_id, state.crop_id, state.cultivar_id
+    )
+    owner = await conn.fetchrow(
+        """
+        SELECT s.crops AS owner_crops, s.cultivar AS owner_cultivar,
+               s.sowing_date AS owner_sowing_date, s.season_end AS owner_season_end,
+               s.status AS owner_status
+        FROM seasons s JOIN fields f USING (tenant_id, field_id)
+        WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.season_id=$3
+        FOR NO KEY UPDATE OF s FOR SHARE OF f
+        """,
+        scope.tenant_id,
+        scope.field_id,
+        scope.season_id,
+    )
+    if not owner or not _phenology_owner_matches(
+        owner,
+        crop_id=scope.crop_id,
+        cultivar_id=scope.cultivar_id,
+        sowing_date=state.sowing_date,
+        as_of=state.as_of.astimezone(UTC),
+    ):
+        raise ValueError("phenology projection does not match owner season")
+    for observation in observations:
+        require_evidence_scope(observation.scope, scope, required=True)
+    if remote_sensing is not None:
+        require_evidence_scope(remote_sensing.scope, scope, required=True)
+    rebuilt = build_canonical_phenology_state(
+        tenant_id=scope.tenant_id,
+        field_id=scope.field_id,
+        season_id=scope.season_id,
+        crop=scope.crop_id,
+        cultivar_id=scope.cultivar_id,
+        sowing_date=owner["owner_sowing_date"],
+        as_of=state.as_of,
+        observations=observations,
+        remote_sensing=remote_sensing,
+    )
+    if rebuilt != state or any(
+        isinstance(value, bool)
+        for value in (state.days_since_sowing, state.confidence, state.gdd_fraction)
+    ):
+        raise ValueError("phenology projection does not match recomputed state")
 
-    The caller owns the transaction. Replays are idempotent at the evidence,
-    state, and event layers.
-    """
-    expected = set(state.observation_ids)
-    supplied = {item.observation_id for item in observations}
-    if expected != supplied:
-        raise ValueError("phenology observations do not match state observation_ids")
-    for item in observations:
-        obs = item.normalized()
-        if obs.evidence_digest not in set(state.evidence_digests):
-            raise ValueError("phenology observation digest is not bound to canonical state")
-        await conn.execute(
-            """
-            INSERT INTO phenology_observations (
-                tenant_id, observation_id, field_id, season_id, crop_id, cultivar_id,
-                source, stage, observed_at, confidence, evidence_digest
-            ) VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-            ON CONFLICT (tenant_id, observation_id) DO NOTHING
-            """,
-            state.tenant_id,
-            obs.observation_id,
-            state.field_id,
-            state.season_id,
-            state.crop_id,
-            state.cultivar_id,
-            obs.source,
-            obs.stage,
-            obs.observed_at,
-            obs.confidence,
-            obs.evidence_digest,
+    normalized = sorted(
+        (item.normalized() for item in observations), key=lambda item: item.observation_id
+    )
+    submitted_digests = {item.evidence_digest for item in normalized}
+    if remote_sensing is not None:
+        submitted_digests.add(remote_sensing.normalized().evidence_digest)
+    # The locked owner season serializes writers before this coverage check. Include
+    # older rows only when the submission reuses their digest, so changing an ID
+    # cannot give a stale capture a new timestamp and make it eligible again.
+    if await conn.fetchval(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM phenology_observations o
+            WHERE o.tenant_id=$1::uuid AND o.field_id=$2 AND o.season_id=$3
+              AND o.crop_id=$4 AND o.cultivar_id IS NOT DISTINCT FROM $5::text
+              AND o.observed_at <= $6
+              AND ((o.observed_at >= $7 AND (o.observed_at AT TIME ZONE 'UTC')::date >= $8)
+                   OR o.evidence_digest = ANY($10::text[]))
+              AND NOT (o.observation_id = ANY($9::text[]))
         )
-    inserted = await persist_phenology_state(conn, state)
-    event_id = None
+        """,
+        scope.tenant_id,
+        scope.field_id,
+        scope.season_id,
+        scope.crop_id,
+        scope.cultivar_id,
+        rebuilt.as_of,
+        rebuilt.as_of - timedelta(days=PHENOLOGY_MAX_AGE_DAYS),
+        rebuilt.sowing_date,
+        [item.observation_id for item in normalized],
+        sorted(submitted_digests),
+    ):
+        raise ValueError("phenology projection omits existing scoped evidence")
+    for item in normalized:
+        await _persist_phenology_observation(conn, scope, item)
+    inserted = await persist_phenology_state(conn, rebuilt)
     if inserted:
         event_id = await _emit_projection_event(
             conn,
             event_type="agronomy.phenology.projected",
-            tenant_id=state.tenant_id,
-            field_id=state.field_id,
-            season_id=state.season_id,
-            digest=state.state_digest,
-            as_of=state.as_of,
+            tenant_id=rebuilt.tenant_id,
+            field_id=rebuilt.field_id,
+            season_id=rebuilt.season_id,
+            digest=rebuilt.state_digest,
+            as_of=rebuilt.as_of,
+            projection_contract=PHENOLOGY_PROJECTION_CONTRACT,
         )
-    return inserted, event_id
+    else:
+        event_id = await conn.fetchval(
+            """
+            SELECT event_id FROM events
+            WHERE tenant_id=$1::uuid AND entity_type='field' AND entity_id=$2
+              AND event_type='agronomy.phenology.projected'
+              AND payload->>'season_id'=$3 AND payload->>'state_digest'=$4
+              AND payload->>'projection_contract'=$5
+            ORDER BY recorded_at, event_id LIMIT 1
+            """,
+            rebuilt.tenant_id,
+            rebuilt.field_id,
+            rebuilt.season_id,
+            rebuilt.state_digest,
+            PHENOLOGY_PROJECTION_CONTRACT,
+        )
+    if event_id is None:
+        raise ValueError("phenology projection has no qualified outbox receipt")
+    return inserted, str(event_id)
+
+
+async def _persist_phenology_observation(
+    conn: Any, scope: PhenologyEvidenceScope, obs: PhenologyObservation
+) -> None:
+    body = (
+        scope.field_id,
+        scope.season_id,
+        scope.crop_id,
+        scope.cultivar_id,
+        obs.source,
+        obs.stage,
+        obs.observed_at,
+        obs.confidence,
+        obs.evidence_digest,
+    )
+    inserted = await conn.execute(
+        """
+        INSERT INTO phenology_observations (
+            tenant_id, observation_id, field_id, season_id, crop_id, cultivar_id,
+            source, stage, observed_at, confidence, evidence_digest
+        ) VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        ON CONFLICT (tenant_id, observation_id) DO NOTHING
+        """,
+        scope.tenant_id,
+        obs.observation_id,
+        *body,
+    )
+    if not _inserted(inserted):
+        existing = await conn.fetchrow(
+            """
+            SELECT field_id, season_id, crop_id, cultivar_id, source, stage,
+                   observed_at, confidence, evidence_digest
+            FROM phenology_observations WHERE tenant_id=$1::uuid AND observation_id=$2
+            """,
+            scope.tenant_id,
+            obs.observation_id,
+        )
+        if existing is None or tuple(existing.values()) != body:
+            raise ValueError("phenology observation ID has different immutable contents")
 
 
 async def persist_salinity_projection(

@@ -18,11 +18,12 @@ import math
 from dataclasses import dataclass
 
 from core.crop_intelligence import CropIntelligenceInput, build_crop_intelligence_state
+from core.crop_intelligence.phenology import build_phenology_state
+from core.gdd_phenology import complete_gdd_total
 
 from api.nutrient_4r import nutrient_uptake
 from api.root_zone_balance import DayInput, root_zone_balance
 from api.season_simulation import (
-    _STAGE_FRACTIONS,
     _params_for,
     normalize_crop,
 )
@@ -39,17 +40,6 @@ class TwinDay:
     rain_mm: float = 0.0
     irrigation_mm: float = 0.0
     runoff_mm: float = 0.0
-
-
-def _stage_from_progress(progress: float) -> str:
-    """المرحلة من تقدّم الموسم [0,1] عبر حدود أطوال المراحل (_STAGE_FRACTIONS)."""
-    acc = 0.0
-    last_name = _STAGE_FRACTIONS[-1][0]
-    for name, length in _STAGE_FRACTIONS:
-        acc += length
-        if progress <= acc:
-            return name
-    return last_name
 
 
 def crop_twin_state(
@@ -89,14 +79,9 @@ def crop_twin_state(
     # فقط للمستدعين غير المهاجرين، ولا يُستخدم عندما يتوفر المنتج القانونيّ.
     canonical_gdd = dict(gdd_product or {})
     if canonical_gdd:
-        raw_gdd = canonical_gdd.get("accumulated_gdd")
-        gdd_available = (
-            isinstance(raw_gdd, (int, float))
-            and not isinstance(raw_gdd, bool)
-            and math.isfinite(raw_gdd)
-            and raw_gdd >= 0
-        )
-        gdd_cum = float(raw_gdd) if gdd_available else 0.0
+        total = complete_gdd_total(canonical_gdd, len(days))
+        gdd_available = total is not None
+        gdd_cum = total if total is not None else 0.0
         thresholds = canonical_gdd.get("thresholds_used") or {}
         phenology_method = thresholds.get("method") or "canonical_weather_gdd"
         phenology_formula_version = canonical_gdd.get("calculation_version")
@@ -106,10 +91,9 @@ def crop_twin_state(
         gdd_limitations = list(canonical_gdd.get("limitations") or [])
         if not gdd_available:
             gdd_limitations.append("canonical_gdd_value_unavailable")
-        if canonical_gdd.get("series_quality_status") in {"degraded", "insufficient"}:
-            gdd_limitations.append(
-                f"canonical_gdd_series_{canonical_gdd.get('series_quality_status')}"
-            )
+        series_quality = canonical_gdd.get("series_quality_status")
+        if series_quality and series_quality != "validated":
+            gdd_limitations.append(f"canonical_gdd_series_{series_quality}")
     else:
         # Backward-compatible bridge only; callers should migrate to ``gdd_product``.
         # A missing, non-finite or negative day inside the window is not a 0 °C·day: the whole
@@ -134,7 +118,13 @@ def crop_twin_state(
     gdd_mat = params.gdd_to_maturity
     progress = min(1.0, gdd_cum / gdd_mat) if gdd_mat > 0 else 0.0
     past_maturity = gdd_mat > 0 and gdd_cum >= gdd_mat
-    stage = _stage_from_progress(progress)
+    phenology = build_phenology_state(
+        crop=crop_key,
+        gdd_cumulative=gdd_cum if gdd_available else None,
+        gdd_to_maturity=gdd_mat,
+        method=phenology_method,
+        formula_version=phenology_formula_version,
+    )
 
     # ٢) ماء منطقة الجذور عبر السلسلة (نفس فيزياء root_zone_balance).
     rz_days = [
@@ -212,10 +202,11 @@ def crop_twin_state(
         "crop_known": known,
         "phenology": {
             "status": "available" if gdd_available else "unavailable",
-            "gdd_cumulative": round(gdd_cum, 1) if gdd_available else None,
+            "gdd_cumulative": gdd_cum if gdd_available else None,
             "gdd_to_maturity": gdd_mat,
             "progress": round(progress, 4) if gdd_available else None,
-            "stage": stage if gdd_available else None,
+            "stage": phenology["stage"],
+            "stage_basis": phenology["stage_basis"],
             "past_maturity": past_maturity if gdd_available else None,
         },
         "water": {
