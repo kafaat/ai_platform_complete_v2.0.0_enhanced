@@ -8270,6 +8270,9 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/guardrails-engine/main.py:153-176` و`contracts.py`؛ `tests_v9/test_guardrails_contract.py:107` يثبّت `harvest {}` ⇒ لا متطلّبات.
 - **شرط الإغلاق:** قرارُ المالك: مراجعةٌ بشريّة للحصاد أو دليلُ `pesticide_phi_satisfied` في العقد.
 - **التقرير:** [`reports/ai_review_20261026.md`](../reports/ai_review_20261026.md).
+- **تتمّة (2026-12-28، الفرع `claude/harvest-human-review-20261228`، غير مدموج):** قرارُ المالك في 28 ديسمبر: مراجعةٌ بشريّة لكلّ طلب حصاد، مع أتمتة الفحوص المسبقة. لا يُعتمد حصادٌ آليّاً مهما كانت النتيجة، ويرى المراجعُ نتيجة فحصين: التاريخ، وفترة الأمان كما تحسبها المنصّة. فترةٌ لم تنقضِ خطرٌ عالٍ بموافقتين، وما لم يثبت متوسّط.
+  - **الشاهد:** `tests_v9/test_guardrails_contract.py::test_a_person_reviews_every_harvest_with_the_checks_in_front_of_them` و`test_the_harvest_check_reads_what_the_platform_really_answers`.
+  - **الباقي:** الدمج، ووصلُ نتيجة المنصّة: لا مستدعٍ يرسل `farm_context.harvest_phi_check` اليوم، فيقرأ المراجع «لم يثبت». الوصلُ يمرّ بـ`api/routers/internal_service.py` وهو في طلبَي [#2116](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2116) و[#2122](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2122).
 
 ## GUARDRAILS-YEARLY-FERTILISER-LIMITS-UNENFORCED-01 — حدود التسميد السنويّة معرَّفة ولا تُفرض
 

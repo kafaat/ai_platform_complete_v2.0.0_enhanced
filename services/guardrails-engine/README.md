@@ -21,6 +21,13 @@ Irrigation additionally requires `water_m3`, positive `field_area_ha`, measured
 requires `chemical` and `dosage_kg_ha`. Numeric parameters consumed by the tiers
 are validated when present. Policy thresholds remain in the tier classes.
 
+A harvest needs no evidence to be accepted for review, and a person decides every one,
+whatever `auto_approve_low_risk` says. The harvest tier puts pre-checks in front of that
+person: the harvest date, and the platform's pre-harvest interval check
+(`HarvestPhiCheck.to_dict()`), read from `farm_context.harvest_phi_check`. An interval that has
+not passed is HIGH (two approvers); one that is not proven, for that day, is MEDIUM. No caller
+sends that check yet, so a harvest today reads "not proven".
+
 Only LOW risk with all tiers passing and `auto_approve_low_risk=true` can be
 approved automatically. MEDIUM warnings and an explicit request for manual review
 are persisted as review workflows. No missing financial input is silently filled

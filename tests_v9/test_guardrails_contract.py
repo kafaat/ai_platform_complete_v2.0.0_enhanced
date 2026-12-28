@@ -94,7 +94,7 @@ def test_contract_violations_pure(gr_mod):
     )
 
 
-def test_contract_accepts_explicit_zero_and_uncontracted_harvest(gr_mod):
+def test_contract_accepts_explicit_zero_and_leaves_harvest_to_its_review(gr_mod):
     cv = gr_mod.contract_violations
     p = payload("irrigation")
     p["action_data"].update(water_m3=0, cost_usd=0, projected_revenue_increase_usd=0)
@@ -327,6 +327,136 @@ def test_zero_projected_loan_revenue_requires_review(gr_mod):
     eng = gr_mod.SAHOOLGuardrailsEngine()
     eng.human_workflow.create = AsyncMock(return_value="persisted-review")
     assert asyncio.run(eng.validate(gr_mod.GuardrailsRequest(**p))).allowed is False
+
+
+HARVEST_DAY = "2026-10-20"
+
+
+def _phi(**changes):
+    """The platform's answer, as ``HarvestPhiCheck.to_dict()`` gives it (tested against it below)."""
+    return {
+        "allowed": True,
+        "harvest_date": HARVEST_DAY,
+        "blocking_spray": None,
+        "days_since_spray": 19,
+        "earliest_safe_date": None,
+        "limitations": [],
+        "message_ar": "",
+    } | changes
+
+
+def _harvest(gr_mod, phi=None, day=HARVEST_DAY, **request):
+    eng = gr_mod.SAHOOLGuardrailsEngine()
+    eng.human_workflow.create = AsyncMock(return_value="persisted-review")
+    body = {
+        "action_type": "harvest",
+        "action_data": {"harvest_date": day} if day is not None else {},
+        "farm_context": {"harvest_phi_check": phi} if phi is not None else {},
+        "user_id": 42,
+        "tenant_id": TENANT,
+    } | request
+    result = asyncio.run(eng.validate(gr_mod.GuardrailsRequest(**body)))
+    rules = [f["rule"] for c in result.tier_checks for f in c.get("findings", [])]
+    return result, rules, eng.human_workflow.create
+
+
+@pytest.mark.parametrize("opted_in", [True, False])
+@pytest.mark.parametrize(
+    "phi,day,risk,rules",
+    [
+        (_phi(), HARVEST_DAY, "LOW", ["phi_elapsed"]),
+        (None, HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
+        (_phi(limitations=["phi_unknown"]), HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
+        (_phi(harvest_date="2026-10-19"), HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
+        (_phi(allowed=None), HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
+        (_phi(allowed="true"), HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
+        ({"allowed": True}, HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
+        (True, HARVEST_DAY, "MEDIUM", ["phi_not_proven"]),
+        (_phi(), None, "MEDIUM", ["harvest_date_missing", "phi_not_proven"]),
+        (_phi(harvest_date=None), None, "MEDIUM", ["harvest_date_missing", "phi_not_proven"]),
+        (_phi(), "soon", "MEDIUM", ["harvest_date_missing", "phi_not_proven"]),
+        (_phi(allowed=False), HARVEST_DAY, "HIGH", ["phi_not_elapsed"]),
+        (_phi(allowed=False, harvest_date="2026-10-19"), HARVEST_DAY, "HIGH", ["phi_not_elapsed"]),
+        (_phi(earliest_safe_date="2026-10-21"), HARVEST_DAY, "HIGH", ["phi_not_elapsed"]),
+    ],
+)
+def test_a_person_reviews_every_harvest_with_the_checks_in_front_of_them(
+    gr_mod, opted_in, phi, day, risk, rules
+):
+    result, found, create = _harvest(gr_mod, phi, day, auto_approve_low_risk=opted_in)
+    assert (result.allowed, result.requires_human_approval) == (False, True)
+    assert result.approval_workflow_id == "persisted-review"
+    assert (result.overall_risk, found) == (risk, rules)
+    # The stored review carries the same findings and risk as the answer.
+    assert create.await_args.kwargs["checks"] == result.tier_checks
+    assert create.await_args.kwargs["risk_level"] == risk
+    for finding in result.tier_checks[-1]["findings"]:
+        assert finding["message_ar"] in result.arabic_explanation
+
+
+def test_an_early_harvest_is_told_the_first_safe_day(gr_mod):
+    result, _, _ = _harvest(gr_mod, _phi(allowed=False, earliest_safe_date="2026-10-25"))
+    assert [(s["field"], s["suggested_value"]) for s in result.suggested_modifications] == [
+        ("harvest_date", "2026-10-25")
+    ]
+    assert "2026-10-25" in result.arabic_explanation
+
+
+def test_a_harvest_evaluation_stores_no_review(gr_mod):
+    result, found, create = _harvest(gr_mod, _phi(), evaluation_only=True)
+    assert result.allowed is False and result.approval_workflow_id is None
+    assert found == ["phi_elapsed"] and create.await_count == 0
+
+
+def test_the_harvest_check_reads_what_the_platform_really_answers(gr_mod, monkeypatch):
+    from datetime import date
+
+    monkeypatch.syspath_prepend(os.path.join(ROOT, "services/sahool-platform"))
+    from core.engines.pesticide import SprayRecord, evaluate_harvest_phi
+
+    day = date.fromisoformat(HARVEST_DAY)
+
+    def rules(*sprays):
+        phi = evaluate_harvest_phi(
+            day, [SprayRecord(performed_on=d, phi_days=p) for d, p in sprays]
+        )
+        return _harvest(gr_mod, json.loads(json.dumps(phi.to_dict())))[1]
+
+    assert set(_phi()) == set(evaluate_harvest_phi(day, []).to_dict())
+    assert rules() == rules((date(2026, 10, 1), 14)) == ["phi_elapsed"]
+    assert rules((date(2026, 10, 10), 14)) == ["phi_not_elapsed"]
+    assert rules((date(2026, 10, 10), None)) == ["phi_not_proven"]
+
+
+def test_a_harvest_review_is_stored_and_needs_a_second_person(gr_mod, storage):
+    """HIGH needs two approvers, and never the requester."""
+
+    async def scenario():
+        eng = gr_mod.SAHOOLGuardrailsEngine()
+        request = gr_mod.GuardrailsRequest(
+            action_type="harvest",
+            action_data={"harvest_date": HARVEST_DAY},
+            farm_context={"harvest_phi_check": _phi(allowed=False)},
+            user_id=42,
+            tenant_id=TENANT,
+        )
+        result = await eng.validate(request)
+        row = storage.rows[result.approval_workflow_id]
+        assert (row["action_type"], row["status"], row["risk_level"]) == (
+            "harvest",
+            "pending",
+            "HIGH",
+        )
+        assert row["required_roles"] == ["admin", "agronomist"]
+        said = [
+            (await eng.human_workflow.approve(result.approval_workflow_id, who, role, TENANT))[
+                "status"
+            ]
+            for who, role in (("42", "admin"), ("43", "agronomist"), ("44", "admin"))
+        ]
+        assert said == ["unauthorized", "pending", "approved"]
+
+    asyncio.run(scenario())
 
 
 def test_only_opted_in_low_risk_is_automatically_approved(gr_mod):
