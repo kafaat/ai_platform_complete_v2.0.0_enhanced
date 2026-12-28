@@ -91,7 +91,8 @@ the farm's clock (all three NULL if it has none; days count from 0, Monday), `$6
 moves the day of the last run to the farm's, so that a rule with a daily limit of one, converted after
 it ran, does not run twice in that day. A rule whose hours pass midnight may miss one night instead.
 With a limit above one, convert it on a day of the farm in which it has not run yet: its count was
-made for the day in UTC. Run it with the tenant's context set, or as a role that passes RLS:
+made for the day in UTC. Switch the rule off while converting it, and check the time it next opens at
+before switching it on again. Run it with the tenant's context set, or as a role that passes RLS:
 `UPDATE 0` means a rule that is not seen as well as one already converted.
 
 ```sql
