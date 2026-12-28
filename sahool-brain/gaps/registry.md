@@ -10365,6 +10365,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — ملاحظة المختبر على 1764-v3 (lab PR #307)؛ قائمة قبل هذه الفروع.
 - **المصدر:** خطوة `service-feature-ui-contract-gate` (`.github/workflows/ci.yml:43-44`) تكتب دائماً `docs/backend/service_feature_ui_contract_gate.generated.md` و`.json` المتتبَّعَين أثناء الفحص (`scripts/ci/service_feature_ui_contract_gate.py:283-297`)، ولا وضع `--check` لها، فيتّسخ الاستنساخ. مسح سكربتات ci.yml المحلّي يستعيدهما بـ`git checkout -- .`.
 - **الأثر:** فحص يكتب ما يفحصه يُخفي الانجراف بدل أن يكشفه، ويُفسد أيّ خطوة لاحقة تقرأ الشجرة.
+- **تتمّة (2026-12-28):** أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج: `--check` يقيس ولا يكتب، وخطوةُ CI تستعمله. والتقريران المتتبَّعان قديمان (أرقامُ أسطر)، ولا بوّابةَ تطلب حداثتهما. الشاهد: `tests_v9/test_service_feature_ui_contract_gate.py`.
+
 ## RASTER-GEOPARQUET-EXPORT-QUERY-REJECTED-RETURNS-EMPTY-01 — تصدير GeoParquet يُرفض استعلامه فيُبلغ نجاحاً بلا صفوف
 
 - **الحالة:** fixed — على الفرع `claude/raster-geoparquet-export-fix-20261207` (#1771)، غير مدمج ولا منشور. بعد مراجعة المستشفى: فشل الاستعلام مع قاعدة مُهيّأة يرفع `AnalyticsExportUnavailable` والمسار يعيد 503 بدل «نجاح بصفر صفوف»؛ فبند «الحدود» أدناه لم يعد قائماً.
@@ -10659,6 +10661,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - `scripts/ci/pr_capability_impact_gate.py:4` و`:785-787` تدمج لقطة merge-base مع لقطة الرأس قبل حساب `direct`.
 - **الأثر:** حين يعدّل الـPR خرائط القدرات، يُسقط السطر المقترح قدرةً لا تزال مربوطة في لقطة الأساس. على #1755 أسقط SAT-001 في v2 وv3، فلو نُسخ السطر كما هو لحجبت `capability-registry`.
 - **الإصلاح المقترح:** أن يستدعي preflight `impact()` من البوّابة بالاتّحاد نفسه، أو أن يطبع ملاحظة صريحة حين تتغيّر ملفّات الخرائط.
+- **تتمّة (2026-12-28):** أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج: preflight يستدعي البوّابة نفسها بالأساس والرأس، فتدخل خرائطُ الأساس. الشاهد: `tests_v9/test_local_preflight_contract.py`.
 
 <a id="path3-builder-manifest-scope-mismatch-01"></a>
 

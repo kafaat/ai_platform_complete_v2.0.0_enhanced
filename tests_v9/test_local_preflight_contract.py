@@ -588,7 +588,10 @@ def test_the_derived_pr_body_lines_are_printed_in_the_fast_tier_too():
     definition = text.index("suggest_pr_body_lines() {")
     assert definition < fast_exit_at, "الدالّة يجب أن تُعرَّف قبل أن تستدعيها الطبقة السريعة"
     body = text[definition : text.index("\n}\n", definition)]
-    assert "scripts/ci/capability_impact.py --json" in body, "السطرُ يُشتقّ من المحرّك نفسه لا من جدول"
+    command = (
+        'scripts/ci/pr_capability_impact_gate.py --base "$BASE" --head HEAD --allow-dirty-tree'
+    )
+    assert command in body, "السطرُ يُشتقّ من البوّابة نفسها: خرائطُ الأساس مع خرائط الرأس"
     assert "scripts/ci/railway_deploy_impact.py" in body
     calls = [
         i
@@ -599,9 +602,7 @@ def test_the_derived_pr_body_lines_are_printed_in_the_fast_tier_too():
     assert len(calls) == 2, "استدعاءٌ في الطبقة السريعة وآخر في الافتراضيّة"
     fast_block = text[fast_exit_at : text.index("exit 0", fast_exit_at)]
     assert "suggest_pr_body_lines" in fast_block, "يجب أن يُطبَع في `--fast`: الطبقةُ التي تسبق الدفع"
-    assert text.count("scripts/ci/capability_impact.py --json") == 1, (
-        "نسخةٌ ثانية من الاشتقاق تتباعد"
-    )
+    assert text.count(command) == 1, "نسخةٌ ثانية من الاشتقاق تتباعد"
 
 
 def test_the_platform_suite_runs_in_ci_form_in_the_default_tier():

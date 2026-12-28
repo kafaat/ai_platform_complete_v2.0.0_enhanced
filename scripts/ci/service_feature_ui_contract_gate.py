@@ -305,14 +305,18 @@ def main() -> int:
     parser.add_argument(
         "--json-report", default="docs/backend/service_feature_ui_contract_gate.generated.json"
     )
+    parser.add_argument(
+        "--check", action="store_true", help="measure only: write no report into the tree"
+    )
     args = parser.parse_args()
 
     repo = Path(args.repo).resolve()
     ok, result = run_gate(repo, repo / args.manifest)
-    _write_report(result, repo / args.report)
-    (repo / args.json_report).write_text(
-        json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    if not args.check:
+        _write_report(result, repo / args.report)
+        (repo / args.json_report).write_text(
+            json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
     if ok:
         print(
             f"service-feature-ui-contract-gate: PASS ({result['passed']}/{result['service_count']})"
