@@ -1,0 +1,41 @@
+name: Farm180 FV scoped audit transfer
+on:
+  push:
+    branches: ['codex/farm180-fieldview-r5-20261228']
+    paths: ['.github/workflows/farm180-fv-audit-transfer.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/codex/farm180-fieldview-r5-20261228' && github.event.before == '81e07a38bce235923b9b8052c7489d9701909848'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Rebuild only the pinned audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          file='execution-audit/generated/execution_dependency_audit.json'
+          test "$(git hash-object "$file")" = 62fb5d1b3346e30b1c9238f0e3b5e8e0a39b8a60
+          echo 'H4sIAAAAAAACA92b21LjOBCG73mKFLcQsHXwYa94E5Ww24lmHMkryTCwte++slPEnWQ2BIYZ27kgqHxQ/s/qbndLSqmqarFcrpRfyHv4AUXrldFL2ZbK369Ag5UeyuGMKKEBXYIuXkR/0d03Z/Ti8fP3Xqlw6MciIdUjL+O7O0KjJIvjRRxFCWNXy+XyV5Rd3dzc/JK6h4fFMuMk4eSWUba4Qe2Hh6vFdaVquP7r2oF9UgW4eyfXxtTLppa+MnZz78F513+K6knA361qNqD9XfNyfRtud6a1RddBf4WDopdS1KoRUpei0yieQa3WXjwGXYVvZS28lU9gnaz7Lry0K/ChC6ll/eJg+JJwenldKx36Jzy+utm16dXi33DrP+Fu8xyeRAewr7vveUJsNeg9mmygSaLZ0bh2M0UaJypT1+ZZrEGWSq96sO8AjWj1dx3U9JTugGV7b4+4I0oYIkpnRnTSj5J8IEvJiJbnoYYNePsiLHwLx6A8Y1yyaFCf0Qmrt1K5flx20vPBSWgUT1j6SfPJc0Qxivl42ZtFkN/5wko2DZTCyU1TgxMaQrgShQmf71sTjSiCSeYDc2qEOpABKr8QqJgPUHE2ApSpqu7rRankShvnVeGCQzWyf21Wsq19CNXWbIRTqwAiauMOonLblOFaDEWQ+ZHkUqDQSJF5jtRJSyTIvUh+eXwU8dEx+OBHyD1F1ert28qa5331pSr2BHNkcDybgWCUW9JRcsv3BJ+0jxQ97jSbnXqUvmRkbuqD4kE9/7PqQ8YINrzHG/n+OyBDTzknU9F56Id5hFTSyaqMkUo2WZXIMnM+gl/1UkNBUxhdqC7P3J4WSofjT7J2IpwIbvUEWjyvYTvx0RyWPgfAA95Qu7FRarevwTsZXFBlx0ap7L6G0behzEBcLOKIK5uvacpmjypBVPlFWiSLh/qIxcl8Get6jyodqEg0GtWm7Ur1RurAAH3AE8/Kr03rA7ADf1ZgZIQhmHQmMEcJyzwxjqYYGaq9GclmgnEyBKBqm41SbZfQdRJ0V8H+O2d/VLp0ncvbly1av3gCBajmI2B0SJgY5fMCO0j+Ov0DSzZzFmRwNJ85C8roGJkXy3FwYxGioRcUCliMwNjMTA6gKUzf6xINzsCTzGygmm4PxR4NStd4NHsnQiGBkwtyIo6iA6dzHyaOsgPOL2mYUGzgI6+4bkC61kJ37dtC5XZrRamcV7rwojZFf/UH1k9YggwxGcMQQyEqvej2fonSyirk3KYNdN6q5gMYKbLAlE8Zo2w3jZun9NrIcjLSRS0fRSEdnE4qM1QqZ+kkJB4mIBmqR7JsEhKPpxxyVGjkYxQaFrxUWjTGOfVYg3gFa0SzNi782XYo2WUb/lv12u0+K80hGOZ9Y+PRkNHyiM2W7VSA5BFBjGNEmVa3TnZwiGu7yeaMEUITXnyUCa9z1R85znykH6V1HM3P8VHm586VftLy0ZwcH2cHjF+D3UMIb4BzrJ4OuRmndKLKj82GonBK2URlnzQZNNvJz5vt7H62EJOIxXF6my5uhubv+9HCe/tiuy1W3Xn1io2KpPwW7ajOulugXIH4HiqmLoBpC87UT1CGoqowVnpjr9+ewI6S8B1l3/x6yvc2nvycjjIy0FHGP0dH6Y6ub3493WcWHn5OzEh0i9Yc6OeIWbwj7ptfT3x2kfE/mEmGMNP4k5j5gJn/Fsxz31g/p+RRPlDymHyI8j9wVjd6WzYAAA==' | base64 -d | gzip -d | git apply --include="$file" -
+          test "$(git hash-object "$file")" = '230681102dfb827e885927c7c0412fe607df62ec'
+      - name: Store verified Git object without updating refs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, json, os, pathlib, urllib.request
+          data = pathlib.Path('execution-audit/generated/execution_dependency_audit.json').read_bytes()
+          payload = json.dumps(dict(content=base64.b64encode(data).decode(), encoding='base64')).encode()
+          request = urllib.request.Request('https://api.github.com/repos/kafaat/ai_platform_complete_v2.0.0_enhanced/git/blobs', data=payload, headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Content-Type': 'application/json'})
+          with urllib.request.urlopen(request, timeout=100) as response:
+              sha = json.load(response)['sha']
+          if sha != '230681102dfb827e885927c7c0412fe607df62ec':
+              raise SystemExit('unexpected blob')
+          print(sha)
+          PY
