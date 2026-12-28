@@ -873,7 +873,7 @@ async def _evaluate_field_alerts_persist(
 
     # سياسة عتبات التنبيهات لكلّ مستأجِر (best-effort): تُضبَط عبر النقطة الموجودة
     #   PUT /api/v1/settings  مع scope='platform', key='alert_thresholds',
-    #   value = قاموس تجاوزات (مثل {"low_moisture_pct": 20}).
+    #   value = قاموس تجاوزات (مثل {"LOW_MOISTURE_SOIL_PCT": 20}).
     # نقرؤها داخل الاتّصال المنطاقيّ القائم (RLS يحصره بالمستأجِر). أيّ خطأ ⇒ None،
     # و thresholds_from_policy(None) يُرجع الافتراضات ⇒ سلوك مطابق تماماً للسابق.
     alert_policy = None

@@ -48,6 +48,7 @@ httpx = _require("httpx")
 _require("fastapi")
 
 from shared.security.tenant_assertion_headers import tenant_assertion_headers  # noqa: E402
+from tests_v9.test_agronomic_settings_live_pg import farm_of, forget  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = ROOT / "services" / "sahool-platform"
@@ -711,12 +712,12 @@ class _Field:
         corners = corners[start:] + corners[:start]
         await self.patch(geometry={"type": "Polygon", "coordinates": [[*corners, corners[0]]]})
 
-    async def carried_out(self, receipt, *, field=None, tenant=None):
+    async def carried_out(self, receipt, *, field=None, tenant=None, **said):
         """The answer decision-service gets when the decision is to be carried out."""
         from api import decision_service_client as client
         from fastapi import HTTPException
 
-        question = {"receipt_id": receipt, "field_id": field or self.w.field}
+        question = {"receipt_id": receipt, "field_id": field or self.w.field, **said}
         try:
             return await client._require_unchanged_field(question, tenant or self.w.a)
         except HTTPException as refused:
@@ -1011,6 +1012,91 @@ def test_soil_results_that_cannot_be_read_are_not_no_soil_results(monkeypatch):
             body = {"tenant_id": w.a, "field_id": w.field, "question": "unread"}
             r = await w.client.post(ADVICE_PATH, json=body, headers=_signed(w.a))
             assert r.status_code == 503 and await w.events("unread") == 0, r.text[:300]
+
+    asyncio.run(run())
+
+
+def test_advice_older_than_the_farm_allows_is_not_carried_out(monkeypatch):
+    """ADR-0064: the farm's own age limit, for the work that is being done, before it starts."""
+
+    async def run():
+        async with _world(monkeypatch) as w:
+            from api.persisted_canonical_repositories import field_material_digest
+
+            f = _Field(w)
+            digest = await field_material_digest(w.admin, tenant_id=w.a, field_id=w.field)
+            told = {"runtime": "ai_agronomist", "field_material_digest": digest}
+            old = await w.plant(told, days_ago=1)  # a few seconds over 24 hours
+            fresh = await w.plant(told)
+
+            farm = await farm_of(w.admin, w.a, w.field)
+            await w.admin.execute(
+                "INSERT INTO farms (farm_id, name, tenant_id) VALUES ('fm-' || $1, 'b', $1::uuid)",
+                w.a,
+            )
+
+            async def allow(kind, hours, *, on=farm):
+                (item,) = [
+                    s
+                    for s in (
+                        await w.client.get("/api/v1/settings", params={"farm_id": on})
+                    ).json()["settings"]
+                    if s["key"] == f"advice_max_age_hours.{kind}"
+                ]
+                value = {"value": hours, "decided_by": "Dr A., report 12"} if hours else {}
+                body = {"scope": "farm", "key": item["key"], "value": value}
+                body |= {"farm_id": on, "expected_version": item["version"]}
+                r = await w.client.put("/api/v1/settings", json=body)
+                assert r.status_code == 200, r.text[:300]
+
+            async def spoil():
+                await w.admin.execute(
+                    "UPDATE settings SET value = jsonb_set(value, '{value,value}', '900')"
+                    " WHERE tenant_id = $1::uuid AND key LIKE 'fs1:%' AND value -> 'value' <> '{}'",
+                    w.a,
+                )
+
+            irrigation = {"operations": [{"operation_type": "irrigation"}]}
+            soil = {"operations": [{"decision_type": "soil"}]}
+
+            async def refused(receipt, said):
+                answer = await f.carried_out(receipt, **said)
+                if answer is None:
+                    return False
+                assert answer[0] == 409, answer
+                assert answer[1]["reason"] == "advice_older_than_farm_limit"
+                assert "إعدادات المزرعة" in answer[1]["message_ar"]
+                return True
+
+            await allow("irrigation", 5, on=f"fm-{w.a}")
+            assert not await refused(old, irrigation), "unset, and another farm's limit"
+            await allow("irrigation", 24)
+            assert await refused(old, irrigation) and not await refused(fresh, irrigation)
+            assert not await refused(old, soil), "nothing was set for the soil"
+            assert await refused(old, {}), "an older decision-service does not name the work"
+            await allow("soil", 48)
+            assert not await refused(old, soil) and await refused(old, irrigation)
+            await allow("irrigation", None)
+            assert not await refused(old, irrigation)
+
+            # What is stored and not understood is not unset: nobody decides without it.
+            await allow("irrigation", 24)
+            await spoil()
+            unread = (503, "advice_field_check_unavailable")
+            assert await f.carried_out(fresh, **irrigation) == unread
+            # It stops the work it is for and no other; work that nobody named may be that work.
+            await w.admin.execute("DELETE FROM settings WHERE tenant_id = $1::uuid", w.a)
+            await allow("pesticides", 24)
+            await spoil()
+            spraying = {"operations": [{"operation_type": "pesticides"}]}
+            assert await f.carried_out(fresh, **spraying) == unread
+            assert await f.carried_out(fresh) == unread
+            assert not await refused(old, irrigation)
+            await allow("irrigation", 24)
+            assert await refused(old, irrigation) and not await refused(fresh, irrigation)
+            await w.admin.execute("DELETE FROM settings WHERE tenant_id = $1::uuid", w.a)
+            assert not await refused(old, irrigation)
+            await forget(w.admin, w.a)
 
     asyncio.run(run())
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import os
 import secrets
 import sys
@@ -24,6 +25,7 @@ from pathlib import Path
 import pytest
 
 from tests_v9.service_module import load_service_main
+from tests_v9.test_agronomic_settings_live_pg import farm_of, store
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
@@ -175,6 +177,55 @@ def test_hydraulic_rebuild_returns_the_stored_profile_built_from_numeric_values(
             pool, tenant, "soil_hydraulic_profiles", "field_id", field_id
         )
         assert latest == out
+
+    _run(case)
+
+
+def test_the_farms_accepted_difference_settles_two_probes_of_one_depth(soil):
+    """ADR-0064: read with the observations, for the farm the field is on and no other."""
+    from shared.contracts.soil import SoilObservation
+
+    soil_store = soil["soil_store"]
+
+    async def case(pool, tenant, field_id):
+        async with soil_store.tenant_transaction(pool, tenant) as conn:
+            await conn.execute(
+                "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2::uuid)",
+                field_id,
+                tenant,
+            )
+        for probe, value in (("one", 21.0), ("two", 24.0)):
+            made = _observation(tenant, field_id, "soil_moisture", value, "%")
+            made = made.model_dump() | {"source_type": "sensor", "source_id": probe}
+            await soil_store.persist_observation(pool, SoilObservation.model_validate(made))
+
+        async def accept(value, on=None):
+            async with soil_store.tenant_transaction(pool, tenant) as conn:
+                farm = on or await farm_of(conn, tenant, field_id)
+                await store(conn, tenant, farm, "soil_moisture_accepted_difference", value)
+
+        async def disputed():
+            snapshot = await soil_store.rebuild_snapshot_locked(
+                pool, tenant_id=tenant, field_id=field_id
+            )
+            (conflict,) = snapshot.conflicts
+            return conflict["simultaneous"]
+
+        by = {"decided_by": "Dr A., report 12"}
+        assert await disputed()
+        await accept({"value": 5, **by}, on="fm-another")
+        assert await disputed(), "another farm's setting, and the field is on none"
+        for value, settled in (
+            ({"value": 3, **by}, True),
+            ({"value": 2, **by}, False),
+            ({"value": 900, **by}, False),  # not a value the route would store
+            ({}, False),
+        ):
+            await accept(value)
+            assert await disputed() is not settled, value
+        async with soil_store.tenant_transaction(pool, tenant) as conn:
+            for table in ("settings", "fields", "farms"):
+                await conn.execute(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", tenant)  # noqa: S608
 
     _run(case)
 

@@ -1334,6 +1334,256 @@ async def test_two_channels_that_disagree_at_one_depth_do_not_start_the_day():
         assert same != other
 
 
+from tests_v9.test_agronomic_settings_live_pg import farm_of, store  # noqa: E402
+
+
+async def _accept(live, value, *, farm=None):
+    """The accepted difference between two sensors of the field's farm, as its route stores it."""
+    farm = farm or await farm_of(live.admin, live.tenant, live.field)
+    await store(live.admin, live.tenant, farm, "soil_moisture_accepted_difference", value)
+
+
+async def test_two_sensors_within_the_farms_accepted_difference_start_the_day():
+    """ADR-0064. The reading of 25 % anchors; its neighbour of the same minute reads 27 %."""
+
+    def said(number):
+        return {"value": number, "decided_by": "Dr A., report 12"}
+
+    async with _Measured() as live:
+        at, alone = _at("18:00").isoformat(), (await live.prior())[0]
+        assert alone is not None
+        await _reading(live.admin, live.tenant, live.field, observed_at=at, value=27.0)
+
+        async def refusal():
+            dr, trace = await live.prior()
+            assert (dr is None) is ("refusal" in trace), trace
+            said = [n for n in trace["day_notes"] if n.startswith("calibrated_difference")]
+            return dr, trace.get("refusal"), said
+
+        apart = (None, "no_sensor_reading:reading_channels_disagree", [])
+        unread = (None, "sensor_read_failed:SettingRefused", [])
+        assert await refusal() == apart, "no setting: any difference is a disagreement"
+        await _accept(live, said(5), farm="fm-another")
+        assert await refusal() == apart, "another farm's setting, and the field is on none"
+        await farm_of(live.admin, live.tenant, live.field)
+        assert await refusal() == apart, "on a farm that set nothing"
+        for value, note in (
+            (said(2), "2"),  # exactly as far apart as accepted
+            (said(1.9), None),
+            (said(5), "5"),
+            ({}, None),  # unset again
+        ):
+            await _accept(live, value)
+            started = (alone, None, [f"calibrated_difference_accepted:{note}"])
+            assert await refusal() == (started if note else apart), value
+        # What is stored and is no value is not unset: whether they agree is then not known.
+        await _accept(live, _NO_VALUE)
+        assert await refusal() == unread
+        # Alone, the setting had no part in it, and the day does not name it.
+        await live.admin.execute(
+            "UPDATE soil_observations SET quality_status = 'rejected' WHERE field_id = $1"
+            " AND value_json <> '25.0'::jsonb",
+            live.field,
+        )
+        for value in (_NO_VALUE, said(2)):
+            await _accept(live, value)
+            assert await refusal() == (alone, None, [])
+
+
+_NO_VALUE = {"value": 900, "decided_by": "typed around the route"}
+
+
+@pytest.mark.parametrize("before", ["a", "z"])
+async def test_of_two_accepted_sensors_the_lower_one_starts_the_day(before):
+    """Whatever their ids are; the reading of the field itself (25 %) is named ``obs-…``."""
+    async with _Measured() as live:
+        at = _at("18:00").isoformat()
+        await _accept(live, {"value": 2, "decided_by": "Dr A., report 12"})
+        alone = (await live.prior())[0]
+        for value, started in ((27.0, alone), (24.0, None)):
+            other = f"{before}-{uuid.uuid4().hex}"
+            await _reading(
+                live.admin,
+                live.tenant,
+                live.field,
+                observed_at=at,
+                value=value,
+                observation_id=other,
+            )
+            dr, trace = await live.prior()
+            assert trace["used"], trace
+            if started is None:
+                assert dr > alone and trace["raw_vwc_pct"] == 24.0
+            else:
+                assert dr == started and trace["raw_vwc_pct"] == 25.0
+            await live.admin.execute(
+                "UPDATE soil_observations SET quality_status = 'rejected'"
+                " WHERE observation_id = $1",
+                other,
+            )
+
+
+@pytest.mark.parametrize("accepted", [None, 5])
+async def test_a_lower_probe_without_a_calibration_does_not_stand_before_the_calibrated(accepted):
+    """The raw indexes of two sources do not compare, so the setting does not order them."""
+    async with _Measured() as live:
+        if accepted:
+            await _accept(live, {"value": accepted, "decided_by": "Dr A., report 12"})
+        await _reading(
+            live.admin,
+            live.tenant,
+            live.field,
+            observed_at=_at("18:00").isoformat(),
+            value=5.0,
+            source_id="probe-9",
+            observation_id=f"a-{uuid.uuid4().hex}",
+        )
+        assert await _anchored(live) == _ANCHORS
+
+
+_CALIBRATED = ("m", 25.0, "probe-7", "18:00", "uncalibrated", (10, 30))
+
+
+@pytest.mark.parametrize(
+    ("accepted", "others", "anchors"),
+    [
+        # Of two sources at one instant the higher id comes first, as before the setting. What is
+        # refused, or older, does not lift the source it belongs to.
+        (None, [("a", 5.0, "probe-9", "18:00", "uncalibrated", (10, 30))], True),
+        (None, [("p", 5.0, "probe-9", "18:00", "uncalibrated", (10, 30))], False),
+        (
+            None,
+            [
+                ("p", 5.0, "probe-9", "18:00", "uncalibrated", (10, 30)),
+                ("z", 25.0, "probe-7", "18:00", "rejected", (10, 30)),
+            ],
+            False,
+        ),
+        (
+            None,
+            [
+                ("p", 5.0, "probe-9", "18:00", "uncalibrated", (10, 30)),
+                ("z", 25.0, "probe-7", "17:00", "uncalibrated", (10, 30)),
+            ],
+            False,
+        ),
+        # The setting is about one depth: the drier layer below does not stand for this one.
+        (5, [("a", 5.0, "probe-7", "18:00", "uncalibrated", (40, 60))], True),
+    ],
+)
+async def test_which_reading_is_looked_at_first(accepted, others, anchors):
+    async with _Measured() as live:
+        await live.admin.execute("DELETE FROM soil_observations WHERE field_id = $1", live.field)
+        if accepted:
+            await _accept(live, {"value": accepted, "decided_by": "Dr A., report 12"})
+        for name, value, source, clock, quality, depth in (_CALIBRATED, *others):
+            key = await _reading(
+                live.admin,
+                live.tenant,
+                live.field,
+                observed_at=_at(clock).isoformat(),
+                value=value,
+                source_id=source,
+                quality=quality,
+                observation_id=f"{name}-{uuid.uuid4().hex}",
+            )
+            await live.admin.execute(
+                "UPDATE soil_observations SET depth_from_cm = $2, depth_to_cm = $3"
+                " WHERE observation_id = $1",
+                key,
+                *depth,
+            )
+        assert (await _anchored(live))[0] is anchors
+
+
+async def test_an_older_reading_does_not_stand_in_for_two_nobody_could_compare():
+    """Under the strict rule the pair of 18:00 is out and 17:00 starts the day; under a setting the
+    pair may start it. Which of the two holds is not known while the setting is no value."""
+    async with _Measured(reading="17:00") as live:
+        for value in (25.0, 27.0):
+            await _reading(
+                live.admin,
+                live.tenant,
+                live.field,
+                observed_at=_at("18:00").isoformat(),
+                value=value,
+            )
+        assert await _anchored(live) == _ANCHORS
+        await _accept(live, _NO_VALUE)
+        assert (await live.prior())[1]["refusal"] == "sensor_read_failed:SettingRefused"
+
+
+async def _still_begins(live, trace):
+    """What the evidence says now of a stored day that began with ``trace``."""
+    row = {
+        "ledger_date": LEDGER_DAY,
+        "decision": "auto:prior_depletion_from_calibrated_sensor;" + ";".join(trace["day_notes"]),
+    }
+
+    async def reconcile(conn):
+        return await _module().withdrawn_anchors(
+            conn, tenant_id=live.tenant, field_id=live.field, ledger_tz=TZ, rows=[row]
+        )
+
+    return (await live.as_app(reconcile))[LEDGER_DAY]
+
+
+async def test_a_stored_start_outlives_a_change_of_the_accepted_difference(monkeypatch):
+    """ADR-0064: a changed value counts from the next water day. A stored one keeps the difference
+    it was made with, and a setting that cannot be read is no evidence against it."""
+
+    def said(number):
+        return {"value": number, "decided_by": "Dr A., report 12"}
+
+    kept, unread = (None, False, False), (None, False, True)
+    disagree = ("no_sensor_reading:reading_channels_disagree", False, False)
+    async with _Measured() as live:
+        dr, single = await live.prior()
+        assert dr == 57.0
+        assert await _still_begins(live, single) == kept
+        await _accept(live, _NO_VALUE)
+        assert await _still_begins(live, single) == kept, "no other sensor: the setting has no part"
+
+        await _accept(live, said(2))
+        at = _at("18:00").isoformat()
+        await _reading(live.admin, live.tenant, live.field, observed_at=at, value=27.0)
+        dr, trace = await live.prior()
+        assert dr == 57.0 and "calibrated_difference_accepted:2" in trace["day_notes"]
+        for value, of_the_single in (
+            (said(2), kept),
+            (said(1), disagree),
+            ({}, disagree),
+            (_NO_VALUE, unread),
+        ):
+            await _accept(live, value)
+            assert await _still_begins(live, trace) == kept, value
+            # The other sensor came after this one had begun its day: as before the setting.
+            assert await _still_begins(live, single) == of_the_single, value
+
+        await _accept(live, said(2))
+        from shared.agronomy import agronomic_settings
+
+        with monkeypatch.context() as patched:
+            gone = agronomic_settings.SETTINGS_SQL.replace("JOIN settings", "JOIN settings_gone")
+            patched.setattr(agronomic_settings, "SETTINGS_SQL", gone)
+            assert await _still_begins(live, trace) == kept
+            assert await _still_begins(live, single) == unread
+            assert (await live.prior())[1]["refusal"].startswith("sensor_read_failed:")
+
+        # Further apart than it was made with is a disagreement still.
+        await _reading(live.admin, live.tenant, live.field, observed_at=at, value=29.0)
+        assert await _still_begins(live, trace) == disagree
+        await _accept(live, said(5))
+        assert await _still_begins(live, trace) == kept, "what the farm accepts now counts too"
+        # An unread setting hides nothing that the other evidence says.
+        await _accept(live, _NO_VALUE)
+        await live.admin.execute(
+            "UPDATE soil_regional_calibrations SET status = 'draft' WHERE field_id = $1", live.field
+        )
+        gone = await _still_begins(live, single)
+        assert gone.why is not None and "channels" not in gone.why, gone
+
+
 async def test_a_reading_before_the_stop_names_the_run_that_stopped_last():
     async with _Measured(reading="08:00") as live:
         await live.automatic(_at("06:00"))

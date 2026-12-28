@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -12,6 +13,8 @@ from jsonb_values import decode_observation_row
 
 from shared.contracts.soil import SoilObservation, SoilProfileSnapshot
 from shared.contracts.soil.observation import LAB_EC_PROPERTIES_BY_METHOD, PLATFORM_LAB_PROCEDURE
+
+logger = logging.getLogger(__name__)
 
 
 class SoilIngestConflict(ValueError):
@@ -390,6 +393,19 @@ async def get_snapshot_history(
             raise
 
 
+async def _accepted_difference(conn, tenant_id: str, field_id: str) -> float | None:
+    """What the farm accepts between two moisture sensors of one depth (ADR-0064). ``None``, any
+    difference is a dispute, also when it cannot be read: no reading waits for a setting."""
+    from shared.agronomy.agronomic_settings import SENSOR_DIFFERENCE, read_settings
+
+    try:
+        found = await read_settings(conn, tenant_id, field_id, [SENSOR_DIFFERENCE])
+        return found.get(SENSOR_DIFFERENCE)
+    except Exception as exc:  # noqa: BLE001 — the strict rule holds, and the log says why
+        logger.warning("accepted sensor difference not read: %s", type(exc).__name__)
+        return None
+
+
 async def rebuild_snapshot_locked(pool, *, tenant_id: str, field_id: str) -> SoilProfileSnapshot:
     """Persist a projection under a per-tenant/field lock in its own transaction."""
     async with tenant_transaction(pool, tenant_id) as conn:
@@ -440,6 +456,7 @@ async def rebuild_snapshot_in_transaction(
         tenant_id=tenant_id,
         field_id=field_id,
         observations=[decode_observation_row(r) for r in rows],
+        accepted_difference=await _accepted_difference(conn, tenant_id, field_id),
     )
     payload = snapshot.model_dump(mode="json")
     persisted = await conn.fetchval(

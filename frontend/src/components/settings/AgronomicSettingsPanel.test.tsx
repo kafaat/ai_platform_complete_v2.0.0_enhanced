@@ -1,0 +1,151 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import AgronomicSettingsPanel from './AgronomicSettingsPanel';
+import { kongApi } from '../../services/api';
+
+const farms = vi.hoisted(() => ({ isError: false, data: undefined as undefined | { farm_id: string; name: string }[] }));
+vi.mock('../../hooks/useApi', () => ({ useFarms: () => farms }));
+
+const PROBE = 'الفرق المقبول بين مجسّي رطوبة في عمق واحد';
+const AGE = 'أقصى عمر للنصيحة قبل التنفيذ: الريّ';
+const setting = (over = {}) => ({
+  key: 'soil_moisture_accepted_difference', label_ar: PROBE, unit_ar: 'نقطة مئويّة',
+  minimum: 0.1, maximum: 10, used_by_ar: 'لقطة التربة', value: null, problem: null, decided_by: null, version: 0, ...over,
+});
+const age = (over = {}) => setting({
+  key: 'advice_max_age_hours.irrigation', label_ar: AGE, unit_ar: 'ساعة', minimum: 1, maximum: 24, ...over,
+});
+
+const get = vi.spyOn(kongApi, 'get');
+const put = vi.spyOn(kongApi, 'put');
+const answer = (body: unknown) => get.mockResolvedValue({ data: body });
+const farm = (settings: unknown[], history: unknown[] = [], over = {}) =>
+  answer({ farm_id: 'north', can_manage: true, settings, history, ...over });
+const sent = (value: unknown, version = 0) => ({
+  scope: 'farm', farm_id: 'north', key: 'soil_moisture_accepted_difference', expected_version: version, value,
+});
+const show = () => render(
+  <QueryClientProvider client={new QueryClient()}><AgronomicSettingsPanel /></QueryClientProvider>,
+);
+const group = (name: string) => screen.findByRole('group', { name });
+
+describe('agronomic settings (ADR-0064)', () => {
+  beforeEach(() => {
+    farms.isError = false;
+    farms.data = [{ farm_id: 'north', name: 'الشمال' }];
+    get.mockReset(); put.mockReset().mockResolvedValue({ data: {} });
+  });
+
+  it('says unset for what nobody set, and shows who decided the rest', async () => {
+    farm([setting(), age({ value: 12, decided_by: 'Dr A.' })]);
+    show();
+    expect(within(await group(PROBE)).getByText('غير محدد')).toBeInTheDocument();
+    const other = within(await group(AGE));
+    expect(other.getByText('12 ساعة')).toBeInTheDocument();
+    expect(other.getByText('قرّرها: Dr A.')).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith('/api/v1/settings', { params: { farm_id: 'north' } });
+  });
+
+  it('sends a number in range with who decided it, and nothing else', async () => {
+    farm([setting({ version: 4 })]);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: `تعديل ${PROBE}` }));
+    const save = screen.getByRole('button', { name: 'حفظ' });
+    const [number, who] = [screen.getByLabelText(/^القيمة/), screen.getByLabelText(/^من قرّرها/)];
+    expect(number).toHaveValue(null); // no suggestion
+    fireEvent.change(who, { target: { value: 'Dr A., report 12' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(number, { target: { value: '11' } });
+    expect(save).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('خارج الحدود');
+    fireEvent.change(number, { target: { value: '0.05' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(number, { target: { value: '2.5' } });
+    fireEvent.change(who, { target: { value: ' ' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(who, { target: { value: ' Dr A., report 12 ' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/settings', sent({ value: 2.5, decided_by: 'Dr A., report 12' }, 4)));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2)); // read again from the server
+    expect(screen.queryByRole('button', { name: 'حفظ' })).toBeNull();
+  });
+
+  it('unsets a value, and keeps the form open with the reason when refused', async () => {
+    farm([setting({ value: 3, decided_by: 'Dr A.' })]);
+    put.mockRejectedValueOnce({ response: { status: 422, data: { detail: { code: 'x', message_ar: 'سبب الرفض' } } } });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: `تعديل ${PROBE}` }));
+    fireEvent.click(screen.getByRole('button', { name: /غير محدد/ }));
+    expect(await screen.findByText('سبب الرفض')).toBeInTheDocument();
+    expect(put).toHaveBeenCalledWith('/api/v1/settings', sent({}));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2)); // somebody else may have changed it
+  });
+
+  it('shows a broken stored value as broken, not as unset', async () => {
+    farm([setting({ problem: 'setting_stored_value_invalid' })]);
+    show();
+    const row = within(await group(PROBE));
+    expect(row.getByText('قيمة مخزّنة غير صالحة')).toBeInTheDocument();
+    expect(row.queryByText('غير محدد')).toBeNull();
+    fireEvent.click(row.getByRole('button', { name: `تعديل ${PROBE}` }));
+    fireEvent.click(row.getByRole('button', { name: /غير محدد/ })); // the way out of it
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/settings', sent({})));
+  });
+
+  it('lists what changed, from what, and by which account', async () => {
+    const change = { key: 'soil_moisture_accepted_difference', changed_at: '2026-12-28T10:00:00+00:00' };
+    farm([setting({ value: 3 })], [
+      { ...change, changed_by: 'u-2', previous: { value: 2 }, new: { value: 3 } },
+      { ...change, changed_by: null, previous: {}, new: { value: 2 } },
+      { ...change, changed_by: 'u-1', previous: { problem: 'setting_stored_value_invalid' }, new: {} },
+    ]);
+    show();
+    const [last, first, repaired] = within(await screen.findByRole('list', { name: 'آخر التغييرات' })).getAllByRole('listitem');
+    expect(last).toHaveTextContent(`${PROBE}: من 2 إلى 3`);
+    expect(last).toHaveTextContent('u-2');
+    expect(first).toHaveTextContent('من غير محدد إلى 2');
+    expect(first).toHaveTextContent('غير مسجّل');
+    expect(repaired).toHaveTextContent('من قيمة غير صالحة إلى غير محدد');
+  });
+
+  it('offers no edit to who may not manage the settings of this farm', async () => {
+    farm([setting()], [], { can_manage: false });
+    show();
+    await group(PROBE);
+    expect(screen.queryByRole('button', { name: /تعديل/ })).toBeNull();
+  });
+
+  it('asks for the farm when there are several, and reads that one alone', async () => {
+    farms.data = [{ farm_id: 'north', name: 'الشمال' }, { farm_id: 'south', name: 'الجنوب' }];
+    farm([setting()]);
+    show();
+    expect(get).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('combobox', { name: 'المزرعة' }), { target: { value: 'south' } });
+    await group(PROBE);
+    expect(get.mock.calls).toEqual([['/api/v1/settings', { params: { farm_id: 'south' } }]]);
+  });
+
+  it('says when there is no farm, or the farms could not be read', () => {
+    farms.data = [];
+    const { unmount } = show();
+    expect(screen.getByText('لا مزارع مسجّلة.')).toBeInTheDocument();
+    unmount();
+    farms.data = undefined;
+    farms.isError = true;
+    show();
+    expect(screen.getByRole('alert')).toHaveTextContent('تعذّر جلب المزارع');
+  });
+
+  it('does not take the list of an older server for settings', async () => {
+    answer([{ scope: 'platform', key: 'x', value: {} }]);
+    show();
+    expect(await screen.findByText(/لا يدعم القيم الزراعيّة/)).toBeInTheDocument();
+  });
+
+  it('says when the settings could not be read', async () => {
+    get.mockRejectedValue({ message: 'network down' });
+    show();
+    expect(await screen.findByRole('alert')).toHaveTextContent('network down');
+  });
+});
