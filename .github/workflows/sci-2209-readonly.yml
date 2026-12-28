@@ -22,12 +22,15 @@ jobs:
           test "$(git rev-parse HEAD)" = "c5323ba73444dbf2db4fa40762b351b0f0fb9229"
           python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
           python -m pip install -c constraints-ci-tools.txt ruff
-          bash scripts/ci/regenerate_all_generated.sh
+          python scripts/ci/capability_mapping_engine.py --generate
+          python scripts/ci/capability_management_engine.py --generate
+          python scripts/ci/pr_capability_impact_gate.py --generate-index
+          python scripts/release/build_release_bundle.py --root .
+          python scripts/release/validate_release_package.py --root .
           git diff --check
           git diff --stat
           git diff --binary > "$RUNNER_TEMP/generated.patch"
           git diff --name-only -z | xargs -0 sha256sum > "$RUNNER_TEMP/sums.txt"
-          git diff --name-only -z | xargs -0 python scripts/ci/capability_impact.py frontend/src/sections/MapHub.tsx --json > "$RUNNER_TEMP/impact.json"
           python - <<'PY'
           import zlib,base64,os,pathlib
           data=pathlib.Path(os.environ['RUNNER_TEMP'],'generated.patch').read_bytes()
@@ -35,6 +38,10 @@ jobs:
           if len(b)<500000:
               for i in range(0,len(b),3000): print('SCI_DELTA',b[i:i+3000])
           PY
+          git diff --name-only -z | xargs -0 python scripts/ci/capability_impact.py --json frontend/src/sections/MapHub.tsx | tee "$RUNNER_TEMP/impact.json"
+          python scripts/ci/capability_mapping_engine.py --check
+          python scripts/ci/capability_management_engine.py --check
+          python scripts/ci/pr_capability_impact_gate.py --check-index
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: sci-verified
