@@ -567,9 +567,12 @@ async def _active_alerts(conn, tenant_id, field_id: str) -> list[tuple]:
     """``(type, severity, title)`` of a field's active alerts, for one who is about to add to them.
 
     One writer at a time until the transaction ends: two that read together would each find the
-    alert missing, and both would tell it.
+    alert missing, and both would tell it. The wait has the limit of ``take_lock``.
     """
-    await conn.execute(
+    from api.idempotency import take_lock
+
+    await take_lock(
+        conn,
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
         f"field_alerts:{str(tenant_id).lower()}:{field_id}",
     )

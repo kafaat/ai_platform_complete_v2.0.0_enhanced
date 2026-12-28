@@ -131,6 +131,31 @@ def test_a_frost_that_turns_critical_is_told_again(monkeypatch):
             for now in (-3.0, -3.0):
                 sky["now"] = now
                 said.append(await notified())
+            route = await stored()
+            # One is asked while another is still writing the same alert: it waits, then says nothing.
+            sky["now"] = 1.0
+            await admin.execute("DELETE FROM alerts WHERE field_id = $1", field_id)
+            async with pool.acquire() as writer, writer.transaction():
+                await writer.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+                assert await platform_runtime._active_alerts(writer, tenant, field_id) == []
+                asked = asyncio.create_task(notified())
+                await writer.execute(
+                    "INSERT INTO alerts (alert_id, tenant_id, field_id, alert_type, severity,"
+                    " title_ar, message_ar, status) SELECT $1, $2::uuid, $3, 'frost_risk',"
+                    " 'critical', 't', 'm', 'active'",
+                    f"alr_{uuid.uuid4().hex[:12]}",
+                    tenant,
+                    field_id,
+                )
+                done, _ = await asyncio.wait({asked}, timeout=1.0)
+                assert not done, "the lock of the field was not waited for"
+            waited = await asked
+            # What a person has acknowledged is no longer active: it is told when it is seen again.
+            await admin.execute(
+                "UPDATE alerts SET status = 'acknowledged' WHERE field_id = $1", field_id
+            )
+            again = await notified()
+            assert (waited, again) == ([], ["warning"])
             events = await admin.fetch(
                 "SELECT payload FROM events WHERE tenant_id = $1::uuid"
                 " AND event_type = 'alert.created' AND payload->>'alert_type' = 'frost_risk'"
@@ -138,7 +163,7 @@ def test_a_frost_that_turns_critical_is_told_again(monkeypatch):
                 tenant,
             )
             told = [json.loads(e["payload"])["severity"] for e in events]
-            return said, rules, await stored(), told
+            return said, rules, route, told
         finally:
             await pool.close()
             for table in ("alerts", "fields"):
@@ -149,4 +174,4 @@ def test_a_frost_that_turns_critical_is_told_again(monkeypatch):
     both = [("warning", "active"), ("critical", "active")]
     assert said == [["warning"], [], ["critical"], [], [], ["warning"], ["critical"], []]
     assert rules == route == both  # the first is not lost, nor told twice
-    assert told == ["warning", "critical"] * 2
+    assert told == [*["warning", "critical"] * 2, "warning"]
