@@ -351,3 +351,177 @@ def test_post_validation_replays_cannot_inflate_mass():
     manifest.loads.append(manifest.loads[0])
     with pytest.raises(ValueError, match="duplicate manifest"):
         preview(snapshot, expected_scope=EXPECTED, manifest=manifest)
+
+
+def _box(x, width):
+    return {
+        "type": "Polygon",
+        "coordinates": [[[x, 15], [x + width, 15], [x + width, 15.001], [x, 15.001], [x, 15]]],
+    }
+
+
+def _farm_data():
+    fields, registry = [], []
+    for field_id, x in [("f", 44.0), ("g", 44.1)]:
+        scope = dict(SCOPE, field_id=field_id)
+        data = _data()
+        data["scope"] = scope
+        for ticket in data["tickets"]:
+            ticket.update(scope=scope, ticket_id=field_id + ticket["combine_id"])
+        cells = {}
+        applications = {}
+        for i, p in enumerate(data["passes"]):
+            cell = _box(x + i * 0.002, 0.001)
+            area = 1.19698624  # 0.001 degree square near 15 N
+            key = f"{field_id}-{i}"
+            cells[key] = cell
+            applications[p["application_ref"]] = dict(treatment=p["treatment"], geometry=cell)
+            p.update(
+                scope=scope,
+                area_ha=area,
+                zone_id="z",
+                cultivar=None if i == 2 else "wheat1",
+                payload="longitude,latitude,yield_kg_ha,moisture_pct,source_record_id,combine_id,calibration_ref,yield_unit\n"
+                f"{x + i * 0.002 + 0.0005},15.0005,4500,20,{key},{p['combine_id']},v1,kg/ha\n",
+            )
+        _reconcile(data)
+        fields.append(dict(snapshot=data, cells=cells))
+        registry.append(
+            dict(
+                scope=scope,
+                boundary=_box(x, 0.006),
+                zones={"z": dict(geometry=_box(x, 0.006), soil_ref="lab-1")},
+                applications=applications,
+            )
+        )
+    return dict(fields=fields, filters={}), registry
+
+
+def _farm(data, registry, previous=None):
+    from scripts.ops.fv_yield_farm import farm_preview
+
+    return farm_preview(data, expected_fields=registry, previous_report_digest=previous)
+
+
+def test_farm_conservation_and_filtered_drilldown():
+    data, registry = _farm_data()
+    report = _farm(data, registry)
+    assert report["farm"]["adjusted_kg"] == pytest.approx(32400)
+    for field in report["fields"].values():
+        zone = field["zones"]["z"]
+        assert zone["summary"]["adjusted_kg"] == pytest.approx(field["summary"]["adjusted_kg"])
+        assert zone["soil_ref"] == "lab-1"
+        assert zone["coverage_fraction"] == pytest.approx(0.5)
+        assert zone["passes"]["P2"]["cultivar"] is None
+        assert zone["passes"]["P0"]["calibration_ref"] == "v1"
+        assert zone["passes"]["P0"]["yield_unit"] == "kg/ha"
+        assert sum(p["adjusted_kg"] for p in zone["passes"].values()) == pytest.approx(16200)
+    data["filters"] = {"combine_id": "A", "cultivar": "wheat1"}
+    filtered = _farm(data, registry, report["report_digest"])
+    assert filtered["previous_invalidated"]
+    assert filtered["filters"] == data["filters"]
+    assert filtered["farm"]["adjusted_kg"] == pytest.approx(7200)
+    assert list(filtered["fields"]["f"]["zones"]["z"]["passes"]) == ["P0"]
+
+
+def test_farm_calibration_bound_to_samples_and_tickets():
+    data, registry = _farm_data()
+    first = _farm(data, registry)
+    snapshot = data["fields"][0]["snapshot"]
+    snapshot["passes"][0]["payload"] = snapshot["passes"][0]["payload"].replace("v1", "v2")
+    with pytest.raises(ValueError, match="stale"):
+        _farm(data, registry)
+    _reconcile(snapshot)
+    with pytest.raises(ValueError, match="calibration"):
+        _farm(data, registry)
+    snapshot["passes"][2]["payload"] = snapshot["passes"][2]["payload"].replace("v1", "v2")
+    _reconcile(snapshot)
+    second = _farm(data, registry, first["report_digest"])
+    assert second["previous_invalidated"]
+    assert second["fields"]["f"]["zones"]["z"]["passes"]["P0"]["calibration_ref"] == "v2"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "scope",
+        "overlap",
+        "outside",
+        "application",
+        "unit",
+        "ticket",
+        "missing",
+        "area",
+        "moisture",
+        "other_treatment",
+    ],
+)
+def test_farm_refuses_conflicts_before_filtering(case):
+    data, registry = _farm_data()
+    data["filters"] = {"combine_id": "B"}
+    field = data["fields"][0]
+    snapshot = field["snapshot"]
+    p = snapshot["passes"][0]
+    if case == "scope":
+        registry[0]["scope"] = dict(SCOPE, tenant_id="other")
+    elif case == "overlap":
+        field["cells"]["f-0"] = _box(44, 0.0025)
+    elif case == "outside":
+        p["payload"] = p["payload"].replace("44.0005", "45")
+    elif case == "application":
+        registry[0]["applications"]["receipt0"]["geometry"] = _box(44, 0.0005)
+    elif case == "unit":
+        p["payload"] = p["payload"].replace("kg/ha", "lb/ac")
+    elif case == "ticket":
+        snapshot["tickets"][0]["ticket_id"] = "gA"
+    elif case == "missing":
+        del field["cells"]["f-0"]
+    elif case == "area":
+        p["area_ha"] *= 2
+    elif case == "moisture":
+        snapshot["standard_moisture_pct"] = 12
+    else:
+        registry[0]["applications"]["receipt1"]["geometry"] = _box(44, 0.003)
+    _reconcile(snapshot)
+    with pytest.raises(ValueError):
+        _farm(data, registry)
+
+
+def test_farm_cli(tmp_path, capsys):
+    from scripts.ops.fv_yield_farm import main as farm_main
+
+    data, registry = _farm_data()
+    inputs = tmp_path / "inputs"
+    auth = tmp_path / "auth"
+    inputs.write_text(json.dumps(data), encoding="utf-8")
+    auth.write_text(json.dumps(registry), encoding="utf-8")
+    farm_main([str(inputs), "--registry", str(auth)])
+    assert json.loads(capsys.readouterr().out) == _farm(data, registry)
+
+
+def test_farm_uses_cell_coverage_not_declared_area_and_stable_source_digest():
+    data, registry = _farm_data()
+    snapshot = data["fields"][0]["snapshot"]
+    snapshot["passes"][0]["area_ha"] *= 1.0008
+    _reconcile(snapshot)
+    first = _farm(data, registry)
+    assert first["fields"]["f"]["zones"]["z"]["coverage_fraction"] == pytest.approx(0.5)
+    data["filters"] = {"field_id": "f", "pass_id": "P0"}
+    filtered = _farm(data, registry)
+    assert first["source_digest"] == filtered["source_digest"]
+    assert first["report_digest"] != filtered["report_digest"]
+    zone = filtered["fields"]["f"]["zones"]["z"]
+    assert zone["coverage_fraction"] == pytest.approx(1 / 6)
+    assert filtered["fields"]["f"]["ticket_ids_by_combine"]["A"] == ["fA"]
+    data["filters"] = {"field_id": "absent"}
+    empty = _farm(data, registry)
+    assert not empty["fields"] and empty["farm"]["yield_kg_ha"] is None
+
+
+def test_unrecorded_cultivar_drilldown():
+    data, registry = _farm_data()
+    data["filters"] = {"cultivar": "unrecorded"}
+    result = _farm(data, registry)
+    assert len(result["fields"]) == 2 and result["farm"]["area_ha"] > 0
+    for field in result["fields"].values():
+        assert all(p["cultivar"] is None for p in field["zones"]["z"]["passes"].values())

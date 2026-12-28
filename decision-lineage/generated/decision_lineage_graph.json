@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1089,
+      "evidence_count": 1090,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -775,6 +775,7 @@
         "services/sahool-platform/tests/test_fii_chemical_lineage.py",
         "services/sahool-platform/tests/test_fii_chemical_lineage_hardened.py",
         "services/sahool-platform/tests/test_fii_chemical_lineage_p0_hardening.py",
+        "services/sahool-platform/tests/test_fv_equipment.py",
         "services/sahool-platform/tests/test_fv_geo.py",
         "services/sahool-platform/tests/test_fv_yield.py",
         "services/sahool-platform/tests/test_gdd_phenology.py",
@@ -4237,7 +4238,7 @@
         "services/sahool-platform/api/agronomic_state_consumers.py",
         "services/sahool-platform/api/api_models.py"
       ],
-      "source_evidence_count": 1089,
+      "source_evidence_count": 1090,
       "target_evidence_count": 694,
       "static_supported": true,
       "runtime_verified": false
@@ -4801,5 +4802,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "b35ca6af6fd5d9fcc4c010ae7bda0ee0fbe39f4d0ad46449ad1eacb54b351923"
+  "content_sha256": "23a9074d034b70b6f5605146c87f099a94193bf3c0f916684c2fb866e72d8d88"
 }

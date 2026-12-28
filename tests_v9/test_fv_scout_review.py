@@ -161,3 +161,27 @@ def test_failed_follow_up_rolls_back(case):
             )
         with pytest.raises(ValueError, match="no local"):
             offline_visit(db, b, s)
+
+
+@pytest.mark.parametrize("value,below", [(0.19, True), (0.20, True), (0.30, False)])
+def test_uniform_field_reports_both_scales_without_a_health_claim(case, value, below):
+    b, s, _, _ = case
+    result = review(b, s.model_copy(update={"ndvi": value, "field_median": 0.19}))
+    assert result["below_reference"] is below and not result["below_field"]
+    scale = result["comparison_basis"]
+    assert scale["metric"] == "NDVI" and scale["unit"] == "1"
+    assert scale["ndvi"] == value and scale["reference_id"] == "ref"
+    assert scale["reference_floor"] == 0.30 and scale["field_median"] == 0.19
+    assert scale["minimum_drop"] == 0.30 and scale["boundary_revision"] == "r"
+    assert scale["calibration"] == "c" and scale["scene"] == "scene"
+    assert scale["diagnosis"] is None
+
+
+def test_after_comparison_is_evaluated_against_its_own_median(case):
+    b, s, photo, v = case
+    after = v.after.model_copy(update={"field_median": 0.9})
+    result = review(b, s, photo=photo, visit=v.model_copy(update={"after": after}))
+    assert result["follow_up_basis"]["field_median"] == 0.9
+    assert result["follow_up_basis"]["below_field"]
+    assert result["follow_up_basis"]["scene"] == "later"
+    assert result["comparison_basis"]["scene"] == "scene"

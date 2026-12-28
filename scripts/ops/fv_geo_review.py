@@ -4,6 +4,9 @@ Inputs: --scope is an authorised JSON object with tenant_id, original_field and
 registry (list of scripts.ops.fv_geo.Boundary, one corresponding season per field).
 --request is a PA-003 YieldMapIngestRequest. For reports, --region is a bare
 GeoJSON geometry, or --pivot is a JSON api.pivot_geometry.PivotSpec object.
+The track command instead takes an fv_equipment.Request and a trusted JSON
+object with scope (fv_equipment.Scope) and registry (fv_geo_track.ProjectedField
+list). Withdraw appends a local undo receipt for an exact prior review.
 """
 
 import argparse
@@ -29,10 +32,14 @@ def main():
     parser.add_argument("--request", required=True)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("preview")
-    review = commands.add_parser("review")
-    review.add_argument("--sha256", required=True, help="preview_sha256 confirmed by the operator")
-    review.add_argument("--reason", required=True)
-    review.add_argument("--ledger", required=True, help="private local SQLite file")
+    commands.add_parser("track")
+    for action in ("review", "withdraw"):
+        review = commands.add_parser(action)
+        review.add_argument(
+            "--sha256", required=True, help="preview_sha256 confirmed by the operator"
+        )
+        review.add_argument("--reason", required=True)
+        review.add_argument("--ledger", required=True, help="private local SQLite file")
     report = commands.add_parser("report")
     report.add_argument("--field", required=True)
     report.add_argument(
@@ -43,13 +50,22 @@ def main():
     group.add_argument("--pivot")
     args = parser.parse_args()
     try:
-        job = HarvestReview(**json.loads(read(args.scope)), request=json.loads(read(args.request)))
+        inputs = dict(**json.loads(read(args.scope)), request=json.loads(read(args.request)))
+        if args.action == "track":
+            if __package__:
+                from .fv_geo_track import preview_track
+            else:
+                from fv_geo_track import preview_track
+            print(json.dumps(preview_track(**inputs), ensure_ascii=False, allow_nan=False))
+            return
+        job = HarvestReview(**inputs)
         if args.action == "preview":
             result = job.preview()
-        elif args.action == "review":
+        elif args.action in ("review", "withdraw"):
             os.umask(0o077)
             with closing(sqlite3.connect(args.ledger)) as db:
-                result = job.review(
+                operation = job.review if args.action == "review" else job.withdraw
+                result = operation(
                     db, expected=args.sha256, operator=f"uid:{os.getuid()}", reason=args.reason
                 )
         else:

@@ -210,3 +210,64 @@ def test_translation_input_remains_non_dispatchable():
 
 
 pytestmark = pytest.mark.unit
+
+
+def _sector_receipt():
+    plan = _build()
+    return dict(
+        prescription_digest=plan.prescription_digest,
+        measurements=[
+            dict(
+                **{
+                    k: z[k]
+                    for k in (
+                        "zone_id",
+                        "start_angle_deg",
+                        "end_angle_deg",
+                        "inner_radius_m",
+                        "outer_radius_m",
+                    )
+                },
+                measurement_id="m-" + z["zone_id"],
+                meter_id="meter",
+                calibration_id="cal",
+                volume_m3=0.0,
+            )
+            for z in plan.zones
+        ],
+    )
+
+
+def test_fv_sector_zero_is_not_missing():
+    from scripts.ops.fv_prescription_review import compare_sectors
+
+    result = compare_sectors(_build().to_dict(), _sector_receipt())
+    assert result["volume_m3"] == 0
+    assert result["difference_m3"] == -4000
+    assert not result["verified"] and len(result["sectors"]) == 2
+
+
+@pytest.mark.parametrize(
+    "change", ["unbound", "missing", "duplicate", "angle", "volume", "calibration", "zone"]
+)
+def test_fv_sector_receipt_must_be_complete_and_scoped(change):
+    from scripts.ops.fv_prescription_review import compare_sectors
+
+    receipt = _sector_receipt()
+    rows = receipt["measurements"]
+    if change == "missing":
+        rows.pop()
+    elif change == "unbound":
+        receipt["prescription_digest"] = "e" * 64
+    else:
+        rows[1].update(
+            {
+                "duplicate": dict(measurement_id=rows[0]["measurement_id"]),
+                "angle": dict(start_angle_deg=181),
+                "volume": dict(volume_m3=True),
+                "calibration": dict(calibration_id=""),
+                "zone": dict(zone_id=rows[0]["zone_id"]),
+            }[change]
+        )
+    with pytest.raises(ValueError):
+        compare_sectors(_build().to_dict(), receipt)

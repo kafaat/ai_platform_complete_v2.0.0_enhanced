@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8553,
+    "files_scanned": 8556,
     "files_by_kind": {
       "backend": 1370,
       "database": 431,
       "governance": 92,
       "mobile": 433,
-      "other": 2391,
+      "other": 2394,
       "tests": 3159,
       "web": 677
     },
     "unmapped_artifacts": 4025,
     "ambiguous_artifacts": 330,
     "files_by_reading": {
-      "python_functional": 4744,
+      "python_functional": 4747,
       "raw": 3809
     },
     "test_dependency_files": 2476,
-    "test_dependency_edges": 8683,
-    "test_dependency_bounded_files": 1423,
+    "test_dependency_edges": 8687,
+    "test_dependency_bounded_files": 1422,
     "test_dependency_unresolved_relations": 31
   },
   "capabilities": [
@@ -6384,6 +6384,14 @@
           ]
         },
         {
+          "path": "scripts/ops/fv_yield_farm.py",
+          "score": 14,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
           "path": "shared/memory/farm_memory.py",
           "score": 14,
           "signals": [
@@ -6673,7 +6681,7 @@
         "mobile": 36,
         "tests": 100,
         "governance": 0,
-        "other_evidence": 45
+        "other_evidence": 46
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -21467,7 +21475,11 @@
           "score": 48
         },
         {
-          "value": "fv_reviews @ scripts/ops/fv_geo.py:160",
+          "value": "fv_reviews @ scripts/ops/fv_geo.py:204",
+          "score": 28
+        },
+        {
+          "value": "fv_withdrawals @ scripts/ops/fv_geo.py:207",
           "score": 28
         },
         {
@@ -21605,7 +21617,7 @@
       "evidence_counts": {
         "backend": 4,
         "routes": 4,
-        "database": 13,
+        "database": 14,
         "events": 1,
         "web": 0,
         "mobile": 0,
@@ -25417,7 +25429,7 @@
           "score": 8
         },
         {
-          "value": "fv_scout_capture @ scripts/ops/fv_scout_review.py:215",
+          "value": "fv_scout_capture @ scripts/ops/fv_scout_review.py:237",
           "score": 8
         }
       ],
@@ -77268,15 +77280,32 @@
           "source": "scripts/ops/fv_geo.py",
           "kind": "import",
           "line": 7
+        },
+        {
+          "source": "scripts/ops/fv_geo_review.py",
+          "kind": "import",
+          "line": 300
+        },
+        {
+          "source": "scripts/ops/fv_geo_track.py",
+          "kind": "import",
+          "line": 239
         }
       ],
       "unresolved": []
     },
     {
       "test": "services/sahool-platform/tests/test_fv_yield.py",
-      "bounded": true,
-      "unbounded_reasons": [],
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference"
+      ],
       "edges": [
+        {
+          "source": "scripts/ops/fv_yield_farm.py",
+          "kind": "import",
+          "line": 401
+        },
         {
           "source": "scripts/ops/fv_yield_preview.py",
           "kind": "import",
@@ -97414,6 +97443,11 @@
       "bounded": true,
       "unbounded_reasons": [],
       "edges": [
+        {
+          "source": "scripts/ops/fv_prescription_review.py",
+          "kind": "import",
+          "line": 242
+        },
         {
           "source": "services/sahool-platform/api/canonical_vri_prescription.py",
           "kind": "import",

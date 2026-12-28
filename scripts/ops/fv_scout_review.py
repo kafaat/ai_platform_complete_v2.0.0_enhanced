@@ -56,6 +56,28 @@ class Visit(BaseModel):
     after: Signal
 
 
+def _comparison_basis(signal: Signal) -> dict:
+    """Expose the actual scene and both references even when no task is opened."""
+    return {
+        "metric": "NDVI",
+        "unit": "1",
+        "scene": signal.scene,
+        "observed": signal.observed.isoformat(),
+        "season_id": signal.season_id,
+        "boundary_revision": signal.revision,
+        "calibration": signal.calibration,
+        "ndvi": signal.ndvi,
+        "reference_id": signal.reference_id,
+        "reference_floor": signal.reference_floor,
+        "field_median": signal.field_median,
+        "minimum_drop": signal.minimum_drop,
+        "below_reference": signal.ndvi < signal.reference_floor,
+        "below_field": Decimal(str(signal.field_median)) - Decimal(str(signal.ndvi))
+        >= Decimal(str(signal.minimum_drop)),
+        "diagnosis": None,
+    }
+
+
 def review(
     boundary: Boundary, before: Signal, *, visit: Visit | None = None, photo: bytes | None = None
 ):
@@ -70,11 +92,10 @@ def review(
     now = datetime.now(UTC)
     if before.observed > now:
         raise ValueError("future observation")
-    absolute = before.ndvi < before.reference_floor
-    relative = Decimal(str(before.field_median)) - Decimal(str(before.ndvi)) >= Decimal(
-        str(before.minimum_drop)
-    )
+    basis = _comparison_basis(before)
+    absolute, relative = basis["below_reference"], basis["below_field"]
     result = {
+        "comparison_basis": basis,
         "below_reference": absolute,
         "below_field": relative,
         "state": "no_trigger",
@@ -130,6 +151,7 @@ def review(
         recorded=visit.recorded.isoformat(),
         note=visit.note,
         after_scene=after.scene,
+        follow_up_basis=_comparison_basis(after),
         ndvi_change=after.ndvi - before.ndvi,
         relative_change=(after.ndvi - after.field_median) - (before.ndvi - before.field_median),
     )
