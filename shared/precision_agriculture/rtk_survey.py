@@ -472,7 +472,8 @@ def _field_and_unit(name: str) -> tuple[str | None, str | None]:
     """Canonical field + unit for a column/property name (``z [ft]``, ``z_ft``, ``z``)."""
     name = name.strip()
     unit = None
-    m = _UNIT_ANNOTATION.match(name)
+    # A column's name is short; twice the brackets take this pattern four times as long.
+    m = _UNIT_ANNOTATION.match(name) if len(name) <= 200 else None
     if m:
         name, unit = m.group("name").strip(), m.group("unit")
     lowered = name.lower()
