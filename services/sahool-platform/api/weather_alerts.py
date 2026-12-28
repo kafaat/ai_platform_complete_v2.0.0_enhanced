@@ -44,6 +44,11 @@ def _num(sample: dict, key: str, default: float | None = None) -> float | None:
     return value if isinstance(value, (int, float)) else default
 
 
+# The types table ``alerts`` accepts for these (v36). It refuses a type of any other name, and the
+# rest are ``other`` there, told apart by their titles.
+STORED_TYPE = {"frost": "frost_risk", "heat_wave": "heat_stress"}
+
+
 def _window_label(sample: dict) -> str:
     """وسم وقت/نافذة العيّنة إن وُجد (وإلّا ``now``)."""
     t = (sample or {}).get("time")

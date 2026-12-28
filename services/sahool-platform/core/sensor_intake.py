@@ -25,7 +25,7 @@ sahool_core.sensor_intake
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 # نطاقات فيزيائية معقولة (حسب نوع المستشعر)
 # قيمة خارج النطاق = خلل في الحسّاس، لا قياس صحيح
@@ -41,6 +41,23 @@ _SENSOR_RANGES = {
     "solar_radiation": (0.0, 1400.0, "W/m²"),
     "wind_speed": (0.0, 60.0, "m/s"),
 }
+
+# وحداتٌ تُحوَّل إلى وحدة الجدول؛ وما عداها يُرفَض: رقمٌ بوحدةٍ أخرى قياسٌ آخر.
+_CONVERSIONS = {
+    "°C": {"°f": lambda v: (v - 32) * 5 / 9, "k": lambda v: v - 273.15},
+    "dS/m": {"ms/cm": lambda v: v, "µs/cm": lambda v: v / 1000},
+}
+_UNIT_SPELLINGS = {
+    "c": "°c",
+    "celsius": "°c",
+    "f": "°f",
+    "fahrenheit": "°f",
+    "us/cm": "µs/cm",
+    "\u03bcs/cm": "µs/cm",
+    "percent": "%",
+    "w/m2": "w/m²",
+}
+_FUTURE_SKEW = timedelta(minutes=5)
 
 # ربط نوع المستشعر بـobservable_id في الجدول
 _OBSERVABLE_MAP = {
@@ -95,30 +112,47 @@ def ingest_reading(
             accepted=False, rejection_reason_ar=f"نوع المستشعر '{sensor_type}' غير مدعوم"
         )
 
-    # ٣. القيمة ضمن النطاق الفيزيائي؟
+    # ٣. الوحدة: المتوقّعة، أو ما يُحوَّل إليها، وإلّا فالرقم ليس هذا القياس
     lo, hi, expected_unit = _SENSOR_RANGES[sensor_type]
+    warnings: list[str] = []
+    named = (unit or "").strip().lower()
+    named = _UNIT_SPELLINGS.get(named, named)
+    if named and named != expected_unit.lower():
+        convert = _CONVERSIONS.get(expected_unit, {}).get(named)
+        if convert is None:
+            return IntakeResult(
+                accepted=False,
+                rejection_reason_ar=(
+                    f"الوحدة المرسلة '{unit}' ليست '{expected_unit}' ولا تُحوَّل إليها"
+                ),
+            )
+        warnings.append(f"حُوّلت القيمة {value} من '{unit}' إلى '{expected_unit}'")
+        value = round(convert(value), 4)
+
+    # ٤. القيمة ضمن النطاق الفيزيائي؟
     if not (lo <= value <= hi):
         return IntakeResult(
             accepted=False,
             rejection_reason_ar=(
-                f"القيمة {value} {unit or expected_unit} خارج النطاق الفيزيائي "
+                f"القيمة {value} {expected_unit} خارج النطاق الفيزيائي "
                 f"[{lo}, {hi}] {expected_unit} — راجع المستشعر"
             ),
         )
 
-    warnings: list[str] = []
-
-    # ٤. الوحدة تطابق المتوقّع؟ (تحذير لا رفض — قد يكون اختلاف صياغة)
-    if unit and unit.lower() not in (expected_unit.lower(), expected_unit.replace("°", "").lower()):
-        warnings.append(
-            f"الوحدة المرسلة '{unit}' لا تطابق المتوقّعة '{expected_unit}' — تحقّق من معايرة الحسّاس"
-        )
-
-    # ٥. الطابع الزمني (إن لم يُرسل، نستخدم الآن — لكن نحذّر)
-    ts = timestamp_iso
-    if not ts:
-        ts = datetime.now(UTC).isoformat()
-        warnings.append("لا طابع زمني — استُخدم وقت الاستقبال (قد يفقد دقّة)")
+    # ٥. الطابع الزمني: غيابه ليس «الآن». تُحفَظ القراءة بوقت استقبالها وبلا وقت قياس.
+    now = datetime.now(UTC)
+    if timestamp_iso:
+        try:
+            measured = datetime.fromisoformat(str(timestamp_iso).replace("Z", "+00:00"))
+        except ValueError:
+            measured = None
+        if measured is None or measured.tzinfo is None or measured > now + _FUTURE_SKEW:
+            return IntakeResult(
+                accepted=False,
+                rejection_reason_ar=f"وقت القياس '{timestamp_iso}' غير مقروء أو بلا منطقة زمنيّة أو في المستقبل",
+            )
+    else:
+        warnings.append("لا طابع زمني — وقت القياس مجهول، وسُجّل وقت الاستقبال وحده")
 
     # ٦. ابنِ observation جاهزة للجدول الموجود
     observation = {
@@ -130,7 +164,8 @@ def ingest_reading(
         "source": "sensor",  # ميّز عن manual/lab/satellite
         "method": f"sensor:{sensor_type}",
         "device_id": device_id,
-        "measured_at": ts,
+        "measured_at": timestamp_iso or None,
+        "received_at": None if timestamp_iso else now.isoformat(),
         "confidence": "medium",  # الحسّاس قرينة قويّة، سقف medium
         "lon": lon,
         "lat": lat,

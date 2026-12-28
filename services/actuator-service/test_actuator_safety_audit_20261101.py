@@ -19,6 +19,7 @@ import importlib.util
 import json
 import sys
 import types
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -372,7 +373,8 @@ def test_aa03_rule_read_and_counter_update_run_under_the_tenant_rls_context(wire
 
     assert [(d, c) for d, c, _ in trace.mqtt] == [("valve-a", "open")]
     assert db.rule_query_tenants == [TENANT]
-    assert db.counter_updates == [(TENANT, ("rule-valve-a", TENANT))]
+    ((asked_as, (rule, owner, _day)),) = db.counter_updates
+    assert (asked_as, rule, owner) == (TENANT, "rule-valve-a", TENANT)
 
 
 def test_a3_missing_value_is_ignored_not_treated_as_zero(wired):
@@ -407,6 +409,93 @@ def test_a3_trigger_duration_requires_a_sustained_condition(wired, monkeypatch):
     clock["t"] += 600
     asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
     assert [(d, c) for d, c, _ in trace.mqtt] == [("valve-a", "open")]
+
+
+def _closing(rule, command="close"):
+    return {**rule, "action_command": command, "action_payload": {}}
+
+
+@pytest.mark.parametrize(
+    ("gaps", "opens"),
+    [
+        ((3600,), False),  # two readings an hour apart are not ten dry minutes
+        ((600,), True),
+        ((200, 200, 200), True),
+        ((3600, 200, 200, 200), True),  # counted again from the reading that ended the silence
+        ((300, 901, 300), False),
+        ((601,), True),  # a sensor of the rule's own period, a second late
+        ((900,), True),
+        ((901,), False),
+    ],
+)
+def test_a3_a_silence_is_not_a_sustained_condition_for_an_opening(wired, monkeypatch, gaps, opens):
+    act, db, trace = wired
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(act.time, "monotonic", lambda: clock["t"])
+
+    def run(rule):
+        trace.mqtt.clear()
+        act._trigger_since.clear()
+        db.rules[:] = [rule]
+        asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+        for gap in gaps:
+            clock["t"] += gap
+            asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+        return [(d, c) for d, c, _ in trace.mqtt]
+
+    assert run(_rule(duration=600)) == ([("valve-a", "open")] if opens else [])
+    # A close is never held back by readings that did not come.
+    for command in ("close", "CLOSE ", "off", "stop_irrigation"):
+        assert run(_closing(_rule(duration=600), command)), command
+
+
+# Monday 28 December 2026 is weekday 0.
+@pytest.mark.parametrize(
+    ("window", "days", "now", "day"),
+    [
+        (("22:00", "06:00"), None, "2026-12-28T21:59:00", None),
+        (("22:00", "06:00"), None, "2026-12-28T22:00:00", "2026-12-28"),
+        (("22:00", "06:00"), None, "2026-12-29T02:00:00", "2026-12-28"),
+        (("22:00", "06:00"), None, "2026-12-29T06:00:00", "2026-12-28"),
+        (("22:00", "06:00"), None, "2026-12-29T06:01:00", None),
+        (("22:00", "06:00"), [0], "2026-12-29T02:00:00", "2026-12-28"),  # Monday's night
+        (("22:00", "06:00"), [1], "2026-12-29T02:00:00", None),
+        (("22:00", "06:00"), [1], "2026-12-29T23:00:00", "2026-12-29"),
+        (("08:00", "10:00"), None, "2026-12-28T09:00:00", "2026-12-28"),
+        (("08:00", "10:00"), None, "2026-12-28T02:00:00", None),
+        (("08:00", "10:00"), [1], "2026-12-28T09:00:00", None),
+        ((None, None), [0], "2026-12-28T02:00:00", "2026-12-28"),
+    ],
+)
+@pytest.mark.parametrize("closing", [False, True])
+def test_a_window_over_midnight_belongs_to_the_day_it_opened_on(
+    wired, monkeypatch, window, days, now, day, closing
+):
+    """``start <= now <= end`` is never true from 22:00 to 06:00: such a rule never ran."""
+    act, db, trace = wired
+    moment = datetime.fromisoformat(now).replace(tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment
+
+    monkeypatch.setattr(act, "datetime", Clock)
+    start, end = (time.fromisoformat(t) if t else None for t in window)
+    row = {**_rule(), "time_window_start": start, "time_window_end": end, "days_of_week": days}
+    db.rules[:] = [_closing(row) if closing else row]
+    asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+    assert bool(trace.mqtt) is (day is not None)
+    assert [str(args[-1]) for _, args in db.counter_updates] == ([day] if day else [])
+
+    # One night has one daily limit, on both sides of midnight.
+    for last_day in {str(moment.date()), str(moment.date() - timedelta(days=1))}:
+        trace.mqtt.clear()
+        act._dedup_last_fired.clear()
+        counted = {"last_reset_date": date.fromisoformat(last_day), "today_run_count": 1}
+        db.rules[:] = [{**db.rules[0], **counted, "max_daily_runs": 1}]
+        asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+        assert bool(trace.mqtt) is (day is not None and last_day < day)
 
 
 # ══ A4 ═══════════════════════════════════════════════════════════════════
