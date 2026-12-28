@@ -72,6 +72,8 @@ def test_the_calibration_really_applied_is_the_product_whoever_said_it():
     assert tagged == pixel_inputs_digest(loud, _applied(ndvi, dn, dn))
     # The same calibration of the same roles, in a file that orders its bands otherwise.
     assert tagged == pixel_inputs_digest(silent, _applied({"red": 2, "nir": 1}, dn, dn))
+    # A band read beside them, calibrated as they are, does not make another product.
+    assert tagged == pixel_inputs_digest(silent, _applied(ndvi | {"swir1": 3}, dn, dn, dn))
     others = [
         pixel_inputs_digest(silent, _applied(ndvi, moved, moved)),
         pixel_inputs_digest(silent, _applied(ndvi, dn, moved)),
