@@ -146,7 +146,15 @@ def test_daily_display_preserves_depth_identity_zero_and_declared_units():
     }
     conn = AsyncMock()
     conn.fetch.return_value = [
-        dict(row, observation_id="b", depth_declared=True, value=0.25, unit="m3/m3", depth_from_cm=20, depth_to_cm=40),
+        dict(
+            row,
+            observation_id="b",
+            depth_declared=True,
+            value=0.25,
+            unit="m3/m3",
+            depth_from_cm=20,
+            depth_to_cm=40,
+        ),
         dict(row, observation_id="other", calibration_id=" "),
         dict(row, unit="%"),
         dict(row, device_id=None),

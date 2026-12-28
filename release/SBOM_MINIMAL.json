@@ -42165,7 +42165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f025f07c6567b8b4ed21a88443ec3d18468c936dae8a846e4856c6f6dcbe22e1"
+          "content": "840f68d38711bf0fda9946fd72c060ee503ad8cd2647b9bbf51906d099a021f4"
         }
       ],
       "name": "services/sahool-platform/tests/test_soil_telemetry.py",
