@@ -2395,7 +2395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "510222a3cbb35329668a2b7cda46c1e6894cc6a398dd7b5739f8c98118eaa311"
+          "content": "679074b1bed286d7ff95ce76cc271fdcc807efe59f8adf71c967fb776f6a6ae0"
         }
       ],
       "name": "frontend/src/components/fieldview/scientific/ScientificPanel.test.tsx",
@@ -2405,7 +2405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a72dc1ce2b0e19c77ab048cda160f83407714a7ca09a3977c295e424b30c2a01"
+          "content": "da39365a096be5440a1e89e7876e4868e40af44f8a0788e13fc7fa915b797a27"
         }
       ],
       "name": "frontend/src/components/fieldview/scientific/ScientificPanel.tsx",
@@ -2415,7 +2415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cbdb695ef462f30ca5edba1238636070c14a47fbac2d3de84e882aad0de8084e"
+          "content": "9dbc859fab5004d3829f50f161127ced7333bd64d5f2046f503a9bf8e6d6488e"
         }
       ],
       "name": "frontend/src/components/fieldview/scientific/SoilSection.test.tsx",
@@ -2425,7 +2425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "560eea8d0e0c74f674fd194138136d1f5326f9d820e1372eedc1f1b4b1f58758"
+          "content": "d68cf2e514fdc7c555bd32d02d56efb75787b149f7e68831a1cafbb6f856cb8c"
         }
       ],
       "name": "frontend/src/components/fieldview/scientific/SoilSection.tsx",
@@ -2435,7 +2435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c1f165fd7ac95f7008d78e8bcc93afe21df34a07d3079e97d9c2f437265b8c22"
+          "content": "4a2f6f7f0a5569c3a32b60e8c2fbd2b45646bb5ea159a1e796c4845c4efb54b8"
         }
       ],
       "name": "frontend/src/components/fieldview/scientific/TerrainSection.test.tsx",
@@ -2445,7 +2445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "76b84d531b2b4dfa0adc7fbff6e5dc48e7798052b57bb8c0c3fb9b0d408672ad"
+          "content": "9da4556f1414811c3eec61a327152860032301a67d4c686b6cb735c8c723b902"
         }
       ],
       "name": "frontend/src/components/fieldview/scientific/TerrainSection.tsx",
@@ -2455,7 +2455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fcee622eacb8819b4e95f6faaa46aaa1542552c60c55f578807cd0057777fc6e"
+          "content": "b881979f846277505ce2789a80f0460f4331fb257711c656b09d00f7a85ba8bd"
         }
       ],
       "name": "frontend/src/components/fieldview/scientific/exportPanel.ts",
