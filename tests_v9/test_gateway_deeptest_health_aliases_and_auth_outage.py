@@ -248,10 +248,17 @@ def test_indicators_metrics_alias_is_no_wider_than_root_metrics():
 # ── ② real nginx ───────────────────────────────────────────────────────────
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def _free_ports(count: int) -> list[int]:
+    """Different ports. Asked one at a time the kernel may hand the same one out twice, and then the
+    auth stub, whose block stands first, answers the gateway's requests with its own 503."""
+    held = [socket.socket() for _ in range(count)]
+    try:
+        for s in held:
+            s.bind(("127.0.0.1", 0))
+        return [s.getsockname()[1] for s in held]
+    finally:
+        for s in held:
+            s.close()
 
 
 _UPSTREAMS = (
@@ -358,8 +365,8 @@ def test_real_nginx_serves_aliases_and_maps_auth_outage_to_503(tmp_path: Path) -
     (tmp_path / "proxy_params.conf").write_text(
         (_CONF.parent / "proxy_params.conf").read_text(encoding="utf-8"), encoding="utf-8"
     )
-    port, auth_port = _free_port(), _free_port()
-    ports = {name: _free_port() for name in _UPSTREAMS}
+    port, auth_port, *upstream_ports = _free_ports(2 + len(_UPSTREAMS))
+    ports = dict(zip(_UPSTREAMS, upstream_ports, strict=True))
     conf_path = tmp_path / "nginx.conf"
     conf_path.write_text(_real_conf(tmp_path, port, ports, auth_port), encoding="utf-8")
     check = subprocess.run(
