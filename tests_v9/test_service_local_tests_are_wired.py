@@ -252,6 +252,7 @@ SERVICES = (
     "guardrails-engine",
     "indicators-service",
     "knowledge-graph",
+    "local-ai-rag",
     "mcp_servers",
     "odoo-bridge",
     "qdrant-seed",
@@ -990,6 +991,25 @@ def test_every_service_local_test_file_is_named_by_a_workflow(service: str) -> N
         "does not count, nor does one that runs under a conftest.py with a hook or a "
         "pytest.ini key the guard does not know (see the module docstring)"
     )
+
+
+# Files for steps this module does not read: test_live_tests_are_wired.py watches the live ones.
+KNOWN_UNNAMED = {
+    # The step runs in the directory of the service, on its own requirements.
+    "actuator-service": ["services/actuator-service/test_dispatch_bridge.py"],
+    # Live PostgreSQL, for the integration jobs.
+    "field-management-service": [
+        "services/field-management-service/test_fm_task_authority_live_pg.py",
+        "services/field-management-service/tests/test_field_management_pg_isolation_integration.py",
+    ],
+}
+
+
+@pytest.mark.parametrize("service", KNOWN_UNNAMED)
+def test_no_other_file_of_these_services_is_left_unnamed(service: str) -> None:
+    base = ROOT / "services" / service
+    files = {p.relative_to(ROOT).as_posix() for p in base.rglob("test_*.py")}
+    assert _unnamed(files, _workflow_commands()) == KNOWN_UNNAMED[service]
 
 
 def test_excluded_paths_are_not_counted_as_named() -> None:

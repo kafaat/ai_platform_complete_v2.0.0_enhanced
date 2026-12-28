@@ -1159,7 +1159,7 @@ jobs:
       # `main` و`routers` يتصادمان بين الخدمات (مقيس: actuator ثمّ tts في عمليّةٍ واحدة
       # يكسر tts). والتخطّي يُفشِل الخطوة: حارسا actuator وtts يتخطّيان الملفّ كلّه إن
       # فشل استيراد `main`، فيُقرأ أخضرُهما شهادةً على ما لم يُقَس. المستثنى بسببه:
-      # اختباراتُ PG الحيّ (تتخطّى بلا قاعدة) و`local-ai-rag` (تبعيّاتٌ ثقيلة) و
+      # اختباراتُ PG الحيّ (تتخطّى بلا قاعدة) و
       # `sahool-platform/smoke_e2e_test.py` (سكربتٌ حيّ لا اختبار).
       - name: Service-local tests outside tests_v9 (one process per service, skips fail)
         run: |
@@ -1177,7 +1177,7 @@ jobs:
               echo "::error::skipped tests in a service-local group: $1"; exit 1
             fi
           }
-            run_group services/actuator-service/test_actuator_router_decomposition_guard.py services/actuator-service/test_actuator_safety.py services/actuator-service/test_dedup_compensation.py services/actuator-service/test_cmd_signing_v2.py services/actuator-service/test_killswitch_close_exemption.py services/actuator-service/test_actuator_delivery_state_20261103.py
+            run_group services/actuator-service/test_actuator_router_decomposition_guard.py services/actuator-service/test_actuator_safety.py services/actuator-service/test_dedup_compensation.py services/actuator-service/test_cmd_signing_v2.py services/actuator-service/test_killswitch_close_exemption.py services/actuator-service/test_actuator_delivery_state_20261103.py services/actuator-service/test_actuator_safety_audit_20261101.py
             run_group services/agriai-engine/tests/test_agriai_engine_static_route_smoke.py
             run_group services/ai_agronomist/test_ai_field_memory_v49.py services/ai_agronomist/test_ai_outcome_loop.py
             run_group services/auth/tests/test_router_decomposition_guard.py
@@ -1185,7 +1185,9 @@ jobs:
             # edge-inference: عقود AI-02/AI-03 (المصادقة قبل التحقّق · إيقاف مهمّة المزامنة)؛ كانت
             # تُشغَّل في `runtime-real-smoke.yml` وحدها وهي ليست فحصاً مطلوباً ⇒ تحمرّ ولا تحجب.
             run_group services/edge-inference/tests/test_edge_capabilities_and_fail_closed.py services/edge-inference/tests/test_entrypoint_validation_lifecycle.py services/edge-inference/tests/test_model_artifact_gate_endpoints.py
-            run_group services/field-management-service/tests/test_field_management_service_contract.py services/field-management-service/tests/test_field_task_routes_unit.py services/field-management-service/tests/test_scouting_tasks_unit.py services/field-management-service/tests/test_advice_domain_owner_guards.py
+            run_group services/field-management-service/tests/test_field_management_service_contract.py services/field-management-service/tests/test_field_task_routes_unit.py services/field-management-service/tests/test_scouting_tasks_unit.py services/field-management-service/tests/test_advice_domain_owner_guards.py services/field-management-service/tests/test_corrective_findings_assets_unit.py
+            run_group services/local-ai-rag/test_rag_offline_guards.py
+            run_group scripts/remote_sensing/test_rs10_technical_certification.py
             run_group services/field-segmentation/test_exg_preprocess.py services/field-segmentation/test_segmentation.py
             run_group services/guardrails-engine/test_guardrails_router_decomposition_guard.py
             run_group services/indicators-service/tests/test_indicators_service_honest_boundary.py services/indicators-service/tests/test_indicators_service_static_route_smoke.py services/indicators-service/tests/test_observation_runtime.py services/indicators-service/tests/test_observation_timeline.py services/indicators-service/tests/test_observation_store.py services/indicators-service/tests/test_observation_drain.py
