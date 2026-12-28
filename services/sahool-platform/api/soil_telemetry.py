@@ -299,6 +299,7 @@ async def soil_moisture_day(
                       o.value_json AS value, o.observed_at AS recorded_at, o.received_at,
                       o.depth_from_cm, o.depth_to_cm, o.calibration_id, o.quality_status,
                       o.provenance->>'depth_declared' AS depth_declared,
+                      o.provenance->>'channel_id' AS channel_id,
                       CASE WHEN EXISTS (SELECT 1 FROM soil_observation_supersessions s
                                          WHERE s.tenant_id = o.tenant_id
                                            AND s.superseded_observation_id = o.observation_id)
@@ -306,6 +307,8 @@ async def soil_moisture_day(
                            WHEN o.received_at >= $4 THEN 'received_after_the_day'
                            WHEN o.quality_status <> 'accepted' OR o.quality_flags <> '[]'::jsonb
                              THEN 'not_accepted'
+                           WHEN o.provenance->>'observed_at_source' = 'server_receipt'
+                             THEN 'undated'
                       END AS withheld
                  FROM soil_observations o
                 WHERE o.tenant_id = $1::uuid AND o.field_id = $2
@@ -338,7 +341,11 @@ async def soil_moisture_day(
             continue
         samples.append(
             reading.as_dict()
-            | {"zone_id": row["zone_id"], "received_at": row["received_at"].isoformat()}
+            | {
+                "zone_id": row["zone_id"],
+                "channel_id": row["channel_id"],
+                "received_at": row["received_at"].isoformat(),
+            }
         )
     return {
         "tenant_id": tenant_id,

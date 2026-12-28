@@ -3098,7 +3098,6 @@ function MapHubCore() {
           <ScientificPanel key={JSON.stringify([deleteScope, selected.id])}
             fieldId={selected.id} tenantId={tenantId} fieldName={selected.name}
             seasons={seasonsQ.data ?? []} devices={devicesQ.isError ? undefined : devices}
-            moisture={soilMoistureQ.isError ? null : soilMoistureQ.data}
             phenology={phenologyQ.isError ? null : phenologyQ.data}
             nitrogen={nRecQ.isError ? null : nRecQ.data} />
         </Suspense>

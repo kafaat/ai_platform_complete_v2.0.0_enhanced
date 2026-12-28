@@ -1,9 +1,10 @@
+import type { ReactNode } from 'react';
 import { useAuthSessionQueryIdentity } from '../../../hooks/useAuth';
 import { useQuery } from '@tanstack/react-query';
 import { kongApi, fetchSoilProfileHistory, fetchSoilProfileSnapshot } from '../../../services/api';
 import { buildSoilWorkspaceSummary } from '../../../lib/soilWorkspace';
 
-type Props = {fieldId: string; tenantId: string; asOf: string; moisture: unknown};
+type Props = {fieldId: string; tenantId: string; asOf: string};
 type Row = Record<string, unknown>;
 type Band = {top: number; bottom: number};
 // shared/contracts/soil/moisture_policy.py: SOIL_MOISTURE_SENSOR_TTL_S
@@ -31,29 +32,16 @@ function selectProfile(payloads: unknown[], scope: Props, until: number) {
       time(b.data_available_at) - time(a.data_available_at))[0];
 }
 
-function sensor(scope: Props, until: number, now: number) {
-  const payload = record(scope.moisture);
-  const r = record(payload.reading);
+// The newest reading the day itself shows, so the headline can never tell of a replaced or late one.
+function headline(r: Row | null, now: number) {
+  if (!r) return {note:'لا قراءة حساس مؤهلة لليوم المختار.', band:null};
   const at = time(r.recorded_at);
-  const pct = r.soil_moisture_pct;
-  if (payload.field_id !== scope.fieldId || (payload.tenant_id != null && payload.tenant_id !== scope.tenantId)
-    || (r.tenant_id != null && r.tenant_id !== scope.tenantId) || (r.field_id != null && r.field_id !== scope.fieldId)
-    || (r.received_at != null && !(at <= time(r.received_at) && time(r.received_at) <= until))
-    || !(at <= until) || new Date(at).toISOString().slice(0,10) !== scope.asOf) {
-    return {note:'لا قراءة حساس مطابقة لليوم المختار.', band:null};
-  }
-  // The platform has already normalised fractional units to percent.
-  const label = r.unit_kind === 'vwc_pct' ? 'رطوبة حجمية' : r.unit_kind === 'available_pct' ? 'نسبة الماء المتاح' : null;
-  if (!label || r.unit_declared !== true || r.quality_status !== 'accepted' || !present(r.calibration_id)
-    || !finite(pct) || pct < 0 || pct > 100) {
-    return {note:'حُجبت القراءة لغياب دليل المعايرة أو عدم اعتماد الجودة أو الوحدة أو القيمة.', band:null};
-  }
+  const label = r.unit_kind === 'vwc_pct' ? 'رطوبة حجمية' : 'نسبة الماء المتاح';
   // The stored band of a device that named no depth is the contract's default, not where it stands.
   const band = r.depth_declared === false ? null : depths(r);
-  const depth = band ? `${band.top}–${band.bottom} سم` : r.depth_declared === false ? 'لم يصرّح الجهاز بعمقه' : 'عمق غير موثق';
-  const source = present(r.device_id) ? r.device_id : 'غير محدد';
+  const depth = band ? `${band.top}–${band.bottom} سم` : 'لم يصرّح الجهاز بعمقه';
   const archive = now - at > SENSOR_TTL_MS ? 'قراءة أرشيفية · ' : '';
-  return {band, note:`${archive}${label} ${pct}٪ · ${depth} · جهاز ${source} · معرّف المعايرة ${r.calibration_id} · ${new Date(at).toISOString()}`};
+  return {band, note:`${archive}${label} ${r.soil_moisture_pct}٪ · ${depth} · جهاز ${r.device_id} · معرّف المعايرة ${r.calibration_id} · ${new Date(at).toISOString()}`};
 }
 
 const methods = [
@@ -122,18 +110,19 @@ function salinity(properties: Row, until: number) {
 }
 
 const WITHHELD: Record<string, string> = {
-  not_accepted:'لم تُعتمد جودتها', replaced:'صُحّحت بقراءة أخرى', received_after_the_day:'وصلت بعد نهاية اليوم',
+  not_accepted:'لم تُعتمد جودتها', replaced:'صُحّحت بقراءة أخرى', undated:'بلا وقت قياس من الجهاز', received_after_the_day:'وصلت بعد نهاية اليوم',
   incomplete:'بلا وحدة أو جهاز أو معايرة أو قيمة صالحة', inconsistent:'بيانات غير متسقة',
 };
 
-function DaySeries({scope, data, until, start}: {scope: Props; data: unknown; until: number; start: number}) {
+function daySeries(scope: Props, data: unknown, until: number, start: number): {latest: Row | null; view: ReactNode} {
   const payload = record(data);
   if (payload.tenant_id !== scope.tenantId || payload.field_id !== scope.fieldId ||
     payload.day !== scope.asOf || !Array.isArray(payload.samples) || payload.samples.length > 512 ||
     typeof payload.truncated !== 'boolean') {
-    return <p role="status">سجل الأعماق غير متاح لهذا النطاق.</p>;
+    return {latest:null, view:<p role="status">سجل الأعماق غير متاح لهذا النطاق.</p>};
   }
   const withheld = new Map(Object.entries(record(payload.withheld)).filter((e): e is [string, number] => finite(e[1]) && e[1] > 0));
+  let latest: Row | null = null;
   const seen = new Set<string>();
   const series = new Map<string, {label: string; points: {at: number; value: number; id: string}[]}>();
   for (const raw of payload.samples) {
@@ -148,22 +137,23 @@ function DaySeries({scope, data, until, start}: {scope: Props; data: unknown; un
     if (!band || !unit || !present(id) || !present(row.device_id) || !present(row.calibration_id) ||
       row.quality_status !== 'accepted' || row.unit_declared !== true ||
       !finite(value) || value < 0 || value > 100 || !(start <= at && at <= received && received <= until) ||
-      (row.zone_id != null && !present(row.zone_id)) ||
+      (row.zone_id != null && !present(row.zone_id)) || (row.channel_id != null && !present(row.channel_id)) ||
       (row.tenant_id != null && row.tenant_id !== scope.tenantId) ||
       (row.field_id != null && row.field_id !== scope.fieldId)) {
       withheld.set('inconsistent', (withheld.get('inconsistent') ?? 0) + 1);
       continue;
     }
-    if (seen.has(id)) return <p role="status">تكرّر معرّف قياس. حُجب سجل الأعماق للمراجعة.</p>;
+    if (seen.has(id)) return {latest:null, view:<p role="status">تكرّر معرّف قياس. حُجب سجل الأعماق للمراجعة.</p>};
     seen.add(id);
+    if (!latest || at > time(latest.recorded_at)) latest = row;
     const declared = row.depth_declared !== false;
-    const key = JSON.stringify([band.top, band.bottom, declared, row.device_id, row.zone_id, unit, row.calibration_id]);
-    const label = `${declared ? `${band.top}–${band.bottom} سم` : UNDECLARED_DEPTH} · ${unit} ٪ · جهاز ${row.device_id} · منطقة ${row.zone_id ?? 'غير محددة'} · معايرة ${row.calibration_id}`;
+    const key = JSON.stringify([band.top, band.bottom, declared, row.device_id, row.channel_id, row.zone_id, unit, row.calibration_id]);
+    const label = `${declared ? `${band.top}–${band.bottom} سم` : UNDECLARED_DEPTH} · ${unit} ٪ · جهاز ${row.device_id} · قناة ${row.channel_id ?? 'غير محددة'} · منطقة ${row.zone_id ?? 'غير محددة'} · معايرة ${row.calibration_id}`;
     if (!series.has(key)) series.set(key, {label,points:[]});
     const group = series.get(key)!;
     group.points.push({at,value,id});
   }
-  return <div>
+  return {latest, view:<div>
     <h5>قياسات الأعماق · {scope.asOf} UTC</h5>
     {payload.truncated && <p role="status">سجل جزئي · اقتصر الفحص على أحدث 512 سجلًا مطابقًا.</p>}
     {withheld.size > 0 && <p role="status">حُجبت قراءات من هذا اليوم: {
@@ -192,7 +182,7 @@ function DaySeries({scope, data, until, start}: {scope: Props; data: unknown; un
         </table>
       </details>
     </div>)}
-  </div>;
+  </div>};
 }
 
 export function SoilSection(props: Props) {
@@ -206,22 +196,24 @@ export function SoilSection(props: Props) {
     queryFn: () => fetchSoilProfileSnapshot(fieldId)});
   const history = useQuery({...options, queryKey:['scientific','soil-history',session,fieldId],
     queryFn: () => fetchSoilProfileHistory(fieldId)});
-  const daily = useQuery({...options, queryKey:['scientific','moisture-day',session,fieldId,asOf],
+  const daily = useQuery({...options, refetchInterval: asOf === new Date(now).toISOString().slice(0,10) && 60_000,
+    queryKey:['scientific','moisture-day',session,fieldId,asOf],
     queryFn: async ({signal}) => (await kongApi.get('/api/v1/fields/' + encodeURIComponent(fieldId) +
       '/soil-moisture', {params:{day:asOf}, signal})).data ?? null});
   if (!enabled) return null;
   const until = Math.min(now, start + 86_400_000 - 1);
   const rows = Array.isArray(history.data) && !history.isError ? history.data : [];
   const profile = selectProfile([current.isError ? null : current.data, ...rows], props, until);
-  const moisture = sensor(props, until, now);
+  const day = daySeries(props, daily.isError ? null : daily.data, until, start);
+  const moisture = headline(day.latest, now);
   return (
     <section aria-label="قطاع التربة" style={{overflowWrap:'anywhere'}}>
       <h4>التربة والماء · {asOf} UTC</h4>
-      <p>{moisture.note}</p>
+      {!daily.isError && !daily.isLoading && <p>{moisture.note}</p>}
       <small>القراءة تخص وقت تسجيلها. لا تحدد وحدها جبهة البلل أو جرعة الري.</small>
       {daily.isError ? <p role="status">تعذّر تحميل سجل الأعماق.</p> :
         daily.isLoading ? <p>جارٍ تحميل قياسات الأعماق…</p> :
-          <DaySeries data={daily.data} scope={props} until={until} start={start}/>}
+          day.view}
       {(current.isError || history.isError) && <p role="status">تعذّرت قراءة جزء من سجل التربة.</p>}
       {current.isLoading || history.isLoading ? <p>جارٍ تحميل الطبقات…</p> :
         profile ? <Profile profile={profile} sensorBand={moisture.band} asOf={asOf} now={now} /> :

@@ -130,6 +130,9 @@ async def test_the_readings_of_a_day_keep_their_depth_unit_place_and_zero(monkey
     async with _Field(monkeypatch) as field:
         first = await field.reading(0, at=datetime(2026, 12, 20, tzinfo=UTC), zone="north")
         await field.reading(40, unit="available_pct", depth=(50, 60))
+        at = NOON + timedelta(hours=1)
+        for channel in ("a", "b"):
+            await field.reading(0.2, at=at, provenance={"channel_id": channel})
         last = datetime(2026, 12, 20, 23, 58, tzinfo=UTC)
         await field.reading(0.3, at=last, depth=(0, 30), provenance={"depth_declared": False})
         # Of another day, field, tenant or kind of source: not of this day's record at all.
@@ -145,8 +148,12 @@ async def test_the_readings_of_a_day_keep_their_depth_unit_place_and_zero(monkey
         assert [tuple(s[k] for k in told) for s in answer["samples"]] == [
             (0.0, "vwc_pct", 10.0, 30.0, None),
             (40.0, "available_pct", 50.0, 60.0, None),
+            (20.0, "vwc_pct", 10.0, 30.0, None),
+            (20.0, "vwc_pct", 10.0, 30.0, None),
             (30.0, "vwc_pct", 0.0, 30.0, False),
         ]
+        channels = [s["channel_id"] for s in answer["samples"]]
+        assert channels[:2] + sorted(channels[2:4]) + channels[4:] == [None, None, "a", "b", None]
         assert (answer["samples"][0]["observation_id"], answer["samples"][0]["zone_id"]) == (
             first,
             "north",
@@ -161,6 +168,7 @@ async def test_what_the_day_leaves_out_is_counted_with_its_reason(monkeypatch):
         await field.reading(quality="uncalibrated", calibration=None)
         await field.reading(quality="suspect")
         await field.reading(flags=["stuck"])
+        await field.reading(provenance={"observed_at_source": "server_receipt"})
         await field.reading(arrives=timedelta(days=1))
         await field.reading(at=NOON + timedelta(hours=11), arrives=timedelta(hours=1))
         for bad in (
@@ -177,6 +185,7 @@ async def test_what_the_day_leaves_out_is_counted_with_its_reason(monkeypatch):
         assert answer["withheld"] == {
             "replaced": 1,
             "not_accepted": 3,
+            "undated": 1,
             "received_after_the_day": 2,
             "incomplete": 6,
         }

@@ -23,7 +23,7 @@ const water = {data:undefined,isError:false,isPlaceholderData:false};
 function open(change:Partial<SeasonSummary> = {}) {
   const client = new QueryClient();
   render(<QueryClientProvider client={client}><ScientificPanel fieldId="f" tenantId="t" fieldName="حقل"
-    seasons={[{...season,...change}]} phenology={null} nitrogen={null} moisture={null}/></QueryClientProvider>);
+    seasons={[{...season,...change}]} phenology={null} nitrogen={null}/></QueryClientProvider>);
   const button = screen.queryByRole('button',{name:'مقطع القمح والتربة'});
   if (button) fireEvent.click(button);
   return button;
