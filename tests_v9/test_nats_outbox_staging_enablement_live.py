@@ -324,11 +324,11 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
                     await event_bus._probe_outbox_backlog_uncached(bound, flag=True, timeout=5.0)
                 )["runtime"]
 
-        async def read_by_a_worker_role(qual, *, own=True):
+        async def read_by_a_worker_role(qual, *, opened_to="{role}", also="SELECT 1"):
             """A role under row security with a policy of its own, as v113 gives sahool_jobs, or
             beside another role that has one."""
             role = f"rob_{uuid.uuid4().hex[:12]}"
-            opened_to = role if own else "pg_monitor"
+            opened_to = opened_to.format(role=role)
             async with pool.acquire() as conn:
                 undo = conn.transaction()
                 await undo.start()
@@ -339,6 +339,7 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
                         f"CREATE POLICY {role} ON runtime_event_outbox TO {opened_to}"
                         f" USING ({qual})"
                     )
+                    await conn.execute(also.format(role=role))
                     await conn.execute(f"SET LOCAL ROLE {role}")
                     return await event_bus.runtime_outbox_backlog(conn)
                 finally:
@@ -357,9 +358,23 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
             )
             after = (await probe())["runtime"]
             opened, closed = [await read_by_a_worker_role(qual) for qual in ("true", "false")]
-            others = await read_by_a_worker_role("true", own=False)
+            everyone = await read_by_a_worker_role("true", opened_to="PUBLIC")
+            others = await read_by_a_worker_role("true", opened_to="pg_monitor")
+            # A member that must first take the role on, and a second policy that closes rows.
+            idle = await read_by_a_worker_role(
+                "true",
+                opened_to="pg_monitor",
+                also="ALTER ROLE {role} NOINHERIT; GRANT pg_monitor TO {role}",
+            )
+            fenced = await read_by_a_worker_role(
+                "true",
+                also="CREATE POLICY {role}_r ON runtime_event_outbox AS RESTRICTIVE"
+                " TO {role} USING (tenant_id IS NOT NULL)",
+            )
             assert opened == {**after, "oldest_held_age_seconds": opened["oldest_held_age_seconds"]}
-            assert closed["scope"] == others["scope"] == "tenant_scoped_undercount"
+            assert everyone["scope"] == "all_tenants"
+            blind = {seen["scope"] for seen in (closed, others, idle, fenced)}
+            assert blind == {"tenant_scoped_undercount"}
             await pool.execute("DELETE FROM runtime_event_outbox WHERE event_id LIKE $1", f"{tag}%")
             monkeypatch.setattr(event_bus, "RUNTIME_OUTBOX_SQL", "SELECT pg_sleep(30)")
             slow = await probe(timeout=1.0)

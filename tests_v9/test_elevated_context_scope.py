@@ -129,4 +129,5 @@ def test_the_second_outbox_is_only_counted_here():
         # Which rows the role itself may see, from the catalogue.
         *("row_security_active", "pg_policy", "p", "polrelid", "regclass", "polpermissive"),
         *("polcmd", "polqual", "polroles", "pg_get_expr", "unnest", "r", "id", "pg_has_role"),
+        *("bool_or", "bool_and"),
     }
