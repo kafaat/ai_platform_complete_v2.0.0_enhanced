@@ -1380,12 +1380,29 @@ def test_work_priced_in_another_currency_only_costs_no_zero_here(monkeypatch):
 
 
 def test_the_fuel_of_a_tractor_does_not_hide_the_energy_of_a_metered_pump(monkeypatch):
+    """Only the kind of work tells a tractor from a diesel pump: an irrigation with fuel and no
+    water record is a pump, and its water beside the other's kWh would read as a cheaper m3."""
+
     async def case(live, router):
+        async def is_now(kind):
+            await live.as_tenant(
+                live.tenant,
+                "UPDATE farm_operation_ledger SET operation_type = $2 WHERE operation_id = $1",
+                tractor,
+                kind,
+            )
+
         pump = await live.operation(20)
         await _measure(live, "farm_water_records", pump, "water_volume_m3", 100)
         await _measure(live, "farm_energy_records", pump, "kwh", 100)
         tractor = await live.operation(20)
         await _measure(live, "farm_energy_records", tractor, "diesel_liters", 40)
+        for kind in ("irrigation", "fertilization", "spray", "maintenance", "other", "ري"):
+            await is_now(kind)
+            state = await _economics(live, router)
+            assert state["energy_kwh_per_m3"] is None, (kind, state)
+            assert "energy_per_water_high" not in {r["code"] for r in state["recommendations"]}
+        await is_now("plowing")
         state = await _economics(live, router)
         assert state["energy_kwh_per_m3"] == 1, state
         assert "energy_per_water_high" in {r["code"] for r in state["recommendations"]}, state

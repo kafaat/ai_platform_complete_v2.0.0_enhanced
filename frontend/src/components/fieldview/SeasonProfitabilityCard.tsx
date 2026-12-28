@@ -205,7 +205,7 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
             <div className="text-[11px]" style={{ color: T.muted }} data-testid="break-even-unavailable">
               {economicState
                 ? 'سعر التعادل غير متاح دون تكلفة موسمية مكتملة بعملة واحدة ومساحة موثّقة من سجلّ المالك.'
-                : 'لم تصل بيانات تكلفة الموسم ومساحته بعد، فلا يُحسب سعر التعادل.'}
+                : 'لم تصل بيانات تكلفة الموسم ومساحته، فلا يُحسب سعر التعادل.'}
             </div>
           )}
           {breakEvenInputs && (
