@@ -732,7 +732,11 @@ def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_fiel
         await live.owner.execute(
             "UPDATE seasons SET sowing_date = NULL WHERE season_id = $1", live.season_id
         )
-        assert (await send(observed_at=f"{before - timedelta(days=9)}T07:00:00Z"))[0] == 201
+        forwarded.clear()
+        for day in (before - timedelta(days=9), START):
+            assert await send(observed_at=f"{day}T07:00:00Z") == 409
+            assert refusals[-1] == "placement_sowing_date_required"
+        assert not forwarded
         await live.owner.execute(
             "UPDATE seasons SET sowing_date = $2 WHERE season_id = $1", live.season_id, START
         )
