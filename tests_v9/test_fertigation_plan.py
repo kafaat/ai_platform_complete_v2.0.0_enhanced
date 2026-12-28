@@ -67,6 +67,22 @@ def test_an_input_that_is_no_number_blocks_the_injection(bad):
         assert reason in decision.reasons and decision.dose_now_kg_n == 0.0
 
 
+def test_the_injection_takes_at_most_the_whole_irrigation():
+    whole = fp.decide(_inputs(injection_fraction=1))
+    assert whole.outcome is FertigationDecisionOutcome.IRRIGATION_WITH_FERTIGATION
+    assert whole.injection_water_m3 == whole.gross_water_m3
+    for beyond in (1.001, 2):
+        decision = fp.decide(_inputs(injection_fraction=beyond))
+        assert decision.reasons == ["injection_blocked", "injection_fraction_unresolved"]
+        assert decision.dose_now_kg_n == 0.0
+
+
+def test_a_limit_below_one_is_a_limit():
+    decision = fp.decide(_inputs(max_injection_concentration_mg_l=0.5))
+    assert decision.outcome is FertigationDecisionOutcome.SPLIT_DOSE
+    assert decision.injection_concentration_mg_l == 0.5
+
+
 def test_a_dose_that_does_not_fit_is_split_not_carried_by_extra_water():
     decision = fp.decide(_inputs(max_injection_concentration_mg_l=50.0))
     assert decision.outcome is FertigationDecisionOutcome.SPLIT_DOSE

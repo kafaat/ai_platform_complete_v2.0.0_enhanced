@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from shared.ai import tool_schema as agent_tool_schema
+from shared.ai.tool_audit import mask_emails
 
 try:  # package import in service runtime / pytest normal path
     from . import tool_governance, tool_loop
@@ -162,7 +163,7 @@ def redact_context_for_external(context_text: str) -> str:
 
 def _redact_text(text: str) -> str:
     """Regex redaction shared by the evidence context and every tool-result string."""
-    text = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[redacted-email]", text)
+    text = mask_emails(text)
     text = re.sub(
         r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",
         "[redacted-id]",

@@ -33,6 +33,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 import types
+from datetime import UTC, datetime, time
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -408,3 +409,62 @@ async def test_a_clear_switch_still_lets_the_rule_fire(rules):
     await rules.evaluate("soil_moisture", 42.0, TENANT, "field-9")
 
     assert [(e[1], e[2]) for e in rules.of("mqtt")] == [("valve-a", "open")]
+
+
+def _at(monkeypatch, clock: str) -> None:
+    """The service reads ``clock`` (UTC) on Monday 28 December 2026."""
+    moment = datetime.fromisoformat(f"2026-12-28T{clock}").replace(tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment
+
+    monkeypatch.setattr(sys.modules["actuator_runtime"], "datetime", Clock)
+
+
+def _rule_within(start: str | None, end: str | None, device: str = "valve-a") -> dict:
+    start, end = (time.fromisoformat(t) if t else None for t in (start, end))
+    hours = {"time_window_start": start, "time_window_end": end}
+    return {**_always_firing_rule(), "rule_id": f"rule-{device}", "action_device": device, **hours}
+
+
+async def test_a_rule_outside_its_hours_does_not_end_the_rules_after_it(rules, monkeypatch):
+    _at(monkeypatch, "12:00:00")
+    stored = [_rule_within("08:00", "10:00"), _rule_within("11:00", "13:00", "valve-b")]
+    monkeypatch.setattr(sys.modules["actuator_runtime"], "_pool", _RulesPool(stored))
+
+    await rules.evaluate("soil_moisture", 42.0, TENANT, "field-9")
+
+    assert [(e[1], e[2]) for e in rules.of("mqtt")] == [("valve-b", "open")]
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "clock", "fires"),
+    [
+        ("08:00", "10:00", "07:59:59.999999", False),
+        ("08:00", "10:00", "08:00:00", True),
+        ("08:00", "10:00", "10:00:00", True),
+        ("08:00", "10:00", "10:00:00.000001", False),
+        ("22:00", "06:00", "21:59:59.999999", False),
+        ("22:00", "06:00", "22:00:00", True),
+        ("22:00", "06:00", "06:00:00", True),
+        ("22:00", "06:00", "06:00:00.000001", False),
+        # The same start and end is that one moment, not a night around the clock.
+        ("08:00", "08:00", "08:00:00", True),
+        ("08:00", "08:00", "12:00:00", False),
+        # Only one of the two is no window.
+        ("08:00", None, "02:00:00", True),
+        (None, "10:00", "12:00:00", True),
+    ],
+)
+async def test_the_hours_of_a_rule_hold_their_first_and_last_moment(
+    rules, monkeypatch, start, end, clock, fires
+):
+    _at(monkeypatch, clock)
+    pool = _RulesPool([_rule_within(start, end)])
+    monkeypatch.setattr(sys.modules["actuator_runtime"], "_pool", pool)
+
+    await rules.evaluate("soil_moisture", 42.0, TENANT, "field-9")
+
+    assert bool(rules.of("mqtt")) is fires

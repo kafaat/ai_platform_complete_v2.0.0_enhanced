@@ -41,9 +41,16 @@ class TestValidation:
         assert r.observation["confidence"] == "medium"
         # ليس high (المختبر فقط high)
 
-    def test_missing_timestamp_warns(self):
-        # تحذير لا رفض — ووقت الاستقبال لا يُسمّى وقت قياس
-        r = ingest_reading(tenant_id="t1", field_id="f1", sensor_type="soil_moisture", value=40)
+    @pytest.mark.parametrize("stamp", [None, ""])
+    def test_missing_timestamp_warns(self, stamp):
+        # تحذير لا رفض — ووقت الاستقبال لا يُسمّى وقت قياس، والفارغُ غائب
+        r = ingest_reading(
+            tenant_id="t1",
+            field_id="f1",
+            sensor_type="soil_moisture",
+            value=40,
+            timestamp_iso=stamp,
+        )
         assert r.accepted
         assert any("طابع زمني" in w for w in r.warnings_ar)
         assert "measured_at" not in r.observation

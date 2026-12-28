@@ -43,12 +43,15 @@ _AUTH_DOMAIN_TABLES = {
 # نفسه، يُكتَب صفّ لكلّ محاولة تحت سياق sahool_jobs ذاته. عليه RLS+FORCE (v140) وtenant_id
 # من الحدث، لكنّ العامل **يكتب فقط** (INSERT) بـtenant_id الصحيح للحدث تحت BYPASSRLS — لا
 # مسار قراءة عابر للمستأجرين هنا. ضمن النطاق عمداً (قراءة المستأجِر تُعزَل بـRLS).
+# runtime_event_outbox (v106): the platform's readiness probe counts its rows over all tenants, as it
+# counts event_outbox. Counting is all it may do: test_the_second_outbox_is_only_counted_here.
 _JOBS_SCOPE = {
     "services/sahool-platform/api/event_bus.py": {
         "event_outbox",
         "events",
         "processed_events",
         "outbox_delivery_attempts",
+        "runtime_event_outbox",
     },
     "services/sahool-platform/api/weather_automation.py": {
         "weather_automation_cache",
@@ -108,3 +111,23 @@ def test_jobs_context_scoped(path, scope):
     assert out_of_scope == set(), (
         f"{path} (يعمل بدور sahool_jobs المتجاوِز) يلمس جداول خارج نطاقه: {sorted(out_of_scope)}"
     )
+
+
+def test_the_second_outbox_is_only_counted_here():
+    """Its rows belong to tenants: this file may name the table once, to count, and take from it
+    nothing that is a tenant's own. Its worker (phase_runtime_workers) reads and writes the rows."""
+    path = os.path.join(BASE, "services/sahool-platform/api/event_bus.py")
+    with open(path, encoding="utf-8") as f:
+        source = f.read()
+    named = r'(\w+)\s+(?:"?public"?\s*\.\s*)?"?runtime_event_outbox\b'
+    assert re.findall(named, source) == ["FROM"]
+    counted = source.split('RUNTIME_OUTBOX_SQL = """', 1)[1].split('"""', 1)[0]
+    words = set(re.findall(r"[a-z_]\w*", re.sub(r"'[^']*'", "", counted)))
+    assert words == {
+        *("count", "status", "held", "dead_letter", "now", "min", "created_at", "float8"),
+        *("oldest_held_age_seconds", "sees_all_tenants", "runtime_event_outbox"),
+        # Which rows the role itself may see, from the catalogue.
+        *("row_security_active", "pg_policy", "p", "polrelid", "regclass", "polpermissive"),
+        *("polcmd", "polqual", "polroles", "pg_get_expr", "unnest", "r", "id", "pg_has_role"),
+        *("bool_or", "bool_and"),
+    }

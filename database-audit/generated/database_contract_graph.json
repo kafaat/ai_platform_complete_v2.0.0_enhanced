@@ -15217,8 +15217,7 @@
         "services/scout-ingest-service/tests/test_projection_live.py"
       ],
       "code_writers": [
-        "services/scout-ingest-service/projection_worker.py",
-        "services/scout-ingest-service/tests/test_projection_live.py"
+        "services/scout-ingest-service/projection_worker.py"
       ],
       "created_in": "v199_external_field_observations.sql",
       "has_tenant_id": true,
@@ -15278,8 +15277,7 @@
     {
       "code_readers": [
         "services/scout-ingest-service/field_forms_api.py",
-        "services/scout-ingest-service/main.py",
-        "services/scout-ingest-service/tests/test_projection_live.py"
+        "services/scout-ingest-service/main.py"
       ],
       "code_writers": [
         "services/scout-ingest-service/field_forms_api.py",
@@ -21482,6 +21480,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/event_bus.py",
         "services/sahool-platform/api/phase_runtime_workers.py"
       ],
       "code_writers": [

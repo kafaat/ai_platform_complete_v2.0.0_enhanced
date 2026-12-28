@@ -1141,6 +1141,23 @@ async def test_an_unanswered_visit_not_yet_due_is_sent_again_as_it_was(visits):
     assert visits.owner.reads == []
 
 
+async def test_a_reading_worse_than_the_first_but_not_than_the_request_changes_nothing(visits):
+    """Low at first, asked for as critical and unanswered: the critical reading is no news."""
+    visits.measure("previous_valid", -10)
+    await visits.detect(False)
+    visits.at(1)
+    visits.measure("same_phenological_stage", -40)
+    await visits.detect(False)
+    visits.owner.answer, visits.owner.stores = 503, False
+    await visits.ask()
+    visits.owner.answer, visits.owner.stores = 201, True
+    visits.at(2)
+    done = await visits.ask()
+    first, second = visits.owner.posts
+    assert first["priority"] == "critical" and second == first
+    assert done["task_ref"] and visits.owner.reads == []
+
+
 @pytest.mark.parametrize("automatic", [False, True])
 async def test_a_field_that_got_worse_while_nobody_knew_is_visited_as_such(visits, automatic):
     """Low at T0 and unanswered; critical an hour later. The visit went out as low, due days on."""

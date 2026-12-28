@@ -27,27 +27,52 @@ OUTCOMES: tuple[str, ...] = (
 
 # مفاتيح وسائط لا تُدوَّن أبداً بقيمتها (تُخفى) — أسرار/رموز.
 _SECRET_PARAM_HINTS = ("token", "secret", "api_key", "apikey", "password", "authorization")
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# Depth guard: a deep or circular structure is cut, never passed on unredacted.
+_MAX_REDACT_DEPTH = 6
+# A whole run of an address's characters, with its domain if one follows. Looking for the run and
+# the "@" together starts again at every character of a long run without one: 128 000 characters
+# took 13 seconds, with the service's only thread of Python held.
+_EMAIL_RUN = re.compile(r"[A-Za-z0-9._%+-]+(@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?")
 _UUID_RE = re.compile(
     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
 )
 
 
-def redact_params(params: dict[str, Any] | None) -> dict[str, Any]:
+def mask_emails(text: str) -> str:
+    """Replace every e-mail address, in time proportional to the text."""
+    if "@" not in text:
+        return text
+    return _EMAIL_RUN.sub(lambda run: "[redacted-email]" if run[1] else run[0], text)
+
+
+def redact_value(value: Any, *, depth: int = 0) -> Any:
+    """تنقيحٌ **متداخل** — القواميسُ والقوائمُ تُنقَّح إلى العمق لا السطحَ وحدَه."""
+    if depth > _MAX_REDACT_DEPTH:
+        return "[redacted-depth]"
+    if isinstance(value, dict):
+        return redact_params(value, depth=depth + 1)
+    if isinstance(value, (list, tuple)):
+        return [redact_value(v, depth=depth + 1) for v in value]
+    if isinstance(value, str):
+        return _UUID_RE.sub("[redacted-id]", mask_emails(value))
+    return value
+
+
+def redact_params(params: dict[str, Any] | None, *, depth: int = 0) -> dict[str, Any]:
     """يُنقّح وسائط الأداة قبل التدقيق: يُخفي القيم السرّيّة بالاسم، ويُقنّع البريد/
-    المعرّفات الكونيّة في القيم النصّيّة. لا يُسرّب أسراراً إلى سجلّ التدقيق."""
+    المعرّفات الكونيّة في القيم النصّيّة. لا يُسرّب أسراراً إلى سجلّ التدقيق.
+
+    **العطلُ الذي وُجِد هذا لأجله (D04-أ):** كان التنقيحُ يمرّ على المستوى الأوّل
+    فقط. فـ``params.nested.api_key`` يبقى في سجلّ التدقيق بنصّه، وكذلك ما يقع تحت
+    قائمةٍ أو قاموسٍ متداخل. وسرٌّ في الطبقة الثانية مكشوفٌ كسرٍّ في الأولى سواءً.
+    """
     out: dict[str, Any] = {}
     for key, value in (params or {}).items():
         low = str(key).strip().lower()
         if any(h in low for h in _SECRET_PARAM_HINTS):
             out[key] = "[redacted]"
-            continue
-        if isinstance(value, str):
-            masked = _EMAIL_RE.sub("[redacted-email]", value)
-            masked = _UUID_RE.sub("[redacted-id]", masked)
-            out[key] = masked
         else:
-            out[key] = value
+            out[key] = redact_value(value, depth=depth)
     return out
 
 

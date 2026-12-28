@@ -533,6 +533,13 @@ def client(monkeypatch):
         "scope": "all_tenants",
         "replay_on_enable": 4,
         "warnings": ["FEATURE_NATS_PUBLISHERS is off: enabling it will replay 4 held event(s)"],
+        "runtime": {
+            "status": "ok",
+            "held": 6,
+            "dead_letter": 2,
+            "oldest_held_age_seconds": 7.5,
+            "scope": "all_tenants",
+        },
     }
 
     async def _backlog():  # stubbed at the store-function level: no fake pool
@@ -644,6 +651,10 @@ def test_metrics_expose_backlog_dead_letter_and_flag_gauges(client, monkeypatch)
         "sahool_platform_nats_publishers_enabled 0",
         "sahool_platform_nats_preflight_passed 0",
         "sahool_platform_outbox_backlog_probe_ok 1",
+        "sahool_platform_runtime_outbox_probe_ok 1",
+        "sahool_platform_runtime_outbox_held 6",
+        "sahool_platform_runtime_outbox_dead_letter 2",
+        "sahool_platform_runtime_outbox_oldest_held_age_seconds 7.5",
         "sahool_platform_up 1",
     ):
         assert line in text.splitlines(), f"missing gauge line {line!r}"
@@ -663,6 +674,9 @@ def test_outbox_alerts_and_panels_read_gauges_the_platform_exposes(client):
             "SahoolOutboxBacklogGrowing",
             "SahoolOutboxSubjectNotCovered",
             "SahoolOutboxPublishFailures",
+            "SahoolRuntimeOutboxBacklogGrowing",
+            "SahoolRuntimeOutboxDeadLetter",
+            "SahoolOutboxProbeBlind",
         )
     }
     assert alerts == {
@@ -675,6 +689,15 @@ def test_outbox_alerts_and_panels_read_gauges_the_platform_exposes(client):
             "sahool_platform_nats_publishers_enabled",
         },
         "SahoolOutboxPublishFailures": {"sahool_platform_outbox_dead_letter"},
+        "SahoolRuntimeOutboxBacklogGrowing": {
+            "sahool_platform_runtime_outbox_oldest_held_age_seconds"
+        },
+        "SahoolRuntimeOutboxDeadLetter": {"sahool_platform_runtime_outbox_dead_letter"},
+        "SahoolOutboxProbeBlind": {
+            "sahool_platform_outbox_backlog_probe_ok",
+            "sahool_platform_outbox_backlog_all_tenants",
+            "sahool_platform_runtime_outbox_probe_ok",
+        },
     }
     read = {m for expr in rules.values() for m in gauge.findall(expr)}
     for path in sorted((root / "grafana/dashboards/json").glob("*.json")):
@@ -725,6 +748,81 @@ def test_the_backlog_alerts_fire_at_their_threshold_and_only_with_the_relay_on(
     ):
         gauges = {name: value, "sahool_platform_nats_publishers_enabled": enabled}
         assert _fires(rule["expr"], gauges) is expected, (rule["expr"], gauges)
+
+
+_EMPTY = {"status": "ok", "held": 0, "dead_letter": 0, "oldest_held_age_seconds": None}
+
+
+@pytest.mark.parametrize(
+    ("runtime", "says"),
+    [
+        ({"status": "error", "error": "TimeoutError"}, {"probe_ok 0"}),
+        (
+            {**_EMPTY, "scope": "all_tenants"},
+            {"probe_ok 1", "held 0", "dead_letter 0", "oldest_held_age_seconds 0"},
+        ),
+        # Nothing seen by a role held to one tenant is not nothing there.
+        (
+            {**_EMPTY, "scope": "tenant_scoped_undercount"},
+            {"probe_ok 0", "held 0", "dead_letter 0", "oldest_held_age_seconds 0"},
+        ),
+    ],
+)
+@pytest.mark.parametrize("main_outbox", ["ok", "error"])
+def test_a_runtime_outbox_nobody_could_read_is_not_an_empty_one(
+    client, monkeypatch, runtime, says, main_outbox
+):
+    from api.routers import platform_health
+
+    known = platform_health._outbox_backlog
+
+    async def _backlog():
+        first = await known() if main_outbox == "ok" else {"status": "error", "error": "x"}
+        return {**first, "runtime": runtime}
+
+    monkeypatch.setattr(platform_health, "_outbox_backlog", _backlog)
+    prefix = "sahool_platform_runtime_outbox_"
+    lines = client.get("/metrics").text.splitlines()
+    assert {ln.removeprefix(prefix) for ln in lines if ln.startswith(prefix)} == says
+    assert f"sahool_platform_outbox_backlog_probe_ok {int(main_outbox == 'ok')}" in lines
+
+
+def _outbox_rule(alert: str) -> str:
+    import yaml
+
+    root = Path(__file__).resolve().parents[3]
+    groups = yaml.safe_load((root / "prometheus/alerts.yml").read_text(encoding="utf-8"))["groups"]
+    (rule,) = [r for g in groups for r in g["rules"] if r.get("alert") == alert]
+    return rule["expr"]
+
+
+@pytest.mark.parametrize(
+    "alert,gauge,quiet,firing",
+    [
+        ("SahoolRuntimeOutboxBacklogGrowing", "oldest_held_age_seconds", 300, 301),
+        ("SahoolRuntimeOutboxDeadLetter", "dead_letter", 0, 1),
+    ],
+)
+def test_the_second_outbox_alerts_fire_at_their_threshold_whatever_the_switch(
+    alert, gauge, quiet, firing
+):
+    expr = _outbox_rule(alert)
+    for value, expected in ((firing, True), (quiet, False)):
+        assert _fires(expr, {f"sahool_platform_runtime_outbox_{gauge}": value}) is expected
+
+
+@pytest.mark.parametrize("every_tenant", [1, 0])
+@pytest.mark.parametrize(("first", "second"), [(1, 1), (0, 1), (1, 0), (0, 0)])
+def test_an_outbox_nobody_can_count_raises_an_alert_of_its_own(first, second, every_tenant):
+    gauges = {
+        "sahool_platform_outbox_backlog_probe_ok": first,
+        "sahool_platform_outbox_backlog_all_tenants": every_tenant,
+        "sahool_platform_runtime_outbox_probe_ok": second,
+    }
+    fires = any(
+        _fires(term, gauges) for term in _outbox_rule("SahoolOutboxProbeBlind").split(" or ")
+    )
+    assert fires is (0 in (first, second, every_tenant))
 
 
 async def test_backlog_probe_without_a_pool_is_disabled_not_zero(monkeypatch):

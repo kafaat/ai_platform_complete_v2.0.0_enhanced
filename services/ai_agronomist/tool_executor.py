@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 from typing import Any
+
+from shared.ai.tool_audit import redact_params as _redact
 
 try:
     from .approval import input_hash, summarize_result
@@ -80,26 +81,8 @@ _TOOL_META: dict[str, tuple[str, str, bool, bool]] = {
     "export_enterprise_data": ("can_export_enterprise_data", "high", True, True),
 }
 
-_SECRET_HINTS = ("token", "secret", "api_key", "apikey", "password", "authorization")
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-_UUID_RE = re.compile(
-    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
-)
-
 # جالب أداة: (tool_name, params) -> بيانات القراءة. يُحقَن (لا خدمات حيّة في الاختبار).
 ToolFetcher = Callable[[str, "dict[str, Any]"], Any]
-
-
-def _redact(params: dict[str, Any] | None) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for key, value in (params or {}).items():
-        if any(h in str(key).strip().lower() for h in _SECRET_HINTS):
-            out[key] = "[redacted]"
-        elif isinstance(value, str):
-            out[key] = _UUID_RE.sub("[redacted-id]", _EMAIL_RE.sub("[redacted-email]", value))
-        else:
-            out[key] = value
-    return out
 
 
 def _audit_summary(data: Any) -> str:
