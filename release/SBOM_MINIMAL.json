@@ -31605,7 +31605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e95cd175f6f329d7aa6bb05d9fa9ad44687aec9694ba4313ab2243549f2f392"
+          "content": "a968e466212f7c87beeca3585f238a66ce83ff4632aa0fdd7ecb32f9087789f7"
         }
       ],
       "name": "services/sahool-platform/api/routers/equipment.py",

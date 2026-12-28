@@ -259,7 +259,7 @@ async def log_maintenance(
                 )
             # A finished repair returns it to work; a retired or serviced one keeps its status, and
             # so does one whose breakdown is newer (a day's grace: local dates, UTC timestamps).
-            elif req.kind == "repair" and req.status == "done":
+            elif req.kind == "repair" and req.status == "done" and performed is not None:
                 await conn.execute(
                     "UPDATE equipment SET status = 'operational' "
                     "WHERE equipment_id = $1 AND tenant_id = $2::uuid AND status = 'broken' "
