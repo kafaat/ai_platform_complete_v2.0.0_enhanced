@@ -1,6 +1,7 @@
 """Authenticated field comparison: only the reviewed pair can change the quality verdict."""
 
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import numpy as np
@@ -115,6 +116,35 @@ def test_review_is_bound_to_actual_pixels_provenance_tenant_and_dates(pair):
     before["grid"][0][0] = 0.6
     before["indicator_product"]["provenance"]["scene_id"] = "replacement"
     assert compare()["comparison"]["status"] == "observation_only"
+
+
+def test_an_older_layer_without_a_part_of_its_identity_is_compared_unnamed(monkeypatch):
+    """A layer stored before these parts were kept has no identity; it is no failure either."""
+    import field_pair_review
+
+    monkeypatch.setattr(field_pair_review, "_common_pixels", lambda *_: ([[0.6]], [[0.5]]))
+    known = {
+        "grid": [[0.6]],
+        "indicator_product": {"provenance": {"scene_id": "a", "source_uri": "s3://a"}},
+        "grid_identity": {"geometry_revision": 4},
+        "stats": {"mean": 0.6},
+    }
+    days = {"date_a": "2026-03-01", "date_b": "2026-03-11"}
+    asked = SimpleNamespace(index="ndvi", slight_threshold=0.1, severe_threshold=0.2, **days)
+
+    def named(before):
+        _, result = field_pair_review.compare_field_pair("t", "f", asked, before, known)
+        return [bool(sha) for sha in result["image_sha256"]]
+
+    assert named(known) == [True, True]
+    for old in (
+        {"indicator_product": None},
+        {"indicator_product": {"provenance": None}},
+        {"stats": None},
+    ):
+        assert named(known | old) == [False, True], old
+    # Without a boundary revision the image is still named, by another name.
+    assert named(known | {"grid_identity": None}) == [True, True]
 
 
 @pytest.mark.parametrize("side", ["2026-03-01", "2026-03-11"])

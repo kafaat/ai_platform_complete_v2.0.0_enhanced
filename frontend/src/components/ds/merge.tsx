@@ -6,6 +6,8 @@
 // تُبنى وتُفحَص بـtsc. بلا بيانات وهميّة: المكوّن يعرض ما يُمرَّر إليه فقط؛
 // القيم الغائبة تُعرَض «—»/«غير متاح» لا ملفّقة (مسؤوليّة المستدعي).
 // ═══════════════════════════════════════════════════════════════
+import { useState } from 'react';
+import { createMapGroup, LinkedMaps } from '../maphub/linkedMaps';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { T, RADIUS, toneColors, resourceColor, type Tone, type CmapId, CMAP } from './tokens';
 import { useT } from './theme';
@@ -272,19 +274,22 @@ export function SideBySide({
   leftLabel?: ReactNode;
   rightLabel?: ReactNode;
 }) {
+  const [link] = useState(createMapGroup);
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-      {[{ label: leftLabel, body: left }, { label: rightLabel, body: right }].map((side, i) => (
-        <div key={i}>
-          {side.label != null && (
-            <div style={{ fontSize: 11, color: T.muted, marginBottom: 4, fontWeight: 600 }}>{side.label}</div>
-          )}
-          <div style={{ borderRadius: RADIUS.sm, overflow: 'hidden', border: `1px solid ${T.line}` }}>
-            {side.body}
+    <LinkedMaps.Provider value={link}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        {[{ label: leftLabel, body: left }, { label: rightLabel, body: right }].map((side, i) => (
+          <div key={i}>
+            {side.label != null && (
+              <div style={{ fontSize: 11, color: T.muted, marginBottom: 4, fontWeight: 600 }}>{side.label}</div>
+            )}
+            <div style={{ borderRadius: RADIUS.sm, overflow: 'hidden', border: `1px solid ${T.line}` }}>
+              {side.body}
+            </div>
           </div>
-        </div>
-      ))}
-    </div>
+        ))}
+      </div>
+    </LinkedMaps.Provider>
   );
 }
 

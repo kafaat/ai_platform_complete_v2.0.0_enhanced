@@ -2,9 +2,7 @@
 // تحليل نصّ GeoJSON أو KML ملصوق إلى حلقة حدٍّ واحدة تُحمَّل في أداة الرسم،
 // فتمرّ بالتحقّق الحاجب نفسه وتُعرَض مساحتها كما سيخزّنها الخادم.
 //
-// صدق: الخادم يحتفظ بالحلقة الخارجيّة للجزء الأوّل فقط (geo_import.py)، ويهمل
-// الثقوب في المساحة. فإن حوى الملفّ أجزاءً أو ثقوباً نقول ذلك صراحةً بدل إسقاطها
-// بصمت.
+// المحرر يحفظ حلقة واحدة فقط. ارفض فقد أجزاء أو ثقوب بدلاً من تغيير المساحة.
 import 'dart:convert';
 
 import 'package:latlong2/latlong.dart';
@@ -36,7 +34,7 @@ List<LatLng> _ringFromCoords(Object? raw) {
       );
     }
     final lon = (c[0] as num).toDouble(), lat = (c[1] as num).toDouble();
-    if (!lon.isFinite || !lat.isFinite) {
+    if (!lon.isFinite || !lat.isFinite || lon.abs() > 180 || lat.abs() > 90) {
       throw const BoundaryImportException('إحداثيّة غير محدودة في الملفّ.');
     }
     out.add(LatLng(lat, lon));
@@ -44,29 +42,74 @@ List<LatLng> _ringFromCoords(Object? raw) {
   return out;
 }
 
-/// يجمع مضلّعات GeoJSON (كلّ مضلّع: قائمة حلقات) من أيّ شكل مدعوم.
-void _collectPolygons(Object? node, List<List<Object?>> out) {
-  if (node is! Map) return;
+/// أسماء WGS84 الجغرافيّ كما تكتبها الأدوات (QGIS وogr2ogr يكتبان CRS84)، مطابَقةً كاملة كما في
+/// الخادم (`geospatial_integrity.py`، `_EMBEDDED_WGS84_NAME`).
+final _wgs84Name = RegExp(
+  r'^(?:EPSG[:/]4326|WGS[ :-]?84|URN:OGC:DEF:CRS:EPSG:[0-9.]*:4326'
+  r'|HTTPS?://WWW\.OPENGIS\.NET/DEF/CRS/EPSG/[0-9.]+/4326'
+  r'|(?:OGC:)?CRS:?84|URN:OGC:DEF:CRS:OGC:[0-9.]*:CRS84'
+  r'|HTTPS?://WWW\.OPENGIS\.NET/DEF/CRS/OGC/[0-9.]+/CRS84)$',
+);
+
+/// `crs` غائب أو null يعني WGS84 (RFC 7946). وأيّ اسمٍ آخر يُرفض: أرقامه ليست درجات.
+void _checkCrs(Object? crs) {
+  if (crs == null) return;
+  final properties = crs is Map && crs['type'] == 'name'
+      ? crs['properties']
+      : null;
+  final name = properties is Map ? properties['name'] : null;
+  if (name is! String || !_wgs84Name.hasMatch(name.trim().toUpperCase())) {
+    throw const BoundaryImportException('يلزم نظام إحداثيات EPSG:4326.');
+  }
+}
+
+const _fullImport = 'استخدم شاشة «استيراد حدود الحقول».';
+
+/// يجمع مضلّعات GeoJSON (كلّ مضلّع: قائمة حلقات) من أيّ شكل مدعوم. ما ليس مضلّعاً (نقطة تسمية،
+/// خطّ، عنصر بلا هندسة) يُعدّ في [skipped] ليُقال، ولا يمنع استيراد المضلّع الذي معه.
+void _collectPolygons(
+  Object? node,
+  List<List<Object?>> out,
+  List<String> skipped,
+) {
+  if (node is! Map) throw const BoundaryImportException('هندسة غير صالحة.');
+  _checkCrs(node['crs']);
   switch (node['type']) {
     case 'Polygon':
       final c = node['coordinates'];
-      if (c is List && c.isNotEmpty) out.add(c);
+      if (c is! List || c.isEmpty) {
+        throw const BoundaryImportException('مضلع فارغ.');
+      }
+      out.add(c);
     case 'MultiPolygon':
       final c = node['coordinates'];
-      if (c is List) {
-        for (final p in c) {
-          if (p is List && p.isNotEmpty) out.add(p);
-        }
+      if (c is! List ||
+          c.length != 1 ||
+          c.first is! List ||
+          (c.first as List).isEmpty) {
+        throw const BoundaryImportException(
+          'يلزم مضلع واحد لكل حقل. لاستيراد عدة أجزاء $_fullImport',
+        );
       }
+      out.add(c.first as List);
     case 'Feature':
-      _collectPolygons(node['geometry'], out);
+      if (node['geometry'] == null) {
+        skipped.add('بلا هندسة');
+      } else {
+        _collectPolygons(node['geometry'], out, skipped);
+      }
     case 'FeatureCollection':
       final f = node['features'];
-      if (f is List) {
-        for (final x in f) {
-          _collectPolygons(x, out);
-        }
+      if (f is! List || f.isEmpty) {
+        throw const BoundaryImportException('مجموعة فارغة.');
       }
+      for (final x in f) {
+        _collectPolygons(x, out, skipped);
+      }
+    case 'Point' || 'MultiPoint' || 'LineString' || 'MultiLineString':
+      skipped.add('${node['type']}');
+    default:
+      throw const BoundaryImportException('يلزم مضلع واحد.');
   }
 }
 
@@ -78,23 +121,22 @@ ImportedBoundary parseGeoJsonBoundary(String text) {
     throw const BoundaryImportException('النصّ ليس JSON صالحاً.');
   }
   final polys = <List<Object?>>[];
-  _collectPolygons(decoded, polys);
+  final skipped = <String>[];
+  _collectPolygons(decoded, polys, skipped);
   if (polys.isEmpty) {
     throw const BoundaryImportException(
       'لا يوجد Polygon أو MultiPolygon في GeoJSON.',
     );
   }
-  final notes = <String>[];
-  if (polys.length > 1) {
-    notes.add(
-      'الملفّ يحوي ${polys.length} أجزاء؛ استُعمل الجزء الأوّل وحده '
-      '(الخادم يحفظ حدّاً واحداً لكلّ حقل). أنشئ بقيّة الأجزاء حقولاً منفصلة.',
+  if (polys.length != 1 || polys.single.length != 1) {
+    throw const BoundaryImportException(
+      'لا يمكن تحرير عدة أجزاء أو ثقوب دون تغيير المساحة. $_fullImport',
     );
   }
-  if (polys.first.length > 1) {
-    notes.add('أُهمِلت ${polys.first.length - 1} ثقوب داخل الحدّ.');
-  }
-  return ImportedBoundary(_ringFromCoords(polys.first.first), notes);
+  return ImportedBoundary(_ringFromCoords(polys.single.single), [
+    if (skipped.isNotEmpty)
+      'أُهمِلت عناصر ليست مضلّعات: ${skipped.toSet().join('، ')}.',
+  ]);
 }
 
 final _coordsTag = RegExp(
@@ -122,21 +164,27 @@ ImportedBoundary parseKmlBoundary(String text) {
     final parts = tuple.split(',');
     final lon = parts.isNotEmpty ? double.tryParse(parts[0]) : null;
     final lat = parts.length > 1 ? double.tryParse(parts[1]) : null;
-    if (lon == null || lat == null || !lon.isFinite || !lat.isFinite) {
+    if (lon == null ||
+        lat == null ||
+        !lon.isFinite ||
+        !lat.isFinite ||
+        lon.abs() > 180 ||
+        lat.abs() > 90) {
       throw BoundaryImportException('إحداثيّة KML غير صالحة: «$tuple».');
     }
     ring.add(LatLng(lat, lon));
   }
-  final notes = <String>[];
-  if (outers.length > 1) {
-    notes.add(
-      'الملفّ يحوي ${outers.length} مضلّعات؛ استُعمل الأوّل وحده. '
-      'أنشئ البقيّة حقولاً منفصلة.',
+  if (outers.length != 1 ||
+      _innerTag.hasMatch(text) ||
+      _coordsTag.allMatches(outers.single.group(1)!).length != 1) {
+    throw const BoundaryImportException(
+      'يلزم حد KML واحد بلا ثقوب. لعدة أجزاء أو ثقوب $_fullImport',
     );
   }
-  final holes = _innerTag.allMatches(text).length;
-  if (holes > 0) notes.add('أُهمِلت $holes ثقوب داخل الحدّ.');
-  return ImportedBoundary(ring, notes);
+  return ImportedBoundary(ring, [
+    if (_coordsTag.allMatches(text).length > 1)
+      'أُهمِلت عناصر ليست مضلّعات (نقاط أو خطوط).',
+  ]);
 }
 
 /// يكتشف الصيغة من المحتوى: يبدأ بـ`<` ⇒ KML، وإلّا GeoJSON.

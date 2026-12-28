@@ -30,19 +30,26 @@ def _product(**overrides):
 
 
 def test_crop_intelligence_uses_authoritative_accumulated_gdd_not_local_sum():
-    product = _product(daily_gdd=[999.0, 999.0], accumulated_gdd=26.0)
     out = crop_twin_state(
         "wheat",
         _days(),
         taw_mm=100,
         raw_fraction=0.5,
         gdd_daily_override=[1.0, 1.0],
-        gdd_product=product,
+        gdd_product=_product(),
     )
     assert out["phenology"]["gdd_cumulative"] == 26.0
     ci = out["crop_intelligence"]
     assert ci["phenology"]["method"] == "modified"
     assert ci["phenology"]["formula_version"] == "gdd/daily/1.0.0"
+
+
+def test_a_total_its_own_days_contradict_is_not_a_stage():
+    product = _product(daily_gdd=[999.0, 999.0], accumulated_gdd=26.0)
+    out = crop_twin_state("wheat", _days(), taw_mm=100, raw_fraction=0.5, gdd_product=product)
+    assert out["phenology"]["status"] == "unavailable"
+    assert out["phenology"]["gdd_cumulative"] is None
+    assert out["phenology"]["stage"] is None
 
 
 def test_gdd_lineage_flows_into_crop_intelligence_evidence():

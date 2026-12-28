@@ -262,7 +262,7 @@
       ],
       "kind": "service",
       "incoming": 11,
-      "outgoing": 33,
+      "outgoing": 35,
       "orphan": false
     },
     {
@@ -913,7 +913,7 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 22,
+      "incoming": 24,
       "outgoing": 1,
       "orphan": false
     },
@@ -1307,6 +1307,12 @@
       "source": "platform",
       "target": "soil-service",
       "kind": "shared-contract",
+      "evidence": "services/sahool-platform/api/canonical_root_zone_profile.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
       "evidence": "services/sahool-platform/api/device_registry.py"
     },
     {
@@ -1350,6 +1356,12 @@
       "target": "soil-service",
       "kind": "shared-contract",
       "evidence": "services/sahool-platform/api/unified_decision.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/api/water_ledger_inputs.py"
     },
     {
       "source": "platform",
@@ -2291,12 +2303,12 @@
   "cycles": [],
   "summary": {
     "nodes": 114,
-    "edges": 218,
+    "edges": 220,
     "orphans": 8,
     "cycles": 0,
     "code_edges": 61,
-    "contract_edges": 17,
+    "contract_edges": 19,
     "compose_edges": 140
   },
-  "content_sha256": "5e1b2bd1641e3f2b9a05665dad1322170ce784dbf7f5e7c0e02f294354f6e93c"
+  "content_sha256": "307cbbb52e4545bfa158ed56efdef3990530c3d0a6b32fbe01a2637bab9d9df9"
 }

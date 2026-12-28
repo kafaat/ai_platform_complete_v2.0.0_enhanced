@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import ast
 import importlib
+import json
 import sys
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -134,46 +136,112 @@ class ProjectionConn(FakeConn):
         return "11111111-1111-1111-1111-111111111111"
 
 
-@pytest.mark.asyncio
-async def test_phenology_projection_binds_evidence_state_and_outbox_atomically():
-    obs = phen.PhenologyObservation(
-        observation_id="o1",
-        source="agronomist",
-        stage="mid",
-        observed_at=datetime(2026, 8, 3, tzinfo=UTC),
-        confidence=0.95,
-        evidence_digest="a" * 64,
-    )
-    state = phen.CanonicalPhenologyState(
+class PhenologyProjectionConn(ProjectionConn):
+    def __init__(self) -> None:
+        super().__init__()
+        self.observation = None
+
+    async def fetchrow(self, sql, *_args):
+        if "FROM seasons" in sql:
+            return {
+                "owner_crops": ["wheat"],
+                "owner_cultivar": None,
+                "owner_sowing_date": date(2026, 8, 1),
+                "owner_season_end": None,
+                "owner_status": "active",
+            }
+        assert "FROM phenology_observations" in sql
+        return self.observation
+
+    async def fetchval(self, sql, *args):
+        if "FROM phenology_observations" in sql:
+            return False
+        if "FROM fields" in sql and "FOR KEY SHARE" in sql:
+            return 1  # the lock taken before the season's: no write
+        return await super().fetchval(sql, *args)
+
+
+def phenology_fixture():
+    subject = phen.PhenologyEvidenceScope(
         tenant_id="00000000-0000-0000-0000-000000000001",
         field_id="f1",
         season_id="s1",
         crop_id="wheat",
         cultivar_id=None,
-        as_of=datetime(2026, 8, 3, tzinfo=UTC),
-        sowing_date=date(2026, 1, 1),
-        days_since_sowing=214,
-        observed_stage="mid",
-        predicted_stage="mid",
-        canonical_stage="mid",
-        status="observed",
-        confidence=0.95,
-        accumulated_gdd=500.0,
-        gdd_fraction=0.5,
-        stage_divergence="aligned",
-        observation_ids=("o1",),
-        evidence_digests=("a" * 64,),
-        limitations=(),
-        state_digest="b" * 64,
     )
-    conn = ProjectionConn()
+    obs = phen.PhenologyObservation(
+        observation_id="o1",
+        source="agronomist",
+        stage="mid",
+        observed_at=datetime(2026, 8, 2, tzinfo=UTC),
+        confidence=0.95,
+        evidence_digest="a" * 64,
+        scope=subject,
+    )
+    state = phen.build_canonical_phenology_state(
+        tenant_id=subject.tenant_id,
+        field_id=subject.field_id,
+        season_id=subject.season_id,
+        crop=subject.crop_id,
+        cultivar_id=subject.cultivar_id,
+        sowing_date=date(2026, 8, 1),
+        as_of=datetime(2026, 8, 3, tzinfo=UTC),
+        observations=[obs],
+    )
+    return state, obs
+
+
+@pytest.mark.asyncio
+async def test_phenology_projection_binds_evidence_state_and_outbox_atomically():
+    state, obs = phenology_fixture()
+    conn = PhenologyProjectionConn()
     inserted, event_id = await repo.persist_phenology_projection(conn, state, [obs])
     assert inserted is True
     assert event_id == "11111111-1111-1111-1111-111111111111"
     assert "INSERT INTO phenology_observations" in conn.calls[0][0]
     assert "INSERT INTO canonical_phenology_states" in conn.calls[1][0]
     assert len(conn.fetchval_calls) == 1
-    assert conn.fetchval_calls[0][1][0] == "agronomy.phenology.projected"
+    args = conn.fetchval_calls[0][1]
+    assert args[0] == "agronomy.phenology.projected"
+    assert json.loads(args[3])["projection_contract"] == phen.PHENOLOGY_PROJECTION_CONTRACT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("override", "error"),
+    [
+        ({"confidence": 1.0}, "recomputed state"),
+        ({"accumulated_gdd": 500.0}, "lacks owner evidence"),
+        ({"cultivar_id": "different"}, "owner season"),
+    ],
+)
+async def test_phenology_writer_checks_claim_before_inserting(override, error):
+    state, obs = phenology_fixture()
+    conn = PhenologyProjectionConn()
+    with pytest.raises(ValueError, match=error):
+        await repo.persist_phenology_projection(conn, replace(state, **override), [obs])
+    assert not conn.calls and not conn.fetchval_calls
+
+
+@pytest.mark.asyncio
+async def test_phenology_writer_rejects_reuse_of_observation_id_with_different_contents():
+    state, obs = phenology_fixture()
+    conn = PhenologyProjectionConn()
+    conn.statuses = ["INSERT 0 0"]
+    conn.observation = dict(
+        field_id="f1",
+        season_id="s1",
+        crop_id="wheat",
+        cultivar_id=None,
+        source="agronomist",
+        stage="development",
+        observed_at=obs.observed_at,
+        confidence=obs.confidence,
+        evidence_digest=obs.evidence_digest,
+    )
+    with pytest.raises(ValueError, match="different immutable contents"):
+        await repo.persist_phenology_projection(conn, state, [obs])
+    assert len(conn.calls) == 1 and not conn.fetchval_calls
 
 
 def test_the_outbox_intent_never_synthesizes_a_command_id():

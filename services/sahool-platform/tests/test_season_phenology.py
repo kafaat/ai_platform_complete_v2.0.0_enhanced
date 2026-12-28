@@ -16,6 +16,7 @@ from core.season_phenology import (
     season_timeline,
     stage_kc,
     stage_kc_map,
+    valid_observed_bbch,
 )
 
 # ─── resolve_crop_id: اسم → crop_id ──────────────────────────────────────
@@ -33,6 +34,27 @@ def test_resolve_crop_id_unknown_is_none_no_guess():
     assert resolve_crop_id("durian") is None
     assert resolve_crop_id(None) is None
     assert resolve_crop_id("") is None
+
+
+@pytest.mark.parametrize("code", ["bbch:00", "bbch:18", "bbch:28", "bbch:35", "bbch:65", "bbch:99"])
+def test_wheat_observed_bbch_codes_follow_the_cereals_table(code):
+    assert valid_observed_bbch("wheat", code)
+
+
+@pytest.mark.parametrize(
+    "crop,code",
+    [
+        ("wheat", "65"),
+        ("wheat", "bbch:8"),
+        ("wheat", "bbch:38"),
+        ("wheat", "bbch:66"),
+        ("wheat", "bbch:٦٥"),
+        ("wheat", "bbch:65:0"),
+        ("barley", "bbch:65"),
+    ],
+)
+def test_observed_bbch_rejects_unspecified_codes_and_other_crop_contracts(crop, code):
+    assert not valid_observed_bbch(crop, code)
 
 
 # ─── current_stage: مطابقة العمر في حدود المراحل ──────────────────────────

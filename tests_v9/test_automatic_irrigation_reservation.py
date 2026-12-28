@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 import yaml
@@ -832,3 +833,37 @@ async def test_a_figure_the_record_does_not_accept_is_no_later_evidence(measured
     # It is refused before the reservation's log is read: there is no connection to read it with.
     outcome = {"aquifer_reservation_id": "0" * 32}
     assert await mod._measured_after_a_statement(None, "t", outcome, measured, quality) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("zones", [["zone-1"], ["f1", "zone-1"], ["zone-1", "f1"]])
+async def test_partial_zone_never_borrows_the_parent_field_area(zones):
+    conn = AsyncMock()
+    with pytest.raises(mod.AutomaticReservationRefused, match="target_zone_mismatch"):
+        await mod._hold_water(
+            conn,
+            tenant_id=USER.tenant_id,
+            dispatch_authorization_id="a1",
+            request=_request(OPEN),
+            plan={"execution_plan_id": "p1", "field_id": "f1", "target_zone_ids": zones},
+            now=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    assert not [c for c in conn.mock_calls if "INSERT" in str(c)], "a refused zone holds no water"
+
+
+@pytest.mark.parametrize(
+    "task, applies",
+    [
+        ({"command": "close_valve"}, False),
+        ({"command": "stop_irrigation", "duration_sec": 0}, False),
+        ({"payload": {"command": "stop"}}, False),
+        ({}, True),  # it tells of its plan, which is to irrigate
+        ({"command": "open_valve"}, True),
+        ({"command": "close_valve", "payload": {"command": "open_valve"}}, True),
+        ({"command": "close_valve", "notes": "then open the east one"}, True),
+        ({"command": "close_valve", "amount_mm": 20}, True),
+    ],
+)
+def test_a_task_that_only_says_stop_is_no_opening(task, applies):
+    request = {"target_type": "task", "operation_type": "irrigation", "command_payload": task}
+    assert mod.reservation_applies(request) is applies

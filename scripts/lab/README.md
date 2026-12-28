@@ -135,11 +135,13 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 70. Owner-bound irrigation graph publication (real-PG, restricted role)
 71. Aquifer budget allocation (restricted role)
 72. Stored hourly schedule readers (real-PG, restricted role)
-73. Farm irrigation journey, end to end (restricted role)
-74. Recommendation policy read rolls back to a savepoint (restricted role)
-75. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
-76. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
-77. Live proofs that no other step runs (restricted role, on copies of the database)
+73. Farm180 wheat scope, telemetry and root storage (restricted role)
+    - Requires TEST_DATABASE_URL and at least 16 passes across the three wheat test files.
+74. Farm irrigation journey, end to end (restricted role)
+75. Recommendation policy read rolls back to a savepoint (restricted role)
+76. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+77. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
+78. Live proofs that no other step runs (restricted role, on copies of the database)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires every case
 it names without skips, failures or duplicates. These include NDVI ownership and date-window

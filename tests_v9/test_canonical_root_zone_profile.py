@@ -154,6 +154,15 @@ def test_profile_degrades_when_stale():
     assert "soil hydraulic profile is stale" in out.limitations
 
 
+@pytest.mark.parametrize("ahead_s, in_future", [(240, False), (900, True)])
+def test_a_clock_a_little_ahead_is_not_a_profile_from_the_future(ahead_s, in_future):
+    soil = _soil()
+    soil["generated_at"] = (datetime.now(UTC) + timedelta(seconds=ahead_s)).isoformat()
+    out = _build(soil)
+    assert ("soil hydraulic profile timestamp in future" in out.limitations) is in_future
+    assert out.operational_eligible is not in_future
+
+
 def test_persist_uses_digest_idempotency():
     import asyncio
 

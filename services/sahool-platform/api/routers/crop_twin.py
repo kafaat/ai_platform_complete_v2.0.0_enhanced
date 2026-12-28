@@ -25,6 +25,7 @@ import asyncpg
 from core.canonical_schemas import UserSchema
 from core.crop_intelligence import build_canonical_spectral_state
 from core.economic_state import economic_state
+from core.gdd_phenology import valid_temperature_pair
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
@@ -127,6 +128,9 @@ async def _compose_state(req: CropTwinComposeRequest, *, tenant_id: str | None =
     المسار الحاكم). fail-soft: تعذّر الجلب ⇒ يُستخدَم مدخل العميل مع تعليم
     ``client_supplied_spectral_unverified`` في الجودة (شفافيّة، لا اختلاق).
     """
+    if any(not valid_temperature_pair(d.t_min_c, d.t_max_c) for d in req.forecast):
+        raise HTTPException(status_code=422, detail={"reason": "invalid_daily_temperature"})
+
     soil_in = req.soil
     sp = soil_water_params(
         soil_in.texture, root_depth_m=soil_in.root_depth_m, raw_fraction=soil_in.raw_fraction
@@ -217,6 +221,8 @@ async def _compose_state(req: CropTwinComposeRequest, *, tenant_id: str | None =
         gdd_daily_override=gdd_override,
         gdd_product=gdd_engine,
     )
+
+    twin["phenology"]["input_basis"] = "caller_forecast"
 
     # جودة المدخلات (نفس صدق irrigation-plan): افتراضات متحقَّقة خادميّاً.
     assumptions = ["uncalibrated_model", "no_moisture_sensor"]

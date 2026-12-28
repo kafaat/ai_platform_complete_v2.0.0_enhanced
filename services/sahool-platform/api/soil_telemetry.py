@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 # نطاق رطوبة تربة معقول (٪). قراءات خارجه تُعدّ خاطئة (حسّاس معطوب/وحدة مغلوطة)
@@ -76,6 +76,8 @@ class SoilMoistureReading:
     confidence: float | None = None
     depth_from_cm: float | None = None
     depth_to_cm: float | None = None
+    #: ``False``: لم يصرّح الجهاز بعمق، فالنطاق المحفوظ افتراضيّ لا مقيس. ``None``: السجلّ لا يقول.
+    depth_declared: bool | None = None
 
     @property
     def unit_declared(self) -> bool:
@@ -96,6 +98,7 @@ class SoilMoistureReading:
             "confidence": self.confidence,
             "depth_from_cm": self.depth_from_cm,
             "depth_to_cm": self.depth_to_cm,
+            "depth_declared": self.depth_declared,
         }
 
 
@@ -165,6 +168,7 @@ def pick_latest_soil_moisture(rows: list[dict[str, Any]]) -> SoilMoistureReading
                 confidence=_opt_float(row.get("confidence")),
                 depth_from_cm=_opt_float(row.get("depth_from_cm")),
                 depth_to_cm=_opt_float(row.get("depth_to_cm")),
+                depth_declared={"true": True, "false": False}.get(row.get("depth_declared")),
             )
     return best
 
@@ -271,3 +275,85 @@ def decision_soil_moisture(
     """
     soil = irrigation_soil_input(reading, now=now)
     return soil["usable_pct"], soil["soil_moisture_unit_kind"] or UNIT_AVAILABLE_PCT
+
+
+#: How many readings one day's series carries; the newest are kept and the cut is told.
+DAY_SERIES_LIMIT = 512
+
+
+async def soil_moisture_day(
+    conn: Any, tenant_id: str, field_id: str, day: date, *, now: datetime | None = None
+) -> dict[str, Any]:
+    """The accepted sensor readings of one UTC day that the soil record held when it ended (display
+    only, never the input of a decision), and how many others were stored of it and why they are
+    left out: a day of unaccepted readings is not a day without readings. A reading corrected later
+    is left out as well, for it is known to be wrong; its correction came after the day."""
+    now = now or datetime.now(UTC)
+    start = datetime.combine(day, time.min, tzinfo=UTC)
+    known = start + timedelta(days=1) if day < date.max else now
+    rows = await conn.fetch(
+        """SELECT * FROM (
+             SELECT *, count(*) OVER (PARTITION BY withheld) AS stored,
+                    row_number() OVER (PARTITION BY withheld
+                                       ORDER BY recorded_at DESC, observation_id) AS place
+               FROM (SELECT o.observation_id, o.source_id AS device_id, o.zone_id, o.unit,
+                      o.value_json AS value, o.observed_at AS recorded_at, o.received_at,
+                      o.depth_from_cm, o.depth_to_cm, o.calibration_id, o.quality_status,
+                      o.provenance->>'depth_declared' AS depth_declared,
+                      o.provenance->>'channel_id' AS channel_id,
+                      CASE WHEN EXISTS (SELECT 1 FROM soil_observation_supersessions s
+                                         WHERE s.tenant_id = o.tenant_id
+                                           AND s.superseded_observation_id = o.observation_id)
+                             THEN 'replaced'
+                           WHEN o.received_at >= $4 THEN 'received_after_the_day'
+                           WHEN o.quality_status <> 'accepted' OR o.quality_flags <> '[]'::jsonb
+                             THEN 'not_accepted'
+                           WHEN o.provenance->>'observed_at_source' = 'server_receipt'
+                             THEN 'undated'
+                      END AS withheld
+                 FROM soil_observations o
+                WHERE o.tenant_id = $1::uuid AND o.field_id = $2
+                  AND o.property = 'soil_moisture' AND o.source_type = 'sensor'
+                  AND o.observed_at >= $3 AND o.observed_at < $4 AND o.observed_at <= $5) d) r
+            WHERE place <= CASE WHEN withheld IS NULL THEN $6::int ELSE 1 END
+            ORDER BY recorded_at, observation_id""",
+        tenant_id,
+        field_id,
+        start,
+        known,
+        now,
+        DAY_SERIES_LIMIT,
+    )
+    samples: list[dict[str, Any]] = []
+    withheld: dict[str, int] = {}
+    accepted = 0
+    for row in rows:
+        if row["withheld"] is not None:
+            withheld[row["withheld"]] = row["stored"]
+            continue
+        accepted = row["stored"]
+        reading = pick_latest_soil_moisture([dict(row)])
+        if (
+            reading is None
+            or not reading.unit_declared
+            or not all((x or "").strip() for x in (reading.device_id, reading.calibration_id))
+        ):
+            withheld["incomplete"] = withheld.get("incomplete", 0) + 1
+            continue
+        samples.append(
+            reading.as_dict()
+            | {
+                "zone_id": row["zone_id"],
+                "channel_id": row["channel_id"],
+                "received_at": row["received_at"].isoformat(),
+            }
+        )
+    return {
+        "tenant_id": tenant_id,
+        "field_id": field_id,
+        "day": day.isoformat(),
+        "samples": samples,
+        "withheld": withheld,
+        "accepted": accepted,
+        "truncated": accepted > DAY_SERIES_LIMIT,
+    }

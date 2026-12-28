@@ -131,6 +131,38 @@ async def test_stale_and_future_readings_never_report_available(kwargs):
 
 
 @pytest.mark.asyncio
+async def test_a_second_value_of_the_same_instant_is_told():
+    def row(value, seconds, conflict=False, sensor="soil_moisture"):
+        at = (now - timedelta(seconds=seconds)).isoformat()
+        return dict(
+            sensor_type=sensor,
+            value=value,
+            unit="%",
+            recorded_at=at,
+            stale=False,
+            stale_after_sec=900,
+            measurement_conflict=conflict,
+        )
+
+    now = datetime.now(UTC)
+    told = await read(Owner(rows=[row(22, 10), row(44, 10, True)]))
+    assert (told["value"], told["measurement_conflict"]) == (22, True)
+    place = {"depth_from_cm": 20, "depth_to_cm": 40, "channel_id": "a"}
+    first = row(22, 10) | place
+    told = await read(Owner(rows=[first, row(44, 10, True) | place]))
+    assert told["measurement_conflict"] is True and place.items() <= told.items()
+    same_time = row(44, 10, True) | place
+    for other in (
+        row(44, 20, True) | place,
+        row(44, 10, True, "soil_temperature") | place,
+        same_time | {"depth_from_cm": 0},
+        same_time | {"depth_to_cm": 60},
+        same_time | {"channel_id": "b"},
+    ):
+        assert (await read(Owner(rows=[first, other])))["measurement_conflict"] is False
+
+
+@pytest.mark.asyncio
 async def test_missing_sensor_is_explicitly_unavailable_not_zero():
     signal = await read(Owner(rows=[]))
     assert signal["status"] == "unavailable" and signal["value"] is None

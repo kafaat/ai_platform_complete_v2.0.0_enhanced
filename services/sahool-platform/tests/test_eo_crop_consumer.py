@@ -7,6 +7,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 from core.crop_intelligence.spectral import build_canonical_spectral_state
+from core.gdd_phenology import valid_temperature_pair
+from fastapi import HTTPException
 
 
 @pytest.mark.parametrize("mode", ["server", "failed", "disabled"])
@@ -39,7 +41,7 @@ def test_compose_preserves_product_and_source_ids(mode):
 
     def twin(*a, **kw):
         captured.update(kw)
-        return {}
+        return {"phenology": {}}
 
     def build(**kw):
         if mode == "server":
@@ -50,6 +52,8 @@ def test_compose_preserves_product_and_source_ids(mode):
         CropTwinComposeRequest=NS,
         ComposeForecastDay=NS,
         TwinDay=NS,
+        HTTPException=HTTPException,
+        valid_temperature_pair=valid_temperature_pair,
         soil_water_params=lambda *a, **kw: {"taw_mm": 100, "texture_known": True},
         compose_server_authoritative_spectral_enabled=lambda: mode != "disabled",
         resolve_canonical_spectral_state=resolve,

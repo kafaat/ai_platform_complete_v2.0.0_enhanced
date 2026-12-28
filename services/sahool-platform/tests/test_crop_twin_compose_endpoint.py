@@ -133,10 +133,11 @@ async def test_unknown_soil_flags_assumptions():
     assert "estimated_root_depth" in out["assumptions"]
 
 
-async def test_empty_forecast_does_not_crash():
+async def test_empty_forecast_has_no_thermal_evidence():
     out = await compose_crop_twin(req=_req(forecast=[]), user=_USER)
-    assert out["phenology"]["gdd_cumulative"] == 0.0
-    assert out["crop_twin"]["water_state"] if False else True  # لا انهيار
+    assert out["phenology"]["gdd_cumulative"] is None
+    assert out["phenology"]["stage"] is None
+    assert out["phenology"]["input_basis"] == "caller_forecast"
 
 
 async def test_crop_twin_exposes_canonical_crop_intelligence_projection():

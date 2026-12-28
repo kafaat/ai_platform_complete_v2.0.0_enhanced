@@ -43,7 +43,9 @@ from api.canonical_nutrient_ledger import (  # noqa: E402  (import after sys.pat
 )
 from api.canonical_phenology_state import (  # noqa: E402  (import after sys.path insertion)
     CanonicalPhenologyState,
+    PhenologyEvidenceScope,
     PhenologyObservation,
+    RemoteSensingStageEvidence,
 )
 from api.canonical_salinity_state import (  # noqa: E402  (import after sys.path insertion)
     CanonicalSalinityState,
@@ -241,7 +243,56 @@ def nutrient_ledger_from_payload(
     return (None, problems) if problems else (ledger, [])
 
 
-async def _process_projection_request(conn: Any, *, request_id: str) -> dict[str, Any]:
+def _phenology_evidence(data: Any) -> dict[str, Any]:
+    if not isinstance(data, dict) or not isinstance(data.get("scope"), dict):
+        raise ValueError("phenology evidence scope required")
+    return {
+        **data,
+        "scope": PhenologyEvidenceScope(**data["scope"]),
+        "observed_at": _dt(data["observed_at"]),
+    }
+
+
+async def _persist_requested_phenology(
+    conn: Any, row: Any, tenant_id: str, payload: dict[str, Any], evidence: Any
+) -> tuple[bool, str | None]:
+    """The tenant-scoped queue binds the subject; the repository rebuilds the claim."""
+    for key in ("tenant_id", "field_id", "season_id"):
+        if payload.get(key) != str(row[key]):
+            raise ValueError("phenology projection does not match queued scope")
+    if str(row["tenant_id"]) != tenant_id:
+        raise ValueError("phenology projection does not match event tenant")
+    payload = {
+        **payload,
+        "as_of": _dt(payload["as_of"]),
+        "sowing_date": _date(payload["sowing_date"]),
+        "observation_ids": tuple(payload.get("observation_ids", [])),
+        "evidence_digests": tuple(payload.get("evidence_digests", [])),
+        "limitations": tuple(payload.get("limitations", [])),
+    }
+    remote = None
+    if isinstance(evidence, dict):
+        if set(evidence) - {"observations", "remote_sensing"}:
+            raise ValueError("unknown phenology evidence fields")
+        remote = evidence.get("remote_sensing")
+        evidence = evidence.get("observations")
+    if not isinstance(evidence, list):
+        raise ValueError("phenology observations must be a list")
+    observations = [PhenologyObservation(**_phenology_evidence(item)) for item in evidence]
+    return await persist_phenology_projection(
+        conn,
+        CanonicalPhenologyState(**payload),
+        observations,
+        remote_sensing=RemoteSensingStageEvidence(**_phenology_evidence(remote))
+        if remote is not None
+        else None,
+        received_at=row["created_at"],
+    )
+
+
+async def _process_projection_request(
+    conn: Any, *, request_id: str, tenant_id: str | None = None
+) -> dict[str, Any]:
     row = await conn.fetchrow(
         "SELECT * FROM canonical_projection_requests WHERE request_id=$1::uuid FOR UPDATE",
         request_id,
@@ -253,6 +304,9 @@ async def _process_projection_request(conn: Any, *, request_id: str) -> dict[str
             "status": "already_processed",
             "event_id": str(row["result_event_id"]) if row["result_event_id"] else None,
         }
+    kind = str(row["projection_type"])
+    if kind == "phenology" and row["status"] == "failed":
+        return {"status": "rejected", "inserted": False, "reason": str(row["error_code"])}
     # asyncpg returns jsonb as **str** unless a codec is registered, and this worker's
     # pool registers none. `dict(row["canonical_payload"])` therefore raised
     #   ValueError: dictionary update sequence element #0 has length 1; 2 is required
@@ -265,23 +319,33 @@ async def _process_projection_request(conn: Any, *, request_id: str) -> dict[str
     #
     # `decode_jsonb` is the repository's existing idiom for this, imported rather than
     # re-declared so there is one definition to fix if jsonb handling ever changes.
-    payload = dict(decode_jsonb(row["canonical_payload"], {}))
-    evidence = list(decode_jsonb(row["evidence_payload"], []))
-    kind = str(row["projection_type"])
+    raw_payload = decode_jsonb(row["canonical_payload"], {})
+    raw_evidence = decode_jsonb(row["evidence_payload"], [])
     if kind == "phenology":
-        payload.update(
-            as_of=_dt(payload["as_of"]),
-            sowing_date=_date(payload["sowing_date"]),
-            observation_ids=tuple(payload.get("observation_ids", [])),
-            evidence_digests=tuple(payload.get("evidence_digests", [])),
-            limitations=tuple(payload.get("limitations", [])),
-        )
-        state = CanonicalPhenologyState(**payload)
-        observations = [
-            PhenologyObservation(**{**x, "observed_at": _dt(x["observed_at"])}) for x in evidence
-        ]
-        inserted, event_id = await persist_phenology_projection(conn, state, observations)
+        from asyncpg import UniqueViolationError
+
+        try:
+            # Keep raw observations, snapshot and outbox in one savepoint. Rejected
+            # claims leave only the queue's terminal failure record in the outer transaction.
+            async with conn.transaction():
+                if not isinstance(raw_payload, dict):
+                    raise ValueError("phenology projection claim must be an object")
+                inserted, event_id = await _persist_requested_phenology(
+                    conn, row, tenant_id or "", raw_payload, raw_evidence
+                )
+        except (AttributeError, KeyError, TypeError, ValueError, UniqueViolationError) as exc:
+            error = "PHENOLOGY_PROJECTION_INVALID"
+            LOGGER.warning("rejected phenology projection %s: %s", request_id, type(exc).__name__)
+            await conn.execute(
+                "UPDATE canonical_projection_requests SET status='failed', processed_at=now(), "
+                "error_code=$2 WHERE request_id=$1::uuid",
+                request_id,
+                error,
+            )
+            return {"status": "rejected", "inserted": False, "reason": error}
     elif kind == "salinity":
+        payload = dict(raw_payload)
+        evidence = list(raw_evidence)
         payload.update(
             as_of=_dt(payload["as_of"]),
             limitations=tuple(payload.get("limitations", [])),
@@ -292,6 +356,8 @@ async def _process_projection_request(conn: Any, *, request_id: str) -> dict[str
             x["observed_at"] = _dt(x["observed_at"])
         inserted, event_id = await persist_salinity_projection(conn, state, evidence)
     elif kind == "nutrient":
+        payload = dict(raw_payload)
+        evidence = list(raw_evidence)
         # The payload's operational_recommendation_allowed/status are claims: re-derive
         # them with the builder's own rules and refuse a ledger that disagrees, instead
         # of persisting it as canonical truth.  Marked failed (not raised) so the event
@@ -351,7 +417,9 @@ async def handle_envelope(pool: Any, envelope: dict[str, Any]) -> dict[str, Any]
     conn, tx = await _tenant_transaction(pool, tenant_id)
     try:
         if event_type == "agronomy.projection.requested":
-            result = await _process_projection_request(conn, request_id=str(payload["request_id"]))
+            result = await _process_projection_request(
+                conn, request_id=str(payload["request_id"]), tenant_id=tenant_id
+            )
         elif event_type == "season.closed":
             result = await process_season_closed_event(
                 conn,

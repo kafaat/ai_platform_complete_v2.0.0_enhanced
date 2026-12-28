@@ -304,6 +304,44 @@ async def test_stale_snapshot_unknown_selection_and_catalog_scope_fail_closed():
         )
 
 
+@pytest.mark.parametrize(
+    "extra,status",
+    [
+        ([], "review_required"),
+        ([{"tier": "economic", "passed": True}], "review_required"),
+        ([{"tier": "made_up", "passed": True}], "blocked"),
+        ([{"passed": True}], "blocked"),
+        ([{"tier": "environmental", "passed": True}], "blocked"),  # told twice
+        (["environmental"], "blocked"),
+        ([None], "blocked"),
+    ],
+)
+def test_a_check_that_the_contract_does_not_know_blocks_the_evaluation(extra, status):
+    """A check nobody here can read is no pass, and no crash either."""
+    from shared.ai.structured_advisory import _evaluation_summary
+
+    answer = {
+        "evaluation_only": True,
+        "allowed": False,
+        "requires_human_approval": True,
+        "overall_risk": "LOW",
+        "tier_checks": [{"tier": "environmental", "passed": True}, *extra],
+    }
+    said = _evaluation_summary(answer, frozenset({"environmental"}))
+    assert said["status"] == status
+    if status == "blocked":
+        assert said["reason"] == "guardrails_contract_invalid"
+
+
+def test_a_candidate_may_ask_for_every_tier():
+    from shared.ai.structured_advisory import TIERS
+
+    assert candidate(state(), required_tiers=TIERS).validated_copy().required_tiers == TIERS
+    unknown = candidate(state(), required_tiers=TIERS | {"made_up"})
+    with pytest.raises(AdvisoryRejected, match="owner_candidate_invalid"):
+        unknown.validated_copy()
+
+
 @pytest.mark.asyncio
 async def test_absent_propose_permission_does_not_call_guardrails():
     value = state()

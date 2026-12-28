@@ -344,3 +344,161 @@ def test_the_other_properties_keep_their_flag():
     ]
     snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=readings)
     assert snapshot.layers[0].properties["ph"].verification_required is False
+
+
+@pytest.mark.parametrize(
+    "apart, probe, same_time",
+    [
+        (timedelta(0), "sensor-1", True),
+        # One probe's next reading is its record.
+        (timedelta(minutes=3), "sensor-1", False),
+        # Two probes of one layer, or probes nobody named, disagree while both are current.
+        (timedelta(minutes=6), "sensor-2", True),
+        (timedelta(hours=3), "sensor-2", True),
+        (timedelta(minutes=6), None, True),
+        (timedelta(hours=5), "sensor-2", False),
+        (timedelta(hours=5), None, False),
+    ],
+)
+def test_moisture_that_changed_is_told_from_two_readings_of_one_time(apart, probe, same_time):
+    rows = [
+        row(obs_id="now", prop="soil_moisture", value=21, source="sensor"),
+        row(obs_id="b", prop="soil_moisture", value=30, source="sensor", observed_at=NOW - apart),
+    ]
+    for reading, name in zip(rows, ("sensor-1", probe), strict=True):
+        reading["source_id"] = probe and name
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    # Both stay listed: what a soil use refuses on a conflict is not loosened here.
+    assert [c["simultaneous"] for c in snapshot.conflicts] == [same_time]
+
+
+def test_two_equal_moistures_of_one_time_do_not_hide_an_older_difference_as_one():
+    rows = [
+        row(obs_id="a", prop="soil_moisture", value=21, source="sensor"),
+        row(obs_id="b", prop="soil_moisture", value=21, source="field"),
+        row(
+            obs_id="c",
+            prop="soil_moisture",
+            value=30,
+            source="sensor",
+            observed_at=NOW - timedelta(hours=2),
+        ),
+    ]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    assert snapshot.conflicts[0]["simultaneous"] is False
+
+
+@pytest.mark.parametrize(
+    ("later", "quality", "conflict"),
+    [
+        (21, "accepted", False),  # it has caught up
+        (30, "accepted", True),
+        (21, "suspect", True),  # a doubtful reading takes nothing back
+    ],
+)
+def test_a_probe_is_judged_by_what_it_says_last(later, quality, conflict):
+    def probe(name, value, hours, status="accepted"):
+        made = row(
+            obs_id=f"{name}{hours}",
+            prop="soil_moisture",
+            value=value,
+            source="sensor",
+            quality=status,
+            observed_at=NOW - timedelta(hours=hours),
+        )
+        return made | {"source_id": name}
+
+    rows = [probe("one", 21, 0), probe("two", later, 0.1, quality), probe("two", 35, 3)]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    assert snapshot.conflicts[0]["simultaneous"] is conflict
+    unnamed = [r | {"source_id": None} for r in rows]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=unnamed)
+    assert snapshot.conflicts[0]["simultaneous"] is True, "which probe said which is not known"
+
+
+def test_a_laboratory_and_a_sensor_of_one_name_are_two_sources():
+    readings = [("sensor", 21, 0), ("manual", 35, 0.1), ("sensor", 21.0, 3)]
+    rows = [
+        row(
+            obs_id=str(i),
+            prop="soil_moisture",
+            value=value,
+            source=kind,
+            quality="accepted",
+            observed_at=NOW - timedelta(hours=hours),
+        )
+        | {"source_id": "station-1"}
+        for i, (kind, value, hours) in enumerate(readings)
+    ]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    assert snapshot.conflicts[0]["simultaneous"] is True
+
+
+def test_the_highest_meter_reading_is_the_highest_of_its_unit():
+    rows = [row(obs_id="lab", prop="ec", value=2.0, source="laboratory")]
+    for at, (value, unit) in enumerate([*[(3.0, "dS/m")] * 4, (17.0, "dS/m"), (40.0, "mS/m")]):
+        when = NOW - timedelta(hours=at)
+        made = row(obs_id=f"f{at}", prop="ec", value=value, source="field", observed_at=when)
+        rows.append(made | {"unit": unit})
+    rows.append(row(obs_id="flag", prop="ec", value=True, source="smartphone"))
+    ec = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    listed = [(x["value"], x["unit"]) for x in ec.layers[0].properties["ec"].alternatives]
+    assert listed == [(2.0, "dS/m"), *[(3.0, "dS/m")] * 4, (17.0, "dS/m"), (40.0, "mS/m")]
+
+
+def test_a_critical_field_meter_reading_is_listed_beside_a_low_laboratory_one():
+    rows = [row(obs_id="lab", prop="ec", value=2.0, source="laboratory")]
+    # Four newer readings of the meter outrank its highest one.
+    for at in range(6):
+        when = NOW - timedelta(hours=at)
+        value = 17.0 if at == 5 else 3.0 + at / 10
+        rows.append(row(obs_id=f"f{at}", prop="ec", value=value, source="field", observed_at=when))
+    rows.append(row(obs_id="text", prop="ec", value="high", source="smartphone"))
+    ec = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    listed = ec.layers[0].properties["ec"].alternatives
+    assert [(x["source_type"], x["value"]) for x in listed] == [
+        ("laboratory", 2.0),
+        *(("field", v) for v in (3.0, 3.1, 3.2, 3.3, 17.0)),
+    ]
+    assert all(x["observed_at"] and x["unit"] == "dS/m" and x["accepted"] for x in listed)
+    few = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows[:3])
+    assert [x["value"] for x in few.layers[0].properties["ec"].alternatives] == [2.0, 3.0, 3.1]
+
+
+@pytest.mark.parametrize("quality, marked", [("accepted", False), ("uncalibrated", True)])
+@pytest.mark.parametrize("prop", ["ec", "bulk_ec", "pore_water_ec"])
+def test_a_sensor_ec_of_no_accepted_quality_is_marked(prop, quality, marked):
+    reading = row(obs_id="s", prop=prop, value=3.0, source="sensor", quality=quality)
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=[reading])
+    (stored,) = snapshot.layers[0].properties.values()
+    assert stored.verification_required is marked
+
+
+def test_a_static_conflict_is_not_judged_by_its_time():
+    rows = [
+        row(obs_id="a", prop="ph", value=7.1, source="laboratory"),
+        row(obs_id="b", prop="ph", value=8.1, source="sensor"),
+    ]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    assert "simultaneous" not in snapshot.conflicts[0]
+
+
+@pytest.mark.parametrize(
+    "provenance, uncertainty",
+    [
+        ({"depth_declared": False}, {"depth_declared": False}),
+        ('{"depth_declared": false}', {"depth_declared": False}),
+        ({"depth_declared": True}, {}),
+        ({}, {}),
+        (
+            {"depth_declared": False, "uncertainty": {"sigma": 1}},
+            {"sigma": 1, "depth_declared": False},
+        ),
+    ],
+)
+def test_a_layer_says_when_the_device_named_no_depth(provenance, uncertainty):
+    reading = row(obs_id="a", prop="soil_moisture", value=21, source="sensor")
+    snapshot = compose_snapshot(
+        tenant_id=TENANT, field_id="f1", observations=[{**reading, "provenance": provenance}]
+    )
+    assert snapshot.layers[0].properties["soil_moisture"].uncertainty == uncertainty

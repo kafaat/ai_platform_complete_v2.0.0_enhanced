@@ -62,7 +62,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 3843 → 3842: verified harvest and scoped economics are projected by api.harvest_models.
     # 3842 → 3835: the season's sealed harvest is read by api.harvest_models.
     # 3835 → 3832: the newest ledger row is read by api.irrigation_state_guard.
-    "services/sahool-platform/api/routers/fields.py": 3832,
+    # 3832 → 3831: the season list asks about the farm once, in its own query.
+    "services/sahool-platform/api/routers/fields.py": 3831,
     # 3022 → 3013 (W1-22, 2026-11-16): the delegated-breaker state moved to weather_service_client
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan

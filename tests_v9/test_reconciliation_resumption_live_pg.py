@@ -266,3 +266,25 @@ async def test_a_second_run_is_idempotent_and_does_not_reopen_a_resolved_deferra
         )
         == 0
     ), "سُجِّل تأجيلٌ لصفوفٍ مؤهّلةٍ كلِّها"
+
+
+async def test_a_conflicting_value_does_not_stop_the_backfill(live) -> None:
+    """القيمةُ الثانية للحظةٍ واحدة تُحفَظ بمفتاح `dup_` (v337)، وكان سببُها خارج مفردات v231
+    فيُسقِط الجولةَ كلَّها كلَّ مرّة. والمرورُ يعدّها ويمضي، حتى لو كانت مؤجَّلةً من قبل."""
+    conn, tenant = live
+    module = _reconcile()
+    low, high = await _seed(conn, tenant, bind_device=False)
+    mark = "UPDATE device_telemetry SET measurement_key = 'dup_x' WHERE telemetry_id = $1"
+    await conn.execute(mark, high)
+    first = await module.reconcile_device_telemetry(conn, tenant, 100)
+    assert (first.scanned, first.conflicts, first.deferred, first.inserted) == (2, 1, 1, 0)
+    await conn.execute(mark, low)
+    await conn.execute(
+        "UPDATE iot_devices SET field_id = $1 WHERE device_id = 'dev_live_10'", _FIELD
+    )
+    second = await module.reconcile_device_telemetry(conn, tenant, 100)
+    assert (second.reexamined, second.conflicts, second.resolved) == (1, 1, 1)
+    third = await module.reconcile_device_telemetry(conn, tenant, 100)
+    assert (third.scanned, third.reexamined) == (0, 0)
+    stored = "SELECT count(*) FROM soil_observations WHERE tenant_id = $1::uuid"
+    assert await conn.fetchval(stored, tenant) == 0

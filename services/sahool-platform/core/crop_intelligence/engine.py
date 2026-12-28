@@ -62,6 +62,7 @@ def build_crop_intelligence_state(inp: CropIntelligenceInput) -> dict[str, Any]:
         evidence_missing.append("gdd_to_maturity")
 
     phenology = build_phenology_state(
+        crop=crop_key,
         gdd_cumulative=gdd,
         gdd_to_maturity=gdd_mat,
         method=canonical_phenology.get("method") or inp.phenology_method,

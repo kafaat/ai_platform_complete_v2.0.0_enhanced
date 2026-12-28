@@ -102,6 +102,11 @@ def _is_answered(critical: dict, later: list[dict]) -> bool:
     return reached >= depth[1]
 
 
+def is_current_salinity_date(day: date | None, today: date) -> bool:
+    """A dated analysis is current from the sampling day until the 365-day cutoff."""
+    return day is not None and 0 <= (today - day).days < MAX_AGE_DAYS
+
+
 def salinity_by_depth(readings: list[dict], today: date) -> dict[str, Any]:
     """The field's soil salinity from every EC reading it has: one rule for the stored state,
     field intelligence, the ETc page, the advice and the alerts (owner, 2026-12-26).
@@ -134,7 +139,7 @@ def salinity_by_depth(readings: list[dict], today: date) -> dict[str, Any]:
     dated = [r for r in known if r.get("sampled_on") is not None]
 
     def in_time(reading: dict) -> bool:
-        return (today - reading["sampled_on"]).days < MAX_AGE_DAYS
+        return is_current_salinity_date(reading["sampled_on"], today)
 
     accepted = [r for r in dated if r.get("accepted")]
     eces = [r for r in accepted if r.get("ece")]

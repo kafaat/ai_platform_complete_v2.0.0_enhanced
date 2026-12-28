@@ -37,6 +37,65 @@ CRITICAL_STAGE = "mid"
 # فقط (أساس/عتبات المراحل/تعيين المرحلة)، وهي مِلك Season لا نواة حساب.
 
 
+def finite_number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def valid_temperature_pair(minimum: object, maximum: object) -> bool:
+    low = finite_number(minimum)
+    high = finite_number(maximum)
+    return low is not None and high is not None and low <= high
+
+
+def complete_gdd_total(
+    product: object,
+    expected_days: int | None = None,
+    *,
+    require_series: bool = False,
+) -> float | None:
+    """Read the owner total only when the accompanying evidence is complete.
+
+    A scalar without series metadata remains readable for legacy internal previews.
+    A supplied series must be complete, and either owner status can veto use.
+    """
+    if not isinstance(product, dict):
+        return None
+    for status in ("quality_status", "series_quality_status"):
+        if status in product and product[status] != "validated":
+            return None
+    if "input_completeness" in product and finite_number(product["input_completeness"]) != 1.0:
+        return None
+    coverage = product.get("coverage")
+    if isinstance(coverage, dict) and coverage.get("missing_days", 0) != 0:
+        return None
+    total = finite_number(product.get("accumulated_gdd"))
+    if total is None or total < 0:
+        return None
+    days = product.get("daily_gdd")
+    if require_series or "daily_gdd" in product:
+        if not isinstance(days, list) or not days:
+            return None
+        if expected_days is not None and len(days) != expected_days:
+            return None
+        if any((value := finite_number(day)) is None or value < 0 for day in days):
+            return None
+        try:
+            daily_sum = math.fsum(days)
+        except OverflowError:
+            return None
+        # Weather rounds each day and the aggregate independently to 3 decimals.
+        rounding_bound = (len(days) + 1) * 0.0005 + 1e-9
+        if not math.isclose(total, daily_sum, rel_tol=0.0, abs_tol=rounding_bound):
+            return None
+    return total
+
+
 def gdd_base_c(crop_id: str | None) -> float | None:
     """حرارة أساس GDD من بطاقة المحصول، أو None إن غابت البطاقة/الحقل."""
     card = load_crop_card(crop_id) if crop_id else None
