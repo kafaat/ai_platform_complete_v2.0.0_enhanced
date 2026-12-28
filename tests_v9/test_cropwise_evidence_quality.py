@@ -192,6 +192,7 @@ def test_two_stages_for_the_current_observation_are_refused(monkeypatch):
     assert status == {"fld_conflict": "not_assessable", "fld_probe": "review_requested"}
     conflicted = next(row for row in result["fields"] if row["field_id"] == "fld_conflict")
     assert "growth_stage_conflict_for_current_observation" in conflicted["reason_codes"]
+    assert conflicted["period_change"] is None  # no comparison, so no change is told either
 
 
 def test_zero_baseline_is_not_an_infinite_percentage_alert():
@@ -623,6 +624,27 @@ def test_the_period_starts_in_the_week_and_a_steady_week_says_nothing_more(monke
     assert "عبر الأسبوع" not in row["summary"]["ar"]
     (alone,) = _week(monkeypatch, [0.8])["fields"]
     assert (alone["status"], alone["period_change"]) == ("not_assessable", None)
+
+
+def test_a_week_with_one_image_is_compared_with_the_last_week_and_tells_no_change_within(
+    monkeypatch,
+):
+    """The one image of the week has an earlier neighbour and no first image to start from."""
+    two = entries([0.80, 0.79])
+    two[1]["acquired_at"] = "2026-07-08T00:00:00Z"
+    _week(monkeypatch, [0.8])
+    report = sys.modules["cropwise_weekly_period"].build_weekly_insights(
+        tenant_id=str(UUID(int=1)),
+        week_end=_july(9),
+        fields=[
+            {"field_id": "fld_one", "season_id": "s", "entries": two},
+            {"field_id": "fld_two", "season_id": "s", "entries": entries([0.8] * 9)},
+        ],
+    )
+    one, other = report["fields"]
+    assert (one["status"], one["period_change"]) == ("no_material_change", None)
+    assert not [code for code in one["reason_codes"] if code.startswith("period_change")]
+    assert other["period_change"]["observations"] == 8
 
 
 def test_a_change_from_zero_is_not_told_as_no_change(monkeypatch):
