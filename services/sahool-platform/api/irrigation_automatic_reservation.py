@@ -694,8 +694,10 @@ def may_open_water(command_payload: Any) -> bool:
     return not commands or not all(is_safe_direction(command) for command in commands)
 
 
-def reservation_applies(request: dict[str, Any]) -> bool:
-    """Can this execution request put water on a field? Decided from the request alone.
+def reservation_applies(request: dict[str, Any], *, plan_zones: Any = None) -> bool:
+    """Can this execution request put water on a field?
+
+    The first check uses the request alone. Only the owner's plan can confirm a multiword place.
 
     A machine request applies unless it only closes. A human task moves no valve; only an
     ``irrigation`` task is looked at (``manual_irrigation`` has its own governed path), and one
@@ -709,7 +711,7 @@ def reservation_applies(request: dict[str, Any]) -> bool:
         return str(
             request.get("operation_type") or ""
         ).strip().lower() == "irrigation" and not tells_a_person_only_to_stop(
-            "task", _command_layers(request.get("command_payload"))
+            "task", _command_layers(request.get("command_payload")), plan_zones
         )
     return may_open_water(request.get("command_payload"))
 
@@ -1318,6 +1320,12 @@ async def _reserve_for_execute(
         raise AutomaticReservationRefused("decision_id_mismatch")
     if plan["execution_request"]:
         return []  # The command already exists: this call can only replay or be refused.
+    # The tenant and plan were checked by get_execution_plan_state, the authorization and
+    # decision above. A stop repeating a place on that plan needs no water or database lock.
+    if request.get("target_type") == "task" and not reservation_applies(
+        request, plan_zones=plan.get("target_zone_ids")
+    ):
+        return []
 
     async def hold() -> HeldReservation | list[str]:
         async with tenant_connection(user) as conn:

@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8583,
+    "files_scanned": 8592,
     "files_by_kind": {
       "backend": 1370,
       "database": 435,
       "governance": 92,
       "mobile": 433,
-      "other": 2394,
-      "tests": 3170,
-      "web": 689
+      "other": 2397,
+      "tests": 3173,
+      "web": 692
     },
-    "unmapped_artifacts": 4040,
-    "ambiguous_artifacts": 331,
+    "unmapped_artifacts": 4039,
+    "ambiguous_artifacts": 334,
     "files_by_reading": {
-      "python_functional": 4754,
-      "raw": 3829
+      "python_functional": 4759,
+      "raw": 3833
     },
-    "test_dependency_files": 2484,
-    "test_dependency_edges": 8757,
-    "test_dependency_bounded_files": 1422,
+    "test_dependency_files": 2487,
+    "test_dependency_edges": 8777,
+    "test_dependency_bounded_files": 1425,
     "test_dependency_unresolved_relations": 31
   },
   "capabilities": [
@@ -565,7 +565,7 @@
           "score": 8
         },
         {
-          "value": "irrigation.reservation.dispatch_failed @ services/decision-service/persistence.py:3951",
+          "value": "irrigation.reservation.dispatch_failed @ services/decision-service/persistence.py:3980",
           "score": 8
         },
         {
@@ -573,7 +573,7 @@
           "score": 8
         },
         {
-          "value": "irrigation.reservation.dispatch_requested @ services/decision-service/persistence.py:3950",
+          "value": "irrigation.reservation.dispatch_requested @ services/decision-service/persistence.py:3979",
           "score": 8
         },
         {
@@ -924,11 +924,11 @@
           "score": 8
         },
         {
-          "value": "irrigation.reservation.dispatch_failed @ services/decision-service/persistence.py:3951",
+          "value": "irrigation.reservation.dispatch_failed @ services/decision-service/persistence.py:3980",
           "score": 8
         },
         {
-          "value": "irrigation.reservation.dispatch_requested @ services/decision-service/persistence.py:3950",
+          "value": "irrigation.reservation.dispatch_requested @ services/decision-service/persistence.py:3979",
           "score": 8
         },
         {
@@ -3920,6 +3920,14 @@
           ]
         },
         {
+          "path": "services/sahool-platform/api/routers/settings.py",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "services/sahool-platform/docs/DATA_GOVERNANCE.md",
           "score": 9,
           "signals": [
@@ -4163,6 +4171,14 @@
         },
         {
           "value": "/api/v1/auth/signup @ services/sahool-platform/api/routers/auth.py:140",
+          "score": 9
+        },
+        {
+          "value": "/api/v1/settings @ services/sahool-platform/api/routers/settings.py:252",
+          "score": 9
+        },
+        {
+          "value": "/api/v1/settings @ services/sahool-platform/api/routers/settings.py:44",
           "score": 9
         },
         {
@@ -4798,6 +4814,10 @@
           "score": 12
         },
         {
+          "value": "advice_max_age_hours.irrigation @ frontend/src/components/settings/AgronomicSettingsPanel.test.tsx:17",
+          "score": 12
+        },
+        {
           "value": "fields_list_cubit.dart @ mobile/sahool_app/lib/features/fields/presentation/fields_screen.dart:21",
           "score": 12
         },
@@ -4834,16 +4854,20 @@
           "score": 11
         },
         {
-          "value": "soil-observation.v1 @ tests_v9/test_farm180_root_storage_live_pg.py:63",
+          "value": "canonical_field_state.v1 @ tests_v9/test_decision_advice_receipt_live_pg.py:1522",
           "score": 11
         },
         {
-          "value": "canonical_field_state.v1 @ tests_v9/test_decision_advice_receipt_live_pg.py:1426",
-          "score": 10
+          "value": "field.updated @ tests_v9/test_decision_advice_receipt_live_pg.py:506",
+          "score": 11
         },
         {
-          "value": "field.updated @ tests_v9/test_decision_advice_receipt_live_pg.py:505",
-          "score": 10
+          "value": "sahool.ai_policy_envelope @ tests_v9/test_decision_advice_receipt_live_pg.py:1489",
+          "score": 11
+        },
+        {
+          "value": "soil-observation.v1 @ tests_v9/test_farm180_root_storage_live_pg.py:63",
+          "score": 11
         },
         {
           "value": "fieldOperating.ts @ services/sahool-platform/tests/test_ui20_field_workspace_backend_facade_guard.py:44",
@@ -4886,10 +4910,6 @@
           "score": 10
         },
         {
-          "value": "sahool.ai_policy_envelope @ tests_v9/test_decision_advice_receipt_live_pg.py:1393",
-          "score": 10
-        },
-        {
           "value": "sahool.labels @ helm/sahool/templates/deployments.yaml:11",
           "score": 10
         },
@@ -4904,6 +4924,10 @@
         {
           "value": "sahool.regional_bulletin @ services/sahool-platform/api/routers/regional_bulletin.py:30",
           "score": 10
+        },
+        {
+          "value": "advice_max_age_hours.irrigation @ tests_v9/test_agronomic_settings.py:125",
+          "score": 9
         },
         {
           "value": "api.irrigation_automatic_reservation.settle_automatic_irrigation @ tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py:2413",
@@ -4935,6 +4959,14 @@
         },
         {
           "value": "irrigation.schedule.created @ tests_v9/test_writeops_events_emitted.py:58",
+          "score": 9
+        },
+        {
+          "value": "public.soil_hydraulic_profiles @ tests_v9/test_soil_jsonb_stores_live_pg.py:61",
+          "score": 9
+        },
+        {
+          "value": "soil-observation.v1 @ tests_v9/test_soil_moisture_calibration_live_pg.py:105",
           "score": 9
         },
         {
@@ -5065,6 +5097,22 @@
         },
         {
           "path": "frontend/src/App.tsx",
+          "score": 12,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
+          "path": "frontend/src/components/settings/AgronomicSettingsPanel.test.tsx",
+          "score": 12,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
+          "path": "frontend/src/components/settings/AgronomicSettingsPanel.tsx",
           "score": 12,
           "signals": [
             "content:farm",
@@ -5630,6 +5678,15 @@
           ]
         },
         {
+          "path": "services/raster-service/test_field_change_farm_threshold.py",
+          "score": 15,
+          "signals": [
+            "path:farm",
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "frontend/src/lib/fieldFarmerMetrics.test.ts",
           "score": 14,
           "signals": [
@@ -5990,6 +6047,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_agronomic_settings_live_pg.py",
+          "score": 12,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "tests_v9/test_api_writes_persist_live_pg.py",
           "score": 12,
           "signals": [
@@ -6094,6 +6159,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_decision_advice_receipt_live_pg.py",
+          "score": 11,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "tests_v9/test_farm180_measurement_identity_live_pg.py",
           "score": 11,
           "signals": [
@@ -6174,14 +6247,6 @@
           ]
         },
         {
-          "path": "tests_v9/test_decision_advice_receipt_live_pg.py",
-          "score": 10,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
           "path": "tests_v9/test_ledger_scope_tuple_consistency.py",
           "score": 10,
           "signals": [
@@ -6207,6 +6272,14 @@
         },
         {
           "path": "frontend/src/lib/learningEvidence.test.ts",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
+          "path": "services/raster-service/test_drone_quality_record_pg.py",
           "score": 9,
           "signals": [
             "content:farm",
@@ -6270,39 +6343,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_agronomic_settings.py",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "tests_v9/test_alert_severity_rises_live_pg.py",
-          "score": 9,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "tests_v9/test_automatic_irrigation_reservation_live_pg.py",
-          "score": 9,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py",
-          "score": 9,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "tests_v9/test_export_season_runs_for_golden.py",
-          "score": 9,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "tests_v9/test_harvest_custody_live_pg.py",
           "score": 9,
           "signals": [
             "content:farm",
@@ -6407,6 +6456,14 @@
           ]
         },
         {
+          "path": "shared/ai/advice_farm_age.py",
+          "score": 14,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
           "path": "shared/farm_clock.py",
           "score": 14,
           "signals": [
@@ -6504,6 +6561,14 @@
         },
         {
           "path": "docs/WEB_MOBILE_PARITY.md",
+          "score": 11,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
+          "path": "docs/adr/ADR-0064-agronomic-settings.md",
           "score": 11,
           "signals": [
             "content:farm",
@@ -6700,18 +6765,18 @@
       "production_certified": false,
       "evidence_truncated": {
         "database": 47,
-        "tests": 13
+        "tests": 20
       },
       "evidence_counts": {
-        "backend": 49,
-        "routes": 60,
+        "backend": 50,
+        "routes": 62,
         "database": 100,
-        "events": 68,
-        "web": 29,
+        "events": 72,
+        "web": 31,
         "mobile": 36,
         "tests": 100,
         "governance": 0,
-        "other_evidence": 48
+        "other_evidence": 50
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -12348,7 +12413,7 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1358",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1361",
           "score": 16
         },
         {
@@ -12396,19 +12461,19 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1471",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1474",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1539",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1542",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1279",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1282",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1207",
+          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1210",
           "score": 16
         },
         {
@@ -17674,11 +17739,11 @@
           "score": 20
         },
         {
-          "value": "canonical_field_state.v1 @ tests_v9/test_decision_advice_receipt_live_pg.py:1426",
+          "value": "canonical_field_state.v1 @ tests_v9/test_decision_advice_receipt_live_pg.py:1522",
           "score": 12
         },
         {
-          "value": "field.updated @ tests_v9/test_decision_advice_receipt_live_pg.py:505",
+          "value": "field.updated @ tests_v9/test_decision_advice_receipt_live_pg.py:506",
           "score": 12
         },
         {
@@ -17686,7 +17751,7 @@
           "score": 12
         },
         {
-          "value": "sahool.ai_policy_envelope @ tests_v9/test_decision_advice_receipt_live_pg.py:1393",
+          "value": "sahool.ai_policy_envelope @ tests_v9/test_decision_advice_receipt_live_pg.py:1489",
           "score": 12
         },
         {
@@ -22445,7 +22510,7 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1358",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1361",
           "score": 18
         },
         {
@@ -22493,19 +22558,19 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1471",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1474",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1539",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1542",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1279",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1282",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1207",
+          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1210",
           "score": 18
         },
         {
@@ -24766,6 +24831,14 @@
         },
         {
           "path": "services/raster-service/band_math.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
+          "path": "services/raster-service/field_pair_review.py",
           "score": 8,
           "signals": [
             "content:NDVI",
@@ -27339,6 +27412,14 @@
           ]
         },
         {
+          "path": "shared/agronomy/agronomic_settings.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "shared/field_change_summary.py",
           "score": 8,
           "signals": [
@@ -27396,7 +27477,7 @@
         "tests": 22
       },
       "evidence_counts": {
-        "backend": 66,
+        "backend": 67,
         "routes": 50,
         "database": 7,
         "events": 100,
@@ -27404,7 +27485,7 @@
         "mobile": 5,
         "tests": 100,
         "governance": 0,
-        "other_evidence": 38
+        "other_evidence": 39
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -30498,11 +30579,11 @@
           "score": 8
         },
         {
-          "value": "irrigation.reservation.dispatch_failed @ services/decision-service/persistence.py:3951",
+          "value": "irrigation.reservation.dispatch_failed @ services/decision-service/persistence.py:3980",
           "score": 8
         },
         {
-          "value": "irrigation.reservation.dispatch_requested @ services/decision-service/persistence.py:3950",
+          "value": "irrigation.reservation.dispatch_requested @ services/decision-service/persistence.py:3979",
           "score": 8
         },
         {
@@ -32286,7 +32367,7 @@
           "score": 10
         },
         {
-          "value": "canonical_field_state.v1 @ tests_v9/test_decision_advice_receipt_live_pg.py:1426",
+          "value": "canonical_field_state.v1 @ tests_v9/test_decision_advice_receipt_live_pg.py:1522",
           "score": 10
         },
         {
@@ -32298,7 +32379,7 @@
           "score": 10
         },
         {
-          "value": "field.updated @ tests_v9/test_decision_advice_receipt_live_pg.py:505",
+          "value": "field.updated @ tests_v9/test_decision_advice_receipt_live_pg.py:506",
           "score": 10
         },
         {
@@ -32306,7 +32387,7 @@
           "score": 10
         },
         {
-          "value": "sahool.ai_policy_envelope @ tests_v9/test_decision_advice_receipt_live_pg.py:1393",
+          "value": "sahool.ai_policy_envelope @ tests_v9/test_decision_advice_receipt_live_pg.py:1489",
           "score": 10
         },
         {
@@ -35052,11 +35133,11 @@
           "score": 8
         },
         {
-          "value": "public.soil_observations @ services/soil-service/soil_store.py:579",
+          "value": "public.soil_observations @ services/soil-service/soil_store.py:596",
           "score": 8
         },
         {
-          "value": "public.soil_profile_snapshots @ services/soil-service/soil_store.py:580",
+          "value": "public.soil_profile_snapshots @ services/soil-service/soil_store.py:597",
           "score": 8
         },
         {
@@ -35096,7 +35177,7 @@
           "score": 8
         },
         {
-          "value": "soil-profile.v1 @ services/soil-service/soil_store.py:617",
+          "value": "soil-profile.v1 @ services/soil-service/soil_store.py:634",
           "score": 8
         },
         {
@@ -35599,11 +35680,11 @@
           "score": 12
         },
         {
-          "value": "canonical_field_state.v1 @ tests_v9/test_decision_advice_receipt_live_pg.py:1426",
+          "value": "canonical_field_state.v1 @ tests_v9/test_decision_advice_receipt_live_pg.py:1522",
           "score": 12
         },
         {
-          "value": "field.updated @ tests_v9/test_decision_advice_receipt_live_pg.py:505",
+          "value": "field.updated @ tests_v9/test_decision_advice_receipt_live_pg.py:506",
           "score": 12
         },
         {
@@ -35611,7 +35692,7 @@
           "score": 12
         },
         {
-          "value": "sahool.ai_policy_envelope @ tests_v9/test_decision_advice_receipt_live_pg.py:1393",
+          "value": "sahool.ai_policy_envelope @ tests_v9/test_decision_advice_receipt_live_pg.py:1489",
           "score": 12
         },
         {
@@ -36355,7 +36436,7 @@
           "score": 12
         },
         {
-          "value": "soil-profile.v1 @ services/soil-service/profile_composer.py:406",
+          "value": "soil-profile.v1 @ services/soil-service/profile_composer.py:430",
           "score": 12
         },
         {
@@ -36371,7 +36452,7 @@
           "score": 9
         },
         {
-          "value": "public.soil_hydraulic_profiles @ tests_v9/test_soil_jsonb_stores_live_pg.py:59",
+          "value": "public.soil_hydraulic_profiles @ tests_v9/test_soil_jsonb_stores_live_pg.py:61",
           "score": 9
         },
         {
@@ -39849,6 +39930,10 @@
     },
     {
       "path": "frontend/src/hooks/useAgroZones.ts",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/hooks/useAgronomicSettings.ts",
       "kind": "web"
     },
     {
@@ -44888,10 +44973,6 @@
       "kind": "backend"
     },
     {
-      "path": "services/raster-service/field_pair_review.py",
-      "kind": "backend"
-    },
-    {
       "path": "services/raster-service/field_series.py",
       "kind": "backend"
     },
@@ -46477,10 +46558,6 @@
     },
     {
       "path": "services/sahool-platform/api/routers/seed.py",
-      "kind": "backend"
-    },
-    {
-      "path": "services/sahool-platform/api/routers/settings.py",
       "kind": "backend"
     },
     {
@@ -59622,6 +59699,14 @@
             "content:field boundary",
             "content:field geometry"
           ]
+        },
+        {
+          "capability_id": "FM-002",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
         }
       ]
     },
@@ -62083,6 +62168,28 @@
       ]
     },
     {
+      "path": "tests_v9/test_automatic_run_source_live_pg.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "FM-002",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
+          "capability_id": "IRR-005",
+          "score": 8,
+          "signals": [
+            "content:Irrigation recommendation",
+            "dedup:Irrigation recommendation=irrigation recommendation"
+          ]
+        }
+      ]
+    },
+    {
       "path": "tests_v9/test_automation_register_tenant_isolation.py",
       "kind": "tests",
       "candidates": [
@@ -62304,19 +62411,19 @@
           ]
         },
         {
+          "capability_id": "FM-002",
+          "score": 11,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "capability_id": "SEC-002",
           "score": 10,
           "signals": [
             "content:signed tenant",
             "content:tenant assertion"
-          ]
-        },
-        {
-          "capability_id": "FM-002",
-          "score": 10,
-          "signals": [
-            "content:farm",
-            "content:farms"
           ]
         }
       ]
@@ -62866,6 +62973,50 @@
           "signals": [
             "path:tenant",
             "content:tenant"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "tests_v9/test_soil_jsonb_stores_live_pg.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "SOIL-005",
+          "score": 9,
+          "signals": [
+            "content:field capacity",
+            "content:wilting point"
+          ]
+        },
+        {
+          "capability_id": "FM-002",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "tests_v9/test_soil_moisture_calibration_live_pg.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "IRR-008",
+          "score": 9,
+          "signals": [
+            "content:as applied irrigation",
+            "content:irrigation receipt"
+          ]
+        },
+        {
+          "capability_id": "FM-002",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
           ]
         }
       ]
@@ -68174,7 +68325,7 @@
         {
           "source": "services/raster-service/raster_field_runtime.py",
           "kind": "import",
-          "line": 1669
+          "line": 1718
         },
         {
           "source": "services/raster-service/raster_runtime_state.py",
@@ -68382,6 +68533,24 @@
           "source": "services/raster-service/routers/fields.py",
           "kind": "import",
           "line": 23
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/raster-service/test_field_change_farm_threshold.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/raster-service/field_pair_review.py",
+          "kind": "import",
+          "line": 13
         }
       ],
       "unresolved": []
@@ -92713,6 +92882,77 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_agronomic_settings.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 175
+        },
+        {
+          "source": "services/sahool-platform/api/alert_rules.py",
+          "kind": "import",
+          "line": 175
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_state_guard.py",
+          "kind": "import",
+          "line": 251
+        },
+        {
+          "source": "services/sahool-platform/api/setting_models.py",
+          "kind": "import",
+          "line": 16
+        },
+        {
+          "source": "shared/agronomy/__init__.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "shared/agronomy/agronomic_settings.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "shared/ai/__init__.py",
+          "kind": "import",
+          "line": 19
+        },
+        {
+          "source": "shared/ai/advice_farm_age.py",
+          "kind": "import",
+          "line": 19
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_agronomic_settings_live_pg.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "import",
+          "line": 153
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 120
+        },
+        {
+          "source": "shared/agronomy/agronomic_settings.py",
+          "kind": "import",
+          "line": 45
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_agronomic_state_production_consumers.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -95752,22 +95992,22 @@
         {
           "source": "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
           "kind": "import",
-          "line": 1324
+          "line": 1347
         },
         {
           "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
           "kind": "import",
-          "line": 2594
+          "line": 2617
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
           "kind": "import",
-          "line": 1374
+          "line": 1397
         },
         {
           "source": "services/sahool-platform/api/phase9_autonomous_farm_os.py",
           "kind": "import",
-          "line": 2888
+          "line": 2911
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
@@ -95792,17 +96032,17 @@
         {
           "source": "services/sahool-platform/api/routers/water_ledger.py",
           "kind": "import",
-          "line": 2091
+          "line": 2114
         },
         {
           "source": "services/sahool-platform/api/water_ledger_auto.py",
           "kind": "import",
-          "line": 2250
+          "line": 2273
         },
         {
           "source": "services/sahool-platform/api/water_ledger_compute.py",
           "kind": "import",
-          "line": 1968
+          "line": 1991
         },
         {
           "source": "tests_v9/test_aquifer_budget_live_pg.py",
@@ -96005,72 +96245,82 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 82
+          "line": 83
+        },
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 490
         },
         {
           "source": "services/sahool-platform/api/canonical_as_applied_irrigation.py",
           "kind": "import",
-          "line": 533
+          "line": 646
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "import",
-          "line": 923
+          "line": 1036
         },
         {
           "source": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
           "kind": "import",
-          "line": 662
+          "line": 775
         },
         {
           "source": "services/sahool-platform/api/irrigation_engineering_workspace.py",
           "kind": "import",
-          "line": 794
+          "line": 907
         },
         {
           "source": "services/sahool-platform/api/irrigation_state_guard.py",
           "kind": "import",
-          "line": 253
+          "line": 254
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 137
+          "line": 138
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 95
+          "line": 96
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 96
+          "line": 97
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_recommendation.py",
           "kind": "import",
-          "line": 421
+          "line": 422
         },
         {
           "source": "services/sahool-platform/api/routers/rbac.py",
           "kind": "import",
-          "line": 96
+          "line": 97
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 82
+          "line": 83
         },
         {
-          "source": "tests_v9/test_automatic_as_applied_producer_live_pg.py",
+          "source": "tests_v9/test_agronomic_settings_live_pg.py",
           "kind": "import",
           "line": 40
         },
         {
+          "source": "tests_v9/test_automatic_as_applied_producer_live_pg.py",
+          "kind": "import",
+          "line": 41
+        },
+        {
           "source": "tests_v9/test_irrigation_measured_evidence_journey_live_pg.py",
           "kind": "import",
-          "line": 45
+          "line": 46
         },
         {
           "source": "tests_v9/test_manual_irrigation_reservation_live_pg.py",
@@ -100705,82 +100955,82 @@
         {
           "source": "services/ai_agronomist/__init__.py",
           "kind": "import",
-          "line": 1412
+          "line": 1508
         },
         {
           "source": "services/ai_agronomist/agent_stores.py",
           "kind": "import",
-          "line": 1412
+          "line": 1508
         },
         {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
-          "line": 1413
+          "line": 1509
         },
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "import",
-          "line": 1414
+          "line": 1510
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 208
+          "line": 209
         },
         {
           "source": "services/sahool-platform/api/api_models.py",
           "kind": "import",
-          "line": 348
+          "line": 349
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "import",
-          "line": 208
+          "line": 209
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 207
+          "line": 208
         },
         {
           "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
           "kind": "import",
-          "line": 349
+          "line": 350
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 386
+          "line": 387
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 402
+          "line": 403
         },
         {
           "source": "services/sahool-platform/api/routers/decision_record.py",
           "kind": "import",
-          "line": 609
+          "line": 610
         },
         {
           "source": "services/sahool-platform/api/routers/internal_service.py",
           "kind": "import",
-          "line": 402
+          "line": 403
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 107
+          "line": 108
         },
         {
           "source": "shared/ai/__init__.py",
           "kind": "import",
-          "line": 1238
+          "line": 1334
         },
         {
           "source": "shared/ai/advice_audit_receipt.py",
           "kind": "import",
-          "line": 351
+          "line": 352
         },
         {
           "source": "shared/security/tenant_assertion_headers.py",
@@ -100790,7 +101040,12 @@
         {
           "source": "tests_v9/test_advisor_request_replay.py",
           "kind": "import",
-          "line": 1415
+          "line": 1511
+        },
+        {
+          "source": "tests_v9/test_agronomic_settings_live_pg.py",
+          "kind": "import",
+          "line": 51
         }
       ],
       "unresolved": []
@@ -109714,17 +109969,17 @@
         {
           "source": "services/sahool-platform/api/irrigation_activation_gate.py",
           "kind": "import",
-          "line": 919
+          "line": 937
         },
         {
           "source": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
           "kind": "import",
-          "line": 724
+          "line": 742
         },
         {
           "source": "services/sahool-platform/api/irrigation_manual_execution.py",
           "kind": "import",
-          "line": 918
+          "line": 342
         }
       ],
       "unresolved": []
@@ -122937,47 +123192,52 @@
         {
           "source": "services/soil-service/main.py",
           "kind": "loader",
-          "line": 85
+          "line": 87
         },
         {
           "source": "services/soil-service/p1_store.py",
           "kind": "import",
-          "line": 89
+          "line": 91
         },
         {
           "source": "services/soil-service/p2_store.py",
           "kind": "import",
-          "line": 90
+          "line": 92
         },
         {
           "source": "services/soil-service/p3_store.py",
           "kind": "import",
-          "line": 91
+          "line": 93
         },
         {
           "source": "services/soil-service/routers/canonical.py",
           "kind": "import",
-          "line": 383
+          "line": 434
         },
         {
           "source": "services/soil-service/routers/p1_products.py",
           "kind": "import",
-          "line": 92
+          "line": 94
         },
         {
           "source": "services/soil-service/soil_store.py",
           "kind": "import",
-          "line": 88
+          "line": 90
         },
         {
           "source": "shared/contracts/soil/__init__.py",
           "kind": "import",
-          "line": 101
+          "line": 103
         },
         {
           "source": "tests_v9/service_module.py",
           "kind": "import",
-          "line": 26
+          "line": 27
+        },
+        {
+          "source": "tests_v9/test_agronomic_settings_live_pg.py",
+          "kind": "import",
+          "line": 28
         }
       ],
       "unresolved": []
@@ -123069,22 +123329,37 @@
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 560
+          "line": 561
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 561
+          "line": 562
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_engineering.py",
           "kind": "import",
-          "line": 561
+          "line": 562
         },
         {
           "source": "services/sahool-platform/api/water_ledger_inputs.py",
           "kind": "import",
           "line": 63
+        },
+        {
+          "source": "shared/agronomy/__init__.py",
+          "kind": "import",
+          "line": 1578
+        },
+        {
+          "source": "shared/agronomy/agronomic_settings.py",
+          "kind": "import",
+          "line": 1578
+        },
+        {
+          "source": "tests_v9/test_agronomic_settings_live_pg.py",
+          "kind": "import",
+          "line": 1338
         }
       ],
       "unresolved": []

@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "a977e6b13abf0d69ebe63ad288247005a39cc70514bd8aa2f8b46db299e1e85e",
+  "inventory_sha256": "fdd6b61a0247945a29c2550e1c7eac9894f994b8d9cacf59b534deb1a1f89214",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "09db7c56cb144d4585886d5dd9e3a53cd856a197976b2a13c60b5ccb4630dc27"
+    "policy_sha256": "1249a82165782f0b7f6eaf9a389c4eef4373e0089335af672f013cbdd92b6da9"
   },
   "routes": [
     {
@@ -2154,7 +2154,7 @@
     {
       "classification": "domain",
       "function": "list_settings",
-      "line": 59,
+      "line": 252,
       "method": "GET",
       "path": "/api/v1/settings",
       "source": "api/routers/settings.py"
@@ -5042,7 +5042,7 @@
     {
       "classification": "domain",
       "function": "upsert_setting",
-      "line": 26,
+      "line": 44,
       "method": "PUT",
       "path": "/api/v1/settings",
       "source": "api/routers/settings.py"

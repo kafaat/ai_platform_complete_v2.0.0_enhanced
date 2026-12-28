@@ -244,6 +244,7 @@
         "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "mobile/sahool_app/test/features/farms/farms_screen_test.dart",
         "mobile/sahool_app/test/features/maps/farm_map_screen_test.dart",
+        "services/raster-service/test_field_change_farm_threshold.py",
         "services/sahool-platform/tests/test_farm_closed_loop.py",
         "services/sahool-platform/tests/test_farm_costing.py",
         "services/sahool-platform/tests/test_farm_economic_evidence.py",
@@ -258,8 +259,7 @@
         "services/sahool-platform/tests/test_simple_farm_book.py",
         "shared/test_autonomous_farm_os_phase9.py",
         "tests_v9/test_farm_access_backfill_diff.py",
-        "tests_v9/test_farm_access_scope.py",
-        "tests_v9/test_farm_access_scope_live_pg.py"
+        "tests_v9/test_farm_access_scope.py"
       ],
       "runtime": {
         "metrics": [],
@@ -299,7 +299,7 @@
       },
       "evidence_truncated": {
         "apis": 2,
-        "tests": 12,
+        "tests": 13,
         "mobile_consumers": 4
       }
     },
@@ -458,7 +458,7 @@
       },
       "evidence_truncated": {
         "apis": 269,
-        "tests": 197,
+        "tests": 198,
         "mobile_consumers": 49
       }
     },
@@ -1337,7 +1337,7 @@
         "GET /v1/elevation/hillshade/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:111",
         "GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:178",
         "GET /v1/fields/{field_id}/soil/terrain-derivatives @ services/soil-service/routers/p2_products.py:155",
-        "GET /v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1472",
+        "GET /v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1475",
         "GET /v1/imagery/dem @ services/raster-service/routers/imagery_search.py:191",
         "GET /v1/slope/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:125",
         "GET /v1/terrain/status @ services/raster-service/routers/terrain_tiles.py:69",
@@ -2056,6 +2056,7 @@
         "services/raster-service/test_change_detection_validity.py",
         "services/raster-service/test_change_direction_policy.py",
         "services/raster-service/test_field_change_alignment.py",
+        "services/raster-service/test_field_change_farm_threshold.py",
         "services/raster-service/test_sar_tillage_change_evidence.py",
         "tests_v9/test_change_detection.py",
         "tests_v9/test_field_change_summary.py",
@@ -2077,7 +2078,7 @@
           "path": "shared/field_change_summary.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=6, tests=10, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=6, tests=11, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -2208,7 +2209,7 @@
         "GET /runtime-identity @ services/raster-tiler-service/main.py:11",
         "GET /v1/cog/validate @ services/raster-service/routers/analysis.py:174",
         "GET /v1/elevation/hillshade/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:111",
-        "GET /v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1359",
+        "GET /v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1362",
         "GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:223",
         "GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291",
         "GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146",
@@ -2222,10 +2223,10 @@
         "GET /v1/fields/{field_id}/soil/sampling-plan @ services/raster-service/routers/soil_tiles.py:177",
         "GET /v1/fields/{field_id}/soil/sampling-zones.geojson @ services/raster-service/routers/soil_tiles.py:150",
         "GET /v1/fields/{field_id}/soil/summary @ services/raster-service/routers/soil_tiles.py:128",
-        "GET /v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1472",
-        "GET /v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1540",
-        "GET /v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1280",
-        "GET /v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1208",
+        "GET /v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1475",
+        "GET /v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1543",
+        "GET /v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1283",
+        "GET /v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1211",
         "GET /v1/gis/admin-boundaries @ services/raster-service/routers/fields.py:110",
         "GET /v1/imagery/backfill/policy @ services/raster-service/routers/imagery.py:22",
         "GET /v1/imagery/best @ services/raster-service/routers/imagery_search.py:66",
@@ -2310,7 +2311,7 @@
       },
       "evidence_truncated": {
         "apis": 71,
-        "tests": 232
+        "tests": 233
       }
     },
     {

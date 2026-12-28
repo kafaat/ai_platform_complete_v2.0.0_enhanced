@@ -867,3 +867,24 @@ async def test_partial_zone_never_borrows_the_parent_field_area(zones):
 def test_a_task_that_only_says_stop_is_no_opening(task, applies):
     request = {"target_type": "task", "operation_type": "irrigation", "command_payload": task}
     assert mod.reservation_applies(request) is applies
+
+
+@pytest.mark.parametrize(
+    ("payload", "zones", "reserve"),
+    [
+        ({"zone_id": "المنطقة الشمالية"}, ["المنطقة الشمالية"], False),
+        ({"payload": {"field_id": " North block "}}, ["North block"], False),
+        ({"zone_id": "North block"}, ["South block"], True),
+        ({"zone_id": "North block"}, [], True),
+        ({"zone_id": "North block", "field_id": "unknown"}, ["North block"], True),
+        ({"zone_id": {"action": "open"}}, ["{'action': 'open'}"], True),
+        ({"zone_id": "North block", "payload": {"action": "open"}}, ["North block"], True),
+        ({"zone_id": "North block", "amount_mm": 1}, ["North block"], True),
+        ({"zone_id": "North block", "notes": "open afterwards"}, ["North block"], True),
+    ],
+)
+def test_only_the_owners_plan_can_identify_a_multiword_stop(payload, zones, reserve):
+    """Treat the full zone name as a place only when the owner supplied it for this plan."""
+    request = _request({"command": "close_valve", **payload}, target_type="task", decision_id="d1")
+    assert mod.reservation_applies(request)
+    assert mod.reservation_applies(request, plan_zones=zones) is reserve

@@ -242,27 +242,65 @@ async def advice_field_refusal(
     return None if present == digest else FIELD_CHANGED
 
 
-async def asked_advice_refusal(conn: Any, question: dict[str, Any], tenant_id: str) -> str | None:
-    """The answer to what decision-service cannot see: ``question`` names the receipt and its field."""
+async def asked_advice_refusal(
+    conn: Any, question: dict[str, Any], tenant_id: str, *, starting: bool = True
+) -> str | None:
+    """The answer to what decision-service cannot see: ``question`` names the receipt and its field,
+    and what is being done, for the age the farm allows (ADR-0064). A setting that cannot be read
+    raises: nobody may take it for unset. The settings are not even read for a stop, for which
+    decision-service names no work, nor for what is over (``starting``): its start was asked."""
+    from shared.agronomy.agronomic_settings import advice_age_keys, read_settings
+    from shared.ai.advice_farm_age import OPERATIONS_KEY, farm_age_refusal
+
     receipt_id, field_id = str(question["receipt_id"]), str(question["field_id"])
     row = await conn.fetchrow(ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
     if row is None:
         return "receipt_not_persisted"
     if row["field_id"] != field_id:
         return "field_mismatch"
-    return await advice_field_refusal(
+    refusal = await advice_field_refusal(
         conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
     )
+    if refusal:
+        return refusal
+    if not starting or question.get(OPERATIONS_KEY) == []:
+        return None
+    keys, broken = advice_age_keys(), set()
+    found = await read_settings(conn, tenant_id, field_id, keys.values(), broken=broken)
+    limits = {kind: found[key] for kind, key in keys.items() if key in found}
+    asked = question.get(OPERATIONS_KEY), row["occurred_at"]
+    if refusal := farm_age_refusal(limits, *asked):
+        return refusal
+    # A stored value that is no value stops the work it is for, and no other: under a limit that
+    # no advice meets, is this work refused?
+    if farm_age_refusal({kind: -1 for kind, key in keys.items() if key in broken}, *asked):
+        raise ValueError("the farm's age of advice for this work is not a value")
+    return None
+
+
+def advice_refusal_detail(reason: str) -> dict[str, str]:
+    """What a person is told of an advice that may not be acted on."""
+    from shared.ai.advice_audit_receipt import UNVERIFIED, AdviceReceiptRefused
+    from shared.ai.advice_farm_age import FARM_AGE_REFUSED
+
+    if not reason.startswith(f"{FARM_AGE_REFUSED}:"):
+        return AdviceReceiptRefused(UNVERIFIED, reason).detail()
+    detail = AdviceReceiptRefused(UNVERIFIED, FARM_AGE_REFUSED).detail()
+    detail["message_ar"] = (
+        f"عمر النصيحة تجاوز الحدّ المضبوط في إعدادات المزرعة ({reason.partition(':')[2]} ساعة). "
+        "اطلب نصيحةً جديدة وسجّل قراراً جديداً."
+    )
+    return detail
 
 
 async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> None:
-    """Answer decision-service: 409 when the advice no longer describes its field, 503 when that
-    cannot be read. Never "unchanged" for want of an answer."""
+    """Answer decision-service: 409 when the advice no longer describes its field or is older than
+    the farm allows, 503 when that cannot be read. Never "unchanged" for want of an answer."""
     from fastapi import HTTPException
 
     from api import platform_runtime
     from api.routers.internal_service import advice_gate_reader
-    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE, UNVERIFIED, AdviceReceiptRefused
+    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE
 
     try:
         async with platform_runtime.tenant_connection(advice_gate_reader(tenant_id)) as conn:
@@ -270,7 +308,7 @@ async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> 
     except Exception as exc:  # noqa: BLE001 -- whatever went wrong, the field was not compared
         raise HTTPException(503, CHECK_UNAVAILABLE) from exc
     if refusal:
-        raise HTTPException(409, AdviceReceiptRefused(UNVERIFIED, refusal).detail())
+        raise HTTPException(409, advice_refusal_detail(refusal))
 
 
 async def bind_advice_payload(

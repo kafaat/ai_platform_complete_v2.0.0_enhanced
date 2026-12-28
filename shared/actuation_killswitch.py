@@ -108,8 +108,9 @@ def _says_only_stop(task: Mapping[str, Any], *, stop_named: bool, places: set[st
             clear = is_safe_direction(value)
         elif key == "duration_sec":  # beside a named close it is the envelope of a device
             clear = stop_named and not isinstance(value, Mapping | list | str)
-        elif key in ("zone_id", "field_id") and str(value).strip() in places:
-            clear = True  # the plan's own name for the place, which it asks to be repeated
+        elif key in ("zone_id", "field_id") and places:
+            # Compare names only. A container holding another instruction is never a place.
+            clear = isinstance(value, str) and value.strip() in places
         else:
             # A name is one word; "valve 3, open it first" is not.
             clear = key in _STOP_TASK_NAMES and len(str(value).split()) == 1
@@ -117,6 +118,12 @@ def _says_only_stop(task: Mapping[str, Any], *, stop_named: bool, places: set[st
         if not clear:
             return False
     return True
+
+
+def _places(plan_zones: Any) -> set[str]:
+    if not isinstance(plan_zones, list):
+        return set()
+    return {z.strip() for z in plan_zones if isinstance(z, str) and z.strip()}
 
 
 def sends_a_person_to_stop(
@@ -130,22 +137,24 @@ def sends_a_person_to_stop(
     one word names what it says is not looked at here.
     """
     task = layers[0] if layers else {}
-    places = {str(z).strip() for z in plan_zones} if isinstance(plan_zones, list) else set()
     return (
         target_type == "task"
         and is_safe_direction(plan_operation)
-        and _says_only_stop(task, stop_named=bool(told_commands(task)), places=places)
+        and _says_only_stop(task, stop_named=bool(told_commands(task)), places=_places(plan_zones))
     )
 
 
-def tells_a_person_only_to_stop(target_type: Any, layers: list[Mapping[str, Any]]) -> bool:
+def tells_a_person_only_to_stop(
+    target_type: Any, layers: list[Mapping[str, Any]], plan_zones: Any = None
+) -> bool:
     """A task that names a stop and nothing else, whatever plan it stands under. A task that names
-    no command tells of its plan, so it is not one."""
+    no command tells of its plan, so it is not one. ``plan_zones``: the places its plan names, which
+    the task has to repeat; without them only a name of one word passes."""
     task = layers[0] if layers else {}
     return (
         target_type == "task"
         and bool(told_commands(task))
-        and _says_only_stop(task, stop_named=True, places=set())
+        and _says_only_stop(task, stop_named=True, places=_places(plan_zones))
     )
 
 

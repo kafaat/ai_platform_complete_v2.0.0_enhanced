@@ -15982,10 +15982,12 @@
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/reports.py",
+        "services/sahool-platform/api/routers/settings.py",
         "services/sahool-platform/api/routers/simple_farm_book.py",
         "services/sahool-platform/core/farm_operations_ledger.py"
       ],
       "code_writers": [
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/sahool-platform/api/routers/farms.py"
       ],
       "created_in": "v19_farms.sql",
@@ -16889,7 +16891,8 @@
         "services/scout-ingest-service/grants_admin_api.py",
         "services/scout-ingest-service/main.py",
         "services/scout-ingest-service/media_api.py",
-        "services/scout-ingest-service/tests/test_season_live.py"
+        "services/scout-ingest-service/tests/test_season_live.py",
+        "shared/agronomy/agronomic_settings.py"
       ],
       "code_writers": [
         "services/field-management-service/test_fm_task_authority_live_pg.py",
@@ -22629,9 +22632,11 @@
         "services/sahool-platform/api/routers/recommendations.py",
         "services/sahool-platform/api/routers/settings.py",
         "services/sahool-platform/api/routers/tenant.py",
-        "services/sahool-platform/api/water_ledger_auto.py"
+        "services/sahool-platform/api/water_ledger_auto.py",
+        "shared/agronomy/agronomic_settings.py"
       ],
       "code_writers": [
+        "services/raster-service/test_drone_quality_record_pg.py",
         "services/sahool-platform/api/routers/settings.py",
         "services/sahool-platform/api/water_ledger_auto.py"
       ],

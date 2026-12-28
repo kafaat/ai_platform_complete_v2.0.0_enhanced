@@ -398,12 +398,15 @@ async def _decision_cites_advice(state: dict[str, Any], tenant_id: str) -> bool:
     return False
 
 
-async def _advice_refusal(conn: Any, state: dict[str, Any], tenant_id: str) -> str | None:
+async def _advice_refusal(
+    conn: Any, state: dict[str, Any], tenant_id: str, *, starting: bool
+) -> str | None:
     """Why the advice behind an approved plan may no longer be acted on, or ``None`` (ADR-0055).
 
     A manual run asks for no execution request, so it is asked here: decision-service says what it
     refuses, and names the receipt whose field only the platform sees. ``CHECK_UNAVAILABLE`` when
-    that cannot be read. The caller's transaction outlives the failed read.
+    that cannot be read. The caller's transaction outlives the failed read. ``starting`` is false
+    for a run that is over: the farm's own age of advice was asked before its start (ADR-0064).
     """
     from api.decision_service_client import asked_advice_refusal
     from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE
@@ -417,17 +420,19 @@ async def _advice_refusal(conn: Any, state: dict[str, Any], tenant_id: str) -> s
         if question is None:
             return None
         async with conn.transaction():
-            return await asked_advice_refusal(conn, question, tenant_id)
+            return await asked_advice_refusal(conn, question, tenant_id, starting=starting)
     except Exception:  # noqa: BLE001 -- whatever went wrong, nobody said that the advice holds
         return CHECK_UNAVAILABLE
 
 
 def _refuse_advice(reason: str) -> None:
-    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE, UNVERIFIED, AdviceReceiptRefused
+    from api.decision_service_client import advice_refusal_detail
+    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE
 
     if reason == CHECK_UNAVAILABLE:
         raise ApprovedPlanRefused(reason, status_code=503)
-    raise ApprovedPlanRefused(reason, detail=AdviceReceiptRefused(UNVERIFIED, reason).detail())
+    detail = advice_refusal_detail(reason)
+    raise ApprovedPlanRefused(detail["reason"], detail=detail)
 
 
 async def live_plan_recheck(
@@ -464,8 +469,9 @@ async def live_plan_recheck(
         ) from exc
     from datetime import UTC
 
-    void = await _advice_refusal(conn, state, tenant_id)
-    if void and target != ManualExecutionState.CONFIRMED:
+    over = target == ManualExecutionState.CONFIRMED
+    void = await _advice_refusal(conn, state, tenant_id, starting=not over)
+    if void and not over:
         _refuse_advice(void)
     if target in (ManualExecutionState.RECOMMENDED, ManualExecutionState.APPROVED):
         return {}

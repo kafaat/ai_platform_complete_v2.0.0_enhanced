@@ -1196,7 +1196,7 @@ def test_a_start_is_withdrawn_by_evidence_that_changed_not_by_a_failed_read(
 
 
 def test_a_start_whose_revision_could_not_be_read_says_so():
-    start = _versioned_start()
+    start = replace(_versioned_start(), accepted_difference=1.5)
     anchored = _entry(0, start=57.0, anchored=True)
     anchored["decision"] = anchored["decision"].replace(
         START.note(), ";".join(start.evidence_notes())
@@ -1208,6 +1208,7 @@ def test_a_start_whose_revision_could_not_be_read_says_so():
     assert "calibrated_sensor_not_checked:calibration_revision_unread" in said
     assert "calibration_revision_unrecorded" not in said
     assert measured_start(updates[DAY]) == start  # which calibration it was is kept
+    assert said.count("calibrated_difference_accepted:1.5") == 1  # and what the farm accepted
 
 
 def test_a_revision_noted_for_another_calibration_is_not_the_starts():

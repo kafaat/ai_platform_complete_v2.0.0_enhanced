@@ -620,14 +620,37 @@ async def test_a_zone_refusal_does_not_change_an_existing_hold(auto):
 
 
 @pytest.mark.parametrize("field", ["f1", "dry"])
-@pytest.mark.parametrize("zones", [None, ["zone-1"]])
+@pytest.mark.parametrize("zones", [None, ["zone-1"], ["المنطقة الشمالية"]])
 async def test_a_person_can_always_be_sent_to_stop_an_irrigation(auto, field, zones):
     """On a well or a canal, for a field or a part of it: a stop takes no water and waits for none."""
     ctx = auto
     named = {} if zones is None else {"target_zone_ids": zones}
     authorization = ctx["owner"].authorize(ctx[field], **named)
     kw = {"target_type": "task", "command_payload": {"command": "close_valve"}}
+    if zones:
+        kw["command_payload"]["zone_id"] = zones[0]
     assert (await _execute(ctx, authorization, **kw))["state"] == "queued"
+    assert ctx["owner"].plan_reads == int(zones == ["المنطقة الشمالية"])
+    assert await _rows(ctx, authorization) == []
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"zone_id": "South block"},
+        {"payload": {"cmd": "open"}},
+        {"notes": "start afterwards"},
+    ],
+)
+async def test_an_unproven_stop_never_bypasses_the_well_check(auto, extra):
+    ctx = auto
+    zone = "North block"
+    authorization = ctx["owner"].authorize(ctx["f1"], target_zone_ids=[zone])
+    payload = {"command": "close_valve", "zone_id": zone, **extra}
+    status, reason = await _refused(ctx, authorization, target_type="task", command_payload=payload)
+    assert status == 409 and reason.startswith("AQUIFER_")
+    assert ctx["owner"].plan_reads == 1
+    assert ctx["owner"].asked == []
     assert await _rows(ctx, authorization) == []
 
 
