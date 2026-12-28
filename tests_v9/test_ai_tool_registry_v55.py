@@ -259,6 +259,9 @@ def test_the_other_patterns_that_read_an_argument_do_not_hold_the_service():
     vra._has_npk_grade("1" * 100_000)
     vra._has_npk_grade("1-" * 50_000)
     vra._names_liming_material(["lot " * 1000] * 40, "batch 1 " * 20_000)
+    vra._product_grades("1-2 kg " * 20_000)
+    vra._names_liming_material("1-2 كيلو " * 20_000)
+    vra._product_grades("1-2 " * 100_000)
     rules._clean_str("<" * 100_000)
     rtk_survey._field_and_unit("( " * 50_000)
     assert time.monotonic() - started < 5
@@ -276,6 +279,37 @@ def test_the_other_patterns_that_read_an_argument_do_not_hold_the_service():
         assert ranges == re.findall(r"\d[\d.]*(?:[-:]\d[\d.]*)+", name), name
         text = "".join(choice.choice("<>a/ ") for _ in range(choice.randint(1, 12)))
         assert rules._clean_str(text) == re.sub(r"<[^>]+>", "", text), text
+
+
+def test_a_product_name_is_one_short_text():
+    from services.ai_agronomist.vra_prescription_engine import generate_vra_prescription
+
+    zones = [{"zone_id": "z1", "productivity_class": "low", "area_ha": 1}]
+    base = {"zones": zones, "product_type": "fertilizer", "base_rate": 100, "allow_estimated": True}
+
+    def reason(**given):
+        return generate_vra_prescription({**base, **given})["readiness_gate"].get("reason")
+
+    refused = "product_name_is_not_a_short_text"
+    for field in ("product_type", "product_ref", "product_name", "nutrient"):
+        for value in (["TSP 0-46-0"], {"name": "TSP"}, "x" * 501):
+            assert reason(**{field: value}) == refused, (field, value)
+    for value in ("TSP 0-46-0", "x" * 500, None, 7):
+        assert reason(product_name=value) != refused, value
+    # Lime is held to the same names, and an empty one is no name.
+    assert reason(product_type="lime", product_name=["lime"]) == refused
+    assert reason(product_name="") != refused
+
+
+def test_a_weight_range_is_a_grade_only_when_the_name_says_nutrients():
+    from services.ai_agronomist.vra_prescription_engine import _product_grades
+
+    assert _product_grades("x 50-100 kg") == set()
+    assert _product_grades("x 50-100 كيلو") == set()
+    assert _product_grades("np 18-46 kg") == {"18-46"}
+    assert _product_grades("18-46 kg | compound") == {"18-46"}
+    assert _product_grades("2-4 mm | np") == set()
+    assert _product_grades("18-46%") == {"18-46"}
 
 
 # ── تطابق جدول المستأجِر مع العقد + الترحيل ────────────────────────────────

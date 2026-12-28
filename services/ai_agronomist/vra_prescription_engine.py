@@ -179,6 +179,7 @@ _BLOCK_MESSAGE_AR = {
         "ومعدله ونسبته في المنتج.",
     ),
     "unit_mismatch_for_product": "وحدة المعدل لا تطابق المنتج.",
+    "product_name_is_not_a_short_text": "اسم المنتج ونوعه وعنصره نصوص قصيرة، لكل حقل اسم واحد.",
     "missing_productivity_zones": (
         "لا توجد مناطق إنتاجية للحقل في الطلب. أنشئ مناطق الإنتاجية واعتمدها أولاً."
     ),
@@ -315,15 +316,16 @@ _OTHER_FERTILIZER_NAME = re.compile(
 )
 
 
-def _is_weight_range(name: str, found: re.Match[str]) -> bool:
-    """True for two numbers followed by a weight unit, unless the name says they are nutrients.
+_ITS_SIZE = re.compile(r"\s*(?:mm|مم|ملم)\b")
+_ITS_WEIGHT = re.compile(r"\s*(?:kg|كجم|كغم|كغ|كيلو\w*)\b")
+_NAMES_NUTRIENTS = re.compile(r"\bn\W?p(?:\W?[ks])?\b|compound|مركب")
 
-    "NP", "N-P" or "compound" anywhere in the name keeps "18-46 kg" a grade.
-    """
+
+def _is_weight_range(name: str, found: re.Match[str]) -> bool:
+    """True for two numbers followed by a weight unit, such as "50-100 kg"."""
     return bool(
         re.fullmatch(r"\d+(?:\.\d+)?-\d+(?:\.\d+)?", found[0])
-        and re.match(r"\s*(?:kg|كجم|كغم|كغ|كيلو\w*)\b", name[found.end() :])
-        and not re.search(r"\bn\W?p(?:\W?[ks])?\b|compound|مركب", name)
+        and _ITS_WEIGHT.match(name, found.end())
     )
 
 
@@ -331,16 +333,18 @@ def _product_grades(name: str) -> set[str]:
     """The distinct N-P-K style grades in a ``_plain_text`` name, e.g. ``{"0-46-0"}``.
 
     Dates, batch numbers, granule sizes and weight ranges ("50-100 kg/ha") are not grades.
-    "18-46%" stays a grade: it is how nitrogen-phosphorus products are often written.
+    "18-46%" stays a grade: it is how nitrogen-phosphorus products are often written. So does
+    "18-46 kg" when "NP", "N-P" or "compound" stands anywhere in the name.
     """
     name = _without_batch_numbers(name)
     name = re.sub(r"(\d) - (\d+(?:\.\d+)?) - (?=\d)", r"\1-\2-", name)
+    nutrients = _NAMES_NUTRIENTS.search(name) is not None
     return {
         found[0].replace(":", "-")
         for found in _NUMBERS.finditer(name)
         if re.search("[-:]", found[0])
-        and not re.match(r"\s*(?:mm|مم|ملم)\b", name[found.end() :])
-        and not _is_weight_range(name, found)
+        and not _ITS_SIZE.match(name, found.end())
+        and (nutrients or not _is_weight_range(name, found))
         and all((_as_float(part) or 0) <= 100 for part in re.split("[-:]", found[0]))
     }
 
@@ -373,6 +377,15 @@ def _has_npk_grade(name: str) -> bool:
         if len(parts) >= 3 and 0 < sum(npk) <= 100 and not dated:
             return True
     return False
+
+
+_NAME_FIELDS = ("product_type", "product_ref", "product_name", "nutrient")
+_MAX_NAME_CHARS = 500
+
+
+def _is_no_name(value: Any) -> bool:
+    """A list, an object or a text no product name needs: many patterns read these fields."""
+    return isinstance(value, dict | list | tuple | set) or len(str(value)) > _MAX_NAME_CHARS
 
 
 def _names_liming_material(*names: Any) -> bool:
@@ -1101,8 +1114,15 @@ def generate_vra_prescription(
     params = params if isinstance(params, dict) else {}
     zones = _zones_from_params(params)
     product_type = _normalize_product_type(params.get("product_type"))
+    if any(_is_no_name(params.get(key)) for key in _NAME_FIELDS):
+        return _blocked(
+            field_id,
+            _data_completeness(params, zones, False),
+            "product_name_is_not_a_short_text",
+            [f"one product name of at most {_MAX_NAME_CHARS} characters"],
+        )
     if product_type != "lime" and _names_liming_material(
-        *(params.get(key) for key in ("product_type", "product_ref", "product_name", "nutrient"))
+        *(params.get(key) for key in _NAME_FIELDS)
     ):
         return _blocked(
             field_id,
