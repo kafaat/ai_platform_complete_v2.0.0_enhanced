@@ -451,6 +451,58 @@ def test_work_that_ends_or_begins_inside_a_turn_is_not_called_even(
     assert result["zones"]["straight"]["turned_m2"] == 0
 
 
+@pytest.mark.parametrize("back", [False, True])
+@pytest.mark.parametrize(("poor", "accuracy"), [(0, 0.9), (2, 0.3), (18, 0.9), (30, 0.9)])
+@pytest.mark.parametrize(
+    ("width", "radius", "into", "inside"),
+    [(24, 6, 2, (-9, 1.8, 3, 11.9)), (36, 9, 3, (-13.5, 2.7, 4.5, 17.9))],
+)
+def test_one_poor_position_hides_no_turn_at_the_end(
+    request_data, width, radius, into, inside, poor, accuracy, back
+):
+    _driven(request_data, 12, 1, 0)
+    pass_ = _off_in_a_turn(width, radius, into, 1, back=back)
+    pass_["samples"][-1 - poor if back else poor]["accuracy_m"] = accuracy
+    request_data["targets"] = [dict(zone_id="inside", rate=210, ring=_box(*inside))]
+    result, verdicts = _compared(request_data, [pass_], ("inside",))
+    assert verdicts == (None,)
+    assert result["zones"]["inside"]["record_complete"] is True
+
+
+@pytest.mark.parametrize(
+    ("poor", "accuracy"), [(0, 5.0), (0, 0.9), (20, 0.9), (42, 0.9), (45, 0.3)]
+)
+def test_one_poor_position_hides_no_corner(request_data, poor, accuracy):
+    """Not even one so poor that it is no record: it was taken before the work began."""
+    _driven(request_data, 12, 1, 0)
+    pass_ = _corner(24, pi / 4)
+    pass_["samples"][poor] |= dict(accuracy_m=accuracy, active=poor > 0)
+    request_data["targets"] = [dict(zone_id="inside", rate=210, ring=_box(-6, 4, 1, 11))]
+    result, verdicts = _compared(request_data, [pass_], ("inside",))
+    assert verdicts == (None,)
+    assert result["zones"]["inside"]["record_complete"] is True
+
+
+def test_a_poor_position_on_straight_ground_is_no_turn(request_data):
+    """It lies beside the line by no more than it says itself."""
+    _driven(request_data, 12, 1, 0)
+    pass_ = _corner(24, 0)
+    x, y = pass_["samples"][20]["xy"]
+    pass_["samples"][20] |= dict(xy=(x, y + 0.5), accuracy_m=0.5)
+    request_data["targets"] = [dict(zone_id="inside", rate=210, ring=_box(-38, 30, -11, 11))]
+    result, _ = _compared(request_data, [pass_], ("inside",))
+    assert result["zones"]["inside"]["turned_m2"] == 0
+
+
+def test_work_that_ends_turning_on_the_spot_is_not_called_even(request_data):
+    """The boom of a machine turning on the spot swings back far over what it did."""
+    _driven(request_data, 12, 1, 0)
+    pass_ = _off_in_a_turn(24, 0.8, 1.2, 0.5)
+    request_data["targets"] = [dict(zone_id="inside", rate=210, ring=_box(-9, -5, 4, 7))]
+    _, verdicts = _compared(request_data, [pass_], ("inside",))
+    assert verdicts == (None,)
+
+
 @pytest.mark.parametrize(
     ("width", "spacing", "noise"),
     [
