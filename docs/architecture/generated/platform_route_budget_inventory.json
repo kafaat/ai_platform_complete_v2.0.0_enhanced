@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "f10d94f2d10dfc464b9c780da2fbf121b7704f87b3f60b9b9953187c1e0dda43",
+  "inventory_sha256": "3a835c9b8e316fbde83f0a6fd593c8a67603ea630a409c95501d299c8fe71450",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "df003972a50b0a51686d946423b2e7bb3244b7ca5d08d111b1a243191429d37b"
+    "policy_sha256": "0e273bda2a98bea44517cc994ab59539c1091fc2d819d16b7f75dd69b5e37d38"
   },
   "routes": [
     {
@@ -914,7 +914,7 @@
     {
       "classification": "domain",
       "function": "get_season_budget",
-      "line": 530,
+      "line": 511,
       "method": "GET",
       "path": "/api/v1/farm-ledger/budgets/{season_id}",
       "source": "api/routers/farm_operations_ledger.py"
@@ -922,7 +922,7 @@
     {
       "classification": "domain",
       "function": "get_economic_state",
-      "line": 879,
+      "line": 860,
       "method": "GET",
       "path": "/api/v1/farm-ledger/economic-state/{season_id}",
       "source": "api/routers/farm_operations_ledger.py"
@@ -930,7 +930,7 @@
     {
       "classification": "domain",
       "function": "get_erp_projection",
-      "line": 671,
+      "line": 652,
       "method": "GET",
       "path": "/api/v1/farm-ledger/erp-projection/{season_id}",
       "source": "api/routers/farm_operations_ledger.py"
@@ -938,7 +938,7 @@
     {
       "classification": "domain",
       "function": "get_inventory_projection",
-      "line": 828,
+      "line": 809,
       "method": "GET",
       "path": "/api/v1/farm-ledger/inventory-projection/{season_id}",
       "source": "api/routers/farm_operations_ledger.py"
@@ -954,7 +954,7 @@
     {
       "classification": "domain",
       "function": "get_season_profitability",
-      "line": 633,
+      "line": 614,
       "method": "GET",
       "path": "/api/v1/farm-ledger/profitability/{season_id}",
       "source": "api/routers/farm_operations_ledger.py"
@@ -970,7 +970,7 @@
     {
       "classification": "domain",
       "function": "get_budget_variance",
-      "line": 595,
+      "line": 576,
       "method": "GET",
       "path": "/api/v1/farm-ledger/variance/{season_id}",
       "source": "api/routers/farm_operations_ledger.py"
@@ -994,7 +994,7 @@
     {
       "classification": "domain",
       "function": "farm_priority_queue",
-      "line": 178,
+      "line": 180,
       "method": "GET",
       "path": "/api/v1/farms/{farm_id}/priority-queue",
       "source": "api/routers/field_priority_queue.py"
@@ -1066,7 +1066,7 @@
     {
       "classification": "domain",
       "function": "field_ai_context_pack",
-      "line": 611,
+      "line": 616,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/ai-context-pack",
       "source": "api/routers/field_ai_context.py"
@@ -1178,7 +1178,7 @@
     {
       "classification": "domain",
       "function": "field_indicator_observations",
-      "line": 171,
+      "line": 173,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/indicator-observations/{view}",
       "source": "api/routers/indicators.py"
@@ -1226,7 +1226,7 @@
     {
       "classification": "domain",
       "function": "field_priority_queue",
-      "line": 116,
+      "line": 118,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/priority-queue",
       "source": "api/routers/field_priority_queue.py"
@@ -1258,7 +1258,7 @@
     {
       "classification": "domain",
       "function": "season_workspace",
-      "line": 334,
+      "line": 349,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/season-workspace",
       "source": "api/routers/season_workspace.py"
@@ -1514,7 +1514,7 @@
     {
       "classification": "domain",
       "function": "indicators_catalog",
-      "line": 41,
+      "line": 42,
       "method": "GET",
       "path": "/api/v1/indicators/catalog",
       "source": "api/routers/indicators.py"
@@ -1522,7 +1522,7 @@
     {
       "classification": "domain",
       "function": "indicators_dashboard",
-      "line": 66,
+      "line": 67,
       "method": "GET",
       "path": "/api/v1/indicators/dashboard",
       "source": "api/routers/indicators.py"
@@ -1530,7 +1530,7 @@
     {
       "classification": "domain",
       "function": "indicators_map_layers",
-      "line": 53,
+      "line": 54,
       "method": "GET",
       "path": "/api/v1/indicators/map-layers",
       "source": "api/routers/indicators.py"
@@ -1666,7 +1666,7 @@
     {
       "classification": "domain",
       "function": "learning_activation_status",
-      "line": 87,
+      "line": 88,
       "method": "GET",
       "path": "/api/v1/learning/activation-status",
       "source": "api/routers/learning.py"
@@ -1682,7 +1682,7 @@
     {
       "classification": "domain",
       "function": "list_governed_learning_proposals",
-      "line": 303,
+      "line": 301,
       "method": "GET",
       "path": "/api/v1/learning/governed-proposals",
       "source": "api/routers/learning.py"
@@ -1690,7 +1690,7 @@
     {
       "classification": "domain",
       "function": "prediction_calibration_status",
-      "line": 206,
+      "line": 204,
       "method": "GET",
       "path": "/api/v1/learning/prediction-calibration",
       "source": "api/routers/learning.py"
@@ -3386,7 +3386,7 @@
     {
       "classification": "domain",
       "function": "operation_autowrite_preview",
-      "line": 762,
+      "line": 743,
       "method": "POST",
       "path": "/api/v1/farm-ledger/autowrite-preview",
       "source": "api/routers/farm_operations_ledger.py"
@@ -3394,7 +3394,7 @@
     {
       "classification": "domain",
       "function": "upsert_season_budget_lines",
-      "line": 466,
+      "line": 447,
       "method": "POST",
       "path": "/api/v1/farm-ledger/budgets",
       "source": "api/routers/farm_operations_ledger.py"
@@ -3410,7 +3410,7 @@
     {
       "classification": "domain",
       "function": "create_revenue_record",
-      "line": 561,
+      "line": 542,
       "method": "POST",
       "path": "/api/v1/farm-ledger/revenues",
       "source": "api/routers/farm_operations_ledger.py"
@@ -4042,7 +4042,7 @@
     {
       "classification": "domain",
       "function": "external_prior_blend",
-      "line": 64,
+      "line": 65,
       "method": "POST",
       "path": "/api/v1/learning/external-prior-blend",
       "source": "api/routers/learning.py"
@@ -4050,7 +4050,7 @@
     {
       "classification": "domain",
       "function": "review_governed_learning_proposal",
-      "line": 320,
+      "line": 318,
       "method": "POST",
       "path": "/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review",
       "source": "api/routers/learning.py"
@@ -4090,7 +4090,7 @@
     {
       "classification": "domain",
       "function": "nl_gis_query_endpoint",
-      "line": 385,
+      "line": 386,
       "method": "POST",
       "path": "/api/v1/nl-gis/query",
       "source": "api/routers/nl_gis.py"
