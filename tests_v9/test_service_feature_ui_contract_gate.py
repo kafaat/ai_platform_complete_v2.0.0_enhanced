@@ -118,3 +118,30 @@ def test_a_directory_is_listed_once_in_a_run_and_again_in_the_next(tmp_path, mon
     (folder / "two.py").write_text("second_witness\n", encoding="utf-8")
     assert gate.run_gate(tmp_path, manifest)[0] is True  # the file added since is seen
     assert listed == [folder, folder]
+
+
+def test_check_measures_and_writes_nothing(tmp_path, monkeypatch, capsys):
+    import json
+
+    from scripts.ci import service_feature_ui_contract_gate as gate
+
+    (tmp_path / "one.py").write_text("witness\n", encoding="utf-8")
+    evidence = [{"kind": "client", "roots": ["one.py"], "patterns": ["witness"]}]
+    service = {"service": "fixture", "classification": "backend", "source": ["one.py"]}
+    manifest = tmp_path / "fixture.json"
+    argv = ["gate", "--repo", str(tmp_path), "--manifest", "fixture.json", "--report", "out/r.md"]
+    argv += ["--json-report", "out/r.json"]
+
+    def run(patterns, *flags):
+        rows = [{**service, "evidence": [{**evidence[0], "patterns": patterns}]}]
+        manifest.write_text(json.dumps({"services": rows}), encoding="utf-8")
+        monkeypatch.setattr("sys.argv", [*argv, *flags])
+        return gate.main()
+
+    assert run(["witness"], "--check") == 0 and "PASS (1/1)" in capsys.readouterr().out
+    assert run(["absent"], "--check") == 1 and "FAIL" in capsys.readouterr().out
+    assert not (tmp_path / "out").exists()
+    assert run(["witness"]) == 0
+    assert json.loads((tmp_path / "out/r.json").read_text(encoding="utf-8"))["passed"] == 1
+    ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "service_feature_ui_contract_gate.py --check\n" in ci

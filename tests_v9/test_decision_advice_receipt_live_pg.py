@@ -756,6 +756,10 @@ def test_advice_about_a_field_that_changed_since_is_not_accepted(monkeypatch):
                 lambda: f.edit(first, crops=["wheat"]),
                 lambda: f.patch(crop="wheat", irrigation_type="drip", description="بئر جديدة"),
                 lambda: f.edit(first, notes_ar="ملاحظة", target_yield_kg_ha=4000),
+                # A cultivar nobody named is the same however its absence is written.
+                lambda: w.admin.execute(
+                    "UPDATE seasons SET cultivar = '  ' WHERE season_id = $1", first
+                ),
                 lambda: f.season(
                     crops=["maize"], sowing_date="2027-05-01", initial_status="planned"
                 ),
@@ -774,8 +778,10 @@ def test_advice_about_a_field_that_changed_since_is_not_accepted(monkeypatch):
                     lambda: f.patch(crop="maize"),
                     lambda: f.patch(irrigation_type="flood"),
                     lambda: f.boundary(44.02),
+                    lambda: f.boundary(44.0201),  # eleven metres
                     lambda: f.edit(first, crops=["maize"]),
                     lambda: f.edit(first, crops=["maize", "beans"]),
+                    lambda: f.edit(first, crops=["beans", "maize"]),  # the first one leads
                     lambda: f.edit(first, cultivar="another"),
                     lambda: f.edit(first, sowing_date="2026-11-09"),
                     lambda: f.edit(first, irrigation_type="drip"),
@@ -785,6 +791,7 @@ def test_advice_about_a_field_that_changed_since_is_not_accepted(monkeypatch):
                     ),
                     lambda: f.edit(first, status="closed"),
                     lambda: f.season(sowing_date="2026-12-01"),
+                    lambda: f.season(sowing_date="2026-12-01"),  # another season, said alike
                 )
             ):
                 receipt = (await w.advise(f"question {number}"))["receipt_id"]

@@ -32,6 +32,7 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from api.field_context import most_severe_first
 from api.nl_gis_intent import SUPPORTED_INTENTS, parse_nl_intent
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import latest_index_points
@@ -87,7 +88,7 @@ async def _dispatch_alert_filter(conn, slots: dict) -> dict:
         "SELECT f.field_id, f.name, f.crop, f.gov, a.alert_type, a.severity, a.title_ar "
         "FROM alerts a JOIN fields f ON f.field_id = a.field_id "
         f"WHERE {where}{extra} "
-        f"ORDER BY a.created_at DESC LIMIT {_MAX_ROWS}"
+        f"ORDER BY {most_severe_first('a')} LIMIT {_MAX_ROWS}"
     )
     rows = await conn.fetch(sql, *args)
     return {

@@ -99,8 +99,27 @@ async def test_a_field_that_cannot_be_read_is_not_taken_for_unchanged(owner, mon
     assert refused.value.status_code == 503 and calls == [{}]
 
 
+@pytest.mark.parametrize("detail", ["decision-service unavailable", None, ["a"]])
+async def test_a_refusal_that_is_no_answer_of_the_owner_is_passed_on(monkeypatch, detail):
+    """The client's own 502 and 503 carry a sentence, not the owner's body."""
+
+    async def post(*_args, **_kwargs):
+        raise HTTPException(503, detail)
+
+    monkeypatch.setattr(client, "decision_post_json", post)
+    with pytest.raises(HTTPException) as refused:
+        await _request()
+    assert refused.value.status_code == 503
+    assert detail is None or refused.value.detail == detail
+
+
 async def test_a_credential_too_short_to_sign_vouches_for_nothing(owner, monkeypatch):
     calls, _ = owner
+
+    async def unchanged(_question, _tenant):
+        raise AssertionError("the field is not looked at for a word that cannot be signed")
+
+    monkeypatch.setattr(client, "_require_unchanged_field", unchanged)
     monkeypatch.setenv("DECISION_SERVICE_TOKEN", "k" * 31)
     with pytest.raises(HTTPException) as refused:
         await _request()

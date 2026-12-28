@@ -369,8 +369,12 @@ async def load_link(conn, caller, field_id, link_id, *, lock=False):
     return data
 
 
-async def reviewed_inspection(conn, caller, field_id, link, revision, evidence_version):
-    task, events = await _load(conn, caller, field_id, link["inspection_task_id"], write=True)
+async def reviewed_inspection(
+    conn, caller, field_id, link, revision, evidence_version, *, assessor=None, write=True
+):
+    """``assessor``: whose assessment rests on it, when somebody else (``caller``) asks."""
+    assessor = assessor or caller.user_id
+    task, events = await _load(conn, caller, field_id, link["inspection_task_id"], write=write)
     current = view(task, events, caller)
     last = events[-1] if events else {}
     # Owner decision 1 (2026-11-24): the assessment is written by the inspection's current
@@ -380,9 +384,9 @@ async def reviewed_inspection(conn, caller, field_id, link, revision, evidence_v
         or not current["evidence_approved"]
         or current["revision"] != revision
         or last.get("action") != "approve"
-        or task["assigned_to"] != caller.user_id
-        or last.get("assignee") != caller.user_id
-        or last.get("actor") in (None, caller.user_id)
+        or task["assigned_to"] != assessor
+        or last.get("assignee") != assessor
+        or last.get("actor") in (None, assessor)
         or last.get("evidence_version") != evidence_version
     ):
         raise HTTPException(409, "current_approved_inspection_by_its_assignee_required")
@@ -550,7 +554,13 @@ async def revalidate_delivery(conn, caller, field_id, delivery):
     await require_actor(conn, caller, field_id, OBSERVATION_RECORD)
     if delivery["reviewer"] != caller.user_id or delivery["reviewer_role"] != caller.role:
         raise HTTPException(403, "delivery_requires_the_original_assessor")
-    link = await load_link(conn, caller, field_id, delivery["link_id"], lock=True)
+    return await delivery_basis(conn, caller, field_id, delivery, lock=True)
+
+
+async def delivery_basis(conn, caller, field_id, delivery, *, lock=False):
+    """The link of ``delivery``, after checking that the boundary, the season, the site and the
+    reviewed inspection its assessment rests on are what they were; a 4xx names what changed."""
+    link = await load_link(conn, caller, field_id, delivery["link_id"], lock=lock)
     if link["revision"] != delivery["link_revision"]:
         raise HTTPException(409, "delivery_link_superseded")
     # The source checks use the original anomaly snapshot here. The remote owner
@@ -574,8 +584,18 @@ async def revalidate_delivery(conn, caller, field_id, delivery):
     if ctx["context_digest"] != link["context_digest"].strip():
         raise HTTPException(409, "delivery_scope_changed")
     inspection = await reviewed_inspection(
-        conn, caller, field_id, link, delivery["inspection_revision"], delivery["evidence_version"]
+        conn,
+        caller,
+        field_id,
+        link,
+        delivery["inspection_revision"],
+        delivery["evidence_version"],
+        assessor=delivery["reviewer"],
+        write=lock,
     )
-    if inspection != json.loads(delivery["assessment_text"])["inspection"]:
+    assessed = json.loads(delivery["assessment_text"])["inspection"]
+    # An assessment written before evidence named its equipment said nothing about any.
+    assessed["evidence"].setdefault("equipment_id", None)
+    if inspection != assessed:
         raise HTTPException(409, "delivery_inspection_evidence_changed")
     return link

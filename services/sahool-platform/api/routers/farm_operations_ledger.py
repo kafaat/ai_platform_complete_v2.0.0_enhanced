@@ -363,23 +363,25 @@ async def farm_ledger_summary(
                 SELECT
                     COUNT(*)::int AS operation_count,
                     (SELECT COUNT(*) FROM scoped WHERE {ledger_core.PLANNED_OPERATION_SQL})::int AS planned_operation_count,
-                    (SELECT COALESCE(SUM(cost_amount), 0) FROM scoped WHERE {ledger_core.PLANNED_OPERATION_SQL} AND {money})::float AS planned_cost,
-                    COALESCE(SUM(cost_amount) FILTER (WHERE {money}), 0)::float AS total_cost,
+                    (SELECT SUM(cost_amount) FROM scoped WHERE {ledger_core.PLANNED_OPERATION_SQL} AND {money})::float AS planned_cost,
+                    SUM(cost_amount) FILTER (WHERE {money})::float AS total_cost,
+                    COUNT(cost_amount) FILTER (WHERE {money})::int AS operations_priced,
+                    COUNT(*) FILTER (WHERE cost_amount IS NULL)::int AS operations_unpriced,
                     COALESCE(SUM(cost_amount) FILTER (WHERE {money} AND cost_category IN ('administration','overhead','supervision','security','management')), 0)::float AS indirect_cost,
                     COALESCE(SUM(cost_amount) FILTER (WHERE {money} AND sync_status IN ('ready_for_sync','synced','sync_failed')), 0)::float AS syncable_cost,
                     (SELECT SUM(water_volume_m3) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::float AS water_volume_m3,
                     (SELECT COUNT(*) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_total,
                     (SELECT COUNT(water_volume_m3) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_measured,
-                    COALESCE((SELECT SUM(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id), 0)::float AS energy_kwh,
-                    COALESCE((SELECT SUM(diesel_liters) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id), 0)::float AS diesel_liters,
-                    COALESCE((SELECT SUM(hours_worked) FROM farm_equipment_records q JOIN ops ON ops.operation_id = q.operation_id), 0)::float AS equipment_hours,
-                    COALESCE((SELECT SUM(hours) FROM farm_labor_records l JOIN ops ON ops.operation_id = l.operation_id), 0)::float AS labor_hours
+                    (SELECT SUM(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id)::float AS energy_kwh,
+                    (SELECT SUM(diesel_liters) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id)::float AS diesel_liters,
+                    (SELECT SUM(hours_worked) FROM farm_equipment_records q JOIN ops ON ops.operation_id = q.operation_id)::float AS equipment_hours,
+                    (SELECT SUM(hours) FROM farm_labor_records l JOIN ops ON ops.operation_id = l.operation_id)::float AS labor_hours
                 FROM ops""",
                 *margs,
             )
             breakdown_rows = await conn.fetch(
                 f"""SELECT COALESCE(cost_category, 'uncategorized') AS category,
-                           COALESCE(SUM(cost_amount) FILTER (WHERE {money}), 0)::float AS amount
+                           SUM(cost_amount) FILTER (WHERE {money})::float AS amount
                     FROM farm_operation_ledger o WHERE {where_sql} AND {ledger_core.ACTUAL_OPERATION_SQL}
                     GROUP BY COALESCE(cost_category, 'uncategorized')
                     ORDER BY category""",
@@ -391,28 +393,7 @@ async def farm_ledger_summary(
         raise HTTPException(status_code=409, detail=e.detail()) from e  # business-2
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("تلخيص سجل العمليات الزراعية", e) from e
-    total = float(row["total_cost"] or 0.0)
-    indirect = float(row["indirect_cost"] or 0.0)
-    return {
-        "summary": {
-            "currency": cur,
-            "operation_count": row["operation_count"],  # منجَزة حتى اليوم فقط
-            "total_cost": total,
-            "planned_operation_count": row["planned_operation_count"],
-            "planned_cost": float(row["planned_cost"] or 0.0),
-            "direct_cost": total - indirect,
-            "indirect_cost": indirect,
-            "cost_breakdown": {r["category"]: float(r["amount"] or 0.0) for r in breakdown_rows},
-            **ledger_core.water_summary_payload(row),
-            "energy_kwh": float(row["energy_kwh"] or 0.0),
-            "diesel_liters": float(row["diesel_liters"] or 0.0),
-            "equipment_hours": float(row["equipment_hours"] or 0.0),
-            "labor_hours": float(row["labor_hours"] or 0.0),
-            "syncable_cost": float(row["syncable_cost"] or 0.0),
-            "control_only": float(row["syncable_cost"] or 0.0) == 0.0,
-            "provenance": {"source": "farm_operations_ledger", "erp_synced": False},
-        }
-    }
+    return {"summary": ledger_core.summary_payload(cur, row, breakdown_rows)}
 
 
 async def _write_harvest_receipt(conn, scope, user_id, action, sale, amount):

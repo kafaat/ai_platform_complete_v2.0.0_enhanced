@@ -672,8 +672,9 @@ suggest_pr_body_lines() {
   echo "── ١١ب) Capability-Impact المقترح لمتن الـPR"
   changed=$(git diff --name-only "$BASE...HEAD" 2>/dev/null || true)
   if [ -n "$changed" ]; then
-    # shellcheck disable=SC2086
-    direct=$(python3 scripts/ci/capability_impact.py --json $changed 2>/dev/null \
+    # The blocking gate itself: it unites the maps of the merge base with those of HEAD, so a
+    # capability a PR unmaps is still named. HEAD's maps alone dropped it.
+    direct=$(python3 scripts/ci/pr_capability_impact_gate.py --base "$BASE" --head HEAD --allow-dirty-tree 2>/dev/null \
       | python3 -c 'import json,sys; d=json.load(sys.stdin); print("ALL" if d["governance_wide"] else ",".join(d["direct"]))' 2>/dev/null)
     if [ -n "$direct" ]; then
       echo "   Capability-Impact: $direct"
