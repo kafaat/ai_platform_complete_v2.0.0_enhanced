@@ -384,8 +384,12 @@ _MAX_NAME_CHARS = 500
 
 
 def _is_no_name(value: Any) -> bool:
-    """A list, an object or a text no product name needs: many patterns read these fields."""
-    return isinstance(value, dict | list | tuple | set) or len(str(value)) > _MAX_NAME_CHARS
+    """A list, an object or a text no product name needs: many patterns read these fields.
+
+    An empty one says that there is no name, as a missing one does."""
+    if isinstance(value, dict | list | tuple | set):
+        return bool(value)
+    return len(str(value)) > _MAX_NAME_CHARS
 
 
 def _names_liming_material(*names: Any) -> bool:

@@ -298,7 +298,9 @@ def test_a_product_name_is_one_short_text():
         assert reason(product_name=value) != refused, value
     # Lime is held to the same names, and an empty one is no name.
     assert reason(product_type="lime", product_name=["lime"]) == refused
-    assert reason(product_name="") != refused
+    for field in ("product_type", "product_ref", "product_name", "nutrient"):
+        for nothing in ("", [], {}):
+            assert reason(**{field: nothing}) == reason(**{field: None}) != refused, field
 
 
 def test_a_weight_range_is_a_grade_only_when_the_name_says_nutrients():
