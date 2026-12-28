@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from dataclasses import replace
 from typing import Any
 
 logger = logging.getLogger("raster-service")
@@ -96,7 +97,7 @@ def persist_raster_asset(
         # QA mask, or geometry revision from being collapsed into an older asset.
         import raster_quality
         from indicator_batch_claim import geometry_hash as _geometry_hash
-        from indicator_product_identity import ProductIdentity
+        from indicator_product_identity import ProductIdentity, declared_inputs_digest
 
         _field_geometry_hash = _geometry_hash(
             getattr(req, "clip_polygon_geojson", None),
@@ -121,6 +122,7 @@ def persist_raster_asset(
         _provider = getattr(req, "provider", None) or _source_provider_map.get(
             getattr(getattr(req, "source_format", None), "value", ""), "cdse"
         )
+        _undeclared = None
         if "thermal" in stats:
             from landsat_st import product_identity
 
@@ -145,7 +147,11 @@ def persist_raster_asset(
                 _qa_mask_version,
                 provider=_provider,
                 field_id=req.field_id,
+                input_digest=declared_inputs_digest(req),
             )
+            # What the products of this scene share whatever each request declared of its pixels:
+            # only the one published last is shown.
+            _undeclared = replace(_product_identity, input_digest=None)
 
         # P2-PUB-3 (بوّابة النشر): asset → كتالوج → ready. COG بعيد (غير file://) يُدرَج أصله
         # ``pending`` — غير مرئيّ لكلّ قارئ ``asset_status='ready'`` — ولا يُرقّى إلّا بعد نجاح
@@ -209,6 +215,9 @@ def persist_raster_asset(
                     # Preserve explicit provider evidence. Older rows without it
                     # remain unattributed; source-format aliases are not proof.
                     "provider": getattr(req, "provider", None),
+                    "undeclared_product_key": _undeclared and _undeclared.key(),
+                    "undeclared_previous_key": _undeclared and _undeclared.previous_key(),
+                    "undeclared_legacy_key": _undeclared and _undeclared.legacy_key(),
                     "verified_stac_capture": getattr(req, "_verified_stac_capture", None),
                     "current_cog_uri": cog_url,
                     "spatial_sampling": meta.get("spatial_sampling"),

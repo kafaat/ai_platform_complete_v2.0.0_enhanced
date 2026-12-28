@@ -6488,6 +6488,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_native_comparison_r5.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_normalized_difference_validity.py",
     "kind": "tests"
   },
@@ -9544,10 +9548,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_eo01_fusion.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
     "kind": "tests"
   },
@@ -11424,6 +11424,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/vegetation-analysis-service/test_visit_terms.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/vegetation-analysis-service/weekly_insights.py",
     "kind": "backend"
   },
@@ -12325,6 +12329,10 @@
   },
   {
     "path": "tests_v9/test_alert_senders_push_fcm_v1.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_alert_severity_rises_live_pg.py",
     "kind": "tests"
   },
   {

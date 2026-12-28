@@ -157,7 +157,7 @@ def run_job(tmp_path, monkeypatch, client, indicators, *, durable=True, **reques
         lookback_days=10,
         date_from=None,
         date_to=None,
-        max_cloud_pct=30,
+        max_cloud_pct=37,
         tenant_id="t",
     )
     processing.run_cdse_processing(ctx, "j", "f", SimpleNamespace(**(values | request)))
@@ -168,9 +168,15 @@ def run_job(tmp_path, monkeypatch, client, indicators, *, durable=True, **reques
         assert sent["time_from"][:10] == sent["time_to"][:10]
         assert (sent["bbox"], sent["geometry"]) == field
         assert sent["mosaicking_order"] == cdse_client.MOSAIC_MOST_RECENT
+        # The mask that judges the field's cover comes with every index and with no picture, the
+        # user's cloud limit goes with each request, and a queued job leaves the waiting to its queue.
+        assert sent["with_native_qa"] == (sent["index"] != "truecolor")
+        assert sent["max_cloud_pct"] == (values | request)["max_cloud_pct"]
+        assert sent.get("externally_scheduled", False) == durable
         asked.append((sent["index"], sent["time_from"][8:10]))
     searched = client.search_scenes.call_args.kwargs
     assert (searched["bbox"], searched["geometry"]) == field
+    assert searched["max_cloud_pct"] == (values | request)["max_cloud_pct"]
     return json.loads(jobs["j"]), published, asked
 
 
@@ -181,14 +187,17 @@ def provider(*products, scenes=None):
     return client
 
 
+@pytest.mark.parametrize("durable", [True, False])
 @pytest.mark.parametrize("second", ["ndmi", "truecolor"])
-def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, second):
+def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, second, durable):
     indicators = [second, "ndvi"] if second == "truecolor" else ["ndvi", second]
     client = provider(product(5), product(6), product(7))
-    job, published, asked = run_job(tmp_path, monkeypatch, client, indicators)
+    job, published, asked = run_job(tmp_path, monkeypatch, client, indicators, durable=durable)
     assert asked == [("ndvi", "26"), ("ndvi", "24"), (second, "24")]
     assert published == ["2026-10-24", "2026-10-24"]
-    assert (job["_durable_window"][3], job["coverage_fallback_from"]) == ("24", "26")
+    assert job["coverage_fallback_from"] == "26"
+    if durable:
+        assert job["_durable_window"][3] == "24"
 
 
 def test_only_the_first_index_can_change_the_day(tmp_path, monkeypatch):

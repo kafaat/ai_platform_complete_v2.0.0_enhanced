@@ -557,9 +557,9 @@ medium,sahool-platform,class,TestHarvestStage,services/sahool-platform/tests/tes
 medium,sahool-platform,class,TestHonesty,services/sahool-platform/tests/test_season_stage_risk.py,64,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestCriticalWindowCollisions,services/sahool-platform/tests/test_season_stage_risk.py,97,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestSecurityV91,services/sahool-platform/tests/test_security_v91.py,18,0,review_before_delete,False,False,False
-medium,sahool-platform,class,TestValidation,services/sahool-platform/tests/test_sensor_intake.py,7,0,review_before_delete,False,False,False
-medium,sahool-platform,class,TestObservationOutput,services/sahool-platform/tests/test_sensor_intake.py,48,0,review_before_delete,False,False,False
-medium,sahool-platform,class,TestBatchIngest,services/sahool-platform/tests/test_sensor_intake.py,61,0,review_before_delete,False,False,False
+medium,sahool-platform,class,TestValidation,services/sahool-platform/tests/test_sensor_intake.py,10,0,review_before_delete,False,False,False
+medium,sahool-platform,class,TestObservationOutput,services/sahool-platform/tests/test_sensor_intake.py,96,0,review_before_delete,False,False,False
+medium,sahool-platform,class,TestBatchIngest,services/sahool-platform/tests/test_sensor_intake.py,109,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestRegistryBasics,services/sahool-platform/tests/test_skills_registry.py,22,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestEligibilityFiltering,services/sahool-platform/tests/test_skills_registry.py,55,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestSafetyClassification,services/sahool-platform/tests/test_skills_registry.py,92,0,review_before_delete,False,False,False

@@ -144,6 +144,18 @@ def test_complete_records_have_no_problem() -> None:
     assert guard.problems([_record("1/2", "ab"), _record("2/2", "cd")]) == []
 
 
+def test_a_run_that_selected_nothing_is_refused_by_name() -> None:
+    nothing = [_record("1/2", "", ""), _record("2/2", "", "")]
+    assert guard.problems(nothing) == ["no test was selected"]
+
+
+@pytest.mark.parametrize("reported", [1, 3])
+def test_a_part_that_reported_another_number_than_it_kept_is_refused(reported) -> None:
+    first, (second, _) = _record("1/2", "ab"), _record("2/2", "cd")
+    found = guard.problems([first, (second, reported)])
+    assert found == [f"part 2/2 kept 2 tests and reported {reported}"]
+
+
 def test_a_test_in_no_part_or_in_two_is_named() -> None:
     lost = guard.problems([_record("1/2", "ab"), _record("2/2", "c")])
     assert lost == ["in no part: d", "1 tests in no part, 0 more than once"]

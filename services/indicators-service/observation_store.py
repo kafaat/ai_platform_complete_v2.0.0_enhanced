@@ -430,18 +430,31 @@ def bundle_item_identity(item: dict[str, Any], bundle: dict[str, Any]) -> dict[s
 def _same_product(payload: dict[str, Any], identity: dict[str, Any]) -> bool:
     """Whether a stored fact is about the image raster shows.
 
-    The same file is. A scene processed again has a new file name, and the store keeps the first
-    delivery of a fact it already holds, so the product's own key and an unchanged mean say it too.
+    A shared URI identifies a legacy image only in the absence of contradictory
+    publication evidence. A new URI requires the original product key and mean.
     """
-    if identity.get("cog_uri") and payload.get("cog_uri") == identity["cog_uri"]:
-        return True
-    shown = identity.get("published") or {}
+    uri = identity.get("cog_uri")
+    same_file = bool(isinstance(uri, str) and uri.strip() and payload.get("cog_uri") == uri)
+    shown = identity.get("published")
+    if shown is None:
+        return same_file
+    if not isinstance(shown, dict):
+        return False
+
     key, mean = shown.get("product_identity_key"), shown.get("mean")
+    if mean is not None and (
+        isinstance(mean, bool)
+        or not isinstance(mean, (float, int))
+        or (payload.get("stats") or {}).get("mean") != mean
+    ):
+        return False
+    if key is None:
+        return same_file
     return (
-        key is not None
-        and mean is not None
+        isinstance(key, str)
+        and bool(key.strip())
         and payload.get("product_identity_key") == key
-        and (payload.get("stats") or {}).get("mean") == mean
+        and mean is not None
     )
 
 

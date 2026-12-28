@@ -37,7 +37,7 @@ const limitationAr: Record<string, string> = {
   part_of_the_field_not_classified: 'جزء من الحقل لم يُصنَّف: لا بيانات فيه.',
   share_of_the_field_not_measured: 'لم تُقَس نسبة ما صُنّف من الحقل: حدوده لم تصل مع الطلب.',
   zones_not_smoothed: 'المناطق كما خرجت بلا تنعيم، وقد تكون متفرقة.',
-  some_layers_left_out: 'استُبعدت طبقات لأنها لا تغطي ما يكفي من الحقل أو لا ترتّب مناطقه حسب NDVI.',
+  some_layers_left_out: 'استُبعدت طبقات لأنها لا تغطي ما يكفي من الحقل أو من أحد أجزائه، أو لا تميّز بينها.',
   smoothing_merged_some_low_cells: 'دمج التنعيم خلايا ضعيفة متفرقة في مناطق مجاورة؛ لا يعني غيابها أن الموضع سليم.',
   fewer_zones_than_requested: 'المناطق أقل من المطلوب: لا يميّز NDVI بينها أكثر.',
   caller_grid_georeferencing_required: 'موضع الشبكة مُعلَن من الطلب ولم يُتحقق منه.',

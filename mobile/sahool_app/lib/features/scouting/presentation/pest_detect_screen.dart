@@ -256,6 +256,12 @@ class _ResultCard extends StatelessWidget {
                       : StatusTone.warning,
                 ),
               ),
+          if (result.omitted > 0)
+            Text(
+              'وكشوف أخرى لم تُعرض لكثرتها: ${result.omitted}. '
+              'صوّر مساحة أصغر لترى كشوفها كلّها.',
+              style: context.textStyles.bodySmall,
+            ),
           if (alert != null && alert.isNotEmpty) ...[
             const SizedBox(height: SahoolSpacing.sm),
             Text(alert),

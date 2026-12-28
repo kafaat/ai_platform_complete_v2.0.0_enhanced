@@ -32,3 +32,22 @@ def test_invalid_measurement_or_uncertainty(attribute, bad):
     setattr(reading, attribute, bad)
     with pytest.raises(ValueError, match="INSUFFICIENT_EVIDENCE"):
         fuse_health([reading], 0)
+
+
+def test_one_index_handed_over_twice_is_one_measurement():
+    ndvi = IndexReading("ndvi", 0.8, 0.1, 1, "optical")
+    rvi = IndexReading("rvi", 0.2, 0.1, 1, "sar")
+    assert fuse_health([ndvi, ndvi, ndvi, rvi], 0) == fuse_health([ndvi, rvi], 0)
+    newer = IndexReading("ndvi", 0.4, 0.1, 1, "optical")
+    assert fuse_health([ndvi, rvi, newer], 0).fused_value == pytest.approx(0.3)
+
+
+def test_no_weight_goes_to_a_radar_that_is_not_there():
+    ndvi = IndexReading("ndvi", 0.8, 0.01, 1, "optical")
+    rvi = IndexReading("rvi", 0.8, 0.01, 1, "sar")
+    clear, clouded = fuse_health([ndvi], 0), fuse_health([ndvi], 60)
+    assert clear.confidence.value == "high" and clear.notes == []
+    assert clouded.confidence.value == "medium", "the picture alone cannot be sure under a cloud"
+    assert "لا رادار" in clouded.notes[0] and "تحويل" not in clouded.notes[0]
+    with_radar = fuse_health([ndvi, rvi], 60)
+    assert with_radar.confidence.value == "high" and "تحويل الوزن إلى SAR" in with_radar.notes[0]

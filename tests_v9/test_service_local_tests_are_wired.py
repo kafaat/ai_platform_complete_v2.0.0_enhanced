@@ -258,6 +258,7 @@ SERVICES = (
     "rag-retrieval",
     "supervisor-agent",
     "tts-service",
+    "vegetation-analysis-service",
     "video-processor",
 )
 
