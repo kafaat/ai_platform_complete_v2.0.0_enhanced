@@ -516,7 +516,7 @@ async def test_phenology_route_weather_path_reaches_the_resolver(monkeypatch):
     today = datetime.now(UTC).date()
     sowing = today - timedelta(days=100)
     weather = await _season_thermal_time(
-        SimpleNamespace(tenant_id="t-1"), "wheat", sowing, 15.3, 44.2
+        SimpleNamespace(tenant_id="t-1"), "wheat", sowing, 15.3, 44.2, today=today
     )
     assert weather["accumulated_gdd"] is not None, "the route gathers the archive GDD"
     shaped = _shape_phenology("wheat", sowing, today=today, weather=weather)
