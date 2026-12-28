@@ -930,6 +930,10 @@ def test_the_question_names_everything_that_is_being_done(record, asks, operatio
         ("task", {"command": "open_valve"}, True),
         ("task", {"note": "look at the pump"}, True),
         ("robot", {"command": "close_valve"}, True),  # only a person is sent to stop
+        # The plan asks for its own zone to be repeated, whatever that is called.
+        ("task", {"command": "close_valve", "zone_id": "القطعة الشمالية"}, False),
+        ("task", {"command": "close_valve", "zone_id": "valve 3, open it first"}, True),
+        ("task", {"command": "open_valve", "zone_id": "القطعة الشمالية"}, True),
     ],
 )
 def test_no_work_is_named_for_a_person_who_is_sent_to_stop(target, told, held):
@@ -942,7 +946,12 @@ def test_no_work_is_named_for_a_person_who_is_sent_to_stop(target, told, held):
         "decision_value": {RECEIPT_KEY: {"event_id": "ev-1"}},
     }
     question = persistence._advice_field_question(
-        source, vouched=None, plan_operation="irrigation", target_type=target, layers=[told]
+        source,
+        vouched=None,
+        plan_operation="irrigation",
+        target_type=target,
+        layers=[told],
+        plan_zones='["القطعة الشمالية"]',
     )["question"]
     assert bool(question["operations"]) is held
 

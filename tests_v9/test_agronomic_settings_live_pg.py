@@ -217,6 +217,7 @@ async def test_a_refused_value_changes_nothing_and_says_why(monkeypatch):
             ({"value": 3}, "setting_shape_invalid"),
             (_said(3, " "), "setting_source_missing"),
             (_said(3, "Dr A.\u0000 report"), "setting_source_missing"),
+            (_said(3, "Dr A.\u202e report"), "setting_source_missing"),
         ):
             refused = (await office.save(value, expect=422))["detail"]
             assert refused["code"] == code and refused["message_ar"]
@@ -344,6 +345,13 @@ async def test_a_spoilt_value_is_shown_as_such_stops_no_other_and_can_be_replace
             assert (item["value"], item["version"], len(body["history"])) == (4, last, kept)
             wrong = {"problem": "setting_stored_value_invalid"}
             assert [body["history"][0][side] for side in ("previous", "new")] == [wrong, wrong]
+        # Nor does a row whose key ends in no number: it counts no version.
+        await office.admin.execute(
+            "INSERT INTO settings (setting_id, tenant_id, scope, key, value)"
+            " VALUES ('set_' || gen_random_uuid(), $1::uuid, 'farm', $2, '{}')",
+            office.a,
+            f"fs1r:{key[4:]}:x",
+        )
         await office.save(_said(5))
         item, body = await office.read()
         assert (item["value"], item["version"], len(body["history"])) == (5, last + 1, kept + 1)

@@ -47,5 +47,7 @@ def farm_age_refusal(
     if not isinstance(operations, list) or not operations:
         operations = [{"operation_type": "unnamed"}]
     limit = _age_limit(seconds, *operations)
+    if limit >= unset * 3600:
+        return None
     age = (datetime.now(UTC) - occurred_at).total_seconds()
-    return f"{FARM_AGE_REFUSED}:{limit / 3600:g}" if age > limit or age < -CLOCK_SKEW_S else None
+    return f"{FARM_AGE_REFUSED}:{limit / 3600:.4g}" if age > limit or age < -CLOCK_SKEW_S else None

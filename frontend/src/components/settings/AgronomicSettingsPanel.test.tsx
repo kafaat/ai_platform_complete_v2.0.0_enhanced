@@ -135,6 +135,74 @@ describe('agronomic settings (ADR-0064)', () => {
     expect(screen.queryByRole('group', { name: PROBE })).toBeNull();
   });
 
+  const READ = { settings: [setting({ value: 2, version: 1 })], history: [{ key: 'soil_moisture_accepted_difference', changed_by: 'u-secret', changed_at: '2026-12-28T10:00:00Z', previous: {}, new: { value: 2 } }] };
+  const refusedWith = (status: number) => ({ response: { status, data: { detail: 'المزرعة غير موجودة' } } });
+  const again = (client: QueryClient) => act(async () => {
+    await client.invalidateQueries();
+    await new Promise((drawn) => { setTimeout(drawn, 20); });
+  });
+  const nothingShown = () => {
+    expect(screen.queryByRole('group', { name: PROBE })).toBeNull();
+    expect(screen.queryByText(/u-secret/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /تعديل|حفظ/ })).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('المزرعة غير موجودة');
+  };
+
+  it.each([401, 403, 404])('keeps a refusal (%i) until an allowed read, whatever fails after it', async (status) => {
+    farm(READ.settings, READ.history);
+    const client = new QueryClient();
+    show(client);
+    fireEvent.click(await screen.findByRole('button', { name: `تعديل ${PROBE}` }));
+    expect(screen.getByText(/u-secret/)).toBeInTheDocument();
+    get.mockRejectedValue(refusedWith(status));
+    await again(client);
+    nothingShown();
+    for (const after of [{ response: { status: 503, data: {} } }, { message: 'network down' }]) {
+      get.mockRejectedValue(after);
+      await again(client);
+      nothingShown();
+    }
+    farm(READ.settings, READ.history);
+    await again(client);
+    expect(screen.getByRole('group', { name: PROBE })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'حفظ' })).toBeNull(); // the old form does not come back
+  });
+
+  it('hides all of it when a save is refused and the read after it fails', async () => {
+    farm(READ.settings, READ.history);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: `تعديل ${PROBE}` }));
+    put.mockRejectedValue(refusedWith(404));
+    get.mockRejectedValue({ response: { status: 503, data: {} } });
+    fireEvent.click(screen.getByRole('button', { name: /إعادته/ }));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await act(() => new Promise((drawn) => { setTimeout(drawn, 20); }));
+    nothingShown();
+  });
+
+  it('asks again at once when a refused farm is opened anew', async () => {
+    get.mockRejectedValue(refusedWith(404));
+    const client = new QueryClient();
+    const first = show(client);
+    await screen.findByRole('alert');
+    first.unmount();
+    farm(READ.settings);
+    show(client);
+    expect(await group(PROBE)).toBeInTheDocument();
+  });
+
+  it('closes an open form when the right to manage is gone', async () => {
+    farm([setting({ value: 2, version: 1 })]);
+    const client = new QueryClient();
+    show(client);
+    fireEvent.click(await screen.findByRole('button', { name: `تعديل ${PROBE}` }));
+    expect(screen.getByRole('button', { name: 'حفظ' })).toBeInTheDocument();
+    farm([setting({ value: 2, version: 1 })], [], { can_manage: false });
+    await client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'حفظ' })).toBeNull());
+    expect(screen.getByRole('group', { name: PROBE })).toBeInTheDocument();
+  });
+
   it('lists what changed, from what, and by which account', async () => {
     const change = { key: 'soil_moisture_accepted_difference', changed_at: '2026-12-28T10:00:00+00:00' };
     farm([setting({ value: 3 })], [

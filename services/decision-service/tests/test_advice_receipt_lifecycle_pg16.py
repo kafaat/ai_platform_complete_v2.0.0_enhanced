@@ -582,7 +582,8 @@ async def test_the_platform_is_told_that_a_task_opens_water(world):
 async def test_the_platform_is_told_of_no_work_when_a_task_only_stops(world):
     """The plan is an irrigation, and its advice may be old: the stop is held to no age."""
     await world.start(task="irrigation")
-    world.told = {"command": "close_valve"}
+    world.zones = ["North block"]
+    world.told = {"command": "close_valve", "zone_id": "North block"}
     await world.until("request")
     world.advice = None
     out = await world.step("request")

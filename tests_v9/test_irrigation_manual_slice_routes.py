@@ -339,6 +339,11 @@ def test_a_start_on_advice_older_than_the_farm_allows_says_the_limit(monkeypatch
     said = refused.value.detail
     assert (refused.value.status_code, said["reason"]) == (409, "advice_older_than_farm_limit")
     assert "إعدادات المزرعة (6 ساعة)" in said["message_ar"] and conn.executed == []
+    from api import irrigation_manual_execution
+
+    with pytest.raises(irrigation_manual_execution.ApprovedPlanRefused) as named:
+        irrigation_manual_execution._refuse_advice("advice_older_than_farm_limit:6")
+    assert str(named.value) == "advice_older_than_farm_limit"
 
 
 OLDER = {"advice_check": UNSAID, "field_id": "fld-1"}

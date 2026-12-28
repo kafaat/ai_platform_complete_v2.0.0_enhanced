@@ -4,12 +4,12 @@ import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button, Card, Pill } from '../ds/atoms';
 import { T } from '../ds/tokens';
-import { apiErrorMessage, asApiError } from '../../services/api';
+import { apiErrorMessage } from '../../services/api';
 import { when } from '../../lib/farmAssets';
 import { useFarms } from '../../hooks/useApi';
 import {
   useAgronomicSettings, useSaveAgronomicSetting,
-  type AgronomicSetting, type SettingChange,
+  type AgronomicSetting, type AgronomicSettings, type SettingChange,
 } from '../../hooks/useAgronomicSettings';
 
 const GROUPS: { title: string; has: (key: string) => boolean }[] = [
@@ -72,15 +72,18 @@ function EditForm({ farmId, setting, onDone }: { farmId: string; setting: Agrono
 }
 
 function FarmValues({ farmId }: { farmId: string }) {
-  const { data, isLoading, isError, error } = useAgronomicSettings(farmId);
-  const [editing, setEditing] = useState<string | null>(null);
+  const { data, isLoading, error } = useAgronomicSettings(farmId);
 
   if (isLoading) return <Loader2 aria-label="جارٍ التحميل" className="w-5 h-5 animate-spin" style={{ color: T.green }} />;
-  // رُفض الوصول: لا يبقى ما جُلب قبله على الشاشة. وانقطاع الشبكة وحده لا يخفيه.
-  const refused = [401, 403, 404].includes(asApiError(error).response?.status ?? 0);
-  if (isError && (refused || !data)) return <p role="alert" style={{ color: T.danger }}>{apiErrorMessage(error, 'تعذّر تحميل القيم الزراعيّة')}</p>;
+  // رُفض الوصول: لا يبقى ما جُلب قبله ولا نموذجٌ مفتوح، حتى جوابٍ مخوَّل. وانقطاع الشبكة وحده لا يخفيه.
+  const wrong = data && 'refused' in data ? data.refused : !data && error;
+  if (wrong) return <p role="alert" style={{ color: T.danger }}>{apiErrorMessage(wrong, 'تعذّر تحميل القيم الزراعيّة')}</p>;
   if (!data) return <p style={{ color: T.muted }}>الخادم الحاليّ لا يدعم القيم الزراعيّة بعد.</p>;
+  return 'refused' in data ? null : <Values farmId={farmId} data={data} />;
+}
 
+function Values({ farmId, data }: { farmId: string; data: AgronomicSettings }) {
+  const [editing, setEditing] = useState<string | null>(null);
   const names = new Map(data.settings.map((s) => [s.key, s]));
   return (
     <>
@@ -105,7 +108,7 @@ function FarmValues({ farmId }: { farmId: string }) {
                   <button type="button" onClick={() => setEditing(id)} aria-label={`تعديل ${setting.label_ar}`}
                     style={{ fontSize: 13, color: T.green, fontWeight: 700 }}>تعديل</button>
                 )}
-                {editing === id && <EditForm farmId={farmId} setting={setting} onDone={() => setEditing(null)} />}
+                {data.can_manage && editing === id && <EditForm farmId={farmId} setting={setting} onDone={() => setEditing(null)} />}
               </div>
             );
           })}

@@ -654,6 +654,7 @@ def _advice_field_question(
     vouched: str | None,
     target_type: Any = None,
     layers: list[dict[str, Any]] | None = None,
+    plan_zones: Any = None,
 ) -> dict[str, Any] | None:
     """What the platform must answer before a decision that cites advice is carried out: is the
     field still the one the advice was about? This service does not see the field. ``vouched`` is
@@ -674,7 +675,7 @@ def _advice_field_question(
     # The farm may have set how old advice may be for this work (ADR-0064). Nothing is named for a
     # person who is sent to stop, whatever the plan is called: no setting holds a stop.
     operations = []
-    if not tells_a_person_only_to_stop(target_type, layers or []):
+    if not tells_a_person_only_to_stop(target_type, layers or [], _jsonish(plan_zones)):
         beside = {k: v for k, v in record.items() if k != "decision_value"}
         operations = [
             *_operations_done(plan_operation, target_type, layers),
@@ -4928,6 +4929,7 @@ async def create_execution_request(
                     vouched=field_unchanged,
                     target_type=payload.target_type,
                     layers=layers,
+                    plan_zones=auth["target_zone_ids"],
                 ):
                     # Requested already, under another key? Then nothing new can come of this one,
                     # whatever became of the field, and it is answered below as such.
