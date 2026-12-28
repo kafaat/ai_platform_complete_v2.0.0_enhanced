@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 
 pytestmark = pytest.mark.integration
 
@@ -21,6 +22,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "sahoo
 
 ADMIN = (os.getenv("TEST_DATABASE_ADMIN_URL") or "").strip()
 APP = (os.getenv("TEST_DATABASE_URL") or "").strip()
+
+
+async def _refused(call):
+    try:
+        await call
+    except HTTPException as exc:
+        return exc.status_code
+    return None
 
 
 def test_a_frost_that_turns_critical_is_told_again(monkeypatch):
@@ -106,7 +115,20 @@ def test_a_frost_that_turns_critical_is_told_again(monkeypatch):
                 said.append(await evaluated())
             rules = await stored()
             await admin.execute("DELETE FROM alerts WHERE field_id = $1", field_id)
-            for now in (1.0, -3.0, -3.0):
+            # A field of someone else, and one that is not there: the same answer, nothing stored.
+            stranger = UserSchema(
+                user_id="8", tenant_id=str(uuid.uuid4()), role=UserRole.OWNER, name_ar="s"
+            )
+            nowhere = ask.model_copy(update={"field_id": f"none_{field_id}"})
+            refusals = [
+                await _refused(weather.weather_alerts_notify(ask, stranger)),
+                await _refused(weather.weather_alerts_notify(nowhere, user)),
+            ]
+            assert refusals == [404, 404] and await stored() == []
+            # Several at once tell it once.
+            sky["now"] = 1.0
+            said.append(sorted(sum(await asyncio.gather(*(notified() for _ in range(3))), [])))
+            for now in (-3.0, -3.0):
                 sky["now"] = now
                 said.append(await notified())
             events = await admin.fetch(

@@ -563,6 +563,25 @@ async def _assert_field_in_tenant(conn, field_id: str) -> None:
         raise HTTPException(status_code=404, detail="الحقل غير موجود ضمن هذا المستأجِر")
 
 
+async def _active_alerts(conn, tenant_id, field_id: str) -> list[tuple]:
+    """``(type, severity, title)`` of a field's active alerts, for one who is about to add to them.
+
+    One writer at a time until the transaction ends: two that read together would each find the
+    alert missing, and both would tell it.
+    """
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        f"field_alerts:{str(tenant_id).lower()}:{field_id}",
+    )
+    rows = await conn.fetch(
+        "SELECT DISTINCT alert_type, severity, title_ar FROM alerts"
+        " WHERE tenant_id = $1::uuid AND field_id = $2 AND status = 'active'",
+        str(tenant_id),
+        field_id,
+    )
+    return [tuple(r) for r in rows]
+
+
 _ACTIVITY_TYPES = {
     "planting",
     "fertilization",
@@ -941,12 +960,7 @@ async def _evaluate_field_alerts_persist(
     try:
         async with tenant_connection(user) as conn:
             # التنبيهات النشطة القائمة لهذا الحقل (dedupe على النوع وشدّته).
-            existing_rows = await conn.fetch(
-                "SELECT DISTINCT alert_type, severity, title_ar FROM alerts"
-                " WHERE field_id = $1 AND status = 'active'",
-                field_id,
-            )
-            active = [tuple(r) for r in existing_rows]
+            active = await _active_alerts(conn, user.tenant_id, field_id)
             for ga in generated:
                 told = (ga.alert_type, ga.severity, ga.title_ar)
                 if says_nothing_new(told, active):

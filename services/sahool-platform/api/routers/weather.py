@@ -2516,19 +2516,20 @@ async def weather_alerts_notify(
         return {"created": False, "dry_run": True, "would_notify": rows, "alerts": derived}
 
     from api.farm_scope import refuse_ungranted_field
-    from api.platform_runtime import _db_unavailable, _emit_domain_event, tenant_connection
+    from api.platform_runtime import (
+        _active_alerts,
+        _assert_field_in_tenant,
+        _db_unavailable,
+        _emit_domain_event,
+        tenant_connection,
+    )
 
     created: list[dict] = []
     try:
         async with tenant_connection(user) as conn:
             await refuse_ungranted_field(conn, user, req.field_id)
-            existing = await conn.fetch(
-                "SELECT alert_type, severity, title_ar FROM alerts "
-                "WHERE tenant_id = $1::uuid AND field_id = $2 AND status = 'active'",
-                str(user.tenant_id),
-                req.field_id,
-            )
-            active = [tuple(r) for r in existing]
+            await _assert_field_in_tenant(conn, req.field_id)
+            active = await _active_alerts(conn, user.tenant_id, req.field_id)
             for row in rows:
                 if says_nothing_new(told := tuple(row.values())[:3], active):
                     continue

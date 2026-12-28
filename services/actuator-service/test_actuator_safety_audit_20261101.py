@@ -411,8 +411,8 @@ def test_a3_trigger_duration_requires_a_sustained_condition(wired, monkeypatch):
     assert [(d, c) for d, c, _ in trace.mqtt] == [("valve-a", "open")]
 
 
-def _closing(rule):
-    return {**rule, "action_command": "close", "action_payload": {}}
+def _closing(rule, command="close"):
+    return {**rule, "action_command": command, "action_payload": {}}
 
 
 @pytest.mark.parametrize(
@@ -422,7 +422,10 @@ def _closing(rule):
         ((600,), True),
         ((200, 200, 200), True),
         ((3600, 200, 200, 200), True),  # counted again from the reading that ended the silence
-        ((300, 601, 300), False),
+        ((300, 901, 300), False),
+        ((601,), True),  # a sensor of the rule's own period, a second late
+        ((900,), True),
+        ((901,), False),
     ],
 )
 def test_a3_a_silence_is_not_a_sustained_condition_for_an_opening(wired, monkeypatch, gaps, opens):
@@ -442,7 +445,8 @@ def test_a3_a_silence_is_not_a_sustained_condition_for_an_opening(wired, monkeyp
 
     assert run(_rule(duration=600)) == ([("valve-a", "open")] if opens else [])
     # A close is never held back by readings that did not come.
-    assert ("valve-a", "close") in run(_closing(_rule(duration=600)))
+    for command in ("close", "CLOSE ", "off", "stop_irrigation"):
+        assert run(_closing(_rule(duration=600), command)), command
 
 
 # Monday 28 December 2026 is weekday 0.

@@ -2379,6 +2379,12 @@ async def _compensate(
 # ══════════════════════════════════════════════════════════════
 # Scene Linkage Engine
 # ══════════════════════════════════════════════════════════════
+# A silence this many times the rule's duration ends the count. A sensor that reports every five
+# minutes is never exactly on time: allowed the duration itself, "dry for five minutes" would never
+# open with it. The reading may also have waited its turn behind a slow evaluation.
+SILENCE_ALLOWED = 1.5
+
+
 def _sustained_trigger_ready(
     key: tuple[str, str, str],
     matched: bool,
@@ -2392,9 +2398,8 @@ def _sustained_trigger_ready(
 
     قراءةٌ لا تطابق ⇒ تُصفّر النافذة. مدّة 0/فارغة ⇒ السلوك اللحظيّ السابق.
 
-    A silence longer than the duration itself proves nothing for an opening: two dry readings an
-    hour apart are not five dry minutes. It starts the count again. A close is not held back by
-    readings that did not come.
+    A long silence proves nothing for an opening: two dry readings an hour apart are not five dry
+    minutes. It starts the count again. A close is not held back by readings that did not come.
     """
     if not matched:
         store.pop(key, None)
@@ -2406,7 +2411,7 @@ def _sustained_trigger_ready(
     if duration <= 0:
         return True
     start, last = store.get(key, (now, now))
-    if opens and now - last > duration:
+    if opens and now - last > SILENCE_ALLOWED * duration:
         logger.warning("rule %s: no reading for %.0f s, its duration starts again", key, now - last)
         start = now
     store[key] = (start, now)
@@ -3067,9 +3072,9 @@ async def _run_rules(
                             """UPDATE automation_rules
                                 SET last_triggered = NOW(),
                                     today_run_count = CASE
-                                        WHEN last_reset_date = $3::date THEN today_run_count + 1
+                                        WHEN last_reset_date >= $3::date THEN today_run_count + 1
                                         ELSE 1 END,
-                                    last_reset_date = $3::date
+                                    last_reset_date = GREATEST(last_reset_date, $3::date)
                                 WHERE rule_id = $1 AND tenant_id = $2::uuid""",
                             row["rule_id"],
                             tenant_id,
