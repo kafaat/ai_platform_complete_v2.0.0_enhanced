@@ -171,7 +171,8 @@ async def test_probe_channels_to_wheat_storage_and_withdrawal(monkeypatch):
             "unit='m3/m3'",
             "observed_at=observed_at - interval '1 minute'",
             "calibration_id='other'",
-            """provenance='{"observed_at_source":"server_receipt"}'""",
+            # Everything else about it is right: only its time is the server's, not the device's.
+            """provenance=provenance || '{"observed_at_source":"server_receipt"}'""",
         ):
             tx = conn.transaction()
             await tx.start()
@@ -182,6 +183,17 @@ async def test_probe_channels_to_wheat_storage_and_withdrawal(monkeypatch):
                 assert (await storage())["storage_mm"] is None
             finally:
                 await tx.rollback()
+        # Read, received and asked for in one instant: an age of nothing is an age.
+        tx = conn.transaction()
+        await tx.start()
+        try:
+            await conn.execute(
+                "UPDATE pg_temp.soil_observations SET received_at = observed_at, provenance ="
+                " jsonb_set(provenance, '{telemetry_received_at}', to_jsonb(observed_at))"
+            )
+            assert (await storage(observed))["storage_mm"] == 132
+        finally:
+            await tx.rollback()
         tx = conn.transaction()
         await tx.start()
         try:
