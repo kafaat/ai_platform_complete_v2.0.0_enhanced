@@ -72,3 +72,48 @@ describe('terrain cross-sections', () => {
     expect(screen.getByRole('img')).toBeTruthy();
   });
 });
+
+describe('two-point terrain profile', () => {
+  function profile(rows_m:(number|null)[][]) {
+    query.mockReturnValue({data:{...data,surface:{...data.surface,rows_m}}});
+    const device = {name:'probe',device_id:'p',field_id:'wheat',installation:{lat:15,lon:44.0001,height_m:0}} as Device;
+    render(<TerrainSection {...field} devices={[device]}/>);
+    open();
+    fireEvent.change(screen.getByRole('combobox'),{target:{value:'custom'}});
+  }
+  function move(name:string, value:number) {
+    fireEvent.change(screen.getByRole('slider',{name}),{target:{value:String(value)}});
+  }
+  it('cuts the same triangles as the 3D surface and projects in metres, not grid indices',()=>{
+    profile([[1,10],[4,2]]);
+    expect(screen.getByText('31.6 m')).toBeTruthy();
+    expect(screen.getByText('7')).toBeTruthy(); // NE–SW midpoint, not a bilinear average
+    expect(screen.getByText(/probe.*3\.2.*9\.5/)).toBeTruthy();
+    move('عمود البداية',2);
+    move('صف البداية',2);
+    expect(screen.getByRole('status').textContent).toContain('نقطتين مختلفتين');
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByText(/probe/)).toBeNull();
+    move('عمود النهاية',1);
+    move('صف النهاية',1);
+    expect(screen.getByText(/probe.*28\.5.*9\.5/)).toBeTruthy();
+    expect(screen.getByRole('img').querySelector('title')?.textContent).toContain('0.0 م · 2');
+  });
+  it('breaks across a missing square even when both endpoint vertices touch intact squares',()=>{
+    profile([[0,1,2,3],[4,5,null,7],[8,9,10,11],[12,13,14,15]]);
+    move('عمود البداية',2);
+    move('صف البداية',2);
+    move('عمود النهاية',3);
+    move('صف النهاية',3);
+    expect(screen.getByRole('img').querySelectorAll('circle')).toHaveLength(2);
+    expect(screen.getByRole('img').querySelectorAll('line')).toHaveLength(0);
+    expect(screen.getAllByText('مفقود').length).toBeGreaterThan(0);
+  });
+  it('clamps a device outside the chosen subsegment to its nearest endpoint',()=>{
+    profile([[0,1,2,3],[4,5,6,7]]);
+    move('عمود البداية',3);
+    move('صف النهاية',1);
+    expect(screen.getByText(/probe.*0\.0.*10\.0/)).toBeTruthy();
+    expect(screen.getByText('10.0 m')).toBeTruthy();
+  });
+});

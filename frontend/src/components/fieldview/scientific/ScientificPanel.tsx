@@ -18,6 +18,14 @@ type Scope = { fieldId: string; tenantId: string; seasonId: string; sowingDate: 
 const validDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(d).toJSON()?.slice(0,10) === d;
 const utcDay = () => new Date().toISOString().slice(0,10);
 
+// Owner events are UTC days or explicitly zoned timestamps. A browser's timezone must not move an event.
+export function replayDay(value: string, now: number) {
+  if (!validDay(value.slice(0,10)) || (value.length !== 10 &&
+    !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(value))) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) && time <= now ? new Date(time).toISOString().slice(0,10) : null;
+}
+
 export function wheatSeason(p: Pick<Props, 'fieldId'|'seasons'>, today: string) {
   const active = p.seasons.filter(s => s.status === 'active' && s.field_id === p.fieldId);
   const s = active[0];
@@ -68,12 +76,12 @@ function WheatView({p,season}: {p:Props;season:NonNullable<ReturnType<typeof whe
   const scope = {tenantId,fieldId,seasonId:season.season_id,sowingDate:season.sowing_date};
   const replay = useAgronomicReplay(isPageEnabled('replay-map') ? fieldId : undefined);
   const source = replay.data;
-  const events = !replay.isError && source?.tenant_id === tenantId && source.field_id === fieldId
+  const events = !replay.isError && !replay.isPlaceholderData && source?.tenant_id === tenantId && source.field_id === fieldId
     && Array.isArray(source.events) ? source.events.filter(e => typeof e?.date === 'string'
-      && validDay(e.date.slice(0,10)) && Number.isFinite(Date.parse(e.date)) && Date.parse(e.date) <= Date.now()
+      && replayDay(e.date, Date.now()) !== null
       && typeof e.label_ar === 'string' && typeof e.track_ar === 'string'
       && ['irrigation','weather','ndvi'].includes(e.track)) : null;
-  const selected = events?.filter(e => new Date(e.date).toISOString().slice(0,10) === day);
+  const selected = events?.filter(e => replayDay(e.date, Date.now()) === day);
   const period = seasonWaterPeriod(fieldId,season,p.seasons,day);
   const water = useFieldWaterEfficiency(fieldId,period);
   const mm = seasonIrrigationMm(fieldId,period,water.isError || water.isPlaceholderData ? null : water.data);
@@ -82,12 +90,12 @@ function WheatView({p,season}: {p:Props;season:NonNullable<ReturnType<typeof whe
   const pick = (d:string) => { if(validDay(d) && d >= scope.sowingDate && d <= today) setDay(d); };
   return <div dir="rtl" data-testid="wheat-science" style={{background:'#fafbf6',color:'#173f38',padding:12,borderRadius:14,overflowWrap:'anywhere',lineHeight:1.75}}>
     <label>يوم العرض UTC <input type="date" min={scope.sowingDate} max={today} value={day} onChange={e=>pick(e.target.value)}/></label>
-    <input type="range" aria-label="أيام من البذار" style={{width:'100%'}} min={0} max={range} value={offset}
+    <input type="range" aria-label="أيام من البذار" aria-valuetext={day+" UTC"} style={{width:'100%'}} min={0} max={range} value={offset}
       onChange={e=>pick(new Date(Date.parse(scope.sowingDate)+e.target.valueAsNumber*86400000).toISOString().slice(0,10))}/>
     <div ref={report}>
       <h3>قمح · {p.fieldName}</h3>
       <p>الحقل {fieldId} · الموسم {scope.seasonId} · البذار {scope.sowingDate}</p>
-      <p>يوم العرض {day} UTC · بيانات للقراءة فقط</p>
+      <p role="status" aria-atomic="true">يوم العرض {day} UTC · بيانات للقراءة فقط</p>
       <p>الصنف · {season.cultivar?.trim() || 'غير مثبت'} · القبول الميداني معلّق حتى مراجعة المسح والعداد والمجسات.</p>
       <GrowthSection {...scope} season={season} asOf={day} phenology={p.phenology} nitrogen={p.nitrogen}/>
       <h4>دفتر مياه الحقل</h4>

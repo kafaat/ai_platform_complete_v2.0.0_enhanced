@@ -23,7 +23,11 @@ export function panelSVG(panel: HTMLElement) {
   const root = document.createElementNS(ns,'svg');
   const bg = document.createElementNS(ns,'rect');
   bg.setAttribute('width','100%'); bg.setAttribute('height','100%'); bg.setAttribute('fill','#ffffff');
-  root.append(bg);
+  root.setAttribute('lang','ar');
+  root.setAttribute('role','img');
+  const title=document.createElementNS(ns,'title');
+  title.textContent=panel.querySelector('h3')?.textContent || 'مقطع القمح والتربة';
+  root.append(title,bg);
   let y=20;
   const line = (s:string,heading=false) => {
     for(const chunk of s.trim().match(/.{1,38}(?:\s|$)|.{1,38}/gu) ?? []) {
@@ -67,14 +71,22 @@ export async function exportPanel(panel: HTMLElement,day:string,format:'SVG'|'PN
   if(format==='طباعة / PDF') {
     const frame=document.createElement('iframe');
     frame.style.cssText='position:fixed;left:-200vw;width:800px;height:1000px';
+    frame.title='معاينة تقرير القمح للطباعة';
     document.body.append(frame);
     try {
       const doc=frame.contentDocument!;
       doc.documentElement.lang='ar';doc.documentElement.dir='rtl';
       const copy=panel.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('details').forEach(el=>{el.open=true;});
       copy.querySelectorAll('button,canvas,script,iframe,input').forEach(el=>el.remove());
       copy.querySelectorAll('select').forEach((el,i)=>el.replaceWith(panel.querySelectorAll('select')[i].selectedOptions[0]?.textContent??''));
-      doc.body.append(copy);
+      doc.title='قمح · '+day;
+      const style=doc.createElement('style');
+      style.textContent='@page{size:A4;margin:14mm}body{font:12pt/1.6 sans-serif;overflow-wrap:anywhere;color:#173f38}h3,h4,caption{break-after:avoid}svg,tr,fieldset{break-inside:avoid}svg{max-width:100%}table{width:100%;border-collapse:collapse}th,td{padding:3px;border:1px solid #bbb}';
+      doc.head.append(style);
+      const stamp=doc.createElement('small');
+      stamp.textContent='تاريخ إنشاء التقرير UTC · '+new Date().toISOString();
+      doc.body.append(copy,stamp);
       await doc.fonts.ready;
       if(panel.isConnected) frame.contentWindow!.print();
     } finally {setTimeout(()=>frame.remove(),1000);}
