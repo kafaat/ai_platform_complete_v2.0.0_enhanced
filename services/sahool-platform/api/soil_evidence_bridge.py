@@ -227,7 +227,13 @@ UNCALIBRATED_SENSOR_CONFIDENCE = 0.65
 
 
 def _depth_token(value: float | None) -> str:
-    return "" if value is None else format(float(value), "g")
+    if value is None:
+        return ""
+    if value == 0:
+        return "0"
+    # Preserve the original compact spelling when lossless.
+    token = format(float(value), "g")
+    return token if float(token) == value else repr(float(value))
 
 
 def idempotency_key(
@@ -237,6 +243,7 @@ def idempotency_key(
     observed_at: datetime,
     depth_from_cm: float | None = None,
     depth_to_cm: float | None = None,
+    channel_id: str | None = None,
     message_id: str | None = None,
 ) -> str:
     """مفتاحٌ مشتقٌّ من هويّة القراءة — فإعادةُ الدفع لا تُضاعِف ملاحظة.
@@ -251,14 +258,19 @@ def idempotency_key(
     ``message_id`` (معرّفُ رسالةِ الجهاز) يحلّ محلّ اللحظة حين يُمرَّر: قراءةٌ بلا وقتٍ مُعلَن
     لحظتُها وقتُ الوصول، فكلُّ إعادةٍ كانت تصكّ مفتاحاً جديداً. **ولا يُمرَّر حين يُعلِن الجهازُ
     الوقت** (``build_observation``): المفتاحُ الزمنيّ مستقرٌّ أصلاً، ويُطابِق مفتاحَ الردم
-    (``scripts/soil/reconcile_historical.py``) المشتقَّ من ``device_telemetry`` الذي لا يحفظ المعرّف.
+    (``scripts/soil/reconcile_historical.py``) المشتقَّ من ``device_telemetry`` للقراءات القديمة.
     """
+    # Length-independent escaping prevents a message suffix from posing
+    # as a depth or channel component.
     if message_id:
+        message_id = message_id.replace("%", "%25").replace("|", "%7C")
         raw = f"{device_id}|{property_name}|msg={message_id}"
     else:
         raw = f"{device_id}|{property_name}|{observed_at.astimezone(UTC).isoformat()}"
     if depth_from_cm is not None or depth_to_cm is not None:
         raw += f"|depth={_depth_token(depth_from_cm)}-{_depth_token(depth_to_cm)}"
+    if channel_id is not None:
+        raw += f"|channel={channel_id}"
     return f"dev_{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:48]}"
 
 
@@ -274,7 +286,9 @@ def build_observation(
     depth_from_cm: float | None = None,
     depth_to_cm: float | None = None,
     calibration_id: str | None = None,
+    channel_id: str | None = None,
     message_id: str | None = None,
+    telemetry_received_at: datetime | None = None,
     observed_at_declared: bool = True,
     quality_flags: list[str] | None = None,
 ) -> dict[str, Any]:
@@ -303,10 +317,18 @@ def build_observation(
             observed_at=observed_at,
             depth_from_cm=depth_from_cm,
             depth_to_cm=depth_to_cm,
+            channel_id=channel_id,
             message_id=None if observed_at_declared else message_id,
         ),
         "provenance": {"ingest_path": "platform.devices.telemetry", "device_id": device_id},
     }
+    body["provenance"]["depth_declared"] = depth_from_cm is not None and depth_to_cm is not None
+    if telemetry_received_at is not None:
+        body["provenance"]["telemetry_received_at"] = telemetry_received_at.astimezone(
+            UTC
+        ).isoformat()
+    if channel_id is not None:
+        body["provenance"]["channel_id"] = channel_id
     if not observed_at_declared:
         body["provenance"]["observed_at_source"] = "server_receipt"
     if message_id:
@@ -334,7 +356,9 @@ async def forward_observation(
     depth_from_cm: float | None = None,
     depth_to_cm: float | None = None,
     calibration_id: str | None = None,
+    channel_id: str | None = None,
     message_id: str | None = None,
+    telemetry_received_at: datetime | None = None,
     observed_at_declared: bool = True,
     quality_flags: list[str] | None = None,
 ) -> dict[str, Any]:
@@ -359,7 +383,9 @@ async def forward_observation(
         depth_from_cm=depth_from_cm,
         depth_to_cm=depth_to_cm,
         calibration_id=calibration_id,
+        channel_id=channel_id,
         message_id=message_id,
+        telemetry_received_at=telemetry_received_at,
         observed_at_declared=observed_at_declared,
         quality_flags=quality_flags,
     )

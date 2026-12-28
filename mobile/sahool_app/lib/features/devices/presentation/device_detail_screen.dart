@@ -218,7 +218,9 @@ class _SeriesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final latest = series.latest!;
     return SectionCard(
-      key: ValueKey('series:${series.sensorType}'),
+      key: latest.deviceId == null && latest.depthFromCm == null
+          ? ValueKey('series:${series.sensorType}')
+          : ValueKey(latest.seriesId),
       title: series.label,
       icon: Icons.show_chart_rounded,
       child: Column(
@@ -233,6 +235,11 @@ class _SeriesCard extends StatelessWidget {
                 '${fmtAge(latest.recordedAt, now: now)} · '
                 '${fmtDateTime(latest.recordedAt)}',
           ),
+          if (latest.receivedAt != null && latest.recordedAtDeclared == true)
+            Text(
+              'الوصول ${fmtDateTime(latest.receivedAt)}',
+              style: context.textStyles.bodySmall,
+            ),
           const SizedBox(height: SahoolSpacing.md),
           SensorChart(series: series),
         ],

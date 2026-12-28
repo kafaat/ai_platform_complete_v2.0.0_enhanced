@@ -418,6 +418,9 @@ async def test_a_field_without_a_well_is_requested_exactly_as_before(auto):
         ctx["project"],
     )
     await _assign(ctx, "dry", canal)
+    unknown = ctx["owner"].authorize(ctx["dry"], target_zone_ids=["UNKNOWN"])
+    assert await _refused(ctx, unknown) == (409, "target_zone_mismatch")
+    assert ctx["owner"].asked == [] and await _rows(ctx, unknown) == []
     out = await _execute(ctx, authorization)
     assert "water_reservation" not in out and await _rows(ctx, authorization) == []
 
@@ -601,6 +604,19 @@ async def test_a_zone_plan_resolves_its_field_from_the_owner_records(auto):
     await _budget(ctx, "2500")
     authorization = ctx["owner"].authorize(None, target_zone_ids=[ctx["f1"]])
     assert (await _execute(ctx, authorization))["water_reservation"]["reused"] is False
+
+
+async def test_a_zone_refusal_does_not_change_an_existing_hold(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    previous = ctx["owner"].authorize(ctx["f1"])
+    await _execute(ctx, previous)
+    before = await _rows(ctx, previous)
+    assert len(before) == 2
+    mixed = ctx["owner"].authorize(ctx["f1"], target_zone_ids=[ctx["f1"], "zone-1"])
+    assert await _refused(ctx, mixed) == (409, "target_zone_mismatch")
+    assert await _rows(ctx, mixed) == [] and await _rows(ctx, previous) == before
+    assert len(ctx["owner"].asked) == 1
 
 
 @pytest.mark.parametrize(
@@ -1007,6 +1023,22 @@ async def test_an_unknown_outcome_keeps_the_water_and_the_retry_reuses_it(auto, 
     assert out["water_reservation"]["reused"] is True
     assert [r["reservation_id"] for r in await _rows(ctx, authorization)] == before
     assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+async def test_a_reserved_retry_cannot_open_an_unknown_zone(auto):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    await _owner_says(ctx, 503, "unknown")
+    assert (await _refused(ctx, authorization))[0] == 503
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+    before = await _rows(ctx, authorization)
+    calls = len(ctx["owner"].asked)
+    ctx["owner"].before = None
+    ctx["owner"].plans[authorization]["target_zone_ids"] = ["UNKNOWN"]
+    assert await _refused(ctx, authorization) == (409, "target_zone_mismatch")
+    assert len(ctx["owner"].asked) == calls
+    assert await _rows(ctx, authorization) == before
 
 
 async def test_a_lost_answer_is_replayed_and_never_reserves_twice(auto):
@@ -2775,6 +2807,7 @@ async def test_the_same_authorization_id_in_two_tenants_is_two_reservations(auto
         **mine,
         "tenant_id": str(other["tenant"]),
         "field_id": other["f1"],
+        "target_zone_ids": [other["f1"]],
     }
     other["owner"] = ctx["owner"]
     out = await _execute(other, authorization)

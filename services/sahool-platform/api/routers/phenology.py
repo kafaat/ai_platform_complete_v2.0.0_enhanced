@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
@@ -25,9 +25,11 @@ from core.season_phenology import (
     resolve_crop_id,
     season_timeline,
     stage_kc,
+    valid_observed_bbch,
 )
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.farm_scope import refuse_ungranted_field
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
@@ -232,6 +234,29 @@ async def _season_thermal_time(user, crop, sowing_date, lat, lon) -> dict | None
     )
 
 
+async def _wheat_observations(conn, tenant, field_id, season, now):
+    rows = await conn.fetch(
+        """SELECT observation_id, stage, source, observed_at, evidence_digest
+           FROM phenology_observations
+           WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3 AND crop_id='wheat'
+             AND (cultivar_id IS NULL OR cultivar_id=$4)
+             AND observed_at >= $5::timestamptz AND observed_at <= $6 AND created_at <= $6
+             AND source IN ('agronomist','field_scout','farmer') AND stage LIKE 'bbch:%'
+           ORDER BY observed_at DESC, observation_id LIMIT 128""",
+        tenant,
+        field_id,
+        season["season_id"],
+        season["cultivar"],
+        datetime.combine(season["sowing_date"], datetime.min.time(), UTC),
+        now,
+    )
+    return [
+        dict(o)
+        for o in rows
+        if valid_observed_bbch("wheat", o["stage"]) and o["observation_id"].strip()
+    ]
+
+
 @router.get("/api/v1/fields/{field_id}/phenology")
 async def field_phenology(
     field_id: str,
@@ -244,15 +269,50 @@ async def field_phenology(
     بذار/محصول مجهول ⇒ ``available=False`` بسبب صريح (لا خطّ زمن مُلفَّق). 503 عند
     تعذّر القاعدة.
     """
+    now = datetime.now(UTC)
+    tenant = str(user.tenant_id)
     try:
         async with tenant_connection(user) as conn:
-            crop, sowing_date, lat, lon = await _active_season_crop_and_sowing(conn, field_id)
+            await refuse_ungranted_field(conn, user, field_id)
+            season = await conn.fetchrow(
+                """SELECT s.season_id, s.crops, s.cultivar, s.sowing_date, s.season_end,
+                          f.crop, f.lat, f.lon, count(*) OVER () AS active_count
+                   FROM seasons s JOIN fields f USING (tenant_id,field_id)
+                   WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.status='active'
+                   LIMIT 1""",
+                tenant,
+                field_id,
+            )
+            if not season or season["active_count"] != 1:
+                return {"available": False, "reason_ar": "يلزم موسم نشط واحد للحقل"}
+            sowing_date = season["sowing_date"]
+            if (
+                not sowing_date
+                or sowing_date > now.date()
+                or (season["season_end"] and season["season_end"] < now.date())
+            ):
+                return {"available": False, "reason_ar": "اليوم خارج موسم البذر المثبت"}
+            crop = _first_season_crop(season["crops"], season["crop"])
+            lat, lon = season["lat"], season["lon"]
+            observations = (
+                await _wheat_observations(conn, tenant, field_id, season, now)
+                if resolve_crop_id(crop) == "wheat"
+                else []
+            )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("قراءة مراحل نموّ الموسم", e) from e
     weather = await _season_thermal_time(user, crop, sowing_date, lat, lon)
-    return _shape_phenology(crop, sowing_date, weather=weather)
+    return {
+        **_shape_phenology(crop, sowing_date, today=now.date(), weather=weather),
+        "tenant_id": tenant,
+        "field_id": field_id,
+        "season_id": season["season_id"],
+        "as_of": now.date().isoformat(),
+        "cultivar": season["cultivar"],
+        "bbch_observations": observations,
+    }
 
 
 @router.get("/api/v1/fields/{field_id}/stage-actions")

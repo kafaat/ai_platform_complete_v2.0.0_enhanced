@@ -357,7 +357,7 @@
         "GET /api/v1/fields/{field_id}/indicator-observations/{view} @ services/sahool-platform/api/routers/indicators.py:172",
         "GET /api/v1/fields/{field_id}/input-traceability @ services/sahool-platform/api/routers/fields.py:2967",
         "GET /api/v1/fields/{field_id}/lab-context @ services/sahool-platform/api/routers/soil_sampling.py:781",
-        "GET /api/v1/fields/{field_id}/phenology @ services/sahool-platform/api/routers/phenology.py:236",
+        "GET /api/v1/fields/{field_id}/phenology @ services/sahool-platform/api/routers/phenology.py:261",
         "GET /api/v1/fields/{field_id}/prescriptions @ services/sahool-platform/api/routers/prescriptions.py:334",
         "GET /api/v1/fields/{field_id}/prescriptions/{prescription_id}/export @ services/sahool-platform/api/routers/prescriptions.py:378",
         "GET /api/v1/fields/{field_id}/priority-queue @ services/sahool-platform/api/routers/field_priority_queue.py:117"
@@ -4185,7 +4185,7 @@
       ],
       "services": [],
       "apis": [
-        "GET /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:326",
+        "GET /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:375",
         "POST /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:233",
         "POST /v1/phase9/autonomy/iot/telemetry/verify @ services/sahool-platform/api/phase9_autonomous_farm_os.py:286"
       ],

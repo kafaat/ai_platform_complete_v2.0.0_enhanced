@@ -215,7 +215,17 @@ def observed_rain_by_date(historical: dict | None) -> dict[date, RainInput]:
     يُطابَق اليومُ بتاريخه لا بموضعه، ولا يُقرأ الغيابُ صفراً: يومٌ بلا ``precipitation_mm``
     منتهٍ غير سالب لا يظهر في الناتج، فيبقى قيدُه على التوقّع معلَناً.
     """
+    # One daily total, never the sum of competing daily products. A conflict at the
+    # best rank remains unresolved even if either product is replayed.
+    rank = {
+        RAIN_SOURCE_FIELD_MEASURED: 4,
+        RAIN_SOURCE_STATION_OBSERVED: 3,
+        RAIN_SOURCE_REANALYSIS: 2,
+        RAIN_SOURCE_MODEL_ARCHIVE: 1,
+        None: 0,
+    }
     out: dict[date, RainInput] = {}
+    conflicts: set[date] = set()
     for entry in (historical or {}).get("days") or []:
         if not isinstance(entry, dict):
             continue
@@ -226,8 +236,14 @@ def observed_rain_by_date(historical: dict | None) -> dict[date, RainInput]:
         rain = _finite(entry.get("precipitation_mm"))
         if rain is not None and rain >= 0:
             provenance = rain_provenance(historical, day, entry)
-            out[day] = RainInput(rain, _historical_rain_source(provenance), provenance)
-    return out
+            candidate = RainInput(rain, _historical_rain_source(provenance), provenance)
+            previous = out.get(day)
+            if previous is None or rank[candidate.rain_source] > rank[previous.rain_source]:
+                out[day] = candidate
+                conflicts.discard(day)
+            elif candidate.rain_source == previous.rain_source and candidate != previous:
+                conflicts.add(day)
+    return {day: total for day, total in out.items() if day not in conflicts}
 
 
 def observed_rain_for_date(historical: dict | None, day: date) -> float | None:
@@ -964,13 +980,14 @@ async def ledger_root_zone(
             raw_fraction=p,
         )
         if not isinstance(profile, dict):
+            eligible = getattr(profile, "operational_eligible", False) is True
             return {
                 "taw_mm": float(profile.taw_mm),
                 "raw_mm": float(profile.raw_mm),
                 "root_depth_m": float(profile.root_depth_m),
                 # Measured hydraulics: what a calibrated sensor reading needs to become depletion.
-                "field_capacity": float(profile.field_capacity_weighted),
-                "wilting_point": float(profile.wilting_point_weighted),
+                "field_capacity": float(profile.field_capacity_weighted) if eligible else None,
+                "wilting_point": float(profile.wilting_point_weighted) if eligible else None,
                 "source": "canonical_root_zone",
                 "root_zone_texture_fallback": False,
                 "depletion_fraction": p,
@@ -1956,3 +1973,113 @@ def booked_water_refusal(row, water_at: datetime | None, water_ref: str | None) 
     if water_at.tzinfo is None:
         water_at = water_at.replace(tzinfo=UTC)  # as ledger_date_for dates it
     return _reason("irrigation_after_reading", water_ref) if water_at >= start.observed_at else None
+
+
+# Keep the entire last sample, including refusals. Selecting the latest observation per
+# depth independently would silently stitch together a profile across irrigation events.
+_ROOT_SAMPLE_SQL = """
+WITH latest AS (
+    SELECT observation_id, tenant_id, source_id, observed_at, received_at,
+           quality_status, unit, depth_from_cm, depth_to_cm, calibration_id,
+           provenance->>'channel_id' AS channel_id,
+           provenance->>'observed_at_source' AS observed_at_source,
+           (provenance->'depth_declared') = 'true'::jsonb AS depth_declared,
+           provenance->>'telemetry_received_at' AS telemetry_received_at,
+           CASE WHEN jsonb_typeof(value_json) = 'number'
+                THEN (value_json #>> '{}')::numeric END AS value
+    FROM soil_observations
+    WHERE tenant_id = $1::uuid AND field_id = $2 AND zone_id IS NULL
+      AND property = 'soil_moisture' AND source_type = 'sensor'
+      AND depth_from_cm < $3::double precision
+    ORDER BY observed_at DESC FETCH FIRST ROW WITH TIES
+)
+SELECT l.* FROM latest l
+WHERE NOT EXISTS (
+    SELECT 1 FROM soil_observation_supersessions s
+    WHERE s.tenant_id = l.tenant_id AND s.superseded_observation_id = l.observation_id
+)
+ORDER BY l.depth_from_cm, l.observation_id
+"""
+
+
+async def measured_root_storage(conn, *, tenant_id, field_id, root_depth_cm, now):
+    """Gross water in the current rooted column. Advisory evidence only.
+
+    TAW is a capacity, and Dr includes bookings since a prior observation. Neither
+    can be replaced by this instantaneous integral of calibrated volumetric content.
+    """
+    from shared.contracts.soil.moisture_policy import SOIL_MOISTURE_SENSOR_TTL_S
+
+    def missing(reason):
+        return {"available": False, "reason": reason, "storage_mm": None}
+
+    rows = await conn.fetch(_ROOT_SAMPLE_SQL, tenant_id, field_id, root_depth_cm)
+    if not rows:
+        return missing("no_current_root_sample")
+    observed = rows[0]["observed_at"]
+    age = (now - observed).total_seconds()
+    if not 0 <= age <= SOIL_MOISTURE_SENSOR_TTL_S:
+        return missing("root_sample_outside_freshness_window")
+
+    records = _calibrations(
+        await conn.fetch(SENSOR_CALIBRATIONS_SQL, tenant_id, field_id, PRODUCT_TYPE)
+    )
+    covered = total = 0.0
+    layers = []
+    for row in rows:
+        if row["source_id"] != rows[0]["source_id"] or row["observed_at"] != observed:
+            return missing("mixed_root_sample")
+        try:
+            receipt = datetime.fromisoformat(row["telemetry_received_at"])
+        except (TypeError, ValueError):
+            return missing("missing_telemetry_receipt")
+        if (
+            row["depth_declared"] is not True
+            or receipt.tzinfo is None
+            or not observed <= receipt <= row["received_at"]
+            or row["observed_at_source"] == "server_receipt"
+            or row["unit"] != PROBE_INDEX_UNIT
+            or row["quality_status"] not in ANCHOR_QUALITY_STATUSES
+            or not observed <= row["received_at"] <= now
+        ):
+            return missing("untrusted_root_sample")
+        reading = _numbers(dict(row))
+        record, reason = select_calibration(reading, records)
+        if record is None:
+            return missing(reason)
+        if row["calibration_id"] is not None and row["calibration_id"] != record["calibration_id"]:
+            return missing("calibration_mismatch")
+        corrected = apply_calibration(reading["value"], record)
+        if not corrected["available"]:
+            return missing(corrected["reason"])
+        if not math.isclose(reading["depth_from_cm"], covered, abs_tol=1e-6):
+            return missing("root_sample_gap_or_overlap")
+        end = min(reading["depth_to_cm"], root_depth_cm)
+        # 1 cm of soil × VWC percent × 10 mm/cm ÷ 100.
+        water = (end - covered) * corrected["corrected_vwc_pct"] / 10
+        layers.append(
+            {
+                "observation_id": reading["observation_id"],
+                "channel_id": row["channel_id"],
+                "observation_revision": _observation_revision(reading),
+                "calibration_id": record["calibration_id"],
+                "calibration_revision": _calibration_revision(record),
+                "depth_from_cm": covered,
+                "depth_to_cm": end,
+                "vwc_pct": corrected["corrected_vwc_pct"],
+                "rmse_vwc_pct": corrected["uncertainty_vwc_pct"],
+                "storage_mm": round(water, 4),
+            }
+        )
+        total += water
+        covered = end
+    if not math.isclose(covered, root_depth_cm, abs_tol=1e-6):
+        return missing("root_sample_incomplete")
+    return {
+        "available": True,
+        "operational_eligible": False,
+        "observed_at": observed.isoformat(),
+        "source_id": rows[0]["source_id"],
+        "storage_mm": round(total, 4),
+        "layers": layers,
+    }
