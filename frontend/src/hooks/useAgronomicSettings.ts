@@ -23,7 +23,7 @@ export interface SettingChange {
   changed_by: string | null;
   changed_at: string;
   previous: { value?: number; decided_by?: string; problem?: string };
-  new: { value?: number; decided_by?: string };
+  new: { value?: number; decided_by?: string; problem?: string };
 }
 
 export interface AgronomicSettings {

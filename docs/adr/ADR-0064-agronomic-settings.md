@@ -26,31 +26,35 @@ rows of `settings` and without a migration, and its screen chose the farm. The b
 
 1. **One list**, `shared/agronomy/agronomic_settings.py`, for writer, readers and screen: name, unit,
    minimum, maximum and where the value is used. What is not on it is a setting as before, with
-   five refusals (422) of what was saved until now and then broke a reader or was read by none: an
+   six refusals (422) of what was saved until now and then broke a reader or was read by none: an
    alert threshold that is no number, that no reading can reach or that has no known name; a name
    with a space at either end or a character that is not seen, or that differs from an agronomic one
    in case; a name that begins with `fs1`, which belongs to these values; text the database cannot
-   hold; and a value over 256 KB. A row that was stored under such
+   hold; a value over 256 KB; and `irrigation/water_report_times_since`, which the water ledger itself
+   writes and trusts. A row that was stored under such
    a name before can no longer be changed through the route. A threshold sent as text (`"20"`) is still a number.
 2. **Unset is unset.** Nobody has set anything on the day this is deployed, and the system then does
    what it did before. No default and no suggestion is shown.
 3. **The limits keep typing errors out.** They never pass a limit of safety or of the owner: advice
    ages stop at the owner's maxima of 2026-12-26 (24, 48 and 72 hours). They recommend nothing.
-4. **A value names who decided it** (`decided_by`), and is refused (422) without.
+4. **A value names who decided it** (`decided_by`), and is refused (422) without, or with control
+   characters or marks that turn the direction of the text after them.
 5. **A value that cannot be read is not unset.** Each reader names it: see the table. A stored value
-   that is no value stops the work it is for and no other.
+   that is no value stops the work it is for and no other. A spoilt row of a change is shown as spoilt
+   and stops nothing: the keys of these rows, not what is in them, count the versions.
 6. **The previous value is kept.** The value stands in the row `fs1:<farm>:<setting>` of `settings`
    and each change of it in a row of its own, `fs1r:<farm>:<setting>:<version>`: before, after, account
    and time, written in the same transaction. No migration, no new table and no new route: the owner's
    ceilings stay as they are.
-7. **Nobody writes over a change they did not see.** A save names the version it read; another one in
+7. **Nobody writes over a change they did not see.** A save names the version its form was opened with; another one in
    between is answered with 409. The versions are counted in the changes, so a value that somebody
    spoilt in the database is shown as spoilt, stops only its own work, and can be replaced on the screen.
 8. **A result says when a setting had a part in it.**
 9. **Who may save:** `SETTINGS_MANAGE` on that farm; who may see: `SETTINGS_VIEW` on it. The farms of a
    person are the ones the server knows (ADR-0053), whatever `SAHOOL_FARM_SCOPE_ENFORCE` says: the owner
    has all, a manager those granted. Any other farm answers 404. The company's list of settings does
-   not show the rows of farms.
+   not show the rows of farms. That list now gives the real values to everybody with `SETTINGS_VIEW`,
+   also to a viewer or a worker; before, every value in it was read as `{}` because of a fault.
 
 | Setting | Range | Unset | Set | Cannot be read | Said in |
 |---|---|---|---|---|---|
@@ -61,8 +65,15 @@ rows of `settings` and without a migration, and its screen chose the farm. The b
 
 ## What follows from it
 
-- **A close is never held.** The age of advice is asked for openings and starts only.
-- An old decision-service does not say what is being done; the shortest age that is set then holds.
+- **A stop is never held**, neither by an age nor by an age that cannot be read. A device's close and a
+  plan to stop are not asked at all. A person who is sent to stop under a plan to irrigate is asked,
+  as before, whether the field is still the one of the advice, but decision-service names no work
+  (`operations: []`), and no setting is then read.
+- An old decision-service does not say what is being done; the shortest age that is set then holds,
+  for a person's stop under a plan to irrigate as well. Deploy decision-service before a farm sets an age.
+- **A run that is over is not measured again.** The age is asked when a manual run is made, approved and
+  started. At confirm only the field and the deployment's own limit are asked, and recorded.
+- The refusal of an age names the farm's limit in hours.
 - Moving a field to another farm changes its values at the next reading, like a change of the value.
 - A changed value counts from the next snapshot, water day, question or sealing. A run that is already
   sealed is not measured again against a changed efficiency minimum; approval and its other checks stay.
@@ -108,7 +119,8 @@ as the Farm180 installation; code faults. The day of the water budget follows th
 ## Before deployment
 
 - No migration. The platform, soil-service, raster-service and decision-service are independent: a
-  service from before this step does what it did.
+  service from before this step does what it did. One order matters once an age is set: the
+  decision-service of this step first (see "A stop is never held").
 - A manager needs a grant for the farm (v287) to see or set its values; without v287 only the owner can.
 - Rollback: an older platform reads none of these rows, but lists them among the company's settings
   and could write one if somebody sent its exact name.

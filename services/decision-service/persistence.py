@@ -660,31 +660,33 @@ def _advice_field_question(
     the receipt whose field the platform has just found unchanged. Call it after
     ``_stored_advice_refusal``, which proved the stamp. A plan to stop is asked nothing: water is
     stopped in the field as it is now."""
-    from shared.actuation_killswitch import is_safe_direction
+    from shared.actuation_killswitch import is_safe_direction, tells_a_person_only_to_stop
     from shared.ai.advice_audit_receipt import FIELD_UNCHECKED, RECEIPT_KEY
     from shared.ai.advice_farm_age import OPERATIONS_KEY, named_operations
 
     if is_safe_direction(plan_operation):
         return None
-    done = _operations_done(plan_operation, target_type, layers)
     record = _jsonish(advice_source)
     value = record["decision_value"]
     stamp = value.get(RECEIPT_KEY) if isinstance(value, dict) else None
     if stamp is None or record["field_id"] is None or vouched == stamp["event_id"]:
         return None
+    # The farm may have set how old advice may be for this work (ADR-0064). Nothing is named for a
+    # person who is sent to stop, whatever the plan is called: no setting holds a stop.
+    operations = []
+    if not tells_a_person_only_to_stop(target_type, layers or []):
+        beside = {k: v for k, v in record.items() if k != "decision_value"}
+        operations = [
+            *_operations_done(plan_operation, target_type, layers),
+            *named_operations(value, beside),
+        ]
     return {
         "status": "conflict",
         "reason": FIELD_UNCHECKED,
         "question": {
             "receipt_id": stamp["event_id"],
             "field_id": record["field_id"],
-            # The farm may have set how old advice may be for this work (ADR-0064).
-            OPERATIONS_KEY: [
-                *done,
-                *named_operations(
-                    value, {k: v for k, v in record.items() if k != "decision_value"}
-                ),
-            ],
+            OPERATIONS_KEY: operations,
         },
     }
 

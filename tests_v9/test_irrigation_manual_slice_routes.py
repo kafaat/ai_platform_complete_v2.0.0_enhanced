@@ -286,8 +286,8 @@ def _of_advice(monkeypatch, answer=None):
     """What the platform finds when it compares the field with the one the advice was about."""
     asked = []
 
-    async def compared(_conn, question, tenant):
-        asked.append((question, tenant))
+    async def compared(_conn, question, tenant, *, starting):
+        asked.append((question, tenant, starting))
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -323,11 +323,22 @@ def test_a_run_goes_ahead_only_while_the_advice_behind_it_holds(monkeypatch, cur
         assert refused.value.status_code == status and conn.executed == []
         said = refused.value.detail
         assert (said if isinstance(said, str) else said["reason"]) == reason
-        assert asked == ([] if state is expired else [(QUESTION, TENANT)])
+        assert asked == ([] if state is expired else [(QUESTION, TENANT, True)])
     conn = FakeConn(_row(current))
     _install(monkeypatch, conn, state=asking)
     _of_advice(monkeypatch)
     assert _go(conn, target)["state"] == target
+
+
+def test_a_start_on_advice_older_than_the_farm_allows_says_the_limit(monkeypatch):
+    conn = FakeConn(_row("approved"))
+    _install(monkeypatch, conn, state={"advice_check": {"refusal": None, "question": QUESTION}})
+    _of_advice(monkeypatch, "advice_older_than_farm_limit:6")
+    with pytest.raises(HTTPException) as refused:
+        _go(conn, "started")
+    said = refused.value.detail
+    assert (refused.value.status_code, said["reason"]) == (409, "advice_older_than_farm_limit")
+    assert "إعدادات المزرعة (6 ساعة)" in said["message_ar"] and conn.executed == []
 
 
 OLDER = {"advice_check": UNSAID, "field_id": "fld-1"}
@@ -486,8 +497,10 @@ def test_water_that_ran_on_void_advice_is_recorded_with_the_reason(
     """Real use is never refused, whatever became of the advice or of the database that knows."""
     conn = FakeConn(_row("stopped"))
     _install(monkeypatch, conn, state={"advice_check": check})
-    _of_advice(monkeypatch, answer)
+    asked = _of_advice(monkeypatch, answer)
     result = _confirm(conn)
+    # ADR-0064: the farm's own age of advice was asked before the start, and not of a run that is over.
+    assert all(starting is False for *_, starting in asked)
     assert result.plan_violations == [reason or answer]
     assert conn.events()[0]["plan_recheck"]["violations"] == result.plan_violations
 

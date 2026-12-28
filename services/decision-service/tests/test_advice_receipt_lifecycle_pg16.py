@@ -579,6 +579,16 @@ async def test_the_platform_is_told_that_a_task_opens_water(world):
     assert named[:2] == [{"operation_type": "soil_sampling"}, {"operation_type": "irrigation"}]
 
 
+async def test_the_platform_is_told_of_no_work_when_a_task_only_stops(world):
+    """The plan is an irrigation, and its advice may be old: the stop is held to no age."""
+    await world.start(task="irrigation")
+    world.told = {"command": "close_valve"}
+    await world.until("request")
+    world.advice = None
+    out = await world.step("request")
+    assert out["reason"] == receipts.FIELD_UNCHECKED and out["question"]["operations"] == []
+
+
 async def test_an_opening_stored_before_the_rule_is_not_handed_over(world):
     await world.start(task="stop_irrigation")
     world.told = {"action": "open_valve"}

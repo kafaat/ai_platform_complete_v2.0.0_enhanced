@@ -1065,14 +1065,23 @@ def test_advice_older_than_the_farm_allows_is_not_carried_out(monkeypatch):
                     return False
                 assert answer[0] == 409, answer
                 assert answer[1]["reason"] == "advice_older_than_farm_limit"
-                assert "إعدادات المزرعة" in answer[1]["message_ar"]
+                assert "إعدادات المزرعة (24 ساعة)" in answer[1]["message_ar"]
                 return True
+
+            async def nothing_else_waits():
+                """A stop, for which decision-service names no work, and a run that is over."""
+                from api.decision_service_client import asked_advice_refusal
+
+                assert await f.carried_out(old, operations=[]) is None
+                over = {"receipt_id": old, "field_id": w.field, **irrigation}
+                assert await asked_advice_refusal(w.admin, over, w.a, starting=False) is None
 
             await allow("irrigation", 5, on=f"fm-{w.a}")
             assert not await refused(old, irrigation), "unset, and another farm's limit"
             await allow("irrigation", 24)
             assert await refused(old, irrigation) and not await refused(fresh, irrigation)
             assert not await refused(old, soil), "nothing was set for the soil"
+            await nothing_else_waits()
             assert await refused(old, {}), "an older decision-service does not name the work"
             await allow("soil", 48)
             assert not await refused(old, soil) and await refused(old, irrigation)
@@ -1084,6 +1093,7 @@ def test_advice_older_than_the_farm_allows_is_not_carried_out(monkeypatch):
             await spoil()
             unread = (503, "advice_field_check_unavailable")
             assert await f.carried_out(fresh, **irrigation) == unread
+            await nothing_else_waits()
             # It stops the work it is for and no other; work that nobody named may be that work.
             await w.admin.execute("DELETE FROM settings WHERE tenant_id = $1::uuid", w.a)
             await allow("pesticides", 24)

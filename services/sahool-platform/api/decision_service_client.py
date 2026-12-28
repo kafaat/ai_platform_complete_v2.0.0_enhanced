@@ -242,10 +242,13 @@ async def advice_field_refusal(
     return None if present == digest else FIELD_CHANGED
 
 
-async def asked_advice_refusal(conn: Any, question: dict[str, Any], tenant_id: str) -> str | None:
+async def asked_advice_refusal(
+    conn: Any, question: dict[str, Any], tenant_id: str, *, starting: bool = True
+) -> str | None:
     """The answer to what decision-service cannot see: ``question`` names the receipt and its field,
     and what is being done, for the age the farm allows (ADR-0064). A setting that cannot be read
-    raises: nobody may take it for unset."""
+    raises: nobody may take it for unset. The settings are not even read for a stop, for which
+    decision-service names no work, nor for what is over (``starting``): its start was asked."""
     from shared.agronomy.agronomic_settings import advice_age_keys, read_settings
     from shared.ai.advice_farm_age import OPERATIONS_KEY, farm_age_refusal
 
@@ -260,6 +263,8 @@ async def asked_advice_refusal(conn: Any, question: dict[str, Any], tenant_id: s
     )
     if refusal:
         return refusal
+    if not starting or question.get(OPERATIONS_KEY) == []:
+        return None
     keys, broken = advice_age_keys(), set()
     found = await read_settings(conn, tenant_id, field_id, keys.values(), broken=broken)
     limits = {kind: found[key] for kind, key in keys.items() if key in found}
@@ -278,11 +283,13 @@ def advice_refusal_detail(reason: str) -> dict[str, str]:
     from shared.ai.advice_audit_receipt import UNVERIFIED, AdviceReceiptRefused
     from shared.ai.advice_farm_age import FARM_AGE_REFUSED
 
-    detail = AdviceReceiptRefused(UNVERIFIED, reason).detail()
-    if reason == FARM_AGE_REFUSED:
-        detail["message_ar"] = (
-            "عمر النصيحة تجاوز الحدّ المضبوط في إعدادات المزرعة. اطلب نصيحةً جديدة وسجّل قراراً جديداً."
-        )
+    if not reason.startswith(f"{FARM_AGE_REFUSED}:"):
+        return AdviceReceiptRefused(UNVERIFIED, reason).detail()
+    detail = AdviceReceiptRefused(UNVERIFIED, FARM_AGE_REFUSED).detail()
+    detail["message_ar"] = (
+        f"عمر النصيحة تجاوز الحدّ المضبوط في إعدادات المزرعة ({reason.partition(':')[2]} ساعة). "
+        "اطلب نصيحةً جديدة وسجّل قراراً جديداً."
+    )
     return detail
 
 

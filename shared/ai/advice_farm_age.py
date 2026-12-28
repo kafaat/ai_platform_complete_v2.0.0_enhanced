@@ -31,7 +31,8 @@ def named_operations(*sources: Any) -> list[dict[str, str]]:
 def farm_age_refusal(
     limits_hours: Mapping[str, float], operations: Any, occurred_at: datetime
 ) -> str | None:
-    """Why advice given at ``occurred_at`` is too old for ``operations``, or ``None``.
+    """Why advice given at ``occurred_at`` is too old for ``operations``, or ``None``. The reason
+    ends with the limit in hours, for the person who is refused: ``…:24``.
 
     An operation that nobody named is held to the shortest of the farm's limits. One whose own
     limit the farm did not set is held to none: a value for another kind says nothing about it.
@@ -47,4 +48,4 @@ def farm_age_refusal(
         operations = [{"operation_type": "unnamed"}]
     limit = _age_limit(seconds, *operations)
     age = (datetime.now(UTC) - occurred_at).total_seconds()
-    return FARM_AGE_REFUSED if age > limit or age < -CLOCK_SKEW_S else None
+    return f"{FARM_AGE_REFUSED}:{limit / 3600:g}" if age > limit or age < -CLOCK_SKEW_S else None

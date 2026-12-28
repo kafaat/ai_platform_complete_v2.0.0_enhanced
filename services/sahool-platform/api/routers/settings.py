@@ -107,16 +107,32 @@ async def _authorize_farm(conn, user, farm_id: str, permission: Permission) -> N
         raise _refused(404, "farm_not_found_for_tenant", "لا توجد مزرعة بهذا الرقم ضمن صلاحيّتك.")
 
 
-#: The changes of a farm's settings, newest first. ``$2`` ends with a colon, so that it names one
-#: farm, and ``farm_id`` settles a farm whose id begins with another's and a colon.
-_CHANGES_SQL = """SELECT value, updated_by, created_at FROM settings
- WHERE tenant_id = $1::uuid AND scope = 'farm' AND starts_with(key, $2)
-   AND value ->> 'farm_id' = $3
- ORDER BY created_at DESC, key"""
+_SETTING_OF = {setting.code: setting for setting in AGRONOMIC_SETTINGS.values()}
 
 
 def _changes_of(farm_id: str) -> str:
+    """What the keys of the farm's changes begin with; ``<code>:<version>`` follows."""
     return f"{STORED}r:{farm_id}:"
+
+
+def _change(row, farm_id: str) -> dict | None:
+    """One kept change. Its key says of what and which, so a row that somebody spoilt hides neither
+    itself nor the others. ``None`` for a farm whose id begins with this one's and a colon."""
+    code, _, version = row["key"].removeprefix(_changes_of(farm_id)).rpartition(":")
+    if (setting := _SETTING_OF.get(code)) is None or not version.isdecimal():
+        return None
+    kept, spoilt = _json_value(row["value"]), {"problem": "setting_stored_value_invalid"}
+    kept = kept if isinstance(kept, dict) else {}
+    return {
+        "key": setting.key,
+        "version": int(version),
+        "unit_ar": setting.unit_ar,
+        "changed_by": row["updated_by"],
+        "changed_at": row["created_at"],
+    } | {
+        side: kept[side] if isinstance(kept.get(side), dict) else spoilt
+        for side in ("previous", "new")
+    }
 
 
 def _shown(setting: AgronomicSetting, farm_id: str, stored) -> tuple[dict, str | None]:
@@ -136,16 +152,17 @@ async def _save_farm_setting(conn, user, req: SettingRequest, value: dict) -> di
     await take_lock(
         conn, "SELECT pg_advisory_xact_lock(hashtextextended($1, 64))", f"{tenant}:{key}"
     )
-    # The changes count the versions, so a value that somebody spoilt can still be replaced.
-    version = await conn.fetchval(
-        "SELECT COALESCE(max((value ->> 'version')::int), 0) FROM settings"
-        " WHERE tenant_id = $1::uuid AND scope = 'farm' AND starts_with(key, $2)"
-        " AND value ->> 'farm_id' = $3 AND value ->> 'key' = $4",
+    # The keys of the changes count the versions, so what somebody spoilt can still be replaced. No
+    # code is a number, so a number after this one's colon is a version of this farm's setting.
+    changes = f"{_changes_of(req.farm_id)}{setting.code}:"
+    kept = await conn.fetch(
+        "SELECT key FROM settings"
+        " WHERE tenant_id = $1::uuid AND scope = 'farm' AND starts_with(key, $2)",
         tenant,
-        _changes_of(req.farm_id),
-        req.farm_id,
-        req.key,
+        changes,
     )
+    numbers = [row["key"].removeprefix(changes) for row in kept]
+    version = max((int(number) for number in numbers if number.isdecimal()), default=0)
     if req.expected_version != version:
         raise _refused(
             409, "setting_changed_meanwhile", "تغيّرت القيمة بعد أن قرأتها. أعد فتحها ثم احفظ."
@@ -162,14 +179,12 @@ async def _save_farm_setting(conn, user, req: SettingRequest, value: dict) -> di
     version += 1
     change = {
         "farm_id": req.farm_id,
-        "key": req.key,
         "version": version,
-        "unit_ar": setting.unit_ar,
         "previous": {"problem": problem} if problem else previous,
         "new": value,
     }
     for name, row in (
-        (f"{_changes_of(req.farm_id)}{setting.code}:{version}", change),
+        (f"{changes}{version}", change),
         (key, {"farm_id": req.farm_id, "version": version, "value": value}),
     ):
         await conn.execute(
@@ -199,12 +214,14 @@ async def _farm_settings(conn, user, farm_id: str) -> dict:
         tenant,
         [stored_key(farm_id, setting) for setting in AGRONOMIC_SETTINGS.values()],
     )
-    changes = await conn.fetch(_CHANGES_SQL, tenant, _changes_of(farm_id), farm_id)
-    history = [
-        {**_json_value(row["value"]), "changed_by": row["updated_by"]}
-        | {"changed_at": row["created_at"]}
-        for row in changes
-    ]
+    changes = await conn.fetch(
+        "SELECT key, value, updated_by, created_at FROM settings"
+        " WHERE tenant_id = $1::uuid AND scope = 'farm' AND starts_with(key, $2)"
+        " ORDER BY created_at DESC, key",
+        tenant,
+        _changes_of(farm_id),
+    )
+    history = [change for row in changes if (change := _change(row, farm_id))]
     versions: dict[str, int] = {}
     for change in history:
         versions[change["key"]] = max(change["version"], versions.get(change["key"], 0))
@@ -253,7 +270,7 @@ async def list_settings(
             "SELECT setting_id, scope, key, value, updated_by FROM settings"
             " WHERE ($1::text IS NULL OR scope = $1) AND NOT starts_with(key, $2)"
             " ORDER BY scope, key",
-            scope,
+            scope or None,
             STORED,
         )
     return [

@@ -922,6 +922,31 @@ def test_the_question_names_everything_that_is_being_done(record, asks, operatio
     assert said == operations
 
 
+@pytest.mark.parametrize(
+    ("target", "told", "held"),
+    [
+        ("task", {"command": "close_valve"}, False),
+        ("task", {"command": "stop_irrigation"}, False),
+        ("task", {"command": "open_valve"}, True),
+        ("task", {"note": "look at the pump"}, True),
+        ("robot", {"command": "close_valve"}, True),  # only a person is sent to stop
+    ],
+)
+def test_no_work_is_named_for_a_person_who_is_sent_to_stop(target, told, held):
+    """ADR-0064: a farm's age of advice never holds a stop, whatever plan it stands under."""
+    from shared.ai.advice_audit_receipt import RECEIPT_KEY
+
+    source = {
+        "field_id": "f1",
+        "decision_type": "irrigation",
+        "decision_value": {RECEIPT_KEY: {"event_id": "ev-1"}},
+    }
+    question = persistence._advice_field_question(
+        source, vouched=None, plan_operation="irrigation", target_type=target, layers=[told]
+    )["question"]
+    assert bool(question["operations"]) is held
+
+
 @pytest.mark.parametrize("stop", ["close_valve", "stop_irrigation"])
 def test_a_plan_to_stop_is_asked_nothing_of_its_advice(stop):
     from shared.ai.advice_audit_receipt import RECEIPT_KEY

@@ -582,6 +582,13 @@ async def test_an_efficiency_below_the_farms_minimum_is_not_run_automatically(
         assert note.startswith("farm_efficiency_minimum_unread")
         await accept("drip", None)
         assert await sealed() and await told() == (None, []), "unset again"
+
+        async def unreadable(*_args, **_more):
+            raise TimeoutError("database")
+
+        with monkeypatch.context() as down:
+            down.setattr("shared.agronomy.agronomic_settings.read_settings", unreadable)
+            assert await farm.refused(field) == "automatic_farm_efficiency_minimum_unread"
         assert irrigation_state_guard.below_farm_minimum(0.1, None) is None
         await forget(farm.admin, farm.tenant)
 

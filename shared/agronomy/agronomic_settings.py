@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -106,6 +107,11 @@ class SettingRefused(ValueError):
         self.code, self.message_ar = code, message_ar
 
 
+#: Control characters, which the database or a screen refuses, half of a pair, and the marks that turn
+#: the order of the text that follows.
+_NO_TEXT = re.compile("[\x00-\x1f\x7f-\x9f\ud800-\udfff\u202a-\u202e\u2066-\u2069]")
+
+
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -134,7 +140,7 @@ def checked_value(setting: AgronomicSetting, value: Mapping[str, Any] | None) ->
         not isinstance(decided_by, str)
         or not 3 <= len(decided_by.strip()) <= 300
         or sum(c.isalnum() for c in decided_by) < 3  # invisible characters name nobody
-        or any("\ud800" <= c <= "\udfff" for c in decided_by)
+        or _NO_TEXT.search(decided_by)
     ):
         raise SettingRefused(
             "setting_source_missing",

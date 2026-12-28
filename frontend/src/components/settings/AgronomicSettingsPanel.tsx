@@ -27,11 +27,13 @@ const said = (value: SettingChange['previous']) => (
 function EditForm({ farmId, setting, onDone }: { farmId: string; setting: AgronomicSetting; onDone: () => void }) {
   const [number, setNumber] = useState(setting.value == null ? '' : String(setting.value));
   const [who, setWho] = useState('');
+  // الإصدار الذي رآه حين فتح النموذج، لا ما جُلب بعده.
+  const [seen] = useState(setting.version);
   const save = useSaveAgronomicSetting(farmId);
   const typed = number.trim() === '' ? NaN : Number(number);
   const inRange = typed >= setting.minimum && typed <= setting.maximum;
   const send = (value: { value: number; decided_by: string } | Record<string, never>) =>
-    save.mutate({ key: setting.key, expected_version: setting.version, value }, { onSuccess: onDone });
+    save.mutate({ key: setting.key, expected_version: seen, value }, { onSuccess: onDone });
 
   return (
     <div className="space-y-2 mt-2">

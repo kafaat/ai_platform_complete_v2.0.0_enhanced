@@ -430,6 +430,7 @@ class _Measured:
         return self
 
     async def __aexit__(self, *exc):
+        await forget(self.admin, self.tenant)
         await self.admin.close()
 
     async def as_app(self, call):
@@ -1334,7 +1335,7 @@ async def test_two_channels_that_disagree_at_one_depth_do_not_start_the_day():
         assert same != other
 
 
-from tests_v9.test_agronomic_settings_live_pg import farm_of, store  # noqa: E402
+from tests_v9.test_agronomic_settings_live_pg import farm_of, forget, store  # noqa: E402
 
 
 async def _accept(live, value, *, farm=None):

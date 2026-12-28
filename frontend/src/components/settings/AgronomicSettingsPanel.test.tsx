@@ -25,8 +25,8 @@ const farm = (settings: unknown[], history: unknown[] = [], over = {}) =>
 const sent = (value: unknown, version = 0) => ({
   scope: 'farm', farm_id: 'north', key: 'soil_moisture_accepted_difference', expected_version: version, value,
 });
-const show = () => render(
-  <QueryClientProvider client={new QueryClient()}><AgronomicSettingsPanel /></QueryClientProvider>,
+const show = (client = new QueryClient()) => render(
+  <QueryClientProvider client={client}><AgronomicSettingsPanel /></QueryClientProvider>,
 );
 const group = (name: string) => screen.findByRole('group', { name });
 
@@ -91,6 +91,20 @@ describe('agronomic settings (ADR-0064)', () => {
     fireEvent.click(row.getByRole('button', { name: `تعديل ${PROBE}` }));
     fireEvent.click(row.getByRole('button', { name: /غير محدد/ })); // the way out of it
     await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/settings', sent({})));
+  });
+
+  it('saves over the version it was opened with, not over a change that came after', async () => {
+    farm([setting({ value: 2, version: 1 })]);
+    const client = new QueryClient();
+    show(client);
+    const row = within(await group(PROBE));
+    fireEvent.click(row.getByRole('button', { name: /تعديل/ }));
+    farm([setting({ value: 5, version: 2 })]);
+    await client.invalidateQueries();
+    expect(await row.findByText(/5 نقطة/)).toBeInTheDocument();
+    fireEvent.change(row.getByLabelText('من قرّرها ومستنده'), { target: { value: 'Dr A.' } });
+    fireEvent.click(row.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/settings', sent({ value: 2, decided_by: 'Dr A.' }, 1)));
   });
 
   it('lists what changed, from what, and by which account', async () => {

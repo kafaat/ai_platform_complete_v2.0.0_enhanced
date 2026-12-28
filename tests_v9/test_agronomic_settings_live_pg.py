@@ -216,6 +216,7 @@ async def test_a_refused_value_changes_nothing_and_says_why(monkeypatch):
             (_said(11), "setting_out_of_range"),
             ({"value": 3}, "setting_shape_invalid"),
             (_said(3, " "), "setting_source_missing"),
+            (_said(3, "Dr A.\u0000 report"), "setting_source_missing"),
         ):
             refused = (await office.save(value, expect=422))["detail"]
             assert refused["code"] == code and refused["message_ar"]
@@ -313,6 +314,18 @@ async def test_a_spoilt_value_is_shown_as_such_stops_no_other_and_can_be_replace
             assert (item["value"], item["problem"]) == (repair.get("value"), None)
             assert body["history"][0]["previous"] == {"problem": "setting_stored_value_invalid"}
 
+        # A spoilt change is still a change, and hides no other.
+        last, kept = item["version"], len(body["history"])
+        for spoilt in ("5", '{"version": "x", "previous": [], "new": null}'):
+            await office.admin.execute(spoil, office.a, spoilt, f"fs1r:{key[4:]}:{last}")
+            item, body = await office.read()
+            assert (item["value"], item["version"], len(body["history"])) == (4, last, kept)
+            wrong = {"problem": "setting_stored_value_invalid"}
+            assert [body["history"][0][side] for side in ("previous", "new")] == [wrong, wrong]
+        await office.save(_said(5))
+        item, body = await office.read()
+        assert (item["value"], item["version"], len(body["history"])) == (5, last + 1, kept + 1)
+
 
 async def test_the_company_list_shows_no_farms_values_and_writes_none(monkeypatch):
     """Not everybody who reads that list has the farm; and the driver returns JSONB as text, so
@@ -324,6 +337,7 @@ async def test_the_company_list_shows_no_farms_values_and_writes_none(monkeypatc
         await office.put({"scope": "farm", "key": "note", "value": {"a": 1}})
         for asked, expected in (
             ({}, [("note", {"a": 1}), ("tenant_config", crops)]),
+            ({"scope": ""}, [("note", {"a": 1}), ("tenant_config", crops)]),
             ({"scope": "farm"}, [("note", {"a": 1})]),
             ({"scope": "platform"}, [("tenant_config", crops)]),
         ):

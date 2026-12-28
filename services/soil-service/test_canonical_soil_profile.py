@@ -378,7 +378,7 @@ def test_moisture_that_changed_is_told_from_two_readings_of_one_time(apart, prob
         ((21, 24), "%", None, True),
         ((21, 24), "%", 3, False),
         ((21, 24), "%", 2.9, True),
-        ((30.3, 28.3), "%", 2, False),  # not exact in binary
+        ((0.23, 0.21), "m3/m3", 2, False),  # not exact in binary: a little over 2
         ((0.21, 0.24), "m3/m3", 3, False),  # the setting is in percentage points
         ((0.21, 0.24), "m3/m3", 2.9, True),
         ((21, 24), "raw", 3, True),  # nobody knows how large a step of it is
