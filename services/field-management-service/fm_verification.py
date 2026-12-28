@@ -31,6 +31,7 @@ from fm_verification_contracts import AssessmentRequest, LinkRequest, canonical,
 from fm_verification_store import (
     anomaly_task,
     assessment_replay,
+    delivery_basis,
     link_replay,
     load_delivery,
     load_link,
@@ -196,18 +197,23 @@ async def verification_delivery(
     delivery_id: UUID,
     caller: Caller = Depends(caller_dependency(OBSERVATION_RECORD)),
 ):
-    # A reviewer reads any delivery in scope; the assessment's writer reads their own.
+    # A reviewer reads any delivery in scope; the assessment's writer reads their own. The
+    # receipt says what the owner accepted that day; ``evidence`` says whether that still holds.
     enabled()
     try:
         async with caller_connection(caller) as conn:
             reviewer = caller.can(INSPECTION_REVIEW)
-            await require_actor(
-                conn, caller, field_id, INSPECTION_REVIEW if reviewer else OBSERVATION_RECORD
-            )
+            permission = INSPECTION_REVIEW if reviewer else OBSERVATION_RECORD
+            await require_actor(conn, caller, field_id, permission)
             row = await load_delivery(conn, caller, field_id, delivery_id)
             if not reviewer and row["reviewer"] != caller.user_id:
                 raise HTTPException(404, "verification_delivery_not_found")
-            return delivery_view(row)
+            evidence = {"state": "current", "reason": None}
+            try:
+                await delivery_basis(conn, caller, field_id, row, permission)
+            except HTTPException as changed:
+                evidence = {"state": "changed", "reason": str(changed.detail)}
+            return {**delivery_view(row), "evidence": evidence}
     except Exception as exc:
         raise storage_error(exc) from exc
 
