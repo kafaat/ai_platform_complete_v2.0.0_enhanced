@@ -203,14 +203,15 @@ async def verification_delivery(
     try:
         async with caller_connection(caller) as conn:
             reviewer = caller.can(INSPECTION_REVIEW)
-            permission = INSPECTION_REVIEW if reviewer else OBSERVATION_RECORD
-            await require_actor(conn, caller, field_id, permission)
+            await require_actor(
+                conn, caller, field_id, INSPECTION_REVIEW if reviewer else OBSERVATION_RECORD
+            )
             row = await load_delivery(conn, caller, field_id, delivery_id)
             if not reviewer and row["reviewer"] != caller.user_id:
                 raise HTTPException(404, "verification_delivery_not_found")
             evidence = {"state": "current", "reason": None}
             try:
-                await delivery_basis(conn, caller, field_id, row, permission)
+                await delivery_basis(conn, caller, field_id, row)
             except HTTPException as changed:
                 evidence = {"state": "changed", "reason": str(changed.detail)}
             return {**delivery_view(row), "evidence": evidence}

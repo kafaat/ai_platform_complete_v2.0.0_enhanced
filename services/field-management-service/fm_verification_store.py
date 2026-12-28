@@ -554,10 +554,10 @@ async def revalidate_delivery(conn, caller, field_id, delivery):
     await require_actor(conn, caller, field_id, OBSERVATION_RECORD)
     if delivery["reviewer"] != caller.user_id or delivery["reviewer_role"] != caller.role:
         raise HTTPException(403, "delivery_requires_the_original_assessor")
-    return await delivery_basis(conn, caller, field_id, delivery, OBSERVATION_RECORD, lock=True)
+    return await delivery_basis(conn, caller, field_id, delivery, lock=True)
 
 
-async def delivery_basis(conn, caller, field_id, delivery, permission, *, lock=False):
+async def delivery_basis(conn, caller, field_id, delivery, *, lock=False):
     """The link of ``delivery``, after checking that the boundary, the season, the site and the
     reviewed inspection its assessment rests on are what they were; a 4xx names what changed."""
     link = await load_link(conn, caller, field_id, delivery["link_id"], lock=lock)
@@ -578,7 +578,7 @@ async def delivery_basis(conn, caller, field_id, delivery, permission, *, lock=F
         link["inspection_task_id"],
         link["scope_snapshot"]["season_binding"],
         source,
-        permission=permission,
+        permission=OBSERVATION_RECORD,
         linked_scope=link["scope_snapshot"],
     )
     if ctx["context_digest"] != link["context_digest"].strip():
