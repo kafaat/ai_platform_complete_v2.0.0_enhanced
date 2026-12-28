@@ -270,6 +270,57 @@ def test_legacy_audit_requires_field_evidence_before_tenant_scoped_quarantine(mo
 
 
 @pytest.mark.parametrize("staged", [False, True])
+def test_a_product_keyed_by_an_older_release_leaves_the_map_too(monkeypatch, staged):
+    monkeypatch.setattr(db, "DATABASE_URL", DB)
+
+    async def run():
+        t = str(uuid4())
+        plain = product(t, "fld_older_release")
+        said = replace(plain, input_digest="offset -0.1")
+        # The key before the field was in it, and the one before the provider was: the second says
+        # nothing of whose image it is, so the row has to.
+        old = {
+            plain.previous_key(): ("fld_older_release", "element84", "stale"),
+            plain.legacy_key(): ("fld_older_release", "ELEMENT84", "stale"),
+        }
+        kept = {
+            plain.legacy_key(): ("fld_older_release", "cdse", "ready"),
+            plain.previous_key(): ("fld_another", "element84", "ready"),
+        }
+        try:
+            for former in (old, kept):
+                await clear(t)
+                for key, (field, provider, _) in former.items():
+                    row = args(
+                        plain, f"file:///{key}.tif", field_id=field, product_identity_key=key
+                    )
+                    row |= {"previous_product_identity_key": None, "quality_score": 0.95}
+                    row |= {
+                        "legacy_product_identity_key": None,
+                        "provenance": {"provider": provider},
+                    }
+                    assert await db.insert_raster_asset(**row)
+                shared = {
+                    "undeclared_product_key": plain.key(),
+                    "undeclared_previous_key": plain.previous_key(),
+                    "undeclared_legacy_key": plain.legacy_key(),
+                }
+                new = args(said, "file:///new.tif", asset_status="pending" if staged else "ready")
+                assert await db.insert_raster_asset(
+                    **new | {"provenance": {"provider": "element84", **shared}}
+                )
+                if staged:
+                    target = {"product_identity_key": said.key(), "cog_uri": "file:///new.tif"}
+                    assert await db.set_raster_asset_status(tenant_id=t, status="ready", **target)
+                now = {r["product_identity_key"]: r["asset_status"] for r in await rows(t)}
+                assert now == {said.key(): "ready"} | {k: v[2] for k, v in former.items()}
+        finally:
+            await clear(t)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("staged", [False, True])
 def test_the_calibration_published_last_is_the_shown_one(monkeypatch, staged):
     """Each calibration has a row of its own, and a row keeps its ``created_at``: ranked by that, a
     wrong calibration stayed on the map after the right one was processed again."""

@@ -164,10 +164,18 @@ async def _withdraw_other_calibrations(conn, tenant_id, field_id, own_key, key) 
     the same scene on other declarations are shown no more. Published again, one comes back."""
     if key:
         await conn.execute(
-            "UPDATE raster_assets SET asset_status = 'stale' "
-            "WHERE tenant_id IS NOT DISTINCT FROM $1::uuid AND field_id = $2 "
-            "AND asset_status = 'ready' AND product_identity_key <> $3 AND (product_identity_key = $4 "
-            "OR provenance ->> 'undeclared_product_key' = $4)",
+            # The third and fourth forms are how a release before this one keyed the same product.
+            """
+            UPDATE raster_assets r SET asset_status = 'stale' FROM raster_assets own
+            WHERE own.product_identity_key = $3 AND own.tenant_id IS NOT DISTINCT FROM $1::uuid
+              AND r.tenant_id IS NOT DISTINCT FROM $1::uuid AND r.field_id = $2
+              AND r.asset_status = 'ready' AND r.product_identity_key <> $3
+              AND (r.product_identity_key = $4
+                   OR r.provenance ->> 'undeclared_product_key' = $4
+                   OR r.product_identity_key = own.provenance ->> 'undeclared_previous_key'
+                   OR (r.product_identity_key = own.provenance ->> 'undeclared_legacy_key'
+                       AND lower(r.provenance ->> 'provider') = lower(own.provenance ->> 'provider')))
+            """,
             tenant_id,
             field_id,
             own_key,

@@ -141,7 +141,8 @@ def plan_evaluation(
     seen, now = _moment(known.get("detected_at")), _moment(new.get("detected_at"))
     if seen and now and now < seen:
         return None
-    if _pending_reservation(payload) and is_more_severe(known, new):
+    # Against the stored evaluation alone: the first detection is no terms anybody asked on.
+    if _pending_reservation(payload) and is_more_severe(payload.get("latest_evaluation"), new):
         return None
     payload["latest_evaluation"] = new
     return current, payload, None

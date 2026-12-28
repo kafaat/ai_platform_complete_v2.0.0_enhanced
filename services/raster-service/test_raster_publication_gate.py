@@ -414,7 +414,9 @@ def test_what_a_request_declares_of_its_pixels_is_in_the_products_key(monkeypatc
     shared = set()  # by it ``db_persist`` withdraws what was published on another declaration
 
     async def insert_asset(**kwargs):
-        shared.add(kwargs["provenance"]["undeclared_product_key"])
+        said_of = kwargs["provenance"]
+        names = [f"undeclared_{which}_key" for which in ("product", "previous", "legacy")]
+        shared.add(tuple(said_of[name] for name in names))
         keys.append(
             [kwargs[f"{which}product_identity_key"] for which in ("", "previous_", "legacy_")]
         )
@@ -427,7 +429,7 @@ def test_what_a_request_declares_of_its_pixels_is_in_the_products_key(monkeypatc
         monkeypatch.setitem(globals(), "_req", lambda said=said: plain.model_copy(update=said))
         assert _persist("file:///data/uploads/ndvi_x.tif") is True
     assert len({key for row in keys for key in row}) == 9, "no declaration takes another's old row"
-    assert shared == {keys[0][0]}
+    assert shared == {tuple(keys[0])}
 
 
 def test_failed_promotion_is_not_persisted(monkeypatch):

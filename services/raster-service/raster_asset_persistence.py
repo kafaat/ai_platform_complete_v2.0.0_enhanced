@@ -122,7 +122,7 @@ def persist_raster_asset(
         _provider = getattr(req, "provider", None) or _source_provider_map.get(
             getattr(getattr(req, "source_format", None), "value", ""), "cdse"
         )
-        _undeclared_key = None
+        _undeclared = None
         if "thermal" in stats:
             from landsat_st import product_identity
 
@@ -151,7 +151,7 @@ def persist_raster_asset(
             )
             # What the products of this scene share whatever each request declared of its pixels:
             # only the one published last is shown.
-            _undeclared_key = replace(_product_identity, input_digest=None).key()
+            _undeclared = replace(_product_identity, input_digest=None)
 
         # P2-PUB-3 (بوّابة النشر): asset → كتالوج → ready. COG بعيد (غير file://) يُدرَج أصله
         # ``pending`` — غير مرئيّ لكلّ قارئ ``asset_status='ready'`` — ولا يُرقّى إلّا بعد نجاح
@@ -215,7 +215,9 @@ def persist_raster_asset(
                     # Preserve explicit provider evidence. Older rows without it
                     # remain unattributed; source-format aliases are not proof.
                     "provider": getattr(req, "provider", None),
-                    "undeclared_product_key": _undeclared_key,
+                    "undeclared_product_key": _undeclared and _undeclared.key(),
+                    "undeclared_previous_key": _undeclared and _undeclared.previous_key(),
+                    "undeclared_legacy_key": _undeclared and _undeclared.legacy_key(),
                     "verified_stac_capture": getattr(req, "_verified_stac_capture", None),
                     "current_cog_uri": cog_url,
                     "spatial_sampling": meta.get("spatial_sampling"),

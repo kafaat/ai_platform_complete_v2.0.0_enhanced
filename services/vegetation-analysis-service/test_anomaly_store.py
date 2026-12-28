@@ -152,6 +152,19 @@ def _waiting(asked, latest=None):
     return dict(asked) | {"verification_reservation": held, "latest_evaluation": latest or asked}
 
 
+def test_a_reading_is_not_refused_as_milder_than_the_first_detection():
+    """Nobody asked on the first detection: a record without a stored evaluation takes the next."""
+    asked = {"severity": "low", "detected_at": "2026-12-20T00:00:00+00:00"}
+    held = {"idempotency_key": "k", "state": "pending", "evaluation": asked}
+    first = {"severity": "high", "detected_at": "2026-12-19T00:00:00+00:00", "reason_codes": ["a"]}
+    new = {"severity": "medium", "detected_at": "2026-12-21T00:00:00+00:00", "reason_codes": ["b"]}
+    planned = plan_evaluation(
+        "triaged", {**first, "verification_reservation": held}, None, evaluation=new
+    )
+    assert planned is not None
+    assert planned[1]["latest_evaluation"]["severity"] == "medium"
+
+
 def test_a_milder_reading_does_not_replace_a_worse_one_while_the_answer_is_awaited():
     now = datetime.now(UTC)
     low, critical, again, high = (
