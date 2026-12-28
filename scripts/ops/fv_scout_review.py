@@ -143,7 +143,7 @@ class Observation(BaseModel):
     quantity: Literal["soil_water", "soil_ec", "soil_temperature"]
     unit: Literal["%VWC", "dS/m", "degC"]
     value: float = Field(strict=True)
-    depth_cm: float = Field(strict=True, gt=0)
+    depth_cm: float = Field(strict=True, gt=0, le=1000)
     instrument: Name
     calibration: Name
 
@@ -154,9 +154,11 @@ class Observation(BaseModel):
             != {"soil_water": "%VWC", "soil_ec": "dS/m", "soil_temperature": "degC"}[self.quantity]
         ):
             raise ValueError("measurement unit mismatch")
-        if (self.quantity == "soil_water" and not 0 <= self.value <= 100) or (
-            self.quantity == "soil_ec" and self.value < 0
-        ):
+        # What no soil can be, not what a field should be: a slipped decimal or a wrong channel.
+        least, most = {"soil_water": (0, 100), "soil_ec": (0, 300), "soil_temperature": (-60, 80)}[
+            self.quantity
+        ]
+        if not least <= self.value <= most:
             raise ValueError("invalid measurement")
         return self
 

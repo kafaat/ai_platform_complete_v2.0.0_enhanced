@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx
@@ -345,3 +346,43 @@ def test_no_field_is_synchronised_while_another_grant_is_unclear(command, grant)
     command.issue(clear, grant, grant.model_copy(update={"boundary_revision": "new"}))
     with pytest.raises(PermissionError):
         command("sync", lambda req: pytest.fail("network"))
+
+
+def test_an_expired_grant_reads_nothing(db, grant):
+    late = grant.model_copy(update={"expires": datetime.now(UTC) - timedelta(seconds=1)})
+    with pytest.raises(PermissionError, match="expired"):
+        run(db, late, lambda req: pytest.fail("request issued"))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"fieldIds": ["fv1", "fv2"]},  # work on two fields says nothing about one of them
+        {"startTime": "2026-05-31T23:00:00Z", "endTime": "2026-06-01T00:00:00Z"},
+        {"startTime": "2025-12-31T23:59:59Z"},
+    ],
+)
+def test_only_work_wholly_of_the_field_and_season_is_indexed(db, grant, change):
+    assert run(db, grant, page(ITEM | change))["indexed"] == 0
+    inside = dict(startTime="2026-05-31T23:00:00Z", endTime="2026-05-31T23:59:59Z")
+    other = dict(id="01946708-ecaa-7bdc-9224-36c8631cda50")
+    assert run(db, grant, page(ITEM | inside | other))["indexed"] == 3
+
+
+def test_an_activity_that_ends_before_it_starts_stops_the_sync(db, grant):
+    with pytest.raises(ValueError, match="reversed"):
+        run(db, grant, page(dict(ITEM, endTime="2026-02-28T00:00:00Z")))
+    assert not db.execute("SELECT 1 FROM fv_activity").fetchall()
+
+
+def test_the_credentials_do_not_follow_a_redirect(grant, db):
+    asked = []
+
+    def handler(req):
+        asked.append(req.url.host)
+        return httpx.Response(302, headers={"Location": "https://elsewhere.example/v4"})
+
+    with httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True) as client:
+        with pytest.raises(RuntimeError, match="302"):
+            sync(db, client, grant, **WHO)
+    assert asked == ["platform.climate.com"]

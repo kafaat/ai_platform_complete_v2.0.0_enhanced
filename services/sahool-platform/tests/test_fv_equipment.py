@@ -300,7 +300,7 @@ def _driven(data, width, spacing, noise, *, passes=4, radius=None, tilt=0.0, rat
                         xy=ground(i * spacing, middle + rng.gauss(0, noise)),
                         observed_at=(start + timedelta(seconds=i * 0.2)).isoformat(),
                         active=True,
-                        accuracy_m=0.02,
+                        accuracy_m=max(0.02, noise),
                         measured_rate=rate,
                     )
                     for i in range(int(length / spacing) + 1)
@@ -364,6 +364,25 @@ def _corner(width, angle, **sample):
     )
 
 
+def _off_in_a_turn(width, radius, into, step, *, left=1, back=False, noise=0.0, accuracy=0.02):
+    """Thirty-five metres in, and the work ends ``into`` metres after a turn began."""
+    rng = random.Random(3)
+    xy = []
+    for i in range(int((35 + into) / step), -1, -1):
+        s = into - i * step
+        turn = max(s, 0) / radius
+        x = radius * sin(turn) if s > 0 else s
+        xy.append((x, left * radius * (1 - cos(turn))))
+    at = [(500200 + x + rng.gauss(0, noise), 1100 + y + rng.gauss(0, noise)) for x, y in xy]
+    pass_ = _corner(width, 0)
+    pass_["samples"] = [
+        sample | dict(xy=place, accuracy_m=accuracy)
+        for sample, place in zip(pass_["samples"], at[::-1] if back else at, strict=False)
+    ]
+    assert len(pass_["samples"]) == len(at)
+    return pass_
+
+
 def _box(x0, x1, y0, y1):
     around = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
     return [[500200 + x, 1100 + y] for x, y in around]
@@ -396,6 +415,87 @@ def test_no_zone_in_a_corner_is_called_even(request_data, width, degrees, inside
     assert zones["before"]["turned_m2"] == 0
     told = result["comparison"]["limitations"]
     assert [x for x in told if "_in_a_turn" in x] == ["zone_treated_in_a_turn:inside"]
+
+
+@pytest.mark.parametrize("back", [False, True])
+@pytest.mark.parametrize("left", [1, -1])
+@pytest.mark.parametrize(
+    ("width", "radius", "into", "step", "inside", "noise"),
+    [
+        (24, 6, 2, 1, (-9, 1.8, 3, 11.9), 0),
+        (24, 6, 2, 1, (-9, 1.8, 3, 11.9), 0.02),
+        (24, 6, 2, 1, (-3.6, 1.2, 6, 10.8), 0.02),
+        (36, 9, 3, 1, (-13.5, 2.7, 4.5, 17.9), 0.02),
+        (24, 6, 3, 1, (-2, 0.4, 4, 6.4), 0.02),
+        (12, 4, 2, 0.5, (-2.4, 0.4, 2, 5.8), 0.02),
+        # After one metre the end lies eight centimetres aside: only quiet positions show it.
+        (24, 6, 1, 0.5, (-3, 1, 6, 11.9), 0),
+    ],
+)
+def test_work_that_ends_or_begins_inside_a_turn_is_not_called_even(
+    request_data, width, radius, into, step, inside, noise, left, back
+):
+    """There is no way beyond the end to see the turn by, and the boom has swung already."""
+    _driven(request_data, 12, 1, 0)
+    pass_ = _off_in_a_turn(width, radius, into, step, left=left, back=back, noise=noise)
+    x0, x1, y0, y1 = inside
+    y0, y1 = sorted((left * y0, left * y1))
+    straight = _box(-33, -20, -4, 4)
+    request_data["targets"] = [
+        dict(zone_id="turn", rate=210, ring=_box(x0, x1, y0, y1)),
+        dict(zone_id="straight", rate=210, ring=straight),
+    ]
+    result, verdicts = _compared(request_data, [pass_], ("turn", "straight"))
+    assert verdicts[0] in (None, False) and verdicts[1] is True
+    assert result["zones"]["turn"]["turned_m2"] > 0
+    assert result["zones"]["straight"]["turned_m2"] == 0
+
+
+@pytest.mark.parametrize(
+    ("width", "spacing", "noise"),
+    [
+        (3, 1.5, 0.02),
+        (4, 1.5, 0.03),
+        (4.5, 1.5, 0.05),
+        (6, 1.5, 0.05),
+        (8, 1.5, 0.05),
+        (12, 1, 0.1),
+    ],
+)
+def test_a_narrow_machine_on_straight_ground_does_not_turn_by_its_positions(
+    request_data, width, spacing, noise
+):
+    """A few centimetres beside the line swing a short way more than a wide machine's."""
+    tracks = _driven(request_data, width, spacing, noise, passes=6)
+    for track in tracks:
+        track["samples"][0]["accuracy_m"] = 0.0  # one sure position does not make the others so
+    result, verdicts = _compared(request_data, tracks)
+    assert verdicts == (True,)
+    assert result["zones"]["z"]["turned_m2"] == 0
+
+
+def test_a_narrow_machine_on_a_curve_is_seen_over_a_longer_way(request_data):
+    """Within its own width the noise hides the bend; over a few widths nothing does."""
+    tracks = _driven(request_data, 6, 1, 0.05, passes=1, radius=40)
+    zone = _compared(request_data, tracks)[0]["zones"]["z"]
+    assert zone["turned_m2"] > 0.8 * zone["target_m2"]
+
+
+def test_a_bend_too_slight_for_a_narrow_machine_is_none_over_a_longer_way(request_data):
+    """On 200 m the ends of a 6 m boom differ by 3 %, however long the way it is looked at."""
+    tracks = _driven(request_data, 6, 1, 0.05, radius=200)
+    result, verdicts = _compared(request_data, tracks)
+    assert verdicts == (True,) and result["zones"]["z"]["turned_m2"] == 0
+
+
+def test_a_tolerance_stricter_than_the_bend_is_kept(request_data):
+    """On 260 m a 24 m boom lays 4.6 % less at its outer end: even within 5 %, not within 2 %."""
+    tracks = _driven(request_data, 24, 1, 0, passes=1, radius=260)
+    result, verdicts = _compared(request_data, tracks)
+    assert verdicts == (True,) and result["zones"]["z"]["turned_m2"] == 0
+    request_data["comparison"]["tolerance_pct"] = 2
+    result = analyse_equipment(request_data)
+    assert result["comparison"]["zone_rates_within_tolerance"]["z"] is None
 
 
 def test_a_curve_leaves_no_verdict_but_a_missing_pass_on_it_does(request_data):

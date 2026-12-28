@@ -13,7 +13,7 @@ by this local calculation, and nothing is booked, approved or dispatched.
 
 from __future__ import annotations
 
-from math import fsum, isclose, pi, tan
+from math import fsum, isclose
 from typing import Annotated, Literal
 
 import numpy as np
@@ -243,33 +243,88 @@ def _same_place(a, b):
     return Point(a.xy).distance(Point(b.xy)) <= max(a.accuracy_m, b.accuracy_m)
 
 
-def _turns(path, width):
+def _turns(path, width, accuracy, limit):
     """Where a run turns: the ground its boom covered there. The two ends of a boom do not treat
     a curve alike, and in a corner its inner end goes back over ground already treated. What each
-    part of such ground received does not follow from one rate and the positions."""
+    part of such ground received does not follow from one rate and the positions.
+
+    ``limit`` is the bend, within the machine's own width, whose effect at the ends of the boom is
+    as large as the tolerance. Positions sure to ``accuracy`` bend a straight line too, the more
+    the shorter it is looked at: what they explain is no turn, and is looked at over a longer way."""
     xy = np.asarray(path.coords)
-    at = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
-    if at[-1] == 0:
+    xy = xy[np.concatenate([[True], np.any(np.diff(xy, axis=0) != 0, axis=1)])]
+    if len(xy) < 3:
         return []
-    near = min(width, at[-1]) / 4
-    places = np.clip(at, near, at[-1] - near)
-    ways = []
-    for side in (-1, 1):
-        reach = np.minimum(width / 2, places if side < 0 else at[-1] - places)
-        steps = np.linspace(0, 1, 9)
-        along = places[:, None] + side * reach[:, None] * steps
-        lever = side * (steps - 0.5)
-        ways.append([np.interp(along, at, xy[:, axis]) @ lever for axis in (0, 1)])
-    (ax, ay), (bx, by) = ways
-    angles = np.abs(np.arctan2(ax * by - ay * bx, ax * bx + ay * by))
+    at = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+    turning, reach = np.zeros(len(at), bool), width / 2
+    for _ in range(6):
+        angles, sure, apart = _bends(xy, at, reach)
+        least = limit * np.maximum(1.0, 2 * apart / width)
+        unsure = 4 * accuracy * sure
+        turning |= (angles > least) & (angles > unsure)
+        inner = (at >= 0.9 * reach) & (at <= at[-1] - 0.9 * reach)
+        if not np.any(inner & (unsure > least)):
+            break
+        reach *= 2
     grounds = []
-    for i in np.flatnonzero(angles > _TURN):
-        reach = width / 2 * tan(min(angles[i], pi / 2) / 2)
-        before = max(reach, min(width, at[i] - at[max(i - 1, 0)]) / 2)
-        after = max(reach, min(width, at[min(i + 1, len(at) - 1)] - at[i]) / 2)
-        part = substring(path, max(0.0, at[i] - before), min(at[-1], at[i] + after))
+    for i in np.flatnonzero(turning):
+        before, after = min(width, at[i] - at[i - 1]) / 2, min(width, at[i + 1] - at[i]) / 2
+        part = substring(path, at[i] - before, at[i] + after)
         grounds.append(part.buffer(width / 2, cap_style=2))
+    grounds += _swung_end(xy, at, width, accuracy, limit)
+    grounds += _swung_end(xy[::-1], at[-1] - at[::-1], width, accuracy, limit)
     return grounds
+
+
+def _bends(xy, at, reach):
+    """At every position but the two ends: by how much the line through the positions up to
+    ``reach`` before it and the one through those after it differ in heading; by how much an error
+    of one metre in the positions would change that; and how far apart the two lines lie."""
+    middle = xy - xy.mean(axis=0)
+    sums = [
+        np.concatenate([[0.0], np.cumsum(v)])
+        for v in (np.ones_like(at), at, at * at, *middle.T, *(middle.T * at))
+    ]
+    place = np.arange(1, len(at) - 1)
+    first = np.minimum(np.searchsorted(at, at[place] - reach - 1e-9), place - 1)
+    last = np.maximum(np.searchsorted(at, at[place] + reach + 1e-9) - 1, place + 1)
+
+    def line(lo, hi):
+        n, t, tt, x, y, tx, ty = (total[hi + 1] - total[lo] for total in sums)
+        spread = tt - t * t / n
+        return (tx - t * x / n) / spread, (ty - t * y / n) / spread, spread, t / n
+
+    (ax, ay, a_spread, a_at), (bx, by, b_spread, b_at) = line(first, place), line(place, last)
+    shared = (at[place] - a_at) / a_spread * (at[place] - b_at) / b_spread  # the place is in both
+    angles, sure, apart = np.zeros((3, len(at)))
+    angles[place] = np.abs(np.arctan2(ax * by - ay * bx, ax * bx + ay * by))
+    sure[place] = np.sqrt(1 / a_spread + 1 / b_spread - 2 * shared)
+    apart[place] = b_at - a_at
+    return angles, sure, apart
+
+
+def _swung_end(xy, at, width, accuracy, limit):
+    """The ground at the end of a run that was switched off when a turn had only begun. There is no
+    way after it to compare: the last position is compared with the line of the way up to it. A
+    turn that has not yet left what the positions are sure of cannot be seen."""
+    for i in range(int(np.searchsorted(at, at[-1] - width / 2)), len(at) - 1):
+        lo = min(int(np.searchsorted(at, at[i] - width / 2 - 1e-9)), i - 1)
+        if lo < 0:
+            continue
+        t, way = at[lo : i + 1], xy[lo : i + 1]
+        far, spread = at[-1] - t.mean(), ((t - t.mean()) ** 2).sum()
+        ahead = (t - t.mean()) @ (way - way.mean(axis=0)) / spread
+        if (length := np.hypot(*ahead)) == 0:
+            continue
+        ahead = ahead / length
+        off = xy[-1] - way.mean(axis=0)
+        aside = ahead[0] * off[1] - ahead[1] * off[0]
+        bend = 2 * aside / (at[-1] - at[i])  # what a steady turn has reached by then
+        unsure = 3 * accuracy * np.sqrt(1 + 1 / len(t) + far * far / spread)
+        if abs(aside) <= unsure or abs(bend) <= 2 * limit:
+            continue
+        return [LineString(xy[i:]).buffer(width / 2, cap_style=2)]
+    return []
 
 
 def _across(path, at, width):
@@ -445,6 +500,7 @@ def analyse_equipment(data: dict) -> dict:
     strips = []
     unrecorded = []
     turns = []
+    tolerance_pct = 100 * _TURN if req.comparison is None else req.comparison.tolerance_pct
     tracks = {}
     for track in req.passes:
         if track.pass_id in passes:
@@ -454,7 +510,12 @@ def analyse_equipment(data: dict) -> dict:
         strips.extend(parts)
         unrecorded.extend(_unrecorded(req, track, segments))
         paths = {id(path): path for *_, path, _, _ in _intervals(req, track)}
-        turns.extend(ground for path in paths.values() for ground in _turns(path, track.width_m))
+        accuracy = max(sample.accuracy_m for sample in track.samples)
+        turns.extend(
+            ground
+            for path in paths.values()
+            for ground in _turns(path, track.width_m, accuracy, min(_TURN, tolerance_pct / 100))
+        )
         tracks[track.pass_id] = unary_union([poly for poly, _ in parts])
         latest = track.samples[-1]
         stale = (req.as_of - latest.observed_at).total_seconds() > req.max_age_s
@@ -481,7 +542,6 @@ def analyse_equipment(data: dict) -> dict:
         }
     covered = unary_union([poly for poly, _ in strips])
     turned = unary_union(turns)
-    tolerance_pct = 100 * _TURN if req.comparison is None else req.comparison.tolerance_pct
     targets = {}
     zones = []
     for target in req.targets:

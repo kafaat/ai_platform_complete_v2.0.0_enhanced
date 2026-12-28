@@ -194,6 +194,24 @@ def test_one_instrument_reads_a_depth_once_and_no_negative_salinity(case):
         _capture(case[-1], **salinity, value=-0.1)
 
 
+@pytest.mark.parametrize(
+    ("reading", "sound", "impossible"),
+    [
+        (dict(quantity="soil_temperature", unit="degC"), (-60, 80), (-500, -60.5, 80.5)),
+        (dict(quantity="soil_ec", unit="dS/m"), (0, 300), (300.5, 900)),
+        (dict(quantity="soil_water", unit="%VWC"), (0, 100), (100.5,)),
+    ],
+)
+def test_what_no_soil_can_be_is_not_recorded(case, reading, sound, impossible):
+    for value in sound:
+        assert _capture(case[-1], **reading, value=float(value), depth_cm=1000.0)
+    for value in impossible:
+        with pytest.raises(ValueError, match="invalid measurement"):
+            _capture(case[-1], **reading, value=float(value))
+    with pytest.raises(ValueError, match="1000"):
+        _capture(case[-1], **reading, value=float(sound[0]), depth_cm=90000.0)
+
+
 def test_changed_storage_is_not_read_as_the_visit(case):
     b, s, image, v = case
     with closing(sqlite3.connect(":memory:")) as db:
