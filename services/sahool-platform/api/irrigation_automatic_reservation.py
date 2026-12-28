@@ -925,9 +925,16 @@ async def _hold_water(
     from api.lab_store import soil_opening_blocker
 
     fields = await _plan_fields(conn, tenant_id, plan)
+    # Settlement needs a whole field, even on a canal or when retrying a hold.
+    # An existing execution request was already routed to its owner for replay.
+    zones = plan.get("target_zone_ids") or []
+    if len(fields) == 1 and any(str(zone) != fields[0] for zone in zones):
+        raise AutomaticReservationRefused("target_zone_mismatch")
     for field_id in fields:
         if reason := await soil_opening_blocker(conn, tenant_id=tenant_id, field_id=field_id):
             raise AutomaticReservationRefused(reason.upper())
+    if len(fields) != 1:
+        raise AutomaticReservationRefused("AQUIFER_TARGET_FIELD_AMBIGUOUS")
     planned_start, planned_end = (
         _instant(plan.get("planned_start")),
         _instant(plan.get("planned_end")),
@@ -984,8 +991,6 @@ async def _hold_water(
     if str(request.get("target_type")) == "task":
         # Nothing measures a task's water, so a reservation could never be settled.
         raise AutomaticReservationRefused("AQUIFER_TASK_IRRIGATION_USES_MANUAL_PATH")
-    if len(fields) != 1:
-        raise AutomaticReservationRefused("AQUIFER_TARGET_FIELD_AMBIGUOUS")
     plan_id = str(plan["execution_plan_id"])
     named = [
         layer.get("execution_plan_id") for layer in _command_layers(request["command_payload"])

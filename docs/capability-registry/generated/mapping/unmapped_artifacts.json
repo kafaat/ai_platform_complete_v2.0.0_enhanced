@@ -104,6 +104,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/e2e/scientific-wheat.spec.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/e2e/support/readability.ts",
     "kind": "web"
   },
@@ -689,6 +693,34 @@
   },
   {
     "path": "frontend/src/components/fieldview/referenceClauseLimit.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/GrowthSection.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/GrowthSection.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/ScientificPanel.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/ScientificPanel.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/SoilSection.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/SoilSection.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/scientific/exportPanel.ts",
     "kind": "web"
   },
   {
@@ -1993,6 +2025,14 @@
   },
   {
     "path": "frontend/src/lib/taskTypeLabels.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/lib/telemetrySeries.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/telemetrySeries.ts",
     "kind": "web"
   },
   {
@@ -3325,6 +3365,14 @@
   },
   {
     "path": "migrations/v336_drone_quality_records.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v337_device_measurement_identity.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v337_device_measurement_identity.sql",
     "kind": "database"
   },
   {
@@ -4777,6 +4825,10 @@
   },
   {
     "path": "mobile/sahool_app/test/features/devices/devices_test.dart",
+    "kind": "tests"
+  },
+  {
+    "path": "mobile/sahool_app/test/features/devices/measurement_identity_test.dart",
     "kind": "tests"
   },
   {

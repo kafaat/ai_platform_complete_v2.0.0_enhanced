@@ -2238,6 +2238,15 @@ export interface DeviceRegisterInput {
 }
 
 export interface TelemetryPoint {
+  depth_from_cm?: number | null;
+  depth_to_cm?: number | null;
+  channel_id?: string | null;
+  calibration_id?: string | null;
+  message_id?: string | null;
+  device_id?: string;
+  measurement_key?: string | null;
+  received_at?: string | null;
+  recorded_at_declared?: boolean | null;
   sensor_type: string;
   value:       number;
   unit:        string | null;
@@ -2251,6 +2260,11 @@ export interface TelemetryPoint {
 }
 
 export interface TelemetryRecordInput {
+  depth_from_cm?: number | null;
+  depth_to_cm?: number | null;
+  channel_id?: string | null;
+  calibration_id?: string | null;
+  message_id?: string | null;
   sensor_type: string;
   value:       number;
   unit?:       string;

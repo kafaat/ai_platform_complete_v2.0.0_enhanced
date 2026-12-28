@@ -142,6 +142,7 @@ import { buildPivotDrawFeature, summarizePivotDesign, createDrawingFeatureOfflin
 const FarmerMetricsCard = lazy(() => import('../components/fieldview/FarmerMetricsCard'));
 const GisTemporalOpsCard = lazy(() => import('../components/fieldview/GisTemporalOpsCard'));
 const LevellingDesignCard = lazy(() => import('../components/fieldview/LevellingDesignCard'));
+const ScientificPanel = lazy(() => import('../components/fieldview/scientific/ScientificPanel'));
 const TerrainView3D = lazy(() => import('../components/maphub/TerrainView3D'));
 
 // محرّك MapLibre GL (WebGL) — إثبات مفهوم المرحلة 2 خلف عَلَم MAP_ENGINE. مقسوم
@@ -3089,6 +3090,18 @@ function MapHubCore() {
           loading={scoutingQ.isLoading}
           onLogEvidence={() => { setPinMode(true); setCompare(false); setDrawTools(false); setPivotDesigner(false); setZoneDesigner(false); }}
         />
+      )}
+
+      {selected && fieldMode === 'expert' && tenantId && deleteScope && !auth.isDemoMode &&
+        import.meta.env.VITE_SCI_WHEAT_FIELD_ID === selected.id && !seasonsQ.isError && !seasonsQ.isPlaceholderData && (
+        <Suspense fallback={null}>
+          <ScientificPanel key={JSON.stringify([deleteScope, selected.id])}
+            fieldId={selected.id} tenantId={tenantId} fieldName={selected.name}
+            seasons={seasonsQ.data ?? []} devices={devicesQ.isError ? undefined : devices}
+            moisture={soilMoistureQ.isError ? null : soilMoistureQ.data}
+            phenology={phenologyQ.isError ? null : phenologyQ.data}
+            nitrogen={nRecQ.isError ? null : nRecQ.data} />
+        </Suspense>
       )}
 
       {selected && fieldMode === 'expert' && (

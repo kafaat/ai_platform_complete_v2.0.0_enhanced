@@ -1693,7 +1693,7 @@
     },
     {
       "kind": "router",
-      "line": 33,
+      "line": 35,
       "module": "services.sahool-platform.api.routers.phenology",
       "node_id": "services.sahool-platform.api.routers.phenology:router",
       "route_count": 2,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "36f60e3c275c5b855db08cac6dd1287743d09a4fb3f95d968e84a6a38b2d9867",
+  "inventory_sha256": "2f75bcd031ae64bb12f5037e6d9511130cd9a07574c1319bae1ec4e965d00d9e",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -5105,7 +5105,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 33,
+      "line": 35,
       "module": "services.sahool-platform.api.routers.phenology",
       "node_id": "services.sahool-platform.api.routers.phenology:router",
       "route_count": 2,

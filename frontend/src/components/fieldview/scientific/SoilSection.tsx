@@ -1,0 +1,158 @@
+import { useAuthSessionQueryIdentity } from '../../../hooks/useAuth';
+import { useQuery } from '@tanstack/react-query';
+import { fetchSoilProfileHistory, fetchSoilProfileSnapshot } from '../../../services/api';
+import { buildSoilWorkspaceSummary } from '../../../lib/soilWorkspace';
+
+type Props = {fieldId: string; tenantId: string; asOf: string; moisture: unknown};
+type Row = Record<string, unknown>;
+type Band = {top: number; bottom: number};
+const record = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const present = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
+const time = (v: unknown) => present(v) && /^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/.test(v) &&
+  new Date(Date.parse(v.slice(0, 10))).toJSON()?.slice(0, 10) === v.slice(0, 10) ? Date.parse(v) : NaN;
+
+function depths(row: Row): Band | null {
+  const {depth_from_cm: top, depth_to_cm: bottom} = row;
+  return finite(top) && finite(bottom) && top >= 0 && bottom > top ? {top, bottom} : null;
+}
+
+// A snapshot must have been available, not merely effective, by the selected UTC day.
+function selectProfile(payloads: unknown[], scope: Props, until: number) {
+  return payloads.map(record).filter(p =>
+    p.contract_version === 'soil-profile.v1' && p.tenant_id === scope.tenantId &&
+    p.field_id === scope.fieldId && p.zone_id == null &&
+    time(p.effective_at) <= until && time(p.data_available_at) <= until &&
+    typeof p.profile_hash === 'string' && /^[a-f0-9]{64}$/.test(p.profile_hash))
+    .sort((a,b) => time(b.effective_at) - time(a.effective_at) ||
+      time(b.data_available_at) - time(a.data_available_at))[0];
+}
+
+function sensor(scope: Props, until: number, now: number) {
+  const payload = record(scope.moisture);
+  const r = record(payload.reading);
+  const at = time(r.recorded_at);
+  const pct = r.soil_moisture_pct;
+  if (payload.field_id !== scope.fieldId || (payload.tenant_id != null && payload.tenant_id !== scope.tenantId)
+    || !(at <= until) || new Date(at).toISOString().slice(0,10) !== scope.asOf) {
+    return {note:'لا قراءة حساس مطابقة لليوم المختار.', band:null};
+  }
+  // The platform has already normalised fractional units to percent.
+  const label = r.unit_kind === 'vwc_pct' ? 'رطوبة حجمية' : r.unit_kind === 'available_pct' ? 'نسبة الماء المتاح' : null;
+  if (!label || r.unit_declared !== true || r.quality_status !== 'accepted' || !present(r.calibration_id)
+    || !finite(pct) || pct < 0 || pct > 100) {
+    return {note:'حُجبت القراءة لغياب دليل المعايرة أو عدم اعتماد الجودة أو الوحدة أو القيمة.', band:null};
+  }
+  const band = depths(r);
+  const depth = band ? `${band.top}–${band.bottom} سم` : 'عمق غير موثق';
+  const source = present(r.device_id) ? r.device_id : 'غير محدد';
+  // shared/contracts/soil/moisture_policy.py: SOIL_MOISTURE_SENSOR_TTL_S
+  const archive = now - at > 4 * 3_600_000 ? 'قراءة أرشيفية · ' : '';
+  return {band, note:`${archive}${label} ${pct}٪ · ${depth} · جهاز ${source} · معرّف المعايرة ${r.calibration_id} · ${new Date(at).toISOString()}`};
+}
+
+const methods = [
+  ['ec','ECe'], ['ec_1_1','EC 1:1'], ['ec_1_2_5','EC 1:2.5'], ['ec_1_5','EC 1:5'],
+  ['ec_unspecified','EC طريقة مجهولة'], ['bulk_ec','EC كتلي'], ['pore_water_ec','EC ماء المسام'],
+] as const;
+
+function salinity(properties: Row, until: number) {
+  return methods.flatMap(([key, label]) => {
+    const p = record(properties[key]);
+    // The composer stores every lab sample (including the selected one) in
+    // alternatives. The enclosing field snapshot is not the sample location.
+    if (key !== 'bulk_ec' && key !== 'pore_water_ec') {
+      const samples: unknown[] = Array.isArray(p.alternatives) ? p.alternatives : [];
+      return samples.map(record).flatMap(sample => {
+        const sampled = time(sample.observed_at);
+        const analysed = time(sample.analysed_at);
+        if (sample.source_type !== 'laboratory' || sample.accepted !== true
+          || sample.unit !== 'dS/m' || !finite(sample.value) || sample.value < 0
+          || !(sampled <= until) || (sample.analysed_at != null && !(sampled <= analysed && analysed <= until))) return [];
+        const zone = present(sample.zone_id) ? sample.zone_id : 'غير محددة';
+        return [`${label} ${sample.value} dS/m · مختبر · منطقة ${zone} · ${new Date(sampled).toISOString().slice(0,10)}`];
+      });
+    }
+    const measured = p.evidence_class === 'measured';
+    const at = time(p.observed_at);
+    if (!finite(p.value) || p.value < 0 || p.unit !== 'dS/m' || !(at <= until)
+      || !present(p.selected_source)) return [];
+    const review = p.verification_required === false && measured ? '' : ' · يحتاج تحققًا';
+    return [`${label} ${p.value} dS/m · ${p.selected_source} · ${new Date(at).toISOString().slice(0,10)}${review}`];
+  });
+}
+
+export function SoilSection(props: Props) {
+  const {tenantId, fieldId, asOf} = props;
+  const session = useAuthSessionQueryIdentity();
+  const start = time(asOf + 'T00:00:00Z');
+  const now = Date.now();
+  const enabled = session?.[0] === tenantId && !!tenantId.trim() && !!fieldId.trim() && start <= now;
+  const options = {enabled, staleTime: 300_000, retry: false};
+  const current = useQuery({...options, queryKey:['scientific','soil',session,fieldId],
+    queryFn: () => fetchSoilProfileSnapshot(fieldId)});
+  const history = useQuery({...options, queryKey:['scientific','soil-history',session,fieldId],
+    queryFn: () => fetchSoilProfileHistory(fieldId)});
+  if (!enabled) return null;
+  const until = Math.min(now, start + 86_400_000 - 1);
+  const rows = Array.isArray(history.data) && !history.isError ? history.data : [];
+  const profile = selectProfile([current.isError ? null : current.data, ...rows], props, until);
+  const moisture = sensor(props, until, now);
+  return (
+    <section aria-label="قطاع التربة" style={{overflowWrap:'anywhere'}}>
+      <h4>التربة والماء · {asOf} UTC</h4>
+      <p>{moisture.note}</p>
+      <small>القراءة تخص وقت تسجيلها. لا تحدد وحدها جبهة البلل أو جرعة الري.</small>
+      {(current.isError || history.isError) && <p role="status">تعذّرت قراءة جزء من سجل التربة.</p>}
+      {current.isLoading || history.isLoading ? <p>جارٍ تحميل الطبقات…</p> :
+        profile ? <Profile profile={profile} sensorBand={moisture.band} /> :
+          <p>لا لقطة متاحة لهذا الحقل حتى اليوم المختار ضمن السجل المسترجع.</p>}
+    </section>
+  );
+}
+
+function Profile({profile, sensorBand}: {profile: Row; sensorBand: Band | null}) {
+  const summary = buildSoilWorkspaceSummary(profile, {});
+  const raw: unknown[] = Array.isArray(profile.layers) ? profile.layers : [];
+  const layers = raw.map(record).flatMap(row => {
+    const band = depths(row);
+    return band ? [{...band, properties:record(row.properties)}] : [];
+  }).sort((a,b) => a.top - b.top);
+  if (!layers.length || layers.length !== raw.length || layers.some((l,i) => i > 0 && l.top < layers[i-1].bottom)) {
+    return <p>تعذّر رسم القطاع بسبب حدود ناقصة أو متداخلة.</p>;
+  }
+  const limit = record(profile.model_inputs).rootable_depth_cm;
+  const root = finite(limit) && limit > 0 ? limit : null;
+  const maximum = Math.max(layers[layers.length-1].bottom, root ?? 0, sensorBand?.bottom ?? 0);
+  const y = (depth: number) => 20 + (depth / maximum) * 180;
+  const available = time(profile.data_available_at);
+  return <>
+    <p>لقطة التربة · {new Date(time(profile.effective_at)).toISOString()} · {summary.evidenceLevel}</p>
+    <small>بصمة الملف <bdi>{summary.profileHash}</bdi></small>
+    {(record(profile.quality_gate).passed !== true || summary.conflicts.length > 0) &&
+      <p>للمراجعة فقط · تعارض أو نقص في الجودة · {summary.qualityGate.reasons.join('، ')}</p>}
+    <svg viewBox="0 0 300 225" style={{width:'100%',maxWidth:420}} role="img"
+      aria-label="العمق بالسنتيمتر من سطح التربة. الفراغات بلا طبقة موثقة." direction="ltr">
+      {layers.map(({top,bottom},i) => <g key={top}>
+        <rect x="68" y={y(top)} width="152" height={y(bottom)-y(top)}
+          fill={i%2 ? '#c29c70' : '#966740'} stroke="#493321" strokeWidth=".5" />
+        {y(bottom)-y(top) >= 16 && <text x="144" y={y((top+bottom)/2)+4} fontSize="12"
+          textAnchor="middle" fill={i%2 ? '#201810' : '#fff'}>{top}–{bottom}</text>}
+      </g>)}
+      {[0, maximum/2, maximum].map(depth => <text key={depth} x="60" y={y(depth)+4}
+        fontSize="12" textAnchor="end" fill="currentColor">{Number(depth.toFixed(2))}</text>)}
+      {root != null && <path d={`M68 ${y(root)}h152`} stroke="currentColor" strokeDasharray="5 3" strokeWidth="2" />}
+      {sensorBand && <rect x="233" y={y(sensorBand.top)} width="12" height={y(sensorBand.bottom)-y(sensorBand.top)} fill="#259dd7"/>}
+    </svg>
+    <p>{root != null ? `الخط المتقطع حد قابلية التجذّر في التربة (${root} سم)، وليس عمق جذور مقاسًا.` : 'حد قابلية التجذّر غير متاح.'}
+      {sensorBand && ' الشريط الجانبي نطاق الحساس.'}</p>
+    <table style={{width:'100%',textAlign:'start',fontSize:'0.9em'}}>
+      <caption>عينات الملوحة حسب الموقع والطريقة، وليست متوسط الحقل · دون استنتاج الغسيل</caption>
+      <thead><tr><th scope="col">العمق سم</th><th scope="col">القيمة والمصدر والتاريخ</th></tr></thead>
+      <tbody>{layers.map(layer => <tr key={layer.top}>
+        <th scope="row"><bdi>{layer.top}–{layer.bottom}</bdi></th>
+        <td>{salinity(layer.properties, available).join(' / ') || 'غير متاح'}</td>
+      </tr>)}</tbody>
+    </table>
+  </>;
+}

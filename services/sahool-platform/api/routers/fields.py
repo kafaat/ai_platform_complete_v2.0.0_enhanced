@@ -51,7 +51,7 @@ from api.api_models import (
     refuse_unbound_advice,
 )
 from api.command_store import CommandStore
-from api.farm_scope import ON_VISIBLE_ROTATION
+from api.farm_scope import ON_VISIBLE_ROTATION, refuse_ungranted_field
 from api.field_context import (
     _field_season_context,
     _field_weather_context,
@@ -2191,9 +2191,10 @@ async def list_seasons(
     """مواسم الحقل (الأحدث أولاً) — مُرشَّحة بالمستأجِر (RLS). 503 عند تعذّر القاعدة."""
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_field(conn, user, field_id)
             await _assert_field_in_tenant(conn, field_id)  # 404 لو الحقل ليس للمستأجِر
             rows = await conn.fetch(
-                "SELECT season_id, field_id, crops, cultivar, irrigation_type, "
+                "SELECT tenant_id, season_id, field_id, crops, cultivar, irrigation_type, "
                 "seed_rate_kg_ha, land_leveling_date, plowing_date, sowing_date, "
                 "season_end, stages, status, created_at, "
                 "target_yield_kg_ha, plant_density, row_spacing_cm, seed_variety_source, "

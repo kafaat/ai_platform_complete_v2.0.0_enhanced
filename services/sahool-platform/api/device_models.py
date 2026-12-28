@@ -23,11 +23,12 @@ class DeviceRequest(BaseModel):
 
 
 class TelemetryRequest(BaseModel):
-    sensor_type: str = Field(min_length=1, max_length=40)
+    sensor_type: str = Field(min_length=1, max_length=40, pattern=r"^[^|]+$")
     # قياسٌ عدديّ محدود: NaN/±inf و`true`/`false` ليست قراءات (`float(True) == 1.0` كانت
     # تصير قراءةَ رطوبة 1٪). الأعدادُ الصحيحة تبقى مقبولة (`21` ⇒ `21.0`).
     value: float = Field(allow_inf_nan=False)
-    unit: str | None = None
+    unit: str | None = Field(default=None, max_length=20)
+    channel_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[^\s|]+$")
     recorded_at: str | None = None  # ISO datetime اختياري (افتراض: الآن)
     # عمقُ القياس ومعايرتُه **كما يعلنها الجهاز** (اختياريّة): تُمرَّر إلى شاهد التربة
     # القانونيّ حين تُعلَن، ولا تُخمَّن حين تغيب.
@@ -47,6 +48,11 @@ class TelemetryRequest(BaseModel):
 
     @model_validator(mode="after")
     def _depth_pair(self) -> TelemetryRequest:
+        # Match the soil owner's NUMERIC(8,2) precision. Reject implicit rounding
+        # that could turn distinct depth intervals into a single series.
+        for depth in (self.depth_from_cm, self.depth_to_cm):
+            if depth is not None and (depth >= 1_000_000 or round(depth, 2) != depth):
+                raise ValueError("depth must fit numeric(8,2) centimetres")
         if (self.depth_from_cm is None) != (self.depth_to_cm is None):
             raise ValueError("depth_from_cm and depth_to_cm must be given together")
         if self.depth_from_cm is not None and self.depth_to_cm <= self.depth_from_cm:
