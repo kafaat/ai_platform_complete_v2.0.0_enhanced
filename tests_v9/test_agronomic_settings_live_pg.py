@@ -216,33 +216,23 @@ async def test_the_history_cannot_be_edited(monkeypatch):
 
 
 async def test_without_the_history_an_agronomic_value_is_not_saved_and_others_are(monkeypatch):
-    """As before v339 is applied: its trigger is off inside a transaction that is rolled back."""
-    from api.routers import settings as route
-
+    """As before v339 is applied: its trigger is off while the routes are asked."""
+    switch = "ALTER TABLE settings {} TRIGGER settings_keep_history"
     async with _office(monkeypatch) as office:
         office.act("first")
-        undo = office.admin.transaction()
-        await undo.start()
+        await office.admin.execute(switch.format("DISABLE"))
         try:
-            await office.admin.execute("ALTER TABLE settings DISABLE TRIGGER settings_keep_history")
-
-            @asynccontextmanager
-            async def same_transaction(_user, **_):
-                async with office.admin.transaction():
-                    yield office.admin
-
-            with monkeypatch.context() as patch:
-                patch.setattr(route, "tenant_connection", same_transaction)
-                refused = (await office.save(_said(2), expect=503))["detail"]
-                assert refused["code"] == "settings_history_unavailable"
-                assert (await office.read())[1]["history_kept"] is False
-                await office.save({"crops": []}, scope="platform", key="tenant_config")
-            stored = await office.admin.fetch(
-                "SELECT key FROM settings WHERE tenant_id = $1::uuid", office.a
-            )
-            assert [row["key"] for row in stored] == ["tenant_config"]
+            refused = (await office.save(_said(2), expect=503))["detail"]
+            assert refused["code"] == "settings_history_unavailable"
+            assert (await office.read())[1]["history_kept"] is False
+            await office.save({"crops": []}, scope="platform", key="tenant_config")
         finally:
-            await undo.rollback()
+            await office.admin.execute(switch.format("ENABLE"))
+        stored = await office.admin.fetch(
+            "SELECT key FROM settings WHERE tenant_id = $1::uuid", office.a
+        )
+        assert [row["key"] for row in stored] == ["tenant_config"]
+        assert (await office.read())[1]["history_kept"] is True
 
 
 def _statements(name):

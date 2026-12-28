@@ -402,7 +402,9 @@ async def test_what_cites_advice_waits_for_the_word_on_its_field(world, valve):
         question = out["question"]
         assert (question["receipt_id"], question["field_id"]) == (receipt, "f-1")
         # The farm may limit the age of advice for this work (ADR-0064): the work is named.
-        assert {"operation_type": "irrigation"} in question["operations"]
+        # Without a valve it is an inspection by its own word, of an irrigation decision.
+        named = "operation_type" if valve else "decision_type"
+        assert {named: "irrigation"} in question["operations"]
     assert await world.rows() == before
     world.advice = receipt
     assert (await world.step("request"))["status"] == "ok"
@@ -435,7 +437,8 @@ async def test_the_plan_says_what_a_manual_run_must_have_answered(world, valve):
     assert check["refusal"] is None
     question = check["question"]
     assert (question["receipt_id"], question["field_id"]) == (world.advice, "f-1")
-    assert {"operation_type": "irrigation"} in question["operations"]
+    # This plan is an inspection by its own word; the decision it came from is an irrigation.
+    assert {"decision_type": "irrigation"} in question["operations"]
     world.env.setenv(MAX_AGE, "60")
     assert await _check(world) == {"refusal": "receipt_expired", "question": None}
     # The plan is read to stop and to settle too, so a verifier without its key fails no reading.

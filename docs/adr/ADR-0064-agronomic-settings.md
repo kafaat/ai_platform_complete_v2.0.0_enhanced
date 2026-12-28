@@ -1,0 +1,75 @@
+# ADR-0064 — Agronomic values a farm sets for itself: with unit, limits, who decided and what was there
+
+- **Status:** Accepted for a branch. The owner answered «نعم أوافق للأشياء المماثلة و التى تتطلب ذلك»
+  on 2026-12-28 to «هل توافق على أن أبني المرحلة الأولى من الإعدادات في فرع مستقل، باختباراتها ومراجعة
+  مستقلة، دون دمج أو نشر أو تطبيق هجرة؟». That does not merge, apply v339, set a value or deploy.
+- **Date:** 2026-12-28
+- **Base:** the branch of ADR-0063 (`claude/farm-local-rule-time-20261228`, `b1249e64c`).
+
+## Why
+
+Some values belong to an agronomist and to one farm, and stood in the code as a constant or as
+"no agreed limit" (`TWO-PROBES-NO-AGREED-TOLERANCE-01`). The table `settings` existed, took any value
+for any key, was read by nobody for these, and kept no earlier value.
+
+## Rules
+
+1. **One list**, `shared/agronomy/agronomic_settings.py`, for writer, readers and screen: name, unit,
+   minimum, maximum and where the value is used. What is not on it is a setting as before.
+2. **Unset is unset.** Nobody has set anything on the day this is deployed, and the system then does
+   what it did before. No default and no suggestion is shown.
+3. **The limits keep typing errors out.** They never pass a limit of safety or of the owner: advice
+   ages stop at the owner's maxima of 2026-12-26 (24, 48 and 72 hours). They recommend nothing.
+4. **A value names who decided it** (`decided_by`), and is refused (422) without.
+5. **A value that cannot be read is not unset.** Each reader names it: see the table.
+6. **The previous value is kept** (v339): one append-only row per change, written by a trigger in the
+   transaction of the change, with the account and the time in UTC. Until v339 is applied an agronomic
+   value is refused with 503; other settings are saved as before.
+7. **A result says when a setting had a part in it.**
+8. Who may save is unchanged: `SETTINGS_MANAGE` (owner, manager). Who may see: `SETTINGS_VIEW`.
+
+| Setting | Range | Unset | Set | Cannot be read | Said in |
+|---|---|---|---|---|---|
+| Accepted difference between two moisture sensors of one depth | 0.1–10 points | any difference is a dispute | not a dispute up to it; the lower of two readings of one instant starts the water day | as unset | the snapshot's `conflicts[].accepted_difference`; the day's note `calibrated_difference_accepted:<points>` |
+| Smallest NDVI change between two images drawn as a change | 0.02–0.2 | 0.1, the service's | that value, unless the request names one | 0.1 | `thresholds.slight_from` |
+| Age of advice at the start of an execution, by kind | 1 h to the owner's maximum | the deployment's own limit alone | the shorter of the two | the start is refused | `advice_older_than_farm_limit` |
+| Lowest acceptable application efficiency, by irrigation method | 20–95 % | no minimum | a warning beside manual advice; an automatic run is not sealed | the same warning, by its own name; no automatic run | the advice's `limitations` and `application.farm_minimum_efficiency`; the refusal `automatic_application_efficiency_below_farm_minimum` |
+
+## What follows from it
+
+- **A close is never held.** The age of advice is asked for openings and starts only.
+- An old decision-service does not say what is being done; the shortest age that is set then holds.
+- A changed value counts from the next snapshot, water day, question or sealing. A run that is already
+  sealed is not measured again against a changed efficiency minimum; approval and its other checks stay.
+- With three sensors, the reading that is chosen is compared with each of the others. Two that lie on
+  either side of it may be further apart from each other than the accepted difference.
+- The NDVI value governs the change map. No alert is raised from the change between two images today;
+  the vegetation alert keeps its own thresholds.
+
+## Not settings
+
+Safe close, emergency stop and opening limits; the rule of 60 % of the field; missing evidence, such
+as the Farm180 installation; code faults. The day of the water budget follows the farm's zone
+(ADR-0063, phase two) and has no setting of its own.
+
+## Alternatives
+
+- *A table of its own for these values.* A second place for the settings of one tenant.
+- *History written by the route.* Every other writer would have to remember it; a trigger cannot
+  forget.
+- *Defaults from the literature.* Then nobody could tell a decision from a guess.
+- *Limits in the screen only.* The API is open to every client that may save.
+
+## Before deployment
+
+- v339 may be applied before or after the platform. Before it, agronomic values cannot be saved.
+- The platform, soil-service, raster-service and decision-service are independent: a service from
+  before this step does what it did.
+- Rollback: `migrations/v339_settings_history.down.sql` refuses while the history holds changes.
+
+## What is left
+
+- The answers of the API say when a setting had a part; two web panels do not show it yet, because open
+  drafts edit their files: the soil panel (`accepted_difference`) and the change map (`slight_from`).
+- A screen for irrigation rules and valves (phase two) needs three routes, and the ceiling of domain
+  routes raised by the owner.

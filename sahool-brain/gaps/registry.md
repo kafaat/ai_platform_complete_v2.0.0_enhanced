@@ -12730,6 +12730,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — مسجَّلة 2026-12-28 من المراجعتين المستقلتين للفرع نفسه؛ تحتاج رأي مختصّ.
 - **المصدر:** `services/soil-service/profile_composer.py::_disagree` و`services/sahool-platform/api/water_ledger_inputs.py::SENSOR_READING_SQL` (`reading_channels_disagree`).
 - **الأثر:** فرق 0.1 بين مجسّين يحجب رطوبة الطبقة في اللوحة، ويمنع بدء الدفتر من المجسّ. الخطأ إلى جهة الحجب، ولا يفتح ريًّا.
+- **تتمّة (2026-12-28):** صار الحدّ إعدادًا للمزرعة يكتبه المختصّ (ADR-0064، الفرع `claude/agronomic-settings-20261228`، بلا دمج ولا تطبيق v339). تبقى مفتوحة حتى يحدّد مختصّ القيمة؛ وبلا قيمة يبقى الحجب كما كان.
 
 ## PHENOLOGY-SOWING-DAY-READ-IN-UTC-01 — رصدٌ في ساعات يوم الزراعة الأولى بتوقيت المزرعة يُعدّ قبل الزراعة
 
@@ -12764,3 +12765,9 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `setRelay(false)` يقطع المُرحِّل فوراً، ولا ذكرَ لترتيب المضخّة أو زمن الإغلاق في الكود ولا في ADR-0048.
 - **الأثر:** إغلاقُ آخر صمّامٍ والمضخّةُ تعمل قد يرفع الضغط ويضرّ الشبكة. قبولُ الأمر فوراً صحيح؛ وسرعةُ حركة الصمّام وترتيبُ المضخّة شأنٌ آخر.
 - **شرط الإغلاق:** مواصفةٌ من مهندس الشبكة (زمن الإغلاق، ترتيب المضخّة، صمّام تنفيس)، تُنفَّذ في الجهاز أو العتاد لا بتأخير أمر الإغلاق في الخادم.
+
+## AGRONOMIC-SETTING-USED-NOT-SHOWN-IN-TWO-PANELS-01 — لوحة التربة وخريطة التغيّر لا تعرضان أن إعداد المزرعة أثّر في النتيجة
+
+- **الحالة:** open — مسجَّلة 2026-12-28 مع ADR-0064؛ تنتظر دمج المسودات التي تعدّل الملفّين نفسيهما.
+- **المصدر:** `frontend/src/components/fieldview/soil/SoilSection.tsx` (`conflicts[].accepted_difference`) و`frontend/src/sections/SatellitePage.tsx` (`thresholds.slight_from`).
+- **الأثر:** الخادم يذكره في الجواب ولا تراه الشاشة: خريطة رُسمت بحدّ المزرعة تبدو كخريطة الحدّ الافتراضيّ.
