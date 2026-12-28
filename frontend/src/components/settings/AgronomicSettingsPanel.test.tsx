@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AgronomicSettingsPanel from './AgronomicSettingsPanel';
 import { kongApi } from '../../services/api';
@@ -123,7 +123,8 @@ describe('agronomic settings (ADR-0064)', () => {
     show(client);
     await group(PROBE);
     get.mockRejectedValue({ message: 'network down' });
-    await client.invalidateQueries();
+    await act(() => client.invalidateQueries());
+    expect(client.getQueryCache().getAll()[0].state.status).toBe('error');
     expect(screen.getByRole('group', { name: PROBE })).toBeInTheDocument();
     get.mockRejectedValue({ response: { status: 404, data: { detail: 'المزرعة غير موجودة' } } });
     await client.invalidateQueries();
