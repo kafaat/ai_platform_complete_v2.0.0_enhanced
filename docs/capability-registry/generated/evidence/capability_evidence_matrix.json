@@ -10380,7 +10380,6 @@
         "services/raster-service/test_ndvi_publication_pg.py",
         "tests_v9/test_canonical_observations_live_pg.py",
         "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
-        "tests_v9/test_freshness_page_live_pg.py",
         "tests_v9/test_ndvi_seed_purge_live_pg.py"
       ],
       "learning_linked": false,
@@ -10593,6 +10592,11 @@
         {
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_data_quality.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_eo01_fusion.py",
           "signal": "filename:test_"
         },
         {
@@ -10811,11 +10815,6 @@
           "signal": "pytest.mark.unit"
         },
         {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_freshness_page_live_pg.py",
-          "signal": "pytest.mark.integration"
-        },
-        {
           "evidence_type": "unit",
           "path": "tests_v9/test_kc_from_ndvi.py",
           "signal": "pytest.mark.unit"
@@ -10913,6 +10912,7 @@
         "services/sahool-platform/tests/test_crop_twin_compose_endpoint.py",
         "services/sahool-platform/tests/test_crop_twin_server_spectral.py",
         "services/sahool-platform/tests/test_data_quality.py",
+        "services/sahool-platform/tests/test_eo01_fusion.py",
         "services/sahool-platform/tests/test_eo_stage_mismatch.py",
         "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
         "services/sahool-platform/tests/test_field_intelligence_card.py",
