@@ -336,6 +336,7 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
         sys.path.insert(0, str(PLATFORM))
     os.environ.setdefault("JWT_SECRET", secrets.token_hex(32))
     from api import harvest_models as hr
+    from api.idempotency import LOCK_WAIT_S, WriteInProgress
     from core.canonical_schemas import UserRole, UserSchema
 
     async def go():
@@ -388,9 +389,20 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
             await deletion.rollback()
             if harvest is not None:
                 read, *_ = await asyncio.wait_for(harvest, 10)
-            await app.close()
-            await admin.close()
         assert read["season_id"] == season
+
+        # A field held for long is not waited for without a limit, and costs the harvest nothing.
+        holder = admin.transaction()
+        await holder.start()
+        try:
+            await admin.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", field)
+            with pytest.raises(WriteInProgress):
+                await asyncio.wait_for(weigh(), LOCK_WAIT_S + 5)
+        finally:
+            await holder.rollback()
+        assert (await weigh())[0]["season_id"] == season
+        await app.close()
+        await admin.close()
 
     _run(go())
 
