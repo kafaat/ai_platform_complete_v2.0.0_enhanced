@@ -1,0 +1,168 @@
+"""A test that needs a database runs in CI, or is listed here with the reason it does not.
+
+LIVE-TESTS-NO-CI-JOB-RAN-01: 22 files read a database URL that no step gave them, or lay outside
+``testpaths`` and were named by no step. They skipped, or were never collected, in every job, and
+the jobs were green. Two things hold now:
+
+* a file that reads such a URL and can skip is named by a workflow or by a script under
+  ``scripts/``, or is in one of the two lists below, which may only shrink;
+* the commands of the step that runs them state exactly as many passes as they collect, so a skip,
+  a lost file or a new test without its number is red.
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+from tests_v9.test_outbox_integrity_shards import _after, _pytest
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[1]
+JOBS = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+STEP = next(
+    step
+    for step in JOBS["integration-certifications-late"]["steps"]
+    if str(step.get("name", "")).startswith("Live proofs that no other step runs")
+)
+REDIS_STEP = next(
+    step
+    for step in JOBS["unit-tests-part-2"]["steps"]
+    if "test_auth_enrollment_redis_acl.py" in str(step.get("run", ""))
+)
+
+READS_A_DATABASE = re.compile(
+    r"""(?:getenv\(|environ(?:\.get\(|\[))\s*["'](\w*(?:DATABASE|ADMIN|POSTGIS|POSTGRES|PG)\w*(?:URL|DSN))["']"""
+)
+# The shared step of integration-general collects tests_v9 with TEST_DATABASE_URL alone. These
+# read another URL as well and fall back to that one, or need the other one for nothing they
+# skip: each was seen passing, with no skip, in the logs of that job on 2026-12-28.
+RUN_BY_THE_SHARED_STEP = {
+    "tests_v9/test_decision_sor_staging_recipe_live_pg.py",
+    "tests_v9/test_farm_book_settlement_guards_live_pg.py",
+    "tests_v9/test_farm_ledger_cost_coverage_live_pg.py",
+    "tests_v9/test_field_delete_ledger_409_http_live_pg.py",
+    "tests_v9/test_field_delete_ledger_season_history_live_pg.py",
+    "tests_v9/test_field_intelligence_endpoints.py",
+    "tests_v9/test_field_state_version_bump_live_pg.py",
+    "tests_v9/test_hourly_mpc_schedule_writer_live_pg.py",
+    "tests_v9/test_r27_owner_write_functions_live_pg.py",
+    "tests_v9/test_v310_staging_ownership_sync_live_pg.py",
+    "tests_v9/test_field_list_paging_search_totals.py",
+    "tests_v9/test_ledger_scope_conflict_409_http_live_pg.py",
+    "tests_v9/test_ledger_scope_tuple_consistency.py",
+    "tests_v9/test_pool_single_owner_audit.py",
+    "tests_v9/test_rls_isolation_negative.py",
+    "tests_v9/test_role_bootstrap_executable.py",
+    "tests_v9/test_season_learning_refresh_workers_live_pg.py",
+    "tests_v9/test_task_list_paging_filters.py",
+    "tests_v9/test_v240_first_pass_convergence_live_pg.py",
+    "tests_v9/test_v294_season_ledger_guard_and_denial_index_live_pg.py",
+    "tests_v9/test_vra_owner_lab_pack_g9_live_pg.py",
+    "tests_v9/test_w1_03_readiness_legacy_ece_live_pg.py",
+    "tests_v9/test_w1_03_soil_ece_rule_live_pg.py",
+}
+RUN_ANOTHER_WAY = {
+    # Its workflow runs the same spatial comparison as a program: `tools.eo_acceptance.run spatial`.
+    "tools/eo_acceptance/tests/test_experiments.py",
+    # A unit test that starts pytest on files it writes; the URL and the skip are in their text.
+    "tests_v9/test_outbox_integrity_shards.py",
+}
+
+
+def _tracked(*patterns: str) -> list[str]:
+    done = subprocess.run(
+        ["git", "ls-files", "-z", *patterns],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    return [name for name in done.stdout.split("\0") if name]
+
+
+def _unnamed(sources: dict[str, str], runners: str) -> set[str]:
+    """The files that can skip for want of a database and that nothing in ``runners`` names."""
+    found = set()
+    for path, text in sources.items():
+        urls = set(READS_A_DATABASE.findall(text))
+        if path.startswith("tests_v9/"):
+            urls.discard("TEST_DATABASE_URL")
+        name = rf"(?<![\w-]){re.escape(Path(path).name)}(?!\w)"
+        if urls and "skip" in text and not re.search(name, runners):
+            found.add(path)
+    return found
+
+
+def _without_comments(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def test_every_test_that_needs_a_database_is_run_somewhere():
+    sources = {p: (ROOT / p).read_text(encoding="utf-8") for p in _tracked("*test_*.py")}
+    runners = _tracked(".github/workflows/*.yml", "scripts/*.sh", "scripts/*.py")
+    text = "\n".join(_without_comments((ROOT / p).read_text(encoding="utf-8")) for p in runners)
+    unnamed = _unnamed(sources, text)
+    listed = RUN_BY_THE_SHARED_STEP | RUN_ANOTHER_WAY
+    assert unnamed - listed == set(), "no CI step names these: they skip in every job"
+    assert listed - unnamed == set(), "named by a step now, or gone: take them off the list"
+
+
+def test_the_reading_finds_what_it_is_for():
+    reads = 'DSN = os.getenv("{}")\npytest.skip("no database")\n'
+    admin, general = reads.format("TEST_DATABASE_ADMIN_URL"), reads.format("TEST_DATABASE_URL")
+    assert _unnamed({"tests_v9/test_a.py": admin}, "") == {"tests_v9/test_a.py"}
+    assert _unnamed({"tests_v9/test_a.py": general}, "") == set()
+    assert _unnamed({"services/x/test_a.py": general}, "") == {"services/x/test_a.py"}
+    assert _unnamed({"services/x/test_a.py": general}, "pytest services/x/test_a.py -v") == set()
+    # The name of a longer file is not this one's name, nor is one in a comment.
+    assert _unnamed({"services/x/test_a.py": general}, "pytest services/x/my_test_a.py") != set()
+    assert _without_comments("  # pytest test_a.py\nrun: true") == "run: true"
+    for spelling in ("os.environ.get('{}')", 'os.environ["{}"]', 'getenv(\n    "{}", ""'):
+        for name in ("W6_TEST_DATABASE_URL", "PG_DSN", "TEST_ADMIN_URL"):
+            assert READS_A_DATABASE.findall(spelling.format(name)) == [name]
+
+
+def _calls(run: str) -> list[list[str]]:
+    lines = [shlex.split(line) for line in run.replace("\\\n", " ").splitlines()]
+    return [line for line in lines if "pytest" in line]
+
+
+def _collected(call: list[str]) -> int:
+    """Collect with the command's own files and mark, in the environment the step gives it."""
+    at = call.index("pytest")
+    extra = dict(word.split("=", 1) for word in call[:at])
+    files = [word for word in call[at:] if word.endswith(".py")]
+    mark = ["-m", _after(call, "-m")] if "-m" in call else []
+    path = ":".join(str(ROOT / part) for part in extra.get("PYTHONPATH", ".").split(":"))
+    done = _pytest("--collect-only", "-q", "-o", "addopts=", *mark, *files, PYTHONPATH=path)
+    ids = [line for line in done.stdout.splitlines() if "::" in line]
+    assert done.returncode == 0 and ids, done.stdout + done.stderr
+    assert {line.split("::")[0] for line in ids} == set(files), "a file gives no test to this mark"
+    return len(ids)
+
+
+def test_every_command_requires_as_many_passes_as_it_collects():
+    calls = _calls(STEP["run"])
+    assert len(calls) == 5
+    for call in calls:
+        assert not {"||", "|", ";", "&", "-k", "--deselect", "--ignore"} & set(call), call
+        assert _after(call, "-p") == "tests_v9.required_passes", call
+        assert int(_after(call, "--required-passes")) == _collected(call), call
+
+
+def test_the_steps_cannot_be_skipped_or_softened():
+    assert set(STEP) == {"name", "env", "run"} == set(REDIS_STEP)
+    assert STEP["env"]["CI_INTEGRATION_REQUIRED"] == "1"
+    # The switch makes a missing redis-server a failure; pytest fails when it collects nothing.
+    assert REDIS_STEP["env"] == {"REDIS_ACL_LIVE_REQUIRED": "1"}
+    for name, url in STEP["env"].items():
+        if name.endswith("_URL") and name != "TEST_DATABASE_ADMIN_URL":
+            assert url.startswith("postgresql://sahool_app_test:"), f"{name} is not restricted"

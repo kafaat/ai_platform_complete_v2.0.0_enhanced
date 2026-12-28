@@ -202,6 +202,9 @@ def _has_required_gate(step: dict, call: str) -> bool:
             plugin for option, plugin in zip(tokens, tokens[1:], strict=False) if option == "-p"
         }
         return RASTER_ADAPTER in plugins and f"no:{RASTER_ADAPTER}" not in plugins
+    words = shlex.split(call)
+    if "tests_v9.required_passes" in words:  # a skip leaves the call short of its passes
+        return int(words[words.index("--required-passes") + 1]) > 0
     switches = {
         k: str(v)
         for k, v in (step.get("env") or {}).items()
@@ -239,6 +242,11 @@ def test_every_pytest_call_names_existing_files_and_an_enforced_gate() -> None:
         (RASTER_STEP, {}, f"pytest -p {RASTER_ADAPTER}_optional services/a.py"),
         (RASTER_STEP, {}, f"pytest -p {RASTER_ADAPTER} -p no:{RASTER_ADAPTER} services/a.py"),
         ("legacy step", {"OLD_CERTIFICATION_REQUIRED": "0"}, "pytest tests_v9/a.py"),
+        (
+            "legacy step",
+            {"OLD_CERTIFICATION_REQUIRED": "1"},
+            "pytest -p tests_v9.required_passes --required-passes 0 tests_v9/a.py",
+        ),
     ],
 )
 def test_raster_adapter_exception_cannot_weaken_other_certification_gates(

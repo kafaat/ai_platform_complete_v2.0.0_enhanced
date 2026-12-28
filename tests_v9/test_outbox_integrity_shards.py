@@ -67,7 +67,7 @@ STEPS = {
     " ".join(step["name"].split()[:3]): step
     for job in CERTIFICATION_JOBS
     for step in JOBS[job]["steps"]
-    if "tests_v9.required_passes" in step.get("run", "")
+    if "tests_v9.required_passes" in step.get("run", "") and " --dist " in step["run"]
 }
 each_step = pytest.mark.parametrize("name", STEPS)
 
