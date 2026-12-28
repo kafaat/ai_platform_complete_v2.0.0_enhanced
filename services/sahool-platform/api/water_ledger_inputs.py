@@ -46,6 +46,7 @@ from api.water_ledger_auto import (
     run_closed_sql,
     start_not_checked,
 )
+from shared.agronomy.agronomic_settings import SENSOR_DIFFERENCE, read_settings
 
 _log = logging.getLogger(__name__)
 
@@ -1377,6 +1378,11 @@ SENSOR_READING_SQL = (
     " AND c.depth_from_cm IS NOT DISTINCT FROM o.depth_from_cm"
     " AND c.depth_to_cm IS NOT DISTINCT FROM o.depth_to_cm"
     " AND c.quality_status = ANY($7::text[]) AND c.value_json <> o.value_json"
+    # Unless the farm accepts that much between two sensors (ADR-0064; NULL: it did not say).
+    " AND NOT COALESCE(CASE WHEN jsonb_typeof(c.value_json) = 'number'"
+    " AND jsonb_typeof(o.value_json) = 'number'"
+    " THEN abs((c.value_json #>> '{}')::numeric - (o.value_json #>> '{}')::numeric)"
+    " <= $9::numeric END, FALSE)"
     " AND NOT EXISTS (SELECT 1 FROM soil_observation_supersessions s"
     " WHERE s.tenant_id = c.tenant_id AND s.superseded_observation_id = c.observation_id))"
     " THEN 'reading_channels_disagree'"
@@ -1676,10 +1682,26 @@ async def _anchor_window(conn, day, read=_read) -> tuple[AnchorWindow, object]:
     return replace(window, unread=len(known) < len(evidence)), water
 
 
+async def accepted_sensor_difference(conn, tenant_id) -> Decimal | None:
+    """How far apart two sensors of one depth may read, as the farm set it (ADR-0064).
+
+    ``None`` is the strict rule that any difference is a disagreement; it also holds when the
+    setting cannot be read.
+    """
+    try:
+        found = await read_settings(conn, tenant_id, [SENSOR_DIFFERENCE])
+    except Exception as exc:  # noqa: BLE001 — the strict rule holds, and the log says why
+        _log.warning("accepted sensor difference not read: %s", type(exc).__name__)
+        return None
+    number = found.get(SENSOR_DIFFERENCE)
+    return None if number is None else Decimal(str(number))
+
+
 async def _sensor_reading(
     conn, day, window: AnchorWindow, only: str | None = None, read=_read, unread=None
 ):
     """The reading that anchors, or ``(None, why)`` naming what kept the newest one out."""
+    accepted = await accepted_sensor_difference(conn, day[0])
     reading = await read(
         conn,
         "fetchrow",
@@ -1689,6 +1711,7 @@ async def _sensor_reading(
         PROBE_INDEX_UNIT,
         list(ANCHOR_QUALITY_STATUSES),
         only,
+        accepted,
     )
     if reading is _UNREAD:
         reading = unread

@@ -399,7 +399,10 @@ async def test_what_cites_advice_waits_for_the_word_on_its_field(world, valve):
         world.advice = word
         out = await world.step("request")
         assert (out["status"], out["reason"]) == ("conflict", receipts.FIELD_UNCHECKED)
-        assert out["question"] == {"receipt_id": receipt, "field_id": "f-1"}
+        question = out["question"]
+        assert (question["receipt_id"], question["field_id"]) == (receipt, "f-1")
+        # The farm may limit the age of advice for this work (ADR-0064): the work is named.
+        assert {"operation_type": "irrigation"} in question["operations"]
     assert await world.rows() == before
     world.advice = receipt
     assert (await world.step("request"))["status"] == "ok"
@@ -428,8 +431,11 @@ async def test_the_plan_says_what_a_manual_run_must_have_answered(world, valve):
     """No execution request is made for a manual run: only its plan can say that advice is behind it."""
     await world.start(valve=valve)
     await world.until("authorize")
-    question = {"receipt_id": world.advice, "field_id": "f-1"}
-    assert await _check(world) == {"refusal": None, "question": question}
+    check = await _check(world)
+    assert check["refusal"] is None
+    question = check["question"]
+    assert (question["receipt_id"], question["field_id"]) == (world.advice, "f-1")
+    assert {"operation_type": "irrigation"} in question["operations"]
     world.env.setenv(MAX_AGE, "60")
     assert await _check(world) == {"refusal": "receipt_expired", "question": None}
     # The plan is read to stop and to settle too, so a verifier without its key fails no reading.

@@ -888,7 +888,38 @@ def test_the_field_is_asked_about_until_it_is_vouched_for(field, vouched, asked)
     assert (question is not None) is asked
     if asked:
         assert question["reason"] == FIELD_UNCHECKED
-        assert question["question"] == {"receipt_id": "ev-1", "field_id": "f1"}
+        assert question["question"] == {
+            "receipt_id": "ev-1",
+            "field_id": "f1",
+            # What is done, for the age the farm allows its advice (ADR-0064).
+            "operations": [{"operation_type": "irrigation"}],
+        }
+
+
+@pytest.mark.parametrize(
+    ("record", "asks", "operations"),
+    [
+        ({"decision_type": "soil"}, {"plan_operation": "sampling"}, ["sampling", "soil"]),
+        # A task that tells a person to open is an irrigation, whatever its plan is called.
+        (
+            {},
+            {
+                "plan_operation": "inspection",
+                "target_type": "farmops_task",
+                "layers": [{"command": "open_valve"}],
+            },
+            ["inspection", "irrigation"],
+        ),
+        ({}, {"plan_operation": ""}, ["unnamed"]),
+    ],
+)
+def test_the_question_names_everything_that_is_being_done(record, asks, operations):
+    from shared.ai.advice_audit_receipt import RECEIPT_KEY
+
+    source = {"field_id": "f1", "decision_value": {RECEIPT_KEY: {"event_id": "ev-1"}}} | record
+    question = persistence._advice_field_question(source, vouched=None, **asks)["question"]
+    said = [value for entry in question["operations"] for value in entry.values()]
+    assert said == operations
 
 
 @pytest.mark.parametrize(

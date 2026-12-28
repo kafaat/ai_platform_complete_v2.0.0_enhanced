@@ -164,10 +164,26 @@ def _ec_readings(ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [_lab_ec_reading(item) for item in [*laboratory, *shown]]
 
 
-def _disagree(one: dict[str, Any], other: dict[str, Any]) -> bool:
+def _within(one: dict[str, Any], other: dict[str, Any], accepted: float | None) -> bool:
+    """Two moisture sensors no further apart than the farm accepts (ADR-0064), on one scale."""
+    if accepted is None or not one.get("source_type") == other.get("source_type") == "sensor":
+        return False
+    unit, values = one.get("unit"), [one.get("value_json"), other.get("value_json")]
+    if one.get("property") != "soil_moisture" or unit != other.get("unit"):
+        return False
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
+        return False
+    points = {"%": 1, "vwc_pct": 1, "available_pct": 1, "m3/m3": 100, "m³/m³": 100}.get(unit)
+    # The difference of two decimals is not exact to the last bit: 30.3 - 28.3 is over 2.
+    return points is not None and abs(values[0] - values[1]) * points <= accepted + 1e-9
+
+
+def _disagree(one: dict[str, Any], other: dict[str, Any], accepted: float | None = None) -> bool:
     """Two different values that cannot both be the layer's moisture now. One probe's successive
     readings are its record, not a disagreement; two sources disagree while both still count as
-    current."""
+    current, unless they are no further apart than the farm accepts."""
+    if _within(one, other, accepted):
+        return False
     if str(one.get("value_json")) == str(other.get("value_json")):
         return False
     apart = abs((_ts(one.get("observed_at")) - _ts(other.get("observed_at"))).total_seconds())
@@ -272,7 +288,9 @@ def compose_snapshot(
     field_id: str,
     observations: list[dict[str, Any]],
     now: datetime | None = None,
+    accepted_difference: float | None = None,
 ) -> SoilProfileSnapshot:
+    """``accepted_difference``: percentage points between two moisture sensors of one depth."""
     now = now or datetime.now(UTC)
     usable: list[dict[str, Any]] = []
     groups: dict[tuple[float, float], dict[str, list[dict[str, Any]]]] = {}
@@ -321,9 +339,15 @@ def compose_snapshot(
                 }
                 if property_name in _DYNAMIC_PROPERTIES:
                     # Moisture that changed since yesterday is no disagreement.
+                    standing = _standing(ranked)
                     conflict["simultaneous"] = any(
-                        _disagree(item, selected) for item in _standing(ranked)
+                        _disagree(item, selected, accepted_difference) for item in standing
                     )
+                    if not conflict["simultaneous"] and any(
+                        _disagree(item, selected) for item in standing
+                    ):
+                        # They do differ. The farm's setting is why they are not in dispute.
+                        conflict["accepted_difference"] = accepted_difference
                 conflicts.append(conflict)
             source_type = str(selected["source_type"])
             sources.add(source_type)

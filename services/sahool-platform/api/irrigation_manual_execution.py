@@ -423,11 +423,12 @@ async def _advice_refusal(conn: Any, state: dict[str, Any], tenant_id: str) -> s
 
 
 def _refuse_advice(reason: str) -> None:
-    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE, UNVERIFIED, AdviceReceiptRefused
+    from api.decision_service_client import advice_refusal_detail
+    from shared.ai.advice_audit_receipt import CHECK_UNAVAILABLE
 
     if reason == CHECK_UNAVAILABLE:
         raise ApprovedPlanRefused(reason, status_code=503)
-    raise ApprovedPlanRefused(reason, detail=AdviceReceiptRefused(UNVERIFIED, reason).detail())
+    raise ApprovedPlanRefused(reason, detail=advice_refusal_detail(reason))
 
 
 async def live_plan_recheck(

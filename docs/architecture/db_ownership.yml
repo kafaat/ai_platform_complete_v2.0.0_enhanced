@@ -1304,10 +1304,17 @@ tables:
     readers: []
     source: "migrations/v32_seasons.sql"
   settings:
+    # ADR-0064: the two services read the farm's agronomic values where they are used.
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: [raster-service, soil-service]
+    source: "migrations/v28_settings.sql"
+  settings_history:
+    # Written by the trigger on `settings` (v339), never by a statement of a service.
     owner: sahool-platform
     writers: [sahool-platform]
     readers: []
-    source: "migrations/v28_settings.sql"
+    source: "migrations/v339_settings_history.sql"
   sharing_keys:
     owner: sahool-platform
     writers: [sahool-platform]
