@@ -139,6 +139,23 @@ A9 qualification and the conversion tests (the owner's condition); then in this 
 An older image reads every rule in UTC, converted ones and new ones too, and says nothing. Switch the
 feature off before rolling the service back.
 
+### Eight scenarios for A9
+
+From a study the owner supplied (`SAHOOL_Valve_Close_Research_AR.pdf`, 2026-12-28; it read `146ed05ca`,
+before the cooldown was lifted from closings). "Tests" name what holds the scenario in software today,
+in `tests_v9/test_actuator_open_duration_live_pg.py` and `services/actuator-service/test_*.py`.
+
+| # | Scenario | Today |
+|---|---|---|
+| 1 | close, open, close within ten seconds, cooldown one hour | Tests: `test_a_close_is_repeated_at_once_only_after_an_opening`, `test_the_cooldown_of_a_rule_holds_back_an_opening_only` |
+| 2 | a copy of a command, or a late one | Tests: `test_a_repeated_close_*`, `test_a_replay_refusal_*`; the device refuses an old counter |
+| 3 | outside hours or days, past the daily limit, without a zone | Tests: `test_without_the_clock_of_the_farm_nothing_opens_and_every_close_goes_out`, `test_a_close_never_asks_for_the_clock_of_the_farm` |
+| 4 | no record, no database, an earlier sending that failed | Partly. Tests: `test_a_repeated_close_without_a_record_of_the_first_is_sent`, `test_a_repeated_close_nobody_can_judge_is_sent`. **Not met:** a device that refuses every CLOSE gets one per reading, without a bound. While the database is down no rule can be read, so no rule closes: the device's own timer ends the water |
+| 5 | an opening and a closing at once from two replicas | Tests: `test_an_open_of_another_replica_and_a_repeated_close_cannot_miss_each_other`, `test_two_replicas_share_one_close` |
+| 6 | no sensor; then, separately, no network | **On a device only.** VALVE-LOCAL-TIMER-WAITS-FOR-THE-RECONNECT-01 |
+| 7 | an acknowledgement that is late or missing | Tests: `test_a_late_ack_does_not_ack_and_materialises_expiry`, `test_a_newer_opening_does_not_clear_the_alarm_its_confirmed_close_does` |
+| 8 | acknowledged, and the water still flows | **No code.** VALVE-CLOSED-IS-THE-RELAY-NOT-THE-WATER-01 |
+
 ## What is left
 
 - The water ledger's day per farm, instead of `WATER_LEDGER_TIMEZONE` for the whole server
