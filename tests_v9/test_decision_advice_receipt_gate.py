@@ -1025,6 +1025,9 @@ def test_advice_fingerprint_separates_what_makes_another_advice(platform):
             internal.advice_fingerprint(req.model_copy(update=change), actor_id="u1")
             for change in (
                 {"model_output": "{}"},
+                {"model_output": "{ }"},
+                {"soil_sampling_plans": [{"plan_id": "p1"}]},
+                {"soil_sampling_plans": [{"plan_id": "p2"}]},
                 {"evidence_ids": ["kg:2"]},
                 {"confidence": 0.5},
                 {"confidence": None},

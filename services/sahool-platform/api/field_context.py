@@ -147,8 +147,10 @@ async def _latest_soil_moisture(conn, field_id: str, *, root_zone: bool = False)
 
         max_age_s = (get_device_type("soil_moisture_sensor") or {}).get("max_reading_age_s")
         newest = pick_latest_soil_moisture([dict(r) for r in rows])
-        if len(rows) == 50 and newest and max_age_s is not None:
+        if len(rows) == 50 and max_age_s is not None:
             # One busy depth fills the newest 50 by itself: ask for every depth still current.
+            # When none of the 50 can be read, the others are current beside the oldest of them.
+            since = newest.recorded_at if newest else rows[-1]["recorded_at"]
             rows = await conn.fetch(
                 """SELECT value_json AS value, unit, observed_at AS recorded_at,
                           source_id AS device_id,
@@ -165,7 +167,7 @@ async def _latest_soil_moisture(conn, field_id: str, *, root_zone: bool = False)
                               AND observed_at >= $2) current
                     WHERE place <= 50""",
                 field_id,
-                newest.recorded_at - timedelta(seconds=float(max_age_s)),
+                since - timedelta(seconds=float(max_age_s)),
             )
         return pick_root_zone_soil_moisture([dict(r) for r in rows], max_age_s=max_age_s)
     return pick_latest_soil_moisture([dict(r) for r in rows])
@@ -431,7 +433,8 @@ async def read_ai_context_alerts(conn, field_id, tenant_id):
     async with conn.transaction():  # savepoint: an optional read must not abort the pack
         rows = await conn.fetch(
             f"""
-            SELECT to_jsonb(a.*) AS payload, count(*) OVER () AS total
+            SELECT to_jsonb(a.*) AS payload, count(*) OVER () AS total,
+                   max(a.created_at) OVER () AS newest_at
             FROM alerts a
             WHERE a.tenant_id = $1::uuid AND a.field_id = $2
             ORDER BY a.status = 'active' DESC, {most_severe_first("a")}

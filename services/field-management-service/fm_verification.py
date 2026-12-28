@@ -218,6 +218,8 @@ async def verification_delivery(
     enabled()
     try:
         async with caller_connection(caller) as conn:
+            # Who may read is asked of locked rows too: a long write of the field is a 503 here.
+            await conn.execute("SELECT set_config('lock_timeout', '2s', true)")
             reviewer = caller.can(INSPECTION_REVIEW)
             await require_actor(
                 conn, caller, field_id, INSPECTION_REVIEW if reviewer else OBSERVATION_RECORD

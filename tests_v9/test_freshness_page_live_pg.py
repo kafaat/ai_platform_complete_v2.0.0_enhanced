@@ -193,6 +193,19 @@ async def test_a_busy_surface_sensor_does_not_hide_a_dry_deeper_layer(weather_ro
     reading = await _latest_soil_moisture(conn, field, root_zone=True)
     assert (reading.value_pct, reading.depth_from_cm) == (14.0, 40.0)
     assert (await _latest_soil_moisture(conn, field)).value_pct == 38.0
+    # Fifty newer readings nobody can use hide it no more than fifty good ones do; a rejected one
+    # never counts.
+    await conn.execute("RESET ROLE")
+    await conn.execute(insert, tenant, field, 900.0, 0.0, 1.0, -60, -1)
+    await conn.execute(insert, tenant, field, 2.0, 40.0, 1.0, -70, -70)
+    await conn.execute(
+        "UPDATE soil_observations SET quality_status = 'rejected'"
+        " WHERE field_id = $1 AND value_json = '2'::jsonb",
+        field,
+    )
+    await conn.execute(f"SET LOCAL ROLE {role}")
+    reading = await _latest_soil_moisture(conn, field, root_zone=True)
+    assert (reading.value_pct, reading.depth_from_cm) == (14.0, 40.0)
     await conn.execute("RESET ROLE")
 
 

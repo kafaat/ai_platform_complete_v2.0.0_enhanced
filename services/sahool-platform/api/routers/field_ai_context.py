@@ -287,9 +287,8 @@ async def _optional_alerts(
             "items": alerts,
             "total": total,
             "omitted_by_budget": omitted + total - len(rows),
-            "freshness_score": _freshness_score(
-                raw_alerts, ("created_at", "updated_at", "occurred_at")
-            ),
+            # The rows read are the most severe, not the newest: the query names the newest.
+            "freshness_score": _freshness_score([dict(r) for r in rows[:1]], ("newest_at",)),
             "provenance": [_source_provenance("alerts", "available", table="alerts", total=total)],
         }, None
     except Exception as exc:  # noqa: BLE001

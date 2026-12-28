@@ -242,6 +242,21 @@ def test_many_newer_notices_do_not_push_out_an_older_critical_alert(monkeypatch)
                 asked = await nl_gis._dispatch_alert_filter(conn, {})
             assert warning is None and [a["alert_id"] for a in pack["items"]][:3] == top
             assert [i["severity"] for i in asked["items"]][:3] == ["critical", "warning", "info"]
+            # Fifty old warnings are what is read; the alert of today still says how fresh it is.
+            await admin.execute(
+                "UPDATE alerts SET severity = 'warning', created_at = now() - interval '300 days'"
+                " WHERE tenant_id = $1::uuid AND alert_id <> $2",
+                tenant,
+                top[2],
+            )
+            await admin.execute("UPDATE alerts SET created_at = now() WHERE alert_id = $1", top[2])
+            async with platform_runtime.tenant_connection(user) as conn:
+                pack, _ = await field_ai_context._optional_alerts(conn, name, tenant)
+            assert top[2] not in [a["alert_id"] for a in pack["items"]]
+            assert pack["freshness_score"] == 1.0
+            # A low task ranks beside a notice, a medium one beside a warning.
+            ranks = field_priority_queue._SEVERITY_RANK
+            assert ranks["critical"] < ranks["warning"] == ranks["medium"] < ranks["info"]
         finally:
             await pool.close()
             for table in ("alerts", "fields", "farms"):
