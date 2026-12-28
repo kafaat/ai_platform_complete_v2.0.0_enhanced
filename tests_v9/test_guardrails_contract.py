@@ -387,6 +387,7 @@ def test_a_person_reviews_every_harvest_with_the_checks_in_front_of_them(
     assert (result.allowed, result.requires_human_approval) == (False, True)
     assert result.approval_workflow_id == "persisted-review"
     assert (result.overall_risk, found) == (risk, rules)
+    assert result.tier_checks[-1]["passed"] is (risk != "HIGH")
     # The stored review carries the same findings and risk as the answer.
     assert create.await_args.kwargs["checks"] == result.tier_checks
     assert create.await_args.kwargs["risk_level"] == risk
