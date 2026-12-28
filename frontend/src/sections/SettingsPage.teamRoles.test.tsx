@@ -12,6 +12,9 @@ vi.mock('../hooks/useAuth', () => ({ useAuthStore: () => ({ user: { role: 'owner
 vi.mock('../hooks/useApi', () => ({ useAllServicesHealth: () => ({ data: [], isLoading: false, refetch: vi.fn() }) }));
 vi.mock('../hooks/useConnectionStatus', () => ({ useConnectionStatus: () => true }));
 vi.mock('./NotificationSettingsPage', () => ({ default: () => null }));
+vi.mock('../components/settings/AgronomicSettingsPanel', () => ({
+  default: ({ canEdit }: { canEdit: boolean }) => <p>agronomic panel, edit: {String(canEdit)}</p>,
+}));
 vi.mock('../components/sharing/SharingPanel', () => ({ default: () => null }));
 vi.mock('../services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/api')>()),
@@ -38,6 +41,12 @@ describe('team members and roles (C-37)', () => {
   it('grantable roles are exactly the lower tenant roles', () => {
     for (const r of ['expert', 'farmer', 'viewer']) expect(isAssignableRole(r)).toBe(true);
     for (const r of ['owner', 'admin', 'platform_admin', '', null, undefined]) expect(isAssignableRole(r)).toBe(false);
+  });
+
+  it('opens the agronomic settings, editable for who manages the tenant', () => {
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole('button', { name: /القيم الزراعيّة/ }));
+    expect(screen.getByText('agronomic panel, edit: true')).toBeInTheDocument();
   });
 
   it('offers only expert/farmer/viewer and locks protected owner/admin rows', async () => {
