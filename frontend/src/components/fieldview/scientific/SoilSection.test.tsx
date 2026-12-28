@@ -4,10 +4,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fetchSoilProfileHistory, fetchSoilProfileSnapshot } from '../../../services/api';
 import { SoilSection } from './SoilSection';
 
+const getDay = vi.hoisted(() => vi.fn(async (): Promise<{data:unknown}> => ({data:null})));
 const session = vi.hoisted(() => vi.fn<() => [string,string,number] | null>(() => ['t','owner',1]));
 vi.mock('../../../hooks/useAuth', () => ({useAuthSessionQueryIdentity: session}));
 vi.mock('../../../services/api', () => ({
   fetchSoilProfileHistory: vi.fn(),
+  kongApi: {get: getDay},
   fetchSoilProfileSnapshot: vi.fn(),
 }));
 
@@ -24,8 +26,10 @@ const profile = {
   model_inputs:{rootable_depth_cm:55},
 };
 const reading = {recorded_at:at,unit_kind:'vwc_pct',unit_declared:true,soil_moisture_pct:0,
-  quality_status:'accepted',calibration_id:'C1',depth_from_cm:15,depth_to_cm:25};
-const props = {fieldId:'a',tenantId:'t',asOf:'2024-01-03',moisture:{field_id:'a',reading}};
+  quality_status:'accepted',calibration_id:'C1',depth_from_cm:15,depth_to_cm:25,depth_declared:true};
+const props = {fieldId:'a',tenantId:'t',asOf:'2024-01-03'};
+const point = {...reading, device_id:'dev', observation_id:'p1', received_at:at};
+const day = {tenant_id:'t',field_id:'a',day:props.asOf,truncated:false,samples:[point]};
 
 function mount(snapshot:unknown, history:unknown[] = [], overrides = {}) {
   vi.mocked(fetchSoilProfileSnapshot).mockResolvedValue(snapshot);
@@ -39,8 +43,9 @@ afterEach(() => {cleanup();vi.clearAllMocks();});
 
 describe('قطاع القمح', () => {
   it('draws real intervals with gaps and a distinct sensor band; preserves zero and extraction methods', async () => {
+    getDay.mockResolvedValueOnce({data:day});
     mount(profile);
-    const chart = await screen.findByRole('img');
+    const chart = await screen.findByRole('img', {name:/^العمق بالسنتيمتر/});
     expect([...chart.querySelectorAll('rect')].map(r=>[r.getAttribute('y'),r.getAttribute('height')]))
       .toEqual([['20','30'],['125','75'],['65','30']]);
     expect(screen.getByText(/قراءة أرشيفية · رطوبة حجمية 0٪/)).toBeTruthy();
@@ -181,17 +186,20 @@ describe('قطاع القمح', () => {
     expect(rows).toEqual([expect.stringMatching(/0–10.*ECe 2 dS/),expect.stringMatching(/0–30.*ECe 14 dS/)]);
   });
 
-  it.each([{quality_status:'suspect'},{unit_kind:'undeclared'},{calibration_id:null},
-    {soil_moisture_pct:101},{soil_moisture_pct:true},{unit_declared:false}])('withholds invalid sensor metadata %j', async patch => {
-    mount(null, [], {moisture:{field_id:'a',reading:{...reading,...patch}}});
-    expect(await screen.findByText(/حُجبت القراءة/)).toBeTruthy();
-    expect(screen.queryByText(/رطوبة حجمية/)).toBeNull();
+  it('heads the day with its newest eligible reading only', async () => {
+    getDay.mockResolvedValueOnce({data:{...day,samples:[point,
+      {...point,observation_id:'p2',recorded_at:'2024-01-03T09:00:00Z',received_at:'2024-01-03T09:01:00Z',soil_moisture_pct:12},
+      {...point,observation_id:'p3',recorded_at:'2024-01-03T10:00:00Z',received_at:'2024-01-04T10:00:00Z',soil_moisture_pct:77}]}});
+    mount(null);
+    expect(await screen.findByText(/قراءة أرشيفية · رطوبة حجمية 12٪ · 15–25 سم · جهاز dev/)).toBeTruthy();
+    expect(screen.queryByText(/77/)).toBeNull();
   });
 
   it('does not show the default depth of a device that named none', async () => {
-    mount(profile, [], {moisture:{field_id:'a',reading:{...reading,depth_declared:false}}});
+    getDay.mockResolvedValueOnce({data:{...day,samples:[{...point,depth_declared:false}]}});
+    mount(profile);
     expect(await screen.findByText(/رطوبة حجمية 0٪ · لم يصرّح الجهاز بعمقه/)).toBeTruthy();
-    expect((await screen.findByRole('img')).querySelectorAll('rect')).toHaveLength(2);
+    expect((await screen.findByRole('img', {name:/^العمق بالسنتيمتر/})).querySelectorAll('rect')).toHaveLength(2);
   });
 
   it('does not relabel sensor EC or wrong units as laboratory ECe', async () => {
@@ -220,7 +228,7 @@ describe('رطوبة طبقات لقطة التربة', () => {
     ]};
 
   it('keeps VWC and available water distinct, including zero, missing bands and observation time', async () => {
-    mount(snapshot, [], {moisture:null});
+    mount(snapshot);
     const table = await screen.findByRole('table',{name:/رطوبة الطبقات/});
     const rows = [...table.querySelectorAll('tbody tr')].map(r=>r.textContent);
     expect(rows[0]).toMatch(/0–10.*رطوبة حجمية 25.4٪.*sensor-A.*08:30:00/);
@@ -293,5 +301,107 @@ describe('رطوبة طبقات لقطة التربة', () => {
     expect(await screen.findByText(/sensor-A/)).toBeTruthy();
     rerender(<SoilSection {...props} asOf="2024-01-04" />);
     expect(screen.queryByText(/sensor-[AB]/)).toBeNull();
+  });
+});
+
+describe('سجل الأعماق', () => {
+  function show(data: unknown) {
+    getDay.mockResolvedValueOnce({data});
+    mount(null);
+  }
+  it('separates devices, channels, units and depths on one UTC scale and preserves zero', async () => {
+    show({...day,truncated:true,samples:[point,
+      {...point, observation_id:'p2',device_id:'second'},
+      {...point, observation_id:'p3',depth_from_cm:40,depth_to_cm:60},
+      {...point, observation_id:'p4',unit_kind:'available_pct'},
+      {...point, observation_id:'p5',channel_id:'b'},
+      {...point, observation_id:'p6',zone_id:'N'},
+      {...point, observation_id:'p7',calibration_id:'C2'}],accepted:600});
+    expect((await screen.findByText(/سجل جزئي/)).textContent).toMatch(/أحدث 512 قراءة من 600\./);
+    expect(getDay).toHaveBeenCalledWith('/api/v1/fields/a/soil-moisture',
+      expect.objectContaining({params:{day:props.asOf}}));
+    const charts = screen.getAllByRole('img');
+    expect(charts).toHaveLength(7);
+    expect(charts[0].querySelector('circle')?.getAttribute('cy')).toBe('106');
+    expect(screen.getAllByText('08:30:00.000')).toHaveLength(7);
+  });
+  it.each([{tenant_id:'x'},{field_id:'b'},{day:'2024-01-02'},{samples:null}])('rejects envelope %j', async patch => {
+    show({...day,...patch});
+    expect(await screen.findByText(/غير متاح لهذا النطاق/)).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+  it('says how many readings of the day it leaves out, and why', async () => {
+    show({...day,samples:[point,{...point,observation_id:'p2',soil_moisture_pct:140}],
+      withheld:{undated:4,not_accepted:3,replaced:1,received_after_the_day:2,incomplete:0,other:'x'}});
+    expect((await screen.findByText(/حُجبت قراءات من هذا اليوم/)).textContent).toBe(
+      'حُجبت قراءات من هذا اليوم: 4 بلا وقت قياس من الجهاز، 3 لم تُعتمد جودتها، 1 صُحّحت بقراءة أخرى، 2 خُزّنت بعد نهاية اليوم، 1 بيانات غير متسقة.');
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+  });
+  it('does not call a day of unaccepted readings a day without any', async () => {
+    show({...day,samples:[],withheld:{not_accepted:144}});
+    expect(await screen.findByText(/لا قياسات مؤهلة/)).toBeTruthy();
+    expect(screen.getByText(/144 لم تُعتمد جودتها/)).toBeTruthy();
+  });
+  it('says nothing is left out when nothing is', async () => {
+    show(day);
+    expect(await screen.findByRole('img')).toBeTruthy();
+    expect(screen.queryByText(/حُجبت قراءات/)).toBeNull();
+  });
+  it('does not draw a depth the device never named as a measured one', async () => {
+    show({...day,samples:[point,{...point,observation_id:'p2',depth_declared:false}]});
+    expect(await screen.findAllByRole('img')).toHaveLength(2);
+    expect(screen.getAllByText(/لم يصرّح الجهاز بعمقه.*جهاز dev/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^15–25 سم · /).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/سم .*لم يصرّح/)).toBeNull();
+  });
+  it.each([null, undefined])('does not call a depth measured when the record does not say who named it (%s)', async depth_declared => {
+    getDay.mockResolvedValueOnce({data:{...day,samples:[{...point,depth_declared}]}});
+    mount(profile);
+    expect((await screen.findByText(/رطوبة حجمية 0٪/)).textContent).toMatch(/السجل لا يذكر هل صرّح الجهاز بعمقه/);
+    expect(screen.queryByText(/^15–25 سم/)).toBeNull();
+    expect(screen.getAllByText(/المخزَّن 15–25 سم/).length).toBeGreaterThan(0);
+    expect((await screen.findByRole('img', {name:/^العمق بالسنتيمتر/})).querySelectorAll('rect')).toHaveLength(2);
+  });
+  it('accepts a device whose clock runs a little ahead of the server', async () => {
+    show({...day,samples:[{...point,received_at:'2024-01-03T08:29:00Z'}]});
+    expect(await screen.findByRole('img')).toBeTruthy();
+  });
+  it('shows today what the server has just stored, by a browser a little behind it', async () => {
+    vi.useFakeTimers({toFake:['Date'],now:Date.parse(at)-30_000});
+    try {
+      show(day);
+      expect(await screen.findByRole('img')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('asks again for another day and never shows the first one under it', async () => {
+    getDay.mockResolvedValueOnce({data:day});
+    const {rerender} = mount(null);
+    expect(await screen.findByRole('img')).toBeTruthy();
+    getDay.mockResolvedValueOnce({data:{...day,day:'2024-01-02',samples:[]}});
+    rerender(<SoilSection {...props} asOf="2024-01-02"/>);
+    expect(await screen.findByText(/لا قياسات مؤهلة/)).toBeTruthy();
+    expect(getDay).toHaveBeenLastCalledWith('/api/v1/fields/a/soil-moisture',
+      expect.objectContaining({params:{day:'2024-01-02'}}));
+  });
+  it('says the day could not be read', async () => {
+    getDay.mockRejectedValueOnce(new Error('503'));
+    mount(null);
+    expect(await screen.findByText(/تعذّر تحميل سجل الأعماق/)).toBeTruthy();
+    expect(screen.queryByText(/لا قراءة حساس/)).toBeNull();
+    expect(screen.queryByText(/لا قياسات مؤهلة/)).toBeNull();
+  });
+  it('withholds duplicate identifiers', async () => {
+    show({...day,samples:[point,point]});
+    expect(await screen.findByText(/تكرّر/)).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+  it.each([{tenant_id:'x'},{field_id:'b'},{received_at:'2024-01-04T00:00:00Z'},
+    {received_at:'2024-01-03T08:27:00Z'},{recorded_at:'2024-01-02T23:59:59Z'},{unit_declared:false},{device_id:' '},{channel_id:' '},{calibration_id:''},{depth_to_cm:15},
+    {unit_kind:'undeclared'},{quality_status:'rejected'},{soil_moisture_pct:false}])('rejects point %j', async patch => {
+    show({...day,samples:[{...point,...patch}]});
+    expect(await screen.findByText(/لا قياسات مؤهلة/)).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
   });
 });

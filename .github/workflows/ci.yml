@@ -2102,6 +2102,7 @@ jobs:
           pytest -v -m integration -rs --cov=services --cov-config=config/coverage-live-integration.rc \
             --cov-append --cov-report= \
             tests_v9/test_soil_moisture_calibration_live_pg.py \
+            tests_v9/test_soil_moisture_day_live_pg.py \
             tests_v9/test_water_ledger_calibrated_sensor_live_pg.py \
             tests_v9/test_water_ledger_expert_fraction_live_pg.py \
             --junitxml="$RUNNER_TEMP/soil-calibration.xml"

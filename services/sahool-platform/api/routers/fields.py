@@ -146,8 +146,6 @@ from api.raster_service_client import (
     get_field_terrain as raster_get_field_terrain,
 )
 from api.scouting_pins import create_scouting_pin, persist_scouting_pin
-
-# نماذج/مساعدات المواسم نُقِلت إلى api.season_models (تفكيك B1) وتُستورَد من هناك.
 from api.season_models import (
     _IRRIGATION_TYPES,
     _SEASON_SELECT_COLS,
@@ -156,6 +154,9 @@ from api.season_models import (
     SeasonUpdateRequest,
     _row_to_season,
 )
+
+# نماذج/مساعدات المواسم نُقِلت إلى api.season_models (تفكيك B1) وتُستورَد من هناك.
+from api.soil_telemetry import soil_moisture_day
 from api.spatial_sync import mark_raster_cache_stale, save_field_geometry_revision
 from api.trueup import TrueUpInput, TrueUpStatus
 from api.walk_plan_pdf import walk_plan_to_pdf_bytes
@@ -2382,26 +2383,25 @@ async def update_season(
 async def field_soil_moisture(
     field_id: str,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    day: date | None = None,
 ):
     """أحدث قراءة رطوبة تربة (٪) لأجهزة الحقل من telemetry الحيّ، أو null.
 
     يقرأ من المخزن القانونيّ soil_observations (قراءات source_type='sensor')
-    ضمن سياق المستأجِر (RLS) بعد تأكيد أنّ الحقل يخصّه (404). يردّ القراءة + زمنها
-    + الجهاز المصدر، أو reading=null إن لا قراءة صالحة (لا بيانات وهميّة). 503 إن
-    تعذّرت القاعدة.
+    ضمن سياق المستأجِر (RLS)، و404 لحقلٍ ليس له، و503 إن تعذّرت القاعدة. يردّ القراءة وزمنها
+    وجهازها، أو reading=null. مع ``day``: قراءات ذلك اليوم (UTC) للعرض، وعدد ما حُجب وسببه.
     """
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, field_id)
+            if day is not None:
+                return await soil_moisture_day(conn, str(user.tenant_id), field_id, day)
             reading = await _latest_soil_moisture(conn, field_id)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("قراءة رطوبة التربة", e) from e
-    return {
-        "field_id": field_id,
-        "reading": reading.as_dict() if reading is not None else None,
-    }
+    return {"field_id": field_id, "reading": reading.as_dict() if reading else None}
 
 
 # UI-28 route ownership: exposed by api/routers/field_workspace_weather.py

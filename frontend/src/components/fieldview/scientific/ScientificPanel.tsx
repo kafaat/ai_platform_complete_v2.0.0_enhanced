@@ -12,7 +12,7 @@ import { exportPanel } from './exportPanel';
 
 type Props = {
   fieldId: string; tenantId: string; fieldName: string; seasons: SeasonSummary[];
-  phenology: unknown; nitrogen: unknown; moisture: unknown; devices?: Device[];
+  phenology: unknown; nitrogen: unknown; devices?: Device[];
 };
 type Scope = { fieldId: string; tenantId: string; seasonId: string; sowingDate: string };
 const validDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(d).toJSON()?.slice(0,10) === d;
@@ -106,7 +106,7 @@ function WheatView({p,season}: {p:Props;season:NonNullable<ReturnType<typeof whe
       {!events ? <p>سجل الأحداث غير متاح.</p> : selected?.length
         ? selected.map((e,i)=><p key={i}>{e.track_ar} · {e.label_ar} · {e.date}</p>)
         : <p>لا أحداث معروضة. لا يُستنتج من ذلك أن الري صفر.</p>}
-      <SoilSection fieldId={fieldId} tenantId={tenantId} asOf={day} moisture={p.moisture}/>
+      <SoilSection fieldId={fieldId} tenantId={tenantId} asOf={day}/>
       {day === today && <Advisor scope={scope}/>}
       <TerrainSection fieldId={fieldId} tenantId={tenantId} devices={p.devices}/>
     </div>
