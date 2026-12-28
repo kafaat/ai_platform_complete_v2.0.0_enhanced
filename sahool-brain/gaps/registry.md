@@ -12695,3 +12695,9 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — مسجَّلة 2026-12-28 من المراجعتين المستقلتين للفرع نفسه؛ تحتاج رأي مختصّ.
 - **المصدر:** `services/soil-service/profile_composer.py::_disagree` و`services/sahool-platform/api/water_ledger_inputs.py::SENSOR_READING_SQL` (`reading_channels_disagree`).
 - **الأثر:** فرق 0.1 بين مجسّين يحجب رطوبة الطبقة في اللوحة، ويمنع بدء الدفتر من المجسّ. الخطأ إلى جهة الحجب، ولا يفتح ريًّا.
+
+## PHENOLOGY-SOWING-DAY-READ-IN-UTC-01 — رصدٌ في ساعات يوم الزراعة الأولى بتوقيت المزرعة يُعدّ قبل الزراعة
+
+- **الحالة:** open — مسجَّلة 2026-12-28 عند نقل محاذاة BBCH من #2186 إلى `claude/bbch-alignment-20261228`.
+- **المصدر:** `services/sahool-platform/api/canonical_phenology_state.py` (`observed_at.date() < sowing_date`) والاستعلامان المقابلان في `api/persisted_canonical_repositories.py`.
+- **الأثر:** رصدٌ بين 00:00 و03:00 محليًّا يوم الزراعة يُوسم `PRE_SOWING`. الأثر ضيّق لأنّ الإنبات لا يُرصد يوم الزراعة، ولا شيفرة إنتاج تُرسل هذه الطلبات اليوم.
