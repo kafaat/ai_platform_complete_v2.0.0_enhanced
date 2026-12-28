@@ -220,6 +220,8 @@ async def sensor_signal(
             "age_sec": age,
             "stale": stale,
             "stale_after_sec": stale_after,
+            # The one place this reading speaks of, and so does the conflict below.
+            **{name: row.get(name) for name in _ONE_READING[1:]},
             # The device sent another value for this same instant: neither is judged here.
             "measurement_conflict": any(
                 other.get("measurement_conflict") is True
