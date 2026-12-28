@@ -1187,6 +1187,7 @@ async def fetch_latest_asset(
         # ⇒ يُختار **الأحدث** بدل التاريخ المطلوب. التاريخ الصريح صارم: لا أصل.
         logger.warning("raster_assets fetch: malformed explicit date rejected: %r", date)
         return None
+    import observation_transaction
     from ndvi_revision import NoReadyNativeAsset, serveable_sql
     from raster_read_pool import connect as connect_read
 
@@ -1197,6 +1198,7 @@ async def fetch_latest_asset(
                provenance ->> 'data_available_at' AS data_available_at,
                provenance ->> 'spatial_sampling' AS spatial_sampling,
                provenance ->> 'field_coverage' AS field_coverage,
+               /* published_observation */ AS published_observation,
                provenance #>> '{stats,quality}' AS quality,
                provenance #>> '{stats,cloud_mask_applied}' AS cloud_mask_applied,
                scene_id, field_geometry_hash, geometry_revision, asset_status, processing_job_id,
@@ -1232,7 +1234,7 @@ async def fetch_latest_asset(
     """.replace(
         "/* applicable_ndvi_revision */",
         serveable_sql(pinned=True, exclude_missing=unreadable_signed_uri is not None),
-    )
+    ).replace("/* published_observation */", observation_transaction.PUBLISHED_SQL)
     conn = await connect_read(DATABASE_URL, _connect)
     if conn is None:
         if required:
@@ -1286,6 +1288,9 @@ async def fetch_latest_asset(
             "data_available_at": row.get("data_available_at"),
             "spatial_sampling": spatial_sampling if isinstance(spatial_sampling, dict) else None,
             "field_coverage": _jsonish_text(row.get("field_coverage")),
+            "published_observation": observation_transaction.published(
+                _jsonish_text(row.get("published_observation"))
+            ),
             "drone_image": row.get("drone_image") is True,
             "created_at": row.get("created_at"),
             "quality": row["quality"],
@@ -1319,8 +1324,14 @@ async def list_asset_dates(
     limit: int = 800,
     *,
     required: bool = False,
+    since: str = "",
+    before: str = "",
 ) -> list[str]:
     """List available acquisition dates for a field/index from raster_assets.
+
+    ``since``/``before`` (ISO days, half open) narrow the archive before ``limit`` counts:
+    counted first, the newest images of a long archive would push out the very days asked
+    about, and a stored measurement would read as an image that does not exist.
 
     ``required``: a lookup that could not be made raises ``ConnectionError``. Without it the
     answer is an empty list, which a caller cannot tell from a field that has no imagery.
@@ -1347,6 +1358,8 @@ async def list_asset_dates(
               AND tenant_id = $3::uuid
               AND asset_status = 'ready'  -- v11-F1: الشريط الزمنيّ يعرض الجاهز فقط (لا stale)
               AND (valid_pixel_ratio IS NULL OR valid_pixel_ratio > 0)
+              AND acquisition_date >= COALESCE(NULLIF($5::text, '')::date, '-infinity')
+              AND acquisition_date < COALESCE(NULLIF($6::text, '')::date, 'infinity')
             ORDER BY ad DESC
             LIMIT $4
         ) recent
@@ -1365,7 +1378,13 @@ async def list_asset_dates(
             str(tenant_id) if tenant_id else "",
         )
         rows = await conn.fetch(
-            sql, field_id, index_name, str(tenant_id) if tenant_id else None, int(limit)
+            sql,
+            field_id,
+            index_name,
+            str(tenant_id) if tenant_id else None,
+            int(limit),
+            since,
+            before,
         )
         return [str(r["acq"])[:10] for r in rows if r["acq"]]
     except Exception as e:  # noqa: BLE001 — absence of DB/table should not break maps

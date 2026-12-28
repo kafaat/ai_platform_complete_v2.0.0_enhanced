@@ -140,9 +140,10 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 75. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
 76. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
 
-The raster step loads `scripts.raster_pg.required_cases`, which requires all thirteen
-live cases without skips, failures or duplicates. These include two NDVI ownership
-and date-window cases, two for a replaced image version, and two tenant-isolated connection reuse cases. It validates the JUnit path
+The raster step loads `scripts.raster_pg.required_cases`, which requires every case
+it names without skips, failures or duplicates. These include NDVI ownership and date-window
+cases, a replaced image version, tenant-isolated connection reuse, drone inspection records, and
+the capture time, recovery and publication of downloaded images. It validates the JUnit path
 actually selected by pytest (including the lab shim's override), then delegates
 database, schema and role evidence to `scripts.ci.live_pg_evidence_guard`. The integration job selects
 the PostgreSQL 15 raster schema contract. The dedicated PostgreSQL 16 job runs the

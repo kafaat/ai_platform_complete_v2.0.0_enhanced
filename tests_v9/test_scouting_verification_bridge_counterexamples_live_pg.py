@@ -779,6 +779,166 @@ def test_a_receiver_switched_off_is_refused_without_using_up_attempts(monkeypatc
     run(target())
 
 
+def test_a_receiver_clock_three_seconds_behind_does_not_end_the_delivery(monkeypatch, tmp_path):
+    """The same body was accepted once the clocks agreed, but the row was already `rejected`."""
+
+    async def target():
+        async with BridgeLive(monkeypatch, tmp_path) as live:
+            import anomaly_requests
+
+            await _ready(live)
+
+            class Behind(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return completed - timedelta(seconds=3)
+
+            completed = await live.admin.fetchval(
+                "SELECT completed_at FROM scouting_verification_assessments "
+                "WHERE assessment_id=$1::uuid",
+                live.assessment_id,
+            )
+            sent = []
+            actual_complete = live.remote_client.complete
+
+            async def recorded(tenant, anomaly_ref, body, key):
+                sent.append((key, body))
+                return await actual_complete(tenant, anomaly_ref, body, key)
+
+            monkeypatch.setattr(live.remote_client, "complete", recorded)
+            with monkeypatch.context() as clock:
+                clock.setattr(anomaly_requests, "datetime", Behind)
+                for _ in range(10):
+                    assert (await live.deliver()).json()["state"] == "refused"
+            assert await _row(live) == {
+                "state": "refused",
+                "attempts": 0,
+                "lease_token": None,
+                "last_error": "verification_remote_status:503:"
+                "verification_completed_at_ahead_of_receiver_clock",
+            }
+            delivered = await live.deliver()
+            assert delivered.json()["state"] == "delivered", delivered.text
+            assert len(sent) == 11 and all(item == sent[0] for item in sent), sent
+            anomaly = live.anomaly_store.get(live.anomaly_ref, tenant_id=live.tenant)
+            assert (anomaly["status"], anomaly["aggregate_version"]) == ("confirmed", 4)
+
+    run(target())
+
+
+async def _place(live, source, accuracy):
+    # Test-only: the pin's position has no writer after it is created.
+    await live.admin.execute(
+        "UPDATE scouting_pins SET location_source=$2, accuracy_m=$3 WHERE pin_id=$1",
+        live.pin,
+        source,
+        accuracy,
+    )
+
+
+def test_where_the_position_came_from_is_part_of_what_was_reviewed(monkeypatch, tmp_path):
+    async def target():
+        async with BridgeLive(monkeypatch, tmp_path) as live:
+            digests = {}
+            for source, accuracy in (("unknown", None), ("manual", None), ("gps", 1), ("gps", 2)):
+                await _place(live, source, accuracy)
+                context = (await live.context()).json()
+                site = context["scope"]["inspection_site"]
+                assert (site["location_source"], site["accuracy_m"]) == (source, accuracy), site
+                digests[context["context_digest"]] = site
+            assert len(digests) == 4, digests
+            await _ready(live)
+            await _place(live, "field_centroid", None)
+            blocked = await live.deliver()
+            assert blocked.json()["state"] == "blocked", blocked.text
+            assert blocked.json()["last_error"] == "delivery_scope_changed", blocked.text
+
+    run(target())
+
+
+def test_a_position_wider_than_the_field_does_not_place_the_visit_in_it(monkeypatch, tmp_path):
+    """The field is about 2 km wide; the pin is 300 m from one corner, 2.8 km from the farthest."""
+
+    async def target():
+        async with BridgeLive(monkeypatch, tmp_path) as live:
+            await live.admin.execute(
+                "UPDATE scouting_pins SET lat=15.292, lng=44.192 WHERE pin_id=$1", live.pin
+            )
+            for accuracy, status in (
+                (1000, 200),
+                (2600, 200),
+                (3000, 409),
+                (float("nan"), 409),
+                (5000, 409),
+            ):
+                await _place(live, "gps", accuracy)
+                context = await live.context()
+                assert context.status_code == status, (accuracy, context.text)
+            assert context.json()["detail"] == "inspection_site_accuracy_wider_than_the_field"
+            # A second plot of the same field, 50 km away, does not make the reading any better.
+            far = [[[x + 0.5, y] for x, y in ring] for ring in live.geometry["coordinates"]]
+            plots = {"type": "MultiPolygon", "coordinates": [live.geometry["coordinates"], far]}
+            await live.admin.execute(
+                "UPDATE fields SET geometry=$1::jsonb WHERE tenant_id=$2::uuid AND field_id=$3",
+                json.dumps(plots),
+                live.tenant,
+                live.field,
+            )
+            for accuracy, status in ((2600, 200), (5000, 409)):
+                await _place(live, "gps", accuracy)
+                assert (await live.context()).status_code == status, accuracy
+
+    run(target())
+
+
+@pytest.mark.parametrize("accuracy", [1, 5000])
+def test_a_link_made_before_the_position_was_recorded_stays_valid(monkeypatch, tmp_path, accuracy):
+    """Its stored digest has neither source nor accuracy. That does not send a position that
+    places the visit nowhere."""
+
+    async def target():
+        async with BridgeLive(monkeypatch, tmp_path) as live:
+            assert (await live.link()).status_code == 200
+            contracts = import_repo_module(
+                "fm_verification_contracts",
+                "services/field-management-service/fm_verification_contracts.py",
+            )
+            row = await live.admin.fetchrow(
+                "SELECT scope_snapshot, anomaly_snapshot_digest FROM "
+                "scouting_verification_versions WHERE link_id=$1::uuid",
+                live.link_id,
+            )
+            scope = json.loads(row["scope_snapshot"])
+            scope["inspection_site"] = {k: scope["inspection_site"][k] for k in ("lat", "lng")}
+            old = {
+                "scope": scope,
+                "anomaly_snapshot_digest": row["anomaly_snapshot_digest"].strip(),
+            }
+            # Test-only setup: the row as the previous version of the service wrote it.
+            await live.admin.execute("SET session_replication_role = replica")
+            await live.admin.execute(
+                "UPDATE scouting_verification_versions SET scope_snapshot=$2::jsonb, "
+                "context_digest=$3 WHERE link_id=$1::uuid",
+                live.link_id,
+                json.dumps(scope),
+                contracts.digest(old),
+            )
+            await live.admin.execute("SET session_replication_role = origin")
+            await _place(live, "gps", 1)
+            await live.approve_inspection()
+            assessed = await live.assess()
+            assert assessed.status_code == 200, assessed.text
+            await _place(live, "gps", accuracy)
+            result = (await live.deliver()).json()
+            expected = {
+                1: ("delivered", None),
+                5000: ("blocked", "inspection_site_accuracy_wider_than_the_field"),
+            }
+            assert (result["state"], result["last_error"]) == expected[accuracy], result
+
+    run(target())
+
+
 def test_an_owner_conflict_is_a_terminal_rejection_with_its_reason(monkeypatch, tmp_path):
     async def target():
         async with BridgeLive(monkeypatch, tmp_path) as live:

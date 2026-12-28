@@ -9,8 +9,11 @@ real_data=true و«تدهور 100%». العقد المُعاد استعماله
 
 from __future__ import annotations
 
+import shutil
 import sys
+import tempfile
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -53,12 +56,53 @@ def _grid(date: str, value: float, *, identity=_IDENT, gate: bool = True, bbox=N
     }
 
 
+_IMAGES = Path(tempfile.mkdtemp(prefix="change-images-"))
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _no_images_left():
+    yield
+    shutil.rmtree(_IMAGES, ignore_errors=True)
+
+
+def image(pixels, name=None) -> str:
+    """The image of the grids below, written where their provenance points: the change is
+    computed from the images' own pixels."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
+
+    a = np.array([[np.nan if v is None else v for v in row] for row in pixels], dtype="float32")
+    path = _IMAGES / f"{name or uuid4().hex}.tif"
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=a.shape[0],
+        width=a.shape[1],
+        count=1,
+        dtype="float32",
+        nodata=-9999,
+        crs="EPSG:32638",
+        transform=from_origin(500000, 1700000, 20 / a.shape[1], 20 / a.shape[0]),
+    ) as dst:
+        dst.write(np.where(np.isnan(a), -9999, a), 1)
+    return path.as_uri()
+
+
 def _install(monkeypatch, grid_a: dict | None, grid_b: dict | None) -> None:
     monkeypatch.setattr(fields, "_require_service_token", lambda token: None)
     by_date = {"2026-01-01": grid_a, "2026-02-01": grid_b}
 
     async def fake_grid(field_id, index, date, grid):
-        return by_date[date]
+        real = by_date[date]
+        product = (real or {}).get("indicator_product")
+        if product is not None:
+            source = (product.get("provenance") or {}).get("source_uri")
+            product["provenance"] = (product.get("provenance") or {}) | {
+                "source_uri": source or image(real["grid"])
+            }
+        return real
 
     monkeypatch.setattr(fields, "_real_field_grid", fake_grid)
 

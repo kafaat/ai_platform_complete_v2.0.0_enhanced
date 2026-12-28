@@ -72,7 +72,8 @@ def build_stream_event(kind: str, stream: Any, ts: Any = None) -> dict[str, Any]
     """يبني حدثاً قانونيّاً من قيد بثّ (``StreamEntry`` أو ``dict``).
 
     نوع غير قانونيّ ⇒ ``ValueError``. الشكل القانونيّ ثابت عبر الأنواع كي يعتمد عليه
-    المستهلِكون (NATS/MQTT). ``ts`` طابع زمنيّ يُحقَن (لا ``datetime.now`` هنا).
+    المستهلِكون (NATS/MQTT). ``ts`` وقتُ وقوع الحدث نفسه لا وقتُ إنشاء البثّ، ويُحقَن
+    (لا ``datetime.now`` هنا).
     """
     if kind not in VALID_KINDS:
         raise ValueError(f"نوع حدث غير قانونيّ: {kind!r} (المسموح: {sorted(VALID_KINDS)})")

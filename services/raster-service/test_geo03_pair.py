@@ -3,7 +3,9 @@
 import json
 from unittest.mock import AsyncMock
 
+import numpy as np
 import pytest
+import rasterio
 import routers.fields as fields
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -41,6 +43,12 @@ def pair(tmp_path, monkeypatch):
         )
 
     async def read(field, index, day, size):
+        path = tmp_path / f"{day}.tif"
+        with rasterio.open(
+            path, "w", driver="GTiff", height=2, width=2, count=1, dtype="float64"
+        ) as out:
+            out.write(np.array(grids[day]["grid"], dtype="float64"), 1)
+        grids[day]["indicator_product"]["provenance"]["source_uri"] = path.as_uri()
         return grids[day]
 
     monkeypatch.setattr(fields, "_real_field_grid", read)

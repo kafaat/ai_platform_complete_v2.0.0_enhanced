@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **8526**
-- Ambiguous artifacts queued: **328**
-- Unmapped artifacts queued: **4013**
+- Files scanned: **8529**
+- Ambiguous artifacts queued: **329**
+- Unmapped artifacts queued: **4014**
 
 ## Capability coverage
 
@@ -58,7 +58,7 @@
 | IRR-010 | irrigation | 3 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | OPS-001 | operations | 0 | 0 | 24 | 12 | 0 | 1 | 5 | 4 |
 | OPS-002 | operations | 4 | 9 | 6 | 10 | 1 | 0 | 9 | 6 |
-| OPS-003 | operations | 18 | 57 | 63 | 19 | 6 | 18 | 29 | 7 |
+| OPS-003 | operations | 19 | 62 | 63 | 19 | 6 | 18 | 29 | 7 |
 | OPS-004 | operations | 3 | 12 | 14 | 10 | 0 | 21 | 28 | 6 |
 | OPS-005 | operations | 2 | 2 | 9 | 14 | 1 | 13 | 12 | 7 |
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -71,7 +71,7 @@
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | SAT-001 | satellite | 50 | 100 | 20 | 31 | 6 | 0 | 74 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
-| SAT-003 | satellite | 67 | 50 | 6 | 100 | 39 | 5 | 100 | 7 |
+| SAT-003 | satellite | 66 | 50 | 6 | 100 | 39 | 5 | 100 | 7 |
 | SAT-004 | satellite | 9 | 4 | 5 | 10 | 3 | 0 | 12 | 6 |
 | SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 16 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
@@ -87,7 +87,7 @@
 | SEC-007 | security | 3 | 76 | 15 | 31 | 0 | 0 | 11 | 5 |
 | SEC-008 | security | 0 | 0 | 6 | 3 | 0 | 0 | 11 | 3 |
 | SOIL-001 | soil | 11 | 16 | 14 | 21 | 0 | 0 | 5 | 5 |
-| SOIL-002 | soil | 13 | 32 | 14 | 15 | 4 | 1 | 11 | 7 |
+| SOIL-002 | soil | 13 | 32 | 14 | 15 | 4 | 1 | 12 | 7 |
 | SOIL-003 | soil | 4 | 3 | 15 | 0 | 2 | 1 | 3 | 6 |
 | SOIL-004 | soil | 3 | 6 | 7 | 1 | 0 | 0 | 0 | 4 |
 | SOIL-005 | soil | 8 | 0 | 0 | 9 | 0 | 0 | 5 | 3 |

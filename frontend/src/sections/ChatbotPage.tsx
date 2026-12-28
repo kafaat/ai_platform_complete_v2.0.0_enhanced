@@ -60,6 +60,8 @@ interface HarnessTransparency {
   pending_approvals?: HarnessApproval[];
 }
 interface AiChatResponse {
+  // The tools' results. `harness.tool_calls` describes the same calls without their data.
+  tool_calls?: HarnessToolCall[];
   tenant_id?: string;
   field_id?: string;
   reclamation_evidence?: Record<string, unknown>;
@@ -147,8 +149,8 @@ function advisorHealth(signal?: AbortSignal) {
   return kongApi.get('/api/ai-agronomist/healthz', { timeout: 4000, signal });
 }
 
-function toolDataFor(harness: HarnessTransparency | undefined, toolName: string): Record<string, unknown> | null {
-  const found = harness?.tool_calls?.find((tc) => tc.tool === toolName && tc.data && typeof tc.data === 'object');
+function toolDataFor(toolCalls: HarnessToolCall[] | undefined, toolName: string): Record<string, unknown> | null {
+  const found = toolCalls?.find((tc) => tc.tool === toolName && tc.data && typeof tc.data === 'object');
   return (found?.data as Record<string, unknown>) ?? null;
 }
 
@@ -202,6 +204,7 @@ interface Msg {
   evidenceSources?: AiEvidenceSource[];
   readinessWarnings?: string[];
   harness?: HarnessTransparency;
+  toolCalls?: HarnessToolCall[];
   citations?: AdvisorCitation[];
   unverifiedReferences?: number;
   notices?: AdvisorNotices;
@@ -388,31 +391,34 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                   {/* Read-only cards: the chat has no save or review API for these proposal types, so no
                       action handler is passed and the panels render no action for it. */}
                   {(() => {
-                    const boundaryData = toolDataFor(msg.harness, 'detect_field_boundaries');
+                    const boundaryData = toolDataFor(msg.toolCalls, 'detect_field_boundaries');
                     const proposals = (boundaryData?.proposed_boundaries ?? []) as never[];
                     return proposals.length ? (
                       <FieldBoundaryProposalPanel proposals={proposals} source={String(boundaryData?.source ?? 'truecolor')} />
                     ) : null;
                   })()}
                   {(() => {
-                    const zoneData = toolDataFor(msg.harness, 'generate_productivity_zones');
+                    const zoneData = toolDataFor(msg.toolCalls, 'generate_productivity_zones');
                     const zones = (zoneData?.zones ?? zoneData?.productivity_zones ?? []) as never[];
                     return zoneData ? (
                       <ProductivityZonesPanel zones={zones} basis={String(zoneData?.basis ?? 'multi_index')}
                         method={String(zoneData?.method ?? '')} status={String(zoneData?.status ?? '')}
-                        reasonCodes={Array.isArray(zoneData?.reason_codes) ? zoneData.reason_codes.map(String) : []} />
+                        reasonCodes={Array.isArray(zoneData?.reason_codes) ? zoneData.reason_codes.map(String) : []}
+                        classifiedShare={typeof zoneData?.classified_field_share === 'number' ? zoneData.classified_field_share : null}
+                        limitations={Array.isArray(zoneData?.limitations) ? zoneData.limitations.map(String) : []} />
                     ) : null;
                   })()}
                   {(() => {
-                    const samplingData = toolDataFor(msg.harness, 'plan_soil_sampling');
+                    const samplingData = toolDataFor(msg.toolCalls, 'plan_soil_sampling');
                     const plan = (samplingData?.soil_sampling_plan ?? samplingData?.plan ?? null) as never;
                     const samplePoints = (samplingData?.sample_points ?? []) as never[];
-                    return samplePoints.length ? (
-                      <SoilSamplingPlannerPanel plan={plan} samplePoints={samplePoints} fieldId={typeof samplingData?.field_id === "string" ? samplingData.field_id : undefined} />
+                    return samplingData ? (
+                      <SoilSamplingPlannerPanel plan={plan} samplePoints={samplePoints} fieldId={typeof samplingData?.field_id === "string" ? samplingData.field_id : undefined}
+                        zonesWithoutPoints={Array.isArray(samplingData?.zones_without_points) ? samplingData.zones_without_points.map(String) : []} />
                     ) : null;
                   })()}
                   {(() => {
-                    const vraData = toolDataFor(msg.harness, 'generate_vra_prescription');
+                    const vraData = toolDataFor(msg.toolCalls, 'generate_vra_prescription');
                     const prescription = (vraData?.vra_prescription ?? null) as never;
                     const vraZones = (vraData?.prescription_zones ?? []) as never[];
                     const warnings = (vraData?.warnings ?? []) as never[];
@@ -684,6 +690,7 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
         evidenceIds: Array.isArray(data.evidence_ids) ? data.evidence_ids : [],
         evidenceSources: Array.isArray(data.evidence_sources) ? data.evidence_sources : [],
         harness: data.harness || undefined,
+        toolCalls: Array.isArray(data.tool_calls) ? data.tool_calls : undefined,
         citations: citationsFromAnnotations(data.annotations),
         unverifiedReferences: unverifiedReferenceCount(data.annotations),
         notices: advisoryNotices(data.advisory),

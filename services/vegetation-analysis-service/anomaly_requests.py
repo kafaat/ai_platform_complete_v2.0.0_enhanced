@@ -8,13 +8,17 @@ through ``main``.
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from shared.contracts.remote_sensing import EvidenceRefV1
+
+# The five minutes the other owners allow between two servers' clocks
+# (fm_task_authority.COMPLETED_AT_SKEW, moisture_policy.FUTURE_SKEW_TOLERANCE_S).
+COMPLETED_AT_SKEW = timedelta(minutes=5)
 
 
 class DetectRequest(BaseModel):
@@ -67,7 +71,8 @@ class VerificationCompletion(BaseModel):
     def completed_at_must_be_timezone_aware(cls, value: datetime) -> datetime:
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("completed_at must be timezone-aware")
-        if value > datetime.now(UTC):
+        # Never true, whatever the clocks. Up to this limit it may be: see clock_is_behind.
+        if value > datetime.now(UTC) + COMPLETED_AT_SKEW:
             raise ValueError("completed_at cannot be in the future")
         return value
 
@@ -84,3 +89,11 @@ class VerificationCompletion(BaseModel):
         ):
             raise ValueError("invalid_verification_evidence_state_or_time")
         return self
+
+    def clock_is_behind(self) -> bool:
+        """This server's clock has not reached the completion yet, by a little.
+
+        It is not recorded ahead of time, and it is not refused for good: the same request is
+        accepted once the clock gets there, within COMPLETED_AT_SKEW.
+        """
+        return self.completed_at > datetime.now(UTC)

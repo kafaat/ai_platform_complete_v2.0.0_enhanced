@@ -69,6 +69,11 @@ async def test_point_carries_geometry_revision_and_source_asset(monkeypatch):
     assert point["scene_id"] == "S2A_T38PNA_20250110"
     assert point["geometry_revision"] == 3
     assert point["source_uri"] == "s3://rasters/field-1/ndvi/r3.tif"
+    assert point["published_observation"] is None
+    named = {"product_identity_key": "rip_1", "mean": 0.5}
+    grid = _grid(revision=3, source_uri="s3://r/f/ndvi/r3.tif") | {"published_observation": named}
+    (point,) = await _points(monkeypatch, grid)
+    assert point["published_observation"] == named
 
 
 @pytest.mark.asyncio

@@ -12,7 +12,7 @@ import os
 import sqlite3
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -73,6 +73,114 @@ def validate_transition(current: str, new_status: str, payload: dict, patch: dic
         raise InvalidTransition(f"invalid_transition:{current}->{new_status}")
 
 
+# --- which evaluation a visit is asked for on, and until when (FIRST-VISIT-DEADLINE-PASSED-01) ---
+
+_EVALUATION = (
+    "detection_run_ref",
+    "baseline_run_ref",
+    "severity",
+    "deviation_percent",
+    "verification_requirement",
+    "verification_deadline",
+    "reason_codes",
+    "detected_at",
+)
+_OVERDUE = "visit_overdue_since:"
+_SEVERITY = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+
+
+def _moment(value: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment.astimezone(UTC) if moment.tzinfo is not None else None
+
+
+def _first_evaluation(payload: dict) -> dict[str, Any]:
+    """The anomaly's own terms: those it was first detected with, never rewritten."""
+    return {name: payload[name] for name in _EVALUATION if name in payload}
+
+
+def _evaluation_to_ask_with(payload: dict, brought: dict | None) -> dict[str, Any]:
+    """What the request brings, else the newest evaluation; for a visit asked for and given back, never a milder one than the
+    visit was asked for with. A later, milder reading is no visit: nobody has been there yet."""
+    given_back = (payload.get("verification_reservation_released") or {}).get("evaluation")
+    known = (given_back, payload.get("latest_evaluation"), _first_evaluation(payload))
+    # On a tie the earlier entry: a visit given back carries what was already asked for.
+    newest = brought or max(
+        (item for item in known if item is not None),
+        key=lambda item: _moment(item.get("detected_at")) or datetime.min.replace(tzinfo=UTC),
+    )
+    if given_back and _SEVERITY.get(given_back.get("severity"), 0) > _SEVERITY.get(
+        newest.get("severity"), 0
+    ):
+        return given_back
+    return newest
+
+
+def plan_evaluation(
+    current: str, payload: dict, task_ref: str | None, *, evaluation: dict[str, Any]
+) -> tuple[str, dict, str | None] | None:
+    """Keep the newest evaluation beside the first one, for a request that brings none.
+
+    ``None`` when there is nothing to write: the terms are the same, a newer one is stored, or a
+    visit was already asked for (its terms are settled, and its owner's snapshot of this record
+    must not change under it).
+    """
+    if current not in {"detected", "triaged"} or task_ref or _pending_reservation(payload):
+        return None
+    known = payload.get("latest_evaluation") or _first_evaluation(payload)
+    new = {name: evaluation[name] for name in _EVALUATION if name in evaluation}
+    if all(
+        known.get(name) == new.get(name)
+        for name in ("detection_run_ref", "severity", "reason_codes")
+    ):
+        return None
+    seen, now = _moment(known.get("detected_at")), _moment(new.get("detected_at"))
+    if seen and now and now < seen:
+        return None
+    payload["latest_evaluation"] = new
+    return current, payload, None
+
+
+def visit_is_overdue(reservation: dict, payload: dict) -> bool:
+    """The deadline of a reserved visit has passed while its dispatch was still unconfirmed."""
+    terms = reservation.get("evaluation") or payload
+    deadline = _moment(terms.get("verification_deadline"))
+    return deadline is not None and deadline <= datetime.now(UTC)
+
+
+def _dated_for(evaluation: dict, earlier: dict | None, now: datetime) -> dict[str, Any]:
+    """``evaluation`` for a request sent ``now``.
+
+    A deadline that has passed cannot be met, so it is counted again from now with the window its
+    severity gave it. The visit does not become a fresh one by that: it keeps its severity, and
+    ``visit_overdue_since`` (also a reason code, which the owner of the task stores) says when it
+    was first due, however many times it is asked for again.
+    """
+    dated = dict(evaluation)
+    missed = []
+    for item in (earlier or {}, evaluation):
+        since = _moment(item.get("visit_overdue_since"))
+        deadline = _moment(item.get("verification_deadline"))
+        missed += [moment for moment in (since, deadline) if moment and moment <= now]
+    deadline = _moment(evaluation.get("verification_deadline"))
+    if deadline and deadline <= now:
+        counted_from = evaluation.get("deadline_counted_from") or evaluation.get("detected_at")
+        start = _moment(counted_from)
+        window = deadline - start if start else timedelta(0)
+        if window > timedelta(0):
+            dated["verification_deadline"] = (now + window).isoformat()
+            dated["deadline_counted_from"] = now.isoformat()
+    if missed:
+        since = min(missed).isoformat()
+        codes = [c for c in evaluation.get("reason_codes") or [] if not c.startswith(_OVERDUE)]
+        dated["visit_overdue_since"] = since
+        dated["reason_codes"] = [*codes, f"{_OVERDUE}{since}"]
+    return dated
+
+
 # --- ground-verification reservation (SCOUTING-ANOMALY-VERIFY-RACE-ORPHAN-TASK-01) ---------
 #
 # Each plan takes the locked row's status, payload and task_ref and returns the new
@@ -94,24 +202,26 @@ def plan_reservation(
     The aggregate moves to ``verification_requested`` with a pending reservation and no
     task yet; the prior status is kept so a dispatch that created no task can restore it.
     ``evaluation`` is what asked for the visit; it is stored with the reservation because every
-    retry must send the owner of the task the same request.
+    retry must send the owner of the task the same request. A request that names none is asked
+    for on ``_evaluation_to_ask_with``.
     """
     if not idempotency_key:
         raise InvalidTransition("verification_reservation_key_required")
     validate_transition(current, "verification_requested", payload, None)
     if task_ref:
         raise InvalidTransition("reverification_not_supported:anomaly_already_has_task")
-    now = datetime.now(UTC).isoformat()
-    # A visit asked for and given back is still wanted for the reason it was asked for.
-    evaluation = evaluation or (payload.get("verification_reservation_released") or {}).get(
-        "evaluation"
+    now = datetime.now(UTC)
+    evaluation = _dated_for(
+        _evaluation_to_ask_with(payload, evaluation),
+        (payload.get("verification_reservation_released") or {}).get("evaluation"),
+        now,
     )
     payload["verification_reservation"] = {
         "state": "pending",
         "prior_status": current,
         "idempotency_key": idempotency_key,
         "reserved_from_version": reserved_from_version,
-        "reserved_at": now,
+        "reserved_at": now.isoformat(),
         **({"evaluation": evaluation} if evaluation else {}),
     }
     payload.pop("verification_reservation_released", None)
@@ -125,6 +235,19 @@ def _bound_reservation(current: str, payload: dict, idempotency_key: str) -> dic
     if reservation.get("idempotency_key") != idempotency_key:
         raise InvalidTransition("verification_reservation_key_mismatch")
     return reservation
+
+
+def plan_renewal(
+    current: str, payload: dict, task_ref: str | None, *, idempotency_key: str
+) -> tuple[str, dict, str | None]:
+    """Date a pending visit again, once its owner has said that it holds no task for it."""
+    reservation = _bound_reservation(current, payload, idempotency_key)
+    evaluation = reservation.get("evaluation") or _first_evaluation(payload)
+    payload["verification_reservation"] = {
+        **reservation,
+        "evaluation": _dated_for(evaluation, None, datetime.now(UTC)),
+    }
+    return current, payload, task_ref
 
 
 def plan_attach(
@@ -320,6 +443,36 @@ class AnomalyStore:
             ),
         )
 
+    def record_evaluation(
+        self, anomaly_ref: str, *, evaluation: dict[str, Any], tenant_id: str | None = None
+    ) -> dict[str, Any]:
+        """Not a lifecycle change: the version a person may be holding stays valid."""
+        return self._mutate(
+            anomaly_ref,
+            None,
+            tenant_id,
+            lambda current, payload, task_ref: plan_evaluation(
+                current, payload, task_ref, evaluation=evaluation
+            ),
+        )
+
+    def renew_verification_deadline(
+        self,
+        anomaly_ref: str,
+        *,
+        expected_version: int,
+        idempotency_key: str,
+        tenant_id: str | None = None,
+    ) -> dict[str, Any]:
+        return self._mutate(
+            anomaly_ref,
+            expected_version,
+            tenant_id,
+            lambda current, payload, task_ref: plan_renewal(
+                current, payload, task_ref, idempotency_key=idempotency_key
+            ),
+        )
+
     def attach_verification_task(
         self,
         anomaly_ref: str,
@@ -363,11 +516,14 @@ class AnomalyStore:
     def _mutate(
         self,
         anomaly_ref: str,
-        expected_version: int,
+        expected_version: int | None,
         tenant_id: str | None,
         plan: Any,
     ) -> dict[str, Any]:
-        """One versioned, write-locked state change; ``plan`` decides the new state."""
+        """One versioned, write-locked state change; ``plan`` decides the new state.
+
+        Without an expected version the row keeps the one it has; a plan of None writes nothing.
+        """
         with self._lock, self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             if tenant_id is None:
@@ -382,13 +538,17 @@ class AnomalyStore:
             if not row:
                 raise AnomalyNotFound(anomaly_ref)
             current = str(row["status"])
-            if int(row["version"]) != expected_version:
+            held = int(row["version"])
+            if expected_version is not None and held != expected_version:
                 raise InvalidTransition("aggregate_version_conflict")
-            payload = json.loads(row["payload_json"])
-            new_status, payload, task_ref = plan(current, payload, row["task_ref"])
+            planned = plan(current, json.loads(row["payload_json"]), row["task_ref"])
+            if planned is None:
+                conn.rollback()
+                return self._row(row)
+            new_status, payload, task_ref = planned
             payload["status"] = new_status
             payload["updated_at"] = datetime.now(UTC).isoformat()
-            version = expected_version + 1
+            version = held if expected_version is None else held + 1
             cursor = conn.execute(
                 """UPDATE signal_anomalies
                    SET status = ?, version = ?, task_ref = COALESCE(?, task_ref), payload_json = ?, updated_at = ?
@@ -401,7 +561,7 @@ class AnomalyStore:
                     json.dumps(payload, sort_keys=True, default=str),
                     payload["updated_at"],
                     anomaly_ref,
-                    expected_version,
+                    held,
                     tenant_id,
                     tenant_id,
                 ),

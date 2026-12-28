@@ -44,6 +44,12 @@ class PestDetectFailed extends PestDetectState {
   final String photoPath;
   final ApiException error;
 
+  /// الصورة نفسها هي السبب: إعادة إرسالها تعود بالجواب نفسه.
+  bool get needsNewPhoto {
+    final d = error.detail;
+    return d is Map && d['reason'] == 'image_shows_one_colour';
+  }
+
   /// نصّ الخادم الخام (detail) — مثل «نموذج كشف الآفات غير مُجهَّز» على 503،
   /// لأنّ صياغة 503 العامّة تتحدّث عن قاعدة البيانات.
   String? get serverDetail {

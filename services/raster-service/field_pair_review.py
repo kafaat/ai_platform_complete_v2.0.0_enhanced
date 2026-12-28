@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 from datetime import date
 from pathlib import Path
 
 from raster_api_models import ChangeComparisonEvidence
+
+logger = logging.getLogger("raster-service")
+PIXELS_UNREAD = "change_source_pixels_unavailable"
 
 
 def _pair_key(tenant, field, req, before, after):
@@ -72,17 +76,50 @@ def reviewed_pair(tenant, field, req, before, after):
         return key, None
 
 
+def _common_pixels(req, before, after):
+    """Both grids again, over the pixels both images measured; None when one cannot be read."""
+    import object_store
+    from raster_field_coverage import common_pixel_grids
+
+    uris = [
+        ((g.get("indicator_product") or {}).get("provenance") or {}).get("source_uri")
+        for g in (before, after)
+    ]
+    if not all(uris):
+        return None
+    grid = before["grid"]
+    try:
+        return common_pixel_grids(
+            *(object_store.to_gdal_path(uri) for uri in uris),
+            len(grid),
+            len(grid[0]),
+            bounds=(-1, 1) if req.index == "ndvi" else None,
+        )
+    except Exception as exc:  # noqa: BLE001 — said as a refusal, never as the older figure
+        logger.warning("field change: source pixels not read (%s)", type(exc).__name__)
+        return None
+
+
 def compare_field_pair(tenant, field, req, before, after):
-    """Compare authorized, aligned field observations with their optional review."""
+    """Compare authorized, aligned field observations with their optional review.
+
+    The shown grids average each image over its own pixels, so their difference would also hold
+    the difference between two parts of a cell. The change is drawn from the pixels both images
+    measured, and without them there is no change to report.
+    """
     from change_detection import detect_change
 
     key, review = reviewed_pair(tenant, field, req, before, after)
+    common = _common_pixels(req, before, after)
+    nothing = [[None] * len(row) for row in before["grid"]]
     result = detect_change(
-        before["grid"],
-        after["grid"],
+        *(common or (nothing, nothing)),
         index=req.index,
         comparison_evidence=review,
         slight_threshold=req.slight_threshold,
         severe_threshold=req.severe_threshold,
     )
+    if common is None:
+        result["reason_codes"] = [PIXELS_UNREAD]
+        result["interpretation_ar"] = "تعذّرت قراءة إحدى الصورتين، فلا مقارنة بينهما الآن."
     return key, result

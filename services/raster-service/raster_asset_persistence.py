@@ -160,6 +160,7 @@ def persist_raster_asset(
         )
 
         async def _do():
+            from observation_transaction import published
             from raster_field_coverage import for_published_asset
 
             meta["field_coverage"] = await for_published_asset(req, stats, meta)
@@ -169,6 +170,7 @@ def persist_raster_asset(
             # from this exact stored payload when that write never happened. It cannot be
             # rebuilt from the row: acquisition_date is a DATE and median/p10/p90 are not kept.
             _observation["payload"] = _observation_payload()
+            meta["published_observation"] = published(_observation["payload"])
             ok = await db_persist.insert_raster_asset(
                 field_id=req.field_id,
                 tenant_id=req.tenant_id,

@@ -217,9 +217,9 @@ def execute_read_tool(
 # no clock — a window is anchored on the dates the owner block declares (``until`` /
 # ``range.end``), not on today's date.
 
-# ``tool_governance.sanitize_tool_result`` replaces a result above 8000 bytes with
-# "[omitted:result_too_large]". A list is cut below that here, newest first, and the answer
-# states how many items were returned against how many matched.
+# ``tool_governance.for_model`` replaces a result above 8000 bytes with
+# "[omitted:result_too_large]" in the copy the model reads. A list is cut below that here,
+# newest first, and the answer states how many items were returned against how many matched.
 LIST_BUDGET_BYTES = 6000
 
 

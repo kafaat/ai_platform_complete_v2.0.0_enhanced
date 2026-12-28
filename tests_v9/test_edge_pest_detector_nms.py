@@ -96,3 +96,55 @@ def test_iou_threshold_is_0_45(pest_detector):
 def test_no_candidate_above_threshold_is_an_empty_list(detector):
     outputs = _yolo([(320, 320, 40, 40, 0, 0.3)])
     assert detector._parse_onnx_outputs(outputs, 0.6, (640, 640)) == []
+
+
+@pytest.mark.parametrize("cx", [1.5, 1.51, 900.0, float("nan"), float("inf")])
+def test_a_discarded_candidate_does_not_move_an_accepted_box(detector, cx):
+    """The unit was read from every candidate: 1.50 to 1.51 in one scored 0.01 shrank the box
+    of an accepted one from 0.500 to 0.001."""
+    accepted = (0.5, 0.5, 0.5, 0.4, 0, 0.91)
+    (alone,) = detector._parse_onnx_outputs(_yolo([accepted]), 0.6, (640, 640))
+    (beside,) = detector._parse_onnx_outputs(
+        _yolo([accepted, (cx, 0.5, 0.1, 0.1, 0, 0.01)]), 0.6, (640, 640)
+    )
+    assert alone["bbox"]["width"] == 0.5
+    assert beside == alone
+
+
+def test_an_accepted_pixel_box_is_still_normalized(detector):
+    (found,) = detector._parse_onnx_outputs(
+        _yolo([(320, 320, 320, 256, 0, 0.91), (0.5, 0.5, 0.1, 0.1, 0, 0.01)]), 0.6, (640, 640)
+    )
+    assert (found["bbox"]["width"], found["bbox"]["height"]) == (0.5, 0.4)
+
+
+@pytest.mark.parametrize(
+    "box,width",
+    [
+        ((600, 600, 1, 1), 1 / 640),  # tiny, far from the corner: its place says pixels
+        ((-2, 1, 1, 1), 1 / 640),  # left of the frame
+        ((0.6, 0.5, 1.2, 0.4), 1.2),  # a normalized box that reaches past the edge
+    ],
+)
+def test_the_unit_is_read_from_the_whole_accepted_box(detector, box, width):
+    (found,) = detector._parse_onnx_outputs(_yolo([(*box, 0, 0.91)]), 0.6, (640, 640))
+    assert found["bbox"]["width"] == pytest.approx(width, abs=5e-4)
+
+
+def _refusal(pest_detector):
+    return pytest.raises(pest_detector.ModelOutputContractError)
+
+
+@pytest.mark.parametrize("place", [float("nan"), float("inf")])
+def test_an_accepted_box_that_is_not_a_place_is_refused(detector, pest_detector, place):
+    with _refusal(pest_detector):
+        detector._parse_onnx_outputs(_yolo([(place, 0.5, 0.1, 0.1, 0, 0.91)]), 0.6, (640, 640))
+
+
+@pytest.mark.parametrize("score", [1.2, 1.001, -0.01, -0.001, float("nan")])
+def test_a_score_outside_its_range_refuses_the_answer_even_beside_a_good_one(
+    detector, pest_detector, score
+):
+    good = (320, 320, 40, 40, 0, 0.91)
+    with _refusal(pest_detector):
+        detector._parse_onnx_outputs(_yolo([good, (100, 100, 40, 40, 1, score)]), 0.6, (640, 640))

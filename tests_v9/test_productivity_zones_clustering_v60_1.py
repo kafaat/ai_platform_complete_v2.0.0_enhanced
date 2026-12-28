@@ -37,8 +37,7 @@ def test_kmeans_1d_is_deterministic_and_ordered():
 
 def test_cluster_separability_high_for_separated_data():
     vals = [0.1, 0.11, 0.12, 0.8, 0.81, 0.82]
-    cents = C.kmeans_1d(vals, 2)
-    assert C.cluster_separability(vals, cents) > 0.8
+    assert C.cluster_separability([vals[:3], vals[3:]]) > 0.8
 
 
 def test_zones_from_ndvi_grid_low_vs_high_halves():

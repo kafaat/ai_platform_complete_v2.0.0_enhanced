@@ -131,6 +131,24 @@ void main() {
       expect(adapter.requests, hasLength(2));
     });
 
+    test('the crop scope chooses what is proposed, and abstaining is kept', () {
+      final r = PestDetectResult.fromJson({
+        'detections': [
+          {'class_name': 'rust', 'arabic_name': 'صدأ', 'confidence': 0.95, 'crop_scope': 'out_of_scope'},
+          {'class_name': 'aphid', 'arabic_name': 'منّ', 'confidence': 0.7, 'crop_scope': 'in_scope'},
+        ],
+      });
+      expect(r.detections.first.outOfCrop, isTrue);
+      expect(r.leading!.labelAr, 'منّ');
+      expect(r.abstained, isFalse);
+      // جوابٌ من حافّةٍ أقدم بلا نطاق محصول يبقى مقترحاً.
+      final old = PestDetectResult.fromJson({
+        'detections': [{'class_name': 'aphid', 'confidence': 0.7}],
+      });
+      expect(old.leading!.className, 'aphid');
+      expect(PestDetectResult.fromJson({'detections': [], 'abstained': true}).abstained, isTrue);
+    });
+
     test('camera denial is reported, nothing sent', () async {
       final (api, adapter) = fakeApi((o) async => _detected);
       final c = PestDetectCubit(
@@ -229,6 +247,63 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining('route:/advisor:'), findsOneWidget);
       expect(find.textContaining('field_id: f1'), findsOneWidget);
+    });
+
+    testWidgets('a picture of one colour asks for another one, not for a resend', (t) async {
+      await open(t, (o) async => const FakeReply(422, {
+        'detail': {
+          'reason': 'image_shows_one_colour',
+          'message_ar': 'الصورة بلون واحد — أعد التصوير.',
+        },
+      }));
+      expect(find.text('الصورة بلون واحد — أعد التصوير.'), findsOneWidget);
+      expect(find.textContaining('image_shows_one_colour'), findsNothing);
+      expect(find.text('إعادة المحاولة'), findsNothing);
+      expect(find.text('التقاط صورة'), findsOneWidget);
+    });
+
+    testWidgets('a named refusal of the model is not a database outage', (t) async {
+      await open(t, (o) async => const FakeReply(503, {
+        'detail': {'reason': 'pest_model_output_contract_violation'},
+      }));
+      expect(find.text('الخدمة غير متاحة حاليّاً.'), findsOneWidget);
+      expect(find.textContaining('قاعدة البيانات'), findsNothing);
+      expect(find.text('إعادة المحاولة'), findsOneWidget);
+    });
+
+    testWidgets('a pest that cannot live on the crop is shown and not proposed', (t) async {
+      await open(t, (o) async => const FakeReply(200, {
+        'detections': [
+          {
+            'class_name': 'rust',
+            'arabic_name': 'صدأ',
+            'confidence': 0.95,
+            'severity': 'high',
+            'crop_scope': 'out_of_scope',
+          },
+        ],
+        'sync_status': 'synced',
+      }));
+      expect(find.text('صدأ'), findsOneWidget);
+      expect(find.textContaining('لا تصيب محصول الحقل'), findsOneWidget);
+      await t.tap(find.text('اسأل المستشار'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('إلّا آفات لا تصيب المحصول'), findsOneWidget);
+      expect(find.textContaining('كشف النموذج «صدأ»'), findsNothing);
+    });
+
+    testWidgets('an abstaining model is not "no pest found"', (t) async {
+      await open(t, (o) async => const FakeReply(200, {
+        'detections': [],
+        'abstained': true,
+        'sync_status': 'synced',
+      }));
+      expect(find.textContaining('امتنع النموذج عن التشخيص'), findsOneWidget);
+      expect(find.textContaining('لم يكتشف النموذج آفات'), findsNothing);
+      await t.tap(find.text('اسأل المستشار'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('وامتنع النموذج عن التشخيص'), findsOneWidget);
+      expect(find.textContaining('لم يكتشف النموذج آفة'), findsNothing);
     });
 
     testWidgets('503 shows the typed message and the server detail', (t) async {

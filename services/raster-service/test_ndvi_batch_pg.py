@@ -51,6 +51,8 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             assert single["available"] is False and row["point"] is None
             return
         assert single["available"] is True
+        named = {"product_identity_key": scene, "mean": expected}
+        assert single["points"][0]["published_observation"] == named
         for point in (single["points"][0], row["point"]):
             assert point["scene_id"] == scene
             assert point["datetime"] == (today - timedelta(days=age)).isoformat()
@@ -112,6 +114,12 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 json.dumps(
                     ({"stats": {"cloud_mask_applied": applied}} if mask else {})
                     | ({"field_coverage": {"valid_pixel_ratio": coverage}} if coverage else {})
+                    | {
+                        "observation_payload": {
+                            "product_identity_key": scene,
+                            "stats": {"mean": value},
+                        }
+                    }
                 ),
                 share,
             )
@@ -271,6 +279,36 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
                 broken.setattr(db_persist, "DATABASE_URL", "")
                 with pytest.raises(ConnectionError, match="raster_store_unavailable"):
                     await db_persist.has_unpublished_asset(fid, "ndvi", tenant_id=tenant)
+            # A long archive: more newer days than one lookup lists do not hide the day asked for.
+            kept = today - timedelta(days=1500)
+            await insert("kept", 0.5, age=1500)
+            await conn.execute(
+                """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
+                     index_name,cog_uri,asset_status,product_identity_key,valid_pixel_ratio)
+                   SELECT $1::text,$2::uuid,'long'||n,$3::date-n,'ndvi','file:///none','ready',
+                     $1||'long'||n,0.9 FROM generate_series(1,802) n""",
+                fid,
+                tenant,
+                today - timedelta(days=100),
+            )
+            the_day = dict(
+                since=kept.isoformat(), before=(kept + timedelta(days=1)).isoformat(), dates=""
+            )
+            found = await fields.field_timeseries(
+                fid, index="ndvi", grid=16, latest=1, validated_ndvi=True, **the_day
+            )
+            assert [(p["datetime"], p["mean"]) for p in found["points"]] == [
+                (kept.isoformat(), 0.5)
+            ]
+            await conn.execute(
+                "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1"
+                " AND scene_id='kept'",
+                fid,
+            )
+            gone = await fields.field_timeseries(
+                fid, index="ndvi", grid=16, latest=1, validated_ndvi=True, **the_day
+            )
+            assert gone["absence_confirmed"] is True and gone["imagery_outside_window"] is True
             monkeypatch.setitem(security._field_owner_cache, fid, (tenant, time.monotonic() + 300))
             await conn.execute("DELETE FROM fields WHERE field_id=$1", fid)
             await use(other)
