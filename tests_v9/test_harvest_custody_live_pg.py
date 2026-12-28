@@ -330,6 +330,71 @@ def test_the_platform_field_guard_answers_409_before_the_delete():
     _run(go())
 
 
+def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
+    """Deletion locks the field, then its seasons: in the other order each waits for the other."""
+    if str(PLATFORM) not in sys.path:
+        sys.path.insert(0, str(PLATFORM))
+    os.environ.setdefault("JWT_SECRET", secrets.token_hex(32))
+    from api import harvest_models as hr
+    from core.canonical_schemas import UserRole, UserSchema
+
+    async def go():
+        seeded = await _seed(T1)
+        field, season, farm = seeded["field_id"], "s_" + uuid.uuid4().hex[:12], uuid.uuid4().hex
+        admin, app = await asyncpg.connect(ADMIN_DSN), await _app(T1)
+        await admin.execute(
+            "INSERT INTO farms(farm_id, tenant_id, name) VALUES ($1, $2::uuid, 'farm')", farm, T1
+        )
+        await admin.execute(
+            "UPDATE fields SET farm_id = $2, area_ha = 2 WHERE field_id = $1", field, farm
+        )
+        await admin.execute(
+            "INSERT INTO seasons(season_id, field_id, tenant_id, crops, sowing_date, season_end, status)"
+            " VALUES ($1, $2, $3::uuid, '[\"wheat\"]', $4, $5, 'closed')",
+            season,
+            field,
+            T1,
+            date(2026, 5, 1),
+            date(2026, 10, 1),
+        )
+        owner = UserSchema(str(uuid.uuid4()), T1, UserRole.OWNER, "owner")
+
+        async def weigh():
+            async with app.transaction():
+                return await hr._harvest_records(app, owner, (T1, field, season), lock=True)
+
+        deletion = admin.transaction()
+        await deletion.start()
+        harvest = None
+        try:
+            me = await admin.fetchval("SELECT pg_backend_pid()")
+            await admin.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", field)
+            harvest = asyncio.create_task(weigh())
+            for _ in range(100):
+                if await admin.fetchval(
+                    "SELECT count(*) FROM pg_locks WHERE NOT granted"
+                    " AND $1 = ANY(pg_blocking_pids(pid))",
+                    me,
+                ):
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                pytest.fail("the harvest never waited for the field")
+            await admin.execute("SET LOCAL lock_timeout = '1s'")
+            assert await admin.fetchval(
+                "SELECT 1 FROM seasons WHERE season_id = $1 FOR UPDATE", season
+            )
+        finally:
+            await deletion.rollback()
+            if harvest is not None:
+                read, *_ = await asyncio.wait_for(harvest, 10)
+            await app.close()
+            await admin.close()
+        assert read["season_id"] == season
+
+    _run(go())
+
+
 # ── market listings are checked against the lot ─────────────────────────────────────────────
 @pytest.fixture()
 def market(monkeypatch):
