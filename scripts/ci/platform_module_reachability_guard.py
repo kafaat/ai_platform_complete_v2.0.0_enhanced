@@ -90,7 +90,6 @@ def _resolve_worker_script(raw: str) -> tuple[Path, str | None] | None:
 FROZEN_UNREACHABLE = frozenset(
     {
         "api/canonical_sprinkler_runoff_capability.py",
-        "api/canonical_vri_prescription.py",
         "core/canonical_field_state_lock.py",
     }
 )
@@ -182,7 +181,6 @@ INHERITED_UNREACHABLE = frozenset(
         "core/learning/model_selector.py",
         "core/learning/recommendation_log.py",
         "core/loop_referential_integrity.py",
-        "core/machinery_as_applied.py",
         "core/mcp/__init__.py",
         "core/mcp/independent_servers.py",
         "core/mcp_service_servers.py",
