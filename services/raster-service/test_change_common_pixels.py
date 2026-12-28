@@ -168,7 +168,7 @@ async def test_the_strips_an_image_is_read_in_do_not_show(compare, monkeypatch):
     compare.save(A, fine, size=1.0)
     compare.save(B, coarse, size=2.0)
     whole = await compare(grid=8)
-    monkeypatch.setattr(cover, "COMPARED_PIXELS_AT_ONCE", 7 * 70)
+    monkeypatch.setattr(cover, "COMPARED_PIXELS_SIDE", 7)
     assert await compare(grid=8) == whole
     ground = np.repeat(np.repeat(coarse, 2, 0), 2, 1)
     cell = slice(0, 90 // 8), slice(0, 70 // 8)  # its whole pixels; the rest is a fraction of one
@@ -270,7 +270,7 @@ async def test_a_grid_of_other_rows_than_columns_keeps_its_shape(tmp_path):
 
 async def test_the_pixels_held_of_a_large_image_are_bounded(compare, monkeypatch):
     """Memory follows the bound, not the image."""
-    monkeypatch.setattr(cover, "COMPARED_PIXELS_AT_ONCE", 640 * 20)
+    monkeypatch.setattr(cover, "COMPARED_PIXELS_SIDE", 96)
     crop, _ = field_of_two_crops(640)
     compare.save(A, crop)
     compare.save(B, crop - 0.1)
@@ -278,23 +278,22 @@ async def test_the_pixels_held_of_a_large_image_are_bounded(compare, monkeypatch
 
     class Window(rasterio.windows.Window):
         def __init__(self, left, top, width, height):
-            asked.append(height)
+            asked.append(max(width, height))
             super().__init__(left, top, width, height)
 
     monkeypatch.setattr(rasterio.windows, "Window", Window)
     paths = [uri.removeprefix("file://") for uri in (compare.layers[d]["cog_url"] for d in (A, B))]
     before, after = cover.common_pixel_grids(*paths, 8, 8)
     assert np.allclose(np.subtract(after, before), -0.1)
-    assert set(asked) == {20} and len(asked) >= 2 * 640 // 20
+    assert max(asked) == 96 and len(asked) >= 2 * (640 // 96) ** 2
 
 
-async def test_a_coarser_image_is_read_under_the_middle_of_each_finer_pixel(tmp_path):
-    """Three columns over seven: the finer pixels' middles fall 2, 3 and 2 times into them. Read
-    from their left edges, the middle column of the coarse image takes two."""
+async def test_a_coarser_image_weighs_by_its_ground_under_each_finer_pixel(tmp_path):
+    """Three columns over seven: each is a third of the ground, not 2, 3 and 2 pixels of it."""
     fine, coarse = tmp_path / "fine.tif", tmp_path / "coarse.tif"
     for path, row in ((fine, [0.5] * 7), (coarse, [0.0, 0.7, 0.0])):
         shape = {"height": 1, "width": len(row), "count": 1, "dtype": "float32"}
         with rasterio.open(path, "w", driver="GTiff", nodata=NAN, **shape) as out:
             out.write(np.array([row], dtype="float32"), 1)
     before, after = cover.common_pixel_grids(str(fine), str(coarse), 1, 1)
-    assert before == [[0.5]] and after == [[0.3]]
+    assert before == [[0.5]] and after == [[0.2333]]

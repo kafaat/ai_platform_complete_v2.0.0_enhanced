@@ -808,3 +808,31 @@ def test_an_answer_that_does_not_move_back_is_refused(monkeypatch, older):
     asked = _capped_raster(monkeypatch, {"2026-10-03": 0.8}, window={"next_before": older})
     assert _timeline().status_code == 424
     assert len(asked) == 1
+
+
+@pytest.mark.parametrize(
+    "published",
+    [
+        {"product_identity_key": "pik_other", "mean": 0.61},
+        {"product_identity_key": "pik_1", "mean": 0.6100001},
+        {"product_identity_key": "pik_1", "mean": None},
+        {"product_identity_key": "", "mean": 0.61},
+        {"product_identity_key": None, "mean": 0.5},
+    ],
+)
+def test_same_uri_never_overrides_publication_conflicts(reads, published):
+    point = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE")
+    point["published_observation"] = published
+    assert _merge([point], [_row()]) == ([point], 0)
+    reads["rows"] = [_row()]
+    reads["items"] = {"ndvi": _raster_item() | {"published_observation": published}}
+    assert _observations().json()["observation_source"] == "raster_computed_fallback"
+
+
+def test_same_uri_preserves_legacy_and_matching_evidence():
+    point = _raster_point("2026-10-15", 0.42, scene="S2A_TEST_SCENE")
+    for key in ("pik_1", None):
+        shown = {"product_identity_key": key, "mean": 0.61}
+        for item in (point, point | {"published_observation": shown}):
+            (merged,), stored = _merge([item], [_row(product_identity_key=key)])
+            assert stored == 1 and merged["mean"] == pytest.approx(0.61)

@@ -270,76 +270,81 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     }
 
 
-# Pixels held at once by one comparison, of each image. Several comparisons run together.
-COMPARED_PIXELS_AT_ONCE = 4_000_000
-CELL_COMMON_SHARE = 0.5  # as in time_series.COMMON_MASK_MIN_COVERAGE, for the ground of one cell
+# Upper bound on one in-memory tile, never a sampling resolution.
+COMPARED_PIXELS_SIDE = 512
+CELL_COMMON_SHARE = 0.5
 
 
-def _overlaps(cells, pixels):
-    """How much of each pixel lies in each of ``cells`` equal parts of the same length."""
+def _axis_tiles(first, second, cells):
+    """Split at every pixel and cell boundary in integer units of a common axis."""
+    import math
+
     import numpy as np
 
-    edges = np.linspace(0, pixels, cells + 1)[:, None]
-    at = np.arange(pixels)
-    return np.clip(np.minimum(edges[1:], at + 1) - np.maximum(edges[:-1], at), 0, None)
+    length = math.lcm(first, second, cells)
+    steps = (length // first, length // second, length // cells)
+    left = 0
+    while left < length:
+        parts = []
+        while left < length and len(parts) < COMPARED_PIXELS_SIDE:
+            i, j, k = (left // step for step in steps)
+            right = min((i + 1) * steps[0], (j + 1) * steps[1], (k + 1) * steps[2])
+            parts.append((i, j, k, right - left))
+            left = right
+        a, b, cell, widths = zip(*parts, strict=True)
+        yield np.array(a), np.array(b), np.array(cell), np.asarray(widths, dtype="float64")
+
+
+def _native_intersections(src, y, x, bounds):
+    import numpy as np
+    from rasterio.windows import Window
+
+    window = Window(int(x[0]), int(y[0]), int(x[-1] - x[0] + 1), int(y[-1] - y[0] + 1))
+    pixels = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
+    if src.nodata is not None:
+        pixels[pixels == np.float32(src.nodata)] = np.nan
+    pixels = pixels[np.ix_(y - y[0], x - x[0])]
+    valid = np.isfinite(pixels)
+    if bounds is not None:
+        valid &= (pixels >= bounds[0]) & (pixels <= bounds[1])
+    return pixels, valid
 
 
 def common_pixel_grids(path_a, path_b, rows, cols, *, bounds=None):
-    """Two images of one ground, averaged over the pixels both of them measured.
+    """Average over common measured ground, retaining at least half the measured union.
 
-    A cell averaged for each image over that image's own pixels compares one part of the ground
-    with another: a cloud over the greener half of a cell then reads as a crop that failed. The
-    images must cover the same ground (``layer_lookup.field_change_refusal`` proved it). Only
-    pixels valid in both are averaged, and a cell where they share less than
-    ``CELL_COMMON_SHARE`` of the pixels either measured has no value at all.
-
-    Every pixel is read, a strip at a time: evenly spaced ones would fall on the rows of a crop
-    in one image and between them in the other, and show a change of the spacing as one of the
-    field. Each compared pixel takes the coarser image's pixel under its middle.
-
-    ``bounds`` refuses pixels outside the index's own range before they enter an average.
-    Blocking: call via ``run_raster_io``. An image that cannot be read raises.
+    As before, the caller establishes matching ground extents. Read native windows only:
+    neither overview averages nor nearest-neighbour samples preserve the common mask.
+    Blocking I/O belongs on the raster worker.
     """
     import numpy as np
     import rasterio
-    from rasterio.windows import Window
 
-    def strip(src, top, bottom):
-        # The source rows and columns under the centres of the compared ones.
-        r = ((np.arange(top, bottom) + 0.5) * src.height / height).astype(int)
-        c = ((np.arange(width) + 0.5) * src.width / width).astype(int)
-        window = Window(0, int(r[0]), src.width, int(r[-1] - r[0] + 1))
-        pixels = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
-        if src.nodata is not None:
-            pixels[pixels == np.float32(src.nodata)] = np.nan
-        if (height, width) != (src.height, src.width):
-            pixels = pixels[np.ix_(r - r[0], c)]
-        valid = np.isfinite(pixels)
-        if bounds is not None:
-            valid &= (pixels >= bounds[0]) & (pixels <= bounds[1])
-        return pixels, valid
-
-    with rasterio.open(path_a) as src_a, rasterio.open(path_b) as src_b:
-        height = max(rows, src_a.height, src_b.height)
-        width = max(cols, src_a.width, src_b.width)
-        down, across = _overlaps(rows, height), _overlaps(cols, width).T
-        sums = np.zeros((4, rows, cols))
-        step = max(1, COMPARED_PIXELS_AT_ONCE // width)
-        for top in range(0, height, step):
-            bottom = min(top + step, height)
-            (pixels_a, valid_a), (pixels_b, valid_b) = (
-                strip(src, top, bottom) for src in (src_a, src_b)
-            )
-            common = valid_a & valid_b
-            bands = (np.where(common, pixels_a, 0), np.where(common, pixels_b, 0), common)
-            for number, band in enumerate((*bands, valid_a | valid_b)):
-                sums[number] += down[:, top:bottom] @ (band.astype("float64") @ across)
-    of_a, of_b, common, either = sums
-    kept = (common > 1e-9) & (common >= CELL_COMMON_SHARE * either - 1e-9)
+    if rows < 1 or cols < 1:
+        raise ValueError("positive grid dimensions required")
+    totals = np.zeros((4, rows, cols), dtype="float64")
+    with (
+        rasterio.open(path_a, OVERVIEW_LEVEL="NONE") as a,
+        rasterio.open(path_b, OVERVIEW_LEVEL="NONE") as b,
+    ):
+        for ay, by, cy, dy in _axis_tiles(a.height, b.height, rows):
+            for ax, bx, cx, dx in _axis_tiles(a.width, b.width, cols):
+                pa, va = _native_intersections(a, ay, ax, bounds)
+                pb, vb = _native_intersections(b, by, bx, bounds)
+                both = va & vb
+                area = dy[:, None] * dx
+                values = (np.where(both, pa, 0), np.where(both, pb, 0), both, va | vb)
+                width = int(cx[-1] - cx[0] + 1)
+                ids = ((cy - cy[0])[:, None] * width + (cx - cx[0])).ravel()
+                for total, value in zip(totals, values, strict=True):
+                    sums = np.bincount(ids, weights=(area * value).ravel())
+                    total[cy[0] : cy[-1] + 1, cx[0] : cx[-1] + 1] += sums.reshape(-1, width)
+    sa, sb, common, either = totals
+    kept = (common > 0) & (common >= CELL_COMMON_SHARE * either)
     return tuple(
         [
-            [round(float(v / n), 4) if ok else None for v, n, ok in zip(*row, strict=True)]
-            for row in zip(total, common, kept, strict=True)
+            [round(float(v), 4) if ok else None for v, ok in zip(row, oks, strict=True)]
+            for row, oks in zip(mean, kept, strict=True)
         ]
-        for total in (of_a, of_b)
+        for mean in (np.divide(s, common, out=np.zeros_like(s), where=kept) for s in (sa, sb))
     )
