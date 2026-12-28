@@ -12,6 +12,14 @@
     "companion": "مكدّسٌ مستقلّ يُشغَّل بجوار الأساس وينضمّ إلى شبكةٍ منه (external). لا يُعيد استعمال اسم خدمةٍ من الأساس."
   },
   "files": {
+    "docker-compose.advisor-local.yml": {
+      "role": "overlay",
+      "consumers": [
+        "docs/runbooks/ADVISOR_FIELD_ROLLOUT_20261228.md",
+        "tests_v9/test_adv_field_evidence.py"
+      ],
+      "purpose": "تجهيز نموذج المستشار المحلي فوق v9 مع التحقق من البصمة وإبقاء قرار تفعيل التوليد منفصلًا."
+    },
     "docker-compose.dev.yml": {
       "role": "overlay",
       "consumers": [
