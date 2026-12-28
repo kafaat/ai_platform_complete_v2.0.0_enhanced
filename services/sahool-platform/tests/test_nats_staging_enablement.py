@@ -836,15 +836,12 @@ async def test_backlog_probe_without_a_pool_is_disabled_not_zero(monkeypatch):
 
 
 def test_metrics_answer_without_a_pool(client, monkeypatch):
-    """That answer names no second outbox, and the whole page once hung on it being there."""
-    from api import main
+    """The probe then says ``disabled`` and names no second outbox: the page must not need it."""
+    from api import event_bus, main
     from api.routers import platform_health
 
-    async def _disabled():
-        return {"status": "disabled"}
-
     monkeypatch.setattr(main, "_JOBS_POOL", None)
-    monkeypatch.setattr(platform_health, "_outbox_backlog", _disabled)
+    monkeypatch.setattr(platform_health, "_outbox_backlog", event_bus.probe_outbox_backlog)
     page = client.get("/metrics")
     lines = page.text.splitlines()
     assert page.status_code == 200
