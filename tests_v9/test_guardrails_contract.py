@@ -94,7 +94,7 @@ def test_contract_violations_pure(gr_mod):
     )
 
 
-def test_contract_accepts_explicit_zero_and_leaves_harvest_to_its_review(gr_mod):
+def test_contract_accepts_explicit_zero_and_uncontracted_harvest(gr_mod):
     cv = gr_mod.contract_violations
     p = payload("irrigation")
     p["action_data"].update(water_m3=0, cost_usd=0, projected_revenue_increase_usd=0)
