@@ -1167,3 +1167,140 @@ def test_finance_write_validates_amount_before_postgres(monkeypatch, endpoint):
                 )
 
     _run(monkeypatch, case)
+
+
+@pytest.mark.parametrize(
+    ("prices", "energy", "expected_cost", "expected_energy", "expected_cost_ha"),
+    [
+        ((None, None), (), None, None, None),
+        ((0, 0), (0, 0), 0, 0, 0),
+        ((0, 0), (100, None), 0, None, 0),
+        ((20, 20), (100, 50), 0.4, 1.5, 0.8),
+        ((20, None), (100, 50), None, 1.5, None),
+    ],
+)
+def test_economic_state_reads_real_water_and_energy_coverage(
+    monkeypatch, prices, energy, expected_cost, expected_energy, expected_cost_ha
+):
+    """Two recorded irrigation operations on one synthetic 50 ha pivot.
+
+    The other tenant's observations must not change the actual reader or its
+    economic-state projection. Missing rows, SQL NULL and measured zero differ.
+    """
+
+    async def case(live, router):
+        from core.farm_operations_ledger import fetch_ledger_summary_for_season
+
+        await live.as_tenant(
+            live.tenant,
+            "UPDATE fields SET area_ha = 50 WHERE field_id = $1",
+            live.field_id,
+        )
+        day = date.today() - timedelta(days=1)
+        ops = [await live.operation(price) for price in prices]
+        for op in ops:
+            await live.as_tenant(
+                live.tenant,
+                """INSERT INTO farm_water_records
+                   (tenant_id, operation_id, record_date, field_id, water_volume_m3)
+                   VALUES ($1::uuid, $2, $3, $4, 50)""",
+                live.tenant,
+                op,
+                day,
+                live.field_id,
+            )
+        for op, kwh in zip(ops, energy, strict=False):
+            await live.as_tenant(
+                live.tenant,
+                """INSERT INTO farm_energy_records
+                   (tenant_id, operation_id, record_date, energy_source, kwh)
+                   VALUES ($1::uuid, $2, $3, 'solar', $4)""",
+                live.tenant,
+                op,
+                day,
+                kwh,
+            )
+        foreign_op = await live.operation(999, tenant=live.other_tenant, season=live.other_season)
+        await live.as_tenant(
+            live.other_tenant,
+            """INSERT INTO farm_water_records
+               (tenant_id, operation_id, record_date, field_id, water_volume_m3)
+               VALUES ($1::uuid, $2, $3, $4, 9999)""",
+            live.other_tenant,
+            foreign_op,
+            day,
+            live.other_field,
+        )
+        await live.as_tenant(
+            live.other_tenant,
+            """INSERT INTO farm_energy_records
+               (tenant_id, operation_id, record_date, energy_source, kwh)
+               VALUES ($1::uuid, $2, $3, 'solar', 9999)""",
+            live.other_tenant,
+            foreign_op,
+            day,
+        )
+        user = _user(live.tenant)
+        async with router.tenant_connection(user) as conn:
+            assert (
+                await conn.fetchval(
+                    "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname=current_user"
+                )
+                is True
+            )
+            summary = await fetch_ledger_summary_for_season(
+                conn, live.tenant, live.season_id, "USD"
+            )
+            assert summary.water_volume_m3 == 100
+            assert summary.energy_records_total == len(energy)
+            assert summary.energy_records_measured == sum(kwh is not None for kwh in energy)
+            # Even an explicitly requested foreign tenant/season cannot escape RLS.
+            foreign = await fetch_ledger_summary_for_season(
+                conn, live.other_tenant, live.other_season, "USD"
+            )
+            assert foreign.record_count == 0
+            assert foreign.water_volume_m3 is None
+            assert foreign.energy_records_total == 0
+        out = await router.get_economic_state(live.season_id, currency="USD", user=user)
+        state = out["economic_state"]
+        assert out["area_evidence"]["area_ha"] == 50
+        assert state["water_m3_per_ha"] == 2
+        assert state["water_cost_per_m3"] == expected_cost
+        assert state["cost_per_ha"] == expected_cost_ha
+        assert state["total_cost"] == sum(price or 0 for price in prices)
+        assert state["energy_kwh_per_m3"] == expected_energy
+        assert ("energy_per_water_high" in {r["code"] for r in state["recommendations"]}) == (
+            expected_energy is not None and expected_energy > 0.8
+        )
+
+    _run(monkeypatch, case)
+
+
+@pytest.mark.parametrize("unpriced_currency", [None, "USD", "YER"])
+def test_economic_state_suppresses_incomplete_cost_share(monkeypatch, unpriced_currency):
+    async def case(live, router):
+        await live.as_tenant(
+            live.tenant,
+            "UPDATE fields SET area_ha = 50 WHERE field_id = $1",
+            live.field_id,
+        )
+        await live.operation(60, "USD")
+        overhead = await live.operation(40, "USD")
+        await live.as_tenant(
+            live.tenant,
+            "UPDATE farm_operation_ledger SET cost_category = 'administration' WHERE operation_id = $1",
+            overhead,
+        )
+        if unpriced_currency is not None:
+            await live.operation(None, unpriced_currency)
+        out = await router.get_economic_state(
+            live.season_id, currency="USD", user=_user(live.tenant)
+        )
+        state = out["economic_state"]
+        assert state["total_cost"] == 100
+        assert state["cost_per_ha"] == (2 if unpriced_currency is None else None)
+        assert ("indirect_cost_share_high" in {r["code"] for r in state["recommendations"]}) == (
+            unpriced_currency is None
+        )
+
+    _run(monkeypatch, case)

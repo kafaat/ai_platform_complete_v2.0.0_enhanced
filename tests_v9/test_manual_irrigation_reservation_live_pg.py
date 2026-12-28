@@ -200,13 +200,16 @@ def _install(monkeypatch, ctx):
     """Route the real endpoints to the restricted connections; fake only the plan read."""
     from api.routers import irrigation_engineering as route
 
+    one_at_a_time = asyncio.Lock()  # of the plan reads, which share the admin's connection
+
     async def plan_state(plan_id, *, tenant_id=None):
         if ctx.get("plan_service_down"):
             raise TimeoutError("decision-service unreachable")
-        await _scope(ctx["admin"], ctx["tenant"])
-        row = await ctx["admin"].fetchrow(
-            "SELECT * FROM irrigation_manual_executions WHERE execution_plan_id=$1", plan_id
-        )
+        async with one_at_a_time:
+            await _scope(ctx["admin"], ctx["tenant"])
+            row = await ctx["admin"].fetchrow(
+                "SELECT * FROM irrigation_manual_executions WHERE execution_plan_id=$1", plan_id
+            )
         return {
             "status": "ok",
             "authoritative": True,
@@ -221,6 +224,7 @@ def _install(monkeypatch, ctx):
             "plan_state": "planned",
             "planned_start": row["valid_from"].isoformat(),
             "planned_end": row["valid_until"].isoformat(),
+            "advice_check": {"refusal": None, "question": None},
             **ctx.get("plan_changes", {}),
         }
 
