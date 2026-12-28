@@ -32,8 +32,8 @@
       "raw": 3825
     },
     "test_dependency_files": 2483,
-    "test_dependency_edges": 8740,
-    "test_dependency_bounded_files": 1422,
+    "test_dependency_edges": 8746,
+    "test_dependency_bounded_files": 1421,
     "test_dependency_unresolved_relations": 31
   },
   "capabilities": [
@@ -67315,33 +67315,65 @@
     },
     {
       "test": "services/raster-service/test_cdse_recovery.py",
-      "bounded": true,
-      "unbounded_reasons": [],
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file"
+      ],
       "edges": [
         {
           "source": "services/raster-service/cdse_client.py",
           "kind": "import",
-          "line": 254
+          "line": 337
         },
         {
           "source": "services/raster-service/cdse_recovery.py",
           "kind": "import",
-          "line": 11
+          "line": 14
         },
         {
           "source": "services/raster-service/cdse_recovery_store.py",
           "kind": "import",
-          "line": 12
+          "line": 15
         },
         {
           "source": "services/raster-service/cdse_retry_policy.py",
           "kind": "import",
-          "line": 15
+          "line": 19
+        },
+        {
+          "source": "services/raster-service/follow_up_runtime.py",
+          "kind": "import",
+          "line": 78
+        },
+        {
+          "source": "services/raster-service/observation_sweep.py",
+          "kind": "import",
+          "line": 79
         },
         {
           "source": "services/raster-service/raster_api_models.py",
           "kind": "import",
-          "line": 17
+          "line": 21
+        },
+        {
+          "source": "services/raster-service/raster_app_lifecycle.py",
+          "kind": "import",
+          "line": 80
+        },
+        {
+          "source": "services/raster-service/raster_read_pool.py",
+          "kind": "import",
+          "line": 81
+        },
+        {
+          "source": "shared/__init__.py",
+          "kind": "import",
+          "line": 83
+        },
+        {
+          "source": "shared/db_role_guard.py",
+          "kind": "import",
+          "line": 83
         }
       ],
       "unresolved": []

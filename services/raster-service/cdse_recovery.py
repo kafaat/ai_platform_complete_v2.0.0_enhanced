@@ -24,6 +24,13 @@ def readiness():
     }
 
 
+def refuses_every_tenant() -> bool:
+    """CDSE and a database are configured and no tenant is served: ``admit`` answers 503 always."""
+    import cdse_client
+
+    return cdse_client.is_configured() and bool(store.dsn()) and not store.partitions()
+
+
 def _seconds(env, default, minimum, maximum):
     try:
         value = float(os.getenv(env, str(default)))
