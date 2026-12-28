@@ -318,7 +318,14 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
         async def probe(timeout=5.0):
             return await event_bus._probe_outbox_backlog_uncached(pool, flag=True, timeout=timeout)
 
+        async def undercounted():
+            async with asyncpg.create_pool(APP_DSN, min_size=1, max_size=1) as bound:
+                return (
+                    await event_bus._probe_outbox_backlog_uncached(bound, flag=True, timeout=5.0)
+                )["runtime"]
+
         try:
+            assert not APP_DSN or (await undercounted())["scope"] == "tenant_scoped_undercount"
             before = (await probe())["runtime"]
             rows = [("pending", 0, 90), ("failed", 2, 4000), ("dead_letter", 5, 9e6)]
             rows += [("dead_letter", 5, 1), ("dead_letter", 5, 2), ("published", 1, 9e6)]
@@ -332,9 +339,12 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
             await pool.execute("DELETE FROM runtime_event_outbox WHERE event_id LIKE $1", f"{tag}%")
             monkeypatch.setattr(event_bus, "RUNTIME_OUTBOX_SQL", "SELECT pg_sleep(30)")
             slow = await probe(timeout=1.0)
-            # Both slow: one limit covers the two readings, not one each. The pool holds a single
-            # connection, so a probe that took two at once could not have read anything above.
-            monkeypatch.setattr(event_bus, "OUTBOX_BACKLOG_SQL", "SELECT pg_sleep(30), $1, $2, $3")
+            # Both slow: one limit covers the two readings, not one each.
+            monkeypatch.setattr(
+                event_bus,
+                "OUTBOX_BACKLOG_SQL",
+                "SELECT pg_sleep(30), $1::int, $2::text, $3::float8",
+            )
             started = asyncio.get_running_loop().time()
             both = await probe(timeout=1.0)
             return before, after, slow, both, asyncio.get_running_loop().time() - started
@@ -348,5 +358,5 @@ def test_the_second_outbox_is_counted_and_cannot_silence_the_first(monkeypatch):
     assert slow["status"] == "ok" and "held" in slow  # the first outbox is still known
     assert slow["runtime"] == {"status": "error", "error": "TimeoutError"}
     assert after["scope"] == "all_tenants"
-    assert (both["status"], both["runtime"]["status"]) == ("error", "error")
+    assert both["error"] == both["runtime"]["error"] == "TimeoutError"
     assert took < 1.8
