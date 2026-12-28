@@ -63,11 +63,17 @@ export function useAgronomicSettings(farmId: string) {
   });
 }
 
-export function useSaveAgronomicSetting(farmId: string) {
+/** onRefused: السبب يبقى عند من يستدعي، فالنموذج يُغلَق مع الرفض. */
+export function useSaveAgronomicSetting(farmId: string, onRefused: (error: unknown) => void) {
   const client = useQueryClient();
   return useMutation<unknown, unknown, SettingToSave>({
     mutationFn: (body) => kongApi.put('/api/v1/settings', { scope: 'farm', farm_id: farmId, ...body }).then((r) => r.data),
-    onError: (error) => { const refused = refusal(error); if (refused) client.setQueryData(key(farmId), refused); },
+    onError: (error) => {
+      const refused = refusal(error);
+      if (!refused) return;
+      onRefused(error);
+      client.setQueryData(key(farmId), refused);
+    },
     // بعد الرفض أيضًا: قد يكون غيره قد غيّرها.
     onSettled: () => client.invalidateQueries({ queryKey: key(farmId) }),
   });

@@ -70,7 +70,8 @@ rows of `settings` and without a migration, and its screen chose the farm. The b
 - **A stop is never held**, neither by an age nor by an age that cannot be read. A device's close and a
   plan to stop are not asked at all. A person who is sent to stop under a plan to irrigate is asked,
   as before, whether the field is still the one of the advice, but decision-service names no work
-  (`operations: []`), and no setting is then read.
+  (`operations: []`), and no setting is then read. The plan's own zone names are taken as they are,
+  in one word or several, here and where water is reserved.
 - An old decision-service does not say what is being done; the shortest age that is set then holds,
   for a person's stop under a plan to irrigate as well. Deploy decision-service before a farm sets an age.
 - **A run that is over is not measured again.** The age is asked when a manual run is made, approved and

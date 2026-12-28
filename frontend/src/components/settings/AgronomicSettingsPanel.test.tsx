@@ -151,7 +151,7 @@ describe('agronomic settings (ADR-0064)', () => {
   it.each([401, 403, 404])('keeps a refusal (%i) until an allowed read, whatever fails after it', async (status) => {
     farm(READ.settings, READ.history);
     const client = new QueryClient();
-    show(client);
+    const tab = show(client);
     fireEvent.click(await screen.findByRole('button', { name: `تعديل ${PROBE}` }));
     expect(screen.getByText(/u-secret/)).toBeInTheDocument();
     get.mockRejectedValue(refusedWith(status));
@@ -162,10 +162,19 @@ describe('agronomic settings (ADR-0064)', () => {
       await again(client);
       nothingShown();
     }
-    farm(READ.settings, READ.history);
+    // The tab is left and opened again on the same farm, and the server still fails.
+    tab.unmount();
+    show(client);
     await again(client);
-    expect(screen.getByRole('group', { name: PROBE })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'حفظ' })).toBeNull(); // the old form does not come back
+    nothingShown();
+    // What comes back is what the new answer allows: the new value, to be read only.
+    farm([setting({ value: 4, version: 2 })], [], { can_manage: false });
+    await again(client);
+    const row = within(screen.getByRole('group', { name: PROBE }));
+    expect(row.getByText('4 نقطة مئويّة')).toBeInTheDocument();
+    expect(screen.queryByText('2 نقطة مئويّة')).toBeNull();
+    expect(screen.queryByText(/u-secret/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /تعديل|حفظ/ })).toBeNull();
   });
 
   it('hides all of it when a save is refused and the read after it fails', async () => {
@@ -178,6 +187,24 @@ describe('agronomic settings (ADR-0064)', () => {
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     await act(() => new Promise((drawn) => { setTimeout(drawn, 20); }));
     nothingShown();
+  });
+
+  it('says why a save was refused after the values are read again', async () => {
+    farm([setting(), age()]);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: `تعديل ${PROBE}` }));
+    fireEvent.change(screen.getByLabelText(/^القيمة/), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(/^من قرّرها/), { target: { value: 'Dr A.' } });
+    put.mockRejectedValue(refusedWith(403));
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => {
+      expect(get).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('button', { name: 'حفظ' })).toBeNull();
+      expect(screen.getByRole('group', { name: PROBE })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('لم يُحفظ التغيير. المزرعة غير موجودة');
+    fireEvent.click(screen.getByRole('button', { name: `تعديل ${AGE}` }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('asks again at once when a refused farm is opened anew', async () => {

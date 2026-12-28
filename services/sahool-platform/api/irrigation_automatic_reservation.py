@@ -699,7 +699,8 @@ def reservation_applies(request: dict[str, Any]) -> bool:
 
     A machine request applies unless it only closes. A human task moves no valve; only an
     ``irrigation`` task is looked at (``manual_irrigation`` has its own governed path), and one
-    that only sends a person to stop is no opening.
+    that only sends a person to stop is no opening. A stop that names its place in several words
+    is known for one only beside the plan (``_reserve_for_execute``).
     decision-service refuses a request whose operation is not the plan's, so the caller cannot
     rename one to slip past.
     """
@@ -1297,6 +1298,7 @@ async def _reserve_for_execute(
 
     from api.decision_service_client import get_execution_plan_state
     from api.platform_runtime import tenant_connection
+    from shared.actuation_killswitch import tells_a_person_only_to_stop
 
     tenant_id = str(user.tenant_id) if user.tenant_id else None
     try:
@@ -1306,6 +1308,12 @@ async def _reserve_for_execute(
             raise
         # The answer a caller who may not see the plan gets, so a missing one tells them nothing.
         raise HTTPException(404, {"detail": "dispatch authorization not found"}) from exc
+    if tells_a_person_only_to_stop(
+        request.get("target_type"),
+        _command_layers(request.get("command_payload")),
+        plan.get("target_zone_ids"),
+    ):
+        return []  # A stop at the plan's own place, whatever that is called. It needs no water.
     required = {"field_id", "constraints", "decided_at", "decision_id", "dispatch_authorization_id"}
     if not required | {"execution_request"} <= set(plan):
         # An older decision-service: it cannot say which decision, field and depth, or when.

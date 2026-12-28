@@ -24,12 +24,14 @@ const input: React.CSSProperties = {
 const said = (value: SettingChange['previous']) => (
   value.problem ? 'قيمة غير صالحة' : value.value == null ? 'غير محدد' : String(value.value));
 
-function EditForm({ farmId, setting, onDone }: { farmId: string; setting: AgronomicSetting; onDone: () => void }) {
+function EditForm({ farmId, setting, onDone, onRefused }: {
+  farmId: string; setting: AgronomicSetting; onDone: () => void; onRefused: (error: unknown) => void;
+}) {
   const [number, setNumber] = useState(setting.value == null ? '' : String(setting.value));
   const [who, setWho] = useState('');
   // الإصدار الذي رآه حين فتح النموذج، لا ما جُلب بعده.
   const [seen] = useState(setting.version);
-  const save = useSaveAgronomicSetting(farmId);
+  const save = useSaveAgronomicSetting(farmId, onRefused);
   const typed = number.trim() === '' ? NaN : Number(number);
   const inRange = typed >= setting.minimum && typed <= setting.maximum;
   const changed = setting.version !== seen && !save.isPending && !save.isSuccess;
@@ -73,16 +75,23 @@ function EditForm({ farmId, setting, onDone }: { farmId: string; setting: Agrono
 
 function FarmValues({ farmId }: { farmId: string }) {
   const { data, isLoading, error } = useAgronomicSettings(farmId);
+  const [unsaved, setUnsaved] = useState<unknown>(null);
 
   if (isLoading) return <Loader2 aria-label="جارٍ التحميل" className="w-5 h-5 animate-spin" style={{ color: T.green }} />;
   // رُفض الوصول: لا يبقى ما جُلب قبله ولا نموذجٌ مفتوح، حتى جوابٍ مخوَّل. وانقطاع الشبكة وحده لا يخفيه.
   const wrong = data && 'refused' in data ? data.refused : !data && error;
   if (wrong) return <p role="alert" style={{ color: T.danger }}>{apiErrorMessage(wrong, 'تعذّر تحميل القيم الزراعيّة')}</p>;
   if (!data) return <p style={{ color: T.muted }}>الخادم الحاليّ لا يدعم القيم الزراعيّة بعد.</p>;
-  return 'refused' in data ? null : <Values farmId={farmId} data={data} />;
+  if ('refused' in data) return null;
+  return (
+    <>
+      {unsaved != null && <p role="alert" style={{ color: T.danger }}>لم يُحفظ التغيير. {apiErrorMessage(unsaved, 'رُفض الحفظ')}</p>}
+      <Values farmId={farmId} data={data} onRefused={setUnsaved} />
+    </>
+  );
 }
 
-function Values({ farmId, data }: { farmId: string; data: AgronomicSettings }) {
+function Values({ farmId, data, onRefused }: { farmId: string; data: AgronomicSettings; onRefused: (error: unknown) => void }) {
   const [editing, setEditing] = useState<string | null>(null);
   const names = new Map(data.settings.map((s) => [s.key, s]));
   return (
@@ -105,10 +114,10 @@ function Values({ farmId, data }: { farmId: string; data: AgronomicSettings }) {
                 <p style={{ fontSize: 12, color: T.muted }}>يُستعمل في: {setting.used_by_ar}</p>
                 {setting.decided_by && <p style={{ fontSize: 12, color: T.muted }}>قرّرها: {setting.decided_by}</p>}
                 {data.can_manage && editing !== id && (
-                  <button type="button" onClick={() => setEditing(id)} aria-label={`تعديل ${setting.label_ar}`}
+                  <button type="button" onClick={() => { onRefused(null); setEditing(id); }} aria-label={`تعديل ${setting.label_ar}`}
                     style={{ fontSize: 13, color: T.green, fontWeight: 700 }}>تعديل</button>
                 )}
-                {data.can_manage && editing === id && <EditForm farmId={farmId} setting={setting} onDone={() => setEditing(null)} />}
+                {data.can_manage && editing === id && <EditForm farmId={farmId} setting={setting} onDone={() => setEditing(null)} onRefused={onRefused} />}
               </div>
             );
           })}

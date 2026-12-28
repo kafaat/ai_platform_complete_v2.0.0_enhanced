@@ -867,3 +867,53 @@ async def test_partial_zone_never_borrows_the_parent_field_area(zones):
 def test_a_task_that_only_says_stop_is_no_opening(task, applies):
     request = {"target_type": "task", "operation_type": "irrigation", "command_payload": task}
     assert mod.reservation_applies(request) is applies
+
+
+@pytest.mark.parametrize("zone", ["North-block", "North block", "القطعة الشمالية"])
+@pytest.mark.parametrize(
+    "task, holds",
+    [
+        ({"command": "close_valve"}, False),
+        ({"command": "close_valve", "payload": {"cmd": "open_valve"}}, True),
+        ({"command": "close_valve", "note": "then open the east one"}, True),
+        ({"command": "open_valve"}, True),
+        ({}, True),
+    ],
+)
+def test_a_person_who_only_closes_the_plans_own_zone_needs_no_water(
+    owner, monkeypatch, zone, task, holds
+):
+    """The plan asks for its zone to be repeated, and people name zones in several words. An older
+    decision-service does not say which decision, and a stop does not need it."""
+    from api import decision_service_client
+
+    monkeypatch.setenv(mod.RESERVATION_FLAG, "true")
+
+    async def plan_state(plan_id, *, tenant_id=None):
+        return {"execution_plan_id": plan_id, "target_zone_ids": [zone]}
+
+    monkeypatch.setattr(decision_service_client, "get_execution_plan_state", plan_state)
+    request = _request({**task, "zone_id": zone}, target_type="task", decision_id="d1")
+    if holds:
+        with pytest.raises(HTTPException) as refused:
+            _run(request)
+        assert "AQUIFER_PLAN_STATE_INCOMPLETE" in str(refused.value.detail)
+        assert owner.execute == []
+    else:
+        assert "water_reservation" not in _run(request)
+        assert len(owner.execute) == 1
+
+
+def test_a_place_the_plan_does_not_name_is_no_known_stop(owner, monkeypatch):
+    from api import decision_service_client
+
+    monkeypatch.setenv(mod.RESERVATION_FLAG, "true")
+
+    async def plan_state(plan_id, *, tenant_id=None):
+        return {"execution_plan_id": plan_id, "target_zone_ids": ["North block"]}
+
+    monkeypatch.setattr(decision_service_client, "get_execution_plan_state", plan_state)
+    task = {"command": "close_valve", "zone_id": "South block"}
+    with pytest.raises(HTTPException):
+        _run(_request(task, target_type="task", decision_id="d1"))
+    assert owner.execute == []

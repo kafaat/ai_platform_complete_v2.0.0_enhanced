@@ -218,6 +218,14 @@ def test_a_limit_for_one_kind_says_nothing_about_another():
     assert not _too_old({"irrigation": 6}, 500, SOIL)
     assert not _too_old({"other": 6}, 500, IRRIGATION)
     assert not _too_old({}, 500, IRRIGATION)
+    # Nor when its date is ahead of the clock: there is no limit of the farm to name.
+    assert not _too_old({"irrigation": 6}, -1, SOIL)
+
+
+def test_the_limit_is_said_as_a_person_wrote_it():
+    given = datetime.now(UTC) - timedelta(hours=9)
+    said = advice_farm_age.farm_age_refusal({"irrigation": 4 / 3}, [IRRIGATION], given)
+    assert said == f"{advice_farm_age.FARM_AGE_REFUSED}:1.333"
 
 
 def test_fertigation_is_an_irrigation_and_a_work_on_the_soil():
