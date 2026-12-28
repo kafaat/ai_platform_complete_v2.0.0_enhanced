@@ -9092,6 +9092,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_advice_field_unchanged.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_agri_fertilizer.py",
     "kind": "tests"
   },

@@ -763,6 +763,36 @@
     ]
   },
   {
+    "path": "docs/adr/ADR-0055-decision-advice-audit-receipt.md",
+    "kind": "other",
+    "candidates": [
+      {
+        "capability_id": "OPS-002",
+        "score": 8,
+        "signals": [
+          "content:work order",
+          "content:Work orders"
+        ]
+      },
+      {
+        "capability_id": "FM-004",
+        "score": 8,
+        "signals": [
+          "content:crop season",
+          "content:season"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
     "path": "docs/adr/ADR-0057-corrective-findings-assets-as-built.md",
     "kind": "other",
     "candidates": [
@@ -5138,6 +5168,14 @@
           "content:Dispatch authorization",
           "dedup:Dispatch authorization=dispatch authorization"
         ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
       }
     ]
   },
@@ -7409,11 +7447,11 @@
         ]
       },
       {
-        "capability_id": "SEC-001",
-        "score": 9,
+        "capability_id": "FM-002",
+        "score": 10,
         "signals": [
-          "content:rls",
-          "content:row level security"
+          "content:farm",
+          "content:farms"
         ]
       }
     ]

@@ -90,6 +90,8 @@ recorded instead: in the answer (`plan_violations`) and on the confirm event
 | `EXECUTION_WINDOW_EXPIRED`, `EXECUTION_WINDOW_NOT_OPEN` | refuse, also in an emergency | n/a | |
 | `EXECUTION_WINDOW_UNKNOWN`, `EXECUTED_TIMES_REQUIRED` | n/a | refuse | incomplete input; the columns and the request require them |
 | `EXECUTED_TIMES_CONTRADICT_RECORDED_RUN` | n/a | refuse, correct | a typing error must not be booked |
+| the advice behind the decision, by its own reason (`field_changed_since_advice`, `receipt_expired`, ...) | refuse, and at creating and approving too | record | ADR-0055: the water ran, whatever became of the advice |
+| `advice_field_check_unavailable` | refuse (503), and at creating and approving too | record | nobody could compare the field |
 
 ### Real use that is not booked
 

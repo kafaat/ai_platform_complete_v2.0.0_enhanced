@@ -66,6 +66,10 @@ def test_economic_state_derives_efficiency_without_prediction():
         record_count=2,
         syncable_cost=0,
         control_only=True,
+        water_records_total=1,
+        water_records_measured=1,
+        energy_records_total=1,
+        energy_records_measured=1,
     )
     profit = ProfitabilitySummary("wheat-2026", 1500, 1000, 500, 33.3, 10, "ton", 100, 150)
     variances = [
