@@ -327,8 +327,9 @@ def common_pixel_grids(path_a, path_b, rows, cols, *, bounds=None):
         rasterio.open(path_a, OVERVIEW_LEVEL="NONE") as a,
         rasterio.open(path_b, OVERVIEW_LEVEL="NONE") as b,
     ):
+        across = list(_axis_tiles(a.width, b.width, cols))
         for ay, by, cy, dy in _axis_tiles(a.height, b.height, rows):
-            for ax, bx, cx, dx in _axis_tiles(a.width, b.width, cols):
+            for ax, bx, cx, dx in across:
                 pa, va = _native_intersections(a, ay, ax, bounds)
                 pb, vb = _native_intersections(b, by, bx, bounds)
                 both = va & vb
@@ -340,7 +341,8 @@ def common_pixel_grids(path_a, path_b, rows, cols, *, bounds=None):
                     sums = np.bincount(ids, weights=(area * value).ravel())
                     total[cy[0] : cy[-1] + 1, cx[0] : cx[-1] + 1] += sums.reshape(-1, width)
     sa, sb, common, either = totals
-    kept = (common > 0) & (common >= CELL_COMMON_SHARE * either)
+    # Areas of very large images of unlike sizes are rounded: exactly half stays half.
+    kept = (common > 0) & (common >= CELL_COMMON_SHARE * either * (1 - 1e-9))
     return tuple(
         [
             [round(float(v), 4) if ok else None for v, ok in zip(row, oks, strict=True)]
