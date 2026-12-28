@@ -206,8 +206,9 @@ OUTBOX_INBOX_PREFIX = "_INBOX_sahool-phase-runtime-outbox-worker"
 #: about the stream, also when it is a 400: a sealed stream takes nothing until somebody opens it.
 _EVENT_TOO_LARGE = (10054, 10097)
 
-#: Event types whose last event no stream stored: they go last, so they hold no other type back.
-_UNSTORED_TYPES: set[str] = set()
+#: Event types whose last event no stream stored, the latest one last: they are claimed after the
+#: others and in this order, so a long queue of one type keeps no other type waiting.
+_UNSTORED_TYPES: dict[str, None] = {}
 
 
 #: Longer than any event's name, far below the protocol line a server accepts (4096 bytes).
@@ -376,7 +377,7 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 table="runtime_event_outbox",
                 columns=RUNTIME_EVENT_ENVELOPE_COLUMNS["outbox"],
                 where="status IN ('pending','failed') AND attempts < $1",
-                order_by="event_type = ANY($2::text[]), created_at",
+                order_by="array_position($2::text[], event_type) NULLS FIRST, created_at",
                 batch_size=batch_size,
                 params=(max_attempts, list(_UNSTORED_TYPES)),
             )
@@ -409,13 +410,14 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 )
                 assignments = "status='published', attempts=attempts+1, published_at=now()"
                 params: tuple[Any, ...] = ()
-                _UNSTORED_TYPES.discard(row["event_type"])
+                _UNSTORED_TYPES.pop(row["event_type"], None)
             except Exception as exc:  # noqa: BLE001 — each event is settled on its own
                 if broker_unavailable(exc):
                     held = exc
                     if isinstance(exc, EventNotStoredError):
                         unstored[row["event_type"]] = exc
-                        _UNSTORED_TYPES.add(row["event_type"])
+                        _UNSTORED_TYPES.pop(row["event_type"], None)
+                        _UNSTORED_TYPES[row["event_type"]] = None
                     else:
                         outage = exc
                     assignments, params = "attempts=attempts", ()
