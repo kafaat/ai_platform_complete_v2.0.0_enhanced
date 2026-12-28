@@ -12,7 +12,8 @@
 // على الحقل من الخلفيّة (errorTileUrl شفّاف يتفادى 404 صاخب). الدبابيس حالة
 // دبابيس دائمة (v94): GET /api/v1/scouting/pins + POST /fields/{id}/pins — تُجلَب وتُحفَظ.
 // ═══════════════════════════════════════════════════════════════
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { LinkedMaps } from './linkedMaps';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MapContainer, TileLayer, Polygon, CircleMarker, Marker, Tooltip,
   GeoJSON, useMap, useMapEvents,
@@ -168,7 +169,9 @@ function FitToFields({
 // فنُضيف invalidateSize عند التركيب + ResizeObserver على حاوية الخريطة (نمط
 // AddFieldWithMap.InvalidateMapSize) لاستعادة العرض تلقائيّاً.
 function InvalidateOnResize() {
+  const link = useContext(LinkedMaps);
   const map = useMap();
+  useEffect(() => link?.(map), [link, map]);
   useEffect(() => {
     const t1 = setTimeout(() => map.invalidateSize(false), 60);
     const t2 = setTimeout(() => map.invalidateSize(false), 260);

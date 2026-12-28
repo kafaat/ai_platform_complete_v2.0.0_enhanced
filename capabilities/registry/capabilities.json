@@ -4541,10 +4541,10 @@
         "services/scout-ingest-service/tests/test_season_live.py",
         "tests_v9/test_advisor_scouting_drafts.py",
         "tests_v9/test_field_task_scouting_anomaly_live_pg.py",
+        "tests_v9/test_fv_scout_review.py",
         "tests_v9/test_scout_ingest_service_ownership.py",
         "tests_v9/test_scout_photo_evidence_contract.py",
         "tests_v9/test_scout_photo_ledgers_contract.py",
-        "tests_v9/test_scout_photo_mobile_wiring_contract.py",
         "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
         "tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py",
         "tests_v9/test_scouting_verification_bridge_live_pg.py"
@@ -4611,7 +4611,7 @@
       },
       "evidence_truncated": {
         "apis": 14,
-        "tests": 3
+        "tests": 4
       }
     },
     {
@@ -4878,6 +4878,7 @@
       "tests": [
         "mobile/sahool_app/test/features/equipment/equipment_test.dart",
         "services/sahool-platform/tests/test_equipment_intelligence_wiring.py",
+        "services/sahool-platform/tests/test_fv_equipment.py",
         "services/sahool-platform/tests/test_machinery_export.py",
         "tests_v9/test_equipment_schedule_wiring.py",
         "tests_v9/test_inventory_equipment.py"
@@ -4918,7 +4919,7 @@
           "path": "migrations/v292_inspection_equipment_evidence.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=4, tests=5, ui=1, mobile=8. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=4, tests=6, ui=1, mobile=8. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -5349,7 +5350,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 16
+        "tests": 17
       }
     },
     {
