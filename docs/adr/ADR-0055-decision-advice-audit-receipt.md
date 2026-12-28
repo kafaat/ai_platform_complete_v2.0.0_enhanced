@@ -278,8 +278,9 @@ Measured on `main` (c7701008):
     all three services run a version that reads it: an older one answers 503 to it, and to the key
     `fertigation`. The owner approved these longest ages on 2026-12-26, and that they stay switched
     off: irrigation and fertigation 24 hours, fertilization and protection 48 hours, general
-    operations 72 hours, planning 7 days; the numbers in the list above are only an example of its
-    form. They are maxima to calibrate downward: `irrigation=86400,soil=172800,pesticides=172800,other=259200`.
+    operations 72 hours; the numbers in the list above are only an example of its form. The owner's
+    table of the same day also recommends 7 days for planning; that figure was not part of the
+    approval. They are maxima to calibrate downward: `irrigation=86400,soil=172800,pesticides=172800,other=259200`.
     There is no key for planning, because no decision is filed under that name. Nothing checks yet
     that a configured number stays under its maximum.
   - A keyed decision retried across the switch carries another stamp than its first attempt, so
