@@ -145,18 +145,21 @@ async def _pending_error(conn, row) -> dict | None:
 
 
 async def _harvest_review(row) -> dict:
-    """What the reviewer of a harvest decides on: the request, and its pre-checks.
+    """What the reviewer of a harvest decides on: the day, the field and the pre-checks. The rest of
+    the request is not repeated: every role of the tenant may read a review.
 
     The findings are read again from the stored request, by the tier that judged it: it asks
     nothing but the request itself, so they are the same ones.
     """
     action, context = (
-        json.loads(value) if isinstance(value, str) else value or {}
+        json.loads(value) if isinstance(value, str) else value
         for value in (row["action_data"], row["farm_context"])
     )
+    action = action if isinstance(action, dict) else {}
+    context = context if isinstance(context, dict) else {}
     check = await HarvestSafetyTier().validate(action, context)
     return {
-        "action_data": action,
+        "harvest_date": action.get("harvest_date"),
         "field_id": context.get("field_id"),
         "findings": check["findings"],
         "suggestions": check["suggestions"],

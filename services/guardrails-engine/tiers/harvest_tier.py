@@ -77,7 +77,12 @@ class HarvestSafetyTier:
                 "HIGH",
                 "phi_not_elapsed",
                 "The pre-harvest interval of a recorded spray has not passed"
-                + (f" before {safe.isoformat()}" if safe else ""),
+                + (f" before {safe.isoformat()}" if safe else "")
+                + (
+                    f" (attached check: {asked.isoformat()})"
+                    if asked and not about_this_day
+                    else ""
+                ),
                 f"لم تمضِ فترة الأمان (PHI) لرشّة مسجَّلة على الحقل{until}",
             )
         limits = check.get("limitations")

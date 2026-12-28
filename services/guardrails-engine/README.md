@@ -23,9 +23,10 @@ are validated when present. Policy thresholds remain in the tier classes.
 
 A harvest needs no evidence to be accepted for review, and a person decides every harvest sent
 here, whatever `auto_approve_low_risk` says. (Recording a harvest on the platform does not come
-here; it has its own pre-harvest gate.) `GET /v1/workflow/{id}` gives that person the request and
-its pre-checks under `harvest_review`; no screen shows it yet. They are the harvest date, and the platform's pre-harvest interval check
-(`HarvestPhiCheck.to_dict()`), read from `farm_context.harvest_phi_check`. An interval that has
+here; it has its own pre-harvest gate.) `GET /v1/workflow/{id}` gives that person the day, the
+field and the pre-checks under `harvest_review`; no screen shows it yet. The pre-checks are the
+harvest date, and the platform's pre-harvest interval check (`HarvestPhiCheck.to_dict()`), read
+from `farm_context.harvest_phi_check`. An interval that has
 not passed is HIGH (two approvers); one that is not proven, for that day, is MEDIUM. No caller
 sends that check yet, so a harvest today reads "not proven".
 

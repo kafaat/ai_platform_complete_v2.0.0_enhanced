@@ -430,6 +430,29 @@ def test_the_advisory_preview_reads_the_answer_to_a_harvest(gr_mod):
     assert preview(None) == preview(_phi(allowed=False)) == "blocked"
 
 
+@pytest.mark.parametrize("stored", [None, "null", "[]", '"x"', [], 3])
+def test_a_harvest_review_without_a_readable_request_says_not_proven(gr_mod, stored):
+    review = sys.modules[gr_mod.HumanApprovalWorkflow.__module__]._harvest_review
+    seen = asyncio.run(review({"action_data": stored, "farm_context": stored}))
+    assert [f["rule"] for f in seen["findings"]] == ["harvest_date_missing", "phi_not_proven"]
+    assert (seen["harvest_date"], seen["field_id"], seen["suggestions"]) == (None, None, [])
+
+
+def test_the_functional_probe_agrees_with_the_health_answer(gr_mod):
+    from fastapi.testclient import TestClient
+
+    from scripts.ci.functional_probe_runner import _check_assertion
+
+    plan = json.loads(
+        Path(ROOT, "runtime-verification/functional_probes/guardrails-engine.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    answer = TestClient(gr_mod.app).get("/healthz").json()
+    said = [_check_assertion(answer, a) for a in plan["probes"][0]["response_assertions"]]
+    assert len(said) == 3 and {ok for ok, _ in said} == {True}, said
+
+
 def test_a_harvest_evaluation_stores_no_review(gr_mod):
     result, found, create = _harvest(gr_mod, _phi(), evaluation_only=True)
     assert result.allowed is False and result.approval_workflow_id is None
@@ -482,7 +505,7 @@ def test_a_harvest_review_is_stored_and_needs_a_second_person(gr_mod, storage):
         # The person who decides reads the request and what was checked, from the stored review.
         seen = await eng.human_workflow.get_status(result.approval_workflow_id, TENANT)
         assert seen["harvest_review"] == {
-            "action_data": {"harvest_date": HARVEST_DAY},
+            "harvest_date": HARVEST_DAY,
             "field_id": "F1",
             "findings": result.tier_checks[-1]["findings"],
             "suggestions": result.tier_checks[-1]["suggestions"],
