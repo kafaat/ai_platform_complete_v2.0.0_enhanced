@@ -32,7 +32,7 @@
       "raw": 3822
     },
     "test_dependency_files": 2475,
-    "test_dependency_edges": 8705,
+    "test_dependency_edges": 8708,
     "test_dependency_bounded_files": 1418,
     "test_dependency_unresolved_relations": 31
   },
@@ -103177,27 +103177,37 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 15
+          "line": 16
         },
         {
           "source": "services/sahool-platform/api/canonical_root_zone_profile.py",
           "kind": "import",
-          "line": 15
+          "line": 16
+        },
+        {
+          "source": "services/sahool-platform/api/device_models.py",
+          "kind": "import",
+          "line": 84
+        },
+        {
+          "source": "services/sahool-platform/api/soil_evidence_bridge.py",
+          "kind": "import",
+          "line": 93
         },
         {
           "source": "services/sahool-platform/api/water_ledger_inputs.py",
           "kind": "import",
-          "line": 71
+          "line": 72
         },
         {
           "source": "tests_v9/sahool_platform_path.py",
           "kind": "import",
-          "line": 6
+          "line": 7
         },
         {
           "source": "tests_v9/test_canonical_root_zone_profile.py",
           "kind": "import",
-          "line": 8
+          "line": 9
         }
       ],
       "unresolved": []
@@ -103277,9 +103287,14 @@
           "line": 111
         },
         {
-          "source": "services/sahool-platform/api/routers/phenology.py",
+          "source": "services/sahool-platform/api/routers/fields.py",
           "kind": "import",
           "line": 111
+        },
+        {
+          "source": "services/sahool-platform/api/routers/phenology.py",
+          "kind": "import",
+          "line": 112
         },
         {
           "source": "tests_v9/sahool_platform_path.py",
