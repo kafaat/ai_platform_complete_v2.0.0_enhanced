@@ -104,9 +104,17 @@ class Recorder:
             "daily_gdd": [DAILY_GDD] * n,
             "accumulated_gdd": DAILY_GDD * n,
             "quality_status": self._gdd_quality,
-            "thresholds_used": {"base_c": base_c, "upper_cutoff_c": upper_cutoff_c},
+            "thresholds_used": {
+                "base_c": base_c,
+                "upper_cutoff_c": upper_cutoff_c,
+                "method": method,
+            },
             "calculation_version": "gdd/daily/1.0.0",
-            "valid_period": {"start_date": kw.get("start_date"), "end_date": kw.get("end_date")},
+            "valid_period": {
+                "start_date": kw.get("start_date"),
+                "end_date": kw.get("end_date"),
+                "days": n,
+            },
         }
 
     async def get_forecast(self, lat, lon, *, days=7):
@@ -514,3 +522,56 @@ async def test_phenology_route_weather_path_reaches_the_resolver(monkeypatch):
     shaped = _shape_phenology("wheat", sowing, today=today, weather=weather)
     assert shaped["stage_source"] == "gdd", "/phenology resolves the thermal stage"
     assert "forecast" not in [k for k, _ in rec.calls], "/phenology asks for no forecast"
+
+
+@pytest.mark.parametrize("conflict", ["period", "policy", "total"])
+async def test_same_length_weather_gdd_cannot_change_season_window_or_policy(conflict):
+    class MismatchedRecorder(Recorder):
+        async def get_gdd(self, **kwargs):
+            result = await super().get_gdd(**kwargs)
+            if conflict == "period":
+                result["valid_period"]["start_date"] = "2020-01-01"
+            elif conflict == "policy":
+                result["thresholds_used"]["base_c"] = 15.0
+            else:
+                result["accumulated_gdd"] += 50.0
+            return result
+
+    result = await _gather(MismatchedRecorder())
+    assert result["accumulated_gdd"] is None
+    assert result["accumulated_gdd_through"] is None
+    assert "weather_gdd_incomplete" in result["unavailable"]
+    assert "forecast_gdd_unavailable" in result["unavailable"]
+    assert all(day["gdd"] is None for day in result["forecast_daily"])
+
+
+@pytest.mark.parametrize(
+    ("timezone", "day_offset", "range_matches", "admitted"),
+    [
+        ("Asia/Aden", 1, True, True),
+        ("America/Los_Angeles", -1, True, True),
+        ("Asia/Aden", 1, False, False),
+        ("Asia/Aden", -1, True, False),
+        ("UTC", 1, True, False),
+        ("Invalid/Timezone", 1, True, False),
+    ],
+)
+async def test_forecast_window_follows_corroborated_provider_calendar(
+    timezone, day_offset, range_matches, admitted
+):
+    forecast = _forecast()
+    first = TODAY + timedelta(days=day_offset)
+    for index, row in enumerate(forecast["days"]):
+        row["date"] = (first + timedelta(days=index)).isoformat()
+    forecast["timezone"] = timezone
+    forecast["range"] = {"start": first.isoformat() if range_matches else TODAY.isoformat()}
+
+    result = await _gather(Recorder(forecast=forecast))
+    if admitted:
+        assert result["forecast_daily"][0]["date"] == first.isoformat()
+        assert result["forecast_daily"][0]["gdd"] == DAILY_GDD
+        assert result["weather_signals"]["tmin_c"] == 10.0
+        assert result["archive_forecast_gap_days"] > 0
+    else:
+        assert result["forecast_daily"] is None
+        assert "weather_forecast_unavailable" in result["unavailable"]

@@ -134,6 +134,7 @@ class GDDResult:
             "days_counted": self.days_counted,
             "cumulative_gdd": round(self.cumulative_gdd, 1),
             "current_stage": self.current_stage,
+            "stage_kind": "thermal_landmark",
             "next_stage": self.next_stage,
             "gdd_to_next_stage": round(self.gdd_to_next_stage, 1)
             if self.gdd_to_next_stage is not None

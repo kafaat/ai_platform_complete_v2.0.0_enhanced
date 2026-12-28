@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -9,6 +10,7 @@ pytestmark = pytest.mark.unit
 ensure_platform_path()
 
 from api.canonical_phenology_state import (  # noqa: E402
+    PhenologyEvidenceScope,
     PhenologyObservation,
     RemoteSensingStageEvidence,
     build_canonical_phenology_state,
@@ -83,6 +85,8 @@ def test_conflicting_recent_high_confidence_observations_block_state():
     assert state.status == "blocked"
     assert state.canonical_stage is None
     assert "CONFLICTING_HIGH_CONFIDENCE_OBSERVATIONS" in state.limitations
+    assert state.evidence_digests == (D1, D2)
+    assert state.observation_ids == ("o1", "o2")
 
 
 def test_remote_sensing_can_support_but_not_override_field_observation():
@@ -132,3 +136,85 @@ def test_rejects_naive_time_negative_gdd_and_duplicate_ids():
         base(accumulated_gdd=-1)
     with pytest.raises(ValueError, match="duplicate observation_id"):
         base(observations=[obs(), obs(stage="mid")])
+
+
+def test_older_independent_observation_is_retained_and_order_is_immaterial():
+    observations = [obs(), obs(oid="o2", digest=D2, days_ago=2, confidence=0.8)]
+    state = base(observations=observations)
+    assert state.confidence == 0.9
+    assert state.evidence_digests == (D1, D2)
+    assert base(observations=reversed(observations)) == state
+
+
+@pytest.mark.parametrize(
+    ("days_ago", "digest", "confidence", "reason"),
+    [
+        (30, D2, 0.9, "STALE_REMOTE_SENSING_EVIDENCE"),
+        (53, D2, 0.9, "PRE_SOWING_REMOTE_SENSING_EVIDENCE"),
+        (1, D1, 0.9, "DUPLICATE_REMOTE_SENSING_DIGEST"),
+        (1, D2, 0.4, "LOW_CONFIDENCE_REMOTE_SENSING_EVIDENCE"),
+    ],
+)
+def test_only_fresh_independent_remote_evidence_can_raise_confidence(
+    days_ago, digest, confidence, reason
+):
+    remote = RemoteSensingStageEvidence(
+        "development", NOW - timedelta(days=days_ago), confidence, digest
+    )
+    state = base(observations=[obs()], remote_sensing=remote)
+    assert state.confidence == 0.9
+    assert state.evidence_digests == (D1,)
+    assert reason in state.limitations
+
+
+def test_recent_observation_before_sowing_remains_raw_only():
+    state = base(observations=[obs(days_ago=2)], sowing_date=NOW.date() - timedelta(days=1))
+    assert state.status == "predicted"
+    assert state.observation_ids == ("o1",)
+    assert state.evidence_digests == ()
+    assert "PRE_SOWING_OBSERVATION:o1" in state.limitations
+
+
+def test_duplicate_field_digest_cannot_raise_confidence_or_count_as_independent_conflict():
+    state = base(observations=[obs(), obs(oid="a", confidence=0.99)])
+    assert state.confidence == 0.9
+    assert state.evidence_digests == (D1,)
+    conflicting = base(observations=[obs(), obs(stage="mid", oid="o2")])
+    assert conflicting.status == "blocked"
+    assert "CONFLICTING_DUPLICATE_OBSERVATION_DIGEST" in conflicting.limitations
+    assert "CONFLICTING_HIGH_CONFIDENCE_OBSERVATIONS" not in conflicting.limitations
+
+
+def test_digest_binds_observation_time_even_if_stage_and_confidence_agree():
+    original = base(observations=[obs()])
+    rescoped = base(observations=[obs(days_ago=2)])
+    assert original.canonical_stage == rescoped.canonical_stage
+    assert original.evidence_digests == rescoped.evidence_digests
+    assert original.state_digest != rescoped.state_digest
+
+
+@pytest.mark.parametrize(
+    "subject_key", ["tenant_id", "field_id", "season_id", "crop_id", "cultivar_id"]
+)
+def test_explicit_mismatched_evidence_subject_is_refused(subject_key):
+    scope = PhenologyEvidenceScope("t1", "f1", "s1", "wheat", "bahouth-3")
+    bad = replace(scope, **{subject_key: "not-the-owner"})
+    with pytest.raises(ValueError, match="phenology evidence scope mismatch"):
+        base(observations=[replace(obs(), scope=bad)])
+    with pytest.raises(ValueError, match="phenology evidence scope mismatch"):
+        base(remote_sensing=RemoteSensingStageEvidence("development", NOW, 0.9, D2, bad))
+
+
+def test_human_wheat_bbch_is_retained_without_claiming_an_observed_broad_stage():
+    prediction = base()
+    field = obs(stage="bbch:31")
+    retained = base(observations=[field])
+    assert retained.status == "predicted"
+    assert retained.observed_stage is None
+    assert retained.canonical_stage == prediction.canonical_stage
+    assert retained.confidence == prediction.confidence
+    assert retained.evidence_digests == (D1,)
+    assert "BBCH_OBSERVATION_RETAINED:o1" in retained.limitations
+    refused = base(observations=[replace(field, source="sensor")])
+    assert refused.evidence_digests == ()
+    assert "UNSUPPORTED_BBCH_OBSERVATION:o1" in refused.limitations

@@ -27,6 +27,7 @@ from enum import Enum
 
 from core.agri_tools.tools.fertilizer import compute as compute_fertilizer
 from core.districts.loader import resolve_stage_nutrient_demand
+from core.gdd_phenology import gdd_to_maturity, phenology_progress
 from core.season_phenology import resolve_crop_id
 from core.thresholds import HIGH_PH_THRESHOLD
 
@@ -384,6 +385,11 @@ def nutrient_uptake(
                 break
             else:
                 break
+
+        # A thermal boundary starts the next stage even though uptake through that
+        # instant equals the completed fraction of the preceding stage.
+        if source == "crop_card" and (maturity := gdd_to_maturity(crop_id)) is not None:
+            matched_stage = phenology_progress(crop_id, None, p * maturity)["stage"]
 
     to_date_fraction = min(1.0, to_date_fraction)
     return {
