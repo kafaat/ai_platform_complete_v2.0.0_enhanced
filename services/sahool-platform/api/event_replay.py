@@ -301,6 +301,7 @@ _EVENT_SUMMARY_AR: dict[str, str] = {
     "field.state_changed": "تغيّرت حالة الحقل",
     "offline.merge.auto": "دُمِج تعديل أُجري بلا اتّصال",
     "farm.created": "أُنشئت المزرعة",
+    "farm.setting_changed": "تغيّر إعداد المزرعة",
     "lifecycle.transitioned": "انتقل إلى مرحلة جديدة",
     "operation.planting.started": "بدأ البذر",
     "operation.planting.completed": "اكتمل البذر",

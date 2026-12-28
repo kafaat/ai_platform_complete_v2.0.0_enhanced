@@ -29,6 +29,12 @@ def test_get_event_returns_full_record():
     assert "area_ha" in ev["payload_keys"]
 
 
+def test_farm_setting_change_catalogues_only_the_private_revision_reference():
+    event = get_event("FARM_SETTING_CHANGED")
+    assert event["category"] == "farm"
+    assert list(event["payload_keys"]) == ["change_id"]
+
+
 def test_get_event_unknown_returns_none():
     # لا اختراع: نوع غير مسجَّل ⇒ None لا قاموس وهميّ.
     assert get_event("DOES_NOT_EXIST") is None

@@ -279,6 +279,15 @@ async def farm_checks(user, field_id: str, *, expected_farm: str | None = None) 
     }
 
 
+async def field_review(user, field_id: str, field_state: dict) -> dict:
+    """A farm check may require human review, never waive the field's own restriction."""
+    checks = await farm_checks(user, field_id)
+    return {
+        "farm_checks": checks,
+        "requires_review": field_state["execution_mode"] != "auto" or checks["requires_review"],
+    }
+
+
 async def attach_farm_checks(user, req, response) -> None:
     """Keep the exact check results with their recommendation, outside the numeric feature map."""
     enriched = getattr(response, "enriched", None)

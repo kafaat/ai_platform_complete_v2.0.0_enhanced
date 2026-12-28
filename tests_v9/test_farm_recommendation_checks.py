@@ -374,3 +374,19 @@ async def test_history_requires_original_and_current_farm_even_if_operator_flag_
     env.conn.fetchrow.side_effect = [row, {"farm_id": "moved"}]
     body = await routes.get_recommendation("rec", env.user)
     assert "farm_checks" not in body["explanation"]["provenance"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "farm_review", "expected"),
+    [("auto", False, False), ("review", False, True), ("auto", True, True), ("review", True, True)],
+)
+async def test_farm_review_can_only_strengthen_the_field_gate(
+    monkeypatch, mode, farm_review, expected
+):
+    snapshot = {"requires_review": farm_review, "status": "assessed"}
+    read = AsyncMock(return_value=snapshot)
+    monkeypatch.setattr(checks, "farm_checks", read)
+    actor = object()
+    result = await checks.field_review(actor, FIELD, {"execution_mode": mode})
+    read.assert_awaited_once_with(actor, FIELD)
+    assert result == {"farm_checks": snapshot, "requires_review": expected}

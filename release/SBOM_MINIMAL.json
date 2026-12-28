@@ -7665,7 +7665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4a2ab60f29ce0d84247766540d442431b1eda6f3d5928734c6f1770009d9893f"
+          "content": "dc898ade8ea90c4d5de0800ed862888be290c93fdd9d349bd051452578ffc3f2"
         }
       ],
       "name": "frontend/src/sections/FieldWorkspacePanels.behavior.test.tsx",
@@ -29835,7 +29835,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "283ec9b54feb2d55c67117f07d21386f46071aefa21c019a23bb3a34fb47aaa6"
+          "content": "09791f3a938eaaa9dd8148d8e63f044aec487eeb2929451b0ddb974a0f256725"
         }
       ],
       "name": "services/sahool-platform/api/event_catalog.py",
@@ -29845,7 +29845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "06ba095f556e050f22bbeeca658bdcdef13d0ad066a95e936b75b962ca3084b7"
+          "content": "0f7822325a268706e0f12ec5934869539238d2283120f8e9e8d3444556910751"
         }
       ],
       "name": "services/sahool-platform/api/event_replay.py",
@@ -29955,7 +29955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1798e5cf323a1ab86a0bb47f94e632f9dcade5d69593453231bbf48f14498e1f"
+          "content": "833087c6b1404c764d917a916aa507b9cc7d349622be59858397c487bfedcd40"
         }
       ],
       "name": "services/sahool-platform/api/farm_recommendation_checks.py",
@@ -31935,7 +31935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3338c053aacc7232581fe16cc7e1d29a1e37026f1a9d21f6e6a7c1f7a906b354"
+          "content": "c61b885045f33c92dac484a34fae3edb88493102166347bf3715d3071dd03450"
         }
       ],
       "name": "services/sahool-platform/api/routers/fields.py",
@@ -38945,7 +38945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "91e2d909fb76bbc57bff007ee1f7d6d15663ebc327d46bc7aa316e1629327f73"
+          "content": "4a6810e579067f0cb4ee0af71607fe7aa1ae7d38d1a646bce95cdefe45ed6c84"
         }
       ],
       "name": "services/sahool-platform/tests/test_event_catalog.py",

@@ -174,6 +174,12 @@ _CATALOG: dict[str, DomainEvent] = {
         category="farm",
         description_ar="أُنشئت مزرعة جديدة.",
     ),
+    "FARM_SETTING_CHANGED": DomainEvent(
+        name="FARM_SETTING_CHANGED",
+        category="farm",
+        description_ar="تغيّر إعداد المزرعة. يشير المعرّف إلى السجل المقيّد بصلاحية الإدارة.",
+        payload_keys=("change_id",),
+    ),
     "INVENTORY_ITEM_CREATED": DomainEvent(
         name="INVENTORY_ITEM_CREATED",
         category="inventory",
