@@ -2150,6 +2150,32 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
             await stack.nc.flush()
             await poll("only_a_listener", url)
             await listener.unsubscribe()
+            # The stream stores the other type alone. Its event is the newest of eight and a poll
+            # takes six, but a type that nobody stored goes last: the healthy one leaves.
+            other = "phase9.autonomy_cycle.completed"
+            await stack.js.add_stream(name="sahool", subjects=[f"sahool.events.{other}"])
+            await stack.admin.execute(
+                "INSERT INTO runtime_event_outbox (tenant_id, event_id, aggregate_type,"
+                " aggregate_id, event_type) VALUES ($1::uuid, $2, 'plan', 'p1', $3)",
+                tenant,
+                f"evt_{uuid.uuid4().hex}",
+                other,
+            )
+            with pytest.raises(workers.EventsHeldError, match="nats_no_stream_answered"):
+                await workers.run_outbox_once(stack.pool, batch_size=6)
+            partly = await stack.admin.fetch(
+                "SELECT event_type, status FROM runtime_event_outbox"
+                " WHERE tenant_id = $1::uuid AND event_type IN ($2, $3)",
+                tenant,
+                created,
+                other,
+            )
+            await stack.admin.execute(
+                "DELETE FROM runtime_event_outbox WHERE tenant_id = $1::uuid AND event_type = $2",
+                tenant,
+                other,
+            )
+            await stack.js.delete_stream("sahool")
             await contract.ensure_stream(stack.js, apply=True)
             await stack.admin.execute(
                 "UPDATE runtime_event_outbox SET status = 'pending', attempts = 0"
@@ -2198,10 +2224,12 @@ async def test_the_runtime_outbox_worker_holds_its_events_through_an_outage(tmp_
     # A claimed batch has no order: what is at fault itself may be tried before the outage is seen.
     for name in ("no_stream", "only_a_listener"):
         answers, rows, seconds = seen[name]
-        assert " events held: nats_" in str(answers[0]) or "timeout" in str(answers[0]).lower()
+        assert " events held: nats_no_" in str(answers[0]), (name, answers)
         assert rows[3:6] == [("pending", 0, True)] * 3, (name, rows)
         assert "published" not in {status for status, _, _ in rows}, name
         assert seconds < 15, name
+    assert {row["status"] for row in partly if row["event_type"] == other} == {"published"}
+    assert "published" not in {row["status"] for row in partly if row["event_type"] == created}
     answers, rows, _ = seen["back"]
     assert (answers, [status for status, _, _ in rows]) == (
         [7],

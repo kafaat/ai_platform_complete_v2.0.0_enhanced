@@ -670,11 +670,12 @@ async def test_only_words_that_say_not_taken_prove_that_nothing_arrived(monkeypa
         assert isinstance(exc, workers.EventRefusedError) is not_taken, words
 
 
-def _answer(body, status: str | None = None):
+def _answer(body, status: str | None = None, subject: str = "asked"):
     from types import SimpleNamespace
 
     data = body if isinstance(body, bytes) else json.dumps(body).encode()
-    return SimpleNamespace(data=data, headers={"Status": status} if status else None)
+    headers = {"Status": status} if status else None
+    return SimpleNamespace(data=data, headers=headers, subject=subject)
 
 
 @pytest.mark.unit
@@ -684,8 +685,13 @@ def test_only_the_declared_streams_answer_says_the_event_is_stored():
     from shared.broker_url import broker_unavailable
 
     workers = _platform_import("api.phase_runtime_workers")
-    assert workers._require_stored(_answer({"stream": STREAM, "seq": 7})) is None
-    assert workers._require_stored(_answer({"stream": STREAM, "seq": 7, "duplicate": True})) is None
+    stored = {"stream": STREAM, "seq": 7}
+    assert workers._require_stored(_answer(stored), "asked") is None
+    assert workers._require_stored(_answer(stored | {"duplicate": True}), "asked") is None
+
+    def error(code, err_code, words):
+        return _answer({"error": {"code": code, "err_code": err_code, "description": words}})
+
     for answer in (
         _answer(b"", "503"),
         _answer({"stream": "other", "seq": 7}),
@@ -694,17 +700,19 @@ def test_only_the_declared_streams_answer_says_the_event_is_stored():
         _answer({}),
         _answer(b"+OK"),
         _answer([STREAM, 7]),
-        _answer({"error": {"code": 503, "description": "insufficient resources"}}),
-        _answer({"error": {"description": "no code"}, "stream": STREAM, "seq": 7}),
-        _answer({"error": "text", "stream": STREAM, "seq": 7}),
+        error(503, 10023, "insufficient resources"),
+        error(400, 10109, "invalid operation on sealed stream"),
+        _answer({"error": {"description": "no code"}} | stored),
+        _answer({"error": "text"} | stored),
+        _answer(stored, subject="sahool.events.x"),
     ):
         with pytest.raises(workers.EventNotStoredError) as held:
-            workers._require_stored(answer)
+            workers._require_stored(answer, "asked")
         assert broker_unavailable(held.value), answer
-    too_large = {"error": {"code": 400, "description": "message size exceeds maximum allowed"}}
-    with pytest.raises(workers.EventRefusedError) as refused:
-        workers._require_stored(_answer(too_large))
-    assert not broker_unavailable(refused.value)
+    for err_code in (10054, 10097):
+        with pytest.raises(workers.EventRefusedError) as refused:
+            workers._require_stored(error(400, err_code, "exceeds maximum allowed"), "asked")
+        assert not broker_unavailable(refused.value)
 
 
 @pytest.mark.unit
@@ -2145,7 +2153,8 @@ async def test_live_nobody_else_reads_or_writes_the_outbox_workers_answers(broke
 
     try:
         await nc.subscribe(f"_INBOX_{OUTBOX}.>", cb=keep)
-        wider = ("_INBOX.>", "_INBOX_*.>", "_INBOX_sahool-platform.>", "*.answer", "$JS.>", ">")
+        # A ``*`` inside a word is a letter, not a wildcard, and newer clients refuse to send it.
+        wider = ("_INBOX.>", "*.>", "_INBOX_sahool-platform.>", "*.answer", "$JS.>", ">")
         for subject in (*wider, "sahool.events.>", OUTBOX_SUBJECT):
             await nc.subscribe(subject, cb=keep)
         await nc.flush()
@@ -2157,12 +2166,12 @@ async def test_live_nobody_else_reads_or_writes_the_outbox_workers_answers(broke
             other, client = await _connect(broker, user, **_inbox(user))
             try:
                 await other.publish(theirs, b"forged by " + user.encode())
-                for subject in (theirs, f"_INBOX_{OUTBOX}.>", "_INBOX_*.answer"):
+                for subject in (theirs, f"_INBOX_{OUTBOX}.>", "*.answer"):
                     await other.subscribe(subject)
                 await other.flush()
                 await asyncio.sleep(0.1)
                 assert client.denied(theirs), f"{user} may use the worker's inbox"
-                for subject in (f"_INBOX_{OUTBOX}.>", "_INBOX_*.answer"):
+                for subject in (f"_INBOX_{OUTBOX}.>", "*.answer"):
                     assert client.denied(subject), f"{user} may read {subject}"
                 said = [v for v in client.violations if "publish" in v and theirs.lower() in v]
                 assert said, f"{user} may answer in the stream's place"

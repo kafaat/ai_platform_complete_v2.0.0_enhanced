@@ -202,6 +202,14 @@ class EventNotStoredError(ConnectionError):
 OUTBOX_INBOX_PREFIX = "_INBOX_sahool-phase-runtime-outbox-worker"
 
 
+#: The stream's own codes for "this message is too large" (its body, its header). Every other one is
+#: about the stream, also when it is a 400: a sealed stream takes nothing until somebody opens it.
+_EVENT_TOO_LARGE = (10054, 10097)
+
+#: Event types whose last event no stream stored: they go last, so they hold no other type back.
+_UNSTORED_TYPES: set[str] = set()
+
+
 #: Longer than any event's name, far below the protocol line a server accepts (4096 bytes).
 _MAX_SUBJECT = 512
 
@@ -246,8 +254,10 @@ async def _open_reply_inbox(nc: Any) -> tuple[str, Any]:
     return inbox, answers
 
 
-def _require_stored(answer: Any) -> None:
+def _require_stored(answer: Any, inbox: str) -> None:
     """Does the stream's answer (PubAck) say that the declared stream holds the event?"""
+    if answer.subject != inbox:  # a stored message that a consumer was told to deliver here
+        raise EventNotStoredError("nats_answer_is_not_to_us")
     if (answer.headers or {}).get("Status"):  # "503": nobody listens on this subject
         raise EventNotStoredError(f"nats_no_stream_answered: {answer.headers['Status']}")
     try:
@@ -258,8 +268,7 @@ def _require_stored(answer: Any) -> None:
     if refusal:
         code = refusal.get("code") if isinstance(refusal, dict) else None
         said = f"{code}: {refusal.get('description')}" if code else "unnamed"
-        # 4xx is about this message (too large for the stream); the rest is about the stream.
-        if isinstance(code, int) and 400 <= code < 500:
+        if code and refusal.get("err_code") in _EVENT_TOO_LARGE:
             raise EventRefusedError(f"nats_stream_refused_event: {said}"[:200])
         raise EventNotStoredError(f"nats_stream_cannot_store: {said}"[:200])
     if stream != STREAM_NAME or not seq:
@@ -339,8 +348,12 @@ async def _publish_nats(
             kind = RuntimeError if taken else EventRefusedError
             raise kind(f"nats_refused_event: {nc.last_error}")
         if stored:
-            # With a consumer on the subject and no stream for it, nobody answers at all.
-            _require_stored(await answers.next_msg(timeout=5))
+            try:
+                answer = await answers.next_msg(timeout=5)
+            except TimeoutError as exc:
+                # With a consumer on the subject and no stream for it, nobody answers at all.
+                raise EventNotStoredError("nats_no_answer") from exc
+            _require_stored(answer, inbox)
     finally:
         await nc.close()
 
@@ -350,7 +363,7 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
 
     An unreachable broker is an outage, not the event's failure (ADR-0050): the claimed rows go
     back as they were, with no attempt spent, the next poll tries again, and `EventsHeldError`
-    says so to the loop.
+    says so to the loop. An event that no stream stored holds only the events of its own type.
     """
     max_attempts = int(os.getenv("OUTBOX_MAX_ATTEMPTS", "5"))
     nats_url = os.getenv("NATS_URL") or os.getenv("SAHOOL_NATS_URL")
@@ -363,13 +376,16 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 table="runtime_event_outbox",
                 columns=RUNTIME_EVENT_ENVELOPE_COLUMNS["outbox"],
                 where="status IN ('pending','failed') AND attempts < $1",
+                order_by="event_type = ANY($2::text[]), created_at",
                 batch_size=batch_size,
-                params=(max_attempts,),
+                params=(max_attempts, list(_UNSTORED_TYPES)),
             )
 
         processed = 0
         outage = None if nats_url else ConnectionError("nats_url_missing")
+        unstored: dict[str, Exception] = {}
         for row in rows:
+            held = None
             action = build_outbox_action(
                 nats_url=nats_url,
                 event_type=row["event_type"],
@@ -378,8 +394,9 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
             )
             try:
                 # الشبكةُ خارج أيّ معاملة — لا أقفالَ محبوسةٌ أثناء I/O.
-                if outage is not None:
-                    raise outage
+                held = outage or unstored.get(row["event_type"])
+                if held is not None:
+                    raise held
                 if action["action"] != "publish_nats":
                     raise RuntimeError(action.get("reason") or "outbox_not_publishable")
                 subject = action["receipt"]["subject"]
@@ -392,9 +409,15 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 )
                 assignments = "status='published', attempts=attempts+1, published_at=now()"
                 params: tuple[Any, ...] = ()
+                _UNSTORED_TYPES.discard(row["event_type"])
             except Exception as exc:  # noqa: BLE001 — each event is settled on its own
                 if broker_unavailable(exc):
-                    outage = exc
+                    held = exc
+                    if isinstance(exc, EventNotStoredError):
+                        unstored[row["event_type"]] = exc
+                        _UNSTORED_TYPES.add(row["event_type"])
+                    else:
+                        outage = exc
                     assignments, params = "attempts=attempts", ()
                 else:
                     next_status = (
@@ -421,7 +444,8 @@ async def run_outbox_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                     assignments=assignments,
                     params=params,
                 )
-            processed += outage is None
+            processed += held is None
+        outage = outage or next(iter(unstored.values()), None)
         if outage is not None:
             waiting = await conn.fetchval(
                 "SELECT count(*) FROM runtime_event_outbox"
