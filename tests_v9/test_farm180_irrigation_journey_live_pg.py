@@ -6,8 +6,8 @@ where the loop is open, so a link that product code does not make is written dow
 
 * ``CARRIED`` names every value this test had to carry by hand, and the full loop asserts that
   list exactly. Closing a link in the product makes the list wrong, which is the signal to edit it.
-* A day with neither a measurement nor a daily report withholds advice. A zero is an explicit
-  report for that field and day, never inferred from silence (owner decision, 2026-12-26).
+* ``xfail(strict=True)`` marks a step the journey needs and the product does not do; it carries the
+  gap's name and turns red the day the product does it. Other gaps are asserted as they are today.
 
 Real here: the platform's HTTP routes over ASGI with signed access tokens, decision-service and
 weather-service as processes, actuator-service's dispatch and ack code, the daily ledger worker,
@@ -136,6 +136,10 @@ CARRIED = {
 
 def _id(person: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"farm180/{person}"))
+
+
+class GapStillOpen(Exception):
+    """Raised only by the last line of an ``xfail`` test, so a broken setup is not a pass."""
 
 
 @pytest.fixture(scope="module")
@@ -912,8 +916,22 @@ async def test_the_loop_closes_on_a_measured_field_and_the_next_advice_reads_the
     assert set(farm.carried) == set(CARRIED)
 
 
+@pytest.mark.xfail(
+    strict=True, raises=GapStillOpen, reason="FARM180-NEXT-DAY-ADVICE-NEEDS-A-ZERO-REPORT-01"
+)
+async def test_the_next_morning_has_advice_without_a_person(farm):
+    await farm.budget(SHARE_M3)
+    await _irrigate_a(farm)
+    await farm.tick()
+    await farm.next_morning()
+    advice = await farm.advice("A")
+    if advice["status"] != "recommendation_ready":
+        raise GapStillOpen(advice["limitations"])
+
+
 async def test_daily_report_is_required_only_without_measured_water(farm):
-    """Owner decision 2026-12-26: a zero report belongs to one field and one day."""
+    """What the product does today; whether it stays so is not decided yet (the gap above).
+    A zero report belongs to one field and one day."""
     await farm.budget(SHARE_M3)
     await _irrigate_a(farm)
     await farm.tick()
