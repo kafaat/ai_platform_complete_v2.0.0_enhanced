@@ -270,7 +270,7 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     }
 
 
-# Upper bound on one in-memory tile, never a sampling resolution.
+# Upper bound on one tile held at once, never a sampling resolution.
 COMPARED_PIXELS_SIDE = 512
 CELL_COMMON_SHARE = 0.5
 

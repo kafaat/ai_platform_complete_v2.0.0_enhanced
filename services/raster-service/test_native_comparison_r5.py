@@ -1,4 +1,4 @@
-"""Regression cases for native intersection, using real GDAL in-memory GeoTIFFs."""
+"""Regression cases for native intersection, on real GeoTIFFs that GDAL holds."""
 
 import numpy as np
 import pytest
