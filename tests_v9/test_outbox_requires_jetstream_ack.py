@@ -366,3 +366,26 @@ def test_an_answer_that_names_no_store_and_no_fault_leaves_the_event_waiting(mon
     with pytest.raises(workers.EventNotStoredError) as held:
         workers._require_stored(answer, "asked")
     assert broker_unavailable(held.value)
+
+
+@pytest.mark.parametrize("more", [{"domain": "hub"}, {"domain": "hub", "val": "3", "batch": "b"}])
+def test_an_answer_that_says_more_than_we_ask_is_still_a_store(monkeypatch, more):
+    """A broker in a domain, or a newer one, adds fields of its own."""
+    workers, answer = _phase_reply(monkeypatch, **more)
+    assert workers._require_stored(answer, "asked") is None
+
+
+@pytest.mark.parametrize("err_code", [10077, 10109, 10169])
+def test_a_stream_that_is_full_or_sealed_is_no_fault_of_the_event(monkeypatch, err_code):
+    workers, answer = _phase_reply(monkeypatch, error={"code": 400, "err_code": err_code})
+    with pytest.raises(workers.EventNotStoredError):
+        workers._require_stored(answer, "asked")
+
+
+def test_the_name_of_the_stream_is_taken_as_written(monkeypatch):
+    workers, answer = _phase_reply(monkeypatch)
+    answer.data = answer.data.replace(
+        workers.STREAM_NAME.encode(), workers.STREAM_NAME.swapcase().encode()
+    )
+    with pytest.raises(workers.EventNotStoredError, match="nats_stored_elsewhere"):
+        workers._require_stored(answer, "asked")
