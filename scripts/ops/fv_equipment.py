@@ -156,6 +156,70 @@ def _compatibility(req):
     return "declared_match_only"
 
 
+def _intervals(req, track):
+    """Every active interval of a pass: its samples, its line, where along the pass it begins, the
+    unbroken run of recorded work it belongs to, where that run begins, and why it is no record."""
+    station, stood = 0.0, None
+    runs = []
+    for first, last in zip(track.samples[:-1], track.samples[1:], strict=True):
+        dt = (last.observed_at - first.observed_at).total_seconds()
+        if dt <= 0:
+            raise ValueError("timestamps must increase")
+        line = LineString([first.xy, last.xy])
+        begin, station = station, station + line.length
+        if not first.active:
+            stood = None
+            runs.append((begin, []))
+            continue
+        stood = (stood or first.observed_at) if line.length == 0 else None
+        hole = None
+        if dt > req.max_gap_s or max(first.accuracy_m, last.accuracy_m) > req.max_accuracy_m:
+            hole = "gap_or_inaccurate"
+        elif stood and (last.observed_at - stood).total_seconds() > req.max_gap_s:
+            hole = "stationary"
+        if hole or not runs:
+            runs.append((begin, []))
+        run = runs[-1]
+        run[1].append((first, last, line, begin, hole))
+        if hole:
+            runs.append((station, []))
+    for origin, items in runs:
+        if items:
+            path = LineString([items[0][0].xy, *(item[1].xy for item in items)])
+            for first, last, line, begin, hole in items:
+                yield first, last, line, begin, path, origin, hole
+
+
+def _across(path, at, width):
+    """The two ends of the boom at one place of a run. Its heading is taken over the machine's own
+    width: from one position to the next, two centimetres of noise swing a wide boom by a metre.
+    None on a turn too tight for one heading."""
+    ends = [path.interpolate(min(max(at + d, 0.0), path.length)) for d in (-width / 2, width / 2)]
+    walked = min(at + width / 2, path.length) - max(at - width / 2, 0.0)
+    chord = ends[0].distance(ends[1])
+    if chord < 0.9 * walked or chord == 0:
+        return None
+    x, y = (
+        (ends[1].y - ends[0].y) / chord * width / 2,
+        (ends[0].x - ends[1].x) / chord * width / 2,
+    )
+    here = path.interpolate(at)
+    return (here.x + x, here.y + y), (here.x - x, here.y - y)
+
+
+def _swath(line, lo, hi, begin, path, origin, width):
+    """The ground covered between two places of an interval. Neighbouring intervals share the edge
+    between them, so that one pass neither overlaps itself nor leaves wedges open."""
+    if line.length == 0:
+        return line.buffer(width / 2)
+    ends = [_across(path, begin - origin + at, width) for at in (lo, hi)]
+    if None not in ends:
+        shared = Polygon([ends[0][0], ends[1][0], ends[1][1], ends[0][1]])
+        if shared.is_valid:
+            return shared
+    return substring(line, lo, hi).buffer(width / 2, cap_style=2)
+
+
 def _segments(req, track, boundary, seen):
     if track.scope != req.scope or track.unit != req.unit:
         raise ValueError("pass scope or unit mismatch")
@@ -167,29 +231,22 @@ def _segments(req, track, boundary, seen):
     start, stop = track.clip_m or (0, total)
     if not 0 <= start < stop <= total:
         raise ValueError("invalid pass clip")
-    station = 0.0
-    for first, last in zip(track.samples[:-1], track.samples[1:], strict=True):
-        dt = (last.observed_at - first.observed_at).total_seconds()
-        if dt <= 0:
-            raise ValueError("timestamps must increase")
-        line = LineString([first.xy, last.xy])
-        lo, hi = max(0, start - station), min(line.length, stop - station)
-        station += line.length
-        if hi <= lo or not first.active:
+    for first, last, line, begin, path, origin, hole in _intervals(req, track):
+        lo, hi = max(0, start - begin), min(line.length, stop - begin)
+        if hi < lo or (hi == lo and (line.length > 0 or not hole)):
             continue
-        if dt > req.max_gap_s or max(first.accuracy_m, last.accuracy_m) > req.max_accuracy_m:
+        if hole:
             yield (
                 None,
                 {
                     "sample_id": first.sample_id,
-                    "status": "gap_or_inaccurate",
+                    "status": hole,
                     "source_interval_line": mapping(line),
                     "accuracy_m": max(first.accuracy_m, last.accuracy_m),
                 },
             )
             continue
-        part = substring(line, lo, hi)
-        strip = part.buffer(track.width_m / 2, cap_style=2)
+        strip = _swath(line, lo, hi, begin, path, origin, track.width_m)
         inside = strip.intersection(boundary)
         yield (
             inside,
@@ -216,17 +273,12 @@ def _unrecorded(req, track, segments):
             swath = line.buffer(track.width_m / 2, cap_style=2 if line.length else 1)
             places.append(swath.buffer(row["accuracy_m"]))
     if track.clip_m:
-        station = 0.0
-        for first, last in zip(track.samples[:-1], track.samples[1:], strict=True):
-            line = LineString([first.xy, last.xy])
-            begin, station = station, station + line.length
-            if not first.active or line.length == 0:
-                continue
-            for lo, hi in ((begin, track.clip_m[0]), (track.clip_m[1], station)):
-                lo, hi = max(lo, begin) - begin, min(hi, station) - begin
-                if hi > lo:
-                    part = substring(line, lo, hi)
-                    places.append(part.buffer(track.width_m / 2, cap_style=2))
+        for _, _, line, begin, path, origin, hole in _intervals(req, track):
+            stop = begin + line.length
+            for lo, hi in ((begin, track.clip_m[0]), (track.clip_m[1], stop)):
+                lo, hi = max(lo, begin) - begin, min(hi, stop) - begin
+                if hi > lo or (hole and hi == lo and line.length == 0):
+                    places.append(_swath(line, lo, hi, begin, path, origin, track.width_m))
     return places
 
 

@@ -92,7 +92,7 @@ function salinity(properties: Row, until: number) {
     }
     // The composer stores every lab sample (including the selected one) in
     // alternatives. The enclosing field snapshot is not the sample location.
-    // A snapshot of before it dated them lists the other readings without the selected one.
+    // A snapshot of before it dated them lists the others without the selected one.
     const isLab = (s: Row) => s.source_type === 'laboratory';
     const samples = listed.filter(isLab);
     const others = listed.filter(s => !isLab(s));
@@ -101,7 +101,7 @@ function salinity(properties: Row, until: number) {
       ...samples.map(s => salinityReading(label, {...s, accepted:s.accepted === true}, until)),
       ...others.map(s => ({refused:'ليست عينة مختبر', value:finite(s.value) ? s.value : undefined,
         unit:String(s.unit ?? p.unit ?? 'بلا وحدة')})),
-      ...(p.value != null && p.selected_source === 'laboratory' && !samples.length ?
+      ...(p.value != null && p.selected_source === 'laboratory' && !samples.some(s => 'observed_at' in s) ?
         [{refused:'بلا سجل عينة', value:finite(p.value) ? p.value : undefined, unit:String(p.unit ?? 'بلا وحدة')}] : []),
     ];
   });

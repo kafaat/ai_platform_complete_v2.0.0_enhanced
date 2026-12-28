@@ -145,7 +145,7 @@ def _lab_ec_reading(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ec_readings(ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Every laboratory EC of a layer, then the first four of other sources and the highest one.
+    """Every laboratory EC of a layer, then the first four of other sources and the highest in each unit.
 
     Salinity is judged from every laboratory reading, each with its own day and place: the
     selected one alone hid a critical one of another zone or sample. It is listed too, for its
@@ -153,11 +153,14 @@ def _ec_readings(ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
     in silence, a critical one beside a low laboratory result was seen by nobody."""
     laboratory = [item for item in ranked if item.get("source_type") == "laboratory"]
     others = [item for item in ranked if item.get("source_type") != "laboratory"]
-    numeric = [item for item in others if type(item.get("value_json")) in (int, float)]
+    highest: dict[Any, dict[str, Any]] = {}  # 40 mS/m is less than 17 dS/m
+    for item in others:
+        if type(item.get("value_json")) in (int, float):
+            unit = item.get("unit")
+            if unit not in highest or item["value_json"] > highest[unit]["value_json"]:
+                highest[unit] = item
     shown = others[:4]
-    if numeric:
-        highest = max(numeric, key=lambda item: item["value_json"])
-        shown += [] if any(item is highest for item in shown) else [highest]
+    shown += [item for item in highest.values() if not any(item is one for one in shown)]
     return [_lab_ec_reading(item) for item in [*laboratory, *shown]]
 
 
@@ -172,6 +175,28 @@ def _disagree(one: dict[str, Any], other: dict[str, Any]) -> bool:
     if one.get("source_id") and source == (other.get("source_type"), other.get("source_id")):
         return apart == 0
     return apart <= DYNAMIC_PROPERTY_TTL_S
+
+
+def _standing(ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What each named source says last, by quality, and every reading of the selected one's own
+    source or of none: a probe that has caught up with another no longer contradicts it."""
+    selected = ranked[0]
+    last: dict[tuple, datetime] = {}
+
+    def key(item: dict[str, Any]) -> tuple:
+        quality = normalize_quality(item.get("quality_status"))
+        return (item.get("source_type"), item.get("source_id"), quality)
+
+    for item in ranked:
+        at = _ts(item.get("observed_at"))
+        last[key(item)] = max(at, last.get(key(item), at))
+    return [
+        item
+        for item in ranked
+        if not item.get("source_id")
+        or key(item)[:2] == key(selected)[:2]
+        or _ts(item.get("observed_at")) == last[key(item)]
+    ]
 
 
 def _is_rejected(row: dict[str, Any]) -> bool:
@@ -298,7 +323,9 @@ def compose_snapshot(
                 }
                 if property_name in _DYNAMIC_PROPERTIES:
                     # Moisture that changed since yesterday is no disagreement.
-                    conflict["simultaneous"] = any(_disagree(item, selected) for item in ranked)
+                    conflict["simultaneous"] = any(
+                        _disagree(item, selected) for item in _standing(ranked)
+                    )
                 conflicts.append(conflict)
             source_type = str(selected["source_type"])
             sources.add(source_type)

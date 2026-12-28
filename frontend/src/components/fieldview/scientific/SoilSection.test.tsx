@@ -104,6 +104,12 @@ describe('قطاع القمح', () => {
     expect(await screen.findByText(/حُجبت 2 .*ليست عينة مختبر.*أعلاها 17 dS\/m/)).toBeTruthy();
   });
 
+  it('keeps the selected laboratory value of a snapshot whose samples carry no date', async () => {
+    mount({...profile,layers:[{...top,properties:{ec:{...ec,value:17,
+      alternatives:[{source_type:'laboratory',value:2,unit:'dS/m'}]}}}]});
+    expect(await screen.findByText(/حُجبت 2 .*بلا سجل عينة.*أعلاها 17 dS\/m/)).toBeTruthy();
+  });
+
   it('says when a laboratory value has no sample record, and a sensor one no source', async () => {
     const layer = (properties: unknown) => ({...profile,layers:[{...top,properties}]});
     const {unmount} = mount(layer({ec:{...ec,value:9,alternatives:[]}}));
