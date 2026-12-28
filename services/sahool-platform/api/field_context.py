@@ -130,7 +130,7 @@ async def _latest_soil_moisture(conn, field_id: str, *, root_zone: bool = False)
         """SELECT value_json AS value, unit, observed_at AS recorded_at,
                   source_id AS device_id,
                   observation_id, quality_status, calibration_id, confidence,
-                  depth_from_cm, depth_to_cm
+                  depth_from_cm, depth_to_cm, provenance->>'depth_declared' AS depth_declared
              FROM soil_observations
             WHERE field_id = $1
               AND property = 'soil_moisture'
@@ -155,7 +155,8 @@ async def _latest_soil_moisture(conn, field_id: str, *, root_zone: bool = False)
                 """SELECT value_json AS value, unit, observed_at AS recorded_at,
                           source_id AS device_id,
                           observation_id, quality_status, calibration_id, confidence,
-                          depth_from_cm, depth_to_cm
+                          depth_from_cm, depth_to_cm,
+                          provenance->>'depth_declared' AS depth_declared
                      FROM (SELECT o.*, row_number() OVER (
                                       PARTITION BY depth_from_cm, depth_to_cm
                                       ORDER BY observed_at DESC) AS place

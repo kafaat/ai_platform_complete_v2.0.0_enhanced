@@ -193,6 +193,18 @@ async def test_a_busy_surface_sensor_does_not_hide_a_dry_deeper_layer(weather_ro
     reading = await _latest_soil_moisture(conn, field, root_zone=True)
     assert (reading.value_pct, reading.depth_from_cm) == (14.0, 40.0)
     assert (await _latest_soil_moisture(conn, field)).value_pct == 38.0
+    # A device that named no depth stands in the default band: both readers say so.
+    assert reading.depth_declared is None
+    await conn.execute("RESET ROLE")
+    await conn.execute(
+        "UPDATE soil_observations SET provenance = provenance || '{\"depth_declared\": false}'"
+        " WHERE field_id = $1",
+        field,
+    )
+    await conn.execute(f"SET LOCAL ROLE {role}")
+    for root_zone in (True, False):
+        found = await _latest_soil_moisture(conn, field, root_zone=root_zone)
+        assert found.as_dict()["depth_declared"] is False
     # Fifty newer readings nobody can use hide it no more than fifty good ones do; a rejected one
     # never counts.
     await conn.execute("RESET ROLE")

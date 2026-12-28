@@ -15,6 +15,14 @@ describe('scientific field gate',()=>{
     {season_end:'2026-11-29'},{status:'planned'},{crops:['maize']},{crops:['wheat','maize']}])('rejects %o',change=>{
     expect(choose({...season,...change})).toBeNull();
   });
+  it('exports a name that holds a control character as a readable file',()=>{
+    const root=document.createElement('div');
+    root.innerHTML='<h3></h3>';
+    root.firstElementChild!.textContent='قمح\u0001 الشمال\u000b';
+    const xml=panelSVG(root).svg;
+    expect(xml).toContain('قمح الشمال');
+    expect(xml).not.toMatch(/[^\P{Cc}\t\n\r]/u);
+  });
   it('exports labels, true zero and marks without fetching or executing external content',()=>{
     const root=document.createElement('div');
     const p=document.createElement('p');

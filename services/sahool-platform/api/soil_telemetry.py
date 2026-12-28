@@ -76,6 +76,8 @@ class SoilMoistureReading:
     confidence: float | None = None
     depth_from_cm: float | None = None
     depth_to_cm: float | None = None
+    #: ``False``: لم يصرّح الجهاز بعمق، فالنطاق المحفوظ افتراضيّ لا مقيس. ``None``: السجلّ لا يقول.
+    depth_declared: bool | None = None
 
     @property
     def unit_declared(self) -> bool:
@@ -96,6 +98,7 @@ class SoilMoistureReading:
             "confidence": self.confidence,
             "depth_from_cm": self.depth_from_cm,
             "depth_to_cm": self.depth_to_cm,
+            "depth_declared": self.depth_declared,
         }
 
 
@@ -165,6 +168,7 @@ def pick_latest_soil_moisture(rows: list[dict[str, Any]]) -> SoilMoistureReading
                 confidence=_opt_float(row.get("confidence")),
                 depth_from_cm=_opt_float(row.get("depth_from_cm")),
                 depth_to_cm=_opt_float(row.get("depth_to_cm")),
+                depth_declared={"true": True, "false": False}.get(row.get("depth_declared")),
             )
     return best
 

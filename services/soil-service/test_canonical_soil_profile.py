@@ -344,3 +344,63 @@ def test_the_other_properties_keep_their_flag():
     ]
     snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=readings)
     assert snapshot.layers[0].properties["ph"].verification_required is False
+
+
+@pytest.mark.parametrize(
+    "apart, same_time",
+    [(timedelta(0), True), (timedelta(minutes=4), True), (timedelta(hours=3), False)],
+)
+def test_moisture_that_changed_is_told_from_two_readings_of_one_time(apart, same_time):
+    rows = [
+        row(obs_id="now", prop="soil_moisture", value=21, source="sensor"),
+        row(obs_id="b", prop="soil_moisture", value=30, source="sensor", observed_at=NOW - apart),
+    ]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    # Both stay listed: what a soil use refuses on a conflict is not loosened here.
+    assert [c["simultaneous"] for c in snapshot.conflicts] == [same_time]
+
+
+def test_two_equal_moistures_of_one_time_do_not_hide_an_older_difference_as_one():
+    rows = [
+        row(obs_id="a", prop="soil_moisture", value=21, source="sensor"),
+        row(obs_id="b", prop="soil_moisture", value=21, source="field"),
+        row(
+            obs_id="c",
+            prop="soil_moisture",
+            value=30,
+            source="sensor",
+            observed_at=NOW - timedelta(hours=2),
+        ),
+    ]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    assert snapshot.conflicts[0]["simultaneous"] is False
+
+
+def test_a_static_conflict_is_not_judged_by_its_time():
+    rows = [
+        row(obs_id="a", prop="ph", value=7.1, source="laboratory"),
+        row(obs_id="b", prop="ph", value=8.1, source="sensor"),
+    ]
+    snapshot = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=rows)
+    assert "simultaneous" not in snapshot.conflicts[0]
+
+
+@pytest.mark.parametrize(
+    "provenance, uncertainty",
+    [
+        ({"depth_declared": False}, {"depth_declared": False}),
+        ('{"depth_declared": false}', {"depth_declared": False}),
+        ({"depth_declared": True}, {}),
+        ({}, {}),
+        (
+            {"depth_declared": False, "uncertainty": {"sigma": 1}},
+            {"sigma": 1, "depth_declared": False},
+        ),
+    ],
+)
+def test_a_layer_says_when_the_device_named_no_depth(provenance, uncertainty):
+    reading = row(obs_id="a", prop="soil_moisture", value=21, source="sensor")
+    snapshot = compose_snapshot(
+        tenant_id=TENANT, field_id="f1", observations=[{**reading, "provenance": provenance}]
+    )
+    assert snapshot.layers[0].properties["soil_moisture"].uncertainty == uncertainty

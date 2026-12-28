@@ -109,6 +109,14 @@ describe('two-point terrain profile', () => {
     expect(screen.getByRole('img').querySelectorAll('line')).toHaveLength(0);
     expect(screen.getAllByText('مفقود').length).toBeGreaterThan(0);
   });
+  it('breaks where the line crosses a hole between two valid cuts',()=>{
+    profile([[0,1,2,3],[4,5,6,7],[8,9,null,11],[12,13,14,15]]);
+    move('عمود البداية',1);
+    move('صف البداية',3);
+    move('عمود النهاية',4);
+    move('صف النهاية',1);
+    expect(screen.getAllByText('مفقود').length).toBeGreaterThan(0);
+  });
   it('clamps a device outside the chosen subsegment to its nearest endpoint',()=>{
     profile([[0,1,2,3],[4,5,6,7]]);
     move('عمود البداية',3);

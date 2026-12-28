@@ -20,6 +20,7 @@ from shared.contracts.soil import (
 from shared.contracts.soil.moisture_policy import (
     DYNAMIC_PROPERTY_TTL_S,
     FRESH,
+    FUTURE_SKEW_TOLERANCE_S,
     QUALITY_ACCEPTED,
     classify_freshness,
     normalize_quality,
@@ -140,6 +141,11 @@ def _lab_ec_reading(row: dict[str, Any]) -> dict[str, Any]:
         "zone_id": (str(zone).strip() or None) if zone is not None else None,
         "accepted": normalize_quality(row.get("quality_status")) == QUALITY_ACCEPTED,
     }
+
+
+def _same_moment(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    apart = _ts(one.get("observed_at")) - _ts(other.get("observed_at"))
+    return abs(apart.total_seconds()) <= FUTURE_SKEW_TOLERANCE_S
 
 
 def _is_rejected(row: dict[str, Any]) -> bool:
@@ -264,15 +270,22 @@ def compose_snapshot(
                 ] or alternatives
             values = {str(item.get("value_json")) for item in ranked}
             if len(values) > 1:
-                conflicts.append(
-                    {
-                        "property": property_name,
-                        "depth_from_cm": depth_from,
-                        "depth_to_cm": depth_to,
-                        "selected_observation_id": selected["observation_id"],
-                        "candidate_count": len(ranked),
-                    }
-                )
+                conflict = {
+                    "property": property_name,
+                    "depth_from_cm": depth_from,
+                    "depth_to_cm": depth_to,
+                    "selected_observation_id": selected["observation_id"],
+                    "candidate_count": len(ranked),
+                }
+                if property_name in _DYNAMIC_PROPERTIES:
+                    # Moisture that changed since yesterday is no disagreement: say whether a
+                    # differing reading was taken when the selected one was.
+                    conflict["simultaneous"] = any(
+                        str(item.get("value_json")) != str(selected.get("value_json"))
+                        and _same_moment(item, selected)
+                        for item in ranked
+                    )
+                conflicts.append(conflict)
             source_type = str(selected["source_type"])
             sources.add(source_type)
             evidence_ids.append(str(selected["observation_id"]))
@@ -289,7 +302,9 @@ def compose_snapshot(
                     source_type not in {"laboratory", "sensor", "field"}
                     or (property_name == "ec" and not _decision_eligible(selected, now))
                 ),
-                uncertainty=dict(provenance.get("uncertainty") or {}),
+                uncertainty=dict(provenance.get("uncertainty") or {})
+                # The device named no depth: the layer it stands in is the contract's default.
+                | ({"depth_declared": False} if provenance.get("depth_declared") is False else {}),
                 alternatives=alternatives,
             )
         layers.append(
