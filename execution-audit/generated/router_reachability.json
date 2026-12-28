@@ -271,7 +271,7 @@
     },
     {
       "kind": "router",
-      "line": 47,
+      "line": 48,
       "module": "services.field-management-service.fm_verification",
       "node_id": "services.field-management-service.fm_verification:router",
       "route_count": 6,
@@ -1243,7 +1243,7 @@
     },
     {
       "kind": "router",
-      "line": 28,
+      "line": 29,
       "module": "services.sahool-platform.api.routers.field_priority_queue",
       "node_id": "services.sahool-platform.api.routers.field_priority_queue:router",
       "route_count": 2,
@@ -1387,7 +1387,7 @@
     },
     {
       "kind": "router",
-      "line": 38,
+      "line": 39,
       "module": "services.sahool-platform.api.routers.indicators",
       "node_id": "services.sahool-platform.api.routers.indicators:router",
       "route_count": 4,
@@ -1405,7 +1405,7 @@
     },
     {
       "kind": "router",
-      "line": 37,
+      "line": 38,
       "module": "services.sahool-platform.api.routers.internal_service",
       "node_id": "services.sahool-platform.api.routers.internal_service:router",
       "route_count": 2,
@@ -1513,7 +1513,7 @@
     },
     {
       "kind": "router",
-      "line": 39,
+      "line": 40,
       "module": "services.sahool-platform.api.routers.learning",
       "node_id": "services.sahool-platform.api.routers.learning:router",
       "route_count": 5,
@@ -1594,7 +1594,7 @@
     },
     {
       "kind": "router",
-      "line": 39,
+      "line": 40,
       "module": "services.sahool-platform.api.routers.nl_gis",
       "node_id": "services.sahool-platform.api.routers.nl_gis:router",
       "route_count": 1,
@@ -1909,7 +1909,7 @@
     },
     {
       "kind": "router",
-      "line": 45,
+      "line": 46,
       "module": "services.sahool-platform.api.routers.season_workspace",
       "node_id": "services.sahool-platform.api.routers.season_workspace:router",
       "route_count": 1,
@@ -2767,7 +2767,7 @@
     },
     {
       "expression": "fields.router",
-      "line": 56,
+      "line": 57,
       "module": "services/raster-service/test_geo03_pair.py",
       "prefix": null,
       "resolved": false,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "d84b1c8e49de5b67e04ec5ad52b774c029864d19b4ab28acd3563ddb4a70495e",
+  "inventory_sha256": "aab01429b8f888db58ad95187b89109fa7e67fe203908d4142f1302c97951ec2",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4605,7 +4605,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 28,
+      "line": 29,
       "module": "services.sahool-platform.api.routers.field_priority_queue",
       "node_id": "services.sahool-platform.api.routers.field_priority_queue:router",
       "route_count": 2,
@@ -4765,7 +4765,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 38,
+      "line": 39,
       "module": "services.sahool-platform.api.routers.indicators",
       "node_id": "services.sahool-platform.api.routers.indicators:router",
       "route_count": 4,
@@ -4785,7 +4785,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 37,
+      "line": 38,
       "module": "services.sahool-platform.api.routers.internal_service",
       "node_id": "services.sahool-platform.api.routers.internal_service:router",
       "route_count": 2,
@@ -4905,7 +4905,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 39,
+      "line": 40,
       "module": "services.sahool-platform.api.routers.learning",
       "node_id": "services.sahool-platform.api.routers.learning:router",
       "route_count": 5,
@@ -4995,7 +4995,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 39,
+      "line": 40,
       "module": "services.sahool-platform.api.routers.nl_gis",
       "node_id": "services.sahool-platform.api.routers.nl_gis:router",
       "route_count": 1,
@@ -5345,7 +5345,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 45,
+      "line": 46,
       "module": "services.sahool-platform.api.routers.season_workspace",
       "node_id": "services.sahool-platform.api.routers.season_workspace:router",
       "route_count": 1,
@@ -6079,7 +6079,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_geo03_pair.py",
-      "line": 56,
+      "line": 57,
       "module": "services.raster-service.test_geo03_pair",
       "source": null,
       "target_expression": "fields.router"

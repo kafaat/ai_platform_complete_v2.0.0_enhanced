@@ -90,7 +90,8 @@ def test_actuals_queries_count_only_completed_operations_up_to_today():
     season = season.split("\n\n\n", 1)[0]  # the function body only
     assert "actual, args = _actual_as_of(" in season
     assert season.count("AND {actual}") == 2
-    assert '"planned_cost": float(row["planned_cost"] or 0.0)' in router
+    assert "ledger_core.summary_payload(cur, row, breakdown_rows)" in router
+    assert '"planned_cost": _amount(row["planned_cost"])' in core_src
     assert "async def _fetch_budget_and_actual" not in router, (
         "budget/actual fetch moved to core.farm_operations_ledger; a router copy would split the query"
     )

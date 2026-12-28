@@ -39,7 +39,7 @@ def test_compose_preserves_product_and_source_ids(mode):
 
     def twin(*a, **kw):
         captured.update(kw)
-        return {}
+        return {"phenology": {}}
 
     def build(**kw):
         if mode == "server":
@@ -80,6 +80,7 @@ def test_compose_preserves_product_and_source_ids(mode):
         forecast=[],
     )
     result = asyncio.run(ns["_compose_state"](req, tenant_id="tenant"))
+    assert result["twin"]["phenology"]["input_basis"] == "caller_forecast"
     if mode == "server":
         assert captured["spectral_state"] is product
         assert captured["source_ids"] == product["evidence_ids"]

@@ -2393,7 +2393,7 @@
       "function": "get_season_budget",
       "method": "GET",
       "path": "/api/v1/farm-ledger/budgets/{season_id}",
-      "line": 530,
+      "line": 511,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/farm_operations_ledger.py::GET /api/v1/farm-ledger/budgets/{season_id}::get_season_budget"
@@ -2403,7 +2403,7 @@
       "function": "get_economic_state",
       "method": "GET",
       "path": "/api/v1/farm-ledger/economic-state/{season_id}",
-      "line": 879,
+      "line": 860,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/farm_operations_ledger.py::GET /api/v1/farm-ledger/economic-state/{season_id}::get_economic_state"
@@ -2413,7 +2413,7 @@
       "function": "get_erp_projection",
       "method": "GET",
       "path": "/api/v1/farm-ledger/erp-projection/{season_id}",
-      "line": 671,
+      "line": 652,
       "target_owner": "erp-bridge",
       "owner_type": "adapter",
       "route_key": "api/routers/farm_operations_ledger.py::GET /api/v1/farm-ledger/erp-projection/{season_id}::get_erp_projection"
@@ -2423,7 +2423,7 @@
       "function": "get_inventory_projection",
       "method": "GET",
       "path": "/api/v1/farm-ledger/inventory-projection/{season_id}",
-      "line": 828,
+      "line": 809,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/farm_operations_ledger.py::GET /api/v1/farm-ledger/inventory-projection/{season_id}::get_inventory_projection"
@@ -2443,7 +2443,7 @@
       "function": "get_season_profitability",
       "method": "GET",
       "path": "/api/v1/farm-ledger/profitability/{season_id}",
-      "line": 633,
+      "line": 614,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/farm_operations_ledger.py::GET /api/v1/farm-ledger/profitability/{season_id}::get_season_profitability"
@@ -2463,7 +2463,7 @@
       "function": "get_budget_variance",
       "method": "GET",
       "path": "/api/v1/farm-ledger/variance/{season_id}",
-      "line": 595,
+      "line": 576,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/farm_operations_ledger.py::GET /api/v1/farm-ledger/variance/{season_id}::get_budget_variance"
@@ -2473,7 +2473,7 @@
       "function": "operation_autowrite_preview",
       "method": "POST",
       "path": "/api/v1/farm-ledger/autowrite-preview",
-      "line": 762,
+      "line": 743,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/farm_operations_ledger.py::POST /api/v1/farm-ledger/autowrite-preview::operation_autowrite_preview"
@@ -2483,7 +2483,7 @@
       "function": "upsert_season_budget_lines",
       "method": "POST",
       "path": "/api/v1/farm-ledger/budgets",
-      "line": 466,
+      "line": 447,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/farm_operations_ledger.py::POST /api/v1/farm-ledger/budgets::upsert_season_budget_lines"
@@ -2503,7 +2503,7 @@
       "function": "create_revenue_record",
       "method": "POST",
       "path": "/api/v1/farm-ledger/revenues",
-      "line": 561,
+      "line": 542,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/farm_operations_ledger.py::POST /api/v1/farm-ledger/revenues::create_revenue_record"
@@ -2553,7 +2553,7 @@
       "function": "field_ai_context_pack",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/ai-context-pack",
-      "line": 611,
+      "line": 616,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/field_ai_context.py::GET /api/v1/fields/{field_id}/ai-context-pack::field_ai_context_pack"
@@ -2663,7 +2663,7 @@
       "function": "farm_priority_queue",
       "method": "GET",
       "path": "/api/v1/farms/{farm_id}/priority-queue",
-      "line": 178,
+      "line": 180,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/field_priority_queue.py::GET /api/v1/farms/{farm_id}/priority-queue::farm_priority_queue"
@@ -2673,7 +2673,7 @@
       "function": "field_priority_queue",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/priority-queue",
-      "line": 116,
+      "line": 118,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/field_priority_queue.py::GET /api/v1/fields/{field_id}/priority-queue::field_priority_queue"
@@ -3743,7 +3743,7 @@
       "function": "field_indicator_observations",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/indicator-observations/{view}",
-      "line": 171,
+      "line": 173,
       "target_owner": "indicators-service",
       "owner_type": "bff-facade-to-indicators",
       "route_key": "api/routers/indicators.py::GET /api/v1/fields/{field_id}/indicator-observations/{view}::field_indicator_observations"
@@ -3753,7 +3753,7 @@
       "function": "indicators_catalog",
       "method": "GET",
       "path": "/api/v1/indicators/catalog",
-      "line": 41,
+      "line": 42,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/indicators.py::GET /api/v1/indicators/catalog::indicators_catalog"
@@ -3763,7 +3763,7 @@
       "function": "indicators_dashboard",
       "method": "GET",
       "path": "/api/v1/indicators/dashboard",
-      "line": 66,
+      "line": 67,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/indicators.py::GET /api/v1/indicators/dashboard::indicators_dashboard"
@@ -3773,7 +3773,7 @@
       "function": "indicators_map_layers",
       "method": "GET",
       "path": "/api/v1/indicators/map-layers",
-      "line": 53,
+      "line": 54,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/indicators.py::GET /api/v1/indicators/map-layers::indicators_map_layers"
@@ -3793,7 +3793,7 @@
       "function": "internal_field_state",
       "method": "GET",
       "path": "/internal/fields/{field_id}/state",
-      "line": 108,
+      "line": 109,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/internal_service.py::GET /internal/fields/{field_id}/state::internal_field_state"
@@ -3803,7 +3803,7 @@
       "function": "internal_ai_advice_event",
       "method": "POST",
       "path": "/internal/events/ai-advice",
-      "line": 326,
+      "line": 327,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/internal_service.py::POST /internal/events/ai-advice::internal_ai_advice_event"
@@ -4173,7 +4173,7 @@
       "function": "learning_activation_status",
       "method": "GET",
       "path": "/api/v1/learning/activation-status",
-      "line": 87,
+      "line": 88,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::GET /api/v1/learning/activation-status::learning_activation_status"
@@ -4183,7 +4183,7 @@
       "function": "prediction_calibration_status",
       "method": "GET",
       "path": "/api/v1/learning/prediction-calibration",
-      "line": 206,
+      "line": 204,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::GET /api/v1/learning/prediction-calibration::prediction_calibration_status"
@@ -4193,7 +4193,7 @@
       "function": "external_prior_blend",
       "method": "POST",
       "path": "/api/v1/learning/external-prior-blend",
-      "line": 64,
+      "line": 65,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::POST /api/v1/learning/external-prior-blend::external_prior_blend"
@@ -4203,7 +4203,7 @@
       "function": "list_governed_learning_proposals",
       "method": "GET",
       "path": "/api/v1/learning/governed-proposals",
-      "line": 303,
+      "line": 301,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::GET /api/v1/learning/governed-proposals::list_governed_learning_proposals",
@@ -4214,7 +4214,7 @@
       "function": "review_governed_learning_proposal",
       "method": "POST",
       "path": "/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review",
-      "line": 320,
+      "line": 318,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review::review_governed_learning_proposal",
@@ -4335,7 +4335,7 @@
       "function": "nl_gis_query_endpoint",
       "method": "POST",
       "path": "/api/v1/nl-gis/query",
-      "line": 385,
+      "line": 386,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/nl_gis.py::POST /api/v1/nl-gis/query::nl_gis_query_endpoint"
@@ -5115,7 +5115,7 @@
       "function": "season_workspace",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/season-workspace",
-      "line": 334,
+      "line": 356,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/season_workspace.py::GET /api/v1/fields/{field_id}/season-workspace::season_workspace"

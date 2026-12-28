@@ -126,8 +126,8 @@ async def test_bbch_scope_live(monkeypatch):
     async def connection(user):
         yield await session()
 
-    async def weather(*args):
-        return {"accumulated_gdd": 300, "accumulated_gdd_through": now.date().isoformat()}
+    async def weather(*args, today):
+        return {"accumulated_gdd": 300, "accumulated_gdd_through": today.isoformat()}
 
     monkeypatch.setattr(ph, "tenant_connection", connection)
     monkeypatch.setattr(ph, "_season_thermal_time", weather)

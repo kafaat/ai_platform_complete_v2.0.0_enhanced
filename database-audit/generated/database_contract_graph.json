@@ -15030,7 +15030,6 @@
         "services/sahool-platform/api/routers/execution_feedback.py",
         "services/sahool-platform/api/routers/field_workspace_timeline.py",
         "services/sahool-platform/api/routers/fields.py",
-        "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/tasks.py",
         "services/sahool-platform/api/water_decision_bridge.py",
         "services/sahool-platform/api/yield_heuristics.py"

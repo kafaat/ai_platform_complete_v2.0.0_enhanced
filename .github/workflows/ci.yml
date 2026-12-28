@@ -61,7 +61,7 @@ jobs:
           exec python scripts/ci/brain_append_only_guard.py --base "$BRAIN_BASE_SHA" --head HEAD
 
       - name: service-feature-ui-contract-gate
-        run: python scripts/ci/service_feature_ui_contract_gate.py
+        run: python scripts/ci/service_feature_ui_contract_gate.py --check
 
       # عقد backend⇒frontend بالاتّجاهين (core⇒دليل + لا مسار مواجِه فالت/إعفاء بائت)
       - name: endpoint-ui-coverage-gate

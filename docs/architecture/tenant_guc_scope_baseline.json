@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "285a0832060c1437d0085ed31652a0e7447744b4",
+  "measured_on": "5622bf59235bbfddcc08aa5475ff89b2da3fadc2",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "329c4168fa3fe7817b6928a8bc0738032ffeab70fb64eaa993ed8793531dbb31",
+  "measurement_input_digest": "2e2ac2e37b33219eeb4b1fbc895f2f27e271d06cce69e67db50e68c5ca5a51e4",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "0f457d0b1a320f0cf65cf41872701a5f68c2919b1ede2bd321acb2663df3b42f",
+  "measurement_basis_digest": "f784f209e0c46a4777a4ac951881799537c1348f83540ea518cf6bf133e86abf",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -92,7 +92,7 @@
     },
     {
       "path": "services/field-management-service/fm_verification.py",
-      "sha256": "4ec3f99f15a167be27f032b3a8c6b7a75d926023dc3bd0c7a5bd4f5c6926fa5a"
+      "sha256": "d179755059cd09e87f67af37e9f7750527a40a7dfd24d7ec45c8fc019af9b69a"
     },
     {
       "path": "services/field-management-service/main.py",
@@ -148,7 +148,7 @@
     },
     {
       "path": "services/raster-service/layer_lookup.py",
-      "sha256": "f4b35a99789df608369ac145aed2f1a6a4c542501be52589a4d8ede9b561d3f1"
+      "sha256": "06e18b0bae33073f4ea7cfc42f8b5b44ca0bed7d25f3022900ec7f1a86e08df0"
     },
     {
       "path": "services/raster-service/ndvi_batch.py",
@@ -335,6 +335,7 @@
     "app.current_worker",
     "app.enforce_farm_scope",
     "app.tenant_id",
-    "app.verification_lease"
+    "app.verification_lease",
+    "lock_timeout"
   ]
 }

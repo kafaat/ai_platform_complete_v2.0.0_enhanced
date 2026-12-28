@@ -190,8 +190,8 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
         other_farm,
     )
     await conn.execute(
-        """INSERT INTO fields(field_id,tenant_id,farm_id,name,area_ha,crop)
-           VALUES ($1,$2::uuid,$3,'forecast field',2,'wheat')""",
+        """INSERT INTO fields(field_id,tenant_id,farm_id,name,area_ha,crop,region)
+           VALUES ($1,$2::uuid,$3,'forecast field',2,'wheat',' Ibb  North')""",
         field,
         tenant,
         farm,
@@ -324,6 +324,9 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
         lineage = full["explanation"]["provenance"]["yield_forecast"]
         assert [item["harvest_digest"] for item in lineage["history"]] == sources
         assert lineage["as_of"] == full["issued_at"]
+        about = {"crop_id": "wheat", "region": "ibb north", "cultivar": None}
+        about["model_version"] = view["method"]
+        assert full["explanation"]["provenance"]["yield_prediction_context"] == about
         feedback = {
             "field_id": field,
             "crop": "wheat",
@@ -412,6 +415,39 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
         from core.outcome_reconciler import recommendation_outcome_eligibility
 
         assert recommendation_outcome_eligibility(dict(row))["reason"] == "not_accepted"
+        # The calibration of that crop, region, cultivar and method finds this very pair.
+        from api.routers import learning
+
+        # One transaction holds this test, so its now() is older than the wall time of issue.
+        recorded = datetime.now(UTC) + timedelta(days=120)
+        await conn.execute(
+            "UPDATE recommendation_outcomes SET outcome_recorded_at=$1 WHERE recommendation_id=$2",
+            recorded,
+            rid,
+        )
+
+        class AfterHarvest(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return (recorded + timedelta(days=2)).astimezone(tz)
+
+        cutoff = recorded + timedelta(days=1)
+        with monkeypatch.context() as clock:
+            clock.setattr(learning, "datetime", AfterHarvest)
+            for region, cultivar, pairs in (
+                ("IBB North", None, 1),
+                ("taiz", None, 0),
+                ("ibb north", "saba", 0),
+            ):
+                found = await learning.prediction_calibration_status(
+                    crop_id="wheat",
+                    user=actor,
+                    region=region,
+                    cultivar=cultivar,
+                    model_version=view["method"],
+                    cutoff=cutoff,
+                )
+                assert found["fit_pairs"] == pairs, found
         await conn.execute("UPDATE seasons SET status='closed' WHERE season_id=$1", target)
         event = await process_season_closed_event(
             conn, event_id=str(uuid4()), tenant_id=tenant, field_id=field, season_id=target

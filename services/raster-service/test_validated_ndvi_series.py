@@ -153,7 +153,7 @@ async def test_a_stored_image_without_its_measurements_is_not_validated(
     async def allow(field):
         pass
 
-    async def resolve(*args):
+    async def resolve(*args, confirmed=False):
         return dict(layer)
 
     monkeypatch.setattr(fields, "_require_field_tenant", allow)

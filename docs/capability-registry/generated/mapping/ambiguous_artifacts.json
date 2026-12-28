@@ -1958,29 +1958,6 @@
     ]
   },
   {
-    "path": "frontend/src/components/fieldview/SeasonProfitabilityCard.tsx",
-    "kind": "web",
-    "candidates": [
-      {
-        "capability_id": "FM-006",
-        "score": 17,
-        "signals": [
-          "content:cost ledger",
-          "path:profitability",
-          "content:profitability"
-        ]
-      },
-      {
-        "capability_id": "FM-004",
-        "score": 14,
-        "signals": [
-          "path:season",
-          "content:season"
-        ]
-      }
-    ]
-  },
-  {
     "path": "frontend/src/config/backendCoverageRegistry.ts",
     "kind": "web",
     "candidates": [

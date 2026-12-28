@@ -9820,6 +9820,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — من المراجعة نفسها.
 - **المصدر:** `services/sahool-platform/api/field_context.py:343` و`field_context.py:392` (`LIMIT 200` بلا ترقيم ولا إشارة اقتطاع).
 - **المطلوب:** التحقّق هل تُخفى سجلّات فوق 200، ثمّ ترقيم أو إشارة اقتطاع صريحة.
+- **تتمّة (2026-12-28):** كانت تُخفي فعلاً، وأُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج. الأولى أخطر ممّا سُجّل: هي قراءةُ بوّابة فترة الأمان قبل الحصاد، فرشّةٌ بـ٢١ يوماً تليها ٢٠٠ رشّةٍ أحدث كانت تسقط ويُقبل الحصاد؛ وقد رُفع السقف. والثانية (رسوم حزمة المستشار) ومعها التنبيهات والتوصيات تقول الآن العدد المخزَّن وما أُسقط منه. الشاهد حيّ: `tests_v9/test_activity_lifecycle_live_pg.py`.
 
 ## FIELD-CONTEXT-BROAD-EXCEPT-SQL-01 — هل يُبتلع خطأ SQL داخل معاملة سياق الحقل؟
 
@@ -10012,6 +10013,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open.
 - **المصدر:** `services/raster-service/raster_http_policy.py` (`discovered_window`) يعيد `window.truncated` و`next_before`؛ `frontend/src/hooks/useApi.ts` (`useFieldTimeseries`) يوثّق النوع ولا يوجد مستهلك يعرضه أو يطلب الشريحة الأقدم.
 - **العلاج المقترح:** إظهار «أحدث N من M» وزرّ تحميل الأقدم في شاشات السلسلة.
+- **تحديث (2026-12-28):** السقف الافتراضيّ ٣٦٦ تاريخاً (`TIMESERIES_MAX_DATES`)، فلا يبلغه حقلٌ إلّا بعد سنوات من الصور. و`SatellitePage.tsx` و`AnalyzeCabin.tsx` و`useApi.ts` معدَّلة في المسودّة #2094 المفتوحة، فيُؤجَّل إلى ما بعدها.
 
 ## ORPHAN-REMEDIATION-20261201
 
@@ -10112,6 +10114,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** فقاعة المستشار `bg-slate-50` في كلّ السمات (`frontend/src/sections/ChatbotPage.tsx:212`)، و`--ops-warning` تصير `#ffd47c` تحت `[data-theme="dark"]` (`frontend/src/styles/operations.css:143`)، فالتباين نحو 1.34:1 (Devin على #1725). الأسطر المتأثّرة على `main`: `ai-rag-unavailable` و`ai-audit-not-persisted` و`ai-readiness-warnings` وسطر الإجابة المُخمَدة وسطر المراجعة البشريّة (كلّها `text-ops-warning`).
 - **ما أُصلح:** سطر أسباب «جودة الدليل غير مقيسة» وحده، في #1725 (`text-amber-800`). الباقي سابق لذلك الـPR وخارج نطاقه.
 - **ما يلزم:** لون إنذار ثابت على الفقاعة الفاتحة (أو فقاعة تتبع السمة)، مع اختبار يثبّت التباين.
+- **تحديث (2026-12-28، قراءةُ الكود):** بطاقةُ المستشار كلُّها تحمل اليوم `data-theme="light"` (`frontend/src/sections/ChatbotPage.tsx`)، فتأخذ `--ops-warning` قيمتَها الفاتحة `#815000` (`frontend/src/styles/operations.css`) في كلّ السمات. فالعطلُ الموصوف لم يعد قائماً؛ ولا اختبارَ يثبّت التباين.
 
 ## FIELD-DELETE-409-NAMES-FIRST-REPORTED-FK-01 — رسالة 409 لحذف الحقل تسمّي أوّل مفتاح أجنبيّ يُبلَّغ عنه
 
@@ -10202,6 +10205,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/routers/learning.py:48` يرشّح `r.provenance->'yield_prediction_context' = $3::jsonb`. و`git grep yield_prediction_context` (py/ts/tsx/sql) لا يجد غير هذا السطر؛ كاتبا التوصيات يحفظان `provenance` بلا هذا المفتاح (`routers/recommendations.py` و`routers/weather.py`). والواجهة (`frontend/src/hooks/useLearningEvidence.ts`) ترسل `crop_id` فقط، فلا يستعمل أحدٌ الوضع المحدَّد.
 - **الأثر:** `GET /api/v1/learning/prediction-calibration?region=…&model_version=…&cutoff=…` يُرجِع صفر صفوف دائماً. الاختبار الوحيد (`tests_v9/test_calibration_candidate_product_wiring.py`) يمرّر صفوفاً يدويّة ولا يشغّل SQL.
 - **المطلوب:** أن يكتب منتِج التوقّع `provenance.yield_prediction_context = {crop_id, region مطبَّعة, cultivar, model_version}`، مع اختبار على مستوى SQL أو PG حيّ.
+- **تتمّة (2026-12-28):** أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج: توقّعُ الغلّة من المواسم المحصودة يكتب `yield_prediction_context` (المحصول والإقليم والصنف والطريقة)، وتسأل المعايرةُ بالصيغة نفسها (`yield_prediction_scope`). حقلٌ بلا إقليم لا يُكتب له نطاق. الشاهد حيّ من الإصدار إلى الحصاد إلى المعايرة: `tests_v9/test_recommendation_yield_forecast_live_pg.py`. التوصياتُ المحفوظة قبله لا تُستدرَك، والواجهة لا ترسل النطاق بعد.
 
 ## CALIBRATION-UI-COVERAGE-EVIDENCE-OVERCLAIMS-01 — عقد تغطية الواجهة يعدّ ثلاثة مسارات معايرة مغطّاة بدليلٍ عامّ
 
@@ -10363,6 +10367,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — ملاحظة المختبر على 1764-v3 (lab PR #307)؛ قائمة قبل هذه الفروع.
 - **المصدر:** خطوة `service-feature-ui-contract-gate` (`.github/workflows/ci.yml:43-44`) تكتب دائماً `docs/backend/service_feature_ui_contract_gate.generated.md` و`.json` المتتبَّعَين أثناء الفحص (`scripts/ci/service_feature_ui_contract_gate.py:283-297`)، ولا وضع `--check` لها، فيتّسخ الاستنساخ. مسح سكربتات ci.yml المحلّي يستعيدهما بـ`git checkout -- .`.
 - **الأثر:** فحص يكتب ما يفحصه يُخفي الانجراف بدل أن يكشفه، ويُفسد أيّ خطوة لاحقة تقرأ الشجرة.
+- **تتمّة (2026-12-28):** أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج: `--check` يقيس ولا يكتب، وخطوةُ CI تستعمله. والتقريران المتتبَّعان قديمان (أرقامُ أسطر)، ولا بوّابةَ تطلب حداثتهما. الشاهد: `tests_v9/test_service_feature_ui_contract_gate.py`.
+
 ## RASTER-GEOPARQUET-EXPORT-QUERY-REJECTED-RETURNS-EMPTY-01 — تصدير GeoParquet يُرفض استعلامه فيُبلغ نجاحاً بلا صفوف
 
 - **الحالة:** fixed — على الفرع `claude/raster-geoparquet-export-fix-20261207` (#1771)، غير مدمج ولا منشور. بعد مراجعة المستشفى: فشل الاستعلام مع قاعدة مُهيّأة يرفع `AnalyticsExportUnavailable` والمسار يعيد 503 بدل «نجاح بصفر صفوف»؛ فبند «الحدود» أدناه لم يعد قائماً.
@@ -10657,6 +10663,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - `scripts/ci/pr_capability_impact_gate.py:4` و`:785-787` تدمج لقطة merge-base مع لقطة الرأس قبل حساب `direct`.
 - **الأثر:** حين يعدّل الـPR خرائط القدرات، يُسقط السطر المقترح قدرةً لا تزال مربوطة في لقطة الأساس. على #1755 أسقط SAT-001 في v2 وv3، فلو نُسخ السطر كما هو لحجبت `capability-registry`.
 - **الإصلاح المقترح:** أن يستدعي preflight `impact()` من البوّابة بالاتّحاد نفسه، أو أن يطبع ملاحظة صريحة حين تتغيّر ملفّات الخرائط.
+- **تتمّة (2026-12-28):** أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج: preflight يستدعي البوّابة نفسها بالأساس والرأس، فتدخل خرائطُ الأساس. الشاهد: `tests_v9/test_local_preflight_contract.py`.
 
 <a id="path3-builder-manifest-scope-mismatch-01"></a>
 
@@ -10986,6 +10993,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** إيصال المختبر `main-ad358839-post-v1` (lab #615، `7da1396`)، الطافرتان الناجيتان P3 وP4 من ستّ على `frontend/src/lib/aquiferPlanEvidence.ts`. P3 تحذف السطر `:16` الذي يرفض `source_digests` غير الكائن؛ P4 تجعل وجود الدبّوس في `:17` بقيمته لا بمفتاحه. أعاد الجسر قياسهما على `30eb5532`: مع كلٍّ منهما تمرّ الحالات الأربع والأربعون في `aquiferPlanEvidence.test.ts` وملفَّي اختبار `EnergyLifecycleComparison`.
 - **الأثر:** جدول بلا `aquifer_allocation` وخريطة مصادره مصفوفة أو نصّ، أو مفتاح دبّوسه حاضر بقيمة غير معرَّفة، يُقرأ `invalid` اليوم (`:16`–`:18`). مع أيٍّ من الإضعافين يصير `not_reported`، أي «لم يُبلَّغ» بدل «دليل مرفوض»، ولا يسقط اختبار. مسابير المختبر Q1–Q3 تثبت الفرق.
 - **شرط القبول:** ثلاث حالات بلا `aquifer_allocation` تتوقّع `invalid`: خريطة مصادر مصفوفة، وخريطة مصادر نصّ، ومفتاح دبّوس حاضر بقيمة غير معرَّفة؛ فتسقط P3 وP4.
+- **تتمّة (2026-12-28):** الحالاتُ الثلاث كُتبت في الفرع `claude/gaps-20261228-b`، بلا دمج: `frontend/src/lib/aquiferPlanEvidence.test.ts`.
 
 ## AQUIFER-RESERVATION-ASSIGNMENT-RACE-UNSERIALIZED-01 — إعادة فحص ربط الحقل عند الحجز لا تتسلسل مع كتّاب إسناد مصادر الحقل
 
@@ -11406,6 +11414,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** المسار `POST /api/v1/irrigation/water-sources/{source_id}/quality-samples` في `services/sahool-platform/api/routers/irrigation.py` (كاتب WAT-11 المخوَّل، #2001). لا مستدعٍ له في `frontend/src` ولا في `mobile`.
 - **الأثر:** نتيجة المختبر تُسجَّل اليوم عبر الواجهة البرمجيّة وحدها، فلا يستطيع المهندس الزراعيّ إدخالها من الواجهة.
 - **شرط القبول:** نموذج في صفحة مصدر الماء يرسل العيّنة ويعرض رفض الخادم (تعارض SAR، أو تاريخ غير معقول، أو درجة قرار بلا مختبر وتقرير) كما هو، مع اختبار واجهة.
+- **تحديث (2026-12-28):** النموذجُ وحده لا يكفي: لا مسارَ في المنصّة يسرد `irrigation_water_sources` ولا كاتبَ لها في الخدمات، فلا تعرف الشاشةُ معرّفَ المصدر الذي تسجّل له. يلزم أوّلاً مسارُ إنشاءٍ وسردٍ لمصادر الماء، وهو يستهلك من ميزانيّة مسارات النطاق (قرار المالك).
 
 ## F180-N06 — تحديث 2026-12-24: القرارات ومراجعتها والريّ اليدويّ
 
@@ -12105,6 +12114,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** مراجعة مستقلّة لإصلاح الملوحة، 2026-12-26.
 - **العطل:** `api/canonical_root_zone_profile.py` و`_accepted_soil` في مساحة الموسم تقبلان ECe بأيّ عمر.
 - **قرار المالك (2026-12-26T21:21Z):** ملوحةٌ حرجة تجاوزت السنة تطلب مراجعةً بشريّة ولا تُسمّى «ناقصة» فقط. مُطبَّق في مسار الذكاء الحقليّ (`last_critical_ece` في الحالة، و`requires_human_review` في القرار، وتنبيهُ `salinity_critical`، ولا تنفيذَ مباشراً: `human_review_required`) وفي الحالة المحفوظة بقاعدتها القائمة (W1-03). ولا تُحسَب قياساً حاليّاً، فيبقى `soil_ec` ناقصاً. والتحليلُ الحرج بلا يوم أو الذي لم يُقبَل بعد يبقى ناقصاً فقط: ليس داخل القرار. و«الأخير» لعمقه: ECe مقبولةٌ أحدث منه تغطّي عمقه كلَّه تُجيب عنه ولو قدُمت. وتعرضه التوصيات (`last_ece_critical`) والتشخيص وشاشة ETc التي تقول إنّ القيمة حُسبت بملوحة صفر.
+- **تتمّة (2026-12-28):** القارئ الثاني، `_accepted_soil` في مساحة الموسم، أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج: ملوحةٌ منشورة في القائمة القديمة بلغت ٣٦٥ يوماً لا تُكمل بند الملوحة، ويبقى الـpH. وقراءةُ المخزن القانونيّ كانت محدودةَ العمر أصلاً. الشاهد: `tests_v9/test_w1_03_soil_lab_canonical_store.py`.
 
 ## LAB-EC-CONFIDENCE-OUTRANKS-RECENCY-01 — قراءةُ ملوحةٍ قديمة تحجب أحدث منها في العمق نفسه
 
@@ -12337,6 +12347,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** قياسٌ أثناء اختبار `ZONES-WEAK-CLASS-FOLLOWS-FILE-ORDER-01` (2026-12-27): كلمةٌ من 50000 حرف تأخذ نحو 2 إلى 2.5 ثانية في كلّ مرور، فتستنفد مهلةَ السؤال وتقطع بقيّةَ أدواته.
 - **السبب:** النمطُ `[A-Za-z0-9._%+-]+@` يُعاد من كلّ موضعٍ في الكلمة، وهو منسوخٌ في أربعة ملفّات: `services/ai_agronomist/approval.py`، `tool_executor.py`، `ai_generation.py`، و`shared/ai/tool_audit.py`.
 - **شرط الإغلاق:** نمطٌ واحد مشترك لا يُعاد مسحُه من منتصف الكلمة، مع بقاء ما يُنقَّح كما هو.
+- **تحديث (2026-12-28):** النمطُ صار واحداً في `shared/ai/tool_audit.py` (`mask_emails`) وتستعمله الملفّات الأربعة، في main منذ #2202. ولا يعمل على اسم الوسيط: يُصلحه الفرع `claude/gaps-20261228-b`، بلا دمج.
+
 ## FIRST-VISIT-DEADLINE-PASSED-01 — زيارةٌ حرجة تُطلَب بشروطٍ أقدم أو بمهلةٍ انقضت
 
 - **الحالة:** open — مُصلَحٌ في الفرع `claude/visit-deadline-20261227` (2026-12-27) فوق `claude/first-visit-evaluation-20261227`، غير مدموج. المصدر: البندان R4-06 وR4-07 من حزمة المالك CropGrowthNet، أُعيد إنتاجُهما على `348b83e1a`. يُكمل `SCOUTING-VISIT-SENT-WITH-THE-FIRST-EVALUATION-01`.
@@ -12407,6 +12419,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - المقارنةُ على 1024 بكسلاً في الضلع بدل 2048: ثماني مقارناتٍ معاً كانت تبلغ 1.7 غيغابايت في حاويةٍ سقفها 1536 ميغابايت.
   - `pair_sha256` يصف الشبكتين المعروضتين لا البكسلات المشتركة: مراجعةُ المختبر تعرّف الصورتين، لا الفرقَ المحسوب.
   - باقٍ (منخفض): شرائحُ `observation_timeline` لكلٍّ منها مهلتُها ولا مهلةَ جامعة؛ وسؤالُ المخزن عن نافذةٍ فارغة يفتح اتصالين.
+- **تتمّة (2026-12-28):** الملخّصُ والخريطة يحملان هويّة كلّ صورة (`image_sha256`: المشهد والحدّ والملفّ والمتوسّط)، وخريطةُ صورٍ أخرى تُرفَض (424)، وخريطةٌ لا تُسمّي صورها مشاهدةٌ فقط (`image_identity_missing`). أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج. raster-service قبل أداة MCP.
+
 ## VIDEO-LATE-ANSWER-HITS-THE-NEXT-STREAM-01 — جوابٌ متأخّر من خادم الوسائط يُكتَب على كاميرا أخذت المعرّف نفسه
 
 - **الحالة:** open — أُصلح في الفرع `claude/stream-generation-20261227`، بلا دمج ولا نشر.
@@ -12502,6 +12516,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** تقرير المالك «CropGrowthNet» (2026-12-27)، وأُعيد إنتاجه: 5 خلايا منخفضة من 25 صارت 0، و`cluster_separability` بقي 1.0.
 - **السبب:** `smooth_label_grid` (`services/ai_agronomist/productivity_zones_clustering.py`) مرشّحُ أغلبيّة مقصودٌ لمنطقةٍ تُدار بآلة. الخللُ أنّ الجواب لا يذكر ما أُزيل.
 - **شرط الإغلاق:** يُعلن الجوابُ عددَ الخلايا المنخفضة التي غيّر التنعيمُ صنفها. وكشفُ فجوات الصفوف منتجٌ آخر يحتاج صورةً أدقّ وقراراً من المالك.
+- **تحديث (2026-12-28):** الجوابُ يذكر الخلايا المنخفضة التي نقلها التنعيم (`smoothing.low_cells_moved_to_another_class`، والحدُّ `smoothing_merged_some_low_cells`)، في main منذ #2185. وكشفُ فجوات الصفوف باقٍ كما قيل أعلاه.
 
 ## RASTER-TREND-CALLS-EVERY-RISE-IMPROVING-01 — اتّجاهُ السلسلة الزمنيّة يسمّي كلَّ ارتفاعٍ «تحسّناً» لأيّ مؤشّر
 
@@ -12510,6 +12525,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العطل:** `linear_trend` (`services/raster-service/time_series.py`) لا يعرف المؤشّر: ارتفاعُ الملوحة من 0.05 إلى 0.40 «improving»، وانغلاقُ الغطاء في NDWI من −0.40 إلى −0.78 «declining».
 - **الأثر:** جوابُ API فقط؛ قارئُ الاتّجاه في الويب (`AnalyzeCabin`) يطلب NDVI.
 - **شرط الإغلاق:** يأخذ الاتّجاهُ مؤشّرَه ويقرأ `shared/field_change_summary.py` الذي يعرف ما الأعلى فيه أسوأ وما لا اتّجاه له.
+- **تحديث (2026-12-28، قراءةُ الكود):** أُصلح ودُمج: `linear_trend` يأخذ `index` ويقرأ `mean_direction` من `shared/field_change_summary.py`، ويفصل الحركة (`movement`) عن الحكم (`direction`)؛ ومؤشّرٌ لم يُذكر يُجاب `context_dependent`. الشاهد: `services/raster-service/test_time_series_trend_axis.py`.
 
 ## ADVISOR-REDACTION-QUADRATIC-AND-SHALLOW-01 — نصٌّ طويل يوقف المستشار، وسرٌّ متداخل يبقى في سجلّ الاستدعاء
 
@@ -12540,6 +12556,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **السبب:** المنصّة ترفض قياساً سبق `sowing_date` (`services/sahool-platform/api/routers/service_proxy.py`)، والتاريخُ اختياريّ في نموذج الموسم في الويب، فإن غاب بقي حدُّ soil-service وحده (400 يوم).
 - **شرط الإغلاق:** حدٌّ بديل عند غياب التاريخ (مثل نهاية الموسم السابق في الحقل)، أو طلبُ التاريخ قبل تسجيل العمق.
 - **تحديث (2026-12-27، الفرع `claude/trend-direction-by-index-20261227`، غير مدموج):** الاتّجاهُ يأخذ مؤشّرَه: ارتفاعُ الملوحة وMSI `declining`، وNDWI والتربةُ العارية `context_dependent`. و`movement` (`rising`/`falling`/`stable`) يقول ما قيس بلا حكم. ومسارا `/v1/imagery/timeseries/analyze` و`/parallel` يقبلان `index`، ومن لم يذكره لا يُحكَم له بتحسّنٍ ولا تدهور. الشاهد: `services/raster-service/test_time_series_trend_axis.py::test_better_or_worse_is_the_indexs_to_say`.
+- **تحديث (2026-12-28):** المنصّة ترفض عمقَ البذرة لموسمٍ بلا تاريخ بذر (409 `placement_sowing_date_required`، `api/routers/service_proxy.py`)، في main منذ #2198.
 
 ## LIVE-TESTS-NO-CI-JOB-RAN-01 — اختباراتُ قاعدةٍ حيّة تتخطّاها كلُّ وظائف CI بصمت
 
@@ -12610,6 +12627,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** التقرير نفسه (R4-13)، دليلُه `visits/results.json` (`2176.history.cases`)؛ `services/field-management-service/fm_verification.py`.
 - **العطل:** بعد تسليم المعاينة وتغيير حدود الحقل يبقى الإيصال كما هو، ولا يظهر تغيّرُ النطاق إلّا بفحصٍ صريح، ولا مسار لجولة تحقّقٍ جديدة على الشذوذ نفسه.
 - **شرط الإغلاق:** فصلُ صلاحية الدليل عن إيصال التسليم، وجولةٌ ثانية موثّقة.
+- **تتمّة (2026-12-28):** النصف الأوّل أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج: قراءةُ التسليم تحمل `evidence` (`current` أو `changed` مع سببه المسمّى، أو `unknown` حين يكتب أحدٌ الصفوف نفسها) منفصلةً عن إيصالٍ لا يُعاد كتابته، بالفحص نفسه الذي يسبق الإرسال. **الباقي:** جولةُ تحقّقٍ ثانية على الشذوذ نفسه (المالكُ خدمةُ التحليل النباتيّ، وقيودُ v289 رابطٌ واحد لكلّ مهمّة)، وإبلاغُ مالك الشذوذ بأنّ دليله تغيّر، وشاشة.
 
 ## HARVEST-PHI-OLDER-SPRAY-WITHOUT-INTERVAL-UNNAMED-01 — رشّةٌ أقدم بلا فترة أمان لا يذكرها فحصُ الحصاد
 
@@ -12672,3 +12690,28 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **قياس المالك في تلك الحزمة:** P95 لحقل ثمّ لمئة حقل: اليمن بارد 0.242 و1.995 ث، وفرنسا بارد 0.579 و1.709 ث، وبملخّصات محضَّرة 0.310 و0.618 ث لليمن و0.287 و0.810 ث لفرنسا. ضمن الهدفين، لكن بقارئ واحد لا بالافتراضيّ 8. وحدوده: ملفّات GeoTIFF معادة على جهاز محلّيّ، وتواريخ مُزاحة، وسحاب اصطناعيّ، وأربعة عملاء، لا خادم بعيد.
 - **ما بقي بعدها:** ما بعد `801bb03b9` لم يراجعه أحد مستقلّ ولم يمرّ على CI.
 - **مراجعة ما بعدها على `c151a91f8` (2026-12-26، المراجع نفسه، حكمها PASS_WITH_NOTES، والقرار HOLD):** إعادة المحاولة عند 409 وإبقاء ضبط المشغّل صحيحان على MinIO المثبَّت، وشهادة PostgreSQL 16 كاملة (29، وفيها الـ27 الإلزاميّة)، وفحص MinIO الحيّ ناجح. وملاحظتُه N1 لم تكن مكتوبة: ملفّان مولَّدان قديمان يحجبان CI حتى يعيد الحامل توليدهما، `api_versioning_policy_guard.py --check` و`runtime_contract_generator.py --check`.
+
+## FARM-LEDGER-SUMMARY-ZERO-FOR-UNRECORDED-01 — ملخّصُ الدفتر يعرض صفراً لما لم يسجّله أحد
+
+- **الحالة:** open — أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج.
+- **المصدر:** متابعةُ مراجعة #2144 (2026-12-28)، وأُعيد إنتاجها على PostgreSQL 16.
+- **العطل:** `GET /api/v1/farm-ledger/summary` يغلّف المجاميع بـ`COALESCE(…, 0)`: بندٌ كلُّ عمله بلا سعر كلفتُه 0، وطاقةٌ لم تُقَس 0، ولا شيء في الجواب يقول كم من العمل خارج المجموع. وبطاقةُ الموسم تعرض «0 YER»، وتسمّي مبلغَ الدفتر بالريال حين لا هامشَ يحمل عملة.
+- **الإصلاح:** ما لم يُسجَّل `null`، و`cost_coverage` يعدّ العملَ المسعَّر وغيرَ المسعَّر وما سُعِّر بعملةٍ أخرى. والبطاقةُ تقوله وتأخذ عملةَ الدفتر من جوابه.
+- **الشاهد:** `tests_v9/test_ledger_season_currency_governance_live_pg.py::test_the_summary_shows_no_zero_for_what_nobody_recorded`.
+
+## SOIL-MOISTURE-NEWEST-50-HIDES-A-DRY-DEPTH-01 — أحدثُ خمسين قراءة رطوبة قد تكون كلُّها من عمقٍ واحد
+
+- **الحالة:** open — أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج.
+- **المصدر:** `_latest_soil_moisture` في `services/sahool-platform/api/field_context.py`، ومستهلكها نصيحةُ الريّ في `api/routers/field_workspace_weather.py` (`root_zone=True`).
+- **العطل:** القارئ يختار أجفَّ طبقةٍ حاليّة بين الأعماق، لكنّه يأخذ أحدث ٥٠ قراءة للحقل كلّه أوّلاً. حسّاسٌ سطحيّ يقرأ كلّ دقيقة يملؤها وحده، فتغيب طبقةٌ عميقة جافّة قراءتُها قبل ساعتين وما زالت ضمن عمر الحسّاس، وتقول النصيحة إنّ منطقة الجذور مرتاحة.
+- **العلاج:** حين تمتلئ الخمسون يُقرأ كلُّ عمقٍ ما زال حاليّاً. الشاهد حيّ: `tests_v9/test_freshness_page_live_pg.py::test_a_busy_surface_sensor_does_not_hide_a_dry_deeper_layer`.
+- **تتمّة (2026-12-28، المراجعة المستقلّة):** خمسون قراءةً أحدث لا يُقرأ منها شيء (خارج النطاق) كانت تُبقي العطل. صار يُسأل عن بقيّة الأعماق عندها أيضاً، في الفرع نفسه، بلا دمج.
+
+## ALERT-LISTS-CUT-BY-DATE-BEFORE-SEVERITY-01 — قوائم التنبيهات المحدودة تُقصّ بالتاريخ قبل الخطورة
+
+- **الحالة:** open — أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج.
+- **المصدر:** `services/sahool-platform/api/routers/field_priority_queue.py` (الحقل ٢٠ والمزرعة ٣٠)، و`routers/indicators.py` (٥٠)، و`routers/nl_gis.py`، و`read_ai_context_alerts` في `api/field_context.py` (٥٠).
+- **العطل:** تُؤخذ أحدثُ التنبيهات حتّى السقف، ثمّ تُرتَّب بالخطورة. تنبيهٌ حرجٌ نشطٌ تلاه عشرون إشعاراً يختفي من قائمة الأولويّات ومن حزمة المستشار. وعدّاد «تنبيهات مفتوحة» في اللوحة كان يعدّ القائمة المقصوصة فلا يتجاوز ٥٠. ودرجة `info` كانت تُرتَّب مع `warning`.
+- **العلاج:** الأشدُّ أوّلاً داخل الاستعلام (`most_severe_first`)، والعدّاد من المخزَّن كلّه. الشاهد حيّ: `tests_v9/test_alert_severity_rises_live_pg.py`.
+- **باقٍ:** `GET /api/v1/alerts` والتقرير الموجز (آخر ٥) قائمتان زمنيّتان بالقصد؛ الأولى تقبل مرشّح خطورة وترقيماً.
+- **تتمّة (2026-12-28، المراجعة المستقلّة):** الترتيبُ بالشدّة جعل عمرَ التنبيهات في حزمة المستشار يُحسب من الأشدّ لا من الأحدث. صار الاستعلامُ يعيد تاريخ الأحدث (`newest_at`)، في الفرع نفسه، بلا دمج.

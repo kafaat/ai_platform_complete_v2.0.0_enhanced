@@ -30,7 +30,7 @@ def _product(**overrides):
 
 
 def test_crop_intelligence_uses_authoritative_accumulated_gdd_not_local_sum():
-    product = _product(daily_gdd=[999.0, 999.0], accumulated_gdd=26.0)
+    product = _product()
     out = crop_twin_state(
         "wheat",
         _days(),

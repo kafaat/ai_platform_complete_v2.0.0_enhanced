@@ -20,7 +20,7 @@ import asyncio
 import json
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -227,7 +227,7 @@ def test_season_readiness_keeps_the_published_rule_for_legacy():
     sw = _season_workspace()
     history = [
         {"status": "approved", "result": {"ec_ds_m": 9.9}},
-        {"status": "published", "result": {"ec_ds_m": 3.1}},
+        {"status": "published", "sampled_on": date.today(), "result": {"ec_ds_m": 3.1}},
     ]
     assert sw._accepted_soil(history) == {"ec_ds_m": 3.1}, "older published row stays accepted"
     assert sw._accepted_soil(history[:1]) == {}, "approved-not-published was never accepted"
@@ -362,6 +362,71 @@ def test_season_readiness_and_field_state_agree_on_a_published_legacy_ece(
         assert field_state["unplaced_ece"]["value"] == soil["ec_ds_m"], (
             f"readiness and field_state must read the same ECe: {field_state} vs {soil}"
         )
+
+
+@pytest.mark.parametrize("day_of", ["sampled_on", "created_at"])
+def test_season_readiness_does_not_take_an_old_listed_ec_as_the_fields_salinity(day_of):
+    """The listed row passed readiness at any age, while every other reader asks for a new
+    measurement after a year. Its pH, which hardly moves, stays."""
+    sw = _season_workspace()
+
+    def soil(days: int, ec: dict | None = None) -> dict:
+        day = (date.today() - timedelta(days=days)).isoformat()
+        row = {"status": "published", "result": {"ec_ds_m": 1.0, "ph": 7.0}, "sampled_on": None}
+        value = f"{day}T08:00:00" if day_of == "created_at" else day
+        return sw._accepted_soil([{**row, day_of: value}], None, ec)
+
+    assert soil(364) == {"ec_ds_m": 1.0, "ph": 7.0}
+    assert soil(365) == soil(366) == {"ph": 7.0}
+    checks = sw._readiness({}, None, [], None, soil(365))["checks"]
+    assert {c["key"]: c["ok"] for c in checks}["soil_ec"] is False
+    assert soil(900, _reading("soil_lab_results", 4.2))["ec_ds_m"] == 4.2, "a current one governs"
+
+
+@pytest.mark.parametrize(
+    ("sampled_on", "created_at", "fresh"),
+    [
+        ("2025-12-29", None, True),
+        ("2025-12-28", None, False),
+        ("2025-12-27", None, False),
+        ("2026-12-29", "2026-12-28T08:00:00+00:00", False),
+        (None, None, False),
+        ("2026-12-28bad", "2026-12-28T08:00:00+00:00", False),
+        (None, "2026-12-28T08:00:00+00:00", True),
+        (None, "2026-12-28bad", False),
+    ],
+    ids=[
+        "364-days",
+        "365-days",
+        "366-days",
+        "future-sample",
+        "undated",
+        "invalid-sample-with-creation",
+        "creation-fallback",
+        "malformed-creation",
+    ],
+)
+def test_workspace_salinity_requires_a_verifiable_current_date(
+    monkeypatch, sampled_on, created_at, fresh
+):
+    sw = _season_workspace()
+
+    class TestDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 28)
+
+    monkeypatch.setattr(sw, "date", TestDate)
+    row = {
+        "status": "published",
+        "sampled_on": sampled_on,
+        "created_at": created_at,
+        "result": {"ec_ds_m": 2.0, "ec": 2.0, "soil_ec": 2.0, "ph": 7.0},
+    }
+    soil = sw._accepted_soil([row])
+    assert soil == (row["result"] if fresh else {"ph": 7.0})
+    checks = sw._readiness({}, None, [row], None, soil)["checks"]
+    assert {check["key"]: check["ok"] for check in checks}["soil_ec"] is fresh
 
 
 def test_season_readiness_ignores_an_unpublished_legacy_reading():

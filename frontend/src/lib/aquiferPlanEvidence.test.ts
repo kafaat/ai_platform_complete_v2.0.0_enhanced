@@ -33,6 +33,10 @@ describe('owner aquifer budget evidence in energy planning', () => {
     const { field_id, source_digests } = fixture();
     expect(readAquiferPlanEvidence({ field_id, source_digests }, 'pivot-a')).toEqual({ kind: 'invalid' });
     expect(readAquiferPlanEvidence({ field_id, source_digests: {} }, 'pivot-a')).toEqual({ kind: 'not_reported' });
+    // A source map that is no map, or a pin that names nothing, is refused evidence, not silence.
+    for (const malformed of [[], 'sources', { aquifer_allocation_digest: undefined }]) {
+      expect(readAquiferPlanEvidence({ field_id, source_digests: malformed }, 'pivot-a')).toEqual({ kind: 'invalid' });
+    }
   });
   const cases: [string, (s: Fixture) => void][] = [
     ['schedule field', s => { s.field_id = 'pivot-b'; }],

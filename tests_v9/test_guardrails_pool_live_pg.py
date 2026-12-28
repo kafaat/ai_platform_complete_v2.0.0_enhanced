@@ -76,8 +76,9 @@ async def _wait_for(url: str, name: str, expected: int, timeout: float = 5.0) ->
 
 
 @pytest.mark.integration
-def test_cold_concurrency_shutdown_and_restart_measured_in_backends():
+def test_cold_concurrency_shutdown_and_restart_measured_in_backends(monkeypatch):
     url = _database_url()
+    monkeypatch.syspath_prepend(os.path.dirname(HIL_PATH))
     hil = _load_hil()
     name = f"sahool-hil-pool-{uuid.uuid4().hex[:12]}"
     hil.DATABASE_URL = _with_application_name(url, name)

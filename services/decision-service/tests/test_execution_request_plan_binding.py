@@ -813,6 +813,85 @@ def test_closing_the_valve_of_a_ledger_decision_needs_no_word(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ("name", "argument"),
+    [
+        (ledger_versions.KEY, "ledger_version"),
+        ("advice_field_unchanged", "field_unchanged"),
+    ],
+)
+def test_the_route_takes_no_word_that_is_not_signed(monkeypatch, name, argument):
+    """The bearer alone says who calls, not that the platform has just looked."""
+    import main
+    from fastapi.testclient import TestClient
+
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    key, said = "k" * 32, []
+
+    async def create(**kwargs):
+        said.append(kwargs)
+        return {"status": "ok"}
+
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", key)
+    monkeypatch.setattr(main, "create_execution_request", create)
+    monkeypatch.setattr(main, "sor_enabled", lambda: True)
+    path = f"/v1/dispatch-authorizations/auth_1/execute?{name}=word-1"
+    body = {
+        "dispatch_authorization_id": "auth_1",
+        "execution_plan_id": "plan_1",
+        "decision_id": "dec_1",
+        "target_type": "equipment",
+        "target_id": "valve-7",
+        "operation_type": "irrigation",
+        "idempotency_key": "idem-1",
+        "command_payload": {"device_id": "valve-7", "command": "irrigate"},
+    }
+    sent = {
+        "Authorization": f"Bearer {key}",
+        "X-Tenant-Id": TENANT,
+        "X-Requested-By": "u1",
+    }
+
+    def signed(signed_path):
+        return sent | tenant_assertion_headers(
+            key=key,
+            key_id="current",
+            service=ledger_versions.SERVICE,
+            tenant_id=TENANT,
+            method="POST",
+            path=signed_path,
+        )
+
+    client = TestClient(main.app)
+    for headers in (sent, signed(path.replace("word-1", "word-2"))):
+        refused = client.post(path, json=body, headers=headers)
+        assert refused.status_code == 403, refused.text
+        assert refused.json()["detail"].endswith("_check_invalid")
+    assert said == []
+    accepted = client.post(path, json=body, headers=signed(path))
+    assert accepted.status_code == 200, accepted.text
+    assert [call[argument] for call in said] == ["word-1"]
+
+
+@pytest.mark.parametrize(
+    ("field", "vouched", "asked"),
+    [("f1", None, True), ("f1", "another", True), ("f1", "ev-1", False), (None, None, False)],
+)
+def test_the_field_is_asked_about_until_it_is_vouched_for(field, vouched, asked):
+    """Advice about a whole farm names no field, so there is none to look at."""
+    from shared.ai.advice_audit_receipt import FIELD_UNCHECKED, RECEIPT_KEY
+
+    source = {"field_id": field, "decision_value": {RECEIPT_KEY: {"event_id": "ev-1"}}}
+    question = persistence._advice_field_question(
+        source, plan_operation="irrigation", vouched=vouched
+    )
+    assert (question is not None) is asked
+    if asked:
+        assert question["reason"] == FIELD_UNCHECKED
+        assert question["question"] == {"receipt_id": "ev-1", "field_id": "f1"}
+
+
+@pytest.mark.parametrize(
     ("name", "check"),
     [
         (ledger_versions.KEY, "water_ledger_check"),

@@ -13,6 +13,7 @@ from typing import Any
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
+from core.salinity_policy import is_current_salinity_date
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.field_context import (
@@ -93,10 +94,28 @@ def _current_season(season: dict | None, today: date | None = None) -> bool:
     return sowing <= today and (end is None or today <= end)
 
 
-def _latest_published_soil(soil_tests: list[dict]) -> dict | None:
+def _latest_published_test(soil_tests: list[dict]) -> dict:
     for t in soil_tests:
         if t.get("status") == "published" and isinstance(t.get("result"), dict):
-            return t["result"]
+            return t
+    return {}
+
+
+def _latest_published_soil(soil_tests: list[dict]) -> dict | None:
+    return _latest_published_test(soil_tests).get("result")
+
+
+def _legacy_salinity_day(test: dict) -> date | None:
+    """Use the archive's creation date only when the sampling date is absent."""
+    sampled_on = test.get("sampled_on")
+    try:
+        if sampled_on is not None:
+            return date.fromisoformat(str(sampled_on))
+        created_at = test.get("created_at")
+        if created_at is not None:
+            return datetime.fromisoformat(str(created_at)).date()
+    except ValueError:
+        pass
     return None
 
 
@@ -131,19 +150,22 @@ def _accepted_soil(
     legacy ECe newer than a v156 extract is the ECe here as it is in ``field_state``
     (#1507 review LOW). A legacy-sourced reading counts only when its row is published.
     An accepted reading overrides the legacy row per analyte, so a newest v156 EC that is
-    not an ECe (``ec_other_extract``, ECe unknown) also removes the legacy row's EC.
+    not an ECe (``ec_other_extract``, ECe unknown) also removes the legacy row's EC when
+    there is no accepted ECe. Listed EC needs a verifiable date within the salinity age limit.
     Nothing accepted ⇒ {}."""
-    accepted = dict(_latest_published_soil(soil_tests) or {})
-    for key, reading in (("ph", ph), ("ec_ds_m", ec)):
-        if _accepted_reading(reading):
-            accepted[key] = reading["value"]
-    if (
-        not _accepted_reading(ec)
-        and ec_other_extract
-        and ec_other_extract.get("source") == SOIL_LAB_CANONICAL_SOURCE
+    test = _latest_published_test(soil_tests)
+    accepted = dict(test.get("result") or {})
+    superseded = (ec_other_extract or {}).get("source") == SOIL_LAB_CANONICAL_SOURCE
+    has_ece = _accepted_reading(ec)
+    if not is_current_salinity_date(_legacy_salinity_day(test), date.today()) or (
+        superseded and not has_ece
     ):
         for key in _LEGACY_EC_KEYS:
             accepted.pop(key, None)
+    if _accepted_reading(ph):
+        accepted["ph"] = ph["value"]
+    if has_ece:
+        accepted["ec_ds_m"] = ec["value"]
     return accepted
 
 
@@ -171,7 +193,7 @@ def _readiness(
         )
 
     if soil is None:
-        soil = _latest_published_soil(soil_tests) or {}
+        soil = _accepted_soil(soil_tests)
     add(
         "boundary",
         "حدود الحقل مرسومة",

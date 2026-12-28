@@ -45,6 +45,34 @@ from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 logger = logging.getLogger(__name__)
 
 
+_ADVICE_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
+
+# Same UTC day as emit_event's historical dedup window; the fingerprint, not the payload
+# text, decides whether two calls are the same advice.
+_EXISTING_ADVICE_SQL = """
+SELECT event_id::text AS event_id, payload->'advisory_validation' AS advisory_validation
+  FROM events
+ WHERE tenant_id = $1::uuid AND entity_type = $2 AND entity_id = $3
+   AND event_type = 'ai.suggestion.generated'
+   AND occurred_at >= (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+   AND payload->>'advice_fingerprint' = $4
+ ORDER BY occurred_at, event_id
+ LIMIT 1
+"""
+
+
+async def existing_advice_receipt(conn, tenant_id, entity_type, entity_id, fingerprint):
+    # Serialize the same advice inside this transaction, then look for it.
+    await conn.execute(_ADVICE_LOCK_SQL, f"ai-advice:{tenant_id}:{fingerprint}")
+    row = await conn.fetchrow(_EXISTING_ADVICE_SQL, tenant_id, entity_type, entity_id, fingerprint)
+    if row is None:
+        return None
+    validation = row["advisory_validation"]
+    if isinstance(validation, str):
+        validation = json.loads(validation)
+    return {"event_id": row["event_id"], "advisory_validation": validation}
+
+
 def decode_jsonb(value: Any, default: Any) -> Any:
     """Decode an asyncpg jsonb column, which arrives as ``str`` with no codec registered.
 

@@ -95,7 +95,12 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
     async def point_of(day: str):  # S4-a asset identity + RS-4 quality
         nonlocal rejected, newest
         if not validated:
-            real = await read(field_id, index, day, grid)
+            try:
+                real = await read(field_id, index, day, grid, confirmed=True)
+            except HTTPException as exc:
+                if (exc.status_code, exc.detail) != (503, "raster_lookup_failed"):
+                    raise
+                return None
             return None if real is None else raster_field_runtime._timeseries_point(real, day)
         try:
             real = await read(field_id, index, day, grid, required=True)
