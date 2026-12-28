@@ -100,7 +100,7 @@ def test_wheat_gate_requires_all_three_files_and_every_case():
     ]
     assert _after(call, "-m") == "integration"
     assert call.count("--required-passes") == 1
-    assert int(_after(call, "--required-passes")) == len(_collect(*files)) == 16
+    assert int(_after(call, "--required-passes")) == len(_collect(*files)) == 18
     assert not {"--deselect", "-k", "||", ";", "|", "&"} & set(call)
 
 

@@ -13497,3 +13497,9 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 
 - **دخل `main`:** [#2202](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2202) (`4987bb969`)، ثمّ [#2205](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2205) (`9fcf68c8f`)، ثمّ [#2211](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2211) (`2dc50697f`)، ثمّ [#2215](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2215) (`23f99e84f`)، ثمّ [#2218](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2218) (`2941b6fce`)؛ وشجرةُ كلٍّ من [#2215](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2215) و[#2218](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2218) هي شجرة الرأس المقيس. لا نشر بعد أيٍّ منها.
 - **الحامل الخامس** (`claude/carrier-20261228-k`، بلا دمج): فيه إصلاحات [#2210](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2210) و[#2212](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2212) بعد جولات مراجعة رفضت رؤوسًا سابقة، ولوحة القمح ومعها [#2214](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2214)، و[#2203](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2203)، وسلسلة رطوبة اليوم، ومطابقة مراحل النموّ، واختبارات فجوات المختبر.
+
+## 2026-12-28 — رُفع حدّ خطوةٍ في CI ولم يُرفَع في الاختبار الذي يثبّته (الفرع `claude/wheat-gate-count-20261228`)
+
+- **العطل:** إصلاح طلب 2210 زاد حالتين حيّتين على خطوة القمح ورفع `--required-passes` من 16 إلى 18، وبقي `test_wheat_gate_requires_all_three_files_and_every_case` يطلب 16، فاحمرّ في الفروع الثلاثة المبنيّة عليه وفي الحامل الخامس.
+- **لماذا لم يُرَ قبل الضمّ:** شُغّلت الخطوة نفسها وحرّاس الشجرة، ولم يُشغَّل الاختبار الذي يقرأ `ci.yml`.
+- **الدرس:** مع كلّ رفعٍ لـ`--required-passes` يُشغَّل `tests_v9/test_outbox_integrity_shards.py` و`tests_v9/test_live_tests_are_wired.py` قبل الدفع.
