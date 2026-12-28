@@ -551,3 +551,20 @@ def test_product_key_tracks_the_effective_pixel_calibration(tmp_path, monkeypatc
     assert per_band not in {original, changed, implicit}
     params = inserted[-1]["provenance"]["optical_calibration"]["bands"]
     assert params["1"]["offset"] == 0.0 and params["2"]["offset"] == -0.1
+
+
+def test_rgb_calibration_records_sentinel_fallback_and_override(tmp_path):
+    path = _scene(tmp_path, 2001, 3001, 1501, 4, dtype="uint16", nodata=0)
+
+    def calibration(**options):
+        request = _request(path, **(RGB | options))
+        _, _, _, meta = raster_processing_runtime.process_pixels(
+            request, "p", upload_dir=str(tmp_path)
+        )
+        return meta["optical_calibration"]
+
+    implicit = calibration()
+    assert implicit["roles"] == {"red": 1, "green": 2, "blue": 3}
+    assert implicit["bands"]["1"] == {"dtype": "uint16", "scale": 0.0001, "offset": 0.0}
+    assert implicit == calibration(reflectance_scale=0.0001, reflectance_offset=0.0)
+    assert calibration(reflectance_offset=-0.1)["bands"]["3"]["offset"] == -0.1

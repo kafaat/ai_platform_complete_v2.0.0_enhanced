@@ -704,6 +704,8 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
 
         read_context = _pixel_read_context(src, clip_geom_src)
 
+        transforms = {}
+
         def _read_uint8(idx):
             """يُرجِع (لون uint8، قناع صلاحيّة) للنطاق.
 
@@ -735,6 +737,11 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
             if _sc is None and stored_dn and req.source_format == ctx.SourceFormat.sentinel2_l2a:
                 _sc = 0.0001
             _assert_transform_usable(ctx, req, src, idx, _sc, _of)
+            transforms[str(idx)] = {
+                "dtype": src.dtypes[idx - 1],
+                "scale": 1.0 if _sc is None else float(_sc),
+                "offset": float(_of or 0.0),
+            }
             cache_key = (
                 "truecolor_uint8",
                 read_context,
@@ -823,6 +830,12 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
     except Exception as _e:  # noqa: BLE001
         stats["cog"] = {"written": False, "reason": str(_e)}
     meta = {
+        "optical_calibration": {
+            "version": 1,
+            "pixel_values": getattr(req, "pixel_values", None),
+            "roles": {"red": int(b.red), "green": int(b.green), "blue": int(b.blue)},
+            "bands": transforms,
+        },
         "cog_url": cog_url,
         "cog_crs": cog_crs,
         "srid": (src_crs.to_epsg() if src_crs is not None else 4326),
