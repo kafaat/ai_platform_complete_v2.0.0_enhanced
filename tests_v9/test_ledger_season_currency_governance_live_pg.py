@@ -672,6 +672,8 @@ def test_named_currency_summary_still_counts_every_operation(monkeypatch):
             f"the currency filters money, not the operations counted: {out['summary']}"
         )
         assert out["summary"]["cost_breakdown"] == {"water": 40}, out["summary"]
+        # Every operation has a price, and the total is still not the whole cost.
+        assert out["summary"]["cost_coverage"]["complete"] is False, out["summary"]
 
     _run(monkeypatch, case)
 

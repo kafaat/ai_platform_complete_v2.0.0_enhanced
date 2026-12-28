@@ -12336,6 +12336,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** قياسٌ أثناء اختبار `ZONES-WEAK-CLASS-FOLLOWS-FILE-ORDER-01` (2026-12-27): كلمةٌ من 50000 حرف تأخذ نحو 2 إلى 2.5 ثانية في كلّ مرور، فتستنفد مهلةَ السؤال وتقطع بقيّةَ أدواته.
 - **السبب:** النمطُ `[A-Za-z0-9._%+-]+@` يُعاد من كلّ موضعٍ في الكلمة، وهو منسوخٌ في أربعة ملفّات: `services/ai_agronomist/approval.py`، `tool_executor.py`، `ai_generation.py`، و`shared/ai/tool_audit.py`.
 - **شرط الإغلاق:** نمطٌ واحد مشترك لا يُعاد مسحُه من منتصف الكلمة، مع بقاء ما يُنقَّح كما هو.
+- **تحديث (2026-12-28):** النمطُ صار واحداً في `shared/ai/tool_audit.py` (`mask_emails`) وتستعمله الملفّات الأربعة، في main منذ #2202. ولا يعمل على اسم الوسيط: يُصلحه الفرع `claude/gaps-20261228-b`، بلا دمج.
+
 ## FIRST-VISIT-DEADLINE-PASSED-01 — زيارةٌ حرجة تُطلَب بشروطٍ أقدم أو بمهلةٍ انقضت
 
 - **الحالة:** open — مُصلَحٌ في الفرع `claude/visit-deadline-20261227` (2026-12-27) فوق `claude/first-visit-evaluation-20261227`، غير مدموج. المصدر: البندان R4-06 وR4-07 من حزمة المالك CropGrowthNet، أُعيد إنتاجُهما على `348b83e1a`. يُكمل `SCOUTING-VISIT-SENT-WITH-THE-FIRST-EVALUATION-01`.
@@ -12501,6 +12503,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** تقرير المالك «CropGrowthNet» (2026-12-27)، وأُعيد إنتاجه: 5 خلايا منخفضة من 25 صارت 0، و`cluster_separability` بقي 1.0.
 - **السبب:** `smooth_label_grid` (`services/ai_agronomist/productivity_zones_clustering.py`) مرشّحُ أغلبيّة مقصودٌ لمنطقةٍ تُدار بآلة. الخللُ أنّ الجواب لا يذكر ما أُزيل.
 - **شرط الإغلاق:** يُعلن الجوابُ عددَ الخلايا المنخفضة التي غيّر التنعيمُ صنفها. وكشفُ فجوات الصفوف منتجٌ آخر يحتاج صورةً أدقّ وقراراً من المالك.
+- **تحديث (2026-12-28):** الجوابُ يذكر الخلايا المنخفضة التي نقلها التنعيم (`smoothing.low_cells_moved_to_another_class`، والحدُّ `smoothing_merged_some_low_cells`)، في main منذ #2185. وكشفُ فجوات الصفوف باقٍ كما قيل أعلاه.
 
 ## RASTER-TREND-CALLS-EVERY-RISE-IMPROVING-01 — اتّجاهُ السلسلة الزمنيّة يسمّي كلَّ ارتفاعٍ «تحسّناً» لأيّ مؤشّر
 
@@ -12539,6 +12542,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **السبب:** المنصّة ترفض قياساً سبق `sowing_date` (`services/sahool-platform/api/routers/service_proxy.py`)، والتاريخُ اختياريّ في نموذج الموسم في الويب، فإن غاب بقي حدُّ soil-service وحده (400 يوم).
 - **شرط الإغلاق:** حدٌّ بديل عند غياب التاريخ (مثل نهاية الموسم السابق في الحقل)، أو طلبُ التاريخ قبل تسجيل العمق.
 - **تحديث (2026-12-27، الفرع `claude/trend-direction-by-index-20261227`، غير مدموج):** الاتّجاهُ يأخذ مؤشّرَه: ارتفاعُ الملوحة وMSI `declining`، وNDWI والتربةُ العارية `context_dependent`. و`movement` (`rising`/`falling`/`stable`) يقول ما قيس بلا حكم. ومسارا `/v1/imagery/timeseries/analyze` و`/parallel` يقبلان `index`، ومن لم يذكره لا يُحكَم له بتحسّنٍ ولا تدهور. الشاهد: `services/raster-service/test_time_series_trend_axis.py::test_better_or_worse_is_the_indexs_to_say`.
+- **تحديث (2026-12-28):** المنصّة ترفض عمقَ البذرة لموسمٍ بلا تاريخ بذر (409 `placement_sowing_date_required`، `api/routers/service_proxy.py`)، في main منذ #2198.
 
 ## LIVE-TESTS-NO-CI-JOB-RAN-01 — اختباراتُ قاعدةٍ حيّة تتخطّاها كلُّ وظائف CI بصمت
 
@@ -12626,3 +12630,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **ومعه:** وقودُ عملٍ لا مضخّة فيه (الحراثة والبذر والحصاد والنقل ونحوها، `_JOBS_WITHOUT_A_PUMP`) كان يُعَدّ مضخّةً بلا قراءة كهرباء، فيختفي رقمُ الكهرباء لكلّ متر مكعّب وتحذيرُه. وكلُّ نوعٍ آخر، ومنه المجهول، يبقى احتمالَ مضخّةٍ ويحجب الرقم.
 - **بقي:** ريٌّ مكتملٌ بلا أيّ سجلّ ماء ما زال يُعامَل كأنّ ماءه مكتمل، ومثله ريٌّ بلا سجلّ طاقة؛ `GET /farm-ledger/summary` يعطي الكهرباء صفراً بلا عدد القراءات. والهامشُ وحكمُ «رابح» يُحسبان بعملة التقرير وحدها، وتُذكَر العملةُ المستبعَدة بجانبهما.
 - **شرط الإغلاق:** الدمج، ثمّ ما بقي.
+
+## FARM-LEDGER-SUMMARY-ZERO-FOR-UNRECORDED-01 — ملخّصُ الدفتر يعرض صفراً لما لم يسجّله أحد
+
+- **الحالة:** open — أُصلح في الفرع `claude/gaps-20261228-b`، بلا دمج.
+- **المصدر:** متابعةُ مراجعة #2144 (2026-12-28)، وأُعيد إنتاجها على PostgreSQL 16.
+- **العطل:** `GET /api/v1/farm-ledger/summary` يغلّف المجاميع بـ`COALESCE(…, 0)`: بندٌ كلُّ عمله بلا سعر كلفتُه 0، وطاقةٌ لم تُقَس 0، ولا شيء في الجواب يقول كم من العمل خارج المجموع. وبطاقةُ الموسم تعرض «0 YER»، وتسمّي مبلغَ الدفتر بالريال حين لا هامشَ يحمل عملة.
+- **الإصلاح:** ما لم يُسجَّل `null`، و`cost_coverage` يعدّ العملَ المسعَّر وغيرَ المسعَّر وما سُعِّر بعملةٍ أخرى. والبطاقةُ تقوله وتأخذ عملةَ الدفتر من جوابه.
+- **الشاهد:** `tests_v9/test_ledger_season_currency_governance_live_pg.py::test_the_summary_shows_no_zero_for_what_nobody_recorded`.
