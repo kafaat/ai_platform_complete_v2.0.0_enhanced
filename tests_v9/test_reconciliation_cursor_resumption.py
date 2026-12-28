@@ -49,7 +49,7 @@ REGISTRY = ROOT / "sahool-brain/gaps/registry.md"
 GAP_ID = "RECONCILIATION-CURSOR-SKIPS-ROWS-THAT-BECOME-ELIGIBLE-01"
 #: بصمةُ blob للمصدر الذي قِيس. تغيُّرُها يُفشِل الشاهدَ **عمداً**: بديلُ الاتّصال
 #: يحاكي محمولاتِ استعلاماتٍ بعينها، فمصدرٌ آخر يعني وصفاً لم يُراجَع.
-PINNED_BLOB = "b78cea383467606a9bc7f6b0c45395ea6e8ab35c"
+PINNED_BLOB = "8d47d180bce756e09f161a44a00f0727daca9dae"
 TENANT = "00000000-0000-4000-8000-000000000001"
 FUTURE_SENSOR = "future_soil_sensor"
 SOURCE_NAME = "device_telemetry"
@@ -159,7 +159,9 @@ def _norm(sql: str) -> str:
 
 _SELECT_SHAPE = (
     r"SELECT t\.telemetry_id,t\.device_id,t\.sensor_type,t\.value,t\.unit,"
-    r"t\.recorded_at,t\.received_at, d\.device_id AS joined_device_id, d\.field_id "
+    r"t\.recorded_at,t\.received_at, d\.device_id AS joined_device_id, "
+    r"COALESCE\(to_jsonb\(t\)->>'field_id', d\.field_id\) AS field_id, "
+    r"to_jsonb\(t\)->>'measurement_key' AS measurement_key "
     r"FROM device_telemetry t LEFT JOIN iot_devices d ON d\.device_id=t\.device_id "
 )
 
@@ -188,7 +190,8 @@ class _StrictConnection:
             dict(
                 row,
                 joined_device_id=row["device_id"] if row["device_id"] in self.devices else None,
-                field_id=self.devices.get(row["device_id"]),
+                field_id=row.get("field_id") or self.devices.get(row["device_id"]),
+                measurement_key=row.get("measurement_key"),
             )
             for row in self.rows
         ]
@@ -397,6 +400,19 @@ def test_a_row_passed_for_a_removable_reason_is_recovered_after_the_reason_clear
     assert result["reexamined"] and 10 in result["reexamined"][0], (
         "لم تُعَد قراءةُ 10 إلى الفحص — المرورُ الأوّل لم يرَها"
     )
+
+
+def test_a_conflicting_value_neither_stops_the_run_nor_waits_in_it() -> None:
+    """قيمةٌ ثانيةٌ للحظةٍ واحدة (`dup_`) لا تصير قراءةً أبداً: تُعَدّ ولا تُؤجَّل."""
+    program = _load()
+    conn = _fixture("unbound_device", eligible_from_the_start=True)
+    conn.rows[0]["measurement_key"] = "dup_x"
+    stats = [
+        asyncio.run(program["reconcile_device_telemetry"](conn, TENANT, 100)) for _ in range(2)
+    ]
+    assert [v["source_id"] for v in conn.observations.values()] == [11]
+    assert conn.deferrals == {} and conn.checkpoint == 11
+    assert [(s.conflicts, s.inserted) for s in stats] == [(1, 1), (0, 0)]
 
 
 def test_a_resolved_deferral_is_kept_not_deleted() -> None:

@@ -5267,7 +5267,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 446,
+    "line": 451,
     "method": "GET",
     "path": "/api/v1/devices/fleet-health",
     "handler": "devices_fleet_health",
@@ -8192,7 +8192,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/season_workspace.py",
-    "line": 350,
+    "line": 357,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/season-workspace",
     "handler": "season_workspace",

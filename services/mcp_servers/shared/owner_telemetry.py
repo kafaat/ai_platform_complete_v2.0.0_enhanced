@@ -218,6 +218,12 @@ async def sensor_signal(
             "age_sec": age,
             "stale": stale,
             "stale_after_sec": stale_after,
+            # The device sent another value for this same instant: neither is judged here.
+            "measurement_conflict": any(
+                other.get("measurement_conflict") is True
+                for other in candidates
+                if other.get("recorded_at") == recorded
+            ),
         }
     except (httpx.HTTPError, TimeoutError):
         raise HTTPException(503, "telemetry_owner_unavailable") from None

@@ -63,8 +63,15 @@ async def test_device_to_soil_replay(monkeypatch):
             )
             for kind in ("", ".down")
         )
-        for script in (up, up, down, down, up):
+        columns = (
+            "SELECT array_agg(attname::text ORDER BY attname) FROM pg_attribute WHERE attnum > 0"
+            " AND NOT attisdropped AND attrelid = 'device_telemetry'::regclass"
+        )
+        before = await conn.fetchval(columns)
+        for script in (up, up, down, down):
             await conn.execute(script)
+        assert await conn.fetchval(columns) == before
+        await conn.execute(up)
         tenant = str(uuid.uuid4())
         user = SimpleNamespace(tenant_id=tenant, farm_scope_loaded=False)
         await conn.execute("INSERT INTO fields VALUES ('wheat'), ('next')")
@@ -79,6 +86,16 @@ async def test_device_to_soil_replay(monkeypatch):
             db = await session()
             async with db.transaction():
                 yield db
+
+        # The field of a reading alone is evidence too.
+        await conn.execute(
+            """INSERT INTO device_telemetry(tenant_id,device_id,sensor_type,value,field_id)
+            VALUES ($1::uuid,'probe','soil_moisture',1,'wheat')""",
+            tenant,
+        )
+        with pytest.raises(asyncpg.RaiseError, match="Cannot remove recorded measurement"):
+            await conn.execute(down)
+        await conn.execute("DELETE FROM device_telemetry")
 
         forwarded = []
 
@@ -138,9 +155,13 @@ async def test_device_to_soil_replay(monkeypatch):
         ]
         stats, row = historical.Stats(), None
         for row in await conn.fetch(historical._TELEMETRY_COLUMNS + " WHERE t.value = 44"):
-            why = await historical._process_telemetry_row(conn, tenant, row, stats, set())
-            assert why == "measurement_identity_conflict"
-        assert row is not None
+            assert await historical._process_telemetry_row(conn, tenant, row, stats, set()) is None
+        assert row is not None and (stats.inserted, stats.conflicts) == (0, 1)
+        # The one recorded first stays first, and the others say what they are.
+        rows = await devices.list_telemetry("probe", 100, user)
+        same = [r for r in rows if r["recorded_at"] == recent.isoformat()]
+        assert [r["measurement_conflict"] for r in same] == [False] * 3 + [True] * 3
+        assert same[-1]["value"] == 44 and not rows[-1]["measurement_conflict"]
         await conn.execute("DELETE FROM device_telemetry WHERE measurement_key LIKE 'dup_%'")
         rows = await devices.list_telemetry("probe", 100, user)
         assert len(rows) == 4
@@ -199,6 +220,12 @@ async def test_device_to_soil_replay(monkeypatch):
         assert out["duplicate"] and out["agronomic_path"]["inserted"]
         assert forwarded[-1]["field_id"] == "next"
 
+        # A clock ahead is told by the first receipt, also when the reading comes again.
+        ahead = (datetime.now(UTC) + timedelta(seconds=45)).isoformat()
+        skew = (await send(recorded_at=ahead))["device_clock_skew_s"]
+        again = await send(recorded_at=ahead)
+        assert again["duplicate"] and again["device_clock_skew_s"] == skew > 30
+
         # Recorded evidence is not rolled back.
         with pytest.raises(asyncpg.RaiseError, match="Cannot remove recorded measurement"):
             await conn.execute(down)
@@ -220,6 +247,7 @@ def test_depths_are_kept_to_a_tenth_of_a_millimetre(monkeypatch):
 
     assert depths(15.239999771, 30.479999542) == (15.24, 30.48)
     assert depths(0, 999_999.99) == (0, 999_999.99)
+    assert [str(d) for d in depths(-0.0, 20)] == ["0.0", "20.0"], "one depth has one name"
     for bad in ((20, 20.001), (30, 20), (0, 999_999.999), (0, float("nan"))):
         with pytest.raises(ValidationError):
             depths(*bad)

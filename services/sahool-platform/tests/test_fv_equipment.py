@@ -412,8 +412,8 @@ def test_the_heading_is_that_of_the_run_and_not_of_the_way_there(request_data):
     assert _compared(request_data, tracks)[1] == (True,)
 
 
-def test_a_short_run_in_a_tight_turn_is_no_folded_strip(request_data):
-    """The inner end of the boom goes backwards there."""
+def test_a_short_run_in_a_tight_turn_keeps_its_ground(request_data):
+    """The turn is tighter than half the boom, whose inner end hardly moves."""
     _driven(request_data, 12, 1, 0)
     pass_ = _pass("p", 0, 10, 5, *[210] * 6)
     for i, sample in enumerate(pass_["samples"]):
@@ -421,8 +421,9 @@ def test_a_short_run_in_a_tight_turn_is_no_folded_strip(request_data):
     request_data["passes"] = [pass_ | {"scope": request_data["scope"]}]
     segments = analyse_equipment(request_data)["passes"]["p"]["segments"]
     assert len(segments) == 6
-    # Each is its own length by the full width.
-    assert all(Polygon(s["geometry"]["coordinates"][0]).area > 2.4 for s in segments)
+    # Half a metre by five each, less at the ends, where the heading is known from one side.
+    strips = [Polygon(s["geometry"]["coordinates"][0]) for s in segments]
+    assert all(s.is_valid and 2 < s.area < 2.5 for s in strips)
 
 
 def test_standing_still_while_working_is_no_record_of_a_rate(request_data):

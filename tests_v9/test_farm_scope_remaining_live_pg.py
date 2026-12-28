@@ -1791,8 +1791,11 @@ def test_one_record_is_read_on_a_granted_farm_only(monkeypatch, flag):
             for key, one in ids[kind].items():
                 at = path.format(dev=ids["dev"][key], field=w.field.get(key))
                 for who, seen in SEEN.items():
-                    text = (await w.ask(who, "GET", at)).text
-                    assert (one in text) is (key in seen or not flag), (path, who, key)
+                    answer = await w.ask(who, "GET", at)
+                    told = key in seen or not flag
+                    assert (one in answer.text) is told, (path, who, key)
+                    if path.endswith("/seasons"):  # this one says that it does not know the field
+                        assert answer.status_code == (200 if told else 404), (path, who, key)
 
     _records_run(monkeypatch, flag, case)
 
@@ -1992,13 +1995,11 @@ def test_a_budget_line_is_not_taken_over_from_another_season(monkeypatch, flag):
         def line(key, cost):
             return {
                 "budget_line_id": f"line-{w.tag}",
-                "season_id": f"season-{key}-{w.tag}",
+                "season_id": ids["sea"][key],
                 "category": "seed",
                 "planned_cost": cost,
             }
 
-        for key in ("a", "b"):
-            await _put(w, "seasons", season_id=f"season-{key}-{w.tag}", field_id=w.field[key])
         for cost in (90, 100):  # who may write the season may change its line
             assert (
                 await w.ask("owner", "POST", path, {"lines": [line("b", cost)]})
@@ -2011,7 +2012,7 @@ def test_a_budget_line_is_not_taken_over_from_another_season(monkeypatch, flag):
             " WHERE tenant_id = $1::uuid",
             w.tenant,
         )
-        assert [tuple(row) for row in kept] == [(f"season-b-{w.tag}", 100)]
+        assert [tuple(row) for row in kept] == [(ids["sea"]["b"], 100)]
 
     _records_run(monkeypatch, flag, case)
 

@@ -169,7 +169,7 @@ def _intervals(req, track):
         begin, station = station, station + line.length
         if not first.active:
             stood = None
-            runs.append((begin, []))
+            runs.append((station, []))
             continue
         stood = (stood or first.observed_at) if line.length == 0 else None
         hole = None

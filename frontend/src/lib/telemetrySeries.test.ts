@@ -22,6 +22,14 @@ describe('device telemetry series', () => {
     expect(telemetryLabel(readings[1])).toContain('20–40 سم');
   });
 
+  it('tells a second value of one instant from the first', () => {
+    const second = { ...point, value: 44, measurement_key: 'dup_1', measurement_conflict: true };
+    expect(telemetrySeries([point, second])).toEqual([[point], [second]]);
+    expect(telemetryLabel(second)).toContain('قيمة ثانية مختلفة');
+    expect(telemetryLabel(point)).not.toContain('قيمة ثانية');
+    expect(telemetrySeriesKey({ ...point, measurement_conflict: false })).toBe(telemetrySeriesKey(point));
+  });
+
   it('orders by measurement time and ignores replayed identities', () => {
     const old = { ...point, measurement_key: 'two', recorded_at: '2026-12-19T10:00:00Z',
       received_at: '2026-12-21T11:00:00Z' };
