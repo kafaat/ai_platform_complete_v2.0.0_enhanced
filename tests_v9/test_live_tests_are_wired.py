@@ -253,14 +253,41 @@ def test_every_command_requires_as_many_passes_as_it_collects():
         assert int(_after(call, "--required-passes")) == _collected(call), call
 
 
+def _only_plain_commands(run: str) -> bool:
+    """One psql line beside the pytest commands, and nothing joined to any: another line or command
+    (exit 0, set +e, if false), a here-document or a comment could end the step early or hide a red
+    command."""
+    others = [line for line in _lines(run) if "pytest" not in line]
+    return (
+        [line[0] for line in others] == ["psql"]
+        and "ON_ERROR_STOP=1" in others[0]
+        and not re.search(r"[;&|`()<>#]", run)
+    )
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        ("\n", "; exit 0\n"),
+        ("\n", " || true\n"),
+        ("\n", " <<E\n"),
+        ("\n", " # \\\nexit 0\n"),
+        ("\n", "\nset +e\n"),
+        ("pytest", "A=1 || B=1 pytest"),
+        ("pytest", "(exit 0) pytest"),
+        ("pytest", "$(true) pytest"),
+        ("ON_ERROR_STOP=1", "ON_ERROR_STOP=0"),
+    ],
+)
+def test_a_softened_step_is_seen(before, after):
+    assert before in STEP["run"]
+    assert not _only_plain_commands(STEP["run"].replace(before, after, 1))
+
+
 def test_the_steps_cannot_be_skipped_or_softened():
     assert set(STEP) == {"name", "env", "run"} == set(REDIS_STEP)
     assert STEP["env"]["CI_INTEGRATION_REQUIRED"] == "1"
-    # One line beside the five commands, and nothing joined to it: another line or command (exit 0,
-    # set +e, if false) could end the step early or hide a red one.
-    others = [line for line in _lines(STEP["run"]) if "pytest" not in line]
-    assert [line[0] for line in others] == ["psql"]
-    assert "ON_ERROR_STOP=1" in others[0] and not re.search(r"[;&|`$()]", " ".join(others[0]))
+    assert _only_plain_commands(STEP["run"])
     # The switch makes a missing redis-server a failure; pytest fails when it collects nothing.
     assert REDIS_STEP["env"] == {"REDIS_ACL_LIVE_REQUIRED": "1"}
     file = "tests_v9/test_auth_enrollment_redis_acl.py"
