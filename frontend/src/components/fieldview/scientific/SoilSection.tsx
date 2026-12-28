@@ -82,7 +82,8 @@ function salinityReading(label: string, r: Row, until: number): Reading {
 function salinity(properties: Row, until: number) {
   const readings = methods.flatMap(([key, label]) => {
     const p = record(properties[key]);
-    if (p.value == null) return [];
+    const listed = (Array.isArray(p.alternatives) ? p.alternatives : []).map(record);
+    if (p.value == null && !listed.length) return [];
     const own = {...p, source_type:p.selected_source,
       review:p.verification_required !== false || p.evidence_class !== 'measured'};
     if (key === 'bulk_ec' || key === 'pore_water_ec') {
@@ -91,10 +92,18 @@ function salinity(properties: Row, until: number) {
     }
     // The composer stores every lab sample (including the selected one) in
     // alternatives. The enclosing field snapshot is not the sample location.
-    const samples = (Array.isArray(p.alternatives) ? p.alternatives : []).map(record)
-      .filter(s => s.source_type === 'laboratory');
-    return samples.length ? samples.map(s => salinityReading(label, {...s, accepted:s.accepted === true}, until)) :
-      [{refused:'ليست عينة مختبر', value:finite(p.value) ? p.value : undefined, unit:String(p.unit ?? 'بلا وحدة')}];
+    // A snapshot of before it dated them lists the others without the selected one.
+    const isLab = (s: Row) => s.source_type === 'laboratory';
+    const samples = listed.filter(isLab);
+    const others = listed.filter(s => !isLab(s));
+    if (p.value != null && p.selected_source !== 'laboratory' && !others.some(s => 'observed_at' in s)) others.push(p);
+    return [
+      ...samples.map(s => salinityReading(label, {...s, accepted:s.accepted === true}, until)),
+      ...others.map(s => ({refused:'ليست عينة مختبر', value:finite(s.value) ? s.value : undefined,
+        unit:String(s.unit ?? p.unit ?? 'بلا وحدة')})),
+      ...(p.value != null && p.selected_source === 'laboratory' && !samples.some(s => 'observed_at' in s) ?
+        [{refused:'بلا سجل عينة', value:finite(p.value) ? p.value : undefined, unit:String(p.unit ?? 'بلا وحدة')}] : []),
+    ];
   });
   const shown = readings.flatMap(r => 'text' in r ? [r.text] : []);
   const refused = readings.flatMap(r => 'refused' in r ? [r] : []);
@@ -163,7 +172,8 @@ const MOISTURE_REASONS: Record<string, string> = {
   synthetic_selected_evidence:'بيانات اصطناعية',
 };
 
-/** The composer lists any two different values of one depth, whenever they were taken. */
+/** The composer lists any two different values of one depth, whenever they were taken, and says
+ * which of them disagree now. A snapshot that doesn't say is taken for a disagreement. */
 const isConflict = (c: unknown) => record(c).simultaneous !== false;
 
 function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[]; asOf: string; now: number}) {
@@ -193,7 +203,7 @@ function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[
         return <tr key={i}>
           <th scope="row"><bdi>{depthLabel(band)}</bdi></th>
           <td>{properties.soil_moisture == null ? 'بلا قراءة' :
-            disputed ? 'حُجبت: قراءات مختلفة في الوقت نفسه' :
+            disputed ? 'حُجبت: قراءات مختلفة لهذا العمق، يلزم التحقق منها' :
             !reading ? 'قراءة غير مؤهلة للعرض' : <>
             {now - reading.at > SENSOR_TTL_MS && 'قراءة أرشيفية · '}
             {reading.label} {Number(reading.pct.toFixed(3))}٪ · <bdi>{reading.source}</bdi> · <bdi>{new Date(reading.at).toISOString()}</bdi>

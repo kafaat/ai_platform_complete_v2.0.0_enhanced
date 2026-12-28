@@ -51,6 +51,7 @@ def _complete_inputs():
         "soil_tests": [
             {
                 "status": "published",
+                "sampled_on": date.today().isoformat(),
                 "result": {
                     "ec_ds_m": 2.1,
                     "water_ec_ds_m": 1.3,

@@ -11,13 +11,15 @@ by this local calculation, and nothing is booked, approved or dispatched.
 
 from __future__ import annotations
 
+from math import fsum
 from typing import Annotated, Literal
 
 from core.isoxml_vrt import _VENDOR_UNITS, MachineProfile, ProductProfile
 from core.machinery_as_applied import verify_machinery_as_applied
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
-from shapely.geometry import LineString, Point, Polygon, mapping
-from shapely.ops import substring, unary_union
+from shapely.geometry import LineString, Point, Polygon, mapping, shape
+from shapely.ops import polygonize, substring, unary_union
+from shapely.strtree import STRtree
 
 Name = Annotated[str, Field(min_length=1, max_length=160, pattern=r"^\S+$")]
 Metric = Annotated[float, Field(strict=True, ge=0, le=1e10, allow_inf_nan=False)]
@@ -154,6 +156,70 @@ def _compatibility(req):
     return "declared_match_only"
 
 
+def _intervals(req, track):
+    """Every active interval of a pass: its samples, its line, where along the pass it begins, the
+    unbroken run of recorded work it belongs to, where that run begins, and why it is no record."""
+    station, stood = 0.0, None
+    runs = []
+    for first, last in zip(track.samples[:-1], track.samples[1:], strict=True):
+        dt = (last.observed_at - first.observed_at).total_seconds()
+        if dt <= 0:
+            raise ValueError("timestamps must increase")
+        line = LineString([first.xy, last.xy])
+        begin, station = station, station + line.length
+        if not first.active:
+            stood = None
+            runs.append((station, []))
+            continue
+        stood = (stood or first.observed_at) if line.length == 0 else None
+        hole = None
+        if dt > req.max_gap_s or max(first.accuracy_m, last.accuracy_m) > req.max_accuracy_m:
+            hole = "gap_or_inaccurate"
+        elif stood and (last.observed_at - stood).total_seconds() > req.max_gap_s:
+            hole = "stationary"
+        if hole or not runs:
+            runs.append((begin, []))
+        run = runs[-1]
+        run[1].append((first, last, line, begin, hole))
+        if hole:
+            runs.append((station, []))
+    for origin, items in runs:
+        if items:
+            path = LineString([items[0][0].xy, *(item[1].xy for item in items)])
+            for first, last, line, begin, hole in items:
+                yield first, last, line, begin, path, origin, hole
+
+
+def _across(path, at, width):
+    """The two ends of the boom at one place of a run. Its heading is taken over the machine's own
+    width: from one position to the next, two centimetres of noise swing a wide boom by a metre.
+    None on a turn too tight for one heading."""
+    ends = [path.interpolate(min(max(at + d, 0.0), path.length)) for d in (-width / 2, width / 2)]
+    walked = min(at + width / 2, path.length) - max(at - width / 2, 0.0)
+    chord = ends[0].distance(ends[1])
+    if chord < 0.9 * walked or chord == 0:
+        return None
+    x, y = (
+        (ends[1].y - ends[0].y) / chord * width / 2,
+        (ends[0].x - ends[1].x) / chord * width / 2,
+    )
+    here = path.interpolate(at)
+    return (here.x + x, here.y + y), (here.x - x, here.y - y)
+
+
+def _swath(line, lo, hi, begin, path, origin, width):
+    """The ground covered between two places of an interval. Neighbouring intervals share the edge
+    between them, so that one pass neither overlaps itself nor leaves wedges open."""
+    if line.length == 0:
+        return line.buffer(width / 2)
+    ends = [_across(path, begin - origin + at, width) for at in (lo, hi)]
+    if None not in ends:
+        shared = Polygon([ends[0][0], ends[1][0], ends[1][1], ends[0][1]])
+        if shared.is_valid:
+            return shared
+    return substring(line, lo, hi).buffer(width / 2, cap_style=2)
+
+
 def _segments(req, track, boundary, seen):
     if track.scope != req.scope or track.unit != req.unit:
         raise ValueError("pass scope or unit mismatch")
@@ -165,21 +231,22 @@ def _segments(req, track, boundary, seen):
     start, stop = track.clip_m or (0, total)
     if not 0 <= start < stop <= total:
         raise ValueError("invalid pass clip")
-    station = 0.0
-    for first, last in zip(track.samples[:-1], track.samples[1:], strict=True):
-        dt = (last.observed_at - first.observed_at).total_seconds()
-        if dt <= 0:
-            raise ValueError("timestamps must increase")
-        line = LineString([first.xy, last.xy])
-        lo, hi = max(0, start - station), min(line.length, stop - station)
-        station += line.length
-        if hi <= lo or not first.active:
+    for first, last, line, begin, path, origin, hole in _intervals(req, track):
+        lo, hi = max(0, start - begin), min(line.length, stop - begin)
+        if hi < lo or (hi == lo and (line.length > 0 or not hole)):
             continue
-        if dt > req.max_gap_s or max(first.accuracy_m, last.accuracy_m) > req.max_accuracy_m:
-            yield None, {"sample_id": first.sample_id, "status": "gap_or_inaccurate"}
+        if hole:
+            yield (
+                None,
+                {
+                    "sample_id": first.sample_id,
+                    "status": hole,
+                    "source_interval_line": mapping(line),
+                    "accuracy_m": max(first.accuracy_m, last.accuracy_m),
+                },
+            )
             continue
-        part = substring(line, lo, hi)
-        strip = part.buffer(track.width_m / 2, cap_style=2)
+        strip = _swath(line, lo, hi, begin, path, origin, track.width_m)
         inside = strip.intersection(boundary)
         yield (
             inside,
@@ -196,6 +263,41 @@ def _segments(req, track, boundary, seen):
         )
 
 
+def _unrecorded(req, track, segments):
+    """Where the machine worked, or may have, without a usable record of what it applied: gaps,
+    inaccurate positions, and the active part of a pass that its clip leaves out."""
+    places = []
+    for poly, row in segments:
+        if poly is None:
+            line = shape(row["source_interval_line"])
+            swath = line.buffer(track.width_m / 2, cap_style=2 if line.length else 1)
+            places.append(swath.buffer(row["accuracy_m"]))
+    if track.clip_m:
+        for _, _, line, begin, path, origin, hole in _intervals(req, track):
+            stop = begin + line.length
+            for lo, hi in ((begin, track.clip_m[0]), (track.clip_m[1], stop)):
+                lo, hi = max(lo, begin) - begin, min(hi, stop) - begin
+                if hi > lo or (hole and hi == lo and line.length == 0):
+                    places.append(_swath(line, lo, hi, begin, path, origin, track.width_m))
+    return places
+
+
+def _off_target_m2(area, strips, target, tolerance_pct):
+    """How much of the zone received a rate outside the tolerance. The mean of a zone treated
+    double on one half and not at all on the other is right, and no part of it is."""
+    allowed = abs(target) * tolerance_pct / 100
+    near = [(poly, rate) for poly, rate in strips if area.intersection(poly).area > 0]
+    tree = STRtree([poly for poly, _ in near])
+    edges = unary_union([area.boundary, *(poly.boundary for poly, _ in near)])
+    off = 0.0
+    for face in polygonize(edges):
+        at = face.representative_point()
+        if area.contains(at):
+            received = fsum(near[i][1] for i in tree.query(at, predicate="within"))
+            off += face.area if abs(received - target) > allowed + 1e-9 * abs(target) else 0.0
+    return off
+
+
 def analyse_equipment(data: dict) -> dict:
     """Compare measured area-weighted rates with supplied targets, retaining missingness."""
     req = Request.model_validate(data)
@@ -204,6 +306,7 @@ def analyse_equipment(data: dict) -> dict:
     seen = set()
     passes = {}
     strips = []
+    unrecorded = []
     tracks = {}
     for track in req.passes:
         if track.pass_id in passes:
@@ -215,6 +318,7 @@ def analyse_equipment(data: dict) -> dict:
             if poly is not None and poly.area > 0
         ]
         strips.extend(parts)
+        unrecorded.extend(_unrecorded(req, track, segments))
         tracks[track.pass_id] = unary_union([poly for poly, _ in parts])
         latest = track.samples[-1]
         stale = (req.as_of - latest.observed_at).total_seconds() > req.max_age_s
@@ -260,8 +364,9 @@ def analyse_equipment(data: dict) -> dict:
         mean = applied / observed if observed and observed == gross else None
         reached = covered.intersection(area).area
         # What the zone itself received: twice over is twice the rate, a strip of it is a share.
-        # The mean over the traversals tells neither.
-        received = None if mean is None else applied / area.area
+        # The mean over the traversals tells neither. Unknown wherever the record has a hole.
+        complete = not any(place.intersection(area).area > 1e-6 * area.area for place in unrecorded)
+        received = applied / area.area if mean is not None and complete else None
         if target.wheat_seed_class is not None and (req.crop, req.operation) != ("wheat", "seed"):
             raise ValueError("wheat seed class only valid for wheat seeding")
         targets[target.zone_id] = {
@@ -271,6 +376,10 @@ def analyse_equipment(data: dict) -> dict:
             "mean_rate_over_traversals": mean,
             "mean_rate_over_zone": received,
             "difference": None if received is None else received - target.rate,
+            "record_complete": complete and 0 < observed == gross,
+            "off_target_m2": None
+            if received is None or req.comparison is None
+            else _off_target_m2(area, strips, target.rate, req.comparison.tolerance_pct),
             "covered_m2": reached,
             "uncovered_m2": max(0.0, area.area - reached),
             "repeated_m2": max(0.0, gross - reached),
@@ -366,17 +475,24 @@ def _compare(req, targets):
         },
         allowed_rate_variance_pct=contract.tolerance_pct,
     )
+    uneven = {
+        zid
+        for zid, z in targets.items()
+        if z["off_target_m2"] is not None
+        and z["off_target_m2"] > (contract.tolerance_pct / 100 + 1e-6) * z["target_m2"]
+    }
     return {
         "artifact_id": contract.artifact_id,
         "receipt_id": r.receipt_id,
-        "limitations": result.limitations,
+        "limitations": [
+            *result.limitations,
+            *(f"zone_unevenly_treated:{zid}" for zid in sorted(uneven)),
+        ],
         "outcome_eligible": False,
         # A zone without a complete record of its rate says so: null, never left out.
         "zone_rates_within_tolerance": dict.fromkeys(targets)
         | {
-            v["zone_id"] if isinstance(v, dict) else v.zone_id: v["within_tolerance"]
-            if isinstance(v, dict)
-            else v.within_tolerance
+            v["zone_id"]: v["within_tolerance"] and v["zone_id"] not in uneven
             for v in result.zone_variances
         },
     }

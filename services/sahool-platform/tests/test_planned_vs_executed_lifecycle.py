@@ -90,10 +90,26 @@ def test_actuals_queries_count_only_completed_operations_up_to_today():
     season = season.split("\n\n\n", 1)[0]  # the function body only
     assert "actual, args = _actual_as_of(" in season
     assert season.count("AND {actual}") == 2
-    assert '"planned_cost": float(row["planned_cost"] or 0.0)' in router
+    # The planned cost is read from planned work alone, never from the finished operations.
+    assert (
+        "(SELECT SUM(cost_amount) FROM scoped WHERE {ledger_core.PLANNED_OPERATION_SQL} "
+        "AND {money})::float AS planned_cost" in router
+    )
     assert "async def _fetch_budget_and_actual" not in router, (
         "budget/actual fetch moved to core.farm_operations_ledger; a router copy would split the query"
     )
+
+
+@pytest.mark.parametrize(("stored", "shown"), [(None, None), (0, 0.0), (750, 750.0)])
+def test_the_planned_cost_stands_beside_the_actual_and_is_unknown_when_not_recorded(stored, shown):
+    row = dict.fromkeys(
+        ("water_volume_m3", "energy_kwh", "diesel_liters", "equipment_hours", "labor_hours")
+    )
+    row.update(operation_count=1, operations_priced=1, operations_unpriced=0)
+    row.update(total_cost=100, indirect_cost=0, syncable_cost=0, planned_operation_count=1)
+    row.update(water_records_total=0, water_records_measured=0, planned_cost=stored)
+    summary = ledger_core.summary_payload("YER", row, [])
+    assert (summary["planned_cost"], summary["total_cost"]) == (shown, 100.0)
 
 
 # ── field tasks: transition table ─────────────────────────────────────────────

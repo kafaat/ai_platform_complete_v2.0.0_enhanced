@@ -551,6 +551,9 @@ def test_product_key_tracks_the_effective_pixel_calibration(tmp_path, monkeypatc
     assert per_band not in {original, changed, implicit}
     params = inserted[-1]["provenance"]["optical_calibration"]["bands"]
     assert params["1"]["offset"] == 0.0 and params["2"]["offset"] == -0.1
+    # The kind of pixel values is told beside the bands: it alone can part two keys.
+    kinds = [row["provenance"]["optical_calibration"]["pixel_values"] for row in inserted]
+    assert kinds == ["raw_dn"] * 4 + [None, "raw_dn"]
     # All of them are the one product of that scene to the publication, which shows the last.
     shared = {row["provenance"]["undeclared_product_key"] for row in inserted}
     assert len(shared) == 1 and not shared & {original, changed, implicit, per_band}

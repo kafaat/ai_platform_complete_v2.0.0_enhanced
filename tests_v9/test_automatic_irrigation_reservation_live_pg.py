@@ -631,6 +631,15 @@ async def test_a_person_can_always_be_sent_to_stop_an_irrigation(auto, field, zo
     assert await _rows(ctx, authorization) == []
 
 
+async def test_a_person_can_be_sent_to_open_a_part_of_a_canal_field(auto):
+    """No well, so no quota to hold: the person's task needs no reservation."""
+    ctx = auto
+    authorization = ctx["owner"].authorize(ctx["dry"], target_zone_ids=["zone-1"])
+    kw = {"target_type": "task", "command_payload": {"command": "open_valve"}}
+    assert (await _execute(ctx, authorization, **kw))["state"] == "queued"
+    assert await _rows(ctx, authorization) == []
+
+
 @pytest.mark.parametrize(
     ("operation", "outcome"),
     [

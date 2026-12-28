@@ -415,16 +415,21 @@ async def list_telemetry(
                       depth_from_cm, depth_to_cm, channel_id, calibration_id, message_id,
                       recorded_at_declared, measurement_key
                FROM device_telemetry WHERE device_id = $1 AND {_ON_VISIBLE_READING}
-               ORDER BY recorded_at DESC, telemetry_id DESC LIMIT $2""",
+               ORDER BY recorded_at DESC, COALESCE(measurement_key LIKE 'dup\\_%', FALSE),
+                        telemetry_id DESC LIMIT $2""",
             device_id,
             limit,
         )
+    from api.soil_evidence_bridge import CONFLICT_KEY_PREFIX
+
     now = datetime.now(UTC)
     return [
         {
             "device_id": r["device_id"],
             "sensor_type": r["sensor_type"],
             "measurement_key": r["measurement_key"],
+            # A second value for an instant that already had one: after it, and never in its place.
+            "measurement_conflict": (r["measurement_key"] or "").startswith(CONFLICT_KEY_PREFIX),
             "received_at": r["received_at"].isoformat(),
             "recorded_at_declared": r["recorded_at_declared"],
             "channel_id": r["channel_id"],
