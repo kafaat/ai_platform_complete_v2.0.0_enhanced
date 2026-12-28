@@ -295,6 +295,46 @@ async def test_the_driest_current_layer_is_read_from_the_readings_of_this_field(
     assert await told("empty") is None
 
 
+async def test_a_correction_of_another_tenant_hides_no_reading(weather_rows):
+    """The queries say it themselves, for a connection that sees the rows of every tenant."""
+    from api.field_context import _latest_soil_moisture
+    from api.freshness_store import read_freshness_page
+
+    conn, tenant, prefix, _ = weather_rows
+    field = prefix + "001"
+    insert = """INSERT INTO soil_observations (observation_id, idempotency_key, contract_version,
+            tenant_id, field_id, property, value_json, unit, depth_from_cm, depth_to_cm,
+            observed_at, received_at, source_type, quality_status, confidence)
+        SELECT k, k, 'soil-observation.v1', $1, $2, 'soil_moisture', to_jsonb($3::float8), '%',
+            $4::float8, $4::float8 + 20,
+            '2025-06-01 12:00+00'::timestamptz - n * interval '1 minute', now(),
+            'sensor', 'accepted', 1
+        FROM (SELECT n, gen_random_uuid()::text AS k FROM generate_series(0, $5::int) n) i
+        RETURNING observation_id, observed_at"""
+
+    async def put(value, depth, last):
+        rows = await conn.fetch(insert, tenant, field, value, depth, last)
+        await conn.executemany(
+            "INSERT INTO soil_observation_supersessions (tenant_id, superseded_observation_id,"
+            " replacement_observation_id) VALUES ($1, $2, $3)",
+            [(uuid4(), row["observation_id"], prefix + "0") for row in rows],
+        )
+
+    async def told():
+        reading = await _latest_soil_moisture(conn, field, root_zone=True)
+        return reading.value_pct, reading.depth_from_cm
+
+    await put(14.0, 40.0, 0)
+    assert await told() == (14.0, 40.0)
+    noon = datetime(2025, 6, 1, 12, tzinfo=UTC).timestamp()
+    assert [row[2] for row in await read_freshness_page(conn, tenant, None) if row[0] == field] == [
+        noon
+    ]
+    # With a busy depth every depth is asked for by itself, and that query says it too.
+    await put(38.0, 0.0, 59)
+    assert await told() == (14.0, 40.0)
+
+
 async def test_batch_matches_scoped_per_field_reads_with_two_queries_per_page(weather_rows):
     from api.freshness_store import PAGE_SIZE, read_freshness_page
 
