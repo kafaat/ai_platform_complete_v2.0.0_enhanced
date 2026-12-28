@@ -487,6 +487,45 @@ async def test_a_close_is_repeated_at_once_only_after_an_opening(runtime, world)
     assert sent == [["close_valve"], [], ["open_valve"], ["close_valve"], []]
 
 
+async def test_an_opening_still_waits_for_the_cooldown_of_its_rule(runtime, world):
+    tenant, field, device = world
+    await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 60})
+    await _admin(
+        "UPDATE automation_rules SET cooldown_sec = 3600, last_triggered = NOW() - INTERVAL '10 s'"
+        " WHERE tenant_id = $1::uuid",
+        tenant,
+    )
+    assert await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field) == []
+    await _admin(
+        "UPDATE automation_rules SET last_triggered = NOW() - INTERVAL '3601 s'"
+        " WHERE tenant_id = $1::uuid",
+        tenant,
+    )
+    [out] = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert out["sent"] is True and _wire() == ["OPEN"]
+
+
+@pytest.mark.parametrize("record", ["none", "refused by the device"])
+async def test_a_repeated_close_without_a_record_of_the_first_is_sent(runtime, world, record):
+    """No CLOSE that may have reached the valve is on record: nobody can say that it is closed."""
+    tenant, field, device = world
+    await _add_rule(tenant, field, device, "close_valve", {})
+    await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    if record == "none":
+        sql = "DELETE FROM device_commands_log WHERE tenant_id = $1::uuid"
+    else:
+        sql = (
+            "UPDATE device_commands_log SET delivery_state = 'device_rejected',"
+            " device_rejected_at = clock_timestamp()"
+            " WHERE tenant_id = $1::uuid"
+        )
+    await _admin(sql, tenant)
+    for sent in (True, False):
+        [out] = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+        assert out["sent"] is sent, "once: then there is a record again"
+    assert _wire() == ["CLOSE", "CLOSE"]
+
+
 @pytest.mark.parametrize("sensor", ["soil_ec", "EC", "bulk-ec", "water_salinity", "ec_dsm"])
 async def test_a_salinity_reading_closes_and_never_opens(runtime, world, sensor):
     """The owner, 2026-12-26: no leaching or irrigation starts from a salinity warning alone."""
@@ -4108,7 +4147,8 @@ async def test_the_queue_insert_is_durable_before_the_publish(runtime, world, mo
         if row == "an OPEN":
             assert (await _try_open(runtime, tenant, device)).recorded
         else:
-            assert await runtime._ask_again(tenant, device, "close_valve", rule) is False
+            # True: no CLOSE that was sent is on record. The row is written all the same.
+            assert await runtime._ask_again(tenant, device, "close_valve", rule) is True
     finally:
         await pool.close()
     settings = [q for q in seen if "synchronous_commit" in q]

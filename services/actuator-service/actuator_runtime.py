@@ -3280,20 +3280,21 @@ SELECT EXTRACT(EPOCH FROM max(c.sent_at)) * 1000000 AS closed_us,
 
 #: ``status`` of the record of a CLOSE that repeats one just sent (``_ask_again``).
 _ASKED_AGAIN = "close_asked_again"
-#: May the device have been opened after the latest CLOSE that may have reached it?
+#: May the device have been opened after the latest CLOSE that may have reached it? With no such
+#: CLOSE on record nobody can tell, so the answer is yes.
 _OPENED_SINCE_LAST_CLOSE_SQL = f"""
-SELECT EXISTS (
+SELECT last_close.sent_at IS NULL OR EXISTS (
   SELECT 1 FROM device_commands_log o
    WHERE o.tenant_id = $1::uuid AND o.device_id = $2
      AND {_sql_canonical_command("o.command")} = ANY($3::text[])
      AND {_MAY_HAVE_OPENED}
-     AND o.sent_at >= (
-       SELECT COALESCE(max(c.sent_at), '-infinity') FROM device_commands_log c
-        WHERE c.tenant_id = $1::uuid AND c.device_id = $2
-          AND {_sql_canonical_command("c.command")} = ANY($4::text[])
-          AND COALESCE(c.delivery_state, c.status)
-              NOT IN ('publish_failed', 'device_rejected', 'rejected', 'blocked', 'failed',
-                      '{_ASKED_AGAIN}')))
+     AND o.sent_at >= last_close.sent_at)
+  FROM (SELECT max(c.sent_at) AS sent_at FROM device_commands_log c
+         WHERE c.tenant_id = $1::uuid AND c.device_id = $2
+           AND {_sql_canonical_command("c.command")} = ANY($4::text[])
+           AND COALESCE(c.delivery_state, c.status)
+               NOT IN ('publish_failed', 'device_rejected', 'rejected', 'blocked', 'failed',
+                       '{_ASKED_AGAIN}')) AS last_close
 """
 #: One row per device, moved to the latest time its CLOSE was asked for and found to be the same
 #: as one just sent. It says when, for ``_LATEST_CLOSE_SQL``; a CLOSE that is sent after all has

@@ -39,9 +39,10 @@
    `farm_timezone_invalid` or `farm_timezone_unreadable`, once per window.
 5. **Hours, days and the daily limit do not hold back a close**, whatever the rule's clock, also in
    a rule from before v338. It does not ask for the farm's zone. Neither does the
-   rule's `cooldown_sec` hold it back (recommended, waits for the owner's word; it stands on a branch
-   of its own until then). While the valve stays closed the same CLOSE is sent once per
-   `ACTUATOR_DEDUP_WINDOW_SEC` (60 s); after an opening it is sent again at once.
+   rule's `cooldown_sec` hold it back (owner, 2026-12-28). While the valve stays closed the same
+   CLOSE is sent once per `ACTUATOR_DEDUP_WINDOW_SEC` (60 s). It is sent again at once after an
+   opening, or when nobody can tell: the database gives no answer, or no CLOSE that may have reached
+   the valve is on record. The sensor's condition and how long it must hold stay as they are.
 6. **When clocks are moved**, the hours are those on the wall. Of the hour that comes twice, a rule
    with hours opens in the first only, so it never has more time to open than on another day. In the
    hour that is skipped nothing opens, and nothing is moved to another hour in its place: a rule
