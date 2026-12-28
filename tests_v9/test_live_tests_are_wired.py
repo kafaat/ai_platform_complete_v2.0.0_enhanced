@@ -16,6 +16,7 @@ as the role of that URL. The shared step collects it, and only that step's log s
 
 from __future__ import annotations
 
+import ast
 import re
 import shlex
 import subprocess
@@ -44,8 +45,13 @@ REDIS_STEP = next(
 READS_A_DATABASE = re.compile(
     r"""(?:getenv\(|environ(?:\.get\(|\[))\s*["'](\w*(?:DATABASE|ADMIN|POSTGIS|POSTGRES|PG)\w*URL|\w*DSN)["']"""
 )
-TAKES_A_DATABASE = re.compile(
-    r"^from \S*test_\w+ import (?:[^(\n]*|\([^)]*)\b\w*(?:URL|DSN)\b", re.M
+DATABASE_NAME = re.compile(r"(?:\w*URL|\w*DSN)")
+# What a command of the step may say to pytest beside its files: one more word could narrow the
+# run, or take the count of passes away.
+COMMAND = re.compile(
+    r"pytest -v(?: -m integration)? -rs(?: [\w./-]+/test_\w+\.py)+"
+    r" -p tests_v9\.required_passes --required-passes [1-9]\d*"
+    r" --cov=services --cov-config=\S+ --cov-append --cov-report="
 )
 # The shared step of integration-general collects tests_v9 with TEST_DATABASE_URL alone. These
 # read another URL as well and fall back to that one, or need the other one for nothing they
@@ -98,6 +104,23 @@ def _tracked(*patterns: str) -> list[str]:
     return [name for name in done.stdout.split("\0") if name]
 
 
+def _takes_a_database(text: str) -> bool:
+    """Does it take a database URL from another test, by its name or through that module?"""
+    names, modules = set(), set()
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.ImportFrom):
+            if (node.module or "").rsplit(".", 1)[-1].startswith("test_"):
+                names |= {a.name for a in node.names}
+            modules |= {a.asname or a.name for a in node.names if a.name.startswith("test_")}
+        elif isinstance(node, ast.Import):
+            tests = [a for a in node.names if a.name.rsplit(".", 1)[-1].startswith("test_")]
+            modules |= {(a.asname or a.name).split(".")[0] for a in tests}
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Attribute) and ast.unparse(node).split(".")[0] in modules:
+            names.add(node.attr)
+    return any(DATABASE_NAME.fullmatch(name) for name in names)
+
+
 def _unnamed(sources: dict[str, str], runners: str) -> set[str]:
     """The files that can skip for want of a database and that nothing in ``runners`` names."""
     found = set()
@@ -106,8 +129,9 @@ def _unnamed(sources: dict[str, str], runners: str) -> set[str]:
         if path.startswith("tests_v9/"):
             urls.discard("TEST_DATABASE_URL")
         name = rf"(?<![\w-]){re.escape(Path(path).name)}(?!\w)"
-        urls.update(TAKES_A_DATABASE.findall(text))
-        if urls and "skip" in text and not re.search(name, runners):
+        if "skip" not in text or re.search(name, runners):
+            continue
+        if urls or _takes_a_database(text):
             found.add(path)
     return found
 
@@ -133,9 +157,18 @@ def test_the_reading_finds_what_it_is_for():
     assert _unnamed({"tests_v9/test_a.py": general}, "") == set()
     assert _unnamed({"services/x/test_a.py": general}, "") == {"services/x/test_a.py"}
     assert _unnamed({"services/x/test_a.py": general}, "pytest services/x/test_a.py -v") == set()
-    for taken in ("import ADMIN_URL, grant", "import (\n    ADMIN_URL,\n    grant,\n)"):
-        other = f"from tests.test_b {taken}\npytest.skip('no')\n"
+    for taken in (
+        "from tests.test_b import ADMIN_URL, grant",
+        "from .test_b import (\n    grant,  # (a role)\n    ADMIN_URL as A,\n)",
+        "def f():\n    from tests.test_b import ADMIN_DSN",
+        "from tests import test_b as m\nm.ADMIN_URL",
+        "import tests.test_b\ntests.test_b.ADMIN_URL",
+    ):
+        other = f"{taken}\npytest.skip('no')\n"
         assert _unnamed({"services/x/test_a.py": other}, "") == {"services/x/test_a.py"}
+    for harmless in ("from tests.test_b import grant", "from shared.broker import NATS_URL"):
+        text = f"{harmless}\npytest.skip('no')\n"
+        assert _unnamed({"services/x/test_a.py": text}, "") == set()
     # The name of a longer file is not this one's name, nor is one in a comment.
     assert _unnamed({"services/x/test_a.py": general}, "pytest services/x/my_test_a.py") != set()
     assert _without_comments("  # pytest test_a.py\nrun: true") == "run: true"
@@ -167,9 +200,7 @@ def test_every_command_requires_as_many_passes_as_it_collects():
     calls = _calls(STEP["run"])
     assert len(calls) == 5
     for call in calls:
-        assert not {"||", "|", ";", "&", "-k", "--deselect", "--ignore"} & set(call), call
-        assert _after(call, "-p") == "tests_v9.required_passes", call
-        assert call.count("--required-passes") == 1, "the last one counts"
+        assert COMMAND.fullmatch(" ".join(call[call.index("pytest") :])), call
         assert int(_after(call, "--required-passes")) == _collected(call), call
 
 
