@@ -123,7 +123,10 @@ describe('agronomic settings (ADR-0064)', () => {
     show(client);
     await group(PROBE);
     get.mockRejectedValue({ message: 'network down' });
-    await act(() => client.invalidateQueries());
+    await act(async () => {
+      await client.invalidateQueries();
+      await new Promise((drawn) => { setTimeout(drawn, 20); });
+    });
     expect(client.getQueryCache().getAll()[0].state.status).toBe('error');
     expect(screen.getByRole('group', { name: PROBE })).toBeInTheDocument();
     get.mockRejectedValue({ response: { status: 404, data: { detail: 'المزرعة غير موجودة' } } });
