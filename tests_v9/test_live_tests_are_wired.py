@@ -265,17 +265,26 @@ def _only_plain_commands(run: str) -> bool:
     )
 
 
+# Each is refused by one character of the check alone; brackets come in pairs, so either will do.
+SOFTENED = [
+    "; exit 0",
+    " || true",
+    " &",
+    " <<E",
+    " >log",
+    " `true`",
+    " $(true)",
+    " # \\\nexit 0",
+    "\nset +e",
+]
+PSQL_END = 'template0"\n'
+
+
 @pytest.mark.parametrize(
     "before,after",
-    [
-        ("\n", "; exit 0\n"),
-        ("\n", " || true\n"),
-        ("\n", " <<E\n"),
-        ("\n", " # \\\nexit 0\n"),
-        ("\n", "\nset +e\n"),
+    [(PSQL_END, PSQL_END[:-1] + joined + "\n") for joined in SOFTENED]
+    + [
         ("pytest", "A=1 || B=1 pytest"),
-        ("pytest", "(exit 0) pytest"),
-        ("pytest", "$(true) pytest"),
         ("ON_ERROR_STOP=1", "ON_ERROR_STOP=0"),
     ],
 )
