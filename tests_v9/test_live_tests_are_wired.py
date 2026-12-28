@@ -45,6 +45,8 @@ REDIS_STEP = next(
 READS_A_DATABASE = re.compile(
     r"""(?:getenv\(|environ(?:\.get\(|\[))\s*["'](\w*(?:DATABASE|ADMIN|POSTGIS|POSTGRES|PG)\w*URL|\w*DSN)["']"""
 )
+# A test file as a command writes it: neither the end of a longer name nor the start of one (.bak).
+NAMES_A_TEST = re.compile(r"(?<![\w./-])(?:\./)?((?:[\w.-]+/)*test_\w+\.py)(?![\w/-]|\.\w)")
 DATABASE_NAME = re.compile(r"(?:\w*URL|\w*DSN)")
 # What a command of the step may say to pytest beside its files: one more word could narrow the
 # run, or take the count of passes away.
@@ -121,15 +123,30 @@ def _takes_a_database(text: str) -> bool:
     return any(DATABASE_NAME.fullmatch(name) for name in names)
 
 
+def _named(paths: set[str], runners: str) -> set[str]:
+    """The files ``runners`` names: by the whole path, or by an ending only one file has.
+
+    Two services may both have a tests/test_live.py; a bare name then says nothing about either.
+    """
+    named = set()
+    for word in set(NAMES_A_TEST.findall(runners)):
+        ends = {path for path in paths if path.endswith(f"/{word}")}
+        if word in paths:
+            named.add(word)
+        elif len(ends) == 1:
+            named |= ends
+    return named
+
+
 def _unnamed(sources: dict[str, str], runners: str) -> set[str]:
     """The files that can skip for want of a database and that nothing in ``runners`` names."""
     found = set()
+    named = _named(set(sources), runners)
     for path, text in sources.items():
         urls = set(READS_A_DATABASE.findall(text))
         if path.startswith("tests_v9/"):
             urls.discard("TEST_DATABASE_URL")
-        name = rf"(?<![\w-]){re.escape(Path(path).name)}(?!\w)"
-        if "skip" not in text or re.search(name, runners):
+        if "skip" not in text or path in named:
             continue
         if urls or _takes_a_database(text):
             found.add(path)
@@ -177,9 +194,37 @@ def test_the_reading_finds_what_it_is_for():
             assert READS_A_DATABASE.findall(spelling.format(name)) == [name]
 
 
+@pytest.mark.parametrize(
+    ("command", "left"),
+    [
+        ("pytest {a}", "b"),
+        ("pytest {b}", "a"),
+        ("pytest ./{a}", "b"),
+        ("pytest {a}::test_one", "b"),
+        ("pytest {a} {b}", ""),
+        ("pytest '{a}' \"{b}\"", ""),
+        ("cd services/x && pytest tests/test_live.py", "ab"),
+        ("pytest x/tests/test_live.py", "b"),
+        ("pytest test_live.py", "ab"),
+        ("cp {a}.bak {b}.orig", "ab"),
+        ("pytest services/z/tests/test_live.py", "ab"),
+        ("pytest services/x/tests/my_test_live.py", "ab"),
+        ("", "ab"),
+    ],
+)
+def test_a_name_two_files_share_hides_neither(command, left):
+    files = {"a": "services/x/tests/test_live.py", "b": "services/y/tests/test_live.py"}
+    text = 'DSN = os.getenv("{}")\npytest.skip("no database")\n'.format("TEST_DATABASE_ADMIN_URL")
+    found = _unnamed(dict.fromkeys(files.values(), text), command.format(**files))
+    assert found == {files[one] for one in left}
+
+
+def _lines(run: str) -> list[list[str]]:
+    return [shlex.split(line) for line in run.replace("\\\n", " ").splitlines()]
+
+
 def _calls(run: str) -> list[list[str]]:
-    lines = [shlex.split(line) for line in run.replace("\\\n", " ").splitlines()]
-    return [line for line in lines if "pytest" in line]
+    return [line for line in _lines(run) if "pytest" in line]
 
 
 def _collected(call: list[str]) -> int:
@@ -207,6 +252,11 @@ def test_every_command_requires_as_many_passes_as_it_collects():
 def test_the_steps_cannot_be_skipped_or_softened():
     assert set(STEP) == {"name", "env", "run"} == set(REDIS_STEP)
     assert STEP["env"]["CI_INTEGRATION_REQUIRED"] == "1"
+    # One line beside the five commands. Any other (exit 0, set +e, if false) could end the step
+    # early or hide a red command.
+    others = [line for line in _lines(STEP["run"]) if "pytest" not in line]
+    assert [line[0] for line in others] == ["psql"]
+    assert "ON_ERROR_STOP=1" in others[0] and not {"||", "&&", "|", ";", "&"} & set(others[0])
     # The switch makes a missing redis-server a failure; pytest fails when it collects nothing.
     assert REDIS_STEP["env"] == {"REDIS_ACL_LIVE_REQUIRED": "1"}
     file = "tests_v9/test_auth_enrollment_redis_acl.py"
