@@ -90,7 +90,10 @@ def test_actuals_queries_count_only_completed_operations_up_to_today():
     season = season.split("\n\n\n", 1)[0]  # the function body only
     assert "actual, args = _actual_as_of(" in season
     assert season.count("AND {actual}") == 2
-    assert '"planned_cost": float(row["planned_cost"] or 0.0)' in router
+    # The plan has its own sum beside the actual work; without a priced plan it is unknown, not 0
+    # (live: test_ledger_season_currency_governance_live_pg.py).
+    assert "WHERE {ledger_core.PLANNED_OPERATION_SQL} AND {money})::float AS planned_cost" in router
+    assert 'row["planned_cost"] or 0' not in router
     assert "async def _fetch_budget_and_actual" not in router, (
         "budget/actual fetch moved to core.farm_operations_ledger; a router copy would split the query"
     )
