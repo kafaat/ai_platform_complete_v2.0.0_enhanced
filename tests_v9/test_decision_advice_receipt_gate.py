@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -1376,7 +1377,8 @@ def test_the_age_limit_is_the_owners_and_off_by_default(monkeypatch, receipt_sig
 )
 def test_an_unreadable_age_limit_is_not_read_as_none(monkeypatch, receipt_signature_keys, limit):
     signed = contract.sign_configured_stamp(_stamp())
-    monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", limit)
+    # As bytes: under the C locale the text of the Arabic digits cannot be set at all.
+    monkeypatch.setitem(os.environb, b"ADVICE_RECEIPT_MAX_AGE_SECONDS", limit.encode())
     with pytest.raises(contract.AdviceReceiptRefused) as refused:
         _check_signed(signed)
     assert refused.value.reason == "receipt_age_configuration_unavailable"
