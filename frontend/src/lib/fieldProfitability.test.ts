@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   budgetStatusLabel,
   economicIntensities,
+  seasonBreakEvenInputs,
+  type EconomicStateResponse,
   formatMoney,
   formatPercent,
   mixedCurrencies,
@@ -185,5 +187,43 @@ describe('mixedCurrencies — one report, one currency (business-2)', () => {
     expect(v.available).toBe(false);
     expect(v.reason).toContain('USD، YER');
     expect(v.totalCost).toBeNull();
+  });
+});
+
+describe('seasonBreakEvenInputs — owner evidence only', () => {
+  const base: EconomicStateResponse = {
+    season_id: 's1', currency: 'USD', cost_coverage: 'recorded_operations',
+    unpriced_operations: 0, incomplete_categories: [], unpriced_in_other_currencies: [],
+    farm_book: { excluded: [] }, area_evidence: { source: 'field', area_ha: 50 },
+    economic_state: {
+      season_id: 's1', status: 'computed', total_cost: 100, direct_cost: 100, indirect_cost: 0,
+      revenue: null, gross_margin: null, cost_per_ha: 2, water_m3_per_ha: null,
+      water_cost_per_m3: null, energy_kwh_per_m3: null, budget_variance_status: 'normal',
+      profitability_status: null, recommendations: [],
+    },
+  };
+  it('uses the owner area and cost in the owner currency even without revenue', () => {
+    expect(seasonBreakEvenInputs(base, 'USD')).toEqual({ areaHa: 50, totalCost: 100, currency: 'USD' });
+  });
+  it('refuses missing or partial cost coverage in either currency scope', () => {
+    expect(seasonBreakEvenInputs(null, 'USD')).toBeNull();
+    expect(seasonBreakEvenInputs({ ...base, cost_coverage: undefined }, 'USD')).toBeNull();
+    expect(seasonBreakEvenInputs({ ...base, cost_coverage: 'partial', unpriced_operations: 1 }, 'USD')).toBeNull();
+    expect(seasonBreakEvenInputs({ ...base, unpriced_in_other_currencies: [{}] }, 'USD')).toBeNull();
+  });
+  it('does not use a subtotal when book expenses are excluded', () => {
+    const expense = { entry_type: 'expense', category: 'fuel', amount: '10', currency: 'USD' };
+    expect(seasonBreakEvenInputs({ ...base, farm_book: { excluded: [expense] } }, 'USD')).toBeNull();
+    expect(seasonBreakEvenInputs({ ...base, farm_book: { excluded: [{ ...expense, entry_type: 'payment' }] } }, 'USD')).not.toBeNull();
+  });
+  it('fails closed without owner area or matching currency and season', () => {
+    expect(seasonBreakEvenInputs({ ...base, area_evidence: { source: null, area_ha: null } }, 'USD')).toBeNull();
+    expect(seasonBreakEvenInputs(base, 'YER')).toBeNull();
+    expect(seasonBreakEvenInputs({ ...base, currency: null }, null)).toBeNull();
+    expect(seasonBreakEvenInputs({ ...base, economic_state: { ...base.economic_state!, season_id: 's2' } }, 'USD')).toBeNull();
+  });
+  it('honors withheld cost intensity and rejects nonfinite costs', () => {
+    expect(seasonBreakEvenInputs({ ...base, economic_state: { ...base.economic_state!, cost_per_ha: null } }, 'USD')).toBeNull();
+    expect(seasonBreakEvenInputs({ ...base, economic_state: { ...base.economic_state!, total_cost: Infinity } }, 'USD')).toBeNull();
   });
 });

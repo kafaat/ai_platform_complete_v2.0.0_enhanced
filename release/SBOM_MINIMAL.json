@@ -2125,7 +2125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "071c8d75994db260e822b9b7daaa3fac13ee54dfac5096b0bd713d77dd9aab49"
+          "content": "6bee5c46beb606c9e9cb0e6cc304b3a55ee3148e354f43ea93d12af11bb9f016"
         }
       ],
       "name": "frontend/src/components/fieldview/SeasonProfitabilityCard.test.tsx",
@@ -2135,7 +2135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "41e33e2bdf39d5c40efa5238a0ad5d026befe2fe128233c2449d043cbf156300"
+          "content": "38cdce3a940803e192e1528920144c87fa99ba5bd7ff8041d647f6ed678a2cb6"
         }
       ],
       "name": "frontend/src/components/fieldview/SeasonProfitabilityCard.tsx",
@@ -5275,7 +5275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "60f87a931ed1abeb3d1b934bd0b8e062cda655322c4be96c2410931cebd560eb"
+          "content": "68e4d0d0e965a9cb04f406f7b444b3b9a0aa4408f45a032c7edf828298d59ee1"
         }
       ],
       "name": "frontend/src/lib/fieldProfitability.test.ts",
@@ -5285,7 +5285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "77d9794fe95a0ec0cecce51cd400a721459291299fcdde2c85ce7384ec4cefda"
+          "content": "9125d8dae41117ff870fbaddcf2f9710ddd8ed3e316b1a09fafad2483e000aee"
         }
       ],
       "name": "frontend/src/lib/fieldProfitability.ts",
