@@ -8,6 +8,7 @@ service then kept 45 days of the answer (or one point). The route now accepts ``
 from __future__ import annotations
 
 import asyncio
+import os
 
 import pytest
 import raster_http_policy as policy
@@ -224,3 +225,25 @@ def test_an_answer_without_points_still_names_the_older_slice():
     window = {"archived_dates": 30, "next_before": "2026-09-25"}
     assert policy.no_series("f1", "NDVI", ["2026-10-25"], window)["window"] == window
     assert "window" not in policy.no_series("f1", "NDVI", ["2026-10-25"], None)
+
+
+@pytest.mark.parametrize(("configured", "cap"), [("366", 366), ("799", 799), ("5000", 799)])
+def test_the_cap_stays_below_what_the_archive_list_returns(configured, cap):
+    """At 800 or more, the list ended where the page did, and older days were never announced."""
+    import inspect
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import db_persist
+
+    listed = inspect.signature(db_persist.list_asset_dates).parameters["limit"].default
+    out = subprocess.run(
+        [sys.executable, "-c", "import raster_http_policy as p; print(p.TIMESERIES_MAX_DATES)"],
+        cwd=Path(__file__).parent,
+        env={**os.environ, "RASTER_TIMESERIES_MAX_DATES": configured},
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert int(out.stdout.split()[-1]) == cap < listed

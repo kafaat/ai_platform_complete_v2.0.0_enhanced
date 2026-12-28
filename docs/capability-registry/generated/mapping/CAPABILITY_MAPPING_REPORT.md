@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **8529**
-- Ambiguous artifacts queued: **329**
-- Unmapped artifacts queued: **4014**
+- Files scanned: **8534**
+- Ambiguous artifacts queued: **330**
+- Unmapped artifacts queued: **4017**
 
 ## Capability coverage
 
@@ -29,7 +29,7 @@
 | DEC-007 | decision | 4 | 8 | 4 | 5 | 1 | 0 | 5 | 6 |
 | DEC-008 | decision | 0 | 1 | 2 | 1 | 0 | 0 | 1 | 4 |
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
-| DEC-010 | decision | 4 | 95 | 60 | 13 | 0 | 0 | 10 | 5 |
+| DEC-010 | decision | 4 | 95 | 60 | 14 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 12 | 1 | 0 | 51 | 6 |
 | FM-002 | farm_management | 48 | 59 | 100 | 64 | 28 | 36 | 100 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 20 | 7 |
@@ -40,7 +40,7 @@
 | FM-008 | farm_management | 10 | 32 | 5 | 3 | 0 | 0 | 11 | 5 |
 | GIS-001 | gis | 0 | 0 | 1 | 0 | 1 | 0 | 1 | 3 |
 | GIS-002 | gis | 2 | 4 | 0 | 0 | 4 | 0 | 2 | 4 |
-| GIS-003 | gis | 37 | 100 | 11 | 55 | 20 | 4 | 51 | 7 |
+| GIS-003 | gis | 38 | 100 | 11 | 56 | 20 | 4 | 51 | 7 |
 | GIS-004 | gis | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 3 |
 | INT-001 | farm_management | 0 | 3 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-002 | farm_management | 8 | 19 | 9 | 100 | 0 | 0 | 27 | 5 |
@@ -69,11 +69,11 @@
 | PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
 | PA-004 | precision | 1 | 0 | 42 | 2 | 0 | 0 | 3 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| SAT-001 | satellite | 50 | 100 | 20 | 31 | 6 | 0 | 74 | 6 |
+| SAT-001 | satellite | 50 | 100 | 20 | 31 | 6 | 0 | 75 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
 | SAT-003 | satellite | 66 | 50 | 6 | 100 | 39 | 5 | 100 | 7 |
 | SAT-004 | satellite | 9 | 4 | 5 | 10 | 3 | 0 | 12 | 6 |
-| SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 16 | 4 |
+| SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 17 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |

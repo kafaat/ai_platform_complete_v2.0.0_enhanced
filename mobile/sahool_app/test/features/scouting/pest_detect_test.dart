@@ -225,6 +225,15 @@ void main() {
       expect(find.textContaining('بانتظار إعادة محاولة المزامنة'), findsOneWidget);
     });
 
+    testWidgets('detections the service held back are told', (t) async {
+      final one = {'class_name': 'aphid', 'arabic_name': 'منّ', 'confidence': 0.7};
+      await open(t, (o) async => FakeReply(200, {
+        'detections': [one], 'detections_omitted': 12, 'sync_status': 'synced',
+      }));
+      expect(find.textContaining('وكشوف أخرى لم تُعرض لكثرتها: 12'), findsOneWidget);
+      expect(PestDetectResult.fromJson({'detections': [one]}).omitted, 0);
+    });
+
     testWidgets('permanent rejection displays manual review and never pending retry', (t) async {
       await open(t, (o) async => const FakeReply(200, {
         'detections': [], 'sync_status': 'rejected',

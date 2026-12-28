@@ -366,6 +366,10 @@ def test_an_event_carries_the_time_it_happened(vp, monkeypatch):
         ("stream.stopped", "50"),  # the failed stream, dropped to make room
         ("stream.started", "50"),
     ]
+    # And names the stream it is about: a late "stopped" of the first "cam" is not the second's.
+    about = [(e["stream_created_at"][17:19], e["stream_generation"]) for e in vp.events]
+    first, second, third = about[0], about[4], about[6]
+    assert about == [first] * 4 + [second] * 2 + [third] and len({first, second, third}) == 3
 
 
 # ── a frame says when it was captured, and an old one is not handed over as the present ──
@@ -534,6 +538,19 @@ def test_camera_zero_is_a_source_when_named(vp):
     assert one["source_configured"] is True and one["config"]["usb_index"] == 0
     assert listed["streams"][0]["source_configured"] is True
     assert sys.modules["routers.streams"].registry.get("cam").source_url == "usb:0"
+
+
+@pytest.mark.parametrize("name", ["rtsp_url", "http_url"])
+def test_a_camera_with_an_address_is_registered_under_it(vp, name):
+    address = f"{name[:4]}://93.184.216.34/live"
+
+    async def run():
+        await vp.create_stream(
+            vp.CreateStreamRequest(stream_id="cam", **{name: address}), user=OWNER
+        )
+
+    asyncio.run(run())
+    assert sys.modules["routers.streams"].registry.get("cam").source_url == address
 
 
 # ── the model is one the edge route serves ──

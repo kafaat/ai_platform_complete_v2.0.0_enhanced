@@ -1,5 +1,5 @@
 {
-  "edge_count": 1581,
+  "edge_count": 1582,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -682,7 +682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:4905",
+      "evidence": "services/actuator-service/actuator_runtime.py:4934",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -2893,16 +2893,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/reports.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://alerts",
-      "to": "db://alerts",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/weather.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -7259,6 +7249,16 @@
       "relation": "READS",
       "resource": "db://marketplace_apps",
       "to": "db://marketplace_apps",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/phase_runtime_workers.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://marketplace_plugin_runtime_events",
+      "to": "db://marketplace_plugin_runtime_events",
       "to_kind": "resource"
     },
     {
@@ -13962,6 +13962,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/phase_runtime_workers.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://marketplace_plugin_execution_runs",
+      "to": "db://marketplace_plugin_execution_runs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/master_data.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -15832,7 +15842,7 @@
     "EMITS": 3,
     "READS": 926,
     "ROUTES_TO": 86,
-    "WRITES": 494
+    "WRITES": 495
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15847,8 +15857,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1422,
-      "resolved": 1420,
+      "observed": 1423,
+      "resolved": 1421,
       "unresolved_component_paths": 0
     }
   }

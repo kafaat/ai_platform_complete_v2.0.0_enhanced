@@ -9877,6 +9877,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_raster_pixel_contract.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_sar_tillage_change_evidence.py",
           "signal": "pytest.mark.unit"
         },
@@ -10081,6 +10086,7 @@
         "services/raster-service/test_indicator_provenance_transport.py",
         "services/raster-service/test_job_tenant_binding.py",
         "services/raster-service/test_landsat_thermal_unique_contract.py",
+        "services/raster-service/test_raster_pixel_contract.py",
         "services/raster-service/test_sar_tillage_change_evidence.py",
         "services/raster-service/test_scene_cloud_unknown_never_clear.py",
         "services/raster-service/test_stac_c1_processing.py",
@@ -10374,7 +10380,6 @@
         "services/raster-service/test_ndvi_publication_pg.py",
         "tests_v9/test_canonical_observations_live_pg.py",
         "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
-        "tests_v9/test_freshness_page_live_pg.py",
         "tests_v9/test_ndvi_seed_purge_live_pg.py"
       ],
       "learning_linked": false,
@@ -10587,6 +10592,11 @@
         {
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_data_quality.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_eo01_fusion.py",
           "signal": "filename:test_"
         },
         {
@@ -10805,11 +10815,6 @@
           "signal": "pytest.mark.unit"
         },
         {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_freshness_page_live_pg.py",
-          "signal": "pytest.mark.integration"
-        },
-        {
           "evidence_type": "unit",
           "path": "tests_v9/test_kc_from_ndvi.py",
           "signal": "pytest.mark.unit"
@@ -10907,6 +10912,7 @@
         "services/sahool-platform/tests/test_crop_twin_compose_endpoint.py",
         "services/sahool-platform/tests/test_crop_twin_server_spectral.py",
         "services/sahool-platform/tests/test_data_quality.py",
+        "services/sahool-platform/tests/test_eo01_fusion.py",
         "services/sahool-platform/tests/test_eo_stage_mismatch.py",
         "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
         "services/sahool-platform/tests/test_field_intelligence_card.py",
@@ -11323,6 +11329,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_raster_pixel_contract.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_raster_validated_product.py",
           "signal": "filename:test_"
         },
@@ -11363,6 +11374,7 @@
         "services/raster-service/test_enterprise_imagery_best_practices.py",
         "services/raster-service/test_geo01_coverage.py",
         "services/raster-service/test_indicator_provenance_transport.py",
+        "services/raster-service/test_raster_pixel_contract.py",
         "services/raster-service/test_raster_validated_product.py",
         "services/raster-service/test_scene_cloud_unknown_never_clear.py",
         "tests_v9/test_available_dates_distinct_and_quality_v29_7.py",

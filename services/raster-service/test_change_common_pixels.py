@@ -122,9 +122,8 @@ async def test_a_pair_without_clouds_keeps_the_shown_values(compare):
     assert np.allclose(np.array(out["delta_grid"], dtype=float), expected, atol=1.1e-4)
 
 
-async def test_thumbnails_inside_the_image_are_not_used(compare, monkeypatch):
+async def test_thumbnails_inside_the_image_are_not_used(compare):
     """A stored overview is an average over the image's own pixels too."""
-    monkeypatch.setattr(cover, "COMPARED_PIXELS_SIDE", 300)
     crop, strong = field_of_two_crops(1280)
     rows = np.arange(1280)[:, None] % 5
     for day, hidden in ((A, ~strong), (B, strong)):
@@ -135,15 +134,46 @@ async def test_thumbnails_inside_the_image_are_not_used(compare, monkeypatch):
     assert {v for row in out["delta_grid"] for v in row} == {0.0}
 
 
-async def test_a_large_image_is_compared_on_the_same_spots(compare, monkeypatch):
-    monkeypatch.setattr(cover, "COMPARED_PIXELS_SIDE", 160)
-    crop, strong = field_of_two_crops(640)
-    rows = np.arange(640)[:, None] % 5
-    compare.save(A, np.where(~strong & (rows < 2), NAN, crop))
-    compare.save(B, np.where(strong & (rows < 2), NAN, crop))
+@pytest.mark.parametrize("side", [960, 1024, 2048, 5120])
+async def test_crop_rows_are_not_a_change_at_any_width(compare, side):
+    """The same rows one pixel over: the field did not change. Every second or fifth pixel of a
+    wide image falls on the rows of one day and beside them on the other."""
+    rows = np.where(np.arange(side) % 2 == 0, 0.8, 0.2)
+    compare.save(A, np.tile(rows, (16, 1)))
+    compare.save(B, np.tile(rows[::-1], (16, 1)))
     out = await compare(grid=8)
     assert out["valid_pixels"] == 64
-    assert {v for row in out["delta_grid"] for v in row} == {0.0}
+    assert {v for row in out["delta_grid"] for v in row} == {0.0}, out["delta_grid"][0]
+    compare.save(B, np.tile(rows[::-1] - 0.1, (16, 1)))
+    out = await compare(grid=8)
+    assert {v for row in out["delta_grid"] for v in row} == {-0.1}, "a real loss is still told"
+
+
+@pytest.mark.parametrize(("shared", "told"), [(4, False), (5, True)])
+async def test_the_shared_part_of_a_cell_is_counted_on_every_pixel(compare, shared, told):
+    """Of every ten columns of a wide image, both days measured four, or five."""
+    column = np.arange(2560) % 10
+    crop = np.full((16, 2560), 0.6)
+    compare.save(A, np.where(column < shared, crop, NAN))
+    compare.save(B, crop)
+    out = await compare(grid=8)
+    assert {v for row in out["delta_grid"] for v in row} == ({0.0} if told else {None})
+
+
+async def test_the_strips_an_image_is_read_in_do_not_show(compare, monkeypatch):
+    """Two pixel sizes, clouds, and strips that end inside a cell and inside a coarse pixel."""
+    rng = np.random.default_rng(3)
+    fine, coarse = rng.uniform(0.1, 0.8, (90, 70)), rng.uniform(0.1, 0.8, (45, 35))
+    fine[rng.uniform(size=fine.shape) < 0.2] = NAN
+    compare.save(A, fine, size=1.0)
+    compare.save(B, coarse, size=2.0)
+    whole = await compare(grid=8)
+    monkeypatch.setattr(cover, "COMPARED_PIXELS_SIDE", 7)
+    assert await compare(grid=8) == whole
+    ground = np.repeat(np.repeat(coarse, 2, 0), 2, 1)
+    cell = slice(0, 90 // 8), slice(0, 70 // 8)  # its whole pixels; the rest is a fraction of one
+    near = np.nanmean(np.where(np.isnan(fine), NAN, ground - fine)[cell])
+    assert whole["delta_grid"][0][0] == pytest.approx(near, abs=0.05)
 
 
 async def test_images_of_two_pixel_sizes_are_compared_over_the_same_ground(compare):
@@ -238,13 +268,32 @@ async def test_a_grid_of_other_rows_than_columns_keeps_its_shape(tmp_path):
     assert [row[0] for row in before[:4]] == pytest.approx([0.2, 0.4, 0.6, 0.2])
 
 
-async def test_the_pixels_read_of_a_large_image_are_bounded(compare, monkeypatch):
-    """Memory follows the bound, not the image: rows between the compared spots are not read."""
+async def test_the_pixels_held_of_a_large_image_are_bounded(compare, monkeypatch):
+    """Memory follows the bound, not the image."""
     monkeypatch.setattr(cover, "COMPARED_PIXELS_SIDE", 96)
     crop, _ = field_of_two_crops(640)
-    after = crop.copy()
-    after[5] = -0.9  # the spots of a 96 pixel read lie on rows 3, 10, 16, ...
     compare.save(A, crop)
-    compare.save(B, after)
-    out = await compare(grid=8)
-    assert {v for row in out["delta_grid"] for v in row} == {0.0}
+    compare.save(B, crop - 0.1)
+    asked = []
+
+    class Window(rasterio.windows.Window):
+        def __init__(self, left, top, width, height):
+            asked.append(max(width, height))
+            super().__init__(left, top, width, height)
+
+    monkeypatch.setattr(rasterio.windows, "Window", Window)
+    paths = [uri.removeprefix("file://") for uri in (compare.layers[d]["cog_url"] for d in (A, B))]
+    before, after = cover.common_pixel_grids(*paths, 8, 8)
+    assert np.allclose(np.subtract(after, before), -0.1)
+    assert max(asked) == 96 and len(asked) >= 2 * (640 // 96) ** 2
+
+
+async def test_a_coarser_image_weighs_by_its_ground_under_each_finer_pixel(tmp_path):
+    """Three columns over seven: each is a third of the ground, not 2, 3 and 2 pixels of it."""
+    fine, coarse = tmp_path / "fine.tif", tmp_path / "coarse.tif"
+    for path, row in ((fine, [0.5] * 7), (coarse, [0.0, 0.7, 0.0])):
+        shape = {"height": 1, "width": len(row), "count": 1, "dtype": "float32"}
+        with rasterio.open(path, "w", driver="GTiff", nodata=NAN, **shape) as out:
+            out.write(np.array([row], dtype="float32"), 1)
+    before, after = cover.common_pixel_grids(str(fine), str(coarse), 1, 1)
+    assert before == [[0.5]] and after == [[0.2333]]

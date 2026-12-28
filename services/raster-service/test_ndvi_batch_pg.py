@@ -214,6 +214,11 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             listed = await db_persist.list_available_asset_dates(fid, tenant)
             assert shown["scene_id"] == "later"
             assert [row["scene_id"] for row in listed if row["date"] == day] == ["later"]
+            # A page of the timeline holds its first day and not its last, which the next one holds.
+            older = await db_persist.list_asset_dates(fid, "ndvi", tenant_id=tenant, before=day)
+            newer = await db_persist.list_asset_dates(fid, "ndvi", tenant_id=tenant, since=day)
+            assert older and day not in older and newer[0] == day
+            assert older + newer == await db_persist.list_asset_dates(fid, "ndvi", tenant_id=tenant)
             # The store answers the connection and refuses the query: neither "no imagery" nor
             # an older day. Every table is out of reach of this search path.
             lost = DSN + ("&" if "?" in DSN else "?") + "search_path=pg_catalog"
@@ -452,7 +457,7 @@ def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, 
                   index_name,cog_uri,algorithm_version,qa_mask_version,provenance,asset_status,
                   product_identity_key,quality_score,valid_pixel_ratio,coverage_ratio,
                   geometry_revision,field_geometry_hash)
-                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,$7,$8::jsonb,'ready',$9,90,0.9,1,1,'g')""",
+                VALUES ($1::text,$2::uuid,$3,$4,'ndvi',$5,$6,$7,$8::jsonb,'ready',$9,0.9,0.9,1,1,'g')""",
                 fid,
                 tenant,
                 scene,

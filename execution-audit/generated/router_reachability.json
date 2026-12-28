@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 4975,
+      "line": 5004,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -541,7 +541,7 @@
     },
     {
       "kind": "router",
-      "line": 24,
+      "line": 26,
       "module": "services.raster-service.routers.processing",
       "node_id": "services.raster-service.routers.processing:router",
       "route_count": 3,
@@ -1954,7 +1954,7 @@
     },
     {
       "kind": "router",
-      "line": 33,
+      "line": 34,
       "module": "services.sahool-platform.api.routers.service_proxy",
       "node_id": "services.sahool-platform.api.routers.service_proxy:router",
       "route_count": 4,
@@ -2107,7 +2107,7 @@
     },
     {
       "kind": "router",
-      "line": 53,
+      "line": 54,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -2476,7 +2476,7 @@
     },
     {
       "kind": "router",
-      "line": 35,
+      "line": 36,
       "module": "services.vegetation-analysis-service.routers.anomalies",
       "node_id": "services.vegetation-analysis-service.routers.anomalies:router",
       "route_count": 5,
@@ -2830,7 +2830,7 @@
     },
     {
       "expression": "fields.router",
-      "line": 184,
+      "line": 185,
       "module": "services/raster-service/test_timeseries_recent_window_bounds.py",
       "prefix": null,
       "resolved": false,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "fffefbac847968f3a9217007ff3e7066fce5944f7c45cca05e6e768d8265e002",
+  "inventory_sha256": "95c1c1bbd3b48b6fb621340962e7b62ac1df18e9bd1b13495b18288739cef56e",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -3845,7 +3845,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 24,
+      "line": 26,
       "module": "services.raster-service.routers.processing",
       "node_id": "services.raster-service.routers.processing:router",
       "route_count": 3,
@@ -5395,7 +5395,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 33,
+      "line": 34,
       "module": "services.sahool-platform.api.routers.service_proxy",
       "node_id": "services.sahool-platform.api.routers.service_proxy:router",
       "route_count": 4,
@@ -5565,7 +5565,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 53,
+      "line": 54,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -5875,7 +5875,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 35,
+      "line": 36,
       "module": "services.vegetation-analysis-service.routers.anomalies",
       "node_id": "services.vegetation-analysis-service.routers.anomalies:router",
       "route_count": 5,
@@ -6135,7 +6135,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_timeseries_recent_window_bounds.py",
-      "line": 184,
+      "line": 185,
       "module": "services.raster-service.test_timeseries_recent_window_bounds",
       "source": null,
       "target_expression": "fields.router"

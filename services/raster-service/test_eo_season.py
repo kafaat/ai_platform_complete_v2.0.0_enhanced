@@ -61,8 +61,8 @@ def post(monkeypatch, request):
     app.include_router(timeseries_routes.router)
     with TestClient(app) as client:
 
-        def send(rows, season=SEASON, token="test-eo"):
-            body = {"scene_values": rows}
+        def send(rows, season=SEASON, token="test-eo", **extra):
+            body = {"scene_values": rows, **extra}
             if season is not None:
                 body["season"] = season
             return client.post(
@@ -72,6 +72,23 @@ def post(monkeypatch, request):
             )
 
         yield send
+
+
+def test_the_season_says_what_the_trend_is_of(post):
+    rows = [
+        scene(datetime="2026-03-05T08:00:00Z", available_at="2026-03-05T09:00:00Z", mean=0.3),
+        scene(
+            datetime="2026-04-05T08:00:00Z",
+            available_at="2026-04-05T09:00:00Z",
+            mean=0.6,
+            scene_id="april",
+        ),
+    ]
+    season = {**SEASON, "as_of": "2026-05-01T00:00:00Z"}
+    for extra in ({}, {"index": "ndvi"}, {"index": " NDVI "}, {"index": ""}):
+        trend = post(rows, season, **extra).json()["trend"]
+        assert (trend["index"], trend["direction"]) == ("ndvi", "improving")
+    assert post(rows, season, index="ndsi").status_code == 422  # another index than the season's
 
 
 def test_generic_rows_can_omit_opt_in_season_metadata(post):

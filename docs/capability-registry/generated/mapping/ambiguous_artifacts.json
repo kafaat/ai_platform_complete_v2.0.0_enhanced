@@ -4898,6 +4898,28 @@
     ]
   },
   {
+    "path": "services/raster-service/test_raster_pixel_contract.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-005",
+        "score": 12,
+        "signals": [
+          "content:cloud mask",
+          "content:scl"
+        ]
+      },
+      {
+        "capability_id": "SAT-001",
+        "score": 9,
+        "signals": [
+          "content:sentinel",
+          "content:stac"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/raster-service/test_scene_cloud_unknown_never_clear.py",
     "kind": "tests",
     "candidates": [
@@ -5354,6 +5376,14 @@
         "signals": [
           "content:rls",
           "content:Tenant RLS"
+        ]
+      },
+      {
+        "capability_id": "GIS-003",
+        "score": 9,
+        "signals": [
+          "content:dem",
+          "content:terrain"
         ]
       },
       {

@@ -7,7 +7,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 4752,
+      "line": 4781,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -19,7 +19,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 4903,
+      "line": 4932,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -43,7 +43,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "producer",
-      "line": 2082,
+      "line": 2083,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -55,7 +55,7 @@
       "dynamic_expr": "payload",
       "file": "services/raster-service/raster_asset_persistence.py",
       "kind": "producer",
-      "line": 369,
+      "line": 378,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -91,7 +91,7 @@
       "dynamic_expr": "subject",
       "file": "services/sahool-platform/api/phase_runtime_workers.py",
       "kind": "producer",
-      "line": 256,
+      "line": 260,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -127,7 +127,7 @@
       "dynamic_expr": "subject",
       "file": "services/video-processor/stream_events.py",
       "kind": "producer",
-      "line": 165,
+      "line": 177,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -139,7 +139,7 @@
       "dynamic_expr": "topic",
       "file": "services/video-processor/stream_events.py",
       "kind": "producer",
-      "line": 190,
+      "line": 202,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -375,7 +375,7 @@
           "dynamic_expr": null,
           "file": "services/actuator-service/actuator_runtime.py",
           "kind": "consumer",
-          "line": 4905,
+          "line": 4934,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool/+/+/telemetry/+/mesh"

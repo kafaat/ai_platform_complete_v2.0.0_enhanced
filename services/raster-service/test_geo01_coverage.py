@@ -1,11 +1,13 @@
 """Regression cases for day selection and the bounded native QA retry."""
 
+import json
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import cdse_client
 import cdse_native_product
+import httpx
 import numpy as np
 import pytest
 import raster_cdse_processing as processing
@@ -35,7 +37,8 @@ def test_corner_loses_to_whole_field_even_when_newer(policy):
 
 def test_unknown_does_not_claim_coverage_but_can_be_probed():
     unknown = scene(26)
-    assert not sp.scene_quality_score(unknown)["coverage_known"]
+    judged = sp.scene_quality_score(unknown)
+    assert (judged["coverage_known"], judged["coverage_score"]) == (False, 0)
     assert sp.select_scene([unknown], policy=LATEST).scene_id == "26"
     assert sp.select_scene([unknown, scene(24, coverage_pct=60)], policy=LATEST).scene_id == "24"
     assert sp.select_scene([scene(26, coverage_pct=59.99)], policy=LATEST) is None
@@ -54,6 +57,28 @@ def test_union_same_day_only_once_and_only_eligible():
     assert choose([left, dict(right, aoi_cloud_pct=90)]) is None
     assert choose([left, scene(25, right["bbox"])]) is None
     assert sp.coverage_candidates([left, right], bbox=FIELD) == []
+
+
+def test_ground_seen_twice_is_counted_once_and_a_quality_choice_joins_nothing():
+    left, right = scene(26, [44, 15, 44.5, 16]), scene(26, [44.5, 15, 45, 16])
+    again, right = dict(left, id="again"), dict(right, id="right")
+    assert sp.select_scene([left, again], policy=LATEST, bbox=FIELD) is None
+    best = sp.SceneSelectionPolicy.BEST_QUALITY  # names one image: half a field each
+    assert sp.select_scene([left, right], policy=best, bbox=FIELD) is None
+
+
+def test_a_part_that_cannot_be_read_leaves_the_whole_outline_unknown():
+    parts = [{"type": "Feature", "geometry": g} for g in (GEOM, None)]
+    assert sp._footprint({"type": "FeatureCollection", "features": parts[:1]}, None) is not None
+    for unread in (parts, parts[::-1], []):
+        assert sp._footprint({"type": "FeatureCollection", "features": unread}, None) is None
+
+
+def test_an_outline_of_two_plots_is_both():
+    plots = [box(44, 15, 44.5, 16), box(44.5, 15, 45, 16)]
+    features = [{"type": "Feature", "geometry": mapping(p)} for p in plots]
+    outline = {"type": "FeatureCollection", "features": features}
+    assert sp._footprint(outline, None).equals(box(*FIELD))
 
 
 @pytest.mark.parametrize("other,coverage", [("26", 35), ("other", 1)])
@@ -96,21 +121,23 @@ def test_cloud_mask_is_measured_before_commit(rows, weak):
     assert processing._weak_native_coverage(product(rows), GEOM) == weak
 
 
-@pytest.mark.parametrize("second", ["ndmi", "truecolor"])
-def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, second):
-    client = Mock()
-    monkeypatch.setattr(cdse_client, "get_client", lambda: client)
-    client.search_scenes.return_value = [scene(day, FIELD) for day in [26, 24, 22]]
-    client.process_index.side_effect = [product(5), product(6), product(7)]
-    jobs = {"j": {"job_id": "j", "_durable_anchor": "2026-10-27T00:00:00+00:00"}}
-    published = []
+def run_job(tmp_path, monkeypatch, client, indicators, *, durable=True, **request):
+    """The real download task; only the provider and the raster processing are doubles.
 
-    def run(jid, request):
-        published.append(request.capture_datetime[:10])
-        jobs[jid].update(status="completed", result={"persisted": True})
+    A job is read back as it was last saved, as the shared store does."""
+    monkeypatch.setattr(cdse_client, "get_client", lambda: client)
+    job = {"job_id": "j"} | ({"_durable_anchor": "2026-10-27T00:00:00+00:00"} if durable else {})
+    jobs, published = {"j": json.dumps(job)}, []
+
+    def save(jid, value):
+        jobs[jid] = json.dumps(value)
+
+    def run(jid, processed):
+        published.append(processed.capture_datetime[:10])
+        save(jid, json.loads(jobs[jid]) | {"status": "completed", "result": {"persisted": True}})
 
     ctx = SimpleNamespace(
-        _jobs=SimpleNamespace(get=jobs.get, set=jobs.__setitem__),
+        _jobs=SimpleNamespace(get=lambda jid: json.loads(jobs[jid]), set=save),
         UPLOAD_DIR=str(tmp_path),
         JobStatus=SimpleNamespace(
             processing="processing", completed="completed", pending="pending", failed="failed"
@@ -122,26 +149,118 @@ def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, seco
         logger=Mock(),
         _run_processing=run,
     )
-    req = SimpleNamespace(
-        indicators=[second, "ndvi"] if second == "truecolor" else ["ndvi", second],
+    values = dict(
+        indicators=indicators,
         bbox=FIELD,
         geometry=GEOM,
         geometry_revision=1,
         lookback_days=10,
         date_from=None,
         date_to=None,
-        max_cloud_pct=30,
+        max_cloud_pct=37,
         tenant_id="t",
     )
-    processing.run_cdse_processing(ctx, "j", "f", req)
-    assert [c.kwargs["time_from"][:10] for c in client.process_index.call_args_list] == [
-        "2026-10-26",
-        "2026-10-24",
-        "2026-10-24",
-    ]
-    assert client.process_index.call_args_list[0].kwargs["index"] == "ndvi"
+    processing.run_cdse_processing(ctx, "j", "f", SimpleNamespace(**(values | request)))
+    asked, field = [], ((values | request)["bbox"], (values | request)["geometry"])
+    for call in client.process_index.mock_calls:
+        sent = call.kwargs
+        # One day, over this field, and the newest pass of that day: these choose the pixels.
+        assert sent["time_from"][:10] == sent["time_to"][:10]
+        assert (sent["bbox"], sent["geometry"]) == field
+        assert sent["mosaicking_order"] == cdse_client.MOSAIC_MOST_RECENT
+        # The mask that judges the field's cover comes with every index and with no picture, the
+        # user's cloud limit goes with each request, and a queued job leaves the waiting to its queue.
+        assert sent["with_native_qa"] == (sent["index"] != "truecolor")
+        assert sent["max_cloud_pct"] == (values | request)["max_cloud_pct"]
+        assert sent.get("externally_scheduled", False) == durable
+        asked.append((sent["index"], sent["time_from"][8:10]))
+    searched = client.search_scenes.call_args.kwargs
+    assert (searched["bbox"], searched["geometry"]) == field
+    assert searched["max_cloud_pct"] == (values | request)["max_cloud_pct"]
+    return json.loads(jobs["j"]), published, asked
+
+
+def provider(*products, scenes=None):
+    client = Mock()
+    client.search_scenes.return_value = scenes or [scene(day, FIELD) for day in [26, 24, 22]]
+    client.process_index.side_effect = products
+    return client
+
+
+@pytest.mark.parametrize("durable", [True, False])
+@pytest.mark.parametrize("second", ["ndmi", "truecolor"])
+def test_only_one_retry_and_same_day_for_all_indices(tmp_path, monkeypatch, second, durable):
+    indicators = [second, "ndvi"] if second == "truecolor" else ["ndvi", second]
+    client = provider(product(5), product(6), product(7))
+    job, published, asked = run_job(tmp_path, monkeypatch, client, indicators, durable=durable)
+    assert asked == [("ndvi", "26"), ("ndvi", "24"), (second, "24")]
     assert published == ["2026-10-24", "2026-10-24"]
-    assert jobs["j"]["_durable_window"][3] == "24"
+    assert job["coverage_fallback_from"] == "26"
+    if durable:
+        assert job["_durable_window"][3] == "24"
+
+
+def test_only_the_first_index_can_change_the_day(tmp_path, monkeypatch):
+    """Another day for the second index would mix two images in one reading of the field."""
+    client = provider(product(7), product(5), product(7))
+    _, published, asked = run_job(tmp_path, monkeypatch, client, ["ndvi", "ndmi"])
+    assert asked == [("ndvi", "26"), ("ndmi", "26")]
+    assert published == ["2026-10-26"] * 2
+
+
+@pytest.mark.parametrize("told", [{"geometry": None}, {"bbox": None}, {}], ids=str)
+def test_the_download_knows_the_field_it_chooses_for(tmp_path, monkeypatch, told):
+    corner = scene(26, geometry=mapping(box(44.99, 15, 46, 16)))
+    client = provider(product(9), scenes=[corner, scene(24, geometry=GEOM)])
+    _, published, asked = run_job(tmp_path, monkeypatch, client, ["ndvi"], **told)
+    assert (asked, published) == ([("ndvi", "24")], ["2026-10-24"])
+
+
+def test_a_stop_before_the_other_day_leaves_all_for_later(tmp_path, monkeypatch):
+    answers = iter([False, False, True])
+    monkeypatch.setattr(processing, "stop_requested", lambda: next(answers))
+    client = provider(product(5), product(9))
+    job, published, asked = run_job(tmp_path, monkeypatch, client, ["ndvi", "ndmi"])
+    assert (asked, published) == ([("ndvi", "26")], [])
+    assert job["_cdse_deferred"] == ["ndvi", "ndmi"]
+
+
+def test_a_stop_between_two_indices_leaves_the_one_not_done(tmp_path, monkeypatch):
+    """The native index goes first: by the request's order, it was done again and the picture lost."""
+    answers = iter([False, False, True])
+    monkeypatch.setattr(processing, "stop_requested", lambda: next(answers))
+    client = provider(product(9))
+    job, published, asked = run_job(tmp_path, monkeypatch, client, ["truecolor", "ndvi"])
+    assert (asked, published) == ([("ndvi", "26")], ["2026-10-26"])
+    assert job["_cdse_deferred"] == ["truecolor"]
+
+
+def test_what_is_left_to_retry_follows_the_order_of_the_work(tmp_path, monkeypatch):
+    """The native index goes first: by the request's order, the picture was never retried."""
+    client = provider(product(9), httpx.ReadTimeout("slow"))
+    job, published, _ = run_job(tmp_path, monkeypatch, client, ["truecolor", "ndvi"])
+    assert published == ["2026-10-26"]
+    assert list(job["_cdse_retry"]) == ["truecolor"]
+
+
+@pytest.mark.parametrize("durable", [True, False])
+def test_a_job_that_downloads_nothing_says_why_for_each_index(tmp_path, monkeypatch, durable):
+    asked_for = ["ndvi", "ndmi"]
+    clouded = provider(scenes=[dict(scene(26, FIELD), aoi_cloud_pct=90)])
+    job, *_ = run_job(tmp_path, monkeypatch, clouded, asked_for, durable=durable)
+    assert job["status"] == "failed"
+    assert job["cdse_failed"] == dict.fromkeys(asked_for, "cdse_no_eligible_scene")
+    assert not job.get("_cdse_retry"), "there was an answer: asking again is another day's work"
+    for reason, again in (("timeout", dict.fromkeys(asked_for, 0.0)), ("bad_response", {})):
+        down = provider()
+        down.search_scenes.side_effect = cdse_client.CdseCatalogError(reason)
+        job, *_ = run_job(tmp_path, monkeypatch, down, asked_for, durable=durable)
+        assert (job["status"], job["cdse_failed"]) == (
+            "failed",
+            dict.fromkeys(asked_for, "CdseCatalogError"),
+        )
+        if durable:  # only a durable job is taken up again
+            assert job["_cdse_retry"] == again
 
 
 @pytest.mark.asyncio

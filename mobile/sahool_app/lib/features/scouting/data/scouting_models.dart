@@ -291,9 +291,13 @@ class PestDetectResult {
     this.syncRejection,
     this.inferenceMs,
     this.abstained = false,
+    this.omitted = 0,
   });
 
   final List<PestDetection> detections;
+
+  /// كشوفٌ لم ترسلها الخدمة لأنّها فوق سقفها؛ ليست ضمن [detections].
+  final int omitted;
 
   /// امتنع النموذج: رأى صنفاً لا يسمّي آفة (خلفيّة، سليم، غير معروف).
   final bool abstained;
@@ -377,6 +381,7 @@ class PestDetectResult {
           : null,
       inferenceMs: (j['inference_time_ms'] as num?)?.toDouble(),
       abstained: j['abstained'] == true,
+      omitted: (j['detections_omitted'] as num?)?.toInt() ?? 0,
     );
   }
 }

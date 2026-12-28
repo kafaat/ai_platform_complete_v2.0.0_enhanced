@@ -534,7 +534,7 @@ def compose_field_state(
         state.confidence_reason += " | خُفِّضت الثقة لقدم بيانات (>14 يوماً)"
         aged_ar = "بيانات أقدم من 14 يوماً — الثقة مخفّضة"
     else:
-        aged_ar = "قرينة أقدم من 14 يوماً — لا تحكم الحالة فلا تخفض ثقتها"
+        aged_ar = "قرينة أقدم من 14 يوماً — لا تحكم الحالة، فقِدَمُها لا يخفض ثقتها"
     if stale:
         state.contradictions.append(
             {

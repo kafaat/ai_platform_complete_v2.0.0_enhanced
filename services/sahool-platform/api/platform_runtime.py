@@ -563,6 +563,28 @@ async def _assert_field_in_tenant(conn, field_id: str) -> None:
         raise HTTPException(status_code=404, detail="الحقل غير موجود ضمن هذا المستأجِر")
 
 
+async def _active_alerts(conn, tenant_id, field_id: str) -> list[tuple]:
+    """``(type, severity, title)`` of a field's active alerts, for one who is about to add to them.
+
+    One writer at a time until the transaction ends: two that read together would each find the
+    alert missing, and both would tell it. The wait has the limit of ``take_lock``.
+    """
+    from api.idempotency import take_lock
+
+    await take_lock(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        f"field_alerts:{str(tenant_id).lower()}:{field_id}",
+    )
+    rows = await conn.fetch(
+        "SELECT DISTINCT alert_type, severity, title_ar FROM alerts"
+        " WHERE tenant_id = $1::uuid AND field_id = $2 AND status = 'active'",
+        str(tenant_id),
+        field_id,
+    )
+    return [tuple(r) for r in rows]
+
+
 _ACTIVITY_TYPES = {
     "planting",
     "fertilization",
@@ -830,7 +852,7 @@ async def _evaluate_field_alerts_persist(
     «كلّ الحقول» الدوريّ (/automation/alerts/run) — لتفادي التكرار. يبني السياق
     من الطقس الحيّ (weather-service) ومحصول/مرحلة الموسم النشط، يُشغّل قواعد التنبيه
     النقيّة (api.alert_rules)، ثمّ يُدرِج النتائج مع تجاوز أيّ نوع تنبيه له تنبيه
-    'active' قائم (dedupe).
+    'active' قائم بشدّته أو أشدّ (dedupe): التحذيرُ القائم لا يحجب الحرج.
 
     يُرجع (created, skipped_existing, not_evaluated). يرفع HTTPException عند تعذّر القاعدة/الطقس
     أو غياب الحقل (404/422/503) — المُستدعي المفرد يُمرّره؛ تشغيل «كلّ الحقول»
@@ -842,6 +864,7 @@ async def _evaluate_field_alerts_persist(
         FieldAlertContext,
         alert_types_without_data,
         evaluate_field_alerts,
+        says_nothing_new,
         thresholds_from_policy,
     )
     from api.soil_telemetry import decision_soil_moisture
@@ -939,14 +962,11 @@ async def _evaluate_field_alerts_persist(
     skipped = 0
     try:
         async with tenant_connection(user) as conn:
-            # أنواع التنبيهات النشطة القائمة لهذا الحقل (dedupe على (field_id, type)).
-            existing_rows = await conn.fetch(
-                "SELECT DISTINCT alert_type FROM alerts WHERE field_id = $1 AND status = 'active'",
-                field_id,
-            )
-            existing_types = {r["alert_type"] for r in existing_rows}
+            # التنبيهات النشطة القائمة لهذا الحقل (dedupe على النوع وشدّته).
+            active = await _active_alerts(conn, user.tenant_id, field_id)
             for ga in generated:
-                if ga.alert_type in existing_types:
+                told = (ga.alert_type, ga.severity, ga.title_ar)
+                if says_nothing_new(told, active):
                     skipped += 1
                     continue
                 alert_id = "alr_" + _uuid.uuid4().hex[:12]
@@ -979,7 +999,7 @@ async def _evaluate_field_alerts_persist(
                     },
                 )
                 # نمنع تكراراً ضمن نفس التشغيل أيضاً (قاعدة واحدة لكلّ نوع).
-                existing_types.add(ga.alert_type)
+                active.append(told)
                 created.append(
                     AlertSummary(
                         alert_id=alert_id,

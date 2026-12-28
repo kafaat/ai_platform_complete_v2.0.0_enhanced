@@ -12,6 +12,7 @@ import json
 import os
 import re
 from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from core.authorization import Permission
@@ -133,8 +134,7 @@ async def _assert_form_field_in_tenant(request: Request, user: UserSchema) -> No
 
 
 async def _assert_seed_placement_scope(request: Request, user: UserSchema) -> None:
-    """A measured seed depth is written on a field the caller may write to and under that field's
-    running season. Asked in its own short transaction: no connection waits for soil-service."""
+    """Require a writable field and a dated active season before forwarding a seed depth."""
     try:
         body = json.loads(await request.body())
     except (ValueError, RecursionError):
@@ -146,14 +146,22 @@ async def _assert_seed_placement_scope(request: Request, user: UserSchema) -> No
     season_id = claims.get("season_id") if isinstance(claims, dict) else None
     if not all(isinstance(v, str) and v.strip() for v in (field_id, season_id)):
         raise HTTPException(422, "placement_field_and_season_required")
+    try:
+        measured = datetime.fromisoformat(body["observed_at"])
+        if measured.tzinfo is None:
+            raise ValueError
+        # The sowing date is a day on the farm: up to a day later than the same moment's UTC day.
+        measured_day = (measured.astimezone(UTC) + timedelta(days=1)).date()
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise HTTPException(422, "placement_time_without_zone") from None
     from api.farm_scope import refuse_ungranted_field
 
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, field_id)
             await refuse_ungranted_field(conn, user, field_id)
-            running = await conn.fetchval(
-                "SELECT 1 FROM seasons WHERE season_id = $1 AND field_id = $2"
+            running = await conn.fetchrow(
+                "SELECT sowing_date FROM seasons WHERE season_id = $1 AND field_id = $2"
                 " AND tenant_id = $3::uuid AND status = 'active'",
                 season_id.strip(),
                 field_id,
@@ -165,6 +173,11 @@ async def _assert_seed_placement_scope(request: Request, user: UserSchema) -> No
         raise _db_unavailable("إثبات موسم قياس عمق البذر", e) from e
     if not running:
         raise HTTPException(409, "الموسم المذكور ليس موسماً نشطاً لهذا الحقل")
+    if running["sowing_date"] is None:
+        raise HTTPException(409, "placement_sowing_date_required")
+    if measured_day < running["sowing_date"]:
+        # Measured last season and entered after the rotation: it would tell of another crop.
+        raise HTTPException(409, "placement_time_before_sowing")
 
 
 def _service_token() -> str:

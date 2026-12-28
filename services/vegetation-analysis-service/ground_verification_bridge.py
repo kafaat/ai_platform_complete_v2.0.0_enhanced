@@ -44,8 +44,11 @@ class TaskAlreadyExists(RuntimeError):
         self.task_ref = task_ref
 
 
-def _normalize_task_ref(task_ref: Any) -> str:
-    ref = str(task_ref)
+def _normalize_task_ref(task_ref: Any) -> str | None:
+    """``None`` for what names no task: a null must not become the task "None"."""
+    ref = str(task_ref).strip() if type(task_ref) in (str, int) else ""
+    if ref in ("", "urn:sahool:task:"):
+        return None
     return ref if ref.startswith("urn:sahool:task:") else f"urn:sahool:task:{ref}"
 
 
@@ -59,8 +62,7 @@ def _conflict_task_ref(response: httpx.Response, body: dict[str, Any]) -> str | 
         return None
     if any(detail.get(name) != body[name] for name in ("anomaly_ref", "field_id", "season_id")):
         return None
-    ref = detail.get("task_ref")
-    return _normalize_task_ref(ref) if isinstance(ref, str) and ref else None
+    return _normalize_task_ref(detail.get("task_ref"))
 
 
 @dataclass(frozen=True)
@@ -138,7 +140,10 @@ class GroundVerificationBridge:
             (task,) = items  # one task per anomaly (v282)
             if any(task[name] != value for name, value in scope.items()):
                 raise ValueError("answered for another anomaly")
-            return _normalize_task_ref(task["task_ref"])
+            ref = _normalize_task_ref(task["task_ref"])
+            if ref is None:
+                raise ValueError("a task without a ref")
+            return ref
         except (ValueError, KeyError, TypeError) as exc:
             raise RuntimeError("task_service_status_unreadable") from exc
 
@@ -183,7 +188,7 @@ class GroundVerificationBridge:
             raise RuntimeError("task_service_persistence_unconfirmed") from exc
         if not isinstance(data, dict) or data.get("persisted") is not True:
             raise RuntimeError("task_service_persistence_unconfirmed")
-        task_ref = data.get("task_ref") or data.get("task_id")
-        if not task_ref:
+        task_ref = _normalize_task_ref(data.get("task_ref") or data.get("task_id"))
+        if task_ref is None:
             raise RuntimeError("task_service_missing_task_ref")
-        return TaskBridgeResult(task_ref=_normalize_task_ref(task_ref), persisted=True, raw=data)
+        return TaskBridgeResult(task_ref=task_ref, persisted=True, raw=data)

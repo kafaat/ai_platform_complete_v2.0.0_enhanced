@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1084,
+      "evidence_count": 1085,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -385,6 +385,7 @@
         "services/raster-service/test_observation_sweep.py",
         "services/raster-service/test_polygon_mask_metadata.py",
         "services/raster-service/test_raster_indicator_product.py",
+        "services/raster-service/test_raster_pixel_contract.py",
         "services/raster-service/test_raster_publication_gate.py",
         "services/raster-service/test_raster_validated_product.py",
         "services/raster-service/test_raster_validation_json_safe.py",
@@ -1133,7 +1134,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 692,
+      "evidence_count": 693,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1351,6 +1352,7 @@
         "services/raster-service/test_ndvi_qualification.py",
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_replaced_image.py",
+        "services/raster-service/test_scene_cloud_unknown_never_clear.py",
         "services/raster-service/test_validated_ndvi_series.py",
         "services/realtime-agent/realtime_agent/providers.py",
         "services/realtime-session/realtime_session/engine.py",
@@ -3531,7 +3533,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 547,
+      "evidence_count": 551,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3706,7 +3708,9 @@
         "services/model-registry-adapter/tests/test_runtime_contract.py",
         "services/model-registry-adapter/worker.py",
         "services/raster-service/change_detection.py",
+        "services/raster-service/db_persist.py",
         "services/raster-service/eo_season.py",
+        "services/raster-service/indicator_batch_claim.py",
         "services/raster-service/observation_outbox.py",
         "services/raster-service/raster_pixel_processing.py",
         "services/raster-service/routers/analysis.py",
@@ -3724,10 +3728,12 @@
         "services/raster-service/test_change_direction_policy.py",
         "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_element84_vrt_defect_witnesses.py",
+        "services/raster-service/test_field_product_ownership_pg.py",
         "services/raster-service/test_local_tile_revision.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_quotient_index_validity.py",
         "services/raster-service/test_raster_batch_postgres_integration.py",
+        "services/raster-service/test_raster_pixel_contract.py",
         "services/raster-service/test_stac_c1_processing.py",
         "services/raster-service/test_terrain_surface.py",
         "services/realtime-session/realtime_session/body_limit.py",
@@ -4215,8 +4221,8 @@
         "services/sahool-platform/api/agronomic_state_consumers.py",
         "services/sahool-platform/api/api_models.py"
       ],
-      "source_evidence_count": 1084,
-      "target_evidence_count": 692,
+      "source_evidence_count": 1085,
+      "target_evidence_count": 693,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4327,7 +4333,7 @@
         "services/sahool-platform/api/routers/evidence_map.py",
         "services/sahool-platform/api/routers/execution_feedback.py"
       ],
-      "source_evidence_count": 692,
+      "source_evidence_count": 693,
       "target_evidence_count": 264,
       "static_supported": true,
       "runtime_verified": false
@@ -4768,7 +4774,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 83,
-      "target_evidence_count": 547,
+      "target_evidence_count": 551,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4778,5 +4784,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "91f3f5c09839ca29f93c522c9eebe06bd23120c57e61d1ac279b3de2f9f0951f"
+  "content_sha256": "c238b82c8b368444de9cccf8f147be12df12a017ace8d4839ffb35efcd288ee7"
 }

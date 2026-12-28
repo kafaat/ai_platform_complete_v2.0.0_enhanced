@@ -90,7 +90,11 @@ def decode_landsat_qa_pixel(np, qa) -> LandsatQABits:
 
 
 class CloudMaskStrategy(ABC):
-    """Abstract strategy for source-native cloud/quality masks."""
+    """Abstract strategy for source-native cloud/quality masks.
+
+    A band reader hands over what the file says is missing as a masked array. A masked QA sample
+    classifies nothing: its pixel is no observation, whatever number is stored under the mask.
+    """
 
     name: str
     # Mask-semantics revision: published as ``qa_mask_version`` (``<name>/<version>``)
@@ -107,7 +111,8 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
 
     SCL semantics: no-data=0, saturated/defective=1, shadow=3,
     cloud/cirrus=8/9/10, snow=11.  SCL 0/1 are never observations: they are
-    masked out of the product and excluded from the percentage denominator
+    masked out of the product and excluded from the percentage denominator, and so
+    is a sample the file declares missing or that is no class at all
     (same class set as the CDSE native path, ``cdse_native_product``). CLP units
     must be declared; image values never select an encoding. Masked, nonfinite
     or out-of-range CLP values are not observations, including an all-NoData
@@ -117,8 +122,8 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
     """
 
     name = "sentinel2_scl"
-    # SCL 0 NO_DATA و1 SATURATED_OR_DEFECTIVE لا يصلحان أبداً (G12).
-    SCL_INVALID_CLASSES = (0, 1)
+    # SCL 0 NO_DATA و1 SATURATED_OR_DEFECTIVE لا يصلحان أبداً (G12)، وما ليس صنفاً (255 مثلاً) كذلك.
+    SCL_OBSERVED_CLASSES = tuple(range(2, 12))
 
     @staticmethod
     def _or_mask(np, left, right):
@@ -142,11 +147,13 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
         if scl_idx is not None:
             scl = band_reader(scl_idx)
             if scl is not None and getattr(scl, "shape", None) == target_shape:
+                scl_missing = np.ma.getmaskarray(scl)
+                scl = np.where(scl_missing, 0, np.ma.getdata(scl))  # 0 is SCL's own NO_DATA
                 scl_cloud = np.isin(scl, [8, 9, 10])
                 cloud = self._or_mask(np, cloud, scl_cloud)
                 shadow = self._or_mask(np, shadow, np.isin(scl, [3]))
                 snow = self._or_mask(np, snow, np.isin(scl, [11]))
-                invalid = np.isin(scl, self.SCL_INVALID_CLASSES)
+                invalid = ~np.isin(scl, self.SCL_OBSERVED_CLASSES)
                 sources.append("SCL")
             else:
                 warnings.append("sentinel2_scl_shape_mismatch_or_unreadable")
@@ -161,9 +168,14 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
                 # observation (masked, outside the percentage denominator),
                 # matching the CLP path's NoData handling.
                 clm_values = np.asarray(np.ma.getdata(clm), dtype="float32")
-                clm_nodata = clm_values == 255
+                # A dataset whose NoData is 0 masks CLM's clear class with it: 0 stays clear.
+                clm_nodata = (
+                    (clm_values == 255)
+                    | ~np.isfinite(clm_values)
+                    | (np.ma.getmaskarray(clm) & (clm_values != 0))
+                )
                 cloud = self._or_mask(np, cloud, (clm_values > 0) & ~clm_nodata)
-                if bool(np.any(clm_nodata)):
+                if bool(np.any(clm_nodata if valid_mask is None else clm_nodata & valid_mask)):
                     invalid = self._or_mask(np, invalid, clm_nodata)
                     if valid_mask is None:
                         valid_mask = np.ones(target_shape, dtype=bool)
@@ -192,7 +204,7 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
                 if clm is not None and getattr(clm, "shape", None) == target_shape:
                     # Native Sentinel Hub CLP uses 0 both for a clear pixel and
                     # for missing data; CLM=255 distinguishes the latter.
-                    clp_observed &= clm != 255
+                    clp_observed &= ~clm_nodata
                 invalid = self._or_mask(np, invalid, ~clp_observed)
                 cloud = self._or_mask(np, cloud, clp_observed & (values / scale >= CLP_THRESHOLD))
                 sources.append("CLP")
@@ -243,10 +255,11 @@ class LandsatQAPixelStrategy(CloudMaskStrategy):
     cloud, cirrus and cloud count as cloud; shadow and snow are masked too.
     Version 1 masked bits 3-5 only, so fill/dilated-cloud/cirrus pixels passed
     as clear with quality 1.0 — the identity is bumped so the two never collide.
+    Version 2 counted a sample the file declares missing as clear sky.
     """
 
     name = "landsat_qa_pixel"
-    version = 2
+    version = 3
 
     def apply(self, *, np, band_reader, band_mapping, target_shape, valid_mask=None) -> MaskResult:
         qa_idx = getattr(band_mapping, "qa_pixel", None) or getattr(band_mapping, "scl", None)
@@ -265,7 +278,9 @@ class LandsatQAPixelStrategy(CloudMaskStrategy):
                 cloud_mask_applied=False,
                 warnings=["landsat_qa_pixel_shape_mismatch_or_unreadable"],
             )
-        bits = decode_landsat_qa_pixel(np, qa)
+        values = np.ma.getdata(qa)
+        missing = np.ma.getmaskarray(qa) | ~np.isfinite(values)
+        bits = decode_landsat_qa_pixel(np, np.where(missing, LANDSAT_QA_FILL, values))
         combined = np.logical_or(bits.fill, bits.invalid_observation)
         # بكسل Fill ليس رصداً: لا يُحسَب «صافياً» في مقام النِّسَب.
         observed = np.logical_not(bits.fill)
@@ -317,6 +332,7 @@ CLOUD_MASKS = frozenset(
     {
         "sentinel2_scl/1",
         "sentinel2_scl/2",
+        "landsat_qa_pixel/2",
         f"{LandsatQAPixelStrategy.name}/{LandsatQAPixelStrategy.version}",
         "cdse-native-scl-datamask/2",
         "cdse-native-scl-datamask/3",

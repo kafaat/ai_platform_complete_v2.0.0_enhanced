@@ -37,7 +37,16 @@ NATS_SUBJECT_PREFIX = "sahool.video"
 
 # Public events carry only allow-listed metadata. StreamEntry retains source_url
 # for capture, but RTSP/HTTP URLs may include userinfo credentials or query tokens.
-PUBLIC_EVENT_FIELDS = ("kind", "stream_id", "tenant_id", "source_type", "state", "ts")
+PUBLIC_EVENT_FIELDS = (
+    "kind",
+    "stream_id",
+    "tenant_id",
+    "source_type",
+    "state",
+    "ts",
+    "stream_created_at",
+    "stream_generation",
+)
 PUBLIC_SOURCE_TYPES = frozenset({"rtsp", "http", "usb", "unknown"})
 
 
@@ -90,6 +99,9 @@ def build_stream_event(kind: str, stream: Any, ts: Any = None) -> dict[str, Any]
         "source_type": _public_source_type(_f("source_url")),
         "state": _f("state"),
         "ts": ts,
+        # Which stream of this id: a late "stopped" of an earlier one is not about the present one.
+        "stream_created_at": _f("created_at"),
+        "stream_generation": _f("generation"),
     }
 
 

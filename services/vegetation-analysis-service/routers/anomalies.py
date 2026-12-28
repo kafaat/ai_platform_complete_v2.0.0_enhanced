@@ -24,6 +24,7 @@ from anomaly_store import (
     _ALLOWED_TRANSITIONS,
     AnomalyNotFound,
     InvalidTransition,
+    is_more_severe,
     visit_is_overdue,
 )
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -181,8 +182,11 @@ def _resumable_reservation(record: dict[str, Any]) -> bool:
 _VISIT_TERMS = ("severity", "verification_deadline", "reason_codes")
 
 
-async def _settle_overdue(record: dict[str, Any], tenant_id: str, key: str) -> dict[str, Any]:
-    """A visit whose deadline passed while nobody knew whether its task was stored.
+async def _settle_pending(
+    record: dict[str, Any], tenant_id: str, key: str, evaluation: dict[str, Any] | None
+) -> dict[str, Any]:
+    """A visit whose deadline passed, or whose field got worse, while nobody knew whether its
+    task was stored.
 
     Its owner is asked before anything is dated again: the task it holds is the visit, with the
     terms it was sent. Only when it holds none is there an attempt to date anew, and the new terms
@@ -196,6 +200,7 @@ async def _settle_overdue(record: dict[str, Any], tenant_id: str, key: str) -> d
         expected_version=record["aggregate_version"],
         idempotency_key=key,
         tenant_id=tenant_id,
+        evaluation=evaluation,
     )
 
 
@@ -262,10 +267,15 @@ async def _reserve_and_dispatch(
         )
         owns_reservation = True
     try:
-        if replay == "pending" and visit_is_overdue(
-            reserved["payload"]["verification_reservation"], reserved["payload"]
-        ):
-            reserved = await _settle_overdue(reserved, tenant_id, key)
+        if replay == "pending":
+            payload = reserved["payload"]
+            reservation = payload["verification_reservation"]
+            asked = reservation.get("evaluation") or payload
+            if visit_is_overdue(reservation, payload) or any(
+                is_more_severe(known, asked)
+                for known in (evaluation, payload.get("latest_evaluation"))
+            ):
+                reserved = await _settle_pending(reserved, tenant_id, key, evaluation)
         task_ref = await _dispatch(reserved, tenant_id, key)
     except TaskAlreadyExists as exc:
         # The owner keeps one task per anomaly and named it: attach that task rather than

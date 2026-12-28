@@ -270,68 +270,83 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     }
 
 
-# 10 km at a satellite's 10 m. A larger image (a drone's) is compared on evenly spaced pixels:
-# several comparisons run at once, and each holds four such bands.
-COMPARED_PIXELS_SIDE = 1024
-CELL_COMMON_SHARE = 0.5  # as in time_series.COMMON_MASK_MIN_COVERAGE, for the ground of one cell
+# Upper bound on one tile held at once, never a sampling resolution.
+COMPARED_PIXELS_SIDE = 512
+CELL_COMMON_SHARE = 0.5
+
+
+def _axis_tiles(first, second, cells):
+    """Split at every pixel and cell boundary in integer units of a common axis."""
+    import math
+
+    import numpy as np
+
+    length = math.lcm(first, second, cells)
+    steps = (length // first, length // second, length // cells)
+    left = 0
+    while left < length:
+        parts = []
+        while left < length and len(parts) < COMPARED_PIXELS_SIDE:
+            i, j, k = (left // step for step in steps)
+            right = min((i + 1) * steps[0], (j + 1) * steps[1], (k + 1) * steps[2])
+            parts.append((i, j, k, right - left))
+            left = right
+        a, b, cell, widths = zip(*parts, strict=True)
+        yield np.array(a), np.array(b), np.array(cell), np.asarray(widths, dtype="float64")
+
+
+def _native_intersections(src, y, x, bounds):
+    import numpy as np
+    from rasterio.windows import Window
+
+    window = Window(int(x[0]), int(y[0]), int(x[-1] - x[0] + 1), int(y[-1] - y[0] + 1))
+    pixels = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
+    if src.nodata is not None:
+        pixels[pixels == np.float32(src.nodata)] = np.nan
+    pixels = pixels[np.ix_(y - y[0], x - x[0])]
+    valid = np.isfinite(pixels)
+    if bounds is not None:
+        valid &= (pixels >= bounds[0]) & (pixels <= bounds[1])
+    return pixels, valid
 
 
 def common_pixel_grids(path_a, path_b, rows, cols, *, bounds=None):
-    """Two images of one ground, averaged over the pixels both of them measured.
+    """Average over common measured ground, retaining at least half the measured union.
 
-    A cell averaged for each image over that image's own pixels compares one part of the ground
-    with another: a cloud over the greener half of a cell then reads as a crop that failed. The
-    images must cover the same ground (``layer_lookup.field_change_refusal`` proved it). Both are
-    read at the same positions, only pixels valid in both are averaged, and a cell where they
-    share less than ``CELL_COMMON_SHARE`` of the pixels either measured has no value at all.
-
-    ``bounds`` refuses pixels outside the index's own range before they enter an average.
-    Blocking: call via ``run_raster_io``. An image that cannot be read raises.
+    As before, the caller establishes matching ground extents. Read native windows only:
+    neither overview averages nor nearest-neighbour samples preserve the common mask.
+    Blocking I/O belongs on the raster worker.
     """
     import numpy as np
     import rasterio
-    from rasterio.enums import Resampling
-    from rasterio.io import MemoryFile
 
-    # An overview holds averages over one image's own pixels, the very thing left out here.
+    if rows < 1 or cols < 1:
+        raise ValueError("positive grid dimensions required")
+    totals = np.zeros((4, rows, cols), dtype="float64")
     with (
-        rasterio.open(path_a, OVERVIEW_LEVEL="NONE") as src_a,
-        rasterio.open(path_b, OVERVIEW_LEVEL="NONE") as src_b,
+        rasterio.open(path_a, OVERVIEW_LEVEL="NONE") as a,
+        rasterio.open(path_b, OVERVIEW_LEVEL="NONE") as b,
     ):
-        height = max(rows, min(COMPARED_PIXELS_SIDE, max(src_a.height, src_b.height)))
-        width = max(cols, min(COMPARED_PIXELS_SIDE, max(src_a.width, src_b.width)))
-        read = []
-        for src in (src_a, src_b):
-            band = src.read(
-                1, out_shape=(height, width), resampling=Resampling.nearest, masked=True
-            )
-            pixels = band.astype("float32").filled(np.nan)
-            if src.nodata is not None:
-                pixels[pixels == np.float32(src.nodata)] = np.nan
-            valid = np.isfinite(pixels)
-            if bounds is not None:
-                valid &= (pixels >= bounds[0]) & (pixels <= bounds[1])
-            read.append((pixels, valid))
-    (pixels_a, valid_a), (pixels_b, valid_b) = read
-    common, either = valid_a & valid_b, valid_a | valid_b
-    bands = [np.where(common, pixels_a, np.nan), np.where(common, pixels_b, np.nan), common, either]
-    # The same averaging the shown grid is read with, so an unclouded pair keeps its values.
-    with MemoryFile() as memory:
-        shape = {"height": height, "width": width, "count": 4, "dtype": "float32"}
-        with memory.open(driver="GTiff", nodata=np.nan, **shape) as out:
-            for number, band in enumerate(bands, 1):
-                out.write(band.astype("float32"), number)
-        with memory.open() as src:
-            mean_a, mean_b, common, either = (
-                src.read(out_shape=(4, rows, cols), resampling=Resampling.average, masked=True)
-                .astype("float64")
-                .filled(np.nan)
-            )
-    kept = (common > 0) & (common >= CELL_COMMON_SHARE * either)
+        across = list(_axis_tiles(a.width, b.width, cols))
+        for ay, by, cy, dy in _axis_tiles(a.height, b.height, rows):
+            for ax, bx, cx, dx in across:
+                pa, va = _native_intersections(a, ay, ax, bounds)
+                pb, vb = _native_intersections(b, by, bx, bounds)
+                both = va & vb
+                area = dy[:, None] * dx
+                values = (np.where(both, pa, 0), np.where(both, pb, 0), both, va | vb)
+                width = int(cx[-1] - cx[0] + 1)
+                ids = ((cy - cy[0])[:, None] * width + (cx - cx[0])).ravel()
+                for total, value in zip(totals, values, strict=True):
+                    sums = np.bincount(ids, weights=(area * value).ravel())
+                    total[cy[0] : cy[-1] + 1, cx[0] : cx[-1] + 1] += sums.reshape(-1, width)
+    sa, sb, common, either = totals
+    # Areas of very large images of unlike sizes are rounded: exactly half stays half.
+    kept = (common > 0) & (common >= CELL_COMMON_SHARE * either * (1 - 1e-9))
     return tuple(
         [
             [round(float(v), 4) if ok else None for v, ok in zip(row, oks, strict=True)]
             for row, oks in zip(mean, kept, strict=True)
         ]
-        for mean in (mean_a, mean_b)
+        for mean in (np.divide(s, common, out=np.zeros_like(s), where=kept) for s in (sa, sb))
     )
