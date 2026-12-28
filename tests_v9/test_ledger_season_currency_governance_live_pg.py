@@ -1386,7 +1386,7 @@ def test_a_cost_per_hectare_or_m3_is_withheld_while_part_of_the_costs_is_outside
 
         await live.operation(0, "YER")  # nothing was paid in the other currency
         assert (await _economics(live, router))["cost_per_ha"] == 40
-        cent = await live.operation(0.5, "YER")  # the smallest price is one as well
+        cent = await live.operation(0.5, "YER")  # a price below one counts too
         assert (await _economics(live, router))["cost_per_ha"] is None
         await live.as_tenant(
             live.tenant, "DELETE FROM farm_operation_ledger WHERE operation_id = $1", cent
@@ -1461,7 +1461,8 @@ def test_the_fuel_of_a_tractor_does_not_hide_the_energy_of_a_metered_pump(monkey
             "storage",
         }
         named = {kind.value for kind in OperationType} | {"spray", "spraying", "ري"}
-        assert {"irrigation", "fertilization", "pest_control", "other"} <= named - no_pump
+        may_pump = {"irrigation", "fertilization", "pest_control", "livestock_care"}
+        assert may_pump | {"maintenance", "other"} <= named - no_pump
         for kind in sorted(no_pump):
             await is_now(kind)
             state = await _economics(live, router)
@@ -1490,7 +1491,8 @@ def test_the_fuel_of_a_tractor_does_not_hide_the_energy_of_a_metered_pump(monkey
                 )
                 state = await _economics(live, router)
                 assert state["energy_kwh_per_m3"] == expected, (change, state)
-        # A hybrid machine that says both: its kWh is measured, so it is counted as recorded too.
+        # A machine that says kWh too is counted as measured. That its kWh then joins the pump's is
+        # today's behaviour, not a rule: LEDGER-MACHINE-KWH-READS-AS-PUMPING-01.
         both = "UPDATE farm_energy_records SET kwh = $2 WHERE operation_id = $1"
         await live.as_tenant(live.tenant, both, tractor, 50)
         assert (await _economics(live, router))["energy_kwh_per_m3"] == 1.5
