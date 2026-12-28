@@ -7,7 +7,7 @@ RUN if [ -n "${DEBIAN_MIRROR}" ]; then \
             -e "s|http://deb.debian.org/debian|${DEBIAN_MIRROR%/}/debian|g" \
             /etc/apt/sources.list.d/debian.sources; \
     fi \
-    && apt-get update && apt-get install -y --no-install-recommends     gcc curl && rm -rf /var/lib/apt/lists/*
+    && apt-get update && apt-get install -y --no-install-recommends gcc curl tzdata && rm -rf /var/lib/apt/lists/*
 COPY services/actuator-service/requirements.txt /tmp/requirements.txt
 # ── PyPI الرسمي افتراضياً؛ يمكن استخدام Alibaba mirror عبر build arg ──
 # Alibaba override: --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/

@@ -21,6 +21,7 @@ import sys
 import types
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from time import tzset
 from unittest.mock import AsyncMock
 
 import pytest
@@ -140,12 +141,17 @@ class _Conn:
             return None
         return row
 
-    async def fetchval(self, *_a, **_k):
-        return None
+    async def fetchval(self, sql="", *args):
+        if "farms" not in sql:
+            return None
+        if isinstance(self._db.timezone, Exception):
+            raise self._db.timezone
+        return self._db.timezone if (args, self._tenant) == (("field-9", TENANT), TENANT) else None
 
 
 class _DB:
     def __init__(self) -> None:
+        self.timezone: str | None | Exception = None  # of the farm field-9 stands on
         self.rules: list[dict] = []
         self.devices: dict[str, dict] = {}
         self.rule_queries: list = []
@@ -485,6 +491,8 @@ def test_a_window_over_midnight_belongs_to_the_day_it_opened_on(
     row = {**_rule(), "time_window_start": start, "time_window_end": end, "days_of_week": days}
     db.rules[:] = [_closing(row) if closing else row]
     asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+    if closing:  # hours and days hold back an opening only (owner, 2026-12-28)
+        day = str(moment.date())
     assert bool(trace.mqtt) is (day is not None)
     assert [str(args[-1]) for _, args in db.counter_updates] == ([day] if day else [])
 
@@ -495,7 +503,218 @@ def test_a_window_over_midnight_belongs_to_the_day_it_opened_on(
         counted = {"last_reset_date": date.fromisoformat(last_day), "today_run_count": 1}
         db.rules[:] = [{**db.rules[0], **counted, "max_daily_runs": 1}]
         asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
-        assert bool(trace.mqtt) is (day is not None and last_day < day)
+        assert bool(trace.mqtt) is (closing or (day is not None and last_day < day))
+
+
+def _clocked(act, db, monkeypatch, utc: str, rule: dict, timezone="Asia/Aden") -> None:
+    moment = datetime.fromisoformat(utc).replace(tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz) if tz else pytest.fail("the clock of the server was read")
+
+    monkeypatch.setattr(act, "datetime", Clock)
+    act._dedup_last_fired.clear()
+    act._rule_rejection_logged.clear()
+    db.timezone, db.rules[:] = timezone, [rule]
+    db.counter_updates.clear()
+
+
+def _hours(start, end, *, basis="farm_local", days=None, closing=False) -> dict:
+    row = _rule() | {
+        "time_basis": basis,
+        "time_window_start": time.fromisoformat(start),
+        "time_window_end": time.fromisoformat(end),
+        "days_of_week": days,
+    }
+    return _closing(row) if closing else row
+
+
+@pytest.fixture
+def server(request, monkeypatch):
+    """The service runs on a machine set to another time zone."""
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", request.param)
+        tzset()
+        yield request.param
+    tzset()
+
+
+@pytest.mark.parametrize(
+    ("window", "days", "utc", "day"),
+    [
+        # The owner's example: six in the morning in Yemen is three in the morning UTC.
+        (("06:00", "07:00"), None, "2026-12-28T02:59:59", None),
+        (("06:00", "07:00"), None, "2026-12-28T03:00:00", "2026-12-28"),
+        (("06:00", "07:00"), None, "2026-12-28T04:00:00", "2026-12-28"),
+        (("06:00", "07:00"), None, "2026-12-28T06:00:00", None),
+        # Monday's night, which ends at 03:00 UTC on Tuesday.
+        (("22:00", "06:00"), [0], "2026-12-28T18:59:59", None),
+        (("22:00", "06:00"), [0], "2026-12-28T19:00:00", "2026-12-28"),
+        (("22:00", "06:00"), [0], "2026-12-28T21:30:00", "2026-12-28"),
+        (("22:00", "06:00"), [0], "2026-12-29T03:00:00", "2026-12-28"),
+        (("22:00", "06:00"), [0], "2026-12-29T03:00:01", None),
+        (("22:00", "06:00"), [1], "2026-12-28T21:30:00", None),
+        # Half past midnight on Tuesday in Yemen is still Monday in UTC.
+        (("00:00", "01:00"), [1], "2026-12-28T21:30:00", "2026-12-29"),
+        (("00:00", "01:00"), [0], "2026-12-28T21:30:00", None),
+    ],
+)
+@pytest.mark.parametrize("closing", [False, True])
+@pytest.mark.parametrize("server", ["America/New_York", "Asia/Tokyo"], indirect=True)
+def test_the_hours_and_days_of_a_rule_are_those_of_its_farm(
+    wired, monkeypatch, window, days, utc, day, closing, server
+):
+    act, db, trace = wired
+    _clocked(act, db, monkeypatch, utc, _hours(*window, days=days, closing=closing))
+    if closing:
+        day = utc[:10]
+    asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+    assert bool(trace.mqtt) is (day is not None)
+    assert [str(args[-1]) for _, args in db.counter_updates] == ([day] if day else [])
+
+
+def test_a_day_of_the_farm_has_one_daily_limit(wired, monkeypatch):
+    """It begins at the farm's midnight, 21:00 UTC in Yemen, not at midnight UTC."""
+    act, db, trace = wired
+    for utc, runs in (("2026-12-28T20:59:00", 0), ("2026-12-28T21:00:00", 1)):
+        rule = _hours("00:00", "23:59:59.999999") | {
+            "max_daily_runs": 1,
+            "today_run_count": 1,
+            "last_reset_date": date(2026, 12, 28),
+        }
+        _clocked(act, db, monkeypatch, utc, rule)
+        asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+        assert len(trace.mqtt) == runs, utc
+
+
+@pytest.mark.parametrize("basis", ["utc", None])  # None: the database has no such column yet
+@pytest.mark.parametrize("timezone", ["Asia/Aden", None, "nowhere"])
+def test_a_rule_nobody_converted_keeps_its_hours(wired, monkeypatch, basis, timezone):
+    act, db, trace = wired
+    for utc, sent in (("2026-12-28T03:30:00", 0), ("2026-12-28T06:30:00", 1)):
+        rule = _hours("06:00", "07:00", basis=basis)
+        if basis is None:
+            del rule["time_basis"]
+        _clocked(act, db, monkeypatch, utc, rule, timezone)
+        asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+        assert len(trace.mqtt) == sent
+
+
+# Berlin: on 28 March 2027 the hour from 02:00 does not exist, and 03:00 is 01:00 UTC; on
+# 31 October 2027 it comes twice, from 00:00 and from 01:00 UTC.
+@pytest.mark.parametrize(
+    ("window", "utc", "opens"),
+    [
+        # The hour that comes twice: the rule runs in the first one only.
+        (("02:15", "02:45"), "2027-10-31T00:14:59", False),
+        (("02:15", "02:45"), "2027-10-31T00:30:00", True),
+        (("02:15", "02:45"), "2027-10-31T00:50:00", False),
+        (("02:15", "02:45"), "2027-10-31T01:30:00", False),
+        # Longer hours lose the second one as well: as much time to open in as on other days.
+        (("02:30", "04:00"), "2027-10-31T00:45:00", True),
+        (("02:30", "04:00"), "2027-10-31T01:00:00", False),
+        (("02:30", "04:00"), "2027-10-31T01:45:00", False),
+        (("02:30", "04:00"), "2027-10-31T02:00:00", True),
+        (("22:00", "06:00"), "2027-10-31T01:30:00", False),
+        (("02:30", "04:00"), "2027-10-31T03:00:00", True),
+        (("02:30", "04:00"), "2027-10-31T03:00:01", False),
+        # The hour that is skipped: nothing opens at another hour in its place.
+        (("02:15", "02:45"), "2027-03-28T00:59:59", False),
+        (("02:15", "02:45"), "2027-03-28T01:00:00", False),
+        (("02:15", "02:45"), "2027-03-28T01:30:00", False),
+        (("01:30", "03:30"), "2027-03-28T00:30:00", True),
+        (("01:30", "03:30"), "2027-03-28T01:30:00", True),
+        (("01:30", "03:30"), "2027-03-28T01:30:01", False),
+        # Six in the morning stays six in the morning, one hour UTC apart.
+        (("06:00", "07:00"), "2027-03-27T05:30:00", True),
+        (("06:00", "07:00"), "2027-03-28T04:30:00", True),
+        (("06:00", "07:00"), "2027-03-28T05:30:00", False),
+        (("22:00", "06:00"), "2027-03-28T04:00:00", True),
+        (("22:00", "06:00"), "2027-03-28T04:00:01", False),
+    ],
+)
+def test_the_two_days_a_year_the_clock_is_moved(wired, monkeypatch, window, utc, opens):
+    act, db, trace = wired
+    for closing, sent in ((False, opens), (True, True)):
+        trace.mqtt.clear()
+        _clocked(act, db, monkeypatch, utc, _hours(*window, closing=closing), "Europe/Berlin")
+        asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+        assert bool(trace.mqtt) is sent, closing
+
+
+@pytest.mark.parametrize(
+    ("timezone", "reason"),
+    [
+        (None, "farm_timezone_missing"),
+        ("", "farm_timezone_missing"),
+        ("Asia/Nowhere", "farm_timezone_invalid"),
+        ("America/Argentina", "farm_timezone_invalid"),
+        ("Asia/../Asia/Aden", "farm_timezone_invalid"),
+        ("/usr/share/zoneinfo/Asia/Aden", "farm_timezone_invalid"),
+        ("+03:00", "farm_timezone_invalid"),
+        # Names of the same folder that are no farm's clock; the second is the server's own.
+        ("UTC", "farm_timezone_invalid"),
+        ("localtime", "farm_timezone_invalid"),
+        ("Etc/GMT-3", "farm_timezone_invalid"),
+        ("posix/Asia/Aden", "farm_timezone_invalid"),
+        (OSError("the database went away"), "farm_timezone_unreadable"),
+    ],
+)
+@pytest.mark.parametrize("window", [("06:00", "07:00"), None])
+def test_without_the_clock_of_the_farm_nothing_opens_and_every_close_goes_out(
+    wired, monkeypatch, timezone, reason, window
+):
+    act, db, trace = wired
+    spent = {"max_daily_runs": 1, "today_run_count": 1, "last_reset_date": date(2026, 12, 28)}
+    for closing in (False, True):
+        rule = _hours(*(window or ("06:00", "07:00")), days=[4], closing=closing) | spent
+        if window is None:
+            rule |= {"time_window_start": None, "time_window_end": None, "days_of_week": None}
+        _clocked(act, db, monkeypatch, "2026-12-28T12:00:00", rule, timezone)
+        [told] = asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+        assert (told.get("rejected"), told["sent"]) == (
+            (None, True) if closing else (reason, False)
+        )
+    assert [(command, status) for _, command, status in trace.logs] == [
+        ("open", "rejected"),
+        ("close", "sent"),
+    ]
+    assert [command for _, command, _ in trace.mqtt] == ["close"]
+
+
+def test_the_cooldown_of_a_rule_holds_back_an_opening_only(wired, monkeypatch):
+    act, db, trace = wired
+    for closing in (False, True):
+        for ago, sent in ((299, closing), (300, True)):
+            trace.mqtt.clear()
+            now = datetime(2026, 12, 28, 12, tzinfo=UTC)
+            rule = {**_rule(), "cooldown_sec": 300, "last_triggered": now - timedelta(seconds=ago)}
+            rule = _closing(rule) if closing else rule
+            _clocked(act, db, monkeypatch, "2026-12-28T12:00:00", rule)
+            asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+            assert bool(trace.mqtt) is sent, (closing, ago)
+
+
+def test_a_missing_zone_is_told_while_the_rule_is_cooling_down_too(wired, monkeypatch):
+    act, db, trace = wired
+    now = datetime(2026, 12, 28, 12, tzinfo=UTC)
+    rule = _hours("00:00", "23:59") | {"cooldown_sec": 300, "last_triggered": now}
+    _clocked(act, db, monkeypatch, "2026-12-28T12:00:00", rule, timezone=None)
+    [out] = asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+    assert out["rejected"] == "farm_timezone_missing" and trace.mqtt == []
+
+
+@pytest.mark.parametrize("basis", ["utc", "farm_local"])
+def test_a_close_never_asks_for_the_clock_of_the_farm(wired, monkeypatch, basis):
+    """So neither a slow nor a locked farms table can keep it waiting."""
+    act, db, trace = wired
+    monkeypatch.setattr(act, "_field_clock", lambda *_: pytest.fail("the farm was read"))
+    rule = _hours("06:00", "07:00", days=[4], basis=basis, closing=True)
+    _clocked(act, db, monkeypatch, "2026-12-28T12:00:00", rule)
+    asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+    assert [command for _, command, _ in trace.mqtt] == ["close"]
 
 
 # ══ A4 ═══════════════════════════════════════════════════════════════════

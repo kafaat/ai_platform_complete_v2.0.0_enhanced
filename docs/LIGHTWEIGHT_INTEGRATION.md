@@ -116,6 +116,7 @@ INSERT INTO automation_rules (
   '05:00:00',
   '19:00:00'
 );
+-- الساعات بتوقيت المزرعة (ADR-0063): بلا `farms.timezone` (مثل Asia/Aden) لا تفتح القاعدة.
 ```
 
 **المنطق:**

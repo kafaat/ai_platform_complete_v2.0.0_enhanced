@@ -30,6 +30,7 @@ from shared.agronomy.numeric_validation import FiniteNumber, FiniteNumericInput
 from shared.ai import advice_audit_receipt as advice_receipt
 from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.ai.structured_advisory import MAX_ADVICE_EVIDENCE_IDS
+from shared.farm_clock import farm_zone
 
 
 async def refuse_unbound_advice(
@@ -334,6 +335,7 @@ class FarmCreateRequest(BaseModel):
     # تنظيم المزرعة (v34) — حقول اختياريّة لشاشة «إنشاء مزرعة».
     country: str | None = Field(default=None, max_length=60)
     region: str | None = Field(default=None, max_length=80)
+    # The farm's own clock (ADR-0063): the hours and days of its automation rules are read on it.
     timezone: str | None = Field(default=None, max_length=40)
     # غير اختياريّ بقيمة افتراضيّة 'metric' — يطابق DEFAULT في الـmigration ويمنع
     # إدراج NULL صريح، ومُقيَّد بالقيم المسموحة (تحقّق ساكن للواجهة أيضاً).
@@ -341,6 +343,13 @@ class FarmCreateRequest(BaseModel):
     currency: str | None = Field(default=None, max_length=10)
     description: str | None = None
     activity_type: str | None = Field(default=None, max_length=40)
+
+    @field_validator("timezone")
+    @classmethod
+    def _timezone_is_a_place(cls, name: str | None) -> str | None:
+        if name and farm_zone(name) is None:
+            raise ValueError("المنطقة الزمنيّة باسمها في IANA، مثل Asia/Aden")
+        return name or None
 
 
 class RotationRequest(BaseModel):
