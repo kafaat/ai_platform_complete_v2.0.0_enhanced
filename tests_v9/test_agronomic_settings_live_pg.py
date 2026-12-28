@@ -298,6 +298,28 @@ async def test_a_farm_has_its_own_values(monkeypatch):
         assert item["value"] is None and body["history"] == []
 
 
+async def test_a_value_is_read_with_its_own_version(monkeypatch):
+    """Another manager saves while the list is read. The value of before with the version of after
+    would let the next save write over a change that nobody saw."""
+    async with _office(monkeypatch) as office:
+        await office.save(_said(2))
+        fetch, waiting = asyncpg.Connection.fetch, [True]
+
+        async def then_saved(self, query, *args, **more):
+            rows = await fetch(self, query, *args, **more)
+            if waiting and "FROM settings" in query:
+                waiting.clear()
+                office.act("second")
+                await office.save(_said(5), version=1)
+            return rows
+
+        monkeypatch.setattr(asyncpg.Connection, "fetch", then_saved)
+        item, _body = await office.read()
+        assert not waiting and (item["value"], item["version"]) == (2, 1)
+        await office.save(_said(3), version=item["version"], expect=409)
+        assert (await office.read())[0]["value"] == 5
+
+
 async def test_a_spoilt_value_is_shown_as_such_stops_no_other_and_can_be_replaced(monkeypatch):
     async with _office(monkeypatch) as office:
         await office.save(_said(2))

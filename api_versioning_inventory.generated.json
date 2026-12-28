@@ -8309,7 +8309,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/settings.py",
-    "line": 255,
+    "line": 253,
     "method": "GET",
     "path": "/api/v1/settings",
     "handler": "list_settings",

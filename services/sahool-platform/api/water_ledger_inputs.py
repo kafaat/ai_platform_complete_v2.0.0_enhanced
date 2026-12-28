@@ -359,7 +359,9 @@ class MeasuredStart:
                 f"{self.calibration_revision}:{self.observation_revision}"
             )
         if self.accepted_difference is not None:
-            notes.append(f"{CALIBRATED_DIFFERENCE_NOTE}:{self.accepted_difference:g}")
+            # In full: the day is asked again with the number its note names.
+            points = repr(float(self.accepted_difference)).removesuffix(".0")
+            notes.append(f"{CALIBRATED_DIFFERENCE_NOTE}:{points}")
         return notes
 
 

@@ -93,18 +93,42 @@ describe('agronomic settings (ADR-0064)', () => {
     await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/settings', sent({})));
   });
 
-  it('saves over the version it was opened with, not over a change that came after', async () => {
+  it('does not save over a change that came after the form was opened', async () => {
     farm([setting({ value: 2, version: 1 })]);
     const client = new QueryClient();
     show(client);
     const row = within(await group(PROBE));
-    fireEvent.click(row.getByRole('button', { name: /تعديل/ }));
+    const open = () => fireEvent.click(row.getByRole('button', { name: /تعديل/ }));
+    const source = () => fireEvent.change(row.getByLabelText('من قرّرها ومستنده'), { target: { value: 'Dr A.' } });
+    open();
+    source();
+    expect(row.getByRole('button', { name: 'حفظ' })).toBeEnabled();
     farm([setting({ value: 5, version: 2 })]);
     await client.invalidateQueries();
-    expect(await row.findByText(/5 نقطة/)).toBeInTheDocument();
-    fireEvent.change(row.getByLabelText('من قرّرها ومستنده'), { target: { value: 'Dr A.' } });
+    expect(await row.findByRole('alert')).toHaveTextContent('تغيّرت القيمة بعد أن فتحت النموذج');
+    expect(row.getByRole('button', { name: 'حفظ' })).toBeDisabled();
+    expect(row.getByRole('button', { name: /إعادته/ })).toBeDisabled();
+    fireEvent.click(row.getByRole('button', { name: 'إغلاق' }));
+    open();
+    expect(row.getByLabelText(/^القيمة/)).toHaveValue(5);
+    source();
     fireEvent.click(row.getByRole('button', { name: 'حفظ' }));
-    await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/settings', sent({ value: 2, decided_by: 'Dr A.' }, 1)));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/settings', sent({ value: 5, decided_by: 'Dr A.' }, 2)));
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides what it had once access is refused, and not when only the network fails', async () => {
+    farm([setting({ value: 2, version: 1 })]);
+    const client = new QueryClient();
+    show(client);
+    await group(PROBE);
+    get.mockRejectedValue({ message: 'network down' });
+    await client.invalidateQueries();
+    expect(screen.getByRole('group', { name: PROBE })).toBeInTheDocument();
+    get.mockRejectedValue({ response: { status: 404, data: { detail: 'المزرعة غير موجودة' } } });
+    await client.invalidateQueries();
+    expect(await screen.findByRole('alert')).toHaveTextContent('المزرعة غير موجودة');
+    expect(screen.queryByRole('group', { name: PROBE })).toBeNull();
   });
 
   it('lists what changed, from what, and by which account', async () => {

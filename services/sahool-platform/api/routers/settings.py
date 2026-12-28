@@ -206,21 +206,19 @@ def _json_value(raw):
 
 
 async def _farm_settings(conn, user, farm_id: str) -> dict:
-    """Every agronomic setting of the farm, set or not, and its last changes."""
-    tenant = str(user.tenant_id)
+    """Every agronomic setting of the farm, set or not, and its last changes. In one statement: a
+    save between two would pair a value with the version of the next one."""
+    kept_of = _changes_of(farm_id)
     rows = await conn.fetch(
-        "SELECT key, value FROM settings"
-        " WHERE tenant_id = $1::uuid AND scope = 'farm' AND key = ANY($2::text[])",
-        tenant,
-        [stored_key(farm_id, setting) for setting in AGRONOMIC_SETTINGS.values()],
-    )
-    changes = await conn.fetch(
         "SELECT key, value, updated_by, created_at FROM settings"
-        " WHERE tenant_id = $1::uuid AND scope = 'farm' AND starts_with(key, $2)"
+        " WHERE tenant_id = $1::uuid AND scope = 'farm'"
+        "   AND (key = ANY($2::text[]) OR starts_with(key, $3))"
         " ORDER BY created_at DESC, key",
-        tenant,
-        _changes_of(farm_id),
+        str(user.tenant_id),
+        [stored_key(farm_id, setting) for setting in AGRONOMIC_SETTINGS.values()],
+        kept_of,
     )
+    changes = [row for row in rows if row["key"].startswith(kept_of)]
     history = [change for row in changes if (change := _change(row, farm_id))]
     versions: dict[str, int] = {}
     for change in history:

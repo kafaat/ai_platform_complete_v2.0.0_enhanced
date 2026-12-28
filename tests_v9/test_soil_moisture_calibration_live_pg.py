@@ -1529,6 +1529,19 @@ async def _still_begins(live, trace):
     return (await live.as_app(reconcile))[LEDGER_DAY]
 
 
+async def test_a_stored_start_names_its_difference_in_full():
+    """Rounded to six digits, the note refused the very reading that it had accepted."""
+    async with _Measured() as live:
+        farm = await farm_of(live.admin, live.tenant, live.field)
+        await _accept(live, {"value": 2.123454, "decided_by": "Dr A., report 12"}, farm=farm)
+        at = _at("18:00").isoformat()
+        await _reading(live.admin, live.tenant, live.field, observed_at=at, value=27.123454)
+        dr, trace = await live.prior()
+        assert dr == 57.0 and "calibrated_difference_accepted:2.123454" in trace["day_notes"]
+        await _accept(live, {}, farm=farm)
+        assert await _still_begins(live, trace) == (None, False, False)
+
+
 async def test_a_stored_start_outlives_a_change_of_the_accepted_difference(monkeypatch):
     """ADR-0064: a changed value counts from the next water day. A stored one keeps the difference
     it was made with, and a setting that cannot be read is no evidence against it."""

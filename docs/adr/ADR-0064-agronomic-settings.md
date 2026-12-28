@@ -46,7 +46,9 @@ rows of `settings` and without a migration, and its screen chose the farm. The b
    and each change of it in a row of its own, `fs1r:<farm>:<setting>:<version>`: before, after, account
    and time, written in the same transaction. No migration, no new table and no new route: the owner's
    ceilings stay as they are.
-7. **Nobody writes over a change they did not see.** A save names the version its form was opened with; another one in
+7. **Nobody writes over a change they did not see.** The list is read in one statement, so
+   that a value never comes with the version of the next one. A save names the version its form was
+   opened with, and the form cannot save once that is no longer the last one; another one in
    between is answered with 409. The versions are counted in the changes, so a value that somebody
    spoilt in the database is shown as spoilt, stops only its own work, and can be replaced on the screen.
 8. **A result says when a setting had a part in it.**

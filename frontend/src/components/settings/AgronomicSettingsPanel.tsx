@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button, Card, Pill } from '../ds/atoms';
 import { T } from '../ds/tokens';
-import { apiErrorMessage } from '../../services/api';
+import { apiErrorMessage, asApiError } from '../../services/api';
 import { when } from '../../lib/farmAssets';
 import { useFarms } from '../../hooks/useApi';
 import {
@@ -32,6 +32,7 @@ function EditForm({ farmId, setting, onDone }: { farmId: string; setting: Agrono
   const save = useSaveAgronomicSetting(farmId);
   const typed = number.trim() === '' ? NaN : Number(number);
   const inRange = typed >= setting.minimum && typed <= setting.maximum;
+  const changed = setting.version !== seen && !save.isPending && !save.isSuccess;
   const send = (value: { value: number; decided_by: string } | Record<string, never>) =>
     save.mutate({ key: setting.key, expected_version: seen, value }, { onSuccess: onDone });
 
@@ -50,14 +51,19 @@ function EditForm({ farmId, setting, onDone }: { farmId: string; setting: Agrono
       {number.trim() !== '' && !inRange && (
         <p role="alert" style={{ fontSize: 12, color: T.danger }}>القيمة خارج الحدود.</p>
       )}
-      {save.isError && (
+      {changed && (
+        <p role="alert" style={{ fontSize: 12, color: T.danger }}>
+          تغيّرت القيمة بعد أن فتحت النموذج. أغلقه وراجعها، ثم افتحه من جديد إن أردت تعديلها.
+        </p>
+      )}
+      {save.isError && !changed && (
         <p role="alert" style={{ fontSize: 12, color: T.danger }}>{apiErrorMessage(save.error, 'تعذّر الحفظ')}</p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button full={false} disabled={!inRange || who.trim().length < 3 || save.isPending}
+        <Button full={false} disabled={changed || !inRange || who.trim().length < 3 || save.isPending}
           onClick={() => send({ value: typed, decided_by: who.trim() })}>حفظ</Button>
         {(setting.value != null || setting.problem) && (
-          <Button full={false} tone="gold" disabled={save.isPending} onClick={() => send({})}>إعادته «غير محدد»</Button>
+          <Button full={false} tone="gold" disabled={changed || save.isPending} onClick={() => send({})}>إعادته «غير محدد»</Button>
         )}
         <button type="button" onClick={onDone} style={{ fontSize: 13, color: T.muted }}>إغلاق</button>
       </div>
@@ -70,7 +76,9 @@ function FarmValues({ farmId }: { farmId: string }) {
   const [editing, setEditing] = useState<string | null>(null);
 
   if (isLoading) return <Loader2 aria-label="جارٍ التحميل" className="w-5 h-5 animate-spin" style={{ color: T.green }} />;
-  if (isError && !data) return <p role="alert" style={{ color: T.danger }}>{apiErrorMessage(error, 'تعذّر تحميل القيم الزراعيّة')}</p>;
+  // رُفض الوصول: لا يبقى ما جُلب قبله على الشاشة. وانقطاع الشبكة وحده لا يخفيه.
+  const refused = [401, 403, 404].includes(asApiError(error).response?.status ?? 0);
+  if (isError && (refused || !data)) return <p role="alert" style={{ color: T.danger }}>{apiErrorMessage(error, 'تعذّر تحميل القيم الزراعيّة')}</p>;
   if (!data) return <p style={{ color: T.muted }}>الخادم الحاليّ لا يدعم القيم الزراعيّة بعد.</p>;
 
   const names = new Map(data.settings.map((s) => [s.key, s]));
