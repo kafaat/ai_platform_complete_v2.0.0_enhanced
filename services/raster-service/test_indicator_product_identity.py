@@ -70,18 +70,16 @@ def test_the_calibration_really_applied_is_the_product_whoever_said_it():
 
     tagged = pixel_inputs_digest(silent, _applied(ndvi, dn, dn))
     assert tagged == pixel_inputs_digest(loud, _applied(ndvi, dn, dn))
-    # The same calibration of the same roles, in a file that orders its bands otherwise.
-    assert tagged == pixel_inputs_digest(silent, _applied({"red": 2, "nir": 1}, dn, dn))
-    # A band read beside them, calibrated as they are, does not make another product.
-    assert tagged == pixel_inputs_digest(silent, _applied(ndvi | {"swir1": 3}, dn, dn, dn))
     others = [
         pixel_inputs_digest(silent, _applied(ndvi, moved, moved)),
         pixel_inputs_digest(silent, _applied(ndvi, dn, moved)),
         pixel_inputs_digest(silent, _applied(ndvi, moved, dn)),
+        # Red and near-infrared told the other way round: a corrected mapping is another image.
+        pixel_inputs_digest(silent, _applied({"red": 2, "nir": 1}, dn, dn)),
         pixel_inputs_digest(SimpleNamespace(pixel_values="raw_dn"), _applied(ndvi, dn, dn)),
         pixel_inputs_digest(SimpleNamespace(sun_azimuth_deg=120), _applied(ndvi, dn, dn)),
     ]
-    assert len({tagged, *others}) == 6 and None not in others
+    assert len({tagged, *others}) == 7 and None not in others
     # Pixels taken as they are: said or not, one product, and not the key of a release that did not
     # know its calibration (that row may be the wrong product which this one corrects).
     as_is = _applied(ndvi, (1.0, 0.0), (1.0, 0.0))

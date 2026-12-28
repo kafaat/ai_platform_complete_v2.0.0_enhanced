@@ -20,9 +20,10 @@ DECLARED_INPUTS = (
 
 def pixel_inputs_digest(req, calibration: dict | None = None) -> str | None:
     """Of what the request declares and, when ``calibration`` (``meta["optical_calibration"]``) is
-    known, of the scale and offset really applied instead of the declared ones: the file's own tags
-    say them too, and can change under the same scene. A calibration that changes nothing is one
-    too: without it, a corrected product would take the key of the wrong one it replaces.
+    known, of it instead of the declared scale and offset: which band was read as what, and what was
+    really applied to it. The file's own tags say that too, and can change under the same scene.
+    One that changes nothing is one too: without it, a corrected product would take the key of the
+    wrong one it replaces, and the observation store would call the two a conflict.
 
     ``None`` when nothing is declared and no calibration is known (precomputed inputs, radar).
     """
@@ -33,15 +34,7 @@ def pixel_inputs_digest(req, calibration: dict | None = None) -> str | None:
     if calibration is not None:
         said.pop("reflectance_scale", None)
         said.pop("reflectance_offset", None)
-        bands = calibration["bands"]
-        by_role = {
-            role: [bands[str(idx)]["scale"], bands[str(idx)]["offset"]]
-            for role, idx in calibration["roles"].items()
-        }
-        pairs = {tuple(pair) for pair in by_role.values()}
-        # One calibration for all is one product, whichever other bands were read beside it and
-        # whatever their numbers in this file.
-        said["applied"] = [*pairs.pop()] if len(pairs) == 1 else by_role
+        said["applied"] = calibration
     if not said:
         return None
     raw = json.dumps(said, sort_keys=True, separators=(",", ":"))
