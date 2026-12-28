@@ -1294,6 +1294,29 @@ def test_the_reason_says_what_kept_the_reading_out(seed, detail):
     assert trace["day_notes"] == [f"calibrated_sensor_not_used:no_sensor_reading:{detail}"]
 
 
+async def test_two_channels_that_disagree_at_one_depth_do_not_start_the_day():
+    """The calibration names the source and the depth, not the channel it was fitted on."""
+    async with _Measured() as live:
+        at = _at("18:00").isoformat()
+        same = await _reading(live.admin, live.tenant, live.field, observed_at=at)
+        assert await _anchored(live) == _ANCHORS, "two channels that agree are one reading"
+        other = await _reading(live.admin, live.tenant, live.field, observed_at=at, value=40.0)
+        dr, trace = await live.prior()
+        assert (dr, trace["refusal"]) == (None, "no_sensor_reading:reading_channels_disagree")
+        for change in ("source_id = 'probe-8'", "quality_status = 'rejected'", "depth_to_cm = 60"):
+            await live.admin.execute(
+                f"UPDATE soil_observations SET {change} WHERE observation_id = $1", other
+            )
+            _dr, trace = await live.prior()
+            assert trace.get("refusal") != "no_sensor_reading:reading_channels_disagree", change
+            await live.admin.execute(
+                "UPDATE soil_observations SET source_id = 'probe-7', depth_to_cm = 30,"
+                " quality_status = 'uncalibrated' WHERE observation_id = $1",
+                other,
+            )
+        assert same != other
+
+
 async def test_a_reading_before_the_stop_names_the_run_that_stopped_last():
     async with _Measured(reading="08:00") as live:
         await live.automatic(_at("06:00"))

@@ -1351,6 +1351,10 @@ async def _recorded(w: World) -> dict[str, dict[str, str]]:
             created_at=now - timedelta(hours=at[key]),
             **on,
         )
+        if on["field_id"]:
+            await _put(
+                w, "seasons", season_id=name("sea"), status="active", sowing_date=today, **on
+            )
         await _put(w, "iot_devices", device_id=name("dev"), name="d", type="soil_moisture", **on)
         await _put(w, "device_telemetry", device_id=name("dev"), sensor_type=name("read"), value=21)
         await _put(w, "documents", doc_id=name("doc"), category="other", title="t", **on)
@@ -1778,6 +1782,8 @@ def test_one_record_is_read_on_a_granted_farm_only(monkeypatch, flag):
             ("/api/v1/devices/{dev}/telemetry", "read"),
             ("/api/v1/agro/kc-timeseries/{field}", "kc"),
             ("/api/v1/fields/{field}/rotations", "rot"),
+            ("/api/v1/fields/{field}/seasons", "sea"),
+            ("/api/v1/fields/{field}/phenology", "sea"),
             ("/api/v1/fields/{field}/evidence-graph/latest", "snap"),
             ("/api/v1/fields/{field}/evidence-graph/timeline", "snap"),
             ("/api/v1/fields/{field}/evidence-graph/nodes", "node"),

@@ -274,6 +274,16 @@ def idempotency_key(
     return f"dev_{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:48]}"
 
 
+#: Marks a stored reading whose identity another value already took. It is evidence of a conflict,
+#: never the key of an observation: ``scripts/soil/reconcile_historical.py`` leaves it out.
+CONFLICT_KEY_PREFIX = "dup_"
+
+
+def conflict_key(key: str, digest: str) -> str:
+    """One name for one conflicting reading, so that its repeats are stored once."""
+    return CONFLICT_KEY_PREFIX + hashlib.sha256(f"{key}|{digest}".encode()).hexdigest()[:48]
+
+
 def build_observation(
     *,
     tenant_id: str,

@@ -30,7 +30,6 @@ async def test_device_to_soil_replay(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "services/soil-service"))
     from api import soil_evidence_bridge as bridge
     from api.routers import devices
-    from fastapi import HTTPException
     from soil_store import persist_observation_in_transaction
 
     from scripts.soil import reconcile_historical as historical
@@ -58,14 +57,17 @@ async def test_device_to_soil_replay(monkeypatch):
             await conn.execute(_temp_table(filename, table))
         await conn.execute("""CREATE UNIQUE INDEX jobs_active ON soil_profile_projection_jobs
             (tenant_id,field_id) WHERE status IN ('pending','running','retry')""")
-        migration = (ROOT / "migrations/v337_device_measurement_identity.sql").read_text(
-            encoding="utf-8"
+        up, down = (
+            (ROOT / f"migrations/v337_device_measurement_identity{kind}.sql").read_text(
+                encoding="utf-8"
+            )
+            for kind in ("", ".down")
         )
-        await conn.execute(migration)
-        await conn.execute(migration)
+        for script in (up, up, down, down, up):
+            await conn.execute(script)
         tenant = str(uuid.uuid4())
         user = SimpleNamespace(tenant_id=tenant, farm_scope_loaded=False)
-        await conn.execute("INSERT INTO fields VALUES ('wheat')")
+        await conn.execute("INSERT INTO fields VALUES ('wheat'), ('next')")
         await conn.execute(
             """INSERT INTO iot_devices(device_id,tenant_id,name,type,field_id)
             VALUES ('probe',$1::uuid,'test','soil_moisture','wheat')""",
@@ -78,7 +80,10 @@ async def test_device_to_soil_replay(monkeypatch):
             async with db.transaction():
                 yield db
 
+        forwarded = []
+
         async def forward(**kwargs):
+            forwarded.append(kwargs)
             obs = SoilObservation.model_validate(bridge.build_observation(**kwargs))
             async with conn.transaction():
                 inserted = await persist_observation_in_transaction(conn, obs)
@@ -111,10 +116,32 @@ async def test_device_to_soil_replay(monkeypatch):
         assert (await send(recorded_at=old.isoformat()))["duplicate"]
         assert (await send())["duplicate"]
         assert heartbeat == await conn.fetchval("SELECT last_seen_at FROM iot_devices")
-        for changed in ({"value": 44}, {"unit": "fraction"}, {"calibration_id": "changed"}):
-            with pytest.raises(HTTPException) as exc:
-                await send(**changed)
-            assert exc.value.status_code == 409
+        # Another value of the same probe, depth and instant (a device of two probes that names no
+        # channel): kept once, marked, and never a second observation of the first one's instant.
+        changes = ({"value": 44}, {"unit": "fraction"}, {"calibration_id": "changed"})
+        for changed in changes:
+            for repeated in (False, True):
+                out = await send(**changed)
+                assert out["measurement_conflict"] and out.get("duplicate", False) is repeated
+                assert out["agronomic_path"] == {
+                    "reached": False,
+                    "reason": "measurement_identity_conflict",
+                }
+        stored = await conn.fetch(
+            "SELECT value, unit, calibration_id FROM device_telemetry"
+            " WHERE measurement_key LIKE 'dup_%' ORDER BY telemetry_id"
+        )
+        assert [tuple(r) for r in stored] == [
+            (44, "%", "declared"),
+            (22, "fraction", "declared"),
+            (22, "%", "changed"),
+        ]
+        stats, row = historical.Stats(), None
+        for row in await conn.fetch(historical._TELEMETRY_COLUMNS + " WHERE t.value = 44"):
+            why = await historical._process_telemetry_row(conn, tenant, row, stats, set())
+            assert why == "measurement_identity_conflict"
+        assert row is not None
+        await conn.execute("DELETE FROM device_telemetry WHERE measurement_key LIKE 'dup_%'")
         rows = await devices.list_telemetry("probe", 100, user)
         assert len(rows) == 4
         assert {r["depth_from_cm"] for r in rows} == {0, 20}
@@ -143,5 +170,73 @@ async def test_device_to_soil_replay(monkeypatch):
         for sensor in ("soil_temperature", "pore_water_ec", "ec"):
             assert "agronomic_path" not in await send(sensor_type=sensor)
         assert await conn.fetchval("SELECT count(*) FROM soil_observations") == 5
+
+        # A repeat without a time of its own keeps the first receipt.
+        first = await conn.fetchrow("SELECT * FROM device_telemetry WHERE message_id='one'")
+        assert (await send(recorded_at=None, message_id="one"))["duplicate"]
+        again = await conn.fetchrow("SELECT * FROM device_telemetry WHERE message_id='one'")
+        assert first == again and forwarded[-1]["observed_at"] == first["recorded_at"]
+        assert forwarded[-1]["telemetry_received_at"] == first["received_at"]
+
+        # The device moves: a repeat of an old reading still belongs to the field it was taken on.
+        await conn.execute("UPDATE iot_devices SET field_id='next'")
+        assert (await send())["duplicate"] and forwarded[-1]["field_id"] == "wheat"
+        await send(recorded_at=(recent + timedelta(seconds=1)).isoformat())
+        assert forwarded[-1]["field_id"] == "next"
+        by_field = {}
+        for row in await conn.fetch(historical._TELEMETRY_COLUMNS):
+            by_field.setdefault(row["field_id"], []).append(row)
+        assert len(by_field["next"]) == 1, (
+            "the backfill reads the field of the reading, not today's"
+        )
+
+        # Read before the device was linked: the first repeat after that gives it its field.
+        await conn.execute("UPDATE iot_devices SET field_id=NULL")
+        early = (recent + timedelta(seconds=2)).isoformat()
+        assert not (await send(recorded_at=early))["agronomic_path"]["reached"]
+        await conn.execute("UPDATE iot_devices SET field_id='next'")
+        out = await send(recorded_at=early)
+        assert out["duplicate"] and out["agronomic_path"]["inserted"]
+        assert forwarded[-1]["field_id"] == "next"
+
+        # Recorded evidence is not rolled back.
+        with pytest.raises(asyncpg.RaiseError, match="Cannot remove recorded measurement"):
+            await conn.execute(down)
+        assert await conn.fetchval("SELECT count(measurement_key) FROM device_telemetry") > 5
     finally:
         await conn.close()
+
+
+def test_depths_are_kept_to_a_tenth_of_a_millimetre(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
+    from api.device_models import TelemetryRequest
+    from pydantic import ValidationError
+
+    def depths(top, end):
+        req = TelemetryRequest(
+            sensor_type="soil_moisture", value=1, unit="%", depth_from_cm=top, depth_to_cm=end
+        )
+        return req.depth_from_cm, req.depth_to_cm
+
+    assert depths(15.239999771, 30.479999542) == (15.24, 30.48)
+    assert depths(0, 999_999.99) == (0, 999_999.99)
+    for bad in ((20, 20.001), (30, 20), (0, 999_999.999), (0, float("nan"))):
+        with pytest.raises(ValidationError):
+            depths(*bad)
+
+
+def test_a_message_cannot_pose_as_a_depth_or_a_channel(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
+    from api.soil_evidence_bridge import idempotency_key
+
+    def key(message_id, **more):
+        return idempotency_key(
+            device_id="d",
+            property_name="soil_moisture",
+            observed_at=datetime(2026, 1, 1, tzinfo=UTC),
+            message_id=message_id,
+            **more,
+        )
+
+    assert key("m|channel=a") != key("m", channel_id="a")
+    assert key("m%7Cchannel=a") != key("m|channel=a")

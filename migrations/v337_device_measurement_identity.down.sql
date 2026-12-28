@@ -10,12 +10,14 @@ BEGIN
         SELECT FROM device_telemetry AS t
         WHERE jsonb_strip_nulls(to_jsonb(t)) ?| ARRAY[
             'depth_from_cm', 'depth_to_cm', 'channel_id', 'calibration_id',
-            'message_id', 'recorded_at_declared', 'measurement_key', 'measurement_digest'
+            'message_id', 'recorded_at_declared', 'measurement_key', 'measurement_digest',
+            'field_id'
         ]
     ) THEN
         RAISE EXCEPTION 'Cannot remove recorded measurement identities';
     END IF;
     ALTER TABLE device_telemetry
+        DROP COLUMN IF EXISTS field_id,
         DROP COLUMN IF EXISTS measurement_digest,
         DROP COLUMN IF EXISTS measurement_key,
         DROP COLUMN IF EXISTS recorded_at_declared,

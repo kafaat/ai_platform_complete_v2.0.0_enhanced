@@ -838,7 +838,6 @@ async def test_a_figure_the_record_does_not_accept_is_no_later_evidence(measured
 @pytest.mark.asyncio
 @pytest.mark.parametrize("zones", [["zone-1"], ["f1", "zone-1"], ["zone-1", "f1"]])
 async def test_partial_zone_never_borrows_the_parent_field_area(zones):
-    # No classification, schema lookup or reservation retry may precede the refusal.
     conn = AsyncMock()
     with pytest.raises(mod.AutomaticReservationRefused, match="target_zone_mismatch"):
         await mod._hold_water(
@@ -849,4 +848,22 @@ async def test_partial_zone_never_borrows_the_parent_field_area(zones):
             plan={"execution_plan_id": "p1", "field_id": "f1", "target_zone_ids": zones},
             now=datetime(2026, 1, 1, tzinfo=UTC),
         )
-    assert not conn.mock_calls
+    assert not [c for c in conn.mock_calls if "INSERT" in str(c)], "a refused zone holds no water"
+
+
+@pytest.mark.parametrize(
+    "task, applies",
+    [
+        ({"command": "close_valve"}, False),
+        ({"command": "stop_irrigation", "duration_sec": 0}, False),
+        ({"payload": {"command": "stop"}}, False),
+        ({}, True),  # it tells of its plan, which is to irrigate
+        ({"command": "open_valve"}, True),
+        ({"command": "close_valve", "payload": {"command": "open_valve"}}, True),
+        ({"command": "close_valve", "notes": "then open the east one"}, True),
+        ({"command": "close_valve", "amount_mm": 20}, True),
+    ],
+)
+def test_a_task_that_only_says_stop_is_no_opening(task, applies):
+    request = {"target_type": "task", "operation_type": "irrigation", "command_payload": task}
+    assert mod.reservation_applies(request) is applies

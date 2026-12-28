@@ -258,6 +258,10 @@ def analyse_equipment(data: dict) -> dict:
         applied = sum(n * rate for n, rate in measurements if rate is not None)
         gross = sum(n for n, _ in measurements)
         mean = applied / observed if observed and observed == gross else None
+        reached = covered.intersection(area).area
+        # What the zone itself received: twice over is twice the rate, a strip of it is a share.
+        # The mean over the traversals tells neither.
+        received = None if mean is None else applied / area.area
         if target.wheat_seed_class is not None and (req.crop, req.operation) != ("wheat", "seed"):
             raise ValueError("wheat seed class only valid for wheat seeding")
         targets[target.zone_id] = {
@@ -265,8 +269,11 @@ def analyse_equipment(data: dict) -> dict:
             "lab_reference_verified": False,
             "target_rate": target.rate,
             "mean_rate_over_traversals": mean,
-            "difference": None if mean is None else mean - target.rate,
-            "covered_m2": covered.intersection(area).area,
+            "mean_rate_over_zone": received,
+            "difference": None if received is None else received - target.rate,
+            "covered_m2": reached,
+            "uncovered_m2": max(0.0, area.area - reached),
+            "repeated_m2": max(0.0, gross - reached),
             "target_m2": area.area,
             "missing_rate_m2_traversed": gross - observed,
             "lab_result_id": target.lab_result_id,
@@ -341,9 +348,9 @@ def _compare(req, targets):
     ):
         raise ValueError("artifact or prescription mismatch")
     rows = [
-        {"zone_id": zid, "unit": req.unit, "actual_rate": z["mean_rate_over_traversals"]}
+        {"zone_id": zid, "unit": req.unit, "actual_rate": z["mean_rate_over_zone"]}
         for zid, z in targets.items()
-        if z["mean_rate_over_traversals"] is not None
+        if z["mean_rate_over_zone"] is not None
     ]
     result = verify_machinery_as_applied(
         artifact_id=contract.artifact_id,
@@ -364,7 +371,9 @@ def _compare(req, targets):
         "receipt_id": r.receipt_id,
         "limitations": result.limitations,
         "outcome_eligible": False,
-        "sampled_rates_within_tolerance": {
+        # A zone without a complete record of its rate says so: null, never left out.
+        "zone_rates_within_tolerance": dict.fromkeys(targets)
+        | {
             v["zone_id"] if isinstance(v, dict) else v.zone_id: v["within_tolerance"]
             if isinstance(v, dict)
             else v.within_tolerance

@@ -698,12 +698,19 @@ def reservation_applies(request: dict[str, Any]) -> bool:
     """Can this execution request put water on a field? Decided from the request alone.
 
     A machine request applies unless it only closes. A human task moves no valve; only an
-    ``irrigation`` task is looked at (``manual_irrigation`` has its own governed path).
+    ``irrigation`` task is looked at (``manual_irrigation`` has its own governed path), and one
+    that only sends a person to stop is no opening.
     decision-service refuses a request whose operation is not the plan's, so the caller cannot
     rename one to slip past.
     """
+    from shared.actuation_killswitch import tells_a_person_only_to_stop
+
     if str(request.get("target_type") or "") == "task":
-        return str(request.get("operation_type") or "").strip().lower() == "irrigation"
+        return str(
+            request.get("operation_type") or ""
+        ).strip().lower() == "irrigation" and not tells_a_person_only_to_stop(
+            "task", _command_layers(request.get("command_payload"))
+        )
     return may_open_water(request.get("command_payload"))
 
 
@@ -925,16 +932,9 @@ async def _hold_water(
     from api.lab_store import soil_opening_blocker
 
     fields = await _plan_fields(conn, tenant_id, plan)
-    # Settlement needs a whole field, even on a canal or when retrying a hold.
-    # An existing execution request was already routed to its owner for replay.
-    zones = plan.get("target_zone_ids") or []
-    if len(fields) == 1 and any(str(zone) != fields[0] for zone in zones):
-        raise AutomaticReservationRefused("target_zone_mismatch")
     for field_id in fields:
         if reason := await soil_opening_blocker(conn, tenant_id=tenant_id, field_id=field_id):
             raise AutomaticReservationRefused(reason.upper())
-    if len(fields) != 1:
-        raise AutomaticReservationRefused("AQUIFER_TARGET_FIELD_AMBIGUOUS")
     planned_start, planned_end = (
         _instant(plan.get("planned_start")),
         _instant(plan.get("planned_end")),
@@ -962,6 +962,14 @@ async def _hold_water(
         await _lock_authorization(conn, tenant_id, dispatch_authorization_id)
         groups = await _groups(conn, tenant_id, dispatch_authorization_id)
         current = _current_group(groups)
+    if current is None and str(request.get("target_type")) != "task":
+        # A machine's run is settled on a whole field, even from a canal: a zone has no area of its
+        # own to charge. Water already held is not given up here, its retry goes on to the owner;
+        # and nothing measures a person's task, so it has nothing to settle.
+        if len(fields) != 1:
+            raise AutomaticReservationRefused("AQUIFER_TARGET_FIELD_AMBIGUOUS")
+        if any(str(zone) != fields[0] for zone in plan.get("target_zone_ids") or []):
+            raise AutomaticReservationRefused("target_zone_mismatch")
     if current is None and not on_well:
         unrecorded = [
             field_id
@@ -991,6 +999,8 @@ async def _hold_water(
     if str(request.get("target_type")) == "task":
         # Nothing measures a task's water, so a reservation could never be settled.
         raise AutomaticReservationRefused("AQUIFER_TASK_IRRIGATION_USES_MANUAL_PATH")
+    if len(fields) != 1:
+        raise AutomaticReservationRefused("AQUIFER_TARGET_FIELD_AMBIGUOUS")
     plan_id = str(plan["execution_plan_id"])
     named = [
         layer.get("execution_plan_id") for layer in _command_layers(request["command_payload"])

@@ -171,7 +171,7 @@ def test_reconciliation(request_data):
     )
     request_data["comparison"] = dict(artifact_id="a", tolerance_pct=5, receipt=receipt, **hashes)
     result = analyse_equipment(request_data)
-    assert result["comparison"]["sampled_rates_within_tolerance"] == {"z": False}
+    assert result["comparison"]["zone_rates_within_tolerance"] == {"z": False}
     assert not result["comparison"]["outcome_eligible"]
     assert not result["execution_allowed"]
     request_data["targets"][0]["rate"] = 0
@@ -179,6 +179,38 @@ def test_reconciliation(request_data):
     receipt["package_sha256"] = "c" * 64
     with pytest.raises(ValueError):
         analyse_equipment(request_data)
+
+
+@pytest.mark.parametrize(
+    "widths, rate, within",
+    [
+        ([10], 210, True),
+        ([10, 10], 420, False),  # the whole zone twice
+        ([0.5], 10.5, False),  # a strip of one part in twenty
+        ([10, None], None, None),  # a pass whose rate is not known
+    ],
+)
+def test_a_zone_is_compared_by_what_it_received(request_data, widths, rate, within):
+    single = request_data["passes"][0]
+    request_data["passes"] = []
+    for at, width in enumerate(widths):
+        track = deepcopy(single) | {"pass_id": f"p{at}", "width_m": width or 10}
+        for s in track["samples"]:
+            s["sample_id"] += f"-{at}"
+            s["measured_rate"] = 210 if width else None
+        request_data["passes"].append(track)
+    hashes = dict(package_sha256="a" * 64, prescription_digest="b" * 64, device_id="d")
+    receipt = dict(
+        scope=request_data["scope"], receipt_id="r", observed_at=request_data["as_of"], **hashes
+    )
+    request_data["comparison"] = dict(artifact_id="a", tolerance_pct=5, receipt=receipt, **hashes)
+    result = analyse_equipment(request_data)
+    zone = result["zones"]["z"]
+    assert zone["mean_rate_over_zone"] == (rate if rate is None else pytest.approx(rate))
+    assert zone["difference"] == (rate if rate is None else pytest.approx(rate - 210))
+    assert zone["uncovered_m2"] == pytest.approx(100 - 10 * (widths[0]))
+    assert zone["repeated_m2"] == pytest.approx(100 * (len(widths) - 1))
+    assert result["comparison"]["zone_rates_within_tolerance"] == {"z": within}
 
 
 def test_vri_no_scope():

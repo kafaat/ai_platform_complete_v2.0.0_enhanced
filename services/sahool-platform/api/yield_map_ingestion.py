@@ -19,6 +19,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from api.geospatial_integrity import embedded_crs_names, validate_embedded_crs
+
 PARSER_VERSION = "yield-map-v3"
 LEGACY_PARSER_VERSION = "yield-map-v2"
 MAPPING_KEY = "_sahool_column_mapping_v1"
@@ -214,20 +216,17 @@ def _canonical_record(
     )
 
 
-def _check_crs(node: dict[str, Any]) -> None:
-    if "crs" in node and node["crs"] != {"type": "name", "properties": {"name": "EPSG:4326"}}:
-        raise ValueError("yield coordinates require EPSG:4326")
-
-
 def _parse_geojson(payload: dict[str, Any]) -> list[CanonicalYieldRecord]:
     if payload.get("type") != "FeatureCollection":
         raise ValueError("GeoJSON payload must be a FeatureCollection")
-    _check_crs(payload)
     features = payload.get("features")
     if not isinstance(features, list) or not features:
         raise ValueError("GeoJSON FeatureCollection must contain features")
     if len(features) > MAX_RECORDS:
         raise ValueError(f"record count exceeds {MAX_RECORDS}")
+    # The same names of WGS84 a field boundary may carry (QGIS and ogr2ogr write CRS84).
+    if any(validate_embedded_crs(name) for name in embedded_crs_names(payload)):
+        raise ValueError("yield coordinates require EPSG:4326")
 
     records: list[CanonicalYieldRecord] = []
     for index, feature in enumerate(features, start=1):
@@ -236,8 +235,6 @@ def _parse_geojson(payload: dict[str, Any]) -> list[CanonicalYieldRecord]:
         geometry = feature.get("geometry")
         if not isinstance(geometry, dict) or geometry.get("type") != "Point":
             raise ValueError(f"feature {index} geometry must be Point")
-        _check_crs(feature)
-        _check_crs(geometry)
         coordinates = geometry.get("coordinates")
         if not isinstance(coordinates, list) or len(coordinates) < 2:
             raise ValueError(f"feature {index} Point coordinates are invalid")
@@ -265,8 +262,6 @@ def _parse_csv(payload: str, mapping: YieldMapColumnMapping) -> list[CanonicalYi
     reader = csv.DictReader(io.StringIO(payload))
     if reader.fieldnames is None:
         raise ValueError("CSV header is required")
-    if len(set(reader.fieldnames)) != len(reader.fieldnames):
-        raise ValueError("duplicate CSV column")
     required_columns = {mapping.longitude, mapping.latitude, mapping.yield_kg_ha}
     missing = sorted(required_columns - set(reader.fieldnames))
     if missing:
@@ -281,6 +276,10 @@ def _parse_csv(payload: str, mapping: YieldMapColumnMapping) -> list[CanonicalYi
         mapping.harvested_at,
         mapping.source_record_id,
     }
+    # Two columns of a name that is read: nothing says which one is meant. An export's empty or
+    # repeated columns that nobody reads are no reason to refuse it.
+    if repeated := sorted(c for c in mapped_columns if reader.fieldnames.count(c) > 1):
+        raise ValueError(f"duplicate CSV column: {', '.join(repeated)}")
     for index, row in enumerate(reader, start=1):
         if index > MAX_RECORDS:
             raise ValueError(f"record count exceeds {MAX_RECORDS}")

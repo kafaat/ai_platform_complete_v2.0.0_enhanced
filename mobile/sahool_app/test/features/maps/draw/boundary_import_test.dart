@@ -38,6 +38,74 @@ void main() {
     });
   }
 
+  const polygon =
+      '"type":"Polygon","coordinates":[[[44.2,15.35],[44.21,15.35],[44.21,15.36],[44.2,15.35]]]';
+
+  for (final crs in [
+    'null',
+    '{"type":"name","properties":{"name":"EPSG:4326"}}',
+    '{"type":"name","properties":{"name":"urn:ogc:def:crs:OGC:1.3:CRS84"}}',
+    '{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::4326"}}',
+  ]) {
+    test('WGS84 as the tools write it: $crs', () {
+      final b = parseBoundaryText('{"crs":$crs,$polygon}');
+      expect(b.ring, hasLength(4));
+      expect(b.notes, isEmpty);
+    });
+  }
+
+  test('a projected name that holds WGS84 is still refused', () {
+    expect(
+      () => parseBoundaryText(
+        '{"crs":{"type":"name","properties":{"name":"WGS84 / UTM zone 38N"}},$polygon}',
+      ),
+      throwsA(isA<BoundaryImportException>()),
+    );
+  });
+
+  test('one polygon beside a label point, a line and an empty feature', () {
+    final b = parseBoundaryText('''
+{"type":"FeatureCollection","features":[
+ {"type":"Feature","geometry":{"type":"Point","coordinates":[44.2,15.35]}},
+ {"type":"Feature","geometry":null},
+ {"type":"Feature","geometry":{$polygon}},
+ {"type":"Feature","geometry":{"type":"LineString","coordinates":[[44,15],[45,15]]}}]}''');
+    expect(b.ring, hasLength(4));
+    expect(b.notes.single, allOf(contains('Point'), contains('LineString')));
+  });
+
+  test('KML: one polygon and its label point', () {
+    final b = parseBoundaryText('''
+<kml><Placemark><Point><coordinates>44.2,15.35</coordinates></Point></Placemark>
+<Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>
+44.2,15.35 44.21,15.35 44.21,15.36 44.2,15.35
+</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></kml>''');
+    expect(b.ring, hasLength(4));
+    expect(b.notes, hasLength(1));
+  });
+
+  test('several parts are refused and the full import screen is named', () {
+    const ring = '44.2,15.35 44.21,15.35 44.21,15.36 44.2,15.35';
+    const part =
+        '<Polygon><outerBoundaryIs><coordinates>$ring</coordinates></outerBoundaryIs></Polygon>';
+    for (final text in [
+      '<kml>$part$part</kml>',
+      '{"type":"FeatureCollection","features":['
+          '{"type":"Feature","geometry":{$polygon}},{"type":"Feature","geometry":{$polygon}}]}',
+    ]) {
+      expect(
+        () => parseBoundaryText(text),
+        throwsA(
+          isA<BoundaryImportException>().having(
+            (e) => e.messageAr,
+            'messageAr',
+            contains('استيراد حدود الحقول'),
+          ),
+        ),
+      );
+    }
+  });
+
   test('KML outer boundary, altitude ignored', () {
     final b = parseBoundaryText('''
 <kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>

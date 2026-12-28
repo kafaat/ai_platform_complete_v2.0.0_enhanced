@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
@@ -29,7 +30,6 @@ from core.season_phenology import (
 )
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.farm_scope import refuse_ungranted_field
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
@@ -183,28 +183,33 @@ def _shape_stage_actions(
     }
 
 
-async def _active_season_crop_and_sowing(conn, field_id: str):
-    """يقرأ (اسم المحصول، تاريخ البذار، lat، lon) للموسم النشط للحقل — كما ``main``.
+async def _active_season(conn, field_id: str) -> dict:
+    """الموسم النشط للحقل (أحدثه) مع محصوله وموقع حقله، للنقطتين معاً فلا تختلفان.
 
-    SELECT crops, sowing_date FROM seasons WHERE field_id=$1 AND status='active'
-    ORDER BY created_at DESC LIMIT 1. يتدهور لمحصول الحقل (fields.crop) إن غاب
-    أوّل محصول للموسم. غياب الموسم ⇒ (محصول الحقل، None، lat، lon).
+    يتدهور لمحصول الحقل (fields.crop) إن غاب أوّل محصول للموسم. غياب الموسم ⇒ ``season_id``
+    و``sowing_date`` كلاهما None. لا تُقرأ نهايةُ الموسم هنا: هي موعدٌ مخطَّط، وحصادٌ تأخّر عنه ما زال
+    ينمو في حقله.
     """
-    field_row = await conn.fetchrow(
-        "SELECT crop, lat, lon FROM fields WHERE field_id = $1", field_id
-    )
-    fallback_crop = field_row["crop"] if field_row is not None else None
-    lat = field_row["lat"] if field_row is not None else None
-    lon = field_row["lon"] if field_row is not None else None
+    none = {"crop": None, "lat": None, "lon": None}
+    none |= {"season_id": None, "cultivar": None, "sowing_date": None}
+    field = await conn.fetchrow("SELECT crop, lat, lon FROM fields WHERE field_id = $1", field_id)
+    if field is None:
+        # Absent, or on a farm the caller was not given (the row policy of ``fields``): the two
+        # answer alike, and the season of a hidden field is not told.
+        return none
     season = await conn.fetchrow(
-        "SELECT crops, sowing_date FROM seasons "
+        "SELECT season_id, crops, cultivar, sowing_date FROM seasons "
         "WHERE field_id = $1 AND status = 'active' ORDER BY created_at DESC LIMIT 1",
         field_id,
     )
     if season is None:
-        return fallback_crop, None, lat, lon
-    crop = _first_season_crop(season["crops"], fallback_crop)
-    return crop, season["sowing_date"], lat, lon
+        return none | dict(field)
+    return dict(field) | {
+        "crop": _first_season_crop(season["crops"], field["crop"]),
+        "season_id": season["season_id"],
+        "cultivar": season["cultivar"],
+        "sowing_date": season["sowing_date"],
+    }
 
 
 async def _season_thermal_time(user, crop, sowing_date, lat, lon) -> dict | None:
@@ -235,6 +240,9 @@ async def _season_thermal_time(user, crop, sowing_date, lat, lon) -> dict | None
 
 
 async def _wheat_observations(conn, tenant, field_id, season, now):
+    """What people recorded for this season. Its first day is the farm's, as the sowing date is."""
+    from api.water_ledger_compute import ledger_timezone
+
     rows = await conn.fetch(
         """SELECT observation_id, stage, source, observed_at, evidence_digest
            FROM phenology_observations
@@ -247,7 +255,7 @@ async def _wheat_observations(conn, tenant, field_id, season, now):
         field_id,
         season["season_id"],
         season["cultivar"],
-        datetime.combine(season["sowing_date"], datetime.min.time(), UTC),
+        datetime.combine(season["sowing_date"], datetime.min.time(), ZoneInfo(ledger_timezone())),
         now,
     )
     return [
@@ -273,37 +281,18 @@ async def field_phenology(
     tenant = str(user.tenant_id)
     try:
         async with tenant_connection(user) as conn:
-            await refuse_ungranted_field(conn, user, field_id)
-            season = await conn.fetchrow(
-                """SELECT s.season_id, s.crops, s.cultivar, s.sowing_date, s.season_end,
-                          f.crop, f.lat, f.lon, count(*) OVER () AS active_count
-                   FROM seasons s JOIN fields f USING (tenant_id,field_id)
-                   WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.status='active'
-                   LIMIT 1""",
-                tenant,
-                field_id,
-            )
-            if not season or season["active_count"] != 1:
-                return {"available": False, "reason_ar": "يلزم موسم نشط واحد للحقل"}
-            sowing_date = season["sowing_date"]
-            if (
-                not sowing_date
-                or sowing_date > now.date()
-                or (season["season_end"] and season["season_end"] < now.date())
-            ):
-                return {"available": False, "reason_ar": "اليوم خارج موسم البذر المثبت"}
-            crop = _first_season_crop(season["crops"], season["crop"])
-            lat, lon = season["lat"], season["lon"]
+            season = await _active_season(conn, field_id)
             observations = (
                 await _wheat_observations(conn, tenant, field_id, season, now)
-                if resolve_crop_id(crop) == "wheat"
+                if season["sowing_date"] and resolve_crop_id(season["crop"]) == "wheat"
                 else []
             )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("قراءة مراحل نموّ الموسم", e) from e
-    weather = await _season_thermal_time(user, crop, sowing_date, lat, lon)
+    crop, sowing_date = season["crop"], season["sowing_date"]
+    weather = await _season_thermal_time(user, crop, sowing_date, season["lat"], season["lon"])
     return {
         **_shape_phenology(crop, sowing_date, today=now.date(), weather=weather),
         "tenant_id": tenant,
@@ -328,10 +317,11 @@ async def field_stage_actions(
     """
     try:
         async with tenant_connection(user) as conn:
-            crop, sowing_date, lat, lon = await _active_season_crop_and_sowing(conn, field_id)
+            season = await _active_season(conn, field_id)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("قراءة إجراءات الطور الحاليّ", e) from e
-    weather = await _season_thermal_time(user, crop, sowing_date, lat, lon)
+    crop, sowing_date = season["crop"], season["sowing_date"]
+    weather = await _season_thermal_time(user, crop, sowing_date, season["lat"], season["lon"])
     return _shape_stage_actions(crop, sowing_date, weather=weather)

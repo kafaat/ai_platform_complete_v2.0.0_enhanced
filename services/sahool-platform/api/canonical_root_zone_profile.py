@@ -19,6 +19,7 @@ from core.salinity_policy import root_zone_ece
 from api.connection_lease import released
 from api.lab_store import ECE_EXTRACTION_METHOD, soil_ece_evidence
 from api.soil_hydraulic_client import get_soil_hydraulic_profile
+from shared.contracts.soil.moisture_policy import FUTURE_SKEW_TOLERANCE_S
 
 SCHEMA_VERSION = "canonical_root_zone_profile.v1"
 PRODUCT_VERSION = "root-zone-hydraulics/1.2.1"
@@ -227,6 +228,8 @@ def build_canonical_root_zone_profile(
         try:
             generated = _utc_instant(str(generated_raw))
             profile_age_days = (now - generated).total_seconds() / 86400.0
+            if -FUTURE_SKEW_TOLERANCE_S / 86400.0 <= profile_age_days < 0:
+                profile_age_days = 0.0  # two services' clocks, not a date in the future
             if profile_age_days < 0:
                 limitations.append("soil hydraulic profile timestamp in future")
             if profile_age_days > MAX_PROFILE_AGE_DAYS:
