@@ -176,14 +176,17 @@ def open_to_decide(path: str, *, within: float = 60, **options):
 
 
 # A store that lets a request wait holds one of the few readers for as long: after one such wait the
-# next readers are told at once, and the store is asked again when this has passed.
+# next readers are told at once, and the store is asked again when this has passed. One slow image
+# is not a silent store: it says nothing of the others when one of them was answered meanwhile.
 SILENT_FOR_S = 10
 _silent_until: dict[tuple, float] = {}
+_answered_at: dict[tuple, float] = {}
 
 
 def _fetch(path: str, copy, within: float) -> None:
     bucket, _, key = path[len("/vsis3/") :].partition("/")
-    until, settings = time.monotonic() + within, _settings()
+    begun, settings = time.monotonic(), _settings()
+    until, limits = begun + within, READ_LIMITS if within < 60 else DECISION_LIMITS
     if time.monotonic() < _silent_until.get(settings, 0):
         raise ConnectionError("image store did not answer a moment ago")
 
@@ -193,8 +196,10 @@ def _fetch(path: str, copy, within: float) -> None:
         return body.read(size)
 
     try:
-        with closing(_reader().get_object(Bucket=bucket, Key=key)["Body"]) as body:
+        with closing(_reader(limits).get_object(Bucket=bucket, Key=key)["Body"]) as body:
             shutil.copyfileobj(SimpleNamespace(read=read), copy, 64 * 1024)
+        _answered_at[settings] = time.monotonic()
+        _silent_until.pop(settings, None)
         copy.flush()
     except Exception as exc:  # noqa: BLE001 - whatever stopped it, only "no such key" is an answer
         answer = getattr(exc, "response", None) or {}
@@ -203,7 +208,8 @@ def _fetch(path: str, copy, within: float) -> None:
         # The number tells a full disk here from a store that is down.
         said = type(exc).__name__, getattr(exc, "errno", None)
         logger.warning("image store did not answer: %s (errno %s)", *said)
-        if said[0] in ("ConnectTimeoutError", "ReadTimeoutError"):
+        waited = said[0] in ("ConnectTimeoutError", "ReadTimeoutError")
+        if waited and _answered_at.get(settings, 0) < begun:
             _silent_until.clear()
             _silent_until[settings] = time.monotonic() + SILENT_FOR_S
         raise ConnectionError("image store did not answer") from exc
@@ -300,6 +306,9 @@ def upload_cog(local_path: str, key: str) -> str:
 
 # A store that hangs is given up before the browser gives up on the map (15 s).
 READ_LIMITS = {"connect_timeout": 2, "read_timeout": 4, "retries": {"total_max_attempts": 2}}
+# A decision has nothing to fall back on: it waits longer for the first byte of a busy store,
+# and still ends before the browser gives up.
+DECISION_LIMITS = READ_LIMITS | {"read_timeout": 6}
 _readers: dict[tuple, object] = {}
 _reader_lock = threading.Lock()
 
@@ -308,14 +317,16 @@ def _settings() -> tuple:
     return S3_ENDPOINT, S3_USE_SSL, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION
 
 
-def _reader():
+def _reader(limits: dict | None = None):
     """The client that reads images: kept, because making one costs more than reading an image."""
-    settings = _settings()
+    limits = limits or READ_LIMITS
+    settings, wait = _settings(), limits["read_timeout"]
     with _reader_lock:
-        if settings not in _readers:
-            _readers.clear()
-            _readers[settings] = _client(**READ_LIMITS)
-        return _readers[settings]
+        if (settings, wait) not in _readers:
+            for old in [key for key in _readers if key[0] != settings]:
+                del _readers[old]
+            _readers[settings, wait] = _client(**limits)
+        return _readers[settings, wait]
 
 
 def _client(**limits):

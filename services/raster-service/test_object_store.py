@@ -69,6 +69,7 @@ def store(monkeypatch, tmp_path):
     write_image(path, 0.5)
     seen = SimpleNamespace(status=200, asked=0, fails_after=None, cut=False, path=path)
     seen.hangs = seen.drips = 0
+    seen.slow = {}  # file name: how long its first byte takes
 
     class Store(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -83,7 +84,7 @@ def store(monkeypatch, tmp_path):
 
         def do_GET(self):
             seen.asked += 1
-            time.sleep(seen.hangs)
+            time.sleep(seen.slow.get(os.path.basename(self.path.partition("?")[0]), seen.hangs))
             if seen.fails_after and seen.asked > seen.fails_after:
                 seen.status = 503
             asked = tmp_path / os.path.basename(self.path.partition("?")[0])
@@ -190,7 +191,7 @@ def test_an_answer_cut_off_midway_is_no_image_and_is_not_remembered(store):
 
 def test_a_store_that_hangs_holds_one_reader_and_not_the_next(store, monkeypatch):
     fast = {"connect_timeout": 1, "read_timeout": 0.2, "retries": {"total_max_attempts": 1}}
-    monkeypatch.setattr(object_store, "READ_LIMITS", fast)
+    monkeypatch.setattr(object_store, "DECISION_LIMITS", fast)
     monkeypatch.setattr(object_store, "SILENT_FOR_S", 1)
     store.hangs = 1.5
     for _ in range(3):
@@ -207,6 +208,73 @@ def test_a_store_that_hangs_holds_one_reader_and_not_the_next(store, monkeypatch
         assert store.asked == asked
 
 
+def test_one_slow_image_does_not_refuse_the_others(store, monkeypatch):
+    fast = {"connect_timeout": 1, "read_timeout": 0.5, "retries": {"total_max_attempts": 1}}
+    monkeypatch.setattr(object_store, "DECISION_LIMITS", fast)
+    write_image(store.path.with_name("slow.tif"), 0.1)
+    store.slow["slow.tif"] = 1.5
+    slow, said = store.uri.rpartition("/")[0] + "/slow.tif", []
+
+    def read_slow():
+        with pytest.raises(ConnectionError):
+            mean_of(object_store.open_to_decide(slow))
+        said.append("refused")
+
+    reader = threading.Thread(target=read_slow)
+    reader.start()
+    time.sleep(0.2)
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+    reader.join()
+    assert said == ["refused"]
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+
+
+def test_an_answer_ends_the_silence(store, monkeypatch):
+    """A read begun before the store fell silent, and answered since, tells that it is back."""
+    object_store._silent_until[object_store._settings()] = 0
+    real = object_store._reader
+
+    def while_waiting(limits=None):
+        object_store._silent_until[object_store._settings()] = time.monotonic() + 60
+        return real(limits)
+
+    monkeypatch.setattr(object_store, "_reader", while_waiting)
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+    monkeypatch.setattr(object_store, "_reader", real)
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+
+
+def test_a_store_that_does_not_connect_is_silent_and_another_is_not(store, monkeypatch):
+    from botocore.exceptions import ConnectTimeoutError
+
+    asked = []
+
+    def unreachable(limits=None):
+        asked.append(limits["read_timeout"])
+        raise ConnectTimeoutError(endpoint_url="http://store.invalid")
+
+    with monkeypatch.context() as down:
+        down.setattr(object_store, "_reader", unreachable)
+        for within in (60, 10):
+            with pytest.raises(ConnectionError):
+                mean_of(object_store.open_to_decide(store.uri, within=within))
+    assert asked == [object_store.DECISION_LIMITS["read_timeout"]]
+    left = object_store._silent_until[object_store._settings()] - time.monotonic()
+    assert 8 < left <= 10
+    monkeypatch.setattr(object_store, "S3_REGION", "elsewhere")
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+
+
+def test_a_decision_waits_longer_for_the_first_byte_than_the_map(store, monkeypatch):
+    once = {"connect_timeout": 1, "retries": {"total_max_attempts": 1}}
+    monkeypatch.setattr(object_store, "READ_LIMITS", once | {"read_timeout": 0.2})
+    monkeypatch.setattr(object_store, "DECISION_LIMITS", once | {"read_timeout": 3})
+    store.hangs = 0.6
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+    with pytest.raises(ConnectionError):
+        mean_of(object_store.open_to_decide(store.uri, within=10))
+
+
 def test_an_image_that_comes_too_slowly_is_given_up(store):
     store.path.write_bytes(bytes(200_000))
     store.drips = 0.001
@@ -220,6 +288,8 @@ def test_the_map_is_answered_before_the_browser_gives_up():
     limits, last = object_store.READ_LIMITS, object_store._ASK_ONCE
     once = limits["connect_timeout"] + limits["read_timeout"]
     assert limits["retries"]["total_max_attempts"] * once <= 12
+    decided = object_store.DECISION_LIMITS
+    assert decided["retries"]["total_max_attempts"] * decided["read_timeout"] <= 12
     assert int(last["GDAL_HTTP_TIMEOUT"]) <= 2
 
 
@@ -243,14 +313,17 @@ def test_one_client_reads_every_image_and_waits_for_a_short_time(store, monkeypa
     monkeypatch.setattr(object_store, "_client", lambda **k: made.append(k) or real(**k))
     for _ in range(3):
         assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
-    assert made == [object_store.READ_LIMITS]
+    assert made == [object_store.DECISION_LIMITS]
+    for _ in range(2):
+        assert mean_of(object_store.open_to_decide(store.uri, within=10)) == 0.5
+    assert made == [object_store.DECISION_LIMITS, object_store.READ_LIMITS]
     store.status, store.asked = 503, 0
     with pytest.raises(ConnectionError):
         mean_of(object_store.open_to_decide(store.uri))
     assert store.asked == 2
     monkeypatch.setattr(object_store, "S3_SECRET_KEY", "another")  # not kept with the old key
     store.status = 200
-    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5 and len(made) == 2
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5 and len(made) == 3
 
 
 def test_an_inspection_measures_the_image_it_took_the_digest_of(store):
