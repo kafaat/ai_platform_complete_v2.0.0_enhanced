@@ -679,7 +679,7 @@ tables:
   inspection_evidence_versions:
     owner: field-management-service
     writers: [field-management-service]
-    readers: []
+    readers: [sahool-platform]  # read latest inspection version for seasonal follow-up
     source: "migrations/v274_inspection_evidence_versions.sql"
   inspection_handoffs:
     owner: field-management-service
@@ -1297,7 +1297,7 @@ tables:
   scout_photo_evidence:
     owner: scout-ingest-service
     writers: [scout-ingest-service]
-    readers: [field-management-service]  # v274/v277: an inspection evidence version names the pin's record
+    readers: [field-management-service, sahool-platform]  # v274/v277 and DOK-09 check the pin's current photo
     source: "migrations/v260_scout_photo_evidence.sql"
   scouting_pins:
     owner: sahool-platform
