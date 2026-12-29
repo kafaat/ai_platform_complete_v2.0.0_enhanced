@@ -2078,6 +2078,8 @@ async def build_evidence_response(
             )
         elif none_recorded:
             answer_ar += " لا توجد نتائج مسجّلة لتوصيات سابقة لهذا الحقل."
+        elif isinstance(field_state, dict) and field_state.get("status") == "scope_conflict":
+            answer_ar += " تعذّر التحقّق من تطابق سجل الحقل مع نطاق الطلب."
         elif ai_pack and "outcomes_context" in ai_pack:
             answer_ar += " تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل."
     if reclamation and endpoint_mode == "chat":

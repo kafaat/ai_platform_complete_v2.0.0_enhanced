@@ -198,7 +198,7 @@ def test_foreign_active_season(monkeypatch):
 def test_corrected_activity_must_be_related_to_last_irrigation(monkeypatch, kind):
     correction = _event("p", kind, "2026-12-23", transition="correct")
     answer, _ = _chat(monkeypatch, [_irrigation(), correction], "متى آخر ري؟")
-    assert ("2026-12-21" in answer) == (kind == "pruning")
+    assert ("2026-12-21" in answer) == (kind != "irrigation")
 
 
 def test_surface_must_equal_the_accepted_lab_value(monkeypatch):

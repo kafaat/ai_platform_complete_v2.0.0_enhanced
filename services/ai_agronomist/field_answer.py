@@ -183,8 +183,7 @@ def _soil_answer(product, topic, gap, now):
             for other in candidate["layers"]
         ):
             return FieldAnswer(
-                "تختلف ملوحة السطح في منطقة أخرى. لا أعرض قيمة واحدة للحقل."
-                " ما المنطقة المقصودة؟",
+                "تختلف ملوحة السطح في منطقة أخرى. لا أعرض قيمة واحدة للحقل. ما المنطقة المقصودة؟",
                 gap,
             )
         if not surface.get("sampled_at"):

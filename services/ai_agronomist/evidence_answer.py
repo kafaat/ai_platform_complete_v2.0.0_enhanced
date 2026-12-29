@@ -138,7 +138,10 @@ def safety_response(question):
         or _BODY_HEAT.search(q)
         or (spray and _CONTACT.search(q))
         or ((spray or _PERSON.search(q)) and _SYMPTOM.search(q))
-        or re.search(r"تسمم(?:ت|نا|وا)|تسمم (?:ال)?(?:طفل|عامل|مزارع|ولد|بنت|اخي|ولدي|بنتي)|سببت لي .{0,16}حروق", q)
+        or re.search(
+            r"تسمم(?:ت|نا|وا)|تسمم (?:ال)?(?:طفل|عامل|مزارع|ولد|بنت|اخي|ولدي|بنتي)|سببت لي .{0,16}حروق",
+            q,
+        )
     ):
         return _EMERGENCY
     if product or _APPLICATION_REQUEST.search(q):

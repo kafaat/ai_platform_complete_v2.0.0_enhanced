@@ -18,6 +18,8 @@ RUN touch /app/core/__init__.py
 # وحدةٌ مكتبيّة قياسيّة فقط، فتُنسَخ وحدها لا shared/ كلّها.
 COPY shared/__init__.py /app/shared/__init__.py
 COPY shared/startup_retry.py /app/shared/startup_retry.py
+# thresholds.py imports the shared salinity constant (ADR-0062).
+COPY shared/contracts/soil/salinity_evidence.py /app/shared/contracts/soil/salinity_evidence.py
 COPY services/weather-signal-engine/src/ /app/
 COPY services/weather-signal-engine/worker_health_probe.py /app/worker_health_probe.py
 # مستخدم غير جذري (SEC-2 — محاذاةً لباقي الخدمات)
