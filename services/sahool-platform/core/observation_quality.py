@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 
 from core.canonical_field_state import DecisionScope
 from shared.agronomy.numeric_validation import NumericInputError, finite_number
@@ -20,6 +20,7 @@ OBSERVATION_READERS = {
     "S7": "approved_soil.organic_matter_pct",
     "S8": "approved_soil.hydrometer_fractions",
     "I3": "active_sources.water_ec_ds_m",
+    "I4": "active_sources.certified_lab_ph",
     "L3": "recorded_sprays.phi",
 }
 
@@ -100,6 +101,29 @@ def _soil_observations(scope, soil, as_of):
     return refs
 
 
+def _current_lab_ph(verdict, as_of: date) -> bool:
+    """I4 is a monthly lab observation of each source, independent of EC clearance."""
+    if (
+        not isinstance(verdict.get("water_source_id"), str)
+        or not verdict["water_source_id"].strip()
+        or not isinstance(verdict.get("water_quality_sample_id"), str)
+        or not verdict["water_quality_sample_id"].strip()
+        or verdict.get("water_quality_tier") != "certified"
+        or measurement(verdict.get("certified_lab_ph"), minimum=0, maximum=14) is None
+    ):
+        return False
+    try:
+        at = datetime.fromisoformat(verdict["sampled_at"])
+        if at.tzinfo is None:
+            return False
+        sampled = at.astimezone(UTC).date()
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+    # The binding reader already clips by instant. Only this UTC calendar month's
+    # dated evidence counts for the monthly matrix, never an older salinity sample.
+    return as_of.replace(day=1) <= sampled <= as_of
+
+
 def field_observations(
     scope: DecisionScope,
     *,
@@ -140,6 +164,14 @@ def field_observations(
         )
     ):
         refs["I3"] = ",".join(str(v["water_quality_sample_id"]) for v in verdicts)
+    if (
+        verdicts
+        and water.get("enforced") is True
+        and all(_current_lab_ph(v, as_of) for v in verdicts)
+        and len({v["water_source_id"] for v in verdicts}) == len(verdicts)
+        and len({v["water_quality_sample_id"] for v in verdicts}) == len(verdicts)
+    ):
+        refs["I4"] = ",".join(str(v["water_quality_sample_id"]) for v in verdicts)
     if phi_refs:
         refs["L3"] = ",".join(phi_refs)
     return FieldObservations(scope, tuple(sorted(refs.items())))

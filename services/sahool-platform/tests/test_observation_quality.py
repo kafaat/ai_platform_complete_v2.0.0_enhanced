@@ -166,3 +166,52 @@ def test_texture_needs_one_reviewed_hydrometer_sample_and_cannot_erase_organic_m
 def test_approved_chemistry_cannot_lose_units_or_be_a_single_zone(change):
     data = accepted(soil={"ec_dsm": sample(**change), "ph": sample(analyte="ph", **change)})
     assert {"S3", "S4"} <= set(gate.validate(data)["blocking_observables"])
+
+
+def _water_source(**kwargs):
+    return {
+        "water_source_id": "w1",
+        "water_quality_sample_id": "lab1",
+        "sampled_at": "2026-01-01T00:00:00+00:00",
+        "water_quality_tier": "certified",
+        "certified_lab_ph": 0,
+        "status": "clear",
+        "water_ec_ds_m": 1.2,
+        **kwargs,
+    }
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"certified_lab_ph": -1},
+        {"certified_lab_ph": 14.01},
+        {"certified_lab_ph": True},
+        {"certified_lab_ph": float("nan")},
+        {"certified_lab_ph": "7.3"},
+        {"certified_lab_ph": None},
+        {"sampled_at": "2026-01-01T00:00:00+01:00"},
+        {"sampled_at": "2026-01-03T01:00:00+00:00"},
+        {"sampled_at": "2026-01-01"},
+        {"sampled_at": None},
+        {"water_quality_tier": "field_validated"},
+        {"water_quality_sample_id": "lab1"},
+        {"water_source_id": "w1"},
+    ],
+)
+def test_monthly_water_ph_requires_every_distinct_lab_source_without_removing_ec(bad):
+    other = _water_source(water_source_id="w2", water_quality_sample_id="lab2", certified_lab_ph=14)
+    proof = {"enforced": True, "source_verdicts": [_water_source(), other]}
+    assert dict(accepted(water=proof).evidence)["I4"] == "lab1,lab2"
+    other.update(bad)
+    report = gate.validate(accepted(water=proof))
+    assert "I4" in report["missing_supported"] and "I3" not in report["missing_supported"]
+
+
+def test_monthly_water_ph_does_not_clear_a_salinity_block():
+    source = _water_source(status="blocked", water_ec_ds_m=None)
+    water = {"enforced": True, "source_verdicts": [source]}
+    evidence = accepted(water=water)
+    assert "I3" in gate.validate(evidence)["blocking_observables"]
+    assert dict(evidence.evidence)["I4"] == "lab1"
+    assert "I4" not in dict(accepted(water={**water, "enforced": False}).evidence)

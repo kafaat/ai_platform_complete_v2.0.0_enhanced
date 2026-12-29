@@ -97,6 +97,7 @@ async def _read_evidence(conn, inputs, stored, crop, now, *, indicators, distric
         field_id=scope.field_id,
         now=now,
         raise_on_read_error=True,
+        include_lab_ph=True,
     )
     today = now.astimezone(UTC).date()
     sprays = (

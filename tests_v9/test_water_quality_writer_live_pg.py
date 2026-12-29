@@ -3078,3 +3078,100 @@ def test_legacy_source_under_scope_keeps_its_digest_and_checks_new_project_field
         assert (await _options(client, field))["sources"] == []
 
     _run(case)
+
+
+def test_recommendation_uses_current_certified_ph_without_changing_actuation_or_granting_ec():
+    async def case(client, admin, act, seed, read):
+        from api.irrigation_runtime_orchestrator import _current_salinity_proof
+        from api.platform_runtime import tenant_connection
+        from api.recommendation_context_loader import read_field_inputs
+        from api.recommendation_evidence import read_evidence
+        from core.canonical_schemas import UserRole, UserSchema
+
+        tenant, actor, source, field, _ = await _review_setup(admin, act, seed)
+        user = UserSchema(actor, tenant, UserRole.MANAGER, "manager")
+        sampled = datetime.now(UTC)
+
+        async def observations(at):
+            async with tenant_connection(user) as conn:
+                inputs = await read_field_inputs(conn, user, field)
+                validation, context = await read_evidence(
+                    conn, inputs, {"season_id": None}, "wheat", at, indicators={}, district_id=None
+                )
+                proof = await _current_salinity_proof(conn, field_id=field, now=at)
+                assert "certified_lab_ph" not in str(proof)
+                return validation, context["observations"]
+
+        unapproved = {"sampled_at": sampled.isoformat(), "quality": "measured", "ph": 7}
+        assert (await _post(client, source, unapproved)).status_code == 201
+        assert "I4" not in (await observations(sampled))[1]
+        report = dict(unapproved, quality="certified", laboratory="A", report_ref="lab-17")
+        response = await _post(client, source, report)
+        assert response.status_code == 201, response.text
+        sample_id = response.json()["sample_id"]
+        validation, refs = await observations(sampled)
+        assert refs["I4"] == sample_id and "I3" in validation["blocking_observables"]
+        assert "I4" not in (await observations(sampled + timedelta(days=32)))[1]
+
+        # A newer certified EC report cannot borrow pH from the older one.
+        next_at = sampled + timedelta(seconds=1)
+        newer = await _post(client, source, _certified(next_at, "1.2"))
+        assert newer.status_code == 201
+        validation, refs = await observations(next_at)
+        assert refs["I3"] == newer.json()["sample_id"] and "I4" in validation["missing_supported"]
+
+    _run(case)
+
+
+def test_same_time_lab_ph_conflicts_do_not_inherit_the_ec_tiebreaker():
+    async def case(client, admin, act, seed, read):
+        from api.irrigation_runtime_orchestrator import _current_salinity_proof
+        from api.platform_runtime import tenant_connection
+        from core.canonical_schemas import UserRole, UserSchema
+
+        tenant, actor, source, field, _ = await _review_setup(admin, act, seed)
+        user = UserSchema(actor, tenant, UserRole.MANAGER, "manager")
+        at = datetime.now(UTC)
+
+        async def verdict():
+            async with tenant_connection(user) as conn:
+                proof = await _current_salinity_proof(
+                    conn, field_id=field, now=at, include_lab_ph=True
+                )
+                [row] = proof["source_verdicts"]
+                return row
+
+        first = await _post(client, source, _certified(at, "1", ph="0"))
+        assert first.status_code == 201 and (await verdict())["certified_lab_ph"] == 0
+        second = await _post(client, source, _certified(at, "2", ph="7"))
+        assert second.status_code == 201
+        row = await verdict()
+        assert row["water_ec_ds_m"] == 2 and row["status"] == "clear"
+        assert row["certified_lab_ph"] is None
+
+    _run(case)
+
+
+def test_approved_correction_replaces_ph_instead_of_creating_a_conflict():
+    async def case(client, admin, act, seed, read):
+        from api.irrigation_runtime_orchestrator import _current_salinity_proof
+        from api.platform_runtime import tenant_connection
+        from core.canonical_schemas import UserRole, UserSchema
+
+        tenant, actor, source, field, _ = await _review_setup(admin, act, seed)
+        user = UserSchema(actor, tenant, UserRole.MANAGER, "manager")
+        at = datetime.now(UTC)
+        recorded = (await _post(client, source, _certified(at, "1", ph="7"))).json()
+        correction = _certified(at, "1", ph="6", corrects_sample_id=recorded["sample_id"])
+        proposed = (await _post(client, source, correction)).json()
+        assert proposed["pending_second_approval"] is True
+        act(tenant, role="owner")
+        approved = await _post(client, source, {"approves_sample_id": proposed["sample_id"]})
+        assert approved.status_code == 201, approved.text
+        async with tenant_connection(user) as conn:
+            proof = await _current_salinity_proof(conn, field_id=field, now=at, include_lab_ph=True)
+            [row] = proof["source_verdicts"]
+            assert row["certified_lab_ph"] == 6
+            assert row["water_quality_sample_id"] == approved.json()["sample_id"]
+
+    _run(case)

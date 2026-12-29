@@ -116,6 +116,16 @@ SELECT a.water_source_id,
        latest.ec_ds_m,
        latest.sampled_at,
        latest.quality,
+       CASE WHEN latest.quality = 'certified' AND latest.ph BETWEEN 0 AND 14
+                 AND latest.evidence->>'writer' = 'wat11_water_quality_samples'
+                 AND btrim(latest.laboratory) <> ''
+                 AND btrim(latest.evidence->>'report_ref') <> ''
+                 AND (btrim(latest.evidence->>'decision_grade_approved_by') <> ''
+                      OR (btrim(latest.evidence->>'second_approver') <> ''
+                          AND latest.evidence->>'first_approver' <> latest.evidence->>'second_approver'))
+                 -- Salinity's same-instant tie breaker has no authority to pick a pH.
+                 AND NOT state.latest_time_tie
+            THEN latest.ph END AS certified_lab_ph,
        ions.sodium_meq_l,
        ions.calcium_meq_l,
        ions.magnesium_meq_l,
@@ -266,16 +276,20 @@ def _float(value: Any) -> float | None:
 
 def _sample_ion(value: Any) -> float | None:
     """An observed concentration in meq/L, or unknown; never infer or impute."""
+    return _nonnegative_sample_number(value)
+
+
+def _nonnegative_sample_number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (Decimal, int, float)):
         return None
     try:
-        ion = float(value)
+        number = float(value)
     except (OverflowError, ValueError):
         return None
     # A nonzero NUMERIC below binary64 range must not appear as an observed zero.
-    if not math.isfinite(ion) or ion < 0 or (ion == 0 and value != 0):
+    if not math.isfinite(number) or number < 0 or (number == 0 and value != 0):
         return None
-    return ion
+    return number
 
 
 def pending_hazard_from_row(row: Any, key: str = "pending_hazard_present") -> bool:
@@ -284,7 +298,7 @@ def pending_hazard_from_row(row: Any, key: str = "pending_hazard_present") -> bo
 
 
 async def resolve_active_bindings(
-    conn: Any, field_id: str, *, now: datetime
+    conn: Any, field_id: str, *, now: datetime, include_lab_ph: bool = False
 ) -> list[dict[str, Any]]:
     """Resolve active water-source bindings and decision-grade samples as of ``now``.
 
@@ -306,6 +320,12 @@ async def resolve_active_bindings(
                 "quality": row["quality"],
                 **{k: _sample_ion(row.get(k)) for k in BLEND_ION_FIELDS},
             }
+            if include_lab_ph:
+                # Preserve the same authoritative sample and its corrections. No pH
+                # is copied from a different sample, estimated or blended.
+                water_quality["certified_lab_ph"] = _nonnegative_sample_number(
+                    row.get("certified_lab_ph")
+                )
         sample_id = row.get("sample_id")
         bindings.append(
             {
