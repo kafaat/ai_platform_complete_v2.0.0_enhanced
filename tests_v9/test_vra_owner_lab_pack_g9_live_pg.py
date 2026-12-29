@@ -30,7 +30,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from tests_v9.lab_samples_pg import seed_sample as _seed_sample
+from tests.fixtures.lab_samples_pg import seed_sample as _seed_sample
 
 pytestmark = [pytest.mark.integration]
 

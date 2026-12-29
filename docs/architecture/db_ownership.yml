@@ -611,6 +611,11 @@ tables:
     writers: [field-management-service]
     readers: [sahool-platform]
     source: "migrations/v10_command_store_lifecycle.sql"
+  field_measurement_events:
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: []
+    source: "migrations/v339_field_measurement_events.sql"
   field_state:
     owner: field-management-service
     writers: [field-management-service]
@@ -783,7 +788,7 @@ tables:
     writers: [field-management-service]
     # field resolution, photo grants, the farm a valve rule's field stands on (ADR-0063) and the farm
     # whose settings hold for the field (ADR-0064, `shared/agronomy/agronomic_settings.py`)
-    readers: [sahool-platform, scout-ingest-service, actuator-service, shared]
+    readers: [sahool-platform, scout-ingest-service, actuator-service, shared, weather-service]
     source: "migrations/v9_foundation.sql"
   geometry_editing_sessions:
     owner: field-management-service
@@ -853,7 +858,7 @@ tables:
   iot_devices:
     owner: actuator-service
     writers: [actuator-service]
-    readers: [sahool-platform]
+    readers: [sahool-platform, weather-service]
     source: "migrations/v24_iot_devices.sql"
   irrigation_configs:
     owner: sahool-platform

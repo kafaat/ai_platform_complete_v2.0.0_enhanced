@@ -306,7 +306,7 @@ async def test_issued_observations_require_approved_whole_field_methods_and_one_
     from core.canonical_schemas import UserRole, UserSchema
 
     from shared.ai.recommendation_runtime import flags
-    from tests_v9.lab_samples_pg import seed_sample
+    from tests.fixtures.lab_samples_pg import seed_sample
 
     tenant = str(uuid4())
     farm, field, season = uuid4().hex, uuid4().hex, uuid4().hex
