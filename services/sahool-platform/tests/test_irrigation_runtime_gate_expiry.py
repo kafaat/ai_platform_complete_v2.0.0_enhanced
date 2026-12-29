@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from api import irrigation_runtime_orchestrator as runtime
+from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
 from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
 from api.canonical_irrigation_capability_graph import PRODUCT_VERSION as GRAPH_VERSION
 
@@ -91,6 +92,8 @@ def test_reopened_transaction_rechecks_effective_commissioning_gate(
             "status": final_graph[0],
             "operational_eligible": final_graph[1],
             "evidence": {
+                "energy_capability_digest": "a" * 64,
+                "energy_product_version": ENERGY_VERSION,
                 "hydraulic_capability_digest": "a" * 64,
                 "hydraulic_product_version": HYDRAULIC_VERSION,
             },

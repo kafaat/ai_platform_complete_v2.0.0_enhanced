@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from api import irrigation_runtime_orchestrator as mod
+from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
 from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
 from api.canonical_irrigation_capability_graph import PRODUCT_VERSION as GRAPH_VERSION
 from httpx import ASGITransport, AsyncClient
@@ -35,6 +36,8 @@ class FakeConn:
                         "status": "verified",
                         "operational_eligible": True,
                         "evidence": {
+                            "energy_capability_digest": D,
+                            "energy_product_version": ENERGY_VERSION,
                             "hydraulic_capability_digest": D,
                             "hydraulic_product_version": HYDRAULIC_VERSION,
                         },
@@ -593,6 +596,8 @@ class _AquiferSnapshotConnection:
                     "status": "verified",
                     "operational_eligible": True,
                     "evidence": {
+                        "energy_capability_digest": "a" * 64,
+                        "energy_product_version": ENERGY_VERSION,
                         "hydraulic_capability_digest": "a" * 64,
                         "hydraulic_product_version": HYDRAULIC_VERSION,
                     },
@@ -753,6 +758,9 @@ async def test_hourly_energy_denial_survives_weather_join(monkeypatch, window_ki
     hours = ["2026-11-28T10:00:00Z", "2026-11-28T11:00:00Z"]
     windows = _hourly_windows(
         energy={
+            "evidence": {
+                "load_profiles": {"pump": {"load_type": "main_pump", "continuous_kw": 40.0}}
+            },
             "hourly_envelopes": [
                 {
                     "hour": hour,
@@ -761,9 +769,10 @@ async def test_hourly_energy_denial_survives_weather_join(monkeypatch, window_ki
                     "permitted_load_ids": permitted,
                 }
                 for hour, permitted in zip(hours, [["pump"], []], strict=True)
-            ]
+            ],
         },
         hydraulic_power_kw=40.0,
+        solver_power_kw=40.0,
         required_load_ids={"pump"},
     )
     assert windows[0]["operational"] is True
