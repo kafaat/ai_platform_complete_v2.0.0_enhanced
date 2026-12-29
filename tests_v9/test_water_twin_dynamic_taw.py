@@ -83,6 +83,13 @@ def test_missing_age_without_taw_raises():
         resolve_taw_raw(req, "قمح", None)
 
 
+def test_unknown_texture_without_taw_raises():
+    """It was simulated as loam in silence. With taw_mm given the texture decides nothing."""
+    with pytest.raises(ValueError, match="granite.*taw_mm"):
+        resolve_taw_raw(FieldWaterTwinRequest(texture="granite"), "قمح", 30)
+    assert resolve_taw_raw(FieldWaterTwinRequest(texture="granite", taw_mm=90), "قمح", 30)[0] == 90
+
+
 def test_scenario_route_reaches_fao56_early_water_order():
     from api.routers.scenario import WaterTwinRequest, scenario_water_twin
 

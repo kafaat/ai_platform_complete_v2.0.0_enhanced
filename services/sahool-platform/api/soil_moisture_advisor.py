@@ -32,13 +32,16 @@ api/soil_moisture_advisor.py — قراءة مستشعر الرطوبة + قرا
 
 from __future__ import annotations
 
+import math
+
 from core.engines.fao56 import canonical_texture, theta_fc_wp_for_texture
 
 # PARALLEL-TAW-AND-KC-TABLES-DISAGREE-01 — θFC/θWP **لا تُكتَب هنا**. كان هذا الملفّ يحمل
 # جدولاً ثالثاً (NRCCA: طميّ 0.40/0.125 ⇒ 275 مم/م) يخالف المحرّك (0.25/0.10 ⇒ 150)
 # وsoil_water (175) معاً. بقرار المالك (2026-10-15) يُقرأ θFC/θWP من ``core.engines.fao56``
 # (FAO-56 Table 19) وحده. يبقى هنا ما ليس θFC/θWP: الاسم العربيّ والملاحظة وθs (التشبّع،
-# يدخل عتبة الغدق فقط — ``waterlogged_threshold``). القوام خارج هذه الثلاثة ⇒ loam.
+# يدخل عتبة الغدق فقط — ``waterlogged_threshold``). القوام الذي لا تشبّع مرجعيًّا له
+# يأخذ θs من أقرب صنف له، وتقول ملاحظته ذلك: تحذير الغدق لا يسقط.
 _SOIL_DISPLAY = {
     "sand": {  # رمليّة
         "name_ar": "رمليّة",
@@ -55,16 +58,67 @@ _SOIL_DISPLAY = {
         "theta_s": 0.55,
         "note_ar": "ماء كثير 'محبوس' — ليس كلّه متاحاً للنبات.",
     },
+    **{
+        key: {
+            "name_ar": name,
+            "theta_s": theta_s,
+            "note_ar": f"قيمة التشبّع مأخوذة من أقرب صنف ({nearest}).",
+        }
+        for key, name, theta_s, nearest in (
+            ("loamy sand", "رمليّة طميّة", 0.33, "رمليّة"),
+            ("sandy loam", "طميّة رمليّة", 0.47, "طميّة"),
+            ("silt loam", "طميّة سلتيّة", 0.47, "طميّة"),
+            ("silt", "سلتيّة", 0.47, "طميّة"),
+            ("clay loam", "طميّة طينيّة", 0.47, "طميّة"),
+            ("silty clay", "طينيّة سلتيّة", 0.55, "طينيّة"),
+        )
+    },
 }
+#: Names of the FAO-56 table that repeat another row.
+_SAME_SOIL = {"sandy": "sand", "mixed": "loam"}
 
 
-def _soil_params(soil_type: str | None) -> dict:
-    """خصائص التربة للعرض والحساب: θFC/θWP من FAO-56 (المصدر الوحيد) + بيانات العرض."""
+def _soil_params(soil_type: str | None) -> dict | None:
+    """خصائص التربة للعرض والحساب: θFC/θWP من FAO-56 (المصدر الوحيد) + بيانات العرض.
+
+    ``None`` لقوام خارج الجدول: كان يُحسَب كطميّة بصمت.
+    """
     key = canonical_texture(soil_type)
+    key = _SAME_SOIL.get(key, key)
     if key not in _SOIL_DISPLAY:
-        key = "loam"
+        return None
     theta_fc, theta_wp = theta_fc_wp_for_texture(key)
     return {**_SOIL_DISPLAY[key], "theta_fc": theta_fc, "theta_wp": theta_wp}
+
+
+#: Both limits were measured and the texture has no name: waterlogging is still warned about, at the
+#: loam reference that every unnamed soil had before.
+_UNNAMED_SOIL = {"name_ar": None, "theta_s": _SOIL_DISPLAY["loam"]["theta_s"]}
+
+
+def _input_error(
+    vwc: float,
+    soil_type: str | None,
+    theta_fc: float | None,
+    theta_wp: float | None,
+    root_depth_m: float | None,
+) -> str | None:
+    """Why no decision can be made from these inputs, or ``None``."""
+    for name, value in (
+        ("قراءة الرطوبة الحجميّة", vwc),
+        ("السعة الحقليّة", theta_fc),
+        ("نقطة الذبول", theta_wp),
+    ):
+        if value is not None and not 0 <= value <= 1:  # NaN too
+            return f"{name} كسر بين 0 و1 (20% تُكتب 0.20) — تحقّق من القيمة."
+    if root_depth_m is not None and not (math.isfinite(root_depth_m) and root_depth_m > 0):
+        return "عمق الجذور يجب أن يكون أكبر من صفر."
+    if _soil_params(soil_type) is None and (theta_fc is None or theta_wp is None):
+        return (
+            f"قوام التربة «{soil_type or '—'}» غير معروف — اختر قوامًا من القائمة، "
+            "أو أدخل السعة الحقليّة ونقطة الذبول المقيستين معًا."
+        )
+    return None
 
 
 # عتبات قرار الريّ على RWC (من المستند)
@@ -133,10 +187,12 @@ def compute_rwc(
     """يحوّل قراءة المستشعر (VWC) إلى محتوى رطوبة نسبي RWC + قرار ريّ.
 
     vwc: الرطوبة الحجميّة من المستشعر (نسبة 0-1، مثلاً 0.20 = 20%).
-    soil_type: sand/loam/clay (يحدّد θFC/θWP النوعيّة).
+    soil_type: قوام من جدول FAO-56 (يحدّد θFC/θWP النوعيّة).
     theta_fc/theta_wp: قيم مُعايَرة ميدانيّاً (تتجاوز النوعيّة — الأدقّ).
     """
-    st = _soil_params(soil_type)
+    if (error := _input_error(vwc, soil_type, theta_fc, theta_wp, None)) is not None:
+        return {"ok": False, "error_ar": error}
+    st = _soil_params(soil_type) or _UNNAMED_SOIL
     fc = theta_fc if theta_fc is not None else st["theta_fc"]
     wp = theta_wp if theta_wp is not None else st["theta_wp"]
     calibrated = theta_fc is not None or theta_wp is not None
@@ -240,10 +296,14 @@ def irrigation_amount_mm(
     المعادلة الفيزيائيّة القياسيّة (FAO-56):
       كمّيّة الريّ (مم) = (θFC − θ) × عمق منطقة الجذور (مم)
     ليست تخميناً — معادلة حجميّة مباشرة. تُرجع 0 إن كانت التربة عند/فوق
-    السعة الحقليّة (لا حاجة للريّ).
+    السعة الحقليّة (لا حاجة للريّ). قوام مجهول بلا ``theta_fc`` ⇒ ``ValueError``.
     """
-    st = _soil_params(soil_type)
-    fc = theta_fc if theta_fc is not None else st["theta_fc"]
+    fc = theta_fc
+    if fc is None:
+        st = _soil_params(soil_type)
+        if st is None:
+            raise ValueError(f"unknown soil texture: {soil_type!r}")
+        fc = st["theta_fc"]
 
     if root_depth_m is not None:
         depth_m = root_depth_m
@@ -287,6 +347,8 @@ def irrigation_guidance(
     root_depth_m: float | None = None,
 ) -> dict:
     """إرشاد ريّ متكامل: RWC + سياق المحصول/المرحلة + كمّيّة الريّ (إن لزم)."""
+    if (error := _input_error(vwc, soil_type, theta_fc, theta_wp, root_depth_m)) is not None:
+        return {"ok": False, "error_ar": error}
     base = compute_rwc(vwc, soil_type, theta_fc, theta_wp)
     if not base.get("ok"):
         return base
