@@ -25,6 +25,7 @@ from shared.contracts.soil.moisture_policy import (
     classify_freshness,
     reading_age_s,
 )
+from shared.contracts.soil.salinity_evidence import MIN_CONFIDENCE, is_current_salinity_date
 
 _PRODUCTS = {
     "weather": "الطقس",
@@ -164,7 +165,7 @@ def _spectral(
     return f" متوسط الحقل من مؤشرات الصور: {'، '.join(shown)}.", note
 
 
-def _highest_laboratory(item: Mapping[str, Any]) -> str:
+def _highest_laboratory(item: Mapping[str, Any], now: datetime) -> str:
     """A higher accepted laboratory ECe that the selected one stands before. The owner lists every
     one of the layer: of another zone or day, it is not told by "another differs"."""
     higher = [
@@ -177,6 +178,12 @@ def _highest_laboratory(item: Mapping[str, Any]) -> str:
         and isfinite(one["value"])
         and one["value"] > item["value"]
         and _instant(one.get("observed_at"))
+        and type(one.get("confidence")) in (float, int)
+        and MIN_CONFIDENCE <= one["confidence"] <= 1
+        and datetime.fromisoformat(one["observed_at"]) <= now
+        and is_current_salinity_date(
+            datetime.fromisoformat(one["observed_at"]).astimezone(UTC).date(), now.date()
+        )
     ]
     if not higher:
         return ""
@@ -195,13 +202,29 @@ def _soil_reading(
     unit = units.get(item.get("unit"))
     if (
         type(value) not in (int, float)
+        or not all(type(d) in (float, int) for d in depth)
         or not all(map(isfinite, (value, *depth)))
+        or not 0 <= depth[0] < depth[1]
         or not (at and source in _SOIL_SOURCES and unit)
         or item.get("evidence_class") != "measured"
         or item.get("verification_required") is not False
     ):
         raise _Held
+    if name == "soil_moisture":
+        # Check the owner's scale before rounding. A volumetric fraction is not a percent.
+        upper = 1 if item["unit"] in {"m3/m3", "m³/m³"} else 100
+        if not 0 <= value <= upper:
+            raise _Held
     laboratory = source == "laboratory"
+    stamp = datetime.fromisoformat(item["observed_at"])
+    if stamp > now:
+        raise _Held
+    if name == "ec" and laboratory:
+        score = item.get("confidence")
+        if type(score) not in (int, float) or not MIN_CONFIDENCE <= score <= 1 or value < 0:
+            raise _Held
+        if not is_current_salinity_date(stamp.astimezone(UTC).date(), now.date()):
+            raise _Held
     if name in _DYNAMIC:
         # The profile was accepted when it was composed, and is stored: its reading ages since.
         age = reading_age_s(datetime.fromisoformat(item["observed_at"]), now)
@@ -215,7 +238,7 @@ def _soil_reading(
     place = f"عمق {_number(depth[0])}–{_number(depth[1])} سم"
     if (item.get("uncertainty") or {}).get("depth_declared") is False:
         place += " مفترض"  # the device named no depth
-    note = _highest_laboratory(item) if name == "ec" and laboratory else ""
+    note = _highest_laboratory(item, now) if name == "ec" and laboratory else ""
     if not note and any(
         isinstance(one, dict)
         and one.get("property") == name
@@ -227,8 +250,10 @@ def _soil_reading(
     return f"{label} {_number(value)} {unit} ({place}، {at}، {_SOIL_SOURCES[source]}{note})"
 
 
-def _soil(product: Mapping[str, Any], now: datetime) -> tuple[str, str]:
-    shown, unproved = [], set()
+def _soil(product: Mapping[str, Any], now: datetime, *, advisor_inventory: bool) -> tuple[str, str]:
+    readings, unproved = [], set()
+    moisture_depths = set()
+    moisture_gap = ""
     held = stale = 0
     layers = sorted(product["layers"], key=lambda one: (one["depth_from_cm"], one["depth_to_cm"]))
     for layer in layers:
@@ -239,14 +264,27 @@ def _soil(product: Mapping[str, Any], now: datetime) -> tuple[str, str]:
                 continue
             try:
                 item = layer["properties"][name]
-                shown.append(_soil_reading(name, item, depth, product.get("conflicts"), now))
+                if advisor_inventory and name == "soil_moisture":
+                    if (item.get("uncertainty") or {}).get("depth_declared") is False:
+                        raise _Held
+                    if depth in moisture_depths:
+                        moisture_gap = "عمق مكرر"
+                    moisture_depths.add(depth)
+                text = _soil_reading(name, item, depth, product.get("conflicts"), now)
+                readings.append((name, text))
             except _Stale:
+                if advisor_inventory and name == "soil_moisture":
+                    moisture_gap = "طبقة قديمة"
                 stale += 1
             except (_Held, *_MISSHAPEN):
                 held += 1
+    # As in the directed answer, do not report a partial moisture profile as current.
+    shown = [t for name, t in readings if name != "soil_moisture" or not moisture_gap]
     more = len(shown[_MAX_SOIL:])
     text = f" التربة: {'، '.join(shown[:_MAX_SOIL])}." if shown else ""
     note = f" وللتربة قراءات أخرى لم تُعرض لكثرتها، عددها {more}." if more else ""
+    if moisture_gap:
+        note += f" حُجبت رطوبة التربة لوجود {moisture_gap}."
     if stale:
         hours = DYNAMIC_PROPERTY_TTL_S // 3600
         note += (
@@ -255,8 +293,8 @@ def _soil(product: Mapping[str, Any], now: datetime) -> tuple[str, str]:
         )
     if held:
         note += (
-            " قراءات تربة لم تُعرض لأن جودتها لم تُقبل أو لأنها بلا وحدة معروفة أو وقت أو مصدر"
-            f" قياس، عددها {held}."
+            " قراءات تربة لم تُعرض لأن جودتها لم تُقبل أو لأنها بلا عمق معلن أو وحدة معروفة أو وقت"
+            f" أو مصدر قياس، عددها {held}."
         )
     if unproved:
         names = sorted(unproved - {"خصائص أخرى"}) + sorted(unproved & {"خصائص أخرى"})
@@ -270,6 +308,7 @@ def measurements_ar(
     field_id: str,
     day: str | None = None,
     scene_indices: Iterable[str] = (),
+    permitted: set[str] | None = None,
     now: datetime | None = None,
 ) -> str:
     """Sentences to append to an evidence answer. ``state`` is the owner's own snapshot only.
@@ -278,12 +317,18 @@ def measurements_ar(
     """
     try:
         facts = fact_catalog(state, field_id=field_id)
-    except AdvisoryRejected:
+    except (AdvisoryRejected, *_MISSHAPEN):
         return " تعذّر التحقّق من سلامة قياسات الحقل، فلم تُعرض."
     vouched = {path.split("/")[1] for path in facts}
+    if permitted is not None:
+        vouched &= permitted
     spectral = state.get("spectral") if "spectral" in vouched else None
     if day:
-        days = {ix: day for ix in scene_indices if spectral and index_day(spectral, ix) == day}
+        days = {
+            ix: day
+            for ix in _INDICES
+            if ix in scene_indices and spectral and index_day(spectral, ix) == day
+        }
         return _spectral(spectral or {}, facts, days)[0] or " لا يتوفر مؤشر مؤهّل بهذا التاريخ."
     told: dict[str, tuple[str, str]] = {}
     for name in vouched & {"weather", "soil", "spectral"}:
@@ -291,7 +336,11 @@ def measurements_ar(
             if name == "weather":
                 told[name] = _weather(state[name], facts)
             elif name == "soil":
-                told[name] = _soil(state[name], now or datetime.now(UTC))
+                # The advisor passes an explicit list of permitted products. A standalone
+                # inventory can label an assumed depth but cannot use it to answer chat.
+                told[name] = _soil(
+                    state[name], now or datetime.now(UTC), advisor_inventory=permitted is not None
+                )
             else:
                 days = {index: index_day(spectral, index) for index in _INDICES}
                 told[name] = _spectral(spectral, facts, days)

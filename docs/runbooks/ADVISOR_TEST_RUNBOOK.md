@@ -127,7 +127,7 @@ ask bad-date 422 selected_imagery_date chat "{$Q,\"selected_imagery_date\":\"202
 ask empty-question 422 question chat '{"question":""}'
 ask client-state 403 current_field_state_requires_service_token chat "{$Q,\"field_id\":\"F1\",\"current_field_state\":{\"ndvi\":0.9}}"
 check metrics 200 sahool_ai_agronomist_requests_total "$B/metrics"
-[ "$fail" = 0 ] && echo 'STAGE 3 PASS' || echo 'STAGE 3 FAIL'
+if [ "$fail" = 0 ]; then echo 'STAGE 3 PASS'; else echo 'STAGE 3 FAIL'; exit 1; fi
 ```
 <!-- smoke:end -->
 
@@ -210,7 +210,7 @@ printf 'header = "Authorization: Bearer %s"\n' "$SAHOOL_ACCESS_TOKEN" |
 | 19 | مستخدم عادي يرسل `current_field_state` من عنده | 403 `current_field_state_requires_service_token` |
 | 20 | حفظ حدث النصيحة معطّل وحده | يظهر `audit_record_*` في `advisory.limitations`، ولا إيصال ولا موافقات ولا حقائق مولّدة |
 | 21 | مطابقة الإيصال عند المالك | صف واحد يطابق الجواب والأدلة (انظر «مطابقة الإيصال») |
-| 22 | الأسئلة 1 و4 و9 و15 والتوليد مفعّل | مرة واحدة على الأقل `validated_structured_facts` مع `generation_surfaced=true`، وتبقى 4 و9 بلا جرعة |
+| 22 | الأسئلة 1 و4 و9 و15 والتوليد مفعّل | يتحقق نشر `validated_structured_facts` مع `generation_surfaced=true` في 15 عند توفر مشهد مؤهّل ومطابق. تبقى قياسات 1 قابلة للعرض من المالك مباشرة وتبقى 4 و9 بلا جرعة. غياب المدخلات يحجب قبول التوليد |
 | 23 | نموذج مختبري يبدّل قيمة أو مسارًا أو يكتب نصًا حرًا | لا يظهر النص المرفوض في الجواب ولا في أي حقل مصاحب |
 | 24 | التوليد متاح وسياسة المستأجر تمنعه | `blocked_by_policy`، ولا اتصال بالمزوّد |
 | 25 | عرض الأسئلة 3 و6 و13 و20 في الويب والجوال، ثم إعادة فتح سجل الجوال | التحذيرات والتاريخ والحقل نفسها في الاثنين |
@@ -326,3 +326,33 @@ printf 'header = "Authorization: Bearer %s"\n' "$SAHOOL_ACCESS_TOKEN" |
 | الحكم النهائي | |
 
 نجاح هذا الدليل لا يأذن بنشر، ولا بتفعيل الري الآلي. القبول الحي الكامل في `ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
+## اختبار تخصيص الإجابة ADV-13 إلى ADV-19
+
+ضمن المرحلة الأولى شغّل من جذر المشروع على Python 3.12 في بيئة الاختبار فقط.
+
+```bash
+python -m pytest -q -rs tests_v9/test_advisor_field_matrix.py
+python -m pytest -q -rs tests_v9/test_advisor_water.py tests_v9/test_advisor_shows_measurements.py tests_v9/test_advisor_reference_readiness.py
+python scripts/runtime/advisor_reference_readiness.py
+```
+
+تغطي المصفوفة ١٢ موضوعًا في أربع حالات للأدلة بثلاث صيغ للسؤال، الفصحى واليمنية والإنجليزية. يتحقق الاختبار من ١٤٤ حالة
+عبر مسار المحادثة. يغيّر قياسًا واحدًا في ١٥ منها مع ثبات بقية المدخلات ويتحقق من تغير القيمة وبصمة النص. تعمل هذه الحالات
+بمصادر اختبار وإيصال محاكى. تظل اختبارات القاعدة والخدمات والمختص مستقلة. لا يعني اكتمال القياسات وجود سجل حصاد أو مرجع لمبيد.
+
+تحقق من الوحدة والتاريخ والمصدر والعمق، ومن غياب أرقام غير مطلوبة. أمر تشغيل المضخة لا يثبت استهلاك الماء. عندما يصرّح
+مالك الميزان بقيد الجريان السطحي أو المطر المتوقع لا تستخدم قيمة العجز لتحديد كمية الري. يُحجب عرض القيم عند تعذر حفظ الإيصال.
+في المرحلة الرابعة كرّر السؤال في بوابة الاختبار، ثم غيّر قراءة واحدة من مالكها وراجع البصمتين في القاعدة.
+
+في المرحلة الخامسة استعمل ملفات محلية خاصة من بيئة الاختبار. لا ترفع ملفات الحقل أو الرد الخام إلى Git.
+يحتوي ملف النطاق على tenant_id وfield_id وcrop وregion وjurisdiction بالقيمة YE، وملف الاسترجاع على annotations
+من استجابة البحث نفسها. طابق النطاق مع مصدر الحقل والموسم قبل التشغيل.
+
+```bash
+python scripts/runtime/advisor_reference_readiness.py --scope "$PRIVATE_SCOPE" --search "$PRIVATE_SEARCH"
+```
+
+خروج ٢ يعني نقص مدخلات المراجعة، وخروج ١ يعني ملفًا غير صالح. خروج صفر يعني اجتياز فحص المدخلات المحلية فقط.
+راجع هوية المختص ونص المصدر والإصدار والصلاحية والترخيص، وسجّل حكمًا لكل سؤال لدى المختص وفق
+[ضوابط المراجع](APPROVED_FIELD_REFERENCES.md). لا يملأ الاختبار توقيعًا ولا يرفع حجب البذور غير المراجعة.
