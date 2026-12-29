@@ -52,6 +52,7 @@ from tiles import (
     unit_for_layer,
     validate_time_model,
 )
+from writable_fields import FiniteNumber, WritableMetadata, WritableText
 
 from shared.weather_input_contract import Et0Number, Et0WeatherInput
 
@@ -194,7 +195,7 @@ class HourlyEtcRequest(BaseModel):
     horizon_hours: int = 48
     daily_kc_by_date: dict[str, float]
     daily_runoff_mm_by_date: dict[str, float] = Field(default_factory=dict)
-    model: str = "best_match"
+    model: WritableText = "best_match"
 
 
 async def agro_hourly_etc(request: HourlyEtcRequest = Body(...)):
@@ -826,8 +827,8 @@ class Et0ProductRequest(Et0WeatherInput):
     lat_deg: Et0Number | None = None
     elevation_m: Et0Number | None = None
     day_of_year: Annotated[int, Field(strict=True)] | None = None
-    valid_time: str | None = None  # وقت صلاحيّة اللقطة (ISO) كما يُصرّح به المُستهلِك
-    weather_snapshot_id: str | None = None  # هويّة اللقطة إن كانت للمُستهلِك مسبقاً
+    valid_time: WritableText | None = None  # وقت صلاحيّة اللقطة (ISO) كما يُصرّح به المُستهلِك
+    weather_snapshot_id: WritableText | None = None  # هويّة اللقطة إن كانت للمُستهلِك مسبقاً
 
 
 async def agro_et0(req: Et0ProductRequest = Body(...)):
@@ -866,8 +867,8 @@ class VpdProductRequest(BaseModel):
     t_min_c: float | None = None
     rh_mean_pct: float | None = None
     dew_point_c: float | None = None
-    valid_time: str | None = None
-    weather_snapshot_id: str | None = None
+    valid_time: WritableText | None = None
+    weather_snapshot_id: WritableText | None = None
 
 
 async def agro_vpd(req: VpdProductRequest = Body(...)):
@@ -904,8 +905,8 @@ class Et0SeriesRequest(Et0WeatherInput):
     day_of_year_start: Annotated[int, Field(strict=True)] | None = None
     # تواريخ ISO لكلّ يوم (اختياريّ، بالأولويّة على day_of_year_start) — يمنع الانجراف
     # الفلكيّ في السجلّات المتفرّقة/متعدّدة السنوات (المحرّك يملك date→DOY).
-    daily_dates: list[str | None] | None = None
-    valid_period: dict | None = None
+    daily_dates: list[WritableText | None] | None = None
+    valid_period: WritableMetadata | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -989,14 +990,14 @@ class GddProductRequest(BaseModel):
     daily_t_min: list[float | None] = []
     daily_t_max: list[float | None] = []
     base_c: float | None = None
-    upper_cutoff_c: float | None = None
-    method: str = "modified"  # modified | simple
-    start_date: str | None = None
-    end_date: str | None = None
-    daily_dates: list[str | None] | None = None
-    daily_snapshot_ids: list[str | None] | None = None
-    timezone: str | None = None
-    reset_policy: str | None = None
+    upper_cutoff_c: FiniteNumber | None = None
+    method: WritableText = "modified"  # modified | simple
+    start_date: WritableText | None = None
+    end_date: WritableText | None = None
+    daily_dates: list[WritableText | None] | None = None
+    daily_snapshot_ids: list[WritableText | None] | None = None
+    timezone: WritableText | None = None
+    reset_policy: WritableText | None = None
 
 
 def _gdd_daily_records(req: GddProductRequest) -> tuple[list[dict], dict]:
@@ -1092,24 +1093,24 @@ class CanonicalWeatherStateRequest(BaseModel):
     يصرّح به المُستهلِك (نَسَب، لا ساعة مُختلقة).
     """
 
-    t_max_c: float | None = None
-    t_min_c: float | None = None
-    t_mean_c: float | None = None
-    rh_mean_pct: float | None = None
-    dew_point_c: float | None = None
-    wind_2m_ms: float | None = None
-    solar_rad_mj_m2: float | None = None
-    lat_deg: float | None = None
-    elevation_m: float | None = None
+    t_max_c: FiniteNumber | None = None
+    t_min_c: FiniteNumber | None = None
+    t_mean_c: FiniteNumber | None = None
+    rh_mean_pct: FiniteNumber | None = None
+    dew_point_c: FiniteNumber | None = None
+    wind_2m_ms: FiniteNumber | None = None
+    solar_rad_mj_m2: FiniteNumber | None = None
+    lat_deg: FiniteNumber | None = None
+    elevation_m: FiniteNumber | None = None
     day_of_year: int | None = None
     gdd_daily_t_min: list[float | None] = []
     gdd_daily_t_max: list[float | None] = []
-    gdd_base_c: float | None = None
-    gdd_upper_cutoff_c: float | None = None
-    gdd_method: str = "modified"
-    gdd_start_date: str | None = None
-    gdd_end_date: str | None = None
-    valid_time: str | None = None
+    gdd_base_c: FiniteNumber | None = None
+    gdd_upper_cutoff_c: FiniteNumber | None = None
+    gdd_method: WritableText = "modified"
+    gdd_start_date: WritableText | None = None
+    gdd_end_date: WritableText | None = None
+    valid_time: WritableText | None = None
 
 
 def _build_state(req: CanonicalWeatherStateRequest) -> dict:
