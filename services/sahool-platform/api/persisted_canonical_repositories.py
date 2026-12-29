@@ -18,6 +18,7 @@ from uuid import UUID
 from core.season_phenology import resolve_crop_id
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from api.canonical_energy_microgrid_capability import energy_matches_loads
 from api.canonical_irrigation_capability_graph import build_canonical_irrigation_capability_graph
 from api.canonical_nutrient_ledger import (
     CanonicalNutrientLedger,
@@ -912,6 +913,35 @@ class CapabilityInputsUnavailable(ValueError):
     """The requested chain or its canonical inputs cannot be verified."""
 
 
+async def load_certified_energy_loads(
+    conn, *, tenant_id: UUID, project_id: UUID, energy_system_id: UUID
+) -> list[dict[str, Any]]:
+    """One owner-scoped input shape for energy production and graph revalidation."""
+    rows = await conn.fetch(
+        """
+        SELECT l.id::text AS load_id, l.asset_id::text AS asset_id, l.load_type,
+               l.rated_kw::double precision AS rated_kw,
+               l.measured_kw::double precision AS measured_kw,
+               l.starting_kva::double precision AS starting_kva,
+               l.power_factor::double precision AS power_factor, l.start_method,
+               l.starting_multiplier::double precision AS starting_multiplier,
+               l.priority, l.interruptible, l.minimum_runtime_minutes, l.minimum_off_minutes,
+               l.certification_status, l.evidence_digest
+          FROM irrigation_energy_loads l
+          JOIN irrigation_energy_systems e ON e.tenant_id=l.tenant_id AND e.id=l.energy_system_id
+         WHERE l.tenant_id=$1 AND e.project_id=$2 AND l.energy_system_id=$3
+           AND l.certification_status='certified'
+         ORDER BY l.id FOR SHARE OF l, e
+        """,
+        tenant_id,
+        project_id,
+        energy_system_id,
+    )
+    if not rows or any(not row["evidence_digest"] for row in rows):
+        raise CapabilityInputsUnavailable
+    return [dict(row) for row in rows]
+
+
 async def _resolve_irrigation_capability_graph(
     conn,
     *,
@@ -975,21 +1005,12 @@ async def _resolve_irrigation_capability_graph(
         "package_id": package_id,
         "energy_system_id": energy_system_id,
     }
-    loads = await conn.fetch(
-        """
-        SELECT id, asset_id FROM irrigation_energy_loads
-         WHERE tenant_id = $1 AND energy_system_id = $2
-           AND certification_status = 'certified'
-           AND ((asset_id = $3 AND load_type = 'main_pump')
-             OR (asset_id = $4 AND load_type = 'pivot_drive'))
-         FOR SHARE
-        """,
-        UUID(tenant_id),
-        energy_system_id,
-        pump_id,
-        machine_id,
+    loads = await load_certified_energy_loads(
+        conn, tenant_id=UUID(tenant_id), project_id=project_id, energy_system_id=energy_system_id
     )
-    if {row["asset_id"] for row in loads} != {pump_id, machine_id}:
+    required = {(str(pump_id), "main_pump"), (str(machine_id), "pivot_drive")}
+    by_asset = {(load["asset_id"], load["load_type"]) for load in loads}
+    if not required.issubset(by_asset):
         raise CapabilityInputsUnavailable
     products = {}
     owner_keys = {"tenant_id": UUID(tenant_id), "project_id": project_id, **asset_ids}
@@ -1012,6 +1033,8 @@ async def _resolve_irrigation_capability_graph(
             or payload.get("status") != row["status"]
             or payload.get("operational_eligible") is not row["operational_eligible"]
         ):
+            raise CapabilityInputsUnavailable
+        if name == "energy" and not energy_matches_loads(payload, loads):
             raise CapabilityInputsUnavailable
         products[name] = payload
 
@@ -1048,7 +1071,9 @@ async def _resolve_irrigation_capability_graph(
         sprinkler_capability=products["sprinkler"],
         energy_capability=products["energy"],
         controller=controller,
-        required_energy_load_ids=[str(row["id"]) for row in loads],
+        required_energy_load_ids=[
+            load["load_id"] for load in loads if (load["asset_id"], load["load_type"]) in required
+        ],
         now=now,
     )
     return graph, owner["well_id"]

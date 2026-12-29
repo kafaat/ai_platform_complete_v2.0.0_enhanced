@@ -91,7 +91,9 @@ async def save(conn, state: dict, worker: str, seconds: int) -> None:
         await conn.execute(
             "SELECT set_config('app.current_tenant', $1, true)", str(state["tenant_id"])
         )
-        written = await owner_db(conn).execute(_WORKFLOW_UPSERT_SQL, *_state_insert_args(state), worker)
+        written = await owner_db(conn).execute(
+            _WORKFLOW_UPSERT_SQL, *_state_insert_args(state), worker
+        )
         if written == "INSERT 0 0":
             raise WorkflowLeasedError(state["workflow_id"])
         if state["status"] == "running":

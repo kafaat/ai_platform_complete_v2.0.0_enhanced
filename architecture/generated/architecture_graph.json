@@ -28,7 +28,7 @@
       ],
       "kind": "service",
       "incoming": 1,
-      "outgoing": 6,
+      "outgoing": 7,
       "orphan": false
     },
     {
@@ -921,7 +921,7 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 24,
+      "incoming": 25,
       "outgoing": 1,
       "orphan": false
     },
@@ -1034,6 +1034,12 @@
       "target": "soil-service",
       "kind": "shared-contract",
       "evidence": "services/ai_agronomist/ai_evidence_runtime.py"
+    },
+    {
+      "source": "ai-agronomist",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/ai_agronomist/field_measurements.py"
     },
     {
       "source": "decision-service",
@@ -2323,12 +2329,12 @@
   "cycles": [],
   "summary": {
     "nodes": 115,
-    "edges": 222,
+    "edges": 223,
     "orphans": 8,
     "cycles": 0,
     "code_edges": 61,
-    "contract_edges": 19,
+    "contract_edges": 20,
     "compose_edges": 142
   },
-  "content_sha256": "9e9b4b4190ade5c56cb71ca753c316b6610e96ecfcc67cd68d26a08dab2d9dc4"
+  "content_sha256": "d195b0f05cb70a5ebd58f7993b8d5fd5d4a763c7f371a57564ce1a7f31a23d9b"
 }

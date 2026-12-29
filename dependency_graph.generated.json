@@ -1,5 +1,5 @@
 {
-  "edge_count": 1645,
+  "edge_count": 1647,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -702,7 +702,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:167",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:169",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -712,7 +712,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:167",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:169",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -722,7 +722,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:167",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:169",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -732,7 +732,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:555",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:557",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -11992,6 +11992,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/decision-service/tests/test_wx10_12_execution_outcome.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://decision_record",
+      "to": "db://decision_record",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/decision-service/tests/test_wx10_7_decision_review.py",
       "from": "decision-service",
       "from_kind": "component",
@@ -12183,6 +12193,16 @@
     },
     {
       "evidence": "services/decision-service/tests/test_snapshot_id_validation.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://outcome_record",
+      "to": "db://outcome_record",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/decision-service/tests/test_wx10_12_execution_outcome.py",
       "from": "decision-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -16472,7 +16492,7 @@
     "EMITS": 3,
     "READS": 1005,
     "ROUTES_TO": 88,
-    "WRITES": 476
+    "WRITES": 478
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -16487,8 +16507,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1484,
-      "resolved": 1481,
+      "observed": 1486,
+      "resolved": 1483,
       "unresolved_component_paths": 0
     }
   }

@@ -403,6 +403,18 @@ def capture_frame(source: str | int) -> np.ndarray | None:
     return None
 
 
+def _source_still_allowed(source: str | int) -> bool:
+    """The name was checked when the stream was registered; it may lead elsewhere since."""
+    if isinstance(source, int):
+        return True
+    try:
+        _validate_stream_source(source)
+    except ValueError as e:
+        logger.warning("Capture skipped: %s", e)
+        return False
+    return True
+
+
 async def async_capture(source: str | int) -> np.ndarray | None:
     return await asyncio.to_thread(capture_frame, source)
 
@@ -544,7 +556,9 @@ async def process_stream_loop(stream_id: str):
 
     while state.status == "active":
         try:
-            frame = await async_capture(source)
+            # The media server's address is ours; the camera's is asked before each opening.
+            allowed = state.zlm_proxy_key or await asyncio.to_thread(_source_still_allowed, source)
+            frame = await async_capture(source) if allowed else None
             if frame is None:
                 state.error_count += 1
                 if state.error_count > 10:

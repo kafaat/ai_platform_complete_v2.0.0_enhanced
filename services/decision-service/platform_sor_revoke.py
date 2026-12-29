@@ -59,6 +59,7 @@ import argparse
 import asyncio
 import os
 import re
+import sys
 from typing import Any
 
 # The FIVE platform-owned SoR tables (decision_outbox_events is decision-service-owned — excluded).
@@ -301,4 +302,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # A broken DATABASE_URL must not end in the log of a deployment. From a checkout ``shared`` is
+    # two folders up; in the image it is beside this file, and the added path is harmless.
+    sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    import shared  # noqa: F401  masks this process's secrets
+
     raise SystemExit(main())

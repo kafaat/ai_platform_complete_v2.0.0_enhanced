@@ -1,6 +1,5 @@
 """RAG owns the metadata receipt. This does not admit a document into search."""
 
-
 from shared.owner_calls import owner_db
 
 

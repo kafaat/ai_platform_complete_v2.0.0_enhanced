@@ -1,6 +1,5 @@
 """ERP plugin claims. Only a confirmed non-delivery is safe to retry."""
 
-
 from shared.owner_calls import owner_db
 
 

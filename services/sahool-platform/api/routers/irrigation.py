@@ -575,7 +575,7 @@ def irrigation_moisture_decision_endpoint(
 ):
     """قرار ريّ ذكي من قراءة مستشعر الرطوبة (VWC → RWC → قرار + كمّيّة).
 
-    vwc: الرطوبة الحجميّة من المستشعر (0-1). soil_type: sand/loam/clay.
+    vwc: الرطوبة الحجميّة من المستشعر (0-1). soil_type: قوام من soil-types.
     theta_fc/theta_wp: قيم مُعايَرة ميدانيّاً (اختياري، الأدقّ).
     root_depth_m: عمق منطقة الجذور لحساب كمّيّة الريّ (اختياري).
     """

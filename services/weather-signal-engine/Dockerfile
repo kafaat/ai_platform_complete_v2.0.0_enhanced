@@ -20,6 +20,7 @@ COPY services/weather-service/overlay_archive.py /app/services/weather-service/o
 COPY services/weather-service/owner_commands/weather_signals.py /app/services/weather-service/owner_commands/weather_signals.py
 COPY shared/__init__.py /app/shared/__init__.py
 COPY shared/owner_calls.py /app/shared/owner_calls.py
+COPY shared/process_secrets.py /app/shared/process_secrets.py
 COPY shared/startup_retry.py /app/shared/startup_retry.py
 COPY services/weather-signal-engine/src/ /app/
 COPY services/weather-signal-engine/worker_health_probe.py /app/worker_health_probe.py
