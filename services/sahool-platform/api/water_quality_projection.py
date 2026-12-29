@@ -55,6 +55,10 @@ async def enqueue_water_projection(conn, tenant_id, field_id, sample):
     def skip(reason):
         return {**sample, "projection": {"status": "not_applicable", "reason": reason}}
 
+    from api.field_integrations import enabled_links
+
+    if not (await enabled_links(conn, tenant_id, field_id, ["salinity"]))["salinity"]:
+        return skip("farm_link_disabled")
     at = datetime.fromisoformat(sample["created_at"]).astimezone(UTC)
     seasons = await conn.fetch(
         "SELECT season_id,crops,cultivar,sowing_date,season_end FROM seasons "

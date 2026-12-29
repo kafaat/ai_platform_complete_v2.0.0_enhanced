@@ -19,6 +19,7 @@ interface Props {
   /** مساحة الحقل (هكتار) — لتحويل «مم» إلى «م³» في توأم المياه؛ غيابها يعطّل التحويل لا يخمّنه. */
   areaHa?: number | null;
   enabled?: boolean;
+  economicsEnabled?: boolean;
 }
 
 type Tab = 'temperature' | 'rainfall' | 'planting' | 'watertwin' | 'economics';
@@ -35,7 +36,7 @@ const TABS: [Tab, string, typeof Thermometer][] = [
  *  موعد زراعة (GDD) · توأم المياه (تأجيل/تحجيم الريّ FAO-56). كانت نقاط خلفيّة بلا واجهة.
  *  صدق: المدخلات افتراضات المستخدم («افتراضك») والمقارنات كلّها من الخادم؛ نصّ الصدق
  *  الخادميّ (summary_ar) يُعرَض كما هو مع لافتة «محاكاة افتراضات — ليست تنبّؤاً معايَراً». */
-export default function WhatIfScenariosCard({ fieldId, cropLabel, areaHa, enabled = true }: Props) {
+export default function WhatIfScenariosCard({ fieldId, cropLabel, areaHa, enabled = true, economicsEnabled = true }: Props) {
   const [tab, setTab] = useState<Tab>('temperature');
   const [buildErr, setBuildErr] = useState<string | null>(null);
 
@@ -204,7 +205,7 @@ export default function WhatIfScenariosCard({ fieldId, cropLabel, areaHa, enable
           <FlaskConical className="w-4 h-4 text-emerald-300" aria-hidden="true" /> ماذا لو؟ — محاكاة افتراضات
         </span>
         <div className="inline-flex flex-wrap items-center gap-1 rounded-xl p-0.5" style={{ background: T.card, border: `1px solid ${T.line}` }}>
-          {TABS.map(([t, label, Icon]) => (
+          {TABS.filter(([t]) => t !== 'economics' || economicsEnabled).map(([t, label, Icon]) => (
             <button
               key={t} type="button" onClick={() => { setTab(t); setBuildErr(null); }}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold"
@@ -216,7 +217,9 @@ export default function WhatIfScenariosCard({ fieldId, cropLabel, areaHa, enable
         </div>
       </div>
 
-      {tab === 'economics' && <ScenarioEconomics key={fieldId} />}
+      {tab === 'economics' && (economicsEnabled
+        ? <ScenarioEconomics key={fieldId} />
+        : <p>المقارنة الاقتصادية متوقفة لهذا الحقل.</p>)}
 
       {tab === 'temperature' && (
         <div className="flex flex-col gap-2">

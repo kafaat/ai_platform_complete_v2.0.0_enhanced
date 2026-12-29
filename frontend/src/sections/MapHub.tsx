@@ -73,6 +73,7 @@ import SowingDepthZonesCard from '../components/fieldview/SowingDepthZonesCard';
 import DiagnosticsCard from '../components/fieldview/DiagnosticsCard';
 import SoilGovernanceCard from '../components/fieldview/SoilGovernanceCard';
 import MpcGovernanceCard from '../components/fieldview/MpcGovernanceCard';
+import { useFieldIntegrations } from '../hooks/useFieldIntegrations';
 import WhatIfScenariosCard from '../components/fieldview/WhatIfScenariosCard';
 import WaterHarvestingCard from '../components/fieldview/WaterHarvestingCard';
 import IrrigationDecisionAidsCard from '../components/fieldview/IrrigationDecisionAidsCard';
@@ -360,6 +361,7 @@ function MapHubCore() {
   const pinAllowed = !!user;
 
   const detailQ = useFieldDetail(fieldId || undefined);
+  const integrationsQ = useFieldIntegrations(fieldId);
 
   // ── حالة العرض (تُستعاد تلقائيّاً من localStorage — «العودة لنفس البيئة») ──────
   const savedWorkspace = useMemo(() => loadWorkspace(), []);
@@ -3176,6 +3178,7 @@ function MapHubCore() {
           المستخدم، الخادم يعلن أنّها ليست تنبّؤاً معايَراً والإخلاء يُعرَض بارزاً. */}
       {selected && fieldMode === 'expert' && (
         <WhatIfScenariosCard
+          economicsEnabled={integrationsQ.data?.links.economics === true}
           fieldId={fieldId ?? null}
           cropLabel={selected.crop}
           areaHa={typeof selected.area === 'number' ? selected.area : null}

@@ -1,3 +1,4 @@
+import { useFieldIntegrations } from '../hooks/useFieldIntegrations';
 import { useQuery } from '@tanstack/react-query';
 import { CloudSun, ShieldAlert, Wind } from 'lucide-react';
 import { getFieldDiseaseRisk, getFieldWeatherOperationWindows } from '../services/api/fieldWeather';
@@ -18,6 +19,8 @@ function WeatherState({ title, error, onRetry }: { title: string; error: unknown
 }
 
 export default function FieldWorkspaceWeatherPanel({ fieldId, seasonId }: { fieldId: string; seasonId?: string | null }) {
+  const integrations = useFieldIntegrations(fieldId, seasonId);
+  const memory = integrations.data?.memory;
   const windowsQ = useQuery({
     queryKey: ['field-workspace', fieldId, seasonId, 'weather-operation-windows'],
     queryFn: () => getFieldWeatherOperationWindows(fieldId, { season_id: seasonId, horizon_hours: 72 }),
@@ -33,6 +36,15 @@ export default function FieldWorkspaceWeatherPanel({ fieldId, seasonId }: { fiel
 
   return (
     <section className="space-y-4" dir="rtl" aria-label="طقس الحقل">
+      {integrations.data?.links.stress === true && (
+        <section className="rounded-2xl border border-slate-800 p-5 text-sm text-slate-300" aria-label="ذاكرة الإجهاد">
+          <h3 className="mb-2 font-semibold">ذاكرة الإجهاد التاريخية</h3>
+          {!seasonId ? 'اختر موسماً لقراءة تاريخه.' : !memory ? 'لا تتوفر لقطة معتمدة لهذا الموسم.' : <>
+            <p>عبء الإجهاد {memory.burden == null ? 'غير متاح' : memory.burden} · عدد الرصدات {memory.observations}</p>
+            <p>حتى <bdi>{memory.as_of}</bdi> · {memory.sources.join('، ')} · {memory.status === 'degraded' ? 'بيانات محدودة' : 'بيانات متاحة'}</p>
+          </>}
+        </section>
+      )}
       <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-5">
         <div className="mb-2 flex items-center gap-2">
           <CloudSun className="h-5 w-5 text-emerald-300" aria-hidden="true" />

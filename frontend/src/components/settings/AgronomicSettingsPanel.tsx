@@ -14,7 +14,9 @@ import {
 
 const CLAIM = 'advice.claim_earliest';
 const claimLabel = (n: number) => n === 1 ? 'أقرب انتهاء للدليل أو الطلب' : 'عمر الطلب بعد القبول';
+const linkLabel = (n: number) => n === 1 ? 'مفعّل' : 'متوقف';
 const GROUPS: { title: string; has: (key: string) => boolean }[] = [
+  { title: 'ربط خدمات المزرعة', has: (key) => key.startsWith('links.') },
   { title: 'المجسّات والصور', has: (key) => !key.includes('.') },
   { title: 'عمر النصيحة قبل التنفيذ', has: (key) => key === CLAIM || key.startsWith('advice_max_age_hours.') },
   { title: 'أقلّ كفاءة ريّ مقبولة لكلّ طريقة', has: (key) => key.startsWith('minimum_application_efficiency_pct.') },
@@ -24,7 +26,7 @@ const input: React.CSSProperties = {
   background: T.card, border: `1px solid ${T.line}`, color: T.ink, outline: 'none',
 };
 const said = (value: SettingChange['previous'], key: string) => (
-  value.problem ? 'قيمة غير صالحة' : value.value == null ? 'غير محدد' : key === CLAIM ? claimLabel(value.value) : String(value.value));
+  value.problem ? 'قيمة غير صالحة' : value.value == null ? 'غير محدد' : key.startsWith('links.') ? linkLabel(value.value) : key === CLAIM ? claimLabel(value.value) : String(value.value));
 
 function EditForm({ farmId, setting, onDone, onRefused }: {
   farmId: string; setting: AgronomicSetting; onDone: () => void; onRefused: (reason: string) => void;
@@ -43,12 +45,12 @@ function EditForm({ farmId, setting, onDone, onRefused }: {
   return (
     <div className="space-y-2 mt-2">
       <label className="block" style={{ fontSize: 12, color: T.muted }}>
-        {setting.key === CLAIM ? <>
-          سياسة الاستلام
+        {setting.key === CLAIM || setting.key.startsWith('links.') ? <>
+          {setting.key === CLAIM ? 'سياسة الاستلام' : 'حالة الربط'}
           <select value={number} onChange={e => setNumber(e.target.value)} style={input}
             className="w-full px-3 py-2 rounded-lg text-sm">
             <option value="">اختر سياسة</option>
-            {[1, 0].map(n => <option key={n} value={n}>{claimLabel(n)}</option>)}
+            {[1, 0].map(n => <option key={n} value={n}>{setting.key === CLAIM ? claimLabel(n) : linkLabel(n)}</option>)}
           </select>
         </> : <>
         القيمة ({setting.unit_ar})، من {setting.minimum} إلى {setting.maximum}
@@ -117,7 +119,7 @@ function FarmValues({ farmId }: { farmId: string }) {
                     ? <Pill tone="danger">قيمة مخزّنة غير صالحة</Pill>
                     : setting.value == null
                       ? <Pill tone="neutral">غير محدد</Pill>
-                      : <Pill tone="ok">{id === CLAIM ? claimLabel(setting.value) : `${setting.value} ${setting.unit_ar}`}</Pill>}
+                      : <Pill tone="ok">{id.startsWith('links.') ? linkLabel(setting.value) : id === CLAIM ? claimLabel(setting.value) : `${setting.value} ${setting.unit_ar}`}</Pill>}
                 </div>
                 <p style={{ fontSize: 12, color: T.muted }}>يُستعمل في: {setting.used_by_ar}</p>
                 {setting.decided_by && <p style={{ fontSize: 12, color: T.muted }}>قرّرها: {setting.decided_by}</p>}

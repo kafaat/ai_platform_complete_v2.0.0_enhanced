@@ -37,6 +37,19 @@ describe('agronomic settings (ADR-0064)', () => {
     get.mockReset(); put.mockReset().mockResolvedValue({ data: {} });
   });
 
+  it('stores a farm integration toggle with the reviewed version and named decision maker', async () => {
+    const key = 'links.stress';
+    farm([setting({ key, label_ar: 'عرض الإجهاد', minimum: 0, maximum: 1, version: 2 })]);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'تعديل عرض الإجهاد' }));
+    fireEvent.change(screen.getByLabelText(/حالة الربط/), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText(/^من قرّرها/), { target: { value: 'مالك المزرعة' } });
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/settings', {
+      scope: 'farm', farm_id: 'north', expected_version: 2, key, value: { value: 1, decided_by: 'مالك المزرعة' },
+    }));
+  });
+
   it.each([1, 0])('C05 saves a named claim policy for this farm and version %s', async choice => {
     const key = 'advice.claim_earliest';
     farm([setting({ key, label_ar: 'صلاحية الاستلام', minimum: 0, maximum: 1, version: 7 })]);

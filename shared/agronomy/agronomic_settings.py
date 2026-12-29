@@ -30,6 +30,15 @@ class AgronomicSetting:
 SENSOR_DIFFERENCE = "soil_moisture_accepted_difference"
 NDVI_CHANGE = "ndvi_change_from"
 ADVICE_CLAIM = "advice.claim_earliest"
+# name: (Arabic title, behaviour when unset, explanation)
+FARM_LINKS = {
+    "salinity": ("إسقاط ملوحة مياه الري", True, "بعد اعتماد العينة، إذا أتاح الخادم الإنتاج"),
+    "stress": ("ذاكرة الإجهاد في الطقس", False, "الرصدات التاريخية المعتمدة فقط"),
+    "observations": ("مشاهدات المؤشرات", True, "الخط الزمني للموسم ومشاهدة المؤشر الأخيرة"),
+    "economics": ("مقارنة السيناريوهات الاقتصادية", True, "محاكاة التكاليف دون تسجيل مصروف"),
+    "leases": ("جلسات الأجهزة الصوتية", False, "يشترط تهيئة التزويد الآمن على الخادم وصلاحية إدارة الجهاز"),
+    "manual": ("استرداد الإقرار اليدوي في الجوال", False, "استرجاع الإيصال دون إرسال أمر تشغيل"),
+}
 ADVICE_AGE = "advice_max_age_hours."
 MINIMUM_EFFICIENCY = "minimum_application_efficiency_pct."
 
@@ -54,6 +63,10 @@ _METHODS = {
 AGRONOMIC_SETTINGS: dict[str, AgronomicSetting] = {
     s.key: s
     for s in (
+        *(AgronomicSetting(
+            "links." + name, "l." + name, label, "ربط", 0, 1,
+            detail + ("، والافتراضي متاح" if default else "، والافتراضي متوقف"),
+        ) for name, (label, default, detail) in FARM_LINKS.items()),
         AgronomicSetting(
             SENSOR_DIFFERENCE,
             "sensor",
@@ -141,6 +154,8 @@ def checked_value(setting: AgronomicSetting, value: Mapping[str, Any] | None) ->
             "setting_shape_invalid", "أرسل القيمة وصاحبَ قرارها (value، decided_by) وحدهما."
         )
     number, decided_by = _number(value["value"]), value["decided_by"]
+    if setting.key.startswith("links.") and number not in (0, 1):
+        raise SettingRefused("invalid_link", "اختر تفعيل الربط أو إيقافه.")
     if setting.key == ADVICE_CLAIM and number not in (0, 1):
         raise SettingRefused("invalid_claim_mode", "اختر سياسة احتساب صلاحية النصيحة عند الاستلام.")
     if number is None or not setting.minimum <= number <= setting.maximum:

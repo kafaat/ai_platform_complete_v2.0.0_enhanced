@@ -129,6 +129,16 @@ def _significant_overlaps(overlaps, min_m2: float = _MIN_FIELD_OVERLAP_M2) -> li
     return [o for o in overlaps if (o["overlap_m2"] or 0.0) > min_m2]
 
 
+class FieldIntegrations(BaseModel):
+    tenant_id: str
+    field_id: str
+    farm_id: str
+    season_id: str | None
+    device_id: str | None
+    links: dict[str, bool]
+    memory: dict | None
+
+
 class FieldDetail(FieldSummary):
     """تفاصيل حقل كاملة (لوحة التفاصيل) — يرث الملخّص ويضيف الأعمدة المتقدّمة.
 

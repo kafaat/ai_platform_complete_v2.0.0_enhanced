@@ -73,6 +73,7 @@ from api.field_models import (
     DriftRiskRequest,
     FieldCreateRequest,
     FieldDetail,
+    FieldIntegrations,
     FieldImageryProcessDateRequest,
     FieldImageryRefreshRequest,
     FieldImportRequest,
@@ -977,10 +978,13 @@ async def field_imagery_backfill_status_proxy(
         raise _db_unavailable("قراءة حالة backfill التاريخي", e) from e
 
 
-@router.get("/api/v1/fields/{field_id}", response_model=FieldDetail)
+@router.get("/api/v1/fields/{field_id}", response_model=FieldDetail | FieldIntegrations)
 async def get_field(
     field_id: str,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    view: str | None = None,
+    season_id: str | None = None,
+    device_id: str | None = None,
 ):
     """تفاصيل حقل كاملة (لوحة التفاصيل) — الأساسيّات + الأعمدة المتقدّمة (v37).
 
@@ -988,6 +992,10 @@ async def get_field(
     """
     try:
         async with tenant_connection(user) as conn:
+            if view == "integrations":
+                from api.field_integrations import field_integrations
+
+                return await field_integrations(conn, user, field_id, season_id, device_id)
             row = await conn.fetchrow(
                 f"SELECT {_FIELD_DETAIL_SELECT} FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
                 field_id,
