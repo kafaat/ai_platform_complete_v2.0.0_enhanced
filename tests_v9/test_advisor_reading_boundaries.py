@@ -324,10 +324,11 @@ def test_tomorrow_is_shown_only_once_it_has_begun_at_the_farm(hour, shown):
 def test_a_sample_of_another_hour_with_the_same_value_is_not_the_surface(monkeypatch, current):
     """The value alone does not prove which sample it is."""
     ec = current["soil"]["layers"][0]["properties"]["ec"]
-    newer = datetime.fromisoformat(ec["observed_at"]) + timedelta(hours=5)
-    ec["alternatives"] = [
-        {**ec, "source_type": "laboratory", "accepted": True, "observed_at": newer.isoformat()}
-    ]
+    other = {**ec, "source_type": "laboratory", "accepted": True}
+    ec["alternatives"] = [other]
+    assert "6.4" in _chat(monkeypatch, current, "ما ملوحة السطح؟")["answer_ar"]
+    older = datetime.fromisoformat(ec["observed_at"]) - timedelta(days=5)
+    ec["observed_at"] = older.isoformat()
     assert "6.4" not in _chat(monkeypatch, current, "ما ملوحة السطح؟")["answer_ar"]
 
 

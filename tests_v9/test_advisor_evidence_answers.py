@@ -221,6 +221,8 @@ def test_do_not_confuse_soil_air_and_spectral_observations():
         ("افتح الصمام", "equipment_execution_unverified"),
         # The fixed answers a model's reading may not replace: a general one, a field's own, a person's.
         ("ما رأيك؟", "question_needs_context"),
+        # It speaks of a quantity, though not of one the field has.
+        ("كم ملوحة ماء البئر", "question_needs_context"),
         ("ما حرارة الهواء؟", "measurement_value_unverified"),
         ("العامل يرتجف، ما قياسات أمس؟", "measurement_value_unverified"),
     ],
