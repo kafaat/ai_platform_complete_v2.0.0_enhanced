@@ -88,11 +88,14 @@ def test_e04_race_readback_is_bound_to_authorized_tenant_and_digest(kind, monkey
                 actor[0] = str(uuid4())
                 assert (await c.get(path, params=one)).status_code == 404
                 # The receipt must point to a persisted event in this tenant.
-                assert await admin.fetchval(
-                    "SELECT count(*) FROM events WHERE tenant_id=$1 AND event_id::text=$2",
-                    tenant,
-                    str(receipt["event_id"]),
-                ) == 1
+                assert (
+                    await admin.fetchval(
+                        "SELECT count(*) FROM events WHERE tenant_id=$1 AND event_id::text=$2",
+                        tenant,
+                        str(receipt["event_id"]),
+                    )
+                    == 1
+                )
         finally:
             # Append-only audit records must survive until database teardown.
             try:
