@@ -1742,7 +1742,7 @@ async def build_evidence_response(
             _require_voice_policy(_extract_ai_context_pack(field_state), tenant_id)
 
         # Keep possible human incidents out of agronomic search and model prompts.
-        from .evidence_answer import EXPOSURE, safety_response
+        from .evidence_answer import EXPOSURE, SAFETY_NOTE, safety_response
 
         safety = safety_response(req.question)
         emergency = safety is not None and safety[1] == EXPOSURE
@@ -2003,7 +2003,7 @@ async def build_evidence_response(
             else f"تعذّر إثبات وجود مشهد بتاريخ {day} من تواريخ الالتقاط المحمّلة."
         )
     if not safety and endpoint_mode == "chat" and not voice_read_only:
-        from .evidence_answer import REVIEW_ONLY, evidence_lead
+        from .evidence_answer import REVIEW_ONLY, evidence_lead, permits_measurement_selection
 
         lead, answer_gap = evidence_lead(
             req.question,
@@ -2037,6 +2037,7 @@ async def build_evidence_response(
             answer_gap in REVIEW_ONLY
             or answer_gap == "question_needs_context"
             or (not day and focused is not None)
+            or not permits_measurement_selection(req.question, dated=bool(day))
         )
         if focused:
             lead, answer_gap = focused.text, focused.gap
@@ -2077,6 +2078,10 @@ async def build_evidence_response(
         answer_ar, answer_gap = safety
         annotations.pop("canonical_field_state", None)
         review_only = True
+
+    if endpoint_mode == "chat" and not safety and not voice_read_only:
+        # Bind the boundary to the answer sent for audit, including dated and focused answers.
+        answer_ar += SAFETY_NOTE
 
     # توليد اختياريّ مؤرَّض فوق الأدلّة (مسار OpenRouter/سحابيّ) — خلف راية عامّة +
     # سياسة المستأجِر، بمفتاح من البيئة، مع سقوط آمن إلى جواب الأدلّة أعلاه عند أيّ
@@ -2120,7 +2125,12 @@ async def build_evidence_response(
         )
     generate_chat = endpoint_mode == "chat" and _generation_allowed(tenant_id)
     selection = None
-    if not safety and req.field_id and isinstance(field_state, dict) and (generate_chat or scene_indices):
+    if (
+        not safety
+        and req.field_id
+        and isinstance(field_state, dict)
+        and (generate_chat or scene_indices)
+    ):
         try:
             selection = model_selection_context(
                 tenant_id=tenant_id, field_id=req.field_id, state=field_state, candidates=[]
@@ -2330,6 +2340,8 @@ async def build_evidence_response(
                 "تعذّر تأكيد حفظ إيصال المشورة، فحجبت قراءات الحقل. أعد المحاولة بعد عودة الخدمة."
             )
             answer_gap = "measurement_value_unverified"
+        if not reading_receipt and endpoint_mode == "chat":
+            answer_ar += SAFETY_NOTE
     if field_view and audit_event.get("persisted") is True:
         annotations["field_evidence"] = field_view
     validation = audit_event.get("advisory_validation")

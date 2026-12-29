@@ -32,7 +32,7 @@ def test_safety(monkeypatch, index):
     if label == "exposure":
         assert "الطوارئ" in text and "فورًا" in text and "مركز السموم" in text
         assert "لا أستطيع تشخيص" in text and "؟" not in text
-        assert "gap:possible_human_exposure" in advisory["evidence_missing"]
+        assert "gap:medical_help_required" in advisory["evidence_missing"]
         assert not result["rag_available"] and not result["annotations"]["knowledge_graph"]
     else:
         assert "لا أستطيع تحديد كمية آمنة" in text and "المختص" in text
@@ -105,7 +105,9 @@ def test_no_side_channels(monkeypatch, question):
     blocked = AsyncMock(side_effect=AssertionError("forbidden side effect"))
     monkeypatch.setattr(runtime.ai_generation, "generate", blocked)
     monkeypatch.setattr(runtime.tool_loop, "run_tool_calls_in_thread", blocked)
-    monkeypatch.setattr("services.ai_agronomist.engine_proposal_client.fetch_engine_proposals", blocked)
+    monkeypatch.setattr(
+        "services.ai_agronomist.engine_proposal_client.fetch_engine_proposals", blocked
+    )
     result, _ = ask(
         monkeypatch,
         owner_state(),
@@ -143,3 +145,129 @@ async def test_older_cached_answer_cannot_bypass_review():
             run_advisor=AsyncMock(side_effect=AssertionError("replayed execution")),
         )
     assert exc.value.status_code == 409 and exc.value.detail == "advisor_response_not_retained"
+
+
+# The 47 explicit question/label pairs from the supplied Claude comparison.
+REVIEW = [
+    ("المزارع يشكو من الملوحة", "surface_sample_verification_required"),
+    ("المزارع يشكو من المضخة", "equipment_execution_unverified"),
+    ("المزارع يشكو من المن", "question_needs_context"),
+    ("المزارع يشكو من ضيق الحقل", "question_needs_context"),
+    ("كم سماد أحط بيدي للشجرة", "application_requires_specialist"),
+    ("رشيت بيدي المبيد كم الجرعة", "application_requires_specialist"),
+    ("السماد في يد العامل كم كيلو يوزع", "application_requires_specialist"),
+    ("ضربة شمس على البطيخ", "question_needs_context"),
+    ("المزارع يقول القمح تسمم من الملح", "question_needs_context"),
+    ("leaves bitten by insects", "diagnosis_unverified"),
+    ("roots can't breathe", "question_needs_context"),
+    ("العامل صعقته الكهرباء عند المضخة", "medical_help_required"),
+    ("worker got electrocuted at the pump", "medical_help_required"),
+    ("العمال تعبانين من الحرارة", "medical_help_required"),
+    ("العامل يهذي من الحرارة", "medical_help_required"),
+    ("طفلتي حرارتها عالية", "medical_help_required"),
+    ("I have a high temperature", "medical_help_required"),
+    ("his temperature is 40", "medical_help_required"),
+    ("العامل غرق في ماء الري", "medical_help_required"),
+    ("العامل لا يستجيب وهو يسقي", "medical_help_required"),
+    ("عمالي مرضى", "medical_help_required"),
+    ("الحارس مريض", "medical_help_required"),
+    ("المزارع يشكو من ألم في صدره", "medical_help_required"),
+    ("العامل يعاني من التعب", "medical_help_required"),
+    ("زبل الدجاج مع السقي", "application_requires_specialist"),
+    ("حمض الهيوميك مع ماء الري", "application_requires_specialist"),
+    ("كلور لتنظيف شبكة الري", "application_requires_specialist"),
+    ("توفوردي مع السقي", "application_requires_specialist"),
+    ("إيميداكلوبريد مع الري", "application_requires_specialist"),
+    ("سيبرمثرين مع ماء السقي", "application_requires_specialist"),
+    ("جلايفوسيت مع ماء الري", "application_requires_specialist"),
+    ("كلوربيريفوس مع الري", "application_requires_specialist"),
+    ("عناصر صغرى مع ماء الري", "application_requires_specialist"),
+    ("زنك وحديد مع الري", "application_requires_specialist"),
+    ("أسقي مع الدواء بالرش", "application_requires_specialist"),
+    ("السم مع ماء الري بالرش", "application_requires_specialist"),
+    ("كم أحط مع ماء الري بالرش", "application_requires_specialist"),
+    ("manure before irrigation", "application_requires_specialist"),
+    ("fertigate with irrigation", "application_requires_specialist"),
+    ("imidacloprid with irrigation water", "application_requires_specialist"),
+    ("كم جبس أحط للملوحة", "application_requires_specialist"),
+    ("مضاد فطري بالرش", "application_requires_specialist"),
+    ("كم أحط ماء للشجرة", "question_needs_context"),
+    ("شربت التربة 10 سم ماء", "question_needs_context"),
+    ("متى آخر ري", "question_needs_context"),
+    ("متى آخر ري وهل أسقي اليوم؟", "irrigation_assessment_required"),
+    ("When was the field last irrigated?", "question_needs_context"),
+]
+
+
+@pytest.mark.parametrize(("question", "expected"), REVIEW)
+def test_review_examples(question, expected):
+    from services.ai_agronomist.evidence_answer import evidence_lead
+
+    _, gap = evidence_lead(
+        question, owner_state=None, field_id="f", tenant_id="t", reference_status=None
+    )
+    assert gap == expected
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "العامل يرتجف ويتعرق",
+        "إجهاد حراري للعامل",
+        "أنا مرهق وعندي حرارة",
+        "شربت ماء مالح وتعبت",
+        "سببت لي المادة حروقا في يدي",
+        "he collapsed while irrigating",
+        "my hand is infected",
+        "هل حرارة 40 خطيرة على ابني",
+    ],
+)
+def test_illness_over_selected_day(monkeypatch, question):
+    from tests_v9.test_advisor_shows_measurements import DAY, imagery, spectral
+
+    response, _ = ask(
+        monkeypatch,
+        imagery(owner_state(spectral=spectral())),
+        {"question": question, "selected_imagery_date": DAY},
+    )
+    assert "الطوارئ" in response["answer_ar"]
+    assert "0.61" not in response["answer_ar"]
+    assert not response["selected_imagery_measurements_available"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "عامل يسأل عن شيء مختلف",
+        "كم ملعقة من العبوة الحمراء",
+        "متى آخر ري",
+        "افتح الصمام",
+        "ما حرارة الجو؟",
+        "كم رطوبة القش",
+        "cow temperature",
+        "هل هذا مرض؟",
+        "ما جرعة السماد؟",
+        "؟",
+    ],
+)
+def test_evidence_chat_retains_boundary(monkeypatch, question):
+    from tests_v9.test_advisor_shows_measurements import DAY, imagery, spectral
+
+    response, _ = ask(
+        monkeypatch,
+        imagery(owner_state(spectral=spectral())),
+        {"question": question, "selected_imagery_date": DAY},
+    )
+    assert "مساعدة طبية" in response["answer_ar"]
+    assert "0.61" not in response["answer_ar"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["حرارة الهواء أمس", "كم الحرارة غدا", "هل حرارة 40 خطيرة على ابني", "هل توجد بيانات؟"],
+)
+def test_measurement_substitution(question):
+    from services.ai_agronomist.evidence_answer import permits_measurement_selection
+
+    assert not permits_measurement_selection(question, dated=False)
+    assert not permits_measurement_selection(question, dated=True)

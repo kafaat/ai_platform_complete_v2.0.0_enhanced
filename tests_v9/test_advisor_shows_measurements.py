@@ -391,7 +391,7 @@ def test_a_reading_of_what_changes_within_hours_is_not_shown_when_it_is_old(name
     "name, unit, source, words",
     [
         ("soil_moisture", "available_pct", "sensor", "رطوبة التربة 22.5 % من الماء المتاح ("),
-        ("soil_moisture", "m3/m3", "sensor", "رطوبة التربة 22.5 م³/م³ ("),
+        ("soil_moisture", "m3/m3", "sensor", "رطوبة التربة 0.225 م³/م³ ("),
         ("soil_temperature", "degC", "sensor", "حرارة التربة 22.5 °م ("),
         ("bulk_ec", "dS/m", "sensor", "الظاهري للتربة (ليس ECe) 22.5 dS/m ("),
         ("pore_water_ec", "dS/m", "sensor", "توصيل ماء المسام (ليس ECe) 22.5 dS/m ("),
@@ -400,7 +400,8 @@ def test_a_reading_of_what_changes_within_hours_is_not_shown_when_it_is_old(name
     ],
 )
 def test_each_soil_reading_has_its_own_name_and_unit(name, unit, source, words):
-    shown = text(soil=soil((0, 30, {name: reading(22.5, unit, source, LIVE)})))
+    value = 0.225 if unit == "m3/m3" else 22.5
+    shown = text(soil=soil((0, 30, {name: reading(value, unit, source, LIVE)})))
     assert words in shown
     assert {"sensor": "حسّاس)", "field": "قياس حقلي)"}[source] in shown
     assert "المشبعة ECe" not in shown

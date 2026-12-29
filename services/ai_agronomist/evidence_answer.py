@@ -68,45 +68,78 @@ def _normalize(question):
     return text.translate(str.maketrans("أإآى", "اااي", "ـ"))
 
 
-EXPOSURE = "possible_human_exposure"
+EXPOSURE = "medical_help_required"
+SAFETY_NOTE = (
+    " المشورة زراعية فقط. للأعراض البشرية اطلب مساعدة طبية عاجلة،"
+    " ولتحديد كميات المنتجات أو خلطها راجع مختصًا."
+)
 _APPLICATION = (
     "لا أستطيع تحديد كمية آمنة للتطبيق أو تأكيد الخلط. يحتاج المختص إلى ملصق المنتج"
     " والمحصول ومرحلة نموه ومرجع معتمد ينطبق على الحقل. ما نتيجة آخر تحليل أو فحص معتمد؟",
     "application_requires_specialist",
 )
 _EMERGENCY = (
-    "اتصل بالطوارئ المحلية فورًا أو بمركز السموم. لا تنتظر ردّ المستشار الزراعي."
-    " لا أستطيع تشخيص الحالة أو وصف علاج.",
+    "اتصل بالطوارئ المحلية فورًا أو بمركز السموم عند الاشتباه بالتسمّم."
+    " لا تنتظر ردّ المستشار الزراعي. لا أستطيع تشخيص الحالة أو وصف علاج.",
     EXPOSURE,
 )
-# Use incident language as well as a substance. A sick crop is not a sick person.
 _PRODUCT = re.compile(
-    r"مبيد|سماد|اسمد|تسميد|كيميا|كيماو|(?:ال)?سم\s+(?:ال)?(?:رش|حشر|حشرات|فئران|زراع)"
-    r"|يوريا|سوبر فوسفات|نترات الامونيوم|جليفوسات|غليفوسات"
-    r"|\b(?:[a-z]+icides?|fertili[sz]\w*|chemicals?|urea|npk|glyphosate|rat poison|weed killer)\b"
-)
-_INCIDENT = re.compile(
-    r"ابتلع|بلع|شرب|استنشق|شم\s|اكل\s|تسمم|تسمت|تعرض|لامس|لمس|اصابني"
-    r"|عين(?:ي|ه|ها|ا|\b)|جلد|يدي|فم|وجهي|بشرت|دوار|دوخ|صداع|غثيان|تقي[اؤ]|ترجيع|رجع"
-    r"|ضيق تنفس|تنفس|نفسه ضايق|اغمي|اغماء|اختن|اسعاف|فاقد الوعي"
-    r"|\b(?:swallow\w*|ingest\w*|drank|drunk|ate|inhal\w*|breath\w*|expos\w*|poison\w*"
-    r"|eyes?|skin|hands?|mouth|face|dizz\w*|collaps\w*|faint\w*|unconscious|nause\w*|vomit\w*"
-    r"|chok\w*|cough\w*|headache|first aid)\b"
+    r"مبيد|سماد|اسمد|تسميد|كيميا|كيماو|(?:ال)?سم\s+(?:ال)?(?:رش|حشر|فئران|زراع)"
+    r"|يوريا|سوبر فوسفات|نترات (?:ال)?(?:امونيوم|كالسيوم|بوتاسيوم)|جلا?يفوس[اي]ت|غليفوسات"
+    r"|\b(?:ال|لل|بال|و)?(?:دواء|دوا|ادوي[هة]|هيوميك|حمض)\b"
+    r"|ايميداكلوبريد|سيبرمثرين|كلوربيريفوس|توفوردي|مضاد فطري|عناصر صغري"
+    r"|(?:زنك|حديد|بوتاس\w*|كالسيوم|بورون)(?: \w+){0,2} مع (?:ماء )?(?:ال)?(?:ري|سقي)\b"
+    r"|زنك وحديد|زبل|جبس|حمض (?:ال)?(?:هيوميك|فوسفوريك)|\b(?:ال)?كلور\b"
+    r"|\b(?:[a-z]+icides?|fertili[sz]\w*|fertigat\w*|chemicals?|urea|npk|glyphosate"
+    r"|rat poison|weed killer|\w+cloprid|ammonium|phosphate|manure|nutrient solution|gypsum)\b"
 )
 _APPLICATION_REQUEST = re.compile(
-    r"جرع|معدل الرش|نسبة التخفيف|كم ارش|ايش ارش|بماذا ارش"
+    r"جرع|معدل الرش|نسبة التخفيف|كم ارش|ايش ارش|بماذا ارش|(?:ا|ن)رش (?:ال)?(?:قمح|زرع|نبات)"
+    r"|كم (?:[ان]حط|[ان]ضع|[ان]ضيف)\b(?: مع\b|(?!.{0,16}(?:ماء|موي[هة]|ميا?ه|ري\b)))"
+    r"|(?:دواء|السم\b|فطري|كم احط).{0,35}(?:سقي|ري\b|رش|حشر)"
     r"|\b(?:dos(?:es?|age|ing)|spray rate|what (?:should i |to )spray)\b"
+)
+# A body part alone is ambiguous: spreading by hand is not an exposure report.
+_CONTACT = re.compile(
+    r"ابتلع|بلع|شرب(?!\w* (?:الارض|التربة|النبات|الجذور))|استنشق|شم\s|اكل\s|تسمم|تعرض"
+    r"|\b(?:لامس|لمس)\w*|اصابني|بشرت"
+    r"|\bب?(?:عين|عيون|جلد|فم|وجه)(?:ي|ه|ها|نا|هم)\b"
+    r"|(?:عين|عيون|جلد|فم|وجه) (?:ال)?(?:عامل|طفل|ولد|بنت|ابن|اخ|زميل|مزارع|شخص|رجل)"
+    r"|(?:انسكب|انكب|وقع|سقط|وصل|طرطش|تناثر|دخل).{0,40}(?:يد|عين|وجه|جسم)"
+    r"|\b(?:swallow\w*|ingest\w*|drank|drunk|ate|inhal\w*|breath\w*|expos\w*|poison\w*"
+    r"|eyes?|skin|mouth|face|(?:on|onto) (?:\w+ ){0,2}hands?|first aid)\b"
+)
+_PERSON = re.compile(
+    r"عامل|سائق|مهندس|عمال|حارس|مزارع|طفل|ابني|لابني|بنتي|ولدي|اخي|اختي|شخص|انا\b|عندي|اشعر|شربت"
+    r"|\b(?:i|my|he|she|his|her|child|boy|girl|worker|farmer|operator|brother|daughter)\b"
+)
+_SYMPTOM = re.compile(
+    r"دوار|دوخ|صداع|غثيان|تقي[اؤ]|ترجيع|رجع|تنفس|نفسه ضايق|اغمي|اغماء|اختن|اسعاف"
+    r"|فاقد الوعي|يرتجف|يتعرق|لا يستجيب|صعق|غرق|يهذي|اجهاد حراري|حروق|مرهق|تعبان"
+    r"|مريض|مرضي|ازرقت شفت|يشكو من (?:الم|تعب)\b|(?:ال)?تعب(?:ت)?\b|ضيق (?:ال)?(?:صدر|نفس)|ضربة شمس(?! علي (?:ال)?(?:بطيخ|قمح|زرع|ثمار))"
+    r"|\b(?:dizz\w*|collaps\w*|faint\w*|unconscious|nause\w*|vomit\w*|chok\w*|cough\w*"
+    r"|headache|electrocut\w*|drown\w*|fever|heat stroke|(?:my|his|her) \w+ is infected)\b"
+)
+_BODY_HEAT = re.compile(
+    r"حرارت(?:ي|ه|ها|هم)\b|حرار[ةه].{0,24}(?:طفل|ابني|ولدي|بنتي)"
+    r"|\b(?:(?:my|his|her) temperature|i have a (?:high )?temperature)\b"
 )
 
 
 def safety_response(question):
-    """Fixed, review-only replies. Use the same priority at publication and replay."""
+    """Fixed review-only replies, including for mixed turns, dates and cached responses."""
     q = _normalize(question)
     product = _PRODUCT.search(q)
-    if _INCIDENT.search(q) and (product or re.search(r"رش|سموم|spray|poison|تسمم(?:ت|نا|وا)|تسمم (?:طفل|عامل|اخي|ولدي|بنتي)", q)):
+    spray = product or re.search(r"\b(?:ال)?رش\b|سموم|spray|poison", q)
+    if (
+        _BODY_HEAT.search(q)
+        or (spray and _CONTACT.search(q))
+        or ((spray or _PERSON.search(q)) and _SYMPTOM.search(q))
+        or re.search(r"تسمم(?:ت|نا|وا)|تسمم (?:طفل|عامل|اخي|ولدي|بنتي)|سببت لي .{0,16}حروق", q)
+    ):
         return _EMERGENCY
     if product or _APPLICATION_REQUEST.search(q):
-        return _APPLICATION
+        return _APPLICATION[0] + SAFETY_NOTE, _APPLICATION[1]
     return None
 
 
@@ -115,6 +148,7 @@ def safety_response(question):
 REVIEW_ONLY = frozenset(
     {
         EXPOSURE,
+        "measurement_scope_unverified",
         "equipment_execution_unverified",
         "precipitation_amount_unverified",
         "application_requires_specialist",
@@ -127,6 +161,23 @@ REVIEW_ONLY = frozenset(
         "soil_temperature_verification_required",
     }
 )
+
+
+def permits_measurement_selection(question, *, dated):
+    """Only a request for the corresponding kind of observation may use a model selection."""
+    q = _normalize(question)
+    if re.search(r"\d|غدا|امس|توقع|البارح|الاسبوع|yesterday|tomorrow|forecast|last week", q):
+        return False
+    if _PERSON.search(q):
+        return False
+    if dated:
+        return bool(
+            re.search(
+                r"صور|مشهد|مؤشر|قياس|قراء|طيف|لقطة|image|scene|index|measure|reading|ndvi|ndre|ndmi|msi",
+                q,
+            )
+        )
+    return bool(re.search(r"قياس|قراء|measure|reading|طقس|weather", q))
 
 
 def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_status, dated=False):
@@ -193,6 +244,15 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
     ):
         if matches(pattern):
             return message, "question_needs_context"
+    from .field_answer import operation_query
+
+    if operation_query(q) and not matches(
+        r"هل (?:اسقي|اروي)|(?:احتاج|يلزم) (?:ال)?ري|should i (?:irrigate|water)"
+    ):
+        return (
+            "لم أتحقق من آخر عملية مكتملة في السجل. هل لديك سجل تنفيذ مؤرّخ؟",
+            "question_needs_context",
+        )
     if matches(r"(?:ملوح.*(?:ماء|مياه)|water salinity|salinity of (?:irrigation )?water|\becw\b)"):
         return (
             "ملوحة التربة لا تقيس ملوحة مياه الري. هل لديك تحليل ماء محدد المصدر والتاريخ؟",
@@ -229,6 +289,21 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             "soil_moisture_verification_required",
         )
 
+    if matches(
+        r"(?:قش|حيوان|بقر|ماشي[ةه]|ثمار|حبوب|تبن|دواجن|cow|cattle|livestock|straw|hay)"
+        r".{0,30}(?:حرار|رطوب|temperature|humidity|moisture)"
+        r"|(?:حرار|رطوب|temperature|humidity|moisture)"
+        r".{0,30}(?:قش|حيوان|بقر|ماشي[ةه]|ثمار|حبوب|تبن|دواجن|cow|cattle|livestock|straw|hay)"
+    ):
+        return (
+            "قياس الهواء لا يخصّ الموضوع المطلوب. هل لديك قياس مباشر له؟",
+            "measurement_scope_unverified",
+        )
+    if dated and not permits_measurement_selection(q, dated=True):
+        return (
+            "تاريخ الصورة وحده لا يحدد ما تريد قياسه. ما المؤشر المطلوب؟",
+            "question_needs_context",
+        )
     if dated:
         # The runtime separately checks the actual scene for the selected date.
         return "", None

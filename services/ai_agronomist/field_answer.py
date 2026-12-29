@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from shared.ai.structured_advisory import AdvisoryRejected, fact_catalog
-from shared.contracts.soil.salinity_evidence import _lab_ec_readings, salinity_by_depth
+from shared.contracts.soil.salinity_evidence import (
+    _lab_ec_readings,
+    is_surface_reading,
+    salinity_by_depth,
+)
 
 from . import field_measurements as readings
 from .advisor_water import water_evidence
@@ -21,6 +25,13 @@ _OPERATION_LABEL = {
     "harvest": "حصاد",
     "pesticide": "تطبيق مبيد",
     "fertilizer": "تسميد",
+    "pruning": "تقليم",
+    "scouting": "تفقّد",
+    "weeding": "إزالة الأعشاب",
+    "tillage": "حراثة",
+    "seeding": "بذر",
+    "observation": "رصد",
+    "other": "نشاط آخر",
 }
 _TOPICS = {
     "irrigation_assessment_required": "water",
@@ -155,6 +166,18 @@ def _soil_answer(product, topic, gap, now):
                 topic, gap, {"old": "stale", "conflicting": "conflict"}.get(status, "missing")
             )
         surface = candidate["surface"]
+        if any(
+            other["current"]
+            and is_surface_reading(other)
+            and other.get("zone_id") != surface.get("zone_id")
+            and other["value"] > surface["value"]
+            for other in candidate["layers"]
+        ):
+            return FieldAnswer(
+                "توجد ملوحة سطحية أعلى في منطقة أخرى. لا أعرض قيمة واحدة للحقل."
+                " ما المنطقة المقصودة؟",
+                gap,
+            )
         if not surface.get("sampled_at"):
             return _missing(topic, gap)
     rows = {}
@@ -170,7 +193,10 @@ def _soil_answer(product, topic, gap, now):
                 or item.get("selected_source") != "laboratory"
                 or item.get("value") != surface["value"]
                 or item.get("unit") != "dS/m"
-                or item.get("observed_at") != surface["sampled_at"]
+                # The owner serializes one instant as Z in the selected value
+                # and +00:00 in alternatives. Compare the full instants.
+                or datetime.fromisoformat(item["observed_at"])
+                != datetime.fromisoformat(surface["sampled_at"])
             ):
                 continue
             item = {**item, "alternatives": []}
@@ -238,6 +264,89 @@ def _weather_answer(product, facts, topic, gap, now):
     )
 
 
+_LAST_IRRIGATION = (
+    r"اخر (?:مر[هة] |عملي[هة] )?(?:ال)?(?:ري[هة]?|سقي[هة]?|روينا|سقينا|رويت|سقيت)\b"
+    r"|متي (?:اخر مر[هة] )?(?:روينا|سقينا|رويت|سقيت|(?:كان|تم) (?:ال)?(?:ري|سقي))\b"
+    r"|last (?:irrigat|water)|when (?:did|was) .{0,24}(?:irrigat|water)"
+)
+
+
+def operation_query(q):
+    """Match only supported scopes of a last-operation question, after normalization."""
+    q = " ".join(q.split()).strip(" ؟?.!")
+    if re.search(_LAST_IRRIGATION, q) and not re.search(
+        r"كمية|مقدار|ملوح|نسبة|جودة|water (?:quality|salinity)|how much|volume|amount", q
+    ):
+        return "irrigation"
+    if re.fullmatch(
+        r"(?:(?:متي|ايش|ما|وش|ما هي) )?(?:(?:كانت?|تمت?) )?(?:اخر|احدث) "
+        r"(?:عملية|شغل|نشاط)(?: (?:زراعية|زراعي|مكتملة|مكتمل))?(?: في الحقل)?"
+        r"|(?:(?:when|what) was (?:the )?)?(?:last|latest|most recent) "
+        r"(?:completed )?(?:field |farm |agricultural )?(?:operation|activity)",
+        q,
+    ):
+        return "any"
+    return None
+
+
+def _last_operation(events, requested, now):
+    dated = {}
+    undated = []
+    seen = set()
+    for item in events:
+        event = item.get("event_type")
+        kind = _COMPLETED.get(event)
+        if not kind and event not in {"activity.recorded", "ACTIVITY_RECORDED"}:
+            continue
+        payload = item.get("payload", {})
+        if not isinstance(payload, dict):
+            return None
+        # A correction cannot be paired safely. The timeline omits activity_id.
+        if payload.get("transition") in {"correct", "corrected", "correction"}:
+            return None
+        if not kind and payload.get("status") != "done":
+            continue
+        raw = payload.get("activity_type")
+        activity = {"fertilization": "fertilizer", "spraying": "pesticide"}.get(raw, raw)
+        if kind and (payload.get("status", "done") != "done" or activity not in (None, kind)):
+            return None
+        kind = kind or activity
+        key = item.get("event_id")
+        if kind not in _OPERATION_LABEL or not isinstance(key, str) or not key or key in seen:
+            return None
+        seen.add(key)
+        if requested != "any" and requested != kind:
+            continue
+        logged = datetime.fromisoformat(item["occurred_at"])
+        if logged.tzinfo is None or logged > now:
+            return None
+        performed = payload.get("performed_on")
+        if performed is None:
+            if event not in _COMPLETED:
+                return None
+            undated.append(kind)
+            continue
+        day = date.fromisoformat(performed)
+        if day.isoformat() != performed or day > now.date():
+            return None
+        dated.setdefault(day, set()).add(kind)
+    # Do not order execution by entry time, even if only one date is missing.
+    if undated:
+        if dated or len(undated) != 1:
+            return None
+        label = _OPERATION_LABEL[undated[0]]
+        text = f"تظهر عملية مكتملة واحدة في السجل هي {label}. تاريخ التنفيذ غير موثّق."
+    elif dated and len(dated[latest := max(dated)]) == 1:
+        label = _OPERATION_LABEL[next(iter(dated[latest]))]
+        if requested == "irrigation":
+            text = f"آخر ري مكتمل ظاهر في سجل الحقل بتاريخ {latest}."
+        else:
+            text = f"آخر عملية مكتملة ظاهرة في سجل الحقل هي {label} بتاريخ {latest}."
+    else:
+        return None
+    return FieldAnswer(text, None, ("operations_timeline",))
+
+
 def _history(q, pack, evidence_ids, harvest, now, season):
     field_id = pack["field_id"]
     if re.search(r"غلة|غله|انتاجية|انتاجيه|\byield\b", q) and harvest:
@@ -268,7 +377,8 @@ def _history(q, pack, evidence_ids, harvest, now, season):
                 None,
                 ("last_verified_harvest",),
             )
-    if not re.search(r"عملية زراعية|اخر عملية|اخر شغل|\boperations?\b", q):
+    requested = operation_query(q)
+    if not requested:
         return None
     ops = pack.get("operations_timeline")
     if not isinstance(ops, dict) or ops.get("available") is not True:
@@ -277,30 +387,13 @@ def _history(q, pack, evidence_ids, harvest, now, season):
     if (
         type(total) is not int
         or not isinstance(events, list)
-        or not 0 < len(events) <= total
+        or not 0 < len(events) == total < 120  # owner's CONTEXT_MAX_ITEMS["events"] read cap
+        or ops.get("omitted_by_budget")
+        or not _scoped_tree(ops, field_id, pack["tenant_id"], season)
         or f"field-memory:{field_id}:events:{total}" not in evidence_ids
     ):
         return None
-    completed = {}
-    for item in events[:300]:
-        if not _same_scope(item, field_id, pack["tenant_id"], season):
-            return None
-        kind = _COMPLETED.get(item.get("event_type"))
-        if not kind or not item.get("event_id"):
-            continue
-        when = datetime.fromisoformat(item["occurred_at"])
-        if when > now or (when in completed and completed[when] != kind):
-            return None
-        completed[when] = kind
-    if not completed:
-        return None
-    stamp = max(completed)
-    label = _OPERATION_LABEL[completed[stamp]]
-    return FieldAnswer(
-        f"آخر عملية مكتملة ظاهرة في سجل الحقل هي {label} ({readings._instant(stamp.isoformat())}).",
-        None,
-        ("operations_timeline",),
-    )
+    return _last_operation(events, requested, now)
 
 
 def _topic(q, gap):
@@ -339,7 +432,7 @@ def field_answer(
     now=None,
 ):
     """Call for fresh owner reads only. A refusal must survive any selected date."""
-    if not field_id or not isinstance(state, dict):
+    if not field_id or not isinstance(state, dict) or gap == "measurement_scope_unverified":
         return None
     now = now or datetime.now(UTC)
     q = _normalize(question)
