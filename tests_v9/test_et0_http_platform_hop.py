@@ -529,6 +529,106 @@ async def test_the_weather_owner_refuses_what_it_cannot_repeat(weather_app, path
     assert 1 <= len(response.json()["detail"]) <= 50 and len(response.content) < 20_000
 
 
+_HALF_A_PAIR = '"\\ud800"'
+
+
+def _levels(count):
+    return '{"a":' * count + "1" + "}" * count
+
+
+_KEPT = {"t_min_c": 10, "t_max_c": 20}
+_DAYS = {"daily_t_min": [10], "daily_t_max": [20], "base_c": 8}
+
+
+@pytest.mark.parametrize(
+    "route,kept,field,value",
+    [
+        ("et0", _KEPT, "valid_time", _HALF_A_PAIR),
+        ("et0", _KEPT, "weather_snapshot_id", _HALF_A_PAIR),
+        ("et0/series", {}, "daily_dates", f"[{_HALF_A_PAIR}]"),
+        ("et0/series", {}, "valid_period", '{"a": [{"b": NaN}]}'),
+        ("et0/series", {}, "valid_period", '{"a": -Infinity}'),
+        ("et0/series", {}, "valid_period", f'{{"a": {_HALF_A_PAIR}}}'),
+        ("et0/series", {}, "valid_period", f"{{{_HALF_A_PAIR}: 1}}"),
+        ("et0/series", {}, "valid_period", _levels(65)),
+        ("et0/series", {}, "valid_period", _levels(900)),
+        ("et0/series", {}, "valid_period", f'{{"a": {"[" * 64}1{"]" * 64}}}'),
+        ("vpd", _KEPT, "valid_time", _HALF_A_PAIR),
+        ("vpd", _KEPT, "weather_snapshot_id", _HALF_A_PAIR),
+        ("gdd", _DAYS, "upper_cutoff_c", "NaN"),
+        ("gdd", _DAYS, "method", _HALF_A_PAIR),
+        ("gdd", _DAYS, "start_date", _HALF_A_PAIR),
+        ("gdd", _DAYS, "end_date", _HALF_A_PAIR),
+        ("gdd", _DAYS, "daily_dates", f"[{_HALF_A_PAIR}]"),
+        ("gdd", _DAYS, "daily_snapshot_ids", f"[{_HALF_A_PAIR}]"),
+        ("gdd", _DAYS, "timezone", _HALF_A_PAIR),
+        ("gdd", _DAYS, "reset_policy", _HALF_A_PAIR),
+        *(
+            ("canonical-state", _KEPT, field, "NaN")
+            for field in (
+                "t_max_c",
+                "t_min_c",
+                "t_mean_c",
+                "rh_mean_pct",
+                "dew_point_c",
+                "wind_2m_ms",
+                "solar_rad_mj_m2",
+                "lat_deg",
+                "elevation_m",
+                "gdd_base_c",
+                "gdd_upper_cutoff_c",
+            )
+        ),
+        *(
+            ("canonical-state", _KEPT, field, _HALF_A_PAIR)
+            for field in ("gdd_method", "gdd_start_date", "gdd_end_date", "valid_time")
+        ),
+        ("state-report", _KEPT, "valid_time", _HALF_A_PAIR),
+        (
+            "etc/hourly",
+            {"lat": 15, "lon": 44, "daily_kc_by_date": {"2026-04-10": 1}},
+            "model",
+            _HALF_A_PAIR,
+        ),
+    ],
+)
+async def test_a_product_refuses_what_it_could_not_write_back(
+    weather_app, route, kept, field, value
+):
+    # Most were taken as sound, and then their own answer could not be written: a 500.
+    raw = json.dumps({**kept, field: "?"}).replace('"?"', value)
+    response = await _raw_post(weather_app, f"/v1/weather/agro/{route}", raw)
+    assert response.status_code == 422, response.text[:200]
+    assert {tuple(fault["loc"][:2]) for fault in response.json()["detail"]} == {("body", field)}
+
+
+async def test_a_period_that_can_be_written_comes_back_as_sent(weather_app):
+    period = {"وصف": "موسم القمح 🌾", "days": [{"start": "2026-04-10", "zero": 0}, None, 1.5]}
+    for sent in (period, json.loads(_levels(64)), {}):
+        raw = json.dumps({"valid_period": sent})
+        response = await _raw_post(weather_app, "/v1/weather/agro/et0/series", raw)
+        assert response.status_code == 200, response.text[:200]
+        assert response.json()["valid_period"] == sent
+
+
+async def test_text_and_numbers_are_read_as_before(weather_app):
+    asked = {"t_max_c": "30", "t_min_c": True, "valid_time": " 2026-04-10 "}
+    response = await _raw_post(weather_app, "/v1/weather/agro/canonical-state", json.dumps(asked))
+    assert response.status_code == 200, response.text[:200]
+    assert response.json()["generated_at"] == " 2026-04-10 "
+
+
+async def test_a_day_without_a_number_is_still_a_missing_day(weather_app):
+    # These two products say so themselves, so their numbers are not refused at the door.
+    raw = '{"daily_t_min": [10, NaN], "daily_t_max": [20, 20], "base_c": 8}'
+    response = await _raw_post(weather_app, "/v1/weather/agro/gdd", raw)
+    assert response.status_code == 200, response.text[:200]
+    raw = '{"t_max_c": NaN, "rh_mean_pct": 50}'
+    response = await _raw_post(weather_app, "/v1/weather/agro/vpd", raw)
+    assert response.status_code == 200, response.text[:200]
+    assert response.json()["quality_status"] == "invalid"
+
+
 @pytest.mark.parametrize(
     "model_name",
     ["WaterBalanceRequest", "IrrigationRecommendationRequest", "FieldIrrigationRequest"],

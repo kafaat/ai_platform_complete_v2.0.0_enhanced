@@ -11712,6 +11712,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/weather-service/writable_fields.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/weather-signal-engine/src/main.py",
     "kind": "backend"
   },
