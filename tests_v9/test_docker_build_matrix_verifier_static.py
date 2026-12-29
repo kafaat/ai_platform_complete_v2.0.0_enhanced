@@ -106,7 +106,9 @@ def recording_build(tmp_path, monkeypatch):
     subprocess.run([*git, "init", "-q"], cwd=checkout, check=True)
     subprocess.run([*git, "add", "services"], cwd=checkout, check=True)
     subprocess.run([*git, "commit", "-qm", "images", "--no-gpg-sign"], cwd=checkout, check=True)
-    head = subprocess.check_output([*git, "rev-parse", "HEAD"], cwd=checkout, text=True, encoding="utf-8").strip()
+    head = subprocess.check_output(
+        [*git, "rev-parse", "HEAD"], cwd=checkout, text=True, encoding="utf-8"
+    ).strip()
 
     log = tmp_path / "args"
     docker = tmp_path / "docker"
