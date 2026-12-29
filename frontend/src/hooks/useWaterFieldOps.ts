@@ -13,6 +13,7 @@
 
 import { useRef } from 'react';
 import { useAuthSessionQueryIdentity, useAuthStore } from './useAuth';
+import { waterRequestKey } from '../lib/waterFieldOps';
 import { getAccessToken, getAuthScope } from '../lib/authStorage';
 import { useMutation, useQuery, UseQueryResult } from '@tanstack/react-query';
 import { kongApi } from '../services/api';
@@ -155,15 +156,6 @@ export function useSubmitWaterLabResult() {
         .then((r) => r.data as WaterLabAnalysis);
     },
   });
-}
-
-function waterRequestKey(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
 /** تنبيهات طقس زراعيّة مشتقّة بإحداثيّات (عامّة، بلا كتابة) —
