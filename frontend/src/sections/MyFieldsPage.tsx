@@ -47,7 +47,7 @@ export default function MyFieldsPage() {
   const fieldCreateAllowed = can(user?.role, 'create', 'field');
   const pages = data?.pages;
   const fields = useMemo(
-    () => (pages ?? []).flatMap((page) => page.fields).map((f) => ({ raw: f, opt: toFieldOption(f as any) })),
+    () => (pages ?? []).flatMap((page) => page.fields).map((f) => ({ raw: f, opt: toFieldOption(f) })),
     [pages],
   );
   // Whole-tenant totals from the server: a loaded page is never presented as the farm.
