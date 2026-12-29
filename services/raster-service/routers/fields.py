@@ -21,6 +21,7 @@ import raster_security_context
 from anyio import to_thread
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query
 from fastapi.responses import Response
+from layer_lookup import checked_answer
 from radiometry_containment import single_scene_detail as _radiometry_single_scene_detail
 from raster_available_dates import create_date_accumulator, select_available_dates, timeline_cutoff
 from raster_backfill_admission import (
@@ -887,6 +888,7 @@ async def field_indicator_grid(
 
     يجب وجود COG حقيقي مقصوص للحقل. عند غياب المنتج المرصود أو تعذّر قراءته
     يفشل المسار مغلقاً بـ424؛ لا تُنشأ شبكة تركيبية في أي مسار serving إنتاجي.
+    والرمز يفرّق بين غياب الصورة وصورةٍ قائمةٍ تعذّرت قراءتها (field_series.no_grid).
     """
     await _require_field_tenant(field_id)  # تفويض: ملكيّة الحقل (ذاكرة + جدول fields)
 
@@ -894,8 +896,7 @@ async def field_indicator_grid(
     out_index = _display_index(index)
     index = _normalize_index(index)
 
-    layer = await _resolve_field_layer(field_id, index, date)
-    if layer is not None:
+    if (layer := await _resolve_field_layer(field_id, index, date)) is not None:
         _, real = await read_resolved_grid(layer, field_id, out_index, date, grid, _grid_from_cog)
         if real is not None:
             return real
@@ -903,8 +904,7 @@ async def field_indicator_grid(
     raise HTTPException(
         424,
         detail={
-            "code": "RASTER_INDICATOR_PRODUCT_UNAVAILABLE",
-            "message": "لا توجد شبكة مؤشر حقيقية موثقة لهذا الحقل/التاريخ",
+            **field_series.no_grid(layer),
             "field_id": field_id,
             "index": out_index,
             "date": date,
@@ -915,6 +915,7 @@ async def field_indicator_grid(
 
 
 @router.get("/v1/fields/{field_id}/indicator-observation-bundle")
+@checked_answer
 async def field_indicator_observation_bundle(
     field_id: str,
     indices: str = Query("ndvi,evi,msavi,moisture,msi,ndwi,gndvi"),
@@ -956,7 +957,7 @@ async def field_indicator_observation_bundle(
             layer, field_id, _display_index(public_name), date, grid, _grid_from_cog
         )
         if (product := eligible_observation_product(result)) is None:
-            unavailable[public_name] = field_series.why_unavailable(result)
+            unavailable[public_name] = field_series.why_unavailable(result, layer)
             continue
         observations[public_name] = result
         provenance = product.get("provenance") or {}
@@ -1036,16 +1037,23 @@ async def field_pixel_value(
     except Exception as e:  # noqa: BLE001
         raise HTTPException(503, "rasterio غير متوفر لقراءة قيمة البكسل") from e
     path = object_store.to_gdal_path(layer.get("cog_url") or layer.get("raster_url") or "")
-    if not path:
+    if not path or layer.get("image_unreadable"):
         raise HTTPException(404, "مصدر COG غير موجود")
     try:
         value = await run_raster_io(_read_index_pixel, path, lon, lat)  # R9؛ None = nodata/مقنَّع
+    except object_store.StoreUnavailable:
+        raise HTTPException(503, "raster_store_unavailable") from None
     except InvalidPixelSource as exc:
         raise HTTPException(422, str(exc)) from exc
     except IndexError as exc:
         raise HTTPException(400, "النقطة خارج حدود الحقل/الطبقة") from exc
     except Exception as e:  # noqa: BLE001
         raise HTTPException(500, "تعذّرت قراءة قيمة البكسل") from e
+    from layer_lookup import confirm_after_read
+    from raster_field_runtime import store_must_answer
+
+    with store_must_answer():
+        await confirm_after_read(layer, date)
     acquired = layer.get("acquisition_date") or date
     base = {"field_id": field_id, "index": out_index, "date": acquired, "lat": lat, "lon": lon}
     if value is None:
@@ -1147,6 +1155,7 @@ async def field_prescription(
 
 
 @router.post("/v1/fields/{field_id}/change")
+@checked_answer
 async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: str = Header(None)):
     """كشف التغيّر المكاني (per-pixel 2D) للحقل بين تاريخين — أين تدهور/تحسّن.
 
@@ -1156,8 +1165,21 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
     """
     _require_service_token(x_agent_token)  # توكن خدمة إلزاميّ (مطابقة الشقيقات — منع كشف الحقول)
     await _require_field_tenant(field_id)  # T10: التوكن يُثبت الخدمة لا المستأجر
-    grid_a = await _real_field_grid(field_id, req.index, req.date_a, req.grid)
-    grid_b = await _real_field_grid(field_id, req.index, req.date_b, req.grid)
+    from layer_lookup import CogReadFailure
+    from raster_field_runtime import store_must_answer
+
+    unreadable = []
+
+    async def read_day(day):
+        try:
+            with store_must_answer():
+                return await _real_field_grid(field_id, req.index, day, req.grid, required=True)
+        except CogReadFailure:
+            unreadable.append(day)
+            return None
+
+    grid_a = await read_day(req.date_a)
+    grid_b = await read_day(req.date_b)
 
     if grid_a is None or grid_b is None:
         missing = [d for d, g in ((req.date_a, grid_a), (req.date_b, grid_b)) if g is None]
@@ -1169,6 +1191,7 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
             "real_data": False,
             "available": False,
             "missing_dates": missing,
+            **({"unreadable_dates": unreadable} if unreadable else {}),
             "note": "لا COG مقصوص للحقل لأحد التاريخين — شغّل /process أوّلاً "
             "(لا تغيّر مُفبرَك من بيانات غير متوفّرة)",
         }
@@ -1205,6 +1228,7 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
 
 
 @router.get("/v1/fields/{field_id}/timeseries")
+@checked_answer
 async def field_timeseries(
     field_id: str,
     index: str = Query("ndvi"),
@@ -1230,8 +1254,8 @@ async def field_timeseries(
     """
     import db_persist
 
-    durable = validated_ndvi and bool(db_persist.DATABASE_URL)
-    owner = {"owner_lookup": db_persist.field_owner_tenant} if durable else {}
+    durable = bool(db_persist.DATABASE_URL)
+    owner = {"owner_lookup": db_persist.field_owner_tenant} if durable and validated_ndvi else {}
     await _require_field_tenant(field_id, **owner)  # تفويض: ملكيّة الحقل
     out_index = _display_index(index)
     index = _normalize_index(index)
@@ -1240,12 +1264,11 @@ async def field_timeseries(
     # فريدة ومحدودة العدد (كلّ تاريخ قراءة شبكة COG) — تجاوز السقف 422 قبل أيّ قراءة.
     dates_list, window = requested_dates(dates), None
     if not dates_list:
-        cached = [_layers.get(lid) for lid in _field_layers.get(field_id, [])]
         seen = await field_series.archived_days(
             field_id,
             index,
             _REQ_TENANT.get(),
-            cached,
+            [_layers.get(lid) for lid in _field_layers.get(field_id, [])],
             db_persist.list_asset_dates,
             required=durable,
             **rhp.asked_days(since, before),
@@ -1253,11 +1276,22 @@ async def field_timeseries(
         dates_list, window = rhp.discovered_window(seen, since, before)
 
     points, rejected, gaps = await field_series.read_points(
-        field_id, index, dates_list, grid, latest, _real_field_grid, validated_ndvi, not dates
+        field_id,
+        index,
+        dates_list,
+        grid,
+        latest,
+        _real_field_grid,
+        validated_ndvi,
+        window is not None,
     )
     if not points:
-        proved = durable and await field_series.is_absent(field_id, index, window, since, before)
-        return rhp.no_series(field_id, out_index, dates_list, window, rejected, proved)
+        proved = (
+            validated_ndvi
+            and durable
+            and await field_series.is_absent(field_id, index, window, since, before)
+        )
+        return rhp.no_series(field_id, out_index, dates_list, window, rejected, proved) | gaps
 
     import time_series as ts
 
@@ -1317,7 +1351,9 @@ async def field_tile(
             headers["X-Sahool-Tile-Version"], no_cache = tile_response_version(
                 layer, index, date, v, version, cache_path
             )
-            if no_cache:
+            if cog_path.startswith(("/vsis3/", "s3://")):
+                headers["Cache-Control"] = "private, no-store"
+            elif no_cache:
                 headers["Cache-Control"] = "private, no-cache"
             cached_png = _read_tile_cache(cache_path) if cache_path else None
             if cached_png:
@@ -1339,9 +1375,13 @@ async def field_tile(
                     media_type="image/png",
                     headers={**headers, "X-Sahool-Tile-Cache": "miss"},
                 )
+        except object_store.StoreUnavailable:
+            raise HTTPException(
+                503, "raster_lookup_failed", headers={"Cache-Control": "private, no-store"}
+            ) from None
         except Exception as e:  # noqa: BLE001 — لا نُفشل الخريطة، نخدم شفّافاً
             _obs_inc("tile_render_errors_total", index)
-            logger.warning("field_tile render skipped (%s): %s", field_id, e)
+            logger.warning("field_tile render skipped (%s): %s", field_id, type(e).__name__)
     # لا COG/بيانات/rasterio → بلاطة شفّافة (لا 500)
     _obs_inc("tile_transparent_total", index)
     return Response(
@@ -1367,7 +1407,10 @@ async def field_available_dates(
     months: int = Query(24, ge=1, le=24),
 ):
     """Return tenant-scoped acquisition dates with persisted COG status for MapHub."""
+    import db_persist
+
     await _require_field_tenant(field_id, hide_existence=True)
+    durable = raster_security_context._ownership_source_expected(db_persist)
     wanted = [_normalize_index(index)] if index else []
     by_date, _add = create_date_accumulator(
         display_index=_display_index,
@@ -1375,7 +1418,8 @@ async def field_available_dates(
         min_clear_pct=NDVI_PULL_MIN_CLEAR_PCT,
     )
 
-    for lid in _field_layers.get(field_id, []):
+    # A worker may remember a product that another worker has withdrawn or replaced.
+    for lid in () if durable else _field_layers.get(field_id, []):
         lyr = _layers.get(lid)
         if not lyr or lyr.get("field_id", field_id) != field_id:
             continue
@@ -1398,26 +1442,30 @@ async def field_available_dates(
         )
 
     try:
-        import db_persist
-
         rows = await db_persist.list_available_asset_dates(
             field_id,
             tenant_id=_REQ_TENANT.get(),
             indices=wanted or None,
             limit=limit,
+            **({"required": True} if durable else {}),
         )
-        for row in rows:
-            _add(
-                row.get("date"),
-                idx=row.get("index_name"),
-                has_cog=row.get("has_cog", False),
-                cloud_pct=row.get("cloud_pct"),
-                aoi_cloud_pct=row.get("aoi_cloud_pct"),
-                scene_id=row.get("scene_id"),
-                acquisition_datetime=row.get("acquisition_datetime"),
-            )
-    except Exception as e:  # noqa: BLE001
-        logger.warning("available dates DB lookup skipped (%s): %s", field_id, e)
+    except Exception as exc:  # noqa: BLE001 - including connection and release failures
+        logger.warning("available dates lookup failed: %s", type(exc).__name__)
+        rows = None
+    if durable and rows is None:
+        raise HTTPException(
+            503, "raster_lookup_failed", headers={"Cache-Control": "private, no-store"}
+        )
+    for row in rows or ():
+        _add(
+            row.get("date"),
+            idx=row.get("index_name"),
+            has_cog=row.get("has_cog", False),
+            cloud_pct=row.get("cloud_pct"),
+            aoi_cloud_pct=row.get("aoi_cloud_pct"),
+            scene_id=row.get("scene_id"),
+            acquisition_datetime=row.get("acquisition_datetime"),
+        )
 
     # TIMELINE-PROVIDER-DATES: محور الزمن الحقيقيّ هو تواريخ التقاط المزوّد لا ما
     # عولج فقط — الشريط التاريخيّ يعرض كلّ مشاهد الكتالوج للنافذة، والجاهز منها
@@ -1427,8 +1475,6 @@ async def field_available_dates(
     if include_provider:
         try:
             import datetime as _dt
-
-            import db_persist
 
             geometry = await db_persist.fetch_field_geometry(field_id, _REQ_TENANT.get())
             bbox = _bbox_from_geojson(geometry) if geometry else None
@@ -1457,8 +1503,8 @@ async def field_available_dates(
                             acquisition_datetime=item.get("datetime"),
                         )
         except Exception as e:  # noqa: BLE001 — الكتالوج best-effort للشريط، المعالَج يبقى
-            provider_error = str(e)[:200]
-            logger.warning("provider dates merge skipped (%s): %s", field_id, e)
+            provider_error = "provider_unavailable"
+            logger.warning("provider dates merge skipped: %s", type(e).__name__)
 
     cutoff = timeline_cutoff(months, datetime.now(UTC)) if include_provider else None
     dates = select_available_dates(by_date, cutoff=cutoff, limit=limit)

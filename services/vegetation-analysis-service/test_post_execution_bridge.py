@@ -59,7 +59,7 @@ def test_outcome_delegates_to_decision_service(monkeypatch):
             captured["headers"] = kwargs["headers"]
             return httpx.Response(
                 200,
-                json={"accepted": True, "outcome_id": "out_1"},
+                json={"accepted": True, "outcome_id": "out_1", "execution_request_id": "exe_1"},
                 request=httpx.Request("POST", url),
             )
 
@@ -116,3 +116,128 @@ def test_attribution_uses_session_boundary_without_caller_actor(monkeypatch):
     assert "X-Attributed-By" not in request.headers
     assert "X-Tenant-Id" not in request.headers
     assert "must-not-reach-user-boundary" not in str(request.headers)
+
+
+def _reply(monkeypatch, data):
+    real = httpx.AsyncClient
+
+    def serve(request):
+        imagery = "imagery-ingestion-requests" in request.url.path
+        if imagery:
+            payload = {
+                "request_id": request.headers["Idempotency-Key"],
+                "time_basis": "delivery_receipt_received_at",
+                "due_at": "2026-03-19T13:00:00Z",
+                "field_id": "F",
+                **data,
+            }
+            return httpx.Response(202, json=payload)
+        return httpx.Response(200, json=data)
+
+    monkeypatch.setattr(
+        mod.httpx,
+        "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(serve), **kwargs),
+    )
+
+
+async def _call(name):
+    bridge = mod.PostExecutionBridge()
+    request = {
+        "authorization": "Bearer synthetic",
+        "tenant_id": "00000000-0000-0000-0000-000000000001",
+    }
+    if name == "outcome_verification":
+        return await bridge.verify_outcome(
+            execution_request_id="E", verified_by="U", payload={}, **request
+        )
+    if name == "learning_attribution":
+        return await bridge.attribute_learning(
+            outcome_id="O", attributed_by="U", payload={}, **request
+        )
+    return await bridge.schedule_follow_up(
+        field_id="F",
+        season_id="S",
+        execution_request_id="E",
+        days_after=5,
+        indicators=["ndvi"],
+        **request,
+    )
+
+
+_SCENE = {
+    "item_id": "s",
+    "provider": "cdse",
+    "datetime": "2026-03-19T14:00:00Z",
+    "cloud_cover_pct": 0.0,
+}
+_JOB = {
+    "indicator": "ndvi",
+    "status": "planned",
+    "run_id": 42,
+    "item_id": 13,
+    "reused_existing_job": False,
+}
+_RESULT = {"scene": _SCENE, "jobs": [_JOB], "observation_verified": False}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operation", "data"),
+    [
+        ("outcome_verification", {"outcome_id": "O"}),
+        (
+            "outcome_verification",
+            {
+                "outcome_id": "O",
+                "execution_request_id": "E",
+                "success": {"debug": "private-canary"},
+            },
+        ),
+        (
+            "outcome_verification",
+            {"outcome_id": "O", "execution_request_id": "E", "success": "false"},
+        ),
+        (
+            "learning_attribution",
+            {"learning_attribution_id": "A", "outcome_id": "O", "label": ["private-canary"]},
+        ),
+        (
+            "learning_attribution",
+            {"learning_attribution_id": "A", "outcome_id": "O", "weight": True},
+        ),
+        (
+            "raster_follow_up",
+            {"result": {**_RESULT, "scene": {**_SCENE, "provider": {"debug": "private-canary"}}}},
+        ),
+        (
+            "raster_follow_up",
+            {"result": {**_RESULT, "jobs": [{**_JOB, "status": ["private-canary"]}]}},
+        ),
+        ("raster_follow_up", {"result": {**_RESULT, "jobs": {"debug": "private-canary"}}}),
+        ("raster_follow_up", {"result": ["private-canary"]}),
+    ],
+)
+async def test_public_reply_rejects_missing_identity_or_wrong_types(
+    monkeypatch, operation, data, caplog
+):
+    _reply(monkeypatch, data)
+    with pytest.raises(RuntimeError, match=f"^{operation}_contract_mismatch$") as exc:
+        await _call(operation)
+    assert exc.value.__context__ is exc.value.__cause__ is None
+    assert "private-canary" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_follow_up_only_projects_known_scene_and_job_fields(monkeypatch):
+    diagnostics = {"debug": {"headers": {"Authorization": "private-canary"}}}
+    result = {
+        **_RESULT,
+        **diagnostics,
+        "scene": {**_SCENE, **diagnostics},
+        "jobs": [{**_JOB, **diagnostics}],
+    }
+    _reply(monkeypatch, {"result": result})
+    answer = await _call("raster_follow_up")
+    assert answer["request"]["result"] == _RESULT
+    assert "private-canary" not in str(answer)

@@ -32,7 +32,24 @@ async def require_native_layer_publication(layer: dict, *, tenant_id: str | None
     if not native and layer.get("signed_ndvi_verified") is not True:
         cog_uri = layer.get("cog_url") or layer.get("raster_url")
         if db_persist.DATABASE_URL and layer.get("tenant_id") and layer.get("field_id") and cog_uri:
-            await _require_row(layer, _OWN_FILE, tenant_id, layer["field_id"], cog_uri)
+            day = utc_day(layer.get("acquisition_date"))
+            if not day or not layer.get("index") or str(layer["tenant_id"]) != tenant_id:
+                raise HTTPException(404, "طبقة غير موجودة", headers=PRIVATE_NO_STORE)
+            await _require_row(
+                layer,
+                _OWN_PRODUCT,
+                tenant_id,
+                layer["field_id"],
+                cog_uri,
+                layer["index"],
+                date.fromisoformat(day),
+                layer.get("scene_id"),
+                layer.get("geometry_revision"),
+                layer.get("field_geometry_hash"),
+                algorithm,
+            )
+        elif layer.get("tenant_id") and _ownership_source_expected(db_persist):
+            raise HTTPException(503, "raster_lookup_failed", headers=PRIVATE_NO_STORE)
         return
 
     # Historical development layers can exist without a database. A signed
@@ -100,11 +117,18 @@ async def require_native_layer_publication(layer: dict, *, tenant_id: str | None
     )
 
 
-_OWN_FILE = """SELECT EXISTS (
+_READY_FILE = """
     SELECT 1 FROM raster_assets a
     WHERE a.tenant_id = $1::uuid AND a.field_id = $2 AND a.cog_uri = $3
       AND a.asset_status = 'ready'
       AND (a.valid_pixel_ratio IS NULL OR a.valid_pixel_ratio > 0)
+"""
+_OWN_PRODUCT = f"""SELECT EXISTS ({_READY_FILE}
+      AND a.index_name = $4 AND a.acquisition_date = $5::date
+      AND ($6::text IS NULL OR a.scene_id = $6)
+      AND ($7::integer IS NULL OR a.geometry_revision = $7)
+      AND ($8::text IS NULL OR a.field_geometry_hash = $8)
+      AND ($9::text IS NULL OR a.algorithm_version = $9)
 )"""
 
 

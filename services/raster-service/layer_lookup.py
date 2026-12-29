@@ -11,12 +11,15 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Callable
+from contextvars import ContextVar
+from functools import wraps
 from math import isfinite
 from threading import Lock
 from typing import Any
 
 import drone_quality
 import ndvi_revision
+from object_store import StoreUnavailable, open_image
 from raster_available_dates import utc_day, utc_instant
 
 GRID_INDEX_ALIASES = {
@@ -230,7 +233,6 @@ def grid_from_cog(
     try:
         import indicator_grid as ig
         import numpy as np
-        import rasterio
         from affine import Affine
         from rasterio.enums import Resampling
         from rasterio.warp import transform_bounds
@@ -250,7 +252,7 @@ def grid_from_cog(
     cog_url = layer["cog_url"]
     path = object_store_module.to_gdal_path(cog_url)
     try:
-        with rasterio.open(path) as src:
+        with open_image(path) as src:
             if normalize_index(index) == "sar" or (
                 normalize_index(index) == "rvi" and src.count > 1
             ):
@@ -297,6 +299,8 @@ def grid_from_cog(
                 bbox = list(transform_bounds(src.crs, "EPSG:4326", *src.bounds))
             else:
                 bbox = list(src.bounds)
+    except StoreUnavailable:
+        raise
     except Exception as exc:  # noqa: BLE001
         if layer.get("_report_cog_io_failure"):
             raise CogReadFailure(type(exc).__name__) from exc
@@ -400,6 +404,7 @@ async def rehydrate_field_layer_from_db(
     object_store_module: Any,
     unreadable_signed_uri: str | None = None,
     confirm_absence: bool = False,
+    confirmed: bool = False,
     required: bool = False,
 ) -> dict[str, Any] | None:
     """Restore a COG layer from ``raster_assets`` into in-memory layer maps.
@@ -407,6 +412,11 @@ async def rehydrate_field_layer_from_db(
     ``required``: a lookup that could not be made raises ``ConnectionError``; None then means that
     the store answered and holds no such layer. A file missing on this host is then left to the
     reader, which names it unreadable instead of passing the day over.
+
+    Without it such a layer is returned as ``image_unreadable``, unless an earlier version can stand
+    in: the day has an image, and no older copy of it may answer in its place.
+
+    ``confirmed``: only the lookup must succeed; a missing file is still handled here.
 
     A layer returned in place of a newer image that cannot be read says ``successor_unreadable``,
     and so does every copy of it in memory, until the store names it for itself.
@@ -422,8 +432,8 @@ async def rehydrate_field_layer_from_db(
         )
         if confirm_absence:
             extra["confirm_absence"] = True
-        demand = {"required": True} if required else {}
-        stands_in = unreadable_signed_uri is not None
+        demand = {"required": True} if required or confirmed else {}
+        stands_in, unreadable = unreadable_signed_uri is not None, False
         asset = await db_persist.fetch_latest_asset(
             field_id, internal, date, tenant_id=tenant_id, **extra, **demand
         )
@@ -431,33 +441,37 @@ async def rehydrate_field_layer_from_db(
             return None
         if not required and not object_store_module.exists_locally(asset["cog_url"]):
             if logger:
-                logger.warning("raster_assets hit but COG missing on host: %s", asset["cog_url"])
-            if (
-                unreadable_signed_uri
-                or internal != "ndvi"
-                or asset.get("algorithm_version") != ndvi_revision.SIGNED_NATIVE
-            ):
+                logger.warning("raster_assets hit but COG missing on host")
+            if unreadable_signed_uri:
                 return None
-            # A ready DB row cannot hide the previous readable COG if the successor
-            # has vanished on this host. Retry once, on exactly the selected day.
-            asset = await db_persist.fetch_latest_asset(
-                field_id,
-                internal,
-                asset["acquisition_date"],
-                tenant_id=tenant_id,
-                unreadable_signed_uri=asset["cog_url"],
+            prior = None
+            if internal == "ndvi" and asset.get("algorithm_version") == ndvi_revision.SIGNED_NATIVE:
+                # A ready DB row cannot hide the previous readable COG if the successor
+                # has vanished on this host. Retry once, on exactly the selected day.
+                prior = await db_persist.fetch_latest_asset(
+                    field_id,
+                    internal,
+                    asset["acquisition_date"],
+                    tenant_id=tenant_id,
+                    unreadable_signed_uri=asset["cog_url"],
+                    **demand,
+                )
+            stands_in = bool(
+                prior
+                and prior.get("cog_url")
+                and object_store_module.exists_locally(prior["cog_url"])
             )
-            stands_in = True
-            if (
-                not asset
-                or not asset.get("cog_url")
-                or not object_store_module.exists_locally(asset["cog_url"])
-            ):
-                return None
+            asset = prior if stands_in else asset
+            unreadable = not stands_in
         acquisition_date = asset.get("acquisition_date")
         layer_id = f"db_{field_id}_{internal}_{acquisition_date or 'nodate'}"
         layers[layer_id] = {
             "cog_url": asset["cog_url"],
+            **(
+                {"_catalogue_version": asset["_catalogue_version"]}
+                if asset.get("_catalogue_version")
+                else {}
+            ),
             "index": internal,
             "field_id": field_id,
             "tenant_id": tenant_id,
@@ -497,19 +511,29 @@ async def rehydrate_field_layer_from_db(
         # The worker that made this image may hold it under a name of its own as well.
         for key in field_layers[field_id]:
             row = layers.get(key)
-            if row and row.get("cog_url") == asset["cog_url"]:
-                row.pop("successor_unreadable", None)
-                if stands_in:
-                    row["successor_unreadable"] = True
+            if (
+                row
+                and row.get("cog_url") == asset["cog_url"]
+                and row.get("index") == internal
+                and str(row.get("tenant_id") or "") == str(tenant_id or "")
+                and utc_day(row.get("acquisition_date")) == utc_day(acquisition_date)
+            ):
+                for mark, holds in (
+                    ("successor_unreadable", stands_in),
+                    ("image_unreadable", unreadable),
+                ):
+                    row.pop(mark, None)
+                    if holds:
+                        row[mark] = True
         return await _with_drone_verdict(layers[layer_id], tenant_id, logger, required=required)
     except ndvi_revision.NoReadyNativeAsset:
         raise
     except Exception as exc:  # noqa: BLE001
-        if required:
+        if required or confirmed:
             # Whatever stopped it, the store did not say that the day has no image.
             raise ConnectionError("raster lookup failed") from exc
         if logger:
-            logger.warning("DB rehydrate skipped (%s): %s", field_id, exc)
+            logger.warning("DB rehydrate skipped (%s): %s", field_id, type(exc).__name__)
         return None
 
 
@@ -557,11 +581,17 @@ async def resolve_field_layer(
 
     A copy in memory answers while the store still names its file: another worker may have withdrawn
     or replaced it since. A store that answers "none" is an answer, and every copy it no longer holds
-    is withdrawn here too. While it cannot be asked, or its file is not on this host, what this
-    worker last knew is returned.
+    is withdrawn here too. A failed lookup raises, and a missing file cannot authorize a
+    cached substitute. Only local development with no catalogue uses memory as its source.
     """
+    import db_persist
+    from raster_security_context import _ownership_source_expected
+
     internal = normalize_index(index)
     tenant_id = tenant_getter()
+    stored = _ownership_source_expected(db_persist)
+    if stored and not db_persist.DATABASE_URL:
+        raise ConnectionError("raster_store_unavailable")
     exact = bool(date and date != "latest")
     if exact:
         date = utc_day(date)
@@ -589,6 +619,7 @@ async def resolve_field_layer(
             logger=logger,
             object_store_module=object_store_module,
             **({"confirm_absence": True} if native or (mem is not None and tenant_id) else {}),
+            **({"confirmed": True} if stored else {}),
         )
     except ndvi_revision.NoReadyNativeAsset:
         for day, row in copies:
@@ -596,7 +627,7 @@ async def resolve_field_layer(
                 row["asset_status"] = "stale"
         return None
     if durable is None:
-        return mem
+        return None if stored else mem
 
     # What this worker holds of the same product in another file was made before the file the store
     # names; a signed version beside a legacy one it names was rejected. Withdraw them, so a later
@@ -604,7 +635,9 @@ async def resolve_field_layer(
     # and the maker's copy of an image that is not native names no geometry: that one stays.
     durable_day = utc_day(durable.get("acquisition_date"))
     if durable_day is None:
-        return mem
+        if stored:
+            raise ConnectionError("raster_lookup_failed")
+        return None
     durable_scope, algorithm = ndvi_revision.scope(durable), durable.get("algorithm_version")
     legacy = algorithm == ndvi_revision.LEGACY_NATIVE
     for day, row in copies:
@@ -622,6 +655,76 @@ async def resolve_field_layer(
         if newer or replaced:
             row["asset_status"] = "stale"
     return durable
+
+
+_pending_reads: ContextVar[list | None] = ContextVar("raster_pending_reads", default=None)
+
+
+def checked_answer(endpoint):
+    """Confirm the whole answer together, including images read before the slowest day."""
+
+    @wraps(endpoint)
+    async def checked(*args, **kwargs):
+        import db_persist
+        from raster_field_runtime import store_must_answer
+
+        pending = []
+        scope = _pending_reads.set(pending)
+        try:
+            with store_must_answer():
+                answer = await endpoint(*args, **kwargs)
+                if pending:
+                    await db_persist.confirm_asset_versions(pending)
+                return answer
+        finally:
+            _pending_reads.reset(scope)
+
+    return checked
+
+
+async def confirm_after_read(layer, requested):
+    """Refuse a decision if its catalogue row was withdrawn or replaced during raster I/O.
+
+    Use a fresh read lease, never hold a transaction waiting for the object store.
+    A display-only predecessor already carries a refusal for all decision callers.
+    """
+    import db_persist
+
+    if not db_persist.DATABASE_URL or layer.get("successor_unreadable"):
+        return
+    if layer.get("_catalogue_version"):
+        pending = _pending_reads.get()
+        if pending is None:
+            await db_persist.confirm_asset_versions([(layer, requested)])
+        else:
+            pending.append((layer, requested))
+        return
+    row = await db_persist.fetch_latest_asset(
+        layer["field_id"], layer["index"], requested, tenant_id=layer["tenant_id"], required=True
+    )
+    keys = (
+        "acquisition_date",
+        "scene_id",
+        "cog_url",
+        "geometry_revision",
+        "field_geometry_hash",
+        "algorithm_version",
+        "processing_job_id",
+        "created_at",
+        "asset_status",
+        "cloud_pct",
+        "valid_pixel_ratio",
+        "cloud_mask_applied",
+        "coverage_ratio",
+        "field_coverage",
+        "quality_score",
+        "qa_mask_version",
+        "confidence",
+        "quality",
+        "index_quality_flags",
+    )
+    if not row or any(row.get(k) != layer.get(k) for k in keys):
+        raise ConnectionError("raster_publication_changed")
 
 
 async def rvi_from_sar_cog(
@@ -663,11 +766,19 @@ async def rvi_from_sar_cog(
     newest = [pair for pair, day in zip(found, days, strict=True) if day == max(days)]
     # Of two images of one day, the approved one, and the other if it can't be read.
     newest.sort(key=lambda pair: not pair[1]["sufficient"])
+    unreadable = False
     for layer, evidence in newest:
-        mean = _rvi_mean(field_id, object_store_module.to_gdal_path(layer["cog_url"]), logger)
+        try:
+            mean = _rvi_mean(field_id, object_store_module.to_gdal_path(layer["cog_url"]), logger)
+        except CogReadFailure:
+            unreadable = True
+            continue
         if mean is not None:
+            await confirm_after_read(layer, date)
             return mean, evidence
     evidence = newest[0][1]
+    if unreadable:
+        evidence = {**evidence, "image_unreadable": True}
     reasons = [*evidence["reasons"], "radar_image_gives_no_mean"]
     return None, {**evidence, "sufficient": False, "reasons": reasons}
 
@@ -675,11 +786,14 @@ async def rvi_from_sar_cog(
 def _rvi_mean(field_id: str, path: str, logger: Any) -> float | None:
     try:
         import numpy as np
-        import rasterio
         from sar_rvi import read_rvi
 
-        with rasterio.open(path) as src:
+        with open_image(path) as src:
             rvi = read_rvi(src)
+    except StoreUnavailable:
+        raise
+    except OSError as exc:
+        raise CogReadFailure(type(exc).__name__) from exc
     except Exception:  # noqa: BLE001
         return None
     if rvi is None:

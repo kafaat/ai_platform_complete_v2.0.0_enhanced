@@ -447,6 +447,9 @@ def test_an_image_read_once_is_not_built_on_after_another_worker_withdrew_it(
     assert (resolve() or {}).get("cog_url") == left
     # Nor does an outage bring the withdrawn one back.
     monkeypatch.setattr(db, "DATABASE_URL", "postgresql://127.0.0.1:1/unreachable")
+    with pytest.raises(ConnectionError):
+        resolve()
+    monkeypatch.setattr(db, "DATABASE_URL", DB)
     assert (resolve() or {}).get("cog_url") == left
 
 
@@ -494,3 +497,22 @@ def test_publication_uses_raw_cog_identity_and_resets_pooled_tenant(monkeypatch,
     assert not instance.client.portal.call(probe)
     assert case.request(instance, "remote_png", owner=str(uuid4())).status_code == 403
     assert not instance.client.portal.call(probe)
+
+
+@pytest.mark.parametrize("column", ["index", "acquisition_date", "scene_id", "geometry_revision"])
+def test_a_reused_uri_does_not_authorize_an_old_layer(publication, column):
+    case = publication
+    first = {**case.layer, "algorithm_version": "other/1", "signed_ndvi_verified": False}
+    worker = case.worker(first)
+    key = case.insert(first)
+    assert case.request(worker, "cached_png").status_code == 200
+    case.change(key, case.tenant, "stale")
+    values = {
+        "index": "ndmi",
+        "acquisition_date": "2025-02-01",
+        "scene_id": "other",
+        "geometry_revision": 2,
+    }
+    second = {**first, column: values[column]}
+    case.insert(second, index=second["index"])
+    assert case.request(worker, "cached_png").status_code == 404

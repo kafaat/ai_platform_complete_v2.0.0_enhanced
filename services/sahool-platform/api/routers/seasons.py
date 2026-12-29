@@ -94,14 +94,12 @@ async def _load_linked_historical_inputs(
         harvest = await conn.fetchrow(
             "SELECT * FROM season_harvest WHERE season_id = $1", record["id"]
         )
-    # Canonical NDVI: read the scalar per-date index mean from raster-service (the
-    # single source computed live from the field's clipped COGs) via the allowlisted
-    # HTTP facade — NOT the legacy ``ndvi_timeseries`` table (seed-only, no live writer).
-    # Best-effort: any raster-service failure degrades to no NDVI, exactly the prior
-    # empty-table behavior. The window filter that the old SQL applied
-    # (``acquisition_date BETWEEN start AND end``) is re-applied client-side here since
-    # the endpoint returns every available COG date; the composer re-sorts by
-    # ``acquisition_date, id`` so ordering is preserved.
+    # Raster must rank images inside the inclusive simulation window. A later
+    # acquisition cannot mask a broken last image of the season or block an earlier season.
+    # An outage stops the run before any linking or persistence. Also filter locally
+    # to retain the historical SQL boundaries if the owner returns extra points.
+    # The composer re-sorts by acquisition date and id.
+    # The canonical source remains the clipped field COGs in raster-service.
     from api.raster_service_client import (
         get_field_timeseries,
         timeseries_point_to_vegetation_row,
@@ -109,7 +107,9 @@ async def _load_linked_historical_inputs(
 
     start_iso = start.isoformat() if start is not None else None
     end_iso = end.isoformat() if end is not None else None
-    points = await get_field_timeseries(field_id, tenant_id=tenant_id, index="ndvi")
+    points = await get_field_timeseries(
+        field_id, tenant_id=tenant_id, index="ndvi", start=start, end=end
+    )
     vegetation = [
         timeseries_point_to_vegetation_row(point, field_id=field_id)
         for point in points
@@ -215,7 +215,6 @@ async def simulate_season_endpoint(
         raise HTTPException(status_code=422, detail=exc.detail_ar) from exc
     start, win_end = window.start, window.end
 
-    # ٢-ب) مدخلات الموسم التاريخي من المصادر القائمة (لا نسخ ولا تخمين).
     try:
         async with tenant_connection(user) as conn:
             (
@@ -235,11 +234,12 @@ async def simulate_season_endpoint(
                 win_end,
                 crop,
             )
+    except HTTPException:
+        raise  # Keep the raster outage code distinct from a platform DB failure.
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("قراءة سياق الموسم التاريخي", e) from e
 
-    # ٢-ج) S4-b: حدّ الحقل عُدِّل منذ بداية الموسم ⇒ تحذير صريح (يُحفَظ مع التشغيل). معاملة
-    # مستقلّة: تعذّر السجلّ (v96 غير مطبَّق) لا يُسقط المحاكاة، ولا يُدّعى معه ثبات الحدّ.
+    # S4-b: تعذّر سجلّ الحدود في معاملته المستقلّة لا يُسقط المحاكاة ولا يثبت ثبات الحدّ.
     from api.season_simulation import boundary_provenance_from_rows, boundary_provenance_warnings
 
     try:

@@ -1105,10 +1105,14 @@ async def load_season_and_events(conn, field_id: str, today: date | None = None)
     )
 
 
-async def load_ndvi_points(field_id: str, tenant_id: str) -> list[dict[str, Any]]:
+async def load_ndvi_points(
+    field_id: str, tenant_id: str, *, window: SeasonWindow
+) -> list[dict[str, Any]]:
     from api.raster_service_client import get_field_timeseries
 
-    return await get_field_timeseries(field_id, tenant_id=tenant_id, index="ndvi")
+    return await get_field_timeseries(
+        field_id, tenant_id=tenant_id, index="ndvi", start=window.sowing_date, end=window.end_date
+    )
 
 
 async def load_weather_rain(
@@ -1177,7 +1181,7 @@ async def collect_server_evidence(
     rain_mm: list[float | None] | None = None
     weather_id: str | None = None
     if window is not None:
-        ndvi_points = await load_ndvi_points(field_id, tenant_id)
+        ndvi_points = await load_ndvi_points(field_id, tenant_id, window=window)
         weather_end = min(window.end_date, loaded.today - timedelta(days=1))
         rain_mm, weather_id = await load_weather_rain(
             loaded.location, window.sowing_date, weather_end, tenant_id

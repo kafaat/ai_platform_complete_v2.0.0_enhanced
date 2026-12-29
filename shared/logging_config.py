@@ -137,7 +137,7 @@ class SecretRedactionFilter(logging.Filter):
 
 
 class _LibraryNoiseFilter(logging.Filter):
-    """مرشّح معالِج: يُسقط سجلّات httpx/httpcore دون عتبتها **في هذا المعالِج وحده**.
+    """يقيّد سجلّات النقل في معالِج التطبيق وحده.
 
     httpx يسجّل رابط كلّ طلب INFO (وhttpcore DEBUG) وقد يحمل الرابط سرّاً — S9. لا نخفض
     مستوى المُسجِّلَين العامَّين (``setLevel``): ذلك حالةٌ عالميّة تُسكِت معالِجات أخرى في
@@ -146,6 +146,7 @@ class _LibraryNoiseFilter(logging.Filter):
     """
 
     _PREFIXES = ("httpx", "httpcore")
+    _STORAGE_SDK = ("botocore", "boto3", "s3transfer")
 
     def __init__(self, threshold: int) -> None:
         super().__init__()
@@ -153,6 +154,10 @@ class _LibraryNoiseFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         name = record.name
+        # The AWS SDK prints signed request headers, response bodies and upload arguments
+        # at DEBUG. Never enable its wire trace via LOG_LEVEL or HTTPX_LOG_LEVEL.
+        if record.levelno < logging.INFO and name.partition(".")[0] in self._STORAGE_SDK:
+            return False
         noisy = any(name == p or name.startswith(p + ".") for p in self._PREFIXES)
         return not noisy or record.levelno >= self._threshold
 
@@ -179,10 +184,10 @@ def setup_logging(service: str, level: str | None = None) -> logging.Logger:
 
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JSONFormatter(service))
-    handler.addFilter(SecretRedactionFilter())
     # httpx/httpcore يسجّلان رابط كلّ طلب INFO/DEBUG (قد يحمل أسراراً في الاستعلام) — S9.
     # مرشّحٌ على هذا المعالِج لا ``setLevel`` عالميّ (انظر ``_LibraryNoiseFilter``).
     handler.addFilter(_LibraryNoiseFilter(_level_from_env("HTTPX_LOG_LEVEL", logging.WARNING)))
+    handler.addFilter(SecretRedactionFilter())
     root.addHandler(handler)
 
     # اخفض ضجيج مكتبات معروفة (uvicorn) إن لزم

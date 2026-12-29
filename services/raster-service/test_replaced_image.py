@@ -5,6 +5,7 @@ decision, may be made of it.
 """
 
 import asyncio
+import functools
 import sys
 from datetime import UTC, datetime, timedelta
 
@@ -58,8 +59,8 @@ async def means(field):
     )
 
 
-async def grid(field):
-    return await fields.field_indicator_grid(field, index="ndvi", date=DAY, grid=16)
+async def grid(field, day=DAY):
+    return await fields.field_indicator_grid(field, index="ndvi", date=day, grid=16)
 
 
 async def pixel(field):
@@ -104,19 +105,109 @@ async def check(field, neighbour, how):
     assert shown["stats"]["mean"] == pytest.approx(0.4) and shown["real_data"] is True
     assert shown["successor_unreadable"] is True
     assert shown["indicator_product"]["quality_gate_passed"] is False
+    assert shown["indicator_product"]["quality_gate_reasons"] == ["successor_unreadable"]
     if how == "missing":  # a corrupt image has no pixel to show, as before
         point = await pixel(field)
         assert point["value"] == pytest.approx(0.4)
         assert point["quality_reason"] == "successor_unreadable"
-    marks = {p["datetime"]: p.get("successor_unreadable") for p in (await series(field))["points"]}
-    assert marks == {OLDEST: None, OLDER: None, DAY: True}
+    for params in (
+        {"latest": 1},
+        {"before": YESTERDAY},
+        {"dates": f"{DAY},{OLDER}", "before": DAY},
+    ):
+        for validated in (False, True):
+            await refusal(series(field, validated_ndvi=validated, **params), 503, UNREADABLE)
+
+
+def made_here(field, **changes):
+    """This worker's own copy of the day's image, ranked above whatever the store says."""
+    (row,) = [
+        layer
+        for key in runtime._field_layers[field]
+        if (layer := runtime._layers[key]).get("asset_status") == "ready"
+        and layer["acquisition_date"] == DAY
+        and key.startswith("db_")
+    ]
+    runtime._layers["replaced-job"] = dict(row) | dict(quality_score=99.0) | changes
+    if "replaced-job" not in runtime._field_layers[field]:
+        runtime._field_layers[field].append("replaced-job")
+
+
+async def refusal(asked, status, code):
+    with pytest.raises(HTTPException) as exc:
+        await asked
+    assert exc.value.status_code == status
+    detail = exc.value.detail
+    assert (detail["code"] if isinstance(detail, dict) else detail) == code
+
+
+async def named_unreadable(field, how="missing"):
+    """The store names an image of DAY that this host cannot read, and nothing may stand in."""
+    for day in (DAY, "latest"):
+        await refusal(prescription(field, day), 424, "RASTER_GRID_READ_FAILED")
+        await refusal(grid(field, day), 424, "RASTER_GRID_READ_FAILED")
+    answer = await bundle(field)
+    assert (answer["observations"], answer["unavailable"]) == ({}, {"ndvi": UNREADABLE})
+    answer = await means(field)
+    assert (answer["ndvi"], answer["unavailable"]) == (None, {"ndvi": UNREADABLE})
+    assert UNREADABLE in answer["note"]
+    answer = await change(field, OLDER, DAY)
+    assert (answer["available"], answer["unreadable_dates"]) == (False, [DAY])
+    if how == "missing":
+        await refusal(pixel(field), 404, "مصدر COG غير موجود")
+    await refusal(series(field), 503, UNREADABLE)
+    await refusal(series(field, dates=DAY), 503, UNREADABLE)
+    await refusal(series(field, latest=1, validated_ndvi=True), 503, UNREADABLE)
+
+
+async def tile(field, v=None):
+    return await fields.field_tile(field, 14, 10205, 7547, index="ndvi", date=DAY, v=v)
+
+
+async def undecided(field):
+    """The store cannot be asked: no decision is made of what this worker holds, or lacks."""
+    asked = [(prescription, DAY), (prescription, "latest"), (bundle,), (means,)]
+    asked += [(series,), (functools.partial(series, dates=DAY),)]  # what the platform reads
+    for ask, *day in [*asked, (change, OLDER, DAY)]:
+        await refusal(ask(field, *day), 503, "raster_lookup_failed")
+    with pytest.raises(HTTPException) as exc:  # by the owner's lookup, or by the images'
+        await series(field, latest=1, validated_ndvi=True)
+    assert exc.value.status_code == 503
+
+
+async def unconfirmed(field):
+    """The worker must not serve stale images just because it has read them before."""
+    await undecided(field)
+    for query in (
+        grid,
+        functools.partial(grid, day="latest"),
+        pixel,
+        tile,
+        functools.partial(fields.field_tilejson, index="ndvi", date=DAY, v=None),
+    ):
+        await refusal(query(field), 503, "raster_lookup_failed")
+
+
+async def withdrawn(field):
+    """The store answers that DAY has no image: an older day is the latest, and DAY has none."""
+    await refusal(prescription(field, DAY), 424, "RASTER_INDICATOR_PRODUCT_UNAVAILABLE")
+    await refusal(grid(field), 424, "RASTER_INDICATOR_PRODUCT_UNAVAILABLE")
+    assert (await grid(field, "latest"))["date"] == OLDER
+    assert (await prescription(field, "latest"))["date"] == OLDER
+    assert (await means(field))["ndvi"] == pytest.approx(0.3)
+    answer = await series(field)
+    assert [p["datetime"] for p in answer["points"]] == [OLDEST, OLDER]
+    assert "unreadable_dates" not in answer
+    (point,) = (await series(field, latest=1, validated_ndvi=True))["points"]
+    assert point["datetime"] == OLDER
 
 
 async def healthy(field, mean):
     """The same day once its newest image can be read again."""
-    assert (await prescription(field, DAY))["real_data"] is True
-    shown = await grid(field)
-    assert shown["stats"]["mean"] == pytest.approx(mean) and "successor_unreadable" not in shown
+    for day in (DAY, "latest"):
+        assert (await prescription(field, day))["real_data"] is True
+        shown = await grid(field, day)
+        assert shown["stats"]["mean"] == pytest.approx(mean) and "successor_unreadable" not in shown
     (point,) = (await series(field, latest=1, validated_ndvi=True))["points"]
     assert (point["datetime"], point["mean"]) == (DAY, pytest.approx(mean))
     assert "successor_unreadable" not in point
@@ -181,9 +272,13 @@ def store(service, monkeypatch, tmp_path):
             for row in rows.get((field, day), ()):
                 if row["cog_url"] != unreadable_signed_uri:
                     return dict(row)
+        if kw.get("confirm_absence"):
+            raise ndvi_revision.NoReadyNativeAsset
         return None
 
     async def dates(field, index, **kw):
+        if down:
+            raise ConnectionError("store down")
         return sorted({day for f, day in rows if f == field})
 
     async def owner(field, **kw):
@@ -236,8 +331,7 @@ def test_the_replaced_version_is_shown_and_never_decided_on(store, how, earlier)
         await check("replaced-f", "replaced-g", how)
         # The layer stays in memory for the time the store is down; what it is stays with it. TEST_ONLY
         store.down.append(True)
-        await refused_for_decisions("replaced-f")
-        assert (await grid("replaced-f"))["successor_unreadable"] is True
+        await unconfirmed("replaced-f")
         store.down.clear()
         files._write(newest, 0.7)
         await healthy("replaced-f", 0.7)
@@ -246,7 +340,7 @@ def test_the_replaced_version_is_shown_and_never_decided_on(store, how, earlier)
 
 
 def test_the_worker_that_made_both_versions_knows_it_too(store):
-    """Its own copies lie in memory beside the catalogue's, and answer while the store is down. TEST_ONLY"""
+    """Its own copies lie in memory beside the catalogue's, and must not answer while the store is down. TEST_ONLY"""
 
     async def run():
         field = "replaced-made"
@@ -261,14 +355,13 @@ def test_the_worker_that_made_both_versions_knows_it_too(store):
         spoil(newest, "missing")
         await refused_for_decisions(field)
         store.down.append(True)
-        await refused_for_decisions(field)
-        assert (await grid(field))["successor_unreadable"] is True
+        await unconfirmed(field)
         # The newer version is withdrawn: the earlier one is the day's own again, in memory too. TEST_ONLY
         store.down.clear()
         store.withdraw(field, DAY)
         assert (await prescription(field, DAY))["real_data"] is True
         store.down.append(True)
-        assert (await prescription(field, DAY))["real_data"] is True
+        await unconfirmed(field)
 
     asyncio.run(run())
 
@@ -312,3 +405,65 @@ def test_the_mark_alone_refuses_a_product():
     assert raster_indicator_product.eligible_observation_product(answer) == product
     answer["successor_unreadable"] = True
     assert raster_indicator_product.eligible_observation_product(answer) is None
+
+
+@pytest.mark.parametrize("how", ["missing", "corrupt"])
+def test_a_cached_unsigned_day_cannot_be_replaced_silently(store, how):
+    async def run():
+        field = "replaced-non-native"
+        store(field, OLDEST, 0.2, "oldest")
+        store(field, OLDER, 0.3, "older")
+        path = store(field, DAY, 0.7, "new", algorithm="another/1")
+        await healthy(field, 0.7)
+        made_here(field)
+        spoil(path, how)
+        await named_unreadable(field, how)
+        store.down.append(True)
+        await unconfirmed(field)
+        files._write(path, 0.8)
+        await unconfirmed(field)
+        store.down.clear()
+        await healthy(field, 0.8)
+
+    asyncio.run(run())
+
+
+def test_common_mask_cannot_hide_a_store_outage(store, monkeypatch):
+    import raster_field_coverage as coverage
+    from object_store import StoreUnavailable
+
+    def unavailable(*a, **kw):
+        raise StoreUnavailable("test only")
+
+    field = "replaced-common-mask"
+    store(field, OLDER, 0.3, "old")
+    store(field, DAY, 0.7, "new")
+    monkeypatch.setattr(coverage, "open_image", unavailable)
+    asyncio.run(refusal(series(field, common_mask=True), 503, "raster_lookup_failed"))
+
+
+def test_a_revision_cannot_bypass_s3_availability(monkeypatch, service):
+    import tile_render
+    from object_store import StoreUnavailable
+
+    async def confirmed(*args):
+        return {
+            "field_id": "replaced-s3",
+            "tenant_id": TENANT,
+            "index": "ndvi",
+            "cog_url": "s3://bucket/private.tif",
+            "acquisition_date": DAY,
+            "created_at": "2026-01-03T00:00:00Z",
+        }
+
+    async def owned(*args, **kw):
+        return None
+
+    def unavailable(*args, **kw):
+        raise StoreUnavailable("synthetic")
+
+    monkeypatch.setattr(fields, "_resolve_field_layer", confirmed)
+    monkeypatch.setattr(fields, "_require_field_tenant", owned)
+    monkeypatch.setattr(fields, "_read_tile_cache", lambda *_: pytest.fail("stale PNG"))
+    monkeypatch.setattr(tile_render, "open_image", unavailable)
+    asyncio.run(refusal(tile("replaced-s3"), 503, "raster_lookup_failed"))

@@ -191,8 +191,10 @@ def test_revision_selection_real_db_cold_hot_and_failed_reprocessing(monkeypatch
             )
             assert await selected(D) == old
             with refused_postgres_connection(monkeypatch):
-                assert await selected(D) == old
-                assert await selected("latest") == old
+                with pytest.raises(ConnectionError):
+                    await selected(D)
+                with pytest.raises(ConnectionError):
+                    await selected("latest")
             await conn.execute(
                 "UPDATE raster_assets SET asset_status='ready' WHERE tenant_id=$1::uuid AND cog_uri=$2",
                 tenant,
@@ -219,13 +221,14 @@ def test_revision_selection_real_db_cold_hot_and_failed_reprocessing(monkeypatch
             assert await selected(D) == new
             assert await db_persist.fetch_latest_asset(field, "ndvi", D, str(uuid.uuid4())) is None
             # A newer product may be withdrawn after another worker cached it.
-            # When PG is down we retain a healthy cached value; a confirmed withdrawal wins.
+            # Neither a warm cache nor a prior absence can speak for an unreachable catalogue.
             withdrawn = await insert(NEW, day="2026-01-05")
             assert await selected("latest") == withdrawn
             assert await selected("2026-01-05") == withdrawn
 
             with refused_postgres_connection(monkeypatch):
-                assert await selected("2026-01-05") == withdrawn
+                with pytest.raises(ConnectionError):
+                    await selected("2026-01-05")
             await conn.execute(
                 "UPDATE raster_assets SET asset_status='failed' WHERE tenant_id=$1::uuid AND cog_uri=$2",
                 tenant,
@@ -234,8 +237,10 @@ def test_revision_selection_real_db_cold_hot_and_failed_reprocessing(monkeypatch
             assert await selected("latest") == later
             assert await selected("2026-01-05") is None
             with refused_postgres_connection(monkeypatch):
-                assert await selected("2026-01-05") is None
-                assert await selected("latest") == later
+                with pytest.raises(ConnectionError):
+                    await selected("2026-01-05")
+                with pytest.raises(ConnectionError):
+                    await selected("latest")
             await drop(old_again)
         finally:
             await conn.execute("DELETE FROM raster_assets WHERE tenant_id=$1::uuid", tenant)
@@ -283,7 +288,8 @@ def test_warm_date_discovery_does_not_hide_another_workers_latest(monkeypatch):
 
     dates = []
 
-    async def grid(field, index, day, size):
+    async def grid(field, index, day, size, *, required):
+        assert required
         dates.append(day)
         return {
             "field_id": field,

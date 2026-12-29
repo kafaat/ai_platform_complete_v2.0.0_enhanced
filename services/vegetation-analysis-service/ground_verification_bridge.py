@@ -15,6 +15,7 @@ not a stored task (``persisted: true`` and a task id) raises too, so the anomaly
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
 from dataclasses import dataclass
@@ -52,12 +53,21 @@ def _normalize_task_ref(task_ref: Any) -> str | None:
     return ref if ref.startswith("urn:sahool:task:") else f"urn:sahool:task:{ref}"
 
 
-def _conflict_task_ref(response: httpx.Response, body: dict[str, Any]) -> str | None:
+def _task_reply(response: httpx.Response) -> dict[str, Any] | None:
+    """The owner may already have written the task. Never repeat a malformed reply."""
     try:
         data = response.json()
-    except ValueError:
-        return None
-    detail = data.get("detail") if isinstance(data, dict) else None
+        if isinstance(data, dict):
+            json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            return data
+    except (ValueError, RecursionError):
+        pass
+    return None
+
+
+def _conflict_task_ref(response: httpx.Response, body: dict[str, Any]) -> str | None:
+    data = _task_reply(response)
+    detail = data.get("detail") if data else None
     if not isinstance(detail, dict) or detail.get("code") != "anomaly_already_has_task":
         return None
     if any(detail.get(name) != body[name] for name in ("anomaly_ref", "field_id", "season_id")):
@@ -102,9 +112,11 @@ class GroundVerificationBridge:
                 path=SCOUTING_TASKS_PATH,
                 request_id=request_id,
             )
-        except TenantAssertionError as exc:
-            raise RuntimeError("task_service_tenant_assertion_unavailable") from exc
-        return {
+        except TenantAssertionError:
+            assertion = None
+        if not assertion:
+            raise RuntimeError("task_service_tenant_assertion_unavailable") from None
+        headers = {
             "X-Agent-Token": token,
             "X-Service-Name": CALLER,
             "X-Tenant-Id": str(tenant_id),
@@ -112,6 +124,10 @@ class GroundVerificationBridge:
             "X-Tenant-Assertion": assertion,
             **({"Idempotency-Key": idempotency_key} if idempotency_key else {}),
         }
+        # The HTTP transport may quote a refused header in its own debug logs.
+        if any(not v.isascii() or not v.isprintable() or v != v.strip() for v in headers.values()):
+            raise RuntimeError("task_service_unavailable") from None
+        return headers
 
     async def find_scouting_task(self, *, anomaly: dict[str, Any], tenant_id: str) -> str | None:
         """The task the owner holds for this anomaly, or None once the owner has said it holds none.
@@ -129,24 +145,23 @@ class GroundVerificationBridge:
                     params=scope,
                     headers=self._headers(tenant_id, method="GET"),
                 )
-        except (httpx.HTTPError, UnicodeEncodeError):
-            # Not chained: the library quotes the header it refused, and that may be the token.
+        except (httpx.HTTPError, UnicodeEncodeError, httpx.InvalidURL):
+            response = None
+        # Raise outside the handler. Reporters may also walk __context__.
+        if response is None:
             raise RuntimeError("task_service_unavailable") from None
         if response.status_code != 200:
             raise RuntimeError(f"task_service_rejected:{response.status_code}")
-        try:
-            items = response.json()["items"]
-            if items == []:
-                return None
-            (task,) = items  # one task per anomaly (v282)
-            if any(task[name] != value for name, value in scope.items()):
-                raise ValueError("answered for another anomaly")
-            ref = _normalize_task_ref(task["task_ref"])
-            if ref is None:
-                raise ValueError("a task without a ref")
-            return ref
-        except (ValueError, KeyError, TypeError) as exc:
-            raise RuntimeError("task_service_status_unreadable") from exc
+        data = _task_reply(response)
+        items = data.get("items") if data else None
+        if items == []:
+            return None
+        if isinstance(items, list) and len(items) == 1 and isinstance(items[0], dict):
+            task = items[0]
+            ref = _normalize_task_ref(task.get("task_ref"))
+            if ref and all(task.get(name) == value for name, value in scope.items()):
+                return ref
+        raise RuntimeError("task_service_status_unreadable") from None
 
     async def create_scouting_task(
         self,
@@ -175,8 +190,10 @@ class GroundVerificationBridge:
                 response = await client.post(
                     f"{base_url}{SCOUTING_TASKS_PATH}", json=body, headers=headers
                 )
-        except (httpx.HTTPError, UnicodeEncodeError):
-            # Not chained: the library quotes the header it refused, and that may be the token.
+        except (httpx.HTTPError, UnicodeEncodeError, httpx.InvalidURL):
+            response = None
+        # Raise outside the handler. Reporters may also walk __context__.
+        if response is None:
             raise RuntimeError("task_service_unavailable") from None
         if response.status_code == 409:
             existing = _conflict_task_ref(response, body)
@@ -184,11 +201,8 @@ class GroundVerificationBridge:
                 raise TaskAlreadyExists(existing)
         if response.status_code not in {200, 201, 202}:
             raise RuntimeError(f"task_service_rejected:{response.status_code}")
-        try:
-            data = response.json()
-        except ValueError:  # a 2xx the owner processed but whose body is unreadable
-            raise RuntimeError("task_service_persistence_unconfirmed") from None
-        if not isinstance(data, dict) or data.get("persisted") is not True:
+        data = _task_reply(response)
+        if data is None or data.get("persisted") is not True:
             raise RuntimeError("task_service_persistence_unconfirmed")
         task_ref = _normalize_task_ref(data.get("task_ref") or data.get("task_id"))
         if task_ref is None:

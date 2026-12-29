@@ -141,9 +141,7 @@ async def test_the_day_of_a_file_is_the_one_the_store_holds(monkeypatch, held_da
 @pytest.mark.asyncio
 @pytest.mark.parametrize("index", ["ndvi", "evi"])
 @pytest.mark.parametrize("day", ["latest", "2026-10-01"])
-async def test_the_store_decides_and_memory_answers_only_when_it_cannot_be_asked(
-    monkeypatch, index, day
-):
+async def test_a_store_outage_cannot_authorize_cached_imagery(monkeypatch, index, day):
     other = asset("2026-09-01", index="ndre" if index == "ndvi" else "ndvi", asset_status="ready")
     foreign = asset("2026-10-01", index=index, tenant_id="other", asset_status="ready")
     older = asset("2026-09-30", index=index, tenant_id="t", asset_status="ready", cog_url="older")
@@ -151,13 +149,17 @@ async def test_the_store_decides_and_memory_answers_only_when_it_cannot_be_asked
     answers, asked = [], []
 
     async def fetch(*args, **kwargs):
+        assert kwargs["required"]
         asked.append(args[2])
         answer = answers.pop(0)
+        if answer == "offline":
+            raise ConnectionError("unavailable")
         if answer == "none" and kwargs.get("confirm_absence"):
             raise ndvi_revision.NoReadyNativeAsset
         return answer if isinstance(answer, dict) else None
 
     monkeypatch.setattr(db_persist, "fetch_latest_asset", fetch)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test")
     layers = {"mine": mine, "older": older, "other": other, "foreign": foreign}
     by_field = {"F": list(layers)}
 
@@ -175,13 +177,23 @@ async def test_the_store_decides_and_memory_answers_only_when_it_cannot_be_asked
 
     row = asset("2026-10-01", index=index, quality_score=1, asset_status="ready", cog_url="mine")
     row["geometry_revision"], mine["source_format"] = 3, "maker"
-    answers[:] = [row, None, {**row, "cog_url": "new"}, {**row, "cog_url": "gone"}, "none", None]
+    answers[:] = [
+        row,
+        "offline",
+        {**row, "cog_url": "new"},
+        {**row, "cog_url": "gone"},
+        "none",
+        None,
+    ]
     same = await resolve()  # the store names this very file
     assert (same["cog_url"], same["quality_score"], same["geometry_revision"]) == ("mine", 1, 3)
     assert "source_format" not in same, "the same answer on every worker"
-    assert await resolve() is mine, "the store could not be asked"
+    with pytest.raises(ConnectionError):
+        await resolve()
+    assert mine.get("asset_status") != "stale"
     assert (await resolve())["cog_url"] == "new"
-    assert await resolve() is mine, "the file the store names is not on this host"
+    missing = await resolve()
+    assert missing["cog_url"] == "gone" and missing["image_unreadable"]
     assert await resolve() is None, "none is an answer"
     left = await resolve()
     # Withdrawn copies stay withdrawn; a question about one day says nothing of the others.

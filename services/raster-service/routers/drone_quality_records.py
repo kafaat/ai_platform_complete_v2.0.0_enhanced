@@ -24,7 +24,6 @@ import drone_quality
 import follow_up_runtime as runtime
 import object_store
 import observation_transaction as outbox
-import rasterio
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 from raster_available_dates import utc_day
@@ -323,7 +322,7 @@ def measured(uri: str) -> dict:
 
     An image without a georeference has no pixel size on the ground. Blocking."""
     found, version = drone_quality._hashed(uri)
-    with rasterio.open(object_store.to_gdal_path(uri)) as image:
+    with object_store.open_image(object_store.to_gdal_path(uri)) as image:
         placed = image.crs is not None and not image.transform.is_identity
         size = placed and _ground_pixel_size_m(image.crs, image.transform, image.shape)
         system = image.crs.to_string() if size else None

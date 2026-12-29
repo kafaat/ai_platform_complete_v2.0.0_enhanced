@@ -1,0 +1,318 @@
+"""Read real GeoTIFFs through a loopback S3 endpoint, with warm and concurrent readers."""
+
+import inspect
+import os
+import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+
+import numpy as np
+import object_store
+import pytest
+import rasterio
+from rasterio.io import MemoryFile
+from rasterio.transform import from_origin
+
+
+def image(value):
+    with MemoryFile() as mem:
+        with mem.open(
+            driver="GTiff",
+            width=1024,
+            height=1024,
+            count=1,
+            dtype="uint8",
+            tiled=True,
+            blockxsize=128,
+            blockysize=128,
+            transform=from_origin(44, 14, 0.001, 0.001),
+        ) as writer:
+            writer.write(np.full((1024, 1024), value, dtype="uint8"), 1)
+        return mem.read()
+
+
+@pytest.fixture
+def store(monkeypatch):
+    s = SimpleNamespace(
+        uri="s3://fields/field/ndvi.tif",
+        data=image(17),
+        etag='"v1"',
+        head=200,
+        get=206,
+        reads=[],
+        heads=[],
+        reply_etag=None,
+        bad_range=False,
+    )
+
+    class Store(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_HEAD(self):
+            s.heads.append(self.path)
+            self.send_response(s.head)
+            if s.head == 200:
+                self.send_header("Content-Length", str(len(s.data)))
+                if s.etag:
+                    self.send_header("ETag", s.etag)
+            self.end_headers()
+
+        def do_GET(self):
+            match = self.headers.get("If-Match")
+            start, end = map(
+                int, re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers["Range"]).groups()
+            )
+            s.reads.append((self.path, match, start, end))
+            status = s.get if match == s.etag else 412
+            self.send_response(status)
+            body = b"<Error><Message>private-canary</Message></Error>"
+            if status == 206:
+                body = s.data[start : end + 1]
+                self.send_header("ETag", s.reply_etag or s.etag)
+                self.send_header(
+                    "Content-Range", f"bytes {start}-{end}/{len(s.data) + s.bad_range}"
+                )
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Store) as server:
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+        thread.start()
+        for key, value in {
+            "S3_ENDPOINT": f"http://127.0.0.1:{server.server_port}",
+            "S3_BUCKET": "fields",
+            "S3_ACCESS_KEY": "test",
+            "S3_SECRET_KEY": "test",
+            "S3_USE_SSL": "false",
+            "S3_ALLOW_PLAINTEXT_LOOPBACK": "true",
+        }.items():
+            monkeypatch.setattr(object_store, key, value)
+        monkeypatch.setenv("GDAL_HTTP_MAX_RETRY", "0")
+        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+        try:
+            yield s
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def pixel(uri):
+    with object_store.open_image(uri, OVERVIEW_LEVEL="NONE") as src:
+        return int(src.read(1, window=((1014, 1015), (1021, 1022)))[0, 0])
+
+
+@pytest.mark.parametrize(
+    "stage, status, outage",
+    [
+        ("head", 503, True),
+        ("head", 404, False),
+        ("get", 503, True),
+        ("get", 403, True),
+        ("get", 404, False),
+        ("get", 412, False),
+    ],
+)
+def test_warm_image_cannot_answer_for_a_failed_store_or_missing_file(store, stage, status, outage):
+    path = object_store.to_gdal_path(store.uri)
+    assert pixel(path) == 17
+    setattr(store, stage, status)
+    for _ in range(2):
+        with pytest.raises(OSError) as exc:
+            pixel(path)
+        assert isinstance(exc.value, object_store.StoreUnavailable) is outage
+        assert "private-canary" not in str(exc.value)
+    store.head, store.get = 200, 206
+    store.etag, store.data = '"v2"', image(23)
+    assert pixel(path) == 23
+    assert len(store.heads) == 4
+    assert store.reads[-1][1] == '"v2"'
+
+
+@pytest.fixture(params=["native", "staged"])
+def range_reader(monkeypatch, request):
+    """Also exercise Rasterio's pre-opener API on an installation with opener support."""
+    if request.param == "staged":
+        real_open = rasterio.open
+
+        def legacy(path, **options):
+            assert "opener" not in options
+            return real_open(path, **options)
+
+        monkeypatch.setattr(rasterio, "open", legacy)
+    return "opener" in inspect.signature(rasterio.open).parameters
+
+
+def test_parallel_readers_each_check_the_same_uri_and_only_fetch_ranges(store, range_reader):
+    barrier = threading.Barrier(4, timeout=15)
+
+    def read(_):
+        barrier.wait()
+        with object_store.open_image(store.uri) as src:
+            barrier.wait()
+            return int(src.read(1, window=((0, 1), (0, 1)))[0, 0])
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert list(pool.map(read, range(4))) == [17] * 4
+    assert store.heads == ["/fields/field/ndvi.tif"] * 4
+    assert len(store.reads) >= 4
+    assert all(r[:2] == (store.heads[0], '"v1"') for r in store.reads)
+    transferred = sum(end - start + 1 for _, _, start, end in store.reads)
+    if range_reader:
+        assert transferred < 4 * len(store.data)
+    else:
+        # Without the opener each reader stages exactly one private copy.
+        assert transferred == 4 * len(store.data)
+
+
+@pytest.mark.parametrize("failure", ["replace", "outage", "wrong_etag", "wrong_range"])
+def test_a_failure_between_ranges_cannot_return_a_mixture_of_versions(
+    store, failure, range_reader, monkeypatch
+):
+    # For older Rasterio the second range is fetched while staging, before yielding src.
+    client = object_store._read_client()
+    read = client.get_object
+
+    def change_after_first_range(**kwargs):
+        if len(store.reads) == 1:
+            if failure == "replace":
+                store.etag, store.data = '"v2"', image(29)
+            elif failure == "outage":
+                store.get = 503
+            elif failure == "wrong_etag":
+                store.reply_etag = '"unrelated"'
+            else:
+                store.bad_range = True
+        return read(**kwargs)
+
+    monkeypatch.setattr(client, "get_object", change_after_first_range)
+    with pytest.raises(OSError) as exc:
+        pixel(store.uri)
+    assert isinstance(exc.value, object_store.StoreUnavailable) == (failure == "outage")
+    assert len(store.reads) >= 2
+    assert all(r[1] == '"v1"' for r in store.reads)
+
+
+@pytest.mark.parametrize("invalid", [None, "*", 'W/"weak"', '"one", "two"'])
+def test_no_etag_is_not_permission_to_read_an_unpinned_version(store, invalid):
+    store.etag = invalid
+    with pytest.raises(OSError, match="identity"):
+        pixel(store.uri)
+    assert not store.reads
+
+
+def test_local_image_needs_no_store(monkeypatch, tmp_path):
+    path = tmp_path / "field.tif"
+    path.write_bytes(image(31))
+    monkeypatch.setattr(object_store, "_read_client", lambda: pytest.fail("unexpected store call"))
+    assert pixel(path) == 31
+    path.unlink()
+    with pytest.raises(rasterio.errors.RasterioIOError):
+        pixel(path)
+
+
+def test_transport_failure_is_not_an_absent_image(store, monkeypatch):
+    def timeout(*args, **kwargs):
+        raise TimeoutError("private-canary")
+
+    monkeypatch.setattr(object_store._read_client(), "get_object", timeout)
+    with pytest.raises(object_store.StoreUnavailable) as exc:
+        pixel(store.uri)
+    assert "private-canary" not in str(exc.value)
+
+
+def test_legacy_reader_stages_a_private_file_only_until_close(store, monkeypatch):
+    real_open = rasterio.open
+    files = []
+
+    def legacy(path, **options):
+        assert "opener" not in options
+        files.append(path)
+        return real_open(path, **options)
+
+    monkeypatch.setattr(rasterio, "open", legacy)
+    assert pixel(store.uri) == 17
+    assert len(files) == 1
+    assert not os.path.exists(files[0])
+    store.get = 503
+    with pytest.raises(object_store.StoreUnavailable):
+        pixel(store.uri)
+    assert len(files) == 1
+
+
+def test_store_client_respects_the_operator_without_mutating_gdal(store, monkeypatch):
+    monkeypatch.setattr(object_store, "_image_client", lambda *args: args[-4:])
+    for name in ("AWS_CA_BUNDLE", "CURL_CA_BUNDLE", "SSL_CERT_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GDAL_CURL_CA_BUNDLE", "rasterio.pem")
+    monkeypatch.setenv("GDAL_HTTP_CONNECTTIMEOUT", "4")
+    monkeypatch.setenv("GDAL_HTTP_TIMEOUT", "7")
+    monkeypatch.setenv("GDAL_HTTP_MAX_RETRY", "1")
+    for name, value in (
+        ("SSL_CERT_FILE", "worker.pem"),
+        ("CURL_CA_BUNDLE", "curl.pem"),
+        ("AWS_CA_BUNDLE", "aws.pem"),
+    ):
+        monkeypatch.setenv(name, value)
+        assert object_store._read_client() == (value, "4", "7", "1")
+        assert os.environ["GDAL_CURL_CA_BUNDLE"] == "rasterio.pem"
+
+
+def test_corrupt_content_is_a_failed_image_only_and_recovers(store):
+    data = store.data
+    store.data = b"bad"
+    with pytest.raises(OSError) as exc:
+        pixel(store.uri)
+    assert not isinstance(exc.value, object_store.StoreUnavailable)
+    store.data, store.etag = data, '"v2"'
+    assert pixel(store.uri) == 17
+
+
+def test_head_error_does_not_keep_the_sdk_exception(store, monkeypatch, caplog):
+    import traceback
+
+    marker = "head-" + "private-marker"
+
+    def refused(**kwargs):
+        raise TimeoutError(marker)
+
+    monkeypatch.setattr(object_store._read_client(), "head_object", refused)
+    with caplog.at_level("DEBUG"), pytest.raises(object_store.StoreUnavailable) as caught:
+        pixel(store.uri)
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
+    assert marker not in "".join(traceback.format_exception(caught.value))
+    assert marker not in caplog.text
+    assert not store.reads
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_upload_diagnostics_never_relay_request_or_response_data(
+    store, monkeypatch, caplog, fallback
+):
+    import traceback
+
+    marker = "upload-" + "private-marker"
+    path = f"/tmp/{marker}.tif"
+    key = f"fields/{marker}.tif"
+
+    def denied(*args, **kwargs):
+        raise OSError(marker)
+
+    broken = SimpleNamespace(head_bucket=denied, create_bucket=denied, upload_file=denied)
+    monkeypatch.setattr(object_store, "_client", lambda: broken)
+    monkeypatch.setattr(object_store, "S3_ALLOW_FILE_FALLBACK", str(fallback))
+    with caplog.at_level("DEBUG"):
+        if fallback:
+            assert object_store.upload_cog(path, key) == f"file://{path}"
+        else:
+            with pytest.raises(
+                object_store.ObjectStoreUploadError, match="S3 upload failed"
+            ) as caught:
+                object_store.upload_cog(path, key)
+            assert caught.value.__cause__ is None and caught.value.__context__ is None
+            assert marker not in "".join(traceback.format_exception(caught.value))
+    assert marker not in caplog.text
+    assert "create_bucket" in caplog.text and "S3 upload failed" in caplog.text

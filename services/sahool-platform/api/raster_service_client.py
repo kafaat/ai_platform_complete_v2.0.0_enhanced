@@ -305,28 +305,75 @@ async def get_field_timeseries_or_none(
     So is a drone's accepted image: read with a satellite's as one history it is a change nobody
     measured (ADR-0061). ``drone_images`` keeps it for a reader of one day, or that tells it apart.
     """
+    try:
+        return await _read_field_timeseries(
+            field_id, tenant_id, index, dates, timeout_s, drone_images
+        )
+    except Exception:  # noqa: BLE001 — optional readers report the outage as None
+        return None
+
+
+async def _read_field_timeseries(
+    field_id: str,
+    tenant_id: str | None,
+    index: str,
+    dates: str,
+    timeout_s: float,
+    drone_images: bool,
+    start: date_type | None = None,
+    end: date_type | None = None,
+) -> list[dict[str, Any]]:
     params: dict[str, Any] = {"index": index}
     if dates:
         params["dates"] = dates
-    try:
-        data = await raster_get_json(
-            f"/v1/fields/{field_id}/timeseries",
-            tenant_id=tenant_id,
-            params=params,
-            timeout_s=timeout_s,
-        )
-    except Exception:  # noqa: BLE001 — the caller decides how to report the outage
-        return None
+    if start is not None:
+        params["since"] = start.isoformat()
+    if end is not None and end < date_type.max:
+        params["before"] = (end + timedelta(days=1)).isoformat()
+    data = await raster_get_json(
+        f"/v1/fields/{field_id}/timeseries",
+        tenant_id=tenant_id,
+        params=params,
+        timeout_s=timeout_s,
+    )
     points = data.get("points")
     if not isinstance(points, list):
-        return None
-    return [
+        # Older unbounded callers can receive an explicit empty sentinel.
+        if (
+            not (dates or start or end)
+            and data.get("available") is False
+            and "points" in data
+            and points is None
+        ):
+            return []
+        raise ValueError("invalid raster response")
+    selected = [
         p
         for p in points
         if isinstance(p, dict)
         and p.get("quality_gate_passed") is not False
         and (drone_images or not p.get("drone_image"))
     ]
+    if start or end:
+        # Keep the season boundary even when a rolling upgrade leaves an older provider in use.
+        def in_window(day):
+            return params.get("since", "") <= day and (
+                "before" not in params or day < params["before"]
+            )
+
+        if data.get("field_id", field_id) != field_id or data.get("index", index) != index:
+            raise ValueError("wrong raster series")
+        if any(not isinstance(p, dict) or not p.get("datetime") for p in points):
+            raise ValueError("invalid raster point")
+        selected = [p for p in selected if in_window(str(p["datetime"])[:10])]
+        gaps = data.get("unreadable_dates", [])
+        if not isinstance(gaps, list) or not all(isinstance(d, str) for d in gaps):
+            raise ValueError("invalid raster gaps")
+        if gaps:
+            newest = max((str(p["datetime"])[:10] for p in selected), default="")
+            if any(in_window(day) and day >= newest for day in gaps):
+                raise _raster_outage("raster_image_unreadable")
+    return selected
 
 
 async def get_field_timeseries(
@@ -337,26 +384,48 @@ async def get_field_timeseries(
     dates: str = "",
     timeout_s: float = 20.0,
     drone_images: bool = False,
+    start: date_type | None = None,
+    end: date_type | None = None,
 ) -> list[dict[str, Any]]:
-    """Best-effort canonical index time-series points for a field.
+    """Read a decision input. An outage stops the decision, an empty series does not.
 
-    Reads raster-service ``GET /v1/fields/{field_id}/timeseries`` — the single
-    canonical source for a scalar index mean over the field's available dates
-    (computed live from the field's clipped COGs; a date with no COG is dropped, never
-    fabricated). Returns the raw per-date ``points`` list, or ``[]`` on any transport /
-    HTTP failure so historical-season and replay consumers degrade to *no NDVI* exactly
-    as they did when the legacy ``ndvi_timeseries`` table was empty — this read never
-    breaks the calling path and never invents an observation.
+    The bounds are inclusive. Raster ranks days inside that window before examining any
+    pixels. A failure at either boundary must not be hidden by a newer image outside it.
     """
-    points = await get_field_timeseries_or_none(
-        field_id,
-        tenant_id=tenant_id,
-        index=index,
-        dates=dates,
-        timeout_s=timeout_s,
-        drone_images=drone_images,
-    )
-    return points or []
+    _check_raster_header()
+    try:
+        return await _read_field_timeseries(
+            field_id, tenant_id, index, dates, timeout_s, drone_images, start, end
+        )
+    except Exception as exc:  # noqa: BLE001 — no upstream text or exception chain crosses the API
+        if getattr(exc, "status_code", None) == 404:
+            return []
+        if isinstance(exc, RuntimeError) and not (dates or start or end):
+            return []  # Legacy unbounded adapter with no HTTP response.
+        reason = _raster_reason(exc)
+    raise _raster_outage(reason)
+
+
+def _check_raster_header() -> None:
+    token = os.getenv("SAHOOL_AGENT_TOKEN", "")
+    if token and (not token.isascii() or not token.isprintable() or token != token.strip()):
+        raise _raster_outage()
+
+
+def _raster_reason(exc: Exception) -> str:
+    """Expose only known raster reasons, never a gateway body or transport exception."""
+    reason = getattr(exc, "detail", None)
+    if isinstance(reason, dict):
+        reason = reason.get("detail")
+    if reason in ("raster_lookup_failed", "raster_store_unavailable", "raster_image_unreadable"):
+        return reason
+    return "raster_service_unavailable"
+
+
+def _raster_outage(reason: str = "raster_service_unavailable"):
+    from fastapi import HTTPException
+
+    return HTTPException(503, reason, headers={"Cache-Control": "no-store"})
 
 
 def _finite_mean(point: Mapping[str, Any]) -> float | None:
@@ -986,14 +1055,19 @@ async def season_state_scene(field_id, tenant, start, end):
     import asyncio
     from datetime import datetime
 
-    from fastapi import HTTPException
-
+    _check_raster_header()
     try:
         catalogue = await get_available_dates(field_id, tenant_id=tenant, index="ndvi", limit=500)
-    except (HTTPException, ValueError):
-        return {}
+    except Exception as exc:  # noqa: BLE001 — raise outside the handler to discard private details
+        if getattr(exc, "status_code", None) == 404:
+            return {}
+        reason = _raster_reason(exc)
+    else:
+        reason = None
+    if reason:
+        raise _raster_outage(reason)
     if catalogue.get("field_id") != field_id or not isinstance(catalogue.get("dates"), list):
-        return {}
+        raise _raster_outage()
     candidates = []
     for row in catalogue["dates"]:
         if not isinstance(row, dict) or row.get("has_cog") is not True:

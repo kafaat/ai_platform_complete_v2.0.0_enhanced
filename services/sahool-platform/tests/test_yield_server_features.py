@@ -416,8 +416,8 @@ def test_collect_reads_weather_until_yesterday_and_matches_a_localized_crop(monk
 
     calls: dict = {}
 
-    async def ndvi(field_id, tenant_id):
-        calls["ndvi"] = (field_id, tenant_id)
+    async def ndvi(field_id, tenant_id, *, window):
+        calls["ndvi"] = (field_id, tenant_id, window.sowing_date, window.end_date)
         return []
 
     async def weather(location, start, end, tenant_id):
@@ -432,7 +432,7 @@ def test_collect_reads_weather_until_yesterday_and_matches_a_localized_crop(monk
     assert calls["weather"] == ((15.4, 44.3), SOW, END), (
         f"نافذة الطقس = البذار..نهاية الموسم (≤ أمس)؛ أُعيد {calls['weather']}"
     )
-    assert calls["ndvi"] == ("fld-1", "t-1"), calls
+    assert calls["ndvi"] == ("fld-1", "t-1", SOW, END), calls
     assert ev.declared_overrides == [], (
         f"«قمح» هو محصول الموسم نفسه بعد التطبيع؛ ليس تجاوزاً: {ev.declared_overrides}"
     )
@@ -442,7 +442,7 @@ def test_collect_reads_weather_until_yesterday_and_matches_a_localized_crop(monk
 def _stub_network(monkeypatch):
     import api.yield_heuristics as ysf
 
-    async def ndvi(field_id, tenant_id):
+    async def ndvi(field_id, tenant_id, *, window):
         return []
 
     async def weather(location, start, end, tenant_id):
@@ -500,7 +500,7 @@ def test_truncated_season_events_are_declared_in_warnings(monkeypatch):
 
     import api.yield_heuristics as ysf
 
-    async def ndvi(field_id, tenant_id):
+    async def ndvi(field_id, tenant_id, *, window):
         return []
 
     async def weather(location, start, end, tenant_id):

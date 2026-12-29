@@ -185,6 +185,7 @@ def test_a_failed_batch_says_why_in_the_log(monkeypatch, caplog, answer, status,
     with caplog.at_level("WARNING", runtime.logger.name), pytest.raises(HTTPException) as failed:
         asyncio.run(runtime.current_ndvi_batch(["1"], "a"))
     assert failed.value.status_code == status
+    assert failed.value.__cause__ is None and failed.value.__context__ is None
     (line,) = caplog.messages
     assert reason in line and "tenant=a" in line and "canary" not in caplog.text
 
@@ -233,17 +234,21 @@ def test_a_malformed_service_token_never_reaches_the_log(monkeypatch, caplog, to
                 except HTTPException:
                     pass
 
-    with caplog.at_level("DEBUG", runtime.logger.name):
+    with caplog.at_level("DEBUG"), caplog.at_level("DEBUG", runtime.logger.name):
         asyncio.run(run())
     said = [r.getMessage() for r in caplog.records if r.name == runtime.logger.name]
-    assert len(said) == len(calls) and not [line for line in said if "canary" in line]
+    assert len(said) == len(calls)
+    assert "canary" not in caplog.text
 
 
 def test_a_failed_field_load_or_publication_logs_no_error_text(monkeypatch, caplog):
     import nats
 
     async def broken(*args, **kwargs):
-        raise OSError("nats://user:canary@host refused")
+        error = OSError("nats://user:canary@host refused")
+        if "error_cb" in kwargs:
+            await kwargs["error_cb"](error)
+        raise error
 
     monkeypatch.setattr(runtime, "FEATURE_SENTINEL_DB_FIELDS", True)
     monkeypatch.setattr(runtime, "_load_field_from_db", broken)
@@ -258,4 +263,12 @@ def test_a_failed_field_load_or_publication_logs_no_error_text(monkeypatch, capl
     assert asyncio.run(run())["published"] is False
     said = [r.getMessage() for r in caplog.records if r.name == runtime.logger.name]
     assert [line for line in said if line.startswith("db_field_load_error") and "OSError" in line]
+    assert "NATS transport error: OSError" in said
     assert "NATS publish failed: OSError" in said and "canary" not in caplog.text
+
+
+@pytest.mark.parametrize("status", ["canary", 700, False, None])
+def test_log_kind_only_reports_a_valid_http_status(status):
+    error = RuntimeError("canary")
+    error.status_code = status
+    assert runtime._kind(error) == "RuntimeError"

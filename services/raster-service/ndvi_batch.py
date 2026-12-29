@@ -44,11 +44,13 @@ WITH owners AS MATERIALIZED (
 )
 SELECT DISTINCT ON (o.fid, a.acquisition_date)
     o.fid, o.owned, a.acquisition_date, a.scene_id, a.cog_uri,
+    a.id AS asset_id, a.xmin::text AS row_version,
     a.valid_pixel_ratio, a.coverage_ratio, a.cloud_pct,
     a.geometry_revision, a.field_geometry_hash, a.algorithm_version,
     a.satellite = 'drone_orthomosaic' AS drone_image,
-    a.provenance ->> 'field_coverage' AS field_coverage,
-    CASE WHEN a.provenance #>> '{stats,cloud_mask_applied}' = 'true'
+    CASE WHEN jsonb_typeof(a.provenance -> 'field_coverage') = 'object'
+         THEN a.provenance ->> 'field_coverage' END AS field_coverage,
+    CASE WHEN a.provenance #> '{stats,cloud_mask_applied}' = 'true'::jsonb
          THEN a.qa_mask_version END AS qa_mask_version
 FROM owners o
 LEFT JOIN raster_assets a
@@ -105,6 +107,7 @@ def _layers_of(ids, tenant, rows):
         layer.update(
             tenant_id=tenant,
             field_id=r["fid"],
+            _batch_candidate=True,
             index="ndvi",
             asset_status="ready",
             acquisition_date=r["acquisition_date"].isoformat(),
@@ -148,7 +151,6 @@ def _read_summary(layer, index, day, grid):
     """Cache only local, self-contained products after ownership and row selection."""
     import indicator_grid
     import layer_lookup
-    import rasterio
     from raster_security_context import REQ_TENANT
     from rasterio.enums import ColorInterp
 
@@ -162,7 +164,7 @@ def _read_summary(layer, index, day, grid):
             if key in _summaries:
                 _summaries.move_to_end(key)
                 return dict(_summaries[key])
-    with rasterio.open(object_store.to_gdal_path(uri)) as src:
+    with object_store.open_image(object_store.to_gdal_path(uri)) as src:
         if src.crs is None:
             raise OSError("asset without georeferencing")
         if any(b != ColorInterp.alpha for b in src.colorinterp[1:]):
@@ -192,6 +194,8 @@ def read_stats(layer, index, day, grid):
 
     try:
         stats = _source_summary(layer, index, day, grid)
+    except object_store.StoreUnavailable:
+        raise
     except (OSError, rasterio.errors.RasterioError, ValueError, IndexError, OverflowError) as exc:
         if layer.get("_report_cog_io_failure"):
             raise layer_lookup.CogReadFailure(type(exc).__name__) from exc
@@ -371,10 +375,38 @@ async def observe(ids, tenant, read_resolved, validate):
         async with asyncio.TaskGroup() as group:
             tasks = {fid: group.create_task(one(fid)) for fid in ids}
     except ExceptionGroup as failed:
-        if failed.subgroup(ConnectionError) is None:
+
+        def temporary(error):
+            return isinstance(error, (ConnectionError, object_store.StoreUnavailable)) or (
+                isinstance(error, HTTPException) and error.status_code == 503
+            )
+
+        if failed.subgroup(temporary) is None:
             raise
         # A field whose lookup failed must not be answered with an older day or with none.
         raise HTTPException(503, "raster_lookup_failed") from failed
+    # Revalidate the ordered candidates together, including the versions of rows
+    # initially rejected on quality. Never run one confirmation query per field.
+    if db_persist.DATABASE_URL and any(t.result()["point"] is not None for t in tasks.values()):
+        fresh = await select_candidates(ids, tenant)
+
+        def identity(rows):
+            return [
+                (
+                    r.get("asset_id"),
+                    r.get("row_version"),
+                    r.get("acquisition_date"),
+                    r.get("cog_url"),
+                    r.get("drone_quality"),
+                    r.get("_inspection_unasked"),
+                )
+                for r in rows
+            ]
+
+        if any(identity(fresh[f]) != identity(grouped[f]) for f in ids):
+            raise HTTPException(
+                503, "raster_lookup_failed", headers={"Cache-Control": "private, no-store"}
+            )
     return {
         "tenant_id": tenant,
         "index": "ndvi",

@@ -182,6 +182,22 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             await insert("asked", 0.7, age=0, cloud=100, mask="sentinel2_scl/1", applied=False)
             await compare("clean", 0.5, age=1)
             await conn.execute("DELETE FROM raster_assets WHERE scene_id='asked'")
+            # The word true is no receipt that a mask was applied, nor is a one.
+            for word in ("true", "TRUE", 1):
+                await insert("word", 0.7, age=0, cloud=1, mask="sentinel2_scl/1", applied=word)
+                await compare("clean", 0.5, age=1)
+                await conn.execute("DELETE FROM raster_assets WHERE scene_id='word'")
+            # Nor is a sentence about the share the measurement itself.
+            for share in ('{"valid_pixel_ratio": 1.0}', "null", None, [1.0]):
+                await insert("sentence", 0.7, age=0)
+                await conn.execute(
+                    "UPDATE raster_assets SET provenance=$1::jsonb WHERE scene_id='sentence' "
+                    "AND field_id=$2",
+                    json.dumps({"field_coverage": share}),
+                    fid,
+                )
+                await compare("clean", 0.5, age=1)
+                await conn.execute("DELETE FROM raster_assets WHERE scene_id='sentence'")
             # Nothing says whether there was cloud; then a scene that covers half of the field.
             await insert("silent", 0.7, age=0, cloud=None)
             await compare("clean", 0.5, age=1)
@@ -410,10 +426,10 @@ def test_batch_sql_rejects_misbound_rows_before_the_reader():
     asyncio.run(run())
 
 
-@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
-@pytest.mark.parametrize("how", ["corrupt", "missing"])
-def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, monkeypatch, how):
+def _with_versions(tmp_path, monkeypatch, steps):
     """The store's own choice of versions, as the restricted role; the checks of the unit case."""
+    import json
+
     import raster_field_runtime as runtime
     import test_cache_qualification as files
     import test_replaced_image as replaced
@@ -431,11 +447,10 @@ def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, 
         conn = await asyncpg.connect(DSN)
         scope = security.REQ_TENANT.set(tenant)
 
-        async def add(fid, day, value, name, signed=False):
+        async def add(fid, day, value, name, algorithm=ndvi_revision.LEGACY_NATIVE):
             path = tmp_path / f"{fid}-{name}.tif"
             files._write(path, value)
             scene = "cdse:sh:" + day.replace("-", "")
-            algorithm = ndvi_revision.SIGNED_NATIVE if signed else ndvi_revision.LEGACY_NATIVE
             mask = "cdse-native-scl-datamask/2"
             receipt = {
                 "scene_id": scene,
@@ -479,19 +494,10 @@ def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, 
                     fid,
                     tenant,
                 )
-            for day, value, name in (
-                (replaced.OLDEST, 0.2, "oldest"),
-                (replaced.OLDER, 0.3, "older"),
-                (replaced.DAY, 0.4, "replaced"),
-            ):
-                await add(field, day, value, name)
+            await add(field, replaced.OLDEST, 0.2, "oldest")
+            await add(field, replaced.OLDER, 0.3, "older")
             await add(neighbour, replaced.DAY, 0.25, "own")
-            newest = await add(field, replaced.DAY, 0.6, "newest", signed=True)
-            await replaced.healthy(field, 0.6)
-            replaced.spoil(newest, how)
-            await replaced.check(field, neighbour, how)
-            files._write(newest, 0.7)
-            await replaced.healthy(field, 0.7)
+            await steps(conn, add, field, neighbour)
         finally:
             security.REQ_TENANT.reset(scope)
             for fid in (field, neighbour):
@@ -502,3 +508,336 @@ def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, 
             await conn.close()
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+@pytest.mark.parametrize("how", ["corrupt", "missing"])
+def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, monkeypatch, how):
+    import test_cache_qualification as files
+    import test_replaced_image as replaced
+
+    async def steps(conn, add, field, neighbour):
+        async def receipt(applied):
+            assert "UPDATE 1" == await conn.execute(
+                """UPDATE raster_assets SET provenance=
+                jsonb_set(provenance,'{stats,cloud_mask_applied}',$2::jsonb)
+                WHERE field_id=$1 AND cog_uri=$3""",
+                field,
+                json.dumps(applied),
+                newest.as_uri(),
+            )
+
+        await add(field, replaced.DAY, 0.4, "replaced")
+        newest = await add(field, replaced.DAY, 0.6, "newest", ndvi_revision.SIGNED_NATIVE)
+        await replaced.healthy(field, 0.6)
+        await receipt("true")  # the word is no receipt: the signed image is not taken
+        await replaced.healthy(field, 0.4)
+        await receipt(True)
+        await replaced.healthy(field, 0.6)
+        replaced.spoil(newest, how)
+        await replaced.check(field, neighbour, how)
+        files._write(newest, 0.7)
+        await replaced.healthy(field, 0.7)
+
+    _with_versions(tmp_path, monkeypatch, steps)
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+@pytest.mark.parametrize("fails", ["the database", "the image query"])
+def test_an_image_withdrawn_elsewhere_is_not_decided_on_in_an_outage(tmp_path, monkeypatch, fails):
+    """The owner is still known to this worker; only the images cannot be asked for."""
+    import raster_read_pool
+    import test_replaced_image as replaced
+
+    connect = raster_read_pool.connect
+
+    async def without_the_table(*args):
+        conn = await connect(*args)
+        await conn.execute("SET search_path = pg_catalog")
+        return conn
+
+    async def steps(conn, add, field, neighbour):
+        await add(field, replaced.DAY, 0.4, "first")
+        await replaced.healthy(field, 0.4)
+        replaced.made_here(field)
+        withdraw = """UPDATE raster_assets SET asset_status='stale'
+            WHERE field_id=$1 AND acquisition_date=$2"""
+        day = datetime.fromisoformat(replaced.DAY).date()
+        assert await conn.execute(withdraw, field, day) == "UPDATE 1"
+        with monkeypatch.context() as outage:
+            if fails == "the database":
+                outage.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+            else:
+                outage.setattr(raster_read_pool, "connect", without_the_table)
+            await replaced.unconfirmed(field)
+        await replaced.withdrawn(field)
+
+    _with_versions(tmp_path, monkeypatch, steps)
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+@pytest.mark.parametrize("how", ["corrupt", "missing"])
+@pytest.mark.parametrize(
+    "algorithm",
+    [ndvi_revision.LEGACY_NATIVE, ndvi_revision.SIGNED_NATIVE, "another-producer/1"],
+)
+def test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file(
+    tmp_path, monkeypatch, algorithm, how
+):
+    """The row is pointed at a new file, as a reprocess does it, then withdrawn."""
+    import test_cache_qualification as files
+    import test_replaced_image as replaced
+    from routers import tiles
+
+    async def issued():
+        """The tile address given out for this worker's own copy."""
+        return (await tiles.get_tile("replaced-job", 14, 10205, 7547)).status_code
+
+    async def steps(conn, add, field, neighbour):
+        await add(field, replaced.DAY, 0.4, "first", algorithm)
+        await replaced.healthy(field, 0.4)
+        replaced.made_here(field)
+        path = tmp_path / "rewritten.tif"
+        files._write(path, 0.6)
+        change = """UPDATE raster_assets SET cog_uri=$2::text, provenance=
+            jsonb_set(provenance,'{current_cog_uri}',to_jsonb($2::text))
+            WHERE field_id=$1 AND acquisition_date=$3"""
+        day = datetime.fromisoformat(replaced.DAY).date()
+        assert await issued() == 200
+        assert await conn.execute(change, field, path.as_uri(), day) == "UPDATE 1"
+        await replaced.refusal(issued(), 404, "طبقة غير موجودة")  # no field request has come
+        replaced.made_here(field)
+        await replaced.healthy(field, 0.6)
+        replaced.spoil(path, how)
+        await replaced.named_unreadable(field, how)
+        files._write(path, 0.7)
+        await replaced.healthy(field, 0.7)
+        replaced.made_here(field)
+        withdraw = "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1 AND cog_uri=$2"
+        assert await conn.execute(withdraw, field, path.as_uri()) == "UPDATE 1"
+        await replaced.withdrawn(field)
+
+    _with_versions(tmp_path, monkeypatch, steps)
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+@pytest.mark.parametrize("how", ["corrupt", "missing"])
+def test_an_older_radar_image_does_not_answer_for_the_latest(tmp_path, monkeypatch, how):
+    """The newest ``rvi`` image cannot be read. The store holds a ``sar`` image: older, then newer."""
+    import test_replaced_image as replaced
+    import test_sar_rvi_units as radar
+    from routers import observability
+
+    async def rvi(field, date="latest"):
+        answer = await observability.field_indices(
+            field, date=date, indices="rvi", cloud_cover=None, x_agent_token="service"
+        )
+        return answer["rvi"], answer.get("unavailable")
+
+    async def steps(conn, add, field, neighbour):
+        async def image(index, day, vh):
+            path = tmp_path / f"{index}-{day}.tif"
+            radar._sar_cog(path, radar.VV, vh, ("linear", "linear"))
+            await conn.execute(
+                """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
+                  index_name,cog_uri,algorithm_version,provenance,asset_status,product_identity_key,
+                  quality_score,valid_pixel_ratio,coverage_ratio)
+                SELECT $1::text,tenant_id,'s1-' || $2::text,$3,$2::text,$4,'radar/1',
+                  '{"field_coverage":{"valid_pixel_ratio":1.0}}','ready',
+                  $5,0.9,1,1 FROM fields WHERE field_id=$1""",
+                field,
+                index,
+                datetime.fromisoformat(day).date(),
+                path.as_uri(),
+                uuid4().hex,
+            )
+            return path
+
+        unreadable = (None, {"rvi": "raster_image_unreadable"})
+        of_sar = pytest.approx(radar.EXPECTED, abs=1e-4)
+        newest = await image("rvi", replaced.DAY, 0.01)
+        await image("sar", replaced.OLDER, radar.VH)
+        figure, unavailable = await rvi(field)
+        assert figure == pytest.approx(4 * 0.01 / 0.11, abs=1e-4) and unavailable is None
+        replaced.spoil(newest, how)
+        assert await rvi(field) == unreadable
+        assert await rvi(field, replaced.DAY) == unreadable
+        assert await rvi(field, replaced.OLDER) == (of_sar, None)
+        await image("sar", replaced.DAY, radar.VH)
+        assert await rvi(field) == await rvi(field, replaced.DAY) == (of_sar, None)
+
+    _with_versions(tmp_path, monkeypatch, steps)
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+def test_an_issued_address_stands_on_the_ready_row_of_its_own_file():
+    """Each condition alone, without the row security that hides another tenant's rows anyway."""
+    import raster_layer_publication as publication
+
+    async def run():
+        con = await asyncpg.connect(DSN, statement_cache_size=0)
+        owner, other = str(uuid4()), str(uuid4())
+        rows = [
+            (owner, "f", "ready", "file:///whole.tif", 1.0),
+            (owner, "f", "ready", "file:///not-measured.tif", None),
+            (owner, "f", "ready", "file:///empty.tif", 0.0),
+            (owner, "f", "pending", "file:///pending.tif", 1.0),
+            (owner, "f", "stale", "file:///withdrawn.tif", 1.0),
+            (owner, "g", "ready", "file:///other-field.tif", 1.0),
+            (other, "f", "ready", "file:///other-tenant.tif", 1.0),
+        ]
+        try:
+            async with con.transaction():
+                await con.execute(
+                    "CREATE TEMP TABLE raster_assets ON COMMIT DROP AS "
+                    "SELECT * FROM public.raster_assets WITH NO DATA"
+                )
+                await con.executemany(
+                    """INSERT INTO pg_temp.raster_assets
+                    (tenant_id,field_id,asset_status,cog_uri,valid_pixel_ratio,index_name,acquisition_date)
+                    VALUES ($1,$2,$3,$4,$5,'ndvi','2026-01-03')""",
+                    rows,
+                )
+
+                async def exists(uri, index="ndvi", day="2026-01-03"):
+                    return await con.fetchval(
+                        publication._OWN_PRODUCT,
+                        owner,
+                        "f",
+                        uri,
+                        index,
+                        datetime.fromisoformat(day).date(),
+                        None,
+                        None,
+                        None,
+                        None,
+                    )
+
+                served = [row[3] for row in rows if await exists(row[3])]
+                assert not await exists("file:///whole.tif", day="2026-01-04")
+                assert not await exists("file:///whole.tif", index="ndmi")
+        finally:
+            await con.close()
+        assert served == ["file:///whole.tif", "file:///not-measured.tif"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.skipif(not DSN, reason="restricted PostgreSQL required")
+@pytest.mark.asyncio
+async def test_committed_withdrawal_during_outage_requires_fresh_listing(monkeypatch):
+    tenant, field = str(uuid4()), "fld_" + uuid4().hex
+    layer = {
+        "field_id": field,
+        "tenant_id": tenant,
+        "acquisition_date": "2025-03-15",
+        "scene_id": "warm",
+        "index": "ndvi",
+        "asset_status": "ready",
+        "cog_url": "file:///test-image.tif",
+    }
+    monkeypatch.setattr(db_persist, "DATABASE_URL", DSN)
+    monkeypatch.setattr(fields, "_layers", {"warm": layer})
+    monkeypatch.setattr(fields, "_field_layers", {field: ["warm"]})
+    # Authorization succeeds even while the asset catalogue is offline.
+    monkeypatch.setitem(security._field_owner_cache, field, (tenant, time.monotonic() + 300))
+
+    async def listing():
+        reply = await fields.field_available_dates(
+            field, index="ndvi", limit=10, include_provider=False, months=1
+        )
+        return [row["scene_id"] for row in reply["dates"]]
+
+    writer = await asyncpg.connect(DSN, statement_cache_size=0)
+    token = fields._REQ_TENANT.set(tenant)
+    try:
+        await writer.execute("SELECT set_config('app.current_tenant', $1, false)", tenant)
+        await writer.execute(
+            """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,index_name,cog_uri,asset_status)
+               VALUES ($1,$2::uuid,'warm','2025-03-15','ndvi',$3,'ready')""",
+            field,
+            tenant,
+            layer["cog_url"],
+        )
+        assert await listing() == ["warm"]
+        withdraw = """UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1 AND tenant_id=$2::uuid"""
+        tx = writer.transaction()
+        await tx.start()
+        assert await writer.execute(withdraw, field, tenant) == "UPDATE 1"
+        assert await listing() == ["warm"]
+        await tx.rollback()
+        assert await listing() == ["warm"]
+
+        assert await writer.execute(withdraw, field, tenant) == "UPDATE 1"
+        monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://127.0.0.1:1/unreachable")
+        with pytest.raises(HTTPException) as caught:
+            await listing()
+        assert (caught.value.status_code, caught.value.detail) == (503, "raster_lookup_failed")
+        monkeypatch.setattr(db_persist, "DATABASE_URL", DSN)
+        assert await listing() == []
+    finally:
+        fields._REQ_TENANT.reset(token)
+        try:
+            await writer.execute(
+                "DELETE FROM raster_assets WHERE field_id=$1 AND tenant_id=$2::uuid", field, tenant
+            )
+        finally:
+            await writer.close()
+
+
+@pytest.mark.skipif(not DSN, reason="restricted PostgreSQL required")
+@pytest.mark.parametrize(
+    "route", ["series", "batch", "prescription", "means", "pixel", "older", "quality"]
+)
+def test_withdrawal_between_read_and_answer(tmp_path, monkeypatch, route):
+    """The writer commits after raster I/O and before the route consumes its result."""
+    import raster_field_runtime as runtime
+    import test_replaced_image as replaced
+    from routers import observability
+
+    async def steps(conn, add, field, neighbour):
+        path = await add(field, replaced.DAY, 0.6, "race")
+        seen = []
+        original = runtime.run_raster_io
+
+        async def read_then_withdraw(*args, **kwargs):
+            result = await original(*args, **kwargs)
+            if route in ("older", "quality") and not seen:
+                seen.append("first")
+                return result
+            if not seen or seen == ["first"]:
+                statement = (
+                    "UPDATE raster_assets SET quality_score=0.1 WHERE field_id=$1 AND cog_uri=$2"
+                    if route == "quality"
+                    else "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1 AND cog_uri=$2"
+                )
+                changed = await conn.execute(
+                    statement,
+                    field,
+                    path.as_uri(),
+                )
+                assert changed == "UPDATE 1"
+                seen.append(changed)
+            return result
+
+        for module in (runtime, fields, observability):
+            monkeypatch.setattr(module, "run_raster_io", read_then_withdraw)
+
+        async def query():
+            if route == "batch":
+                request = ndvi_batch.CurrentFields(field_ids=[field])
+                return await observation_feed.current_ndvi_batch(request, "service")
+            if route == "prescription":
+                return await replaced.prescription(field, "latest")
+            if route == "means":
+                return await replaced.means(field)
+            if route == "pixel":
+                return await replaced.pixel(field)
+            return await replaced.series(field, latest=2 if route in ("older", "quality") else 1)
+
+        with pytest.raises(HTTPException) as refused:
+            await query()
+        assert seen == (["first", "UPDATE 1"] if route in ("older", "quality") else ["UPDATE 1"])
+        assert (refused.value.status_code, refused.value.detail) == (503, "raster_lookup_failed")
+
+    _with_versions(tmp_path, monkeypatch, steps)

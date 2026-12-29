@@ -131,7 +131,8 @@ async def _journey(monkeypatch) -> dict:
     # Negative control on a tree without W1-08: the facades do not exist, nothing to stub.
     if hasattr(ysf, "collect_server_evidence"):
 
-        async def no_ndvi(_field_id, _tenant_id):
+        async def no_ndvi(_field_id, _tenant_id, *, window):
+            assert (window.sowing_date, window.end_date) == (sow, today)
             return []
 
         async def dry_weather(_location, start, end, _tenant_id):

@@ -23,6 +23,7 @@ import raster_runtime_state
 import raster_security_context as security
 import raster_settings
 import rasterio
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from rasterio.transform import from_origin
 from routers import drone_quality_records
@@ -1728,9 +1729,13 @@ def test_a_worker_without_the_database_does_not_trust_its_memory(farm, monkeypat
             security.REQ_TENANT.reset(scope)
 
     monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
-    product = asyncio.run(read())["indicator_product"]
-    assert product["quality_gate_passed"] is False
-    assert "drone_quality_record_not_read" in product["quality_gate_reasons"]
+    with pytest.raises(HTTPException) as unavailable:
+        asyncio.run(read())
+    assert (unavailable.value.status_code, unavailable.value.detail) == (
+        503,
+        "raster_lookup_failed",
+    )
+    assert "no-store" in unavailable.value.headers["Cache-Control"]
 
 
 def test_nobody_holds_the_specialty_until_an_owner_grants_it(client, tmp_path):

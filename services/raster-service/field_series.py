@@ -62,7 +62,7 @@ async def archived_days(
         if required:
             raise HTTPException(503, "raster_lookup_failed") from e
         raster_field_runtime.logger.warning(
-            "raster_assets dates rehydrate skipped (%s): %s", field_id, e
+            "raster_assets dates rehydrate skipped (%s): %s", field_id, type(e).__name__
         )
     return seen
 
@@ -94,9 +94,6 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
 
     async def point_of(day: str):  # S4-a asset identity + RS-4 quality
         nonlocal rejected, newest
-        if not validated:
-            real = await read(field_id, index, day, grid)
-            return None if real is None else raster_field_runtime._timeseries_point(real, day)
         try:
             real = await read(field_id, index, day, grid, required=True)
         except ConnectionError as e:
@@ -107,9 +104,12 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
             # The archive holds a discovered day; its image holds no measurement.
             rejected += discovered
             return None
-        point = validated_ndvi_point(real, field_id, day)
-        if point is None and real.get("successor_unreadable"):
+        if real.get("successor_unreadable"):
             return refuse(day, None)
+        if not validated:
+            newest = max(newest, day)
+            return raster_field_runtime._timeseries_point(real, day)
+        point = validated_ndvi_point(real, field_id, day)
         rejected += point is None
         newest = max(newest, day) if point else newest
         return point
@@ -117,12 +117,13 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
     def refuse(day, cause):
         if day > newest:
             # Skipping this day would present an older one as the current observation.
-            raise HTTPException(503, UNREADABLE) from cause
+            raise HTTPException(
+                503, UNREADABLE, headers={"Cache-Control": "private, no-store"}
+            ) from cause
         raster_field_runtime.logger.warning("image of %s on %s cannot be read", field_id, day)
         unreadable.append(day)
 
-    if validated:
-        days, latest = sorted(days), latest or len(days)
+    days, latest = sorted(days), latest or len(days)
     points = await rhp.latest_points(days, point_of, latest)
     return points, rejected, {"unreadable_dates": unreadable[::-1]} if unreadable else {}
 
@@ -136,9 +137,19 @@ def approved(points: list[dict]) -> list[dict]:
     ]
 
 
-def why_unavailable(real: dict | None) -> str:
-    replaced = real and real.get("successor_unreadable")
-    return UNREADABLE if replaced else "product_quality_unavailable"
+def why_unavailable(real: dict | None, layer: dict) -> str:
+    unread = layer.get("image_unreadable") if real is None else real.get("successor_unreadable")
+    return UNREADABLE if unread else "product_quality_unavailable"
+
+
+def no_grid(layer: dict | None) -> dict:
+    """What a refused grid says: there is no image, or there is one that cannot be read."""
+    if layer and layer.get("image_unreadable"):
+        return {"code": "RASTER_GRID_READ_FAILED", "message": "تعذرت قراءة شبكة المؤشر الحقيقية"}
+    return {
+        "code": "RASTER_INDICATOR_PRODUCT_UNAVAILABLE",
+        "message": "لا توجد شبكة مؤشر حقيقية موثقة لهذا الحقل/التاريخ",
+    }
 
 
 def validated_ndvi_point(real: dict, field_id: str, day: str) -> dict | None:
