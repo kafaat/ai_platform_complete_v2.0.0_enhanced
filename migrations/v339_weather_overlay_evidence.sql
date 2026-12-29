@@ -9,4 +9,7 @@ ALTER TABLE field_weather_overlay
     ADD COLUMN IF NOT EXISTS heat_evaluable_hours integer;
 ALTER TABLE field_weather_overlay
     ADD COLUMN IF NOT EXISTS forecast_source text;
+-- The boundary the row was computed for (fields.geometry_version, v134).
+ALTER TABLE field_weather_overlay
+    ADD COLUMN IF NOT EXISTS geometry_version integer;
 COMMIT;

@@ -300,3 +300,62 @@ def test_redis_evidence_rejects_unrelated_passing_test(redis_report):
     redis_report(name="test_different_case")
     with pytest.raises(ValueError, match="identity"):
         observe.redis_fields()
+
+
+@pytest.mark.parametrize(
+    "identities,reason",
+    [
+        ([{}, {}], None),
+        ([{"git_sha": "ed" * 20}], "certified commit"),
+        ([{"metadata_source": "environment"}], "certified commit"),
+        ([{"service": "soil-service"}], "unexpected"),
+        ([404], "identity request failed"),
+        # Replaced by another image while it was measured.
+        ([{}, {"git_sha": "ed" * 20}], "certified commit"),
+    ],
+)
+def test_evidence_is_only_of_a_service_built_from_the_certified_commit(
+    monkeypatch, identities, reason
+):
+    answers = iter(identities)
+    asked = []
+
+    def get(url, **_):
+        asked.append(url)
+        request = observe.httpx.Request("GET", url)
+        if url.endswith("/readyz"):
+            return observe.httpx.Response(
+                200, json={"service": "weather-service", "status": "ready"}, request=request
+            )
+        change = next(answers)
+        if change == 404:
+            return observe.httpx.Response(404, request=request)
+        body = dict(service="weather-service", git_sha=SHA, metadata_source="immutable-image-file")
+        return observe.httpx.Response(200, json=body | change, request=request)
+
+    monkeypatch.setattr(observe.httpx, "get", get)
+    monkeypatch.setenv("GITHUB_SHA", SHA)
+    monkeypatch.setenv("WEATHER_READYZ_URL", "https://weather.staging.company.ye/api/readyz")
+    if reason is None:
+        assert observe.ready("weather-service", "WEATHER_READYZ_URL")["status"] == "ready"
+        assert asked[0] == "https://weather.staging.company.ye/api/runtime-identity"
+        assert len(asked) == 3
+        return
+    with pytest.raises((ValueError, SystemExit), match=reason):
+        observe.ready("weather-service", "WEATHER_READYZ_URL")
+
+
+def test_the_chart_requires_the_weather_cache_as_compose_does():
+    chart = yaml.safe_load((release.CHART / "values.yaml").read_text(encoding="utf-8"))
+    compose = (release.ROOT / "docker-compose.production.yml").read_text(encoding="utf-8")
+    assert 'WEATHER_REDIS_REQUIRED: "1"' in compose
+    assert chart["workloads"]["sahool-weather-service"]["env"]["WEATHER_REDIS_REQUIRED"] == "1"
+
+
+def test_the_rollout_offers_a_path_that_only_verifies_the_schema():
+    text = (release.ROOT / "docs/runbooks/PRODUCTION_ROLLOUT.md").read_text(encoding="utf-8")
+    verify, apply = text.index("**Verify only.**"), text.index("**Apply.**")
+    assert verify < apply
+    assert "run --rm -T -e SAHOOL_MIGRATE_APPLY=0 sahool-migrate" in text[verify:apply]
+    # Any other start of the stack would run the migrator again, with permission to apply.
+    assert "--no-deps" in text[verify:apply] and "up -d sahool-migrate" not in text[verify:apply]

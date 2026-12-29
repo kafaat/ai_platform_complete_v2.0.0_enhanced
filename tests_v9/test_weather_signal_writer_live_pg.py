@@ -31,6 +31,7 @@ import os
 import sys
 import time
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -598,5 +599,172 @@ def test_same_issue_preserves_row_version_and_forecast_horizon():
                 assert {row["id"] for row in rows}.isdisjoint(row["id"] for row in changed)
             finally:
                 await pool.close()
+
+    asyncio.run(scenario())
+
+
+async def _signals(live):
+    return {
+        row["signal_type"]
+        for row in await live.admin.fetch(
+            "SELECT signal_type FROM weather_signals WHERE tenant_id=$1::uuid AND field_id=$2"
+            " AND valid_until > NOW()",
+            live.tenant,
+            live.field,
+        )
+    }
+
+
+def test_a_new_issue_ends_every_signal_it_judged():
+    """Signals stay valid for hours. One of an earlier issue, or of a danger that has passed, was
+    deleted only within an hour of its insert, and never when the new issue raised nothing."""
+
+    async def scenario():
+        async with Live() as live:
+            pool = await live.writer_pool()
+            try:
+                now = await live.admin.fetchval("SELECT now()")
+                hours = {"frost_evaluable_hours": 24, "heat_evaluable_hours": 24}
+                calm = {
+                    "spray_suitability_score": 0.0,
+                    "disease_risk_score": 0.0,
+                    "trafficability_score": 100.0,
+                }
+
+                async def age():
+                    await live.admin.execute(
+                        "UPDATE weather_signals SET time = time - interval '2 hours'"
+                        " WHERE tenant_id=$1::uuid AND field_id=$2",
+                        live.tenant,
+                        live.field,
+                    )
+
+                async def issue(minutes, **values):
+                    record = live.overlay() | hours | {"forecast_source": "grid"} | values
+                    await live.engine._write_scoped(
+                        pool, record | {"time": now - timedelta(minutes=minutes)}
+                    )
+
+                await issue(50, frost_risk_hours=6)
+                assert await _signals(live) == {*live.signal_types(), "frost_imminent"}
+                await age()
+                await issue(40)
+                assert await _signals(live) == set(live.signal_types())
+                assert set((await live.counts()).values()) == {1}, "one signal of each type"
+
+                await issue(30, frost_risk_hours=6)
+                await age()
+                # No hour of this issue could show frost: it does not say the danger has passed.
+                await issue(20, **calm, frost_evaluable_hours=0)
+                assert await _signals(live) == {"frost_imminent"}
+                await issue(15, **calm, hours_evaluated=0)
+                assert await _signals(live) == {"frost_imminent"}
+                await issue(10, **calm)
+                assert await _signals(live) == set()
+            finally:
+                await pool.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_changed_boundary_replaces_the_overlay_of_its_hour_and_its_signals(monkeypatch):
+    monkeypatch.syspath_prepend(str(PLATFORM))
+    spec = importlib.util.spec_from_file_location(
+        "weather_overlay_writer_live", ROOT / "services/weather-service/overlay_writer.py"
+    )
+    overlays = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(overlays)
+
+    async def scenario():
+        async with Live() as live:
+            tenant, source = uuid.UUID(live.tenant), f"grid-{live.field}"
+            role = live.writer
+            boundary = "ST_AsGeoJSON(ST_MakeEnvelope({},15,{},16,4326))::jsonb"
+            try:
+                # The grants of scripts/deploy/weather_roles.psql, no wider.
+                await live.admin.execute(
+                    f'GRANT SELECT (tenant_id,field_id,geom,geometry_version) ON fields TO "{role}";'
+                    f'GRANT SELECT ON weather_grid, weather_forecasts TO "{role}";'
+                    f'GRANT SELECT, INSERT, UPDATE ON field_weather_overlay TO "{role}"'
+                )
+                await live.admin.execute(
+                    "INSERT INTO fields(field_id,tenant_id,name,lat,lon,geometry)"
+                    f" VALUES ($1,$2,'overlay',15.5,44.5,{boundary.format(44, 45)})",
+                    live.field,
+                    tenant,
+                )
+                issued = await live.admin.fetchval("SELECT date_trunc('hour', now())")
+                for name, lon, temperature in (("cold", 44.5, -5.0), ("mild", 46.5, 15.0)):
+                    grid = f"{live.field}-{name}"
+                    await live.admin.execute(
+                        "INSERT INTO weather_grid VALUES"
+                        " ($1,$2,0.1,15.5,$3,ST_SetSRID(ST_Point($3,15.5),4326))",
+                        grid,
+                        source,
+                        lon,
+                    )
+                    await live.admin.execute(
+                        "INSERT INTO weather_forecasts (time,grid_id,forecast_reference_time,source,"
+                        " temperature_2m_c,humidity_percent,wind_speed_10m_ms,precipitation_mm,"
+                        " precipitation_probability,et0_mm,delta_t_c)"
+                        " SELECT $1::timestamptz + h*interval '1 hour',$2,$1,$3,$4,40,1,0,0,0.1,1"
+                        " FROM generate_series(0,23) h",
+                        issued,
+                        grid,
+                        source,
+                        temperature,
+                    )
+                pool = await live.writer_pool()
+                try:
+
+                    async def project():
+                        async with pool.acquire() as conn:
+                            return await overlays.project(conn, tenant, live.field, source, issued)
+
+                    async def signal():
+                        row = await live.admin.fetchrow(
+                            "SELECT * FROM field_weather_overlay WHERE tenant_id=$1 AND field_id=$2",
+                            tenant,
+                            live.field,
+                        )
+                        await live.engine._write_scoped(pool, dict(row))
+                        return row, await _signals(live)
+
+                    assert await project() == "inserted"
+                    assert await project() == "already_recorded"
+                    row, raised = await signal()
+                    assert row["geometry_version"] == 1 and row["frost_risk_hours"] == 24
+                    assert "frost_imminent" in raised
+
+                    await live.admin.execute(
+                        f"UPDATE fields SET geometry = {boundary.format(46, 47)}"
+                        " WHERE tenant_id=$1 AND field_id=$2",
+                        tenant,
+                        live.field,
+                    )
+                    assert await project() == "replaced"
+                    assert await project() == "already_recorded"
+                    row, raised = await signal()
+                    assert row["geometry_version"] == 2 and row["temperature_min_c"] == 15
+                    assert row["frost_risk_hours"] == 0 and "frost_imminent" not in raised
+
+                    # A slower writer that read the earlier boundary never takes it back.
+                    await live.admin.execute(
+                        "UPDATE field_weather_overlay SET geometry_version = 9"
+                        " WHERE tenant_id=$1 AND field_id=$2",
+                        tenant,
+                        live.field,
+                    )
+                    assert await project() == "already_recorded"
+                finally:
+                    await pool.close()
+            finally:
+                for table, column, value in (
+                    ("field_weather_overlay", "field_id", live.field),
+                    ("fields", "field_id", live.field),
+                    ("weather_forecasts", "source", source),
+                    ("weather_grid", "source", source),
+                ):
+                    await live.admin.execute(f"DELETE FROM {table} WHERE {column} = $1", value)
 
     asyncio.run(scenario())

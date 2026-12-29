@@ -34,6 +34,7 @@ def _load_engine():
         "core.weather_overlay_pipeline": types.ModuleType("core.weather_overlay_pipeline"),
     }
     stubs["core.weather_overlay_pipeline"].build_signal_records = lambda *a, **k: []
+    stubs["core.weather_overlay_pipeline"].judged_signal_types = lambda *a: []
     saved = {name: sys.modules.get(name) for name in stubs}
     sys.modules.update(stubs)
     try:

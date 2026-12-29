@@ -15,6 +15,36 @@ import httpx
 from defusedxml import ElementTree
 
 
+def fetch(url: str, service: str, what: str) -> dict:
+    try:
+        response = httpx.get(
+            url, timeout=15, follow_redirects=False, headers={"Cache-Control": "no-cache"}
+        )
+        response.raise_for_status()
+        body = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise SystemExit(f"{service} {what} request failed") from None
+    if not isinstance(body, dict) or body.get("service") != service:
+        raise ValueError(f"unexpected {service} {what}")
+    return body
+
+
+def built_from_this_commit(url: str, service: str) -> None:
+    """The evidence is stamped with GITHUB_SHA, so the service measured must be that commit.
+
+    /runtime-identity reads a file written when the image was built. A service without the
+    route cannot show what it runs, and gives no evidence.
+    """
+    expected = os.environ["GITHUB_SHA"]
+    identity = fetch(url.removesuffix("/readyz") + "/runtime-identity", service, "identity")
+    if (
+        not re.fullmatch(r"[0-9a-f]{40}", expected)
+        or identity.get("metadata_source") != "immutable-image-file"
+        or identity.get("git_sha") != expected
+    ):
+        raise ValueError(f"{service} does not run the certified commit")
+
+
 def ready(service: str, variable: str) -> dict:
     url = os.environ[variable]
     parsed = urlsplit(url)
@@ -27,16 +57,12 @@ def ready(service: str, variable: str) -> dict:
         or not parsed.path.endswith("/readyz")
     ):
         raise ValueError(f"invalid {variable}")
-    try:
-        response = httpx.get(
-            url, timeout=15, follow_redirects=False, headers={"Cache-Control": "no-cache"}
-        )
-        response.raise_for_status()
-        body = response.json()
-    except (httpx.HTTPError, ValueError):
-        raise SystemExit(f"{service} readiness request failed") from None
-    if body.get("service") != service or body.get("status") != "ready":
+    # Asked again after the measurement: a rollout may replace the service in between.
+    built_from_this_commit(url, service)
+    body = fetch(url, service, "readiness")
+    if body.get("status") != "ready":
         raise ValueError(f"{service} is not ready")
+    built_from_this_commit(url, service)
     return body
 
 

@@ -395,6 +395,9 @@ workloads:
       WEATHER_OPEN_METEO_TIMEOUT_S: "4"
       WEATHER_OPEN_METEO_BREAKER_FAILURES: "3"
       WEATHER_OPEN_METEO_BREAKER_RESET_S: "30"
+      # As in docker-compose.production.yml: without its Redis the pod is not ready, instead of
+      # each replica keeping a cache of its own.
+      WEATHER_REDIS_REQUIRED: "1"
     secretEnv:
       # Response cache shared by the replicas (services/weather-service/cache.py), on its
       # own Redis ACL user.

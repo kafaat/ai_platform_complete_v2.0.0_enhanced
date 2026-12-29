@@ -79,6 +79,21 @@ def build_overlay_record(field_id: str, tenant_id: str, forecast_rows: list[dict
     }
 
 
+def judged_signal_types(overlay: dict) -> list[str]:
+    """What this overlay had the hours to judge, whether or not it raised a signal.
+
+    A judged type that raises nothing ends the earlier signal of that type. One without hours
+    says nothing about it, so the earlier signal stays until it expires."""
+    judged = []
+    if (overlay.get("hours_evaluated") or 0) > 0:
+        judged += ["spray_window_open", "disease_risk_high", "trafficability_poor"]
+        if (overlay.get("frost_evaluable_hours") or 0) > 0:
+            judged.append("frost_imminent")
+        if (overlay.get("heat_evaluable_hours") or 0) > 0:
+            judged.append("heat_stress")
+    return judged
+
+
 def build_signal_records(field_id: str, tenant_id: str, overlay: dict) -> list[dict]:
     """يبني سجلّات weather_signals من سجلّ التراكب (نقيّ). يعيد بناء الدرجات منه
     ويولّد الإشارات المنفصلة — جاهزة للإدراج (payload يُسلسَل JSON في الـworker)."""

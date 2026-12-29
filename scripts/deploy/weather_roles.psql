@@ -44,7 +44,8 @@ END $$;
 GRANT USAGE ON SCHEMA public TO sahool_weather_reader,sahool_weather_writer,sahool_weather_overlay;
 GRANT SELECT ON public.field_weather_overlay TO sahool_weather_reader;
 GRANT SELECT, INSERT, DELETE ON public.weather_signals TO sahool_weather_writer;
-GRANT SELECT (tenant_id, field_id, geom) ON public.fields TO sahool_weather_overlay;
+GRANT SELECT (tenant_id, field_id, geom, geometry_version) ON public.fields TO sahool_weather_overlay;
 GRANT SELECT ON public.weather_grid, public.weather_forecasts TO sahool_weather_overlay;
-GRANT SELECT, INSERT ON public.field_weather_overlay TO sahool_weather_overlay;
+-- UPDATE: the row of an earlier boundary is replaced within its hour (overlay_writer.py).
+GRANT SELECT, INSERT, UPDATE ON public.field_weather_overlay TO sahool_weather_overlay;
 COMMIT;

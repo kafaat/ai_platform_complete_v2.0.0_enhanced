@@ -20,12 +20,12 @@ from core.weather_overlay_pipeline import build_overlay_record
 # Preserve missing cells and hours. Selecting only rows with observations would hide holes.
 GRID = """
 WITH cells AS (
- SELECT g.grid_id, g.geom
+ SELECT g.grid_id, g.geom, f.geometry_version
  FROM fields f JOIN weather_grid g ON ST_Covers(f.geom, g.geom)
  WHERE f.tenant_id=$1 AND f.field_id=$2 AND g.source=$3
    AND ST_Dimension(f.geom)=2 AND ST_IsValid(f.geom)
 )
-SELECT g.grid_id AS cell_key, ST_AsEWKB(g.geom) AS location, h.hour,
+SELECT g.grid_id AS cell_key, ST_AsEWKB(g.geom) AS location, h.hour, g.geometry_version,
        w.temperature_2m_c AS temp_avg, w.humidity_percent AS humidity,
        w.wind_speed_10m_ms AS wind_speed, w.precipitation_mm AS precip_sum,
        w.precipitation_probability AS precip_prob, w.et0_mm AS et0, w.delta_t_c AS delta_t
@@ -41,10 +41,27 @@ INSERT INTO field_weather_overlay (
  temperature_avg_c, humidity_avg_percent, wind_speed_avg_ms, precipitation_sum_mm,
  precipitation_probability, et0_sum_mm, delta_t_avg_c, spray_suitability_score,
  disease_risk_score, heat_stress_hours, frost_risk_hours, trafficability_score,
- grid_cells_count, hours_evaluated, frost_evaluable_hours, heat_evaluable_hours)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
-ON CONFLICT (tenant_id,field_id,time) DO NOTHING
-RETURNING time
+ grid_cells_count, hours_evaluated, frost_evaluable_hours, heat_evaluable_hours,
+ geometry_version)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+-- A row computed for an earlier boundary describes another area. Never the other way round.
+ON CONFLICT (tenant_id,field_id,time) DO UPDATE SET
+ (temperature_min_c, temperature_max_c, temperature_avg_c, humidity_avg_percent,
+  wind_speed_avg_ms, precipitation_sum_mm, precipitation_probability, et0_sum_mm,
+  delta_t_avg_c, spray_suitability_score, disease_risk_score, heat_stress_hours,
+  frost_risk_hours, trafficability_score, grid_cells_count, hours_evaluated,
+  frost_evaluable_hours, heat_evaluable_hours, geometry_version)
+ = ROW (EXCLUDED.temperature_min_c, EXCLUDED.temperature_max_c, EXCLUDED.temperature_avg_c,
+  EXCLUDED.humidity_avg_percent, EXCLUDED.wind_speed_avg_ms, EXCLUDED.precipitation_sum_mm,
+  EXCLUDED.precipitation_probability, EXCLUDED.et0_sum_mm, EXCLUDED.delta_t_avg_c,
+  EXCLUDED.spray_suitability_score, EXCLUDED.disease_risk_score, EXCLUDED.heat_stress_hours,
+  EXCLUDED.frost_risk_hours, EXCLUDED.trafficability_score, EXCLUDED.grid_cells_count,
+  EXCLUDED.hours_evaluated, EXCLUDED.frost_evaluable_hours, EXCLUDED.heat_evaluable_hours,
+  EXCLUDED.geometry_version)
+WHERE field_weather_overlay.forecast_source = EXCLUDED.forecast_source
+  AND (field_weather_overlay.geometry_version IS NULL
+       OR field_weather_overlay.geometry_version < EXCLUDED.geometry_version)
+RETURNING (xmax = 0) AS inserted
 """
 
 
@@ -113,7 +130,8 @@ async def project(conn, tenant: UUID, field: str, source: str, issued: datetime)
             or issued.microsecond
         ):
             raise ValueError("expected the current UTC forecast hour")
-        record = aggregate(tenant, field, await conn.fetch(GRID, tenant, field, source, issued))
+        rows = await conn.fetch(GRID, tenant, field, source, issued)
+        record = aggregate(tenant, field, rows)
         inserted = await conn.fetchval(
             WRITE,
             tenant,
@@ -138,6 +156,7 @@ async def project(conn, tenant: UUID, field: str, source: str, issued: datetime)
             record["hours_evaluated"],
             record["frost_evaluable_hours"],
             record["heat_evaluable_hours"],
+            rows[0]["geometry_version"],
         )
         if inserted is None:
             previous = await conn.fetchval(
@@ -149,7 +168,7 @@ async def project(conn, tenant: UUID, field: str, source: str, issued: datetime)
             if previous != source:
                 raise ValueError("different forecast source already recorded")
             return "already_recorded"
-        return "inserted"
+        return "inserted" if inserted else "replaced"
 
 
 async def main():

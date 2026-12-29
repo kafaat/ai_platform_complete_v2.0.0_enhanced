@@ -29,7 +29,7 @@ from typing import NamedTuple
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import asyncpg
-from core.weather_overlay_pipeline import build_signal_records
+from core.weather_overlay_pipeline import build_signal_records, judged_signal_types
 
 from shared.startup_retry import retry_startup_connect
 
@@ -54,19 +54,21 @@ _RECENT_OVERLAYS_SQL = (
     "SELECT DISTINCT ON (tenant_id, field_id) "
     "tenant_id, field_id, spray_suitability_score, disease_risk_score, "
     "trafficability_score, heat_stress_hours, frost_risk_hours, "
-    "hours_evaluated, frost_evaluable_hours, heat_evaluable_hours, time, forecast_source "
+    "hours_evaluated, frost_evaluable_hours, heat_evaluable_hours, time, forecast_source, "
+    "geometry_version "
     "FROM field_weather_overlay "
     "WHERE time <= NOW() AND time > NOW() - INTERVAL '1 hour' "
     "ORDER BY tenant_id, field_id, time DESC"
 )
 # يُستعلَم فقط حين لا تراكب طازجاً: يُفرِّق «لا صفّ قطّ» (لا منتِج) عن «منتِجٌ توقّف».
 _NEWEST_OVERLAY_SQL = "SELECT max(time) FROM field_weather_overlay"
-# حتميّة: نحذف الإشارات السارية الحاليّة لهذا الحقل (نفس الأنواع المُولَّدة) قبل الإدراج.
+# حتميّة: نحذف الإشارات السارية لهذا الحقل من كلّ نوعٍ حكم فيه التراكب، ولو لم يُطلقه، قبل الإدراج.
+# Current means still valid. The insert time let every issue older than an hour pile up.
 # Keep the exact same issue on replay, including its original publish time.
 _DELETE_CURRENT_SQL = (
     "DELETE FROM weather_signals "
     "WHERE tenant_id = $1 AND field_id = $2 AND signal_type = ANY($3::text[]) "
-    "AND time > NOW() - INTERVAL '1 hour' AND id <> ALL($4::uuid[])"
+    "AND (valid_until IS NULL OR valid_until > NOW()) AND id <> ALL($4::uuid[])"
 )
 _INSERT_SIGNAL_SQL = (
     "INSERT INTO weather_signals (tenant_id, field_id, signal_type, confidence_score, "
@@ -166,9 +168,10 @@ async def process_overlay(conn, overlay: dict) -> int:
     field_id = overlay["field_id"]
     tenant_id = str(overlay["tenant_id"])
     signals = build_signal_records(field_id, tenant_id, dict(overlay))
-    if not signals:
-        return 0
     types = [s["signal_type"] for s in signals]
+    judged = sorted({*judged_signal_types(dict(overlay)), *types})
+    if not judged:
+        return 0
     # The hourly overlay is immutable. Using the issue (UTC), not the scheduler
     # clock, prevents a retry from refreshing or redispatching the same event.
     issued = overlay.get("time")
@@ -180,6 +183,8 @@ async def process_overlay(conn, overlay: dict) -> int:
             field_id,
             issued.astimezone(UTC).isoformat(),
             overlay.get("forecast_source"),
+            # The same issue over a changed boundary is another finding.
+            overlay.get("geometry_version"),
         ]
         ids = [
             uuid5(
@@ -198,7 +203,7 @@ async def process_overlay(conn, overlay: dict) -> int:
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
             json.dumps(["weather_signals", tenant_id, field_id]),
         )
-        await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, types, ids)
+        await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, judged, ids)
         for s, signal_id in zip(signals, ids, strict=True):
             await conn.execute(
                 _INSERT_SIGNAL_SQL,

@@ -109,8 +109,9 @@ def test_assignments_are_explicit_and_unique(worker):
 
 
 def test_worker_freshness_and_malformed_status(worker):
-    state = dict(inserted=0, already_recorded=1, failed=0, completed=100)
+    state = dict(inserted=0, replaced=0, already_recorded=1, failed=0, completed=100)
     assert worker.healthy(state, 101, 10)
+    assert worker.healthy(state | {"already_recorded": 0, "replaced": 1}, 101, 10)
     for bad in (
         None,
         {},
@@ -138,7 +139,9 @@ def test_one_incomplete_field_does_not_abort_a_batch(worker, monkeypatch, caplog
     monkeypatch.setattr(worker, "project", handler)
     plan = [(TENANT, str(index), "source") for index in range(3)]
     result = asyncio.run(worker.cycle(db, plan))
-    assert result == dict(issued=now.isoformat(), failed=1, inserted=1, already_recorded=1)
+    assert result == dict(
+        issued=now.isoformat(), failed=1, inserted=1, replaced=0, already_recorded=1
+    )
     assert "private" not in caplog.text
     assert handler.await_count == 3
     handler.assert_awaited_with(db, *plan[2], now)
