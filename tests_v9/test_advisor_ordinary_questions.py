@@ -704,6 +704,13 @@ APPLIED = (
 ).split("|")
 #: Everyday words an illness shares: what comes back, falls, burns or is carried is no person.
 NO_ILLNESS = """
+we injected bleach into the drip lines
+I injected acid to clean the emitters
+we ate acid lemons
+راسي يدور وأنا في السوق أقارن الأسعار
+راسي يدور وأنا ما أقدر أختار الصنف
+راسي يلف وأنا أشتغل على الميزانية
+محرك راسي يدور وأنا في الحقل
 workers ate lunch near the bait station
 poisoned worker honeybees near the hive
 I found poisoned worker bees at the hive entrance
@@ -2370,6 +2377,8 @@ I feel strange after spraying
 """
 #: Said plainly enough for the emergency answer: a named or counted person, or the speaker's body.
 PLAINLY_HURT = """
+my son drank bleach
+راسي يدور من الحر
 my worker ate rat bait
 the farm worker ate some rat bait
 workers ate rat bait by mistake
@@ -2709,6 +2718,8 @@ def test_a_part_of_a_product_with_an_empty_owner_is_a_disagreement(name):
 
 #: A reading named beside an additive once let the request for its amount through.
 AMOUNTS = """
+workers injected phosphoric acid how much per hectare
+we injected acid into the drip line how much next time
 كم كيلو أحط من الرماد والزبل
 متى أحط الماء والجبس
 كيف أخلط الماء والكلور للخزان

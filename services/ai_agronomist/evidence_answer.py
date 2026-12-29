@@ -394,7 +394,7 @@ _HARM_TO_ME = (
     r"\b[وف]?كهربتني\b|\b[وف]?كهربني (?:ال)?سلك\b|\b"
     + _OURS
     + r" (?:(?:عنده|عندها|جته|جتها|جاته|جاه|اصابته|صابته) )?(?:(?:نوب[هة]|ازم[هة]|سكت[هة]|ذبح[هة]) (?:قلبي|صدري|دماغي)[هة]|جلط[هة])\b"
-    r"|\b[وف]?راسي (?:[يت]دور|[يت]لف) (?:من (?:ال)?(?:ريح[هة]|شمس|حر)\b|وانا (?:في|تحت|واقف|ارش|اسقي|اشتغل|احصد|ما اقدر)\b)"
+    r"|(?<!محرك )\b[وف]?راسي (?:[يت]دور|[يت]لف) (?:من (?:ال)?(?:ريح[هة]|شمس|حر)\b|وانا (?:(?:اشتغل )?(?:في|تحت) (?:ال)?(?:حقل|مزرع[هة]|شمس|حر)|واقف|ارش|اسقي|احصد|ما اقدر (?:اوقف|اقف|امشي|اشوف))\b)"
     r"|\bpoisoned (?:workers?(?! (?:\w*bees?|ants?|termites?|wasps?)\b)|person|child|children|boy|girl|kids?)\b"
     r"|\b[وف]?(?:لدغ|لسع)ت? (?:(?:ال)?(?:ثعبان|عقرب|حنش|حي[هة]|افعي|دبور) |(?:(?:ال)?نحل[هة]? )?(?!(?:ال)?عامل[هة]))"
     + _OURS
@@ -438,7 +438,11 @@ _HARM_TO_ME = (
     + r"(?:collaps\w+|passed out|unconscious|vomit\w*|shaking|trembling|not waking|faint\w*|chok\w+|sick\b(?! of)|(?:cannot|can.?t|not) breath\w*)"
     r"|"
     + _HE_OR_SHE
-    + r"(?:drank|drunk|swallowed|ingested|inhaled|injected|ate)\b(?: \w+){0,4} (?:medicine|\w*icide|poison\w*|pills?|vaccine|dewormer|drench|chemicals?|acid|bleach)\b"
+    + r"(?:drank|drunk|swallowed|ingested|inhaled|injected|ate)\b(?: \w+){0,4} (?:medicine|\w*icide|poison\w*|pills?|vaccine|dewormer|drench|chemicals?)\b"
+    # Acid is injected into drip lines every week; only one who drank it is hurt.
+    r"|"
+    + _HE_OR_SHE
+    + r"(?:drank|drunk|swallowed|ingested|inhaled)\b(?: \w+){0,4} (?:acid|bleach)\b"
     r"|\bwe\b.{0,40}\b(?:are|were|got|fell) (?:all |now )?sick\b(?! of)"
     r"|(?:انقلب|دهس|داس)\w* (?:علي )?"
     + _PERSON
