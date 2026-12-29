@@ -953,9 +953,17 @@ def test_a_temporally_blocked_cycle_then_a_safe_cycle_moves_the_alias(monkeypatc
                 request, {"model_registry_runtime": blocked}
             )
             assert await _alias(live, p["alias"]) is None
+            model_lineage = (
+                "SELECT model_id, dataset_version_id FROM model_versions_runtime WHERE tenant_id=$1"
+            )
+            assert not await live.admin.fetch(model_lineage, live.tenant)
             await live.store.persist_phase10_learning_outputs(
                 request, {"model_registry_runtime": promoted}
             )
+            assert dict(await live.admin.fetch(model_lineage, live.tenant)) == {
+                promoted[role]["model_id"]: promoted[role]["dataset_version_id"]
+                for role in ("champion", "challenger")
+            }
             history = await live.admin.fetch(
                 "SELECT promotion_id, decision FROM model_promotion_history_runtime "
                 "WHERE tenant_id=$1 ORDER BY decision",

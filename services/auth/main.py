@@ -990,7 +990,7 @@ async def _ensure_admin_user():
         logger.warning("ADMIN_PASSWORD not set — admin login disabled")
         return
     hashed = hash_password(admin_pass, BCRYPT_ROUNDS)
-    async with _acquire() as conn:
+    async with _acquire() as conn, conn.transaction():
         # سياق admin مضبوط على مستوى المسبح (init) ⇒ WITH CHECK لسياسة user_self يمرّ.
         # حزام أمان: نُعيد ضبطه محليّاً للمعاملة أيضاً تحسّباً لأيّ RESET ALL على
         # تحرير الاتّصال يمحو GUC الجلسة — الإقحام التأسيسيّ للمدير يبقى متيناً.

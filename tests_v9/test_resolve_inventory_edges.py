@@ -281,6 +281,17 @@ def test_dynamic_test_call_is_not_an_application_blind_spot(tmp_path):
     assert report["test_call_sites"][0]["reason"] == "unsupported_or_dynamic_path"
 
 
+def test_browser_call_cannot_resolve_another_consumers_operation(tmp_path):
+    root = tree(tmp_path, 'kongApi.post("/query");')
+    browser = {"from": "svc", "to": "frontend", "entrypoints": ["POST /v1/query"]}
+    service = {**browser, "to": "worker"}
+    resolved, pending, _ = edges.resolve(
+        [service, browser], [{"component_id": "svc", "aliases": [], "compose_services": []}], root
+    )
+    assert [row["to"] for row in resolved] == ["frontend"]
+    assert pending == [service]
+
+
 def test_second_operation_has_its_own_evidence(tmp_path):
     root = tree(tmp_path, 'kongApi.get("/query"); kongApi.post("/query");')
     r, u, _ = edges.resolve(

@@ -3,7 +3,7 @@
 import json
 import os
 import sys
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from live_connection import LiveConnection
 
 pytestmark = [pytest.mark.integration, pytest.mark.security, pytest.mark.asyncio]
 asyncpg = pytest.importorskip("asyncpg")
@@ -127,7 +128,7 @@ async def test_real_scheduler_payload_retry_identity_and_reader_boundary(monkeyp
         async with _role(db, app, a):
             assert await db.fetchval(REGISTER, CELL, 15.0, 44.0, first)
         service = WeatherAutomation()
-        service.set_pool(SimpleNamespace(acquire=lambda: nullcontext(db)))
+        service.set_pool(LiveConnection(db))
         now = datetime.now(UTC)
         reading = SimpleNamespace(
             temperature_c=22,
@@ -211,9 +212,7 @@ async def test_single_cell_advisor_recovery_uses_the_same_command_and_fetch_time
         monkeypatch.setattr(owner, "current_reading", AsyncMock(return_value=reading))
         async with _role(db, job):
             service = WeatherAutomation()
-            pool = SimpleNamespace(
-                acquire=lambda: nullcontext(db), fetchrow=db.fetchrow, fetchval=db.fetchval
-            )
+            pool = LiveConnection(db)
             result = await refresh(service, pool, first, 15.0, 44.0)
             assert result["found"] and result["data"]["temperature_c"] == 24
             record = service.get_cached(15, 44)

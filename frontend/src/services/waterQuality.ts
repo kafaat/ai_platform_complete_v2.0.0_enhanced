@@ -15,7 +15,7 @@ export interface WaterSource {
 }
 
 export const observationLabels = {
-  ec_ds_m: 'التوصيلية EC ‏(dS/m)',
+  ec_ds_m: 'التوصيلية EC (dS/m)',
   ph: 'الأس الهيدروجيني pH',
   sar: 'نسبة امتزاز الصوديوم SAR',
   sodium_meq_l: 'الصوديوم (meq/L)',

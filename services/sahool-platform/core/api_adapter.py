@@ -156,6 +156,12 @@ def handle_recommendation_request(
             },
         )
 
+    if not isinstance(req.payload["validation"], dict):
+        return ApiResponse(
+            status_code=422,
+            body={"error": "invalid_validation", "delivered": False},
+        )
+
     # 2. rate limit (قبل أيّ حساب)
     allowed, remaining = _rate_limiter.check_and_record(req.user.user_id)
     if not allowed:

@@ -79,7 +79,11 @@ def test_update_task_emits_task_updated():
 def test_create_farm_emits_farm_created():
     body = _func_src("create_farm")
     assert "FARM_CREATED" in body, "إنشاء المزرعة لا يُصدِر FARM_CREATED"
-    assert body.index("INSERT INTO farms") < body.index("FARM_CREATED")
+    assert body.index("field_commands.create_farm(") < body.index("FARM_CREATED")
+    path = os.path.join(ROOT, "services", "field-management-service", "field_commands", "fields.py")
+    with open(path, encoding="utf-8") as handle:
+        store = handle.read().split("async def create_farm(", 1)[1].split("\nasync def ", 1)[0]
+    assert "INSERT INTO farms" in store
 
 
 def test_create_schedule_emits_schedule_created():

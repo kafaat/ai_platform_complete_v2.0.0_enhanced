@@ -75,7 +75,7 @@ def _observe():
         and observed["reason"] is None
         and observed.get("embedding_space_identity") == identity
         and isinstance(deps, dict)
-        and {"rag", "knowledge_graph", "guardrails"} <= deps.keys()
+        and {"rag", "knowledge_graph", "platform"} <= deps.keys()
         and all(v is True for v in deps.values())
     )
     parity = r.get("embedding_contract_parity")

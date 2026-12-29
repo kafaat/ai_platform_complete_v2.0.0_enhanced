@@ -1,6 +1,6 @@
 """Read-side guards for decision data. Never write grants or issue an action here."""
 
-from core.authorization import Permission
+from core.authorization import Permission, farm_restriction
 from fastapi import HTTPException
 
 from api import farm_scope
@@ -103,7 +103,7 @@ async def calibration_response(user, result, *, model_id, feature_set_id, summar
                        AND field_id=ANY($2::text[]) AND farm_id=ANY($3::text[])""",
                     str(user.tenant_id),
                     fields,
-                    user.farm_ids_access,
+                    sorted(farm_restriction(user) or ()),
                 )
             seen = {row["field_id"] for row in allowed}
             count = sum(

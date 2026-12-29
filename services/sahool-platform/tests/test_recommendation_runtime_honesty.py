@@ -179,7 +179,9 @@ def test_canonical_assessment_has_a_separate_server_only_input() -> None:
     assert "canonical_field_state" in inspect.signature(orchestrate_recommendation).parameters
     source = inspect.getsource(api_adapter.handle_recommendation_request)
     assert "canonical_field_state=req.canonical_field_state" in source
-    assert 'payload.get("canonical_field_state")' not in source
+    assert 'payload.get("canonical_field_state")' not in source, (
+        "A caller cannot provide the server-owned state used to authorize a recommendation."
+    )
 
 
 # ── Claim B: in-memory defaults report nothing published and nothing persisted ──

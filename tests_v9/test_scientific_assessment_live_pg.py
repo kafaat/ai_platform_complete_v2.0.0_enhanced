@@ -15,7 +15,7 @@ from test_field_measurement_events_live_pg import (
     submission,
     workspace,
 )
-from test_weather_station_archive_live_pg import archive  # noqa: F401
+from test_weather_station_archive_live_pg import archive, station_scenario  # noqa: F401
 
 pytestmark = [pytest.mark.integration, pytest.mark.security]
 
@@ -91,7 +91,7 @@ def _offline(monkeypatch):
 def test_reviewed_station_and_manual_meter_through_real_routes(monkeypatch, archive):
     async def run():
         importer, bind, sign = archive
-        async with scenario(monkeypatch) as (client, db, actor, field, _):
+        async with station_scenario(monkeypatch) as (client, db, actor, field, _):
             from api import platform_runtime
             from api.routers import recommendations
             from fastapi import FastAPI
@@ -176,7 +176,7 @@ def test_reviewed_station_and_manual_meter_through_real_routes(monkeypatch, arch
 def test_station_qualification_never_promotes_weaker_sources(monkeypatch, archive, condition):
     async def run():
         importer, bind, sign = archive
-        async with scenario(monkeypatch) as (client, db, actor, field, _):
+        async with station_scenario(monkeypatch) as (client, db, actor, field, _):
             _offline(monkeypatch)
             station = await _register(db, actor, field)
             report = {

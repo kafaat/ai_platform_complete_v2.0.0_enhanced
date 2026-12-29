@@ -23,11 +23,11 @@ from api.raster_service_client import (
 )
 
 from core.salinity_policy import (
-    MIN_CONFIDENCE,
     critical_beside,
     ece_label,
     salinity_by_depth,
 )
+from shared.contracts.soil.salinity_evidence import _instant, _is_number, _lab_ec_readings
 
 # عناوين الخدمات الداخليّة (قابلة للضبط من البيئة — افتراضات compose)
 WEATHER_URL = os.getenv("WEATHER_SERVICE_URL", "http://sahool-weather-service:8000")
@@ -235,73 +235,6 @@ def _run_coroutine_sync(coro):
         return pool.submit(asyncio.run, coro).result()
 
 
-def _is_ds_per_m(unit) -> bool:
-    return unit is None or str(unit).replace(" ", "").lower() in {"ds/m", "dsm-1", "ds·m-1"}
-
-
-def _lab_ec_readings(layers: list, now: datetime) -> list[dict]:
-    """Every laboratory EC a profile carries, as ``core.salinity_policy`` reads them.
-
-    ``ec`` is ECe; ``ec_1_5``, ``ec_unspecified`` … are of another extract, or of one nobody
-    named, and are not compared with ECe thresholds. A sensor's bulk EC (9 dS/m read as
-    "critical" salinity) or a field meter is not ECe either."""
-    found: list[tuple[str, dict]] = []
-    for layer in layers:
-        props = layer.get("properties") if isinstance(layer, dict) else None
-        for name, ec in props.items() if isinstance(props, dict) else ():
-            if (name != "ec" and not str(name).startswith("ec_")) or not isinstance(ec, dict):
-                continue
-            chosen = ec | {
-                "source_type": ec.get("selected_source"),
-                "accepted": ec.get("verification_required") is False,
-            }
-            others = ec.get("alternatives")
-            # A profile that tells the day and place of each reading tells them of the selected
-            # one too; one composed before that has the selected value alone.
-            told = [
-                x
-                for x in (others if isinstance(others, list) else [])
-                if isinstance(x, dict) and "observed_at" in x
-            ]
-            for x in told or [chosen]:
-                sampled = _instant(x.get("observed_at"))
-                if (
-                    x.get("source_type") != "laboratory"
-                    or not _is_number(x.get("value"), 0, math.inf)
-                    or not _is_ds_per_m(x.get("unit"))
-                    or (sampled is not None and sampled > now)
-                ):
-                    continue
-                accepted = x.get("accepted") is True
-                sure = _is_number(x.get("confidence"), MIN_CONFIDENCE, 1)
-                reading = {
-                    "value": x["value"],
-                    "ece": name == "ec",
-                    # A reading its own laboratory record is unsure of is not used; a critical
-                    # one still asks for a person.
-                    "accepted": accepted and sure,
-                    "doubted": accepted and not sure,
-                    "sampled_on": sampled.date() if sampled else None,
-                    "sampled_at": x.get("observed_at"),
-                    "depth_from_cm": layer.get("depth_from_cm"),
-                    "depth_to_cm": layer.get("depth_to_cm"),
-                    "zone_id": x.get("zone_id"),
-                    "source": "laboratory",
-                    "evidence_ref": x.get("source_id"),
-                }
-                found.append((str(x.get("analysed_at") or ""), reading))
-    # The newest analysis of one sample is its value. One laboratory report may hold several
-    # samples under its one ``source_id``: each depth, place and day is a sample of its own.
-    readings, seen = [], set()
-    for _, reading in sorted(found, key=lambda x: x[0], reverse=True):
-        of = ("evidence_ref", "ece", "accepted", "doubted", "depth_from_cm", "depth_to_cm")
-        sample = (*(reading[k] for k in of), reading["zone_id"], reading["sampled_on"])
-        if reading["evidence_ref"] is None or sample not in seen:
-            seen.add(sample)
-            readings.append(reading)
-    return readings
-
-
 def soil_signal_from_profile(profile) -> dict | None:
     """يستخرج إشارة ملوحة التربة من لقطة soil-service المحكومة (``soil-profile.v1``) — دالّة نقيّة.
 
@@ -377,16 +310,6 @@ _RADAR = ("rvi", "sar")  # radar sees through cloud
 _LOWEST = dict.fromkeys(("ndvi", "ndre", "ndsi", "ndwi", "bsi"), -1.0) | {"rvi": 0.0}
 
 
-def _is_number(value: object, low: float, high: float) -> bool:
-    """A finite number within the limits; NaN is within none, nor is one too large to compute with."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return False
-    try:
-        return math.isfinite(value) and low <= value <= high
-    except OverflowError:
-        return False
-
-
 def _own(evidence: object, index: str) -> dict:
     """What raster says of this index's own image; anything but an object says nothing."""
     item = evidence.get(index) if isinstance(evidence, dict) else None
@@ -426,15 +349,6 @@ def _index_observation(evidence: dict) -> dict:
         "current": not (ahead or apart)
         and all(current_ndvi(0.0, t and t.date()) is not None for t in (taken, at or taken)),
     }
-
-
-def _instant(value: object) -> datetime | None:
-    """A day or a timestamp in UTC; one without a zone is raster's own, already in UTC."""
-    try:
-        read = datetime.fromisoformat(value)
-        return read.astimezone(UTC) if read.tzinfo else read.replace(tzinfo=UTC)
-    except (TypeError, ValueError, OverflowError):
-        return None
 
 
 def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:

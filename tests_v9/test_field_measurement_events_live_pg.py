@@ -49,7 +49,7 @@ async def scenario(monkeypatch, *, connection=rolled_back_connection):
         )
         await db.execute(
             """INSERT INTO seasons(season_id,tenant_id,field_id,crops,sowing_date,status)
-               VALUES($1,$2::uuid,$3,'["wheat"]',CURRENT_DATE-30,'active')""",
+               VALUES($1,$2::uuid,$3,'["wheat"]',(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-30,'active')""",
             season,
             tenant,
             field,
@@ -501,3 +501,28 @@ def test_old_request_shapes_stay_on_their_original_paths(monkeypatch):
             assert type(task) is TaskIrrigationObservationRequest
 
     asyncio.run(run())
+
+
+@pytest.mark.asyncio
+async def test_context_change_during_weather_stops_projection(monkeypatch):
+    """A closed season between the two real reads must prevent any field projection."""
+    from unittest.mock import AsyncMock
+
+    async with scenario(monkeypatch) as (client, db, _actor, field, season):
+        from api import field_state_projection, recommendation_context_loader
+
+        async def close_season(*args):
+            result = await db.execute(
+                "UPDATE seasons SET status='closed' WHERE season_id=$1 AND field_id=$2",
+                season,
+                field,
+            )
+            assert result == "UPDATE 1"
+            return False, frozenset()
+
+        monkeypatch.setattr(recommendation_context_loader, "load_weather", close_season)
+        projection = AsyncMock()
+        monkeypatch.setattr(field_state_projection, "recompute_field_state", projection)
+        refusal = await client.get(f"/api/v1/fields/{field}/recommendations")
+        assert refusal.status_code == 409 and refusal.json()["detail"] == "field_context_changed"
+        projection.assert_not_awaited()

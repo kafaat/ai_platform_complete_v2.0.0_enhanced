@@ -399,6 +399,7 @@ def test_service_token_scan_on_a_synthetic_router(tmp_path, monkeypatch) -> None
     }
 
 
+@pytest.mark.unit
 def test_description_test_and_wrong_method_cannot_substitute_for_live_client(tmp_path, monkeypatch):
     gate = _load_gate()
     monkeypatch.setattr(gate, "REPO", tmp_path)

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -35,10 +36,15 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_import_vendored_owner_commands(tmp_path, caller, exports):
     dockerfile = ROOT / "services" / caller / "Dockerfile"
     for line in dockerfile.read_text().splitlines():
+        if line == "COPY shared/ /app/shared/":
+            shutil.copytree(
+                ROOT / "shared", tmp_path / "shared", ignore=shutil.ignore_patterns("__pycache__")
+            )
+            continue
         if not line.startswith("COPY ") or not line.endswith(".py"):
             continue
         _, source, destination = shlex.split(line)
-        if not destination.startswith(("/app/core/", "/app/services/")):
+        if not destination.startswith(("/app/core/", "/app/services/", "/app/shared/")):
             continue
         target = tmp_path / Path(destination).relative_to("/app")
         target.parent.mkdir(parents=True, exist_ok=True)

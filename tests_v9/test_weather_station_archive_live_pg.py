@@ -7,13 +7,18 @@ import hmac
 import json
 import os
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from live_connection import rolled_back_connection
 from test_field_measurement_events_live_pg import scenario, workspace
 
 pytestmark = [pytest.mark.integration, pytest.mark.security]
+station_scenario = partial(
+    scenario, connection=partial(rolled_back_connection, restrict_session=True)
+)
 
 
 @pytest.fixture
@@ -57,7 +62,7 @@ def test_export_reaches_workspace_without_zero_filling_or_overwriting(
 ):
     async def run():
         importer, bind, sign = archive
-        async with scenario(monkeypatch) as (client, db, actor, field, _):
+        async with station_scenario(monkeypatch) as (client, db, actor, field, _):
             station = str(uuid4())
             report = {**bind(actor.tenant_id, field, station), "rainfall_mm": 0}
             if not only_rain:
@@ -96,7 +101,7 @@ def test_export_reaches_workspace_without_zero_filling_or_overwriting(
 def test_export_is_bound_to_current_device_and_a_completed_day(monkeypatch, archive):
     async def run():
         importer, bind, sign = archive
-        async with scenario(monkeypatch) as (_, db, actor, field, _):
+        async with station_scenario(monkeypatch) as (_, db, actor, field, _):
             station = str(uuid4())
             base = {**bind(actor.tenant_id, field, station), "rainfall_mm": 4}
 

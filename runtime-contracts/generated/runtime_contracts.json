@@ -192,6 +192,7 @@
       },
       "configuration": [
         "ADVISOR_FIELD_EVIDENCE_ENABLED",
+        "ADVISOR_RAG_ROLLOUT_FILE",
         "AI_GENERATION_ENABLED",
         "AI_GENERATION_PRELOAD_RETRY_DELAYS",
         "AI_GENERATION_TIMEOUT_SECONDS",
@@ -201,7 +202,6 @@
         "ANTHROPIC_BASE_URL",
         "ANTHROPIC_MODEL",
         "ENV",
-        "GUARDRAILS_URL",
         "KNOWLEDGE_GRAPH_URL",
         "LOCAL_LLM_MODEL",
         "OLLAMA_BASE_URL",
@@ -258,6 +258,7 @@
         ],
         "metrics": [],
         "routes": [
+          "services/ai_agronomist/field_answer.py",
           "services/ai_agronomist/field_measurements.py",
           "services/ai_agronomist/main.py",
           "services/ai_agronomist/scouting_drafts.py"
@@ -2095,6 +2096,7 @@
         "SAHOOL_AUTO_PERSIST_DECISIONS",
         "SAHOOL_BOOK_POLICY_JSON",
         "SAHOOL_BOOK_POLICY_SHA256",
+        "SAHOOL_CONNECTOR_KEY_DIR",
         "SAHOOL_CORS_ORIGINS",
         "SAHOOL_DEBUG",
         "SAHOOL_DECISION_DISPATCH",
@@ -2110,7 +2112,6 @@
         "SAHOOL_NATS_URL",
         "SAHOOL_RATE_LIMIT_PER_MIN",
         "SAHOOL_REPLAY_MAX_EVENTS",
-        "SAHOOL_TENANT_DATA_ROOT",
         "SAHOOL_WEATHER_CACHE_BACKEND",
         "SAHOOL_WEATHER_RATE_LIMIT_BACKEND",
         "SAHOOL_WEATHER_RATE_LIMIT_REDIS_FALLBACK_MEMORY",
@@ -2203,6 +2204,7 @@
           "services/sahool-platform/api/irrigation_recommendation_policy.py",
           "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
           "services/sahool-platform/api/main.py",
+          "services/sahool-platform/api/measurement_connectors.py",
           "services/sahool-platform/api/offline_pending_db.py",
           "services/sahool-platform/api/onboarding.py",
           "services/sahool-platform/api/phase_runtime_store.py",
@@ -2237,7 +2239,6 @@
           "services/sahool-platform/api/routers/portfolio_command.py",
           "services/sahool-platform/api/routers/prescriptions.py",
           "services/sahool-platform/api/routers/readiness.py",
-          "services/sahool-platform/api/routers/recommendations.py",
           "services/sahool-platform/api/routers/seasons.py",
           "services/sahool-platform/api/routers/service_proxy.py",
           "services/sahool-platform/api/routers/sync.py",
@@ -2716,6 +2717,7 @@
         "configuration": [
           "services/soil-service/db_persist.py",
           "services/soil-service/execution_authority.py",
+          "services/soil-service/historical_reconciliation.py",
           "services/soil-service/main.py",
           "services/soil-service/projection_jobs.py",
           "services/soil-service/projection_observability.py",
@@ -3166,7 +3168,15 @@
         "OPEN_METEO_ARCHIVE_URL",
         "OPEN_METEO_COMMERCIAL_MODE",
         "OPEN_METEO_FORECAST_URL",
+        "OVERLAY_BINDING_FILE",
+        "OVERLAY_DATABASE_URL",
+        "OVERLAY_HMAC_KEY_FILE",
         "REDIS_URL",
+        "STATION_DATABASE_URL",
+        "STATION_DEVICE_ID",
+        "STATION_FIELD_ID",
+        "STATION_HMAC_KEY_FILE",
+        "STATION_TENANT_ID",
         "WEATHER_CACHE_LOCAL_MAX_ENTRIES",
         "WEATHER_CACHE_STALE_TTL_S",
         "WEATHER_CACHE_TTL_S",
@@ -3197,7 +3207,9 @@
       "evidence_paths": {
         "configuration": [
           "services/weather-service/cache.py",
-          "services/weather-service/open_meteo.py"
+          "services/weather-service/open_meteo.py",
+          "services/weather-service/overlay_archive.py",
+          "services/weather-service/station_archive.py"
         ],
         "metrics": [
           "services/weather-service/weather_runtime.py"

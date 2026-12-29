@@ -1,4 +1,5 @@
 {
+  "adjudicated_on": "2026-12-29",
   "schema": "db.embedded-commands.v1",
   "cutover_authorized": false,
   "records": [

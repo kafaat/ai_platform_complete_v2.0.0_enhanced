@@ -589,10 +589,16 @@ async def persist_phase10_learning_outputs(
                 ),
             )
         model_runtime = outputs.get("model_registry_runtime") or {}
-        for model in [model_runtime.get("champion"), model_runtime.get("challenger")]:
-            if model:
-                await record_learning(conn, tenant, "model", model)
         serving = model_runtime.get("serving_promotion") or {}
+        # Retain the refusal in promotion history, but never bind a model version
+        # to a dataset rejected for temporal leakage. Its lineage is immutable.
+        temporal_block = serving.get(
+            "decision"
+        ) == "blocked" and "temporal_integrity_unverified" in (serving.get("reasons") or [])
+        if not temporal_block:
+            for model in [model_runtime.get("champion"), model_runtime.get("challenger")]:
+                if model:
+                    await record_learning(conn, tenant, "model", model)
         if serving:
             await model_commands.request_promotion(conn, tenant, serving)
         rollback = model_runtime.get("rollback_plan") or {}

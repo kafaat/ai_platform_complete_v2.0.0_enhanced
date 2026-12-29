@@ -2,7 +2,11 @@
 
 import asyncio
 
-from tests_v9.test_farm_scope_decisions_live_pg import _dispatches, _run, pytestmark  # noqa: F401
+import pytest
+
+from tests_v9.test_farm_scope_decisions_live_pg import _dispatches, _run
+
+pytestmark = [pytest.mark.integration, pytest.mark.security]
 
 
 def test_handoff_is_scoped_locked_and_never_sends_an_equipment_command(monkeypatch):

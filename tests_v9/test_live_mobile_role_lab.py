@@ -22,6 +22,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+import pytest
+
+pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "mobile/sahool_app"
 
@@ -342,6 +345,14 @@ def local_db(dsn):
         and bool(hosts[0])
         and (hosts[0] in ("127.0.0.1", "::1") or hosts[0].startswith("/"))
     )
+
+
+def test_local_database_is_required_even_for_a_loopback_proxy():
+    assert local_db("postgresql://127.0.0.1/lab")
+    assert local_db("postgresql:///lab?host=/tmp/lab")
+    assert not local_db("postgresql://remote.invalid/lab")
+    assert not local_db("postgresql://127.0.0.1/lab?host=remote.invalid")
+    assert not local_db("postgresql:///lab?host=/tmp/lab&host=remote.invalid")
 
 
 def main():
