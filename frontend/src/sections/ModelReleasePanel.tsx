@@ -64,7 +64,7 @@ function ReleaseForm({scope, action, confirm, children, submit}: {
   return <form autoComplete="off" onClickCapture={event => {
     if ((event.target as Element).closest('button[type="button"]')) setConfirmed(false);
   }} onChange={e => {
-    if ((e.target as HTMLInputElement).name !== 'confirm') {
+    if (e.target !== e.currentTarget.elements.namedItem('confirm')) {
       setConfirmed(false);
       setError('');
     }

@@ -108,17 +108,7 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 929 → 925: seasonal economic projection moved to api.farm_ledger_amounts.SeasonIncome.
     # 925 → 906: the summary's answer moved to core.farm_operations_ledger.summary_payload.
     "services/sahool-platform/api/routers/farm_operations_ledger.py": 906,
-    # 920 → 917: shared authoritative-response validation lives with the decision client.
-    # 917 → 912 (carrier of #1929): the dispatch-authorization proof, now bound to the caller's
-    # tenant, uses that shared validation instead of an inline copy.
-    # 907 → 901: tenant-bound verified-outcome and learning-attribution proof reuse.
-    # 901 → 859 (permissions carrier, 2026-12-23): the signed approver and the specialist check
-    # live beside the grants (api.routers.rbac); one helper maps "decision-service down" to 503.
-    # 859 → 850 (water carrier, 2026-12-23): the execution request lives beside its water gate.
-    # 850 → 829 (farm scope): storing the source of a manual irrigation plan, with its farm check,
-    # moved to api.farm_scope.store_manual_source; (ADR-0058) the execute call beside the water it holds.
-    # 829 → 821 after extracting decision context and read-side guards.
-    "services/sahool-platform/api/routers/decision_review.py": 821,
+    # decision_review.py is now below the ceiling after extracting queue and input checks.
 }
 
 

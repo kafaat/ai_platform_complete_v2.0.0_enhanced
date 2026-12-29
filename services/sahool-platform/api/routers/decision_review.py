@@ -527,23 +527,31 @@ async def register_model_evaluation_boundary(
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service evaluation registry unavailable")
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("model_id") == req.model_id
-        and result.get("feature_set_id") == req.feature_set_id
-        and result.get("dataset_fingerprint") == req.dataset_fingerprint
-        and result.get("dataset_count") == req.dataset_count
-        and result.get("candidate_artifact_digest") == req.candidate_artifact_digest.lower()
-        and result.get("evaluation_state") == "evaluated"
-        and bool(result.get("evaluation_run_id"))
-        and bool(result.get("evaluated_by"))
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        evaluated_by=user.user_id,
+        model_id=req.model_id,
+        feature_set_id=req.feature_set_id,
+        dataset_fingerprint=req.dataset_fingerprint,
+        dataset_count=req.dataset_count,
+        evaluator_version=req.evaluator_version,
+        candidate_artifact_digest=req.candidate_artifact_digest.lower(),
+        candidate_artifact_uri=req.candidate_artifact_uri,
+        evaluation_state="evaluated",
+        required=("evaluation_run_id", "evaluated_by"),
+        proof_name="evaluation run",
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503, detail="decision-service did not prove an authoritative evaluation run"
-        )
     return result
+
+
+def _check_release_target(metadata: dict, proof: dict) -> None:
+    for expected, key in (
+        ("expected_candidate_digest", "candidate_artifact_digest"),
+        ("expected_target_environment", "target_environment"),
+    ):
+        if expected in metadata and proof.get(key) != metadata[expected]:
+            raise HTTPException(503, "model release target mismatch")
 
 
 class ModelPromotionDecisionRequest(BaseModel):
@@ -574,21 +582,18 @@ async def register_model_promotion_decision_boundary(
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service promotion decision unavailable")
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("evaluation_run_id") == req.evaluation_run_id
-        and result.get("policy_version") == req.policy_version
-        and result.get("decision_state") in {"promotion_eligible", "promotion_rejected"}
-        and bool(result.get("promotion_decision_id"))
-        and bool(result.get("candidate_artifact_digest"))
-        and bool(result.get("decided_by"))
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        decided_by=user.user_id,
+        evaluation_run_id=req.evaluation_run_id,
+        policy_version=req.policy_version,
+        required=("promotion_decision_id", "candidate_artifact_digest", "decided_by"),
+        proof_name="promotion decision",
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative promotion decision",
-        )
+    if result.get("decision_state") not in ("promotion_eligible", "promotion_rejected"):
+        raise HTTPException(503, "unverified promotion decision")
+    _check_release_target(req.metadata, result)
     return result
 
 
@@ -615,21 +620,17 @@ async def register_model_activation_request_boundary(
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service activation request unavailable")
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("promotion_decision_id") == req.promotion_decision_id
-        and result.get("target_environment") == req.target_environment
-        and result.get("requested_state") == "pending_activation_approval"
-        and bool(result.get("activation_request_id"))
-        and bool(result.get("candidate_artifact_digest"))
-        and bool(result.get("requested_by"))
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        requested_by=user.user_id,
+        promotion_decision_id=req.promotion_decision_id,
+        target_environment=req.target_environment,
+        requested_state="pending_activation_approval",
+        required=("activation_request_id", "candidate_artifact_digest", "requested_by"),
+        proof_name="activation request",
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative activation request",
-        )
+    _check_release_target(req.metadata, result)
     return result
 
 
@@ -661,30 +662,30 @@ async def review_model_activation_request_boundary(
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service activation review unavailable")
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("activation_request_id") == activation_request_id
-        and result.get("review_decision") == req.review_decision
-        and bool(result.get("activation_review_id"))
-        and bool(result.get("reviewed_by"))
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        reviewed_by=user.user_id,
+        activation_request_id=activation_request_id,
+        review_decision=req.review_decision,
+        review_reason=req.review_reason,
+        required=("activation_review_id", "reviewed_by"),
+        proof_name="activation review",
     )
+    command = result.get("activation_command")
     if req.review_decision == "approved":
-        command = result.get("activation_command") or {}
-        proven = (
-            proven
+        if not (
+            isinstance(command, dict)
             and command.get("command_state") == "queued"
             and command.get("registry_alias") == req.registry_alias
+            and command.get("previous_artifact_uri") == req.previous_artifact_uri
             and command.get("previous_artifact_digest") == str(req.previous_artifact_digest).lower()
-            and bool(command.get("activation_command_id"))
-        )
-    else:
-        proven = proven and result.get("activation_command") is None
-    if not proven:
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative activation review",
-        )
+            and command.get("activation_command_id")
+        ):
+            raise HTTPException(503, "unverified activation command")
+        _check_release_target(req.metadata, command)
+    elif req.review_decision != "rejected" or command is not None:
+        raise HTTPException(503, "unexpected activation command")
     return result
 
 
