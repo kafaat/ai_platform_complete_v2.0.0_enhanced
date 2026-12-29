@@ -476,8 +476,13 @@ async def read_learning_proposal(conn, kind: str, proposal_id: str) -> dict:
                  AND payload->>'reviewed_by'=$7 AND actor_id=$7
                  AND payload->'applied'='false'::jsonb
                ORDER BY occurred_at DESC, event_id DESC LIMIT 1""",
-            LEARNING_REVIEW_EVENT_TYPE, item["season_id"], kind, proposal_id, item["digest"],
-            item["status"], item["reviewed_by"],
+            LEARNING_REVIEW_EVENT_TYPE,
+            item["season_id"],
+            kind,
+            proposal_id,
+            item["digest"],
+            item["status"],
+            item["reviewed_by"],
         )
         if event and _REVIEW_DECISION_STATUS.get(event["decision"]) == item["status"]:
             item["review_receipt"] = {**dict(event), "applied": False}

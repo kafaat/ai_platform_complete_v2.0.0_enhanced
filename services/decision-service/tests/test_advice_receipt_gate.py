@@ -176,7 +176,8 @@ def test_advice_without_matching_owner_stamp_is_refused_before_persistence(
 @pytest.mark.parametrize(
     "declared",
     [
-        *("decision_id", "decision_type", "region", "created_by", "season_id", "crop_id"),
+        # ``decision_id`` and ``region`` hold 40 characters, fewer than a receipt's name.
+        *("decision_type", "created_by", "season_id", "crop_id"),
         *("cultivar_id", "feature_manifest_id", "feature_manifest_hash"),
         *("agronomic_context_snapshot_id", "field_historical_context_snapshot_id"),
         "vegetation_snapshot_id",
@@ -188,6 +189,16 @@ def test_every_declared_text_field_of_a_record_is_searched(client, declared):
     resp = http.post("/v1/decisions/record", headers=_headers(), json=body)
     assert resp.status_code == 422, resp.text
     assert resp.json()["detail"]["reason"] == "owner_verification_missing"
+    persist.assert_not_awaited()
+
+
+@pytest.mark.parametrize("declared", ["decision_id", "region"])
+def test_a_text_field_too_short_for_a_receipt_refuses_it(client, declared):
+    http, persist, _ = client
+    body = _record({"mm": 1}, **{declared: f"ai_advice:{RECEIPT}"})
+    resp = http.post("/v1/decisions/record", headers=_headers(), json=body)
+    assert resp.status_code == 422, resp.text
+    assert declared in resp.text and "string_too_long" in resp.text
     persist.assert_not_awaited()
 
 

@@ -819,3 +819,15 @@ def net_volume_limitations(efficiency: float | None) -> list[str]:
         if problem
         else []
     )
+
+
+def require_growth_stage(state: dict, stage) -> dict:
+    """An unknown growth stage blocks advice while retaining a prior refusal's status."""
+    if stage is None:
+        return {
+            **state,
+            "available": False,
+            "status": "insufficient_data" if state["available"] else state["status"],
+            "limitations": [*state["limitations"], "growth_stage_unavailable"],
+        }
+    return state

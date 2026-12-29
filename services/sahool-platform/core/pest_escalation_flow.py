@@ -356,7 +356,10 @@ def run_pest_escalation(
     from core.workflow_engine import WorkflowInputConflict
 
     if (initial_context or {}).get("approval_status") not in (
-        None, "pending", "approved", "rejected"
+        None,
+        "pending",
+        "approved",
+        "rejected",
     ):
         raise WorkflowInputConflict(workflow_id)
     steps = build_pest_escalation_steps(
@@ -373,8 +376,15 @@ def run_pest_escalation(
         initial_context=initial_context,
         compensate_on_failure=compensate_on_failure,
         immutable_inputs=(
-            "field_id", "season_id", "diagnosis_ref", "evidence_ref", "pest_type", "severity",
-            "action_type", "execution_ref", "executed",
+            "field_id",
+            "season_id",
+            "diagnosis_ref",
+            "evidence_ref",
+            "pest_type",
+            "severity",
+            "action_type",
+            "execution_ref",
+            "executed",
         ),
     )
 

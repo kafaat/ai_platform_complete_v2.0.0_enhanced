@@ -1,4 +1,5 @@
 """History ingestion contract shared by the HTTP route and the batch reader."""
+
 from __future__ import annotations
 
 from datetime import date, datetime

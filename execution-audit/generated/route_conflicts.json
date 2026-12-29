@@ -55,7 +55,7 @@
       "registrations": [
         {
           "function": "contract",
-          "line": 687,
+          "line": 691,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/contract",
@@ -277,7 +277,7 @@
         },
         {
           "function": "healthz",
-          "line": 622,
+          "line": 626,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/healthz",
@@ -405,7 +405,7 @@
         },
         {
           "function": "health",
-          "line": 170,
+          "line": 179,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/session_runtime.py",
           "path": "/healthz",
@@ -667,7 +667,7 @@
         },
         {
           "function": "readyz",
-          "line": 627,
+          "line": 631,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/readyz",
@@ -795,7 +795,7 @@
         },
         {
           "function": "ready",
-          "line": 174,
+          "line": 183,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/session_runtime.py",
           "path": "/readyz",
@@ -906,7 +906,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 616,
+          "line": 620,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/runtime-identity",
@@ -1222,8 +1222,8 @@
   "hard_conflict_count": 0,
   "hard_conflicts": [],
   "production_certified": false,
-  "route_count": 1199,
-  "route_inventory_sha256": "d887b697196e39a90d1c5baed2fd697d4f6adbd8fff12647e66bdb6b7d694701",
+  "route_count": 1202,
+  "route_inventory_sha256": "88e51143dcb02420c7f9e02f3971a9cfaf5dba9cd9ccf4201e20f64b5bb57d11",
   "runtime_verified": false,
   "schema_version": 1
 }

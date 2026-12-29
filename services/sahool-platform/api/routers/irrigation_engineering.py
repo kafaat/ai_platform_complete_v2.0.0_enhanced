@@ -13,13 +13,13 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from api.command_store import CommandSource, CommandStore
-from api.idempotency import _idem_key, _idempotent, model_digest
 from api.decision_service_client import get_execution_plan_state
 from api.farm_scope import (
     ON_VISIBLE_MANUAL,
     locked_manual_execution,
     refuse_ungranted_field,
 )
+from api.idempotency import _idem_key, _idempotent, model_digest
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
     CURRENT_CERTIFICATE_SQL,
@@ -56,13 +56,17 @@ from api.irrigation_manual_execution import (
     ManualExecutionConfirmRequest,
     ManualExecutionState,
     ManualExecutionTransitionRequest,
-    ManualRecommendationInput,
     ManualReservationRefused,
+    append_execution_event,
     derive_manual_as_applied,
     live_plan_recheck,
     manual_reservation_fields,
     manual_transition_reservation,
+    recommendation_from_execution,
     settle_confirmed_manual_execution,
+    store_manual_confirmation,
+    store_manual_transition,
+    store_manual_verification,
     transition_manual_execution,
 )
 from api.irrigation_manual_ledger_bridge import (
@@ -135,17 +139,20 @@ async def publish_capability_graph(
     key: Annotated[str | None, Depends(_idem_key)] = None,
 ) -> dict:
     from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
-    from api.field_integrations import enabled_links
+    from shared.agronomy.agronomic_settings import enabled_links
 
     tenant = str(user.tenant_id)
     async with tenant_connection(user) as conn:
+
         async def publish():
             try:
                 graph = await publish_irrigation_capability_graph(
                     conn, tenant_id=tenant, project_id=project_id, **req.model_dump()
                 )
             except CapabilityInputsUnavailable as exc:
-                raise HTTPException(status_code=404, detail="CAPABILITY_INPUTS_UNAVAILABLE") from exc
+                raise HTTPException(
+                    status_code=404, detail="CAPABILITY_INPUTS_UNAVAILABLE"
+                ) from exc
             return graph.to_dict()
 
         # Preserve unkeyed engineering clients. The browser supplies both field and retry key.
@@ -160,19 +167,26 @@ async def publish_capability_graph(
                 WHERE p.tenant_id=$1::uuid AND p.id=$2 AND f.field_id=$3
                   AND (p.farm_id IS NULL OR p.farm_id=f.farm_id)
                   AND p.lifecycle_state <> 'retired' FOR SHARE OF f,p""",
-            tenant, project_id, field_id,
+            tenant,
+            project_id,
+            field_id,
         )
         if not farm or not allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm):
             raise HTTPException(404, "project_unavailable")
         if not (await enabled_links(conn, tenant, field_id, ["graph"]))["graph"]:
             raise HTTPException(403, "publication_disabled")
         return await _idempotent(
-            CommandStore(get_pool(), conn=conn), key, publish,
-            command_type="irrigation.graph.publish", source=CommandSource.WEB,
-            actor_id=str(user.user_id), tenant_id=tenant,
+            CommandStore(get_pool(), conn=conn),
+            key,
+            publish,
+            command_type="irrigation.graph.publish",
+            source=CommandSource.WEB,
+            actor_id=str(user.user_id),
+            tenant_id=tenant,
             payload={"project_id": str(project_id), "field_id": field_id},
             request_digest=model_digest(req, [str(project_id), field_id, farm, str(user.user_id)]),
         )
+
 
 # ── IRR-X1.1 Digital Commissioning Runtime ───────────────────────────────────
 @router.post("/commissioning/certificates", response_model=CommissioningAnswer)
@@ -394,22 +408,6 @@ async def create_manual_execution(
     }
 
 
-async def _append_execution_event(conn, user, execution_id, from_state, to_state, body) -> None:
-    """Append-only lifecycle event with its actor; the digest is over the canonical body."""
-    await conn.execute(
-        """INSERT INTO irrigation_manual_execution_events
-           (tenant_id,execution_id,from_state,to_state,actor_id,payload,event_digest)
-           VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6::jsonb,$7) ON CONFLICT DO NOTHING""",
-        str(user.tenant_id),
-        execution_id,
-        from_state,
-        to_state,
-        str(user.user_id),
-        json.dumps(body),
-        __import__("hashlib").sha256(json.dumps(body, sort_keys=True).encode()).hexdigest(),
-    )
-
-
 async def _live_plan_recheck(row, tenant_id: str, **window) -> dict:
     """IRRIGATION-MANUAL-EXECUTION-NOT-RECHECKED-AT-ACTION-01 — fail closed as 409 (see
     ``live_plan_recheck``); the plan-state reader is looked up here so tests can replace it."""
@@ -460,36 +458,15 @@ async def transition_manual_execution_endpoint(
                 )
             except ManualReservationRefused as exc:
                 raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-            column = {
-                ManualExecutionState.APPROVED: "approved_at",
-                ManualExecutionState.STARTED: "started_at",
-                ManualExecutionState.STOPPED: "stopped_at",
-                ManualExecutionState.VERIFIED: "verified_at",
-                ManualExecutionState.RECONCILED: "reconciled_at",
-            }.get(target)
-            if column:
-                await conn.execute(
-                    f"UPDATE irrigation_manual_executions SET state=$2, {column}=now(), updated_at=now() WHERE execution_id=$1::uuid",
-                    execution_id,
-                    target.value,
-                )
-            else:
-                await conn.execute(
-                    "UPDATE irrigation_manual_executions SET state=$2, updated_at=now() WHERE execution_id=$1::uuid",
-                    execution_id,
-                    target.value,
-                )
-            event_body = {
-                "execution_id": execution_id,
-                "from": current.value,
-                "to": target.value,
-                "actor": str(user.user_id),
-            }
-            if plan_recheck:
-                event_body["plan_recheck"] = plan_recheck
-            event_body.update(manual_reservation_fields(reservation, req.emergency_reason))
-            await _append_execution_event(
-                conn, user, execution_id, current.value, target.value, event_body
+            await store_manual_transition(
+                conn,
+                user,
+                execution_id,
+                current,
+                target,
+                plan_recheck,
+                reservation,
+                req.emergency_reason,
             )
     return {
         "execution_id": execution_id,
@@ -510,7 +487,7 @@ async def confirm_manual_execution(
             row = await locked_manual_execution(conn, user, execution_id)
             if req.recovery_field_id is not None or req.recovery_farm_id is not None:
                 from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
-                from api.field_integrations import enabled_links
+                from shared.agronomy.agronomic_settings import enabled_links
 
                 if not key or req.recovery_field_id != row["field_id"] or not req.recovery_farm_id:
                     raise HTTPException(409, "manual_recovery_scope_missing")
@@ -518,11 +495,16 @@ async def confirm_manual_execution(
                 tenant = str(user.tenant_id)
                 farm = await conn.fetchval(
                     "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
-                    tenant, row["field_id"],
+                    tenant,
+                    row["field_id"],
                 )
-                if (farm != req.recovery_farm_id
-                        or not allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
-                        or not (await enabled_links(conn, tenant, row["field_id"], ["manual"]))["manual"]):
+                if (
+                    farm != req.recovery_farm_id
+                    or not allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
+                    or not (await enabled_links(conn, tenant, row["field_id"], ["manual"]))[
+                        "manual"
+                    ]
+                ):
                     raise HTTPException(403, "manual_recovery_not_authorized")
 
             async def record():
@@ -532,9 +514,13 @@ async def confirm_manual_execution(
             if not key:
                 return await _record_confirmation(conn, user, execution_id, req, row)
             result = await _idempotent(
-                CommandStore(get_pool(), conn=conn), key, record,
-                command_type="manual_execution.confirm", actor_id=str(user.user_id),
-                tenant_id=str(user.tenant_id), payload={"execution_id": execution_id},
+                CommandStore(get_pool(), conn=conn),
+                key,
+                record,
+                command_type="manual_execution.confirm",
+                actor_id=str(user.user_id),
+                tenant_id=str(user.tenant_id),
+                payload={"execution_id": execution_id},
                 request_digest=model_digest(req, [execution_id, str(user.user_id)]),
             )
             return ManualConfirmationResult.model_validate(result)
@@ -542,9 +528,7 @@ async def confirm_manual_execution(
 
 async def _record_confirmation(conn, user, execution_id, req, row):
     if row["state"] != ManualExecutionState.STOPPED.value:
-        raise HTTPException(
-            status_code=409, detail="EXECUTION_MUST_BE_STOPPED_BEFORE_CONFIRMATION"
-        )
+        raise HTTPException(status_code=409, detail="EXECUTION_MUST_BE_STOPPED_BEFORE_CONFIRMATION")
     plan_recheck = await _live_plan_recheck(
         row,
         str(user.tenant_id),
@@ -553,64 +537,15 @@ async def _record_confirmation(conn, user, execution_id, req, row):
         executed_from=req.confirmation.started_at,
         executed_until=req.confirmation.stopped_at,
     )
-    rec = ManualRecommendationInput(
-        execution_id=str(row["execution_id"]),
-        tenant_id=str(row["tenant_id"]),
-        field_id=row["field_id"],
-        season_id=row["season_id"],
-        system_id=row["system_id"],
-        recommendation_id=row["recommendation_id"],
-        recommendation_digest=row["recommendation_digest"],
-        mode=row["execution_mode"],
-        target_depth_mm=float(row["target_depth_mm"]),
-        target_volume_m3=float(row["target_volume_m3"]),
-        nominal_flow_m3_h=float(row["nominal_flow_m3_h"])
-        if row["nominal_flow_m3_h"] is not None
-        else None,
-        valid_from=row["valid_from"],
-        valid_until=row["valid_until"],
-        created_by=str(row["created_by"]),
-    )
     try:
-        result = derive_manual_as_applied(rec, req.confirmation)
+        result = derive_manual_as_applied(recommendation_from_execution(row), req.confirmation)
     except DeviationReasonRequired as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     settlement = await settle_confirmed_manual_execution(  # DECISION-01
         conn, tenant_id=str(user.tenant_id), execution_id=execution_id, as_applied=result
     )
-    await conn.execute(
-        """UPDATE irrigation_manual_executions SET state='confirmed', confirmed_at=now(),
-           started_at=$2, stopped_at=$3, completion_ratio=$4, confirmation=$5::jsonb,
-           as_applied=$6::jsonb, as_applied_digest=$7, ledger_eligible=$8, updated_at=now()
-           WHERE execution_id=$1::uuid""",
-        execution_id,
-        req.confirmation.started_at,
-        req.confirmation.stopped_at,
-        req.confirmation.completion_ratio,
-        req.confirmation.model_dump_json(),
-        result.model_dump_json(),
-        result.as_applied_digest,
-        result.ledger_eligible,
-    )
-    # IRRIGATION-MANUAL-CONFIRM-HAS-NO-ACTOR-01: actor, plan re-check and deviation.
-    event_body = {
-        "execution_id": execution_id,
-        "from": ManualExecutionState.STOPPED.value,
-        "to": ManualExecutionState.CONFIRMED.value,
-        "actor": str(user.user_id),
-        "as_applied_digest": result.as_applied_digest,
-        "deviation_pct": result.deviation_pct,
-        "deviation_reason": result.deviation_reason,
-        "plan_recheck": plan_recheck,
-        **({"aquifer_settlement": settlement} if settlement is not None else {}),
-    }
-    await _append_execution_event(
-        conn,
-        user,
-        execution_id,
-        ManualExecutionState.STOPPED.value,
-        ManualExecutionState.CONFIRMED.value,
-        event_body,
+    await store_manual_confirmation(
+        conn, user, execution_id, req.confirmation, result, plan_recheck, settlement
     )
     return ManualConfirmationResult(
         **result.model_dump(),
@@ -682,36 +617,13 @@ async def verify_manual_execution(
                     "blocking_reasons": result.blocking_reasons,
                     "at": datetime.now(UTC).isoformat(),
                 }
-                await _append_execution_event(
+                await append_execution_event(
                     conn, user, execution_id, "confirmed", "confirmed", rejection
                 )
                 rejected = result
             else:
-                await conn.execute(
-                    """UPDATE irrigation_manual_executions
-                       SET state='verified', verified_at=$2, verified_by=$3,
-                           verification=$4::jsonb, verification_digest=$5, updated_at=now()
-                       WHERE execution_id=$1::uuid""",
-                    execution_id,
-                    result.verified_at,
-                    result.reviewer_id,
-                    json.dumps(
-                        {
-                            **verification_request.model_dump(mode="json"),
-                            **result.model_dump(mode="json"),
-                        }
-                    ),
-                    result.verification_digest,
-                )
-                event_body = {
-                    "execution_id": execution_id,
-                    "from": "confirmed",
-                    "to": "verified",
-                    "actor": str(user.user_id),
-                    "verification_digest": result.verification_digest,
-                }
-                await _append_execution_event(
-                    conn, user, execution_id, "confirmed", "verified", event_body
+                await store_manual_verification(
+                    conn, user, execution_id, verification_request, result
                 )
     if rejected is not None:
         raise HTTPException(
@@ -830,7 +742,7 @@ async def reconcile_manual_execution_to_water_ledger(
                 "actor": str(user.user_id),
                 "ledger_event_digest": event.ledger_event_digest,
             }
-            await _append_execution_event(
+            await append_execution_event(
                 conn, user, execution_id, "verified", "reconciled", event_body
             )
             # IRRIGATION-EXECUTION-COMPLETED-HAS-NO-PRODUCER-01: the completion event comes from the

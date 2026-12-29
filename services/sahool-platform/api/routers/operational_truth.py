@@ -11,10 +11,6 @@ from typing import Any
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from core.erp_projection_contract import verify_reconciliation_binding
-from core.historical_weather_contract import (
-    HistoricalWeatherIn,
-    HistoricalWeatherPayload as HistoricalWeatherPayload,
-)
 from core.operational_truth import HISTORY_OWNER, content_digest, reconciliation_status
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
@@ -24,6 +20,10 @@ from api.platform_runtime import (
     _db_unavailable,
     require_permission,
     tenant_connection,
+)
+from shared.historical_weather_contract import HistoricalWeatherIn
+from shared.historical_weather_contract import (
+    HistoricalWeatherPayload as HistoricalWeatherPayload,
 )
 
 router = APIRouter()

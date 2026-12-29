@@ -36,6 +36,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
+from shared.soil_texture import ARABIC_MARKS, normalize_texture_label
+
 # WS-C.1b Zero-Legacy: لا نواة ET0 محلّيّة هنا. ET0 يُحقَن (et0_override) من منتج
 # محرّك الطقس عبر المُوجِّهات — المحرّك مصدر ET0 الوحيد ومالك حساب Penman-Monteith.
 
@@ -350,14 +352,15 @@ _THETA_FC_WP_BY_TEXTURE: dict[str, tuple[float, float]] = {
 _TEXTURE_ALIASES: dict[str, str] = {
     "رملي": "sand",
     "رملية": "sand",
-    "طمي-رملي": "sandy loam",
-    "طميي-رملي": "sandy loam",
+    "طمي رملي": "sandy loam",
+    "طميي رملي": "sandy loam",
     "طمية رملية": "sandy loam",
     "طميي": "loam",
     "طمية": "loam",
     "طيني": "clay",
     "طينية": "clay",
     "loamy": "loam",
+    "طمية طينية": "clay loam",  # as the soil list writes it; the shared label is «طينيّة طميّة»
 }
 
 
@@ -365,16 +368,16 @@ def canonical_texture(texture: str | None) -> str | None:
     """يطبّع اسم قوام إلى مفتاح جدول FAO-56 القانونيّ، أو ``None`` إن لم يكن فيه.
 
     يقبل الشرطة السفليّة والمسافة (``sandy_loam`` ≡ ``sandy loam``) والحالة والمرادفات
-    العربيّة. **العطل الذي وُجِد لأجله:** كان ``theta_fc_wp_for_texture("sandy_loam")``
+    العربيّة، والاسمَ العربيَّ لصنف USDA بتشكيلٍ أو بدونه (``shared.soil_texture``). **العطل الذي وُجِد لأجله:** كان ``theta_fc_wp_for_texture("sandy_loam")``
     يسقط صامتاً إلى ``loam`` لأنّ الجدول مفاتيحه بمسافة، بينما ``soil_water`` مفاتيحه
     بشرطة سفليّة — فالقوام نفسه أعطى رقمين بحسب الإملاء. صدق: قوام خارج الجدول (مثل
     ``silty clay loam`` الغائب عن هذا الجدول) ⇒ ``None``؛ لا قيمة مُختلَقة.
     """
     if not texture:
         return None
-    raw = texture.strip()
-    alias = _TEXTURE_ALIASES.get(raw) or _TEXTURE_ALIASES.get(raw.lower())
-    key = alias or " ".join(raw.lower().replace("_", " ").replace("-", " ").split())
+    written = texture.translate(ARABIC_MARKS).lower()
+    raw = " ".join(written.replace("_", " ").replace("-", " ").split())
+    key = _TEXTURE_ALIASES.get(raw) or normalize_texture_label(raw) or raw
     return key if key in _THETA_FC_WP_BY_TEXTURE else None
 
 

@@ -393,3 +393,37 @@ async def test_ready_refusal_previews_the_bound_command_or_names_its_error(monke
     assert bad.value.status_code == 409
     assert bad.value.detail["command_error"] == "command_field_id_mismatch"
     assert "command_preview" not in bad.value.detail
+
+
+@pytest.mark.parametrize("mode", ["platform_sor", "shadow"])
+async def test_retired_handlers_keep_valid_legacy_requests_read_only(monkeypatch, mode):
+    from api.routers import decision_dispatch as route
+
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
+    monkeypatch.setenv("SAHOOL_DECISION_WRITE_MODE", mode)
+
+    from api import platform_runtime
+
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+    # Positive control: historical reads need the real pool; retired paths must refuse first.
+    with pytest.raises(HTTPException) as offline:
+        await route.list_dispatch_queue(limit=1, user=_USER)
+    assert offline.value.status_code == 503
+    cases = [
+        (route.consume_dispatch_queue, {"channel": "sms", "limit": 1}, "legacy_consumer_retired"),
+        (
+            route.execute_dispatch_endpoint,
+            {"req": route.DispatchExecuteRequest(**_req().model_dump())},
+            "legacy_dispatch_retired",
+        ),
+        (
+            route.record_execution_outcome,
+            {"req": route.LedgerRecordRequest(decision_id="disp_1", outcome="executed")},
+            "legacy_ledger_retired",
+        ),
+    ]
+    for handler, kwargs, code in cases:
+        with pytest.raises(HTTPException) as refusal:
+            await handler(user=_USER, **kwargs)
+        assert refusal.value.status_code == 410
+        assert refusal.value.detail == {"code": code}

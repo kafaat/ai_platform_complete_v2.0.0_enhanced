@@ -95,9 +95,8 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
             "SAHOOL_ROUTER_LOAD_POLICY",  # ARCH-01 startup policy, not an outbound setting
         }
     ),
-    # Databases and an assertion Redis only. The httpx users in the service directory
-    # (read_side_compare.py, production_promotion.py, staging_probe.py) are operator scripts
-    # that main.py does not import, so they are outside the closure.
+    # Live claim checks use the internal platform endpoint only when configured.
+    # The standalone JetStream task notifier is outside the web process import closure.
     "sahool-decision-service": frozenset(
         {
             "ACTIVATION_CACHE_TTL_SECONDS",
@@ -106,12 +105,17 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
             "ACTIVATION_PROBE_SIGNING_KEY",
             # ADR-0055: hex keys and a switch, used in memory; no key is fetched. The private seed
             # is read by the shared module but given to the platform only.
+            "ADVICE_FARM_CLAIM_POLICY",
             "ADVICE_RECEIPT_MAX_AGE_SECONDS",
             "ADVICE_RECEIPT_SIGNATURE_REQUIRED",
             "ADVICE_RECEIPT_SIGNING_PRIVATE_KEY",
             "ADVICE_RECEIPT_VERIFY_PREVIOUS_PUBLIC_KEY",
             "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY",
             "DATABASE_URL",
+            "DECISION_CLAIM_AUTHORITY_KEY",
+            "DECISION_CLAIM_PLATFORM_URL",
+            "DECISION_MODEL_RELEASES_FILE",
+            "DECISION_TASK_RELAY_ENABLED",
             "DECISION_DB_POOL_MAX",
             # W4-05: an on/off switch for the WX-12 loop, read in persistence.py; not outbound.
             "DECISION_MODEL_LIFECYCLE_ENABLED",
@@ -229,6 +233,10 @@ _OUTBOUND_MODULES = frozenset(
 # install and the default-deny policy blocks nothing that runs. Turning one on needs the setting
 # and an egress rule together (SMTP is port 587, outside publicHttpsEgress).
 _GATED_OUTBOUND: dict[str, dict[str, frozenset[str]]] = {
+    "sahool-decision-service": {
+        # Signed claim revalidation reaches the platform in the cluster. No public HTTPS.
+        "httpx": frozenset({"DECISION_CLAIM_PLATFORM_URL", "DECISION_CLAIM_AUTHORITY_KEY"}),
+    },
     "sahool-auth": {
         # Password-reset and verification email (services/auth/main.py send_reset_email).
         "aiosmtplib": frozenset({"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD"}),

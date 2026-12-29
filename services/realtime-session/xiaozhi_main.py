@@ -9,6 +9,8 @@ def main():
     import uvicorn
     from realtime_session.xiaozhi_gateway import create_gateway
 
+    import shared  # noqa: F401  masks the secrets in all that follows
+
     uvicorn.run(
         create_gateway(),
         host="0.0.0.0",

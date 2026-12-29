@@ -4,11 +4,8 @@ Uses local nginx when installed. Opt in to the disposable container on a Linux
 Docker host with SAHOOL_TEST_NGINX_DOCKER=1. No production service is contacted.
 """
 
-from contextlib import contextmanager, ExitStack
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import socket
@@ -17,11 +14,14 @@ import sys
 import threading
 import time
 import uuid
+from contextlib import ExitStack, contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import httpx
 import pytest
-from fastapi import FastAPI, Header, HTTPException
 import uvicorn
+from fastapi import FastAPI, Header, HTTPException
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "services/sahool-platform"))
@@ -52,9 +52,15 @@ def _owner(name):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({
-                "service": self.server.identity, "status": "ready", "private": "not-public",
-            }).encode())
+            self.wfile.write(
+                json.dumps(
+                    {
+                        "service": self.server.identity,
+                        "status": "ready",
+                        "private": "not-public",
+                    }
+                ).encode()
+            )
 
     server = ThreadingHTTPServer((HOST, 0), Handler)
     server.identity = name
@@ -80,7 +86,9 @@ def _platform():
 
     app.dependency_overrides[get_current_user] = principal
     port = _free_port()
-    server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=port, log_level="error", lifespan="off"))
+    server = uvicorn.Server(
+        uvicorn.Config(app, host=HOST, port=port, log_level="error", lifespan="off")
+    )
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     try:
@@ -97,15 +105,24 @@ def _platform():
 
 def _location(file, prefix):
     source = (ROOT / file).read_text()
-    match = re.search(r"(?m)^ +location " + re.escape(prefix) + r" \{[^\n]*\n.*?^ +\}", source, re.S)
+    match = re.search(
+        r"(?m)^ +location " + re.escape(prefix) + r" \{[^\n]*\n.*?^ +\}", source, re.S
+    )
     assert match
-    return re.sub(r"include\s+/etc/nginx/proxy_params.conf;", (ROOT / "nginx/proxy_params.conf").read_text(),
-                  match[0]).replace("${PLATFORM_EDGE_TOKEN}", "local-test-edge")
+    return re.sub(
+        r"include\s+/etc/nginx/proxy_params.conf;",
+        (ROOT / "nginx/proxy_params.conf").read_text(),
+        match[0],
+    ).replace("${PLATFORM_EDGE_TOKEN}", "local-test-edge")
 
 
 @contextmanager
 def _gateways(port, tmp_path):
-    conf = "pid /tmp/c03-" + uuid.uuid4().hex + ".pid; events {} http {\n"
+    conf = (
+        "pid /tmp/c03-"
+        + uuid.uuid4().hex
+        + ".pid; error_log stderr; events {} http { access_log off;\n"
+    )
     urls = []
     for file, prefix, upstream, zone in [
         ("frontend/nginx.conf", "/api/", "frontend_platform", "sahool_api"),
@@ -120,13 +137,33 @@ def _gateways(port, tmp_path):
     name = "c03-gateway-" + uuid.uuid4().hex[:12]
     docker = os.getenv("SAHOOL_TEST_NGINX_DOCKER") == "1"
     if docker:
-        cmd = ["docker", "run", "-i", "--rm", "--network", "host", "--name", name,
-               "--entrypoint", "sh", "nginx:1.28-alpine", "-c",
-               "cat > /tmp/c03.conf && exec nginx -c /tmp/c03.conf -g 'daemon off;'"]
+        cmd = [
+            "docker",
+            "run",
+            "-i",
+            "--rm",
+            "--network",
+            "host",
+            "--name",
+            name,
+            "--entrypoint",
+            "sh",
+            "nginx:1.28-alpine",
+            "-c",
+            "cat > /tmp/c03.conf && exec nginx -c /tmp/c03.conf -g 'daemon off;'",
+        ]
     else:
         (tmp_path / "nginx.conf").write_text(conf)
         (tmp_path / "logs").mkdir()
-        cmd = ["nginx", "-p", str(tmp_path), "-c", str(tmp_path / "nginx.conf"), "-g", "daemon off;"]
+        cmd = [
+            "nginx",
+            "-p",
+            str(tmp_path),
+            "-c",
+            str(tmp_path / "nginx.conf"),
+            "-g",
+            "daemon off;",
+        ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, text=True)
     try:
         proc.stdin.write(conf)

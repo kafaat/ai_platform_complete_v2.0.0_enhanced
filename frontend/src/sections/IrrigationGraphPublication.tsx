@@ -24,13 +24,14 @@ function Publish({ field, context }: { field: string; context: InspectionScope }
   const [receipt, setReceipt] = useState('');
   const [error, setError] = useState('');
   const pending = useRef<{ assets: ProjectAssets; key: string } | null>(null);
-  const lock = useRef(false);
+  const lock = useRef<symbol | null>(null);
   const reading = useRef<AbortController | null>(null);
   useEffect(() => () => reading.current?.abort(), []);
 
   async function submit() {
     if (lock.current || receipt) return;
-    lock.current = true;
+    const operation = Symbol();
+    lock.current = operation;
     setBusy(true);
     setError('');
     try {
@@ -63,7 +64,7 @@ function Publish({ field, context }: { field: string; context: InspectionScope }
         ? 'لم يتأكد الحفظ. استخدم المفتاح نفسه لاسترداد النتيجة قبل أي نشر آخر.'
         : 'تعذر التحقق من إعدادات الحقل.');
     } finally {
-      lock.current = false;
+      if (lock.current === operation) lock.current = null;
       setBusy(false);
     }
   }

@@ -1194,3 +1194,70 @@ def _zones_or_sowing_depth(value, handler):
 
 
 ZonesRouteRequest = Annotated[ManagementZonesGenerateRequest, WrapValidator(_zones_or_sowing_depth)]
+
+
+# Decision service model governance requests.
+class ModelEvaluationRunRequest(BaseModel):
+    model_id: str
+    feature_set_id: str | None = None
+    dataset_fingerprint: str
+    dataset_count: int = Field(gt=0)
+    evaluator_version: str
+    baseline_metrics: dict
+    candidate_metrics: dict
+    candidate_artifact_uri: str
+    candidate_artifact_digest: str
+    artifact_format: str
+    idempotency_key: str
+    metadata: dict = Field(default_factory=dict)
+
+
+class ModelPromotionDecisionRequest(BaseModel):
+    evaluation_run_id: str
+    policy_version: str
+    primary_metric: str
+    min_improvement: float = 0.0
+    lower_is_better: bool = False
+    max_regression: float = Field(default=0.0, ge=0.0)
+    guardrail_metrics: list[str] = Field(default_factory=list)
+    idempotency_key: str
+    metadata: dict = Field(default_factory=dict)
+
+
+class ModelActivationRequest(BaseModel):
+    promotion_decision_id: str
+    target_environment: str
+    idempotency_key: str
+    metadata: dict = Field(default_factory=dict)
+
+
+class ModelActivationReview(BaseModel):
+    review_decision: str
+    review_reason: str | None = None
+    registry_alias: str | None = None
+    previous_artifact_uri: str | None = None
+    previous_artifact_digest: str | None = None
+    idempotency_key: str
+    metadata: dict = Field(default_factory=dict)
+
+
+class RegistryActivationClaim(BaseModel):
+    adapter_id: str
+    delivery_token: str
+
+
+class RegistryActivationReceipt(BaseModel):
+    adapter_id: str
+    delivery_token: str
+    receipt_state: str
+    active_artifact_uri: str | None = None
+    active_artifact_digest: str | None = None
+    registry_version: str | None = None
+    failure_reason: str | None = None
+    receipt_payload: dict = Field(default_factory=dict)
+    idempotency_key: str
+
+
+class RegistryRollbackCommand(BaseModel):
+    reason: str
+    idempotency_key: str

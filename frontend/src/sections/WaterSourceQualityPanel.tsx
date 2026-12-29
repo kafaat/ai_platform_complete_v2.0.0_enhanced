@@ -39,8 +39,9 @@ export default function WaterSourceQualityPanel({ view, scope, busy, setBusy, re
     setBusy(true);
     report('');
     try {
-      const receipt = await writeSourceSample(view, id, scope, payload,
-        waterAttempt(attempt, [view.field_id, view.revision, id, payload]));
+      const key = waterAttempt(attempt, [view.field_id, view.revision, id, payload]);
+      const receipt = await writeSourceSample(view, id, scope, payload, key);
+      if (attempt.current?.key !== key) return;
       attempt.current = null;
       if (form) {
         form.reset();

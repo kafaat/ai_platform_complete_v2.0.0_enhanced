@@ -150,8 +150,10 @@ function useAction({ login, field }: Scope) {
                   : 'تعذر تأكيد النتيجة. تحقق من الاتصال وحالة العملية قبل تكرارها.',
         );
     } finally {
-      inFlight.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        if (!controller.signal.aborted) setBusy(false);
+      }
     }
   }
   const result = error ? (

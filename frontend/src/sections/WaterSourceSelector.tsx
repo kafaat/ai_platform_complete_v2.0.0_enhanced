@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import WaterSourceQualityPanel from './WaterSourceQualityPanel';
 import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
 import { useSelectedField } from '../hooks/useSelectedField';
@@ -35,37 +35,41 @@ function SourceEditor({ field, scope }: { field: string; scope: string }) {
   const [message, report] = useState('');
   const [mix, setMix] = useState<Share[]>([]);
   const attempt = useRef<Attempt | null>(null);
-  const generation = useRef(0);
+  const reading = useRef<AbortController | null>(null);
 
-  async function refresh(success = '') {
-    const id = ++generation.current;
+  const refresh = useCallback(async (success = '') => {
+    reading.current?.abort();
+    const request = new AbortController();
+    reading.current = request;
+    const { signal } = request;
     setBusy(true);
     try {
-      const next = await readFieldSources(field, scope);
-      if (id !== generation.current) return;
+      const next = await readFieldSources(field, scope, signal);
+      if (signal.aborted) return;
       show(next);
       setMix(next.assignments.map(a => ({ source_id: a.source_id, fraction: String(a.mixing_ratio ?? '') })));
       report(success);
     } catch {
-      if (id !== generation.current) return;
+      if (signal.aborted) return;
       show(undefined);
       report(success + ' تعذّر التحقق من حالة الربط. أعد القراءة.');
     } finally {
-      if (id === generation.current) setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
-  }
+  }, [field, scope]);
   useEffect(() => {
     void refresh();
-    return () => { generation.current++; };
-    // This editor is keyed by authenticated session and field.
-  }, [field, scope]);
+    return () => reading.current?.abort();
+  }, [refresh]);
 
   async function submit(command: Parameters<typeof writeFieldSources>[2], form?: HTMLFormElement) {
     if (busy) return;
     setBusy(true);
     report('');
     try {
-      await writeFieldSources(field, scope, command, waterAttempt(attempt, command));
+      const key = waterAttempt(attempt, command);
+      await writeFieldSources(field, scope, command, key);
+      if (attempt.current?.key !== key) return;
       attempt.current = null;
       form?.reset();
       await refresh(form ? 'سُجّل المصدر. حدّد حصته للربط.' : 'حُفظ ربط الحقل.');

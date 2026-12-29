@@ -1,4 +1,5 @@
 """Shared time policies for field evidence. No HTTP or storage dependencies."""
+
 from __future__ import annotations
 
 from datetime import UTC, date, datetime

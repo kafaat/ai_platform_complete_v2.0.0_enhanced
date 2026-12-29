@@ -46,7 +46,7 @@ function Panel({ ctx }: { ctx: InspectionScope }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, notify] = useState('');
-  const lock = useRef(false);
+  const lock = useRef<symbol | null>(null);
   const lookup = useQuery({
     queryKey: ['model-governance', ctx.session, model.trim(), features.trim()],
     queryFn: () => readModelEvidence(ctx, model.trim(), features.trim() || null),
@@ -57,7 +57,8 @@ function Panel({ ctx }: { ctx: InspectionScope }) {
   function clear() { open(false); setReason(''); notify(''); }
   async function save(action: () => Promise<void>) {
     if (lock.current) return;
-    lock.current = true;
+    const operation = Symbol();
+    lock.current = operation;
     setBusy(true);
     notify('');
     try {
@@ -70,7 +71,7 @@ function Panel({ ctx }: { ctx: InspectionScope }) {
         setReason('');
         setBusy(false);
       }
-      lock.current = false;
+      if (lock.current === operation) lock.current = null;
     }
   }
 

@@ -32,17 +32,33 @@ NDVI_CHANGE = "ndvi_change_from"
 ADVICE_CLAIM = "advice.claim_earliest"
 # name: (Arabic title, behaviour when unset, explanation)
 FARM_LINKS = {
-    "gis_catalog": ("كتالوج الحقل والبلاطات", False, "استعراض معالم الحقل ومشاهد STAC وترتيبها وخطة المعالجة"),
-    "gis_analysis": ("تحليلات الحقل المكانية", False, "معاينة الحدود والمناطق والوصفات والإنتاج والربح والتوأم"),
+    "gis_catalog": (
+        "كتالوج الحقل والبلاطات",
+        False,
+        "استعراض معالم الحقل ومشاهد STAC وترتيبها وخطة المعالجة",
+    ),
+    "gis_analysis": (
+        "تحليلات الحقل المكانية",
+        False,
+        "معاينة الحدود والمناطق والوصفات والإنتاج والربح والتوأم",
+    ),
     "gis_export": ("تنزيل هندسة الحقل", False, "تصدير الحقل المحدد إلى GeoParquet أو JSONL"),
     "gis_edit": ("جلسة تحرير الخريطة", False, "حجز الحقل وحفظ الطبقات وسجل الملاحظات للمحرّر"),
     "gis_cog": ("تسجيل صورة COG", False, "إرسال مصدر موثوق إلى خدمة الراستر بواسطة محرّر الحقل"),
-    "graph": ("نشر رسم قدرة الري من الواجهة", False, "ربط مكوّنات مشروع الحقل وحفظ تقييمها دون تفويض التشغيل"),
+    "graph": (
+        "نشر رسم قدرة الري من الواجهة",
+        False,
+        "ربط مكوّنات مشروع الحقل وحفظ تقييمها دون تفويض التشغيل",
+    ),
     "salinity": ("إسقاط ملوحة مياه الري", True, "بعد اعتماد العينة، إذا أتاح الخادم الإنتاج"),
     "stress": ("ذاكرة الإجهاد في الطقس", False, "الرصدات التاريخية المعتمدة فقط"),
     "observations": ("مشاهدات المؤشرات", True, "الخط الزمني للموسم ومشاهدة المؤشر الأخيرة"),
     "economics": ("مقارنة السيناريوهات الاقتصادية", True, "محاكاة التكاليف دون تسجيل مصروف"),
-    "leases": ("جلسات الأجهزة الصوتية", False, "يشترط تهيئة التزويد الآمن على الخادم وصلاحية إدارة الجهاز"),
+    "leases": (
+        "جلسات الأجهزة الصوتية",
+        False,
+        "يشترط تهيئة التزويد الآمن على الخادم وصلاحية إدارة الجهاز",
+    ),
     "manual": ("استرداد الإقرار اليدوي في الجوال", False, "استرجاع الإيصال دون إرسال أمر تشغيل"),
 }
 ADVICE_AGE = "advice_max_age_hours."
@@ -69,10 +85,18 @@ _METHODS = {
 AGRONOMIC_SETTINGS: dict[str, AgronomicSetting] = {
     s.key: s
     for s in (
-        *(AgronomicSetting(
-            "links." + name, "l." + name, label, "ربط", 0, 1,
-            detail + ("، والافتراضي متاح" if default else "، والافتراضي متوقف"),
-        ) for name, (label, default, detail) in FARM_LINKS.items()),
+        *(
+            AgronomicSetting(
+                "links." + name,
+                "l." + name,
+                label,
+                "ربط",
+                0,
+                1,
+                detail + ("، والافتراضي متاح" if default else "، والافتراضي متوقف"),
+            )
+            for name, (label, default, detail) in FARM_LINKS.items()
+        ),
         AgronomicSetting(
             SENSOR_DIFFERENCE,
             "sensor",
@@ -249,4 +273,13 @@ def advice_age_keys() -> dict[str, str]:
         key.removeprefix(ADVICE_AGE): key
         for key in AGRONOMIC_SETTINGS
         if key.startswith(ADVICE_AGE)
+    }
+
+
+async def enabled_links(conn, tenant, field, names=FARM_LINKS):
+    bad = set()
+    settings = await read_settings(conn, tenant, field, ["links." + n for n in names], broken=bad)
+    return {
+        n: "links." + n not in bad and settings.get("links." + n, FARM_LINKS[n][1]) == 1
+        for n in names
     }

@@ -124,6 +124,13 @@
         ".env.example"
       ],
       "purpose": "ERPNext كمزوّد ERP بديل، ينضمّ إلى شبكة sahool-internal ليصله جسر ERP."
+    },
+    "docker-compose.farm-links.yml": {
+      "role": "overlay",
+      "consumers": [
+        "docs/runbooks/FARM_LINKS_AR.md"
+      ],
+      "purpose": "إعداد ربط أدلة الإجهاد وتسجيل الأجهزة فوق v9 بملفات أسرار خاصة."
     }
   }
 }

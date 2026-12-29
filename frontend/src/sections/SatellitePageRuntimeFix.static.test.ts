@@ -19,4 +19,10 @@ describe('Satellite runtime fixes', () => {
     expect(apiClient).toContain("url.startsWith('/auth/')");
     expect(apiClient).toContain('if (isAuthEndpoint');
   });
+
+  it('خريطة التغيّر تعرض متى كان حدّها من إعداد المزرعة', () => {
+    const page = readFileSync(resolve(__dirname, './SatellitePage.tsx'), 'utf8');
+    expect(page).toContain('{changeThresholdNote(change.thresholds)}');
+    expect(page).toMatch(/change\?\.available\s+&& changeThresholdNote/);
+  });
 });

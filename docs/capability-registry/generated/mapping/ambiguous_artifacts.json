@@ -546,6 +546,29 @@
     ]
   },
   {
+    "path": "config/platform_http_operations.json",
+    "kind": "other",
+    "candidates": [
+      {
+        "capability_id": "PA-001",
+        "score": 15,
+        "signals": [
+          "content:management zone",
+          "content:Management zones",
+          "content:productivity zone"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 12,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      }
+    ]
+  },
+  {
     "path": "config/service_feature_ui_contracts.json",
     "kind": "other",
     "candidates": [
@@ -767,19 +790,19 @@
     "kind": "other",
     "candidates": [
       {
+        "capability_id": "FM-004",
+        "score": 9,
+        "signals": [
+          "content:crop season",
+          "content:season"
+        ]
+      },
+      {
         "capability_id": "OPS-002",
         "score": 8,
         "signals": [
           "content:work order",
           "content:Work orders"
-        ]
-      },
-      {
-        "capability_id": "FM-004",
-        "score": 8,
-        "signals": [
-          "content:crop season",
-          "content:season"
         ]
       },
       {
@@ -3976,6 +3999,50 @@
     ]
   },
   {
+    "path": "services/decision-service/task_relay.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "INT-002",
+        "score": 9,
+        "signals": [
+          "content:jetstream",
+          "content:nats"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 11,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
     "kind": "tests",
     "candidates": [
@@ -4055,7 +4122,7 @@
       },
       {
         "capability_id": "DEC-010",
-        "score": 8,
+        "score": 9,
         "signals": [
           "content:model activation",
           "content:model promotion"
@@ -5602,6 +5669,36 @@
         "signals": [
           "content:NDVI",
           "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/api/routers/decision_review.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "DEC-010",
+        "score": 11,
+        "signals": [
+          "content:model activation",
+          "content:model promotion"
+        ]
+      },
+      {
+        "capability_id": "DEC-005",
+        "score": 8,
+        "signals": [
+          "content:Dispatch authorization",
+          "dedup:Dispatch authorization=dispatch authorization"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
         ]
       }
     ]
@@ -8305,6 +8402,36 @@
         "signals": [
           "content:rls",
           "content:tenant isolation"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_water_source_assignment_journey_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "IRR-001",
+        "score": 14,
+        "signals": [
+          "path:water source",
+          "content:water source"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 12,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "IRR-002",
+        "score": 11,
+        "signals": [
+          "content:water quality",
+          "content:Water quality samples"
         ]
       }
     ]

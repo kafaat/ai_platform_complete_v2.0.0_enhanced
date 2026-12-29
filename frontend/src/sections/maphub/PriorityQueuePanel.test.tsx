@@ -4,11 +4,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { PriorityQueuePanel } from './PriorityQueuePanel';
 import FieldWorkspacePriorityPanel from '../FieldWorkspacePriorityPanel';
 
-const ctx = vi.hoisted(() => ({ get: vi.fn(), account: 'u1' }));
+const ctx = vi.hoisted(() => ({ get: vi.fn(), account: vi.fn(() => 'u1') }));
 vi.mock('../../services/api/client', () => ({ kongApi: { get: ctx.get } }));
-vi.mock('../../hooks/useAuth', () => ({ useAuthSessionQueryIdentity: () => ['t', ctx.account, 1] }));
-vi.mock('../../lib/authStorage', () => ({ getAuthScope: () => JSON.stringify(['t', ctx.account]) }));
-afterEach(() => { cleanup(); ctx.get.mockReset(); ctx.account = 'u1'; });
+vi.mock('../../hooks/useAuth', () => ({ useAuthSessionQueryIdentity: () => ['t', ctx.account(), 1] }));
+vi.mock('../../lib/authStorage', () => ({ getAuthScope: () => JSON.stringify(['t', ctx.account()]) }));
+afterEach(() => { cleanup(); ctx.get.mockReset(); ctx.account.mockReset(); });
 
 function mount(field: string) {
   const client = new QueryClient();
@@ -63,7 +63,7 @@ it('rejects a mismatched field and never reuses data after a session change', as
     .mockResolvedValueOnce(response('other', ['حقل غير مطابق']));
   const change = mount('a');
   await screen.findAllByText('معلومة خاصة');
-  ctx.account = 'u2';
+  ctx.account.mockReturnValue('u2');
   change('a');
   expect(screen.queryByText('معلومة خاصة')).toBeNull();
   await screen.findAllByText('تعذّر تحميل أولوية الحقل');

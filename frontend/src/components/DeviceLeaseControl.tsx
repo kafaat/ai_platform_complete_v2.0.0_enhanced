@@ -60,10 +60,14 @@ function Controls({ fieldId, deviceId }: Target) {
     } catch {
       if (!request.signal.aborted) setNote('تعذّر تأكيد حالة الجلسة. لا تفترض نجاح الإجراء.');
     } finally {
-      busy.current = null;
-      setVoice(false);
-      setAccepted(false);
-      setPending(false);
+      if (busy.current === request) {
+        busy.current = null;
+        if (!request.signal.aborted) {
+          setVoice(false);
+          setAccepted(false);
+          setPending(false);
+        }
+      }
     }
   }
 

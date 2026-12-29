@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "3035b04ef84a12cb1ba3367be0514b29e57a8cb6",
+  "measured_on": "0be2030f61dddd820c3508e2aaade69747e01896",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "17ee3696df9f514ee53652e24d8b1cb7aa7619ec95df996aed630a0487dcb890",
+  "measurement_input_digest": "aa3c0a1b483f3038d1e3b068730e1e7e0f2cd19d85c220dda7b1d7963baa6992",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "d10e50513da0e7ad21ca116d6a0a8617931bfd25e0109f6712772bcc09b77397",
+  "measurement_basis_digest": "1542646c991e085de9b4fdfc7b114b30046ccecc4644ccc16cb21930068153ab",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -12,7 +12,7 @@
     },
     {
       "path": "agents/notification/agent.py",
-      "sha256": "4902de922e45924c27026cf923c52bc65ce79e3b474e42194c8a31f6c3ecb32a"
+      "sha256": "fe1d72e2d01bc7c9ee2232a234547cbf701f147b4e42dfb70fb0bbedc84ab5ce"
     },
     {
       "path": "scripts/advisor_ndvi_projection.py",
@@ -76,7 +76,15 @@
     },
     {
       "path": "services/decision-service/persistence.py",
-      "sha256": "0280a71f7b88fd87d6df5f1552482ab95ceaa3ca4638f73b51066e4fb4f56b55"
+      "sha256": "7ee75c6e647027f1a655f0a371b9cf614956cc267f5870a755cdf55d3dbc0c69"
+    },
+    {
+      "path": "services/decision-service/rollback.py",
+      "sha256": "384bd29a275b65339aa26b0d69b2b0660c471932f3f1bfc06d0cdec4f0a92966"
+    },
+    {
+      "path": "services/decision-service/task_relay.py",
+      "sha256": "c08848df24ac08f391273a1a3a9db89b6b55323f10336c86318284f3c1e73f3f"
     },
     {
       "path": "services/field-management-service/fm_gateway.py",
@@ -183,6 +191,14 @@
       "sha256": "1bc585b3fdb9083a190d86e9cf5350387bd3b38624c32dd98c7672eb7bb1bf49"
     },
     {
+      "path": "services/sahool-platform/api/crop_stress_ingestion.py",
+      "sha256": "017e158363c404cc83d8473d7c1afea7a85f41c277a8bd218efbfd313af9bbc4"
+    },
+    {
+      "path": "services/sahool-platform/api/crop_stress_memory_service.py",
+      "sha256": "7077f07861e19c68773c705d236fc8116b1488121fbc0f962d211899e084b07f"
+    },
+    {
       "path": "services/sahool-platform/api/event_bus.py",
       "sha256": "76baf389876d94234646095158763b69c18603572c7ebc5f978e42d78e2a49fe"
     },
@@ -203,6 +219,10 @@
       "sha256": "88126087c8a612e23992aa2c099eb923f957debfacbd72583a2dd4bfc54b9f67"
     },
     {
+      "path": "services/sahool-platform/api/live_claim.py",
+      "sha256": "a84580531cea15498a9b9e5642734e278edc6d620a5604b0ed623032405799b0"
+    },
+    {
       "path": "services/sahool-platform/api/phase_runtime_store.py",
       "sha256": "6f20efad98730f060bb6d3d76b9b26c42c0e3b178ec55fbe8b9067b31af41866"
     },
@@ -212,7 +232,7 @@
     },
     {
       "path": "services/sahool-platform/api/platform_runtime.py",
-      "sha256": "5a71e4ab3dcab93d75db599edfd7dc3c808d82c1f49b16bfccc10b44a59bb2a9"
+      "sha256": "f1a5a90a48acd4e203370d3449c8163860408640ecbee831422a9165c60488a0"
     },
     {
       "path": "services/sahool-platform/api/routers/break_glass.py",
@@ -228,11 +248,11 @@
     },
     {
       "path": "services/sahool-platform/core/workflow_engine.py",
-      "sha256": "830cd4b5739adaf681c1978c5e9640c67098930194f8692b9a8c4b047d6de426"
+      "sha256": "eb2458965db36910e0ab14f499493eb5d862e7c5016557ab77287033bc888621"
     },
     {
       "path": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
-      "sha256": "e91fe8b43c3162fa5afaabb3c823ea2ca224f14bc92b981e4e890393a80e880e"
+      "sha256": "4d3dfd72aea771ca287bdd553da3ffe092e561f6f242bcae476b175494b6aeca"
     },
     {
       "path": "services/scout-ingest-service/field_forms_api.py",

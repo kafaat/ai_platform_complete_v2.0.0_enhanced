@@ -31,6 +31,7 @@ from api.service_token_auth import (
     verify_actuator_water_preopen,
     verify_platform_internal_tenant,
 )
+from api.soil_hydraulic_client import hand_plans_to_soil_service as _hand_plans_to_soil_service
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 from shared.ai.advice_audit_receipt import FIELD_DIGEST_KEY, advice_fingerprint
 
@@ -494,7 +495,10 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "field_mismatch")
     contract.require_validated(row["validation_status"])
     if refusal := await advice_field_refusal(
-        conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"],
+        conn,
+        tenant_id=tenant_id,
+        field_id=field_id,
+        digest=row["field_digest"],
         dependencies=row.get("advice_dependencies"),
     ):
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, refusal)
@@ -665,28 +669,6 @@ async def _stored_engine_proposals(actor: UserSchema, field_id: str) -> dict:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise platform_runtime._db_unavailable("قراءة مقترحات المحرّكات المخزَّنة (خدمة)", e) from e
-
-
-async def _hand_plans_to_soil_service(req, *, persisted: bool) -> dict | None:
-    """soil-service stores the plan copies (it owns them); the platform only forwards them.
-
-    A stored plan is what a later lab sample is accepted against, so it enters a governed record:
-    without the persisted advice event it is withheld (ADR-0055), and nothing was written.
-    Non-critical for the advice event. A plan that did not reach soil-service is not resolvable,
-    so a lab sample naming one of its points is refused later rather than stored unverified."""
-    if not (req.field_id and req.soil_sampling_plans):
-        return None
-    if not persisted:
-        return {"stored": 0, "withheld": "advice_receipt_not_persisted"}
-    try:
-        return await soil_hydraulic_client.store_sampling_plan_copies(
-            tenant_id=req.tenant_id,
-            field_id=req.field_id,
-            plans=req.soil_sampling_plans,
-            source="ai_agronomist.plan_soil_sampling",
-        )
-    except soil_hydraulic_client.SamplingPlanVerificationUnavailable as exc:
-        return {"stored": 0, "error": str(exc)[:200]}
 
 
 async def _preview_advice_facts(conn, req) -> dict:

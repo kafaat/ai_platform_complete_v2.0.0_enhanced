@@ -1,4 +1,5 @@
 """Exercise the published ownership map and durable failure boundaries."""
+
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +15,9 @@ import pytest
 
 @pytest.fixture
 def engine(monkeypatch):
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "services/sahool-platform"))
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "services/sahool-platform")
+    )
     return import_module("core.workflow_engine")
 
 
@@ -23,6 +26,7 @@ def resolve(path):
     return getattr(import_module(module), attr)
 
 
+@pytest.mark.unit
 def test_ownership_points_to_registered_endpoints(engine):
     from api.routers import irrigation_engineering, irrigation_mpc, pest_escalation, registry
 
@@ -33,7 +37,8 @@ def test_ownership_points_to_registered_endpoints(engine):
     endpoints = {
         route.path: route.endpoint
         for module in (irrigation_engineering, irrigation_mpc, pest_escalation)
-        for route in module.router.routes if "POST" in route.methods
+        for route in module.router.routes
+        if "POST" in route.methods
     }
     for spec in ownership["operations"].values():
         handler = endpoints[spec["post"]]
@@ -70,8 +75,14 @@ def test_ownership_live_suspend_race_and_lost_final_ack(engine):
         return {"executed": True, "execution_ref": "receipt"}
 
     def invoke(store, **values):
-        return run(wid, tenant_id=tenant, store=store, initial_context=values,
-                   execute_fn=accept, safety_gate_fn=lambda ctx: {"allowed": True})
+        return run(
+            wid,
+            tenant_id=tenant,
+            store=store,
+            initial_context=values,
+            execute_fn=accept,
+            safety_gate_fn=lambda ctx: {"allowed": True},
+        )
 
     async def cleanup():
         import asyncpg
@@ -114,6 +125,7 @@ def test_ownership_live_suspend_race_and_lost_final_ack(engine):
 
 
 @pytest.mark.parametrize("use_async", [False, True])
+@pytest.mark.unit
 def test_ambiguous_cancellation_is_not_replayed(engine, use_async):
     memory = engine.InMemoryWorkflowStore()
     calls = []
@@ -141,14 +153,22 @@ def test_ambiguous_cancellation_is_not_replayed(engine, use_async):
 
     def invoke():
         steps = [
-            engine.WorkflowStep("execute", lambda ctx: calls.append("accept") or {},
-                                compensate=lambda ctx: calls.append("cancel")),
+            engine.WorkflowStep(
+                "execute",
+                lambda ctx: calls.append("accept") or {},
+                compensate=lambda ctx: calls.append("cancel"),
+            ),
             engine.WorkflowStep("follow_up", fail),
         ]
         if use_async:
-            return asyncio.run(engine.run_workflow_async(
-                "wf", steps, store=AsyncStore(), compensate_on_failure=True,
-            ))
+            return asyncio.run(
+                engine.run_workflow_async(
+                    "wf",
+                    steps,
+                    store=AsyncStore(),
+                    compensate_on_failure=True,
+                )
+            )
         return engine.run_workflow("wf", steps, store=Store(), compensate_on_failure=True)
 
     with pytest.raises(ConnectionError):

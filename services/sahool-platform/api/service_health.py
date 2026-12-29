@@ -12,18 +12,30 @@ import httpx
 PROBES = {
     "auth-service": ("auth", "AUTH_SERVICE_URL", "http://sahool-auth:8000"),
     "indicators-service": (
-        "indicators-service", "INDICATORS_SERVICE_URL", "http://sahool-indicators-service:8000"
+        "indicators-service",
+        "INDICATORS_SERVICE_URL",
+        "http://sahool-indicators-service:8000",
     ),
     "vegetation-service": (
-        "vegetation-analysis-service", "VEGETATION_SERVICE_URL", "http://sahool-vegetation-analysis:8000"
+        "vegetation-analysis-service",
+        "VEGETATION_SERVICE_URL",
+        "http://sahool-vegetation-analysis:8000",
     ),
-    "weather-service": ("weather-service", "WEATHER_SERVICE_URL", "http://sahool-weather-service:8000"),
+    "weather-service": (
+        "weather-service",
+        "WEATHER_SERVICE_URL",
+        "http://sahool-weather-service:8000",
+    ),
     "soil-service": ("soil-service", "SOIL_SERVICE_URL", "http://sahool-soil-service:8000"),
     "supervisor-agent": (
-        "supervisor-agent", "SUPERVISOR_AGENT_URL", "http://sahool-supervisor-agent:8000"
+        "supervisor-agent",
+        "SUPERVISOR_AGENT_URL",
+        "http://sahool-supervisor-agent:8000",
     ),
     "notification-agent": (
-        "notification-agent", "NOTIFICATION_AGENT_URL", "http://sahool-notification-agent:8123"
+        "notification-agent",
+        "NOTIFICATION_AGENT_URL",
+        "http://sahool-notification-agent:8123",
     ),
 }
 
@@ -40,19 +52,23 @@ def _verdict(response: httpx.Response, expected: str) -> str:
         return "unknown"
     if response.status_code == 200 and payload.get("status") == "ready":
         return "ok" if payload.get("ready", True) is True else "unknown"
-    if response.status_code >= 500 or payload.get("status") in ("degraded", "not_ready", "unhealthy"):
+    if response.status_code >= 500 or payload.get("status") in (
+        "degraded",
+        "not_ready",
+        "unhealthy",
+    ):
         return "error"
     return "unknown"
 
 
 async def _probe(client: httpx.AsyncClient, name: str) -> dict:
-    owner, setting, default = PROBES[name]
-    base = os.getenv(setting, default).rstrip("/")
+    owner, setting, _ = PROBES[name]
+    base = os.getenv(setting, PROBES[name][2]).rstrip("/")
     started = time.monotonic()
     try:
         response = await asyncio.wait_for(client.get(f"{base}/readyz"), timeout=3)
         status = _verdict(response, owner)
-    except (httpx.ConnectError, httpx.TimeoutException, asyncio.TimeoutError):
+    except (TimeoutError, httpx.ConnectError, httpx.TimeoutException):
         status = "error"
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, RecursionError):
         status = "unknown"

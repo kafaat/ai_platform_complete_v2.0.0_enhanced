@@ -1111,3 +1111,144 @@ async def settle_confirmed_manual_execution(
             "volume_basis": _volume_basis(as_applied),
             "reservation_held": True,
         }
+
+
+async def append_execution_event(conn, user, execution_id, from_state, to_state, body) -> None:
+    """Append-only lifecycle event with its actor; the digest is over the canonical body."""
+    await conn.execute(
+        """INSERT INTO irrigation_manual_execution_events
+           (tenant_id,execution_id,from_state,to_state,actor_id,payload,event_digest)
+           VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6::jsonb,$7) ON CONFLICT DO NOTHING""",
+        str(user.tenant_id),
+        execution_id,
+        from_state,
+        to_state,
+        str(user.user_id),
+        json.dumps(body),
+        hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest(),
+    )
+
+
+async def store_manual_transition(
+    conn, user, execution_id, current, target, plan_recheck, reservation, emergency_reason
+) -> None:
+    """Write a validated transition and its audit event together under the execution lock."""
+    column = {
+        ManualExecutionState.APPROVED: "approved_at",
+        ManualExecutionState.STARTED: "started_at",
+        ManualExecutionState.STOPPED: "stopped_at",
+        ManualExecutionState.VERIFIED: "verified_at",
+        ManualExecutionState.RECONCILED: "reconciled_at",
+    }.get(target)
+    if column:
+        await conn.execute(
+            f"UPDATE irrigation_manual_executions SET state=$2, {column}=now(), updated_at=now() WHERE execution_id=$1::uuid",
+            execution_id,
+            target.value,
+        )
+    else:
+        await conn.execute(
+            "UPDATE irrigation_manual_executions SET state=$2, updated_at=now() WHERE execution_id=$1::uuid",
+            execution_id,
+            target.value,
+        )
+    event_body = {
+        "execution_id": execution_id,
+        "from": current.value,
+        "to": target.value,
+        "actor": str(user.user_id),
+    }
+    if plan_recheck:
+        event_body["plan_recheck"] = plan_recheck
+    event_body.update(manual_reservation_fields(reservation, emergency_reason))
+    await append_execution_event(conn, user, execution_id, current.value, target.value, event_body)
+
+
+def recommendation_from_execution(row) -> ManualRecommendationInput:
+    """Reconstruct the signed plan inputs from the locked execution, never from a browser."""
+    return ManualRecommendationInput(
+        execution_id=str(row["execution_id"]),
+        tenant_id=str(row["tenant_id"]),
+        field_id=row["field_id"],
+        season_id=row["season_id"],
+        system_id=row["system_id"],
+        recommendation_id=row["recommendation_id"],
+        recommendation_digest=row["recommendation_digest"],
+        mode=row["execution_mode"],
+        target_depth_mm=float(row["target_depth_mm"]),
+        target_volume_m3=float(row["target_volume_m3"]),
+        nominal_flow_m3_h=float(row["nominal_flow_m3_h"])
+        if row["nominal_flow_m3_h"] is not None
+        else None,
+        valid_from=row["valid_from"],
+        valid_until=row["valid_until"],
+        created_by=str(row["created_by"]),
+    )
+
+
+async def store_manual_confirmation(
+    conn, user, execution_id, confirmation, result, plan_recheck, settlement
+) -> None:
+    """Persist the checked observation and disclose its settlement on the same audit event."""
+    await conn.execute(
+        """UPDATE irrigation_manual_executions SET state='confirmed', confirmed_at=now(),
+           started_at=$2, stopped_at=$3, completion_ratio=$4, confirmation=$5::jsonb,
+           as_applied=$6::jsonb, as_applied_digest=$7, ledger_eligible=$8, updated_at=now()
+           WHERE execution_id=$1::uuid""",
+        execution_id,
+        confirmation.started_at,
+        confirmation.stopped_at,
+        confirmation.completion_ratio,
+        confirmation.model_dump_json(),
+        result.model_dump_json(),
+        result.as_applied_digest,
+        result.ledger_eligible,
+    )
+    # IRRIGATION-MANUAL-CONFIRM-HAS-NO-ACTOR-01: actor, plan re-check and deviation.
+    event_body = {
+        "execution_id": execution_id,
+        "from": ManualExecutionState.STOPPED.value,
+        "to": ManualExecutionState.CONFIRMED.value,
+        "actor": str(user.user_id),
+        "as_applied_digest": result.as_applied_digest,
+        "deviation_pct": result.deviation_pct,
+        "deviation_reason": result.deviation_reason,
+        "plan_recheck": plan_recheck,
+        **({"aquifer_settlement": settlement} if settlement is not None else {}),
+    }
+    await append_execution_event(
+        conn,
+        user,
+        execution_id,
+        ManualExecutionState.STOPPED.value,
+        ManualExecutionState.CONFIRMED.value,
+        event_body,
+    )
+
+
+async def store_manual_verification(conn, user, execution_id, verification_request, result) -> None:
+    """Record successful independent verification and its actor on the locked execution."""
+    await conn.execute(
+        """UPDATE irrigation_manual_executions
+           SET state='verified', verified_at=$2, verified_by=$3,
+               verification=$4::jsonb, verification_digest=$5, updated_at=now()
+           WHERE execution_id=$1::uuid""",
+        execution_id,
+        result.verified_at,
+        result.reviewer_id,
+        json.dumps(
+            {
+                **verification_request.model_dump(mode="json"),
+                **result.model_dump(mode="json"),
+            }
+        ),
+        result.verification_digest,
+    )
+    event_body = {
+        "execution_id": execution_id,
+        "from": "confirmed",
+        "to": "verified",
+        "actor": str(user.user_id),
+        "verification_digest": result.verification_digest,
+    }
+    await append_execution_event(conn, user, execution_id, "confirmed", "verified", event_body)

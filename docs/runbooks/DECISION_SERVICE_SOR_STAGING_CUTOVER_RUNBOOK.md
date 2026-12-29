@@ -254,8 +254,17 @@ WHERE aggregate_id = '<decision_id from the answer>';
 -- expect exactly one row: DECISION_RECORDED, decision_record, pending
 ```
 
-The row stays `pending`: no relay reads `decision_outbox_events` or sets `published_at`, so the
-event is recorded and not delivered to any consumer (F-D01). Do not wait for it to change state.
+The `DECISION_RECORDED` row stays `pending`. It is recorded and not delivered to any
+consumer (F-D01). No general outbox relay is available.
+
+The optional `task_relay.py` process publishes only `EXECUTION_REQUEST_CREATED` notifications
+for eligible human irrigation tasks. Operators must explicitly configure the tenant, stream,
+NATS connection and `DECISION_TASK_RELAY_ENABLED=1`. The `task_notifications: jetstream_ack_only`
+field in readiness describes this configuration. A matching JetStream acknowledgement allows
+that one pending row to become `published`. It proves neither worker delivery nor execution.
+Confirm actual execution by looking up the authoritative task receipt. Do not use a task
+notification or an acknowledged broker message as cutover evidence.
+
 `/readyz` reports this openly in its `outbox` block (`relay_implemented: false`,
 `delivery: not_delivered`, the pending count and the age of the oldest pending row). Under the
 restricted runtime role (`decision_service_app`, NOBYPASSRLS) that block reads

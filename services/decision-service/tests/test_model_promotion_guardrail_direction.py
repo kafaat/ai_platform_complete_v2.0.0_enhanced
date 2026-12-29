@@ -107,6 +107,25 @@ def _decide(monkeypatch, conn: _FakeConn, payload: SimpleNamespace) -> dict:
     async def fake_connect():
         return conn
 
+    import model_governance
+
+    # These unit cases isolate metric direction (including internal explicit specs).
+    # The live PG16 writer test loads and verifies a real, tenant-scoped owner catalog.
+    approved = {k: getattr(payload, k) for k in model_governance.Policy.model_fields}
+    owner = SimpleNamespace(
+        matches=lambda run: (
+            run["baseline_metrics"] == conn.baseline and run["candidate_metrics"] == conn.candidate
+        ),
+        policy=SimpleNamespace(model_dump=lambda: approved),
+        fingerprint=lambda: "a" * 64,
+    )
+    monkeypatch.setattr(
+        model_governance,
+        "owner_release",
+        lambda tenant, model, features: (
+            owner if (tenant, model, features) == (TENANT, "m", None) else None
+        ),
+    )
     monkeypatch.setattr(persistence, "_connect", fake_connect)
     return asyncio.run(
         persistence.create_model_promotion_decision(

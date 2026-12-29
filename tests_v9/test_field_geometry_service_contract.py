@@ -1,7 +1,10 @@
 """Field request to terrain extent across the platform and raster dependency boundary."""
+
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.unit
 
 
 def test_field_api_to_raster_grid(monkeypatch):
@@ -23,12 +26,23 @@ def test_field_api_to_raster_grid(monkeypatch):
     @app.post("/contract")
     def validate(req: FieldCreateRequest):
         guarded = guard_field_geometry(req.geometry)
-        return {"geometry": guarded.geometry, "crop": req.crop, "area_ha": guarded.area_ha,
-                "bbox": guarded.bbox}
+        return {
+            "geometry": guarded.geometry,
+            "crop": req.crop,
+            "area_ha": guarded.area_ha,
+            "bbox": guarded.bbox,
+        }
 
-    payload = {"name": "قطعة", "crop": None, "geometry": {"type": "Polygon", "coordinates": [
-        [[44, 15], [44.001, 15], [44.001, 15.001], [44, 15.001], [44, 15]],
-    ]}}
+    payload = {
+        "name": "قطعة",
+        "crop": None,
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [
+                [[44, 15], [44.001, 15], [44.001, 15.001], [44, 15.001], [44, 15]],
+            ],
+        },
+    }
     with TestClient(app) as client:
         assert client.post("/contract", json={**payload, "geometry": None}).status_code == 422
         response = client.post("/contract", json=payload)

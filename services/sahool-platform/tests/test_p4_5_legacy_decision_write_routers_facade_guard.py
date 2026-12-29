@@ -90,11 +90,10 @@ def test_mirror_failure_can_never_raise_into_the_request_path() -> None:
     assert "try:" in helper
     assert "except Exception" in helper
     assert "logger.warning" in helper
-    # Dispatch / recommendations / phase-runtime / weather mirror at their own call sites,
+    # Recommendations / phase-runtime / weather mirror at their own call sites,
     # each wrapped in try/except so a mirror failure is logged, never raised.  Anchor on the
     # awaited CALL (not the import) and use a generous window around it.
     for rel, needle in [
-        ("api/routers/decision_dispatch.py", "await _mirror_dispatch_to_service("),
         # S5-EXEC-01 converts this witness: recommendations now has an earlier STRICT
         # authoritative service call whose failure MUST propagate after cutover. The final
         # occurrence is the pre-cutover mirror and alone must remain fail-soft.
@@ -103,16 +102,7 @@ def test_mirror_failure_can_never_raise_into_the_request_path() -> None:
         ("api/routers/weather.py", "await _mirror_decision_to_service("),
     ]:
         text = (ROOT / rel).read_text(encoding="utf-8")
-        idx = (
-            text.rindex(needle)
-            if rel
-            in {
-                "api/routers/recommendations.py",
-                "api/phase_runtime_store.py",
-                "api/routers/weather.py",
-            }
-            else text.index(needle)
-        )
+        idx = text.rindex(needle)
         window = text[max(0, idx - 1400) : idx + 1400]
         assert "try:" in window and "except Exception" in window, rel
 

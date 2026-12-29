@@ -71,6 +71,7 @@ from api.irrigation_state_guard import (
     ledger_trigger_basis,
     named_conflict,
     persist_manual_specification,
+    require_growth_stage,
     seal_automatic_source,
     state_depth_to_pump,
     unavailable_candidate,
@@ -373,13 +374,7 @@ async def field_irrigation_recommendation(
             taw_source=taw_source,
         )
         state = forecast_rain_bound_state(state, forecast_rain)  # named; verdict judged below
-    if stage is None:
-        state = {
-            **state,
-            "available": False,
-            "status": "insufficient_data" if state["available"] else state["status"],
-            "limitations": [*state["limitations"], "growth_stage_unavailable"],
-        }
+    state = require_growth_stage(state, stage)
 
     inputs = {
         "depletion_mm": round(float(depletion_mm), 2) if depletion_mm is not None else None,
