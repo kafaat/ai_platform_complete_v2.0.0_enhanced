@@ -215,7 +215,7 @@ def build_economic_state(
     if recorded_costs_complete and water_cost is not None and volume is not None and volume > 0:
         water_cost_per_m3 = water_cost / volume
     energy_kwh_per_m3 = (
-        summary.energy_kwh / volume
+        summary.energy_for_water_kwh / volume
         if (summary.energy_measurement_complete and volume is not None and volume > 0)
         else None
     )
@@ -292,9 +292,9 @@ def generate_efficiency_recommendations(
         summary.water_measurement_complete
         and summary.energy_measurement_complete
         and (summary.water_volume_m3 or 0) > 0
-        and summary.energy_kwh > 0
+        and summary.energy_for_water_kwh > 0
     ):
-        kwh_per_m3 = summary.energy_kwh / summary.water_volume_m3
+        kwh_per_m3 = summary.energy_for_water_kwh / summary.water_volume_m3
         if kwh_per_m3 > 0.8:
             recs.append(
                 EfficiencyRecommendation(

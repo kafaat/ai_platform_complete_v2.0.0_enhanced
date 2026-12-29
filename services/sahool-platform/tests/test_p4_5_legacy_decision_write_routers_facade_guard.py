@@ -187,3 +187,36 @@ def test_decision_service_client_exposes_mirror_facade_functions(monkeypatch) ->
     assert headers["X-Tenant-Id"] == "tenant-1"
     assert headers["X-Recorded-By"] == "user-1"
     assert "X-Agent-Token" not in headers
+
+
+def test_decision_http_clients_reuse_only_the_verified_tls_context(monkeypatch):
+    import ssl
+
+    import httpx
+
+    from api import decision_service_client as client
+
+    clients = []
+    requests = []
+    original = httpx.AsyncClient
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True}, headers={"Set-Cookie": "session=a; Path=/"})
+
+    def make_client(**options):
+        clients.append(options)
+        return original(transport=httpx.MockTransport(respond), **options)
+
+    monkeypatch.setenv("DECISION_SERVICE_URL", "https://decision.invalid")
+    monkeypatch.setattr(httpx, "AsyncClient", make_client)
+    monkeypatch.setattr(client, "decision_service_auth_headers", lambda: {})
+    asyncio.run(client.decision_get_json("/read", tenant_id="a"))
+    asyncio.run(client.decision_post_json("/write", {}, tenant_id="b"))
+
+    assert len(clients) == 2 and all(c["trust_env"] is False for c in clients)
+    context = clients[0]["verify"]
+    assert context is clients[1]["verify"]
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    assert [r.headers["X-Tenant-Id"] for r in requests] == ["a", "b"]
+    assert "cookie" not in requests[1].headers

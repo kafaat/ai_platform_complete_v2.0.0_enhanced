@@ -17,6 +17,7 @@ COPY services/remote-sensing-workspace-bff/requirements.txt .
 RUN pip install --no-cache-dir --timeout 300 --retries 10 -r requirements.txt
 COPY services/remote-sensing-workspace-bff/main.py .
 COPY shared/__init__.py /app/shared/__init__.py
+COPY shared/process_secrets.py /app/shared/process_secrets.py
 COPY shared/security/ /app/shared/security/
 RUN useradd -m sahool && chown -R sahool:sahool /app
 USER sahool

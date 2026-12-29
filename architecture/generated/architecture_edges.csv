@@ -7,6 +7,7 @@ ai-agronomist,platform,code-reference,services/ai_agronomist/ai_evidence_runtime
 ai-agronomist,platform,code-reference,services/ai_agronomist/approval_receipts.py
 ai-agronomist,soil-service,shared-contract,services/ai_agronomist/advisor_request.py
 ai-agronomist,soil-service,shared-contract,services/ai_agronomist/ai_evidence_runtime.py
+ai-agronomist,soil-service,shared-contract,services/ai_agronomist/field_measurements.py
 decision-service,soil-service,shared-contract,services/decision-service/agronomic_context/point_in_time.py
 decision-service,soil-service,shared-contract,services/decision-service/main.py
 decision-service,soil-service,shared-contract,services/decision-service/persistence.py

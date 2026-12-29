@@ -198,3 +198,27 @@ def test_an_explicit_scenario_keeps_its_own_wetting_order():
     out = scenario_water_twin(req, user=None)
     ends = [out[k]["states"][0]["depletion_mm"] for k in ("baseline", "scenario")]
     assert ends == [0.0, 5.0]
+
+
+@pytest.mark.parametrize("texture", ["bogus", "", "   ", "silty clay loam"])
+def test_dynamic_taw_rejects_unknown_texture(texture):
+    with pytest.raises(ValueError, match="texture"):
+        resolve_taw_raw(FieldWaterTwinRequest(texture=texture), "قمح", 30)
+
+
+def test_dynamic_taw_labels_default_texture():
+    _, _, meta = resolve_taw_raw(FieldWaterTwinRequest(), "قمح", 30)
+    assert any("loam" in n for n in meta["notes"])
+
+
+def test_dynamic_taw_normalizes_known_alias():
+    underscored = FieldWaterTwinRequest(texture="sandy_loam")
+    spaced = FieldWaterTwinRequest(texture="sandy loam")
+    assert resolve_taw_raw(underscored, "قمح", 30) == resolve_taw_raw(spaced, "قمح", 30)
+
+
+def test_explicit_taw_does_not_depend_on_texture():
+    req = FieldWaterTwinRequest(taw_mm=120, raw_mm=60, texture="bogus")
+    taw, raw, meta = resolve_taw_raw(req, "قمح", 30)
+    assert (taw, raw) == (120, 60)
+    assert meta == {"taw_source": "request", "root_depth_m": None, "notes": []}

@@ -1872,6 +1872,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/lib/manualExecutionRefusal.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/lib/mapRegression.test.ts",
     "kind": "tests"
   },
@@ -2492,6 +2496,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/IrrigationManualOperationsPanel.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/IrrigationManualOperationsPanel.tsx",
     "kind": "web"
   },
@@ -2761,6 +2769,10 @@
   },
   {
     "path": "frontend/src/sections/UnifiedCabin.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/WaterTwinPage.test.tsx",
     "kind": "web"
   },
   {
@@ -5309,6 +5321,10 @@
   },
   {
     "path": "services/ai_agronomist/field_evidence_view.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/ai_agronomist/field_measurements.py",
     "kind": "backend"
   },
   {
@@ -12244,6 +12260,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_shows_measurements.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisor_source_tagging.py",
     "kind": "tests"
   },
@@ -14661,6 +14681,10 @@
   },
   {
     "path": "tests_v9/test_probe_leak_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_process_secrets_not_logged.py",
     "kind": "tests"
   },
   {

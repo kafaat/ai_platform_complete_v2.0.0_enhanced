@@ -210,6 +210,8 @@ class LedgerSummary:
     # Fuel of ``_JOBS_WITHOUT_A_PUMP`` is a machine's, not a pump whose kWh is missing.
     energy_records_total: int = 0
     energy_records_measured: int = 0
+    # The part of ``energy_kwh`` a pump may have used; ``None`` when nobody told them apart.
+    pumping_energy_kwh: float | None = None
     # Priced operations in another currency than the report's: its cost is then a part only.
     costs_in_other_currencies: int = 0
 
@@ -220,6 +222,11 @@ class LedgerSummary:
             self.energy_records_total > 0
             and self.energy_records_measured == self.energy_records_total
         )
+
+    @property
+    def energy_for_water_kwh(self) -> float:
+        """What is divided by the water: a cold store's kWh says nothing about a pump."""
+        return self.energy_kwh if self.pumping_energy_kwh is None else self.pumping_energy_kwh
 
     @property
     def water_measurement_complete(self) -> bool:
@@ -292,7 +299,11 @@ def summarize_operational_records(
         )
         if v is not None
     ]
-    water_records_total = len(water or [])
+    with_water = {r.operation_id for r in (water or [])}
+    water_records_total = len(water or []) + sum(
+        op.operation_type == OperationType.IRRIGATION and op.record_id not in with_water
+        for op in operations
+    )
     water_records_measured = len(measured_volumes)
     water_volume = sum(measured_volumes) if measured_volumes else None
     energy_kwh = sum((_non_negative(r.kwh, field_name="kwh") or 0.0) for r in (energy or []))
@@ -362,7 +373,7 @@ def ai_feature_row(summary: LedgerSummary, *, area_ha: float | None = None) -> d
             complete_volume / area if (area and complete_volume is not None) else None
         ),
         "kwh_per_m3": (
-            summary.energy_kwh / complete_volume
+            summary.energy_for_water_kwh / complete_volume
             if (
                 summary.energy_measurement_complete
                 and complete_volume is not None
@@ -1183,6 +1194,11 @@ _JOBS_WITHOUT_A_PUMP = (
 )
 
 
+#: Finished irrigations nobody wrote any water for, over the CTE ``ops``: unmeasured, not absent.
+IRRIGATION_WITHOUT_WATER_SQL = """(SELECT COUNT(*) FROM ops WHERE ops.operation_type = 'irrigation'
+              AND NOT EXISTS (SELECT 1 FROM farm_water_records w WHERE w.operation_id = ops.operation_id))"""
+
+
 async def fetch_ledger_summary_for_season(
     conn, tenant_id: str, season_id: str, currency: str | None, *, as_of: date | None = None
 ) -> LedgerSummary:
@@ -1190,6 +1206,9 @@ async def fetch_ledger_summary_for_season(
     money = money_filter_sql(3)
     actual, args = _actual_as_of((tenant_id, season_id, currency), as_of)
     machines = ", ".join(f"'{job}'" for job in _JOBS_WITHOUT_A_PUMP)
+    may_pump = f"""(e.well_id IS NOT NULL OR e.pivot_id IS NOT NULL
+                 OR ops.operation_type NOT IN ({machines})
+                 OR EXISTS (SELECT 1 FROM farm_water_records w WHERE w.operation_id = ops.operation_id))"""
     row = await conn.fetchrow(
         f"""WITH ops AS (
             SELECT * FROM farm_operation_ledger WHERE tenant_id = $1::uuid AND season_id = $2
@@ -1202,15 +1221,16 @@ async def fetch_ledger_summary_for_season(
             COALESCE(SUM(cost_amount) FILTER (WHERE {money} AND cost_category IN ('administration','overhead','supervision','security','management')), 0)::float AS indirect_cost,
             COALESCE(SUM(cost_amount) FILTER (WHERE {money} AND sync_status IN ('ready_for_sync','synced','sync_failed')), 0)::float AS syncable_cost,
             (SELECT SUM(water_volume_m3) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::float AS water_volume_m3,
-            (SELECT COUNT(*) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_total,
+            ((SELECT COUNT(*) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)
+              + {IRRIGATION_WITHOUT_WATER_SQL})::int AS water_records_total,
             (SELECT COUNT(water_volume_m3) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_measured,
             COALESCE((SELECT SUM(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id), 0)::float AS energy_kwh,
             (SELECT COUNT(*) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id
-              WHERE e.kwh IS NOT NULL OR e.diesel_liters IS NULL
-                 OR e.well_id IS NOT NULL OR e.pivot_id IS NOT NULL
-                 OR ops.operation_type NOT IN ({machines})
-                 OR EXISTS (SELECT 1 FROM farm_water_records w WHERE w.operation_id = ops.operation_id))::int AS energy_records_total,
-            (SELECT COUNT(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id)::int AS energy_records_measured,
+              WHERE {may_pump} OR (e.kwh IS NULL AND e.diesel_liters IS NULL))::int AS energy_records_total,
+            (SELECT COUNT(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id
+              WHERE {may_pump})::int AS energy_records_measured,
+            COALESCE((SELECT SUM(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id
+              WHERE {may_pump}), 0)::float AS pumping_energy_kwh,
             COALESCE((SELECT SUM(diesel_liters) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id), 0)::float AS diesel_liters,
             COALESCE((SELECT SUM(hours_worked) FROM farm_equipment_records q JOIN ops ON ops.operation_id = q.operation_id), 0)::float AS equipment_hours,
             COALESCE((SELECT SUM(hours) FROM farm_labor_records l JOIN ops ON ops.operation_id = l.operation_id), 0)::float AS labor_hours
@@ -1237,6 +1257,7 @@ async def fetch_ledger_summary_for_season(
         },
         **water_summary_from_row(row),
         energy_kwh=float(row["energy_kwh"] or 0.0),
+        pumping_energy_kwh=float(row["pumping_energy_kwh"]),
         energy_records_total=int(row["energy_records_total"]),
         energy_records_measured=int(row["energy_records_measured"]),
         costs_in_other_currencies=int(row["costs_in_other_currencies"]),

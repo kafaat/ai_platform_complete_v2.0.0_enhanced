@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "1cb22cf87b0cb18d9cf5b1ece30bed1a40d0c99d2a0f3ca244181a47a7187c14",
+  "inventory_sha256": "b3bef135dfbcf37b02485e8f5d211eb727c356e126f1eb2aabae9bd22bba4fbe",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "3ae834c63c05ec1aff7d66962a7b7a294e0d4b5a0f8bc9016cdfa79544d3b903"
+    "policy_sha256": "0ac4bf550651bfbcb8aa8d9c4b72448435ae0d4d75f1ef79c7d6b439fad3e794"
   },
   "routes": [
     {
@@ -3730,7 +3730,7 @@
     {
       "classification": "domain",
       "function": "field_water_twin",
-      "line": 204,
+      "line": 216,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/water-twin",
       "source": "api/routers/water_twin.py"

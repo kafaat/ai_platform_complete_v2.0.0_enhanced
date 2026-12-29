@@ -30,6 +30,16 @@ describe('device telemetry series', () => {
     expect(telemetrySeriesKey({ ...point, measurement_conflict: false })).toBe(telemetrySeriesKey(point));
   });
 
+  it('never takes a reading that was corrected since for the current one', () => {
+    const wrong = { ...point, value: 80, measurement_superseded: true };
+    const before = { ...point, value: 27, measurement_key: 'zero', recorded_at: '2026-12-19T10:00:00Z', measurement_superseded: false };
+    expect(telemetrySeries([wrong, before])).toEqual([[before], [wrong]]);
+    expect(telemetryLabel(wrong)).toContain('صُحّحت لاحقًا');
+    expect(telemetryLabel(before)).not.toContain('صُحّحت');
+    // null: the server cannot tell. Such a reading stays with the others.
+    expect(telemetrySeriesKey({ ...point, measurement_superseded: null })).toBe(telemetrySeriesKey(point));
+  });
+
   it('orders by measurement time and ignores replayed identities', () => {
     const old = { ...point, measurement_key: 'two', recorded_at: '2026-12-19T10:00:00Z',
       received_at: '2026-12-21T11:00:00Z' };
