@@ -110,8 +110,24 @@ def _table_read_by_the_agronomic_reader() -> set[str]:
 
 
 def _table_written_by_the_ingest_endpoint() -> set[str]:
-    sql = _sql_text(_function(DEVICES_ROUTER, INGEST_HANDLER))
-    return set(re.findall(r"\bINSERT\s+INTO\s+(\w+)", sql, re.IGNORECASE))
+    handler = _function(DEVICES_ROUTER, INGEST_HANDLER)
+    sql = _sql_text(handler)
+    # Follow the exact reading command into the owner function in the migration.
+    if any(
+        isinstance(call, ast.Call)
+        and ast.unparse(call.func) == "device_command"
+        and len(call.args) >= 3
+        and isinstance(call.args[2], ast.Constant)
+        and call.args[2].value == "reading"
+        for call in ast.walk(handler)
+    ):
+        command = _function(PLATFORM / "api/device_owner.py", "device_command")
+        assert "SELECT public.actuator_device_command(" in _sql_text(command)
+        path = ROOT / "migrations/v346_device_owner_commands.sql"
+        assert path.name in (ROOT / "migrations/MANIFEST.txt").read_text().splitlines()
+        owner = path.read_text().split("FUNCTION public.actuator_device_command(", 1)[1]
+        sql += owner.split("ELSIF kind IS DISTINCT FROM 'reading'", 1)[1].split("$body$", 1)[0]
+    return set(re.findall(r"\bINSERT\s+INTO\s+(?:public\.)?(\w+)", sql, re.IGNORECASE))
 
 
 #: مُحوِّلُ الملكيّة ومدخلُ المالك. البلوغُ **ليس** تقاطعَ جداولِ SQL وحدَه: العقدُ يجعل

@@ -34,6 +34,7 @@ _CELL_LOCATION_BASIS = "rounded_cell_v1"
 # المواقع المتابَعة = صفوف هذا الجدول المُلتزَمة وحدها. لا يُقرأ ``fields`` هنا عمداً: المسبح
 # يتجاوز RLS ونطاقُه محصورٌ بجدولَي الطقس (tests_v9/test_elevated_context_scope.py).
 _TRACKED_LOCATIONS_SQL = "SELECT location_key, lat, lon, field_id FROM weather_automation_locations"
+_REGISTER_CELL_SQL = "SELECT 1 WHERE public.weather_register_cell($1,$2,$3,$4)"
 
 # v309: a registration is unique per (rounded cell, field), so per tenant. The cell alone was the
 # key, and a conflict with another tenant's row told the caller that tenant held the cell (lab
@@ -357,7 +358,7 @@ class WeatherAutomation:
         is read back by the route under its own tenant, never through the job pool.
         """
         status = await conn.execute(
-            "SELECT 1 WHERE public.weather_register_cell($1,$2,$3,$4)",
+            _REGISTER_CELL_SQL,
             self._key_str(lat, lon),
             lat,
             lon,

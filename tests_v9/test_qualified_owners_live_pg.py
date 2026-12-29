@@ -13,6 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from live_connection import rolled_back_connection
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 asyncpg = pytest.importorskip("asyncpg")
@@ -35,10 +36,7 @@ POLYGON = {
 async def fixture():
     if not os.getenv("TEST_DATABASE_URL"):
         pytest.skip("requires migrated PostgreSQL")
-    db = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
-    tx = db.transaction()
-    await tx.start()
-    try:
+    async with rolled_back_connection() as db:
         tenant, field = str(uuid4()), str(uuid4())
         await db.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
         fingerprint = await db.fetchval(
@@ -50,9 +48,6 @@ async def fixture():
             json.dumps(POLYGON),
         )
         yield db, tenant, field, fingerprint
-    finally:
-        await tx.rollback()
-        await db.close()
 
 
 def packet(tenant, field, geometry_hash, issued):

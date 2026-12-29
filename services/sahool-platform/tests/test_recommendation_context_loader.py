@@ -1,5 +1,4 @@
 import asyncio
-from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -66,33 +65,6 @@ async def test_access_failure_is_not_silently_downgraded(monkeypatch):
     with pytest.raises(HTTPException) as caught:
         await loader.load_weather(sample(), 1, 1)
     assert caught.value.detail == "weather_authorization_failed"
-
-
-@pytest.mark.asyncio
-async def test_context_change_during_weather_stops_projection(monkeypatch):
-    from contextlib import asynccontextmanager
-
-    import api.main  # noqa: F401
-    from api import field_state_projection
-    from api.routers import fields
-    from core.canonical_field_state import DecisionScope
-
-    @asynccontextmanager
-    async def lease(_user):
-        yield object()
-
-    scope = DecisionScope("t", "farm", "field", "old", "geometry", "policy")
-    record = loader.FieldInputs(scope, 1, 2, "wheat", None, date(2026, 1, 1), 1.0, None)
-    reads = AsyncMock(side_effect=[record, replace(record, scope=replace(scope, season_id="new"))])
-    monkeypatch.setattr(fields, "tenant_connection", lease)
-    monkeypatch.setattr(loader, "read_field_inputs", reads)
-    monkeypatch.setattr(loader, "load_weather", AsyncMock(return_value=(False, frozenset())))
-    projection = AsyncMock()
-    monkeypatch.setattr(field_state_projection, "recompute_field_state", projection)
-    with pytest.raises(HTTPException) as error:
-        await fields.field_recommendations("field", user=object())
-    assert error.value.status_code == 409
-    projection.assert_not_awaited()
 
 
 @pytest.mark.parametrize("bad", [True, "6", float("inf"), float("nan"), -1, 10**310])

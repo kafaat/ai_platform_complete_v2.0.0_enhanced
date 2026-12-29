@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.decision_confidence import fuse_decision_confidence
 from api.evidence_map import EVALUATED_OUTCOME_PREDICATE, EVIDENCE_VERIFIED_MIN_SAMPLES
-from api.farm_scope import enforcement_requested, on_visible_field
+from api.farm_scope import enforcement_requested
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
@@ -108,11 +108,15 @@ async def decision_confidence_endpoint(
             status_code=404,
             detail="ميزة ثقة القرار الموحَّدة غير مُفعَّلة (اضبط FEATURE_DECISION_CONFIDENCE).",
         )
+    from api.decision_sor_mode import get_platform_decision_sor_mode
+    from api.routers.evidence_map import owner_field_counts
+
+    remote = get_platform_decision_sor_mode().strict_decision_service_required
     now = datetime.now(UTC)
     try:
         async with tenant_connection(user) as conn:
             # Farm scope (ADR-0053): raster-service, asked below, checks the tenant only.
-            if enforcement_requested():
+            if remote or enforcement_requested():
                 await _assert_field_in_tenant(conn, field_id)
             # حسّاس: أجهزة الحقل ⇒ ثقة الأسطول.
             drows = await _optional_read(
@@ -122,17 +126,24 @@ async def decision_confidence_endpoint(
                 "firmware_version, metadata FROM iot_devices WHERE field_id = $1",
                 field_id,
             )
-            # دليل: عدّ قرارات/قياسات الحقل.
-            decisions = await _scalar(conn, "decision_record", field_id)
-            # الصفوفُ المُقيَّمة فقط — كما في سجلّ الدليل (Copilot على #1001: كان COUNT(*) يعدّ
-            # الصفوفَ الفارغة فيمنح درجةَ «عيّنة مكتملة» لحقل بلا قياس).
-            outcomes = await _scalar(
-                conn, "outcome_record", field_id, predicate=EVALUATED_OUTCOME_PREDICATE
-            )
+            if not remote:
+                decisions = await _scalar(conn, "decision_record", field_id)
+                outcomes = await _scalar(
+                    conn, "outcome_record", field_id, predicate=EVALUATED_OUTCOME_PREDICATE
+                )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — تعذّر فتح اتّصال المستأجِر ⇒ 503 موثَّق
         raise _db_unavailable("ثقة القرار", e) from e
+
+    if remote:
+        # Never hold the tenant lease during HTTP or consult a stale mirror after cutover.
+        try:
+            decisions, outcomes = await owner_field_counts(field_id, str(user.tenant_id))
+        except HTTPException as exc:
+            if exc.status_code < 500:
+                raise
+            decisions = outcomes = None
 
     # حسّاس: ثقة الأسطول لأجهزة الحقل.
     devices = []
@@ -175,6 +186,7 @@ async def decision_confidence_endpoint(
     }
 
     out = fuse_decision_confidence(components, generated_at=now.isoformat())
+    out["provenance"]["decision_source"] = "decision-service" if remote else "sahool-platform"
     out["field_id"] = field_id
     out["tenant_id"] = str(user.tenant_id)  # أثر: لِمن هذه الثقة (RLS)
     return out
@@ -192,18 +204,9 @@ async def _optional_read(conn, fetch, sql: str, field_id: str):
 
 
 async def _scalar(conn, table: str, field_id: str, *, predicate: str | None = None) -> int | None:
-    if table == "decision_record" and predicate is None:
-        sql = (
-            "SELECT COUNT(*) FROM decision_record WHERE field_id = $1 "
-            f"AND {on_visible_field('decision_record.field_id')}"
-        )
-    elif table == "outcome_record" and predicate == EVALUATED_OUTCOME_PREDICATE:
-        sql = (
-            "SELECT COUNT(*) FROM outcome_record WHERE field_id = $1 "
-            f"AND {EVALUATED_OUTCOME_PREDICATE} AND {on_visible_field('outcome_record.field_id')}"
-        )
-    else:
-        raise ValueError("unsupported_decision_confidence_query")
+    from api.routers.evidence_map import local_field_count_sql
+
+    sql = local_field_count_sql(table, predicate)
     return await _optional_read(conn, conn.fetchval, sql, field_id)
 
 

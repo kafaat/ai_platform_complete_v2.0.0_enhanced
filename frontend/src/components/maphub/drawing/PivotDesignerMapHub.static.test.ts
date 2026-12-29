@@ -38,9 +38,12 @@ describe('MapHub v36 pivot designer activation', () => {
     expect(mapHub).toContain("const fieldEditAllowed = canMutate(user?.role, 'field');");
     expect(mapHub).toContain('const pinAllowed = !!user;');
     expect(mapHub).toContain('pinMode={pinMode && pinAllowed}');
-    // The circle-field, pivot-designer and zone tools render only inside the fieldEditAllowed fragment.
+    // Creating a field and editing its designs have distinct permission checks.
+    expect(mapHub).toContain("const fieldCreateAllowed = can(user?.role, 'create', 'field');");
+    const create = /\{fieldCreateAllowed && <>([\s\S]*?)<\/>\}/.exec(mapHub)?.[1] ?? '';
+    expect(create).toContain('testid="btn-circle-field"');
     const gated = /\{fieldEditAllowed && <>([\s\S]*?)<\/>\}/.exec(mapHub)?.[1] ?? '';
-    expect(gated).toContain('testid="btn-circle-field"');
+    expect(gated).not.toContain('testid="btn-circle-field"');
     expect(gated).toContain('testid="btn-pivot-designer"');
     expect(gated).toContain('testid="btn-zone-designer"');
     expect(mapHub).not.toContain('pinMode={pinMode && mutateAllowed}');

@@ -36,7 +36,7 @@ _EDGE_ROUTER = "services/sahool-platform/api/routers/edge.py"
 _DEDUP_TARGET = re.compile(r"ON CONFLICT \(idempotency_key\)")
 _EDGE_TENANT_TARGET = "ON CONFLICT (tenant_id, idempotency_key)"
 _DEDUP_SITES = {
-    "services/sahool-platform/api/phase_runtime_store.py",
+    "migrations/v307_r27_owner_write_functions.sql",
     "services/sahool-platform/api/routers/edge.py",
 }
 
@@ -74,6 +74,13 @@ def test_the_dedup_key_sites_are_exactly_the_two_the_card_accounts_for():
         text = path.read_text(encoding="utf-8", errors="ignore")
         if _DEDUP_TARGET.search(text) or (rel == _EDGE_ROUTER and _EDGE_TENANT_TARGET in text):
             found.add(rel)
+    for path in (_ROOT / "migrations").glob("*.sql"):
+        if _DEDUP_TARGET.search(path.read_text()):
+            found.add(path.relative_to(_ROOT).as_posix())
+    store = (_ROOT / "services/sahool-platform/api/phase_runtime_store.py").read_text()
+    owner = (_ROOT / "services/sahool-platform/api/owner_commands.py").read_text()
+    assert "await enqueue_command(" in store
+    assert "SELECT public.write_actuator_command_outbox_enqueue(" in owner
     assert found == _DEDUP_SITES, (
         f"مواضعُ الديدوب بالمفتاح تغيّرت: {sorted(found)} — أعِد قياسَ §٣ب في البطاقة "
         "قبل الاعتماد على حُجّتها عن كلفة أ‑٢"

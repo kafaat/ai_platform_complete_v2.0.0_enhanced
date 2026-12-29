@@ -1,5 +1,6 @@
+import { STORAGE_KEYS } from '../lib/authStorage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../hooks/useAuth';
@@ -23,7 +24,11 @@ const modelCatalog = {
 };
 const pending = { id: 'a1', tool: 'test-tool', requested_by: '17', status: 'pending' };
 function session(role: string, tenant = 'A', id = 17) {
-  useAuthStore.setState({ user: { role, id, tenant_id: tenant, email: `user${id}@example.invalid` }, tenantId: tenant, isAuthenticated: true, token: 'test-token', isDemoMode: false });
+  const user = { role, id, tenant_id: tenant, email: `user${id}@example.invalid` };
+  sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+  sessionStorage.setItem(STORAGE_KEYS.accessToken, 'test-token');
+  sessionStorage.setItem(STORAGE_KEYS.tenantId, tenant);
+  useAuthStore.setState({ user, tenantId: tenant, isAuthenticated: true, token: 'test-token', isDemoMode: false });
 }
 function show(page: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -52,7 +57,12 @@ async function ask() {
   return post;
 }
 beforeEach(() => { active.fieldId = 'field-A'; session('owner'); Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  sessionStorage.clear();
+  useAuthStore.setState(useAuthStore.getInitialState());
+});
 
 describe('advisor model choice', () => {
   afterEach(() => localStorage.removeItem(modelStorageKey));

@@ -76,13 +76,19 @@ def _segments(module):
 
 def test_the_only_field_row_delete_is_the_helper_and_only_it_maps_protected_references() -> None:
     helpers = _segments(field_context)
-    holders = [name for name, code in helpers.items() if "DELETE FROM fields" in code]
+    commands = _segments(field_context.field_commands)
+    assert [name for name, code in commands.items() if "DELETE FROM fields" in code] == [
+        "delete_field"
+    ]
+    assert "DELETE FROM fields" not in inspect.getsource(field_context)
+    holders = [name for name, code in helpers.items() if "field_commands.delete_field(" in code]
     assert holders == ["delete_field_row"], holders
     assert "protected_reference_conflict(" in helpers["delete_field_row"]
     routes_source = inspect.getsource(routes)
-    assert "DELETE FROM fields" not in routes_source, (
-        "a field-row delete outside delete_field_row would answer 503 again for a verified field"
-    )
+    assert (
+        "DELETE FROM fields" not in routes_source
+        and "field_commands.delete_field(" not in routes_source
+    ), "a field-row delete outside delete_field_row would answer 503 again for a verified field"
     # The hospital's case: an insert-side 23503 inside merge/split reaches the generic except.
     # No route maps a database error to 409 there; only the DELETE helper does.
     assert "protected_reference_conflict" not in routes_source, (

@@ -382,6 +382,9 @@ aiomqtt>=2.0.0
 python-multipart>=0.0.18
 PyJWT[crypto]==2.15.0
 
+# --- services/weather-service/requirements-station.txt ---
+asyncpg==0.30.0
+
 # --- services/weather-service/requirements.txt ---
 fastapi==0.136.3
 uvicorn[standard]==0.30.6

@@ -166,6 +166,17 @@ def test_db():
     return {"DATABASE_URL": url}
 
 
+def lab_ingest_origin(origin, config):
+    """Restrict synthetic ingestion to our private, loopback-only lab collection."""
+    require(
+        re.fullmatch(r"http://127[.]0[.]0[.]1:[0-9]{1,5}", origin)
+        and re.fullmatch(r"http://127[.]0[.]0[.]1:[0-9]{1,5}", config["QDRANT_URL"])
+        and re.fullmatch(r"sahool_lab_[0-9a-f]{32}", config["QDRANT_COLLECTION"]),
+        "private_synthetic_collection_required",
+    )
+    return origin
+
+
 def verify(report, ollama_port, *, ranking_only=False):
     require(1024 <= ollama_port <= 65535, "invalid_port")
     ollama = f"http://127.0.0.1:{ollama_port}"
@@ -249,10 +260,12 @@ def verify(report, ollama_port, *, ranking_only=False):
                 ),
             }
 
+        ingest_url = lab_ingest_origin(baseline, config) + "/v1/ingest"
         for doc in docs:
-            path = "/v1/ingest"
             response = client.post(
-                baseline + path, json={"chunks": [doc]}, headers=headers(path, doc["tenant_id"])
+                ingest_url,
+                json={"chunks": [doc]},
+                headers=headers(urlsplit(ingest_url).path, doc["tenant_id"]),
             )
             require(
                 response.status_code == 200 and response.json().get("ingested") == 1,

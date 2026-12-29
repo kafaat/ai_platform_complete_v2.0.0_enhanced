@@ -105,6 +105,9 @@ services:
       # زوجُ TLS حاضرٌ وصالح قبل الإقلاع، أو لا إقلاع — بدل 31 إعادةَ تشغيلٍ على شهادةٍ غائبة.
       sahool-nginx-tls-init:
         condition: service_completed_successfully
+      sahool-xiaozhi:
+        condition: service_healthy
+        required: false  # optional xiaozhi profile, resolved dynamically by nginx
       sahool-platform:
         condition: service_healthy
       sahool-raster-service:

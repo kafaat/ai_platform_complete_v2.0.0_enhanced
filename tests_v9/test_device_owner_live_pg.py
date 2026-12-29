@@ -6,8 +6,10 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from api import platform_runtime
 from api.routers import devices
 from fastapi import HTTPException
+from live_connection import LiveConnection
 from test_owner_commands_live_pg import _caller
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
@@ -24,14 +26,10 @@ async def caller(monkeypatch, *, authorized=True):
                 "SELECT has_any_column_privilege($1::text,'INSERT,UPDATE')", table
             )
 
-        @asynccontextmanager
-        async def connection(user):
-            assert user.tenant_id == tenant
-            async with db.transaction():
-                yield db
-
-        monkeypatch.setattr(devices, "tenant_connection", connection)
-        user = SimpleNamespace(tenant_id=tenant, farm_scope_loaded=False)
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", LiveConnection(db))
+        user = SimpleNamespace(
+            tenant_id=tenant, user_id=uuid4(), role="owner", farm_scope_loaded=False
+        )
         yield db, user
         assert await db.fetchval("SELECT current_user") == role
 

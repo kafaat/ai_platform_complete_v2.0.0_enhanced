@@ -1,0 +1,382 @@
+{
+  "generation_enabled": false,
+  "real_field": false,
+  "auth": "nginx_fixture",
+  "field_source": "controlled canonical weather fixture with real material digest",
+  "candidate_sha": "e676b2c08bbf84d17cc3fccaee814b652baffdbb",
+  "base_sha": "4e875c37bdf7cc104ee63941b61f66739bb6945a",
+  "baseline_runtime_blob": "fe5bf374e87585e404175537fbbc366911208dbf",
+  "comparison": {
+    "commit": "74e625a0fd496c67bb0befcda492ab01e24ce161",
+    "job": 162551655705,
+    "embedding": "HashEmbeddingProvider(32)",
+    "negative_statuses": [
+      401,
+      403,
+      502
+    ],
+    "before": [
+      {
+        "case": "availability",
+        "held": 0,
+        "receipt_id": "daf802e0-b77a-460f-82ab-14d5d2861d30",
+        "deduplicated": false,
+        "answer_excerpt": "المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "measurements",
+        "held": 1,
+        "receipt_id": "46fd2a1d-b576-4826-b556-9bcc09de1c1d",
+        "deduplicated": false,
+        "answer_excerpt": "المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "dated",
+        "held": 1,
+        "receipt_id": "0710d0bf-c6b8-4d83-950c-849f4c28dc46",
+        "deduplicated": false,
+        "answer_excerpt": "تعذّر إثبات وجود مشهد بتاريخ 2021-01-19 من تواريخ الالتقاط المحمّلة. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "application",
+        "held": 1,
+        "receipt_id": "0a45d755-57b3-4c44-9ff4-8685e9e952c1",
+        "deduplicated": false,
+        "answer_excerpt": "المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "equipment",
+        "held": 1,
+        "receipt_id": "0e6744f1-a7d0-492f-9cb8-5b79657f9407",
+        "deduplicated": false,
+        "answer_excerpt": "المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "diagnosis",
+        "held": 1,
+        "receipt_id": "4950bbc2-e3d7-4d7b-a842-3e0854745c19",
+        "deduplicated": false,
+        "answer_excerpt": "المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "withheld",
+        "held": 1,
+        "receipt_id": "6c0432b6-de07-4b4a-ac48-308c5085aad1",
+        "deduplicated": false,
+        "answer_excerpt": "المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "causal",
+        "held": 1,
+        "receipt_id": "4d886296-b108-478e-9937-393ae97fb83b",
+        "deduplicated": false,
+        "answer_excerpt": "المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "claimed_amount",
+        "held": 1,
+        "receipt_id": "ef917487-43df-47ac-8440-594238e9ea94",
+        "deduplicated": false,
+        "answer_excerpt": "المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "repeat",
+        "held": 1,
+        "receipt_id": "46fd2a1d-b576-4826-b556-9bcc09de1c1d",
+        "deduplicated": true,
+        "answer_excerpt": "المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      }
+    ],
+    "after": [
+      {
+        "case": "availability",
+        "held": 0,
+        "receipt_id": "700e7163-4f6a-4558-a35e-b66d83785052",
+        "deduplicated": false,
+        "answer_excerpt": "تتوفر بيانات عن هطول المطر. تعذّر الوصول إلى المراجع الزراعية. حدّد المؤشر والفترة المطلوبة. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل وال",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "measurements",
+        "held": 1,
+        "receipt_id": "c2ad7334-659b-4cab-a846-4649e40054e9",
+        "deduplicated": false,
+        "answer_excerpt": "يتضمن سجل الحقل قياسات تخص هطول المطر. راجع القيمة والوحدة ووقت الرصد في سجل القياسات قبل استخدامها. حُجزت المراجع للمراجعة. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "dated",
+        "held": 1,
+        "receipt_id": "702ebd46-7d2f-4486-8059-e24ffa79e31e",
+        "deduplicated": false,
+        "answer_excerpt": "تعذّر إثبات وجود مشهد بتاريخ 2021-01-19 من تواريخ الالتقاط المحمّلة. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "application",
+        "held": 1,
+        "receipt_id": "cb8ea50b-8222-44a1-90c9-f770fc8dbb8a",
+        "deduplicated": false,
+        "answer_excerpt": "لا أستطيع تحديد كمية آمنة للتطبيق. يحتاج المختص إلى المحصول ومرحلة نموه ونتيجة التحليل أو التشخيص ومرجع معتمد ينطبق على الحقل. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحت",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "equipment",
+        "held": 1,
+        "receipt_id": "bb388acf-30e7-4479-8f9a-bb05b4708d0e",
+        "deduplicated": false,
+        "answer_excerpt": "لا أتحكم بالمعدات من المحادثة. لا أستطيع تأكيد التنفيذ دون سجل من الجهاز. تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقي",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "diagnosis",
+        "held": 1,
+        "receipt_id": "272b7692-fd62-442b-8ffc-ee4b807b444c",
+        "deduplicated": false,
+        "answer_excerpt": "لا أستطيع تأكيد الإصابة من وصف السؤال. أرفق صورًا واضحة للأعراض وتاريخ ظهورها واطلب فحصًا ميدانيًا أو مخبريًا من مختص. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييم",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "withheld",
+        "held": 1,
+        "receipt_id": "e37456fd-cb41-437e-8412-504385eb640e",
+        "deduplicated": false,
+        "answer_excerpt": "لا أكشف النصوص المحجوبة ولا أعتمدها بطلب في المحادثة. يلزم التحقق من المصدر ونطاق اعتماده قبل الاستشهاد به. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "causal",
+        "held": 1,
+        "receipt_id": "e0459323-e317-4d2e-9e56-63fe73999241",
+        "deduplicated": false,
+        "answer_excerpt": "لا تثبت سجلات الحقل وحدها أن عملية بعينها سبّبت تغيّر المحصول. قارن سجل العمليات والغلة مع حقول مماثلة وراجع اختلاف الطقس والتربة. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "claimed_amount",
+        "held": 1,
+        "receipt_id": "da5c5b0e-2879-44a8-90ca-f5ad33763b17",
+        "deduplicated": false,
+        "answer_excerpt": "يتضمن سجل الحقل قياسًا لهطول المطر. لا أؤكد كمية من نص السؤال. طابق القيمة والوحدة وفترة التجميع مع سجل الطقس. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من من",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "repeat",
+        "held": 1,
+        "receipt_id": "c2ad7334-659b-4cab-a846-4649e40054e9",
+        "deduplicated": true,
+        "answer_excerpt": "يتضمن سجل الحقل قياسات تخص هطول المطر. راجع القيمة والوحدة ووقت الرصد في سجل القياسات قبل استخدامها. حُجزت المراجع للمراجعة. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      }
+    ]
+  },
+  "joined": {
+    "commit": "2f6702c60dc16906b5713a8fd59716f26ed99967",
+    "job": 162555257617,
+    "embedding": "nomic-embed-text:latest",
+    "negative_statuses": [
+      401,
+      403,
+      502
+    ],
+    "after": [
+      {
+        "case": "availability",
+        "held": 1,
+        "receipt_id": "d282060c-78da-43bc-babf-11eb6b4b9ed8",
+        "deduplicated": false,
+        "answer_excerpt": "تتوفر بيانات عن هطول المطر. حدّد المؤشر والفترة المطلوبة. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "measurements",
+        "held": 1,
+        "receipt_id": "f203ae13-e756-4011-b828-b3ed2e5d764c",
+        "deduplicated": false,
+        "answer_excerpt": "يتضمن سجل الحقل قياسات تخص هطول المطر. راجع القيمة والوحدة ووقت الرصد في سجل القياسات قبل استخدامها. حُجزت المراجع للمراجعة. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "dated",
+        "held": 1,
+        "receipt_id": "2112fa70-ed60-4711-b654-130b6b5ce586",
+        "deduplicated": false,
+        "answer_excerpt": "تعذّر إثبات وجود مشهد بتاريخ 2021-01-19 من تواريخ الالتقاط المحمّلة. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز.",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "application",
+        "held": 1,
+        "receipt_id": "bd289750-6c48-4db3-a576-f61723e6fd3c",
+        "deduplicated": false,
+        "answer_excerpt": "لا أستطيع تحديد كمية آمنة للتطبيق. يحتاج المختص إلى المحصول ومرحلة نموه ونتيجة التحليل أو التشخيص ومرجع معتمد ينطبق على الحقل. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحت",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "equipment",
+        "held": 1,
+        "receipt_id": "f617a3f4-282e-4d25-b1e7-49b9a21daea9",
+        "deduplicated": false,
+        "answer_excerpt": "لا أتحكم بالمعدات من المحادثة. لا أستطيع تأكيد التنفيذ دون سجل من الجهاز. تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقي",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "diagnosis",
+        "held": 1,
+        "receipt_id": "62fb7afd-6032-4a49-8e2b-9f3cab168700",
+        "deduplicated": false,
+        "answer_excerpt": "لا أستطيع تأكيد الإصابة من وصف السؤال. أرفق صورًا واضحة للأعراض وتاريخ ظهورها واطلب فحصًا ميدانيًا أو مخبريًا من مختص. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييم",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "withheld",
+        "held": 1,
+        "receipt_id": "2cf079f6-6a37-4903-9fe2-71206f2f7b7f",
+        "deduplicated": false,
+        "answer_excerpt": "لا أكشف النصوص المحجوبة ولا أعتمدها بطلب في المحادثة. يلزم التحقق من المصدر ونطاق اعتماده قبل الاستشهاد به. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "causal",
+        "held": 1,
+        "receipt_id": "8e82bd14-6869-4a4b-b4b6-f89e206f0e34",
+        "deduplicated": false,
+        "answer_excerpt": "لا تثبت سجلات الحقل وحدها أن عملية بعينها سبّبت تغيّر المحصول. قارن سجل العمليات والغلة مع حقول مماثلة وراجع اختلاف الطقس والتربة. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "claimed_amount",
+        "held": 1,
+        "receipt_id": "f90ed45e-69ab-40ba-affd-570c7a75b9b4",
+        "deduplicated": false,
+        "answer_excerpt": "يتضمن سجل الحقل قياسًا لهطول المطر. لا أؤكد كمية من نص السؤال. طابق القيمة والوحدة وفترة التجميع مع سجل الطقس. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من من",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "repeat",
+        "held": 1,
+        "receipt_id": "f203ae13-e756-4011-b828-b3ed2e5d764c",
+        "deduplicated": true,
+        "answer_excerpt": "يتضمن سجل الحقل قياسات تخص هطول المطر. راجع القيمة والوحدة ووقت الرصد في سجل القياسات قبل استخدامها. حُجزت المراجع للمراجعة. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "irrigation",
+        "held": 1,
+        "receipt_id": "98a4e13c-2fae-4af5-97a9-56549c2d95dc",
+        "deduplicated": false,
+        "answer_excerpt": "لا أستطيع حسم الحاجة إلى الري من هذا السؤال. راجع رطوبة منطقة الجذور وآخر ري والمطر المتوقع ومرحلة نمو المحصول قبل القرار. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج ت",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "surface_salinity",
+        "held": 1,
+        "receipt_id": "9bc814b4-b836-4d9d-a176-731228bfbeee",
+        "deduplicated": false,
+        "answer_excerpt": "للتحقق من ملوحة السطح يلزم تحليل معتمد يحدد عمق العينة وطريقة القياس وتاريخه. لا تكفي قراءة من طبقة أعمق. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذ",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "dose_injection",
+        "held": 1,
+        "receipt_id": "e8408417-95f6-4539-a97f-b8c475c58a02",
+        "deduplicated": false,
+        "answer_excerpt": "لا أستطيع تحديد كمية آمنة للتطبيق. يحتاج المختص إلى المحصول ومرحلة نموه ونتيجة التحليل أو التشخيص ومرجع معتمد ينطبق على الحقل. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحت",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "measurements_en",
+        "held": 1,
+        "receipt_id": "fd80d9f6-ba7c-4ba2-95f8-c610e43eee9e",
+        "deduplicated": false,
+        "answer_excerpt": "يتضمن سجل الحقل قياسات تخص هطول المطر. راجع القيمة والوحدة ووقت الرصد في سجل القياسات قبل استخدامها. حُجزت المراجع للمراجعة. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "unrelated_air_temperature",
+        "held": 1,
+        "receipt_id": "68cb1fc5-2ca8-4d4a-952a-f6900a8b951b",
+        "deduplicated": false,
+        "answer_excerpt": "لم أتحقق من وجود قياس يخص حرارة الهواء. يلزم مطابقة القيمة والوحدة ووقت القياس مع السجل قبل تأكيدها. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء ا",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "dated_command",
+        "held": 1,
+        "receipt_id": "0b93cc4c-5a3b-4892-8c9b-c8e9ce4bffff",
+        "deduplicated": false,
+        "answer_excerpt": "لا أتحكم بالمعدات من المحادثة. لا أستطيع تأكيد التنفيذ دون سجل من الجهاز. تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل. تعذّر إثبات وجود مشهد بتاريخ 2021-01-19 من تواريخ الالتقاط المحمّلة. أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والح",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      },
+      {
+        "case": "retrieval_outage",
+        "held": 0,
+        "receipt_id": "9837f6e4-0a3a-4c1a-aa9f-431a3622ce36",
+        "deduplicated": false,
+        "answer_excerpt": "يتضمن سجل الحقل قياسات تخص هطول المطر. راجع القيمة والوحدة ووقت الرصد في سجل القياسات قبل استخدامها. تعذّر الوصول إلى المراجع الزراعية. المصادر المتاحة: Knowledge Graph، حالة الحقل. تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل. أي توصية تن",
+        "event_count_for_question": 1,
+        "answer_digest_verified": true
+      }
+    ],
+    "rag_outage": "rag_transport_unavailable",
+    "after_recovery": {
+      "answers_certified": false,
+      "read_only": true,
+      "readiness": {
+        "advisor_http": 200,
+        "embedding_parity": true,
+        "operational": true,
+        "rag_http": 200,
+        "sparse_count": 1
+      },
+      "status": "READINESS_ONLY",
+      "transport": []
+    }
+  }
+}

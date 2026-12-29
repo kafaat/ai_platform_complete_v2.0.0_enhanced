@@ -1,7 +1,7 @@
 id,kind,incoming,outgoing,orphan,paths
 actuator-service,service,0,1,False,services/actuator-service
 agriai-engine,service,2,1,False,services/agriai-engine
-ai-agronomist,service,1,7,False,services/ai_agronomist
+ai-agronomist,service,1,10,False,services/ai_agronomist
 auth,service,0,0,True,services/auth
 decision-service,service,12,3,False,services/decision-service
 edge-inference,service,2,0,False,services/edge-inference
@@ -27,7 +27,7 @@ knowledge-graph,service,2,0,False,services/knowledge-graph
 local-ai-rag,service,0,1,False,services/local-ai-rag
 mcp-servers,service,0,4,False,services/mcp_servers
 model-registry-adapter,service,0,2,False,services/model-registry-adapter
-platform,service,11,35,False,services/sahool-platform
+platform,service,12,38,False,services/sahool-platform
 production-preflight,compose-service,3,0,False,
 qdrant-seed,service,0,0,True,services/qdrant-seed
 rag-retrieval,service,1,0,False,services/rag-retrieval
@@ -65,7 +65,7 @@ sahool-model-registry-worker,compose-service,0,2,False,
 sahool-nats,compose-service,6,1,False,
 sahool-nats-exporter,compose-service,0,1,False,
 sahool-nats-tls-init,compose-service,1,0,False,
-sahool-nginx,compose-service,0,24,False,
+sahool-nginx,compose-service,0,25,False,
 sahool-nginx-tls-init,compose-service,1,0,False,
 sahool-notification-agent,compose-service,2,4,False,
 sahool-odoo,compose-service,1,2,False,
@@ -103,11 +103,12 @@ sahool-weather-mcp,compose-service,1,0,False,
 sahool-weather-service,compose-service,1,1,False,
 sahool-weather-signal-engine,compose-service,0,2,False,
 sahool-wofost-mcp,compose-service,1,0,False,
+sahool-xiaozhi,compose-service,1,0,False,
 sahool-zlmediakit,compose-service,2,1,False,
 sahool-zlmediakit-config,compose-service,1,0,False,
 sam2-inference,service,0,0,True,services/sam2-inference
 scout-ingest-service,service,1,0,False,services/scout-ingest-service
-soil-service,service,25,1,False,services/soil-service
+soil-service,service,30,1,False,services/soil-service
 supervisor-agent,service,0,8,False,services/supervisor-agent
 tts-service,service,0,0,True,services/tts-service
 vegetation-analysis-service,service,0,10,False,services/vegetation-analysis-service

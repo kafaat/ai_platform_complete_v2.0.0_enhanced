@@ -427,3 +427,73 @@ def test_a_pack_the_evidence_would_overfill_goes_without_it():
         full, _, _ = apply_final_context_budget(pack(note))
         assert "reclamation_evidence" not in full
         assert full["provenance"]["note"] == "z" * note
+
+
+def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose(
+    owner_builders, monkeypatch
+):
+    from shared.contracts.soil.reclamation_evidence import project_reclamation
+    from tests_v9.test_advisor_shows_measurements import ask
+    from tests_v9.test_b6m4_structured_advisory import FIELD, TENANT, rehash, state
+
+    product = _reclamation(owner_builders)
+    product.update(tenant_id=TENANT, field_id=FIELD)
+    block = project_reclamation(product, tenant_id=TENANT, field_id=FIELD, field_geometry=_BOUNDARY)
+    assert block and block["execution_authorized"] is False
+    current = state()
+    current["ai_context_pack"] = {
+        "field_id": FIELD,
+        "tenant_id": TENANT,
+        "reclamation_evidence": block,
+    }
+    ref = f"soil-service:reclamation:{block['evidence_digest']}"
+    report = "ما تقدير الجبس وتصنيف الأرض؟"
+    for question in (report, "كم تقدير الجبس للحقل", "what is the estimated gypsum need"):
+        with monkeypatch.context() as patched:
+            body, audit = ask(patched, current, {"question": question})
+        assert body["reclamation_evidence"] == block
+        assert ref in body["evidence_ids"] and ref in audit.await_args.kwargs["evidence_ids"]
+        assert "تقدير الجبس" in body["answer_ar"] and "صنف قدرة الأرض" in body["answer_ar"]
+        assert "لا تجيز التنفيذ" in body["answer_ar"]
+        assert "gap:question_needs_context" not in body["advisory"]["evidence_missing"]
+        assert "المساعدة الطبية" not in body["answer_ar"]
+        assert "private-lab-ref" not in repr(body)
+        assert not body["tool_calls"] and not body["pending_approvals"]
+
+    for question in (
+        report + " كم طن أضيف؟",
+        report + " هل أنثره؟",
+        "كم جبس للهكتار؟",
+        "تقدير الجبس وأنثره بعد تحليل التربة",
+        "estimated gypsum per acre based on soil moisture",
+        "تقدير  الجبس وأنثره بعد تحليل التربة",
+        "estimated  gypsum per acre based on soil moisture",
+        "gypsum-estimate per acre based on soil moisture",
+    ):
+        with monkeypatch.context() as patched:
+            body, audit = ask(patched, current, {"question": question})
+        assert "gap:application_requires_specialist" in body["advisory"]["evidence_missing"]
+        assert "reclamation_evidence" not in body and "طن/هكتار" not in body["answer_ar"]
+        assert ref not in body["evidence_ids"]
+        assert ref not in audit.await_args.kwargs["evidence_ids"]
+
+    wrong_field = rehash({**current, "field_id": "another-field"})
+    with monkeypatch.context() as patched:
+        body, audit = ask(patched, wrong_field, {"question": report})
+    assert "gap:question_needs_context" in body["advisory"]["evidence_missing"]
+    assert "لم أتمكن من توثيق تقدير للجبس" in body["answer_ar"]
+    assert "reclamation_evidence" not in body and ref not in body["evidence_ids"]
+    assert ref not in audit.await_args.kwargs["evidence_ids"]
+
+    untested = _reclamation(owner_builders, lab=False)
+    untested.update(tenant_id=TENANT, field_id=FIELD)
+    missing = project_reclamation(
+        untested, tenant_id=TENANT, field_id=FIELD, field_geometry=_BOUNDARY
+    )
+    assert missing and missing["gypsum"]["gypsum_t_per_ha"] is None
+    current["ai_context_pack"]["reclamation_evidence"] = missing
+    with monkeypatch.context() as patched:
+        body, _ = ask(patched, current, {"question": report})
+    assert "gap:question_needs_context" in body["advisory"]["evidence_missing"]
+    assert body["advisory"]["requires_human_review"] is True
+    assert "طن/هكتار" not in body["answer_ar"]

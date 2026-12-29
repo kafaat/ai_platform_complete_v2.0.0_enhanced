@@ -15,6 +15,7 @@ from api import phase_runtime_workers as workers
 from api import platform_runtime
 from api.routers import decision_policies, documents, field_intelligence, recommendations
 from core import workflow_engine as workflow
+from live_connection import LiveConnection
 from test_owner_commands_live_pg import _transaction
 
 from shared.autonomous_farm_os_phase9 import flatten_feature_record
@@ -35,17 +36,10 @@ async def scoped():
 
 async def test_owner_routes_and_outbox_remain_in_one_scoped_transaction(monkeypatch):
     async with scoped() as (db, tenant):
-        user = SimpleNamespace(tenant_id=str(tenant), user_id=str(uuid4()), farm_scope_loaded=False)
-
-        @asynccontextmanager
-        async def connection(actor):
-            assert actor is user
-            async with db.transaction():
-                yield db
-
-        for module in (platform_runtime, decision_policies, documents):
-            monkeypatch.setattr(module, "tenant_connection", connection)
-        monkeypatch.setattr(platform_runtime, "_DB_POOL", object())
+        user = SimpleNamespace(
+            tenant_id=str(tenant), user_id=str(uuid4()), role="owner", farm_scope_loaded=False
+        )
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", LiveConnection(db))
         monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "true")
         field = str(uuid4())
         policy = await decision_policies.create_policy(

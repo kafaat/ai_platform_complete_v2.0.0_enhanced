@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSeasons } from '../hooks/useApi';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
-import { useFieldContextStore } from '../hooks/useFieldContext';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { getAuthScope } from '../lib/authStorage';
 import { typedNumber } from '../lib/typedNumber';
@@ -144,7 +143,7 @@ function CalibrationForm({scope}: {scope: CalibrationScope}) {
 type Account = Pick<CalibrationScope, 'actor' | 'tenant'>;
 function FieldCalibration({account}: {account: Account}) {
   const fields = useSelectedField({autoSelect: false});
-  const choices = useFieldContextStore(state => state.userChoices);
+  const choices = fields.userChoices;
   const field = fields.field && fields.fieldId === fields.storedFieldId ? fields.field.id : '';
   const seasons = useSeasons(field || undefined);
   const active = (seasons.data ?? []).filter(s => s.status === 'active');

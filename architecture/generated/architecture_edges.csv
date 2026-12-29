@@ -5,8 +5,11 @@ ai-agronomist,knowledge-graph,code-reference,services/ai_agronomist/ai_evidence_
 ai-agronomist,knowledge-graph,code-reference,services/ai_agronomist/main.py
 ai-agronomist,platform,code-reference,services/ai_agronomist/ai_evidence_runtime.py
 ai-agronomist,platform,code-reference,services/ai_agronomist/approval_receipts.py
+ai-agronomist,platform,code-reference,services/ai_agronomist/main.py
 ai-agronomist,soil-service,shared-contract,services/ai_agronomist/advisor_request.py
+ai-agronomist,soil-service,shared-contract,services/ai_agronomist/advisor_water.py
 ai-agronomist,soil-service,shared-contract,services/ai_agronomist/ai_evidence_runtime.py
+ai-agronomist,soil-service,shared-contract,services/ai_agronomist/field_answer.py
 ai-agronomist,soil-service,shared-contract,services/ai_agronomist/field_measurements.py
 decision-service,soil-service,shared-contract,services/decision-service/agronomic_context/point_in_time.py
 decision-service,soil-service,shared-contract,services/decision-service/main.py
@@ -65,6 +68,9 @@ platform,soil-service,shared-contract,services/sahool-platform/api/soil_telemetr
 platform,soil-service,shared-contract,services/sahool-platform/api/unified_decision.py
 platform,soil-service,shared-contract,services/sahool-platform/api/water_ledger_inputs.py
 platform,soil-service,shared-contract,services/sahool-platform/api/water_twin_seed.py
+platform,soil-service,shared-contract,services/sahool-platform/core/measurement_catalog.py
+platform,soil-service,shared-contract,services/sahool-platform/core/salinity_policy.py
+platform,soil-service,shared-contract,services/sahool-platform/core/thresholds.py
 platform,weather-service,code-reference,services/sahool-platform/api/weather_service_client.py
 platform,weather-service,code-reference,services/sahool-platform/core/capabilities.py
 platform,weather-service,code-reference,services/sahool-platform/core/field_intelligence_adapters.py
@@ -148,6 +154,7 @@ sahool-nginx,sahool-tts-service,compose-depends-on,docker-compose.v9.yml
 sahool-nginx,sahool-vegetation-analysis,compose-depends-on,docker-compose.v9.yml
 sahool-nginx,sahool-video-processor,compose-depends-on,docker-compose.v9.yml
 sahool-nginx,sahool-weather-service,compose-depends-on,docker-compose.v9.yml
+sahool-nginx,sahool-xiaozhi,compose-depends-on,docker-compose.v9.yml
 sahool-notification-agent,sahool-nats,compose-depends-on,docker-compose.v9.yml
 sahool-notification-agent,sahool-postgres,compose-depends-on,docker-compose.v9.yml
 sahool-notification-agent,sahool-redis,compose-depends-on,docker-compose.v9.yml

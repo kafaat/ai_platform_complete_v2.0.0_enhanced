@@ -16,6 +16,7 @@ import pytest
 from test_field_measurement_events_live_pg import scenario, workspace
 
 from tests_v9.platform_test_login import create_platform_test_login
+from tests_v9.service_module import load_service_main
 
 pytestmark = [pytest.mark.integration, pytest.mark.security]
 
@@ -27,12 +28,19 @@ def _owner(monkeypatch, db, token):
     # soil-service imports main, routers and siblings as top-level modules. Keep
     # them separate from other independently deployed services in the same suite.
     names = {path.stem for path in _SOIL.glob("*.py")} | {"routers"}
+    # Prometheus collectors are process-wide. Reimporting the same module in a
+    # second soil test raises DuplicateTimeseries on the first forwarded reading.
+    metrics = sys.modules.get("projection_observability")
+    if metrics is None or getattr(metrics, "__file__", None) == str(
+        _SOIL / "projection_observability.py"
+    ):
+        names.discard("projection_observability")
     previous = {k: mod for k, mod in sys.modules.items() if k.split(".")[0] in names}
     for key in previous:
         del sys.modules[key]
     try:
         monkeypatch.syspath_prepend(str(_SOIL))
-        owner = importlib.import_module("main")
+        owner = load_service_main(str(_SOIL), required_attrs=("app",))
         persist = importlib.import_module("db_persist")
         owner._pool = db
         owner.AGENT_TOKEN = token

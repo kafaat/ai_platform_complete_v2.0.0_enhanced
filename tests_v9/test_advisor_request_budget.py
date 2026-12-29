@@ -25,6 +25,12 @@ pytestmark = pytest.mark.unit
 
 TENANT = "00000000-0000-0000-0000-000000000001"
 FIELD = "budget-field-1"
+_SAVED_EVENT = {
+    "persisted": True,
+    "entity_id": FIELD,
+    "receipt_id": "3c5aab34-9478-492c-841c-fe4a4072e9dd",
+    "event_type": "ai.suggestion.generated",
+}
 
 
 @pytest.fixture
@@ -92,6 +98,23 @@ async def test_canonical_read_is_cancelled_before_dispatching_other_hops(set_tra
     assert paths == [f"/internal/fields/{FIELD}/state"]
 
 
+@pytest.mark.parametrize("mismatch", [{"entity_id": "owner-1"}, {"tenant_id": "other"}])
+async def test_foreign_owner_receipt_is_not_an_audit_success(set_transport, mismatch):
+    def handler(request):
+        if request.url.path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=_FIELD_STATE)
+        if request.url.path == "/internal/events/ai-advice":
+            return httpx.Response(200, json={**_SAVED_EVENT, **mismatch})
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    set_transport(handler)
+    result = await _query()
+    event = result["audit_event"]
+    assert event["status"] == "unconfirmed" and event["persisted"] is False
+    assert event["reason"] == "owner_receipt_scope_mismatch"
+    assert "receipt_id" not in event and not result["pending_approvals"]
+
+
 async def test_keyed_request_marks_its_effects_before_the_platform_advice_event(set_transport):
     steps = []
 
@@ -101,7 +124,7 @@ async def test_keyed_request_marks_its_effects_before_the_platform_advice_event(
         if path == f"/internal/fields/{FIELD}/state":
             return httpx.Response(200, json=_FIELD_STATE)
         if path == "/internal/events/ai-advice":
-            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+            return httpx.Response(200, json=_SAVED_EVENT)
         return httpx.Response(200, json={"annotations": [], "edges": []})
 
     set_transport(handler)
@@ -134,7 +157,7 @@ async def test_chat_reports_failed_tool_audit_separate_from_advice_receipt(
         if request.url.path == f"/internal/fields/{FIELD}/state":
             return httpx.Response(200, json=state)
         if request.url.path == "/internal/events/ai-advice":
-            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+            return httpx.Response(200, json=_SAVED_EVENT)
         return httpx.Response(200, json={"annotations": [], "edges": []})
 
     def save_audit(record):
@@ -274,7 +297,7 @@ async def test_slow_dependency_uses_remaining_work_budget_and_still_gets_owner_a
             await asyncio.sleep(0.08)
             return httpx.Response(200, json={"annotations": []})
         if path == "/internal/events/ai-advice":
-            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+            return httpx.Response(200, json=_SAVED_EVENT)
         pytest.fail(f"unexpected request {path}")
 
     set_transport(handler)
@@ -319,7 +342,9 @@ async def test_both_references_absent_keep_verified_field_and_reserve_owner_time
         if path == "/v1/search":
             raise httpx.ConnectTimeout("sensitive upstream text")
         assert path == "/internal/events/ai-advice"
-        return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+        return httpx.Response(
+            200, json={"persisted": True, "entity_id": FIELD, "tenant_id": TENANT}
+        )
 
     set_transport(handler)
     result = await asyncio.wait_for(_query(), timeout=1.5)
@@ -877,7 +902,7 @@ async def test_the_plan_s_owner_gets_it_before_the_answer_is_cut(monkeypatch, se
             return httpx.Response(200, json=state)
         if request.url.path == "/internal/events/ai-advice":
             handed.extend(json.loads(request.content)["soil_sampling_plans"])
-            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+            return httpx.Response(200, json=_SAVED_EVENT)
         return httpx.Response(200, json={"annotations": [], "edges": []})
 
     def plan(_tool, params):

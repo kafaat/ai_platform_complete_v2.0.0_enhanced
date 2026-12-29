@@ -2,6 +2,17 @@
   "$comment": "سجلّ طفرات الحرّاس — لكلّ حارس عطلٌ يُزرَع في مصدره واختبارٌ يجب أن يحمرّ عندها. الحارس الأخضر يقول شيئاً واحداً بيقين: لم يُطلِق؛ و«لم يجد عطلاً» و«لا يرى العطل أصلاً» لا يفرّق بينهما شيء آخر. يفرضه scripts/ci/guard_mutation_guard.py.",
   "adjudicated_on": "2026-08-02",
   "behavioural": {
+    "scripts/ci/embedded_writer_sources.py": {
+      "test": "tests_v9/test_embedded_writer_sources.py",
+      "mutations": [
+        {
+          "expect": "test_package_helpers_change_only_the_consumer_digest",
+          "find": "                by_runtime[runtime].update(path.parent.rglob(\"*.py\"))",
+          "replace": "                pass  # mutated: ignore package siblings copied into the image",
+          "why": "A helper inside the copied owner package can change the deployed command without changing its entry point. The dependent runtime then misses a rebuild."
+        }
+      ]
+    },
     "scripts/ci/capability_traceability_report.py": {
       "$why_ar": "c3343288773429dc74c7a4c154fecf2b11151f10 added a blocking check for all three authoritative traceability reports; register its existing corrupt/missing and regenerate-then-check witness without broadening the guard inventory or debt ceiling.",
       "mutations": [
@@ -155,8 +166,8 @@
       "mutations": [
         {
           "expect": "test_live_waiver_configs_carry_no_invisible_deadline",
-          "find": "      \"tracking\": \"DISPATCH-CONSUME-UI\",\n      \"expiry\": \"2027-03-31\"\n",
-          "replace": "      \"tracking\": \"DISPATCH-CONSUME-UI\",\n      \"expires\": \"2027-03-31\"\n",
+          "find": "      \"tracking\": \"DEV-AUTH-SIGNUP-DECISION\",\n      \"expiry\": \"2027-03-31\"\n",
+          "replace": "      \"tracking\": \"DEV-AUTH-SIGNUP-DECISION\",\n      \"expires\": \"2027-03-31\"\n",
           "test": "tests_v9/test_waiver_expiry_guard.py",
           "why": "الملفُّ الحيُّ راتشِت: عودةُ تهجٍّ واحدٍ إلى البيانات تُخفي موعداً عن الحارس ولو بقي منطقُه سليماً. ومنطقٌ صحيحٌ فوق بياناتٍ لا يبلغها لا يحرس شيئاً."
         }
@@ -1669,7 +1680,7 @@
         }
       ]
     },
-    "scripts/soil/reconcile_historical.py": {
+    "services/soil-service/historical_reconciliation.py": {
       "$why_ar": "RECONCILIATION-CURSOR-SKIPS-ROWS-THAT-BECOME-ELIGIBLE-01: كان الاستئنافُ علامةَ ماءٍ عليا واحدة فوق تيّارٍ **مُرشَّح**، فكلُّ صفٍّ يُتخطَّى لسببٍ قابلٍ للزوال (جهازٌ بلا حقل · جهازٌ غيرُ مسجَّل · نوعٌ بلا محوّل) يعبره صفٌّ لاحقٌ مؤهّل ولا تعود إليه جولةٌ أبداً — فقدٌ صامت: لا خطأ ولا طابورٌ متضخّم، والجولةُ التالية تُرجِع صفراً وتبدو سليمة. والعلاجُ ليس مؤشّراً يتوقّف (ذاك تقدّمٌ مستحيل، صنفُ #1026)، بل سجلُّ تأجيلٍ دائم (v231) يُقرأ قبل كلّ مسح. الطفرتان تنزعان طرفَي السجلّ: الكتابةَ والقراءة.",
       "mutations": [
         {

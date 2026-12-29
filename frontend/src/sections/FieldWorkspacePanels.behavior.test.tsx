@@ -3,7 +3,9 @@
 //          (الري · المهامّ · خط الحقل الزمني).
 //   UI-W7: تبويبا التقارير/التوصيات غير المربوطين يقولان «غير مربوط» لا «لا يوجد» (فراغ غير مقيس).
 //   UI-W8: عنوان المهمّة يُشتقّ من task_type الذي يعيده الخادم بترجمة صفحة المهام نفسها.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { STORAGE_KEYS } from '../lib/authStorage';
+import { useAuthStore } from '../hooks/useAuth';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -16,6 +18,7 @@ vi.mock('../services/api', async (original) => ({
   ...await original<typeof import('../services/api')>(),
   getFieldReportSummary: connected.reports,
   fetchFieldRecommendations: connected.recommendations,
+  fetchSeasons: async () => [{field_id:'f-1', season_id:'active-1', status:'active'}],
 }));
 
 vi.mock('../services/api/fieldIrrigation', () => ({
@@ -207,13 +210,27 @@ describe('UI-W7: connected reports and recommendations preserve source/error mea
     expect(await screen.findByText('تعذّر تحميل تقرير الحقل')).toBeInTheDocument();
     expect(screen.queryByText('لا توجد تنبيهات في آخر استجابة ناجحة.')).not.toBeInTheDocument();
   });
+  beforeEach(() => {
+    const user = { id: 17, email: 'field@example.invalid', role: 'owner', tenant_id: 'tenant' };
+    sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+    sessionStorage.setItem(STORAGE_KEYS.accessToken, 'test-token');
+    sessionStorage.setItem(STORAGE_KEYS.tenantId, 'tenant');
+    useAuthStore.setState({user, tenantId: 'tenant', token: 'test-token', isAuthenticated: true, isDemoMode: false});
+  });
+  afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
+    useAuthStore.setState(useAuthStore.getInitialState());
+  });
   it('shows backend recommendations with their source and review requirement', async () => {
     connected.recommendations.mockResolvedValue({ field_id: 'f-1', weather_available: true, requires_review: true, recommendations: [{ category: 'irrigation', priority: 'high', title_ar: 'توصية مصدرية', detail_ar: 'راجع الرطوبة', source: 'محرك المنصة' }] });
     withClient([], <FieldWorkspaceRecommendationsPanel fieldId="f-1" />);
     expect(await screen.findByText('توصية مصدرية')).toBeInTheDocument();
     expect(screen.getByText('محرك المنصة')).toBeInTheDocument();
     expect(screen.getByText('يحتاج مراجعة بشريّة')).toBeInTheDocument();
-    expect(connected.recommendations).toHaveBeenCalledWith('f-1');
+    expect(connected.recommendations).toHaveBeenCalledWith('f-1', expect.objectContaining({
+      expectedAuthScope: JSON.stringify(['tenant', '17']), seasonId: 'active-1',
+    }));
   });
   it('does not call recommendation failure an empty result', async () => {
     connected.recommendations.mockRejectedValue(httpError(403));

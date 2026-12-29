@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from live_connection import rolled_back_connection
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 asyncpg = pytest.importorskip("asyncpg")
@@ -25,12 +26,21 @@ sys.path.insert(0, str(ROOT / "services/sahool-platform"))
 @asynccontextmanager
 async def _transaction(*, admin=False):
     env = "TEST_DATABASE_ADMIN_URL" if admin else "TEST_DATABASE_URL"
-    if not os.getenv(env):
+    dsn = os.getenv(env) or os.getenv("TEST_DATABASE_URL")
+    if not dsn:
         pytest.skip(f"requires migrated test database {env}")
-    db = await asyncpg.connect(os.environ[env])
+    if not admin:
+        async with rolled_back_connection() as db:
+            yield db
+        return
+    db = await asyncpg.connect(dsn)
     tx = db.transaction()
     await tx.start()
     try:
+        if not os.getenv(env) and not await db.fetchval(
+            "SELECT rolsuper FROM pg_roles WHERE rolname=current_user"
+        ):
+            pytest.skip("needs TEST_DATABASE_ADMIN_URL to create isolated test roles")
         yield db
     finally:
         await tx.rollback()
@@ -190,6 +200,33 @@ async def test_projection_fixture_cannot_clean_another_field_or_request():
         await fixture.remove(db)
 
 
+@pytest.fixture
+async def soil_job_login(monkeypatch):
+    """Use one restricted login for both concurrent sessions, without competing ACL writes."""
+    from tests_v9.platform_test_login import create_platform_test_login
+
+    dsn = os.getenv("TEST_DATABASE_URL")
+    if not dsn:
+        pytest.skip("requires migrated test database TEST_DATABASE_URL")
+    db = await asyncpg.connect(dsn)
+    try:
+        elevated = await db.fetchval(
+            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
+        )
+    finally:
+        await db.close()
+    if not elevated:
+        yield
+        return
+    restricted, cleanup = await create_platform_test_login(dsn)
+    try:
+        monkeypatch.setenv("TEST_DATABASE_URL", restricted)
+        yield
+    finally:
+        await cleanup()
+
+
+@pytest.mark.usefixtures("soil_job_login")
 async def test_soil_owner_serializes_batches_and_releases_tenant():
     store = import_module("services.soil-service.historical_reconciliation")
     async with _transaction() as db, _transaction() as other:

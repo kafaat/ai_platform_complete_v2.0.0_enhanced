@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
-import { useFieldContextStore } from '../hooks/useFieldContext';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { getAuthScope } from '../lib/authStorage';
 import { commandId } from '../lib/commandId';
@@ -166,7 +165,7 @@ function Sources({scope, refresh}: {scope: SourceScope; refresh: () => void}) {
 
 function FieldSelector({tenant, actor}: Omit<SourceScope, 'field'>) {
   const fields = useSelectedField({autoSelect: false});
-  const choices = useFieldContextStore(state => state.userChoices);
+  const choices = fields.userChoices;
   const [revision, setRevision] = useState(0);
   const field = fields.field && fields.fieldId === fields.storedFieldId ? fields.field.id : '';
   if (fields.isLoading) return <p>جارٍ جلب الحقول…</p>;

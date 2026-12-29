@@ -2,8 +2,12 @@
 
 import json
 
+import pytest
+
 from scripts.ci.embedded_writer_sources import CONTRACT, FILENAME, ROOT, manifests, stale
 from scripts.ci.railway_deploy_impact import load_snapshot, matches
+
+pytestmark = pytest.mark.unit
 
 
 def test_runtime_deploy_manifests_current():
