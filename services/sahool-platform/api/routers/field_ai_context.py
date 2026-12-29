@@ -353,7 +353,8 @@ async def _optional_ndvi_grid(field_id: str, tenant_id: str):
 async def _optional_imagery_timeline(
     field_id: str, tenant_id: str, days: int
 ) -> tuple[dict[str, Any], str | None]:
-    since = date.today() - timedelta(days=days)
+    until = date.today()
+    since = until - timedelta(days=days)
     indicators = ["truecolor", "ndvi", "ndmi", "ndre", "msavi", "reci"]
     per_indicator: dict[str, Any] = {}
     warnings: list[str] = []
@@ -369,9 +370,26 @@ async def _optional_imagery_timeline(
             if not isinstance(dates, list):
                 dates = []
             filtered = []
+            invalid_or_future = 0
             for item in dates:
-                d = item.get("date") if isinstance(item, dict) else str(item)
-                if d and d[:10] >= since.isoformat():
+                d = item.get("date") if isinstance(item, dict) else item
+                try:
+                    if not isinstance(d, str):
+                        raise ValueError("missing acquisition date")
+                    acquired = date.fromisoformat(d[:10])
+                    if acquired.isoformat() != d[:10]:
+                        raise ValueError("noncanonical acquisition date")
+                    if len(d) != 10:
+                        if d[10] != "T":
+                            raise ValueError("invalid acquisition timestamp")
+                        datetime.fromisoformat(d.replace("Z", "+00:00"))
+                except ValueError:
+                    invalid_or_future += 1
+                    continue
+                if acquired > until:
+                    invalid_or_future += 1
+                    continue
+                if acquired >= since:
                     if isinstance(item, dict):
                         # For the map's button, and as large as the rest of the row: in a pack of
                         # limited size they would push out other days and the weather.
@@ -381,6 +399,8 @@ async def _optional_imagery_timeline(
                             if k not in ("scene_by_index", "provider_scene")
                         }
                     filtered.append(item)
+            if invalid_or_future:
+                warnings.append(f"{indicator}: rejected_acquisition_dates:{invalid_or_future}")
             per_indicator[indicator] = {
                 "available": True,
                 "dates": filtered,
@@ -399,7 +419,7 @@ async def _optional_imagery_timeline(
         warnings.append(grid_warn)
     anchor_date = (ndvi_grid_quality or {}).get("acquisition_date")
     if ndvi_grid is not None and (
-        not anchor_date or not since.isoformat() <= anchor_date <= date.today().isoformat()
+        not anchor_date or not since.isoformat() <= anchor_date <= until.isoformat()
     ):
         warnings.append("ndvi_grid: acquisition_outside_requested_window_or_unknown")
         ndvi_grid, ndvi_grid_quality = None, None
@@ -408,7 +428,7 @@ async def _optional_imagery_timeline(
         "available": total_dates > 0,
         "range_days": days,
         "since": since.isoformat(),
-        "until": date.today().isoformat(),
+        "until": until.isoformat(),
         "per_indicator": per_indicator,
         "total_dates": total_dates,
         "unique_scene_dates": context_reads.count_distinct_acquisition_dates(per_indicator),
