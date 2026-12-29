@@ -1864,8 +1864,16 @@ async def execute_authorized_dispatch(
             status_code=503,
             detail="decision-service is not the system-of-record — execution unavailable",
         )
+    from shared.ai.advice_farm_age import FARM_DEADLINE_KEY, request_binding
+
+    deadline = _vouched(request, tenant, FARM_DEADLINE_KEY, "advice_field_check")
+    if deadline is not None and (
+        request.query_params.get("advice_request_binding") != request_binding(payload.model_dump())
+    ):
+        raise HTTPException(status_code=409, detail="advice_request_mismatch")
     result = await create_execution_request(
         tenant_id=tenant,
+        farm_deadline=deadline,
         dispatch_authorization_id=dispatch_authorization_id,
         requested_by=requested_by,
         payload=payload,

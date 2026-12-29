@@ -8,7 +8,7 @@ settings, so the first names the operations in the question it already asks befo
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 FARM_AGE_REFUSED = "advice_older_than_farm_limit"
@@ -37,8 +37,22 @@ def farm_age_refusal(
     An operation that nobody named is held to the shortest of the farm's limits. One whose own
     limit the farm did not set is held to none: a value for another kind says nothing about it.
     """
+    from shared.ai.advice_audit_receipt import CLOCK_SKEW_S
+
+    limit = _farm_limit_seconds(limits_hours, operations)
+    if limit is None:
+        return None
+    age = (datetime.now(UTC) - occurred_at).total_seconds()
+    return f"{FARM_AGE_REFUSED}:{limit / 3600:.4g}" if age > limit or age < -CLOCK_SKEW_S else None
+
+
+FARM_DEADLINE_KEY = "advice_farm_deadline"
+FARM_POLICY = "farm-at-request-v1"
+
+
+def _farm_limit_seconds(limits_hours: Mapping[str, float], operations: Any) -> int | None:
     from shared.agronomy.agronomic_settings import advice_age_keys
-    from shared.ai.advice_audit_receipt import CLOCK_SKEW_S, _age_limit
+    from shared.ai.advice_audit_receipt import _age_limit
 
     if not limits_hours:
         return None
@@ -49,5 +63,22 @@ def farm_age_refusal(
     limit = _age_limit(seconds, *operations)
     if limit >= unset * 3600:
         return None
-    age = (datetime.now(UTC) - occurred_at).total_seconds()
-    return f"{FARM_AGE_REFUSED}:{limit / 3600:.4g}" if age > limit or age < -CLOCK_SKEW_S else None
+    return limit
+
+
+def farm_deadline(limits_hours: Mapping[str, float], operations: Any, occurred_at: datetime) -> str:
+    """Signed query value. Distinguish an explicit lack of a limit from a missing check."""
+    seconds = _farm_limit_seconds(limits_hours, operations)
+    if seconds is None:
+        return "unlimited"
+    return (occurred_at.astimezone(UTC) + timedelta(seconds=seconds)).isoformat()
+
+
+def request_binding(payload: Mapping[str, Any]) -> str:
+    """Bind the signed age answer to the operation and target that prompted it."""
+    import hashlib
+    import json
+
+    keys = ("target_type", "target_id", "operation_type", "command_payload", "idempotency_key")
+    values = [payload.get(k, {} if k == "command_payload" else None) for k in keys]
+    return hashlib.sha256(json.dumps(values, sort_keys=True, allow_nan=False).encode()).hexdigest()

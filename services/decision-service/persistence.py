@@ -4942,6 +4942,7 @@ async def create_execution_request(
     payload: Any,
     ledger_version: str | None = None,
     field_unchanged: str | None = None,
+    farm_deadline: str | None = None,
 ) -> dict[str, Any]:
     """``ledger_version``: the version the platform has just found unchanged, by its signed word.
     ``field_unchanged``: the advice receipt whose field it has just found unchanged."""
@@ -5057,6 +5058,18 @@ async def create_execution_request(
                 )
                 reason = "execution_request_already_exists" if requested else None
                 return {"status": "conflict", "reason": reason or refusal}
+            policy = expiry = None
+            if waits and field_unchanged and farm_deadline is not None:
+                from shared.ai.advice_farm_age import FARM_POLICY
+
+                policy = FARM_POLICY
+                if farm_deadline != "unlimited":
+                    try:
+                        expiry = datetime.fromisoformat(farm_deadline)
+                    except ValueError:
+                        return {"status": "conflict", "reason": "invalid_advice_deadline"}
+                    if expiry.tzinfo is None:
+                        return {"status": "conflict", "reason": "invalid_advice_deadline"}
             if opens_a_run:
                 run_opening = layers[1][automatic_run.OPENING_KEY]
                 refusal = await _admit_automatic_opening(
@@ -5079,8 +5092,9 @@ async def create_execution_request(
                 """INSERT INTO decision_execution_requests
                    (execution_request_id,tenant_id,dispatch_authorization_id,execution_plan_id,
                     decision_id,target_type,target_id,operation_type,command_payload,status,
-                    idempotency_key,request_hash,requested_by,run_opening)
-                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12,$13)
+                    idempotency_key,request_hash,requested_by,run_opening,
+                    advice_age_policy,advice_valid_until)
+                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12,$13,$14,$15)
                    ON CONFLICT DO NOTHING RETURNING *""",
                 request_id,
                 tenant_id,
@@ -5095,6 +5109,8 @@ async def create_execution_request(
                 request_hash,
                 requested_by,
                 run_opening,
+                policy,
+                expiry,
             )
             if row is None:
                 # The winning insert may have committed after the first replay lookup.
@@ -5431,6 +5447,7 @@ async def claim_execution_request(
                 run_over = run_over or "closing_plan_opens_nothing"
                 if not prior:
                     return {"status": "conflict", "reason": "closing_plan_opens_nothing"}
+            evidence_end = None
             if _acts(request["target_type"], layers) and not _sends_a_person_to_stop(
                 plan, request["target_type"], layers
             ):
@@ -5444,10 +5461,30 @@ async def claim_execution_request(
                 if refused and not prior:
                     return refused
                 run_over = run_over or (refused and refused["reason"])
+                if os.getenv("ADVICE_FARM_CLAIM_POLICY", "").strip() == "earliest-v1":
+                    from shared.ai.advice_audit_receipt import RECEIPT_KEY
+                    from shared.ai.advice_farm_age import FARM_POLICY
+
+                    source = _jsonish(plan["advice_source"])
+                    value = source.get("decision_value")
+                    cited = isinstance(value, dict) and value.get(RECEIPT_KEY) is not None
+                    if request.get("advice_age_policy") == FARM_POLICY:
+                        evidence_end = request.get("advice_valid_until")
+                        if evidence_end is not None and evidence_end <= datetime.now(UTC):
+                            run_over = run_over or "farm_advice_expired"
+                    elif cited and source.get("field_id"):
+                        run_over = run_over or "farm_advice_deadline_unchecked"
+                    if run_over and not prior:
+                        return {"status": "conflict", "reason": run_over}
             # What the adapter must know and cannot: a CLOSE asked for later, and how much of the
             # plan's window is left. A duration that fitted when the request was created need not
             # fit any more; seconds left, not a time, so that its clock does not matter.
             planned_end = _as_utc(plan["planned_end"])
+            if evidence_end is not None:
+                now = datetime.now(UTC)
+                planned_end = min(planned_end or evidence_end, evidence_end)
+                if planned_end <= now and not prior:
+                    return {"status": "conflict", "reason": "farm_advice_expired"}
             at_dispatch = {
                 "dispatch_authorization_id": request["dispatch_authorization_id"],
                 "later_close_requested_at": await _later_close_requested_at(conn, request),

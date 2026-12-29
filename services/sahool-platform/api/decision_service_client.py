@@ -243,7 +243,8 @@ async def advice_field_refusal(
 
 
 async def asked_advice_refusal(
-    conn: Any, question: dict[str, Any], tenant_id: str, *, starting: bool = True
+    conn: Any, question: dict[str, Any], tenant_id: str, *, starting: bool = True,
+    attestation: dict[str, str] | None = None,
 ) -> str | None:
     """The answer to what decision-service cannot see: ``question`` names the receipt and its field,
     and what is being done, for the age the farm allows (ADR-0064). A setting that cannot be read
@@ -275,6 +276,10 @@ async def asked_advice_refusal(
     # no advice meets, is this work refused?
     if farm_age_refusal({kind: -1 for kind, key in keys.items() if key in broken}, *asked):
         raise ValueError("the farm's age of advice for this work is not a value")
+    if attestation is not None:
+        from shared.ai.advice_farm_age import FARM_DEADLINE_KEY, farm_deadline
+
+        attestation[FARM_DEADLINE_KEY] = farm_deadline(limits, *asked)
     return None
 
 
@@ -293,7 +298,7 @@ def advice_refusal_detail(reason: str) -> dict[str, str]:
     return detail
 
 
-async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> None:
+async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> dict[str, str]:
     """Answer decision-service: 409 when the advice no longer describes its field or is older than
     the farm allows, 503 when that cannot be read. Never "unchanged" for want of an answer."""
     from fastapi import HTTPException
@@ -304,11 +309,13 @@ async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> 
 
     try:
         async with platform_runtime.tenant_connection(advice_gate_reader(tenant_id)) as conn:
-            refusal = await asked_advice_refusal(conn, question, tenant_id)
+            signed: dict[str, str] = {}
+            refusal = await asked_advice_refusal(conn, question, tenant_id, attestation=signed)
     except Exception as exc:  # noqa: BLE001 -- whatever went wrong, the field was not compared
         raise HTTPException(503, CHECK_UNAVAILABLE) from exc
     if refusal:
         raise HTTPException(409, advice_refusal_detail(refusal))
+    return signed
 
 
 async def bind_advice_payload(
@@ -894,8 +901,12 @@ async def create_execution_request(
             raise
     if not can_sign_ledger_version():
         raise HTTPException(503, advice.CHECK_UNAVAILABLE)
-    await _require_unchanged_field(question, str(tenant_id))
-    return await ask(**{advice.FIELD_UNCHANGED_KEY: str(question["receipt_id"])})
+    from shared.ai.advice_farm_age import request_binding
+
+    signed = await _require_unchanged_field(question, str(tenant_id)) or {}
+    if signed:
+        signed["advice_request_binding"] = request_binding(payload)
+    return await ask(**{advice.FIELD_UNCHANGED_KEY: str(question["receipt_id"]), **signed})
 
 
 async def _post_execution_request(

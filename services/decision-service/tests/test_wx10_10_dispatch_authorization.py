@@ -384,3 +384,63 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
         else:
             assert not row["verified_outcome_id"] and not row["attributions"]
     _run(case())
+
+
+@pytest.mark.parametrize("mode", ["expired", "short", "disabled", "invalid", "stop"])
+def test_c05_attested_claim_cutoff(monkeypatch, mode):
+    from datetime import UTC, datetime, timedelta
+
+    from persistence import claim_execution_request, create_execution_request
+    from shared.ai.advice_farm_age import farm_deadline
+
+    if mode == "disabled":
+        monkeypatch.delenv("ADVICE_FARM_CLAIM_POLICY", raising=False)
+    else:
+        monkeypatch.setenv("ADVICE_FARM_CLAIM_POLICY", "earliest-v1")
+
+    async def case():
+        _, chain = await _versioned_plan()
+        grant = (await _authorize(*chain))["dispatch_authorization_id"]
+        moment = datetime.now(UTC)
+        end = farm_deadline(
+            {"irrigation": 1}, [{"operation_type": "irrigation"}],
+            moment - timedelta(seconds=3570 if mode == "short" else 3601),
+        )
+        if mode == "invalid":
+            end = "2027-01-01T00:00:00"
+        command = {"command": "CLOSE"} if mode == "stop" else {}
+        payload = SimpleNamespace(
+            execution_plan_id=chain[0], decision_id=chain[1], target_type="task",
+            target_id="task-provider", command_payload=command, operation_type="irrigation",
+            idempotency_key=uuid4().hex, dispatch_authorization_id=grant,
+        )
+        made = await create_execution_request(
+            tenant_id=TENANT, dispatch_authorization_id=grant, requested_by="operator",
+            payload=payload, field_unchanged="attested", farm_deadline=end,
+        )
+        if mode == "invalid":
+            assert made["reason"] == "invalid_advice_deadline"
+            return
+        request = made["execution_request_id"]
+        attempt = await claim_execution_request(
+            tenant_id=TENANT, execution_request_id=request, adapter_id="isolated",
+            adapter_kind="task", delivery_token=uuid4().hex,
+        )
+        if mode in {"expired", "stop"}:
+            # An arbitrary command named CLOSE in a human task is not a proven safe stop.
+            assert attempt == {"status": "conflict", "reason": "farm_advice_expired"}
+            conn = await _connect()
+            try:
+                async with conn.transaction():
+                    await conn.execute("SELECT set_config('app.current_tenant',$1,true)", TENANT)
+                    assert not await conn.fetchval(
+                        "SELECT EXISTS(SELECT FROM decision_execution_delivery_attempts "
+                        "WHERE execution_request_id=$1)", request,
+                    )
+            finally:
+                await conn.close()
+        else:
+            assert attempt["status"] == "ok"
+            left = attempt["plan_window_remaining_s"]
+            assert (0 < left <= 30) if mode == "short" else left > 3600
+    _run(case())
