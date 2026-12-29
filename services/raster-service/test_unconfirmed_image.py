@@ -193,7 +193,10 @@ def test_a_change_whose_second_reading_the_store_does_not_answer(store, objects)
     async def run():
         store(FIELD, OLDER, 0.3, "older")
         store(FIELD, DAY, 0.4, "own")
-        assert (await images.change(FIELD, OLDER, DAY))["status"] == "assessed"
+        for _ in range(2):  # GDAL would ask the first time only
+            objects.asked = 0
+            assert (await images.change(FIELD, OLDER, DAY))["status"] == "assessed"
+            assert objects.asked == 4
         objects.asked, objects.fails_after = 0, 2
         assert await refusal(images.change(FIELD, OLDER, DAY)) == LOST
 
