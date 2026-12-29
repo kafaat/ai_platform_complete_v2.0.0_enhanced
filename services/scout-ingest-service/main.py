@@ -30,11 +30,13 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from shared.contracts.ingest.ingest_handler import IngestPorts, process_submission
 from shared.contracts.ingest.kobo_adapter import build_envelope_from_kobo
 from shared.contracts.ingest.odk_adapter import build_envelope_from_odk
+from shared.refused_request import refused_request
 from shared.security.trusted_tenant import service_token_ok
 
 VERSION = os.getenv("SERVICE_VERSION", "9.1.0-scout-ingest")
@@ -45,6 +47,7 @@ READ_TOKEN = os.getenv("SCOUT_INGEST_READ_TOKEN", "")
 _ENABLED_TRUE = {"1", "true", "yes", "on"}
 
 app = FastAPI(title="SAHOOL Scout Ingest Service", version=VERSION)
+app.add_exception_handler(RequestValidationError, refused_request)
 
 # SEASON-RECORD-ENTRY-01: النقاط الستّ لإدخال سجلّ الموسم (خلف SEASON_ENTRY_ENABLED، صفر مسار منصّة).
 from season_api import router as season_router  # noqa: E402

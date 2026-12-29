@@ -35,6 +35,7 @@ from api.platform_runtime import (
     logger,
 )
 from shared.security.access_tokens import decode_access_token
+from shared.security.token_revocation import REVOKED_WITHOUT_END_SECONDS
 
 # ``_DENYLIST`` is read as ``platform_runtime._DENYLIST`` at call time (not bound at import) so
 # a replaced denylist is the one ``get_current_user`` reads too.
@@ -129,8 +130,11 @@ def auth_logout(
             raise InvalidTokenError("Invalid token issuer")
         jti = payload.get("jti")
         exp = payload.get("exp")
-        if jti and exp:
-            ttl = max(1, int(exp) - int(time.time()))
+        if jti:
+            # بلا موعد انتهاء (يقبله وضع observe) ⇒ يُبطَل هو أيضاً.
+            ttl = (
+                REVOKED_WITHOUT_END_SECONDS if exp is None else max(1, int(exp) - int(time.time()))
+            )
             platform_runtime._DENYLIST.revoke(jti, ttl)
     except Exception as e:  # noqa: BLE001 — فشل الإبطال لا يكسر الخروج (العميل يحذف التوكن)
         logger.warning("logout: تعذّر إبطال التوكن: %s", e)

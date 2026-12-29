@@ -765,9 +765,12 @@ class Owners:
         except HTTPException as exc:
             if exc.status_code not in _OWNER_BUSY_STATUSES:
                 raise
+            # The raster client hands on the owner's whole body, its own refusals only a text.
+            said = exc.detail.get("detail") if isinstance(exc.detail, dict) else exc.detail
             raise _BootstrapOwnerBusy(
-                f"owner_http_{exc.status_code}",
+                said,
                 retry_after=(exc.headers or {}).get("Retry-After"),
+                otherwise=f"owner_http_{exc.status_code}",
             ) from exc
 
     async def _handle(self, req, previous):

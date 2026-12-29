@@ -13,6 +13,7 @@ import copy
 import hashlib
 import json
 import math
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -52,10 +53,14 @@ class OwnerBusy(RuntimeError):
     """The owner answered that it cannot take the work now (quota, capacity, restart).
 
     Nothing failed, so it spends no failure budget. The stage deadline still bounds it.
+    The journal keeps ``reason`` when it is a code; an owner's free text is not kept.
     """
 
-    def __init__(self, reason: str = "owner_busy", *, retry_after: object = None):
-        super().__init__(reason)
+    def __init__(
+        self, reason: object = None, *, retry_after: object = None, otherwise: str = "owner_busy"
+    ):
+        code = isinstance(reason, str) and re.fullmatch(r"[a-z]+(_[a-z0-9]+)+", reason[:81])
+        super().__init__(reason if code and len(reason) <= 80 else otherwise)
         try:
             seconds = float(retry_after)  # type: ignore[arg-type]
         except (TypeError, ValueError):
@@ -421,7 +426,7 @@ async def advance(
         except LeaseLost:
             raise
         except OwnerBusy as exc:
-            receipt, reason, busy_seconds = None, "owner_busy", exc.wait_seconds
+            receipt, reason, busy_seconds = None, str(exc), exc.wait_seconds
         except Exception:
             receipt, reason = None, "owner_call_failed"
         else:

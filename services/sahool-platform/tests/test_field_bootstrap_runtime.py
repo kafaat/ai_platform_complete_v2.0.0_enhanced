@@ -159,13 +159,13 @@ def _imagery_request():
     }
 
 
-def _owners_with_a_boundary(monkeypatch, status, headers):
+def _owners_with_a_boundary(monkeypatch, status, headers, detail="x"):
     """The real raster client; only the wire answers."""
     import httpx
 
     client = httpx.AsyncClient
     wire = httpx.MockTransport(
-        lambda _: httpx.Response(status, headers=headers, json={"detail": "x"})
+        lambda _: httpx.Response(status, headers=headers, json={"detail": detail})
     )
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=wire, **kw))
 
@@ -193,6 +193,27 @@ async def test_a_raster_refusal_that_will_pass_is_a_wait(monkeypatch, status, he
     with pytest.raises(OwnerBusy) as busy:
         await owners.handle(_imagery_request(), None)
     assert busy.value.wait_seconds == wait
+    assert str(busy.value) == f"owner_http_{status}"
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_that_names_its_reason_keeps_it(monkeypatch):
+    owners = _owners_with_a_boundary(monkeypatch, 429, {}, detail="cdse_quota_exhausted")
+    with pytest.raises(OwnerBusy, match="^cdse_quota_exhausted$"):
+        await owners.handle(_imagery_request(), None)
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_of_this_process_names_its_reason_too(monkeypatch):
+    """The weather archive refuses with a text of its own, not with another service's body."""
+    from api import freshness_store
+    from fastapi import HTTPException
+
+    slow = AsyncMock(side_effect=HTTPException(504, "weather_history_pass_timeout"))
+    monkeypatch.setattr(freshness_store, "sync_weather_history", slow)
+    asked = {**_imagery_request(), "step": "weather_history"}
+    with pytest.raises(OwnerBusy, match="^weather_history_pass_timeout$"):
+        await runtime.Owners(None).handle(asked, None)
 
 
 @pytest.mark.asyncio

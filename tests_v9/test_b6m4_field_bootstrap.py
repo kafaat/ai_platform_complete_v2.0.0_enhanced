@@ -468,6 +468,24 @@ async def test_a_busy_owner_is_asked_later_and_spends_no_failure_budget():
     assert done["status"] == "completed"
 
 
+@pytest.mark.parametrize(
+    "said,kept",
+    [
+        ("cdse_quota_exhausted", "cdse_quota_exhausted"),
+        ("raster-service غير متاح: http://10.0.0.7", "owner_busy"),
+        ("a_" + "b" * 79, "owner_busy"),
+        ("", "owner_busy"),
+        (None, "owner_busy"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_the_journal_says_why_the_owner_is_waited_for(said, kept):
+    j = journal()
+    j, _ = await run(j, handlers(j, imagery_history=AsyncMock(side_effect=OwnerBusy(said))))
+    stage = j["steps"]["imagery_history"]
+    assert (stage["status"], stage["reason"], stage["failures"]) == ("pending", kept, 0)
+
+
 @pytest.mark.asyncio
 async def test_a_busy_owner_is_still_bounded_by_the_stage_deadline():
     j = journal()
