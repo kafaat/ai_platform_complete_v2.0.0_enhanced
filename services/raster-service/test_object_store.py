@@ -229,6 +229,55 @@ def test_one_slow_image_does_not_refuse_the_others(store, monkeypatch):
     assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
 
 
+def test_a_store_that_falls_silent_after_an_answer_is_silent(store, monkeypatch):
+    """An image that came while this read waited, but before its last attempt, tells nothing."""
+    twice = {"connect_timeout": 1, "read_timeout": 0.4, "retries": {"total_max_attempts": 2}}
+    monkeypatch.setattr(object_store, "DECISION_LIMITS", twice)
+    folder = store.uri.rpartition("/")[0]
+    store.slow["slow.tif"] = 3
+    reader = threading.Thread(target=lambda: pytest.raises(ConnectionError, read, "slow.tif"))
+
+    def read(name):
+        return mean_of(object_store.open_to_decide(f"{folder}/{name}"))
+
+    reader.start()
+    time.sleep(0.1)
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+    reader.join()
+    asked = store.asked
+    with pytest.raises(ConnectionError):
+        mean_of(object_store.open_to_decide(store.uri))
+    assert store.asked == asked
+    # Another store is another matter, also when the first one answered a moment ago.
+    object_store._answered_at[object_store._settings()] = time.monotonic()
+    monkeypatch.setattr(object_store, "S3_REGION", "elsewhere")
+    with pytest.raises(ConnectionError):
+        read("slow.tif")
+    with pytest.raises(ConnectionError, match="a moment ago"):
+        mean_of(object_store.open_to_decide(store.uri))
+
+
+def test_an_image_that_hangs_is_not_waited_for_twice_while_others_come(store, monkeypatch):
+    fast = {"connect_timeout": 1, "read_timeout": 0.4, "retries": {"total_max_attempts": 1}}
+    monkeypatch.setattr(object_store, "DECISION_LIMITS", fast)
+    monkeypatch.setattr(object_store, "SILENT_FOR_S", 1)
+    slow = store.uri.rpartition("/")[0] + "/slow.tif"
+    write_image(store.path.with_name("slow.tif"), 0.1)
+    store.slow["slow.tif"] = 1
+    object_store._answered_at[object_store._settings()] = time.monotonic() + 60  # others come
+    with pytest.raises(ConnectionError, match="did not answer$"):
+        mean_of(object_store.open_to_decide(slow))
+    asked = store.asked
+    with pytest.raises(ConnectionError, match="a moment ago"):
+        mean_of(object_store.open_to_decide(slow))
+    assert store.asked == asked
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+    time.sleep(1)
+    store.slow.clear()
+    assert abs(mean_of(object_store.open_to_decide(slow)) - 0.1) < 1e-6
+    assert not [one for one in object_store._silent_until if one[-1] == slow]
+
+
 def test_an_answer_ends_the_silence(store, monkeypatch):
     """A read begun before the store fell silent, and answered since, tells that it is back."""
     object_store._silent_until[object_store._settings()] = 0
@@ -324,6 +373,7 @@ def test_one_client_reads_every_image_and_waits_for_a_short_time(store, monkeypa
     monkeypatch.setattr(object_store, "S3_SECRET_KEY", "another")  # not kept with the old key
     store.status = 200
     assert mean_of(object_store.open_to_decide(store.uri)) == 0.5 and len(made) == 3
+    assert [key[0] for key in object_store._readers] == [object_store._settings()]
 
 
 def test_an_inspection_measures_the_image_it_took_the_digest_of(store):
