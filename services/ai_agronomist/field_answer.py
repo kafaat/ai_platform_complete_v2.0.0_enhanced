@@ -314,19 +314,20 @@ def _last_operation(events, requested, now):
         payload = item.get("payload", {})
         if not isinstance(payload, dict):
             return None
+        raw = payload.get("activity_type")
+        activity = {"fertilization": "fertilizer", "spraying": "pesticide"}.get(raw, raw)
         # A correction cannot be paired safely. The timeline omits activity_id.
         if payload.get("transition") in {"correct", "corrected", "correction"}:
             if (
                 requested == "irrigation"
                 and not kind
-                and payload.get("activity_type") in {"pruning", "scouting", "planting", "harvest"}
+                and activity in _OPERATION_LABEL
+                and activity != "irrigation"
             ):
                 continue
             return None
         if not kind and payload.get("status") != "done":
             continue
-        raw = payload.get("activity_type")
-        activity = {"fertilization": "fertilizer", "spraying": "pesticide"}.get(raw, raw)
         if kind and (payload.get("status", "done") != "done" or activity not in (None, kind)):
             return None
         kind = kind or activity

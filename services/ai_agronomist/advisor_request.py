@@ -257,7 +257,13 @@ async def run_advisor_request(
         raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
     if cached is not None:
         # A retained answer may predate the safety policy. Never rewrite a signed receipt.
-        from .evidence_answer import SAFE_END, permits_measurement_selection, safety_response
+        from .evidence_answer import (
+            REVIEW_ONLY,
+            SAFE_END,
+            evidence_lead,
+            permits_measurement_selection,
+            safety_response,
+        )
 
         safety = safety_response(req.question)
         if safety and (
@@ -281,10 +287,22 @@ async def run_advisor_request(
                 or cached.get("message") != cached.get("answer_ar")
             ):
                 raise HTTPException(409, "advisor_response_not_retained")
-            if cached.get("mode") == "validated_field_facts" and not permits_measurement_selection(
-                req.question, dated=bool(req.selected_imagery_date)
-            ):
-                raise HTTPException(409, "advisor_response_not_retained")
+            if cached.get("mode") == "validated_field_facts":
+                dated = bool(req.selected_imagery_date)
+                _, gap = evidence_lead(
+                    req.question,
+                    owner_state=None,
+                    field_id=req.field_id,
+                    tenant_id=tenant_id,
+                    reference_status=None,
+                    dated=dated,
+                )
+                if (
+                    gap in REVIEW_ONLY
+                    or gap == "question_needs_context"
+                    or not permits_measurement_selection(req.question, dated=dated)
+                ):
+                    raise HTTPException(409, "advisor_response_not_retained")
         # Cached prose can contain the estimate. Refuse the entire answer when
         # the delegated actor can no longer read the identical owner snapshot.
         if "reclamation_evidence" in cached:

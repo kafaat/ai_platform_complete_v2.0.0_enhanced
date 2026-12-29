@@ -106,8 +106,8 @@ _CONTACT = re.compile(
     r"|\bب?(?:عين|عيون|جلد|فم|وجه)(?:ي|ه|ها|نا|هم)\b"
     r"|(?:عين|عيون|جلد|فم|وجه) (?:ال)?(?:عامل|طفل|ولد|بنت|ابن|اخ|زميل|مزارع|شخص|رجل)"
     r"|(?:انسكب|انكب|وقع|سقط|وصل|طرطش|تناثر|دخل).{0,40}\b(?:ال)?(?:يد|عين|وجه|جسم)"
-    r"|علي (?:ال)?يد(?:ي|ه|ها|نا|هم)\b"
-    r"|\b(?:swallow\w*|ingest\w*|drank|drunk|ate|inhal\w*|breath\w*|expos\w*|poison(?:ing|ed)"
+    r"|علي (?:ال)?يد(?:ي|ه|ها|نا|هم| (?:ال)?(?:عامل|طفل|مزارع))\b"
+    r"|\b(?:touch(?:ed|ing)|swallow\w*|ingest\w*|drank|drunk|ate|inhal\w*|breath\w*|expos\w*|poison(?:ing|ed)"
     r"|eyes?|skin|mouth|face|(?:on|onto) (?:\w+ ){0,2}hands?|first aid)\b"
 )
 _PERSON = re.compile(
@@ -138,7 +138,7 @@ def safety_response(question):
         or _BODY_HEAT.search(q)
         or (spray and _CONTACT.search(q))
         or ((spray or _PERSON.search(q)) and _SYMPTOM.search(q))
-        or re.search(r"تسمم(?:ت|نا|وا)|تسمم (?:طفل|عامل|اخي|ولدي|بنتي)|سببت لي .{0,16}حروق", q)
+        or re.search(r"تسمم(?:ت|نا|وا)|تسمم (?:ال)?(?:طفل|عامل|مزارع|ولد|بنت|اخي|ولدي|بنتي)|سببت لي .{0,16}حروق", q)
     ):
         return _EMERGENCY
     if product or _APPLICATION_REQUEST.search(q):

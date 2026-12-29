@@ -56,6 +56,8 @@ const REFERENCE_HOLD_LABELS: Record<string, string> = {
 
 const MISSING_LABELS: Record<string, string> = {
   'gap:equipment_execution_unverified': 'لم يتأكد تنفيذ أمر الجهاز',
+  'gap:medical_help_required': 'تحتاج الحالة إلى مساعدة طبية عاجلة',
+  'gap:measurement_scope_unverified': 'القياس المتاح لا يخصّ الموضوع المطلوب',
   'gap:application_requires_specialist': 'يلزم تقييم مختص قبل التطبيق',
   'gap:reference_verification_required': 'يلزم توثيق المرجع',
   'gap:causality_unverified': 'العلاقة السببية غير مثبتة',

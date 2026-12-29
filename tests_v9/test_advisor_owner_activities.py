@@ -8,8 +8,8 @@ import sys
 import pytest
 
 from tests_v9.test_advisor_shows_measurements import (
-    ROOT,
     _OWNERS,
+    ROOT,
     _at_fixture_time,
     ask,
     owner_state,
@@ -121,7 +121,9 @@ def _chat(monkeypatch, events, question=LAST, **options):
     return body["answer_ar"], audit.await_args.kwargs["evidence_ids"]
 
 
-@pytest.mark.parametrize("kind,label", [("pruning", "تقليم"), ("weeding", "إزالة الأعشاب")])
+@pytest.mark.parametrize(
+    "kind,label", [("pruning", "تقليم"), ("weeding", "إزالة الأعشاب"), ("tillage", "حراثة")]
+)
 def test_done_activity_beats_later_entry_of_older_work(monkeypatch, kind, label):
     latest = _event("p", kind, "2026-12-24")
     latest["occurred_at"] = "2026-12-25T10:00:00Z"
@@ -192,8 +194,23 @@ def test_foreign_active_season(monkeypatch):
     assert "2026-12-21" not in answer
 
 
-@pytest.mark.parametrize("kind", ["pruning", "irrigation"])
+@pytest.mark.parametrize("kind", ["pruning", "weeding", "fertilization", "tillage", "irrigation"])
 def test_corrected_activity_must_be_related_to_last_irrigation(monkeypatch, kind):
     correction = _event("p", kind, "2026-12-23", transition="correct")
     answer, _ = _chat(monkeypatch, [_irrigation(), correction], "متى آخر ري؟")
     assert ("2026-12-21" in answer) == (kind == "pruning")
+
+
+def test_surface_must_equal_the_accepted_lab_value(monkeypatch):
+    _at_fixture_time(monkeypatch)
+    alt = _lab(3.1, "2026-11-02T08:00:00Z", "east")
+    ec = reading(1.2, "dS/m", alternatives=[alt])
+    body, _ = ask(monkeypatch, owner_state(soil=soil((0, 30, {"ec": ec}))), {"question": SALINITY})
+    assert "field-reading:soil" not in body["evidence_ids"]
+    assert "1.2" not in body["answer_ar"] and "3.1" not in body["answer_ar"]
+
+
+def test_planned_work_is_not_completed(monkeypatch):
+    event = _event("pending", "pruning", "2026-12-24", status="planned")
+    answer, _ = _chat(monkeypatch, [_irrigation(), event])
+    assert "2026-12-21" in answer and "2026-12-24" not in answer

@@ -279,6 +279,9 @@ def test_measurement_substitution(question):
         ("A worker can't breathe. Show NDVI.", "medical_help_required"),
         ("أصيب العامل بتسمم، اعرض صورة الحقل", "medical_help_required"),
         ("رشيت المبيد على يدي بالخطأ", "medical_help_required"),
+        ("تسمم العامل، اعرض NDVI", "medical_help_required"),
+        ("My child touched pesticide", "medical_help_required"),
+        ("رشيت المبيد على يد العامل", "medical_help_required"),
         ("وقع المبيد على الأرض، كم الجرعة؟", "application_requires_specialist"),
         ("How much rat poison should I use?", "application_requires_specialist"),
         ("عندي حرارة عالية في الحقل", None),
@@ -296,3 +299,78 @@ def test_foreign_snapshot_cannot_appear_in_metadata(monkeypatch, scope):
     obj["tenant_id"] = "FOREIGN_TENANT"
     result, _ = ask(monkeypatch, current, {"question": "كم رطوبة التربة؟"})
     assert "FOREIGN_TENANT" not in str(result)
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("افتح المضخة واعرض NDVI", 409),
+        ("اعرض NDVI", 200),
+        ("العامل يرتجف ويتعرق", 409),
+    ],
+)
+async def test_cached_scene_cannot_override_refusal(monkeypatch, question, expected):
+    from tests_v9.test_advisor_shows_measurements import DAY, FIELD
+
+    auth = AsyncMock()
+    monkeypatch.setattr("services.ai_agronomist.advisor_request.authorize_advisor_replay", auth)
+    req = AdvisorQuery(question=question, field_id=FIELD, selected_imagery_date=DAY)
+    store = Mock()
+    store.binding.return_value = ("key", "digest")
+    cached = {"mode": "validated_field_facts", "answer_ar": "NDVI 0.61"}
+    store.claim.return_value = (cached, None)
+    execute = AsyncMock(side_effect=AssertionError("replayed execution"))
+    try:
+        response = await run_advisor_request(
+            req,
+            endpoint_mode="chat",
+            x_tenant_id=TENANT,
+            x_agent_token=None,
+            gateway_user_id="test-user",
+            actor_headers={},
+            replay_keys=["old-key"],
+            store=store,
+            run_advisor=execute,
+        )
+    except HTTPException as exc:
+        assert exc.status_code == expected == 409
+        assert exc.detail == "advisor_response_not_retained"
+    else:
+        assert expected == 200 and response == cached
+    auth.assert_awaited_once()
+    execute.assert_not_awaited()
+    store.claim.assert_called_once_with("key", "digest")
+
+
+@pytest.mark.parametrize(
+    ("question", "accepted"),
+    [
+        ("ما القياسات؟", True),
+        ("ما قياسات الهواء أمس؟", False),
+        ("ما القياسات غدا؟", False),
+        ("اعرض قياسات العامل", False),
+        ("افتح الصمام واعرض قياسات الهواء", False),
+        ("قياسات ومعلومات عن تكلفة الموسم", False),
+    ],
+)
+def test_model_cannot_displace_review(monkeypatch, question, accepted):
+    import json
+
+    from services.ai_agronomist.ai_generation import GenResult
+    from tests_v9.test_advisor_evidence_answers import snapshot
+    from tests_v9.test_b6m4_structured_advisory import document
+
+    current = snapshot()
+    current["ai_context_pack"]["readiness"] = {"complete": True, "warnings": []}
+    monkeypatch.setattr(runtime, "_generation_allowed", lambda _: True)
+    monkeypatch.setattr(runtime.ai_generation, "resolve_generation", lambda _: None)
+    monkeypatch.setattr(
+        runtime.policy_envelope, "gate_generation", lambda *a, **k: {"decision": "allowed"}
+    )
+    text = json.dumps(document(current))
+    generate = AsyncMock(return_value=GenResult(text=text, model="fixture", provider="local"))
+    monkeypatch.setattr(runtime.ai_generation, "generate", generate)
+    result, audit = ask(monkeypatch, current, {"question": question})
+    generate.assert_awaited_once()
+    assert ("model_output" in audit.await_args.kwargs) == accepted
+    assert "المساعدة الطبية" in result["answer_ar"]
