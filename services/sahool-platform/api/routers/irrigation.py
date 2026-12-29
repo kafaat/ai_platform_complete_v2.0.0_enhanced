@@ -665,7 +665,7 @@ async def record_water_quality_sample(
                         now=now,
                     )
                     if req.rejects_sample_id is None:
-                        from api.water_quality_projection import enqueue_water_projection
+                        from api.persisted_canonical_repositories import enqueue_water_projection
 
                         return await enqueue_water_projection(
                             conn, str(user.tenant_id), field_id, sample

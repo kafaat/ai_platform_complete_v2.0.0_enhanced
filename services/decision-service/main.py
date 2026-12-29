@@ -46,6 +46,7 @@ from persistence import (
     LearningUpdateIncomplete,
     LearningUpdateReviewInvalid,
     LearningUpdateReviewUnavailable,
+    LearningUpdateSourceTypeInvalid,
     SnapshotIdConflict,
     acquire_connection,
     authorize_dispatch,
@@ -1435,6 +1436,10 @@ async def record_learning_update(
         except LearningUpdateIncomplete as exc:
             raise HTTPException(
                 status_code=422, detail=f"learning_update_field_required: {exc}"
+            ) from None
+        except LearningUpdateSourceTypeInvalid:
+            raise HTTPException(
+                status_code=422, detail="learning_update_source_type_invalid"
             ) from None
         except LearningUpdateReviewUnavailable:
             raise HTTPException(

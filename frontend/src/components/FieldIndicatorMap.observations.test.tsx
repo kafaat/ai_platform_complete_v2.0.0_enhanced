@@ -27,7 +27,7 @@ function response(season = 's', code = 'ndvi', value = '0', publication = 'publi
     summary: { kind: 'continuous', mean: value }, observation_quality: { gate_status: 'passed' },
   };
   return { data: { canonical: true, field_id: 'f', season_id: season, source: 'indicators-service',
-    entries: [item], observations: [item] } };
+    entries: [{ ...item, acquired_at: '2026-11-29T00:00:00Z' }], observations: [item] } };
 }
 
 it('cancels the old season and indicator and keeps the observed zero', async () => {
@@ -60,6 +60,24 @@ it('distinguishes missing, invalid, unavailable and restored measurements withou
     await screen.findByText(text);
     expect(screen.queryByText('0.81')).toBeNull();
   }
+});
+
+it('matches a UTC day to a precise capture but rejects the next UTC day', async () => {
+  const valid = response('s', 'ndvi', '0.41');
+  valid.data.observations[0].acquired_at = '2026-11-30T01:00:00+03:00';
+  const next = response('s', 'ndvi', '0.52');
+  next.data.observations[0].acquired_at = '2026-11-29T23:15:00-03:00';
+  get.mockResolvedValueOnce(response()).mockResolvedValueOnce(response()).mockResolvedValueOnce(valid)
+    .mockResolvedValueOnce(response()).mockResolvedValueOnce(next);
+  mount();
+  await screen.findByText('0');
+  fireEvent.change(screen.getByLabelText('العرض'), { target: { value: 'observations' } });
+  await screen.findByText('0.41');
+  expect(screen.getByText('2026-11-29')).toBeTruthy();
+  fireEvent.click(screen.getByText('تحديث المشاهدات'));
+  await screen.findByText(/مطابقة للموسم/);
+  expect(screen.queryByText('0.52')).toBeNull();
+  expect(screen.queryByText('0.41')).toBeNull();
 });
 
 it('checks the timeline before displaying the latest observation and never revives withdrawals', async () => {

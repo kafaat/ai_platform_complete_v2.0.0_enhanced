@@ -190,6 +190,8 @@ async def test_workflow_rehydrates_only_saved_review_and_plan_results(monkeypatc
     assert rows[0]["review"]["approved_decision_value_digest"] == "a" * 64
     assert rows[0]["execution_plan"]["execution_plan_id"] == "plan"
     assert rows[0]["execution_plan"]["plan_state"] == "planned"
+    assert rows[0]["execution_plan"]["manual_plan_source"]["operation_type"] == "manual_irrigation"
+    assert rows[0]["plan_history"]["task_target_id"] is None
     assert rows[0]["plan_history"]["operation_type"] == "manual_irrigation"
     assert rows[0]["plan_history"]["plan_digest"] == plan["request_hash"]
     assert rows[1]["review"] is rows[1]["execution_plan"] is rows[1]["plan_history"] is None

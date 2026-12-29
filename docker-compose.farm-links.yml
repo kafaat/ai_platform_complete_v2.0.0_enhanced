@@ -2,6 +2,9 @@
 services:
   sahool-platform:
     environment:
+      # The human task stays advisory until both references and the live authority are configured.
+      IRRIGATION_TASK_TARGET_ID: ${IRRIGATION_TASK_TARGET_ID:-}
+      IRRIGATION_TASK_POLICY_VERSION: ${IRRIGATION_TASK_POLICY_VERSION:-}
       SAHOOL_WATER_QUALITY_PROJECTIONS: ${SAHOOL_WATER_QUALITY_PROJECTIONS:-0}
       SAHOOL_STRESS_APPROVALS_FILE: /run/secrets/stress_approvals
     secrets:

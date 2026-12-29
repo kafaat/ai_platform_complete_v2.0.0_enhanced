@@ -8,11 +8,11 @@ const CARDS = [
 export interface ServiceHealth {
   name: string;
   status: 'ok' | 'error' | 'unknown' | 'forbidden';
-  latency: number;
+  latency: number | null;
 }
 
 function unreadable(status: 'unknown' | 'forbidden'): ServiceHealth[] {
-  return CARDS.map(name => ({ name, status, latency: 0 }));
+  return CARDS.map(name => ({ name, status, latency: null }));
 }
 
 export function serviceCards(body: unknown): ServiceHealth[] {
@@ -28,7 +28,7 @@ export function serviceCards(body: unknown): ServiceHealth[] {
     return {
       name,
       status: status === 'ok' || status === 'error' || status === 'forbidden' ? status : 'unknown',
-      latency: Number.isSafeInteger(row?.latency) && row.latency >= 0 ? row.latency : 0,
+      latency: Number.isSafeInteger(row?.latency) && row.latency >= 0 ? row.latency : null,
     };
   });
 }

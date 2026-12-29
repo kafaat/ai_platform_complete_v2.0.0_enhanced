@@ -314,9 +314,21 @@ async def _raster_points(
         if response.is_error:
             raise TimelineSourceError(424, "raster_timeline_source_unavailable")
         payload = response.json()
-        if payload.get("available") and payload.get("real_data"):
-            points = (payload.get("points") or []) + points
-        older = (payload.get("window") or {}).get("next_before")
+        window = payload.get("window") or {}
+        page = payload.get("points") or []
+        if not (payload.get("available") and payload.get("real_data")):
+            page = []
+        # The unfiltered raster route can omit failed reads, including an entire page.
+        # Older measurements must not silently become the current observation.
+        selected = window.get("dates_selected")
+        if (
+            payload.get("unreadable_dates")
+            or any(p.get("successor_unreadable") for p in page)
+            or (selected is not None and selected != len(page))
+        ):
+            raise TimelineSourceError(424, "raster_timeline_incomplete")
+        points = page + points
+        older = window.get("next_before")
         if older is None:
             return points
         if not isinstance(older, str) or not older < before:

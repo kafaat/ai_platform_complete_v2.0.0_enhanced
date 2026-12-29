@@ -66,12 +66,17 @@ function Panel({ ctx }: { ctx: InspectionScope }) {
     } catch {
       notify('لم يتأكد الحفظ. راجع السجل المستعاد قبل المحاولة مجدداً.');
     } finally {
-      if (inspectionSessionMatches(ctx)) {
-        await lookup.refetch();
-        setReason('');
-        setBusy(false);
+      try {
+        if (inspectionSessionMatches(ctx)) {
+          await lookup.refetch();
+          if (inspectionSessionMatches(ctx)) setReason('');
+        }
+      } finally {
+        if (lock.current === operation) {
+          lock.current = null;
+          setBusy(false);
+        }
       }
-      if (lock.current === operation) lock.current = null;
     }
   }
 

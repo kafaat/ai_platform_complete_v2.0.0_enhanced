@@ -160,6 +160,27 @@ class DeviceLeases:
             self.revoke(lease.session_id)
             raise
 
+    async def current_owned(
+        self, bearer: str, field_id: str, device_id: str, client_id: str
+    ) -> dict:
+        """Recover the caller's cancel handle without returning a connection credential."""
+        principal = await self.authority.identity(bearer)
+        for lease in self._leases.values():
+            if (
+                lease.principal == principal
+                and lease.field_id == field_id
+                and lease.device_id == device_id.lower()
+                and lease.client_id == client_id.lower()
+                and not lease.stop.is_set()
+                and self.clock() < lease.expires_at
+            ):
+                return {
+                    "status": "active",
+                    "session_id": lease.session_id,
+                    "expires_at": lease.expires_at,
+                }
+        return {"status": "inactive"}
+
     async def close_owned(self, bearer: str, session_id: str) -> dict:
         principal = await self.authority.identity(bearer)
         lease = self._leases.get(session_id)

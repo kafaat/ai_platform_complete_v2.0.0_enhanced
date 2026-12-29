@@ -149,7 +149,7 @@ async def register_cog_entry(
     body: CogRegistryCommand,
     x_agent_token: str | None = Header(None),
 ) -> dict:
-    """يُدرج/يحدّث صفَّ كتالوج ``raster_registry`` ويُعيده (``entry``) — المنصّة تبني منه STAC.
+    """يسجّل صفّاً جديداً أو يعيد صفّاً مطابقاً من كتالوج ``raster_registry`` ويُعيده (``entry``) — المنصّة تبني منه STAC.
 
     ``field_id`` إلزاميّ: مفتاحُ v114 الفريد يشمله، وصفٌّ بلا حقل لا يُزال تكرارُه أبداً
     (NULL لا يساوي NULL) — المسارُ القديم كان يقبل غيابَه ويُنتِج صفوفاً مكرَّرة صامتة.
@@ -159,20 +159,24 @@ async def register_cog_entry(
     _validate_identity(body.field_id, tenant)
     _require_database()
     await _require_field_owned_by(body.field_id, tenant)
-    entry = await db_persist.upsert_raster_registry_entry(
-        tenant_id=tenant,
-        field_id=body.field_id,
-        scene_id=body.scene_id,
-        product_date=body.product_date,
-        index_type=body.index_type,
-        cog_url=body.cog_url,
-        cloud_pct=body.cloud_pct,
-        quality_score=body.quality_score,
-        resolution_m=body.resolution_m,
-        bbox=body.bbox,
-        bands=body.bands,
-        metadata=body.metadata,
-    )
+    try:
+        entry = await db_persist.upsert_raster_registry_entry(
+            tenant_id=tenant,
+            field_id=body.field_id,
+            scene_id=body.scene_id,
+            product_date=body.product_date,
+            index_type=body.index_type,
+            cog_url=body.cog_url,
+            cloud_pct=body.cloud_pct,
+            quality_score=body.quality_score,
+            resolution_m=body.resolution_m,
+            bbox=body.bbox,
+            bands=body.bands,
+            metadata=body.metadata,
+            registration_only=True,
+        )
+    except db_persist.RasterRegistrationConflict as exc:
+        raise HTTPException(409, "cog_registration_conflict") from exc
     if entry is None:
         raise HTTPException(503, "تعذّر تسجيل صفّ الكتالوج — أعد المحاولة لاحقاً")
     return {"registered": True, "entry": entry}

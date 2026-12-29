@@ -17,7 +17,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
 
-from core.data_freshness import current_ndvi
+from core.field_completeness import current_ndvi
 from core.salinity_policy import (
     critical_beside,
     ece_label,

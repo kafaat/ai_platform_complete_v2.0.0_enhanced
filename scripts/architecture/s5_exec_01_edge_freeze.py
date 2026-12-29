@@ -37,7 +37,8 @@ SELECT_FIELDS = ("from", "relation", "resource", "protocol", "to", "evidence")
 # Shrunk 2026-12-26 (31 -> 29, two reads fewer): the season water report in ``api/routers/fields.py``
 # takes the harvest from the farm book, not from ``recommendation_outcomes``, and
 # ``api/routers/execution_feedback.py`` no longer reads ``outcome_record``.
-# E03: retire the dispatch_decisions writer, preserving the 23 historical reads.
+# Shrunk again (29 -> 28): decision_dispatch.py still reads dispatch_decisions but
+# rejects legacy execution in both modes. Keep the retired route under the cutover guard.
 LEGACY_FULL_GRAPH_FREEZE_FINGERPRINT = (
     "34f240e7e3ca33dcdcc3b54dd88e3ce6c9052b4bb540ee3901ad2f3801088c1a"
 )

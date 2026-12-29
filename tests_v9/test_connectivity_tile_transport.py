@@ -236,14 +236,6 @@ def test_registry_tile_route_authorizes_before_contacting_backend(monkeypatch, t
     stub.tenant_connection = tenant_connection
     stub._db_unavailable = lambda *_: HTTPException(503, "database_unavailable")
     monkeypatch.setitem(sys.modules, "api.platform_runtime", stub)
-    # Both modules bind FastAPI dependencies on import. Keep them on the same
-    # identity adapter even when another test has already loaded the workspace.
-    workspace = importlib.util.spec_from_file_location(
-        "api.gis_workspace", ROOT / "services/sahool-platform/api/gis_workspace.py"
-    )
-    fresh_workspace = importlib.util.module_from_spec(workspace)
-    monkeypatch.setitem(sys.modules, "api.gis_workspace", fresh_workspace)
-    workspace.loader.exec_module(fresh_workspace)
     name = "connectivity_gis_router"
     spec = importlib.util.spec_from_file_location(
         name, ROOT / "services/sahool-platform/api/routers/gis_cloud_native.py"

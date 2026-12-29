@@ -137,12 +137,16 @@ function useAction({ login, field }: Scope) {
       if (!controller.signal.aborted) setMessage(result);
     } catch (e) {
       const status = (e as { response?: { status: number } })?.response?.status;
+      const body = (e as { response?: { data?: { detail?: string | { detail?: string } } } })?.response?.data;
+      const detail = typeof body?.detail === 'string' ? body.detail : body?.detail?.detail;
       if (!controller.signal.aborted)
         setError(
           e instanceof InputProblem
             ? e.message
             : status === 409
-              ? 'القفل غير متاح أو انتهى. أعد الحجز قبل التحرير.'
+              ? detail === 'cog_registration_conflict'
+                ? 'الصورة مسجّلة ببيانات مختلفة. حُفظ السجل السابق دون تعديل.'
+                : 'القفل غير متاح أو انتهى. أعد الحجز قبل التحرير.'
               : status === 403 || status === 404
                 ? 'تحقق من صلاحية الحقل وإعدادات المزرعة وتوفر المورد.'
                 : status === 422

@@ -23,6 +23,10 @@ pytestmark = pytest.mark.unit
 WHO = "Dr A., soil report 12"
 FARM = "farm-1"
 DIFFERENCE = settings.AGRONOMIC_SETTINGS[settings.SENSOR_DIFFERENCE]
+SWITCH_ERRORS = {
+    settings.ADVICE_CLAIM: "invalid_claim_mode",
+    **{f"links.{name}": "invalid_link" for name in settings.FARM_LINKS},
+}
 
 
 def _refused(scope, key, value):
@@ -49,10 +53,23 @@ def test_every_setting_takes_its_limits_and_nothing_beyond_them(name):
         saved = settings.checked_value(setting, {"value": number, "decided_by": f" {WHO} "})
         assert saved == {"value": number, "decided_by": WHO}
         assert settings.stored_value(setting, FARM, _row(saved)) == saved
+    code = SWITCH_ERRORS.get(name, "setting_out_of_range")
     for number in (setting.minimum - 0.001, setting.maximum + 0.001, -1, 10**400, "5", True, None):
-        assert _wrong(setting, {"value": number, "decided_by": WHO}) == "setting_out_of_range"
+        assert _wrong(setting, {"value": number, "decided_by": WHO}) == code
     for number in (float("nan"), float("inf")):
-        assert _wrong(setting, {"value": number, "decided_by": WHO}) == "setting_out_of_range"
+        assert _wrong(setting, {"value": number, "decided_by": WHO}) == code
+
+
+@pytest.mark.parametrize("name", sorted(SWITCH_ERRORS))
+def test_farm_switches_require_numeric_zero_or_one(name):
+    setting = settings.AGRONOMIC_SETTINGS[name]
+    assert (setting.minimum, setting.maximum) == (0, 1)
+    for invalid in (0.001, 0.5, 0.999, False, True, "0", "1"):
+        value = {"value": invalid, "decided_by": WHO}
+        assert _wrong(setting, value) == SWITCH_ERRORS[name]
+        with pytest.raises(settings.SettingRefused) as caught:
+            settings.stored_value(setting, FARM, _row(value))
+        assert caught.value.code == SWITCH_ERRORS[name]
 
 
 def test_the_owners_maxima_cannot_be_passed():

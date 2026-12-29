@@ -32,14 +32,15 @@ function Publish({ field, context }: { field: string; context: InspectionScope }
     if (lock.current || receipt) return;
     const operation = Symbol();
     lock.current = operation;
+    const request = new AbortController();
+    reading.current = request;
     setBusy(true);
     setError('');
     try {
-      const request = new AbortController();
-      reading.current = request;
       const access = await getFieldIntegrations(field, null, null, {
         tenant: context.scope, signal: request.signal, expectedAuthScope: context.authScope,
       });
+      if (request.signal.aborted) return;
       if (access.links.graph !== true) {
         setAllowed(false);
         setError('النشر غير متاح. راجع ربط المزرعة وصلاحية إدارة الري.');
@@ -52,8 +53,10 @@ function Publish({ field, context }: { field: string; context: InspectionScope }
       }
       pending.current ??= { assets: values as ProjectAssets, key: crypto.randomUUID() };
       const result = await publishProjectGraph(context, field, pending.current.assets, pending.current.key);
+      if (request.signal.aborted) return;
       setReceipt(`حُفظ التقييم · ${result.status} · ${result.digest}`);
     } catch (failure) {
+      if (request.signal.aborted) return;
       const status = (failure as { response?: { status?: number } })?.response?.status;
       if (pending.current && (status === 404 || status === 422)) {
         pending.current = null;
@@ -64,8 +67,11 @@ function Publish({ field, context }: { field: string; context: InspectionScope }
         ? 'لم يتأكد الحفظ. استخدم المفتاح نفسه لاسترداد النتيجة قبل أي نشر آخر.'
         : 'تعذر التحقق من إعدادات الحقل.');
     } finally {
-      if (lock.current === operation) lock.current = null;
-      setBusy(false);
+      if (reading.current === request) reading.current = null;
+      if (lock.current === operation) {
+        lock.current = null;
+        if (!request.signal.aborted) setBusy(false);
+      }
     }
   }
 

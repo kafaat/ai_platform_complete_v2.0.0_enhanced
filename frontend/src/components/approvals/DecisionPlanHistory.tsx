@@ -112,6 +112,7 @@ function FieldHistory() {
 export default function DecisionPlanHistory() {
   const [open, toggle] = useState(false);
   return <section className="space-y-2 rounded-xl border p-3">
+    <p>الاعتماد أو الرفض يحفظ قرار المراجعة فقط. يتيح السجل للمخوّلين إنشاء خطة ري ثم تفويض الإرسال وطلب مهمة بشرية بخطوات منفصلة. لا تُشغّل هذه الإجراءات أي معدّة.</p>
     <button type="button" aria-expanded={open} onClick={() => toggle(!open)}>سجل خطط الري وتفويضات الإرسال</button>
     {open && <FieldHistory />}
   </section>;

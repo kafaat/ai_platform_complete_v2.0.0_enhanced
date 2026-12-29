@@ -25,9 +25,8 @@ from fastapi import FastAPI, Header, HTTPException
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "services/sahool-platform"))
-from api import service_health  # noqa: E402
 from api.platform_runtime import get_current_user  # noqa: E402
-from api.routers.settings import router  # noqa: E402
+from api.routers import settings  # noqa: E402
 from core.canonical_schemas import UserRole, UserSchema  # noqa: E402
 
 PATH = "/api/v1/settings?view=service-health"
@@ -77,7 +76,7 @@ def _owner(name):
 @contextmanager
 def _platform():
     app = FastAPI()
-    app.include_router(router)
+    app.include_router(settings.router)
 
     def principal(authorization: str = Header("")):
         if authorization != "Bearer local-test":
@@ -118,11 +117,19 @@ def _location(file, prefix):
 
 @contextmanager
 def _gateways(port, tmp_path):
-    conf = (
-        "pid /tmp/c03-"
-        + uuid.uuid4().hex
-        + ".pid; error_log stderr; events {} http { access_log off;\n"
-    )
+    # The CI runner is unprivileged. Keep every writable path under the test's nginx prefix.
+    conf = """pid nginx.pid;
+error_log stderr;
+events {}
+http {
+    access_log off;
+    client_body_temp_path client-body;
+    proxy_temp_path proxy;
+    fastcgi_temp_path fastcgi;
+    uwsgi_temp_path uwsgi;
+    scgi_temp_path scgi;
+    proxy_headers_hash_bucket_size 128;
+"""
     urls = []
     for file, prefix, upstream, zone in [
         ("frontend/nginx.conf", "/api/", "frontend_platform", "sahool_api"),
@@ -150,7 +157,7 @@ def _gateways(port, tmp_path):
             "sh",
             "nginx:1.28-alpine",
             "-c",
-            "cat > /tmp/c03.conf && exec nginx -c /tmp/c03.conf -g 'daemon off;'",
+            "cat > /tmp/c03.conf && exec nginx -p /tmp/ -c /tmp/c03.conf -g 'daemon off;'",
         ]
     else:
         (tmp_path / "nginx.conf").write_text(conf)
@@ -195,13 +202,15 @@ def test_gateways_isolate_owner_failures_and_foreign_200(monkeypatch, tmp_path):
         owners = {}
 
         def start(card):
-            identity, env, _ = service_health.PROBES[card]
+            identity, env, _ = settings.PROBES[card]
             owner = stack.enter_context(_owner(identity))
             monkeypatch.setenv(env, f"http://{HOST}:{owner.server_port}")
             owners[card] = owner
 
-        for card in service_health.PROBES:
-            start(card)
+        monkeypatch.delenv("SAHOOL_SUPERVISOR_READINESS_FEED", raising=False)
+        for card in settings.PROBES:
+            if card != "supervisor-agent":
+                start(card)
         port = stack.enter_context(_platform())
         urls = stack.enter_context(_gateways(port, tmp_path))
         client = stack.enter_context(httpx.Client(trust_env=False))
@@ -209,13 +218,23 @@ def test_gateways_isolate_owner_failures_and_foreign_200(monkeypatch, tmp_path):
             assert client.get(url).status_code == 401
 
         def check(**exceptions):
-            expected = {**dict.fromkeys(owners, "ok"), **exceptions}
+            expected = {"supervisor-agent": "unknown", **dict.fromkeys(owners, "ok"), **exceptions}
             for url in urls:
                 resp = client.get(url, headers={"Authorization": "Bearer local-test"})
                 assert resp.status_code == 200 and "not-public" not in resp.text
-                assert {r["name"]: r["status"] for r in resp.json()["services"]} == expected
-            print("both gateways", exceptions or "all owners verified")
+                rows = resp.json()["services"]
+                assert len(rows) == 7
+                if "supervisor-agent" not in owners:
+                    assert {
+                        "name": "supervisor-agent",
+                        "status": "unknown",
+                        "latency": None,
+                    } in rows
+                assert {r["name"]: r["status"] for r in rows} == expected
+            print("both gateways", exceptions or "all configured owners verified")
 
+        check()
+        start("supervisor-agent")
         check()
         for name in ("notification-agent", "auth-service"):
             owners[name].shutdown()

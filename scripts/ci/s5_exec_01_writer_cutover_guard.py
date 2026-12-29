@@ -180,7 +180,7 @@ _RETIRED_HANDLERS = {
 }
 _RETIRED_WRITE = re.compile(
     r"\b(?:insert\s+into|update|delete\s+from|merge\s+into|truncate(?:\s+table)?)\s+"
-    r'(?:only\s+)?(?:"?public"?\s*\.\s*)?"?(?:dispatch_decisions|execution_ledger)\b'
+    r'(?:only\s+)?(?:(?:"[^"]+"|[\w$]+)\s*\.\s*)?"?(?:dispatch_decisions|execution_ledger)\b'
     r"|\bfor\s+(?:no\s+key\s+)?update\b",
     re.IGNORECASE,
 )

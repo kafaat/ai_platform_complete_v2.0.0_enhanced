@@ -141,6 +141,38 @@ def test_catalog_tiles_and_download_use_the_selected_field(monkeypatch):
     _gis(case)
 
 
+def test_only_tenant_owner_can_export_a_legacy_field_without_a_workspace(monkeypatch, tmp_path):
+    async def case(client, db, fields, actor, enable, call):
+        field, legacy, alien = fields
+        await db.execute(
+            "UPDATE fields SET farm_id=NULL,geom=ST_MakeEnvelope(44,15,44.1,15.1,4326) "
+            "WHERE field_id=$1",
+            legacy,
+        )
+        monkeypatch.setenv("GEOEXPORT_DIR", str(tmp_path))
+        path = "/geoparquet/export"
+        # A bound field cannot bypass the farm setting through the direct client.
+        await call(path, {}, field_id=field, workspace=None, status=403)
+        await call(path, {}, field_id=legacy, workspace=legacy, status=404)
+        await call(path, {}, field_id=legacy, workspace=field, status=422)
+        for missing in (alien, "missing"):
+            await call(path, {}, field_id=missing, workspace=None, status=404)
+        direct = await call(path, {}, field_id=legacy, workspace=None)
+        assert direct.json()["rows"] == 1
+        data = await call(path, {}, field_id=legacy, workspace=None, download=True)
+        if data.headers["content-type"] == "application/x-ndjson":
+            assert data.json()["field_id"] == legacy and "farm_id" not in data.json()
+        else:
+            assert data.content.startswith(b"PAR1")
+        actor[:] = [0, 1, "manager"]
+        for flag in ("0", "1"):
+            monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", flag)
+            await call(path, {}, field_id=legacy, workspace=None, status=404)
+            await call(path, {}, field_id=legacy, workspace=None, download=True, status=404)
+
+    _gis(case)
+
+
 def test_session_lock_conflict_history_and_disable():
     async def case(client, db, fields, actor, enable, call):
         field = fields[0]
@@ -234,6 +266,21 @@ def test_analysis_is_a_scoped_preview():
             "/phase6/boundaries/extract", dict(field_id=field, imagery_bbox=[44, 15, 44.1, 15.1])
         )
         assert "human_review_required_before_commit" in result.json()["warnings"]
+
+        async def preview(kind, coordinates):
+            seed = {"type": kind, "coordinates": coordinates}
+            body = {"field_id": field, "seed_geometry": seed}
+            data = (await call("/phase6/boundaries/extract", body)).json()
+            assert data["topology"]["valid"] and data["topology"]["area_ha"] == data["area_ha"]
+            return data["area_ha"]
+
+        shell = [[44, 15], [44.04, 15], [44.04, 15.04], [44, 15.04], [44, 15]]
+        hole = [[44.01, 15.01], [44.03, 15.01], [44.03, 15.03], [44.01, 15.03], [44.01, 15.01]]
+        gross = await preview("Polygon", [shell])
+        assert await preview("Polygon", [shell, hole]) == pytest.approx(gross * 0.75)
+        second = [[x + 0.1, y] for x, y in shell]
+        multi = await preview("MultiPolygon", [[shell, hole[::-1]], [second]])
+        assert multi == pytest.approx(gross * 1.75)
         zones = await call("/management-zones/summary", dict(values=[0, 1, 2, 3], n_zones=2))
         assert len(zones.json()["zones"]) == 2
         prescription = await call(

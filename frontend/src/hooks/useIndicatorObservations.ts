@@ -29,6 +29,11 @@ interface Bundle {
   unreadable_dates?: unknown[];
 }
 
+// Raster timelines are keyed by UTC calendar day. Latest observations retain the capture time.
+export function utcDay(acquired: string) {
+  return new Date(acquired).toISOString().slice(0, 10);
+}
+
 export function useIndicatorObservations(
   field: string, season: string | null | undefined, indicator: string, view: IndicatorView,
 ) {
@@ -65,7 +70,8 @@ export function useIndicatorObservations(
       const latest = await load('observations');
       const published = history.rows.filter(r => r.publication_status === 'published');
       if (published.length !== 1 || latest.rows.length !== 1 ||
-          Date.parse(published[0].acquired_at) !== Date.parse(latest.rows[0].acquired_at) ||
+          utcDay(published[0].acquired_at) !== utcDay(latest.rows[0].acquired_at) ||
+          published[0].indicator.unit !== latest.rows[0].indicator.unit ||
           published[0].observation_quality?.gate_status !== 'passed') {
         throw new Error('outside season or unavailable');
       }

@@ -142,7 +142,7 @@ def test_f01_no_ambiguous_season_and_outbox_failure_rolls_back(monkeypatch):
     monkeypatch.setenv("SAHOOL_WATER_QUALITY_PROJECTIONS", "1")
 
     async def case(client, db, fields, actor):
-        from api import water_quality_projection
+        from api import persisted_canonical_repositories as repositories
 
         field = fields[0]
         other = await _season(db, field)
@@ -160,8 +160,8 @@ def test_f01_no_ambiguous_season_and_outbox_failure_rolls_back(monkeypatch):
         )
         url = f"/api/v1/irrigation/water-sources/{sid}/quality-samples"
         params = dict(field_id=field, assignment_revision=current["revision"])
-        emit = water_quality_projection._EMIT_PROJECTION_SQL
-        monkeypatch.setattr(water_quality_projection, "_EMIT_PROJECTION_SQL", "SELECT 1/0")
+        emit = repositories._EMIT_PROJECTION_SQL
+        monkeypatch.setattr(repositories, "_EMIT_PROJECTION_SQL", "SELECT 1/0")
         data = {**_sample(), "ec_ds_m": "0.7", "report_ref": "fresh"}
         pending = await post_sample(client, url, params, data)
         assert pending.json()["pending_second_approval"]
@@ -175,7 +175,7 @@ def test_f01_no_ambiguous_season_and_outbox_failure_rolls_back(monkeypatch):
         assert (await view(client, field))["pending"][0]["sample_id"] == decision[
             "approves_sample_id"
         ]
-        monkeypatch.setattr(water_quality_projection, "_EMIT_PROJECTION_SQL", emit)
+        monkeypatch.setattr(repositories, "_EMIT_PROJECTION_SQL", emit)
         saved = await post_sample(client, url, params, decision)
         assert saved.json()["projection"]["request_id"]
         repeated = await post_sample(client, url, params, decision)

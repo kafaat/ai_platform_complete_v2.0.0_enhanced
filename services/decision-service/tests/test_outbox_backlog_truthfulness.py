@@ -533,13 +533,37 @@ def test_only_the_task_notifier_marks_one_tenant_scoped_pending_event_published(
             "WHERE tenant_id=$1::uuid AND event_id=$2 AND status='pending'",
         )
     ]
-    import task_relay
-
-    query = _flat(task_relay._NEXT)
-    assert "e.event_type='EXECUTION_REQUEST_CREATED'" in query
-    assert "r.target_type='task' AND r.operation_type='irrigation'" in query
-    assert "e.status='pending' AND e.published_at IS NULL" in query
-    assert "FOR UPDATE OF e SKIP LOCKED" in query
+    path = SERVICE_DIR / "task_relay.py"
+    relay = _function(path, "publish_one")
+    changes = [node for node, sql in _awaited_calls(relay, "execute") if sql == updates[0][1]]
+    assert len(changes) == 1
+    assert [ast.unparse(a) for a in changes[0].args[1:]] == ["tenant", "event"]
+    checks = [
+        node
+        for node in ast.walk(relay)
+        if isinstance(node, ast.If)
+        and ast.unparse(node.test) == "ack.stream != stream or not ack.seq"
+        and isinstance(node.body[0], ast.Raise)
+    ]
+    assert len(checks) == 1
+    (publish,) = [
+        node
+        for node in ast.walk(relay)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "js.publish"
+    ]
+    assert publish.lineno < checks[0].lineno < changes[0].lineno
+    (sql,) = [_flat(s) for s in _string_literals(path) if "FROM decision_outbox_events e" in s]
+    for condition in (
+        "e.tenant_id=$1::uuid AND e.status='pending' AND e.published_at IS NULL",
+        "e.event_type='EXECUTION_REQUEST_CREATED'",
+        "r.status='queued' AND r.target_type='task' AND r.operation_type='irrigation'",
+        "d.decision_value->'task_source'->>'target_id'=r.target_id",
+        "d.review_state='approved' AND p.status='planned' AND p.planned_end>clock_timestamp()",
+        "p.decision_value_digest=d.decision_value_digest",
+        "LIMIT 1 FOR UPDATE OF e SKIP LOCKED",
+    ):
+        assert condition in sql
+    assert not re.search(r"\b(?:OR|UNION)\b", sql, re.I)
 
 
 def test_task_notifier_ack_never_claims_delivery(monkeypatch):
@@ -549,6 +573,8 @@ def test_task_notifier_ack_never_claims_delivery(monkeypatch):
     assert state["relay_implemented"] is False
     assert state["delivery"] == "not_delivered"
     assert cutover.readiness_from_env().outbox_gate_proves == GATE_MEANING
+    monkeypatch.delenv("DECISION_TASK_RELAY_ENABLED")
+    assert "task_notifications" not in persistence.outbox_state(measured=True, pending_count=1)
 
 
 # ── the cutover gate says what it proves ──────────────────────────────────────────────────────

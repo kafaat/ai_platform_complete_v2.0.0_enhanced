@@ -24,7 +24,7 @@ TENANT = "11111111-1111-1111-1111-111111111111"
 
 
 def _client(monkeypatch, register_cog_asset, *, farm="farm_d1"):
-    from api.farm_capabilities import gis_allowed
+    from api.farm_scope import gis_allowed
     from api.main import UserSchema, get_current_user
     from api.routers import gis_cloud_native
     from core.canonical_schemas import UserRole

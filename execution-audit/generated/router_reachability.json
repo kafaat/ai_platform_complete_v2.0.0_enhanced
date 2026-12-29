@@ -199,7 +199,7 @@
     },
     {
       "kind": "app",
-      "line": 168,
+      "line": 169,
       "module": "services.decision-service.main",
       "node_id": "services.decision-service.main:app",
       "route_count": 76,
@@ -973,7 +973,7 @@
     },
     {
       "kind": "router",
-      "line": 27,
+      "line": 30,
       "module": "services.sahool-platform.api.routers.decision_dispatch",
       "node_id": "services.sahool-platform.api.routers.decision_dispatch:router",
       "route_count": 8,
@@ -1351,7 +1351,7 @@
     },
     {
       "kind": "router",
-      "line": 89,
+      "line": 79,
       "module": "services.sahool-platform.api.routers.gis_cloud_native",
       "node_id": "services.sahool-platform.api.routers.gis_cloud_native:router",
       "route_count": 31,
@@ -1963,7 +1963,7 @@
     },
     {
       "kind": "router",
-      "line": 39,
+      "line": 42,
       "module": "services.sahool-platform.api.routers.settings",
       "node_id": "services.sahool-platform.api.routers.settings:router",
       "route_count": 2,
@@ -2614,7 +2614,7 @@
     },
     {
       "expression": "router",
-      "line": 1054,
+      "line": 1065,
       "module": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
       "prefix": null,
       "resolved": false,
@@ -2623,7 +2623,7 @@
     },
     {
       "expression": "router",
-      "line": 1619,
+      "line": 1637,
       "module": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
       "prefix": null,
       "resolved": false,
@@ -3028,7 +3028,7 @@
     },
     {
       "expression": "gis_cloud_native.router",
-      "line": 490,
+      "line": 491,
       "module": "services/sahool-platform/tests/test_governance_modules.py",
       "prefix": null,
       "resolved": false,
@@ -3306,8 +3306,8 @@
       "target": null
     },
     {
-      "expression": "router",
-      "line": 80,
+      "expression": "settings.router",
+      "line": 79,
       "module": "services/sahool-platform/tests/test_service_health_gateways.py",
       "prefix": null,
       "resolved": false,
@@ -3316,7 +3316,7 @@
     },
     {
       "expression": "settings.router",
-      "line": 45,
+      "line": 44,
       "module": "services/sahool-platform/tests/test_settings_service_health.py",
       "prefix": null,
       "resolved": false,
@@ -3325,7 +3325,7 @@
     },
     {
       "expression": "settings.router",
-      "line": 52,
+      "line": 51,
       "module": "services/sahool-platform/tests/test_settings_service_health.py",
       "prefix": null,
       "resolved": false,
@@ -3334,7 +3334,7 @@
     },
     {
       "expression": "settings.router",
-      "line": 112,
+      "line": 128,
       "module": "services/sahool-platform/tests/test_settings_service_health.py",
       "prefix": null,
       "resolved": false,
@@ -3612,7 +3612,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "2ed8a59ee7b1fac1365d7a2f300325214325ec464cfabe573128a11569b937de",
+  "inventory_sha256": "f79dcae1846a89d6f6c97777fad5c08d9f507a689485dd627aada8664904967d",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4368,7 +4368,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 27,
+      "line": 30,
       "module": "services.sahool-platform.api.routers.decision_dispatch",
       "node_id": "services.sahool-platform.api.routers.decision_dispatch:router",
       "route_count": 8,
@@ -4788,7 +4788,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 89,
+      "line": 79,
       "module": "services.sahool-platform.api.routers.gis_cloud_native",
       "node_id": "services.sahool-platform.api.routers.gis_cloud_native:router",
       "route_count": 31,
@@ -5468,7 +5468,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 39,
+      "line": 42,
       "module": "services.sahool-platform.api.routers.settings",
       "node_id": "services.sahool-platform.api.routers.settings:router",
       "route_count": 2,
@@ -6062,7 +6062,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
-      "line": 1054,
+      "line": 1065,
       "module": "services.decision-service.tests.test_wx10_10_dispatch_authorization",
       "source": null,
       "target_expression": "router"
@@ -6070,7 +6070,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
-      "line": 1619,
+      "line": 1637,
       "module": "services.decision-service.tests.test_wx10_10_dispatch_authorization",
       "source": null,
       "target_expression": "router"
@@ -6374,7 +6374,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_governance_modules.py",
-      "line": 490,
+      "line": 491,
       "module": "services.sahool-platform.tests.test_governance_modules",
       "source": null,
       "target_expression": "gis_cloud_native.router"
@@ -6622,15 +6622,15 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_service_health_gateways.py",
-      "line": 80,
+      "line": 79,
       "module": "services.sahool-platform.tests.test_service_health_gateways",
       "source": null,
-      "target_expression": "router"
+      "target_expression": "settings.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_settings_service_health.py",
-      "line": 45,
+      "line": 44,
       "module": "services.sahool-platform.tests.test_settings_service_health",
       "source": null,
       "target_expression": "settings.router"
@@ -6638,7 +6638,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_settings_service_health.py",
-      "line": 52,
+      "line": 51,
       "module": "services.sahool-platform.tests.test_settings_service_health",
       "source": null,
       "target_expression": "settings.router"
@@ -6646,7 +6646,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_settings_service_health.py",
-      "line": 112,
+      "line": 128,
       "module": "services.sahool-platform.tests.test_settings_service_health",
       "source": null,
       "target_expression": "settings.router"

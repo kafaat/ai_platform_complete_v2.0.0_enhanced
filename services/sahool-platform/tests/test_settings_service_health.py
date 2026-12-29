@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from api import service_health as health  # noqa: E402
 from api.platform_runtime import get_current_user  # noqa: E402
 from api.routers import settings  # noqa: E402
 from core.canonical_schemas import UserRole, UserSchema  # noqa: E402
@@ -34,7 +33,7 @@ VIEW = PATH + "?view=service-health"
     ],
 )
 def test_identity_and_status_are_both_required(body, code, expected):
-    assert health._verdict(httpx.Response(code, json=body), "auth") == expected
+    assert settings._verdict(httpx.Response(code, json=body), "auth") == expected
 
 
 def test_anonymous_clients_never_trigger_service_probes(monkeypatch):
@@ -52,7 +51,12 @@ def test_only_per_card_verdicts_cross_the_boundary(monkeypatch):
     app.include_router(settings.router)
     app.dependency_overrides[get_current_user] = lambda: UserSchema("u", "t", UserRole.OWNER, "u")
     owners = {}
-    for name, (owner, setting, _) in health.PROBES.items():
+    calls = []
+    monkeypatch.setenv("SUPERVISOR_AGENT_URL", "http://supervisor-agent.test")
+    for name, (owner, setting, _) in settings.PROBES.items():
+        if name == "supervisor-agent":
+            monkeypatch.delenv(setting, raising=False)
+            continue
         monkeypatch.setenv(setting, f"http://{name}.test")
         owners[name] = owner
 
@@ -62,9 +66,10 @@ def test_only_per_card_verdicts_cross_the_boundary(monkeypatch):
         assert not client.follow_redirects
         assert "authorization" not in client.headers
         name = request.host.split(".")[0]
+        calls.append(name)
         if name == "soil-service":
             return httpx.Response(200, text="<html>SPA</html>")
-        if name == "supervisor-agent":
+        if name == "indicators-service":
             return httpx.Response(200, content=b"{", headers={"Content-Type": "application/json"})
         if name == "auth-service":
             return httpx.Response(401)
@@ -77,10 +82,21 @@ def test_only_per_card_verdicts_cross_the_boundary(monkeypatch):
     assert result.status_code == 200 and "no-store" in result.headers["cache-control"]
     assert "private" not in result.text
     rows = result.json()["services"]
+    assert sorted(calls) == [
+        "auth-service",
+        "indicators-service",
+        "notification-agent",
+        "soil-service",
+        "vegetation-service",
+        "weather-service",
+    ]
+    assert len(rows) == 7
+    assert {"name": "supervisor-agent", "status": "unknown", "latency": None} in rows
     assert all(set(row) == {"name", "latency", "status"} for row in rows)
     assert {row["name"]: row["status"] for row in rows} == {
         **dict.fromkeys(owners, "ok"),
         "soil-service": "unknown",
+        "indicators-service": "unknown",
         "supervisor-agent": "unknown",
         "auth-service": "forbidden",
     }
@@ -114,15 +130,3 @@ def test_settings_view_must_not_bypass_farm_or_scope_filters(query):
     result = TestClient(app).get(PATH + "?" + query)
     assert result.status_code == 422
     assert result.json()["detail"] == "invalid_settings_view"
-
-
-@pytest.mark.asyncio
-async def test_supervisor_without_an_observer_never_calls_back_into_the_agent(monkeypatch):
-    monkeypatch.delenv("SAHOOL_SUPERVISOR_READINESS_FEED", raising=False)
-
-    async def reject(_request):
-        pytest.fail("no observer was configured")
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(reject)) as client:
-        result = await health._probe(client, "supervisor-agent")
-    assert result == {"name": "supervisor-agent", "status": "unknown", "latency": None}

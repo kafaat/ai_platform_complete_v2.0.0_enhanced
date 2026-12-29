@@ -172,11 +172,12 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
             )
         assert req.url.host == "platform.example"
         if req.url.path == "/api/v1/me":
+            actor = "u" if req.headers["authorization"] == "Bearer caller" else "other"
             return httpx.Response(
                 200,
                 json=dict(
                     tenant_id="t",
-                    user_id="u",
+                    user_id=actor,
                     ai_policy_envelope={
                         "tenant_id": "t",
                         "contract": "sahool.ai_policy_envelope",
@@ -208,6 +209,12 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
                     consent=True,
                     voice_consent=True,
                 )
+                lookup = provisioning.ProvisionRequest(
+                    action="availability", field_id="field", device_id="sensor"
+                )
+                available = {"available": True}
+                assert await provisioning.broker(client, config, lookup, "caller") == available
+                assert not delivered
                 result = await provisioning.broker(client, config, grant, "caller")
                 assert set(result) == {"session_id", "expires_at", "status"}
                 item = delivered[0]
@@ -215,6 +222,12 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
                 args = (token, item["device_id"], item["client_id"])
                 lease = await leases.claim(*args)
                 assert lease.session_id == result["session_id"]
+                assert await provisioning.broker(client, config, lookup, "caller") == result
+                assert await provisioning.broker(client, config, lookup, "other") == available
+                assert len(delivered) == 1
+                for field, cid in (("other", lease.client_id), ("field", str(uuid4()))):
+                    status = await leases.current_owned("caller", field, lease.device_id, cid)
+                    assert status == {"status": "inactive"}
                 with pytest.raises(SessionError):
                     await leases.claim(*args)
                 revoke = grant.model_copy(
@@ -223,6 +236,7 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
                 assert await provisioning.broker(client, config, revoke, "caller") == {
                     "status": "closed"
                 }
+                assert await provisioning.broker(client, config, lookup, "caller") == available
                 with pytest.raises(SessionError):
                     await leases.fetch(lease)
             finally:

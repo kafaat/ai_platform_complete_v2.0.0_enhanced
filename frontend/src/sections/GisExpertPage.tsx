@@ -181,7 +181,7 @@ export default function GisExpertPage() {
 
       <div className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: T.faint }}>
         <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-        القيم من مسارات GIS الحيّة (/api/v1/gis/cloud-native) كما هي — «—» تعني غياب القيمة لا صفراً، وقراءةٌ فقط (لا تسجيل ولا أقفال من هنا).
+        القيم من مسارات GIS الحيّة (/api/v1/gis/cloud-native) كما هي — «—» تعني غياب القيمة لا صفراً، وتظهر أدوات التسجيل والحجز وفق إعدادات المزرعة وصلاحياتك.
       </div>
     </div>
   );

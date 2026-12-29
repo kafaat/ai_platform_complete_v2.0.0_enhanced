@@ -432,3 +432,25 @@ def test_u07_scope_requires_the_reviewed_policy_binding(tmp_path, monkeypatch, c
         policy["frozen_paths"].remove("migrations/MANIFEST.txt")
     mod.GATE01_POLICY.write_text(json.dumps(policy), encoding="utf-8")
     assert not mod._gate01_blocks(_DEFERRED_PAIR[0])
+
+
+def test_dispatch_writer_cannot_be_restored_by_regenerating_the_freeze(tmp_path, monkeypatch):
+    freeze = _runtime_sandbox(tmp_path, monkeypatch)
+    rel = "services/sahool-platform/api/routers/decision_dispatch.py"
+    rows = freeze["writer_cutover_set_runtime_only"]
+    dispatch = next(row for row in rows if row["table"] == "dispatch_decisions")
+    assert dispatch["writers"] == []
+    dispatch["writers"].append(rel)
+    mod.FREEZE.write_text(json.dumps(freeze), encoding="utf-8")
+    assert f"FROZEN_WRITER_WITHOUT_CUTOVER_CONTRACT dispatch_decisions {rel}" in mod.findings()
+
+
+@pytest.mark.parametrize(
+    "sql", ["UPDATE dispatch_decisions", 'DELETE FROM core."execution_ledger"']
+)
+def test_dispatch_writer_stays_retired_even_with_a_stale_graph(tmp_path, monkeypatch, sql):
+    _runtime_sandbox(tmp_path, monkeypatch)
+    rel = "services/sahool-platform/api/routers/decision_dispatch.py"
+    with (tmp_path / rel).open("a", encoding="utf-8") as file:
+        file.write(f"\nquery = {sql!r}\n")
+    assert f"RETIRED_DISPATCH_WRITER {rel}" in mod.findings()

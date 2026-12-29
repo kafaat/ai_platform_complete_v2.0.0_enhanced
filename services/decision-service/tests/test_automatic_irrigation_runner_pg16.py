@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -56,6 +56,8 @@ class World:
         value=None,
         depth_limits=None,
         zones=(),
+        reviewer="r",
+        authorizer="m",
     ):
         """An approved, authorized plan as 003 and 004 store one."""
         tag = uuid4().hex
@@ -87,9 +89,10 @@ class World:
             "INSERT INTO decision_reviews(review_id,decision_id,tenant_id,action,previous_state,"
             "new_state,reason,reviewed_by,candidate_lineage_id,idempotency_key,request_hash,"
             "policy_version) VALUES($1,$1,$2::uuid,'approve','pending_approval','approved','ok',"
-            "'r',$1,$1,$1,'p1')",
+            "$3,$1,$1,$1,'p1')",
             run.decision,
             TENANT,
+            reviewer,
         )
         await self.admin.execute(
             "INSERT INTO decision_execution_plans(execution_plan_id,tenant_id,decision_id,review_id,"
@@ -110,11 +113,12 @@ class World:
             "execution_plan_id,decision_id,review_id,candidate_lineage_id,expected_plan_state,"
             "status,policy_version,weather_snapshot_id,resource_snapshot_id,authorization_reason,"
             "idempotency_key,request_hash,authorized_by) VALUES($1,$2::uuid,$3,$4,$4,$4,'planned',"
-            "'authorized','p1','w1','r1','ok',$1,$1,'m')",
+            "'authorized','p1','w1','r1','ok',$1,$1,$5)",
             run.auth,
             TENANT,
             run.plan,
             run.decision,
+            authorizer,
         )
         return run
 
@@ -128,6 +132,8 @@ class World:
         tenant=TENANT,
         outer=None,
         word=None,
+        requester="runner",
+        deadline=None,
         **inner,
     ):
         """The execute route. ``number`` is written as the platform writes it: in the payload."""
@@ -149,9 +155,10 @@ class World:
         return await persistence.create_execution_request(
             tenant_id=tenant,
             dispatch_authorization_id=run.auth,
-            requested_by="runner",
+            requested_by=requester,
             payload=payload,
             field_unchanged=word,
+            advice_valid_until=deadline,
         )
 
     async def claim(self, request):
@@ -283,6 +290,76 @@ async def test_a_run_opens_in_order_and_is_completed_once(world):
         "AUTOMATIC_IRRIGATION_RUN_ENDED",
     )
     assert [json.loads(e["payload"])["end_reason"] for e in events] == ["completed"]
+
+
+@pytest.fixture
+def live_authority(monkeypatch):
+    import live_claim
+
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "true")
+    monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "true")
+    monkeypatch.setenv("DECISION_CLAIM_PLATFORM_URL", "http://platform.invalid")
+    authority = SimpleNamespace(allowed=True, checks=[])
+
+    async def verify(url, tenant, field, payload):
+        assert (tenant, field) == (TENANT, "f-1")
+        assert payload["reviewed_by"] == "11" and payload["authorized_by"] == "22"
+        authority.checks.append((payload["request_id"], payload["requested_by"]))
+        return authority.allowed and payload["requested_by"] == "33"
+
+    monkeypatch.setattr(live_claim, "_query", verify)
+    return authority
+
+
+async def test_starter_is_revalidated_on_every_opening_and_replay(world, live_authority):
+    run = await world.plan(reviewer="11", authorizer="22")
+    first = await world.ask(run, 1, requester="33")
+    await world.delivered(first)
+    second = await world.ask(
+        run, 2, requester="system-scheduler", deadline=datetime.now(UTC) + timedelta(seconds=900)
+    )
+    granted = await world.claim(second)
+    assert granted["status"] == "ok" and 0 < granted["plan_window_remaining_s"] <= 900
+    await world.delivered(second)
+    third = await world.ask(run, 3, requester="system-scheduler")
+    live_authority.allowed = False
+    assert await world.claim(third) == refused("claim_authority_denied")
+    live_authority.allowed = True
+    claimed = await world.claim(third)
+    assert claimed["status"] == "ok" and claimed["plan_window_remaining_s"] > 0
+    live_authority.allowed = False
+    replay = await world.claim(third)
+    assert replay["delivery_attempt_id"] == claimed["delivery_attempt_id"]
+    assert replay["plan_window_remaining_s"] == 0
+    assert live_authority.checks == [
+        (request["execution_request_id"], "33")
+        for request in (first, second, second, third, third, third)
+    ]
+    assert (
+        await world.admin.fetchval(
+            "SELECT requested_by FROM decision_execution_requests WHERE execution_request_id=$1",
+            second["execution_request_id"],
+        )
+        == "system-scheduler"
+    )
+    close = await world.ask(run, command="close", requester="system-scheduler")
+    assert (await world.claim(close))["status"] == "ok"
+    assert len(live_authority.checks) == 6
+
+
+async def test_scheduler_cannot_start_a_run_or_extend_a_deadline(world, live_authority):
+    unstarted = await world.plan(reviewer="11", authorizer="22", device="other", field="other")
+    opening = await world.ask(unstarted, 1, requester="system-scheduler")
+    assert await world.claim(opening) == refused("claim_authority_denied")
+    assert not live_authority.checks
+    run = await world.plan(reviewer="11", authorizer="22")
+    await world.delivered(await world.ask(run, 1, requester="33"))
+    expired = datetime.now(UTC) - timedelta(seconds=1)
+    second = await world.ask(run, 2, requester="system-scheduler", deadline=expired)
+    assert await world.claim(second) == refused("advice_older_than_farm_limit")
+    close = await world.ask(run, command="close", requester="system-scheduler", deadline=expired)
+    assert (await world.claim(close))["status"] == "ok"
+    assert len(live_authority.checks) == 1
 
 
 async def test_the_next_opening_waits_for_the_one_before_it_and_for_its_soak(world):

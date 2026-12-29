@@ -764,8 +764,6 @@ async def test_model_lifecycle_writers_after_033(database, observed_writers, mon
         "previous_artifact_digest": "c" * 64,
     }
     manifest = tmp_path / "owner.json"
-    manifest.write_text(json.dumps({TENANT: {"ci-model": release}}), encoding="utf-8")
-    manifest.chmod(0o600)
     monkeypatch.setenv("DECISION_MODEL_RELEASES_FILE", str(manifest))
     evaluation = await call(
         "create_model_evaluation_run",
@@ -778,17 +776,20 @@ async def test_model_lifecycle_writers_after_033(database, observed_writers, mon
             metadata={"holdout": holdout},
         ),
     )
-    promotion = await call(
-        "create_model_promotion_decision",
-        decided_by="ci",
-        payload=api.ModelPromotionDecisionIn(
-            evaluation_run_id=evaluation["evaluation_run_id"],
-            policy_version="ci-v1",
-            primary_metric="accuracy",
-            min_improvement=0.1,
-            idempotency_key="ci-promotion",
-        ),
+    proposal = api.ModelPromotionDecisionIn(
+        evaluation_run_id=evaluation["evaluation_run_id"],
+        policy_version="ci-v1",
+        primary_metric="accuracy",
+        min_improvement=0.1,
+        idempotency_key="ci-promotion",
     )
+    refused = await persistence.create_model_promotion_decision(
+        tenant_id=TENANT, decided_by="ci", payload=proposal
+    )
+    assert refused == {"status": "conflict", "reason": "owner_evaluation_required"}
+    manifest.write_text(json.dumps({TENANT: {"ci-model": release}}), encoding="utf-8")
+    manifest.chmod(0o600)
+    promotion = await call("create_model_promotion_decision", decided_by="ci", payload=proposal)
     assert promotion["decision_state"] == "promotion_eligible"
     request = await call(
         "create_model_activation_request",

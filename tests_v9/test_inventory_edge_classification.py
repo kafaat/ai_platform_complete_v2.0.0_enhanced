@@ -437,6 +437,32 @@ def _service_out(tmp_path, source, *ops, compose=_COMPOSE):
     return edges.classify(declared, _SERVICE_COMPONENTS, _service_tree(tmp_path, source, compose))
 
 
+def test_same_route_requires_independent_evidence_for_each_consumer(tmp_path):
+    root = _tree(tmp_path, 'kongApi.post("/run");', nginx=_NGINX.replace("svc:8000", "prov:9000"))
+    _service_tree(
+        root,
+        "import os\n"
+        "import httpx\n"
+        "BASE = os.getenv('PROVIDER_URL')\n"
+        "def run():\n"
+        "    with httpx.Client() as client:\n"
+        "        client.post(BASE + '/v1/run')\n",
+    )
+    operation = "POST /v1/run"
+    declared = [_edge("prov", operation, consumer=c) for c in ("frontend", "cons", "other")]
+    out = edges.classify(declared, _SERVICE_COMPONENTS, root)
+    assert {(row["to"], row["evidence"]["kind"]) for row in out["proven"]} == {
+        ("frontend", "frontend_call_site_through_gateway"),
+        ("cons", "python_http_call_site"),
+    }
+    assert not out["refuted"]
+    (unverified,) = out["unknown"]
+    assert unverified["to"] == "other"
+    assert _reasons(out, operation) == [
+        {"reason": "not_seen_by_python_http_scanner", "sites": ["services/prov/main.py:7"]}
+    ]
+
+
 def test_the_base_url_resolves_through_compose_then_the_code_default(tmp_path):
     source = (
         "import os\n"

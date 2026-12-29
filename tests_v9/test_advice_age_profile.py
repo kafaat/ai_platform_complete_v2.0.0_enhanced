@@ -82,18 +82,8 @@ class ReceiptProfileTest(TestCase):
         self.assertEqual(receipt._age_limits(), {})
         os.environ[AGE] = "soil=101,irrigation=79,other=555"
         limits = receipt._age_limits()
-        # The current owner contract applies both limits to fertigation. A
-        # dedicated window can shorten them, never extend the stricter limit.
-        for config, expected in (
-            (limits, 79),
-            ({**limits, "soil": 63}, 63),
-            ({**limits, "fertigation": 120}, 79),
-            ({**limits, "fertigation": 60}, 60),
-        ):
-            with self.subTest(config=config):
-                self.assertEqual(
-                    receipt._age_limit(config, {"operation_type": "fertigation"}), expected
-                )
+        self.assertEqual(receipt._age_limit(limits, {"operation_type": "soil_execution"}), 101)
+        self.assertEqual(receipt._age_limit(limits, {"operation_type": "fertigation"}), 79)
         self.assertEqual(
             receipt._age_limit(limits, {"decision_type": "weather_operation_plan"}), 555
         )
@@ -102,3 +92,18 @@ class ReceiptProfileTest(TestCase):
             receipt.AdviceReceiptRefused, "receipt_age_configuration_unavailable"
         ):
             receipt._age_limits()
+
+    def test_custom_fertigation_uses_the_shortest_applicable_limit(self):
+        source = {"operation_type": "fertigation"}
+        for configured, seconds in (
+            ("soil=101,irrigation=79,other=555", 79),
+            ("soil=79,irrigation=101,other=555", 79),
+            ("soil=101,irrigation=79,fertigation=45,other=555", 45),
+            ("soil=101,irrigation=79,fertigation=120,other=30", 79),
+        ):
+            with self.subTest(configured=configured):
+                os.environ[AGE] = configured
+                age = timedelta(seconds=seconds)
+                self.assertTrue(check(signed(self.now, age), source).cited)
+                with self.assertRaisesRegex(receipt.AdviceReceiptRefused, "receipt_expired"):
+                    check(signed(self.now, age + timedelta(seconds=1)), source)

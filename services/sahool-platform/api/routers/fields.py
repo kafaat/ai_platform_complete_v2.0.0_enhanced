@@ -970,7 +970,7 @@ async def get_field(
     try:
         async with tenant_connection(user) as conn:
             if view == "integrations":
-                from api.farm_capabilities import field_integrations
+                from api.field_context import field_integrations
 
                 return await field_integrations(conn, user, field_id, season_id, device_id)
             row = await conn.fetchrow(

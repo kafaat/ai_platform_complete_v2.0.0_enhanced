@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 import httpx
 
+from shared import automatic_irrigation_run
 from shared.security import claim_check
 from shared.security.specialty_authority import AuthorityRefused, specialty_for_decision
 from shared.security.tenant_assertion_headers import tenant_assertion_headers
@@ -25,6 +26,59 @@ WHERE a.tenant_id=$1::uuid AND a.dispatch_authorization_id=$2 AND a.execution_pl
   AND p.decision_value_digest IS NOT DISTINCT FROM r.approved_decision_value_digest
   AND p.decision_value_digest IS NOT DISTINCT FROM d.decision_value_digest
 """
+
+
+# The run is locked by the claim transaction. Only its accepted first delivery
+# identifies the human whose execution grant must still cover this valve.
+_RUN_STARTER = """
+SELECT u.started_by
+  FROM decision_automatic_irrigation_runs u
+  JOIN decision_execution_requests first_open
+    ON first_open.tenant_id=u.tenant_id
+   AND first_open.dispatch_authorization_id=u.dispatch_authorization_id
+   AND first_open.execution_plan_id=u.execution_plan_id AND first_open.decision_id=u.decision_id
+   AND first_open.target_type='equipment' AND first_open.target_id=u.actuator_device_id
+   AND first_open.run_opening=1 AND first_open.requested_by=u.started_by
+  JOIN decision_execution_delivery_attempts delivered
+    ON delivered.tenant_id=first_open.tenant_id
+   AND delivered.execution_request_id=first_open.execution_request_id
+   AND delivered.receipt_id=first_open.receipt_id
+ WHERE u.tenant_id=$1::uuid AND u.dispatch_authorization_id=$2
+   AND u.execution_plan_id=$3 AND u.decision_id=$4 AND u.actuator_device_id=$5
+   AND u.field_id=$6 AND u.opening_count >= $7 AND u.ended_at IS NULL
+   AND first_open.status='accepted' AND delivered.receipt_status='accepted'
+"""
+
+
+async def _execution_subject(conn, request, field):
+    requester = request["requested_by"]
+    number = request.get("run_opening")
+    if number is None or number == 1:
+        return requester if requester != "system-scheduler" else None
+    if (
+        type(number) is not int
+        or number < 2
+        or request["target_type"] != "equipment"
+        or request["operation_type"] != automatic_irrigation_run.OPERATION
+    ):
+        return None
+    starter = await conn.fetchval(
+        _RUN_STARTER,
+        str(request["tenant_id"]),
+        request["dispatch_authorization_id"],
+        request["execution_plan_id"],
+        request["decision_id"],
+        request["target_id"],
+        field,
+        number,
+    )
+    if (
+        not starter
+        or starter == "system-scheduler"
+        or requester not in (starter, "system-scheduler")
+    ):
+        return None
+    return starter
 
 
 async def _query(url, tenant, field, payload):
@@ -107,10 +161,13 @@ async def refusal(conn, request, source, *, production):
     )
     if not actors or not source.get("field_id"):
         return "claim_authority_denied"
+    subject = await _execution_subject(conn, request, source["field_id"])
+    if not subject:
+        return "claim_authority_denied"
     try:
         payload = dict(
             actors,
-            requested_by=request["requested_by"],
+            requested_by=subject,
             request_id=request["execution_request_id"],
             specialty=specialty_for_decision(source["decision_type"], source["decision_value"]),
         )

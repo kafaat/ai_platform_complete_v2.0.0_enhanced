@@ -1557,6 +1557,10 @@ class LearningUpdateReviewInvalid(ValueError):
     """The supplied agronomic review breaks the stored review rules (v234 / service 039)."""
 
 
+class LearningUpdateSourceTypeInvalid(ValueError):
+    """The platform's v151 constraint rejected this learning source."""
+
+
 class LearningUpdateIncomplete(ValueError):
     """A field the platform's table holds NOT NULL is missing (this service's own allows it)."""
 
@@ -1630,8 +1634,17 @@ def _same_columns_sql(columns: tuple[str, ...], first_param: int) -> str:
     )
 
 
-def _review_violation(exc: Exception) -> LearningUpdateReviewInvalid | None:
+def _learning_check_violation(
+    exc: Exception,
+) -> LearningUpdateReviewInvalid | LearningUpdateSourceTypeInvalid | None:
     name = str(getattr(exc, "constraint_name", "") or "")
+    # Only the shared schema restricts source_type. Resolve evidence before
+    # storage as usual, and translate only the constraint the database reports.
+    if (
+        name == "chk_oluj_source_type"
+        and getattr(exc, "table_name", None) == "online_learning_updates"
+    ):
+        return LearningUpdateSourceTypeInvalid()
     if name.startswith("chk_oluj_agronomic"):
         return LearningUpdateReviewInvalid(name)
     return None
@@ -1740,7 +1753,7 @@ async def persist_learning_update(
                     *mutable,
                 )
             except asyncpg.exceptions.CheckViolationError as exc:
-                raise (_review_violation(exc) or exc) from None
+                raise (_learning_check_violation(exc) or exc) from None
             except asyncpg.exceptions.NotNullViolationError as exc:
                 raise LearningUpdateIncomplete(exc.column_name) from None
             if inserted is not None:
@@ -1784,7 +1797,7 @@ async def persist_learning_update(
                         *mutable,
                     )
                 except asyncpg.exceptions.CheckViolationError as exc:
-                    raise (_review_violation(exc) or exc) from None
+                    raise (_learning_check_violation(exc) or exc) from None
                 write = "updated"
             await emit_outbox_event(
                 conn,
@@ -2361,6 +2374,7 @@ async def list_review_queue(
                           'execution_request_id', x.execution_request_id,
                           'dispatch_authorization_id', x.dispatch_authorization_id,
                           'request_state', x.status, 'run_opening', x.run_opening,
+                          'target_type', x.target_type,
                           'delivery_attempt_id', t.delivery_attempt_id,
                           'receipt_id', CASE WHEN t.receipt_id=x.receipt_id AND
                             t.receipt_status=x.receipt_status AND x.receipt_status=x.status
@@ -5223,7 +5237,9 @@ async def create_execution_request(
                 reason = "execution_request_already_exists" if requested else None
                 return {"status": "conflict", "reason": reason or refusal}
             policy = expiry = None
-            if waits and field_unchanged and farm_deadline is not None:
+            if waits and farm_deadline is not None:
+                if not field_unchanged:
+                    return {"status": "conflict", "reason": "advice_field_unchecked"}
                 from shared.ai.advice_farm_age import FARM_POLICY
 
                 if farm_mode not in (None, "earliest-v1", "request-only-v1"):
@@ -5236,6 +5252,14 @@ async def create_execution_request(
                         return {"status": "conflict", "reason": "invalid_advice_deadline"}
                     if expiry.tzinfo is None:
                         return {"status": "conflict", "reason": "invalid_advice_deadline"}
+            # Apply the earliest signed cut-off before advancing the run. A stop
+            # never waits for a farm check or for either migration.
+            if waits and advice_valid_until is not None:
+                if advice_valid_until.tzinfo is None:
+                    return {"status": "conflict", "reason": "invalid_advice_deadline"}
+                expiry = min(expiry, advice_valid_until) if expiry else advice_valid_until
+                if policy:
+                    policy = "earliest-v1"
             if opens_a_run:
                 run_opening = layers[1][automatic_run.OPENING_KEY]
                 refusal = await _admit_automatic_opening(
@@ -5254,14 +5278,6 @@ async def create_execution_request(
                     f"{tenant_id}:{dispatch_authorization_id}:{payload.idempotency_key}".encode()
                 ).hexdigest()[:20]
             )
-            # Do not require either migration for a stop. A signed valid-until
-            # from a 042 client always applies, even next to a request-only policy.
-            if waits and advice_valid_until is not None:
-                if advice_valid_until.tzinfo is None:
-                    return {"status": "conflict", "reason": "invalid_advice_deadline"}
-                expiry = min(expiry, advice_valid_until) if expiry else advice_valid_until
-                if policy:
-                    policy = "earliest-v1"
             if policy:
                 column, place, keeps = (
                     ",advice_valid_until,advice_age_policy",
@@ -5382,11 +5398,8 @@ async def list_queued_execution_requests(
                          AND a.receipt_id IS NULL
                      )
                      AND r.requested_at >= now() - $4::double precision * interval '1 second'
-                     AND (
-                       (NOT $7::boolean AND to_jsonb(r)->>'advice_age_policy'
-                            IN ('request-only-v1','farm-at-request-v1'))
-                       OR COALESCE((to_jsonb(r)->>'advice_valid_until')::timestamptz >= now(), true)
-                     )
+                     AND COALESCE(
+                       (to_jsonb(r)->>'advice_valid_until')::timestamptz > now(), true)
                      AND EXISTS (
                        SELECT 1 FROM decision_execution_plans p
                        WHERE p.tenant_id=r.tenant_id AND p.execution_plan_id=r.execution_plan_id
@@ -5403,7 +5416,6 @@ async def list_queued_execution_requests(
                 _execution_request_max_age_s(),
                 PLAN_START_SKEW_S,
                 sorted(SAFE_DIRECTION_COMMANDS),
-                _require_farm_age_at_claim(),
             )
         items = []
         for r in rows:
@@ -5657,32 +5669,28 @@ async def claim_execution_request(
                 if refused and not prior:
                     return refused
                 run_over = run_over or (refused and refused["reason"])
-                mode = request.get("advice_age_policy")
-                until = request.get("advice_valid_until")
-                from shared.ai.advice_farm_age import FARM_POLICY
-
-                # Keep 042 deadlines binding for all claims. Only the signed 043
-                # request-only policy may opt out, subject to the deployment minimum.
-                strict = _require_farm_age_at_claim()
-                if strict or mode not in (FARM_POLICY, "request-only-v1"):
+                # 042 deadlines always apply, including rows created before 043. A
+                # later policy can require an attestation, never extend the expiry.
+                evidence_end = request.get("advice_valid_until")
+                if evidence_end is not None:
+                    if evidence_end <= datetime.now(UTC):
+                        run_over = run_over or FARM_AGE_REFUSED
+                elif _require_farm_age_at_claim():
                     from shared.ai.advice_audit_receipt import RECEIPT_KEY
+                    from shared.ai.advice_farm_age import FARM_POLICY
 
-                    evidence_end = until
-                    if evidence_end is not None and evidence_end <= now:
-                        run_over = run_over or (
-                            FARM_AGE_REFUSED if mode is None else "farm_advice_expired"
-                        )
-                    elif strict and mode is None and until is None:
-                        source = _jsonish(plan["advice_source"])
-                        value = source.get("decision_value")
-                        if (
-                            isinstance(value, dict)
-                            and value.get(RECEIPT_KEY)
-                            and source.get("field_id")
-                        ):
-                            run_over = run_over or "farm_advice_deadline_unchecked"
-                    if run_over and not prior:
-                        return {"status": "conflict", "reason": run_over}
+                    source = _jsonish(plan["advice_source"])
+                    value = source.get("decision_value")
+                    cited = isinstance(value, dict) and value.get(RECEIPT_KEY) is not None
+                    if (
+                        cited
+                        and source.get("field_id")
+                        and request.get("advice_age_policy")
+                        not in (FARM_POLICY, "earliest-v1", "request-only-v1")
+                    ):
+                        run_over = run_over or "farm_advice_deadline_unchecked"
+                if run_over and not prior:
+                    return {"status": "conflict", "reason": run_over}
                 from live_claim import refusal
 
                 run_over = run_over or await refusal(
@@ -5691,28 +5699,26 @@ async def claim_execution_request(
                     _jsonish(plan["advice_source"]),
                     production=_production_environment(),
                 )
-                now = datetime.now(UTC)
-                if (now - requested_at).total_seconds() > _execution_request_max_age_s():
-                    run_over = run_over or "execution_request_expired"
-                if _plan_expired(plan["planned_end"], now):
-                    run_over = run_over or "plan_expired"
                 if run_over and not prior:
                     return {"status": "conflict", "reason": run_over}
-            # What the adapter must know and cannot: a CLOSE asked for later, and how much of the
-            # plan's window is left. A duration that fitted when the request was created need not
-            # fit any more; seconds left, not a time, so that its clock does not matter.
+            # The close lookup can wait behind other work. Sample the clock after
+            # that final read so the adapter never inherits the time spent waiting.
+            later_close = await _later_close_requested_at(conn, request)
+            now = datetime.now(UTC)
+            if (now - requested_at).total_seconds() > _execution_request_max_age_s():
+                run_over = run_over or "execution_request_expired"
+            if _plan_expired(plan["planned_end"], now):
+                run_over = run_over or "plan_expired"
             planned_end = _as_utc(plan["planned_end"])
             if evidence_end is not None:
-                now = datetime.now(UTC)
                 planned_end = min(planned_end or evidence_end, evidence_end)
-                if planned_end <= now and not prior:
-                    return {
-                        "status": "conflict",
-                        "reason": FARM_AGE_REFUSED if mode is None else "farm_advice_expired",
-                    }
+                if evidence_end <= now:
+                    run_over = run_over or FARM_AGE_REFUSED
+            if run_over and not prior:
+                return {"status": "conflict", "reason": run_over}
             at_dispatch = {
                 "dispatch_authorization_id": request["dispatch_authorization_id"],
-                "later_close_requested_at": await _later_close_requested_at(conn, request),
+                "later_close_requested_at": later_close,
                 "plan_window_remaining_s": (planned_end - now).total_seconds()
                 if planned_end
                 else None,

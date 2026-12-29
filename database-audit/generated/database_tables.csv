@@ -131,7 +131,7 @@ field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,
 field_task_event_outbox,v315_field_task_event_outbox.sql,299,True,True,True,True,True,,1,1,1,True,False,2,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,18,4
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,1,0
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,118,22
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,117,22
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,2,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -310,7 +310,7 @@ season_learning_refresh_requests,v330_season_learning_refresh.sql,307,True,True,
 season_record_links,v207_historical_season_simulation_bridge.sql,211,True,True,False,False,True,,0,0,0,False,True,3,2
 season_records,v201_season_records.sql,206,True,True,False,False,True,,0,0,0,False,True,8,3
 season_simulation_runs,v207_historical_season_simulation_bridge.sql,211,True,True,False,False,True,,0,0,0,False,True,1,2
-seasons,v32_seasons.sql,36,True,True,False,False,True,,2,2,2,True,True,47,6
+seasons,v32_seasons.sql,36,True,True,False,False,True,,2,2,2,True,True,46,6
 settings,v28_settings.sql,32,True,True,False,False,True,,0,0,0,False,True,7,3
 sharing_keys,v12_trueup_sharing.sql,15,True,True,True,False,True,,1,1,1,False,True,1,1
 signal_anomalies,v191_rs_signal_anomalies_store.sql,196,True,True,True,True,True,,1,1,1,True,False,2,3
@@ -361,7 +361,7 @@ vri_machine_translation_artifacts,v180_governed_vri_prescription.sql,185,True,Tr
 vri_prescription_zones,v180_governed_vri_prescription.sql,185,True,True,True,True,True,,1,1,1,True,False,0,0
 vri_prescriptions,v180_governed_vri_prescription.sql,185,True,True,True,True,True,,1,1,1,True,False,0,0
 water_lab_result_sets,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,1,1
-water_ledger,v98_water_ledger.sql,103,True,True,True,True,True,,1,1,1,True,False,20,5
+water_ledger,v98_water_ledger.sql,103,True,True,True,True,True,,1,1,1,True,False,19,5
 weather_alerts,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,0,0
 weather_automation_cache,v9_automation_persistence.sql,7,False,False,True,True,False,,5,5,5,True,False,3,1
 weather_automation_locations,v9_automation_persistence.sql,7,False,False,True,True,False,,4,4,4,True,False,4,2

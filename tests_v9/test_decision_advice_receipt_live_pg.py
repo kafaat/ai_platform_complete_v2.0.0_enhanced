@@ -6,10 +6,10 @@ routes, in the default write mode (``platform_sor``), with no stand-in connectio
 * the advisor's advice event returns a receipt id. A replay of the same advice (sequential or
   concurrent) returns that receipt with no second event; another confidence, answer, validation
   outcome or UTC day is another advice;
-* ``POST /api/v1/decision/record``, ``POST /api/v1/work-orders/from-recommendation`` and
-  ``POST /api/v1/decision/dispatch/execute`` store nothing for a missing, other-tenant,
+* ``POST /api/v1/decision/record`` and ``POST /api/v1/work-orders/from-recommendation``
+  store nothing for a missing, other-tenant,
   other-field, blocked, non-advice or forged receipt, however the citation is spelled, and store
-  the owner's stamp for a verified one;
+  the owner's stamp for a verified one. The retired dispatch writer always returns 410.
 * an advisor approval is stored only with a persisted receipt, and approving or resuming it
   asks the owner again.
 """
@@ -730,7 +730,11 @@ class _Field:
 
         question = {"receipt_id": receipt, "field_id": field or self.w.field, **said}
         try:
-            self.until = await client._require_unchanged_field(question, tenant or self.w.a)
+            signed = await client._require_unchanged_field(question, tenant or self.w.a)
+            end = signed.get("advice_valid_until")
+            self.until = datetime.fromisoformat(end) if end is not None else None
+            if end is not None:
+                assert signed["advice_farm_deadline"] == end
             return None
         except HTTPException as refused:
             return refused.status_code, refused.detail
@@ -1753,10 +1757,10 @@ def test_receipt_dependency_changes_require_new_advice(monkeypatch):
             previous = (await w.advise())["receipt_id"]
             monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "r3.6")
 
-            async def renewed(previous, expected):
+            async def renewed(previous, expected="receipt_dependencies_changed"):
                 status, body, stored = await w.record({"advice_receipt_id": previous})
                 assert (status, stored) == (422, None), body
-                assert _refusal(body) == expected, body
+                assert body["detail"]["reason"] == expected, body
                 current = (await w.advise())["receipt_id"]
                 assert current and current != previous
                 assert (await w.advise())["receipt_id"] == current
@@ -1764,13 +1768,13 @@ def test_receipt_dependency_changes_require_new_advice(monkeypatch):
                 assert status == 200 and stored, body
                 return current
 
-            # The profile switches on after issuance. The underlying field is unchanged.
-            previous = await renewed(previous, "receipt_dependencies_changed")
+            previous = await renewed(previous)
             await w.admin.execute(
                 "UPDATE fields SET crop='wheat', row_version=row_version+1 WHERE field_id=$1",
                 w.field,
             )
-            # Crop and active season are covered by the owner's material digest first.
+            # Material crop and active season changes have precedence over
+            # the narrower dependency receipt rejection.
             previous = await renewed(previous, CHANGED)
             try:
                 await w.admin.execute(
@@ -1788,9 +1792,7 @@ def test_receipt_dependency_changes_require_new_advice(monkeypatch):
                     w.a,
                     w.field,
                 )
-                # This legacy lab result is read by the profile. The owner digest
-                # uses approved lab_samples/soil_lab_results, a different source.
-                await renewed(previous, "receipt_dependencies_changed")
+                await renewed(previous)
             finally:
                 await w.admin.execute("DELETE FROM soil_lab_tests WHERE field_id=$1", w.field)
                 await w.admin.execute("DELETE FROM seasons WHERE field_id=$1", w.field)

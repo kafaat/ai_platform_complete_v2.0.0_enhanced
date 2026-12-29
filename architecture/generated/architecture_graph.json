@@ -1213,7 +1213,7 @@
       "source": "platform",
       "target": "auth",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/service_health.py"
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1249,7 +1249,7 @@
       "source": "platform",
       "target": "indicators-service",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/service_health.py"
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1327,7 +1327,7 @@
       "source": "platform",
       "target": "soil-service",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/service_health.py"
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1435,7 +1435,7 @@
       "source": "platform",
       "target": "weather-service",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/service_health.py"
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -2396,5 +2396,5 @@
     "contract_edges": 24,
     "compose_edges": 142
   },
-  "content_sha256": "a8c28a90bb70812e2334c475b09daa1bde27c9052c4941a048319e067c7e23b9"
+  "content_sha256": "5f42eddc0bc122b89752bf1856e639b5b445a4d0cdba21d249bef1c6bcfbd851"
 }

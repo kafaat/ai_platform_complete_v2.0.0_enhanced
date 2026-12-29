@@ -63,3 +63,20 @@ def test_no_cutback_from_missing_database_or_unapproved_live(monkeypatch):
     with pytest.raises(SystemExit):
         rollback.build_parser().parse_args(["--inspect-tenant", str(uuid4()), "--live"])
     assert all(not step.destructive for step in rollback._plan())
+
+
+@pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="isolated decision database required")
+def test_cli_releases_snapshot_pool_on_success_and_failure():
+    import persistence
+    import rollback
+
+    async def verify():
+        loop_key = id(asyncio.get_running_loop())
+        snapshot = await rollback._inspect(str(uuid4()))
+        assert snapshot["settled"] and snapshot["authorizes_cutover"] is False
+        assert loop_key not in persistence._POOLS
+        with pytest.raises(ValueError):
+            await rollback._inspect("not-a-tenant")
+        assert loop_key not in persistence._POOLS
+
+    asyncio.run(verify())

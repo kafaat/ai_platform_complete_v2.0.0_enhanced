@@ -692,9 +692,9 @@ async def field_irrigation_recommendation(
         tenant_key = str(getattr(user, "tenant_id", "") or "")
         provenance = irrigation_decision_provenance(rec, evidence_refs=evidence_ids)
         if not execution and not applied_hold and not supply.get("source_blocker"):
-            from api.task_dispatch_evidence import bind
+            from api.water_decision_bridge import bind_task_evidence
 
-            await bind(user, candidate, provenance["policy_version"], ledger_date)
+            await bind_task_evidence(user, candidate, provenance["policy_version"], lrow)
         record_payload = {
             "decision_id": seal_irrigation_candidate(
                 candidate, tenant_key=tenant_key, field_id=field_id

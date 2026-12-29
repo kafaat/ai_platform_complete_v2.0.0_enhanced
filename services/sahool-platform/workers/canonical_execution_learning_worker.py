@@ -62,6 +62,7 @@ from api.persisted_canonical_repositories import (  # noqa: E402  (import after 
     persist_nutrient_projection,
     persist_phenology_projection,
     persist_salinity_projection,
+    validate_water_claim,
 )
 
 import shared  # noqa: E402,F401  masks the secrets of this process in its log
@@ -346,7 +347,6 @@ async def _process_projection_request(
             )
             return {"status": "rejected", "inserted": False, "reason": error}
     elif kind == "salinity":
-        from api.water_quality_projection import validate_water_claim
         from asyncpg import UniqueViolationError
 
         try:

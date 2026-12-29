@@ -209,6 +209,18 @@ it('blocks signed URLs and keeps cloud unknown until a scoped raster receipt', a
   });
 });
 
+it('reports a registration conflict passed through the raster proxy without suggesting a lock', async () => {
+  vi.spyOn(kongApi, 'post').mockRejectedValue({
+    response: { status: 409, data: { detail: { detail: 'cog_registration_conflict' } } },
+  });
+  view('gis_cog', 'تسجيل صورة COG');
+  fill('عنوان الصورة', 'https://cdn.example/x.tif');
+  fill('تاريخ المنتج', '2026-04-01');
+  fill('رمز المؤشر', 'NDVI');
+  click('تسجيل الصورة للحقل');
+  expect((await screen.findByRole('alert')).textContent).toContain('حُفظ السجل السابق دون تعديل');
+});
+
 it('downloads JSONL under its actual extension, never as Parquet', async () => {
   state.links = { gis_export: true };
   const create = vi.fn(() => 'blob:download');
