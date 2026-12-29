@@ -47,3 +47,20 @@ it('D02 sends only the independent approval reference and retains server blocker
   expect(post.mock.calls[0][1]).toEqual({ approves_sample_id: 'p' });
   expect(screen.getByText(/تجاوزت الملوحة/)).toBeTruthy();
 });
+
+it.each([
+  ['water_quality_sar_contradicts_ions', 'تتعارض'],
+  ['water_quality_sampled_in_future', 'المستقبل'],
+  ['water_quality_decision_grade_needs_laboratory_report', 'مرجع التقرير'],
+])('D02 shows the source refusal without issuing a receipt for %s', async (code, reason) => {
+  post.mockRejectedValueOnce({ response: { data: { detail: { error: code } } } });
+  render(<WaterSourceQualityPanel {...props} view={view} />);
+  for (const [label, value] of [['مصدر العينة','s'], ['وقت العينة المحلي','2026-01-01T01:01'], ['EC (dS/m)','2']]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+  fireEvent.click(screen.getByText('حفظ عينة المصدر'));
+  const refusal = await screen.findByRole('alert');
+  expect(refusal.textContent).toContain(reason);
+  expect(refusal.textContent).toContain(code);
+  expect(refresh).not.toHaveBeenCalled();
+});

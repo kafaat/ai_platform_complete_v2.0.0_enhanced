@@ -50,8 +50,20 @@ export default function WaterSourceQualityPanel({ view, scope, busy, setBusy, re
       const status = receipt.pending_second_approval ? 'بانتظار مختص آخر' :
         receipt.decision_grade ? 'عينة معتمدة للقرار' : 'قياس غير معتمد للقرار';
       await refresh('إيصال العينة ' + receipt.sample_id + ' · ' + status);
-    } catch {
-      report('تعذّر تأكيد العينة. تحقق من الصلاحيات وبيانات المختبر ووقت القياس وتوافق SAR مع الأيونات، ثم أعد القراءة.');
+    } catch (err) {
+      const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+      const code = typeof detail === 'string' ? detail : (detail as { error?: unknown })?.error;
+      const refusals: Record<string, string> = {
+        water_quality_sar_contradicts_ions: 'قيمة SAR تتعارض مع الأيونات المقيسة.',
+        water_quality_sar_undefined_for_ions: 'تعذّر حساب SAR من هذه الأيونات.',
+        water_quality_sampled_in_future: 'وقت العينة في المستقبل.',
+        water_quality_sampled_at_implausible: 'تاريخ العينة أقدم من الفترة المقبولة.',
+        water_quality_decision_grade_needs_laboratory_report: 'يلزم اسم المختبر ومرجع التقرير للاعتماد.',
+        water_quality_second_approver_must_differ: 'يجب أن يعتمد العينة مختص آخر.',
+        source_assignment_changed: 'تغيّر ربط المصدر بالحقل. أعد القراءة.',
+      };
+      report(typeof code === 'string' && Object.prototype.hasOwnProperty.call(refusals, code) ? refusals[code] + ' · ' + code :
+        'تعذّر تأكيد العينة. تحقق من الصلاحيات وبيانات المختبر ووقت القياس وتوافق SAR مع الأيونات، ثم أعد القراءة.');
       setBusy(false);
     }
   }
