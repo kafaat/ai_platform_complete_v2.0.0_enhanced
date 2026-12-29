@@ -325,6 +325,7 @@
       "v343_weather_owner_commands.sql",
       "v344_farm_ledger_commands.sql",
       "v345_erp_owner_commands.sql",
+      "v346_device_owner_commands.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9923,6 +9924,7 @@
       "v343_weather_owner_commands.sql",
       "v344_farm_ledger_commands.sql",
       "v345_erp_owner_commands.sql",
+      "v346_device_owner_commands.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9995,6 +9997,7 @@
       "v343_weather_owner_commands.down.sql",
       "v344_farm_ledger_commands.down.sql",
       "v345_erp_owner_commands.down.sql",
+      "v346_device_owner_commands.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10330,6 +10333,7 @@
       "v343_weather_owner_commands.sql",
       "v344_farm_ledger_commands.sql",
       "v345_erp_owner_commands.sql",
+      "v346_device_owner_commands.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10472,6 +10476,7 @@
       "v343_weather_owner_commands.sql",
       "v344_farm_ledger_commands.sql",
       "v345_erp_owner_commands.sql",
+      "v346_device_owner_commands.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -10509,13 +10514,14 @@
       "v343_weather_owner_commands.down.sql",
       "v344_farm_ledger_commands.down.sql",
       "v345_erp_owner_commands.down.sql",
+      "v346_device_owner_commands.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 325,
+    "manifest_entries": 326,
     "manifest_missing_count": 0,
     "policies": 264,
     "policy_declarations": 264,
@@ -10523,7 +10529,7 @@
     "rls_enabled": 252,
     "rls_forced": 235,
     "runtime_verified": false,
-    "sql_files": 385,
+    "sql_files": 387,
     "surviving_policies": 257,
     "tables": 383,
     "tenant_column_unknown": 0,
@@ -14903,9 +14909,7 @@
         "services/sahool-platform/api/routers/devices.py",
         "services/soil-service/historical_reconciliation.py"
       ],
-      "code_writers": [
-        "services/sahool-platform/api/routers/devices.py"
-      ],
+      "code_writers": [],
       "created_in": "v24_iot_devices.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -18037,9 +18041,7 @@
         "services/soil-service/historical_reconciliation.py",
         "services/weather-service/station_archive.py"
       ],
-      "code_writers": [
-        "services/sahool-platform/api/routers/devices.py"
-      ],
+      "code_writers": [],
       "created_in": "v24_iot_devices.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,

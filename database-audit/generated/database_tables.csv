@@ -62,7 +62,7 @@ decision_policies,v69_decision_policies.sql,74,True,True,False,False,True,,0,0,0
 decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,26,27
 detection_provenance,v239_detection_provenance.sql,236,True,True,True,True,True,,1,1,1,True,False,3,3
 device_commands_log,v20_automation_tables.sql,24,True,True,False,False,True,,0,0,0,False,True,5,2
-device_telemetry,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,6,1
+device_telemetry,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,6,0
 digital_twin_scenarios,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
 dispatch_decisions,v66_dispatch_decisions.sql,71,True,True,False,False,True,,0,0,0,False,True,10,6
 distributed_raster_jobs,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -156,7 +156,7 @@ inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,T
 inventory_items,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,2,1
 invitations,v89_invitations.sql,94,True,True,True,True,True,,1,1,1,True,False,1,1
 iot_command_dispatch,v109_phase9_iot_execution_adapters.sql,115,True,True,True,True,True,,2,2,2,True,False,1,0
-iot_devices,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,18,1
+iot_devices,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,18,0
 irrigation_battery_systems,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_capability_graph_edges,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_capability_graph_nodes,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,0,0

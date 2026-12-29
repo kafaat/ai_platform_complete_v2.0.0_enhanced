@@ -1,5 +1,5 @@
 {
-  "edge_count": 1621,
+  "edge_count": 1641,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -992,6 +992,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/decision-service/execution_review_queue.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://decision_record",
+      "to": "db://decision_record",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/decision-service/migrations/020_learning_agronomic_lineage.sql",
       "from": "decision-service",
       "from_kind": "component",
@@ -1242,7 +1252,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/decision-service/execution_review_queue.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://outcome_record",
+      "to": "db://outcome_record",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/decision-service/persistence.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://outcome_record",
+      "to": "db://outcome_record",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
       "from": "decision-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2882,6 +2912,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/owner_commands.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://actuator_command_outbox",
+      "to": "db://actuator_command_outbox",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/field_context.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3139,6 +3179,16 @@
       "relation": "READS",
       "resource": "db://audit_log",
       "to": "db://audit_log",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/owner_commands.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://autonomous_execution_plan",
+      "to": "db://autonomous_execution_plan",
       "to_kind": "resource"
     },
     {
@@ -3413,6 +3463,16 @@
     },
     {
       "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://canonical_projection_requests",
+      "to": "db://canonical_projection_requests",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/workers/projection_fixture_store.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4742,6 +4802,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/measurement_connectors.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_connector_events",
+      "to": "db://field_connector_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/measurement_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_connector_events",
+      "to": "db://field_connector_events",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/field_intelligence.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4809,6 +4889,16 @@
       "relation": "READS",
       "resource": "db://field_geometry_history",
       "to": "db://field_geometry_history",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_scope.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_irrigation_source_assignments",
+      "to": "db://field_irrigation_source_assignments",
       "to_kind": "resource"
     },
     {
@@ -4919,6 +5009,16 @@
       "relation": "READS",
       "resource": "db://field_lifecycle_transitions",
       "to": "db://field_lifecycle_transitions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/measurement_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_measurement_events",
+      "to": "db://field_measurement_events",
       "to_kind": "resource"
     },
     {
@@ -5112,6 +5212,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/decision_access.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5282,6 +5392,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/measurement_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/onboarding.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5313,6 +5433,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/platform_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/recommendation_context_loader.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5752,6 +5882,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/station_reference.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/water_ledger_auto.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -6013,16 +6153,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/harvest_models.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://harvest_lots",
-      "to": "db://harvest_lots",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/farm_operations_ledger.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6312,6 +6442,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/owner_commands.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://iot_command_dispatch",
+      "to": "db://iot_command_dispatch",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/irrigation_automatic_reservation.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -6333,6 +6473,26 @@
     },
     {
       "evidence": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://iot_devices",
+      "to": "db://iot_devices",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/measurement_connectors.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://iot_devices",
+      "to": "db://iot_devices",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/measurement_sources.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6383,6 +6543,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/operations.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://iot_devices",
+      "to": "db://iot_devices",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/station_reference.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6799,6 +6969,16 @@
       "relation": "READS",
       "resource": "db://irrigation_manual_ledger_reconciliations",
       "to": "db://irrigation_manual_ledger_reconciliations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_scope.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_projects",
+      "to": "db://irrigation_projects",
       "to_kind": "resource"
     },
     {
@@ -7242,6 +7422,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/farm_scope.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_water_sources",
+      "to": "db://irrigation_water_sources",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -7389,16 +7579,6 @@
       "relation": "READS",
       "resource": "db://market_sales_listings",
       "to": "db://market_sales_listings",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://marketplace_apps",
-      "to": "db://marketplace_apps",
       "to_kind": "resource"
     },
     {
@@ -8132,6 +8312,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/measurement_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8143,6 +8333,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/phase_runtime_workers.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/recommendation_context_loader.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8592,6 +8792,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/measurement_sources.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observation_supersessions",
+      "to": "db://soil_observation_supersessions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/devices.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8643,6 +8853,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/freshness_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observations",
+      "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/measurement_sources.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -9042,6 +9262,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/measurement_sources.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://weather_automation_cache",
+      "to": "db://weather_automation_cache",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/weather_automation.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -9072,6 +9302,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/measurement_sources.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://weather_automation_locations",
+      "to": "db://weather_automation_locations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/automation.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -9089,6 +9329,26 @@
       "relation": "READS",
       "resource": "db://weather_automation_locations",
       "to": "db://weather_automation_locations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/measurement_sources.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://weather_observations",
+      "to": "db://weather_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/station_reference.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://weather_observations",
+      "to": "db://weather_observations",
       "to_kind": "resource"
     },
     {
@@ -9862,6 +10122,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/historical_reconciliation.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://device_telemetry",
+      "to": "db://device_telemetry",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/historical_reconciliation.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://iot_devices",
+      "to": "db://iot_devices",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/p1_store.py",
       "from": "soil-service",
       "from_kind": "component",
@@ -10162,6 +10442,36 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/historical_reconciliation.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_readings",
+      "to": "db://soil_readings",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/historical_reconciliation.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_reconciliation_checkpoints",
+      "to": "db://soil_reconciliation_checkpoints",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/historical_reconciliation.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_reconciliation_deferrals",
+      "to": "db://soil_reconciliation_deferrals",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/p4_store.py",
       "from": "soil-service",
       "from_kind": "component",
@@ -10249,6 +10559,36 @@
       "relation": "READS",
       "resource": "db://signal_anomalies",
       "to": "db://signal_anomalies",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/weather-service/station_archive.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/weather-service/station_archive.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://iot_devices",
+      "to": "db://iot_devices",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/weather-service/station_archive.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://weather_observations",
+      "to": "db://weather_observations",
       "to_kind": "resource"
     },
     {
@@ -11612,6 +11952,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/decision-service/persistence.py",
       "from": "decision-service",
       "from_kind": "component",
@@ -11642,6 +11992,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://outcome_record",
+      "to": "db://outcome_record",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/decision-service/tests/test_execution_outcome_receipt_gate.py",
       "from": "decision-service",
       "from_kind": "component",
@@ -11663,6 +12023,16 @@
     },
     {
       "evidence": "services/decision-service/tests/test_migration_037_force_rls_pg16.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://outcome_record",
+      "to": "db://outcome_record",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/decision-service/tests/test_model_release_queue_pg16.py",
       "from": "decision-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -12727,16 +13097,6 @@
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "WRITES",
-      "resource": "db://actuator_command_outbox",
-      "to": "db://actuator_command_outbox",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
       "resource": "db://agent_authority_envelopes",
       "to": "db://agent_authority_envelopes",
       "to_kind": "resource"
@@ -13012,6 +13372,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/workers/projection_fixture_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://canonical_projection_requests",
+      "to": "db://canonical_projection_requests",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/canonical_root_zone_profile.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13222,16 +13592,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/devices.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://device_telemetry",
-      "to": "db://device_telemetry",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/decision_dispatch.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13422,46 +13782,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/core/farm_operations_ledger.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://farm_energy_records",
-      "to": "db://farm_energy_records",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/core/farm_operations_ledger.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://farm_equipment_records",
-      "to": "db://farm_equipment_records",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/core/farm_operations_ledger.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://farm_input_records",
-      "to": "db://farm_input_records",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/core/farm_operations_ledger.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://farm_labor_records",
-      "to": "db://farm_labor_records",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/simple_farm_book.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13479,56 +13799,6 @@
       "relation": "WRITES",
       "resource": "db://farm_ledger_parties",
       "to": "db://farm_ledger_parties",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/farm_operations_ledger.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://farm_operation_ledger",
-      "to": "db://farm_operation_ledger",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/harvest_models.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://farm_revenue_records",
-      "to": "db://farm_revenue_records",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/farm_operations_ledger.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://farm_revenue_records",
-      "to": "db://farm_revenue_records",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/farm_operations_ledger.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://farm_season_budget_lines",
-      "to": "db://farm_season_budget_lines",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/core/farm_operations_ledger.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://farm_water_records",
-      "to": "db://farm_water_records",
       "to_kind": "resource"
     },
     {
@@ -13552,26 +13822,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://feature_set_specs",
-      "to": "db://feature_set_specs",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://feature_set_versions_runtime",
-      "to": "db://feature_set_versions_runtime",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/boundaries.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13589,6 +13839,16 @@
       "relation": "WRITES",
       "resource": "db://field_boundary_graph",
       "to": "db://field_boundary_graph",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/measurement_connectors.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_connector_events",
+      "to": "db://field_connector_events",
       "to_kind": "resource"
     },
     {
@@ -13662,6 +13922,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/measurement_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_measurement_events",
+      "to": "db://field_measurement_events",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/field_state_projection.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13689,16 +13959,6 @@
       "relation": "WRITES",
       "resource": "db://field_state",
       "to": "db://field_state",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/event_replay.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_state_snapshots",
-      "to": "db://field_state_snapshots",
       "to_kind": "resource"
     },
     {
@@ -13959,26 +14219,6 @@
       "relation": "WRITES",
       "resource": "db://inventory_items",
       "to": "db://inventory_items",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://iot_command_dispatch",
-      "to": "db://iot_command_dispatch",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/devices.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://iot_devices",
-      "to": "db://iot_devices",
       "to_kind": "resource"
     },
     {
@@ -14322,26 +14562,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://marketplace_apps",
-      "to": "db://marketplace_apps",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://marketplace_installations",
-      "to": "db://marketplace_installations",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/phase_runtime_workers.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -14359,16 +14579,6 @@
       "relation": "WRITES",
       "resource": "db://master_data",
       "to": "db://master_data",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://model_lifecycle_decisions",
-      "to": "db://model_lifecycle_decisions",
       "to_kind": "resource"
     },
     {
@@ -14422,16 +14632,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://model_versions_runtime",
-      "to": "db://model_versions_runtime",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/nl_gis.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -14439,6 +14639,16 @@
       "relation": "WRITES",
       "resource": "db://nl_gis_audit",
       "to": "db://nl_gis_audit",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/notification_attempt_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://notification_delivery",
+      "to": "db://notification_delivery",
       "to_kind": "resource"
     },
     {
@@ -14882,16 +15092,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://scenario_runs",
-      "to": "db://scenario_runs",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/scouting_pins.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -15062,16 +15262,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://training_datasets",
-      "to": "db://training_datasets",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/trueup.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -15079,16 +15269,6 @@
       "relation": "WRITES",
       "resource": "db://trueup_calibrations",
       "to": "db://trueup_calibrations",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://usage_metering_records",
-      "to": "db://usage_metering_records",
       "to_kind": "resource"
     },
     {
@@ -15162,26 +15342,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/weather_automation.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://weather_automation_cache",
-      "to": "db://weather_automation_cache",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/weather_automation.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://weather_automation_locations",
-      "to": "db://weather_automation_locations",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/tests/test_advisor_weather_history.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -15189,16 +15349,6 @@
       "relation": "WRITES",
       "resource": "db://weather_automation_locations",
       "to": "db://weather_automation_locations",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://webhook_subscriptions",
-      "to": "db://webhook_subscriptions",
       "to_kind": "resource"
     },
     {
@@ -15952,6 +16102,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/historical_reconciliation.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_observations",
+      "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/soil_store.py",
       "from": "soil-service",
       "from_kind": "component",
@@ -16052,6 +16212,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/historical_reconciliation.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_profile_projection_jobs",
+      "to": "db://soil_profile_projection_jobs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/projection_jobs.py",
       "from": "soil-service",
       "from_kind": "component",
@@ -16109,6 +16279,26 @@
       "relation": "WRITES",
       "resource": "db://soil_readings",
       "to": "db://soil_readings",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/historical_reconciliation.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_reconciliation_checkpoints",
+      "to": "db://soil_reconciliation_checkpoints",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/historical_reconciliation.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_reconciliation_deferrals",
+      "to": "db://soil_reconciliation_deferrals",
       "to_kind": "resource"
     },
     {
@@ -16202,6 +16392,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/weather-service/station_archive.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://weather_observations",
+      "to": "db://weather_observations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/weather-signal-engine/src/main.py",
       "from": "weather-signal-engine",
       "from_kind": "component",
@@ -16230,9 +16430,9 @@
     "CALLS": 69,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 951,
+    "READS": 985,
     "ROUTES_TO": 88,
-    "WRITES": 506
+    "WRITES": 492
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -16247,8 +16447,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1461,
-      "resolved": 1457,
+      "observed": 1480,
+      "resolved": 1477,
       "unresolved_component_paths": 0
     }
   }
