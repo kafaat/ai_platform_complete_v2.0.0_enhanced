@@ -362,7 +362,10 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
 
         async def weigh():
             async with app.transaction():
-                return await hr._harvest_records(app, owner, (T1, field, season), lock=True)
+                read = await hr._harvest_records(app, owner, (T1, field, season), lock=True)
+                # The rest of the transaction keeps the limit it had.
+                assert await app.fetchval("SHOW lock_timeout") == "0"
+                return read
 
         deletion = admin.transaction()
         await deletion.start()
@@ -391,15 +394,11 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
                 read, *_ = await asyncio.wait_for(harvest, 10)
         assert read["season_id"] == season
 
-        lot = "lot_" + uuid.uuid4().hex[:12]
-        await admin.execute(
+        lots = sorted("lot_" + uuid.uuid4().hex[:12] for _ in range(2))
+        await admin.executemany(
             "INSERT INTO harvest_lots(harvest_lot_id, tenant_id, field_id, season_id, crop,"
             " harvest_date, quantity_kg) VALUES ($1, $2::uuid, $3, $4, 'wheat', $5, 10)",
-            lot,
-            T1,
-            field,
-            season,
-            date(2026, 9, 1),
+            [(lot, T1, field, season, date(2026, 9, 1)) for lot in lots],
         )
 
         # What is held for long is not waited for without a limit, and costs the harvest nothing.
@@ -408,7 +407,7 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
             "fields WHERE field_id = $1 FOR UPDATE",
             "fields WHERE field_id = $1 FOR NO KEY UPDATE",
             "seasons WHERE field_id = $1 FOR SHARE",
-            "harvest_lots WHERE field_id = $1 FOR SHARE",
+            f"harvest_lots WHERE field_id = $1 AND harvest_lot_id = '{lots[-1]}' FOR SHARE",
         ):
             holder = admin.transaction()
             await holder.start()
@@ -418,9 +417,8 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
                     await asyncio.wait_for(weigh(), LOCK_WAIT_S + 5)
             finally:
                 await holder.rollback()
-        read, lots, _ = await weigh()
-        assert read["season_id"] == season and [x["harvest_lot_id"] for x in lots] == [lot]
-        assert await app.fetchval("SHOW lock_timeout") == "0"
+        read, weighed, _ = await weigh()
+        assert read["season_id"] == season and [x["harvest_lot_id"] for x in weighed] == lots
         await app.close()
         await admin.close()
 

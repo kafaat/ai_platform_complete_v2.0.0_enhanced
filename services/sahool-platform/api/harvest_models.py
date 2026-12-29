@@ -46,7 +46,7 @@ from api.farm_scope import (
     require_server_farm_scope,
 )
 from api.feature_registry import is_enabled
-from api.idempotency import take_lock
+from api.idempotency import short_lock_waits, take_lock
 from api.platform_runtime import _emit_domain_event
 from api.recommendations_hub import recommendation_issued_at
 
@@ -948,64 +948,68 @@ async def reconcile_harvest(conn, *, user, field_id, season_id, req):
     scope = (tenant_id, field_id, season_id)
     async with conn.transaction():
         season, lots, events = await _harvest_records(conn, user, scope, lock=True)
-        lots, adopted = await _adopt_named_lots(conn, scope, season, lots, events, req)
-        result = measure_harvest(season, lots, events, req)
-        digest = result["harvest_digest"]
-        if not season["harvest_digest"]:
-            rv = await conn.fetchval(
-                """UPDATE seasons SET actual_yield_kg_ha=$4,harvest_digest=$5,
+        # What follows also waits: for a recommendation, and in triggers for a receipt or the
+        # tenant's learning pool.
+        async with short_lock_waits(conn):
+            lots, adopted = await _adopt_named_lots(conn, scope, season, lots, events, req)
+            result = measure_harvest(season, lots, events, req)
+            digest = result["harvest_digest"]
+            if not season["harvest_digest"]:
+                rv = await conn.fetchval(
+                    """UPDATE seasons SET actual_yield_kg_ha=$4,harvest_digest=$5,
                       harvested_area_ha=$6,harvest_reconciled_by=$7,harvest_reconciled_at=now()
                     WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3 RETURNING row_version""",
-                *scope,
-                float(result["actual_yield_kg_ha"]),
-                digest,
-                req.harvested_area_ha,
-                user_id,
+                    *scope,
+                    float(result["actual_yield_kg_ha"]),
+                    digest,
+                    req.harvested_area_ha,
+                    user_id,
+                )
+                await _emit_domain_event(
+                    conn,
+                    user,
+                    "SEASON_UPDATED",
+                    "season",
+                    season_id,
+                    {
+                        "field_id": field_id,
+                        "row_version": rv,
+                        "changed_fields": ["actual_yield_kg_ha", "harvest_digest"],
+                        "harvest_digest": digest,
+                        "action": "harvest_reconciled",
+                    },
+                    critical=True,
+                )
+            posted, reversed_ids = await _book_sales(conn, scope, user_id, result.pop("sales"), req)
+            declared = await _declare_typed_income(conn, scope, user_id, req)
+            economics = await read_harvest_economics(
+                conn, user=user, tenant_id=tenant_id, field_id=field_id, season_id=season_id
             )
-            await _emit_domain_event(
-                conn,
-                user,
-                "SEASON_UPDATED",
-                "season",
-                season_id,
-                {
-                    "field_id": field_id,
-                    "row_version": rv,
-                    "changed_fields": ["actual_yield_kg_ha", "harvest_digest"],
-                    "harvest_digest": digest,
-                    "action": "harvest_reconciled",
-                },
-                critical=True,
-            )
-        posted, reversed_ids = await _book_sales(conn, scope, user_id, result.pop("sales"), req)
-        declared = await _declare_typed_income(conn, scope, user_id, req)
-        economics = await read_harvest_economics(
-            conn, user=user, tenant_id=tenant_id, field_id=field_id, season_id=season_id
-        )
 
-        outcomes = await reconcile_harvest_outcomes(
-            conn,
-            user=user,
-            field_id=field_id,
-            season_id=season_id,
-            crop=result["crop"],
-            actual_yield_t_ha=result["actual_yield_t_ha"],
-            harvest_digest=digest,
-        )
-        return {
-            **result,
-            "field_id": field_id,
-            "season_id": season_id,
-            "harvested_area_ha": req.harvested_area_ha,
-            "outcomes": outcomes,
-            "economics": economics,
-            "harvest_reconciled_by": season["harvest_reconciled_by"] or user_id,
-            "posted_sales": posted,
-            "reversed_sales": reversed_ids,
-            "declared_income": declared,
-            "adopted_lot_ids": adopted,
-            "replayed": bool(season["harvest_digest"]) and not (posted or reversed_ids or declared),
-        }
+            outcomes = await reconcile_harvest_outcomes(
+                conn,
+                user=user,
+                field_id=field_id,
+                season_id=season_id,
+                crop=result["crop"],
+                actual_yield_t_ha=result["actual_yield_t_ha"],
+                harvest_digest=digest,
+            )
+            return {
+                **result,
+                "field_id": field_id,
+                "season_id": season_id,
+                "harvested_area_ha": req.harvested_area_ha,
+                "outcomes": outcomes,
+                "economics": economics,
+                "harvest_reconciled_by": season["harvest_reconciled_by"] or user_id,
+                "posted_sales": posted,
+                "reversed_sales": reversed_ids,
+                "declared_income": declared,
+                "adopted_lot_ids": adopted,
+                "replayed": bool(season["harvest_digest"])
+                and not (posted or reversed_ids or declared),
+            }
 
 
 # ── Linking the measured yield to the recommendation it answers ──
