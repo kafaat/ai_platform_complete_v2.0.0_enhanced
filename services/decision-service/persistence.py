@@ -5703,9 +5703,9 @@ async def verify_execution_outcome(
                    (outcome_id,tenant_id,decision_id,field_id,region,planned,actual,metrics,success,created_by,
                     idempotency_key,execution_request_id,dispatch_authorization_id,execution_plan_id,
                     receipt_id,verification_state,evidence_snapshot_id,verified_by,verified_at,request_hash)
-                   VALUES($1,$2::uuid,$3,
-                          (SELECT d.field_id FROM decision_record d WHERE d.tenant_id=$2::uuid AND d.decision_id=$3),
-                          (SELECT d.region FROM decision_record d WHERE d.tenant_id=$2::uuid AND d.decision_id=$3),
+                   VALUES($1,$2::uuid,$3::text,
+                          (SELECT d.field_id FROM decision_record d WHERE d.tenant_id=$2::uuid AND d.decision_id=$3::text),
+                          (SELECT d.region FROM decision_record d WHERE d.tenant_id=$2::uuid AND d.decision_id=$3::text),
                           '{}'::jsonb,$4::jsonb,$5::jsonb,$6,$7::text,$8,$9,$10,$11,$12,$13,$14,$7::text,now(),$15)
                    ON CONFLICT DO NOTHING RETURNING *""",
                 outcome_id,
