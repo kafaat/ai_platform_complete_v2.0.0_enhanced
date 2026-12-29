@@ -491,7 +491,6 @@
           "services/decision-service/platform_sor_revoke.py",
           "services/decision-service/production_promotion.py",
           "services/decision-service/read_side_compare.py",
-          "services/decision-service/rollback.py",
           "services/decision-service/staging_probe.py",
           "services/decision-service/task_relay.py"
         ],

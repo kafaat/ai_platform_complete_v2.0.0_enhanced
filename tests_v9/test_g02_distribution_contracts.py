@@ -58,7 +58,9 @@ def test_other_image_executes_a_platform_module(tmp_path, service, module, symbo
             for item in ("__init__.py", "rag/__init__.py", "rag/production_qdrant.py"):
                 (target / item).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / src / item, target / item)
-        elif src.startswith("services/sahool-platform/core/"):
+        elif src.startswith("services/sahool-platform/core/") or (
+            src.startswith("shared/") and src.endswith(".py")
+        ):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / src, target)
         elif src.startswith("services/" + service + "/"):

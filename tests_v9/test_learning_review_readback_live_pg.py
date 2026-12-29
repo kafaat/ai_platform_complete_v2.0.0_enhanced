@@ -3,6 +3,7 @@
 import asyncio
 import os
 import sys
+from contextlib import AsyncExitStack
 from pathlib import Path
 from uuid import uuid4
 
@@ -34,10 +35,15 @@ def test_e04_race_readback_is_bound_to_authorized_tenant_and_digest(kind, monkey
     )
 
     async def go():
-        admin = await asyncpg.connect(os.environ["TEST_DATABASE_ADMIN_URL"])
-        pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], min_size=1, max_size=3)
-        monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
-        try:
+        # The event, its outbox entry and the reviewed proposal are one audit trail.
+        # Each case owns a random tenant until CI disposes of the isolated database.
+        async with AsyncExitStack() as resources:
+            admin = await asyncpg.connect(os.environ["TEST_DATABASE_ADMIN_URL"])
+            resources.push_async_callback(admin.close)
+            pool = await resources.enter_async_context(
+                asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], min_size=1, max_size=3)
+            )
+            monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
             if kind == "irrigation":
                 await admin.execute(
                     """INSERT INTO irrigation_learning_proposals
@@ -87,19 +93,5 @@ def test_e04_race_readback_is_bound_to_authorized_tenant_and_digest(kind, monkey
                 assert record["reviewed_by"] == person and record["digest"] == digest
                 actor[0] = str(uuid4())
                 assert (await c.get(path, params=one)).status_code == 404
-        finally:
-            await pool.close()
-            await admin.execute(
-                "DELETE FROM event_outbox WHERE event_id IN "
-                "(SELECT event_id FROM events WHERE tenant_id=$1)",
-                tenant,
-            )
-            for table in (
-                "events",
-                "governed_model_promotion_candidates",
-                "irrigation_learning_proposals",
-            ):
-                await admin.execute(f"DELETE FROM {table} WHERE tenant_id=$1", tenant)
-            await admin.close()
 
     asyncio.run(go())

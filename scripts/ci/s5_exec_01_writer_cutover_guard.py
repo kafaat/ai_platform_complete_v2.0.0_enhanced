@@ -8,8 +8,10 @@ contract for each frozen writer while the pre-cutover bridge remains physically 
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -162,16 +164,76 @@ CONTRACTS: dict[str, dict[str, tuple[str, ...]]] = {
             "decision-service did not prove authoritative learning-update persistence",
         ),
     },
-    "services/sahool-platform/api/routers/decision_dispatch.py": {
-        "dispatch_decisions": (
-            "if mode.strict_decision_service_required:",
-            "legacy_dispatch_writer_retired_after_decision_sor_cutover",
-            "legacy_consumer_retired",
-            "legacy_ledger_retired",
-            "legacy_dispatch_retired",
-        ),
-    },
 }
+
+# E03 removes the writer from the freeze. Its historical HTTP surface remains
+# independently protected even when neither table has a platform writer.
+RETIRED_ROUTER = "services/sahool-platform/api/routers/decision_dispatch.py"
+_RETIRED_HANDLERS = {
+    "execute_dispatch_endpoint": (
+        "if mode.strict_decision_service_required:",
+        "legacy_dispatch_writer_retired_after_decision_sor_cutover",
+        "legacy_dispatch_retired",
+    ),
+    "consume_dispatch_queue": ("legacy_consumer_retired",),
+    "record_execution_outcome": ("legacy_ledger_retired",),
+}
+_RETIRED_WRITE = re.compile(
+    r"\b(?:insert\s+into|update|delete\s+from|merge\s+into|truncate(?:\s+table)?)\s+"
+    r'(?:only\s+)?(?:"?public"?\s*\.\s*)?"?(?:dispatch_decisions|execution_ledger)\b'
+    r"|\bfor\s+(?:no\s+key\s+)?update\b",
+    re.IGNORECASE,
+)
+
+
+def _retirement_findings() -> list[str]:
+    path = ROOT / RETIRED_ROUTER
+    if not path.is_file():
+        return [f"MISSING_RETIRED_ROUTER {RETIRED_ROUTER}"]
+    text = path.read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    errors = []
+    # Include implicit string joining, e.g. "UPDATE " "dispatch_decisions".
+    if _RETIRED_WRITE.search(text) or any(
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and _RETIRED_WRITE.search(node.value)
+        for node in ast.walk(tree)
+    ):
+        errors.append(f"RETIRED_DISPATCH_WRITER {RETIRED_ROUTER}")
+    handlers = {n.name: n for n in tree.body if isinstance(n, ast.AsyncFunctionDef)}
+    for name, markers in _RETIRED_HANDLERS.items():
+        handler = handlers.get(name)
+        if handler is None:
+            errors.append(f"MISSING_RETIRED_HANDLER {name}")
+            continue
+        body = ast.get_source_segment(text, handler) or ""
+        for marker in markers:
+            if marker not in body:
+                errors.append(
+                    f"CUTOVER_MARKER_MISSING dispatch_decisions {RETIRED_ROUTER}: {marker}"
+                )
+        # Reads use the pool. Retired commands must refuse before reaching it.
+        calls = {
+            ast.unparse(n.func).split(".")[-1] for n in ast.walk(handler) if isinstance(n, ast.Call)
+        }
+        if (
+            not isinstance(handler.body[-1], ast.Raise)
+            or any(isinstance(n, ast.Return) for n in ast.walk(handler))
+            or calls
+            & {
+                "tenant_connection",
+                "execute",
+                "executemany",
+                "emit",
+                "publish",
+                "execute_dispatch",
+                "_emit_domain_event",
+                "_mirror_dispatch_to_service",
+            }
+        ):
+            errors.append(f"RETIRED_DISPATCH_COMMAND {name}")
+    return errors
 
 
 def _frozen_pairs() -> set[tuple[str, str]]:
@@ -187,7 +249,7 @@ def _frozen_pairs() -> set[tuple[str, str]]:
 
 
 def findings() -> list[str]:
-    errors: list[str] = []
+    errors = _retirement_findings()
     frozen = _frozen_pairs()
     declared = {(path, table) for path, tables in CONTRACTS.items() for table in tables}
     missing_contract = sorted(frozen - declared)
@@ -208,15 +270,6 @@ def findings() -> list[str]:
             # البوّابة لم تعد تمنع ⇒ سقط العذر، فيُسمّى سقوطُه **ويُفرَض العقد** بعده.
             errors.append(f"GATE01_DEFERRAL_NO_LONGER_JUSTIFIED {table} {writer}")
         text = path.read_text(encoding="utf-8")
-        if table == "dispatch_decisions":
-            import re
-
-            if re.search(
-                r"(?i)\b(?:insert\s+into|update|delete\s+from)\s+(?:public\.)?"
-                r"(?:dispatch_decisions|execution_ledger)\b|for\s+update",
-                text,
-            ):
-                errors.append(f"RETIRED_DISPATCH_WRITER {writer}")
         for marker in CONTRACTS[writer][table]:
             if marker not in text:
                 errors.append(f"CUTOVER_MARKER_MISSING {table} {writer}: {marker}")

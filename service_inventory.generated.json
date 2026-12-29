@@ -66,7 +66,7 @@
     "architecture_domain": "decision-governance",
     "component_kind": "service",
     "python_files": 119,
-    "python_loc": 39052,
+    "python_loc": 39057,
     "tests": 94,
     "routes": 76,
     "main": "services/decision-service/main.py",

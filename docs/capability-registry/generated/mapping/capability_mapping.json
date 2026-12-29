@@ -32,7 +32,7 @@
       "raw": 3924
     },
     "test_dependency_files": 2536,
-    "test_dependency_edges": 9073,
+    "test_dependency_edges": 9074,
     "test_dependency_bounded_files": 1435,
     "test_dependency_unresolved_relations": 46
   },
@@ -101972,67 +101972,77 @@
         {
           "source": "services/raster-service/job_store.py",
           "kind": "loader",
-          "line": 349
+          "line": 357
         },
         {
           "source": "services/raster-service/ndvi_revision.py",
           "kind": "loader",
-          "line": 349
+          "line": 357
         },
         {
           "source": "services/raster-service/raster_available_dates.py",
           "kind": "loader",
-          "line": 349
+          "line": 357
         },
         {
           "source": "services/raster-service/raster_layer_publication.py",
           "kind": "loader",
-          "line": 349
+          "line": 357
         },
         {
           "source": "services/raster-service/raster_read_pool.py",
           "kind": "loader",
-          "line": 349
+          "line": 357
         },
         {
           "source": "services/raster-service/raster_runtime_state.py",
           "kind": "loader",
-          "line": 349
+          "line": 357
         },
         {
           "source": "services/raster-service/raster_security_context.py",
           "kind": "loader",
-          "line": 269
+          "line": 277
         },
         {
           "source": "services/raster-service/raster_security_context.py",
           "kind": "source_read",
-          "line": 270
+          "line": 278
         },
         {
           "source": "services/raster-service/raster_settings.py",
           "kind": "loader",
-          "line": 349
+          "line": 357
         },
         {
           "source": "services/raster-service/routers/tiles.py",
           "kind": "loader",
-          "line": 349
+          "line": 357
         },
         {
           "source": "services/raster-service/routers/tiles.py",
           "kind": "source_read",
-          "line": 702
+          "line": 710
         },
         {
-          "source": "services/sahool-platform/api/routers/gis_cloud_native.py",
+          "source": "services/sahool-platform/api/gis_workspace.py",
           "kind": "loader",
-          "line": 240
-        },
-        {
-          "source": "services/sahool-platform/api/routers/gis_cloud_native.py",
-          "kind": "source_read",
           "line": 241
+        },
+        {
+          "source": "services/sahool-platform/api/gis_workspace.py",
+          "kind": "source_read",
+          "line": 242
+        },
+        {
+          "source": "services/sahool-platform/api/routers/gis_cloud_native.py",
+          "kind": "loader",
+          "line": 248
+        },
+        {
+          "source": "services/sahool-platform/api/routers/gis_cloud_native.py",
+          "kind": "source_read",
+          "line": 249
         },
         {
           "source": "shared/gis/__init__.py",
@@ -102042,12 +102052,12 @@
         {
           "source": "shared/gis/cloud_native_runtime.py",
           "kind": "import",
-          "line": 524
+          "line": 532
         },
         {
           "source": "shared/gis/cog_display_policy.py",
           "kind": "import",
-          "line": 742
+          "line": 750
         },
         {
           "source": "shared/gis/cog_tile_proxy.py",
@@ -109446,7 +109456,7 @@
         {
           "source": "scripts/ci/field_workspace_production_closure_gate.py",
           "kind": "import",
-          "line": 94
+          "line": 96
         }
       ],
       "unresolved": []
@@ -114025,27 +114035,27 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 21
+          "line": 22
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 21
+          "line": 22
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 22
+          "line": 23
         },
         {
           "source": "services/sahool-platform/api/routers/learning.py",
           "kind": "import",
-          "line": 22
+          "line": 23
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 23
+          "line": 24
         }
       ],
       "unresolved": []
@@ -124165,22 +124175,17 @@
         {
           "source": "services/sahool-platform/api/event_bus.py",
           "kind": "source_read",
-          "line": 244
+          "line": 286
         },
         {
           "source": "services/sahool-platform/api/phase_runtime_store.py",
           "kind": "source_read",
-          "line": 116
-        },
-        {
-          "source": "services/sahool-platform/api/routers/decision_dispatch.py",
-          "kind": "source_read",
-          "line": 151
+          "line": 121
         },
         {
           "source": "services/sahool-platform/api/routers/recommendations.py",
           "kind": "source_read",
-          "line": 138
+          "line": 143
         }
       ],
       "unresolved": []
