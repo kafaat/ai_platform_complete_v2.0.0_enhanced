@@ -1261,6 +1261,30 @@ def test_c05_signed_scope_isolation(monkeypatch, tamper):
     _run(run())
 
 
+@_requires_platform
+def test_c05_one_person_cannot_review_and_authorize(monkeypatch):
+    from live_claim import _query
+
+    async def run():
+        async with _live_platform(monkeypatch) as (_, field, actors, _grant):
+            url = os.environ["DECISION_CLAIM_PLATFORM_URL"]
+            _, manager, other = actors
+
+            async def allowed(reviewer):
+                said = dict(
+                    reviewed_by=reviewer,
+                    authorized_by=manager,
+                    requested_by=manager,
+                    specialty=None,
+                )
+                return await _query(url, TENANT, field, said)
+
+            assert await allowed(other) is True
+            assert await allowed(manager) is False
+
+    _run(run())
+
+
 async def _issue(monkeypatch, admin, field, actors, change):
     from api.irrigation_recommendation_policy import irrigation_decision_provenance
     from api.water_decision_bridge import bind_task_evidence
