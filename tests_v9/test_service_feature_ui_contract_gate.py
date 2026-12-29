@@ -153,9 +153,7 @@ def test_ui_route_witness_survives_a_full_page_of_test_matches(tmp_path):
     for name in ("frontend/src", "mobile/lib"):
         (tmp_path / name).mkdir(parents=True)
     for index in range(14):
-        (tmp_path / f"frontend/src/a{index}.test.ts").write_text(
-            "'/api/v1/fields'", encoding="utf-8"
-        )
+        (tmp_path / f"frontend/src/a{index}.test.ts").write_text("'/api/v1/fields'", encoding="utf-8")
     for name in ("frontend/src/client.ts", "frontend/src/other.ts", "mobile/lib/client.dart"):
         (tmp_path / name).write_text("get('/api/v1/fields')", encoding="utf-8")
     manifest = tmp_path / "contracts.json"
@@ -176,9 +174,7 @@ def test_ui_route_witness_survives_a_full_page_of_test_matches(tmp_path):
                     }
                 ]
             }
-        ),
-        encoding="utf-8",
-    )
+        ), encoding="utf-8")
     ok, result = run_gate(tmp_path, manifest)
     assert ok
     group = result["services"][0]["evidence"][0]
@@ -196,9 +192,7 @@ def test_ui_route_excludes_imports_and_looks_past_comments(tmp_path):
     source.parent.mkdir(parents=True)
     source.write_text(
         "import 'package:features/auth/view.dart';\n"
-        "// '/api/agent/'\n// '/auth/login'\nclient.post('/auth/login');",
-        encoding="utf-8",
-    )
+        "// '/api/agent/'\n// '/auth/login'\nclient.post('/auth/login');", encoding="utf-8")
     manifest = tmp_path / "contracts.json"
     manifest.write_text(
         json.dumps(
@@ -217,9 +211,7 @@ def test_ui_route_excludes_imports_and_looks_past_comments(tmp_path):
                     }
                 ]
             }
-        ),
-        encoding="utf-8",
-    )
+        ), encoding="utf-8")
     _, result = run_gate(tmp_path, manifest)
     routes = result["services"][0]["evidence"][0]["ui_routes"]
     assert [(m["pattern"], m["line"]) for m in routes] == [("/auth/", 4)]

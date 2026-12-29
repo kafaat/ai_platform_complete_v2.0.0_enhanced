@@ -3819,28 +3819,6 @@
     ]
   },
   {
-    "path": "services/ai_agronomist/evidence_answer.py",
-    "kind": "backend",
-    "candidates": [
-      {
-        "capability_id": "SAT-004",
-        "score": 8,
-        "signals": [
-          "content:NDMI",
-          "dedup:NDMI=ndmi"
-        ]
-      },
-      {
-        "capability_id": "SAT-003",
-        "score": 8,
-        "signals": [
-          "content:NDVI",
-          "dedup:NDVI=ndvi"
-        ]
-      }
-    ]
-  },
-  {
     "path": "services/ai_agronomist/main.py",
     "kind": "backend",
     "candidates": [
@@ -4144,7 +4122,7 @@
       },
       {
         "capability_id": "DEC-010",
-        "score": 10,
+        "score": 9,
         "signals": [
           "content:model activation",
           "content:model promotion"
@@ -5496,14 +5474,6 @@
           "content:rls",
           "content:Tenant RLS"
         ]
-      },
-      {
-        "capability_id": "IRR-002",
-        "score": 10,
-        "signals": [
-          "content:water quality",
-          "content:water sample"
-        ]
       }
     ]
   },
@@ -5998,29 +5968,6 @@
         "signals": [
           "content:cultivar",
           "content:variety"
-        ]
-      }
-    ]
-  },
-  {
-    "path": "services/sahool-platform/api/spatial_sync.py",
-    "kind": "backend",
-    "candidates": [
-      {
-        "capability_id": "SAT-001",
-        "score": 13,
-        "signals": [
-          "content:cdse",
-          "content:sentinel",
-          "content:stac"
-        ]
-      },
-      {
-        "capability_id": "FM-003",
-        "score": 10,
-        "signals": [
-          "content:field geometry",
-          "content:field workspace"
         ]
       }
     ]

@@ -13,7 +13,6 @@ import type { InspectionPlanReference } from '../lib/inspectionMaintenancePlan';
 import {
   tryReal,
   kongApi,
-  weatherApi,
   soilApi,
   indicatorsApi,
   vegetationApi,

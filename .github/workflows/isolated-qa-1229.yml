@@ -105,6 +105,7 @@ jobs:
           python -m pytest -q -o addopts= tests_v9/test_s5_exec_01_edge_freeze.py tests_v9/test_s5_exec_01_writer_cutover_guard.py tests_v9/test_connectivity_tile_transport.py tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests/architecture/test_router_size_ratchet.py services/sahool-platform/tests/test_human_task_evidence.py || rc=1
           python -m pytest -q -o addopts= tests_v9/test_inventory_edge_classification.py::test_the_live_tree_proves_a_service_edge_from_a_python_call_site tests_v9/test_inventory_edge_classification.py::test_a_browser_call_cannot_certify_a_service_consumer_of_the_same_operation tests_v9/test_inventory_edge_classification.py::test_same_route_requires_independent_evidence_for_each_consumer tests_v9/test_resolve_inventory_edges.py || rc=1
           python -m pytest -q -o addopts= tests_v9/test_agronomic_settings.py tests_v9/test_advice_age_profile.py tests_v9/test_live_tests_are_wired.py tests_v9/test_env_compose_drift_guard.py tests_v9/test_platform_catalog_gate.py tests_v9/test_text_encoding_locale.py tests_v9/test_bootstrap_final_server.py tests_v9/test_compare_irrigation_history.py tests_v9/test_coverage_gates_ci_wiring.py tests_v9/test_dynamic_field_entries.py tests_v9/test_g02_distribution_contracts.py tests_v9/test_service_feature_ui_contract_gate.py || rc=1
+          python -m pytest -q -o addopts= tests/architecture/test_capability_compatibility_roundtrip_guard.py::test_shipped_projection_roundtrip_is_converged tests/architecture/test_capability_mapping_engine.py::test_mapping_has_no_drift tests/architecture/test_router_reachability_guard.py::test_generated_artifact_matches_repository || rc=1
           exit "$rc"
   record:
     needs: regenerate
@@ -247,7 +248,7 @@ jobs:
           PYTHONPATH: .:services/sahool-platform
         run: |
           set -euo pipefail
-          python -m pytest -q -rs -o addopts= tests_v9/test_water_source_assignment_journey_live_pg.py tests_v9/test_historical_dispatch_receipt_live_pg.py tests_v9/test_learning_review_readback_live_pg.py --junitxml="$RUNNER_TEMP/real.xml"
+          python -m pytest -q -rs -o addopts= tests_v9/test_water_source_assignment_journey_live_pg.py tests_v9/test_historical_dispatch_receipt_live_pg.py tests_v9/test_learning_review_readback_live_pg.py tests_v9/test_geo_workspace_live_pg.py --junitxml="$RUNNER_TEMP/real.xml"
           python -c "import sys,xml.etree.ElementTree as ET; cases=ET.parse(sys.argv[1]).findall('.//testcase');assert cases and all(c.find('skipped') is None for c in cases)" "$RUNNER_TEMP/real.xml"
       - name: Advice gate for material, dependency and expiry changes
         if: always()
@@ -303,6 +304,8 @@ jobs:
           trap 'kill "$broker"' EXIT
           export TEST_NATS_URL=nats://127.0.0.1:4222
           pytest -q -rs -p no:cacheprovider -o addopts= \
+            tests/test_loop_tables_and_ws_guard.py \
+            tests/test_rollback_pending_work.py \
             tests/test_wx10_9_execution_plan.py \
             tests/test_wx10_10_dispatch_authorization.py \
             tests/test_wx10_11_execution_request.py \
@@ -332,6 +335,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - working-directory: frontend
         run: npm run lint
+      - run: python3 scripts/ci/frontend_lint_debt_guard.py
       - working-directory: frontend
         if: always()
         run: npx --no-install tsc --noEmit

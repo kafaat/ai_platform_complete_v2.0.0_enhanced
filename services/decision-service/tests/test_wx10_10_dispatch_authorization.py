@@ -516,6 +516,8 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
         "farm_first",
         "farm_request",
         "deployment_first",
+        "earlier_042",
+        "earlier_043",
     ],
 )
 def test_c05_attested_claim_cutoff(monkeypatch, mode):
@@ -541,6 +543,12 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
         )
         if mode == "invalid":
             end = "2027-01-01T00:00:00"
+        valid_until = None
+        if mode == "earlier_042":
+            valid_until = moment - timedelta(seconds=1)
+            end = (moment + timedelta(hours=1)).isoformat()
+        elif mode == "earlier_043":
+            valid_until = moment + timedelta(hours=1)
         command = {"command": "CLOSE"} if mode == "stop" else {}
         payload = SimpleNamespace(
             execution_plan_id=chain[0],
@@ -559,6 +567,7 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
             payload=payload,
             field_unchanged="attested",
             farm_deadline=end,
+            advice_valid_until=valid_until,
             farm_mode={
                 "farm_first": "earliest-v1",
                 "farm_request": "request-only-v1",
@@ -576,9 +585,11 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
             adapter_kind="task",
             delivery_token=uuid4().hex,
         )
-        if mode in {"expired", "stop", "farm_first", "deployment_first"}:
+        if mode != "short":
+            # 042 sets a hard deadline even when no policy is selected or the
+            # farm requested the old request-only behavior.
             # An arbitrary command named CLOSE in a human task is not a proven safe stop.
-            assert attempt == {"status": "conflict", "reason": "farm_advice_expired"}
+            assert attempt == {"status": "conflict", "reason": "advice_older_than_farm_limit"}
             conn = await _connect()
             try:
                 async with conn.transaction():
@@ -593,7 +604,7 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
         else:
             assert attempt["status"] == "ok"
             left = attempt["plan_window_remaining_s"]
-            assert (0 < left <= 30) if mode == "short" else left > 3600
+            assert 0 < left <= 30
 
     _run(case())
 
@@ -1252,7 +1263,7 @@ def test_c05_signed_scope_isolation(monkeypatch, tamper):
 
 async def _issue(monkeypatch, admin, field, actors, change):
     from api.irrigation_recommendation_policy import irrigation_decision_provenance
-    from api.task_dispatch_evidence import bind
+    from api.water_decision_bridge import bind_task_evidence
     from api.water_ledger_compute import ledger_today
     from core.canonical_schemas import UserRole, UserSchema
 
@@ -1320,9 +1331,10 @@ async def _issue(monkeypatch, admin, field, actors, change):
         )
 
     await gate(True)
-    await admin.execute(
+    ledger = await admin.fetchrow(
         """INSERT INTO water_ledger(tenant_id,field_id,ledger_date,weather_snapshot_id,
-           et0_mm,et0_method,et0_quality) VALUES ($1,$2,$3,$4,3,'fao56_penman_monteith','validated')""",
+           et0_mm,et0_method,et0_quality) VALUES ($1,$2,$3,$4,3,'fao56_penman_monteith','validated')
+           RETURNING ledger_id, updated_at, ledger_date""",
         TENANT,
         field,
         day,
@@ -1347,7 +1359,12 @@ async def _issue(monkeypatch, admin, field, actors, change):
         ),
     )
     user = UserSchema(user_id=actors[1], tenant_id=TENANT, role=UserRole.MANAGER, name_ar="")
-    await bind(user, candidate, policy, day)
+    if change == "revision":
+        await admin.execute(
+            "UPDATE water_ledger SET updated_at=updated_at+interval '1 second' WHERE field_id=$1",
+            field,
+        )
+    await bind_task_evidence(user, candidate, policy, ledger)
     return candidate, gate
 
 
@@ -1357,7 +1374,7 @@ async def _prepared_task(monkeypatch, admin, field, actors, change):
     from persistence import create_execution_plan, create_execution_request, list_review_queue
 
     candidate, gate = await _issue(monkeypatch, admin, field, actors, change)
-    if change in ("missing", "depth"):
+    if change in ("missing", "depth", "revision"):
         assert "dispatch_evidence" not in candidate and "task_source" not in candidate
         return
     refs = candidate["dispatch_evidence"]
@@ -1447,7 +1464,8 @@ async def _prepared_task(monkeypatch, admin, field, actors, change):
 
 @_requires_platform
 @pytest.mark.parametrize(
-    "change", ["current", "weather", "blocked", "late", "policy", "missing", "depth", "target"]
+    "change",
+    ["current", "weather", "blocked", "late", "policy", "missing", "depth", "revision", "target"],
 )
 def test_e01_owner_snapshots(monkeypatch, change):
     from persistence import claim_execution_request

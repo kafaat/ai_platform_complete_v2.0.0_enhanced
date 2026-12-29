@@ -125,13 +125,19 @@ async def inspect_tenant(conn, tenant: str) -> dict[str, Any]:
 
 
 async def _inspect(tenant):
-    import asyncpg
+    import persistence
 
-    conn = await asyncpg.connect(os.environ["DATABASE_URL"], timeout=5, command_timeout=10)
+    if not persistence.database_url():
+        raise RuntimeError("DATABASE_URL is required for a rollback snapshot")
+    # The CLI owns a short-lived loop. Release the connection before draining its pool.
     try:
-        return await inspect_tenant(conn, tenant)
+        conn = await asyncio.wait_for(persistence.acquire_connection(), timeout=5)
+        try:
+            return await asyncio.wait_for(inspect_tenant(conn, tenant), timeout=10)
+        finally:
+            await conn.close()
     finally:
-        await conn.close()
+        await persistence.close_pools()
 
 
 def run_rollback(args: argparse.Namespace) -> dict[str, Any]:
