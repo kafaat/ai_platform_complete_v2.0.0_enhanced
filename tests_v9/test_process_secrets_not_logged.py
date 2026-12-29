@@ -153,6 +153,7 @@ def test_a_long_text_without_spaces_costs_little():
 def test_a_span_leaves_without_the_secrets_of_its_request(monkeypatch):
     from opentelemetry.exporter.otlp.proto.http import trace_exporter
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.trace import Link
 
     exporter = InMemorySpanExporter()
     monkeypatch.setattr(trace_exporter, "OTLPSpanExporter", lambda *, endpoint: exporter)
@@ -168,7 +169,10 @@ def test_a_span_leaves_without_the_secrets_of_its_request(monkeypatch):
     client = TestClient(app, raise_server_exceptions=False)
     assert client.get(f"/image?token={TAIL}&day=2026-12-29").status_code == 500
     tracer = app.state.sahool_tracer_provider.get_tracer("unit")
-    with pytest.raises(ValueError), tracer.start_as_current_span("job"):
+    seen = tracer.start_span("seen")
+    seen.end()
+    links = [Link(seen.get_span_context(), {"url": f"/x?token={TAIL}", "all": (f"sig={HEAD}",)})]
+    with pytest.raises(ValueError), tracer.start_as_current_span("job", links=links):
         raise ValueError(f"refused password={HEAD}")
     assert app.state.sahool_tracer_provider.force_flush()
     spans = exporter.get_finished_spans()
@@ -177,8 +181,10 @@ def test_a_span_leaves_without_the_secrets_of_its_request(monkeypatch):
     assert "day=2026-12-29" in told and "signature=***" in told and "GET /image" in told
     [job] = [span for span in spans if span.name == "job"]
     assert job.status.description == "ValueError: refused password=***"
-    [server] = [span for span in spans if span.parent is None and span is not job]
+    assert job.links[0].attributes["url"] == "/x?token=***"
+    [server] = [span for span in spans if span.parent is None and span.name.startswith("GET")]
     assert server.resource.attributes["service.name"] == "unit"
+    assert job.instrumentation_scope.name == "unit"
     assert server.end_time > server.start_time and server.status.status_code.name == "ERROR"
 
 
@@ -237,6 +243,24 @@ def test_what_a_service_logs_while_it_is_imported_is_masked(folder, code):
     ended, out = _run(code, PYTHONPATH=path, REDIS_URL=BROKEN, SAHOOL_ENV="test")
     assert "***" in out, (ended, out)
     assert HEAD not in out and TAIL not in out, out
+
+
+def test_a_stack_and_a_secret_that_holds_another_are_masked_whole(monkeypatch):
+    monkeypatch.setattr(process_secrets, "_known_secrets", None)
+    monkeypatch.setenv("NATS_TOKEN", HEAD + "-one")
+    monkeypatch.setenv("REDIS_TOKEN", HEAD + "-one-and-more")
+    process_secrets.install_secret_redaction()
+    record = logging.getLogger("x").makeRecord(
+        "x",
+        logging.INFO,
+        "f.py",
+        1,
+        "used %s",
+        (HEAD + "-one-and-more",),
+        None,
+        sinfo=HEAD + "-one",
+    )
+    assert record.getMessage() == "used ***" and record.stack_info == "***"
 
 
 def test_an_access_line_loses_the_secret_of_its_query():

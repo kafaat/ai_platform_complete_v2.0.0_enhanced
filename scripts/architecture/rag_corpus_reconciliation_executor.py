@@ -359,6 +359,8 @@ def _default_runners(args: argparse.Namespace) -> dict[str, Callable[..., Any]]:
         env = dict(os.environ)
         env["QDRANT_SEED_TENANT_ID"] = args.seed_tenant
         env["QDRANT_SEED_EXCLUDE_CHUNK_IDS_FILE"] = str(exclusions_path)
+        # The image has ``shared`` beside seed.py; the checkout has it at the root.
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(ROOT), env.get("PYTHONPATH"))))
         proc = subprocess.run(
             [sys.executable, "services/qdrant-seed/seed.py"], cwd=ROOT, env=env, check=False
         )

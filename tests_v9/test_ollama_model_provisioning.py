@@ -559,6 +559,7 @@ def test_the_seed_exits_non_zero_and_touches_no_storage_when_it_cannot_embed():
             "EMBED_MODEL": "nomic-embed-text",
             "QDRANT_URL": qdrant.url,
             "SAHOOL_ENV": "development",
+            "PYTHONPATH": str(ROOT),  # the image has ``shared`` beside seed.py
         }
         proc = subprocess.run(
             [sys.executable, "seed.py"],
@@ -707,3 +708,26 @@ async def test_retrieval_readiness_names_each_missing_stage_and_turns_green_only
     body = ready.json()
     assert body["vector_size"] == 768
     assert body["sparse_index_count"] == len(approved_points)
+
+
+def test_the_reconciliation_starts_the_real_seed_from_the_checkout(monkeypatch, tmp_path, capfd):
+    """``shared`` lies at the root there, not beside seed.py: the seed must run, not stop on import."""
+    import argparse
+
+    path = ROOT / "scripts" / "architecture" / "rag_corpus_reconciliation_executor.py"
+    spec = importlib.util.spec_from_file_location("_executor_that_seeds", path)
+    executor = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(executor)
+    seed = executor._default_runners(argparse.Namespace(seed_tenant="__seed_quarantine__"))["seed"]
+    excluded = tmp_path / "excluded.json"
+    excluded.write_text("[]", encoding="utf-8")
+    with FakeOllama() as ollama, FakeQdrant() as qdrant:
+        monkeypatch.delenv("PYTHONPATH", raising=False)
+        monkeypatch.setenv("OLLAMA_BASE_URL", ollama.url)
+        monkeypatch.setenv("EMBED_MODEL", "nomic-embed-text")
+        monkeypatch.setenv("QDRANT_URL", qdrant.url)
+        monkeypatch.setenv("SAHOOL_ENV", "development")
+        with pytest.raises(RuntimeError, match="canonical seeding failed"):
+            seed(excluded)
+        asked = [r for r in ollama.requests if r.startswith("POST /api/embeddings")]
+    assert asked, capfd.readouterr().err[-2000:]
