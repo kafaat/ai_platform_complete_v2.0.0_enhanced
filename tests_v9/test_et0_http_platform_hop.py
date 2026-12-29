@@ -515,3 +515,51 @@ async def test_weather_series_nonfinite_http_is_json_safe_with_sample_location(
     assert any(item["loc"] == expected and item["type"] == "finite_number" for item in errors)
     assert all(isinstance(item["input"], str) for item in errors)
     json.dumps(response.json(), allow_nan=False)
+
+
+async def _raw_post(app, path, raw):
+    async with _HTTPX_CLIENT(
+        transport=httpx.ASGITransport(app=app), base_url="http://platform-bff.test"
+    ) as session:
+        return await session.post(path, content=raw, headers={"Content-Type": "application/json"})
+
+
+@pytest.mark.parametrize("value", ["NaN", "1e309", '"nan"', "true"])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "rain_mm",
+        "forecast_rain_mm",
+        "forecast_confidence",
+        "forecast_infiltration",
+        "soil_ece",
+        "water_ecw",
+        "analysis_confidence",
+        "irrigation_efficiency",
+    ],
+)
+async def test_a_number_that_is_none_is_refused_in_every_field_of_the_balance(
+    bff_app, hop, field, value
+):
+    # The weather contract looks at the weather fields alone: these went into the balance.
+    raw = json.dumps({**_bff_body(), field: "?"}).replace('"?"', value)
+    response = await _raw_post(bff_app, "/api/v1/water-balance", raw)
+    assert response.status_code == 422, response.text[:200]
+    assert hop == []
+    assert [item["loc"][:2] for item in response.json()["detail"]] == [["body", field]]
+
+
+@pytest.mark.parametrize("path", ["/api/v1/water-balance", "/api/v1/irrigation-recommendation"])
+async def test_the_answer_does_not_repeat_a_long_name_or_a_deep_path(bff_app, hop, path):
+    # The place of each refused number is the sender's own text: 50 of them under one long name.
+    many = ",".join(["NaN"] * 60)
+    for named, start in (
+        (f'{{"{"k" * 60_000}": [{many}]}}', ["body", "t_min_c", "k" * 100]),
+        ('{"k":' * 400 + f"[{many}]" + "}" * 400, ["body", "t_min_c", "k"]),
+    ):
+        response = await _raw_post(bff_app, path, f'{{"crop": "wheat", "t_min_c": {named}}}')
+        assert response.status_code == 422
+        assert hop == []
+        errors = response.json()["detail"]
+        assert len(errors) == 50 and errors[0]["loc"][:3] == start
+        assert len(response.content) < 20_000
