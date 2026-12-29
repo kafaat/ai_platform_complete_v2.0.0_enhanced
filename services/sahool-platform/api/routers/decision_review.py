@@ -532,6 +532,9 @@ async def read_calibration_dataset_boundary(
             status_code=503,
             detail="decision-service did not prove an authoritative calibration dataset",
         )
+    # A model lifecycle spans the whole tenant. Never leak its history into a farm subset.
+    if farm_scope._limited(user) or not result.get("dataset_fingerprint"):
+        result = {k: v for k, v in result.items() if k not in {"model_history", "owner_release"}}
     return result
 
 
@@ -558,6 +561,8 @@ async def register_model_evaluation_boundary(
     """WX-11.2 BFF: register evaluated candidate metadata; no training or promotion."""
     from api.decision_service_client import create_model_evaluation_run
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await create_model_evaluation_run(
             req.model_dump(),
@@ -605,6 +610,8 @@ async def register_model_promotion_decision_boundary(
     """WX-11.3 BFF: record policy eligibility/rejection; never activate a model."""
     from api.decision_service_client import create_model_promotion_decision
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await create_model_promotion_decision(
             req.model_dump(),
@@ -646,6 +653,8 @@ async def register_model_activation_request_boundary(
     """WX-11.4 BFF: create a pending activation request; never mutate registry state."""
     from api.decision_service_client import create_model_activation_request
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await create_model_activation_request(
             req.model_dump(),
@@ -691,6 +700,8 @@ async def review_model_activation_request_boundary(
     """WX-11.5 BFF: governed review and queued registry command; never mutates an alias directly."""
     from api.decision_service_client import review_model_activation_request
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await review_model_activation_request(
             activation_request_id,

@@ -17,6 +17,7 @@ import {
 import {
   useDecisionRecords, usePersistedEvidence, useLearningSummary,
 } from '../hooks/useApi';
+import ModelGovernancePanel from './ModelGovernancePanel';
 import LearningProposalReviewPanel from './LearningProposalReviewPanel';
 import { ErrorState, LoadingState, EmptyState } from '../components/StateViews';
 import type { LearningOutcomeReconciliation, LearningSourceSuccess } from '../services/api';
@@ -320,6 +321,7 @@ export default function LearningDashboardPage() {
       </p>
 
       <LearningProposalReviewPanel />
+      <ModelGovernancePanel />
       {isLoading && <LoadingState message="جارٍ جلب لقطة التعلّم…" />}
       {isError && (
         <ErrorState title="تعذّر جلب سجلّ القرارات المُدامة"

@@ -2688,6 +2688,7 @@ async def get_calibration_dataset(
         )
     result = await build_calibration_dataset(
         tenant_id=tenant,
+        include_workflow=True,
         model_id=model_id.strip(),
         feature_set_id=feature_set_id,
         field_id=field_id,

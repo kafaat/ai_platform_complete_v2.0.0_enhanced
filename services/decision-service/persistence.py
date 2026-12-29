@@ -111,7 +111,7 @@ def _production_environment() -> bool:
 def separation_of_duties_required() -> bool:
     """DECISION_REQUIRE_SEPARATION_OF_DUTIES: an explicit value wins; unset, it is ON in
     production and OFF elsewhere. When on, the actor of a governance step may not be the actor of
-    the step it checks (creator/reviewer, reviewer/authorizer, activation requester/approver)."""
+    the step it checks. Model activation and bound dispatch always require separate actors."""
     explicit = os.getenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "").strip().lower()
     if explicit in _TRUTHY:
         return True
@@ -3992,7 +3992,9 @@ async def authorize_dispatch(
             ):
                 return refused
             # Separation of duties: the reviewer who approved the decision may not authorize it.
-            if separation_of_duties_violation(source.get("reviewed_by"), authorized_by):
+            if (expected or separation_of_duties_required()) and same_actor(
+                source.get("reviewed_by"), authorized_by
+            ):
                 return {"status": "forbidden", "reason": "separation_of_duties_violation"}
 
             authorization_id = (
@@ -6186,6 +6188,7 @@ async def build_calibration_dataset(
     model_id: str,
     feature_set_id: str | None,
     limit: int,
+    include_workflow: bool = False,
     field_id: str | None = None,
     season_id: str | None = None,
 ) -> dict[str, Any]:
@@ -6238,6 +6241,15 @@ async def build_calibration_dataset(
                 season_id,
                 limit,
             )
+            workflow = {}
+            if include_workflow and field_id is None and season_id is None:
+                from model_governance import model_history, owner_release
+
+                manifest = owner_release(tenant_id, model_id, feature_set_id)
+                workflow = {
+                    "model_history": await model_history(conn, tenant_id, model_id, feature_set_id),
+                    "owner_release": manifest.public() if manifest else None,
+                }
         items = []
         success_weight = 0.0
         total_weight = 0.0
@@ -6312,6 +6324,7 @@ async def build_calibration_dataset(
             "agronomic_cohort_fingerprint": _agronomic_cohort_fingerprint(cohort_counts),
             "by_decision_type": by_decision_type,
             "items": items,
+            **workflow,
         }
     finally:
         await conn.close()
@@ -6658,6 +6671,13 @@ async def create_model_promotion_decision(
             )
             if not evaluation:
                 return {"status": "not_found"}
+            from model_governance import owner_release
+
+            release = owner_release(tenant_id, evaluation["model_id"], evaluation["feature_set_id"])
+            if not release or not release.matches(evaluation):
+                return {"status": "conflict", "reason": "owner_evaluation_required"}
+            if any(getattr(payload, key) != value for key, value in release.policy.model_dump().items()):
+                return {"status": "conflict", "reason": "owner_policy_mismatch"}
             baseline = dict(_jsonish(evaluation["baseline_metrics"]) or {})
             candidate = dict(_jsonish(evaluation["candidate_metrics"]) or {})
             primary_base = _metric_number(baseline, payload.primary_metric)
@@ -6822,6 +6842,11 @@ async def create_model_activation_request(
                 return {"status": "not_found"}
             if promotion["decision_state"] != "promotion_eligible":
                 return {"status": "conflict", "reason": "promotion_decision_not_eligible"}
+            from model_governance import approved_release
+
+            release = await approved_release(conn, tenant_id, promotion)
+            if not release or release.target_environment != payload.target_environment:
+                return {"status": "conflict", "reason": "owner_activation_policy_required"}
             activation_request_id = (
                 "activate_"
                 + hashlib.sha256(
@@ -6968,10 +6993,27 @@ async def review_model_activation_request(
             if not request:
                 return {"status": "not_found"}
             # Separation of duties: the requester may not approve their own model activation.
-            if payload.review_decision == "approved" and separation_of_duties_violation(
+            if payload.review_decision == "approved" and same_actor(
                 request["requested_by"], reviewed_by
             ):
                 return {"status": "forbidden", "reason": "separation_of_duties_violation"}
+            if payload.review_decision == "approved":
+                from model_governance import approved_release
+
+                promotion = await conn.fetchrow(
+                    "SELECT * FROM decision_model_promotion_decisions "
+                    "WHERE tenant_id=$1::uuid AND promotion_decision_id=$2",
+                    tenant_id, request["promotion_decision_id"],
+                )
+                release = await approved_release(conn, tenant_id, promotion) if promotion else None
+                if not release or (
+                    request["target_environment"] != release.target_environment
+                    or request["candidate_artifact_digest"] != release.evaluation.candidate_artifact_digest
+                    or payload.registry_alias != release.registry_alias
+                    or payload.previous_artifact_uri != release.previous_artifact_uri
+                    or payload.previous_artifact_digest != release.previous_artifact_digest
+                ):
+                    return {"status": "conflict", "reason": "owner_activation_policy_mismatch"}
             existing = await conn.fetchrow(
                 "SELECT * FROM decision_model_activation_reviews WHERE tenant_id=$1::uuid AND activation_request_id=$2",
                 tenant_id,

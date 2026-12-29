@@ -592,3 +592,130 @@ def test_e04_two_sessions_recover_one_attribution_in_scope():
         assert own["count"] == 1 and own["items"][0]["outcome_id"] == row["verified_outcome_id"]
         assert not (await build_calibration_dataset(tenant_id=OTHER, model_id=model, feature_set_id=None, limit=500))["items"]
     _run(case())
+
+
+@pytest.mark.parametrize("provision", ["failed", "rolled_back"])
+def test_e05_owner_release_to_delayed_registry_proof(monkeypatch, tmp_path, provision):
+    import persistence as db
+
+    class Payload(SimpleNamespace):
+        def model_dump(self):
+            return vars(self)
+
+    def body(**values):
+        return Payload(idempotency_key=uuid4().hex, **values)
+
+    async def case():
+        model, _, submit = await _attributed_model()
+        await submit()
+
+        async def read(tenant=TENANT):
+            return await db.build_calibration_dataset(
+                tenant_id=tenant, model_id=model, feature_set_id=None, limit=500, include_workflow=True,
+            )
+
+        dataset = await read()
+        manifest = tmp_path / "fixtures.json"
+        monkeypatch.setenv("DECISION_MODEL_RELEASES_FILE", str(manifest))
+        policy = dict(policy_version="test-policy", primary_metric="mae", min_improvement=0.1,
+                      lower_is_better=True, max_regression=0.0, guardrail_metrics=["accuracy"])
+        holdout = dict(tested_independent_fields=2, tested_independent_seasons=2,
+                       dataset_frozen_at="2025-02-01T10:00:00Z", evaluation_completed_at="2025-02-02T10:00:00Z")
+        evidence = dict(
+            dataset_fingerprint=dataset["dataset_fingerprint"], dataset_count=dataset["count"],
+            evaluator_version="fixture", baseline_metrics={"mae": 2.0, "accuracy": 0.8},
+            candidate_metrics={"mae": 1.0, "accuracy": 0.9}, candidate_artifact_uri="local://test/new",
+            candidate_artifact_digest=uuid4().hex * 2, artifact_format="fixture",
+        )
+        registry = dict(registry_alias="demo", previous_artifact_uri="local://test/old",
+                        previous_artifact_digest="b" * 64)
+        release = dict(owner_reference="fixture-only", feature_set_id=None, evaluation=evidence,
+                       holdout=holdout, policy=policy, target_environment="staging", **registry)
+
+        async def evaluate(data):
+            return await db.create_model_evaluation_run(
+                tenant_id=TENANT, evaluated_by="operator",
+                payload=body(model_id=model, feature_set_id=None, **data, metadata={"holdout": holdout}),
+            )
+        invalid = await evaluate({**evidence, "dataset_fingerprint": "0"*64})
+        assert invalid["reason"] == "dataset_fingerprint_mismatch"
+        evaluation = await evaluate(evidence)
+        assert evaluation["status"] == "ok", evaluation
+
+        async def decide(criteria):
+            return await db.create_model_promotion_decision(
+                tenant_id=TENANT, decided_by="operator",
+                payload=body(evaluation_run_id=evaluation["evaluation_run_id"], **criteria, metadata={}),
+            )
+        assert (await decide(policy))["reason"] == "owner_evaluation_required"
+        manifest.write_text(json.dumps({TENANT: {model: release}}))
+        assert (await read())["owner_release"]["owner_reference"] == "fixture-only"
+        assert (await decide({**policy, "min_improvement": 0.0}))["reason"] == "owner_policy_mismatch"
+        eligibility = await decide(policy)
+        assert eligibility["decision_state"] == "promotion_eligible"
+        request = await db.create_model_activation_request(
+            tenant_id=TENANT, requested_by="operator", payload=body(
+                promotion_decision_id=eligibility["promotion_decision_id"], target_environment="staging",
+                metadata={}),
+        )
+        assert request["status"] == "ok", request
+
+        async def approve(actor):
+            return await db.review_model_activation_request(
+                tenant_id=TENANT, activation_request_id=request["activation_request_id"], reviewed_by=actor,
+                payload=body(review_decision="approved", review_reason="reviewed", **registry, metadata={}),
+            )
+        assert (await approve("operator"))["status"] == "forbidden"
+        approved = await approve("independent")
+        command = approved["activation_command"]["activation_command_id"]
+        before, = (await read())["model_history"]
+        assert not before["activation_receipt_id"] and before["activation_command_id"] == command
+        assert not (await read(OTHER))["model_history"]
+        worker = dict(adapter_id="isolated", delivery_token=uuid4().hex)
+        assert (await db.claim_model_registry_activation_command(
+            tenant_id=TENANT, command_id=command, **worker,
+        ))["status"] == "ok"
+        failed = provision == "failed"
+        receipt = await db.record_model_registry_activation_receipt(
+            tenant_id=TENANT, command_id=command, recorded_by="worker",
+            payload=body(**worker, receipt_state="failed" if failed else "activated",
+                         active_artifact_uri=None if failed else evidence["candidate_artifact_uri"],
+                         active_artifact_digest=None if failed else evidence["candidate_artifact_digest"],
+                         registry_version="simulated", failure_reason="unavailable" if failed else None,
+                         receipt_payload={}),
+        )
+        assert receipt["status"] == "ok", receipt
+        history, = (await read())["model_history"]
+        assert history["activation_state"] == ("failed" if failed else "activated")
+        if failed:
+            return
+        rollback = await db.create_model_registry_rollback_command(
+            tenant_id=TENANT, receipt_id=history["activation_receipt_id"], requested_by="worker",
+            payload=body(reason="simulated regression"),
+        )
+        undo = rollback["rollback_command_id"]
+        assert (await db.claim_model_registry_rollback_command(
+            tenant_id=TENANT, command_id=undo, **worker,
+        ))["status"] == "ok"
+        await db.record_model_registry_rollback_receipt(
+            tenant_id=TENANT, command_id=undo, recorded_by="worker",
+            payload=body(**worker, receipt_state="rolled_back", registry_version="restored",
+                         active_artifact_uri=registry["previous_artifact_uri"],
+                         active_artifact_digest=registry["previous_artifact_digest"],
+                         failure_reason=None, receipt_payload={}),
+        )
+        end, = (await read())["model_history"]
+        assert end["rollback_state"] == "rolled_back" and end["rollback_receipt_id"]
+    _run(case())
+
+
+def test_bound_dispatch_never_relaxes_independent_authorization(monkeypatch):
+    monkeypatch.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "false")
+
+    async def case():
+        _, chain = await _versioned_plan(refs=_reviewed_dispatch_refs())
+        reply = await _authorize(
+            *chain, payload=_payload(expected_plan_digest="1" * 64), authorized_by=" Reviewer ",
+        )
+        assert reply["status"] == "forbidden"
+    _run(case())
