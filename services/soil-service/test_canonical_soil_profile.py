@@ -381,6 +381,9 @@ def test_moisture_that_changed_is_told_from_two_readings_of_one_time(apart, prob
         ((0.23, 0.21), "m3/m3", 2, False),  # not exact in binary: a little over 2
         ((0.21, 0.24), "m3/m3", 3, False),  # the setting is in percentage points
         ((0.21, 0.24), "m3/m3", 2.9, True),
+        ((0.21, 0.24), "m³/m³", 3, False),
+        ((0.21, 0.24), "m³/m³", 2.9, True),
+        ((True, 2), "%", 3, True),  # nor is a yes one per cent
         ((21, 24), "vwc_pct", 3, False),
         ((21, 24), "available_pct", 3, False),
         (("21", "24"), "%", 5, True),  # text is no measured value to subtract

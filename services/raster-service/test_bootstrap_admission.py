@@ -152,6 +152,12 @@ async def test_pg_scoped_backfill_replay_coverage_and_quota(monkeypatch):
         plain = ProcessCdseRequest(bbox=[44, 15, 45, 16], geometry_revision=7)
         done = await store.enqueue(tenant, "fld_x", plain, gate)
         assert await store.enqueue(tenant, "fld_x", plain, gate) == done
+        # Nor does one asked again while it is being worked on start it a second time.
+        await admin.execute(
+            "UPDATE raster_batch_jobs SET status='processing' WHERE job_id=$1", done["job_id"]
+        )
+        running = {"job_id": done["job_id"], "status": "processing"}
+        assert await store.enqueue(tenant, "fld_x", plain, gate) == running
         await admin.execute("UPDATE raster_batch_jobs SET status='completed',completed_at=now()")
         again = await store.enqueue(tenant, "fld_x", plain, gate)
         assert again["status"] == "pending" and again["job_id"] != done["job_id"]

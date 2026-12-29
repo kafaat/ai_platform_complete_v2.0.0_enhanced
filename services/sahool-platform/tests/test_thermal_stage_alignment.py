@@ -140,6 +140,31 @@ def test_before_sowing_neither_read_model_suggests_stage_kc_or_actions():
     assert actions["available"] is False
 
 
+@pytest.mark.parametrize(
+    ("crop", "days", "total", "stage", "kc"),
+    [
+        ("wheat", 0, None, "initial", 0.3),  # the day of sowing is the first day of the curve
+        ("wheat", 50, None, "mid", 1.15),
+        ("wheat", 50, -1.0, "mid", 1.15),  # no total can be below nothing
+        ("wheat", 400, None, None, 0.4),  # after the last stage the curve stays at its end
+        # No yearly stages, but a curve: between 0.90 and 0.95.
+        ("coffee", 150, None, None, pytest.approx(0.925, abs=0.026)),
+    ],
+)
+def test_without_a_total_kc_follows_the_days_and_no_total_is_dated(crop, days, total, stage, kc):
+    season = assemble_field_season_state(
+        crop=crop,
+        sowing_date=TODAY - timedelta(days=days),
+        today=TODAY,
+        accumulated_gdd=total,
+        accumulated_gdd_through=TODAY - timedelta(days=1),
+    )
+    assert (season["current_stage"], season["current_kc"]) == (stage, kc)
+    assert season["accumulated_gdd"] is season["accumulated_gdd_through"] is None
+    if crop == "wheat":
+        assert season["stage_fallback_reason"] == "accumulated_gdd_missing"
+
+
 @pytest.mark.asyncio
 async def test_forecast_missing_a_date_is_rejected_before_gdd():
     gdd = AsyncMock()
