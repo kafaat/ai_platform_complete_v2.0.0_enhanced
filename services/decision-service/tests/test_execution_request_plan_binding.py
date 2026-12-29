@@ -888,7 +888,80 @@ def test_the_field_is_asked_about_until_it_is_vouched_for(field, vouched, asked)
     assert (question is not None) is asked
     if asked:
         assert question["reason"] == FIELD_UNCHECKED
-        assert question["question"] == {"receipt_id": "ev-1", "field_id": "f1"}
+        assert question["question"] == {
+            "receipt_id": "ev-1",
+            "field_id": "f1",
+            # What is done, for the age the farm allows its advice (ADR-0064).
+            "operations": [{"operation_type": "irrigation"}],
+        }
+
+
+@pytest.mark.parametrize(
+    ("record", "asks", "operations"),
+    [
+        ({"decision_type": "soil"}, {"plan_operation": "sampling"}, ["sampling", "soil"]),
+        # A task that tells a person to open is an irrigation, whatever its plan is called.
+        (
+            {},
+            {
+                "plan_operation": "inspection",
+                "target_type": "farmops_task",
+                "layers": [{"command": "open_valve"}],
+            },
+            ["inspection", "irrigation"],
+        ),
+        ({}, {"plan_operation": ""}, ["unnamed"]),
+    ],
+)
+def test_the_question_names_everything_that_is_being_done(record, asks, operations):
+    from shared.ai.advice_audit_receipt import RECEIPT_KEY
+
+    source = {"field_id": "f1", "decision_value": {RECEIPT_KEY: {"event_id": "ev-1"}}} | record
+    question = persistence._advice_field_question(source, vouched=None, **asks)["question"]
+    said = [value for entry in question["operations"] for value in entry.values()]
+    assert said == operations
+
+
+@pytest.mark.parametrize(
+    ("target", "told", "held"),
+    [
+        ("task", {"command": "close_valve"}, False),
+        ("task", {"command": "stop_irrigation"}, False),
+        ("task", {"command": "open_valve"}, True),
+        ("task", {"note": "look at the pump"}, True),
+        ("robot", {"command": "close_valve"}, True),  # only a person is sent to stop
+        # The plan asks for its own zone to be repeated, whatever that is called.
+        ("task", {"command": "close_valve", "zone_id": "القطعة الشمالية"}, False),
+        ("task", {"command": "close_valve", "zone_id": "valve 3, open it first"}, True),
+        ("task", {"command": "open_valve", "zone_id": "القطعة الشمالية"}, True),
+    ],
+)
+def test_no_work_is_named_for_a_person_who_is_sent_to_stop(target, told, held):
+    """ADR-0064: a farm's age of advice never holds a stop, whatever plan it stands under."""
+    from shared.ai.advice_audit_receipt import RECEIPT_KEY
+
+    source = {
+        "field_id": "f1",
+        "decision_type": "irrigation",
+        "decision_value": {RECEIPT_KEY: {"event_id": "ev-1"}},
+    }
+    question = persistence._advice_field_question(
+        source,
+        vouched=None,
+        plan_operation="irrigation",
+        target_type=target,
+        layers=[told],
+        plan_zones='["القطعة الشمالية"]',
+    )["question"]
+    assert bool(question["operations"]) is held
+
+
+@pytest.mark.parametrize("stop", ["close_valve", "stop_irrigation"])
+def test_a_plan_to_stop_is_asked_nothing_of_its_advice(stop):
+    from shared.ai.advice_audit_receipt import RECEIPT_KEY
+
+    source = {"field_id": "f1", "decision_value": {RECEIPT_KEY: {"event_id": "ev-1"}}}
+    assert persistence._advice_field_question(source, plan_operation=stop, vouched=None) is None
 
 
 @pytest.mark.parametrize(

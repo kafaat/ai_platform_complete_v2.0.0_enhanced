@@ -543,7 +543,10 @@ async def seal_automatic_source(connect, intent, *, tenant_id: str, field_id: st
 
     async with connect() as conn:
         equipment = await recorded_run_equipment(conn, tenant_id, field_id)
+        minimum = await farm_efficiency_minimum(conn, tenant_id, field_id)
     with named_conflict():
+        if short := below_farm_minimum(equipment["application_efficiency"], minimum):
+            raise ValueError(f"automatic_{short}")
         return build_automatic_source(
             intent=intent, tenant_id=tenant_id, field_id=field_id, equipment=equipment, **water
         )
@@ -672,6 +675,58 @@ def _refuse_a_second_efficiency(declared: float, recorded: float | None) -> None
     raise HTTPException(status_code=409, detail=reason)
 
 
+async def farm_efficiency_minimum(conn, tenant_id: str, field_id: str) -> dict | None:
+    """The lowest application efficiency the farm accepts for the field's irrigation method.
+
+    ``None`` when the farm set none for it (ADR-0064). ``{"minimum": …, "method": …}`` when it did,
+    ``{"problem": …}`` when nobody can tell: the settings were not read, or some method has a
+    minimum and the field's method is unknown.
+    """
+    from api.field_context import active_season_row, field_irrigation_type
+    from api.irrigation_method import normalize_method
+    from shared.agronomy.agronomic_settings import (
+        AGRONOMIC_SETTINGS,
+        MINIMUM_EFFICIENCY,
+        read_settings,
+    )
+
+    keys = {
+        key.removeprefix(MINIMUM_EFFICIENCY): key
+        for key in AGRONOMIC_SETTINGS
+        if key.startswith(MINIMUM_EFFICIENCY)
+    }
+    broken: set = set()
+    try:
+        found = await read_settings(conn, tenant_id, field_id, keys.values(), broken=broken)
+        if not found and not broken:
+            return None
+        season = await active_season_row(conn, field_id)
+        named = await field_irrigation_type(conn, field_id, season)
+    except Exception:  # noqa: BLE001 -- said by name; the caller decides what that stops
+        _LOG.exception("Minimum irrigation efficiency not read for field %s", field_id)
+        return {"problem": "farm_efficiency_minimum_unread"}
+    if named == "rainfed":
+        return None
+    method = named if named in keys else normalize_method(named)[0]
+    if method not in keys:
+        return {"problem": "farm_efficiency_minimum_method_unknown"}
+    if keys[method] in broken:
+        return {"problem": "farm_efficiency_minimum_unread"}
+    minimum = found.get(keys[method])
+    return None if minimum is None else {"minimum": minimum / 100, "method": method}
+
+
+def below_farm_minimum(efficiency: float | None, minimum: dict | None) -> str | None:
+    """Why the farm's own minimum does not let this efficiency pass, or ``None``."""
+    if minimum is None:
+        return None
+    if problem := minimum.get("problem"):
+        return problem
+    if efficiency is None or efficiency < minimum["minimum"] - _EFFICIENCY_ROUNDING:
+        return "application_efficiency_below_farm_minimum"
+    return None
+
+
 async def field_water_supply(conn, tenant_id: str, field_id: str, declared=None) -> dict:
     """What stands between the advised depth and the pump: efficiency and source quality.
 
@@ -691,7 +746,11 @@ async def field_water_supply(conn, tenant_id: str, field_id: str, declared=None)
     except Exception:  # noqa: BLE001 -- a failed source check is a warning, not a lost advice
         _LOG.exception("Water source check failed for field %s", field_id)
         blocker = "water_source_binding_unresolved"
-    return {"application_efficiency": efficiency, "source_blocker": blocker}
+    return {
+        "application_efficiency": efficiency,
+        "source_blocker": blocker,
+        "efficiency_minimum": await farm_efficiency_minimum(conn, tenant_id, field_id),
+    }
 
 
 def state_depth_to_pump(rec: dict, supply: dict, declared=None) -> None:
@@ -724,6 +783,22 @@ def state_depth_to_pump(rec: dict, supply: dict, declared=None) -> None:
         named.append(
             f"{problem}{recorded} — the refill is net; {_CORRECT_THE_RECORD} to know the depth to "
             "pump"
+        )
+    minimum = supply.get("efficiency_minimum")
+    if minimum and "minimum" in minimum:
+        rec["application"]["farm_minimum_efficiency"] = minimum["minimum"]
+    if (
+        rec.get("should_irrigate") is True
+        and not problem
+        and (short := below_farm_minimum(efficiency, minimum))
+    ):
+        named.append(
+            f"{short} (recorded: {efficiency:.2%}, the farm's minimum for {minimum['method']}: "
+            f"{minimum['minimum']:.2%}) — more water is pumped than the farm accepts; an "
+            "automatic run is refused"
+            if "minimum" in minimum
+            else f"{short} — nobody compared the efficiency with the farm's minimum; an automatic "
+            "run is refused"
         )
     if supply["source_blocker"]:
         named.append(

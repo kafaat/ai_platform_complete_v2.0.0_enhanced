@@ -564,6 +564,35 @@ def _require_persisted_advice_receipt(
     return canonical_id is not None
 
 
+def _operations_done(
+    plan_operation: Any, target_type: Any, layers: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """What a plan or a command does, as the policies on the age of advice name it."""
+    from shared.actuation_killswitch import is_safe_direction, told_commands
+
+    done = []
+    if plan_operation is not None and not is_safe_direction(plan_operation):
+        # A plan that names nothing is not a general one: the shortest age holds.
+        operation = normalize_operation_type(plan_operation) or "unnamed"
+        if operation in (MANUAL_IRRIGATION_OPERATION, automatic_run.OPERATION):
+            operation = "irrigation"  # the platform's own names, which the policy does not list
+        done.append({"operation_type": operation})
+    told_to_open = layers is not None and _tells_to_open(target_type, layers)
+    if told_to_open:
+        done.append({"operation_type": "irrigation"})
+    if layers and (told_to_open or _opens_water(layers)):
+        # An irrigation that says fertigation, under a command key at any depth or as the type on
+        # either layer, is held to the age of the soil as well.
+        named = _layer_values(layers, ("operation_type", "action_type"))
+        named += told_commands(layers[0])
+        done += [
+            {"operation_type": name}
+            for name in named
+            if normalize_operation_type(name).startswith("fertigation")
+        ]
+    return done
+
+
 def _stored_advice_refusal(
     advice_source: Any,
     *,
@@ -586,7 +615,6 @@ def _stored_advice_refusal(
 
     A verifier without its keys raises (503), so that nobody takes it for a verdict.
     """
-    from shared.actuation_killswitch import is_safe_direction, told_commands
     from shared.ai.advice_audit_receipt import (
         BODY_DIGEST,
         RECEIPT_KEY,
@@ -597,26 +625,7 @@ def _stored_advice_refusal(
     )
 
     record = _jsonish(advice_source)
-    done = []
-    if plan_operation is not None and not is_safe_direction(plan_operation):
-        # A plan that names nothing is not a general one: the shortest age holds.
-        operation = normalize_operation_type(plan_operation) or "unnamed"
-        if operation in (MANUAL_IRRIGATION_OPERATION, automatic_run.OPERATION):
-            operation = "irrigation"  # the platform's own names, which the policy does not list
-        done.append({"operation_type": operation})
-    told_to_open = layers is not None and _tells_to_open(target_type, layers)
-    if told_to_open:
-        done.append({"operation_type": "irrigation"})
-    if layers and (told_to_open or _opens_water(layers)):
-        # An irrigation that says fertigation, under a command key at any depth or as the type on
-        # either layer, is held to the age of the soil as well.
-        named = _layer_values(layers, ("operation_type", "action_type"))
-        named += told_commands(layers[0])
-        done += [
-            {"operation_type": name}
-            for name in named
-            if normalize_operation_type(name).startswith("fertigation")
-        ]
+    done = _operations_done(plan_operation, target_type, layers)
     try:
         citation = check_stamped_receipt(
             record["decision_value"],
@@ -639,15 +648,22 @@ def _stored_advice_refusal(
 
 
 def _advice_field_question(
-    advice_source: Any, *, plan_operation: Any, vouched: str | None
+    advice_source: Any,
+    *,
+    plan_operation: Any,
+    vouched: str | None,
+    target_type: Any = None,
+    layers: list[dict[str, Any]] | None = None,
+    plan_zones: Any = None,
 ) -> dict[str, Any] | None:
     """What the platform must answer before a decision that cites advice is carried out: is the
     field still the one the advice was about? This service does not see the field. ``vouched`` is
     the receipt whose field the platform has just found unchanged. Call it after
     ``_stored_advice_refusal``, which proved the stamp. A plan to stop is asked nothing: water is
     stopped in the field as it is now."""
-    from shared.actuation_killswitch import is_safe_direction
+    from shared.actuation_killswitch import is_safe_direction, tells_a_person_only_to_stop
     from shared.ai.advice_audit_receipt import FIELD_UNCHECKED, RECEIPT_KEY
+    from shared.ai.advice_farm_age import OPERATIONS_KEY, named_operations
 
     if is_safe_direction(plan_operation):
         return None
@@ -656,10 +672,23 @@ def _advice_field_question(
     stamp = value.get(RECEIPT_KEY) if isinstance(value, dict) else None
     if stamp is None or record["field_id"] is None or vouched == stamp["event_id"]:
         return None
+    # The farm may have set how old advice may be for this work (ADR-0064). Nothing is named for a
+    # person who is sent to stop, whatever the plan is called: no setting holds a stop.
+    operations = []
+    if not tells_a_person_only_to_stop(target_type, layers or [], _jsonish(plan_zones)):
+        beside = {k: v for k, v in record.items() if k != "decision_value"}
+        operations = [
+            *_operations_done(plan_operation, target_type, layers),
+            *named_operations(value, beside),
+        ]
     return {
         "status": "conflict",
         "reason": FIELD_UNCHECKED,
-        "question": {"receipt_id": stamp["event_id"], "field_id": record["field_id"]},
+        "question": {
+            "receipt_id": stamp["event_id"],
+            "field_id": record["field_id"],
+            OPERATIONS_KEY: operations,
+        },
     }
 
 
@@ -4898,6 +4927,9 @@ async def create_execution_request(
                     auth["advice_source"],
                     plan_operation=auth["plan_operation_type"],
                     vouched=field_unchanged,
+                    target_type=payload.target_type,
+                    layers=layers,
+                    plan_zones=auth["target_zone_ids"],
                 ):
                     # Requested already, under another key? Then nothing new can come of this one,
                     # whatever became of the field, and it is answered below as such.

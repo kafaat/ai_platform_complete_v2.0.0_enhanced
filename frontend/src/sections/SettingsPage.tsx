@@ -12,11 +12,12 @@ import {
   Settings, Bell, Globe, Shield, Server,
   Check, Loader2, Eye, EyeOff, RefreshCw,
   Wifi, WifiOff, KeyRound, Lock, Copy, AlertTriangle, CheckCircle2,
-  Mail, Phone, BadgeCheck, Users, Trash2, UserPlus, Share2,
+  Mail, Phone, BadgeCheck, Users, Trash2, UserPlus, Share2, Sprout,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import NotificationSettingsPage from './NotificationSettingsPage';
 import SharingPanel from '../components/sharing/SharingPanel';
+import AgronomicSettingsPanel from '../components/settings/AgronomicSettingsPanel';
 import { useAllServicesHealth, type ServiceHealth } from '../hooks/useApi';
 import { useConnectionStatus } from '../hooks/useConnectionStatus';
 import { useAuthStore } from '../hooks/useAuth';
@@ -33,10 +34,11 @@ import {
 } from '../services/api';
 import { isAssignableRole } from '../services/api/auth';
 
-type Tab = 'general' | 'notifications' | 'services' | 'security' | 'sharing' | 'team';
+type Tab = 'general' | 'agronomic' | 'notifications' | 'services' | 'security' | 'sharing' | 'team';
 
 const BASE_TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id:'general',       label:'عام',         icon:Globe  },
+  { id:'agronomic',     label:'القيم الزراعيّة', icon:Sprout },
   { id:'notifications', label:'الإشعارات',   icon:Bell   },
   { id:'services',      label:'الاتصالات',   icon:Server },
   { id:'security',      label:'الأمان',      icon:Shield },
@@ -115,6 +117,8 @@ export default function SettingsPage() {
           <p style={{ color: T.muted }}>المستشار الذكي يستخدم إعداد الخدمة الخلفية؛ لا يحتاج إدخال مفتاح API في هذه الشاشة.</p>
         </Section>
       )}
+
+      {tab === 'agronomic' && <AgronomicSettingsPanel />}
 
       {/* ── Notifications ─────────────────────────────────────── */}
       {tab === 'notifications' && <NotificationSettingsPage />}

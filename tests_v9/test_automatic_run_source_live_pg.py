@@ -37,6 +37,7 @@ except ImportError:
 
 from test_manual_irrigation_reservation_live_pg import manual_live  # noqa: E402
 
+from tests_v9.test_agronomic_settings_live_pg import farm_of, forget  # noqa: E402
 from tests_v9.test_automatic_as_applied_producer_live_pg import (  # noqa: E402
     Live,
     _local_noon,
@@ -478,6 +479,118 @@ async def test_each_missing_record_is_a_named_refusal(
         monkeypatch.setenv(FLAG, "0")
         assert await farm.refused(field) == "automatic_irrigation_run_disabled"
         assert len(submitted) == 1
+
+
+async def test_an_efficiency_below_the_farms_minimum_is_not_run_automatically(
+    monkeypatch,
+    decision_service,  # noqa: F811
+):
+    """ADR-0064: the field waters at 80 %. The advice says so and keeps its depth; no run is sealed."""
+    async with _AutoFarm(monkeypatch, decision_service) as farm:
+        from api import irrigation_state_guard
+        from api.routers import irrigation_recommendation
+
+        submitted = []
+
+        async def record(payload, _tenant):
+            submitted.append(payload)
+            return {}
+
+        monkeypatch.setattr(irrigation_recommendation, "_submit_candidate_to_decision", record)
+        field = await farm.ready_field()
+        await farm.root_policy()
+        _valve, device = await farm.valve(field)
+        await farm.metered_run(field, device)
+
+        async def method(name):
+            for table in ("seasons", "fields"):
+                sql = f"UPDATE {table} SET irrigation_type = $2 WHERE field_id = $1"  # noqa: S608
+                await farm.admin.execute(sql, field, name if table == "seasons" else None)
+
+        place = await farm_of(farm.admin, farm.tenant, field, farm.people["planner"].user_id)
+
+        async def accept(name, percent):
+            value = {"value": percent, "decided_by": "Dr A., report 12"} if percent else {}
+            key = f"minimum_application_efficiency_pct.{name}"
+            read = await farm.call("GET", f"/api/v1/settings?farm_id={place}")
+            (version,) = [s["version"] for s in read["settings"] if s["key"] == key]
+            body = {"scope": "farm", "key": key, "value": value}
+            body |= {"farm_id": place, "expected_version": version}
+            await farm.call("PUT", "/api/v1/settings", body)
+
+        async def sealed():
+            submitted.clear()
+            await farm.advice(
+                field, submit_to_decision=True, automatic_execution=farm.window(field)
+            )
+            return len(submitted) == 1
+
+        async def told():
+            advice = await farm.advice(field)
+            said = advice["recommendation"]
+            assert said["application"]["gross_refill_mm"] == 64.0, "the depth is never changed"
+            notes = [n for n in advice["limitations"] if "farm" in n.partition(" ")[0]]
+            return said["application"].get("farm_minimum_efficiency"), notes
+
+        await method("drip")
+        assert await sealed() and await told() == (None, []), "nobody set a minimum"
+        await accept("drip", 85)
+        assert await farm.refused(field) == ("automatic_application_efficiency_below_farm_minimum")
+        minimum, (note,) = await told()
+        assert minimum == 0.85 and note.startswith("application_efficiency_below_farm_minimum")
+        await accept("drip", 80)
+        assert await sealed() and await told() == (0.8, []), "exactly the minimum"
+        await accept("drip", 85)
+        await method("تقطير")
+        assert await farm.refused(field) == ("automatic_application_efficiency_below_farm_minimum")
+        await method("furrow")
+        assert await sealed() and await told() == (None, []), "another method's minimum"
+        for unknown in (None, "some new method"):
+            await method(unknown)
+            reason = "farm_efficiency_minimum_method_unknown"
+            assert await farm.refused(field) == f"automatic_{reason}"
+            _minimum, (note,) = await told()
+            assert note.startswith(reason)
+
+        async def minimum_of(name):
+            await method(name)
+            return await irrigation_state_guard.farm_efficiency_minimum(
+                farm.admin, farm.tenant, field
+            )
+
+        assert await minimum_of("rainfed") is None, "no method of irrigation to compare"
+        await accept("subsurface", 90)
+        assert await minimum_of("subsurface") == {"minimum": 0.9, "method": "subsurface"}
+        # One value that is no value stops its own method and those nobody can name.
+        await farm.admin.execute(
+            "UPDATE settings SET value = jsonb_set(value, '{value,value}', '900')"
+            " WHERE tenant_id = $1::uuid AND key LIKE 'fs1:%.subsurface'",
+            farm.tenant,
+        )
+        assert await minimum_of("subsurface") == {"problem": "farm_efficiency_minimum_unread"}
+        assert await minimum_of("drip") == {"minimum": 0.85, "method": "drip"}
+        assert "problem" in await minimum_of(None)
+
+        await method("drip")
+        await farm.admin.execute(
+            "UPDATE settings SET value = jsonb_set(value, '{value}', '5')"
+            " WHERE tenant_id = $1::uuid AND key LIKE 'fs1:%'",
+            farm.tenant,
+        )
+        assert await farm.refused(field) == "automatic_farm_efficiency_minimum_unread"
+        _minimum, (note,) = await told()
+        assert note.startswith("farm_efficiency_minimum_unread")
+        await accept("drip", None)
+        assert await sealed() and await told() == (None, []), "unset again"
+
+        async def unreadable(*_args, **_more):
+            raise TimeoutError("database")
+
+        with monkeypatch.context() as down:
+            down.setattr("shared.agronomy.agronomic_settings.read_settings", unreadable)
+            assert await farm.refused(field) == "automatic_farm_efficiency_minimum_unread"
+        assert irrigation_state_guard.below_farm_minimum(0.1, None) is None
+        await forget(farm.admin, farm.tenant)
 
 
 async def test_a_valve_registered_after_the_run_is_not_the_valve_it_measured(monkeypatch):

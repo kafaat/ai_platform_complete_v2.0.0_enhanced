@@ -781,8 +781,9 @@ tables:
         mutate fields.
     owner: field-management-service
     writers: [field-management-service]
-    # field resolution, photo grants, the farm a valve rule's field stands on (ADR-0063)
-    readers: [sahool-platform, scout-ingest-service, actuator-service]
+    # field resolution, photo grants, the farm a valve rule's field stands on (ADR-0063) and the farm
+    # whose settings hold for the field (ADR-0064, `shared/agronomy/agronomic_settings.py`)
+    readers: [sahool-platform, scout-ingest-service, actuator-service, shared]
     source: "migrations/v9_foundation.sql"
   geometry_editing_sessions:
     owner: field-management-service
@@ -1304,9 +1305,11 @@ tables:
     readers: []
     source: "migrations/v32_seasons.sql"
   settings:
+    # ADR-0064: `shared/agronomy/agronomic_settings.py` reads the farm's agronomic values for the
+    # platform, soil-service and raster-service.
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [shared]
     source: "migrations/v28_settings.sql"
   sharing_keys:
     owner: sahool-platform

@@ -399,7 +399,12 @@ async def test_what_cites_advice_waits_for_the_word_on_its_field(world, valve):
         world.advice = word
         out = await world.step("request")
         assert (out["status"], out["reason"]) == ("conflict", receipts.FIELD_UNCHECKED)
-        assert out["question"] == {"receipt_id": receipt, "field_id": "f-1"}
+        question = out["question"]
+        assert (question["receipt_id"], question["field_id"]) == (receipt, "f-1")
+        # The farm may limit the age of advice for this work (ADR-0064): the work is named.
+        # Without a valve it is an inspection by its own word, of an irrigation decision.
+        named = "operation_type" if valve else "decision_type"
+        assert {named: "irrigation"} in question["operations"]
     assert await world.rows() == before
     world.advice = receipt
     assert (await world.step("request"))["status"] == "ok"
@@ -428,8 +433,12 @@ async def test_the_plan_says_what_a_manual_run_must_have_answered(world, valve):
     """No execution request is made for a manual run: only its plan can say that advice is behind it."""
     await world.start(valve=valve)
     await world.until("authorize")
-    question = {"receipt_id": world.advice, "field_id": "f-1"}
-    assert await _check(world) == {"refusal": None, "question": question}
+    check = await _check(world)
+    assert check["refusal"] is None
+    question = check["question"]
+    assert (question["receipt_id"], question["field_id"]) == (world.advice, "f-1")
+    # This plan is an inspection by its own word; the decision it came from is an irrigation.
+    assert {"decision_type": "irrigation"} in question["operations"]
     world.env.setenv(MAX_AGE, "60")
     assert await _check(world) == {"refusal": "receipt_expired", "question": None}
     # The plan is read to stop and to settle too, so a verifier without its key fails no reading.
@@ -558,6 +567,28 @@ async def test_a_task_that_tells_to_open_has_the_age_of_irrigation(world, name, 
         assert out == {"status": "conflict", "reason": "receipt_expired"}
     else:
         assert out["status"] == "ok", out
+
+
+async def test_the_platform_is_told_that_a_task_opens_water(world):
+    """For the age the farm allows (ADR-0064): the plan itself only says that soil is sampled."""
+    await world.start(kind="recommendation", task="soil_sampling")
+    world.told = {"steps": [{"command": "open"}]}
+    await world.until("request")
+    world.advice = None  # the platform has not looked at the field yet
+    named = (await world.step("request"))["question"]["operations"]
+    assert named[:2] == [{"operation_type": "soil_sampling"}, {"operation_type": "irrigation"}]
+
+
+@pytest.mark.parametrize("zone", ["North block", "المنطقة الشمالية"])
+async def test_the_platform_is_told_of_no_work_when_a_task_only_stops(world, zone):
+    """The plan is an irrigation, and its advice may be old: the stop is held to no age."""
+    await world.start(task="irrigation")
+    world.zones = [zone]
+    world.told = {"command": "close_valve", "zone_id": zone}
+    await world.until("request")
+    world.advice = None
+    out = await world.step("request")
+    assert out["reason"] == receipts.FIELD_UNCHECKED and out["question"]["operations"] == []
 
 
 async def test_an_opening_stored_before_the_rule_is_not_handed_over(world):

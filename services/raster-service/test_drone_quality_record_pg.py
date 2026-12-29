@@ -1122,6 +1122,55 @@ def test_an_accepted_drone_image_is_shown_and_no_change_is_inferred_through_it(f
     assert alike.status_code == 200 and "camera" not in alike.json()["grid_identity"], alike.text
 
 
+def test_the_farm_sets_how_small_an_ndvi_change_the_map_calls_a_change(farm):
+    """ADR-0064: the farm's number, then the request's; what cannot be read is said."""
+    first_of_month = datetime.fromisoformat(DAY).date().replace(day=1)
+    old, new = (str(first_of_month - timedelta(days=d)) for d in (40, 10))
+    for captured in (old, new):
+        scene = _received(farm, "raster", farm.mosaic(clear=True))
+        job = farm.process(f"file://{scene}", scene=f"S2 {captured}", day=captured, **SCENE)
+        assert job["status"] == "completed", job
+
+    def thresholds(index="ndvi", **more):
+        answer = farm.client.post(
+            f"/v1/fields/{farm.field}/change",
+            headers=farm.service,
+            json={"index": index, "date_a": old, "date_b": new, "grid": 16, **more},
+        ).json()
+        assert answer["real_data"] is True, answer
+        return answer["thresholds"]["slight"], answer["thresholds"]["slight_from"]
+
+    def accept(value):
+        farm.sql(
+            "INSERT INTO settings (setting_id, tenant_id, scope, key, value) VALUES"
+            " ('set_' || gen_random_uuid(), $1::uuid, 'farm', 'fs1:' || $2::text || ':ndvi',"
+            " jsonb_build_object('farm_id', $2::text, 'version', 1, 'value', $3::jsonb))"
+            " ON CONFLICT (tenant_id, scope, key) DO UPDATE SET value = EXCLUDED.value",
+            farm.tenant,
+            on,
+            json.dumps(value),
+        )
+
+    on = f"fm-{farm.field}"[:50]
+    accept({"value": 0.05, "decided_by": "Dr A., report 12"})
+    assert thresholds() == (0.1, "service_default"), "the field is on no farm"
+    farm.sql(
+        "INSERT INTO farms (farm_id, name, tenant_id) VALUES ($1::text, $1::text, $2::uuid)",
+        on,
+        farm.tenant,
+    )
+    farm.sql("UPDATE fields SET farm_id = $1 WHERE field_id = $2", on, farm.field)
+    accept({})
+    assert thresholds() == (0.1, "service_default")
+    accept({"value": 0.05, "decided_by": "Dr A., report 12"})
+    assert thresholds() == (0.05, "farm_setting")
+    assert thresholds(slight_threshold=0.08) == (0.08, "request")
+    accept({"value": 9, "decided_by": "typed around the route"})
+    assert thresholds() == (0.1, "service_default_farm_value_unread")
+    accept({})
+    assert thresholds() == (0.1, "service_default")
+
+
 def test_several_indices_at_once_do_not_get_a_drone_upload_past_the_rule(farm):
     path = _received(farm, "drone", farm.mosaic(clear=True))
     answer = farm.client.post(

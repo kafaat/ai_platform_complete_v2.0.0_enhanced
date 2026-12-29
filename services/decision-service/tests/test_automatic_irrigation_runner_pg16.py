@@ -336,7 +336,9 @@ async def test_each_opening_on_advice_asks_for_its_field_again(world, monkeypatc
     for number in (1, 2, 3):
         asked = await world.ask(run, number)
         assert asked.get("reason") == receipts.FIELD_UNCHECKED, (number, asked)
-        assert asked["question"] == {"receipt_id": advice, "field_id": "f-1"}
+        question = asked["question"]
+        assert (question["receipt_id"], question["field_id"]) == (advice, "f-1")
+        assert {"operation_type": "irrigation"} in question["operations"]
         await world.delivered(await world.ask(run, number, word=advice))
         again = await world.ask(run, number, key=uuid4().hex)
         assert again["status"] == "conflict" and "question" not in again, again

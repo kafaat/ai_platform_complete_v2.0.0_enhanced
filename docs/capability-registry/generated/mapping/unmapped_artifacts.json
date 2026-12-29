@@ -1156,6 +1156,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/hooks/useAgronomicSettings.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/hooks/useApi.decisionEvidenceSession.test.tsx",
     "kind": "web"
   },
@@ -6192,10 +6196,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/raster-service/field_pair_review.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/raster-service/field_series.py",
     "kind": "backend"
   },
@@ -7781,10 +7781,6 @@
   },
   {
     "path": "services/sahool-platform/api/routers/seed.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/routers/settings.py",
     "kind": "backend"
   },
   {

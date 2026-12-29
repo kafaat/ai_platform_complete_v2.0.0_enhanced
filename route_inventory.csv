@@ -302,11 +302,11 @@ raster-service,services/raster-service/routers/fields.py,920,GET,/v1/fields/{fie
 raster-service,services/raster-service/routers/fields.py,1010,GET,/v1/fields/{field_id}/pixel,field_pixel_value
 raster-service,services/raster-service/routers/fields.py,1070,POST,/v1/fields/{field_id}/prescription,field_prescription
 raster-service,services/raster-service/routers/fields.py,1152,POST,/v1/fields/{field_id}/change,field_change
-raster-service,services/raster-service/routers/fields.py,1208,GET,/v1/fields/{field_id}/timeseries,field_timeseries
-raster-service,services/raster-service/routers/fields.py,1280,GET,/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png,field_tile
-raster-service,services/raster-service/routers/fields.py,1359,GET,/v1/fields/{field_id}/available-dates,field_available_dates
-raster-service,services/raster-service/routers/fields.py,1472,GET,/v1/fields/{field_id}/terrain,field_terrain
-raster-service,services/raster-service/routers/fields.py,1540,GET,/v1/fields/{field_id}/tilejson,field_tilejson
+raster-service,services/raster-service/routers/fields.py,1211,GET,/v1/fields/{field_id}/timeseries,field_timeseries
+raster-service,services/raster-service/routers/fields.py,1283,GET,/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png,field_tile
+raster-service,services/raster-service/routers/fields.py,1362,GET,/v1/fields/{field_id}/available-dates,field_available_dates
+raster-service,services/raster-service/routers/fields.py,1475,GET,/v1/fields/{field_id}/terrain,field_terrain
+raster-service,services/raster-service/routers/fields.py,1543,GET,/v1/fields/{field_id}/tilejson,field_tilejson
 raster-service,services/raster-service/routers/follow_up.py,101,POST,/v1/fields/{field_id}/imagery-ingestion-requests,create_follow_up
 raster-service,services/raster-service/routers/follow_up.py,144,GET,/v1/fields/{field_id}/imagery-ingestion-requests/{request_id},get_follow_up
 raster-service,services/raster-service/routers/imagery.py,22,GET,/v1/imagery/backfill/policy,historical_backfill_policy
@@ -930,8 +930,8 @@ sahool-platform,services/sahool-platform/api/routers/service_proxy.py,322,ANY,/a
 sahool-platform,services/sahool-platform/api/routers/service_proxy.py,363,ANY,/api/soil/{path:path},proxy_soil
 sahool-platform,services/sahool-platform/api/routers/service_proxy.py,383,ANY,/api/segmentation/{path:path},proxy_segmentation
 sahool-platform,services/sahool-platform/api/routers/service_proxy.py,401,ANY,/api/field-forms/{path:path},proxy_field_forms
-sahool-platform,services/sahool-platform/api/routers/settings.py,27,PUT,/api/v1/settings,upsert_setting
-sahool-platform,services/sahool-platform/api/routers/settings.py,60,GET,/api/v1/settings,list_settings
+sahool-platform,services/sahool-platform/api/routers/settings.py,45,PUT,/api/v1/settings,upsert_setting
+sahool-platform,services/sahool-platform/api/routers/settings.py,253,GET,/api/v1/settings,list_settings
 sahool-platform,services/sahool-platform/api/routers/sharing.py,27,POST,/api/v1/sharing/keys,create_sharing_key
 sahool-platform,services/sahool-platform/api/routers/sharing.py,60,GET,/api/v1/sharing/keys,list_sharing_keys
 sahool-platform,services/sahool-platform/api/routers/sharing.py,72,POST,/api/v1/sharing/keys/{key_id}/revoke,revoke_sharing_key
