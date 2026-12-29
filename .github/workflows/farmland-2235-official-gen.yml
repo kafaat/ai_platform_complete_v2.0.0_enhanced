@@ -10,12 +10,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      CANDIDATE: b88cf25a096a6eac91bef5c8506f1de2d96d147e
+      CANDIDATE: f12d5aa2d09e2adbc9568ca790526c4c1a113bf5
       BASE: ada77941bcd120c23b16fa931a1baee44e0bbace
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: b88cf25a096a6eac91bef5c8506f1de2d96d147e
+          ref: f12d5aa2d09e2adbc9568ca790526c4c1a113bf5
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -135,12 +135,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      CANDIDATE: b88cf25a096a6eac91bef5c8506f1de2d96d147e
-      TARGET: qa/farmland-2235-generated-b88cf25a096a
+      CANDIDATE: f12d5aa2d09e2adbc9568ca790526c4c1a113bf5
+      TARGET: qa/farmland-2235-generated-f12d5aa2d09e
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: b88cf25a096a6eac91bef5c8506f1de2d96d147e
+          ref: f12d5aa2d09e2adbc9568ca790526c4c1a113bf5
           fetch-depth: 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
