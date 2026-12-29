@@ -381,8 +381,9 @@ async def sync_weather_history(
                 )
             batch = _day_rows(view, left, right, point, geometry_digest, tenant_id, field_id)
         except TimeoutError as exc:
-            # Slow over all its ranges. What came is stored, and the rest is a wait.
-            raise HTTPException(504, "weather_history_pass_timeout") from exc
+            # Slow over all its ranges. What came is stored, and the rest is a wait. An answer that
+            # could not be used is no wait: it is told, whatever came after it.
+            raise refusal or HTTPException(504, "weather_history_pass_timeout") from exc
         except Exception as exc:  # noqa: BLE001 -- raised below, after another range was asked
             # The owner and not the range. One that does not answer is asked no second time either.
             if refusal is not None or getattr(exc, "status_code", None) == 504:
