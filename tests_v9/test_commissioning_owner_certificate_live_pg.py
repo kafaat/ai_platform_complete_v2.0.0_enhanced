@@ -385,10 +385,11 @@ def test_an_owner_read_failure_other_than_404_is_not_read_as_no_certificate(live
 
 def test_d04_calculation_and_positive_eligibility_do_not_issue_or_dispatch(live, monkeypatch):
     import httpx
-    from fastapi import FastAPI
-    from api import irrigation_commissioning_runtime as runtime, platform_runtime
+    from api import irrigation_commissioning_runtime as runtime
+    from api import platform_runtime
     from api.routers import irrigation_engineering as engineering
     from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import FastAPI
 
     # Exercise the real kernel, unlike the fixture's owner-routing spy.
     monkeypatch.setattr(engineering, "authorize_execution", runtime.authorize_execution)
@@ -399,53 +400,80 @@ def test_d04_calculation_and_positive_eligibility_do_not_issue_or_dispatch(live,
     app.dependency_overrides[platform_runtime.get_current_user] = lambda: owner
     root = "/api/v1/irrigation/engineering"
     calculation = dict(
-        specification=dict(tenant_id=str(seed.tenant_id), field_id=seed.field_id, system_id=seed.system_id,
-                           system_type="drip", name="Test system", irrigated_area_ha=1, design_flow_lps=8),
+        specification=dict(
+            tenant_id=str(seed.tenant_id),
+            field_id=seed.field_id,
+            system_id=seed.system_id,
+            system_type="drip",
+            name="Test system",
+            irrigated_area_ha=1,
+            design_flow_lps=8,
+        ),
         water_demand=dict(net_depth_mm=6),
     )
 
     async def steps():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
-            before = await client.post(root+"/calculate", json=calculation)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://local"
+        ) as client:
+            before = await client.post(root + "/calculate", json=calculation)
             assert before.status_code == 200, before.text
             assert before.json()["result_kind"] == "design_preview"
             assert before.json()["persisted"] is before.json()["dispatch_authorized"] is False
             assert not await live.statuses()
             current = root + "/commissioning/systems/" + seed.system_id + "/current"
             assert (await client.get(current)).status_code == 404
-            saved = await client.post(root+"/commissioning/certificates", json=seed.model_dump(mode="json"))
+            saved = await client.post(
+                root + "/commissioning/certificates", json=seed.model_dump(mode="json")
+            )
             assert saved.status_code == 200, saved.text
             cert = saved.json()
-            assert (await client.post(root+"/calculate", json=calculation)).json() == before.json()
+            assert (
+                await client.post(root + "/calculate", json=calculation)
+            ).json() == before.json()
             assert (await client.get(current)).json() == cert
-            scenario = dict(requested_mode="automated", certificate=cert, decision_approved=True,
-                            telemetry_fresh=True, blocking_alarm=False, adapter_capable=True,
-                            execution_window_valid=True)
-            evaluation = await client.post(root+"/commissioning/authorize", json=scenario)
+            scenario = dict(
+                requested_mode="automated",
+                certificate=cert,
+                decision_approved=True,
+                telemetry_fresh=True,
+                blocking_alarm=False,
+                adapter_capable=True,
+                execution_window_valid=True,
+            )
+            evaluation = await client.post(root + "/commissioning/authorize", json=scenario)
             assert evaluation.status_code == 200, evaluation.text
             result = evaluation.json()
             assert result["execution_allowed"] and result["result_kind"] == "eligibility_preview"
             assert result["dispatch_authorized"] is result["persisted"] is False
-            assert not {"authorization_id", "execution_request_id", "dispatch_authorization_id"} & result.keys()
+            assert (
+                not {"authorization_id", "execution_request_id", "dispatch_authorization_id"}
+                & result.keys()
+            )
             assert await live.statuses() == {1: "pass"}
             await live.issue(2)
-            stale = await client.post(root+"/commissioning/authorize", json=scenario)
+            stale = await client.post(root + "/commissioning/authorize", json=scenario)
             assert not stale.json()["execution_allowed"]
             assert (await client.get(current)).json()["commissioning_version"] == 2
             admin = await asyncpg.connect(ADMIN_DSN)
             try:
-                for table in ("irrigation_engineering_calculations", "irrigation_execution_authorizations_v2"):
+                for table in (
+                    "irrigation_engineering_calculations",
+                    "irrigation_execution_authorizations_v2",
+                ):
                     assert not await admin.fetchval(
                         f"SELECT EXISTS (SELECT FROM {table} WHERE tenant_id=$1)", seed.tenant_id
                     )
             finally:
                 await admin.close()
+
     asyncio.run(live.run(steps))
 
 
 def test_d04_unknown_mode_is_not_a_certificateless_pass(live, monkeypatch):
     from api import irrigation_commissioning_runtime as runtime
     from api.routers import irrigation_engineering as engineering
+
     monkeypatch.setattr(engineering, "authorize_execution", runtime.authorize_execution)
 
     async def steps():

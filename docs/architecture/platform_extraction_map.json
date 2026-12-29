@@ -1046,7 +1046,7 @@
       "function": "delete_region_override",
       "method": "DELETE",
       "path": "/api/v1/calibration/{region}/override",
-      "line": 595,
+      "line": 603,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::DELETE /api/v1/calibration/{region}/override::delete_region_override"
@@ -1056,7 +1056,7 @@
       "function": "list_region_overrides",
       "method": "GET",
       "path": "/api/v1/calibration/overrides/all",
-      "line": 562,
+      "line": 570,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration/overrides/all::list_region_overrides"
@@ -1066,7 +1066,7 @@
       "function": "get_region_calibration_audit",
       "method": "GET",
       "path": "/api/v1/calibration/{region}/audit",
-      "line": 644,
+      "line": 652,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration/{region}/audit::get_region_calibration_audit"
@@ -1076,7 +1076,7 @@
       "function": "get_persisted_region_evidence",
       "method": "GET",
       "path": "/api/v1/calibration/{region}/evidence/persisted",
-      "line": 256,
+      "line": 259,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration/{region}/evidence/persisted::get_persisted_region_evidence"
@@ -1086,7 +1086,7 @@
       "function": "get_resolved_region_calibration",
       "method": "GET",
       "path": "/api/v1/calibration/{region}/resolved",
-      "line": 533,
+      "line": 536,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration/{region}/resolved::get_resolved_region_calibration"
@@ -1096,7 +1096,7 @@
       "function": "get_region_calibration",
       "method": "GET",
       "path": "/api/v1/calibration/{region}",
-      "line": 214,
+      "line": 217,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration/{region}::get_region_calibration"
@@ -1106,7 +1106,7 @@
       "function": "list_calibration",
       "method": "GET",
       "path": "/api/v1/calibration",
-      "line": 203,
+      "line": 206,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration::list_calibration"
@@ -1116,7 +1116,7 @@
       "function": "compute_learning_feedback",
       "method": "POST",
       "path": "/api/v1/calibration/feedback",
-      "line": 285,
+      "line": 288,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/feedback::compute_learning_feedback"
@@ -1126,7 +1126,7 @@
       "function": "apply_region_adaptation_from_evidence",
       "method": "POST",
       "path": "/api/v1/calibration/{region}/adapt-from-evidence/apply",
-      "line": 329,
+      "line": 332,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/adapt-from-evidence/apply::apply_region_adaptation_from_evidence"
@@ -1136,7 +1136,7 @@
       "function": "propose_region_adaptation_from_evidence",
       "method": "POST",
       "path": "/api/v1/calibration/{region}/adapt-from-evidence",
-      "line": 297,
+      "line": 300,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/adapt-from-evidence::propose_region_adaptation_from_evidence"
@@ -1146,7 +1146,7 @@
       "function": "set_region_override",
       "method": "POST",
       "path": "/api/v1/calibration/{region}/override",
-      "line": 462,
+      "line": 465,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/override::set_region_override"
@@ -1156,7 +1156,7 @@
       "function": "propose_region_values",
       "method": "POST",
       "path": "/api/v1/calibration/{region}/propose-values",
-      "line": 439,
+      "line": 442,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/propose-values::propose_region_values"
@@ -1166,7 +1166,7 @@
       "function": "change_field_irrigation_calibration",
       "method": "POST",
       "path": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
-      "line": 672,
+      "line": 730,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/fields/{field_id}/irrigation-raw::change_field_irrigation_calibration"
@@ -1176,7 +1176,7 @@
       "function": "review_region_stress_evidence",
       "method": "POST",
       "path": "/api/v1/calibration/{region}/evidence/review",
-      "line": 719,
+      "line": 773,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/evidence/review::review_region_stress_evidence"
@@ -1647,7 +1647,7 @@
       "function": "list_dispatch_decisions",
       "method": "GET",
       "path": "/api/v1/decision/dispatch/decisions",
-      "line": 492,
+      "line": 309,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::GET /api/v1/decision/dispatch/decisions::list_dispatch_decisions"
@@ -1657,7 +1657,7 @@
       "function": "list_dispatch_queue",
       "method": "GET",
       "path": "/api/v1/decision/dispatch/queue",
-      "line": 527,
+      "line": 344,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::GET /api/v1/decision/dispatch/queue::list_dispatch_queue"
@@ -1667,7 +1667,7 @@
       "function": "list_execution_ledger",
       "method": "GET",
       "path": "/api/v1/decision/ledger",
-      "line": 686,
+      "line": 414,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::GET /api/v1/decision/ledger::list_execution_ledger"
@@ -1677,7 +1677,7 @@
       "function": "consume_dispatch_queue",
       "method": "POST",
       "path": "/api/v1/decision/dispatch/consume",
-      "line": 439,
+      "line": 298,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::POST /api/v1/decision/dispatch/consume::consume_dispatch_queue"
@@ -1687,7 +1687,7 @@
       "function": "evaluate_dispatch_endpoint",
       "method": "POST",
       "path": "/api/v1/decision/dispatch/evaluate",
-      "line": 228,
+      "line": 193,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::POST /api/v1/decision/dispatch/evaluate::evaluate_dispatch_endpoint"
@@ -1697,7 +1697,7 @@
       "function": "execute_dispatch_endpoint",
       "method": "POST",
       "path": "/api/v1/decision/dispatch/execute",
-      "line": 277,
+      "line": 268,
       "target_owner": "decision-service",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::POST /api/v1/decision/dispatch/execute::execute_dispatch_endpoint"
@@ -1707,7 +1707,7 @@
       "function": "record_execution_outcome",
       "method": "POST",
       "path": "/api/v1/decision/ledger",
-      "line": 588,
+      "line": 404,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::POST /api/v1/decision/ledger::record_execution_outcome"
@@ -1717,7 +1717,7 @@
       "function": "unified_decision_endpoint",
       "method": "POST",
       "path": "/api/v1/decision/unified",
-      "line": 154,
+      "line": 119,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_dispatch.py::POST /api/v1/decision/unified::unified_decision_endpoint"
@@ -1847,7 +1847,7 @@
       "function": "get_decision_review_queue",
       "method": "GET",
       "path": "/api/v1/decisions/review-queue",
-      "line": 63,
+      "line": 59,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::GET /api/v1/decisions/review-queue::get_decision_review_queue",
@@ -1858,7 +1858,7 @@
       "function": "get_decision_agronomic_evidence_boundary",
       "method": "GET",
       "path": "/api/v1/decisions/{decision_id}/agronomic-evidence",
-      "line": 87,
+      "line": 83,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::GET /api/v1/decisions/{decision_id}/agronomic-evidence::get_decision_agronomic_evidence_boundary",
@@ -1869,7 +1869,7 @@
       "function": "read_calibration_dataset_boundary",
       "method": "GET",
       "path": "/api/v1/learning/calibration-dataset",
-      "line": 502,
+      "line": 494,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::GET /api/v1/learning/calibration-dataset::read_calibration_dataset_boundary",
@@ -1880,7 +1880,7 @@
       "function": "create_decision_execution_plan",
       "method": "POST",
       "path": "/api/v1/decisions/{decision_id}/execution-plan",
-      "line": 197,
+      "line": 190,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::POST /api/v1/decisions/{decision_id}/execution-plan::create_decision_execution_plan",
@@ -1891,7 +1891,7 @@
       "function": "review_decision_candidate",
       "method": "POST",
       "path": "/api/v1/decisions/{decision_id}/review",
-      "line": 118,
+      "line": 113,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::POST /api/v1/decisions/{decision_id}/review::review_decision_candidate",
@@ -1902,7 +1902,7 @@
       "function": "create_authorized_execution_request",
       "method": "POST",
       "path": "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
-      "line": 336,
+      "line": 328,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::POST /api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute::create_authorized_execution_request",
@@ -1913,7 +1913,7 @@
       "function": "authorize_execution_plan_dispatch",
       "method": "POST",
       "path": "/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch",
-      "line": 289,
+      "line": 281,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::POST /api/v1/execution-plans/{execution_plan_id}/authorize-dispatch::authorize_execution_plan_dispatch",
@@ -1924,7 +1924,7 @@
       "function": "verify_execution_outcome_boundary",
       "method": "POST",
       "path": "/api/v1/execution-requests/{execution_request_id}/verify-outcome",
-      "line": 398,
+      "line": 390,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::POST /api/v1/execution-requests/{execution_request_id}/verify-outcome::verify_execution_outcome_boundary",
@@ -1968,7 +1968,7 @@
       "function": "review_model_activation_request_boundary",
       "method": "POST",
       "path": "/api/v1/learning/activation-requests/{activation_request_id}/review",
-      "line": 684,
+      "line": 683,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::POST /api/v1/learning/activation-requests/{activation_request_id}/review::review_model_activation_request_boundary",
@@ -1979,7 +1979,7 @@
       "function": "register_model_activation_request_boundary",
       "method": "POST",
       "path": "/api/v1/learning/activation-requests",
-      "line": 640,
+      "line": 638,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::POST /api/v1/learning/activation-requests::register_model_activation_request_boundary",
@@ -1990,7 +1990,7 @@
       "function": "register_model_evaluation_boundary",
       "method": "POST",
       "path": "/api/v1/learning/evaluation-runs",
-      "line": 552,
+      "line": 548,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::POST /api/v1/learning/evaluation-runs::register_model_evaluation_boundary",
@@ -2001,7 +2001,7 @@
       "function": "register_model_promotion_decision_boundary",
       "method": "POST",
       "path": "/api/v1/learning/promotion-decisions",
-      "line": 599,
+      "line": 596,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::POST /api/v1/learning/promotion-decisions::register_model_promotion_decision_boundary",
@@ -2012,7 +2012,7 @@
       "function": "create_learning_attribution_boundary",
       "method": "POST",
       "path": "/api/v1/outcomes/{outcome_id}/learning-attribution",
-      "line": 456,
+      "line": 448,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_review.py::POST /api/v1/outcomes/{outcome_id}/learning-attribution::create_learning_attribution_boundary",
@@ -2553,7 +2553,7 @@
       "function": "field_ai_context_pack",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/ai-context-pack",
-      "line": 636,
+      "line": 605,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/field_ai_context.py::GET /api/v1/fields/{field_id}/ai-context-pack::field_ai_context_pack"
@@ -2573,7 +2573,7 @@
       "function": "evidence_graph_analytics",
       "method": "GET",
       "path": "/api/v1/evidence-graph/analytics",
-      "line": 695,
+      "line": 709,
       "target_owner": "knowledge-graph",
       "owner_type": "knowledge-store",
       "route_key": "api/routers/field_intelligence.py::GET /api/v1/evidence-graph/analytics::evidence_graph_analytics"
@@ -2583,7 +2583,7 @@
       "function": "field_intelligence_analyze_job_status",
       "method": "GET",
       "path": "/api/v1/field-intelligence/analyze/jobs/{job_id}",
-      "line": 606,
+      "line": 620,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/field_intelligence.py::GET /api/v1/field-intelligence/analyze/jobs/{job_id}::field_intelligence_analyze_job_status"
@@ -2593,7 +2593,7 @@
       "function": "field_evidence_graph_latest",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/evidence-graph/latest",
-      "line": 629,
+      "line": 643,
       "target_owner": "knowledge-graph",
       "owner_type": "knowledge-store",
       "route_key": "api/routers/field_intelligence.py::GET /api/v1/fields/{field_id}/evidence-graph/latest::field_evidence_graph_latest"
@@ -2603,7 +2603,7 @@
       "function": "field_evidence_graph_nodes",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/evidence-graph/nodes",
-      "line": 728,
+      "line": 742,
       "target_owner": "knowledge-graph",
       "owner_type": "knowledge-store",
       "route_key": "api/routers/field_intelligence.py::GET /api/v1/fields/{field_id}/evidence-graph/nodes::field_evidence_graph_nodes"
@@ -2613,7 +2613,7 @@
       "function": "field_evidence_graph_timeline",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/evidence-graph/timeline",
-      "line": 661,
+      "line": 675,
       "target_owner": "knowledge-graph",
       "owner_type": "knowledge-store",
       "route_key": "api/routers/field_intelligence.py::GET /api/v1/fields/{field_id}/evidence-graph/timeline::field_evidence_graph_timeline"
@@ -2623,7 +2623,7 @@
       "function": "field_intelligence_analyze_job_cancel",
       "method": "POST",
       "path": "/api/v1/field-intelligence/analyze/jobs/{job_id}/cancel",
-      "line": 616,
+      "line": 630,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/field_intelligence.py::POST /api/v1/field-intelligence/analyze/jobs/{job_id}/cancel::field_intelligence_analyze_job_cancel"
@@ -2633,7 +2633,7 @@
       "function": "field_intelligence_analyze",
       "method": "POST",
       "path": "/api/v1/field-intelligence/analyze",
-      "line": 546,
+      "line": 560,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/field_intelligence.py::POST /api/v1/field-intelligence/analyze::field_intelligence_analyze"
@@ -2843,7 +2843,7 @@
       "function": "field_imagery_backfill_status_proxy",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/imagery/backfill/{run_id}",
-      "line": 946,
+      "line": 939,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/fields.py::GET /api/v1/fields/{field_id}/imagery/backfill/{run_id}::field_imagery_backfill_status_proxy"
@@ -2973,7 +2973,7 @@
       "function": "get_field",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}",
-      "line": 980,
+      "line": 973,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/fields.py::GET /api/v1/fields/{field_id}::get_field"
@@ -2983,7 +2983,7 @@
       "function": "list_fields",
       "method": "GET",
       "path": "/api/v1/fields",
-      "line": 507,
+      "line": 500,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/fields.py::GET /api/v1/fields::list_fields"
@@ -3023,7 +3023,7 @@
       "function": "import_field",
       "method": "POST",
       "path": "/api/v1/fields/import",
-      "line": 550,
+      "line": 543,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/fields.py::POST /api/v1/fields/import::import_field"
@@ -3103,7 +3103,7 @@
       "function": "field_imagery_backfill_proxy",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/imagery/backfill",
-      "line": 874,
+      "line": 867,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/fields.py::POST /api/v1/fields/{field_id}/imagery/backfill::field_imagery_backfill_proxy"
@@ -3113,7 +3113,7 @@
       "function": "field_imagery_process_date_proxy",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/imagery/process-date",
-      "line": 615,
+      "line": 608,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/fields.py::POST /api/v1/fields/{field_id}/imagery/process-date::field_imagery_process_date_proxy"
@@ -3123,7 +3123,7 @@
       "function": "refresh_field_imagery",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/imagery/refresh",
-      "line": 671,
+      "line": 664,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/fields.py::POST /api/v1/fields/{field_id}/imagery/refresh::refresh_field_imagery"
@@ -3253,7 +3253,7 @@
       "function": "create_field",
       "method": "POST",
       "path": "/api/v1/fields",
-      "line": 525,
+      "line": 518,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/fields.py::POST /api/v1/fields::create_field"
@@ -3323,7 +3323,7 @@
       "function": "raster_cog_tile",
       "method": "GET",
       "path": "/rasters/{raster_id}/tiles/{z}/{x}/{y}.png",
-      "line": 555,
+      "line": 524,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/gis_cloud_native.py::GET /rasters/{raster_id}/tiles/{z}/{x}/{y}.png::raster_cog_tile"
@@ -3333,7 +3333,7 @@
       "function": "release_geometry_lock",
       "method": "DELETE",
       "path": "/locks/{field_id}",
-      "line": 662,
+      "line": 642,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::DELETE /locks/{field_id}::release_geometry_lock"
@@ -3343,7 +3343,7 @@
       "function": "mosaicjson",
       "method": "GET",
       "path": "/mosaicjson",
-      "line": 518,
+      "line": 475,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::GET /mosaicjson::mosaicjson"
@@ -3353,7 +3353,7 @@
       "function": "ogc_field_items",
       "method": "GET",
       "path": "/ogc/collections/fields/items",
-      "line": 321,
+      "line": 259,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::GET /ogc/collections/fields/items::ogc_field_items"
@@ -3363,7 +3363,7 @@
       "function": "get_ogc_collections",
       "method": "GET",
       "path": "/ogc/collections",
-      "line": 314,
+      "line": 252,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::GET /ogc/collections::get_ogc_collections"
@@ -3373,7 +3373,7 @@
       "function": "ogc_conformance",
       "method": "GET",
       "path": "/ogc/conformance",
-      "line": 307,
+      "line": 245,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::GET /ogc/conformance::ogc_conformance"
@@ -3383,7 +3383,7 @@
       "function": "ogc_root",
       "method": "GET",
       "path": "/ogc",
-      "line": 300,
+      "line": 237,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::GET /ogc::ogc_root"
@@ -3393,7 +3393,7 @@
       "function": "raster_tilejson",
       "method": "GET",
       "path": "/rasters/{raster_id}/tilejson.json",
-      "line": 537,
+      "line": 505,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/gis_cloud_native.py::GET /rasters/{raster_id}/tilejson.json::raster_tilejson"
@@ -3403,7 +3403,7 @@
       "function": "scene_processing_plan",
       "method": "GET",
       "path": "/scene-processing-plan",
-      "line": 267,
+      "line": 197,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::GET /scene-processing-plan::scene_processing_plan"
@@ -3413,7 +3413,7 @@
       "function": "scene_ranking",
       "method": "GET",
       "path": "/scene-ranking",
-      "line": 250,
+      "line": 175,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::GET /scene-ranking::scene_ranking"
@@ -3423,7 +3423,7 @@
       "function": "get_collection",
       "method": "GET",
       "path": "/stac/collections/{collection_id}",
-      "line": 502,
+      "line": 456,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/gis_cloud_native.py::GET /stac/collections/{collection_id}::get_collection"
@@ -3433,7 +3433,7 @@
       "function": "list_stac_collections",
       "method": "GET",
       "path": "/stac/collections",
-      "line": 205,
+      "line": 130,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/gis_cloud_native.py::GET /stac/collections::list_stac_collections"
@@ -3443,7 +3443,7 @@
       "function": "stac_conformance",
       "method": "GET",
       "path": "/stac/conformance",
-      "line": 191,
+      "line": 114,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/gis_cloud_native.py::GET /stac/conformance::stac_conformance"
@@ -3453,7 +3453,7 @@
       "function": "get_stac_queryables",
       "method": "GET",
       "path": "/stac/queryables",
-      "line": 198,
+      "line": 122,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/gis_cloud_native.py::GET /stac/queryables::get_stac_queryables"
@@ -3463,7 +3463,7 @@
       "function": "stac_search",
       "method": "GET",
       "path": "/stac/search",
-      "line": 481,
+      "line": 433,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/gis_cloud_native.py::GET /stac/search::stac_search"
@@ -3473,7 +3473,7 @@
       "function": "stac_root",
       "method": "GET",
       "path": "/stac",
-      "line": 184,
+      "line": 107,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/gis_cloud_native.py::GET /stac::stac_root"
@@ -3483,7 +3483,7 @@
       "function": "get_tile_cache_plan",
       "method": "GET",
       "path": "/tile-cache-plan",
-      "line": 284,
+      "line": 219,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/gis_cloud_native.py::GET /tile-cache-plan::get_tile_cache_plan"
@@ -3493,7 +3493,7 @@
       "function": "plan_ai_boundary_extraction",
       "method": "POST",
       "path": "/ai-boundary/plan",
-      "line": 347,
+      "line": 287,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::POST /ai-boundary/plan::plan_ai_boundary_extraction"
@@ -3503,7 +3503,7 @@
       "function": "register_cog",
       "method": "POST",
       "path": "/cog-registry",
-      "line": 426,
+      "line": 372,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/gis_cloud_native.py::POST /cog-registry::register_cog"
@@ -3513,7 +3513,7 @@
       "function": "editing_session_undo_redo",
       "method": "POST",
       "path": "/editing-sessions/undo-redo",
-      "line": 365,
+      "line": 308,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::POST /editing-sessions/undo-redo::editing_session_undo_redo"
@@ -3523,7 +3523,7 @@
       "function": "upsert_editing_session",
       "method": "POST",
       "path": "/editing-sessions",
-      "line": 587,
+      "line": 561,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::POST /editing-sessions::upsert_editing_session"
@@ -3533,7 +3533,7 @@
       "function": "export_geoparquet",
       "method": "POST",
       "path": "/geoparquet/export",
-      "line": 680,
+      "line": 665,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::POST /geoparquet/export::export_geoparquet"
@@ -3543,7 +3543,7 @@
       "function": "acquire_geometry_lock",
       "method": "POST",
       "path": "/locks",
-      "line": 625,
+      "line": 602,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::POST /locks::acquire_geometry_lock"
@@ -3553,7 +3553,7 @@
       "function": "summarize_management_zones",
       "method": "POST",
       "path": "/management-zones/summary",
-      "line": 357,
+      "line": 299,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::POST /management-zones/summary::summarize_management_zones"
@@ -3563,7 +3563,7 @@
       "function": "phase6_extract_boundary",
       "method": "POST",
       "path": "/phase6/boundaries/extract",
-      "line": 706,
+      "line": 700,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::POST /phase6/boundaries/extract::phase6_extract_boundary"
@@ -3573,7 +3573,7 @@
       "function": "phase6_digital_twin_snapshot",
       "method": "POST",
       "path": "/phase6/digital-twin/snapshot",
-      "line": 784,
+      "line": 783,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::POST /phase6/digital-twin/snapshot::phase6_digital_twin_snapshot"
@@ -3583,7 +3583,7 @@
       "function": "phase6_generate_management_zones",
       "method": "POST",
       "path": "/phase6/management-zones/generate",
-      "line": 725,
+      "line": 721,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::POST /phase6/management-zones/generate::phase6_generate_management_zones"
@@ -3593,7 +3593,7 @@
       "function": "phase6_generate_prescription_map",
       "method": "POST",
       "path": "/phase6/prescriptions/generate",
-      "line": 744,
+      "line": 740,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/gis_cloud_native.py::POST /phase6/prescriptions/generate::phase6_generate_prescription_map"
@@ -3603,7 +3603,7 @@
       "function": "phase6_profitability_map",
       "method": "POST",
       "path": "/phase6/profitability-map",
-      "line": 768,
+      "line": 766,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/gis_cloud_native.py::POST /phase6/profitability-map::phase6_profitability_map"
@@ -3613,7 +3613,7 @@
       "function": "phase6_yield_stability",
       "method": "POST",
       "path": "/phase6/yield-stability",
-      "line": 760,
+      "line": 757,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/gis_cloud_native.py::POST /phase6/yield-stability::phase6_yield_stability"
@@ -3623,7 +3623,7 @@
       "function": "stac_search_post",
       "method": "POST",
       "path": "/stac/search",
-      "line": 220,
+      "line": 145,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/gis_cloud_native.py::POST /stac/search::stac_search_post"
@@ -3793,7 +3793,7 @@
       "function": "internal_field_state",
       "method": "GET",
       "path": "/internal/fields/{field_id}/state",
-      "line": 107,
+      "line": 100,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/internal_service.py::GET /internal/fields/{field_id}/state::internal_field_state"
@@ -3803,7 +3803,7 @@
       "function": "internal_ai_advice_event",
       "method": "POST",
       "path": "/internal/events/ai-advice",
-      "line": 325,
+      "line": 321,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/internal_service.py::POST /internal/events/ai-advice::internal_ai_advice_event"
@@ -4123,7 +4123,7 @@
       "function": "field_irrigation_recommendation",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation-recommendation",
-      "line": 208,
+      "line": 201,
       "target_owner": "sahool-platform",
       "owner_type": "bff-decision-candidate",
       "route_key": "api/routers/irrigation_recommendation.py::POST /api/v1/fields/{field_id}/irrigation-recommendation::field_irrigation_recommendation"
@@ -4133,7 +4133,7 @@
       "function": "irrigation_recommendation",
       "method": "POST",
       "path": "/api/v1/irrigation-recommendation",
-      "line": 113,
+      "line": 106,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/irrigation_recommendation.py::POST /api/v1/irrigation-recommendation::irrigation_recommendation"
@@ -4173,7 +4173,7 @@
       "function": "learning_activation_status",
       "method": "GET",
       "path": "/api/v1/learning/activation-status",
-      "line": 88,
+      "line": 89,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::GET /api/v1/learning/activation-status::learning_activation_status"
@@ -4183,7 +4183,7 @@
       "function": "prediction_calibration_status",
       "method": "GET",
       "path": "/api/v1/learning/prediction-calibration",
-      "line": 204,
+      "line": 205,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::GET /api/v1/learning/prediction-calibration::prediction_calibration_status"
@@ -4193,7 +4193,7 @@
       "function": "external_prior_blend",
       "method": "POST",
       "path": "/api/v1/learning/external-prior-blend",
-      "line": 65,
+      "line": 66,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::POST /api/v1/learning/external-prior-blend::external_prior_blend"
@@ -4203,7 +4203,7 @@
       "function": "list_governed_learning_proposals",
       "method": "GET",
       "path": "/api/v1/learning/governed-proposals",
-      "line": 301,
+      "line": 303,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::GET /api/v1/learning/governed-proposals::list_governed_learning_proposals",
@@ -4214,7 +4214,7 @@
       "function": "review_governed_learning_proposal",
       "method": "POST",
       "path": "/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review",
-      "line": 318,
+      "line": 329,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review::review_governed_learning_proposal",
@@ -5275,7 +5275,7 @@
       "function": "list_settings",
       "method": "GET",
       "path": "/api/v1/settings",
-      "line": 252,
+      "line": 257,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/settings.py::GET /api/v1/settings::list_settings"
@@ -5285,7 +5285,7 @@
       "function": "upsert_setting",
       "method": "PUT",
       "path": "/api/v1/settings",
-      "line": 44,
+      "line": 49,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/settings.py::PUT /api/v1/settings::upsert_setting"
@@ -5566,7 +5566,7 @@
       "function": "field_water_efficiency",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/water-efficiency",
-      "line": 298,
+      "line": 332,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/water_ledger.py::GET /api/v1/fields/{field_id}/water-efficiency::field_water_efficiency"
@@ -5576,7 +5576,7 @@
       "function": "list_water_ledger",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/water-ledger",
-      "line": 246,
+      "line": 269,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/water_ledger.py::GET /api/v1/fields/{field_id}/water-ledger::list_water_ledger"
@@ -5586,7 +5586,7 @@
       "function": "upsert_water_ledger",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/water-ledger",
-      "line": 158,
+      "line": 172,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/water_ledger.py::POST /api/v1/fields/{field_id}/water-ledger::upsert_water_ledger"
@@ -6006,7 +6006,7 @@
       "function": "calculate_engineering",
       "method": "POST",
       "path": "/calculate",
-      "line": 82,
+      "line": 89,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::POST /calculate::calculate_engineering"
@@ -6016,7 +6016,7 @@
       "function": "issue_commissioning_certificate",
       "method": "POST",
       "path": "/commissioning/certificates",
-      "line": 143,
+      "line": 189,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::POST /commissioning/certificates::issue_commissioning_certificate"
@@ -6026,7 +6026,7 @@
       "function": "get_current_commissioning_certificate",
       "method": "GET",
       "path": "/commissioning/systems/{system_id}/current",
-      "line": 167,
+      "line": 213,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::GET /commissioning/systems/{system_id}/current::get_current_commissioning_certificate"
@@ -6036,7 +6036,7 @@
       "function": "evaluate_execution_authorization",
       "method": "POST",
       "path": "/commissioning/authorize",
-      "line": 182,
+      "line": 228,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::POST /commissioning/authorize::evaluate_execution_authorization"
@@ -6046,7 +6046,7 @@
       "function": "create_manual_execution",
       "method": "POST",
       "path": "/manual-executions",
-      "line": 257,
+      "line": 308,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::POST /manual-executions::create_manual_execution"
@@ -6056,7 +6056,7 @@
       "function": "list_manual_executions",
       "method": "GET",
       "path": "/manual-executions",
-      "line": 219,
+      "line": 270,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::GET /manual-executions::list_manual_executions"
@@ -6066,7 +6066,7 @@
       "function": "transition_manual_execution_endpoint",
       "method": "POST",
       "path": "/manual-executions/{execution_id}/transition",
-      "line": 384,
+      "line": 419,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::POST /manual-executions/{execution_id}/transition::transition_manual_execution_endpoint"
@@ -6076,7 +6076,7 @@
       "function": "confirm_manual_execution",
       "method": "POST",
       "path": "/manual-executions/{execution_id}/confirm",
-      "line": 461,
+      "line": 496,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::POST /manual-executions/{execution_id}/confirm::confirm_manual_execution"
@@ -6086,7 +6086,7 @@
       "function": "verify_manual_execution",
       "method": "POST",
       "path": "/manual-executions/{execution_id}/verify",
-      "line": 549,
+      "line": 562,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::POST /manual-executions/{execution_id}/verify::verify_manual_execution"
@@ -6096,7 +6096,7 @@
       "function": "reconcile_manual_execution_to_water_ledger",
       "method": "POST",
       "path": "/manual-executions/{execution_id}/reconcile",
-      "line": 653,
+      "line": 666,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::POST /manual-executions/{execution_id}/reconcile::reconcile_manual_execution_to_water_ledger"
@@ -6106,7 +6106,7 @@
       "function": "calculate_interactive_engineering",
       "method": "POST",
       "path": "/interactive-calculate",
-      "line": 96,
+      "line": 103,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::POST /interactive-calculate::calculate_interactive_engineering"
@@ -6116,7 +6116,7 @@
       "function": "calculate_network_engineering",
       "method": "POST",
       "path": "/network-calculate",
-      "line": 111,
+      "line": 118,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::POST /network-calculate::calculate_network_engineering"
@@ -6126,7 +6126,7 @@
       "function": "publish_capability_graph",
       "method": "POST",
       "path": "/projects/{project_id}/capability-graph",
-      "line": 126,
+      "line": 133,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_engineering.py::POST /projects/{project_id}/capability-graph::publish_capability_graph"
@@ -6136,7 +6136,7 @@
       "function": "ingest_historical_weather",
       "method": "POST",
       "path": "/api/v1/weather/history/records",
-      "line": 95,
+      "line": 53,
       "route_key": "api/routers/operational_truth.py::POST /api/v1/weather/history/records::ingest_historical_weather",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"
@@ -6146,7 +6146,7 @@
       "function": "read_historical_weather",
       "method": "GET",
       "path": "/api/v1/weather/history/records",
-      "line": 172,
+      "line": 130,
       "route_key": "api/routers/operational_truth.py::GET /api/v1/weather/history/records::read_historical_weather",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"
@@ -6156,7 +6156,7 @@
       "function": "historical_weather_coverage",
       "method": "GET",
       "path": "/api/v1/weather/history/coverage",
-      "line": 203,
+      "line": 161,
       "route_key": "api/routers/operational_truth.py::GET /api/v1/weather/history/coverage::historical_weather_coverage",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"
@@ -6166,7 +6166,7 @@
       "function": "record_erp_reconciliation",
       "method": "POST",
       "path": "/api/v1/erp/reconciliations",
-      "line": 222,
+      "line": 180,
       "route_key": "api/routers/operational_truth.py::POST /api/v1/erp/reconciliations::record_erp_reconciliation",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"
@@ -6176,7 +6176,7 @@
       "function": "list_erp_reconciliations",
       "method": "GET",
       "path": "/api/v1/erp/reconciliations",
-      "line": 305,
+      "line": 263,
       "route_key": "api/routers/operational_truth.py::GET /api/v1/erp/reconciliations::list_erp_reconciliations",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"

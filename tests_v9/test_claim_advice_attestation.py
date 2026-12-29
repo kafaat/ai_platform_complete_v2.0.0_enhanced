@@ -1,4 +1,5 @@
 """C05 platform to decision owner signed handoff, with a synthetic farm clock."""
+
 import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
@@ -13,6 +14,7 @@ pytestmark = pytest.mark.unit
 
 def test_c05_signed_age_and_command_are_bound_to_the_question(monkeypatch):
     from api import decision_service_client as client
+
     from shared import water_ledger_version as versions
     from shared.agronomy import agronomic_settings
     from shared.ai import advice_audit_receipt as advice
@@ -38,14 +40,26 @@ def test_c05_signed_age_and_command_are_bound_to_the_question(monkeypatch):
 
     async def send(path, payload, **kw):
         if "?" not in path:
-            raise HTTPException(409, {"detail": {
-                "reason": advice.FIELD_UNCHECKED, "field_id": "f", "receipt_id": "event",
-                "operations": [{"operation_type": "irrigation"}],
-            }})
+            raise HTTPException(
+                409,
+                {
+                    "detail": {
+                        "reason": advice.FIELD_UNCHECKED,
+                        "field_id": "f",
+                        "receipt_id": "event",
+                        "operations": [{"operation_type": "irrigation"}],
+                    }
+                },
+            )
         headers = {k.lower(): v for k, v in kw["assertion"].items()}
         verify_tenant_assertion(
-            headers["x-tenant-assertion"], {"current": token}, versions.SERVICE, tenant,
-            expected_method="POST", expected_path=path, expected_request_id=headers["x-request-id"],
+            headers["x-tenant-assertion"],
+            {"current": token},
+            versions.SERVICE,
+            tenant,
+            expected_method="POST",
+            expected_path=path,
+            expected_request_id=headers["x-request-id"],
         )
         q = parse_qs(urlsplit(path).query)
         assert q[FARM_DEADLINE_KEY] == [(when + timedelta(hours=1)).isoformat()]
@@ -61,6 +75,7 @@ def test_c05_signed_age_and_command_are_bound_to_the_question(monkeypatch):
 def test_c05_farm_override_is_signed_and_invalid_choice_is_not_a_default(monkeypatch):
     import pytest
     from api import decision_service_client as client
+
     from shared.agronomy import agronomic_settings as settings
 
     key = settings.ADVICE_CLAIM
@@ -69,7 +84,11 @@ def test_c05_farm_override_is_signed_and_invalid_choice_is_not_a_default(monkeyp
         settings.checked_value(setting, {"value": 0.5, "decided_by": "owner"})
     row = settings.checked_value(setting, {"value": 1, "decided_by": "owner"})
     db = AsyncMock()
-    db.fetchrow.return_value = {"field_id": "f", "field_digest": "d", "occurred_at": datetime.now(UTC)}
+    db.fetchrow.return_value = {
+        "field_id": "f",
+        "field_digest": "d",
+        "occurred_at": datetime.now(UTC),
+    }
     monkeypatch.setattr(client, "advice_field_refusal", AsyncMock(return_value=None))
 
     async def read(conn, tenant, field, keys, *, broken):
@@ -78,6 +97,12 @@ def test_c05_farm_override_is_signed_and_invalid_choice_is_not_a_default(monkeyp
 
     monkeypatch.setattr(settings, "read_settings", read)
     signed = {}
-    question = {"field_id": "f", "receipt_id": "r", "operations": [{"operation_type": "irrigation"}]}
-    assert asyncio.run(client.asked_advice_refusal(db, question, "tenant", attestation=signed)) is None
+    question = {
+        "field_id": "f",
+        "receipt_id": "r",
+        "operations": [{"operation_type": "irrigation"}],
+    }
+    assert (
+        asyncio.run(client.asked_advice_refusal(db, question, "tenant", attestation=signed)) is None
+    )
     assert signed == {"advice_claim_mode": "earliest-v1", "advice_farm_deadline": "unlimited"}

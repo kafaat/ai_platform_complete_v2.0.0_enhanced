@@ -685,9 +685,12 @@ async def _authorize_raw_field(conn, user, field_id):
     await farm_scope.require_server_farm_scope(conn, user)
     field = await conn.fetchrow(
         "SELECT farm_id::text AS farm_id FROM fields WHERE field_id=$1 AND tenant_id=$2::uuid FOR SHARE",
-        field_id, str(user.tenant_id),
+        field_id,
+        str(user.tenant_id),
     )
-    if not field or not farm_scope.allowed_on_stored_farm(user, Permission.CALIBRATION_RUN, field["farm_id"]):
+    if not field or not farm_scope.allowed_on_stored_farm(
+        user, Permission.CALIBRATION_RUN, field["farm_id"]
+    ):
         raise HTTPException(404, "field_not_found")
 
 
@@ -712,7 +715,8 @@ async def _raw_state(conn, user, region, field_id):
     )
     effect = (
         await irrigation_calibration_effect(conn, field_id, season, crop)
-        if active else {"takes_effect": False, "reason": "inactive"}
+        if active
+        else {"takes_effect": False, "reason": "inactive"}
     )
     return {
         "scope": scope,

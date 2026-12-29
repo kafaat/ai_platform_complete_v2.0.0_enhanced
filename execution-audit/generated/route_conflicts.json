@@ -55,7 +55,7 @@
       "registrations": [
         {
           "function": "contract",
-          "line": 691,
+          "line": 692,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/contract",
@@ -277,7 +277,7 @@
         },
         {
           "function": "healthz",
-          "line": 626,
+          "line": 627,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/healthz",
@@ -405,7 +405,7 @@
         },
         {
           "function": "health",
-          "line": 170,
+          "line": 179,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/session_runtime.py",
           "path": "/healthz",
@@ -413,7 +413,7 @@
         },
         {
           "function": "health",
-          "line": 395,
+          "line": 403,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/xiaozhi_gateway.py",
           "path": "/healthz",
@@ -667,7 +667,7 @@
         },
         {
           "function": "readyz",
-          "line": 631,
+          "line": 632,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/readyz",
@@ -795,7 +795,7 @@
         },
         {
           "function": "ready",
-          "line": 174,
+          "line": 183,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/session_runtime.py",
           "path": "/readyz",
@@ -803,7 +803,7 @@
         },
         {
           "function": "ready",
-          "line": 399,
+          "line": 407,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/xiaozhi_gateway.py",
           "path": "/readyz",
@@ -906,7 +906,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 620,
+          "line": 621,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/runtime-identity",
@@ -1222,8 +1222,8 @@
   "hard_conflict_count": 0,
   "hard_conflicts": [],
   "production_certified": false,
-  "route_count": 1199,
-  "route_inventory_sha256": "0379976a92719d1f3b9fdbc35c11a89a023934401aca51c9004069822b99900d",
+  "route_count": 1202,
+  "route_inventory_sha256": "f8c3f2afeb27a522c7a1b86fcb764c9ca9bdf4371d31d5bbc92f94cdbf8b5ffb",
   "runtime_verified": false,
   "schema_version": 1
 }

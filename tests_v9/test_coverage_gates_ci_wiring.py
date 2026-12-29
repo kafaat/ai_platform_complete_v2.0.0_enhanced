@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import pytest
 import yaml
@@ -49,7 +49,15 @@ def test_c04_gate_is_invoked_and_failure_is_blocking(name, tmp_path):
     interpreter.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > called\nexit 37\n')
     interpreter.chmod(0o700)
     result = subprocess.run(
-        ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", commands[list(GATES).index(name)]],
+        [
+            "/bin/bash",
+            "--noprofile",
+            "--norc",
+            "-eo",
+            "pipefail",
+            "-c",
+            commands[list(GATES).index(name)],
+        ],
         cwd=tmp_path,
         env={"PATH": os.fspath(tmp_path)},
         check=False,
@@ -59,7 +67,9 @@ def test_c04_gate_is_invoked_and_failure_is_blocking(name, tmp_path):
 
 
 @pytest.mark.parametrize("name", GATES)
-@pytest.mark.parametrize("mutation", ["comment", "echo", "skip", "allow-failure", "masked", "delete"])
+@pytest.mark.parametrize(
+    "mutation", ["comment", "echo", "skip", "allow-failure", "masked", "delete"]
+)
 def test_c04_noop_with_gate_name_is_detected(name, mutation):
     workflow = _workflow()
     steps = workflow["jobs"]["structural-lint"]["steps"]

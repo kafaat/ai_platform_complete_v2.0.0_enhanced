@@ -836,12 +836,15 @@ async def test_model_lifecycle_writers_after_033(database, observed_writers, mon
         "reason": "separation_of_duties_violation",
     }
     monkeypatch.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "false")
-    assert await persistence.review_model_activation_request(
-        tenant_id=TENANT,
-        activation_request_id=request["activation_request_id"],
-        reviewed_by="ci",
-        payload=activation_review,
-    ) == refused
+    assert (
+        await persistence.review_model_activation_request(
+            tenant_id=TENANT,
+            activation_request_id=request["activation_request_id"],
+            reviewed_by="ci",
+            payload=activation_review,
+        )
+        == refused
+    )
     review = await call(
         "review_model_activation_request",
         activation_request_id=request["activation_request_id"],

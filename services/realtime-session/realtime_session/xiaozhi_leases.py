@@ -160,7 +160,9 @@ class DeviceLeases:
             self.revoke(lease.session_id)
             raise
 
-    async def current_owned(self, bearer: str, field_id: str, device_id: str, client_id: str) -> dict:
+    async def current_owned(
+        self, bearer: str, field_id: str, device_id: str, client_id: str
+    ) -> dict:
         """Recover the caller's cancel handle without returning a connection credential."""
         principal = await self.authority.identity(bearer)
         for lease in self._leases.values():
