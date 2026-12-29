@@ -3,6 +3,7 @@ import { useParams, useSearchParams, useNavigate } from 'react-router';
 import { ArrowRight } from 'lucide-react';
 import FieldWorkspaceMapCard from './FieldWorkspaceMapCard';
 import FieldWorkspaceTabs from './FieldWorkspaceTabs';
+import FieldMeasurementsPanel from './FieldMeasurementsPanel';
 import FieldWorkspaceDataPanels from './FieldWorkspaceDataPanels';
 import FieldWorkspaceTimelinePanel from './FieldWorkspaceTimelinePanel';
 import FieldWorkspacePriorityPanel from './FieldWorkspacePriorityPanel';
@@ -88,6 +89,7 @@ export default function FieldWorkspaceRouteShell() {
 
       {activeTab === 'map' && <FieldWorkspaceMapCard fieldId={fieldId} showPicker={false} />}
       {activeTab === 'season' && <FieldWorkspaceTimelinePanel fieldId={fieldId} seasonId={seasonId} />}
+      {activeTab === 'measurements' && <FieldMeasurementsPanel fieldId={fieldId} seasonId={seasonId} />}
       {activeTab === 'imagery' && <FieldWorkspaceImageryPanel fieldId={fieldId} seasonId={seasonId} />}
       {activeTab === 'weather' && <FieldWorkspaceWeatherPanel fieldId={fieldId} seasonId={seasonId} />}
       {activeTab === 'irrigation' && <FieldWorkspaceIrrigationPanel fieldId={fieldId} seasonId={seasonId} />}
