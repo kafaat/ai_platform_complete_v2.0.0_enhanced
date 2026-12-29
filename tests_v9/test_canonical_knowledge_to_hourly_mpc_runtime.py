@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
 from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
 from api.canonical_irrigation_capability_graph import build_canonical_irrigation_capability_graph
 from api.canonical_root_zone_profile import build_canonical_root_zone_profile
@@ -145,6 +146,10 @@ def _graph(sprinkler):
             "status": "verified",
             "operational_eligible": True,
             "energy_system_id": "energy-1",
+            "product_version": ENERGY_VERSION,
+            "evidence": {
+                "load_profiles": {"pump": {"load_type": "main_pump", "continuous_kw": 48.0}}
+            },
             "hourly_envelopes": [
                 {
                     "hour": (now + timedelta(hours=i)).isoformat(),

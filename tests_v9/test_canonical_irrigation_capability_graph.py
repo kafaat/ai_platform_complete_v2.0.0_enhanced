@@ -90,6 +90,12 @@ def _energy(**overrides):
         "operational_eligible": True,
         "energy_system_id": "energy-1",
         "product_version": ENERGY_VERSION,
+        "evidence": {
+            "load_profiles": {
+                "main-pump": {"load_type": "main_pump", "continuous_kw": 40.0},
+                "pivot-1": {"load_type": "pivot_drive", "continuous_kw": 8.0},
+            }
+        },
         "hourly_envelopes": [
             {
                 "hour": "2026-07-13T10:00:00Z",
@@ -207,6 +213,35 @@ def test_saved_graph_requires_energy_evidence(key):
     assert constraints["status"] == "blocked"
     assert constraints["reason"] == "canonical_energy_capability_requalification_required"
     assert "hourly_operating_windows" not in constraints
+
+
+@pytest.mark.parametrize(
+    ("supply", "pump_kw", "expected"),
+    [
+        (50.0, 48.0, False),
+        (56.0, 48.0, False),
+        (56.384, 48.0, True),
+        (57.0, 50.0, False),
+        (58.0, 50.0, True),
+    ],
+)
+def test_joint_window_counts_pump_once_at_highest_demand(supply, pump_kw, expected):
+    # 42 L/s * 0.32 kWh/m3 * 3.6 = 48.384 kW in the solver. Pivot adds 8 kW.
+    energy = _energy()
+    energy["hourly_envelopes"][0]["maximum_continuous_load_kw"] = supply
+    graph = _build(
+        energy_capability=energy, hydraulic_capability=_hydraulic(electrical_power_kw=pump_kw)
+    )
+    assert graph.operational_eligible is expected
+    assert graph.hourly_operating_windows[0]["operational"] is expected
+    if not expected:
+        assert graph.hourly_operating_windows[0]["reason_codes"] == ["JOINT_POWER_LIMIT_EXCEEDED"]
+
+
+def test_joint_window_requires_every_competing_profile():
+    energy = _energy()
+    energy["hourly_envelopes"][0]["permitted_load_ids"].append("pivot-2")
+    assert not _build(energy_capability=energy).operational_eligible
 
 
 def test_current_pipe_velocity_limit_reaches_graph_mpc():
