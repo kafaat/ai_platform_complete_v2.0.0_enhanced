@@ -402,6 +402,7 @@ async def _check_raster_case(monkeypatch, case, client, user, field_id, season_i
     """The ASGI client is already open. Only subsequent requests to raster are intercepted."""
     from api import platform_runtime
     from api.routers import seasons
+    from api.season_simulation import _ERA5_LAG_DAYS
     from fastapi import HTTPException
 
     tenant = str(user.tenant_id)
@@ -503,9 +504,10 @@ async def _check_raster_case(monkeypatch, case, client, user, field_id, season_i
     assert result.status_code == 503
     assert result.headers["cache-control"] == "no-store"
     assert result.json() == {"detail": code}
+    end = today - timedelta(days=_ERA5_LAG_DAYS) if case == "simulation" else today
     expected = {
         "index": "ndvi",
         "since": sow.isoformat(),
-        "before": (today + timedelta(days=1)).isoformat(),
+        "before": (end + timedelta(days=1)).isoformat(),
     }
     assert calls == [(path, tenant, expected)]
