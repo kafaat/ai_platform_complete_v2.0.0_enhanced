@@ -5,9 +5,9 @@
     "mapped_routes": 631,
     "surface_routes": 631
   },
-  "inventory_sha256": "8b35c0425ef4efaf00a8338071706c48bce2e8083717d931dea65c7b613fbb4a",
+  "inventory_sha256": "95a485c6fef2ae99d3d7c87a07ecd3118a0816b60657611fefaca8c292d74087",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "f25ee1e5ad8e7c3e7a1f57630470d3ef5ae8354fe722cdabfa6dabba0ae3c578",
+  "map_sha256": "09db7c56cb144d4585886d5dd9e3a53cd856a197976b2a13c60b5ccb4630dc27",
   "routes": [
     {
       "classification": null,
@@ -1275,7 +1275,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/devices.py",
       "function": "devices_fleet_health",
-      "line": 450,
+      "line": 469,
       "method": "GET",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
@@ -2101,7 +2101,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/phenology.py",
       "function": "field_phenology",
-      "line": 276,
+      "line": 273,
       "method": "GET",
       "owner": "field-management-service",
       "owner_type": "system-of-record-target",
@@ -2269,7 +2269,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/phenology.py",
       "function": "field_stage_actions",
-      "line": 315,
+      "line": 314,
       "method": "GET",
       "owner": "field-management-service",
       "owner_type": "system-of-record-target",

@@ -2,7 +2,7 @@ capability_id,domain,title,mapped,coverage_dimensions,backend,routes,database,ev
 DEC-001,decision,Decision evidence,True,3,2,0,0,3,0,0,4,0
 DEC-002,decision,Decision candidate,True,1,0,0,0,0,0,0,1,0
 DEC-003,decision,Human approval,True,3,4,13,0,0,0,0,3,0
-DEC-004,decision,Execution request,True,5,9,6,21,12,0,0,15,0
+DEC-004,decision,Execution request,True,5,9,5,21,12,0,0,14,0
 DEC-005,decision,Dispatch authorization,True,4,6,0,10,18,0,0,6,0
 DEC-006,decision,Execution receipt,True,1,0,0,0,0,0,0,1,0
 DEC-007,decision,Outcome recording,True,6,4,8,4,5,1,0,5,0
@@ -10,7 +10,7 @@ DEC-008,decision,Learning attribution,True,4,0,1,2,1,0,0,1,0
 DEC-009,decision,Model calibration,True,1,0,0,2,0,0,0,0,0
 DEC-010,decision,Model lifecycle and activation,True,5,4,95,60,14,0,0,10,0
 FM-001,farm_management,Tenant and organization management,True,6,17,2,50,12,1,0,51,0
-FM-002,farm_management,Farm registry,True,7,48,59,100,68,28,36,100,0
+FM-002,farm_management,Farm registry,True,7,49,60,100,68,29,36,100,0
 FM-003,farm_management,Field registry and boundaries,True,7,15,56,5,57,3,2,20,1
 FM-004,farm_management,Season lifecycle,True,7,36,82,82,51,20,21,83,0
 FM-005,farm_management,Crop and cultivar catalog,True,5,15,0,0,18,5,1,9,0

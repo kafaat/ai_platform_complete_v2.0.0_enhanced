@@ -588,7 +588,7 @@ sahool-platform,services/sahool-platform/api/routers/devices.py,55,POST,/api/v1/
 sahool-platform,services/sahool-platform/api/routers/devices.py,199,GET,/api/v1/devices,list_devices
 sahool-platform,services/sahool-platform/api/routers/devices.py,233,POST,/api/v1/devices/{device_id}/telemetry,ingest_telemetry
 sahool-platform,services/sahool-platform/api/routers/devices.py,407,GET,/api/v1/devices/{device_id}/telemetry,list_telemetry
-sahool-platform,services/sahool-platform/api/routers/devices.py,451,GET,/api/v1/devices/fleet-health,devices_fleet_health
+sahool-platform,services/sahool-platform/api/routers/devices.py,470,GET,/api/v1/devices/fleet-health,devices_fleet_health
 sahool-platform,services/sahool-platform/api/routers/diagnose.py,32,POST,/api/v1/diagnose,diagnose_symptoms
 sahool-platform,services/sahool-platform/api/routers/diagnose.py,92,GET,/api/v1/diagnose/symptoms,diagnosis_symptom_catalog
 sahool-platform,services/sahool-platform/api/routers/districts.py,27,GET,/api/v1/districts,districts_index
@@ -850,8 +850,8 @@ sahool-platform,services/sahool-platform/api/routers/orchard.py,24,GET,/api/v1/o
 sahool-platform,services/sahool-platform/api/routers/orchard.py,30,GET,/api/v1/orchard/economics,orchard_economics_endpoint
 sahool-platform,services/sahool-platform/api/routers/outcome.py,73,POST,/api/v1/outcome/measure,measure_decision_outcome
 sahool-platform,services/sahool-platform/api/routers/pest_escalation.py,46,POST,/api/v1/pest-escalation/run,pest_escalation_run
-sahool-platform,services/sahool-platform/api/routers/phenology.py,277,GET,/api/v1/fields/{field_id}/phenology,field_phenology
-sahool-platform,services/sahool-platform/api/routers/phenology.py,316,GET,/api/v1/fields/{field_id}/stage-actions,field_stage_actions
+sahool-platform,services/sahool-platform/api/routers/phenology.py,274,GET,/api/v1/fields/{field_id}/phenology,field_phenology
+sahool-platform,services/sahool-platform/api/routers/phenology.py,315,GET,/api/v1/fields/{field_id}/stage-actions,field_stage_actions
 sahool-platform,services/sahool-platform/api/routers/planting.py,30,GET,/api/v1/planting/crops,planting_crops_endpoint
 sahool-platform,services/sahool-platform/api/routers/planting.py,36,GET,/api/v1/planting/window,planting_window_endpoint
 sahool-platform,services/sahool-platform/api/routers/planting.py,42,GET,/api/v1/planting/check,planting_check_endpoint

@@ -253,13 +253,13 @@
         "services/sahool-platform/tests/test_farm_ledger_inventory_boundary.py",
         "services/sahool-platform/tests/test_farm_memory.py",
         "services/sahool-platform/tests/test_farm_operations_ledger.py",
+        "services/sahool-platform/tests/test_farm_timezone_is_a_place.py",
         "services/sahool-platform/tests/test_phase9_autonomous_farm_os_api.py",
         "services/sahool-platform/tests/test_simple_farm_book.py",
         "shared/test_autonomous_farm_os_phase9.py",
         "tests_v9/test_farm_access_backfill_diff.py",
         "tests_v9/test_farm_access_scope.py",
-        "tests_v9/test_farm_access_scope_live_pg.py",
-        "tests_v9/test_farm_book_corrections_and_categories.py"
+        "tests_v9/test_farm_access_scope_live_pg.py"
       ],
       "runtime": {
         "metrics": [],
@@ -299,7 +299,7 @@
       },
       "evidence_truncated": {
         "apis": 2,
-        "tests": 11,
+        "tests": 12,
         "mobile_consumers": 4
       }
     },
@@ -357,7 +357,7 @@
         "GET /api/v1/fields/{field_id}/indicator-observations/{view} @ services/sahool-platform/api/routers/indicators.py:174",
         "GET /api/v1/fields/{field_id}/input-traceability @ services/sahool-platform/api/routers/fields.py:2966",
         "GET /api/v1/fields/{field_id}/lab-context @ services/sahool-platform/api/routers/soil_sampling.py:781",
-        "GET /api/v1/fields/{field_id}/phenology @ services/sahool-platform/api/routers/phenology.py:277",
+        "GET /api/v1/fields/{field_id}/phenology @ services/sahool-platform/api/routers/phenology.py:274",
         "GET /api/v1/fields/{field_id}/prescriptions @ services/sahool-platform/api/routers/prescriptions.py:334",
         "GET /api/v1/fields/{field_id}/prescriptions/{prescription_id}/export @ services/sahool-platform/api/routers/prescriptions.py:378",
         "GET /api/v1/fields/{field_id}/priority-queue @ services/sahool-platform/api/routers/field_priority_queue.py:119"

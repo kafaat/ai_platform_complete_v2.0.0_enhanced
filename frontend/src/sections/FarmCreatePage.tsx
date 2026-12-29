@@ -17,6 +17,17 @@ import { T } from '../components/ds/tokens';
 // قائمة الدول (الافتراضيّة اليمن — سوق الإطلاق). «أخرى» تتيح أيّ دولة لاحقاً.
 const COUNTRIES = ['اليمن', 'السعودية', 'الإمارات', 'عُمان', 'مصر', 'الأردن', 'أخرى'] as const;
 
+// توقيت المزرعة (ADR-0063): عليه تُقرأ ساعات قواعد الصمامات. يُملأ من الدولة ويظهر للمستخدم، ولا يُؤخذ
+// من ساعة جهازه؛ و«أخرى» تتركه فارغاً ليُكتَب.
+const TIMEZONES: Record<string, string> = {
+  'اليمن': 'Asia/Aden',
+  'السعودية': 'Asia/Riyadh',
+  'الإمارات': 'Asia/Dubai',
+  'عُمان': 'Asia/Muscat',
+  'مصر': 'Africa/Cairo',
+  'الأردن': 'Asia/Amman',
+};
+
 // نوع النشاط الزراعيّ — يضبط القوالب/التوصيات لاحقاً.
 const ACTIVITY_TYPES = ['زراعة محاصيل', 'بساتين/أشجار', 'خضروات محميّة', 'ثروة حيوانيّة', 'مختلط', 'أخرى'] as const;
 
@@ -24,6 +35,7 @@ interface FormState {
   name: string;
   country: string;
   region: string;
+  timezone: string;
   units: FarmUnits;
   currency: string;
   activity_type: string;
@@ -101,6 +113,7 @@ export default function FarmCreatePage({ onCreated }: { onCreated?: () => void }
     name: '',
     country: 'اليمن',
     region: '',
+    timezone: TIMEZONES['اليمن'],
     units: 'metric',
     currency: '',
     activity_type: '',
@@ -121,6 +134,7 @@ export default function FarmCreatePage({ onCreated }: { onCreated?: () => void }
       units: f.units,
       ...(f.country.trim() ? { country: f.country.trim() } : {}),
       ...(f.region.trim() ? { region: f.region.trim() } : {}),
+      ...(f.timezone.trim() ? { timezone: f.timezone.trim() } : {}),
       ...(f.currency.trim() ? { currency: f.currency.trim() } : {}),
       ...(f.activity_type.trim() ? { activity_type: f.activity_type.trim() } : {}),
       ...(f.description.trim() ? { description: f.description.trim() } : {}),
@@ -178,7 +192,7 @@ export default function FarmCreatePage({ onCreated }: { onCreated?: () => void }
             <Select
               label="الدولة"
               value={f.country}
-              onChange={(v) => setF((s) => ({ ...s, country: v }))}
+              onChange={(v) => setF((s) => ({ ...s, country: v, timezone: TIMEZONES[v] ?? '' }))}
               options={COUNTRIES.map((c) => ({ value: c, label: c }))}
             />
 
@@ -187,6 +201,14 @@ export default function FarmCreatePage({ onCreated }: { onCreated?: () => void }
               value={f.region}
               onChange={(v) => setF((s) => ({ ...s, region: v }))}
               placeholder="مثال: البيضاء"
+            />
+
+            <Input
+              label="المنطقة الزمنية"
+              value={f.timezone}
+              onChange={(v) => setF((s) => ({ ...s, timezone: v }))}
+              placeholder="مثال: Asia/Aden"
+              hint="ساعات قواعد الصمامات تُقرأ بهذا التوقيت، وبدونه لا يفتح أيّ منها صمّاماً آليّاً."
             />
 
             <Select<FarmUnits>

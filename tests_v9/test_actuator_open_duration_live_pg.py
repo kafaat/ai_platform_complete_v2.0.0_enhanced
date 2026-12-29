@@ -26,11 +26,13 @@ import importlib.util
 import itertools
 import json
 import os
+import re
 import sys
 import time
 import types
 import uuid
 from datetime import UTC, datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -209,21 +211,25 @@ async def process(runtime, monkeypatch):
         pool.terminate()
 
 
-async def _add_rule(tenant: str, field: str, device: str, command: str, payload: dict) -> str:
+async def _add_rule(
+    tenant: str, field: str, device: str, command: str, payload: dict, basis: str = "utc"
+) -> str:
     admin = await asyncpg.connect(_ADMIN_DSN)
     try:
         return str(
             await admin.fetchval(
                 """INSERT INTO automation_rules
                      (tenant_id, field_id, name, trigger_sensor, trigger_operator,
-                      trigger_threshold, action_device, action_command, action_payload)
-                   VALUES ($1::uuid, $2, 'r', 'soil_moisture', '>', 10, $3, $4, $5::jsonb)
+                      trigger_threshold, action_device, action_command, action_payload,
+                      time_basis)
+                   VALUES ($1::uuid, $2, 'r', 'soil_moisture', '>', 10, $3, $4, $5::jsonb, $6)
                    RETURNING rule_id""",
                 tenant,
                 field,
                 device,
                 command,
                 json.dumps(payload),
+                basis,
             )
         )
     finally:
@@ -300,6 +306,240 @@ async def test_a_late_write_never_moves_the_day_of_the_count_back(runtime, world
         assert tuple(row) == (counted, max(stored, today))
     finally:
         await admin.close()
+
+
+async def test_a_rule_written_from_now_on_is_on_the_clock_of_its_farm(runtime, world, monkeypatch):
+    """ADR-0063, on the real tables: the farm is found through the field, inside the tenant."""
+    tenant, field, device = world
+    farm = "farm_" + uuid.uuid4().hex[:10]
+    moment = datetime(2026, 12, 28, 3, 30, tzinfo=UTC)  # 06:30 in Yemen
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment
+
+    monkeypatch.setattr(runtime, "datetime", Clock)
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        for command, payload in (("open_valve", {"duration_sec": 60}), ("close_valve", {})):
+            await _add_rule(tenant, field, device, command, payload)
+        await admin.execute(
+            "UPDATE automation_rules SET time_basis = DEFAULT, time_window_start = '06:00',"
+            " time_window_end = '07:00' WHERE tenant_id = $1::uuid",
+            tenant,
+        )
+        assert (
+            await admin.fetchval(
+                "SELECT string_agg(DISTINCT time_basis, ',') FROM automation_rules"
+                " WHERE tenant_id = $1::uuid",
+                tenant,
+            )
+            == "farm_local"
+        )
+
+        async def told(only: str | None = None):
+            await admin.execute(
+                "UPDATE automation_rules SET enabled = action_command = COALESCE($2, action_command)"
+                " WHERE tenant_id = $1::uuid",
+                tenant,
+                only,
+            )
+            # The database stamps the last run with its own clock, which is not at this moment.
+            await admin.execute(
+                "UPDATE automation_rules SET last_triggered = NULL WHERE tenant_id = $1::uuid",
+                tenant,
+            )
+            runtime._dedup_last_fired.clear()
+            runtime._rule_rejection_logged.clear()
+            out = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+            return {
+                o["command"]: o.get("rejected") or o.get("reason") or o["sent"]
+                for o in out
+                if not (o["command"] == "open_valve" and o.get("reason") == "superseded_by_close")
+            }
+
+        # A field on no farm, then on a farm whose clock nobody stated.
+        missing = {"open_valve": "farm_timezone_missing", "close_valve": True}
+        assert await told() == missing
+        await admin.execute(
+            "INSERT INTO farms (farm_id, tenant_id, name) VALUES ($1, $2::uuid, $1)", farm, tenant
+        )
+        await admin.execute("UPDATE fields SET farm_id = $1 WHERE field_id = $2", farm, field)
+        assert await told() == missing
+        assert [(r["command"], r["status"]) for r in await _rows(tenant)] == [
+            ("close_valve", "sent"),
+            ("open_valve", "rejected"),
+        ] * 2
+
+        await admin.execute("UPDATE farms SET timezone = 'Asia/Aden' WHERE farm_id = $1", farm)
+        assert await told() == {"close_valve": True}  # the OPEN gives way to the CLOSE
+        assert await told("open_valve") == {"open_valve": True}
+        moment = datetime(2026, 12, 28, 6, 30, tzinfo=UTC)
+        assert await told("open_valve") == {}
+        assert await told("close_valve") == {"close_valve": True}  # at any hour
+        moment = datetime(2026, 12, 28, 3, 30, tzinfo=UTC)
+
+        # Another tenant's farm lends no clock, whatever the field's row says.
+        await admin.execute(
+            "UPDATE farms SET tenant_id = $2 WHERE farm_id = $1", farm, uuid.uuid4()
+        )
+        assert await told() == missing
+        await admin.execute(
+            "UPDATE farms SET tenant_id = $2 WHERE farm_id = $1", farm, uuid.UUID(tenant)
+        )
+
+        # A farm that cannot be read holds an opening, and does not keep a close waiting.
+        busy = await asyncpg.connect(_ADMIN_DSN)
+        async with contextlib.AsyncExitStack() as held:
+            held.push_async_callback(busy.close)
+            await held.enter_async_context(busy.transaction())
+            await busy.execute("LOCK TABLE farms IN ACCESS EXCLUSIVE MODE")
+            async with asyncio.timeout(4):
+                assert await told() == {
+                    "open_valve": "farm_timezone_unreadable",
+                    "close_valve": True,
+                }
+    finally:
+        await admin.execute("UPDATE fields SET farm_id = NULL WHERE field_id = $1", field)
+        await admin.execute("DELETE FROM farms WHERE farm_id = $1", farm)
+        await admin.close()
+
+
+@pytest.mark.parametrize(
+    ("ran", "runs_again"),
+    [
+        ("2026-12-28T23:00:00", False),  # 02:00 on the 29th at the farm: that day's run is spent
+        ("2026-12-28T20:59:00", True),  # one minute before the farm's midnight: the day before
+        (None, True),
+    ],
+)
+async def test_a_converted_rule_does_not_run_twice_in_one_day_of_the_farm(
+    runtime, world, monkeypatch, ran, runs_again
+):
+    """The statement of ADR-0063, as written there. The day of the count moves with the clock."""
+    tenant, field, device = world
+    farm = "farm_" + uuid.uuid4().hex[:10]
+    adr = (Path(__file__).parents[1] / "docs/adr/ADR-0063-farm-local-time-for-rules.md").read_text(
+        encoding="utf-8"
+    )
+    [convert] = [b for b in re.findall(r"```sql\n(.*?)```", adr, re.S) if b.startswith("UPDATE")]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 28, 23, 30, tzinfo=UTC)
+
+    monkeypatch.setattr(runtime, "datetime", Clock)
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 60})
+        last = datetime.fromisoformat(ran).replace(tzinfo=UTC) if ran else None
+        rule = await admin.fetchval(
+            "UPDATE automation_rules SET max_daily_runs = 1, last_triggered = $2,"
+            " today_run_count = $3, last_reset_date = $4 WHERE tenant_id = $1::uuid"
+            " RETURNING rule_id",
+            tenant,
+            last,
+            int(bool(last)),
+            last and last.date(),
+        )
+        await admin.execute(
+            "INSERT INTO farms (farm_id, tenant_id, name, timezone)"
+            " VALUES ($1, $2::uuid, $1, 'Asia/Aden')",
+            farm,
+            tenant,
+        )
+        await admin.execute("UPDATE fields SET farm_id = $1 WHERE field_id = $2", farm, field)
+        hours = (
+            clock_time(0),
+            clock_time(6),
+            [1],
+        )  # 21:00 to 03:00 UTC on Monday, Tuesday at the farm
+        for changed in ("UPDATE 1", "UPDATE 0"):  # a converted rule is not converted again
+            assert (
+                await admin.execute(convert, uuid.UUID(tenant), rule, *hours, "Asia/Aden")
+                == changed
+            )
+        out = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+        assert [o["sent"] for o in out] == ([True] if runs_again else [])
+    finally:
+        await admin.execute("UPDATE fields SET farm_id = NULL WHERE field_id = $1", field)
+        await admin.execute("DELETE FROM farms WHERE farm_id = $1", farm)
+        await admin.close()
+
+
+async def test_a_close_is_repeated_at_once_only_after_an_opening(runtime, world):
+    """Whatever the cooldown of its rule. While the valve stays closed, once per window."""
+    tenant, field, device = world
+    await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 60})
+    await _add_rule(tenant, field, device, "close_valve", {})
+    await _admin(
+        "UPDATE automation_rules SET cooldown_sec = 3600, trigger_threshold = CASE action_command"
+        " WHEN 'open_valve' THEN 30 ELSE 60 END, trigger_operator = CASE action_command"
+        " WHEN 'open_valve' THEN '<' ELSE '>' END WHERE tenant_id = $1::uuid",
+        tenant,
+    )
+    sent = []
+    for value in (70.0, 70.0, 20.0, 70.0, 70.0):
+        out = await runtime.evaluate_rules("soil_moisture", value, tenant, field)
+        sent.append([o["command"] for o in out if o["sent"]])
+    assert sent == [["close_valve"], [], ["open_valve"], ["close_valve"], []]
+
+
+async def test_a_standing_close_condition_ends_a_manual_opening_at_the_next_reading(
+    runtime, world, manual
+):
+    """The cooldown of the closing rule no longer shields it (ADR-0063, "Before deployment")."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    await _add_rule(tenant, field, device, "close_valve", {})
+    await _admin(
+        "UPDATE automation_rules SET cooldown_sec = 3600 WHERE tenant_id = $1::uuid", tenant
+    )
+    await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    await manual(tenant, device, "open_valve", {"duration_sec": 60})
+    await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert _wire() == ["CLOSE", "OPEN", "CLOSE"]
+
+
+async def test_an_opening_still_waits_for_the_cooldown_of_its_rule(runtime, world):
+    tenant, field, device = world
+    await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 60})
+    await _admin(
+        "UPDATE automation_rules SET cooldown_sec = 3600, last_triggered = NOW() - INTERVAL '10 s'"
+        " WHERE tenant_id = $1::uuid",
+        tenant,
+    )
+    assert await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field) == []
+    await _admin(
+        "UPDATE automation_rules SET last_triggered = NOW() - INTERVAL '3601 s'"
+        " WHERE tenant_id = $1::uuid",
+        tenant,
+    )
+    [out] = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert out["sent"] is True and _wire() == ["OPEN"]
+
+
+@pytest.mark.parametrize("record", ["none", "refused by the device"])
+async def test_a_repeated_close_without_a_record_of_the_first_is_sent(runtime, world, record):
+    """No CLOSE that may have reached the valve is on record: nobody can say that it is closed."""
+    tenant, field, device = world
+    await _add_rule(tenant, field, device, "close_valve", {})
+    await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    if record == "none":
+        sql = "DELETE FROM device_commands_log WHERE tenant_id = $1::uuid"
+    else:
+        sql = (
+            "UPDATE device_commands_log SET delivery_state = 'device_rejected',"
+            " device_rejected_at = clock_timestamp()"
+            " WHERE tenant_id = $1::uuid"
+        )
+    await _admin(sql, tenant)
+    for sent in (True, False):
+        [out] = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+        assert out["sent"] is sent, "once: then there is a record again"
+    assert _wire() == ["CLOSE", "CLOSE"]
 
 
 @pytest.mark.parametrize("sensor", ["soil_ec", "EC", "bulk-ec", "water_salinity", "ec_dsm"])
@@ -3923,7 +4163,8 @@ async def test_the_queue_insert_is_durable_before_the_publish(runtime, world, mo
         if row == "an OPEN":
             assert (await _try_open(runtime, tenant, device)).recorded
         else:
-            assert await runtime._ask_again(tenant, device, "close_valve", rule) is False
+            # True: no CLOSE that was sent is on record. The row is written all the same.
+            assert await runtime._ask_again(tenant, device, "close_valve", rule) is True
     finally:
         await pool.close()
     settings = [q for q in seen if "synchronous_commit" in q]

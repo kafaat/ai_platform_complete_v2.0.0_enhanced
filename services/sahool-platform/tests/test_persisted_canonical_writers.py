@@ -153,11 +153,14 @@ class PhenologyProjectionConn(ProjectionConn):
         assert "FROM phenology_observations" in sql
         return self.observation
 
+    async def execute(self, sql, *args):
+        if sql.startswith(("SET LOCAL lock_timeout", "SELECT 1 FROM ")):
+            return "SELECT 1"  # the locks taken before the season is read: no write
+        return await super().execute(sql, *args)
+
     async def fetchval(self, sql, *args):
         if "FROM phenology_observations" in sql:
             return False
-        if "FROM fields" in sql and "FOR KEY SHARE" in sql:
-            return 1  # the lock taken before the season's: no write
         return await super().fetchval(sql, *args)
 
 

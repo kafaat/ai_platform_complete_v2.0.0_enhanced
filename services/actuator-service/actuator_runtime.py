@@ -20,7 +20,7 @@ import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from functools import partial
 from pathlib import Path
 from typing import NamedTuple
@@ -49,6 +49,7 @@ from shared.actuator_idempotency import (
     resolve_idempotency_mode,
 )
 from shared.actuator_mode import resolve_actuator_mode
+from shared.farm_clock import farm_zone
 from shared.security.access_tokens import decode_access_token
 from shared.security.gateway_deps import MIN_ASSERTION_KEY_LENGTH
 from shared.security.service_tenant_assertion import create_tenant_assertion
@@ -2418,20 +2419,47 @@ def _sustained_trigger_ready(
     return (now - start) >= duration
 
 
-def _rule_day(row, now: datetime) -> date | None:
-    """The UTC day of the schedule ``now`` falls in; ``None`` outside its window.
+def _rule_day(row, now: datetime, zone: tzinfo = UTC) -> date | None:
+    """The day of the schedule ``now`` falls in, on the rule's clock; ``None`` outside its window.
 
     A window that starts after it ends crosses midnight (22:00 to 06:00). Its hours after midnight
     belong to the day it opened on: for ``days_of_week``, and so that a night has one daily limit.
+    When a clock is set back, one hour comes twice: only the first of the two is in the window.
     """
-    start, end, t = row["time_window_start"], row["time_window_end"], now.time()
+    local = now.astimezone(zone)
+    start, end, t = row["time_window_start"], row["time_window_end"], local.time()
     if not (start and end):
-        return now.date()
+        return local.date()
+    if local.fold:
+        return None
     if start <= end:
-        return now.date() if start <= t <= end else None
+        return local.date() if start <= t <= end else None
     if t >= start:
-        return now.date()
-    return now.date() - timedelta(days=1) if t <= end else None
+        return local.date()
+    return local.date() - timedelta(days=1) if t <= end else None
+
+
+async def _field_clock(tenant_id: str, field_id: str) -> tuple[tzinfo | None, str]:
+    """The clock of the farm ``field_id`` stands on, or why there is none. Never raises."""
+    try:
+        async with _db() as conn, conn.transaction():
+            await _set_tenant(conn, tenant_id)
+            # Nobody holds these rows long: a locked table is an unknown clock, not a wait.
+            await conn.execute("SET LOCAL lock_timeout = '1s'")
+            name = await conn.fetchval(
+                """SELECT f.timezone FROM fields x
+                   JOIN farms f ON f.farm_id = x.farm_id AND f.tenant_id = x.tenant_id
+                   WHERE x.field_id = $1 AND x.tenant_id = $2::uuid""",
+                field_id,
+                tenant_id,
+            )
+    except Exception as exc:  # noqa: BLE001 - the opening is refused, with the reason
+        logger.error("the farm clock of %s could not be read: %r", field_id, exc)
+        return None, "farm_timezone_unreadable"
+    if not name:
+        return None, "farm_timezone_missing"
+    zone = farm_zone(name)
+    return zone, "ok" if zone else "farm_timezone_invalid"
 
 
 def _reading_value(payload) -> float | None:
@@ -2657,8 +2685,10 @@ async def evaluate_rules(
                        trigger_duration_sec, action_device, action_command,
                        action_payload, max_daily_runs, cooldown_sec,
                        last_triggered, today_run_count, last_reset_date,
-                       time_window_start, time_window_end, days_of_week
-                FROM automation_rules
+                       time_window_start, time_window_end, days_of_week,
+                       -- Before v338 there is no such column: every rule is on UTC then.
+                       to_jsonb(r) ->> 'time_basis' AS time_basis
+                FROM automation_rules r
                 WHERE enabled = true
                   AND tenant_id = $1::uuid
                   AND trigger_sensor = $2
@@ -2715,6 +2745,35 @@ async def evaluate_rules(
         return []
 
 
+async def _refuse_rule(row, reason: str, tenant_id: str, triggered: list[dict]) -> None:
+    """Record that a rule is not sent, and why: once per window, and in the answer every time."""
+    rule, device = str(row["rule_id"]), row["action_device"]
+    command = _canonical_command(row["action_command"])
+    logger.warning(f"قاعدة {rule}: رفض الأمر '{command}' على {device} ({reason})")
+    if _rule_rejection_should_log(
+        (tenant_id, rule, str(device), str(reason)),
+        time.monotonic(),
+        max(float(row["cooldown_sec"] or 0), ACTUATOR_DEDUP_WINDOW_SEC),
+    ):
+        await log_command(
+            rule_id=rule,
+            device_id=device,
+            command=command,
+            payload={"refused_payload": row["action_payload"], "reason": reason},
+            status="rejected",
+            tenant_id=tenant_id,
+        )
+    triggered.append(
+        {
+            "rule_id": rule,
+            "device": device,
+            "command": command,
+            "sent": False,
+            "rejected": reason,
+        }
+    )
+
+
 async def _run_rules(
     rows,
     sensor_type: str,
@@ -2730,6 +2789,7 @@ async def _run_rules(
     asked_us, closing = reading or _Reading(time.time_ns() // 1000)
     try:
         now = datetime.now(UTC)
+        farm_clock = None  # of the field, read for the first rule that needs it
         # أوامر هذا التقييم التي نجحت — لاستخدامها في التعويض إن فشل أمر لاحق.
         succeeded: list[dict] = []
 
@@ -2763,23 +2823,37 @@ async def _run_rules(
             if not matched:
                 continue
 
-            # Check time window and day of week
-            day = _rule_day(row, now)
-            if day is None or day.weekday() not in (row["days_of_week"] or list(range(7))):
-                continue
+            # Hours, days, the daily limit and the cooldown hold back an opening only: a close goes
+            # out whatever they say, and without asking for a clock (ADR-0063).
+            day = now.date()
+            if not is_safe_direction(row["action_command"]):
+                # They are the farm's. A rule from before v338 keeps the UTC it always ran on until
+                # a person converts it.
+                clock = UTC
+                if row.get("time_basis") == "farm_local":
+                    farm_clock = farm_clock or await _field_clock(tenant_id, field_id)
+                    clock, reason = farm_clock
+                    if clock is None:
+                        await _refuse_rule(row, reason, tenant_id, triggered)
+                        continue
 
-            # Check daily runs
-            last_reset = row["last_reset_date"]
-            run_count = row["today_run_count"] or 0
-            if last_reset and last_reset < day:
-                run_count = 0
-            if run_count >= (row["max_daily_runs"] or 999):
-                continue
+                # Check time window and day of week
+                day = _rule_day(row, now, clock)
+                if day is None or day.weekday() not in (row["days_of_week"] or list(range(7))):
+                    continue
 
-            # Check cooldown
-            last_trig = row["last_triggered"]
-            if last_trig and (now - last_trig).total_seconds() < (row["cooldown_sec"] or 0):
-                continue
+                # Check daily runs
+                last_reset = row["last_reset_date"]
+                run_count = row["today_run_count"] or 0
+                if last_reset and last_reset < day:
+                    run_count = 0
+                if run_count >= (row["max_daily_runs"] or 999):
+                    continue
+
+                # Check cooldown
+                last_trig = row["last_triggered"]
+                if last_trig and (now - last_trig).total_seconds() < (row["cooldown_sec"] or 0):
+                    continue
 
             if matched:
                 device = row["action_device"]
@@ -2799,37 +2873,7 @@ async def _run_rules(
                     else (None, "invalid_action_payload")
                 )
                 if wire_cmd is None:
-                    logger.warning(
-                        f"قاعدة {row['rule_id']}: رفض الأمر '{cmd}' على {device} ({wire_reason})"
-                    )
-                    rejection_window = max(
-                        float(row["cooldown_sec"] or 0), ACTUATOR_DEDUP_WINDOW_SEC
-                    )
-                    if _rule_rejection_should_log(
-                        (tenant_id, str(row["rule_id"]), str(device), str(wire_reason)),
-                        time.monotonic(),
-                        rejection_window,
-                    ):
-                        await log_command(
-                            rule_id=str(row["rule_id"]),
-                            device_id=device,
-                            command=cmd,
-                            payload={
-                                "refused_payload": row["action_payload"],
-                                "reason": wire_reason,
-                            },
-                            status="rejected",
-                            tenant_id=tenant_id,
-                        )
-                    triggered.append(
-                        {
-                            "rule_id": str(row["rule_id"]),
-                            "device": device,
-                            "command": cmd,
-                            "sent": False,
-                            "rejected": wire_reason,
-                        }
-                    )
+                    await _refuse_rule(row, wire_reason, tenant_id, triggered)
                     continue
 
                 # A2: حقل الصمّام من السجلّ السلطويّ (iot_devices) — لا يُفتح صمّامٌ خارج حقل
@@ -3236,20 +3280,21 @@ SELECT EXTRACT(EPOCH FROM max(c.sent_at)) * 1000000 AS closed_us,
 
 #: ``status`` of the record of a CLOSE that repeats one just sent (``_ask_again``).
 _ASKED_AGAIN = "close_asked_again"
-#: May the device have been opened after the latest CLOSE that may have reached it?
+#: May the device have been opened after the latest CLOSE that may have reached it? With no such
+#: CLOSE on record nobody can tell, so the answer is yes.
 _OPENED_SINCE_LAST_CLOSE_SQL = f"""
-SELECT EXISTS (
+SELECT last_close.sent_at IS NULL OR EXISTS (
   SELECT 1 FROM device_commands_log o
    WHERE o.tenant_id = $1::uuid AND o.device_id = $2
      AND {_sql_canonical_command("o.command")} = ANY($3::text[])
      AND {_MAY_HAVE_OPENED}
-     AND o.sent_at >= (
-       SELECT COALESCE(max(c.sent_at), '-infinity') FROM device_commands_log c
-        WHERE c.tenant_id = $1::uuid AND c.device_id = $2
-          AND {_sql_canonical_command("c.command")} = ANY($4::text[])
-          AND COALESCE(c.delivery_state, c.status)
-              NOT IN ('publish_failed', 'device_rejected', 'rejected', 'blocked', 'failed',
-                      '{_ASKED_AGAIN}')))
+     AND o.sent_at >= last_close.sent_at)
+  FROM (SELECT max(c.sent_at) AS sent_at FROM device_commands_log c
+         WHERE c.tenant_id = $1::uuid AND c.device_id = $2
+           AND {_sql_canonical_command("c.command")} = ANY($4::text[])
+           AND COALESCE(c.delivery_state, c.status)
+               NOT IN ('publish_failed', 'device_rejected', 'rejected', 'blocked', 'failed',
+                       '{_ASKED_AGAIN}')) AS last_close
 """
 #: One row per device, moved to the latest time its CLOSE was asked for and found to be the same
 #: as one just sent. It says when, for ``_LATEST_CLOSE_SQL``; a CLOSE that is sent after all has

@@ -220,7 +220,7 @@ async def _active_season(conn, field_id: str) -> dict:
     }
 
 
-async def _season_thermal_time(user, crop, sowing_date, lat, lon) -> dict | None:
+async def _season_thermal_time(user, crop, sowing_date, lat, lon, *, today) -> dict | None:
     """GDD المتراكم للموسم من weather-service بعد تحرير الاتّصال (W1-10)، بلا توقّع.
 
     best-effort: تعذّر الطقس ⇒ ``accumulated_gdd`` None والسبب في ``unavailable``، فتبقى
@@ -228,12 +228,9 @@ async def _season_thermal_time(user, crop, sowing_date, lat, lon) -> dict | None
     """
     if sowing_date is None or resolve_crop_id(crop) is None:
         return None
-    from datetime import UTC, datetime
-
     from api.field_season_projection import gather_season_weather_inputs
     from api.weather_service_client import get_gdd_product, get_weather_historical
 
-    today = datetime.now(UTC).date()
     return await gather_season_weather_inputs(
         crop=crop,
         sowing_date=sowing_date,
@@ -300,7 +297,9 @@ async def field_phenology(
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("قراءة مراحل نموّ الموسم", e) from e
     crop, sowing_date = season["crop"], season["sowing_date"]
-    weather = await _season_thermal_time(user, crop, sowing_date, season["lat"], season["lon"])
+    weather = await _season_thermal_time(
+        user, crop, sowing_date, season["lat"], season["lon"], today=now.date()
+    )
     return {
         **_shape_phenology(crop, sowing_date, today=now.date(), weather=weather),
         "tenant_id": tenant,
@@ -323,6 +322,7 @@ async def field_stage_actions(
     (``key_action_ar`` + ``name_ar``). صدق: لا موسم/محصول مجهول ⇒ ``available=False``.
     503 عند تعذّر القاعدة. لا تُنشَأ مهامّ في القاعدة من هذه النقطة.
     """
+    today = datetime.now(UTC).date()
     try:
         async with tenant_connection(user) as conn:
             season = await _active_season(conn, field_id)
@@ -331,5 +331,7 @@ async def field_stage_actions(
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("قراءة إجراءات الطور الحاليّ", e) from e
     crop, sowing_date = season["crop"], season["sowing_date"]
-    weather = await _season_thermal_time(user, crop, sowing_date, season["lat"], season["lon"])
-    return _shape_stage_actions(crop, sowing_date, weather=weather)
+    weather = await _season_thermal_time(
+        user, crop, sowing_date, season["lat"], season["lon"], today=today
+    )
+    return _shape_stage_actions(crop, sowing_date, today=today, weather=weather)

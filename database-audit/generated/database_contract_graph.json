@@ -317,6 +317,7 @@
       "v335_as_applied_run_openings.sql",
       "v336_drone_quality_records.sql",
       "v337_device_measurement_identity.sql",
+      "v338_automation_rule_time_basis.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9741,6 +9742,7 @@
       "v335_as_applied_run_openings.down.sql",
       "v336_drone_quality_records.down.sql",
       "v337_device_measurement_identity.down.sql",
+      "v338_automation_rule_time_basis.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10068,6 +10070,7 @@
       "v335_as_applied_run_openings.sql",
       "v336_drone_quality_records.sql",
       "v337_device_measurement_identity.sql",
+      "v338_automation_rule_time_basis.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10235,13 +10238,14 @@
       "v335_as_applied_run_openings.down.sql",
       "v336_drone_quality_records.down.sql",
       "v337_device_measurement_identity.down.sql",
+      "v338_automation_rule_time_basis.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 317,
+    "manifest_entries": 318,
     "manifest_missing_count": 0,
     "policies": 258,
     "policy_declarations": 258,
@@ -10249,7 +10253,7 @@
     "rls_enabled": 250,
     "rls_forced": 233,
     "runtime_verified": false,
-    "sql_files": 369,
+    "sql_files": 371,
     "surviving_policies": 251,
     "tables": 381,
     "tenant_column_unknown": 0,
@@ -15969,6 +15973,7 @@
     },
     {
       "code_readers": [
+        "services/actuator-service/actuator_runtime.py",
         "services/field-management-service/fm_farm_scope.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/farm_scope.py",
@@ -16776,6 +16781,7 @@
     },
     {
       "code_readers": [
+        "services/actuator-service/actuator_runtime.py",
         "services/field-management-service/fm_farm_assets.py",
         "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_gateway.py",
@@ -16876,7 +16882,6 @@
         "services/sahool-platform/tests/test_nl_sql_policy.py",
         "services/sahool-platform/tests/test_operations_summary_endpoint.py",
         "services/sahool-platform/tests/test_p2_5_raster_direct_wiring_final_sweep.py",
-        "services/sahool-platform/tests/test_persisted_canonical_writers.py",
         "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/sahool-platform/tests/test_ui20_field_workspace_backend_facade_guard.py",
@@ -23033,6 +23038,7 @@
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/freshness_store.py",
+        "services/sahool-platform/api/routers/devices.py",
         "services/sahool-platform/api/seed_and_practices.py",
         "services/sahool-platform/api/soil_telemetry.py",
         "services/sahool-platform/api/water_ledger_inputs.py",
@@ -23075,6 +23081,7 @@
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/freshness_store.py",
+        "services/sahool-platform/api/routers/devices.py",
         "services/sahool-platform/api/seed_and_practices.py",
         "services/sahool-platform/api/soil_telemetry.py",
         "services/sahool-platform/api/water_ledger_inputs.py",

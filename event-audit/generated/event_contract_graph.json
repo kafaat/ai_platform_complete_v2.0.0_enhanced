@@ -7,7 +7,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 4781,
+      "line": 4826,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -19,7 +19,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 4932,
+      "line": 4977,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -55,7 +55,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "producer",
-      "line": 2083,
+      "line": 2084,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -387,7 +387,7 @@
           "dynamic_expr": null,
           "file": "services/actuator-service/actuator_runtime.py",
           "kind": "consumer",
-          "line": 4934,
+          "line": 4979,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool/+/+/telemetry/+/mesh"
@@ -402,7 +402,7 @@
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
     "dynamic_contracts": 20,
-    "files_scanned": 1418,
+    "files_scanned": 1419,
     "matched_subjects": 0,
     "producer_only_subjects": 3,
     "production_certified": false,

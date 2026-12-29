@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "22d3aeb80e7074208d4f14414c4fdab9cc46f36116d17f7d8df086a4bb737cd3",
+  "inventory_sha256": "a977e6b13abf0d69ebe63ad288247005a39cc70514bd8aa2f8b46db299e1e85e",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "f25ee1e5ad8e7c3e7a1f57630470d3ef5ae8354fe722cdabfa6dabba0ae3c578"
+    "policy_sha256": "09db7c56cb144d4585886d5dd9e3a53cd856a197976b2a13c60b5ccb4630dc27"
   },
   "routes": [
     {
@@ -730,7 +730,7 @@
     {
       "classification": "domain",
       "function": "devices_fleet_health",
-      "line": 450,
+      "line": 469,
       "method": "GET",
       "path": "/api/v1/devices/fleet-health",
       "source": "api/routers/devices.py"
@@ -1202,7 +1202,7 @@
     {
       "classification": "domain",
       "function": "field_phenology",
-      "line": 276,
+      "line": 273,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/phenology",
       "source": "api/routers/phenology.py"
@@ -1298,7 +1298,7 @@
     {
       "classification": "domain",
       "function": "field_stage_actions",
-      "line": 315,
+      "line": 314,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/stage-actions",
       "source": "api/routers/phenology.py"

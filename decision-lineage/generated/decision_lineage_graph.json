@@ -2164,7 +2164,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 568,
+      "evidence_count": 569,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2257,6 +2257,7 @@
         "migrations/v333_harvest_farm_snapshot.sql",
         "migrations/v336_drone_quality_records.down.sql",
         "migrations/v336_drone_quality_records.sql",
+        "migrations/v338_automation_rule_time_basis.sql",
         "migrations/v50_soil_lab_tests.sql",
         "migrations/v51_review_round2_fixes.sql",
         "migrations/v53_field_state_projection.sql",
@@ -4472,7 +4473,7 @@
         "services/sahool-platform/tests/test_learning_source_lineage.py"
       ],
       "source_evidence_count": 264,
-      "target_evidence_count": 568,
+      "target_evidence_count": 569,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4534,7 +4535,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 568,
+      "source_evidence_count": 569,
       "target_evidence_count": 77,
       "static_supported": true,
       "runtime_verified": false
@@ -4811,5 +4812,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "b96ecab8d5d821ccf9d338c7f7f706e1b205623bcfa92618e10a7d6436498cd7"
+  "content_sha256": "41158ee1b39fa2a545f7dbbb80e7109df2d3e477a591b904a79f234b69c77e5b"
 }

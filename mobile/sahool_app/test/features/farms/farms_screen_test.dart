@@ -105,6 +105,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('create_farm_fab')));
     await t.pumpAndSettle();
 
+    await t.ensureVisible(find.text('إنشاء المزرعة'));
     await t.tap(find.text('إنشاء المزرعة'));
     await t.pumpAndSettle();
     expect(find.text('اسم المزرعة مطلوب'), findsOneWidget);
@@ -115,10 +116,12 @@ void main() {
       'مزرعة السهل',
     );
     await t.enterText(find.byKey(const ValueKey('farm_area')).last, '٢٫٥');
+    await t.ensureVisible(find.text('إنشاء المزرعة'));
     await t.tap(find.text('إنشاء المزرعة'));
     await t.pumpAndSettle();
     expect(find.textContaining('الخدمة غير متاحة'), findsOneWidget);
 
+    await t.ensureVisible(find.text('إنشاء المزرعة'));
     await t.tap(find.text('إنشاء المزرعة'));
     await t.pumpAndSettle();
     final posts = b.seen.where((o) => o.method == 'POST').toList();
@@ -127,6 +130,7 @@ void main() {
     expect(keys.length, 1, reason: 'نيّة واحدة ⇒ مفتاح واحد');
     expect(keys.single, isNotNull);
     expect((posts.first.data as Map)['area_ha'], 2.5);
+    expect((posts.first.data as Map)['timezone'], 'Asia/Aden');
     expect((posts.first.data as Map)['name'], 'مزرعة السهل');
   });
 }

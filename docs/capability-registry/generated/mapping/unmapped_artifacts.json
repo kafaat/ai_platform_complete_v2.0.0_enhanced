@@ -3388,6 +3388,10 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v338_automation_rule_time_basis.down.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v33_fields_extended.sql",
     "kind": "database"
   },
@@ -13709,10 +13713,6 @@
   },
   {
     "path": "tests_v9/test_harvest_custody_integrity.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_harvest_custody_live_pg.py",
     "kind": "tests"
   },
   {
