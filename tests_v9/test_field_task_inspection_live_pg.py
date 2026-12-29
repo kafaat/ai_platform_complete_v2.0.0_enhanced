@@ -2825,6 +2825,18 @@ def test_a_finished_repair_returns_broken_equipment_to_work():
                     == "operational"
                 )
                 assert await log(retired, "repair", "done") == "retired"
+                # A retired pump is not implicitly recommissioned by maintenance history.
+                breakdown_state = await log(
+                    retired, "breakdown", "planned", scheduled_date=old
+                )
+                repair_state = await log(retired, "repair", "done", performed_date=old)
+                assert await live.admin.fetchval(
+                    "SELECT count(*) FROM equipment_maintenance WHERE equipment_id=$1",
+                    retired,
+                ) == 3
+                assert (breakdown_state, repair_state) == (
+                    "retired", "retired"
+                ), "RETIRED_RECOMMISSIONED_BY_HISTORY"
             finally:
                 for table in ("equipment_maintenance", "equipment"):
                     await live.admin.execute(
