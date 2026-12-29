@@ -466,7 +466,16 @@ def flatten_feature_record(
     }
     rec = FeatureRecord(
         feature_id=_stable_id(
-            {"entity": entity_id, "set": feature_set, "features": features, "labels": labels or {}},
+            {
+                "tenant": lineage.get("tenant_id"),
+                "entity_type": entity_type,
+                "entity": entity_id,
+                "state": source_state_id,
+                "event_time": lineage.get("event_time"),
+                "set": feature_set,
+                "features": features,
+                "labels": labels or {},
+            },
             "feat",
         ),
         entity_type=entity_type,

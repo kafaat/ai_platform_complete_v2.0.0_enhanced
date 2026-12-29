@@ -19,12 +19,15 @@ import os
 import time
 import uuid
 from datetime import UTC, date, datetime
+from importlib import import_module
 
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, status
 
 from api.farm_scope import enforcement_requested, on_visible_field, refuse_ungranted_field
 from api.platform_runtime import get_current_user
+
+evidence_commands = import_module("services.raster-service.evidence_commands")
 
 router = APIRouter()
 _logger = logging.getLogger("sahool.field_intelligence")
@@ -130,13 +133,6 @@ def _raise_if_cancelled(job_id: str) -> None:
         raise asyncio.CancelledError
 
 
-# استمرار لقطة رسم الأدلّة (v148). tenant_id من السياق الموثوق (لا الجسم)؛ RLS يفرض العزل.
-_SNAPSHOT_INSERT_SQL = (
-    "INSERT INTO field_evidence_snapshots "
-    "(tenant_id, field_id, analysis_id, recommendation_hash, confidence_score, "
-    "evidence_graph, evidence_sources, knowledge_gaps) "
-    "VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb) RETURNING id"
-)
 # تطبيع الرسم (v149) — عُقَد/حوافّ مُشتقّة من اللقطة (idempotent عبر UNIQUE per snapshot).
 _NODE_INSERT_SQL = (
     "INSERT INTO evidence_graph_nodes "
@@ -206,16 +202,8 @@ async def _persist_evidence_snapshot(user: UserSchema, field_id: str, response: 
         return None
     try:
         async with tenant_connection(user) as conn:
-            return await conn.fetchval(
-                _SNAPSHOT_INSERT_SQL,
-                str(user.tenant_id),
-                field_id,
-                payload["analysis_id"],
-                payload["recommendation_hash"],
-                payload["confidence_score"],
-                json.dumps(payload["evidence_graph"], ensure_ascii=False, default=str),
-                json.dumps(payload["evidence_sources"], ensure_ascii=False, default=str),
-                json.dumps(payload["knowledge_gaps"], ensure_ascii=False, default=str),
+            return await evidence_commands.capture_graph(
+                conn, tenant=str(user.tenant_id), field_id=field_id, graph=payload
             )
     except Exception as exc:  # noqa: BLE001 — fail-soft: الاستمرار لا يكسر التحليل.
         _logger.warning("evidence snapshot persist skipped for %s: %s", field_id, exc)

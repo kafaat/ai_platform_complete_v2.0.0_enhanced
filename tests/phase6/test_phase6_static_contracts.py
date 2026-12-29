@@ -40,13 +40,21 @@ def test_phase10_api_exposes_feature_store_and_model_registry_runtime_endpoints(
 
 def test_phase10_persistence_adapter_knows_production_runtime_tables():
     adapter = (ROOT / "services" / "sahool-platform" / "api" / "phase_runtime_store.py").read_text()
+    # Verify both the call path from Phase 10 and each owner's concrete command.
+    for table in ("feature_definitions_runtime", "offline_dataset_versions_runtime"):
+        assert table in adapter
+    assert "await evidence_commands.capture_features(" in adapter
+    raster = (ROOT / "services/raster-service/evidence_commands.py").read_text()
+    assert "INSERT INTO point_in_time_snapshots_runtime" in raster
+    assert 'await record_learning(conn, tenant, "model", model)' in adapter
+    learning = (ROOT / "migrations/v342_ml_owner_commands.sql").read_text()
+    assert "INSERT INTO public.model_versions_runtime" in learning
+    models = (ROOT / "services/agriai-engine/model_commands.py").read_text()
+    assert "await model_commands.request_promotion(" in adapter
+    assert "await model_commands.plan_rollback(" in adapter
     for table in [
-        "feature_definitions_runtime",
-        "offline_dataset_versions_runtime",
-        "point_in_time_snapshots_runtime",
-        "model_versions_runtime",
         "model_serving_aliases_runtime",
         "model_promotion_history_runtime",
         "model_rollback_history_runtime",
     ]:
-        assert table in adapter
+        assert "INSERT INTO " + table in models

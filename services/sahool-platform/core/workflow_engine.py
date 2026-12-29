@@ -24,9 +24,13 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
+from importlib import import_module
 from typing import Any
 
 logger = logging.getLogger("sahool.workflow_engine")
+
+
+workflow_commands = import_module("services.odoo-bridge.workflow_commands")
 
 
 class StepStatus(str, Enum):
@@ -76,30 +80,8 @@ def _reject_template_result(step_id: str, result: object) -> None:
         )
 
 
-class WorkflowLeasedError(RuntimeError):
-    """يُرفَع حين يكون workflow محجوزاً بعقد حيّ (single-writer lease) لعامل آخر.
-
-    حارس الكاتب-الواحد: workflow قابل للاستئناف بلا عقد كان يسمح لعاملَين
-    باستئناف نفس workflow_id فينفّذان الخطوات معاً (تنفيذ مزدوج لأثر جانبيّ).
-    استثناء واضح قابل للالتقاط (لا يُعطّل العمليّة) — على المتّصل أن يلتقطه
-    ويتخطّى/يؤجّل (عامل آخر يملك التنفيذ الآن). عقد منتهٍ قابل لإعادة المطالبة.
-    """
-
-    def __init__(self, workflow_id: str, owner: str | None = None) -> None:
-        self.workflow_id = workflow_id
-        self.owner = owner
-        super().__init__(
-            f"workflow '{workflow_id}' محجوز بعقد حيّ لعامل آخر"
-            + (f" (owner={owner})" if owner else "")
-            + " — حارس الكاتب-الواحد يمنع التنفيذ المزدوج."
-        )
-
-
-def _lease_refuses(lease_owner: Any, lease_live: Any, worker_id: str) -> bool:
-    """قرار الرفض النقيّ (DB-less، قابل للاختبار وحدويّاً): عقد حيّ بيد مالك مختلف
-    يمنع التنفيذ. عقد فارغ/منتهٍ (lease_live=False) أو بيد نفس العامل ⇒ لا رفض
-    (قابل للمطالبة/التجديد). مصدر واحد لمنطق الرفض بين claim والاختبارات."""
-    return bool(lease_live) and lease_owner is not None and lease_owner != worker_id
+WorkflowLeasedError = workflow_commands.WorkflowLeasedError
+_lease_refuses = workflow_commands._lease_refuses
 
 
 @dataclass
@@ -172,47 +154,6 @@ class WorkflowState:
             workflow_version=d.get("workflow_version", "1"),
             correlation_id=d.get("correlation_id"),
         )
-
-
-# ── SQL مشترك بين المخزنين المتزامن وغير المتزامن (مصدر واحد للحقيقة) ──────
-# upsert على workflow_state. يشمل compensation_failures (fail-loud: تراجع تعويض
-# جزئيّ يصمد في الحالة المعمّرة، لا يُبتلَع). $12 هو compensation_failures::jsonb.
-_WORKFLOW_UPSERT_SQL = """
-    INSERT INTO workflow_state
-      (workflow_id, tenant_id, status, completed_steps, step_results, context,
-       current_step, error, compensated_steps, workflow_version, correlation_id,
-       compensation_failures, updated_at)
-    VALUES ($1,$2::uuid,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9::jsonb,$10,$11,$12::jsonb,NOW())
-    ON CONFLICT (workflow_id) DO UPDATE SET
-      status=EXCLUDED.status, completed_steps=EXCLUDED.completed_steps,
-      step_results=EXCLUDED.step_results, context=EXCLUDED.context,
-      current_step=EXCLUDED.current_step, error=EXCLUDED.error,
-      compensated_steps=EXCLUDED.compensated_steps,
-      workflow_version=EXCLUDED.workflow_version,
-      correlation_id=EXCLUDED.correlation_id,
-      compensation_failures=EXCLUDED.compensation_failures, updated_at=NOW()
-"""
-
-
-def _state_insert_args(state: WorkflowState) -> tuple:
-    """يحوّل الحالة إلى وسائط upsert (بترتيب _WORKFLOW_UPSERT_SQL). JSON يُسلسَل."""
-    import json
-
-    d = state.to_dict()
-    return (
-        d["workflow_id"],
-        d["tenant_id"],
-        d["status"],
-        json.dumps(d["completed_steps"]),
-        json.dumps(d["step_results"]),
-        json.dumps(d["context"]),
-        d["current_step"],
-        d["error"],
-        json.dumps(d["compensated_steps"]),
-        d["workflow_version"],
-        d["correlation_id"],
-        json.dumps(d["compensation_failures"]),
-    )
 
 
 def _row_to_state(row: Any) -> WorkflowState:
@@ -332,28 +273,9 @@ class PostgresWorkflowStore:
 
         conn = await asyncpg.connect(self._dsn)
         try:
-            await self._set_tenant(conn, state.tenant_id)
-            await conn.execute(_WORKFLOW_UPSERT_SQL, *_state_insert_args(state))
-            # عقد الكاتب-الواحد (v135): جدّد العقد أثناء الجريان (RUNNING) كي لا ينتهي
-            # في منتصف تنفيذ طويل، وحرّره (NULL) عند أيّ حالة غير جارية (COMPLETED/
-            # FAILED/SUSPENDED/COMPENSATED/…) — الـworkflow حينها خامل ومتاح مشروعاً
-            # لعامل آخر ليستأنفه (جوهر القابليّة للاستئناف). الـupsert لا يمسّ أعمدة
-            # العقد (ليست في SET) فلا يدهسها؛ هذا التحديث الصريح مصدر إدارتها.
-            if state.status == WorkflowStatus.RUNNING:
-                await conn.execute(
-                    "UPDATE workflow_state SET lease_owner=$2, "
-                    "lease_expires_at=NOW()+make_interval(secs=>$3::float8) "
-                    "WHERE workflow_id=$1",
-                    state.workflow_id,
-                    self._worker_id,
-                    float(self._lease_seconds),
-                )
-            else:
-                await conn.execute(
-                    "UPDATE workflow_state SET lease_owner=NULL, lease_expires_at=NULL "
-                    "WHERE workflow_id=$1",
-                    state.workflow_id,
-                )
+            await workflow_commands.save(
+                conn, state.to_dict(), self._worker_id, self._lease_seconds
+            )
         finally:
             await conn.close()
 
@@ -390,42 +312,10 @@ class PostgresWorkflowStore:
 
         conn = await asyncpg.connect(self._dsn)
         try:
-            await self._set_tenant(conn, self._tenant_id)
-            async with conn.transaction():
-                # liveness يُحسَب في القاعدة (NOW() الخادم) لتفادي انحراف الساعة.
-                row = await conn.fetchrow(
-                    "SELECT *, (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL "
-                    "AND lease_expires_at > NOW()) AS lease_live "
-                    "FROM workflow_state WHERE workflow_id=$1 FOR UPDATE SKIP LOCKED",
-                    workflow_id,
-                )
-                if row is None:
-                    # SKIP LOCKED يتخطّى صفّاً مقفولاً من مطالِب متزامن؛ نُميّز بفحص
-                    # وجود بلا قفل: موجود ⇒ متنازَع عليه الآن (محجوز فعلاً) ⇒ نرفض؛
-                    # غير موجود ⇒ workflow جديد (لا عقد بعد) ⇒ None ليُنشئه المحرّك.
-                    exists = await conn.fetchrow(
-                        "SELECT 1 FROM workflow_state WHERE workflow_id=$1", workflow_id
-                    )
-                    if exists is not None:
-                        raise WorkflowLeasedError(workflow_id)
-                    return None
-                if _lease_refuses(row["lease_owner"], row["lease_live"], self._worker_id):
-                    raise WorkflowLeasedError(workflow_id, row["lease_owner"])
-                # حالة نهائيّة (لن تُنفَّذ) لا تحتاج عقداً — لا نترك عقداً شارداً عليها.
-                if row["status"] not in (
-                    WorkflowStatus.COMPLETED.value,
-                    WorkflowStatus.COMPENSATED.value,
-                    WorkflowStatus.COMPENSATION_FAILED.value,
-                ):
-                    await conn.execute(
-                        "UPDATE workflow_state SET lease_owner=$2, "
-                        "lease_expires_at=NOW()+make_interval(secs=>$3::float8) "
-                        "WHERE workflow_id=$1",
-                        workflow_id,
-                        self._worker_id,
-                        float(self._lease_seconds),
-                    )
-                return _row_to_state(row)
+            row = await workflow_commands.claim(
+                conn, workflow_id, self._tenant_id, self._worker_id, self._lease_seconds
+            )
+            return _row_to_state(row) if row else None
         finally:
             await conn.close()
 
@@ -508,40 +398,19 @@ class AsyncPostgresWorkflowStore:
                 "(workflow_state.tenant_id NOT NULL + RLS) — شغّل run_workflow_async بـtenant_id."
             )
         async with self._ConnCtx(self) as conn:
-            await conn.execute(
-                "SELECT set_config('app.current_tenant', $1, false)",
-                str(state.tenant_id or ""),
+            await workflow_commands.save(
+                conn, state.to_dict(), self._worker_id, self._lease_seconds
             )
-            await conn.execute(_WORKFLOW_UPSERT_SQL, *_state_insert_args(state))
-            # عقد الكاتب-الواحد (v19.5): جدّد العقد أثناء الجريان (RUNNING) كي لا ينتهي
-            # في منتصف تنفيذ طويل، وحرّره (NULL) عند أيّ حالة غير جارية (workflow خامل
-            # ومتاح مشروعاً لعامل آخر) — نظير PostgresWorkflowStore._save تماماً. الـupsert
-            # لا يمسّ أعمدة العقد (ليست في SET) فلا يدهسها؛ هذا التحديث الصريح مصدر إدارتها.
-            if state.status == WorkflowStatus.RUNNING:
-                await conn.execute(
-                    "UPDATE workflow_state SET lease_owner=$2, "
-                    "lease_expires_at=NOW()+make_interval(secs=>$3::float8) "
-                    "WHERE workflow_id=$1",
-                    state.workflow_id,
-                    self._worker_id,
-                    float(self._lease_seconds),
-                )
-            else:
-                await conn.execute(
-                    "UPDATE workflow_state SET lease_owner=NULL, lease_expires_at=NULL "
-                    "WHERE workflow_id=$1",
-                    state.workflow_id,
-                )
 
     async def load(self, workflow_id: str) -> WorkflowState | None:
         async with self._ConnCtx(self) as conn:
-            if self._tenant_id:
+            async with conn.transaction():
                 await conn.execute(
-                    "SELECT set_config('app.current_tenant', $1, false)", str(self._tenant_id)
+                    "SELECT set_config('app.current_tenant', $1, true)", str(self._tenant_id or "")
                 )
-            row = await conn.fetchrow(
-                "SELECT * FROM workflow_state WHERE workflow_id=$1", workflow_id
-            )
+                row = await conn.fetchrow(
+                    "SELECT * FROM workflow_state WHERE workflow_id=$1", workflow_id
+                )
         return _row_to_state(row) if row else None
 
     async def claim(self, workflow_id: str) -> WorkflowState | None:
@@ -555,45 +424,10 @@ class AsyncPostgresWorkflowStore:
         - عقد فارغ/منتهٍ/لنفس العامل ⇒ يُطالِب/يُجدِّد ويُرجِع الحالة.
         """
         async with self._ConnCtx(self) as conn:
-            if self._tenant_id:
-                await conn.execute(
-                    "SELECT set_config('app.current_tenant', $1, false)", str(self._tenant_id)
-                )
-            async with conn.transaction():
-                # liveness يُحسَب في القاعدة (NOW() الخادم) لتفادي انحراف الساعة.
-                row = await conn.fetchrow(
-                    "SELECT *, (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL "
-                    "AND lease_expires_at > NOW()) AS lease_live "
-                    "FROM workflow_state WHERE workflow_id=$1 FOR UPDATE SKIP LOCKED",
-                    workflow_id,
-                )
-                if row is None:
-                    # SKIP LOCKED يتخطّى صفّاً مقفولاً من مطالِب متزامن؛ نُميّز بفحص
-                    # وجود بلا قفل: موجود ⇒ متنازَع عليه الآن (محجوز فعلاً) ⇒ نرفض؛
-                    # غير موجود ⇒ workflow جديد (لا عقد بعد) ⇒ None ليُنشئه المحرّك.
-                    exists = await conn.fetchrow(
-                        "SELECT 1 FROM workflow_state WHERE workflow_id=$1", workflow_id
-                    )
-                    if exists is not None:
-                        raise WorkflowLeasedError(workflow_id)
-                    return None
-                if _lease_refuses(row["lease_owner"], row["lease_live"], self._worker_id):
-                    raise WorkflowLeasedError(workflow_id, row["lease_owner"])
-                # حالة نهائيّة (لن تُنفَّذ) لا تحتاج عقداً — لا نترك عقداً شارداً عليها.
-                if row["status"] not in (
-                    WorkflowStatus.COMPLETED.value,
-                    WorkflowStatus.COMPENSATED.value,
-                    WorkflowStatus.COMPENSATION_FAILED.value,
-                ):
-                    await conn.execute(
-                        "UPDATE workflow_state SET lease_owner=$2, "
-                        "lease_expires_at=NOW()+make_interval(secs=>$3::float8) "
-                        "WHERE workflow_id=$1",
-                        workflow_id,
-                        self._worker_id,
-                        float(self._lease_seconds),
-                    )
-                return _row_to_state(row)
+            row = await workflow_commands.claim(
+                conn, workflow_id, self._tenant_id, self._worker_id, self._lease_seconds
+            )
+            return _row_to_state(row) if row else None
 
 
 def _compensate(steps: list[WorkflowStep], state: WorkflowState, store: Any) -> bool:

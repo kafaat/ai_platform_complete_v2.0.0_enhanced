@@ -13,6 +13,7 @@ import json
 import logging
 import os
 from datetime import UTC, datetime
+from importlib import import_module
 from typing import Any
 from uuid import UUID
 
@@ -20,6 +21,10 @@ from fastapi import HTTPException, Request
 
 from api.learning_owner import record_learning
 from api.owner_commands import enqueue_command, previous_plan, record_dispatches
+
+model_commands = import_module("services.agriai-engine.model_commands")
+evidence_commands = import_module("services.raster-service.evidence_commands")
+feature_candidates = import_module("services.field-management-service.feature_candidates")
 
 logger = logging.getLogger(__name__)
 
@@ -205,9 +210,19 @@ async def persist_runtime_event(
     return {"persisted": True, "event_type": event_type}
 
 
+def phase9_tenant(request: Request, plan: dict[str, Any]) -> UUID | None:
+    """Resolve a plan once, rejecting contradictory tenant claims before any write."""
+    header = tenant_id_from_request(request)
+    claimed = plan.get("tenant_id")
+    tenant = _uuid(header or claimed)
+    if header and claimed and (tenant is None or tenant != _uuid(claimed)):
+        raise HTTPException(409, "phase9_tenant_mismatch")
+    return tenant
+
+
 async def persist_phase9_plan(request: Request, plan: dict[str, Any]) -> dict[str, Any]:
     pool = _pool(request)
-    tenant = _uuid(plan.get("tenant_id") or tenant_id_from_request(request))
+    tenant = phase9_tenant(request, plan)
     field = _uuid(plan.get("field_id"))
     tenant_error = _tenant_required(request, tenant)
     if tenant_error is not None:
@@ -257,7 +272,7 @@ async def persist_phase9_verification(
 ) -> dict[str, Any]:
     pool = _pool(request)
     field = _uuid(execution_plan.get("field_id"))
-    tenant = _uuid(execution_plan.get("tenant_id") or tenant_id_from_request(request))
+    tenant = phase9_tenant(request, execution_plan)
     tenant_error = _tenant_required(request, tenant)
     if tenant_error is not None:
         return tenant_error
@@ -287,24 +302,7 @@ async def persist_model_version(request: Request, model: dict[str, Any]) -> dict
     if pool is None:
         return _missing_runtime_dependency(request, "db_pool_missing")
     async with pool.acquire() as conn:
-        await conn.execute(
-            """
-            INSERT INTO model_registry_version
-                (model_id, name, task, version, status, metrics, training_feature_sets)
-            VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb)
-            ON CONFLICT (name, task, version) DO UPDATE SET
-                status = EXCLUDED.status,
-                metrics = EXCLUDED.metrics,
-                training_feature_sets = EXCLUDED.training_feature_sets
-            """,
-            str(model.get("model_id")),
-            str(model.get("name")),
-            str(model.get("task")),
-            str(model.get("version")),
-            str(model.get("status", "candidate")),
-            _json(model.get("metrics")),
-            _json(model.get("training_feature_sets", [])),
-        )
+        await model_commands.register(conn, model)
     return {"persisted": True}
 
 
@@ -349,8 +347,13 @@ async def persist_feature_dataset(
     return {"persisted": True, "online_rows": len(dataset.get("records", []) or [])}
 
 
-def phase9_feature_event_times(records: list[dict[str, Any]]) -> list[datetime | None]:
-    """The records' event times; a bad one is refused (422) before anything is stored."""
+def phase9_feature_event_times(
+    records: list[dict[str, Any]], *, tenant: UUID | None
+) -> list[datetime | None]:
+    """Validate the batch tenant and timestamps before even the plan is stored."""
+    for rec in records:
+        if tenant and rec.get("tenant_id") and _uuid(rec["tenant_id"]) != tenant:
+            raise HTTPException(409, "feature_tenant_mismatch")
     return [
         _timestamp(rec.get("event_time"), f"records[{i}].event_time", optional=True)
         for i, rec in enumerate(records)
@@ -361,35 +364,17 @@ async def persist_phase9_feature_batch(
     request: Request, plan: dict[str, Any], records: list[dict[str, Any]]
 ) -> dict[str, Any]:
     pool = _pool(request)
-    tenant = _uuid(plan.get("tenant_id") or tenant_id_from_request(request))
+    tenant = phase9_tenant(request, plan)
     tenant_error = _tenant_required(request, tenant)
     if tenant_error is not None:
         return tenant_error
     if pool is None or tenant is None:
         return _missing_runtime_dependency(request, "db_pool_or_tenant_missing")
-    event_times = phase9_feature_event_times(records)
+    event_times = phase9_feature_event_times(records, tenant=tenant)
     async with pool.acquire() as conn, conn.transaction():
         await _set_rls_tenant(conn, tenant)
         for rec, event_time in zip(records, event_times, strict=True):
-            await conn.execute(
-                """
-                INSERT INTO field_feature_store_candidate
-                    (tenant_id, entity_type, entity_id, feature_id, feature_set, source_state_id, event_time, features, labels, quality)
-                VALUES ($1,$2,$3,$4,$5,$6,COALESCE($7::timestamptz, now()),$8::jsonb,$9::jsonb,$10::jsonb)
-                ON CONFLICT (feature_id) DO UPDATE SET
-                    features = EXCLUDED.features, labels = EXCLUDED.labels, quality = EXCLUDED.quality
-                """,
-                tenant,
-                str(rec.get("entity_type")),
-                str(rec.get("entity_id")),
-                str(rec.get("feature_id")),
-                str(rec.get("feature_set")),
-                rec.get("source_state_id"),
-                event_time,
-                _json(rec.get("features")),
-                _json(rec.get("labels")),
-                _json(rec.get("quality")),
-            )
+            await feature_candidates.store(conn, tenant=tenant, record=rec, event_time=event_time)
     return {"persisted": True, "features": len(records)}
 
 
@@ -403,7 +388,7 @@ async def persist_iot_dispatch_batch(
     non-persisted marker instead of pretending success.
     """
     pool = _pool(request)
-    tenant = _uuid(execution_plan.get("tenant_id") or tenant_id_from_request(request))
+    tenant = phase9_tenant(request, execution_plan)
     field = _uuid(execution_plan.get("field_id"))
     tenant_error = _tenant_required(request, tenant)
     if tenant_error is not None:
@@ -594,20 +579,14 @@ async def persist_phase10_learning_outputs(
                 int(offline.get("missing_event_time_count", 0)),
             )
         if snapshot.get("snapshot_id"):
-            await conn.execute(
-                """
-                INSERT INTO point_in_time_snapshots_runtime
-                    (tenant_id, snapshot_id, feature_set_id, as_of, row_count, excluded_count, rows)
-                VALUES ($1,$2,$3,$4::timestamptz,$5,$6,$7::jsonb)
-                ON CONFLICT (tenant_id, snapshot_id) DO NOTHING
-                """,
-                tenant,
-                str(snapshot.get("snapshot_id")),
-                str((feature_runtime.get("offline_dataset_version") or {}).get("feature_set_id")),
-                snapshot_as_of,
-                int(snapshot.get("row_count", 0)),
-                int(snapshot.get("excluded_count", 0)),
-                _json(snapshot.get("rows", [])),
+            await evidence_commands.capture_features(
+                conn,
+                tenant=tenant,
+                snapshot=snapshot,
+                as_of=snapshot_as_of,
+                feature_set_id=str(
+                    (feature_runtime.get("offline_dataset_version") or {}).get("feature_set_id")
+                ),
             )
         model_runtime = outputs.get("model_registry_runtime") or {}
         for model in [model_runtime.get("champion"), model_runtime.get("challenger")]:
@@ -615,107 +594,10 @@ async def persist_phase10_learning_outputs(
                 await record_learning(conn, tenant, "model", model)
         serving = model_runtime.get("serving_promotion") or {}
         if serving:
-            inserted_promotion = await conn.fetchval(
-                """
-                INSERT INTO model_promotion_history_runtime
-                    (tenant_id, promotion_id, alias, decision, target_model_id, previous_model_id, challenger_model_id, metric_delta, reasons, rollback_target_model_id)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10)
-                ON CONFLICT (tenant_id, promotion_id) DO NOTHING
-                RETURNING promotion_id
-                """,
-                tenant,
-                str(serving.get("promotion_id")),
-                str(serving.get("alias")),
-                str(serving.get("decision")),
-                serving.get("target_model_id"),
-                serving.get("previous_model_id"),
-                serving.get("challenger_model_id"),
-                _json(serving.get("metric_delta", {})),
-                _json(serving.get("reasons", [])),
-                serving.get("rollback_target_model_id"),
-            )
-            # A promote recorded before the decision joined the promotion identity has an
-            # older id, so its resend inserts again. That older id is exactly
-            # `legacy_promotion_id` (same alias, pair and policy, no decision): a promote row
-            # under it is this promotion, and the alias must not move a second time. Any other
-            # earlier promote (another policy, another pair) is a different promotion.
-            legacy_id = serving.get("legacy_promotion_id")
-            already_promoted = (
-                inserted_promotion is not None
-                and serving.get("decision") == "promote"
-                and bool(legacy_id)
-                and legacy_id != serving.get("promotion_id")
-                and await conn.fetchval(
-                    """
-                    SELECT EXISTS (
-                        SELECT 1 FROM model_promotion_history_runtime
-                        WHERE tenant_id = $1 AND promotion_id = $2 AND decision = 'promote'
-                    )
-                    """,
-                    tenant,
-                    str(legacy_id),
-                )
-            )
-            if already_promoted:
-                # The history table is also the model worker's queue (it claims
-                # status='pending', v288). Left pending, this replay row would be claimed as
-                # newer than the promotion the alias points to, republished, and the alias
-                # reset to pending_external_ack (Devin on #1772). Close it as the replay it is.
-                await conn.execute(
-                    """
-                    UPDATE model_promotion_history_runtime
-                       SET status = 'skipped', status_reason = $3
-                     WHERE tenant_id = $1 AND promotion_id = $2 AND status = 'pending'
-                    """,
-                    tenant,
-                    str(serving.get("promotion_id")),
-                    f"replay_of:{legacy_id}",
-                )
-            if (
-                inserted_promotion is not None
-                and not already_promoted
-                and serving.get("decision") == "promote"
-                and serving.get("target_model_id")
-            ):
-                # F-D04: a promote decision is a request, not serving. The alias waits as
-                # pending_external_ack until an acknowledgement from the serving backend is
-                # recorded; it never becomes active here (v108's column default was 'active').
-                # Only a new promotion may point the alias at its candidate. An exact
-                # resend must preserve an acknowledgement or a newer promotion already
-                # recorded for this alias. The history insert serializes concurrent resends.
-                await conn.execute(
-                    """
-                    INSERT INTO model_serving_aliases_runtime
-                        (tenant_id, alias, model_id, previous_model_id, promotion_id, status)
-                    VALUES ($1,$2,$3,$4,$5,'pending_external_ack')
-                    ON CONFLICT (tenant_id, alias) DO UPDATE SET
-                        model_id = EXCLUDED.model_id, previous_model_id = EXCLUDED.previous_model_id,
-                        promotion_id = EXCLUDED.promotion_id, status = 'pending_external_ack',
-                        updated_at = now()
-                    """,
-                    tenant,
-                    str(serving.get("alias")),
-                    str(serving.get("target_model_id")),
-                    serving.get("previous_model_id"),
-                    str(serving.get("promotion_id")),
-                )
+            await model_commands.request_promotion(conn, tenant, serving)
         rollback = model_runtime.get("rollback_plan") or {}
         if rollback:
-            await conn.execute(
-                """
-                INSERT INTO model_rollback_history_runtime
-                    (tenant_id, rollback_id, alias, from_model_id, to_model_id, reason, status)
-                VALUES ($1,$2,$3,$4,$5,$6,$7)
-                ON CONFLICT (tenant_id, rollback_id) DO NOTHING
-                """,
-                tenant,
-                str(rollback.get("rollback_id")),
-                str(rollback.get("alias")),
-                str(rollback.get("from_model_id")),
-                str(rollback.get("to_model_id")),
-                str(rollback.get("reason")),
-                str(rollback.get("status", "planned")),
-            )
+            await model_commands.plan_rollback(conn, tenant, rollback)
     # The platform-owned mirror is best effort and runs only after *all* local
     # rows commit and the connection is released. It must never observe or send
     # a partial local cycle. A mirror error leaves the complete local commit intact.

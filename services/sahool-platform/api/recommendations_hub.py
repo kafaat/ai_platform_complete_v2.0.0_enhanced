@@ -24,7 +24,6 @@ api/recommendations_hub.py — مُجمِّع التوصيات الموحَّد 
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable
 from copy import deepcopy
@@ -619,11 +618,6 @@ def with_persisted_flag(body, persisted: bool):
 
 
 # ─── Pure helpers of the recommendations router (moved here to keep it under 800 lines) ───
-
-
-def jsonb_text(value) -> str:
-    """تسلسل آمن لحقل JSONB (يقبل None ⇒ {})."""
-    return json.dumps(value or {}, ensure_ascii=False, default=str)
 
 
 def record_canonical_context(enriched: dict, canonical_context: dict) -> None:

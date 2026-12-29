@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime
+from importlib import import_module
 from pathlib import Path
 from typing import Annotated
 
@@ -52,7 +53,6 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
-from api.recommendations_hub import jsonb_text as _jsonb
 from api.recommendations_hub import (
     recommendation_issued_at,
     with_persisted_flag,
@@ -60,6 +60,8 @@ from api.recommendations_hub import (
 from api.recommendations_hub import (
     record_canonical_context as _record_canonical_context,
 )
+
+decisions = import_module("services.agriai-engine.decision_commands")
 
 router = APIRouter()
 logger = logging.getLogger("sahool.recommendations")
@@ -91,23 +93,19 @@ async def _persist_recommendation_on_connection(
     rec_id = enriched.get("rec_id")
     if not rec_id:
         return False
-    await conn.execute(
-        """INSERT INTO recommendations
-            (rec_id, tenant_id, farm_id, field_id, crop, delivered,
-             reason_ar, recommendation, cross_reference, provenance, issued_at)
-           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7,
-                   $8::jsonb, $9::jsonb, $10::jsonb, $11::timestamptz)""",
-        rec_id,
-        str(user.tenant_id),
-        getattr(req, "farm_id", None),
-        getattr(req, "field_id", None),
-        getattr(req, "crop", None),
-        bool(enriched.get("delivered")),
-        enriched.get("reason_ar"),
-        _jsonb(enriched.get("base_recommendation")),
-        _jsonb(enriched.get("cross_reference")),
-        _jsonb(enriched.get("provenance")),
-        recommendation_issued_at(enriched.get("timestamp")),
+    await decisions.issue(
+        conn,
+        tenant=str(user.tenant_id),
+        rec_id=rec_id,
+        farm_id=getattr(req, "farm_id", None),
+        field_id=getattr(req, "field_id", None),
+        crop=getattr(req, "crop", None),
+        delivered=bool(enriched.get("delivered")),
+        reason_ar=enriched.get("reason_ar"),
+        recommendation=enriched.get("base_recommendation"),
+        cross_reference=enriched.get("cross_reference"),
+        provenance=enriched.get("provenance"),
+        issued_at=recommendation_issued_at(enriched.get("timestamp")),
     )
     recorded = await _emit_domain_event(
         conn,
