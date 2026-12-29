@@ -90,3 +90,49 @@ async def read_evidence(conn, inputs, stored, crop, now: datetime):
         evidence_digests={"context": _digest(context)},
     )
     return validate_observations.validate(observed), context
+
+
+async def prepare_guarded_assessment(conn, user, req, api_req, state, *, now):
+    """After owner I/O re-authorize field and bind its current season to the preview."""
+    from core.authorization import Permission
+    from core.water_assessment import verified_water
+
+    from api.irrigation_state_guard import water_ledger_row_freshness
+    from api.persisted_canonical_repositories import load_agronomic_context
+    from api.recommendation_context_loader import read_field_inputs
+
+    assessment = verified_water(
+        state, tenant_id=user.tenant_id, field_id=req.field_id, crop=req.crop, now=now
+    )
+    if (
+        assessment is None
+        or not water_ledger_row_freshness(state["water"].get("ledger_date"), now)["current"]
+    ):
+        return None
+    inputs = await read_field_inputs(
+        conn, user, req.field_id, permission=Permission.RECOMMENDATION_REQUEST
+    )
+    if (
+        inputs.scope.season_id != assessment.season
+        or (inputs.scope.farm_id and inputs.scope.farm_id != req.farm_id)
+        or not inputs.crop
+        or inputs.enabled_ids is not None
+        and "irrigation" not in inputs.enabled_ids
+    ):
+        return None
+    stored = await load_agronomic_context(conn, field_id=req.field_id)
+    validation, context = await read_evidence(conn, inputs, stored, req.crop, now)
+    api_req.payload["validation"] = validation
+    api_req.payload["growth_stage"] = confirmed_stage(context)
+    return assessment
+
+
+def confirmed_stage(context):
+    return next(
+        (
+            c["payload"]["canonical_stage"]
+            for c in context["candidates"]
+            if c["source_domain"] == "phenology" and c["status"] == "ready"
+        ),
+        None,
+    )

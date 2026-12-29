@@ -176,7 +176,7 @@ async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | No
     """Flag OFF keeps the legacy path; flag ON must never bypass canonical authority.
 
     The owner-composed state must qualify for proposals before invoking the guarded
-    pipeline. The engine is still missing a scientific adapter, so its refusal is 501;
+    pipeline. Only supported water assessments may return a read-only preview;
     I/O or runtime failures are explicit 503 and never fall through to the legacy engine.
     """
     from shared.ai.recommendation_runtime.flags import ENABLE_RUNTIME_PIPELINE_CONSUMER
@@ -191,6 +191,7 @@ async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | No
                 None, tenant_id=user.tenant_id, field_id=req.field_id
             )
             return JSONResponse(status_code=status_code, content=payload)
+        from api.recommendation_evidence import prepare_guarded_assessment
         from api.routers.internal_service import _compose_canonical
         from shared.ai.recommendation_runtime.recommendation_runtime_pipeline import (
             RecommendationRuntimePipeline,
@@ -206,11 +207,15 @@ async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | No
             if blocked is not None:
                 status_code, payload = blocked
                 return JSONResponse(status_code=status_code, content=payload)
+            assessment = await prepare_guarded_assessment(
+                conn, user, req, api_req, canonical, now=datetime.now(UTC)
+            )
             result = await RecommendationRuntimePipeline().execute(
                 tenant_id=user.tenant_id,
                 field_id=req.field_id,
                 context={"canonical_field_state": canonical, "signals": {}, "tool_outputs": {}},
-                recommendation_engine=_runtime_engine(req, api_req),
+                recommendation_engine=_runtime_engine(req, api_req, assessment=assessment),
+                preview_only=True,
                 intent="general",
             )
             status_code, payload = _runtime_pipeline_outcome(result)
@@ -254,7 +259,7 @@ async def _issue_recommendation(user, req, idem, *, direct):
     from api import platform_runtime
     from api.persisted_canonical_repositories import load_agronomic_context
     from api.recommendation_context_loader import read_field_inputs
-    from api.recommendation_evidence import read_evidence
+    from api.recommendation_evidence import confirmed_stage, read_evidence
 
     path = "/api/v1/recommendations" + ("" if direct else "/for-field")
     numeric_indicators = _numeric_indicator_map(req.current_indicators)
@@ -288,14 +293,7 @@ async def _issue_recommendation(user, req, idem, *, direct):
             stored = await load_agronomic_context(conn, field_id=req.field_id)
             validation, canonical_context = await read_evidence(conn, inputs, stored, req.crop, now)
         api_req.payload["validation"] = validation
-        api_req.payload["growth_stage"] = next(
-            (
-                c["payload"]["canonical_stage"]
-                for c in canonical_context["candidates"]
-                if c["source_domain"] == "phenology" and c["status"] == "ready"
-            ),
-            None,
-        )
+        api_req.payload["growth_stage"] = confirmed_stage(canonical_context)
         resp = handle_recommendation_request(api_req)
         enriched = getattr(resp, "enriched", None)
         if not enriched:

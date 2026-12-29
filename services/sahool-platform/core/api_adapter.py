@@ -40,6 +40,7 @@ from dataclasses import asdict, dataclass, field
 
 from core.canonical_schemas import UserSchema
 from core.internal_orchestrator import orchestrate_recommendation
+from core.water_assessment import WaterAssessment
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ class ApiRequest:
     path: str = "/"
     method: str = "POST"
     headers: dict = field(default_factory=dict)
+    canonical_field_state: WaterAssessment | None = None
 
 
 @dataclass
@@ -192,6 +194,7 @@ def handle_recommendation_request(
             field_id=req.payload["field_id"],
             crop=req.payload["crop"],
             validation=req.payload["validation"],
+            canonical_field_state=req.canonical_field_state,
             irrigation=req.payload.get("irrigation"),
             suitability=req.payload.get("suitability"),
             zone_factor=req.payload.get("zone_factor"),

@@ -61,6 +61,7 @@ from core.recommendation_bridge import (
     enforce_pipeline,
 )
 from core.recommendation_engine import Recommendation, generate_recommendation
+from core.water_assessment import WaterAssessment
 
 # GUARDRAIL-FLAGS-FILE-NOT-IN-ANY-IMAGE-01: كان الاستيراد من `config/` داخل `try/except`
 # بافتراضاتٍ صامتة — و`config/` لا تنسخه صورةُ المنصّة، فكانت الراياتُ افتراضاتٍ لا تُقلَب في
@@ -170,6 +171,7 @@ def orchestrate_recommendation(
     crop: str,
     # مدخلات generate_recommendation (V1):
     validation: dict,
+    canonical_field_state: WaterAssessment | None = None,
     irrigation=None,
     suitability=None,
     zone_factor: float | None = None,
@@ -303,9 +305,17 @@ def orchestrate_recommendation(
         )
 
     # 6. ASSEMBLE — التوصية المُغنّاة
+    base = v1_result.to_log_dict()
+    if canonical_field_state is not None:
+        base["water_assessment"] = canonical_field_state.summary(
+            tenant_id=tenant_id, field_id=field_id, crop=crop
+        )
+        base["requires_review"] = True
+        base["operational_allowed"] = False
+        provenance["canonical_state_digest"] = canonical_field_state.state_digest
     enriched = EnrichedRecommendation(
         rec_id=rec_id,
-        base_recommendation=v1_result.to_log_dict(),
+        base_recommendation=base,
         cross_reference=cross_ref,
         provenance=provenance,
         auth_decision=asdict(auth_decision),
