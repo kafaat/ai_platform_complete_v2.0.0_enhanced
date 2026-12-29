@@ -96,7 +96,7 @@ it('finds a field beyond the loaded pages through the server search', async () =
 it('keeps the search box mounted and focused while an uncached search loads', async () => {
   // Review R-P05: a new search has no cached page, and the full-page loading state replaced
   // the whole screen, unmounting the input the user was typing in.
-  useAuthStore.setState({ user: { role, tenant_id: 'fields-search-focus', email: 'o@example.test' } } as never);
+  useAuthStore.setState({ user: { role: 'owner', tenant_id: 'fields-search-focus', email: 'o@example.test' } } as never);
   let release: () => void = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   vi.spyOn(kongApi, 'get').mockImplementation(async (_path, config) => {
