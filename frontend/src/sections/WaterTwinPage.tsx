@@ -18,6 +18,9 @@ export default function WaterTwinPage() {
   const { options, isLoading: fieldsLoading, fieldId, setFieldId } = useSelectedField({ routeFieldId });
   const [taw, setTaw] = useState('100');
   const [raw, setRaw] = useState('40');
+  const [dynamicTaw, setDynamicTaw] = useState(false);
+  const [soilChoice, setSoilChoice] = useState<{ fieldId: string; texture: string } | null>(null);
+  const texture = soilChoice?.fieldId === fieldId ? soilChoice.texture : '';
   const [horizon, setHorizon] = useState('7');
   const [baselineIrr, setBaselineIrr] = useState('6');
   const [rain, setRain] = useState('0');
@@ -27,7 +30,7 @@ export default function WaterTwinPage() {
   const [delayDays, setDelayDays] = useState(3);
   const [scalePct, setScalePct] = useState(80);
 
-  const contextKey = JSON.stringify([fieldId, taw, raw, horizon, baselineIrr, rain, etcOverride, initOverride, kind, delayDays, scalePct]);
+  const contextKey = JSON.stringify([fieldId, taw, raw, dynamicTaw, texture, horizon, baselineIrr, rain, etcOverride, initOverride, kind, delayDays, scalePct]);
   const [storedResult, setStoredResult] = useState<{ key: string; data: WaterTwinResult } | null>(null);
   const result = storedResult?.key === contextKey ? storedResult.data : null;
   const requestId = useRef(0);
@@ -46,9 +49,12 @@ export default function WaterTwinPage() {
     if (!fieldId) return;
     let payload: FieldWaterTwinInput;
     try {
+      if (dynamicTaw && !texture) throw new Error('اختر قوام التربة للسيناريو قبل المحاكاة.');
       payload = {
-        taw_mm: requiredNumber('TAW', taw),
-        raw_mm: requiredNumber('RAW', raw),
+        ...(dynamicTaw ? { texture } : {
+          taw_mm: requiredNumber('TAW', taw),
+          raw_mm: requiredNumber('RAW', raw),
+        }),
         horizon_days: Math.max(1, Math.min(60, Math.round(requiredNumber('الأفق', horizon)))),
         baseline_irrigation_mm: requiredNumber('ريّ يوميّ أساس', baselineIrr),
         daily_rain_mm: requiredNumber('مطر يوميّ', rain),
@@ -104,6 +110,34 @@ export default function WaterTwinPage() {
               {options.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           </label>
+          <label className="flex items-center gap-2 col-span-2 sm:col-span-3 text-sm">
+            <input type="checkbox" checked={dynamicTaw} onChange={e => setDynamicTaw(e.target.checked)} />
+            اشتقاق TAW/RAW من نمو الجذور (سيناريو تقديري)
+          </label>
+          {dynamicTaw ? (
+            <div className="col-span-2 sm:col-span-3 space-y-2">
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-sahool-muted">قوام التربة للسيناريو</span>
+                <select value={texture} onChange={e => setSoilChoice({ fieldId: fieldId || '', texture: e.target.value })} className={inputCls} style={inputStyle}>
+                  <option value="">اختر القوام صراحةً</option>
+                  <option value="sand">رملية</option>
+                  <option value="loamy sand">رملية طميية</option>
+                  <option value="sandy loam">طميية رملية</option>
+                  <option value="loam">طميية</option>
+                  <option value="silt loam">طميية غرينية</option>
+                  <option value="silt">غرينية</option>
+                  <option value="clay loam">طميية طينية</option>
+                  <option value="silty clay">طينية غرينية</option>
+                  <option value="clay">طينية</option>
+                </select>
+              </label>
+              <p className="text-xs text-sahool-muted">
+                يستخدم الخادم محصول الحقل وعمره، وقوام السيناريو المختار، وتقديرات FAO-56
+                (حدا عمق الجذور 0.1 و1 متر، ونسبة الاستنزاف 0.5). ليست قياسات ميدانية ولا تمنح إذن الري.
+              </p>
+            </div>
+          ) : (
+            <>
           <label className="flex flex-col gap-1">
             <span className="text-xs text-sahool-muted">TAW (مم)</span>
             <input value={taw} onChange={e => setTaw(e.target.value)} inputMode="decimal" className={inputCls} style={inputStyle} />
@@ -112,6 +146,8 @@ export default function WaterTwinPage() {
             <span className="text-xs text-sahool-muted">RAW (مم)</span>
             <input value={raw} onChange={e => setRaw(e.target.value)} inputMode="decimal" className={inputCls} style={inputStyle} />
           </label>
+            </>
+          )}
           <label className="flex flex-col gap-1">
             <span className="text-xs text-sahool-muted">الأفق (يوم)</span>
             <input value={horizon} onChange={e => setHorizon(e.target.value)} inputMode="numeric" className={inputCls} style={inputStyle} />
@@ -189,6 +225,13 @@ export default function WaterTwinPage() {
               ETc يوميّ {result.seed.daily_etc_mm} مم
               (مصدر: <code className="text-sahool-text">{result.seed.daily_etc_source}</code>) ·
               صفوف دفتر مستخدَمة: {result.seed.ledger_rows_used}
+              {result.taw_source && (
+                <span className="block mt-1">
+                  TAW: {result.taw_mm} مم · RAW: {result.raw_mm} مم · المصدر: <code>{result.taw_source}</code>
+                  {result.root_depth_m != null && <> · عمق جذور تقديري: {result.root_depth_m} م</>}
+                  {result.taw_notes?.map(note => <span key={note} className="block">{note}</span>)}
+                </span>
+              )}
             </span>
           </div>
 
