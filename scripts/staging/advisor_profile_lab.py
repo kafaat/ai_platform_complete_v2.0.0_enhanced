@@ -166,7 +166,7 @@ def test_db():
     return {"DATABASE_URL": url}
 
 
-def verify(report, ollama_port):
+def verify(report, ollama_port, *, ranking_only=False):
     require(1024 <= ollama_port <= 65535, "invalid_port")
     ollama = f"http://127.0.0.1:{ollama_port}"
     encoder = ReindexOllamaProvider(ollama, MODEL)
@@ -195,18 +195,22 @@ def verify(report, ollama_port):
             env[prefix + "_TENANT_ASSERTION_KEY"] = secrets.token_hex(32)
             env[prefix + "_TENANT_ASSERTION_REDIS_URL"] = redis + "/2"
         env["AI_AGRONOMIST_ALLOWED_CALLERS"] = "sahool-platform"
-        graph = start(
-            stack, client, "knowledge-graph", {**env, "KG_SQLITE_PATH": str(tmp / "kg.db")}
-        )
-        guard = start(stack, client, "guardrails-engine", {**env, **db})
-        kg = client.get(graph + "/readyz")
-        gr = client.get(guard + "/readyz")
-        require(
-            kg.status_code == 200 and kg.json().get("status") == "ready", "knowledge_graph_unready"
-        )
-        require(gr.status_code == 200 and gr.json().get("status") == "ready", "guardrails_unready")
-        report.update(guardrails=gr.json().get("human_review"), graph="ready")
-        require(not db or report["guardrails"] == "durable", "durable_review_unconfirmed")
+        if not ranking_only:
+            graph = start(
+                stack, client, "knowledge-graph", {**env, "KG_SQLITE_PATH": str(tmp / "kg.db")}
+            )
+            guard = start(stack, client, "guardrails-engine", {**env, **db})
+            kg = client.get(graph + "/readyz")
+            gr = client.get(guard + "/readyz")
+            require(
+                kg.status_code == 200 and kg.json().get("status") == "ready",
+                "knowledge_graph_unready",
+            )
+            require(
+                gr.status_code == 200 and gr.json().get("status") == "ready", "guardrails_unready"
+            )
+            report.update(guardrails=gr.json().get("human_review"), graph="ready")
+            require(not db or report["guardrails"] == "durable", "durable_review_unconfirmed")
         raw = "sahool_lab_" + uuid4().hex
         shadow = "sahool_rag_reindex_" + uuid4().hex
         config = {
@@ -226,6 +230,11 @@ def verify(report, ollama_port):
             chunk(tenant, str(uuid4()), "سجل حقل آخر وعلامة مختلفة تمامًا."),
             chunk(other, field, "مستأجر آخر وعلامة مختلفة تمامًا."),
         ]
+
+        if ranking_only:
+            from scripts.staging.advisor_rank_lab import corpus, evaluate
+
+            docs = corpus(chunk, tenant, other, field)
 
         def headers(path, who=tenant, channel="RAG_RETRIEVAL"):
             return {
@@ -290,6 +299,16 @@ def verify(report, ollama_port):
             report["shadow_ready"] = True
             path = "/v1/search"
             search = {"tenant_id": tenant, "query": QUERY, "field_id": field, "crop": "wheat"}
+            if ranking_only:
+
+                def lookup(request):
+                    response = client.post(rag + path, json=request, headers=headers(path))
+                    require(response.status_code == 200, "ranking_query_failed")
+                    return response.json()
+
+                report["ranking"] = evaluate(docs, tenant, field, lookup, digest(receipt))
+                require(report["ranking"]["all_queries_hit_at_3"], "synthetic_top_three_miss")
+                return
             signed = headers(path)
             result = client.post(rag + path, json=search, headers=signed)
             require(result.status_code == 200, "search_failed")
@@ -403,6 +422,11 @@ def verify(report, ollama_port):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ollama-port", type=int, required=True)
+    parser.add_argument(
+        "--ranking-only",
+        action="store_true",
+        help="Bilingual synthetic ranking and filter probes, without advisor or generation",
+    )
     args = parser.parse_args()
     report = {
         "status": "HOLD",
@@ -412,7 +436,7 @@ def main():
         "authority_promotion": False,
     }
     try:
-        verify(report, args.ollama_port)
+        verify(report, args.ollama_port, ranking_only=args.ranking_only)
         report["status"] = "LAB_PASSED"
     except LabHold as exc:
         report["reason"] = str(exc)

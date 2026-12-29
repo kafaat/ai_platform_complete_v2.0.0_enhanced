@@ -434,3 +434,14 @@ def validate_variety_card(card: dict) -> dict:
         if "days_to_maturity" not in ph:
             errors.append("phenology بلا days_to_maturity")
     return {"valid": len(errors) == 0, "errors": errors, "variety_id": card.get("variety_id", "?")}
+
+
+def kc_calendar_days(card: dict | None) -> int | None:
+    """Length of the supplied four-stage Kc profile without extrapolation or defaults."""
+    kc = card.get("kc") if isinstance(card, dict) else None
+    lengths = kc.get("stage_days") if isinstance(kc, dict) else None
+    if not isinstance(lengths, list) or len(lengths) != 4:
+        return None
+    if not all(type(n) is int and n > 0 for n in lengths):
+        return None
+    return sum(lengths)

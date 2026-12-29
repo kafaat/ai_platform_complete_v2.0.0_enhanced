@@ -7,7 +7,7 @@ A missing prerequisite belongs only to the calculation that consumes it.
 import math
 
 from core.canonical_field_state import DecisionScopeMismatch
-from core.crop_cards.loader import load_crop_card
+from core.crop_cards.loader import kc_calendar_days, load_crop_card
 from core.engines import fao56
 from core.irrigation_water_analysis import classify_ec
 from core.measurement_catalog import normalize_values
@@ -94,22 +94,18 @@ def _weather(status, pm, observed):
 
 def _coefficient(crop, age):
     crop_id = resolve_crop_id(crop)
-    profile = (load_crop_card(crop_id) or {}).get("kc") if crop_id else None
+    card = load_crop_card(crop_id) if crop_id else None
+    days = kc_calendar_days(card)
     # Do not inherit generic Kc defaults or clip a pre-season or post-harvest day.
-    if not isinstance(profile, dict) or not all(
+    if days is None or not 0 <= age < days:
+        return None, days
+    profile = card["kc"]
+    if not all(
         type(profile.get(k)) in (float, int) and 0 <= profile[k] <= 3
         for k in ("initial", "mid", "end")
     ):
-        return None
-    lengths = profile.get("stage_days")
-    if (
-        not isinstance(lengths, list)
-        or len(lengths) != 4
-        or not all(type(n) is int and n > 0 for n in lengths)
-        or not 0 <= age < sum(lengths)
-    ):
-        return None
-    return stage_kc(crop_id, age)
+        return None, days
+    return stage_kc(crop_id, age), days
 
 
 def _crop(inputs, observed, status, pm):
@@ -129,7 +125,14 @@ def _crop(inputs, observed, status, pm):
             missing=[c for c in codes if c not in observed],
         )
     age = (pm["obs_date"] - sown).days
-    kc = _coefficient(inputs.crop, age)
+    kc, days = _coefficient(inputs.crop, age)
+    if days is not None and age >= days:
+        return _analysis(
+            "crop_etc",
+            "missing",
+            codes,
+            f"مرّ {age} يومًا من الزراعة. تغطّي بطاقة معامل المحصول {days} يومًا. راجع طور النمو وبيانات الموسم قبل تقدير استهلاك الماء بعد هذه المدة.",
+        )
     if kc is None:
         return _analysis(
             "crop_etc",

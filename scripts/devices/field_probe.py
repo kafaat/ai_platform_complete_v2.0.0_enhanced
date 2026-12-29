@@ -45,7 +45,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def deliver(opener, url, token, data):
+def trusted_origin(url, token):
     parsed = urllib.parse.urlsplit(url)
     if (
         (
@@ -61,8 +61,12 @@ def deliver(opener, url, token, data):
         raise ValueError("trusted_https_origin_required")
     if not re.fullmatch(r"[A-Za-z0-9_.~-]+", token):
         raise ValueError("invalid_token")
+    return url.rstrip("/")
+
+
+def deliver(opener, url, token, data):
     req = urllib.request.Request(
-        url.rstrip("/") + "/api/v1/observations",
+        trusted_origin(url, token) + "/api/v1/observations",
         json.dumps(data).encode(),
         {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
     )
