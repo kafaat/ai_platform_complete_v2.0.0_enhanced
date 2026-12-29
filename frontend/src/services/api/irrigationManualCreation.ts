@@ -1,28 +1,13 @@
 import { kongApi } from './client';
-import type { DecisionReviewCandidate } from '../../lib/approvalsConsole';
+import { validatedReview, nonempty, sha256, type ApprovedIrrigationReview,
+  type IrrigationWorkflowCandidate as ManualWorkflowCandidate } from './decisionPlanHistory';
+export { validatedReview, loadIrrigationCandidates as loadManualCandidates,
+  type ApprovedIrrigationReview, type IrrigationWorkflowCandidate as ManualWorkflowCandidate } from './decisionPlanHistory';
 import type { IrrigationRecommendationResponse } from '../../hooks/useFieldIrrigationRecommendation';
-
-export interface ManualWorkflowCandidate extends Omit<DecisionReviewCandidate, 'review_state'> {
-  season_id?: string | null;
-  review_state: 'pending_approval' | 'approved';
-  review?: ApprovedIrrigationReview | null;
-  execution_plan?: { execution_plan_id: string; decision_id: string; review_id: string; candidate_lineage_id: string; decision_value_digest: string; plan_state: string; plan_digest: string } | null;
-}
 
 export interface ManualIrrigationIntent {
   season_id: string; system_id: string; irrigated_area_ha: number; application_efficiency: number;
   source_reference: string; observed_at: string; valid_from: string; valid_until: string;
-}
-
-export interface ApprovedIrrigationReview {
-  state: 'approved';
-  previous_state: 'pending_approval';
-  reviewed_by: string;
-  reviewed_at: string;
-  decision_id: string;
-  review_id: string;
-  candidate_lineage_id: string;
-  decision_value_digest: string;
 }
 
 export interface ManualPlanSource {
@@ -43,8 +28,6 @@ export interface ManualPlanSource {
   valid_until: string;
 }
 
-const sha256 = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
-const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
 /** Only server-returned, version-bound inputs may populate an execution plan.
@@ -75,15 +58,6 @@ export async function submitIrrigationCandidate(fieldId: string, intent: ManualI
   return data;
 }
 
-export async function loadManualCandidates(fieldId: string, seasonId: string): Promise<ManualWorkflowCandidate[]> {
-  const { data } = await kongApi.get('/api/v1/decisions/review-queue', { params: { field_id: fieldId, season_id: seasonId } });
-  if (data?.authoritative !== true || data?.persisted !== true || !Array.isArray(data.items) || data.count !== data.items.length) {
-    throw new Error('لم يؤكد الخادم قائمة قرارات موثوقة.');
-  }
-  return data.items.filter((item: ManualWorkflowCandidate) => item.decision_type === 'irrigation'
-    && item.field_id === fieldId && (item.season_id ?? item.decision_value?.season_id) === seasonId && item.stage === 'candidate' && ['pending_approval', 'approved'].includes(item.review_state));
-}
-
 export async function approveManualCandidate(candidate: ManualWorkflowCandidate): Promise<ApprovedIrrigationReview> {
   if (!sha256(candidate.decision_value_digest) || !nonempty(candidate.candidate_lineage_id)
     || candidate.review_state !== 'pending_approval') throw new Error('نسخة القرار غير مربوطة بالمراجعة.');
@@ -96,12 +70,6 @@ export async function approveManualCandidate(candidate: ManualWorkflowCandidate)
   });
   if (!validatedReview(candidate, data)) throw new Error('لم يؤكد الخادم اعتماد هذه النسخة.');
   return data;
-}
-
-export function validatedReview(candidate: ManualWorkflowCandidate, data: ApprovedIrrigationReview | null | undefined): data is ApprovedIrrigationReview {
-  return data?.state === 'approved' && data.previous_state === 'pending_approval' && data.decision_id === candidate.decision_id
-    && data.candidate_lineage_id === candidate.candidate_lineage_id && data.decision_value_digest === candidate.decision_value_digest
-    && sha256(data.decision_value_digest) && nonempty(data.review_id) && nonempty(data.reviewed_by) && nonempty(data.reviewed_at);
 }
 
 export async function createManualPlan(candidate: ManualWorkflowCandidate, review: ApprovedIrrigationReview, fieldId: string, seasonId: string): Promise<string> {

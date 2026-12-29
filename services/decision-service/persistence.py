@@ -2280,7 +2280,17 @@ async def list_review_queue(
                            d.decision_value, d.confidence, d.review_state, d.candidate_lineage_id,
                            d.decision_value_digest, d.created_at, d.updated_at,
                            to_jsonb(d)->>'correlation_id' AS correlation_id,
-                           to_jsonb(r) AS saved_review, to_jsonb(p) AS saved_plan
+                           to_jsonb(r) AS saved_review, to_jsonb(p) AS saved_plan,
+                           CASE WHEN a.dispatch_authorization_id IS NOT NULL THEN
+                             jsonb_build_object(
+                               'dispatch_authorization_id', a.dispatch_authorization_id,
+                               'execution_plan_id', a.execution_plan_id,
+                               'policy_version', a.policy_version,
+                               'weather_snapshot_id', a.weather_snapshot_id,
+                               'resource_snapshot_id', a.resource_snapshot_id,
+                               'authorized_at', a.authorized_at, 'state', a.status
+                             )
+                           END AS saved_authorization
                       FROM decision_record d
                       LEFT JOIN decision_reviews r
                         ON r.tenant_id=d.tenant_id AND r.decision_id=d.decision_id
@@ -2293,9 +2303,13 @@ async def list_review_queue(
                            AND ep.review_id=r.review_id
                            AND ep.candidate_lineage_id=d.candidate_lineage_id
                            AND ep.decision_value_digest=d.decision_value_digest
-                           AND ep.operation_type='manual_irrigation'
                          ORDER BY ep.created_at DESC, ep.execution_plan_id DESC LIMIT 1
                       ) p ON true
+                      LEFT JOIN decision_dispatch_authorizations a
+                        ON a.tenant_id=p.tenant_id AND a.execution_plan_id=p.execution_plan_id
+                       AND a.decision_id=p.decision_id AND a.review_id=p.review_id
+                       AND a.candidate_lineage_id=p.candidate_lineage_id
+                       AND a.expected_plan_state=p.status AND a.status='authorized'
                      WHERE d.tenant_id=$1::uuid AND d.field_id=$3
                        AND COALESCE(d.season_id, d.decision_value->>'season_id')=$4
                        AND (d.season_id IS NULL OR d.decision_value->>'season_id' IS NULL
@@ -2335,9 +2349,28 @@ async def list_review_queue(
                             new_state=review["new_state"],
                             approved_decision_value_digest=review["approved_decision_value_digest"],
                         )
+                    # Preserve the manual-only projection. A different kind of plan must
+                    # never become an input to the manual execution writer.
                     item["execution_plan"] = (
-                        _authoritative_execution_plan(plan, replay=True) if plan else None
+                        _authoritative_execution_plan(plan, replay=True)
+                        if plan and plan["operation_type"] == "manual_irrigation" else None
                     )
+                    auth = item.pop("saved_authorization", None)
+                    item["plan_history"] = None
+                    if plan:
+                        item["plan_history"] = {
+                            "execution_plan_id": plan["execution_plan_id"],
+                            "decision_id": plan["decision_id"],
+                            "review_id": plan["review_id"],
+                            "candidate_lineage_id": plan["candidate_lineage_id"],
+                            "decision_value_digest": plan["decision_value_digest"],
+                            "operation_type": plan["operation_type"],
+                            "plan_state": plan["status"],
+                            "plan_digest": plan["request_hash"],
+                            "planned_end": plan.get("planned_end"),
+                            "expired": _plan_expired(plan.get("planned_end"), datetime.now(UTC)),
+                            "authorization": json.loads(auth) if isinstance(auth, str) else auth,
+                        }
                     items.append(item)
                 return items
         async with conn.transaction():
@@ -3814,6 +3847,10 @@ async def authorize_dispatch(
                 SELECT p.execution_plan_id, p.decision_id, p.review_id,
                        p.candidate_lineage_id, p.status AS plan_state, p.planned_end,
                        p.operation_type AS plan_operation_type,
+                       p.decision_value_digest AS plan_version, d.decision_value_digest AS current_version,
+                       r.approved_decision_value_digest AS reviewed_version,
+                       d.candidate_lineage_id AS current_lineage, r.candidate_lineage_id AS reviewed_lineage,
+                       r.review_id AS saved_review_id, r.action AS review_action,
                        d.review_state, r.new_state, r.reviewed_by,
                        to_jsonb(d) AS advice_source
                   FROM decision_execution_plans p
@@ -3821,17 +3858,27 @@ async def authorize_dispatch(
                     ON d.tenant_id=p.tenant_id AND d.decision_id=p.decision_id
                   JOIN decision_reviews r
                     ON r.tenant_id=p.tenant_id AND r.decision_id=p.decision_id
+                   AND r.review_id=p.review_id
                  WHERE p.tenant_id=$1::uuid AND p.execution_plan_id=$2
-                 FOR UPDATE OF p
+                 FOR UPDATE OF p, d
                 """,
                 tenant_id,
                 execution_plan_id,
             )
             if not source:
                 return {"status": "not_found"}
+            # Do not grant against an unrelated review or a different version of the evidence.
+            # A legacy chain has three null digests. Never mix a legacy row with a bound version.
+            if not (
+                source["saved_review_id"] == source["review_id"]
+                and source["current_lineage"] == source["reviewed_lineage"] == source["candidate_lineage_id"]
+                and source["current_version"] == source["reviewed_version"] == source["plan_version"]
+            ):
+                return {"status": "conflict", "reason": "dispatch_evidence_mismatch"}
             if source["plan_state"] != "planned" or payload.expected_plan_state != "planned":
                 return {"status": "conflict", "reason": "execution_plan_not_planned"}
-            if source["review_state"] != "approved" or source["new_state"] != "approved":
+            if (source["review_state"] != "approved" or source["new_state"] != "approved"
+                    or source["review_action"] != "approve"):
                 return {"status": "conflict", "reason": "decision_not_approved"}
             if source["decision_id"] != decision_id:
                 return {"status": "conflict", "reason": "decision_id_mismatch"}

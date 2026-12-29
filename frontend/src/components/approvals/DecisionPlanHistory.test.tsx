@@ -1,0 +1,62 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { expect, it, vi } from 'vitest';
+import DecisionPlanHistory, { PlanRecord } from './DecisionPlanHistory';
+import type { IrrigationWorkflowCandidate } from '../../services/api/decisionPlanHistory';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('../../services/api/client', () => ({ kongApi: api }));
+vi.mock('../../lib/authStorage', () => ({ getAuthScope: () => '["t","u"]' }));
+vi.mock('../../hooks/useAuth', () => ({ useAuthSessionQueryIdentity: () => ['t', 'u', 'manager', 4] }));
+vi.mock('../../hooks/useSelectedField', () => ({ useSelectedField: () => ({ options: [
+  { id: 'f', name: 'غرب' }, { id: 'g', name: 'شمال' },
+] }) }));
+vi.mock('../../hooks/useApi', () => ({ useSeasons: (field: string) => ({
+  data: [{ season_id: 's', field_id: field, crops: ['ذرة'] }],
+}) }));
+
+const identity = { decision_id: 'd', candidate_lineage_id: 'l', decision_value_digest: 'a'.repeat(64), review_id: 'r' };
+const grant = {
+  dispatch_authorization_id: 'grant1', state: 'authorized', execution_plan_id: 'plan1',
+  authorized_at: '2026-01-01T12:00:00Z', policy_version: 'version1', weather_snapshot_id: 'wx1', resource_snapshot_id: 'res1',
+};
+const plan = { ...identity, execution_plan_id: 'plan1', operation_type: 'irrigation', planned_end: null,
+  plan_digest: 'b'.repeat(64), plan_state: 'planned', expired: false, authorization: grant };
+const item: IrrigationWorkflowCandidate = {
+  ...identity, field_id: 'f', season_id: 's', decision_type: 'irrigation', stage: 'candidate', review_state: 'approved',
+  plan_history: plan, review: { ...identity, state: 'approved', previous_state: 'pending_approval',
+    reviewed_by: 'r', reviewed_at: '2026-01-01T11:00:00Z' },
+};
+
+it('E01 restored status is server scoped, read only and discarded when switching fields', async () => {
+  api.get.mockResolvedValue({ data: { tenant_id: 't', authoritative: true, persisted: true, items: [item], count: 1 } });
+  render(<QueryClientProvider client={new QueryClient()}><DecisionPlanHistory /></QueryClientProvider>);
+  const click = () => fireEvent.click(screen.getByText('سجل خطط الري وتفويضات الإرسال'));
+  const pick = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  for (let i = 0; i < 2; i++) {
+    click();
+    pick('حقل الخطة', 'f');
+    pick('موسم الخطة', 's');
+    await screen.findByText(/grant1/);
+    expect(screen.getByText(/version1/).textContent).toContain('res1');
+    if (!i) click();
+  }
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(api.get).toHaveBeenCalledWith('/api/v1/decisions/review-queue', {
+    params: { field_id: 'f', season_id: 's' }, expectedAuthScope: '["t","u"]',
+  });
+  pick('حقل الخطة', 'g');
+  expect(screen.queryByText(/grant1/)).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('E01 mismatched review, authorization and expired window are distinct', () => {
+  const { rerender } = render(<PlanRecord candidate={{ ...item, plan_history: { ...plan, review_id: 'other' } }} />);
+  expect(screen.getByText(/لا توجد خطة موثقة/)).toBeTruthy();
+  rerender(<PlanRecord candidate={{ ...item, plan_history: { ...plan, expired: true, authorization: {
+    ...grant, execution_plan_id: 'other',
+  } } }} />);
+  expect(screen.getByText(/انتهت نافذة/)).toBeTruthy();
+  expect(screen.getByText(/تعذّر إثبات ارتباط/)).toBeTruthy();
+  expect(screen.queryByText(/grant1/)).toBeNull();
+});

@@ -1,0 +1,81 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useAuthSessionQueryIdentity } from '../../hooks/useAuth';
+import { useSeasons } from '../../hooks/useApi';
+import { useSelectedField } from '../../hooks/useSelectedField';
+import { getAuthScope } from '../../lib/authStorage';
+import {
+  loadIrrigationCandidates, nonempty, sha256, validatedReview, type IrrigationWorkflowCandidate,
+} from '../../services/api/decisionPlanHistory';
+
+export function PlanRecord({ candidate }: { candidate: IrrigationWorkflowCandidate }) {
+  const plan = candidate.plan_history;
+  if (candidate.review_state !== 'approved') return null;
+  if (!plan || !validatedReview(candidate, candidate.review) || plan.review_id !== candidate.review.review_id ||
+      plan.decision_id !== candidate.decision_id || plan.candidate_lineage_id !== candidate.candidate_lineage_id ||
+      plan.decision_value_digest !== candidate.decision_value_digest || !sha256(plan.plan_digest) ||
+      !nonempty(plan.execution_plan_id) || plan.plan_state !== 'planned' || typeof plan.expired !== 'boolean') {
+    return <p>لا توجد خطة موثقة متاحة لهذه النسخة.</p>;
+  }
+  const grant = plan.authorization;
+  const matches = grant && grant.execution_plan_id === plan.execution_plan_id && grant.state === 'authorized' &&
+    [grant.dispatch_authorization_id, grant.policy_version, grant.weather_snapshot_id, grant.resource_snapshot_id].every(nonempty) &&
+    Number.isFinite(Date.parse(grant.authorized_at));
+  const expired = plan.expired || (plan.planned_end !== null && !(Date.parse(plan.planned_end) > Date.now()));
+  return <section className="space-y-1 rounded-lg border p-2 text-sm" aria-label="سجل خطة القرار">
+    <p>الخطة {plan.execution_plan_id} · المراجعة {plan.review_id} · {plan.operation_type}</p>
+    {expired ? <p>انتهت نافذة الخطة أو تعذّر إثباتها.</p> :
+      plan.planned_end && <p>نهاية نافذة الخطة {new Date(plan.planned_end).toLocaleString('ar')}</p>}
+    {grant === null ? <p>لم يُسجّل تفويض إرسال لهذه الخطة.</p> :
+      matches && grant ? <>
+        <p>تفويض مسجّل {grant.dispatch_authorization_id} · {new Date(grant.authorized_at).toLocaleString('ar')}</p>
+        <p>السياسة {grant.policy_version} · لقطة الطقس {grant.weather_snapshot_id} · لقطة الموارد {grant.resource_snapshot_id}</p>
+      </> : <p>تعذّر إثبات ارتباط التفويض بالخطة.</p>}
+    <p>يعرض السجل ما حُفظ وقت القراءة. التفويض وحده لا يثبت صلاحية التشغيل الآن أو إنشاء طلب تنفيذ.</p>
+  </section>;
+}
+
+function FieldHistory() {
+  const session = useAuthSessionQueryIdentity();
+  const scope = getAuthScope();
+  const fields = useSelectedField({ autoSelect: false });
+  const [picked, choose] = useState('');
+  const [selected, select] = useState('');
+  const field = fields.options.some(f => f.id === picked) ? picked : '';
+  const seasons = useSeasons(field || undefined);
+  const options = (seasons.data ?? []).filter(s => s.field_id === field);
+  const season = options.some(s => s.season_id === selected) ? selected : '';
+  const ready = Boolean(field && season && scope && session);
+  const history = useQuery({
+    queryKey: ['decision-review-queue', 'history', session, field, season], enabled: ready, retry: false,
+    queryFn: () => loadIrrigationCandidates(field, season, scope!), staleTime: 0, gcTime: 0,
+  });
+  const approved = history.data?.filter(c => c.review_state === 'approved') ?? [];
+  return <div className="grid gap-3 py-3">
+    <label>حقل الخطة <select value={field} onChange={e => { choose(e.target.value); select(''); }}>
+      <option value="">اختر الحقل</option>
+      {fields.options.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+    </select></label>
+    <label>موسم الخطة <select disabled={!field} value={season} onChange={e => select(e.target.value)}>
+      <option value="">اختر الموسم</option>
+      {options.map(s => <option key={s.season_id} value={s.season_id}>{s.crops.join('، ')} · {s.sowing_date || s.season_id}</option>)}
+    </select></label>
+    {(fields.isError || seasons.isError) && <p role="alert">تعذّرت قراءة الحقول أو المواسم.</p>}
+    {ready && <>
+      <button type="button" disabled={history.isFetching} onClick={() => history.refetch()}>تحديث سجل الخطط</button>
+      {history.isFetching ? <p>جارٍ استعادة السجلات…</p> : history.isError ?
+        <p role="alert">تعذّر التحقق من الخطط والتفويضات المحفوظة.</p> :
+        approved.length ? approved.map(candidate => <article key={candidate.decision_id}>
+          <p>قرار {candidate.decision_id}</p><PlanRecord candidate={candidate} />
+        </article>) : <p>لا قرارات معتمدة ضمن هذه الصفحة.</p>}
+    </>}
+  </div>;
+}
+
+export default function DecisionPlanHistory() {
+  const [open, toggle] = useState(false);
+  return <section className="space-y-2 rounded-xl border p-3">
+    <button type="button" aria-expanded={open} onClick={() => toggle(!open)}>سجل خطط الري وتفويضات الإرسال</button>
+    {open && <FieldHistory />}
+  </section>;
+}

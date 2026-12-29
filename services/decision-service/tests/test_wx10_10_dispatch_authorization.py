@@ -230,3 +230,96 @@ def test_the_reviewer_may_authorize_when_sod_is_off(monkeypatch):
     monkeypatch.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "false")
     plan, did, rid, lin = _run(_seed())
     assert _run(_authorize(plan, did, rid, lin, authorized_by="reviewer"))["status"] == "ok"
+
+
+async def _versioned_plan(*, different_version=False, expired=False):
+    from persistence import decision_value_digest
+
+    field = "e01-" + uuid4().hex
+    plan, decision, review, lineage = [uuid4().hex for _ in range(4)]
+    value = {"season_id": "current", "candidate_lineage_id": lineage}
+    digest = decision_value_digest(value)
+    conn = await _connect()
+    try:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", TENANT)
+            await conn.execute(
+                """INSERT INTO decision_record
+                 (decision_id,tenant_id,field_id,decision_type,stage,decision_value,review_state,
+                  candidate_lineage_id,decision_value_digest)
+                 VALUES ($1,$2::uuid,$3,'irrigation','candidate',$4::jsonb,'approved',$5,$6)""",
+                decision, TENANT, field, json.dumps(value), lineage, digest,
+            )
+            await conn.execute(
+                """INSERT INTO decision_reviews
+                 (review_id,decision_id,tenant_id,action,previous_state,new_state,reason,reviewed_by,
+                  candidate_lineage_id,idempotency_key,request_hash,policy_version,approved_decision_value_digest)
+                 VALUES ($1,$2,$3::uuid,'approve','pending_approval','approved','ok','reviewer',
+                         $4,$5,$6,'review-policy',$6)""",
+                review, decision, TENANT, lineage, uuid4().hex, digest,
+            )
+            await conn.execute(
+                """INSERT INTO decision_execution_plans
+                 (execution_plan_id,tenant_id,decision_id,review_id,candidate_lineage_id,decision_value_digest,
+                  operation_type,status,idempotency_key,request_hash,created_by,planned_end)
+                 VALUES ($1,$2::uuid,$3,$4,$5,$6,'irrigation','planned',$7,$8,'planner',
+                         now()+CASE WHEN $9::boolean THEN interval '-1 day' ELSE interval '1 day' END)""",
+                plan, TENANT, decision, review, lineage, ("0"*64 if different_version else digest),
+                uuid4().hex, "1"*64, expired,
+            )
+        return field, (plan, decision, review, lineage)
+    finally:
+        await conn.close()
+
+
+def test_e01_field_and_season_readback_after_concurrent_same_key_grant():
+    from persistence import list_review_queue
+
+    async def case():
+        field, chain = await _versioned_plan()
+        key = uuid4().hex
+        async def reload(f=field):
+            return await list_review_queue(tenant_id=TENANT, field_id=f, season_id="current")
+
+        initial, = await reload()
+        assert initial["execution_plan"] is None and initial["plan_history"]["authorization"] is None
+        receipts = await asyncio.gather(*(_authorize(*chain, idempotency_key=key) for _ in range(2)))
+        assert sorted(r["replay"] for r in receipts) == [False, True]
+        assert not await reload("other-" + field)
+        after, = await reload()
+        history = after["plan_history"]
+        assert history["review_id"] == chain[2] and not history["expired"]
+        authorization = history["authorization"]
+        assert authorization["dispatch_authorization_id"] == receipts[0]["dispatch_authorization_id"]
+        assert authorization["weather_snapshot_id"] == _payload().weather_snapshot_id
+        assert authorization["resource_snapshot_id"] == _payload().resource_snapshot_id
+        assert authorization["policy_version"] == _payload().policy_version
+        assert not {"command_payload", "authorized_by", "idempotency_key"} & authorization.keys()
+        conn = await _connect()
+        try:
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", TENANT)
+                assert not await conn.fetchval(
+                    "SELECT EXISTS(SELECT FROM decision_execution_requests WHERE dispatch_authorization_id=$1)",
+                    authorization["dispatch_authorization_id"],
+                )
+        finally:
+            await conn.close()
+    _run(case())
+
+
+@pytest.mark.parametrize("change,reason", [("different_version", "dispatch_evidence_mismatch"),
+                                           ("expired", "plan_expired")])
+def test_e01_invalid_evidence_is_not_an_active_authorization(change, reason):
+    from persistence import list_review_queue
+
+    async def case():
+        field, chain = await _versioned_plan(**{change: True})
+        refusal = await _authorize(*chain)
+        assert refusal == {"status": "conflict", "reason": reason}
+        item, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
+        if change == "expired":
+            assert item["plan_history"]["expired"] and not item["plan_history"]["authorization"]
+        else:
+            assert item["plan_history"] is None
+    _run(case())
