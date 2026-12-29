@@ -57,3 +57,12 @@ def test_e03_retired_even_in_platform_mode_with_readable_history(monkeypatch):
             await pool.close()
 
     asyncio.run(case())
+
+
+def test_e03_historical_event_visibility_keeps_dispatch_scope():
+    from api import farm_scope
+    from api.routers.decision_dispatch import ON_VISIBLE_DISPATCH
+
+    sql = farm_scope._seen()["dispatch_decision"]
+    assert ON_VISIBLE_DISPATCH in sql and "WHERE decision_id = $1" in sql
+    assert "FOR UPDATE" not in sql

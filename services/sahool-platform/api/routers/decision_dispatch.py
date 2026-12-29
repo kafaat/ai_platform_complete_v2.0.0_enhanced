@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json as _json
-import logging
 import os
 from typing import Annotated
 
@@ -23,10 +22,11 @@ from api.soil_hydraulic_client import read_reclamation_context
 from shared.agronomy.numeric_validation import FiniteNumericInput
 
 router = APIRouter()
-logger = logging.getLogger(__name__)
+
 # The farm questions about dispatch_decisions, asked here for every module: they move with it.
 ON_VISIBLE_DISPATCH = farm_scope.on_visible_field("dispatch_decisions.field_id")
-# The write rule (``sc_field_writable``): a field with no farm is written by the owner only.
+DISPATCH_SEEN = f"(SELECT {ON_VISIBLE_DISPATCH} FROM dispatch_decisions WHERE decision_id = $1)"
+
 _TRUTHY = {"1", "true", "yes", "on"}
 
 
@@ -123,7 +123,7 @@ async def unified_decision_endpoint(
     معاينة نقيّة (dry-run) — لا تنفيذ ولا كتابة قاعدة: تُجمِع التوصيات المتوازية وتُصالح
     تعارضاتها (الريّ↔الرشّ، قيد ميزانيّة الماء) بشفافيّة (reconciliations_ar). عند تمرير
     `min_mm_for_yield` تُطبَّق أمثَلة الماء متعدّدة الأهداف على إجراء الريّ (الشريحة 7).
-    الخطّة الناتجة تُغذّي بعدها الموزِّع المحروس (dispatch/evaluate→execute). 404 إن مُطفأ.
+    يمكن معاينة القرار عبر dispatch/evaluate. 404 إن مُطفأ.
     """
     if not _dispatch_enabled():
         raise HTTPException(
@@ -193,7 +193,7 @@ def evaluate_dispatch_endpoint(
     """معاينة (dry-run) لقرار التوزيع المحروس — لا تنفيذ. 404 إن كانت الميزة مُطفأة.
 
     تُشغّل الحواجز ثمّ الموزِّع وتُرجِع أثر التدقيق (state: blocked|pending_approval|ready،
-    الخروق، الموافقات المطلوبة، السبب). الشريحة اللاحقة هي مَن يُنفّذ READY فعليّاً.
+    الخروق، الموافقات المطلوبة، السبب). يلزم مسار الخطة والتفويض المستقلّ للتنفيذ.
     """
     if not _dispatch_enabled():
         raise HTTPException(
