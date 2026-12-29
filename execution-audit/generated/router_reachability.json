@@ -2098,7 +2098,7 @@
     },
     {
       "kind": "router",
-      "line": 57,
+      "line": 62,
       "module": "services.sahool-platform.api.routers.water_twin",
       "node_id": "services.sahool-platform.api.routers.water_twin:router",
       "route_count": 1,
@@ -2539,7 +2539,7 @@
     },
     {
       "kind": "app",
-      "line": 710,
+      "line": 724,
       "module": "services.video-processor.main",
       "node_id": "services.video-processor.main:app",
       "route_count": 0,
@@ -2578,7 +2578,7 @@
   "include_edges": [
     {
       "expression": "_tmp",
-      "line": 142,
+      "line": 146,
       "module": "services/actuator-service/router_registry.py",
       "prefix": null,
       "resolved": false,
@@ -3100,7 +3100,7 @@
     },
     {
       "expression": "route.router",
-      "line": 202,
+      "line": 205,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3109,7 +3109,7 @@
     },
     {
       "expression": "route.router",
-      "line": 687,
+      "line": 692,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "332845ae9b74b78d031c829d7d07d478d5fcdf5ac7cd34c05507f74466d5f757",
+  "inventory_sha256": "3bc1ffccb05a4c74d798fee4f33d7322d53b46b5da1c9ebb431fdd3b7338b9b9",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -5555,7 +5555,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 57,
+      "line": 62,
       "module": "services.sahool-platform.api.routers.water_twin",
       "node_id": "services.sahool-platform.api.routers.water_twin:router",
       "route_count": 1,
@@ -5975,7 +5975,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/actuator-service/router_registry.py",
-      "line": 142,
+      "line": 146,
       "module": "services.actuator-service.router_registry",
       "source": null,
       "target_expression": "_tmp"
@@ -6375,7 +6375,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 202,
+      "line": 205,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"
@@ -6383,7 +6383,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 687,
+      "line": 692,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"

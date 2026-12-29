@@ -976,7 +976,7 @@ sahool-platform,services/sahool-platform/api/routers/water_sensitivity.py,41,GET
 sahool-platform,services/sahool-platform/api/routers/water_sensitivity.py,50,GET,/api/v1/water-sensitivity/wheat-calendar,water_sensitivity_wheat_calendar
 sahool-platform,services/sahool-platform/api/routers/water_sensitivity.py,56,POST,/api/v1/water-sensitivity/stress-risk,water_sensitivity_stress
 sahool-platform,services/sahool-platform/api/routers/water_sensitivity.py,65,POST,/api/v1/water-sensitivity/integrated-advice,water_sensitivity_integrated
-sahool-platform,services/sahool-platform/api/routers/water_twin.py,205,POST,/api/v1/fields/{field_id}/water-twin,field_water_twin
+sahool-platform,services/sahool-platform/api/routers/water_twin.py,217,POST,/api/v1/fields/{field_id}/water-twin,field_water_twin
 sahool-platform,services/sahool-platform/api/routers/weather.py,1774,GET,/api/v1/weather/health,weather_health
 sahool-platform,services/sahool-platform/api/routers/weather.py,1791,GET,/api/v1/weather/readyz,weather_readyz
 sahool-platform,services/sahool-platform/api/routers/weather.py,1805,GET,/api/v1/weather/self-test,weather_self_test
