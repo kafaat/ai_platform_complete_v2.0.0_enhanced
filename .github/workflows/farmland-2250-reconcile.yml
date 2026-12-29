@@ -1,0 +1,82 @@
+name: Farmland 2250 isolated source reconciliation and regeneration
+on:
+  push:
+    branches: [ci/farmland-2250-reconcile-c965046]
+    paths: ['.github/workflows/farmland-2250-reconcile.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BASE: c965046970aa12fc7a1ab8113bfe4e64cee9922a
+      OLD: cdf298e34dfa13377b22a7b2066b4465ff86652e
+      CANDIDATE: 7bdbad8ff2e4eaeabbe857199e062c18813b2935
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: c965046970aa12fc7a1ab8113bfe4e64cee9922a
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install existing CI dependencies
+        run: |
+          python -m pip install -r tests_v9/requirements-test.txt pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
+          python -m pip install -c constraints-ci-tools.txt ruff
+      - name: Verify unchanged upstream paths and replay native RED then GREEN
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+          paths=(frontend/src/sections/IrrigationNetworkPage.test.tsx frontend/src/sections/IrrigationNetworkPage.tsx services/sahool-platform/api/irrigation_network.py tests_v9/test_irrigation_network_shape.py)
+          git diff --exit-code "$OLD" "$BASE" -- "${paths[@]}"
+          git checkout "$CANDIDATE" -- tests_v9/test_irrigation_network_shape.py
+          mkdir -p "$RUNNER_TEMP/qualification"
+          out="$RUNNER_TEMP/qualification"
+          set +e
+          python -m pytest --noconftest -q tests_v9/test_irrigation_network_shape.py --junitxml="$out/red.xml"
+          status=$?
+          set -e
+          test "$status" -eq 1
+          python - "$out/red.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          failures = [c.attrib["name"] for c in cases if c.find("failure") is not None]
+          assert len(cases) == 20 and len(failures) == 2, failures
+          assert all("test_shared_well_missing_demand_is_not_zero" in f for f in failures)
+          assert not any(c.find("error") is not None or c.find("skipped") is not None for c in cases)
+          PY
+          git checkout "$CANDIDATE" -- "${paths[@]}"
+          python -m ruff format tests_v9/test_irrigation_network_shape.py
+          python -m ruff check services/sahool-platform/api/irrigation_network.py tests_v9/test_irrigation_network_shape.py
+          python -m pytest --noconftest -q tests_v9/test_irrigation_network_shape.py --junitxml="$out/green.xml"
+          python - "$out/green.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          assert len(cases) == 20
+          assert not any(c.find(k) is not None for c in cases for k in ("failure", "error", "skipped"))
+          PY
+      - name: Official regeneration and release validation
+        run: |
+          set -euo pipefail
+          python scripts/ci/verify_all_generated.py --fix
+          python scripts/release/validate_release_package.py
+          python -m ruff format --check tests_v9/test_irrigation_network_shape.py
+          git diff --exit-code "$CANDIDATE" -- services/sahool-platform/api/irrigation_network.py frontend/src/sections/IrrigationNetworkPage.tsx frontend/src/sections/IrrigationNetworkPage.test.tsx
+          git diff --binary HEAD > "$RUNNER_TEMP/qualification/reconciled.patch"
+          git diff --name-status HEAD > "$RUNNER_TEMP/qualification/paths.txt"
+          git diff --check HEAD
+          printf 'base=%s\ncandidate=%s\n' "$BASE" "$CANDIDATE" > "$RUNNER_TEMP/qualification/identity.txt"
+          cd "$RUNNER_TEMP/qualification"
+          sha256sum red.xml green.xml reconciled.patch paths.txt identity.txt > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-2250-reconciled-evidence
+          path: ${{ runner.temp }}/qualification/
+          if-no-files-found: error
