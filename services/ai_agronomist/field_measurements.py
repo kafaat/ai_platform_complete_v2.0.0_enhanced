@@ -165,7 +165,7 @@ def _spectral(
     return f" متوسط الحقل من مؤشرات الصور: {'، '.join(shown)}.", note
 
 
-def _highest_laboratory(item: Mapping[str, Any]) -> str:
+def _highest_laboratory(item: Mapping[str, Any], now: datetime) -> str:
     """A higher accepted laboratory ECe that the selected one stands before. The owner lists every
     one of the layer: of another zone or day, it is not told by "another differs"."""
     higher = [
@@ -178,6 +178,12 @@ def _highest_laboratory(item: Mapping[str, Any]) -> str:
         and isfinite(one["value"])
         and one["value"] > item["value"]
         and _instant(one.get("observed_at"))
+        and type(one.get("confidence")) in (float, int)
+        and MIN_CONFIDENCE <= one["confidence"] <= 1
+        and datetime.fromisoformat(one["observed_at"]) <= now
+        and is_current_salinity_date(
+            datetime.fromisoformat(one["observed_at"]).astimezone(UTC).date(), now.date()
+        )
     ]
     if not higher:
         return ""
@@ -227,7 +233,7 @@ def _soil_reading(
     place = f"عمق {_number(depth[0])}–{_number(depth[1])} سم"
     if (item.get("uncertainty") or {}).get("depth_declared") is False:
         place += " مفترض"  # the device named no depth
-    note = _highest_laboratory(item) if name == "ec" and laboratory else ""
+    note = _highest_laboratory(item, now) if name == "ec" and laboratory else ""
     if not note and any(
         isinstance(one, dict)
         and one.get("property") == name

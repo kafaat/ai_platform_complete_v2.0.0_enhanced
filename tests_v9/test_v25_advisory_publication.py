@@ -36,7 +36,18 @@ def owner(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "case", ["valid", "changed", "prose", "dose", "candidate", "not_persisted", "receipt_mismatch"]
+    "case",
+    [
+        "valid",
+        "changed",
+        "prose",
+        "dose",
+        "candidate",
+        "not_persisted",
+        "receipt_mismatch",
+        "no_receipt_id",
+        "foreign_receipt",
+    ],
 )
 async def test_chat_publication_requires_current_owner_facts_and_persisted_receipt(
     monkeypatch, case
@@ -72,7 +83,14 @@ async def test_chat_publication_requires_current_owner_facts_and_persisted_recei
 
     async def record(**kwargs):
         receipts.append(kwargs)
-        result = {"persisted": case != "not_persisted"}
+        result = {
+            "persisted": case != "not_persisted",
+            "status": "recorded",
+            "receipt_id": "beef5325-5f2d-4632-8538-09214dd05db2",
+            "entity_id": FIELD if case != "foreign_receipt" else "other-field",
+        }
+        if case == "no_receipt_id":
+            result.pop("receipt_id")
         if "model_output" in kwargs:
             result["advisory_validation"] = await module._preview_advice_facts(
                 object(), SimpleNamespace(**kwargs)
@@ -114,7 +132,7 @@ async def test_chat_publication_requires_current_owner_facts_and_persisted_recei
         assert result["mode"] == "evidence_only"
         assert text not in result["answer_ar"]
         assert result["generation_status"] != "validated_structured_facts"
-        if case in {"not_persisted", "receipt_mismatch"}:
+        if case in {"not_persisted", "receipt_mismatch", "no_receipt_id", "foreign_receipt"}:
             for receipt in (
                 result["advisory_validation"],
                 result["audit_event"]["advisory_validation"],

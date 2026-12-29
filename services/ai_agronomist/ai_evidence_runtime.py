@@ -2301,7 +2301,7 @@ async def build_evidence_response(
     if model_output is not None and isinstance(validation, dict):
         if (
             audit_event.get("persisted") is True
-            and (not focused or reading_receipt)
+            and reading_receipt
             and validation.get("status") == "verified"
             and validation.get("schema_version") == ADVISORY_SCHEMA
             and validation.get("model_output_digest") == advisory_digest(model_output)

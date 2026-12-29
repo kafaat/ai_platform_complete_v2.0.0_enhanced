@@ -166,3 +166,51 @@ def test_a_deeper_critical_reading_requires_review(monkeypatch, current):
 def test_a_different_quantity_cannot_answer(monkeypatch, current, question):
     shown = _chat(monkeypatch, current, question)["answer_ar"]
     assert "6.4" not in shown and "24.2" not in shown and "0 مم" not in shown and "؟" in shown
+
+
+def test_sealed_harvest_does_not_claim_another_crop_or_current_season(monkeypatch, current):
+    current["ai_context_pack"]["last_verified_harvest"] = {
+        "available": True,
+        "source": "verified_harvest",
+        "harvest_digest": "a" * 64,
+        "season_id": "previous",
+        "crop": "wheat",
+        "harvest_date": "2025-01-03",
+        "actual_yield_kg_ha": 3430,
+    }
+    historical = _chat(monkeypatch, current, "ما غلة آخر حصاد؟")
+    assert "3430 كغ/هكتار" in historical["answer_ar"]
+    assert "2025-01-03" in historical["answer_ar"]
+    assert "3430" not in _chat(monkeypatch, current, "What is the wheat yield?")["answer_ar"]
+    assert "3430" not in _chat(monkeypatch, current, "What was the maize yield?")["answer_ar"]
+
+
+def test_operation_requires_completed_event_and_does_not_echo_notes(monkeypatch, current):
+    event = {
+        "event_id": "op-id",
+        "event_type": "operation.irrigation.completed",
+        "occurred_at": current["as_of_time"],
+        "payload": {"note": "UNTRUSTED_ECHO"},
+    }
+    current["ai_context_pack"]["operations_timeline"] = {
+        "available": True,
+        "events": [event],
+        "total": 1,
+    }
+    q = "ما آخر عملية زراعية؟"
+    answer = _chat(monkeypatch, current, q)["answer_ar"]
+    assert "عملية مكتملة" in answer and "ري" in answer and "UNTRUSTED_ECHO" not in answer
+    event["event_type"] = "operation.irrigation.planned"
+    assert "لم أتحقق" in _chat(monkeypatch, current, q)["answer_ar"]
+
+
+def test_selected_scene_never_announces_a_conflicting_index(monkeypatch, current):
+    day = current["as_of_time"][:10]
+    imagery(current, day)
+    current["spectral"]["index_provenance"]["ndvi"]["value"] = 0.48
+    body, _ = ask(
+        monkeypatch, rehash(current), {"question": "NDVI", "selected_imagery_date": day}
+    )
+    assert body["selected_imagery_scene_verified"]
+    assert body["selected_imagery_measurements_available"] is False
+    assert "0.61" not in body["answer_ar"]

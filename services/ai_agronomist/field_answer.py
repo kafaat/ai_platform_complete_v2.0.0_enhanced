@@ -409,6 +409,12 @@ def field_answer(
                     if f"/spectral/indices/{ix}" in facts
                 ):
                     permitted.discard("spectral")
+            if not day and "soil" in permitted:
+                lab = _lab_ec_readings(products["soil"]["layers"], now)
+                if salinity_by_depth(lab, now.date())["critical"]:
+                    return _soil_answer(
+                        products["soil"], "ec", "surface_sample_verification_required", now
+                    )
             if "soil" in permitted and any(
                 c.get("simultaneous") is not False for c in products["soil"].get("conflicts") or ()
             ):

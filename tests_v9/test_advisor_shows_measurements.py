@@ -413,6 +413,7 @@ def test_a_higher_laboratory_salinity_of_the_same_depth_is_told():
         return {
             "value": value,
             "accepted": accepted,
+            "confidence": 0.9,
             "source_type": source,
             "observed_at": at,
             "unit": unit,
