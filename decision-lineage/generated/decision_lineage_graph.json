@@ -3591,7 +3591,8 @@
         "soil-service",
         "supervisor-agent",
         "vegetation-analysis-service",
-        "weather-service"
+        "weather-service",
+        "weather-signal-engine"
       ],
       "primary_owner": "sahool-platform",
       "repository_evidence": [
@@ -4124,10 +4125,10 @@
         "services/vegetation-analysis-service/test_verification_delivery.py",
         "services/vegetation-analysis-service/vegetation_runtime.py",
         "services/weather-service/canonical_weather_state.py",
-        "services/weather-service/overlay_writer.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
         "services/weather-service/tests/test_hourly_etc_single_flight.py",
         "services/weather-service/weather_runtime.py",
+        "services/weather-signal-engine/src/main.py",
         "shared/agronomy/crop_salinity.py",
         "shared/agronomy/sowing_depth.py",
         "shared/agronomy/sowing_depth_trial.py",
@@ -4833,5 +4834,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "79983d66b9c356f01f048ac7f7b1cfd804cd612fb7de981b316889867ce7685f"
+  "content_sha256": "e79da8ea22b1f6627b2858d089f9a7593b20e665aa84eea541f950ff30d60e84"
 }

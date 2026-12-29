@@ -83,6 +83,8 @@ jobs:
           ruff check . || rc=1
           ruff format --check . || rc=1
           python scripts/ci/guard_mutation_guard.py || rc=1
+          python scripts/ci/fake_connection_debt_guard.py --check || rc=1
+          python scripts/ci/static_governance_closure.py --check || rc=1
           python -m pytest -q -o addopts= tests_v9/test_production_release_inputs.py tests_v9/test_weather_overlay_projection.py tests_v9/test_signal_cycle_survives_one_bad_row.py services/weather-service/tests/test_weather_readyz_and_cache_backend.py || rc=1
           exit "$rc"
   record:

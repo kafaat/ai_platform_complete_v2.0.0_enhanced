@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8641,
+    "files_scanned": 8640,
     "files_by_kind": {
       "backend": 1377,
       "database": 438,
       "governance": 92,
       "mobile": 433,
-      "other": 2411,
+      "other": 2410,
       "tests": 3189,
       "web": 701
     },
     "unmapped_artifacts": 4060,
     "ambiguous_artifacts": 338,
     "files_by_reading": {
-      "python_functional": 4791,
+      "python_functional": 4790,
       "raw": 3850
     },
     "test_dependency_files": 2503,
-    "test_dependency_edges": 8890,
+    "test_dependency_edges": 8888,
     "test_dependency_bounded_files": 1422,
     "test_dependency_unresolved_relations": 32
   },
@@ -14224,11 +14224,11 @@
       ],
       "routes": [
         {
-          "value": "/health @ agents/notification/agent.py:986",
+          "value": "/health @ agents/notification/agent.py:983",
           "score": 12
         },
         {
-          "value": "/healthz @ agents/notification/agent.py:987",
+          "value": "/healthz @ agents/notification/agent.py:984",
           "score": 12
         },
         {
@@ -14236,7 +14236,7 @@
           "score": 12
         },
         {
-          "value": "/metrics @ agents/notification/agent.py:1039",
+          "value": "/metrics @ agents/notification/agent.py:1036",
           "score": 12
         },
         {
@@ -14244,15 +14244,15 @@
           "score": 12
         },
         {
-          "value": "/notification/test @ agents/notification/agent.py:1046",
+          "value": "/notification/test @ agents/notification/agent.py:1043",
           "score": 12
         },
         {
-          "value": "/notifications/test @ agents/notification/agent.py:972",
+          "value": "/notifications/test @ agents/notification/agent.py:969",
           "score": 12
         },
         {
-          "value": "/readyz @ agents/notification/agent.py:994",
+          "value": "/readyz @ agents/notification/agent.py:991",
           "score": 12
         },
         {
@@ -14704,7 +14704,7 @@
           "score": 12
         },
         {
-          "value": "sahool.notification.dead_letter @ agents/notification/agent.py:659",
+          "value": "sahool.notification.dead_letter @ agents/notification/agent.py:657",
           "score": 12
         },
         {
@@ -30451,7 +30451,7 @@
           "score": 13
         },
         {
-          "value": "weather_signals @ tests_v9/test_weather_signal_writer_live_pg.py:518",
+          "value": "weather_signals @ tests_v9/test_weather_signal_writer_live_pg.py:517",
           "score": 13
         },
         {
@@ -36996,15 +36996,15 @@
           "score": 12
         },
         {
-          "value": "public.weather_forecasts @ services/weather-service/grid_import.py:129",
+          "value": "public.weather_forecasts @ services/weather-service/grid_import.py:124",
           "score": 11
         },
         {
-          "value": "public.weather_grid @ services/weather-service/grid_import.py:128",
+          "value": "public.weather_grid @ services/weather-service/grid_import.py:123",
           "score": 11
         },
         {
-          "value": "public.weather_signals @ services/weather-service/grid_import.py:130",
+          "value": "public.weather_signals @ services/weather-service/grid_import.py:125",
           "score": 11
         },
         {
@@ -37494,15 +37494,6 @@
           ]
         },
         {
-          "path": "tests_v9/test_weather_release_scenario.py",
-          "score": 9,
-          "signals": [
-            "content:forecast",
-            "content:Weather forecast",
-            "dedup:Weather forecast=weather forecast"
-          ]
-        },
-        {
           "path": "tests_v9/test_weather_service_real_contract_gate_routes.py",
           "score": 9,
           "signals": [
@@ -37522,6 +37513,15 @@
         },
         {
           "path": "tests_v9/test_v13_refinements.py",
+          "score": 8,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
+          "path": "tests_v9/test_weather_release_scenario.py",
           "score": 8,
           "signals": [
             "content:forecast",
@@ -129352,24 +129352,13 @@
       "test": "tests_v9/test_weather_overlay_projection.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference",
-        "dynamic_loader"
+        "directory_reference"
       ],
       "edges": [
         {
-          "source": "services/weather-service/grid_import.py",
-          "kind": "import",
-          "line": 159
-        },
-        {
           "source": "services/weather-service/overlay_worker.py",
           "kind": "import",
-          "line": 88
-        },
-        {
-          "source": "services/weather-service/overlay_writer.py",
-          "kind": "import",
-          "line": 159
+          "line": 87
         },
         {
           "source": "services/weather-service/overlay_writer.py",
