@@ -87,19 +87,27 @@ def test_e04_race_readback_is_bound_to_authorized_tenant_and_digest(kind, monkey
                 assert record["reviewed_by"] == person and record["digest"] == digest
                 actor[0] = str(uuid4())
                 assert (await c.get(path, params=one)).status_code == 404
+                # The receipt must point to a persisted event in this tenant.
+                assert await admin.fetchval(
+                    "SELECT count(*) FROM events WHERE tenant_id=$1 AND event_id::text=$2",
+                    tenant,
+                    str(receipt["event_id"]),
+                ) == 1
         finally:
-            await pool.close()
-            await admin.execute(
-                "DELETE FROM event_outbox WHERE event_id IN "
-                "(SELECT event_id FROM events WHERE tenant_id=$1)",
-                tenant,
-            )
-            for table in (
-                "events",
-                "governed_model_promotion_candidates",
-                "irrigation_learning_proposals",
-            ):
-                await admin.execute(f"DELETE FROM {table} WHERE tenant_id=$1", tenant)
-            await admin.close()
+            # Append-only audit records must survive until database teardown.
+            try:
+                await pool.close()
+                await admin.execute(
+                    "DELETE FROM event_outbox WHERE event_id IN "
+                    "(SELECT event_id FROM events WHERE tenant_id=$1)",
+                    tenant,
+                )
+                for table in (
+                    "governed_model_promotion_candidates",
+                    "irrigation_learning_proposals",
+                ):
+                    await admin.execute(f"DELETE FROM {table} WHERE tenant_id=$1", tenant)
+            finally:
+                await admin.close()
 
     asyncio.run(go())

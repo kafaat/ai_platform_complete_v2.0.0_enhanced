@@ -853,15 +853,18 @@ def resolve(
     resolved: list[dict[str, Any]] = []
     remaining: list[dict[str, Any]] = []
     for edge in edges:
+        # A browser call proves the frontend consumer only. The same operation may
+        # also be used by a service, which needs its own source and deployment evidence.
+        if edge.get("to") != "frontend":
+            remaining.append(edge)
+            continue
         pending = []
         entrypoints = edge.get("entrypoints") or []
         for entrypoint in dict.fromkeys(entrypoints):
             parts = entrypoint.split(None, 1)
-            # A browser call proves only the frontend consumer. Leave other
-            # callers of the same route for their own evidence in classify().
             chains = (
                 index.get((edge["from"], parts[0].upper(), normalise(parts[1])), [])
-                if len(parts) == 2 and edge.get("to", "frontend") == "frontend"
+                if len(parts) == 2
                 else []
             )
             if not chains:

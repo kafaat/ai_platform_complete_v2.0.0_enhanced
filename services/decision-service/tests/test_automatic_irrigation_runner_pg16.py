@@ -335,13 +335,10 @@ async def test_starter_is_revalidated_on_every_opening_and_replay(world, live_au
         (request["execution_request_id"], "33")
         for request in (first, second, second, third, third, third)
     ]
-    assert (
-        await world.admin.fetchval(
-            "SELECT requested_by FROM decision_execution_requests WHERE execution_request_id=$1",
-            second["execution_request_id"],
-        )
-        == "system-scheduler"
-    )
+    assert await world.admin.fetchval(
+        "SELECT requested_by FROM decision_execution_requests WHERE execution_request_id=$1",
+        second["execution_request_id"],
+    ) == "system-scheduler"
     close = await world.ask(run, command="close", requester="system-scheduler")
     assert (await world.claim(close))["status"] == "ok"
     assert len(live_authority.checks) == 6

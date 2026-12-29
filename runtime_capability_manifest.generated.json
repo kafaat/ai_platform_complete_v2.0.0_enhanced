@@ -519,7 +519,7 @@
       "wiring_disposition": "consumed"
     }
   ],
-  "fingerprint": "e4d03c094e5b6f1040baefe12aa02fb00ec94aeeb4c49c41099f08f6d7d2dc08",
+  "fingerprint": "408b439e114a656e41a90d24189efa956282081b35fa65bed210a051921035f7",
   "note": "static declaration only — configured/activated require live readiness; the UI must degrade on live /readyz, never on this file alone",
   "schema": "sahool.runtime_capability_manifest.v1"
 }

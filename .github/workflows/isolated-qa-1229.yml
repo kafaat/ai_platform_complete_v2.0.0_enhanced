@@ -88,6 +88,7 @@ jobs:
           ruff check . || rc=1
           ruff format --check . || rc=1
           python scripts/ci/guard_mutation_guard.py || rc=1
+          python scripts/ci/cross_service_path_contract_guard.py || rc=1
           python scripts/ci/compose_env_contract_gate.py || rc=1
           python scripts/ci/env_compose_drift_guard.py --check || rc=1
           for gate in runtime_verification_harness runtime_evidence_ingestion runtime_certification_gate capability_registry_guard capability_runtime_evidence capability_evidence_maturity_engine; do
@@ -102,7 +103,7 @@ jobs:
           python scripts/ci/static_governance_closure.py --check || rc=1
           python scripts/ci/s5_exec_01_writer_cutover_guard.py || rc=1
           python -m pytest -q -o addopts= tests_v9/test_s5_exec_01_edge_freeze.py tests_v9/test_s5_exec_01_writer_cutover_guard.py tests_v9/test_connectivity_tile_transport.py tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests/architecture/test_router_size_ratchet.py services/sahool-platform/tests/test_human_task_evidence.py || rc=1
-          python -m pytest -q -o addopts= tests_v9/test_inventory_edge_classification.py::test_the_live_tree_proves_a_service_edge_from_a_python_call_site tests_v9/test_inventory_edge_classification.py::test_same_route_requires_independent_evidence_for_each_consumer tests_v9/test_resolve_inventory_edges.py || rc=1
+          python -m pytest -q -o addopts= tests_v9/test_inventory_edge_classification.py::test_the_live_tree_proves_a_service_edge_from_a_python_call_site tests_v9/test_inventory_edge_classification.py::test_a_browser_call_cannot_certify_a_service_consumer_of_the_same_operation tests_v9/test_inventory_edge_classification.py::test_same_route_requires_independent_evidence_for_each_consumer tests_v9/test_resolve_inventory_edges.py || rc=1
           python -m pytest -q -o addopts= tests_v9/test_agronomic_settings.py tests_v9/test_advice_age_profile.py tests_v9/test_live_tests_are_wired.py tests_v9/test_env_compose_drift_guard.py tests_v9/test_platform_catalog_gate.py tests_v9/test_text_encoding_locale.py tests_v9/test_bootstrap_final_server.py tests_v9/test_compare_irrigation_history.py tests_v9/test_coverage_gates_ci_wiring.py tests_v9/test_dynamic_field_entries.py tests_v9/test_g02_distribution_contracts.py tests_v9/test_service_feature_ui_contract_gate.py || rc=1
           exit "$rc"
   record:
@@ -171,6 +172,7 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/services/sahool-platform
         run: |
+          if ! command -v nginx; then export SAHOOL_TEST_NGINX_DOCKER=1; fi
           python -m pytest -q -rs -o addopts= tests/test_governance_modules.py::test_gis_database_failures_remain_503 tests/test_d1_raster_owner_write_commands.py tests/test_s5_exec_01_dispatch_cutover.py tests/test_advice_field_unchanged.py tests/test_settings_service_health.py tests/test_service_health_gateways.py tests/test_crop_stress_ingestion.py tests/test_crop_stress_memory_service.py tests/test_spatial_sync_geometry_revision_contract.py tests/test_human_task_evidence.py tests/test_operational_truth_closure.py tests/test_decision_dispatch_endpoint.py tests/test_advice_domain_write_guards.py tests/test_decision_sor_write_guard.py tests/test_p4_5_legacy_decision_write_routers_facade_guard.py tests/test_p4_7_decision_direct_db_final_sweep.py tests/test_event_catalog_completeness.py tests/test_ui17_ui19_workspace_data_panels_guard.py tests/test_ui20_field_workspace_backend_facade_guard.py tests/test_ui4_field_operating_contract_guard.py tests/test_ui8_ui10_maphub_operating_surface_guard.py
       - name: Isolated three-opening run and expiry against PG16
         if: always()

@@ -562,3 +562,12 @@ def test_an_unseen_service_edge_stays_unknown_and_is_never_silent(tmp_path):
     assert "unlisted_reason: not_seen_by_python_http_scanner" in edges.exemption_problems(
         out["unknown"], exemptions
     )
+
+
+def test_a_browser_call_cannot_certify_a_service_consumer_of_the_same_operation(tmp_path):
+    root = _tree(tmp_path, 'kongApi.post("/run");')
+    browser = _edge("svc", "POST /v1/run")
+    service = _edge("svc", "POST /v1/run", consumer="other")
+    resolved, remaining, _ = edges.resolve([browser, service], _COMPONENTS, root)
+    assert [row["to"] for row in resolved] == ["frontend"]
+    assert remaining == [service]

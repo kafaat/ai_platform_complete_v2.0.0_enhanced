@@ -111,12 +111,12 @@ async def test_workflow_rehydrates_only_saved_review_and_plan_results(monkeypatc
     }
     plan = {
         "execution_plan_id": "plan",
-        "tenant_id": "tenant",
         "operation_type": "manual_irrigation",
-        "planned_start": None,
-        "planned_end": None,
+        "tenant_id": "tenant",
+        "planned_start": "2026-10-16T01:00:00+00:00",
+        "planned_end": "2026-10-16T02:00:00+00:00",
         "constraints": {},
-        "safety_conditions": {},
+        "safety_conditions": [],
         "weather_window_reference": None,
         "decision_id": "d",
         "review_id": "rev",
@@ -148,8 +148,8 @@ async def test_workflow_rehydrates_only_saved_review_and_plan_results(monkeypatc
             return [
                 {
                     "decision_id": "d",
-                    "field_id": "f",
                     "decision_value": json.dumps({"season_id": "s"}),
+                    "field_id": "f",
                     "saved_review": json.dumps(review),
                     "saved_plan": json.dumps(plan),
                 },
@@ -192,7 +192,9 @@ async def test_workflow_rehydrates_only_saved_review_and_plan_results(monkeypatc
     assert rows[0]["execution_plan"]["plan_state"] == "planned"
     assert rows[0]["execution_plan"]["manual_plan_source"]["operation_type"] == "manual_irrigation"
     assert rows[0]["plan_history"]["task_target_id"] is None
-    assert rows[1]["review"] is rows[1]["execution_plan"] is None
+    assert rows[0]["plan_history"]["operation_type"] == "manual_irrigation"
+    assert rows[0]["plan_history"]["plan_digest"] == plan["request_hash"]
+    assert rows[1]["review"] is rows[1]["execution_plan"] is rows[1]["plan_history"] is None
     assert rows[0]["decision_value"] == {"season_id": "s"}
     assert len(rows) == 2
 

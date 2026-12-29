@@ -184,15 +184,15 @@ def checked_value(setting: AgronomicSetting, value: Mapping[str, Any] | None) ->
             "setting_shape_invalid", "أرسل القيمة وصاحبَ قرارها (value، decided_by) وحدهما."
         )
     number, decided_by = _number(value["value"]), value["decided_by"]
-    if setting.key.startswith("links.") and number not in (0, 1):
-        raise SettingRefused("invalid_link", "اختر تفعيل الربط أو إيقافه.")
-    if setting.key == ADVICE_CLAIM and number not in (0, 1):
-        raise SettingRefused("invalid_claim_mode", "اختر سياسة احتساب صلاحية النصيحة عند الاستلام.")
     if number is None or not setting.minimum <= number <= setting.maximum:
         raise SettingRefused(
             "setting_out_of_range",
             f"{setting.label_ar}: رقم بين {setting.minimum:g} و{setting.maximum:g} {setting.unit_ar}.",
         )
+    if setting.key.startswith("links.") and number not in (0, 1):
+        raise SettingRefused("invalid_link", "اختر تفعيل الربط أو إيقافه.")
+    if setting.key == ADVICE_CLAIM and number not in (0, 1):
+        raise SettingRefused("invalid_claim_mode", "اختر سياسة احتساب صلاحية النصيحة عند الاستلام.")
     if (
         not isinstance(decided_by, str)
         or not 3 <= len(decided_by.strip()) <= 300

@@ -119,7 +119,7 @@ def test_comments_between_call_tokens_and_argument(tmp_path):
 def test_methodless_contract_is_not_guessed(tmp_path):
     root = tree(tmp_path, 'kongApi.post("/query");')
     resolved, remaining, _ = edges.resolve(
-        [{"from": "svc", "entrypoints": ["/v1/query"]}],
+        [{"from": "svc", "to": "frontend", "entrypoints": ["/v1/query"]}],
         [{"component_id": "svc", "aliases": [], "compose_services": []}],
         root,
     )
@@ -284,7 +284,7 @@ def test_dynamic_test_call_is_not_an_application_blind_spot(tmp_path):
 def test_second_operation_has_its_own_evidence(tmp_path):
     root = tree(tmp_path, 'kongApi.get("/query"); kongApi.post("/query");')
     r, u, _ = edges.resolve(
-        [{"from": "svc", "entrypoints": ["GET /v1/query", "POST /v1/query"]}],
+        [{"from": "svc", "to": "frontend", "entrypoints": ["GET /v1/query", "POST /v1/query"]}],
         [{"component_id": "svc", "aliases": [], "compose_services": []}],
         root,
     )
@@ -305,7 +305,7 @@ def test_all_call_sites_are_retained(tmp_path):
 def test_unmatched_operation_remains_pending(tmp_path):
     root = tree(tmp_path, 'kongApi.get("/query");')
     r, u, _ = edges.resolve(
-        [{"from": "svc", "entrypoints": ["GET /v1/query", "DELETE /v1/query"]}],
+        [{"from": "svc", "to": "frontend", "entrypoints": ["GET /v1/query", "DELETE /v1/query"]}],
         [{"component_id": "svc", "aliases": [], "compose_services": []}],
         root,
     )
@@ -451,3 +451,12 @@ def test_expression_context_work_scales_with_source_length():
         return scanner.mask.reads + text.sliced
 
     assert work(200) <= 3 * work(100)
+
+
+def test_missing_consumer_is_never_certified_by_a_browser_call(tmp_path):
+    root = tree(tmp_path, 'kongApi.get("/query");')
+    unknown = {"from": "svc", "entrypoints": ["GET /v1/query"]}
+    resolved, remaining, _ = edges.resolve(
+        [unknown], [{"component_id": "svc", "aliases": [], "compose_services": []}], root
+    )
+    assert not resolved and remaining == [unknown]

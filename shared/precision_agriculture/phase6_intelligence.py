@@ -135,7 +135,8 @@ def polygon_area_ha(geometry: GeoJSON) -> float:
             if len(ring) < 4:
                 continue
             pts = [
-                ((float(x) - x0) * meters_per_lon, (float(y) - y0) * 110_540.0) for x, y, *_ in ring
+                ((float(x) - x0) * meters_per_lon, (float(y) - y0) * 110_540.0)
+                for x, y, *_ in ring
             ]
             shoelace = sum(
                 x1 * y2 - x2 * y1

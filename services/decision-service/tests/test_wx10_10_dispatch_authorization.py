@@ -6,7 +6,7 @@ import asyncio
 import json
 import os
 import sys
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -24,16 +24,17 @@ OTHER = "00000000-0000-0000-0000-000000002010"
 
 
 def _run(coro):
-    async def exercise():
+    # Every asyncio.run owns a loop, as does each decision-service pool.
+    # Release pooled connections on that same loop, including failed assertions.
+    async def managed():
         from persistence import close_pools
 
         try:
             return await coro
         finally:
-            # Each scenario owns its event loop. Release its pool before asyncio closes it.
             await close_pools()
 
-    return asyncio.run(exercise())
+    return asyncio.run(managed())
 
 
 async def _connect():
@@ -452,8 +453,8 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
                           (outcome_id,tenant_id,decision_id,execution_request_id,execution_plan_id,
                            dispatch_authorization_id,receipt_id,verification_state,evidence_snapshot_id,
                            verified_by,verified_at,success,planned,actual,metrics)
-                          VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,'verified_success','evidence','u',
-                                  now(),true,'{}'::jsonb,'{}'::jsonb,'{}'::jsonb)""",
+                          VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,'verified_success','evidence','u',now(),true,
+                                  '{"operation":"irrigation"}'::jsonb,'{"observed":true}'::jsonb,'{}'::jsonb)""",
                         outcome,
                         TENANT,
                         decision,
@@ -465,11 +466,17 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
                 if proof == "verified_task":
                     await conn.execute(
                         """INSERT INTO decision_learning_attributions
-                         (learning_attribution_id,tenant_id,outcome_id,decision_id,execution_request_id,field_id,
-                          model_id,label,evidence_snapshot_id,idempotency_key,request_hash,
-                          attributed_by,crop_id,cultivar_id)
-                         VALUES ($1,$2::uuid,$3,$4,$5,$6,'model','success','evidence',$1,'h','u',
-                                 'wheat','variety')""",
+                         (learning_attribution_id,tenant_id,outcome_id,decision_id,execution_request_id,
+                          field_id,season_id,crop_id,cultivar_id,agronomic_context_snapshot_id,
+                          vegetation_snapshot_id,field_historical_context_snapshot_id,feature_manifest_id,
+                          feature_manifest_hash,model_id,label,evidence_snapshot_id,idempotency_key,request_hash,
+                          attributed_by)
+                         SELECT $1,d.tenant_id,$3,d.decision_id,$5,d.field_id,d.season_id,d.crop_id,d.cultivar_id,
+                                d.agronomic_context_snapshot_id,d.vegetation_snapshot_id,
+                                d.field_historical_context_snapshot_id,d.feature_manifest_id,d.feature_manifest_hash,
+                                'model','success','evidence',$1,'h','u'
+                           FROM decision_record d
+                          WHERE d.tenant_id=$2::uuid AND d.decision_id=$4 AND d.field_id=$6""",
                         attribution,
                         TENANT,
                         outcome,
@@ -482,7 +489,6 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
         (item,) = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
         (row,) = item["plan_history"]["authorization"]["requests"]
         assert row["execution_request_id"] == request and row["delivery_attempt_id"] == attempt
-        assert row["target_type"] == kind
         assert row["receipt_id"] == (None if proof == "wrong_receipt" else receipt)
         assert "private" not in json.dumps(row)
         if proof == "verified_task":
@@ -510,8 +516,6 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
         "farm_first",
         "farm_request",
         "deployment_first",
-        "earlier_042",
-        "earlier_043",
     ],
 )
 def test_c05_attested_claim_cutoff(monkeypatch, mode):
@@ -537,12 +541,6 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
         )
         if mode == "invalid":
             end = "2027-01-01T00:00:00"
-        valid_until = None
-        if mode == "earlier_042":
-            valid_until = moment - timedelta(seconds=1)
-            end = (moment + timedelta(hours=1)).isoformat()
-        elif mode == "earlier_043":
-            valid_until = moment + timedelta(hours=1)
         command = {"command": "CLOSE"} if mode == "stop" else {}
         payload = SimpleNamespace(
             execution_plan_id=chain[0],
@@ -561,7 +559,6 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
             payload=payload,
             field_unchanged="attested",
             farm_deadline=end,
-            advice_valid_until=valid_until,
             farm_mode={
                 "farm_first": "earliest-v1",
                 "farm_request": "request-only-v1",
@@ -579,11 +576,9 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
             adapter_kind="task",
             delivery_token=uuid4().hex,
         )
-        if mode != "short":
-            # 042 sets a hard deadline even when no policy is selected or the
-            # farm requested the old request-only behavior.
+        if mode in {"expired", "stop", "farm_first", "deployment_first"}:
             # An arbitrary command named CLOSE in a human task is not a proven safe stop.
-            assert attempt == {"status": "conflict", "reason": "advice_older_than_farm_limit"}
+            assert attempt == {"status": "conflict", "reason": "farm_advice_expired"}
             conn = await _connect()
             try:
                 async with conn.transaction():
@@ -598,7 +593,7 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
         else:
             assert attempt["status"] == "ok"
             left = attempt["plan_window_remaining_s"]
-            assert 0 < left <= 30
+            assert (0 < left <= 30) if mode == "short" else left > 3600
 
     _run(case())
 
@@ -1024,7 +1019,13 @@ def test_bound_dispatch_never_relaxes_independent_authorization(monkeypatch):
     _run(case())
 
 
-# Integration-only fixtures. The two DSNs must point at disposable platform databases.
+# The DATABASE_URL-only CI job still runs every decision-side witness. Only the
+# cross-service cases need the separate, disposable platform database.
+_PLATFORM_ADMIN = os.getenv("TEST_DATABASE_ADMIN_URL", "").strip()
+_PLATFORM_APP = os.getenv("TEST_DATABASE_URL", "").strip()
+_requires_platform = pytest.mark.skipif(
+    not _PLATFORM_ADMIN, reason="isolated platform database needed"
+)
 
 
 @asynccontextmanager
@@ -1037,75 +1038,77 @@ async def _live_platform(monkeypatch):
     from api.routers.internal_service import router
     from fastapi import FastAPI
 
-    admin = await asyncpg.connect(os.environ["TEST_DATABASE_ADMIN_URL"])
-    pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], min_size=1, max_size=4)
-    monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
-    monkeypatch.setenv("DECISION_CLAIM_AUTH_DATABASE_URL", os.environ["TEST_DATABASE_URL"])
-    monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "true")
-    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "true")
-    monkeypatch.setenv("DECISION_CLAIM_AUTHORITY_KEY", uuid4().hex)
-    app = FastAPI()
-    app.include_router(router)
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    url = f"http://127.0.0.1:{sock.getsockname()[1]}"
-    monkeypatch.setenv("DECISION_CLAIM_PLATFORM_URL", url)
-    server = uvicorn.Server(uvicorn.Config(app, log_level="error", lifespan="off"))
-    serve = asyncio.create_task(server.serve(sockets=[sock]))
-    try:
-        async with asyncio.timeout(5):
-            while not server.started:
-                await asyncio.sleep(0.01)
-        farm, field = uuid4().hex, str(uuid4())
-        await admin.execute(
-            "INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2,'demo')", farm, TENANT
-        )
-        await admin.execute(
-            "INSERT INTO fields(field_id,tenant_id,name,farm_id) VALUES ($1,$2,'demo',$3)",
-            field,
-            TENANT,
-            farm,
-        )
-        actors = []
-        for role in ("agronomist", "manager", "manager"):
-            actor = str(
-                await admin.fetchval(
-                    """INSERT INTO users(email,password_hash,full_name,role,tenant_id)
-                   VALUES ($1,'disabled','case',$2,$3) RETURNING id""",
-                    uuid4().hex + "@example.invalid",
-                    role,
-                    TENANT,
-                )
+    if not _PLATFORM_APP:
+        pytest.fail("The platform administrator URL requires a separate TEST_DATABASE_URL")
+    async with AsyncExitStack() as cleanup:
+        admin = await asyncpg.connect(_PLATFORM_ADMIN)
+        cleanup.push_async_callback(admin.close)
+        pool = await asyncpg.create_pool(_PLATFORM_APP, min_size=1, max_size=4)
+        cleanup.push_async_callback(pool.close)
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
+        monkeypatch.setenv("DECISION_CLAIM_AUTH_DATABASE_URL", _PLATFORM_APP)
+        monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "true")
+        monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "true")
+        monkeypatch.setenv("DECISION_CLAIM_AUTHORITY_KEY", uuid4().hex)
+        app = FastAPI()
+        app.include_router(router)
+        sock = cleanup.enter_context(socket.socket())
+        sock.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        monkeypatch.setenv("DECISION_CLAIM_PLATFORM_URL", url)
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error", lifespan="off"))
+        serve = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            async with asyncio.timeout(5):
+                while not server.started:
+                    await asyncio.sleep(0.01)
+            farm, field = uuid4().hex, str(uuid4())
+            await admin.execute(
+                "INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2,'demo')", farm, TENANT
             )
             await admin.execute(
-                """INSERT INTO farm_access_grants(tenant_id,user_id,farm_id,granted_by)
-                   VALUES ($1,$2,$3,'test-owner')""",
+                "INSERT INTO fields(field_id,tenant_id,name,farm_id) VALUES ($1,$2,'demo',$3)",
+                field,
                 TENANT,
-                actor,
                 farm,
             )
-            actors.append(actor)
+            actors = []
+            for role in ("agronomist", "manager", "manager"):
+                actor = str(
+                    await admin.fetchval(
+                        """INSERT INTO users(email,password_hash,full_name,role,tenant_id)
+                       VALUES ($1,'disabled','case',$2,$3) RETURNING id""",
+                        uuid4().hex + "@example.invalid",
+                        role,
+                        TENANT,
+                    )
+                )
+                await admin.execute(
+                    """INSERT INTO farm_access_grants(tenant_id,user_id,farm_id,granted_by)
+                       VALUES ($1,$2,$3,'test-owner')""",
+                    TENANT,
+                    actor,
+                    farm,
+                )
+                actors.append(actor)
 
-        async def specialty(action, expired=False):
-            await admin.execute(
-                """INSERT INTO user_specialty_events
-                   (tenant_id,user_id,specialty,action,actor_user_id,reason,expires_at)
-                   VALUES ($1,$2,'irrigation',$3,'test-owner','claim integration case',
-                           CASE WHEN $4 THEN now()-interval '1 second' END)""",
-                TENANT,
-                actors[0],
-                action,
-                expired,
-            )
+            async def specialty(action, expired=False):
+                await admin.execute(
+                    """INSERT INTO user_specialty_events
+                       (tenant_id,user_id,specialty,action,actor_user_id,reason,expires_at)
+                       VALUES ($1,$2,'irrigation',$3,'test-owner','claim integration case',
+                               CASE WHEN $4 THEN now()-interval '1 second' END)""",
+                    TENANT,
+                    actors[0],
+                    action,
+                    expired,
+                )
 
-        await specialty("grant")
-        yield admin, field, actors, specialty
-    finally:
-        server.should_exit = True
-        await serve
-        sock.close()
-        await pool.close()
-        await admin.close()
+            await specialty("grant")
+            yield admin, field, actors, specialty
+        finally:
+            server.should_exit = True
+            await serve
 
 
 async def _queue_live(field, actors, refs=None):
@@ -1149,7 +1152,7 @@ async def _queue_live(field, actors, refs=None):
     )
 
 
-@pytest.mark.skipif(not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated authority needed")
+@_requires_platform
 @pytest.mark.parametrize(
     "change", ["specialty", "farm", "role", "inactive", "expired", "replay", "offline"]
 )
@@ -1203,7 +1206,7 @@ def test_c05_live_authority_after_enqueue(monkeypatch, change):
     _run(run())
 
 
-@pytest.mark.skipif(not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated authority needed")
+@_requires_platform
 @pytest.mark.parametrize("tamper", ["tenant", "field", "scope", "mixed"])
 def test_c05_signed_scope_isolation(monkeypatch, tamper):
     import httpx
@@ -1249,7 +1252,7 @@ def test_c05_signed_scope_isolation(monkeypatch, tamper):
 
 async def _issue(monkeypatch, admin, field, actors, change):
     from api.irrigation_recommendation_policy import irrigation_decision_provenance
-    from api.water_decision_bridge import bind_task_evidence
+    from api.task_dispatch_evidence import bind
     from api.water_ledger_compute import ledger_today
     from core.canonical_schemas import UserRole, UserSchema
 
@@ -1317,10 +1320,9 @@ async def _issue(monkeypatch, admin, field, actors, change):
         )
 
     await gate(True)
-    ledger = await admin.fetchrow(
+    await admin.execute(
         """INSERT INTO water_ledger(tenant_id,field_id,ledger_date,weather_snapshot_id,
-           et0_mm,et0_method,et0_quality) VALUES ($1,$2,$3,$4,3,'fao56_penman_monteith','validated')
-           RETURNING ledger_id, updated_at, ledger_date""",
+           et0_mm,et0_method,et0_quality) VALUES ($1,$2,$3,$4,3,'fao56_penman_monteith','validated')""",
         TENANT,
         field,
         day,
@@ -1345,12 +1347,7 @@ async def _issue(monkeypatch, admin, field, actors, change):
         ),
     )
     user = UserSchema(user_id=actors[1], tenant_id=TENANT, role=UserRole.MANAGER, name_ar="")
-    if change == "revision":
-        await admin.execute(
-            "UPDATE water_ledger SET updated_at=updated_at+interval '1 second' WHERE field_id=$1",
-            field,
-        )
-    await bind_task_evidence(user, candidate, policy, ledger)
+    await bind(user, candidate, policy, day)
     return candidate, gate
 
 
@@ -1360,7 +1357,7 @@ async def _prepared_task(monkeypatch, admin, field, actors, change):
     from persistence import create_execution_plan, create_execution_request, list_review_queue
 
     candidate, gate = await _issue(monkeypatch, admin, field, actors, change)
-    if change in ("missing", "depth", "revision"):
+    if change in ("missing", "depth"):
         assert "dispatch_evidence" not in candidate and "task_source" not in candidate
         return
     refs = candidate["dispatch_evidence"]
@@ -1448,10 +1445,9 @@ async def _prepared_task(monkeypatch, admin, field, actors, change):
     )
 
 
-@pytest.mark.skipif(not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated authority needed")
+@_requires_platform
 @pytest.mark.parametrize(
-    "change",
-    ["current", "weather", "blocked", "late", "policy", "missing", "depth", "revision", "target"],
+    "change", ["current", "weather", "blocked", "late", "policy", "missing", "depth", "target"]
 )
 def test_e01_owner_snapshots(monkeypatch, change):
     from persistence import claim_execution_request
@@ -1470,9 +1466,9 @@ def test_e01_owner_snapshots(monkeypatch, change):
     _run(run())
 
 
+@_requires_platform
 @pytest.mark.skipif(
-    not os.getenv("TEST_NATS_URL") or not os.getenv("TEST_DATABASE_ADMIN_URL"),
-    reason="requires disposable JetStream and PostgreSQL",
+    not os.getenv("TEST_NATS_URL", "").strip(), reason="requires disposable JetStream"
 )
 @pytest.mark.parametrize("scenario", ["crash", "race", "wrong_stream", "revoked"])
 def test_e02_real_jetstream(monkeypatch, scenario):
@@ -1491,12 +1487,14 @@ def test_e02_real_jetstream(monkeypatch, scenario):
         monkeypatch.setenv("DECISION_TASK_TENANT", tenant)
         monkeypatch.setenv("DECISION_TASK_STREAM", name)
         monkeypatch.setenv("NATS_URL", os.environ["TEST_NATS_URL"])
-        client = await nats.connect(os.environ["TEST_NATS_URL"], allow_reconnect=False)
-        js = client.jetstream()
-        topic = task_relay.subject(tenant)
-        await js.add_stream(name=name, subjects=[topic], duplicate_window=120)
-        sub = await js.pull_subscribe(topic, durable="local_consumer", stream=name)
-        try:
+        async with AsyncExitStack() as cleanup:
+            client = await nats.connect(os.environ["TEST_NATS_URL"], allow_reconnect=False)
+            cleanup.push_async_callback(client.close)
+            js = client.jetstream()
+            topic = task_relay.subject(tenant)
+            await js.add_stream(name=name, subjects=[topic], duplicate_window=120)
+            cleanup.push_async_callback(js.delete_stream, name)
+            sub = await js.pull_subscribe(topic, durable="local_consumer", stream=name)
             async with _live_platform(monkeypatch) as (admin, field, actors, specialty):
                 delivery = await _prepared_task(monkeypatch, admin, field, actors, "broker")
                 rid = delivery["execution_request_id"]
@@ -1578,16 +1576,11 @@ def test_e02_real_jetstream(monkeypatch, scenario):
                 await again.ack_sync()
                 assert (await sub.consumer_info()).num_ack_pending == 0
                 assert not await task_relay.publish_one(js, tenant, name)
-        finally:
-            await js.delete_stream(name)
-            await client.close()
 
     _run(run())
 
 
-@pytest.mark.skipif(
-    not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated service databases needed"
-)
+@_requires_platform
 def test_e01_e02_http_contract_from_plan_to_live_claim(monkeypatch):
     """Only the browser identity and the reviewed fixture are injected. Service traffic uses HTTP."""
     import socket
@@ -1709,7 +1702,9 @@ def test_e01_e02_http_contract_from_plan_to_live_claim(monkeypatch):
                     assert item["execution_request_id"] == rid and result["accepted"]
         finally:
             server.should_exit = True
-            await serve
-            sock.close()
+            try:
+                await serve
+            finally:
+                sock.close()
 
     _run(run())

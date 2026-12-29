@@ -1753,6 +1753,7 @@ def test_receipt_dependency_changes_require_new_advice(monkeypatch):
             monkeypatch.setenv(
                 "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", key.public_key().public_bytes_raw().hex()
             )
+            monkeypatch.delenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", raising=False)
             previous = (await w.advise())["receipt_id"]
             monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "r3.6")
 

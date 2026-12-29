@@ -58,7 +58,10 @@ def test_other_image_executes_a_platform_module(tmp_path, service, module, symbo
             for item in ("__init__.py", "rag/__init__.py", "rag/production_qdrant.py"):
                 (target / item).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / src / item, target / item)
-        elif src.startswith("services/sahool-platform/core/"):
+        elif src.startswith("services/sahool-platform/core/") or src in {
+            "shared/__init__.py",
+            "shared/contracts/soil/salinity_evidence.py",
+        }:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / src, target)
         elif src.startswith("services/" + service + "/"):
@@ -94,9 +97,7 @@ def test_workspace_read_contract_catches_duplicates_and_missing_query():
     from scripts.ci.field_workspace_production_closure_gate import check_workspace_reads
 
     path = "/api/v1/irrigation/schedules?field_id={field_id}"
-    source = (ROOT / "frontend/src/sections/fieldWorkspaceCompletionContract.ts").read_text(
-        encoding="utf-8"
-    )
+    source = (ROOT / "frontend/src/sections/fieldWorkspaceCompletionContract.ts").read_text(encoding="utf-8")
     assert path in source
     for mutation in (
         source.replace(path, path.split("?")[0]),
