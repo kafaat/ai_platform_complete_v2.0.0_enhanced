@@ -44,6 +44,7 @@ async def _read(db, projection):
         "WHERE e.event_id=$1 AND o.status='pending'",
         projection["event_id"],
     )
+    assert row["command_id"] is None
     envelope = outbox_envelope(row)
     assert envelope["payload"] == {"request_id": projection["request_id"]}
     return row["nats_subject"], envelope

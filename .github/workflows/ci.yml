@@ -3888,6 +3888,15 @@ jobs:
           set -euo pipefail
           python scripts/ci/live_pg_evidence_guard.py --junit live_pg_evidence.xml \
             --min-executed 30 --evidence live_pg_evidence.json
+      - name: Verify manual COG replay under the restricted PostgreSQL role
+        env:
+          PGPASSWORD: test_password
+          RASTER_TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/sahool
+          PYTHONPATH: .:services/raster-service
+        run: |
+          set -euo pipefail
+          python -m pytest -q -rs -o addopts= \
+            services/raster-service/test_registry_writes_owner_api.py::test_manual_cog_replay_preserves_the_original_scene_in_postgres
       - name: Certify raster concurrency on PostgreSQL 16
         id: raster_live_pg16
         env:
@@ -3903,8 +3912,6 @@ jobs:
           set -euo pipefail
           report_dir="$RUNNER_TEMP/raster-live-pg16"
           mkdir -p "$report_dir"
-          python -m pytest -q -rs -o addopts= \
-            services/raster-service/test_registry_writes_owner_api.py::test_manual_cog_replay_preserves_the_original_scene_in_postgres
           python -m pytest -q -rs -o addopts= -p scripts.raster_pg.required_cases --raster-pg-major=16 \
             services/raster-service/test_raster_batch_postgres_integration.py \
             services/raster-service/test_single_scene_concurrent_pg.py \

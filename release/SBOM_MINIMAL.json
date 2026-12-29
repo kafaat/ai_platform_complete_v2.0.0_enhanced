@@ -30415,7 +30415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "017e158363c404cc83d8473d7c1afea7a85f41c277a8bd218efbfd313af9bbc4"
+          "content": "1980917a5093cadc32a8f2746ae2a575541a87163df02d583989802811812206"
         }
       ],
       "name": "services/sahool-platform/api/crop_stress_ingestion.py",
@@ -31205,7 +31205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9d8aba2cd0028b40a7e8373ce0bab1422de0b1d0fc5c9d6fc948aef8180ccc57"
+          "content": "1e7d40fcf128392e92fcb1fd6060fe569d72e777d67e1da08f70ad32ffad9794"
         }
       ],
       "name": "services/sahool-platform/api/idempotency.py",
@@ -31775,7 +31775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "afe7f3ce0610b3837d7047eac59136fe1b2d9dab778308be704a89d2666ebd24"
+          "content": "a1ca282816e5e3ded92e3ac4600f8756b5f7d1efe4839f654027afe13aa3164d"
         }
       ],
       "name": "services/sahool-platform/api/persisted_canonical_repositories.py",
@@ -42105,7 +42105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ddc1eced2ec3e188f721b061ce3638c8bc061e3a2469c4e00e87ad5f9dd89d19"
+          "content": "28d82ea023f01e416697e95b4816a465e0e5ce413d6e17596b311f54dbb7384c"
         }
       ],
       "name": "services/sahool-platform/tests/test_persisted_canonical_writers.py",

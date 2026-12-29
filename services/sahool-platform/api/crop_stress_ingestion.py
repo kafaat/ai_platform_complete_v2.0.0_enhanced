@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import math
 from typing import Any
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 from api.crop_stress_store import append_stress_event
 from shared.agronomy.reviewed_stress import approved_product, observation_evidence
@@ -121,7 +121,7 @@ async def ingest_stress_product(
 async def import_product(conn, raw):
     """Persist a reviewed product, snapshot and outbox event as one operator transaction."""
     from api.crop_stress_memory_service import rebuild_stress_memory_snapshot
-    from api.idempotency import request_digest
+    from api.idempotency import evidence_request_id, request_digest
     from api.persisted_canonical_repositories import _EMIT_PROJECTION_SQL
 
     product, digest, approval = approved_product(raw)
@@ -189,7 +189,7 @@ async def import_product(conn, raw):
             raise ValueError("inconsistent stress intake")
         as_of = max(at, history["latest"] or at)
         rebuilt = await rebuild_stress_memory_snapshot(conn, **scope, as_of=as_of)
-        request_id = str(uuid5(NAMESPACE_URL, "reviewed-stress:" + digest))
+        request_id = evidence_request_id("reviewed-stress", digest)
         if result["persisted"]:
             event_id = await conn.fetchval(
                 _EMIT_PROJECTION_SQL,
