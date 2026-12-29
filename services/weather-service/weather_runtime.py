@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import sys
 from dataclasses import dataclass, field
 from typing import Annotated, Literal
@@ -953,6 +954,29 @@ class GddProductRequest(BaseModel):
     reset_policy: WritableText | None = None
 
 
+def _require_finite_weather_product(product: dict) -> dict:
+    """Refuse a computed non-finite result; never send it as a valid weather product."""
+    pending = [product]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, float) and not math.isfinite(value):
+            raise HTTPException(
+                status_code=422,
+                detail=[
+                    {
+                        "loc": ["body"],
+                        "type": "value_error",
+                        "msg": "weather calculation exceeded finite numeric range",
+                    }
+                ],
+            )
+        if isinstance(value, dict):
+            pending.extend(value.values())
+        elif isinstance(value, (list, tuple)):
+            pending.extend(value)
+    return product
+
+
 def _gdd_daily_records(req: GddProductRequest) -> tuple[list[dict], dict]:
     """يبني سجلّات يوميّة مؤرَّخة من الطلب + تشخيصات صريحة.
 
@@ -973,6 +997,18 @@ def _gdd_daily_records(req: GddProductRequest) -> tuple[list[dict], dict]:
             base_dt = None
     if not req.daily_dates and base_dt is None:
         base_dt = _d(1970, 1, 1)  # ترتيب فقط؛ valid_period يبقى من start/end الأصليّين
+
+    if base_dt is not None and n and n - 1 > (_d.max - base_dt).days:
+        raise HTTPException(
+            status_code=422,
+            detail=[
+                {
+                    "loc": ["body", "start_date"],
+                    "type": "value_error",
+                    "msg": "daily temperature series extends beyond the maximum calendar date",
+                }
+            ],
+        )
 
     records: list[dict] = []
     for i in range(n):
@@ -1025,7 +1061,7 @@ async def agro_gdd(req: GddProductRequest = Body(...)):
             "kernel_daily_t_min": req.daily_t_min,
             "kernel_daily_t_max": req.daily_t_max,
         }
-    return gdd_view(
+    product = gdd_view(
         series,
         base_c=req.base_c,
         upper_cutoff_c=req.upper_cutoff_c,
@@ -1036,6 +1072,7 @@ async def agro_gdd(req: GddProductRequest = Body(...)):
         diagnostics=diagnostics,
         **kernel_kwargs,
     )
+    return _require_finite_weather_product(product)
 
 
 class CanonicalWeatherStateRequest(BaseModel):
@@ -1067,7 +1104,7 @@ class CanonicalWeatherStateRequest(BaseModel):
 
 
 def _build_state(req: CanonicalWeatherStateRequest) -> dict:
-    return build_canonical_weather_state(
+    state = build_canonical_weather_state(
         t_max_c=req.t_max_c,
         t_min_c=req.t_min_c,
         t_mean_c=req.t_mean_c,
@@ -1087,6 +1124,7 @@ def _build_state(req: CanonicalWeatherStateRequest) -> dict:
         gdd_end_date=req.gdd_end_date,
         valid_time=req.valid_time,
     )
+    return _require_finite_weather_product(state)
 
 
 async def agro_canonical_state(req: CanonicalWeatherStateRequest = Body(...)):

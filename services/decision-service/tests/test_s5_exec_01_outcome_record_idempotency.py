@@ -35,7 +35,7 @@ def test_basic_outcome_replay_acknowledges_original_receipt_live(monkeypatch):
     monkeypatch.setenv("DECISION_SERVICE_SOR_ENABLED", "true")
     monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", "outcome-replay-test-token")
     tenant, other = str(uuid4()), str(uuid4())
-    prefix = uuid4().hex
+    prefix = uuid4().hex[:20]
     original = {
         "outcome_id": "out_" + prefix,
         "decision_id": "dec_" + prefix,
@@ -207,7 +207,7 @@ def test_owner_checks_labels_and_historical_replay_live(monkeypatch):
 
     monkeypatch.setenv("DECISION_SERVICE_SOR_ENABLED", "true")
     monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", "outcome-replay-test-token")
-    tenant, prefix = str(uuid4()), uuid4().hex
+    tenant, prefix = str(uuid4()), uuid4().hex[:10]
     decision = "dec_" + prefix
     payload = {
         "decision_id": decision,
@@ -244,12 +244,12 @@ def test_owner_checks_labels_and_historical_replay_live(monkeypatch):
             async with conn.transaction():
                 await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
                 await conn.execute(
-                    "INSERT INTO decision_record (decision_id, tenant_id, field_id, decision_value, created_at) VALUES ($1,$2::uuid,'field_a','{\"recommended_irrigation_mm\":12}',now()-interval '2 days')",
+                    "INSERT INTO decision_record (decision_id, tenant_id, decision_type, field_id, decision_value, created_at) VALUES ($1,$2::uuid,'irrigation','field_a','{\"recommended_irrigation_mm\":12}',now()-interval '2 days')",
                     decision,
                     tenant,
                 )
                 await conn.execute(
-                    "INSERT INTO outcome_record (outcome_id, tenant_id, decision_id, field_id, region, metrics, success, idempotency_key, created_at) VALUES ($1,$2::uuid,$3,'field_a','R','{\"historical\":true}',true,$4,now()-interval '1 day')",
+                    "INSERT INTO outcome_record (outcome_id, tenant_id, decision_id, field_id, region, planned, actual, metrics, success, idempotency_key, created_at) VALUES ($1,$2::uuid,$3,'field_a','R','{}','{}','{\"historical\":true}',true,$4,now()-interval '1 day')",
                     "old_" + prefix,
                     tenant,
                     decision,
@@ -265,7 +265,7 @@ def test_owner_checks_labels_and_historical_replay_live(monkeypatch):
                     await conn.execute("SELECT set_config('app.current_tenant',$1,true)", whose)
                     await conn.execute(
                         "INSERT INTO decision_record (decision_id, tenant_id, field_id,"
-                        " decision_value) VALUES ($1,$2::uuid,$3,$4::text::jsonb)",
+                        " decision_type, decision_value) VALUES ($1,$2::uuid,$3,'irrigation',$4::text::jsonb)",
                         name + prefix,
                         whose,
                         field,
@@ -274,8 +274,8 @@ def test_owner_checks_labels_and_historical_replay_live(monkeypatch):
                 await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
                 await conn.execute(
                     "INSERT INTO outcome_record (outcome_id, tenant_id, decision_id, field_id,"
-                    " region, metrics, success, idempotency_key, created_at) VALUES"
-                    " ($1,$2::uuid,$3,'field_a','R','{}',true,$1,now()-interval '1 day')",
+                    " region, planned, actual, metrics, success, idempotency_key, created_at) VALUES"
+                    " ($1::text,$2::uuid,$3,'field_a','R','{}','{}','{}',true,$1::text,now()-interval '1 day')",
                     "before_" + prefix,
                     tenant,
                     "dec_later_" + prefix,

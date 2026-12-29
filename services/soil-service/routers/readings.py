@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import main
 import soil_store
+from evidence_adapters import with_depth_claim
 from fastapi import APIRouter, Header, HTTPException
 
 from shared.contracts.soil import SoilObservation, SoilObservationQuality, SoilObservationSource
@@ -102,7 +103,10 @@ async def ingest_reading(reading: main.SoilReading, x_agent_token: str = Header(
             quality_flags=["legacy_wide_ingest", "calibration_not_provided"],
             confidence=0.65,
             idempotency_key=observation_key,
-            provenance={"legacy_contract": "SoilReading.v9.1"},
+            provenance=with_depth_claim(
+                {"legacy_contract": "SoilReading.v9.1"},
+                named="depth_cm" in reading.model_fields_set,
+            ),
         )
         observations.append(observation)
 

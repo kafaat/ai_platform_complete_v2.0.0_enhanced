@@ -20,6 +20,8 @@ RUN python -m pip install --no-cache-dir --timeout 300 --retries 10 -r /tmp/requ
     && chown realtime:realtime /data \
     && chmod 0700 /data
 
+COPY shared/__init__.py /app/shared/__init__.py
+COPY shared/process_secrets.py /app/shared/process_secrets.py
 COPY services/realtime-session/realtime_session/ /app/realtime_session/
 COPY services/realtime-session/main.py /app/main.py
 USER 10001:10001
