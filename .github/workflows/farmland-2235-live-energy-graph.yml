@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: 286cad018fac30f9a9d476bdbc5c30f2a2fcae48
+          ref: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -57,28 +57,91 @@ jobs:
           done
           docker exec sahool-redis redis-cli ping | grep -qx PONG
       - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
-      - name: Native RED and GREEN with disposable PostgreSQL restricted role
+      - name: Apply migrations to test DB
+        env:
+          PGPASSWORD: test_password
+        run: |
+          bash scripts/ci/apply_migration_manifest.sh \
+            --port 5433 --user sahool_test --db sahool_test
+      - name: Migrations must have created a schema (a silent no-op is a failure)
+        # MIGRATIONS-PASSED-WITHOUT-CREATING-ANYTHING-01 — الحلقة أعلاه تقرأ قائمتها
+        # من stdin، فأيّ أداةٍ تستنزف المجرى تُنهيها بعد أوّل ملفّ **بنجاح**. وقع
+        # مقيساً في 32283081538: الخطوة خضراء ثمّ 57 حالةً بـ`relation ... does not
+        # exist`. فالعدّ هنا يحوّل الصمت إلى فشلٍ يسمّي نفسه في موضعه.
+        env: {PGPASSWORD: test_password}
+        run: |
+          set -euo pipefail
+          declared=$(grep -cvE '^[[:space:]]*#|^[[:space:]]*$' migrations/MANIFEST.txt)
+          tables=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "select count(*) from information_schema.tables where table_schema='public'")
+          echo "هجرات مُعلَنة=$declared . جداول مُنشأة=$tables"
+          [ "$tables" -gt 0 ] || {
+            echo "::error::MIGRATIONS_APPLIED_NOTHING - الخطوة مرّت والمخطَّط فارغ"; exit 1; }
+
+      # ── IRR-F01 live certification ─────────────────────────────────────────────────
+      # The shared run (job integration-general) connects as the superuser sahool_test, so the live reservation
+      # gates SKIP there (RLS needs a real app role). These dedicated steps run them for real
+      # as a restricted NOSUPERUSER/NOBYPASSRLS role with IRR_F01_CERTIFICATION_REQUIRED=1, so
+      # any skip (DB down, missing migration, wrong role) becomes a HARD failure — no
+      # green-but-skipped certification. Dedicated steps keep app-role scoping out of the
+      # shared integration run, which other tests legitimately run as superuser.
+      - name: Create restricted application role for RLS certification
+        env:
+          PGPASSWORD: test_password
+        run: |
+          psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_app_test') THEN
+              CREATE ROLE sahool_app_test LOGIN PASSWORD 'app_test_password'
+                NOSUPERUSER NOBYPASSRLS NOINHERIT;
+            END IF;
+          END $$;
+          GRANT CONNECT ON DATABASE sahool_test TO sahool_app_test;
+          GRANT USAGE ON SCHEMA public TO sahool_app_test;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_app_test;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_app_test;
+          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT USAGE, SELECT ON SEQUENCES TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT EXECUTE ON FUNCTIONS TO sahool_app_test;
+          -- As production takes them back after its broad GRANT (migrations/apply_in_compose.sh).
+          REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.task_cost_history, public.farm_access_grants
+            FROM sahool_app_test;
+          REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM sahool_app_test;
+          SQL
+          role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
+          test "$role_flags" = "false:false" || { echo "::error::invalid RLS role flags: $role_flags"; exit 1; }
+          wider=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 -Atc \
+            "SELECT has_table_privilege(r, 'public.task_cost_history', w) \
+                 OR has_table_privilege(r, 'public.farm_access_grants', w) \
+                 OR has_function_privilege(r, 'public.record_field_task_cost()', 'EXECUTE') \
+               FROM (VALUES ('sahool_app_test', 'INSERT, UPDATE, DELETE, TRUNCATE')) AS v(r, w)")
+          test "$wider" = f || { echo "::error::sahool_app_test keeps rights that production revokes"; exit 1; }
+      - name: Reproduce admission and prove current graph under a restricted PostgreSQL login
         env:
           IRRIGATION_CAPABILITY_PUBLICATION_CERTIFICATION_REQUIRED: "1"
           IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN: postgresql://sahool_test:test_password@localhost:5433/sahool_test
-          CANDIDATE: 070e084586f8b78c664b033496f620632b34628b
-          TEST_COMMIT: 286cad018fac30f9a9d476bdbc5c30f2a2fcae48
+          CANDIDATE: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
           BASE: ada77941bcd120c23b16fa931a1baee44e0bbace
+          REPLAY: 286cad018fac30f9a9d476bdbc5c30f2a2fcae48
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$TEST_COMMIT"
-          test "$(git rev-parse HEAD^)" = "$CANDIDATE"
-          test -z "$(git status --porcelain)"
-          src=services/sahool-platform/api/canonical_energy_microgrid_capability.py
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
           spec=tests_v9/test_irrigation_capability_producer_live_pg.py
           docker exec sahool-pg psql -U sahool_test -d sahool_test -Atc 'SELECT version()'
-          git show "$BASE:$src" > "$src"
+          git restore --source="$BASE" -- services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/api/persisted_canonical_repositories.py
+          git show "$REPLAY:$spec" > "$spec"
           set +e
           PYTHONPATH=services/sahool-platform:. python -m pytest -v -m integration -p no:cacheprovider "$spec" --junitxml="$RUNNER_TEMP/red.xml"
           rc=$?
           set -e
-          git restore --source="$CANDIDATE" -- "$src"
+          git restore --source="$CANDIDATE" -- services/sahool-platform/api "$spec"
           test "$rc" = 1
           python - "$RUNNER_TEMP/red.xml" <<'PY'
           import sys
@@ -104,9 +167,25 @@ jobs:
           assert not any(case.find(tag) is not None for tag in ("failure", "error", "skipped"))
           print("Native live GREEN: owner graph, persisted evidence, MPC window and RLS")
           PY
-          git diff "$CANDIDATE" "$TEST_COMMIT" -- "$spec" > "$RUNNER_TEMP/live-energy-graph.patch"
-          git rev-parse HEAD HEAD^{tree} HEAD^ | tee "$RUNNER_TEMP/identity.txt"
-          sha256sum "$RUNNER_TEMP/live-energy-graph.patch" | tee "$RUNNER_TEMP/patch.sha256"
+          git diff --exit-code
+          git rev-parse HEAD HEAD^{tree} | tee "$RUNNER_TEMP/identity.txt"
+      - name: Stored hourly schedule readers (real-PG, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          HOURLY_SCHEDULE_READERS_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_hourly_schedule_readers_live_pg.py --junitxml="$RUNNER_TEMP/schedule.xml"
+      - name: Check that the real hourly route ran and every stored schedule reader passed
+        run: |
+          python - "$RUNNER_TEMP/schedule.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          assert len(cases) >= 22
+          assert all(not len([s for s in c if s.tag in ("skipped", "failure", "error")]) for c in cases)
+          print("MPC route and schedule readers passed", len(cases))
+          PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -114,8 +193,7 @@ jobs:
           path: |
             ${{ runner.temp }}/red.xml
             ${{ runner.temp }}/green.xml
-            ${{ runner.temp }}/live-energy-graph.patch
+            ${{ runner.temp }}/schedule.xml
             ${{ runner.temp }}/identity.txt
-            ${{ runner.temp }}/patch.sha256
           retention-days: 7
           if-no-files-found: warn
