@@ -881,8 +881,8 @@ sahool-platform,services/sahool-platform/api/routers/rbac.py,39,GET,/api/v1/rbac
 sahool-platform,services/sahool-platform/api/routers/rbac.py,55,GET,/api/v1/rbac/permission-matrix,rbac_permission_matrix
 sahool-platform,services/sahool-platform/api/routers/rbac.py,65,GET,/api/v1/rbac/preview-role-change,rbac_preview_role_change
 sahool-platform,services/sahool-platform/api/routers/readiness.py,31,GET,/api/v1/admin/readiness,production_readiness
-sahool-platform,services/sahool-platform/api/routers/recommendations.py,236,POST,/api/v1/recommendations,recommendations
-sahool-platform,services/sahool-platform/api/routers/recommendations.py,248,POST,/api/v1/recommendations/for-field,recommendations_for_field
+sahool-platform,services/sahool-platform/api/routers/recommendations.py,241,POST,/api/v1/recommendations,recommendations
+sahool-platform,services/sahool-platform/api/routers/recommendations.py,253,POST,/api/v1/recommendations/for-field,recommendations_for_field
 sahool-platform,services/sahool-platform/api/routers/recommendations.py,396,GET,/api/v1/recommendations/engines,recommendation_engines
 sahool-platform,services/sahool-platform/api/routers/recommendations.py,443,POST,/api/v1/recommendations/economic-adaptation,economic_adaptation_endpoint
 sahool-platform,services/sahool-platform/api/routers/recommendations.py,461,GET,/api/v1/recommendations/capacity-profiles,capacity_profiles_endpoint
