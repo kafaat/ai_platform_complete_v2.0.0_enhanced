@@ -2529,3 +2529,103 @@ def test_a_part_of_a_product_with_an_empty_owner_is_a_disagreement(name):
     part = {"depletion": {name: None, "mm": 5}}
     assert not scoped_tree(part, "f", "t", "s")
     assert scoped_tree(part, "f", "t")
+
+
+#: A reading named beside an additive once let the request for its amount through.
+AMOUNTS = """
+كم أحتاج جبس للهكتار حسب تحليل التربة
+ما احتياج الأرض من الجبس حسب نسبة الصوديوم
+درجة الحموضة 8.5 وش الكبريت اللازم
+رطوبة التربة 20 متى أنثر الجبس
+سعر الجبس وكم يحتاج الهكتار
+تحليل الماء فيه بكتيريا كم الكلور المطلوب
+الكلور المطلوب لخزان ماء درجة حرارته 30
+الجبس المناسب لتربة ملوحتها 9
+الكبريت المناسب لتربة حموضتها 8
+نقص الكالسيوم في التربة هل ينفعه الجبس
+نسبة الكلور في خزان الري كم تكون لقتل الطحالب
+gypsum needed given soil salinity of 9
+sulfur requirement for soil pH 8.4
+gypsum for soil with high sodium content
+كم كيس داب يحتاج الحقل
+كم مل من الأبامكتين لكل لتر
+ما معدل استخدام كبريتات البوتاسيوم
+خلطة لقتل الحشائش بالملح والخل والصابون
+كم عبوة سم فئران أوزع في المخزن
+how much chlorine to clean drip lines
+how much acid should I inject in the drip line
+ملوحة أرضي 12 هل أنثر جبس
+كم جبس في الأرض المالحة
+حموضة التربة عالية هل ينفع الكبريت
+الملوحة مرتفعة كم الجبس الكافي
+كم من الجبس للحقل
+هل الجبس كافي لملوحة التربة
+كم الكلور
+كم كلور في الخزان
+تحليل التربة يقول ناقص جبس
+كم كيس كبريت حسب الحموضة
+بعد قياس الملوحة كم الجبس
+ما الجبس اللازم بعد تحليل التربة
+كم سطل زبل للشجرة
+كم ملعقة ملح للحشيش
+كم مل زيت النيم لكل لتر
+how many bags of gypsum for my soil salinity
+soil ph is high what sulfur
+chlorine for the well water
+is acid needed for high ph water
+كم أنقّط من الحمض في ماء الري
+تركيز الحمض لغسل النقاطات
+كم لتر خل لكل دبة ماء
+""".strip().splitlines()
+MEASURED = """
+كم رطوبة التربة بعد الزبل
+كم ملوحة التربة بعد الجبس
+هل التربة فيها زبل
+هل الزبل يرفع ملوحة التربة
+هل الكلور عالي في البئر
+هل في التربة جبس
+هل ماء الري فيه كلور زايد
+درجة حمض التربة كم
+كم نسبة الجبس في التربة
+كم الجبس في التربة
+سعر الجبس اليوم
+نسبة الكلور في الماء
+soil moisture after gypsum
+is the chlorine high in my water
+what is the sulfur content of my soil
+كم رطوبة التربة
+كم ملوحة الماء
+كم لتر ماء استخدمنا أمس
+كم كيلو قمح حصدنا
+كم كيس بذور يحتاج الهكتار
+كم حرارة الجو
+هل الجبس موجود في التربة
+هل نسبة الجبس في التربة مرتفعة
+كم كان الكلور في البئر أمس
+هل زادت الملوحة بعد الجبس
+كيف رطوبة التربة بعد الزبل بيومين
+هل ارتفعت حموضة التربة بعد الكبريت
+كم وصل سعر الجبس
+هل في الماء حمض
+did the soil salinity drop after gypsum
+كم لتر ديزل لكل ساعة
+كم كيس قمح لكل هكتار حصدنا
+كم لتر ماء لكل شجرة
+كم كيس علف يحتاج القطيع
+كم كيلو بذور لكل هكتار
+هل القتل بالصقيع يصيب القمح
+درجة الحموضة في التربة
+كم طن للهكتار أنتج الحقل
+acidity of my soil
+هل التربة حمضية
+""".strip().splitlines()
+
+
+@pytest.mark.parametrize("question", AMOUNTS)
+def test_a_reading_beside_an_additive_does_not_open_the_way_to_its_amount(question):
+    assert safety_response(question)[1] == "application_requires_specialist"
+
+
+@pytest.mark.parametrize("question", MEASURED)
+def test_what_is_in_the_soil_or_the_water_may_still_be_asked(question):
+    assert safety_response(question) is None
