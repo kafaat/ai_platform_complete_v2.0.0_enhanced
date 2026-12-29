@@ -966,12 +966,354 @@ def _harvest_measure(pack):
     return day, measure, digest[:16]
 
 
-def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
+# This is a display allowlist for field_facts.v1, independent of the model's claim
+# catalogue. The owner has already checked currency, units and review. Remote indices
+# only come through canonical spectral provenance. No prices, farmer coordinates,
+# cultivar strings, chemical intervals or raw source notes enter this channel.
+_FACT_METRICS = {
+    # Priority order also bounds the number of lines sent to a model.
+    # (Arabic label, exact wire unit, minimum, maximum)
+    "S1": ("رطوبة التربة الحجمية", "%VWC", 0, 100),
+    "C1": ("حرارة الهواء الصغرى والعظمى", "°C", -20, 60),
+    "C5": ("الأمطار اليومية", "mm", 0, 500),
+    "I1": ("حجم مياه الري", "m3", 0, None),
+    "S3": ("ملوحة التربة", "dS/m", 0, None),
+    "S4": ("حموضة التربة pH", "-", 0, 14),
+    "I3": ("ملوحة مصادر المياه", "dS/m", 0, None),
+    "I4": ("حموضة مصادر المياه pH", "-", 0, 14),
+    "P1": ("مرحلة النمو", "stage", None, None),
+    "C7": ("التباين الحراري اليومي", "°C", 0, 80),
+    "G1": ("غلة الموسم الحالي", "t/ha", 0, None),
+    "C2": ("الرطوبة النسبية", "%", 0, 100),
+    "C3": ("سرعة الرياح", "m/s", 0, 60),
+    "C4": ("الإشعاع الشمسي اليومي", "MJ/m2", 0, 120.96),
+    "C6": ("غطاء السحب", "%", 0, 100),
+    "C8": ("رطوبة الأوراق", "%", 0, 100),
+    "S2": ("حرارة التربة", "°C", -10, 70),
+    "S5": ("نسبة امتزاز الصوديوم", "-", 0, None),
+    "S6": ("النيتروجين والفوسفور والبوتاسيوم", "kg/ha", 0, None),
+    "S7": ("المادة العضوية", "%", 0, 100),
+    "S8": ("الرمل والغرين والطين", "%", 0, 100),
+    "S9": ("العمق الفعّال للتربة", "cm", 0, None),
+    "S10": ("نسبة الكربون إلى النيتروجين", "ratio", 0, None),
+    "P2": ("نسبة الإصابة المرصودة", "%", 0, 100),
+    "P3": ("الكلوروفيل", "SPAD", 0, None),
+    "P4": ("مؤشر مساحة الأوراق", "m2/m2", 0, None),
+    "P5": ("ارتفاع النبات وكثافته", "cm,n/m2", 0, None),
+    "I2": ("ضغط شبكة الري", "bar", 0, None),
+    "I5": ("عمق البئر", "m", 0, None),
+    "I7": ("عمق المياه الجوفية", "m", 0, None),
+    "I8": ("حرارة مياه الري", "°C", -10, 100),
+    "O2": ("تاريخ الزراعة", "date", None, None),
+    "O5": ("مساحة الحقل", "ha", 0, None),
+    "G2": ("الوزن الرطب والجاف", "kg", 0, None),
+    "G3": ("مساحة العيّنة", "m2", 0, None),
+    "E1": ("إنتاج الألواح اليومي", "kWh", 0, None),
+    "E2": ("القدرة المثبّتة", "kW", 0, None),
+    "E3": ("فاقد الغبار", "%", 0, 100),
+    "E4": ("كفاءة المضخة", "%", 0, 100),
+    "E5": ("ساعات التشغيل", "h/day", 0, 24),
+    "I6": ("مصدر الطاقة", "category", None, None),
+    "O4": ("تاريخ التربة", "category", None, None),
+    "L1": ("الوصول للحقل", "category", None, None),
+    "L2": ("عدد العمّال والآلات", "count", 0, None),
+}
+_FACT_CHOICES = {
+    "I6": {"solar": "شمسي", "grid": "الشبكة", "diesel": "ديزل", "hybrid": "هجين"},
+    "L1": {"open": "متاح", "restricted": "مقيّد", "blocked": "متعذّر"},
+    "O4": {
+        "fallow_3yr": "بور لثلاث سنوات",
+        "rotation": "دورة زراعية",
+        "monoculture": "زراعة أحادية متكررة",
+        "new": "استصلاح جديد",
+    },
+}
+_FACT_KEYS = {
+    "C1": ("min", "max"),
+    "S3": ("ec_dsm",),
+    "S4": ("ph",),
+    "S6": ("n", "p", "k"),
+    "S7": ("organic_matter_pct",),
+    "S8": ("sand_pct", "silt_pct", "clay_pct"),
+    "P1": ("stage",),
+    "P5": ("height_cm", "density_m2"),
+    "I3": ("sources",),
+    "I4": ("sources",),
+    "G2": ("wet_kg", "dry_kg", "moisture_pct"),
+    "L2": ("workers", "machines"),
+}
+_FACT_OWNER = {"O2", "O5", "P1", "S3", "S4", "S7", "S8", "I3", "I4"}
+_FACT_AUTO = {"C1", "C2", "C3", "C4", "C5", "C6", "S1", "S2"}
+_FACT_SOURCES = {"owner": "سجل المنصة", "manual": "يدوي مراجع", "derived": "محسوب", "auto": "آلي"}
+_FACT_HOLDS = {
+    "O1": "الصنف",
+    "O2": "تاريخ الزراعة",
+    "S3": "ملوحة التربة",
+    "S4": "حموضة التربة",
+    "I3": "ملوحة مياه الري",
+    "L3": "فترة أمان المبيد",
+}
+
+
+def _fact_date(value, now, *, day_only=False):
+    if not isinstance(value, str) or len(value) > 40:
+        return False
+    try:
+        if day_only:
+            return (
+                len(value) == 10
+                and _acquisition_day(value) is not None
+                and value <= now.date().isoformat()
+            )
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+Z-]+", value):
+            return False
+        at = datetime.fromisoformat(value)
+        return at.utcoffset() is not None and at.astimezone(UTC) <= now
+    except (ValueError, OverflowError):
+        return False
+
+
+def _usable_fact(code, row, now, accepted):
+    """Reject a malformed measurement individually. Never quote raw provider labels."""
+    if not isinstance(row, dict) or row.keys() != {"source", "observed_at", "unit", "values"}:
+        return False
+    _, unit, low, high = _FACT_METRICS[code]
+    source, at, values = row["source"], row["observed_at"], row["values"]
+    if (
+        row["unit"] != unit
+        or not isinstance(values, dict)
+        or values.keys() != set(_FACT_KEYS.get(code, ("value",)))
+    ):
+        return False
+    if code in _FACT_OWNER:
+        if source != "owner":
+            return False
+    elif code == "C7":
+        if source != "derived":
+            return False
+    elif source != "manual" and not (source == "auto" and code in _FACT_AUTO):
+        return False
+    if code in ("I3", "I4", "O2", "O5"):
+        if at is not None:
+            return False
+    elif not _fact_date(at, now, day_only=code in ("S3", "S4", "S7", "S8")):
+        return False
+    if code in _FACT_CHOICES:
+        return isinstance(values["value"], str) and values["value"] in _FACT_CHOICES[code]
+    if code == "O2":
+        return _fact_date(values["value"], now, day_only=True)
+    if code == "P1":
+        stage = values["stage"]
+        return (
+            isinstance(stage, str)
+            and re.fullmatch(
+                r"(?:bbch:[0-9]{1,2}|initial|development|mid|late|flowering|maturity)", stage
+            )
+            is not None
+        )
+
+    def number(v):
+        return type(v) in (int, float) and low <= v < 2**53 and (high is None or v <= high)
+
+    if code in ("I3", "I4"):
+        samples = values["sources"]
+        return (
+            isinstance(samples, list)
+            and 0 < len(samples) <= 16
+            and all(
+                isinstance(s, dict)
+                and s.keys() == {"value", "sampled_at"}
+                and number(s["value"])
+                and _fact_date(s["sampled_at"], now)
+                for s in samples
+            )
+        )
+    if not all(number(v) for v in values.values()):
+        return False
+    if code == "C1":
+        return values["min"] <= values["max"]
+    if code == "C7":
+        pair = accepted.get("C1")
+        return bool(
+            pair
+            and pair["observed_at"] == at
+            and math.isclose(
+                values["value"], pair["values"]["max"] - pair["values"]["min"], abs_tol=1e-9
+            )
+        )
+    if code == "S8":
+        return abs(sum(values.values()) - 100) <= 1
+    if code == "G2":
+        wet, dry = values["wet_kg"], values["dry_kg"]
+        return (
+            wet > 0
+            and wet >= dry
+            and math.isclose(values["moisture_pct"], 100 * (1 - dry / wet), abs_tol=1e-9)
+        )
+    if code == "L2":
+        return all(type(v) is int for v in values.values())
+    return code not in ("S9", "S10", "I5", "O5", "G3", "E2") or values["value"] > 0
+
+
+def _fact_snapshot(pack):
+    """Only the projection bound to this field's active season can supply memory."""
+    if not isinstance(pack, dict) or not isinstance(block := pack.get("field_facts"), dict):
+        return None
+    season = pack.get("active_season")
+    field, tenant = pack.get("field_id"), pack.get("tenant_id")
+    if not is_canonical_field_id(field) or not isinstance(tenant, str) or not tenant.strip():
+        return None
+    if season is not None and (
+        not isinstance(season, dict)
+        or not isinstance(season.get("season_id"), str)
+        or not season["season_id"].strip()
+        or season.get("tenant_id", tenant) != tenant
+        or season.get("field_id", field) != field
+        or season.get("status", "active") not in ("active", "current", "in_progress")
+    ):
+        return None
+    sid = (season or {}).get("season_id")
+    observed = block.get("observed")
+    digest = block.get("facts_id")
+    if (
+        block.get("schema") != "field_facts.v1"
+        or block.get("field_id") != field
+        or block.get("tenant_id", tenant) != tenant
+        or "season_id" not in block
+        or block["season_id"] != sid
+        or not isinstance(digest, str)
+        or not re.fullmatch("[0-9a-f]{64}", digest)
+        or not isinstance(observed, dict)
+        or len(observed) > 62
+        or not isinstance(block.get("withheld", {}), dict)
+        or len(block.get("withheld", {})) > 62
+        or any(
+            not isinstance(block.get(k, []), list) or len(block[k]) > 62
+            for k in ("missing", "blocking")
+            if k in block
+        )
+    ):
+        return None
+    missing = [k for k in _FACT_METRICS if k in block.get("missing", [])]
+    blocking = [k for k in _FACT_HOLDS if k in block.get("blocking", [])]
+    withheld = {
+        k: v
+        for k, v in block.get("withheld", {}).items()
+        if k in _FACT_METRICS and v in ("unavailable", "stale", "invalid", "disabled")
+    }
+    accepted = {}
+    now = datetime.now(UTC)
+    for code in _FACT_METRICS:
+        if (
+            code not in observed
+            or code in missing
+            or code in blocking
+            or code in block.get("withheld", {})
+        ):
+            continue
+        if not _usable_fact(code, observed[code], now, accepted):
+            continue
+        if not sid and (observed[code]["source"] == "manual" or code in ("O2", "P1")):
+            continue
+        if (
+            code == "G1"
+            and _harvest_measure(pack)
+            and pack["last_verified_harvest"].get("season_id") in (None, sid)
+        ):
+            continue
+        accepted[code] = observed[code]
+    if not accepted:
+        return None
+    return {
+        "schema": "field_facts.v1",
+        "field_id": field,
+        "season_id": sid,
+        "facts_id": digest,
+        "observed": accepted,
+        "missing": missing,
+        "blocking": blocking,
+        "withheld": withheld,
+    }
+
+
+def _fact_evidence_id(snapshot):
+    return f"field-memory:{snapshot['field_id']}:facts:{snapshot['facts_id']}"
+
+
+def _fact_memory_lines(snapshot, question=""):
+    # Select by code, scientific name or common terms. Never interpolate the
+    # question into a trusted measurement line. Explicit questions come before
+    # the prompt and public-answer limits, including a withheld measurement.
+    text = re.sub(r"[ـً-ٰٟ]", "", question.casefold())
+    words = set(re.findall(r"\w+", text))
+    aliases = {
+        "C1": ("حرارة الهواء", "air temperature"),
+        "C2": ("الرطوبة النسبية", "رطوبة الجو", "رطوبة الهواء", "humidity"),
+        "C3": ("رياح", "wind speed"),
+        "C5": ("مطر", "أمطار", "rainfall"),
+        "S1": ("رطوبة التربة", "soil moisture", "vwc"),
+        "S3": ("ملوحة التربة", "soil salinity"),
+        "S4": ("حموضة التربة", "soil ph"),
+        "I3": ("ملوحة المياه", "ملوحة مياه", "water salinity"),
+        "G1": ("الغلة", "غلة الموسم", "yield"),
+    }
+    requested = [
+        k
+        for k, (label, *_) in _FACT_METRICS.items()
+        if k.lower() in words
+        or label.casefold() in text
+        or any(term in text for term in aliases.get(k, ()))
+    ]
+    if not requested and "رطوبة" in text:
+        requested = ["C2", "S1"]
+
+    lines = ["  - قياسات الحقل للاستئناس فقط. تتطلب القرارات التنفيذية تقييماً مستقلاً."]
+    if snapshot["blocking"]:
+        lines.append(
+            "  - ينقص التحقق من " + "، ".join(_FACT_HOLDS[k] for k in snapshot["blocking"]) + "."
+        )
+    ordered = dict.fromkeys([*requested, *snapshot["observed"]])
+    for code in list(ordered)[:12]:
+        name, unit, *_ = _FACT_METRICS[code]
+        if code not in snapshot["observed"]:
+            lines.append(f"  - لا تتوفر قراءة مؤهلة لمؤشر {name} ({code}).")
+            continue
+        row = snapshot["observed"][code]
+        data = row["values"]
+        stamp = row["observed_at"]
+        if code in ("I3", "I4"):
+            samples = data["sources"]
+            numbers = [s["value"] for s in samples]
+            reading = f"{min(numbers):g}–{max(numbers):g}"
+            stamp = min(s["sampled_at"][:10] for s in samples)
+            name += " (النطاق وأقدم عيّنة)"
+        elif code in _FACT_CHOICES:
+            reading = _FACT_CHOICES[code][data["value"]]
+        elif code in ("O2", "P1"):
+            reading = next(iter(data.values()))
+        else:
+            keys = _FACT_KEYS.get(code, ("value",))
+            if code == "G2":
+                keys = keys[:2]
+            reading = "، ".join(f"{data[k]:g}" for k in keys)
+        suffix = "" if unit in ("-", "stage", "date", "count", "category") else f" {unit}"
+        if code == "G2":
+            suffix += f"، الرطوبة {data['moisture_pct']:g}%"
+        if stamp and len(stamp) > 10:
+            stamp = datetime.fromisoformat(stamp).astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+        at = f" في {stamp}" if stamp else ""
+        lines.append(f"  - {code} {name} {reading}{suffix} ({_FACT_SOURCES[row['source']]}{at}).")
+    return lines
+
+
+def _ai_context_memory_lines(pack: dict[str, Any] | None, *, question: str = "") -> list[str]:
     """Compact, evidence-only summary of the 2-year field memory for prompt grounding."""
     if not pack:
         return ["• ذاكرة الحقل لسنتين: غير مرفقة في الطلب الحالي."]
 
     lines = ["• ذاكرة الحقل لسنتين (Field AI Context Pack):"]
+    if snapshot := _fact_snapshot(pack):
+        lines.extend(_fact_memory_lines(snapshot, question))
     crop_ref = pack.get("crop_knowledge") or {}
     if isinstance(crop_ref, dict) and crop_ref.get("status") == "reference_only":
         crop_label = str(crop_ref.get("crop_id"))[:80]
@@ -1185,6 +1527,8 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
         return []
     field_id = str(pack.get("field_id") or "field")
     ids: list[str] = []
+    if snapshot := _fact_snapshot(pack):
+        ids.append(_fact_evidence_id(snapshot))
     if harvest := _harvest_measure(pack):
         ids.append(f"field-memory:{field_id}:harvest:{harvest[2]}")
     imagery = pack.get("imagery_timeline") or {}
@@ -1333,6 +1677,16 @@ def _evidence_sources(
         sources.append(
             {"key": "field_state", "label_ar": "حالة الحقل", "available": True, "count": 1}
         )
+    if snapshot := _fact_snapshot(pack):
+        sources.append(
+            {
+                "key": "field_facts",
+                "label_ar": "قياسات الحقل",
+                "available": True,
+                "count": len(snapshot["observed"]),
+                "evidence_id": _fact_evidence_id(snapshot),
+            }
+        )
     if pack:
         imagery = pack.get("imagery_timeline")
         imagery = imagery if isinstance(imagery, dict) else {}
@@ -1480,7 +1834,7 @@ def _redacted_spectral_date(value: object) -> str:
 
 
 def _grounding_context_text(
-    annotations: dict[str, Any], *, for_external_redaction: bool = False
+    annotations: dict[str, Any], *, for_external_redaction: bool = False, question: str = ""
 ) -> str:
     """يحوّل أدلّة RAG+KG+حالة الحقل+ذاكرة سنتين إلى نصّ سياق مقتضب للتأريض.
 
@@ -1542,7 +1896,19 @@ def _grounding_context_text(
             bits.append(str(fs.get("farm_summary"))[:300])
         if bits:
             lines.append("• حالة الحقل/المزرعة: " + "، ".join(bits))
-        lines.extend(_ai_context_memory_lines(_extract_ai_context_pack(fs)))
+        memory = _extract_ai_context_pack(fs)
+        if (
+            memory
+            and "field_facts" in memory
+            and (
+                for_external_redaction
+                or any(fs.get(k, memory.get(k)) != memory.get(k) for k in ("tenant_id", "field_id"))
+                or not isinstance(memory["field_facts"], dict)
+                or ("season_id" in fs and fs["season_id"] != memory["field_facts"].get("season_id"))
+            )
+        ):
+            memory = {k: v for k, v in memory.items() if k != "field_facts"}
+        lines.extend(_ai_context_memory_lines(memory, question=question))
     return "\n".join(lines) if lines else "لا تتوفّر أدلّة كافية من RAG/KG/حالة الحقل."
 
 
@@ -1741,6 +2107,28 @@ async def build_evidence_response(
             field_state = dict(field_state)
             read = field_state.pop(FIELD_DIGEST_KEY)
             field_digest = read if req.current_field_state is None else None
+
+        # A service-supplied context, historical scene or voice session cannot assert
+        # current measurements. Rebuild this block before any tool, raw annotation or prompt.
+        if isinstance(field_state, dict) and "field_facts" in field_state:
+            field_state = {k: v for k, v in field_state.items() if k != "field_facts"}
+        pack = _extract_ai_context_pack(field_state)
+        if pack and "field_facts" in pack:
+            clean = {k: v for k, v in pack.items() if k != "field_facts"}
+            if (
+                req.current_field_state is None
+                and not voice_read_only
+                and not req.selected_imagery_date
+                and field_state.get("schema_version") == "canonical_field_state.v1"
+                and field_state.get("field_id") == req.field_id
+                and field_state.get("tenant_id", tenant_id) == tenant_id
+                and pack.get("tenant_id") == tenant_id
+                and pack.get("field_id") == req.field_id
+                and (snapshot := _fact_snapshot(pack))
+                and snapshot["season_id"] == field_state.get("season_id")
+            ):
+                clean["field_facts"] = snapshot
+            field_state = {**field_state, "ai_context_pack": clean}
 
         # Only the owner's live response may supply P3 planning facts. Remove the
         # whole block before tool use, retrieval, generation and raw annotations.
@@ -2019,6 +2407,10 @@ async def build_evidence_response(
     if endpoint_mode != "chat" or day or voice_read_only:
         history = None
     else:
+        if snapshot := _fact_snapshot(ai_pack):
+            answer_ar += " " + " ".join(
+                line.removeprefix("  - ") for line in _fact_memory_lines(snapshot, req.question)[:4]
+            )
         if history:
             decided = (
                 f"عدد النتائج المحسومة {history['evaluated']}. نجحت {history['success']} وفشلت {history['failure']}."
@@ -2124,7 +2516,9 @@ async def build_evidence_response(
                 f"تاريخ التقاط المشهد المطلوب: {day}."
                 if day
                 else _grounding_context_text(
-                    annotations, for_external_redaction=_gen_gate.get("requires_redaction") is True
+                    annotations,
+                    for_external_redaction=_gen_gate.get("requires_redaction") is True,
+                    question=req.question,
                 )
             )
             if selection is not None:
@@ -2401,6 +2795,16 @@ async def build_evidence_response(
         "decision_authority": "field_intelligence_coordinator",
         "engine_proposals": engine_proposals,
     }
+    # A context receipt must never turn an ungrounded answer into an
+    # authorization. Preserve owner holds and the independent decision review.
+    if snapshot := _fact_snapshot(ai_pack):
+        gaps = [f"missing_measurement_{code}" for code in snapshot["blocking"]]
+        if not _generation_is_grounded(annotations):
+            gaps.append("field_measurements_without_reference")
+        if any(row["source"] == "manual" for row in snapshot["observed"].values()):
+            gaps.append("manual_measurements_require_decision_review")
+        if gaps:
+            response["knowledge_gaps"] = gaps
     # M2 — مظروف استشاريّ مُهيكَل مُتحقَّق (مُشتقّ؛ القرار advisory_only — لا يخترعه النموذج).
     response["advisory"] = advisory_contract.build_advisory_envelope(response)
     return response
