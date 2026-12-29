@@ -32,13 +32,38 @@ def gateway_image() -> str:
     return production["services"]["sahool-nginx"]["image"]
 
 
-def verify_images(values: dict, commit: str) -> None:
+def _weather_invocation(build_id: str) -> str:
+    # runtime-image-provenance.yml stamps one weather image per attempt.
+    match = re.fullmatch(r"gha-image-([1-9][0-9]*)-([1-9][0-9]*)-weather-service", build_id)
+    if not match:
+        raise ValueError("weather build lacks a traceable workflow run and attempt")
+    run, attempt = match.groups()
+    return f"https://github.com/{REPO}/actions/runs/{run}/attempts/{attempt}"
+
+
+def _check_weather_attestation(output: str, expected: str) -> None:
+    # Trust the run in the verified signing certificate, never a predicate field.
+    results = json.loads(output)
+    if isinstance(results, list):
+        for result in results:
+            try:
+                certificate = result["verificationResult"]["signature"]["certificate"]
+                if certificate["runInvocationURI"] == expected:
+                    return
+            except (TypeError, KeyError):
+                continue
+    raise ValueError("weather image attestation does not match the measured build")
+
+
+def verify_images(values: dict, commit: str, weather_build_id: str) -> None:
     """Check the exact OCI digests that will be submitted to Helm."""
+    expected = _weather_invocation(weather_build_id)
+    weather = values["workloads"]["sahool-weather-service"]["image"]
     refs = [v["image"] for v in values["workloads"].values()]
     refs.append(values["jobs"]["migration"]["image"])
     for ref in refs:
         for predicate in ("https://slsa.dev/provenance/v1", "https://cyclonedx.org/bom"):
-            subprocess.run(
+            checked = subprocess.run(
                 [
                     "gh",
                     "attestation",
@@ -50,11 +75,17 @@ def verify_images(values: dict, commit: str) -> None:
                     f"{REPO}/{IMAGE_WORKFLOW}",
                     "--predicate-type",
                     predicate,
+                    "--format",
+                    "json",
                     "--source-digest",
                     commit,
                 ],
                 check=True,
+                stdout=subprocess.PIPE,
+                encoding="utf-8",
             )
+            if ref == weather:
+                _check_weather_attestation(checked.stdout, expected)
 
 
 def dns_name(host: str) -> str:
@@ -155,7 +186,9 @@ def release_values(spec: dict, commit: str) -> dict:
     }
 
 
-def verify_pack(archive: Path, commit: str) -> None:
+def verify_pack(archive: Path, commit: str) -> str:
+    """Return the weather build measured in the verified, complete evidence pack."""
+    weather_build_id = ""
     # Verify and read the same private copy. Never extract paths or links from the tarball.
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(scratch)
@@ -188,6 +221,8 @@ def verify_pack(archive: Path, commit: str) -> None:
                 if name != manifest:
                     row = json.loads(data)
                     check_record(name, row, commit)
+                    if name == "redis_live_test_summary.json":
+                        weather_build_id = row["runtime_identities"]["weather-service"]["build_id"]
                     if (
                         row.get("status") != "verified"
                         or row.get("commit") != commit
@@ -202,6 +237,9 @@ def verify_pack(archive: Path, commit: str) -> None:
             evidence.check_files()
         finally:
             evidence.EVIDENCE_DIR, evidence.MANIFEST = prev
+        if not weather_build_id:
+            raise ValueError("missing weather measurement")
+        return weather_build_id
 
 
 def main():
@@ -216,8 +254,8 @@ def main():
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
         raise SystemExit("deploy from a clean checkout; keep inputs outside the tree")
     values = release_values(json.loads(args.spec.read_text(encoding="utf-8")), commit)
-    verify_pack(args.evidence, commit)
-    verify_images(values, commit)
+    weather_build_id = verify_pack(args.evidence, commit)
+    verify_images(values, commit, weather_build_id)
     args.output.write_text(json.dumps(values) + "\n", encoding="utf-8")
 
 
