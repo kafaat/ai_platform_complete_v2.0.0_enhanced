@@ -794,7 +794,8 @@ def test_advice_about_a_field_that_changed_since_is_not_accepted(monkeypatch):
                 ),
             ):
                 await same()
-            assert await f.verdict(receipt) is None
+                # Asked each time: a later change writes over what an earlier one left.
+                assert await f.verdict(receipt) is None
 
             for number, change in enumerate(
                 (
