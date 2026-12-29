@@ -1,0 +1,36 @@
+name: Advisor ADV19 isolated
+on:
+  push:
+    branches: ['codex/advisor-adv13-19-qual-20261229']
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: 0e83871fb47fcbfa8a854ad44c68f9850af5e88f
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests_v9/requirements-test.txt
+      - run: python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: Gate 
+        run: |
+          python scripts/runtime/advisor_reference_readiness.py || test "$?" = 2
+      - name: Diff
+        if: always()
+        run: |
+          files="services/ai_agronomist/advisor_water.py tests_v9/test_advisor_water.py scripts/runtime/advisor_reference_readiness.py tests_v9/test_advisor_reference_readiness.py tests_v9/test_advisor_field_matrix.py services/ai_agronomist/field_measurements.py tests_v9/test_advisor_shows_measurements.py services/ai_agronomist/evidence_answer.py services/ai_agronomist/field_answer.py services/ai_agronomist/ai_evidence_runtime.py"
+          ruff check --fix $files || true
+          ruff format $files
+          git diff -U1
+          git restore -- $files
+      - name: Targeted
+        if: always()
+        run: |
+          python -m pytest -q -rs --tb=short --maxfail=8 tests_v9/test_advisor_{field_matrix,water,shows_measurements,reference_readiness,evidence_answers}.py
