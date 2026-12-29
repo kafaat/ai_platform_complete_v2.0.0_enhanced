@@ -5,95 +5,43 @@ on:
 permissions:
   contents: read
 jobs:
-  transfer:
-    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/codex/advisor-safety-356-qual-20261229' && github.event.before == '996555f771d907f1f18ce99d25037c0081cc30cd' && github.run_attempt == 1
-    permissions:
-      contents: write
-      actions: read
+  verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.sha }}
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /SERVICE_REGISTRY.md
-            /architecture/generated/ARCHITECTURE_GRAPH_REPORT.md
-            /architecture/generated/architecture_edges.csv
-            /architecture/generated/architecture_graph.json
-            /architecture/generated/architecture_nodes.csv
-            /capabilities/generated/capability_link_candidates.csv
-            /capabilities/registry/capabilities.json
-            /decision-lineage/generated/DECISION_LINEAGE_REPORT.md
-            /decision-lineage/generated/decision_lineage_graph.json
-            /decision-lineage/generated/decision_lineage_nodes.csv
-            /docs/capability-registry/generated/evidence/capability_evidence_matrix.json
-            /docs/capability-registry/generated/evidence/evidence_manifest.json
-            /docs/capability-registry/generated/impact/impact_index_summary.json
-            /docs/capability-registry/generated/management/management_manifest.json
-            /docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md
-            /docs/capability-registry/generated/mapping/ambiguous_artifacts.json
-            /docs/capability-registry/generated/mapping/capability_mapping.csv
-            /docs/capability-registry/generated/mapping/capability_mapping.json
-            /docs/capability-registry/generated/mapping/mapping_manifest.json
-            /docs/capability-registry/generated/mapping/unmapped_artifacts.json
-            /event-audit/generated/EVENT_CONTRACT_REPORT.md
-            /event-audit/generated/event_contract_graph.json
-            /event-audit/generated/event_contract_summary.json
-            /execution-audit/generated/.audit.sha256
-            /execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
-            /execution-audit/generated/duplicate_definitions.json
-            /execution-audit/generated/execution_audit_summary.json
-            /execution-audit/generated/execution_dependency_audit.json
-            /governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
-            /governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256
-            /release/FILE_CHECKSUMS.sha256
-            /release/SAHOOL_RELEASE_MANIFEST_20260626.json
-            /release/SBOM_MINIMAL.json
-            /runtime-contracts/generated/runtime_contracts.json
-            /runtime-verification/generated/compose_runtime_targets.json
-            /runtime-verification/generated/runtime_evidence_ledger.json
-            /runtime-verification/generated/runtime_probe_plan.json
-            /service_inventory.csv
-            /service_inventory.generated.json
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+          persist-credentials: false
+          fetch-depth: 2
+          ref: 11fdf3cfdf2065382eb49710aa92ff6fcecb9aac
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          run-id: 52571187156
-          github-token: ${{ github.token }}
-          name: r4-generated-diff
-          path: ${{ runner.temp }}/input
-      - name: Verify the exact patch and all staged paths, modes and blobs
+          python-version: "3.12"
+      - name: Confirm that the tested source is unchanged and the evidence matches Git
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = 'refs/heads/codex/advisor-safety-356-qual-20261229'
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          cd "$RUNNER_TEMP/input"
-          test -f generated.patch && test ! -L generated.patch
-          echo '33abea1e57182304a652820b659131660ff2fa30cc88908911486bea90c752d4  generated.patch' | sha256sum --check
-          cd "$GITHUB_WORKSPACE"
-          git fetch --no-tags --no-recurse-submodules --depth=1 origin 49249506157c80e0b8e1bfc574193005fa925db4
-          test "$(git rev-parse FETCH_HEAD)" = "49249506157c80e0b8e1bfc574193005fa925db4"
-          git restore --source=49249506157c80e0b8e1bfc574193005fa925db4 --staged --worktree -- SERVICE_REGISTRY.md architecture/generated/ARCHITECTURE_GRAPH_REPORT.md architecture/generated/architecture_edges.csv architecture/generated/architecture_graph.json architecture/generated/architecture_nodes.csv capabilities/generated/capability_link_candidates.csv capabilities/registry/capabilities.json decision-lineage/generated/DECISION_LINEAGE_REPORT.md decision-lineage/generated/decision_lineage_graph.json decision-lineage/generated/decision_lineage_nodes.csv docs/capability-registry/generated/evidence/capability_evidence_matrix.json docs/capability-registry/generated/evidence/evidence_manifest.json docs/capability-registry/generated/impact/impact_index_summary.json docs/capability-registry/generated/management/management_manifest.json docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md docs/capability-registry/generated/mapping/ambiguous_artifacts.json docs/capability-registry/generated/mapping/capability_mapping.csv docs/capability-registry/generated/mapping/capability_mapping.json docs/capability-registry/generated/mapping/mapping_manifest.json docs/capability-registry/generated/mapping/unmapped_artifacts.json event-audit/generated/EVENT_CONTRACT_REPORT.md event-audit/generated/event_contract_graph.json event-audit/generated/event_contract_summary.json execution-audit/generated/.audit.sha256 execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md execution-audit/generated/duplicate_definitions.json execution-audit/generated/execution_audit_summary.json execution-audit/generated/execution_dependency_audit.json governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256 governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256 release/FILE_CHECKSUMS.sha256 release/SAHOOL_RELEASE_MANIFEST_20260626.json release/SBOM_MINIMAL.json runtime-contracts/generated/runtime_contracts.json runtime-verification/generated/compose_runtime_targets.json runtime-verification/generated/runtime_evidence_ledger.json runtime-verification/generated/runtime_probe_plan.json service_inventory.csv service_inventory.generated.json
-          git diff --cached --exit-code 49249506157c80e0b8e1bfc574193005fa925db4 -- SERVICE_REGISTRY.md architecture/generated/ARCHITECTURE_GRAPH_REPORT.md architecture/generated/architecture_edges.csv architecture/generated/architecture_graph.json architecture/generated/architecture_nodes.csv capabilities/generated/capability_link_candidates.csv capabilities/registry/capabilities.json decision-lineage/generated/DECISION_LINEAGE_REPORT.md decision-lineage/generated/decision_lineage_graph.json decision-lineage/generated/decision_lineage_nodes.csv docs/capability-registry/generated/evidence/capability_evidence_matrix.json docs/capability-registry/generated/evidence/evidence_manifest.json docs/capability-registry/generated/impact/impact_index_summary.json docs/capability-registry/generated/management/management_manifest.json docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md docs/capability-registry/generated/mapping/ambiguous_artifacts.json docs/capability-registry/generated/mapping/capability_mapping.csv docs/capability-registry/generated/mapping/capability_mapping.json docs/capability-registry/generated/mapping/mapping_manifest.json docs/capability-registry/generated/mapping/unmapped_artifacts.json event-audit/generated/EVENT_CONTRACT_REPORT.md event-audit/generated/event_contract_graph.json event-audit/generated/event_contract_summary.json execution-audit/generated/.audit.sha256 execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md execution-audit/generated/duplicate_definitions.json execution-audit/generated/execution_audit_summary.json execution-audit/generated/execution_dependency_audit.json governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256 governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256 release/FILE_CHECKSUMS.sha256 release/SAHOOL_RELEASE_MANIFEST_20260626.json release/SBOM_MINIMAL.json runtime-contracts/generated/runtime_contracts.json runtime-verification/generated/compose_runtime_targets.json runtime-verification/generated/runtime_evidence_ledger.json runtime-verification/generated/runtime_probe_plan.json service_inventory.csv service_inventory.generated.json
-          git -c core.whitespace=cr-at-eol apply --index --whitespace=error "$RUNNER_TEMP/input/generated.patch"
+          test "$(git rev-parse HEAD)" = '11fdf3cfdf2065382eb49710aa92ff6fcecb9aac'
+          test "$(git rev-parse HEAD^)" = '49249506157c80e0b8e1bfc574193005fa925db4'
           python -I -S - <<'PY'
-          import subprocess
-          expected = {"SERVICE_REGISTRY.md":"08cfa3902a39e9c63de93b638729f753f30d9b72","architecture/generated/ARCHITECTURE_GRAPH_REPORT.md":"6d6023bc3d3d033838c79481593bd9599f8de9b6","architecture/generated/architecture_edges.csv":"87639fb03afa97ac9a4c2f061d1cc5797b826631","architecture/generated/architecture_graph.json":"7104989a5ce0e018ce50786e71091e6e7ac11ee9","architecture/generated/architecture_nodes.csv":"0fcdaa55ec2ad0356161bea7db5ad6c7b2d8b0ec","capabilities/generated/capability_link_candidates.csv":"8e66a7a6b6a7c0aab5a5b90e59faa0b72f9e6386","capabilities/registry/capabilities.json":"380aa395bab71038a609c887b8a59cced2617995","decision-lineage/generated/DECISION_LINEAGE_REPORT.md":"76f622b2d179b2efef8a9c5b6b602836dbd3a0f8","decision-lineage/generated/decision_lineage_graph.json":"9b28a09a3a7c788e9631d9d3a42e4b020ef9a895","decision-lineage/generated/decision_lineage_nodes.csv":"6c36421afec8f1c31556d14a99a48cb9695226a8","docs/capability-registry/generated/evidence/capability_evidence_matrix.json":"12a79b5aafec86d1e006e624ea886803bf8dd780","docs/capability-registry/generated/evidence/evidence_manifest.json":"9010c5758c3798105e4d1146eb8e77325aae8ffa","docs/capability-registry/generated/impact/impact_index_summary.json":"f3fcc8221bc13539b71d01169d756ba058ea40dd","docs/capability-registry/generated/management/management_manifest.json":"7955f01912ad8e1b1f9c147112bd3d798d5261dd","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md":"07a1834eaaa1a746d843a4670d6f0d94a5770530","docs/capability-registry/generated/mapping/ambiguous_artifacts.json":"3a827d564708d2205c03d6ec8dbded6e712706bf","docs/capability-registry/generated/mapping/capability_mapping.csv":"b8efa603083e78ba779d2855e000c8f29195c4e9","docs/capability-registry/generated/mapping/capability_mapping.json":"e38adc199dc0704b517db6f3fa49ed4a7f7ef7c9","docs/capability-registry/generated/mapping/mapping_manifest.json":"a16e20bbc7a3531901f0558cc25efe1c748dc5fe","docs/capability-registry/generated/mapping/unmapped_artifacts.json":"d1f2b311786c11b3ccfebb45db8274ff7bf45817","event-audit/generated/EVENT_CONTRACT_REPORT.md":"bd9d28b442a89f759f68f007b1d5d727c9f2e5e9","event-audit/generated/event_contract_graph.json":"97a8828412157a7e0292e671927fce4b1108cf70","event-audit/generated/event_contract_summary.json":"ded65f6c4feda9cbd2c1b29ff23ff4b42d323e94","execution-audit/generated/.audit.sha256":"86f95b89c7eb64b4b6567e42b26e74afb19b1266","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md":"7be827fffc13592edbdddfb608642d8115611bd6","execution-audit/generated/duplicate_definitions.json":"300bf07ce5b91e2594577d498cb35ae5b1966016","execution-audit/generated/execution_audit_summary.json":"9edbc0cb56ba0afaea3e129cd4d8e68b752b85a4","execution-audit/generated/execution_dependency_audit.json":"6ed43819315e2ea0b5c908fa753646a230d93c37","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256":"e68a5cf811725f2fd60752bcd5b2f626753cfebe","governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256":"c983b636197c7c3c24bb124d31e838e3c10c8f67","release/FILE_CHECKSUMS.sha256":"275b3bef0e9e15cbf1cfae630c083aed05a3dc98","release/SAHOOL_RELEASE_MANIFEST_20260626.json":"ceead8b683d8d66d493104f71d3ebc8193e9bea1","release/SBOM_MINIMAL.json":"3a98a403702887b47955774368114e6c4a8b75b9","runtime-contracts/generated/runtime_contracts.json":"f4c5d82a899bb6846756fa7609e60b1f7526cb9c","runtime-verification/generated/compose_runtime_targets.json":"8c9825ea89d47e06b1ed17a060c4488c3a094fb5","runtime-verification/generated/runtime_evidence_ledger.json":"435442f9d570cb1ebac33f9bf46988fe483742c3","runtime-verification/generated/runtime_probe_plan.json":"ad06f07b20e8a5a38da353b7192246d24c66d4b3","service_inventory.csv":"86757e89cd32eff6c0f3a9a187a7b9728d846685","service_inventory.generated.json":"5ecd49e74959ef4fab00bd4c1e9c12e8b7ac8289"}
+          import json, pathlib, subprocess
+          folder = "certification/evidence-lab/advisor-2240-compat-49249506"
+          data = json.loads(pathlib.Path(folder + "/qualification.json").read_text())
+          assert data["source_sha"] == "49249506157c80e0b8e1bfc574193005fa925db4"
+          assert data["run"] == 52571187156
+          assert data["generated"]["patch_sha256"] == "33abea1e57182304a652820b659131660ff2fa30cc88908911486bea90c752d4"
+          expected = data["generated"]["blobs"]
+          assert len(expected) == 39
           def git(*args):
               return subprocess.check_output(["git", *args], text=True).strip()
-          assert set(git("diff", "--cached", "--no-renames", "--name-only").splitlines()) <= set(expected)
-          assert set(git("diff", "--cached", "--no-renames", "--name-only", "49249506157c80e0b8e1bfc574193005fa925db4", "--", *expected).splitlines()) == set(expected)
-          assert not git("diff", "--cached", "--diff-filter=ACDRTUXB", "--name-only")
+          changes = set(git("diff", "--name-only", "HEAD^", "HEAD").splitlines())
+          assert changes == set(expected) | {folder + "/README.md", folder + "/qualification.json"}
           for path, digest in expected.items():
               assert git("ls-files", "-s", "--", path) == "100644 " + digest + " 0\t" + path
               assert git("hash-object", "--no-filters", "--", path) == digest
-          print("A9 VERIFIED", len(expected), "regular generated files")
+          print("A9 FINAL SOURCE AND INVENTORY MATCH", len(expected))
           PY
-      - name: Stage verified inventory on this qualification branch only
+      - name: Check release file digests and manifest totals
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = 'refs/heads/codex/advisor-safety-356-qual-20261229'
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "build(qualification): stage checked inventory for 49249506157c80e0b8e1bfc574193005fa925db4"
-          git push origin HEAD:refs/heads/codex/advisor-safety-356-qual-20261229
+          python -B scripts/release/validate_release_package.py
+          git diff --exit-code
