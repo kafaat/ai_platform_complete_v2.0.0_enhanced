@@ -403,7 +403,12 @@ async def test_a_validated_model_answer_replaces_the_history_instead_of_repeatin
             checked["advisory_validation"] = await module._preview_advice_facts(
                 object(), SimpleNamespace(**kwargs)
             )
-        return {"persisted": True, **checked}
+        return {
+            "persisted": True,
+            "status": "recorded",
+            "receipt_id": "beef5325-5f2d-4632-8538-09214dd05db2",
+            **checked,
+        }
 
     monkeypatch.setattr(runtime, "_record_ai_advice_event", record)
     result = await build()

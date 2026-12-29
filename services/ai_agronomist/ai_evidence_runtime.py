@@ -52,7 +52,7 @@ from . import (
     tool_governance,
     tool_loop,
 )
-from .approval_receipts import HeldApprovals
+from .approval_receipts import HeldApprovals, _receipt_refusal
 from .decision_contracts import (
     EvidenceItem,
     EvidenceStrength,
@@ -60,6 +60,8 @@ from .decision_contracts import (
     compose_confidence,
 )
 from .field_boundary_ai import propose_boundaries
+from .field_measurements import acquisition_day as _acquisition_day
+from .field_measurements import index_day
 from .productivity_zones import propose_productivity_zones, with_proposed_outlines
 from .soil_sampling_planner import plan_copies_for_platform, plan_soil_sampling
 from .tenant_policies import build_store_from_env, normalize_policy
@@ -1211,22 +1213,6 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
     return ids[:20]
 
 
-def _acquisition_day(value: Any) -> str | None:
-    """Use the calendar day recorded by the owner; reject malformed timestamps."""
-    if isinstance(value, dict):
-        for key in ("date", "acquisition_date", "acquisition_datetime"):
-            if day := _acquisition_day(value.get(key)):
-                return day
-        return None
-    if not isinstance(value, str) or value[10:11] not in {"", "T", " "}:
-        return None
-    try:
-        day = datetime.fromisoformat(value).date().isoformat()
-    except ValueError:
-        return None
-    return day if day == value[:10] else None
-
-
 def _scene_indices_on_date(
     pack: dict[str, Any] | None, day: str, *, field_id: str | None, tenant_id: str
 ) -> set[str]:
@@ -1259,16 +1245,7 @@ def _dated_spectral_paths(state: dict[str, Any], day: str, indices: set[str]) ->
     spectral = state.get("spectral")
     if not isinstance(spectral, dict):
         return set()
-    provenance = spectral.get("index_provenance") or {}
-    paths = set()
-    for index in indices:
-        record = provenance.get(index) if isinstance(provenance, dict) else None
-        if not isinstance(record, dict):
-            # The legacy top-level acquisition date belongs to NDVI alone.
-            record = spectral if index == "ndvi" else {}
-        if _acquisition_day(record.get("acquisition_date")) == day:
-            paths.add(f"/spectral/indices/{index}")
-    return paths
+    return {f"/spectral/indices/{index}" for index in indices if index_day(spectral, index) == day}
 
 
 def _evidence_sources(
@@ -1724,6 +1701,13 @@ async def build_evidence_response(
                 },
             )
 
+        if req.field_id and req.current_field_state is None and isinstance(field_state, dict):
+            from .field_answer import product_scope_matches
+
+            if not product_scope_matches(field_state, req.field_id, tenant_id):
+                # Discard the whole snapshot before annotations, prompts and tools.
+                field_state = {"field_id": req.field_id, "status": "scope_conflict"}
+
         # What the platform read the field as, for the receipt of this advice: from its own answer
         # only, and no evidence, so no tool, prompt or annotation gets it.
         field_digest = None
@@ -1997,12 +1981,66 @@ async def build_evidence_response(
         if available_sources
         else "لم تتوفر أدلة كافية للإجابة عن السؤال."
     )
+    answer_gap = None
+    focused = None
+    eligible_indices = scene_indices
+    review_only = False
     if day:
         answer_ar = (
             f"تتضمن تواريخ الالتقاط المحمّلة مشهداً بتاريخ {day}."
             if scene_indices
             else f"تعذّر إثبات وجود مشهد بتاريخ {day} من تواريخ الالتقاط المحمّلة."
         )
+    if endpoint_mode == "chat" and not voice_read_only:
+        from .evidence_answer import REVIEW_ONLY, evidence_lead
+
+        lead, answer_gap = evidence_lead(
+            req.question,
+            owner_state=field_state if req.current_field_state is None else None,
+            field_id=req.field_id,
+            tenant_id=tenant_id,
+            dated=bool(day),
+            reference_status=next(
+                (s.get("result_status") for s in evidence_sources if s.get("key") == "rag"), None
+            ),
+        )
+        from .field_answer import dated_indices, field_answer
+
+        if day and scene_indices:
+            eligible_indices = dated_indices(
+                req.question, field_state, scene_indices, req.field_id, tenant_id
+            )
+        if req.current_field_state is None:
+            focused = field_answer(
+                req.question,
+                answer_gap,
+                state=field_state,
+                field_id=req.field_id,
+                tenant_id=tenant_id,
+                day=day,
+                scene_indices=eligible_indices,
+                evidence_ids=evidence_ids,
+                harvest=_harvest_measure(ai_pack) if ai_pack else None,
+            )
+        review_only = (
+            answer_gap in REVIEW_ONLY
+            or answer_gap == "question_needs_context"
+            or (not day and focused is not None)
+        )
+        if focused:
+            lead, answer_gap = focused.text, focused.gap
+            if focused.sources:
+                # The answer digest also binds the rendered facts, including their times.
+                # No volatile read-time or product hash in the idempotency key.
+                if len(evidence_ids) + len(focused.sources) > MAX_ADVICE_EVIDENCE_IDS:
+                    lead = "تعذّر إرفاق كل مصادر القياسات بالإيصال. ما القياس الأهم لك؟"
+                    answer_gap = "measurement_missing"
+                    focused = None
+                    review_only = True
+                else:
+                    evidence_ids.extend(f"field-reading:{source}" for source in focused.sources)
+        if lead:
+            answer_ar = f"{lead} {answer_ar}"
     if endpoint_mode != "chat" or day or voice_read_only:
         history = None
     else:
@@ -2065,7 +2103,7 @@ async def build_evidence_response(
                 tenant_id=tenant_id, field_id=req.field_id, state=field_state, candidates=[]
             )
             if day:
-                dated_paths = _dated_spectral_paths(field_state, day, scene_indices)
+                dated_paths = _dated_spectral_paths(field_state, day, eligible_indices)
                 selection["available_claims"] = [
                     claim for claim in selection["available_claims"] if claim["path"] in dated_paths
                 ]
@@ -2151,7 +2189,7 @@ async def build_evidence_response(
                     else "suppressed_ungrounded"
                 )
             generation_attempted_model = gen.model
-            if selection is not None and gen.text:
+            if selection is not None and gen.text and not review_only:
                 try:
                     parsed = parse_model_output(gen.text)
                     if (
@@ -2235,12 +2273,42 @@ async def build_evidence_response(
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
         **({"field_digest": field_digest} if field_digest else {}),
     )
+    if (
+        audit_event.get("entity_id", req.field_id or tenant_id) != (req.field_id or tenant_id)
+        or audit_event.get("tenant_id", tenant_id) != tenant_id
+    ):
+        audit_event = {
+            "status": "unconfirmed",
+            "persisted": False,
+            "reason": "owner_receipt_scope_mismatch",
+            "advisory_validation": {"status": "blocked"},
+        }
+    reading_receipt = audit_event.get("persisted") is True and not _receipt_refusal(
+        audit_event, req.field_id
+    )
+    if focused and focused.sources:
+        if reading_receipt:
+            annotations["reading_sources"] = [
+                {
+                    "source": key,
+                    "product_digest": field_state["evidence_digests"].get(key)
+                    or advisory_digest(ai_pack[key]),
+                }
+                for key in focused.sources
+            ]
+        else:
+            annotations.pop("canonical_field_state", None)
+            answer_ar = (
+                "تعذّر تأكيد حفظ إيصال المشورة، فحجبت قراءات الحقل. أعد المحاولة بعد عودة الخدمة."
+            )
+            answer_gap = "measurement_value_unverified"
     if field_view and audit_event.get("persisted") is True:
         annotations["field_evidence"] = field_view
     validation = audit_event.get("advisory_validation")
     if model_output is not None and isinstance(validation, dict):
         if (
             audit_event.get("persisted") is True
+            and reading_receipt
             and validation.get("status") == "verified"
             and validation.get("schema_version") == ADVISORY_SCHEMA
             and validation.get("model_output_digest") == advisory_digest(model_output)
@@ -2364,5 +2432,9 @@ async def build_evidence_response(
         "engine_proposals": engine_proposals,
     }
     # M2 — مظروف استشاريّ مُهيكَل مُتحقَّق (مُشتقّ؛ القرار advisory_only — لا يخترعه النموذج).
+    # A validated answer supersedes the fallback and its question-specific limitation.
+    if answer_gap and not generation_surfaced:
+        response["knowledge_gaps"] = [answer_gap]
     response["advisory"] = advisory_contract.build_advisory_envelope(response)
+    response.pop("knowledge_gaps", None)
     return response
