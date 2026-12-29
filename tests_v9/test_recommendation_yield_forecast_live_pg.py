@@ -250,13 +250,18 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
     path = "/api/v1/recommendations"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
 
-        async def issue(crop="wheat"):
+        async def issue(crop="wheat", *, direct=False, indicator=88):
             response = await client.post(
-                path + "/for-field",
+                path if direct else path + "/for-field",
                 json={
+                    **(
+                        {"tenant_id": tenant, "validation": {"quality_grade": "HIGH"}}
+                        if direct
+                        else {"growth_stage": "untrusted"}
+                    ),
                     "field_id": field,
                     "crop": crop,
-                    "current_indicators": {"predicted_yield_t_ha": 88},
+                    "current_indicators": {"predicted_yield_t_ha": indicator},
                 },
             )
             assert response.status_code == 200, response.text
@@ -296,8 +301,26 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
         other_sid = uuid4().hex
         await season(other_sid, today - timedelta(days=190), crop="barley")
         await seal(other_sid, 50000, today - timedelta(days=40), crop="barley")
+        # Compare independent requests on identical owner rows. Neither the shadow
+        # issuance nor its event may survive the savepoint.
+        shadow = conn.transaction()
+        await shadow.start()
+        try:
+            direct = await issue(direct=True, indicator=88.0)
+            changed = await issue(direct=True, indicator=89)
+            assert direct["eligibility_id"] != changed["eligibility_id"]
+        finally:
+            await shadow.rollback()
         good = await issue()
+        assert not await conn.fetchval(
+            "SELECT 1 FROM recommendations WHERE rec_id=$1", direct["rec_id"]
+        )
+        assert good["snapshot_id"] != direct["snapshot_id"]
+        for key in ("eligibility_id", "season_id", "requires_review", "evidence_status"):
+            assert good[key] == direct[key], key
         forecast = good["recommendation"]
+        for key in ("status", "quality_grade", "predicted_yield_t_ha", "yield_forecast"):
+            assert forecast[key] == direct["recommendation"][key], key
         assert forecast["predicted_yield_t_ha"] == 3.6, forecast
         assert forecast["status"] == "blocked" and forecast["quality_grade"] == "BLOCKED"
         view = forecast["yield_forecast"]

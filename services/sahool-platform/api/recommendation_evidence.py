@@ -25,7 +25,7 @@ def crop_key(value):
     return resolve_crop_id(value) or value.strip().casefold()
 
 
-async def read_evidence(conn, inputs, stored, crop, now: datetime):
+async def read_evidence(conn, inputs, stored, crop, now: datetime, *, indicators, district_id):
     scope = inputs.scope
     if stored["season_id"] != scope.season_id:
         raise HTTPException(409, "field_context_changed")
@@ -102,6 +102,24 @@ async def read_evidence(conn, inputs, stored, crop, now: datetime):
         "field_material": scope.material_digest,
         "engine_policy": scope.policy_digest,
     }
+    # Equivalent POSTs can compare their eligibility evidence without dispatching
+    # another recommendation. Keep the exact reading time on the distinct receipt.
+    # This identifier is neither an idempotency key nor authority to act.
+    context["eligibility_id"] = _digest(
+        {
+            "schema": "recommendation_eligibility.v1",
+            "scope": asdict(scope),
+            "day": today,
+            "crop": crop,
+            "district_id": district_id,
+            "indicators": {
+                key: float(value) if value is not None else None
+                for key, value in indicators.items()
+            },
+            "context": context,
+            "validation": validation,
+        }
+    )
     context["snapshot_id"] = scope.snapshot_id(
         as_of_time=now.isoformat(),
         evidence_digests={"context": _digest(context)},
@@ -138,7 +156,15 @@ async def prepare_guarded_assessment(conn, user, req, api_req, state, *, now):
     ):
         return None
     stored = await load_agronomic_context(conn, field_id=req.field_id)
-    validation, context = await read_evidence(conn, inputs, stored, req.crop, now)
+    validation, context = await read_evidence(
+        conn,
+        inputs,
+        stored,
+        req.crop,
+        now,
+        indicators=api_req.payload["current_indicators"],
+        district_id=req.district_id,
+    )
     api_req.payload["validation"] = validation
     api_req.payload["growth_stage"] = confirmed_stage(context)
     return assessment

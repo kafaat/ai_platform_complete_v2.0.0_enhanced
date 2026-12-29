@@ -80,6 +80,7 @@ def _numeric_indicator_map(raw: dict | None) -> dict:
         and (
             isinstance(value, bool)
             or not isinstance(value, (int, float))
+            or (isinstance(value, int) and value.bit_length() > 1023)
             or not math.isfinite(value)
         )
     )
@@ -291,7 +292,15 @@ async def _issue_recommendation(user, req, idem, *, direct):
             }
         else:
             stored = await load_agronomic_context(conn, field_id=req.field_id)
-            validation, canonical_context = await read_evidence(conn, inputs, stored, req.crop, now)
+            validation, canonical_context = await read_evidence(
+                conn,
+                inputs,
+                stored,
+                req.crop,
+                now,
+                indicators=numeric_indicators,
+                district_id=req.district_id,
+            )
         api_req.payload["validation"] = validation
         api_req.payload["growth_stage"] = confirmed_stage(canonical_context)
         resp = handle_recommendation_request(api_req)
@@ -306,7 +315,7 @@ async def _issue_recommendation(user, req, idem, *, direct):
         if isinstance(resp.body.get("recommendation"), dict):
             resp.body["recommendation"]["requires_review"] = True
         season = canonical_context["season_id"]
-        if not direct and season and enriched.get("delivered"):
+        if season and enriched.get("delivered"):
             await attach_yield_forecast(conn, user, req, enriched, season)
         persisted = await _persist_recommendation(user, req, enriched, conn=conn)
         if idem and not persisted:
@@ -315,6 +324,7 @@ async def _issue_recommendation(user, req, idem, *, direct):
         if inputs is not None:
             content["requires_review"] = True
             content["snapshot_id"] = canonical_context["snapshot_id"]
+            content["eligibility_id"] = canonical_context["eligibility_id"]
             content["evidence_status"] = {
                 "unavailable": canonical_context["limitations"],
                 "missing": validation.get("missing_supported", []),
