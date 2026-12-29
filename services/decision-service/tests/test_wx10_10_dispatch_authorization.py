@@ -258,7 +258,9 @@ async def _versioned_plan(*, different_version=False, expired=False, refs=None, 
                     "decision_feature_manifests VALUES "
                     "($1,$2::uuid,$3,now(),now(),$4,'owner',now(),$1,$4)",
                 ):
-                    await conn.execute("INSERT INTO " + spec, decision, TENANT, field, digest)
+                    scope = [value["season_id"]] if "'current'" in spec else []
+                    await conn.execute("INSERT INTO " + spec.replace("'current'", "$5"),
+                                       decision, TENANT, field, digest, *scope)
             await conn.execute(
                 """INSERT INTO decision_record
                  (decision_id,tenant_id,field_id,decision_type,stage,decision_value,review_state,
@@ -268,7 +270,7 @@ async def _versioned_plan(*, different_version=False, expired=False, refs=None, 
                  VALUES ($1,$2::uuid,$3,'irrigation','candidate',$4::jsonb,'approved',$5,$6,
                          $7,$7,$7,$7,$8,$9,'wheat','variety')""",
                 decision, TENANT, field, json.dumps(value), lineage, digest,
-                decision if learning else None, digest if learning else None, "current" if learning else None,
+                decision if learning else None, digest if learning else None, value["season_id"] if learning else None,
             )
             await conn.execute(
                 """INSERT INTO decision_reviews
