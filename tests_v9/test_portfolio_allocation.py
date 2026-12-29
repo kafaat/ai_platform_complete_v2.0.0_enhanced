@@ -165,3 +165,29 @@ def test_bad_capacity_or_field_inputs_are_rejected(path, data):
     app.include_router(router)
     app.dependency_overrides[get_current_user] = lambda: object()
     assert TestClient(app).post("/api/v1/field-portfolio/" + path, json=data).status_code == 422
+
+
+def test_a_large_farm_group_is_allocated_without_searching_every_pair():
+    """600 fields over 100 shared sources took seconds: the search went on after every source
+    had been asked, and after the last cubic metre was gone."""
+    import random
+
+    from api import portfolio_allocation as owner
+
+    pick = random.Random(1)
+    names = [f"s{i}" for i in range(100)]
+    fields = [_f(f"f{i}", 5, pick.uniform(1, 100), srcs=pick.sample(names, 3)) for i in range(600)]
+    sources = [WaterSource(name, 100) for name in names]
+    pops = 0
+
+    class Counted(owner.deque):
+        def popleft(self):
+            nonlocal pops
+            pops += 1
+            return super().popleft()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(owner, "deque", Counted)
+        out = allocate_portfolio(fields, sources)
+    assert sum(f["allocated_m3"] for f in out["fields"]) == pytest.approx(10_000, abs=5)
+    assert pops < 30_000

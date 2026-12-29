@@ -40,6 +40,11 @@ CHILL_REQUIREMENT_HOURS_V1: dict[str, float] = {
 }
 
 
+# The archive publishes about five days late and answers the unpublished hours with null.
+# A longer run of missing hours at the end is a gap in the series, not that delay.
+ARCHIVE_DELAY_HOURS = 7 * 24
+
+
 def _utah_unit(temp_c: float) -> float:
     """وحدة برودة Utah لساعة بحرارة temp_c (المعيار الكلاسيكيّ)."""
     if temp_c <= 1.4:
@@ -122,11 +127,19 @@ def compute_chill_accumulation(
     if not hourly_time or len(hourly_time) != expected or len(hourly_temp_c) != expected:
         return insufficient("incomplete_hourly_coverage")
 
+    published = expected
+    while published and hourly_temp_c[published - 1] is None:
+        published -= 1
+    if not published or expected - published > ARCHIVE_DELAY_HOURS:
+        return insufficient("incomplete_hourly_coverage")
+
     temps: list[float] = []
     for i, (stamp, value) in enumerate(zip(hourly_time, hourly_temp_c, strict=True)):
         # Open-Meteo's UTC archive emits one ISO minute stamp per hour.
         if stamp != (start + timedelta(hours=i)).isoformat(timespec="minutes"):
             return insufficient("hourly_timestamps_not_aligned")
+        if i >= published:
+            continue
         if isinstance(value, bool):
             return insufficient("invalid_hourly_temperature")
         try:
@@ -142,13 +155,18 @@ def compute_chill_accumulation(
     utah_units = max(0.0, utah_units)  # لا رصيد سالب مُبلَّغ
     pct = round(min(1.0, chilling_hours / requirement) * 100.0, 1) if requirement > 0 else None
 
+    note = "المقارنة تخص الفترة المطلوبة ومرجعاً عاماً. يلزم تحديد سكون الصنف واحتياجه محلياً."
+    if published < expected:
+        note += " لم ينشر الأرشيف الساعات الأخيرة بعد، فالمجموع حتى آخر ساعة منشورة."
+
     return {
         "status": "ok",
         "crop": crop,
+        "covered_until": hourly_time[published - 1],
         "hours_analyzed": len(temps),
         "expected_hours": expected,
         "coverage_fraction": len(temps) / expected,
-        "note_ar": "المقارنة تخص الفترة المطلوبة ومرجعاً عاماً. يلزم تحديد سكون الصنف واحتياجه محلياً.",
+        "note_ar": note,
         "chilling_hours": chilling_hours,
         "utah_chill_units": utah_units,
         "requirement_hours": requirement,

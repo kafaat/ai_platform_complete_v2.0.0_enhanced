@@ -294,3 +294,159 @@ def test_no_revenue_or_energy_claim_for_an_unserved_crop(post):
     p = example()
     p["scenario"]["supply"]["seasonal_m3"] = 0
     assert post(p)["comparison"][0]["economics"] is None
+
+
+def _row(post, **changes):
+    """One wheat case with dotted changes, e.g. ``{"scenario.supply.sar": 9}``."""
+    payload = example()
+    for path, value in changes.items():
+        *parents, last = path.split("__")
+        node = payload
+        for key in parents:
+            node = node[int(key)] if key.isdigit() else node[key]
+        node[last] = value
+    out = post(payload)
+    return out, out["comparison"][0]
+
+
+@pytest.mark.parametrize(
+    "changes,reason",
+    [
+        (
+            {"scenario__supply__ecw_ds_m": 3.5, "scenario__cases__0__max_ecw_ds_m": 9},
+            "severe_ecw_review",
+        ),
+        ({"scenario__supply__sar": 19, "scenario__supply__ecw_ds_m": 2}, "sodicity_review"),
+        ({"scenario__supply__sar": 12, "scenario__supply__ecw_ds_m": 2}, "infiltration_review"),
+        ({"scenario__leaching_fraction": 0.2, "scenario__drainage_verified": None}, "drainage"),
+        ({"scenario__start_date": "2026-06-01"}, "planting_window"),
+        ({"scenario__root_zone_confirmed": False}, "root_zone_measurements"),
+        ({"scenario__root_zone_confirmed": False}, "yield_curve"),
+        ({"scenario__cases__0__risk_review": "unknown"}, "stage_risk"),
+    ],
+)
+def test_each_unresolved_input_holds_the_case(post, changes, reason):
+    out, row = _row(post, **changes)
+    assert reason in row["missing"] and row["status"] != "CONDITIONAL"
+    assert not out["comparison_order"]
+
+
+def test_severe_infiltration_and_zero_reference_yield_exclude(post):
+    out, row = _row(post, scenario__supply__sar=20, scenario__supply__ecw_ds_m=0.3)
+    assert "infiltration" in row["limits"] and not out["comparison_order"]
+    out, row = _row(post, ec_dsm=30)
+    assert row["relative_yield_salinity_only_pct"] == 0
+    assert "salinity_zero_reference" in row["limits"] and not out["comparison_order"]
+
+
+def test_mix_gives_no_land_to_an_unknown_or_disputed_case(post):
+    for change in ({"risk_review": "unknown"}, {"risk_review": "conflict"}):
+        payload = example()
+        payload["scenario"]["mix_blocks"] = 4
+        payload["scenario"]["cases"][0].update(change)
+        assert post(payload)["mix"] is None
+
+
+def test_mix_is_bounded_by_the_network_not_only_by_the_pump(post):
+    payload = example()
+    payload["scenario"]["mix_blocks"] = 4
+    assert post(payload)["mix"]["case_ha"] == [1]
+    peak = post(example())["comparison"][0]["water"]["peak_m3"]
+    payload["scenario"]["supply"]["network_m3_h"] = peak / 12 / 2  # half the peak day
+    assert 0 < post(payload)["mix"]["case_ha"][0] <= 0.5
+
+
+def test_crop_age_starts_at_one_and_leaching_is_pumped():
+    from core.engines.fao56 import kc_for_age
+    from core.season_phenology import crop_kc_profile
+    from core.variety_suitability import daily_budget
+
+    profile = crop_kc_profile("wheat")
+    ages = [kc_for_age(profile, i)[0] for i in range(1, profile.total_season_days + 1)]
+    payload = example()
+    from api.api_models import CropSuitabilityRequest
+    from core.variety_suitability import _water
+
+    req = CropSuitabilityRequest.model_validate(payload)
+    water = _water(req.scenario, req.scenario.cases[0], True, [], [])
+    assert water["etc_mm"] == pytest.approx(5 * sum(ages))
+    assert water["daily_m3"][0] == pytest.approx(5 * ages[0] * 10 / 0.85)
+    plain, leached = (
+        daily_budget([10], [0], [1e6], 1, 0.8, 0, 0, share, 1e6, "2026-11-01")["gross_m3"]
+        for share in (0, 0.2)
+    )
+    assert leached == pytest.approx(plain / 0.8)
+
+
+def test_daily_gaps_within_tolerance_do_not_break_the_ranking(post):
+    """Each day's rounding gap is accepted. Their sum over the season must not remove the
+    economics of a case that still counts as served."""
+    peak = post(example())["comparison"][0]["water"]["peak_m3"]
+    out, row = _row(post, scenario__supply__flow_m3_h=(peak - 9e-9) / 12)
+    assert row["status"] == "CONDITIONAL" and row["economics"]
+    assert out["comparison_order"] == [0]
+
+
+def _orchard(flows, **changes):
+    from types import SimpleNamespace
+
+    from core.variety_suitability import Orchard
+    from core.variety_suitability import _orchard as judge
+
+    orchard = Orchard(
+        rootstock_compatible=True,
+        pollination_compatible=True,
+        required_chill_hours=changes.pop("required", 300),
+        climate_source="synthetic",
+        establishment_cost=100,
+        discount_rate=0,
+        years=[
+            dict(
+                year=2026 + i,
+                chill_hours=1000,
+                required_heat_met=True,
+                frost_at_bloom=False,
+                water_sufficient=True,
+                net_cash_flow=flow,
+            )
+            for i, flow in enumerate(flows)
+        ],
+    )
+    from datetime import date
+
+    scenario = SimpleNamespace(currency="YER", start_date=date(2026, 1, 1))
+    conflicts = []
+    card = {"thermal": {"chilling_hours_required": 300}}
+    out = judge(scenario, SimpleNamespace(orchard=orchard), card, [], [], conflicts)
+    return out, conflicts
+
+
+def test_an_orchard_is_paid_back_only_if_it_stays_so():
+    assert _orchard([200, -500])[0]["discounted_payback_years"] is None
+    assert _orchard([200, -150, 80])[0]["discounted_payback_years"] == 3
+    assert _orchard([60, 60, 10])[0]["discounted_payback_years"] == 2
+
+
+def test_a_chill_need_below_the_card_is_a_conflict():
+    assert "chill_requirement" in _orchard([200, 200], required=100)[1]
+    assert not _orchard([200, 200])[1]
+
+
+def test_npv_is_not_compared_across_horizons():
+    from types import SimpleNamespace
+
+    from core import variety_suitability as v
+
+    def case(years):
+        return SimpleNamespace(
+            crop="grape", orchard=SimpleNamespace(years=[0] * years, discount_rate=0.1)
+        )
+
+    scenario = SimpleNamespace(supply=None, cases=[case(10), case(20)], goal="npv", mix_blocks=None)
+    row = dict(status="CONDITIONAL", water=None, orchard={"npv": 1}, zones=[])
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(v, "_evaluate", lambda *a: dict(row))
+        with pytest.raises(ValueError, match="incomparable_npv"):
+            v.compare_planting(
+                scenario, SimpleNamespace(irrigated=True, season_rain_mm=None), {"grape": {}}, {}
+            )

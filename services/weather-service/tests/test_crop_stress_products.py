@@ -195,3 +195,25 @@ async def test_weather_route_does_not_need_a_forecast_to_identify_missing_stage(
     monkeypatch.setattr(runtime, "cache_get", lambda key: pytest.fail("unexpected forecast lookup"))
     result = await runtime.pollination_risk(15, 44, "grape", None, 3)
     assert result["status"] == "insufficient_context" and result["risk"] is None
+
+
+def test_chill_counts_up_to_the_last_hour_the_archive_has_published():
+    """The archive answers its last days with null. That delay must not erase the season."""
+    data = _chill_window([5.0] * 20 * 24)
+    for i in range(15 * 24, 20 * 24):
+        data["hourly_temp_c"][i] = None
+    out = compute_chill_accumulation(crop="almond", **data)
+    assert out["status"] == "ok" and out["chilling_hours"] == out["hours_analyzed"] == 360
+    assert out["requirement_met"] is True and out["coverage_fraction"] == 0.75
+    assert out["covered_until"] == "2024-01-15T23:00" and "لم ينشر" in out["note_ar"]
+
+    full = compute_chill_accumulation(crop="almond", **_chill_window([5.0] * 48))
+    assert full["covered_until"] == "2024-01-02T23:00" and "لم ينشر" not in full["note_ar"]
+
+
+@pytest.mark.parametrize("missing", [range(100, 101), range(12 * 24, 20 * 24), range(20 * 24)])
+def test_chill_gap_that_is_not_the_archive_delay_is_refused(missing):
+    data = _chill_window([5.0] * 20 * 24)
+    for i in missing:
+        data["hourly_temp_c"][i] = None
+    assert compute_chill_accumulation(crop="almond", **data)["status"] == "insufficient_context"

@@ -78,13 +78,14 @@ def allocate_portfolio(fields: list[PortfolioField], sources: list[WaterSource])
 
     def _draw(f: PortfolioField, amount: float) -> None:
         """Find residual paths, preserving every previously awarded volume."""
-        while amount > 1e-9:
+        while amount > 1e-9 and any(left > 1e-9 for left in remaining.values()):
             queue = deque([f.field_id])
             # field -> source to release, source -> field requesting its water
             release: dict[str, str] = {}
             request: dict[str, str] = {}
             free = None
-            while queue and free is None:
+            # A source is asked for once: with every one of them asked, nothing is left to find.
+            while queue and free is None and len(request) < len(remaining):
                 fid = queue.popleft()
                 for sid in _eligible(by_id[fid]):
                     if sid in request:

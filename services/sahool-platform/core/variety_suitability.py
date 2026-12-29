@@ -476,8 +476,8 @@ def _orchard(s, case, card, hold, exclude, conflicts):
         ):
             risks.append(year.year)
         npv += year.net_cash_flow / (1 + orchard.discount_rate) ** (i + 1)
-        if npv >= 0 and payback is None:
-            payback = i + 1
+        # Paid back only if the balance never turns negative again.
+        payback = (payback or i + 1) if npv >= 0 else None
     if risks:
         hold.append("future_climate_or_water_risk")
     if orchard.required_chill_hours < (card.get("thermal", {}).get("chilling_hours_required") or 0):
@@ -571,7 +571,8 @@ def _evaluate(s, case, conditions, calendar, temp_range):
     economics = None
     if (
         water
-        and water["unserved_m3"] <= 1e-8
+        # The verdict just given, not a second tolerance over the summed daily gaps.
+        and not {"peak_water", "seasonal_water"} & set(exclude)
         and s.currency
         and None not in (case.sales_per_ha, case.costs_per_ha)
         and (not conditions.irrigated or s.energy_per_m3 is not None)

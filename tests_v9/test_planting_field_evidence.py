@@ -78,7 +78,7 @@ def owner(monkeypatch):
             assert result.status_code == code, result.text[:350]
             return result.json()
 
-        ctx.post = post
+        ctx.post, ctx.client = post, client
         yield ctx
 
 
@@ -297,3 +297,71 @@ def test_do_not_quote_profit_for_proven_owner_exclusion(owner, factor):
     row = out["comparison"][0]
     assert row["status"] == "EXCLUDED" and not out["comparison_order"]
     assert row["economics"] is None
+
+
+def test_sowing_date_other_than_the_stored_one_is_a_conflict(owner):
+    from datetime import date, timedelta
+
+    data = scoped_example()
+    start = date.fromisoformat(data["scenario"]["start_date"])
+    owner.rows[0]["sowing_date"] = start
+    assert owner.post(data)["comparison_order"] == [0]
+    owner.rows[0]["sowing_date"] = start - timedelta(days=1)
+    out = owner.post(data)
+    assert out["comparison"][0]["conflicts"] == ["owner_season"] and not out["comparison_order"]
+
+
+def test_water_is_read_only_with_the_irrigation_permission(owner, monkeypatch):
+    from api.routers import crop_suitability as evidence
+
+    monkeypatch.setattr(
+        evidence, "has_permission", lambda user, p: p is evidence.Permission.FIELD_VIEW
+    )
+    owner.post(scoped_example(), 403)
+    assert not owner.reads
+
+
+def test_field_answers_are_never_cached(owner):
+    response = owner.client.post("/api/v1/crop-suitability", json=scoped_example())
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+@pytest.mark.parametrize(
+    "change,status",
+    [
+        ({}, "AVAILABLE"),
+        ({"sample": {"status": "blocked"}}, "BLOCKED"),
+        ({"sample": {"sampled_at": None}}, "UNKNOWN"),
+        ({"blend": {"boron_mg_l": None}}, "UNKNOWN"),
+        ({"blend": {"chloride_mg_l": -1}}, "UNKNOWN"),
+    ],
+)
+def test_a_blend_never_hides_a_source_verdict_or_a_missing_assay(monkeypatch, change, status):
+    import asyncio
+    from datetime import UTC, datetime
+
+    from api import irrigation_runtime_orchestrator as owner_reader
+    from api.routers.crop_suitability import read_water
+
+    sample = {
+        "status": "clear",
+        "water_quality_sample_id": "q",
+        "sampled_at": "2026-12-01",
+        **change.get("sample", {}),
+    }
+    blend = {
+        "ec_ds_m": {"value": 1},
+        "sar": {"value": 1},
+        "boron_mg_l": 0.1,
+        "chloride_mg_l": 25,
+        **change.get("blend", {}),
+    }
+
+    async def proof(conn, **kwargs):
+        # A failed read raises, and no value is rounded before it is judged.
+        assert kwargs["raise_on_read_error"] is True and kwargs["round_for_display"] is False
+        return {"source_verdicts": [sample], "blend_water_quality": blend}
+
+    monkeypatch.setattr(owner_reader, "_current_salinity_proof", proof)
+    assert asyncio.run(read_water(None, "f", datetime.now(UTC)))["status"] == status
