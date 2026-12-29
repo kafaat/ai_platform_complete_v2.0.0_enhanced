@@ -23775,7 +23775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "38c4535917c288487a1f4dfa7357223d7f5307ca863a4bf434a19f2ce70532a0"
+          "content": "da53d3e96ac9ab95f7f9d7401e6e41e9eeec9bb2f8d7b00d954328162365fe8a"
         }
       ],
       "name": "services/edge-inference/tests/test_edge_capabilities_and_fail_closed.py",
@@ -43845,7 +43845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "110ee284ae96d594540c2baa23fd47b36b4b3be866a1e71e509d1be16e9872af"
+          "content": "7703df88cd153bb477ddb3a2e09c9fa945763e409ed207ebd6c2d61921c27b9f"
         }
       ],
       "name": "services/sam2-inference/tests/test_sam2_inference_http_contract.py",
@@ -46965,7 +46965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c4e1e36dfd04062acf1ec72d9d773ccdf6bb01da39de6c92bbff5c24bfabee58"
+          "content": "7636d9ed9e3d8dbf5a26eec0affd15acc35e8844f65681ed274985d95a137a6a"
         }
       ],
       "name": "services/weather-service/tests/test_weather_readyz_and_cache_backend.py",

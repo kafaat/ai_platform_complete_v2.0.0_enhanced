@@ -15161,7 +15161,8 @@
         "tests_v9/test_recommendation_yield_forecast_live_pg.py",
         "tests_v9/test_water_ledger_calibrated_sensor_live_pg.py",
         "tests_v9/test_water_ledger_partial_write_live_pg.py",
-        "tests_v9/test_water_ledger_random_history_live_pg.py"
+        "tests_v9/test_water_ledger_random_history_live_pg.py",
+        "tests_v9/test_weather_signal_writer_live_pg.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -15314,6 +15315,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_weather_service_real_contract_gate_routes.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_weather_signal_writer_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",

@@ -197,3 +197,79 @@ async def test_channel_retry_does_not_repeat_the_in_app_notification(
     assert msg.nak.await_count == 9
     dead.assert_awaited_once_with(msg, "delivery_attempts_exhausted")
     msg.ack.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_fcm_recovery_reports_sent_before_ack_without_repeating_websocket(
+    agent_mod, monkeypatch
+):
+    """Retry the same JetStream message after FCM recovers and the device token changes."""
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock, call
+
+    tenant = "11111111-1111-1111-1111-111111111111"
+    event = {
+        "tenant_id": tenant,
+        "user_id": "u42",
+        "event_type": "weather_alert",
+        "title": "Weather",
+        "message": "Rain",
+    }
+    prefs = {"event_types": ["weather_alert"], "push_enabled": True}
+    lookup = AsyncMock(side_effect=[prefs | {"push_token": key} for key in ("old", "new")])
+    manager = SimpleNamespace(send_to_user=AsyncMock(), broadcast_tenant=AsyncMock())
+    dead = AsyncMock()
+    monkeypatch.setenv("FEATURE_MOBILE_PUSH", "1")
+    monkeypatch.setattr(agent_mod, "manager", manager)
+    monkeypatch.setattr(agent_mod, "get_prefs", lookup)
+    monkeypatch.setattr(agent_mod, "fcm_push_active", Mock(side_effect=[False, True]))
+    monkeypatch.setattr(agent_mod, "_dead_letter", dead)
+
+    platform = AsyncMock(
+        side_effect=[
+            {"claimed": False, "status": "queued"},
+            {"claimed": True, "status": "queued", "claim_token": "attempt-2"},
+            {"status": "sent"},
+        ]
+    )
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(agent_mod, "_platform_delivery_call", platform)
+    monkeypatch.setattr(agent_mod, "send_push", send)
+    msg = SimpleNamespace(
+        data=json.dumps(event).encode(),
+        metadata=SimpleNamespace(stream="N", sequence=SimpleNamespace(stream=17), num_delivered=1),
+        nak=AsyncMock(),
+        ack=AsyncMock(),
+    )
+    trace = Mock()
+    trace.attach_mock(platform, "platform")
+    trace.attach_mock(send, "push")
+    trace.attach_mock(msg.nak, "nak")
+    trace.attach_mock(msg.ack, "ack")
+    scope = {"tenant_id": tenant, "alert_key": "notification:N:17:user:u42", "channel": "push"}
+    queued = scope | {"record_only": True, "reason": "fcm_temporarily_unavailable"}
+
+    await agent_mod.handle_msg(msg)
+    assert trace.mock_calls == [call.platform(tenant, "claim", queued), call.nak(delay=30)]
+    msg.nak.assert_awaited_once_with(delay=30)
+    msg.ack.assert_not_awaited()
+    manager.send_to_user.assert_awaited_once_with("u42", event | {"_delivery_id": "N:17"})
+
+    msg.metadata.num_delivered = 2
+    await agent_mod.handle_msg(msg)
+    claimed = scope | {"record_only": False, "reason": None}
+    reported = scope | {"claim_token": "attempt-2", "status": "sent", "error": None}
+    assert trace.mock_calls[2:] == [
+        call.platform(tenant, "claim", claimed),
+        call.push("new", "Weather", "Rain"),
+        call.platform(tenant, "report", reported),
+        call.ack(),
+    ]
+    assert lookup.await_args_list == [call("u42", tenant), call("u42", tenant)]
+    assert platform.await_count == 3
+    send.assert_awaited_once_with("new", "Weather", "Rain")
+    msg.ack.assert_awaited_once_with()
+    manager.send_to_user.assert_awaited_once()
+    manager.broadcast_tenant.assert_not_awaited()
+    dead.assert_not_awaited()
