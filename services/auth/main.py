@@ -46,7 +46,7 @@ from session_tokens import (
 )
 
 from shared.pool_shutdown import close_client_bounded, close_pools_bounded
-from shared.runtime_identity import load_build_identity
+from shared.runtime_identity import http_build_identity as load_build_identity
 from shared.security.access_tokens import decode_access_token
 from shared.security.cors_policy import parse_cors_origins
 from shared.security.jwt_key_validation import validate_rsa_key_pair

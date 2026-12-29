@@ -42,7 +42,7 @@ async def provision():
         await db.close()
 
 
-def run(path, provision_only):
+def run(path, provision_only, *, on_ready=None):
     if os.geteuid() == 0:
         raise PermissionError("initdb requires an unprivileged user")
     path.mkdir(parents=True, exist_ok=True)
@@ -154,6 +154,8 @@ def run(path, provision_only):
                 production=False,
             )
             (path / "sahool-bootstrap-v7.json").write_text(json.dumps(report, indent=2) + "\n")
+            if on_ready is not None:
+                on_ready(path)
             if not provision_only:
                 os.environ["TEST_DATABASE_URL"] = (
                     f"postgresql://sahool_platform@/postgres?host={socket}&port=55437"

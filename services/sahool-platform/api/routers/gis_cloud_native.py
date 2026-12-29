@@ -17,7 +17,12 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from api.api_models import SowingDepthZonesRequest, ZonesRouteRequest
-from api.farm_scope import ON_VISIBLE_RASTER, person_uuid, refuse_ungranted_field
+from api.farm_scope import (
+    ON_VISIBLE_RASTER,
+    person_uuid,
+    refuse_ungranted_field,
+    refuse_ungranted_write,
+)
 from api.field_owner import editing
 from api.platform_runtime import UserSchema, _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import register_cog_asset
@@ -364,7 +369,7 @@ async def summarize_management_zones(
 @router.post("/editing-sessions/undo-redo")
 async def editing_session_undo_redo(
     req: UndoRedoRequest,
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
     try:
         async with tenant_connection(user) as conn:
@@ -390,7 +395,7 @@ async def editing_session_undo_redo(
 @router.post("/cog-registry")
 async def register_cog(
     req: CogRegistryRequest,
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
     """Register a COG through raster-service, the owner of ``raster_registry`` (D1).
 
@@ -424,6 +429,7 @@ async def register_cog(
         "metadata": {**req.metadata, "quality": quality.__dict__},
     }
     try:
+        await refuse_ungranted_write(user, field_id=req.field_id)
         data = await register_cog_asset(tenant_id=str(user.tenant_id), payload=payload)
     except HTTPException:
         raise
@@ -551,7 +557,7 @@ async def raster_cog_tile(
 @router.post("/editing-sessions")
 async def upsert_editing_session(
     req: EditingSessionRequest,
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
     try:
         async with tenant_connection(user) as conn:
@@ -574,7 +580,7 @@ async def upsert_editing_session(
 @router.post("/locks")
 async def acquire_geometry_lock(
     req: LockRequest,
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
     try:
         async with tenant_connection(user) as conn:
@@ -601,10 +607,11 @@ async def acquire_geometry_lock(
 @router.delete("/locks/{field_id}")
 async def release_geometry_lock(
     field_id: str,
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_field(conn, user, field_id)
             deleted = await editing.unlock(
                 conn,
                 tenant_id=str(user.tenant_id),

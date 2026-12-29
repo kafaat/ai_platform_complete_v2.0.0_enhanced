@@ -120,6 +120,7 @@ async def list_documents(
             "size_bytes": r["size_bytes"],
             "version": r["version"],
             "uploaded_by": r["uploaded_by"],
+            "created_at": r["created_at"].isoformat() if r["created_at"] else None,
         }
         for r in rows
     ]

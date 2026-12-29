@@ -32,7 +32,7 @@ export PGDATABASE=v8field SAHOOL_DISPOSABLE_FIELD_LAB=1
 out="$(mktemp -d)"
 for svc in actuator-service scout-ingest-service weather-service
 do
-    python tests_v9/field_service_lab/field_http.py "$svc" "$out/$svc.json"
+    python tests/integration/field_service_lab/field_http.py "$svc" "$out/$svc.json"
 done
 printf '%s\n' "$out"
 ```
@@ -52,7 +52,7 @@ python -m pytest -q -m integration tests_v9/test_actuator_history_acl_pg.py
 عند اختبار الاتصال عبر TCP شغّل الخادم في عملية منفصلة بعد تثبيت متطلبات `services/weather-service`. لا يحتاج PostgreSQL أو Redis أو مفتاح Open-Meteo. يربط Uvicorn عنوان الحلقة المحلية فقط ويستخدم ذاكرة العملية للتخزين المؤقت. تمنع الأداة خروج طلبات HTTP غير المعروفة من عميل الطقس وتستبدل طلبات المزود باستجابات اصطناعية. لا تعرض المنفذ عبر وكيل أو نفق.
 
 ```bash
-python tests_v9/field_service_lab/weather_loopback.py --serve
+python tests/integration/field_service_lab/weather_loopback.py --serve
 ```
 
 في نافذة أخرى اضبط العنوان قبل استيراد المنصة أو تشغيلها. تحقق من وجود الترويسة `X-Sahool-Weather-Lab` بالقيمة `synthetic` في الرد المباشر. يبدأ التنبؤ التجريبي في 14 يوليو 2026، ويقبل الأرشيف نطاقًا من يوم إلى 366 يومًا.
