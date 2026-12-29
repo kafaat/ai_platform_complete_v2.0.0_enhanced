@@ -12935,3 +12935,14 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الأثر:** سؤالُ «ما NDVI في هذا اليوم؟» لا يُجاب برقمٍ أبدًا، والتوليدُ لا يستطيع نشرَ حقيقةٍ طيفيّة. ويظهر السؤالان Q15 وQ22 من دليل القبول محجوبَيْن دائمًا.
 - **الدليل:** `tests_v9/test_advisor_shows_measurements.py::test_what_the_owners_really_publish_reaches_the_answer` يشغّل شيفرةَ المالكين نفسها. و`tests_v9/test_v25_advisory_publication.py::test_matching_scene_abstains_with_owner_temporal_limitation` يثبّت السلوكَ الحاليّ عمدًا، فلا يُغيَّر بلا قرار.
 - **تصحيح (2026-12-29):** المحجوبُ دائمًا هو Q15 وحده. أمّا Q22 فيكفيه جوابٌ مولَّد واحد مُتحقَّق منه، وقد يأتي من الطقس في السؤال الأوّل.
+
+## WEATHER-ANSWER-COULD-NOT-BE-WRITTEN-01 — طلبُ طقسٍ مقبول ينتهي بخطأ 500 لأنّ جوابه لا يُكتَب
+
+- **الحالة:** open — مُصلَح في الفرع `claude/weather-unwritable-answers-20261229`، بلا دمج ولا نشر.
+- **المصدر:** رقعةٌ رفعها المالك (2026-12-29، مبنيّة على `ada77941b`) و[تعليق #2233](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2233#issuecomment-8182193134)؛ `services/weather-service/writable_fields.py`، `services/weather-service/weather_runtime.py`.
+- **الأثر المقيس على `4e875c37b`:** #2236 أصلح جوابَ الرفض، وبقي جوابُ القبول: 25 حقلاً في خمسة مسارات (`et0` و`et0/series` و`gdd` و`vpd` و`canonical-state`) وحقلٌ في `state-report` كانت تُقبَل ثمّ تجيب 500، إذ يعيد الجوابُ نصّاً ليس UTF-8 أو NaN أو فترةً أعمق من أن تُكتَب.
+- **الإصلاح:** `WritableText` و`WritableMetadata` (64 مستوى) و`FiniteNumber` ترفضها بـ422 باسم الحقل. وبقي NaN في VPD وفي أيّام GDD كما كان: يقولان عنه بأنفسهما (`invalid`، ويومٌ مفقود).
+- **ما صار 422 وكان 200:** فترةٌ من 65 مستوى فأكثر، ونصفُ زوج في تواريخ السلاسل وفي `valid_time` لـVPD، وNaN في `upper_cutoff_c` وفي أرقام `state-report`.
+- **الباقي (أقدم من هذا، من المراجعة المستقلّة):** أرقامٌ محدودة هائلة (مثل `1e308`) في `gdd` و`canonical-state` و`state-report` تفيض داخل الحساب، و`start_date` بقيمة `9999-12-31` في `gdd` مع يومين؛ كلاهما ما زال 500.
+- **الشاهد:** `test_a_product_refuses_what_it_could_not_write_back` في `tests_v9/test_et0_http_platform_hop.py`، وعطلٌ مزروع لكلّ حقل.
+- **لم يُقَس:** مزوّدٌ خارجيّ حقيقيّ، ومسارُ الريّ الساعيّ (`etc/hourly`) بعد جلب البيانات. ومسارُ الأرقام الخام (`raw/process`) رفض هذه القيم بمزوّدٍ بديل قبل الإصلاح.

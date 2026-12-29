@@ -250,7 +250,6 @@ const Map<String, String> kEvidenceMissingLabels = {
   'gap:reference_held': 'المرجع قيد المراجعة',
   'gap:reference_missing': 'لا يوجد مرجع مطابق',
   'gap:reference_unverified': 'المرجع غير موثّق',
-  'gap:medical_help_required': 'حالة صحية تحتاج مساعدة طبية',
   'gap:question_needs_context': 'يلزم تحديد المطلوب والفترة',
   'imagery_date_unverified': 'لم يتأكد وجود مشهد في التاريخ المختار',
   'imagery_date_measurements_unavailable':

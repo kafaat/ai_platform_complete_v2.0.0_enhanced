@@ -74,7 +74,6 @@ const MISSING_LABELS: Record<string, string> = {
   'gap:reference_held': 'المرجع قيد المراجعة',
   'gap:reference_missing': 'لا يوجد مرجع مطابق',
   'gap:reference_unverified': 'المرجع غير موثّق',
-  'gap:medical_help_required': 'حالة صحية تحتاج مساعدة طبية',
   'gap:question_needs_context': 'يلزم تحديد المطلوب والفترة',
   imagery_date_measurements_unavailable: LIMITATION_LABELS.imagery_date_measurements_unavailable,
   imagery_date_unverified: 'لم يتأكد وجود مشهد في تاريخ الصورة المطلوب',
