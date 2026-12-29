@@ -695,10 +695,13 @@ async def test_a_claim_within_the_farms_limit_is_answered(world, policy):
     world.farm_until = datetime.now(UTC) + timedelta(minutes=5)
     await world.until("claim")
     # A 042 row has a signed expiry, without the 043 policy marker.
-    assert await world.admin.fetchval(
-        "SELECT advice_age_policy FROM decision_execution_requests WHERE execution_request_id=$1",
-        world.request,
-    ) is None
+    assert (
+        await world.admin.fetchval(
+            "SELECT advice_age_policy FROM decision_execution_requests WHERE execution_request_id=$1",
+            world.request,
+        )
+        is None
+    )
     answer = await world.step("claim")
     assert answer["status"] == "ok" and 0 < answer["plan_window_remaining_s"] <= 300
 

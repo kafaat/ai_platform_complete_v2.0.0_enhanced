@@ -90,11 +90,14 @@ def test_e04_race_readback_is_bound_to_authorized_tenant_and_digest(kind, monkey
                 receipt = record["review_receipt"]
                 assert receipt["reason"] == winner["reason"] and receipt["event_id"]
                 # Preserve the event, outbox and proposal in this disposable database.
-                assert await admin.fetchval(
-                    "SELECT count(*) FROM events WHERE tenant_id=$1 AND event_id::text=$2",
-                    tenant,
-                    str(receipt["event_id"]),
-                ) == 1
+                assert (
+                    await admin.fetchval(
+                        "SELECT count(*) FROM events WHERE tenant_id=$1 AND event_id::text=$2",
+                        tenant,
+                        str(receipt["event_id"]),
+                    )
+                    == 1
+                )
                 assert record["status"] == winner["status"] and receipt["applied"] is False
                 assert record["reviewed_by"] == person and record["digest"] == digest
                 actor[0] = str(uuid4())
