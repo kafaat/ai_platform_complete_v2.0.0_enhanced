@@ -361,7 +361,7 @@ def test_u4_ui_waivers_governed() -> None:
     cat = _catalog()
     waivers = cat["ui_waiver_governance"]
     # E01–E05: nine web consumers, one retired queue consumer.
-    assert len(waivers) == cat["counts"]["ui_waivers"] == 41
+    assert len(waivers) == cat["counts"]["ui_waivers"] == 40
     component_ids = {c["component_id"] for c in cat["components"]}
     from datetime import date
 

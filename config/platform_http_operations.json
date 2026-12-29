@@ -1003,6 +1003,16 @@
       ],
       "consumer": "web"
     },
+    "GET /api/v1/fields/{field_id}/indicator-observations/{view}": {
+      "call_chain": [
+        "hooks/useIndicatorObservations.ts",
+        "useIndicatorObservations",
+        "components/IndicatorObservations.tsx",
+        "IndicatorObservations",
+        "sections/FieldWorkspaceImageryPanel.tsx"
+      ],
+      "consumer": "web"
+    },
     "GET /api/v1/gis/cloud-native/mosaicjson": {
       "consumer": "pending",
       "owner": "geo",

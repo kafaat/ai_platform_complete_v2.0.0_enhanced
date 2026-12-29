@@ -1,3 +1,4 @@
+import IndicatorObservations from '../components/IndicatorObservations';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, Image as ImageIcon, Satellite } from 'lucide-react';
 import { getFieldImageryAvailableDates, getFieldImageryTimeline, type FieldImageryDateOption, type FieldImageryTimelineItem } from '../services/api/fieldImagery';
@@ -110,6 +111,7 @@ export default function FieldWorkspaceImageryPanel({
 
   return (
     <section className="space-y-4" dir="rtl" aria-label="صور الحقل">
+      <IndicatorObservations fieldId={fieldId} seasonId={seasonId} />
       <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-5">
         <div className="mb-4 flex items-center gap-2">
           <Satellite className="h-5 w-5 text-emerald-300" aria-hidden="true" />
