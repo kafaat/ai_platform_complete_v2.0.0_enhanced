@@ -106,6 +106,7 @@ jobs:
           python -m pytest -q -o addopts= tests_v9/test_inventory_edge_classification.py::test_the_live_tree_proves_a_service_edge_from_a_python_call_site tests_v9/test_inventory_edge_classification.py::test_a_browser_call_cannot_certify_a_service_consumer_of_the_same_operation tests_v9/test_inventory_edge_classification.py::test_same_route_requires_independent_evidence_for_each_consumer tests_v9/test_resolve_inventory_edges.py || rc=1
           python -m pytest -q -o addopts= tests_v9/test_agronomic_settings.py tests_v9/test_advice_age_profile.py tests_v9/test_live_tests_are_wired.py tests_v9/test_env_compose_drift_guard.py tests_v9/test_platform_catalog_gate.py tests_v9/test_text_encoding_locale.py tests_v9/test_bootstrap_final_server.py tests_v9/test_compare_irrigation_history.py tests_v9/test_coverage_gates_ci_wiring.py tests_v9/test_dynamic_field_entries.py tests_v9/test_g02_distribution_contracts.py tests_v9/test_service_feature_ui_contract_gate.py || rc=1
           python -m pytest -q -o addopts= tests/architecture/test_capability_compatibility_roundtrip_guard.py::test_shipped_projection_roundtrip_is_converged tests/architecture/test_capability_mapping_engine.py::test_mapping_has_no_drift tests/architecture/test_router_reachability_guard.py::test_generated_artifact_matches_repository || rc=1
+          python -m pytest -q -rs -o addopts= tests_v9/test_canonical_execution_learning_root_closure.py tests_v9/test_lab_ci_certification_steps.py tests_v9/test_live_tests_are_wired.py || rc=1
           exit "$rc"
   record:
     needs: regenerate
@@ -339,6 +340,16 @@ jobs:
             tests/test_wx11_1_calibration_dataset.py \
             tests/test_s5_exec_01_outcome_record_idempotency.py \
             tests/test_snapshot_id_validation.py
+      - name: Confirm manual COG replay against PostgreSQL 16
+        env:
+          PGPASSWORD: test_password
+          RASTER_TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/sahool
+          PYTHONPATH: .:services/raster-service
+        run: |
+          set -euo pipefail
+          python -m pytest -q -rs -o addopts= --junitxml="$RUNNER_TEMP/manual-cog.xml" \
+            services/raster-service/test_registry_writes_owner_api.py::test_manual_cog_replay_preserves_the_original_scene_in_postgres
+          python -c "import sys,xml.etree.ElementTree as ET; cases=ET.parse(sys.argv[1]).findall('.//testcase');assert len(cases)==1 and cases[0].find('skipped') is None" "$RUNNER_TEMP/manual-cog.xml"
       - name: COG rows and geometry changes against PostgreSQL
         if: always()
         env:
