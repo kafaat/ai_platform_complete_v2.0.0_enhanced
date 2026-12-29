@@ -24,7 +24,7 @@ void main() {
     b.routes['/api/raster/v1/fields/f1/timeseries'] = (_) => ok({
       'available': true,
       'points': [
-        {'datetime': '2025-01-12T01:00:00Z', 'mean': 0.5},
+        {'datetime': '2025-01-12T01:00:00+03:00', 'mean': 0.5},
         {'datetime': '2025-03-22', 'mean': 0.4},
         {'datetime': '2025-02-30', 'mean': 0.2},
         {'datetime': '2025-04-02', 'mean': 0.6, 'drone_image': true},

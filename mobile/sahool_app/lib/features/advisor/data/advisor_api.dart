@@ -19,6 +19,7 @@ import 'package:sahool_app/core/network/api_client.dart';
 import 'package:sahool_app/core/network/api_exception.dart';
 import 'package:sahool_app/core/network/idempotency.dart';
 import 'package:sahool_app/core/network/response_shape.dart';
+import 'package:sahool_app/features/advisor/data/advisor_imagery.dart';
 import 'package:sahool_app/services/api_service.dart';
 
 /// مهلة المستشار (= ما يمرّره ApiService.askAgent، ومهلة البوّابة).
@@ -71,6 +72,35 @@ class AdvisorApi {
     expectedSessionGeneration: expectedSessionGeneration,
     client: _client,
   );
+
+  /// قراءة عند اختيار التاريخ فقط. لا يرسل التطبيق حزمة الحقل إلى المحادثة.
+  Future<List<String>> imageryDays({
+    required String fieldId,
+    required String tenantId,
+    required int expectedSessionGeneration,
+    required DateTime now,
+  }) async {
+    final pack = asJsonMap(
+      await _client.send(
+        'GET',
+        '/api/v1/fields/${Uri.encodeComponent(fieldId)}/ai-context-pack',
+        query: const {
+          'days': 730,
+          'include_imagery': true,
+          'include_weather': false,
+          'include_events': false,
+        },
+        expectedSessionGeneration: expectedSessionGeneration,
+        extra: const {kDisableTransientRetryExtra: true},
+      ),
+    );
+    return advisorImageryDays(
+      pack,
+      fieldId: fieldId,
+      tenantId: tenantId,
+      now: now,
+    );
+  }
 
   /// العمود الموحَّد لتوصيات الحقل (ريّ/تسميد/أمراض/حصاد) —
   /// GET /api/v1/fields/{id}/recommendations (fields.py). 503 ⇒ لا توصية أمكن

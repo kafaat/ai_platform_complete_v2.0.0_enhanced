@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sahool_app/core/network/api_exception.dart';
 import 'package:sahool_app/core/network/idempotency.dart';
+import 'package:sahool_app/core/utils/imagery_day.dart';
 import 'package:sahool_app/features/advisor/data/advisor_api.dart';
 import 'package:sahool_app/features/advisor/data/advisor_models.dart';
 import 'package:sahool_app/features/advisor/data/chat_history_store.dart';
@@ -13,6 +14,7 @@ import 'package:sahool_app/features/advisor/data/irrigation_review.dart';
 
 /// حدّ الخادم لطول السؤال (AdvisorQuery.question max_length=4000).
 const int kMaxQuestionLength = 4000;
+const kChooseImageDay = 'حدّد تاريخ الصورة المقصودة ثم أعد السؤال.';
 
 /// سؤال فشل إرساله — يُعاد كما هو (نفس الحقل) دون إضافة رسالة مستخدم ثانية.
 class FailedAsk {
@@ -41,6 +43,7 @@ class AdvisorChatState {
     this.selectedImageryDate,
     this.fieldName,
     this.inputError,
+    this.clarifyImage,
     this.reviewUntil,
   });
 
@@ -55,6 +58,8 @@ class AdvisorChatState {
   final String? selectedImageryDate;
   final String? fieldName;
   final String? inputError;
+  // A rejected, editable draft has no replay key or remembered image date.
+  final String? clarifyImage;
   final DateTime? reviewUntil;
 
   AdvisorChatState copyWith({
@@ -67,6 +72,7 @@ class AdvisorChatState {
     String? Function()? selectedImageryDate,
     String? Function()? fieldName,
     String? Function()? inputError,
+    String? Function()? clarifyImage,
     DateTime? Function()? reviewUntil,
   }) => AdvisorChatState(
     loadingHistory: loadingHistory ?? this.loadingHistory,
@@ -80,6 +86,7 @@ class AdvisorChatState {
         : this.selectedImageryDate,
     fieldName: fieldName != null ? fieldName() : this.fieldName,
     inputError: inputError != null ? inputError() : this.inputError,
+    clarifyImage: clarifyImage != null ? clarifyImage() : this.clarifyImage,
     reviewUntil: reviewUntil != null ? reviewUntil() : this.reviewUntil,
   );
 }
@@ -101,18 +108,23 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
          AdvisorChatState(
            fieldId: fieldId,
            fieldName: fieldName,
-           selectedImageryDate: _imageDay(fieldId, selectedImageryDate),
+           selectedImageryDate: _imageDay(
+             fieldId,
+             selectedImageryDate,
+             (clock ?? DateTime.now)(),
+           ),
          ),
        );
 
-  static String? _imageDay(String? fieldId, String? day) {
-    if (fieldId == null || fieldId.isEmpty || day == null || day.length != 10) {
+  static String? _imageDay(String? fieldId, String? day, DateTime now) {
+    if (fieldId == null ||
+        fieldId.trim().isEmpty ||
+        day == null ||
+        day.length != 10) {
       return null;
     }
-    final parsed = DateTime.tryParse(day);
-    return parsed != null && parsed.toIso8601String().split('T').first == day
-        ? day
-        : null;
+    final today = now.toUtc().toIso8601String().split('T').first;
+    return day.compareTo(today) <= 0 ? acquisitionDay(day) : null;
   }
 
   final AdvisorApi _api;
@@ -122,6 +134,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
   final int _sessionGeneration;
   AdvisorChatHistory? _history;
   int _context = 0;
+  int _dayRead = 0;
   Timer? _reviewTimer;
 
   @override
@@ -177,6 +190,74 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
         fieldId: () => (id == null || id.isEmpty) ? null : id,
         fieldName: () => name,
         selectedImageryDate: () => null,
+        inputError: () => null,
+        clarifyImage: () => null,
+        failure: state.failure?.selectedImageryDate == null ? null : () => null,
+      ),
+    );
+  }
+
+  /// Fetch only on demand. A slow or unavailable picker must not block chat.
+  Future<void> chooseImageDay(
+    Future<String?> Function(List<String>) pick,
+  ) async {
+    final field = state.fieldId;
+    final tenant = tenantId;
+    if (!_sessionIsCurrent || state.sending || _busy || field == null) return;
+    final scope = _context;
+    final read = ++_dayRead;
+    bool current() =>
+        _sessionIsCurrent && scope == _context && read == _dayRead && !_busy;
+    List<String> days;
+    try {
+      days = tenant == null || tenant.isEmpty
+          ? const []
+          : await _api.imageryDays(
+              fieldId: field,
+              tenantId: tenant,
+              expectedSessionGeneration: _sessionGeneration,
+              now: _clock(),
+            );
+    } catch (_) {
+      if (current()) {
+        emit(
+          state.copyWith(
+            inputError: () => 'تعذّر تحميل تواريخ الصور لهذا الحقل.',
+          ),
+        );
+      }
+      return;
+    }
+    if (!current()) return;
+    if (days.isEmpty) {
+      emit(
+        state.copyWith(
+          inputError: () => 'لا توجد تواريخ صور مؤكّدة لهذا الحقل.',
+        ),
+      );
+      return;
+    }
+    final selected = await pick(List.unmodifiable(days));
+    if (!current() || selected == null || !days.contains(selected)) return;
+    _context++;
+    _reviewTimer?.cancel();
+    emit(
+      state.copyWith(
+        selectedImageryDate: () => selected,
+        inputError: () => null,
+        failure: () => null,
+        reviewUntil: () => null,
+      ),
+    );
+  }
+
+  void clearImageDay() {
+    if (!_sessionIsCurrent || state.sending) return;
+    _context++;
+    emit(
+      state.copyWith(
+        selectedImageryDate: () => null,
+        inputError: () => state.clarifyImage == null ? null : kChooseImageDay,
       ),
     );
   }
@@ -186,6 +267,10 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     if (!_sessionIsCurrent || _busy || state.sending) return false;
     final question = text.trim();
     if (question.isEmpty) return false;
+    if (state.clarifyImage == question && state.selectedImageryDate == null) {
+      emit(state.copyWith(inputError: () => kChooseImageDay));
+      return false;
+    }
     if (question.length > kMaxQuestionLength) {
       emit(
         state.copyWith(
@@ -195,6 +280,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
       );
       return false;
     }
+    _dayRead++;
     _busy = true;
     try {
       await _sendAccepted(question, state.fieldId, state.selectedImageryDate);
@@ -210,8 +296,17 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     String? imageDay,
   ) async {
     final context = _context;
+    final previous = state.messages.lastOrNull;
+    if (question == state.clarifyImage &&
+        previous?.role == ChatRole.user &&
+        previous?.text == question &&
+        previous?.fieldId == fieldId) {
+      // Same visible draft, corrected input. Issue a fresh request, never a replay.
+      await _ask(question, fieldId, imageDay, context: context);
+      return;
+    }
     final h = await _ready();
-    if (!_sessionIsCurrent) return;
+    if (!_sessionIsCurrent || (imageDay != null && context != _context)) return;
     final entry = ChatEntry(
       role: ChatRole.user,
       text: question,
@@ -219,7 +314,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
       fieldId: fieldId,
     );
     await _persist(h, entry);
-    if (!_sessionIsCurrent) return;
+    if (!_sessionIsCurrent || (imageDay != null && context != _context)) return;
     emit(
       state.copyWith(
         messages: List.unmodifiable([...state.messages, entry]),
@@ -233,6 +328,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
   Future<void> retry() async {
     final f = state.failure;
     if (f == null || !_sessionIsCurrent || _busy || state.sending) return;
+    _dayRead++;
     _busy = true;
     try {
       await _ask(
@@ -260,13 +356,25 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
         sending: true,
         failure: () => null,
         reviewUntil: () => null,
+        // A selection applies to this turn only. Only a retry of this exact
+        // request may reuse its date without another explicit selection.
+        selectedImageryDate: () => null,
+        clarifyImage: () => null,
+        inputError: () => null,
       ),
     );
+    bool currentTurn() {
+      if (!_sessionIsCurrent) return false;
+      if (imageDay == null || context == _context) return true;
+      emit(state.copyWith(sending: false));
+      return false;
+    }
+
     var key = previousFailure?.idempotencyKey;
     try {
       if (previousFailure == null || key != null) {
         final supportsReplay = await _api.supportsRequestReplay();
-        if (!_sessionIsCurrent) return;
+        if (!currentTurn()) return;
         if (previousFailure == null) {
           key = supportsReplay ? IdempotencyKey.generate() : null;
         } else if (!supportsReplay) {
@@ -285,10 +393,11 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
         idempotencyKey: key,
         expectedSessionGeneration: _sessionGeneration,
       );
-      if (!_sessionIsCurrent) return;
-      if (imageDay != null &&
-          (json['field_id'] != fieldId ||
-              json['selected_imagery_date'] != imageDay)) {
+      if (!currentTurn()) return;
+      if (json['selected_imagery_date'] != imageDay ||
+          (imageDay != null &&
+              (json['field_id'] != fieldId ||
+                  (tenantId != null && json['tenant_id'] != tenantId)))) {
         throw const FormatException(
           'لم يؤكّد المستشار الحقل وتاريخ الصورة المطلوبين.',
         );
@@ -308,9 +417,9 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
         fieldId: fieldId,
       );
       final h = await _ready();
-      if (!_sessionIsCurrent) return;
+      if (!currentTurn()) return;
       await _persist(h, entry);
-      if (!_sessionIsCurrent) return;
+      if (!currentTurn()) return;
       // Only this live answer can display the notice, never a restored turn.
       final now = _clock();
       final expiry =
@@ -338,7 +447,24 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
         ),
       );
     } catch (e) {
-      if (!_sessionIsCurrent) return;
+      if (!currentTurn()) return;
+      final error = ApiException.from(e);
+      final detail = error.detail;
+      if (error.statusCode == 422 &&
+          detail is Map &&
+          detail['code'] == 'imagery_date_required') {
+        final active = context == _context && state.fieldId == fieldId;
+        emit(
+          state.copyWith(
+            sending: false,
+            failure: () => null,
+            selectedImageryDate: () => null,
+            clarifyImage: () => active ? question : null,
+            inputError: () => active ? kChooseImageDay : null,
+          ),
+        );
+        return;
+      }
       emit(
         state.copyWith(
           sending: false,
@@ -347,7 +473,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
             fieldId: fieldId,
             selectedImageryDate: imageDay,
             idempotencyKey: key,
-            error: ApiException.from(e),
+            error: error,
           ),
         ),
       );
@@ -367,6 +493,9 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     emit(
       state.copyWith(
         messages: const [],
+        selectedImageryDate: () => null,
+        inputError: () => null,
+        clarifyImage: () => null,
         failure: () => null,
         reviewUntil: () => null,
       ),

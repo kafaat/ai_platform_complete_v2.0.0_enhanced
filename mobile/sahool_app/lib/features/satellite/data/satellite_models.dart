@@ -3,6 +3,8 @@
 // والسلسلة نفسها، وقراءة لحظيّة من vegetation /v1/analyze. صدق: كلّ قيمة غائبة
 // تبقى null (يعرضها الـUI «غير مقيس») — لا صفر ولا تخمين.
 
+import 'package:sahool_app/core/utils/imagery_day.dart';
+
 double? _num(Object? v) => v is num && v.isFinite ? v.toDouble() : null;
 
 String? _text(Object? v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
@@ -48,7 +50,14 @@ const List<IndexOption> kFallbackIndexOptions = [
 
 /// نقطة في السلسلة الزمنيّة لمؤشّر.
 class IndexPoint {
-  const IndexPoint({required this.date, required this.mean, this.cloudPct});
+  const IndexPoint({
+    required this.date,
+    required this.mean,
+    this.cloudPct,
+    this.sceneDay,
+  });
+
+  final String? sceneDay;
 
   final DateTime date;
   final double mean;
@@ -84,13 +93,8 @@ class IndexSeries {
     if (j['available'] != false && raw is List) {
       for (final e in raw.whereType<Map>()) {
         final rawDate = e['datetime'] ?? e['date'];
-        if (rawDate is! String || rawDate.length < 10) continue;
-        // Dart normalizes e.g. 30 February into March. A selected image
-        // day must correspond to the day actually present in the series.
-        final day = rawDate.substring(0, 10);
-        if (DateTime.tryParse(day)?.toIso8601String().split('T').first != day) {
-          continue;
-        }
+        final day = acquisitionDay(rawDate);
+        if (rawDate is! String || day == null) continue;
         final d = DateTime.tryParse(rawDate);
         final mean = _num(e['mean']);
         if (d == null || mean == null) continue;
@@ -104,6 +108,7 @@ class IndexSeries {
         pts.add(
           IndexPoint(
             date: d,
+            sceneDay: day,
             mean: mean,
             cloudPct: _num(e['cloud_pct'] ?? e['cloudy_pct']),
           ),

@@ -57,8 +57,6 @@ void main() {
     final cubit = tester
         .element(find.byKey(const Key('advisor-input')))
         .read<AdvisorChatCubit>();
-    cubit.setField('B', 'ب');
-    await tester.pumpAndSettle();
     expect(find.textContaining('إزالة التاريخ'), findsNothing);
     await tester.tap(find.text('أعد المحاولة'));
     await tester.pumpAndSettle();
@@ -71,6 +69,8 @@ void main() {
     final stored = ChatEntry.fromMap((await history.load()).last.toMap());
     expect(stored?.reply?.selectedImageryDate, _day);
     expect(stored?.reply?.sceneVerified, isFalse);
+    cubit.setField('B', 'ب');
+    await tester.pumpAndSettle();
     await ask(tester, 'ماذا عن الحقل الجديد؟');
     final fresh = jsonBody(adapter.to(_path).last.data);
     expect(fresh['field_id'], 'B');
@@ -108,6 +108,7 @@ void main() {
         (null, _day),
         ('A', '2025-02-30'),
         ('A', 'invalid'),
+        ('A', '2999-12-31'),
       ]) {
         final cubit = AdvisorChatCubit(
           api: fakeAdvisorApi(FakeAdapter((_) async => const FakeReply(200))),

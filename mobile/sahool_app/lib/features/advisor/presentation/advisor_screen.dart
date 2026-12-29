@@ -26,7 +26,7 @@ const List<String> kAdvisorSuggestions = [
   'هل يوجد خطر آفات في الظروف الحاليّة؟',
 ];
 
-class AdvisorScreen extends StatelessWidget {
+class AdvisorScreen extends StatefulWidget {
   const AdvisorScreen({
     super.key,
     this.fieldId,
@@ -47,27 +47,38 @@ class AdvisorScreen extends StatelessWidget {
   final FieldLoader? fieldLoader;
 
   @override
-  Widget build(BuildContext context) => BlocProvider(
-    key: ValueKey((
-      fieldId,
-      selectedImageryDate,
-      (api ?? AdvisorApi.instance).sessionGeneration,
-    )),
-    create: (_) => AdvisorChatCubit(
-      api: api ?? AdvisorApi.instance,
-      tenantId: AuthService.instance.tenantId,
-      history:
-          history ??
-          AdvisorChatStore.instance.openFor(
-            tenantId: AuthService.instance.tenantId,
-            userId: AuthService.instance.userId,
-          ),
-      fieldId: fieldId,
-      fieldName: fieldName,
-      selectedImageryDate: selectedImageryDate,
-    )..init(),
-    child: _AdvisorView(fieldLoader: fieldLoader),
-  );
+  State<AdvisorScreen> createState() => _AdvisorScreenState();
+}
+
+class _AdvisorScreenState extends State<AdvisorScreen> {
+  // A still-mounted route must not reapply another account's scene on rebuild.
+  late final int _routeSession =
+      (widget.api ?? AdvisorApi.instance).sessionGeneration;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = widget.api ?? AdvisorApi.instance;
+    final sameSession = _routeSession == api.sessionGeneration;
+    final fieldId = sameSession ? widget.fieldId : null;
+    final day = sameSession ? widget.selectedImageryDate : null;
+    return BlocProvider(
+      key: ValueKey((fieldId, day, api.sessionGeneration)),
+      create: (_) => AdvisorChatCubit(
+        api: api,
+        tenantId: AuthService.instance.tenantId,
+        history:
+            widget.history ??
+            AdvisorChatStore.instance.openFor(
+              tenantId: AuthService.instance.tenantId,
+              userId: AuthService.instance.userId,
+            ),
+        fieldId: fieldId,
+        fieldName: sameSession ? widget.fieldName : null,
+        selectedImageryDate: day,
+      )..init(),
+      child: _AdvisorView(fieldLoader: widget.fieldLoader),
+    );
+  }
 }
 
 class _AdvisorView extends StatefulWidget {
@@ -106,13 +117,14 @@ class _AdvisorViewState extends State<_AdvisorView>
 
   Future<void> _send(String text) async {
     FocusScope.of(context).unfocus();
-    final pending = context.read<AdvisorChatCubit>().send(text);
-    // يُفرَّغ الحقل حين يُقبَل السؤال (غير فارغ وضمن الحدّ)؛ يبقى عند الرفض.
-    final trimmed = text.trim();
-    if (trimmed.isNotEmpty && trimmed.length <= kMaxQuestionLength) {
+    final cubit = context.read<AdvisorChatCubit>();
+    final accepted = await cubit.send(text);
+    if (!mounted || !accepted) return;
+    final question = text.trim();
+    if (cubit.state.clarifyImage != question &&
+        _controller.text.trim() == question) {
       _controller.clear();
     }
-    await pending;
   }
 
   void _scrollToEnd() {
@@ -134,6 +146,33 @@ class _AdvisorViewState extends State<_AdvisorView>
     cubit.setField(picked.id, picked.name);
   }
 
+  bool _choosingDay = false;
+  Future<void> _chooseDay() async {
+    final cubit = context.read<AdvisorChatCubit>();
+    setState(() => _choosingDay = true);
+    try {
+      await cubit.chooseImageDay((days) async {
+        if (!mounted) return null;
+        return showAppBottomSheet<String>(
+          context,
+          builder: (sheet) => AppSheet(
+            title: 'اختر صورة لهذا السؤال فقط',
+            children: [
+              for (final day in days)
+                ListTile(
+                  leading: const Icon(Icons.satellite_alt_outlined),
+                  title: Text(day),
+                  onTap: () => Navigator.of(sheet).pop(day),
+                ),
+            ],
+          ),
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _choosingDay = false);
+    }
+  }
+
   Future<void> _confirmClear() async {
     final cubit = context.read<AdvisorChatCubit>();
     final ok = await showConfirmDialog(
@@ -143,7 +182,10 @@ class _AdvisorViewState extends State<_AdvisorView>
       confirmLabel: 'مسح',
       destructive: true,
     );
-    if (ok && mounted) await cubit.clearHistory();
+    if (ok && mounted) {
+      _controller.clear();
+      await cubit.clearHistory();
+    }
   }
 
   @override
@@ -152,13 +194,28 @@ class _AdvisorViewState extends State<_AdvisorView>
       listenWhen: (a, b) =>
           a.messages.length != b.messages.length ||
           a.sending != b.sending ||
-          a.failure != b.failure,
-      listener: (_, _) => _scrollToEnd(),
+          a.failure != b.failure ||
+          a.clarifyImage != b.clarifyImage,
+      listener: (_, state) {
+        final draft = state.clarifyImage;
+        if (draft != null && _controller.text.isEmpty) {
+          _controller.text = draft;
+        }
+        _scrollToEnd();
+      },
       builder: (context, state) {
         final cubit = context.read<AdvisorChatCubit>();
         return AppScaffold(
           title: 'المستشار الزراعي',
           actions: [
+            if (state.fieldId != null)
+              AppIconButton(
+                icon: _choosingDay
+                    ? Icons.hourglass_top
+                    : Icons.satellite_alt_outlined,
+                tooltip: 'اختيار تاريخ الصورة',
+                onPressed: state.sending || _choosingDay ? null : _chooseDay,
+              ),
             AppIconButton(
               icon: Icons.fact_check_outlined,
               tooltip: 'توصيات الحقل',
@@ -187,9 +244,7 @@ class _AdvisorViewState extends State<_AdvisorView>
                     'صورة ${state.selectedImageryDate} · إزالة التاريخ',
                   ),
                   avatar: const Icon(Icons.close, size: 16),
-                  onPressed: state.sending
-                      ? null
-                      : () => cubit.setField(state.fieldId, state.fieldName),
+                  onPressed: state.sending ? null : cubit.clearImageDay,
                 ),
               if (!state.loadingHistory && !state.persistent)
                 const _NotSavedBanner(),

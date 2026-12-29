@@ -200,7 +200,11 @@ class _SeriesCard extends StatelessWidget {
               .split('T')
               .first;
           final imageDays = points.reversed
-              .map((point) => point.date.toIso8601String().split('T').first)
+              .map(
+                (point) =>
+                    point.sceneDay ??
+                    point.date.toIso8601String().split('T').first,
+              )
               .where((day) => day.compareTo(today) <= 0)
               .toSet();
           return Column(
