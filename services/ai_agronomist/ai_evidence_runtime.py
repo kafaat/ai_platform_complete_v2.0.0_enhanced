@@ -1742,7 +1742,7 @@ async def build_evidence_response(
             _require_voice_policy(_extract_ai_context_pack(field_state), tenant_id)
 
         # Keep possible human incidents out of agronomic search and model prompts.
-        from .evidence_answer import EXPOSURE, SAFETY_NOTE, safety_response
+        from .evidence_answer import EXPOSURE, SAFE_END, safety_response
 
         safety = safety_response(req.question)
         emergency = safety is not None and safety[1] == EXPOSURE
@@ -1879,6 +1879,16 @@ async def build_evidence_response(
     )
     # Do not publish even an approved application excerpt beside a refusal.
     rag_payload = {**rag_payload, "annotations": [] if safety else usable}
+    if safety:
+        # Keep trace identifiers, not instructions or product names from graph metadata.
+        kg_payload = {
+            "edges": [
+                {"subject_id": retrieval_crop, "edge_id": edge["edge_id"]}
+                for edge in kg_payload.get("edges", [])
+                if isinstance(edge, dict) and edge.get("edge_id")
+            ]
+        }
+        graph_terms = []
     annotations = {
         "rag": rag_payload.get("annotations", []),
         "unverified_seed_references": unreviewed,
@@ -2081,7 +2091,7 @@ async def build_evidence_response(
 
     if endpoint_mode == "chat" and not safety and not voice_read_only:
         # Bind the boundary to the answer sent for audit, including dated and focused answers.
-        answer_ar += SAFETY_NOTE
+        answer_ar += SAFE_END
 
     # توليد اختياريّ مؤرَّض فوق الأدلّة (مسار OpenRouter/سحابيّ) — خلف راية عامّة +
     # سياسة المستأجِر، بمفتاح من البيئة، مع سقوط آمن إلى جواب الأدلّة أعلاه عند أيّ
@@ -2341,7 +2351,7 @@ async def build_evidence_response(
             )
             answer_gap = "measurement_value_unverified"
         if not reading_receipt and endpoint_mode == "chat":
-            answer_ar += SAFETY_NOTE
+            answer_ar += SAFE_END
     if field_view and audit_event.get("persisted") is True:
         annotations["field_evidence"] = field_view
     validation = audit_event.get("advisory_validation")

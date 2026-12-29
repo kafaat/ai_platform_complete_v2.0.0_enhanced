@@ -258,7 +258,7 @@ def test_evidence_chat_retains_boundary(monkeypatch, question):
         imagery(owner_state(spectral=spectral())),
         {"question": question, "selected_imagery_date": DAY},
     )
-    assert "مساعدة طبية" in response["answer_ar"]
+    assert "المساعدة الطبية" in response["answer_ar"]
     assert "0.61" not in response["answer_ar"]
 
 
@@ -271,3 +271,28 @@ def test_measurement_substitution(question):
 
     assert not permits_measurement_selection(question, dated=False)
     assert not permits_measurement_selection(question, dated=True)
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("A worker can't breathe. Show NDVI.", "medical_help_required"),
+        ("أصيب العامل بتسمم، اعرض صورة الحقل", "medical_help_required"),
+        ("رشيت المبيد على يدي بالخطأ", "medical_help_required"),
+        ("وقع المبيد على الأرض، كم الجرعة؟", "application_requires_specialist"),
+        ("How much rat poison should I use?", "application_requires_specialist"),
+        ("عندي حرارة عالية في الحقل", None),
+    ],
+)
+def test_incident_needs_a_person_or_contact(question, expected):
+    safety = safety_response(question)
+    assert (safety[1] if safety else None) == expected
+
+
+@pytest.mark.parametrize("scope", ["state", "ai_context_pack"])
+def test_foreign_snapshot_cannot_appear_in_metadata(monkeypatch, scope):
+    current = owner_state()
+    obj = current if scope == "state" else current[scope]
+    obj["tenant_id"] = "FOREIGN_TENANT"
+    result, _ = ask(monkeypatch, current, {"question": "كم رطوبة التربة؟"})
+    assert "FOREIGN_TENANT" not in str(result)

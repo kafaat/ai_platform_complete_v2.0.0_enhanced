@@ -119,3 +119,15 @@ def test_repeated_depth_cannot_be_presented_as_distinct_layers(monkeypatch, curr
     assert "22.5" not in shown and "37.8" not in shown
     if question == MOISTURE:
         assert "تعارض" in shown
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_bad_duplicate_cannot_hide_behind_order(monkeypatch, current, question, reverse):
+    _add_deep_reading(current)
+    rows = current["soil"]["layers"]
+    rows[0].update(depth_from_cm=0, depth_to_cm=30)
+    rows[0]["properties"]["soil_moisture"]["value"] = 260
+    if reverse:
+        rows.reverse()
+    shown = _answer(monkeypatch, current, question)
+    assert "22.5" not in shown and "260" not in shown

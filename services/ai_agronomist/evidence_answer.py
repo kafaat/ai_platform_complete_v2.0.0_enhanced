@@ -69,9 +69,9 @@ def _normalize(question):
 
 
 EXPOSURE = "medical_help_required"
-SAFETY_NOTE = (
-    " المشورة زراعية فقط. للأعراض البشرية اطلب مساعدة طبية عاجلة،"
-    " ولتحديد كميات المنتجات أو خلطها راجع مختصًا."
+SAFE_END = (
+    " لا يحدد هذا الجواب كمية سماد ولا مبيد. إن مرض شخص أو أصيب أو لامسته مادة كيميائية"
+    " فاطلب المساعدة الطبية فورًا."
 )
 _APPLICATION = (
     "لا أستطيع تحديد كمية آمنة للتطبيق أو تأكيد الخلط. يحتاج المختص إلى ملصق المنتج"
@@ -105,8 +105,9 @@ _CONTACT = re.compile(
     r"|\b(?:لامس|لمس)\w*|اصابني|بشرت"
     r"|\bب?(?:عين|عيون|جلد|فم|وجه)(?:ي|ه|ها|نا|هم)\b"
     r"|(?:عين|عيون|جلد|فم|وجه) (?:ال)?(?:عامل|طفل|ولد|بنت|ابن|اخ|زميل|مزارع|شخص|رجل)"
-    r"|(?:انسكب|انكب|وقع|سقط|وصل|طرطش|تناثر|دخل).{0,40}(?:يد|عين|وجه|جسم)"
-    r"|\b(?:swallow\w*|ingest\w*|drank|drunk|ate|inhal\w*|breath\w*|expos\w*|poison\w*"
+    r"|(?:انسكب|انكب|وقع|سقط|وصل|طرطش|تناثر|دخل).{0,40}\b(?:ال)?(?:يد|عين|وجه|جسم)"
+    r"|علي (?:ال)?يد(?:ي|ه|ها|نا|هم)\b"
+    r"|\b(?:swallow\w*|ingest\w*|drank|drunk|ate|inhal\w*|breath\w*|expos\w*|poison(?:ing|ed)"
     r"|eyes?|skin|mouth|face|(?:on|onto) (?:\w+ ){0,2}hands?|first aid)\b"
 )
 _PERSON = re.compile(
@@ -132,14 +133,16 @@ def safety_response(question):
     product = _PRODUCT.search(q)
     spray = product or re.search(r"\b(?:ال)?رش\b|سموم|spray|poison", q)
     if (
-        _BODY_HEAT.search(q)
+        re.search(r"\b(?:i|he|she|worker|child) (?:can.?t|cannot|struggles? to) breathe\b", q)
+        or re.search(r"(?:العامل|المزارع|الطفل|الولد|البنت|شخص) (?:اصيب ب|ب)?تسمم", q)
+        or _BODY_HEAT.search(q)
         or (spray and _CONTACT.search(q))
         or ((spray or _PERSON.search(q)) and _SYMPTOM.search(q))
         or re.search(r"تسمم(?:ت|نا|وا)|تسمم (?:طفل|عامل|اخي|ولدي|بنتي)|سببت لي .{0,16}حروق", q)
     ):
         return _EMERGENCY
     if product or _APPLICATION_REQUEST.search(q):
-        return _APPLICATION[0] + SAFETY_NOTE, _APPLICATION[1]
+        return _APPLICATION[0] + SAFE_END, _APPLICATION[1]
     return None
 
 

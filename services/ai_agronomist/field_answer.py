@@ -101,6 +101,15 @@ def _scoped_tree(value, field_id, tenant_id, season):
 
 
 def product_scope_matches(state, field_id, tenant_id):
+    season = state.get("season_id")
+    pack = state.get("ai_context_pack")
+    if not _same_scope(state, field_id, tenant_id, season):
+        return False
+    if isinstance(pack, dict) and not _same_scope(pack, field_id, tenant_id, season):
+        return False
+    active = pack.get("active_season") if isinstance(pack, dict) else None
+    if isinstance(active, dict) and not _same_scope(active, field_id, tenant_id, season):
+        return False
     return all(
         _scoped_tree(state.get(key), field_id, tenant_id, state.get("season_id"))
         for key in ("soil", "weather", "spectral", "water")
@@ -170,17 +179,18 @@ def _soil_answer(product, topic, gap, now):
             other["current"]
             and is_surface_reading(other)
             and other.get("zone_id") != surface.get("zone_id")
-            and other["value"] > surface["value"]
+            and other["value"] != surface["value"]
             for other in candidate["layers"]
         ):
             return FieldAnswer(
-                "توجد ملوحة سطحية أعلى في منطقة أخرى. لا أعرض قيمة واحدة للحقل."
+                "تختلف ملوحة السطح في منطقة أخرى. لا أعرض قيمة واحدة للحقل."
                 " ما المنطقة المقصودة؟",
                 gap,
             )
         if not surface.get("sampled_at"):
             return _missing(topic, gap)
     rows = {}
+    seen_depths = set()
     stale = False
     for layer in product["layers"]:
         depth = layer["depth_from_cm"], layer["depth_to_cm"]
@@ -200,8 +210,9 @@ def _soil_answer(product, topic, gap, now):
             ):
                 continue
             item = {**item, "alternatives": []}
-        if depth in rows:
+        if depth in seen_depths:
             return _missing(topic, gap, "conflict")
+        seen_depths.add(depth)
         try:
             if datetime.fromisoformat(item["observed_at"]) > now:
                 continue
@@ -265,18 +276,20 @@ def _weather_answer(product, facts, topic, gap, now):
 
 
 _LAST_IRRIGATION = (
-    r"اخر (?:مر[هة] |عملي[هة] )?(?:ال)?(?:ري[هة]?|سقي[هة]?|روينا|سقينا|رويت|سقيت)\b"
-    r"|متي (?:اخر مر[هة] )?(?:روينا|سقينا|رويت|سقيت|(?:كان|تم) (?:ال)?(?:ري|سقي))\b"
-    r"|last (?:irrigat|water)|when (?:did|was) .{0,24}(?:irrigat|water)"
+    r"(?:(?:متي|ايش|ما|وش|ما هو|ما هي) )?(?:(?:كانت?|تمت?|تاريخ|موعد) )?"
+    r"(?:اخر|احدث) (?:مر[هة] |عملي[هة] )?(?:ال)?(?:ري[هة]?|سقي[هة]?|روينا|سقينا|رويت|سقيت)"
+    r"(?: (?:في الحقل|للحقل|الحقل))?"
+    r"|متي (?:روينا|سقينا|رويت|سقيت|(?:كان|تم) (?:ال)?(?:ري|سقي))(?: الحقل)?"
+    r"|(?:(?:when|what) was (?:the )?)?(?:last|latest|most recent) (?:field )?(?:irrigation|watering)"
+    r"(?: (?:event|operation))?|when did (?:i|we|you) last (?:irrigate|water)(?: the field)?"
+    r"|when was the field last (?:irrigated|watered)"
 )
 
 
 def operation_query(q):
     """Match only supported scopes of a last-operation question, after normalization."""
     q = " ".join(q.split()).strip(" ؟?.!")
-    if re.search(_LAST_IRRIGATION, q) and not re.search(
-        r"كمية|مقدار|ملوح|نسبة|جودة|water (?:quality|salinity)|how much|volume|amount", q
-    ):
+    if re.fullmatch(_LAST_IRRIGATION, q):
         return "irrigation"
     if re.fullmatch(
         r"(?:(?:متي|ايش|ما|وش|ما هي) )?(?:(?:كانت?|تمت?) )?(?:اخر|احدث) "
@@ -303,6 +316,12 @@ def _last_operation(events, requested, now):
             return None
         # A correction cannot be paired safely. The timeline omits activity_id.
         if payload.get("transition") in {"correct", "corrected", "correction"}:
+            if (
+                requested == "irrigation"
+                and not kind
+                and payload.get("activity_type") in {"pruning", "scouting", "planting", "harvest"}
+            ):
+                continue
             return None
         if not kind and payload.get("status") != "done":
             continue

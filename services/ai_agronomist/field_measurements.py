@@ -250,9 +250,7 @@ def _soil_reading(
     return f"{label} {_number(value)} {unit} ({place}، {at}، {_SOIL_SOURCES[source]}{note})"
 
 
-def _soil(
-    product: Mapping[str, Any], now: datetime, *, advisor_inventory: bool
-) -> tuple[str, str]:
+def _soil(product: Mapping[str, Any], now: datetime, *, advisor_inventory: bool) -> tuple[str, str]:
     readings, unproved = [], set()
     moisture_depths = set()
     moisture_gap = ""
