@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -162,16 +163,21 @@ CONTRACTS: dict[str, dict[str, tuple[str, ...]]] = {
             "decision-service did not prove authoritative learning-update persistence",
         ),
     },
-    "services/sahool-platform/api/routers/decision_dispatch.py": {
-        "dispatch_decisions": (
-            "if mode.strict_decision_service_required:",
-            "legacy_dispatch_writer_retired_after_decision_sor_cutover",
-            "legacy_consumer_retired",
-            "legacy_ledger_retired",
-            "legacy_dispatch_retired",
-        ),
-    },
 }
+
+# A retired route has no writer edge. Enforce its rejection contract separately so
+# regenerating the graph can neither hide its removal nor authorize its return.
+_RETIRED_DISPATCH = (
+    "services/sahool-platform/api/routers/decision_dispatch.py",
+    "dispatch_decisions",
+)
+_RETIRED_DISPATCH_MARKERS = (
+    "if mode.strict_decision_service_required:",
+    "legacy_dispatch_writer_retired_after_decision_sor_cutover",
+    "legacy_consumer_retired",
+    "legacy_ledger_retired",
+    "legacy_dispatch_retired",
+)
 
 
 def _frozen_pairs() -> set[tuple[str, str]]:
@@ -197,7 +203,7 @@ def findings() -> list[str]:
     for writer, table in stale_contract:
         errors.append(f"STALE_CUTOVER_CONTRACT {table} {writer}")
 
-    for writer, table in sorted(frozen & declared):
+    for writer, table in sorted((frozen & declared) | {_RETIRED_DISPATCH}):
         path = ROOT / writer
         if not path.is_file():
             errors.append(f"MISSING_FROZEN_WRITER {table} {writer}")
@@ -208,16 +214,17 @@ def findings() -> list[str]:
             # البوّابة لم تعد تمنع ⇒ سقط العذر، فيُسمّى سقوطُه **ويُفرَض العقد** بعده.
             errors.append(f"GATE01_DEFERRAL_NO_LONGER_JUSTIFIED {table} {writer}")
         text = path.read_text(encoding="utf-8")
-        if table == "dispatch_decisions":
-            import re
-
+        if (writer, table) == _RETIRED_DISPATCH:
+            markers = _RETIRED_DISPATCH_MARKERS
             if re.search(
-                r"(?i)\b(?:insert\s+into|update|delete\s+from)\s+(?:public\.)?"
+                r'(?i)\b(?:insert\s+into|update|delete\s+from)\s+(?:(?:public|core)\.)?"?'
                 r"(?:dispatch_decisions|execution_ledger)\b|for\s+update",
                 text,
             ):
                 errors.append(f"RETIRED_DISPATCH_WRITER {writer}")
-        for marker in CONTRACTS[writer][table]:
+        else:
+            markers = CONTRACTS[writer][table]
+        for marker in markers:
             if marker not in text:
                 errors.append(f"CUTOVER_MARKER_MISSING {table} {writer}: {marker}")
     return errors

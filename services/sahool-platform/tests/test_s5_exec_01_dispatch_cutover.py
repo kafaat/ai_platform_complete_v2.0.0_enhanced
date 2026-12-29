@@ -26,10 +26,6 @@ def test_no_legacy_queue_writes_remain_in_any_mode():
     t = P.read_text()
     for marker in ("legacy_dispatch_retired", "legacy_consumer_retired", "legacy_ledger_retired"):
         assert marker in t
-    for sql in (
-        "INSERT INTO dispatch_decisions",
-        "UPDATE dispatch_decisions",
-        "INSERT INTO execution_ledger",
-        "FOR UPDATE",
-    ):
+    for sql in ("INSERT INTO dispatch_decisions", "UPDATE dispatch_decisions",
+                "INSERT INTO execution_ledger", "FOR UPDATE"):
         assert sql not in t

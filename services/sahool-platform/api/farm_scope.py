@@ -957,10 +957,9 @@ async def visible_workspace_farm(conn, user, field):
 
 async def require_gis_link(conn, user, field, link):
     farm = await visible_workspace_farm(conn, user, field)
-    if (
-        not gis_allowed(user, farm, link)
-        or not (await enabled_links(conn, str(user.tenant_id), field, [link]))[link]
-    ):
+    if not gis_allowed(user, farm, link) or not (
+        await enabled_links(conn, str(user.tenant_id), field, [link])
+    )[link]:
         raise HTTPException(403, "GIS operation unavailable")
 
 
@@ -979,11 +978,7 @@ async def require_gis_editor(conn, user, field, workspace_field, *, acquiring=Fa
 
         bad = set()
         configured = await read_settings(
-            conn,
-            user.tenant_id,
-            field,
-            ["links.gis_edit"],
-            broken=bad,
+            conn, user.tenant_id, field, ["links.gis_edit"], broken=bad,
         )
         if not configured and not bad:
             return
@@ -991,8 +986,6 @@ async def require_gis_editor(conn, user, field, workspace_field, *, acquiring=Fa
     if not acquiring and not await conn.fetchval(
         "SELECT 1 FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 "
         "AND locked_by=$3::uuid AND expires_at>clock_timestamp() FOR UPDATE",
-        str(user.tenant_id),
-        field,
-        person_uuid(user.tenant_id, user.user_id),
+        str(user.tenant_id), field, person_uuid(user.tenant_id, user.user_id),
     ):
         raise HTTPException(409, "An active lock is required")

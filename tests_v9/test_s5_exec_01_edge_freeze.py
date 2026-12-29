@@ -21,18 +21,21 @@ def test_frozen_runtime_surface_and_legacy_receipt_are_stable():
     data = mod.build()
     # The authority-bearing migration surface is unchanged even though end-state tests and
     # destination-service witnesses have legitimately grown since the original freeze.
-    assert data["runtime_migration_surface_counts"] == {"total": 29, "reads": 23, "writes": 6}
+    assert data["runtime_migration_surface_counts"] == {"total": 28, "reads": 23, "writes": 5}
     assert data["frozen_runtime_migration_surface_counts"] == {
-        "total": 29,
+        "total": 28,
         "reads": 23,
-        "writes": 6,
+        "writes": 5,
     }
     assert data["runtime_migration_surface_fingerprint_sha256"] == (
-        "1f66c7a63207809c51324ab299f73a342ee9bcc374d17574eaf5356a25a6b7ec"
+        "3c9d3d18b108f2a68d5eb6e0232ed59964d178052147acaf74162a7df3c75a03"
     )
     assert (
         data["runtime_migration_surface_fingerprint_sha256"]
         == data["runtime_migration_surface_frozen_sha256"]
+    )
+    assert data["runtime_writer_surface_fingerprint_sha256"] == (
+        "df377b77f7a854d48fc984d4bf4699bc3cb287df3a6b0ea22885a487163151a5"
     )
     assert (
         data["runtime_writer_surface_fingerprint_sha256"]
@@ -59,7 +62,7 @@ def test_runtime_writer_cutover_set_is_exact():
             "services/sahool-platform/api/routers/decision_record.py",
             "services/sahool-platform/api/routers/weather.py",
         ],
-        "dispatch_decisions": ["services/sahool-platform/api/routers/decision_dispatch.py"],
+        "dispatch_decisions": [],
         "online_learning_updates": ["services/sahool-platform/api/phase_runtime_store.py"],
     }
 
@@ -102,6 +105,18 @@ def test_runtime_surface_growth_is_fail_closed_even_if_observed_graph_is_regener
     mutated = dict(data)
     mutated["runtime_migration_surface_fingerprint_sha256"] = "0" * 64
     assert "RUNTIME_MIGRATION_SURFACE_FINGERPRINT_DRIFT" in mod.invariant_findings(mutated)
+
+
+def test_dispatch_writer_cannot_return_to_the_runtime_surface():
+    data = mod.build()
+    data["runtime_migration_surface_counts"] = {"total": 29, "reads": 23, "writes": 6}
+    data["runtime_writer_surface_fingerprint_sha256"] = (
+        "c6820171e88b4f785d49f88023828bc59fd32a5b260a42d52a1f0d952376786a"
+    )
+    assert set(mod.invariant_findings(data)) == {
+        "RUNTIME_MIGRATION_SURFACE_COUNT_DRIFT",
+        "RUNTIME_WRITER_SURFACE_FINGERPRINT_DRIFT",
+    }
 
 
 def test_platform_sources_hold_exactly_the_frozen_edges_whatever_the_stored_graph_says():

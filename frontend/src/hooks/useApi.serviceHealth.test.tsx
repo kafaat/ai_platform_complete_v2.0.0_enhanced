@@ -41,11 +41,27 @@ it('C03 uses the aggregate once and never attributes ambiguous or missing identi
   expect(get).toHaveBeenCalledWith('/api/v1/settings', { params: { view: 'service-health' }, timeout: 5000 });
   const rows = result.current.data!;
   expect(rows).toHaveLength(7);
+  expect(rows.find(row => row.name === 'notification-agent')?.latency).toBe(37);
+  expect(rows.find(row => row.name === 'supervisor-agent')?.latency).toBeNull();
   expect(Object.fromEntries(rows.map(s => [s.name, s.status]))).toEqual({
     'auth-service': 'unknown', 'soil-service': 'ok', 'notification-agent': 'error',
     'vegetation-service': 'unknown', 'weather-service': 'unknown',
     'indicators-service': 'forbidden', 'supervisor-agent': 'unknown',
   });
+});
+
+it('C03 distinguishes an unobserved card from a measured zero millisecond response', () => {
+  const rows = serviceCards({
+    component: 'service-health',
+    services: [
+      { name: 'supervisor-agent', status: 'unknown', latency: null },
+      { name: 'weather-service', status: 'ok', latency: 0 },
+    ],
+  });
+  expect(rows.find(row => row.name === 'supervisor-agent')).toEqual({
+    name: 'supervisor-agent', status: 'unknown', latency: null,
+  });
+  expect(rows.find(row => row.name === 'weather-service')?.latency).toBe(0);
 });
 
 it.each([401, 403, 503])('C03 aggregate HTTP %d never reports seven outages', async status => {

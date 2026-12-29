@@ -62,7 +62,6 @@ pydantic==2.13.4
 asyncpg==0.30.0
 redis>=5.0.0
 PyJWT[crypto]==2.15.0
-nats-py==2.10.0
 
 # --- services/edge-inference/requirements-common.txt ---
 fastapi==0.136.3

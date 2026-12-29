@@ -1,7 +1,7 @@
 """The aggregate may publish status but never the payload of an operator probe."""
 
-import sys
 from pathlib import Path
+import sys
 
 import httpx
 import pytest
@@ -51,6 +51,8 @@ def test_only_per_card_verdicts_cross_the_boundary(monkeypatch):
     app.include_router(settings.router)
     app.dependency_overrides[get_current_user] = lambda: UserSchema("u", "t", UserRole.OWNER, "u")
     owners = {}
+    calls = []
+    monkeypatch.setenv("SUPERVISOR_AGENT_URL", "http://supervisor-agent.test")
     for name, (owner, setting, _) in settings.PROBES.items():
         monkeypatch.setenv(setting, f"http://{name}.test")
         owners[name] = owner
@@ -61,25 +63,35 @@ def test_only_per_card_verdicts_cross_the_boundary(monkeypatch):
         assert not client.follow_redirects
         assert "authorization" not in client.headers
         name = request.host.split(".")[0]
+        calls.append(name)
         if name == "soil-service":
             return httpx.Response(200, text="<html>SPA</html>")
-        if name == "supervisor-agent":
+        if name == "indicators-service":
             return httpx.Response(200, content=b"{", headers={"Content-Type": "application/json"})
         if name == "auth-service":
             return httpx.Response(401)
-        return httpx.Response(
-            200, json={"service": owners[name], "status": "ready", "redis": "private"}
-        )
+        return httpx.Response(200, json={"service": owners[name], "status": "ready", "redis": "private"})
 
     monkeypatch.setattr(httpx.AsyncClient, "get", probe)
     result = TestClient(app).get(VIEW)
     assert result.status_code == 200 and "no-store" in result.headers["cache-control"]
     assert "private" not in result.text
     rows = result.json()["services"]
+    assert sorted(calls) == [
+        "auth-service",
+        "indicators-service",
+        "notification-agent",
+        "soil-service",
+        "vegetation-service",
+        "weather-service",
+    ]
+    assert len(rows) == 7
+    assert {"name": "supervisor-agent", "status": "unknown", "latency": None} in rows
     assert all(set(row) == {"name", "latency", "status"} for row in rows)
     assert {row["name"]: row["status"] for row in rows} == {
         **dict.fromkeys(owners, "ok"),
         "soil-service": "unknown",
+        "indicators-service": "unknown",
         "supervisor-agent": "unknown",
         "auth-service": "forbidden",
     }
@@ -87,14 +99,10 @@ def test_only_per_card_verdicts_cross_the_boundary(monkeypatch):
 
 def test_service_view_reuses_settings_without_an_additional_mount():
     from api.main import app
-
     from scripts.ci import endpoint_ui_coverage_gate as gate
 
-    selected = [
-        route
-        for route in app.routes
-        if getattr(route, "path", None) == PATH and "GET" in route.methods
-    ]
+    selected = [route for route in app.routes if getattr(route, "path", None) == PATH
+                and "GET" in route.methods]
     assert not any(getattr(route, "path", None) == PATH + "/service-health" for route in app.routes)
     assert "view" in {p.name for p in selected[0].dependant.query_params}
     actual = gate.mounted_http(selected)
@@ -103,9 +111,7 @@ def test_service_view_reuses_settings_without_an_additional_mount():
     assert review["GET " + PATH]["consumer"] == "web"
 
 
-@pytest.mark.parametrize(
-    "query", ["view=other", "view=service-health&farm_id=x", "scope=x&view=service-health"]
-)
+@pytest.mark.parametrize("query", ["view=other", "view=service-health&farm_id=x", "scope=x&view=service-health"])
 def test_settings_view_must_not_bypass_farm_or_scope_filters(query):
     app = FastAPI()
     app.include_router(settings.router)

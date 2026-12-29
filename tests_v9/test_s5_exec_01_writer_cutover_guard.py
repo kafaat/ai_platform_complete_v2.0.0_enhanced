@@ -31,6 +31,9 @@ def _sandbox(tmp_path: Path, monkeypatch):
             dst = tmp_path / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_text((ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+    # Retired routes remain guarded after their last write vanishes from the graph.
+    retired = "services/sahool-platform/api/routers/decision_dispatch.py"
+    (tmp_path / retired).write_bytes((ROOT / retired).read_bytes())
     # This sandbox exercises the historical ISSUED U07 patch, not today's live
     # tree. Later independent migrations legitimately change MANIFEST, while the
     # consumed U07 grant must retain its original byte pins. Read those exact
@@ -144,6 +147,26 @@ def test_removing_strict_mode_marker_is_blocked(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     assert any("CUTOVER_MARKER_MISSING recommendation_outcomes" in x for x in mod.findings())
+
+
+def test_dispatch_writer_cannot_be_restored_by_regenerating_the_freeze(tmp_path, monkeypatch):
+    freeze = _sandbox(tmp_path, monkeypatch)
+    rel = "services/sahool-platform/api/routers/decision_dispatch.py"
+    rows = freeze["writer_cutover_set_runtime_only"]
+    dispatch = next(row for row in rows if row["table"] == "dispatch_decisions")
+    assert dispatch["writers"] == []
+    dispatch["writers"].append(rel)
+    mod.FREEZE.write_text(json.dumps(freeze), encoding="utf-8")
+    assert f"FROZEN_WRITER_WITHOUT_CUTOVER_CONTRACT dispatch_decisions {rel}" in mod.findings()
+
+
+@pytest.mark.parametrize("sql", ["UPDATE dispatch_decisions", 'DELETE FROM core."execution_ledger"'])
+def test_dispatch_writer_stays_retired_even_with_a_stale_graph(tmp_path, monkeypatch, sql):
+    _sandbox(tmp_path, monkeypatch)
+    rel = "services/sahool-platform/api/routers/decision_dispatch.py"
+    with (tmp_path / rel).open("a", encoding="utf-8") as file:
+        file.write(f"\nquery = {sql!r}\n")
+    assert f"RETIRED_DISPATCH_WRITER {rel}" in mod.findings()
 
 
 def test_dispatch_writer_must_be_retired_in_strict_mode(tmp_path, monkeypatch):

@@ -37,9 +37,9 @@
         "services/auth"
       ],
       "kind": "service",
-      "incoming": 1,
+      "incoming": 0,
       "outgoing": 0,
-      "orphan": false
+      "orphan": true
     },
     {
       "id": "decision-service",
@@ -211,7 +211,7 @@
         "services/indicators-service"
       ],
       "kind": "service",
-      "incoming": 7,
+      "incoming": 6,
       "outgoing": 3,
       "orphan": false
     },
@@ -261,8 +261,8 @@
         "services/sahool-platform"
       ],
       "kind": "service",
-      "incoming": 12,
-      "outgoing": 40,
+      "incoming": 11,
+      "outgoing": 35,
       "orphan": false
     },
     {
@@ -330,7 +330,7 @@
       ],
       "kind": "service",
       "incoming": 0,
-      "outgoing": 5,
+      "outgoing": 4,
       "orphan": false
     },
     {
@@ -921,7 +921,7 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 26,
+      "incoming": 25,
       "outgoing": 1,
       "orphan": false
     },
@@ -931,7 +931,7 @@
         "services/supervisor-agent"
       ],
       "kind": "service",
-      "incoming": 1,
+      "incoming": 0,
       "outgoing": 8,
       "orphan": false
     },
@@ -971,7 +971,7 @@
         "services/weather-service"
       ],
       "kind": "service",
-      "incoming": 6,
+      "incoming": 5,
       "outgoing": 1,
       "orphan": false
     },
@@ -1193,12 +1193,6 @@
     },
     {
       "source": "platform",
-      "target": "auth",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/routers/settings.py"
-    },
-    {
-      "source": "platform",
       "target": "decision-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/decision_service_client.py"
@@ -1226,12 +1220,6 @@
       "target": "indicators-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/routers/indicators.py"
-    },
-    {
-      "source": "platform",
-      "target": "indicators-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1304,12 +1292,6 @@
       "target": "soil-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/routers/service_proxy.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1403,18 +1385,6 @@
     },
     {
       "source": "platform",
-      "target": "supervisor-agent",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/routers/settings.py"
-    },
-    {
-      "source": "platform",
-      "target": "weather-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/routers/settings.py"
-    },
-    {
-      "source": "platform",
       "target": "weather-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/weather_service_client.py"
@@ -1442,12 +1412,6 @@
       "target": "decision-service",
       "kind": "code-reference",
       "evidence": "services/raster-service/imagery_source_gate.py"
-    },
-    {
-      "source": "realtime-session",
-      "target": "platform",
-      "kind": "code-reference",
-      "evidence": "services/realtime-session/realtime_session/provisioning.py"
     },
     {
       "source": "realtime-session",
@@ -2362,21 +2326,15 @@
       "evidence": "services/weather-service/operations.py"
     }
   ],
-  "cycles": [
-    [
-      "ai-agronomist",
-      "platform",
-      "supervisor-agent"
-    ]
-  ],
+  "cycles": [],
   "summary": {
     "nodes": 115,
-    "edges": 229,
-    "orphans": 7,
-    "cycles": 1,
-    "code_edges": 67,
+    "edges": 223,
+    "orphans": 8,
+    "cycles": 0,
+    "code_edges": 61,
     "contract_edges": 20,
     "compose_edges": 142
   },
-  "content_sha256": "2936e688c79e63122651dcaa95d5ae7ec60cb3061728524b11272979611c68b5"
+  "content_sha256": "d195b0f05cb70a5ebd58f7993b8d5fd5d4a763c7f371a57564ce1a7f31a23d9b"
 }

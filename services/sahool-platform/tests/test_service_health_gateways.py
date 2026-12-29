@@ -4,8 +4,11 @@ Uses local nginx when installed. Opt in to the disposable container on a Linux
 Docker host with SAHOOL_TEST_NGINX_DOCKER=1. No production service is contacted.
 """
 
+from contextlib import contextmanager, ExitStack
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import socket
@@ -14,14 +17,11 @@ import sys
 import threading
 import time
 import uuid
-from contextlib import ExitStack, contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import httpx
 import pytest
-import uvicorn
 from fastapi import FastAPI, Header, HTTPException
+import uvicorn
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "services/sahool-platform"))
@@ -51,15 +51,9 @@ def _owner(name):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(
-                json.dumps(
-                    {
-                        "service": self.server.identity,
-                        "status": "ready",
-                        "private": "not-public",
-                    }
-                ).encode()
-            )
+            self.wfile.write(json.dumps({
+                "service": self.server.identity, "status": "ready", "private": "not-public",
+            }).encode())
 
     server = ThreadingHTTPServer((HOST, 0), Handler)
     server.identity = name
@@ -85,9 +79,7 @@ def _platform():
 
     app.dependency_overrides[get_current_user] = principal
     port = _free_port()
-    server = uvicorn.Server(
-        uvicorn.Config(app, host=HOST, port=port, log_level="error", lifespan="off")
-    )
+    server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=port, log_level="error", lifespan="off"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     try:
@@ -104,15 +96,10 @@ def _platform():
 
 def _location(file, prefix):
     source = (ROOT / file).read_text()
-    match = re.search(
-        r"(?m)^ +location " + re.escape(prefix) + r" \{[^\n]*\n.*?^ +\}", source, re.S
-    )
+    match = re.search(r"(?m)^ +location " + re.escape(prefix) + r" \{[^\n]*\n.*?^ +\}", source, re.S)
     assert match
-    return re.sub(
-        r"include\s+/etc/nginx/proxy_params.conf;",
-        (ROOT / "nginx/proxy_params.conf").read_text(),
-        match[0],
-    ).replace("${PLATFORM_EDGE_TOKEN}", "local-test-edge")
+    return re.sub(r"include\s+/etc/nginx/proxy_params.conf;", (ROOT / "nginx/proxy_params.conf").read_text(),
+                  match[0]).replace("${PLATFORM_EDGE_TOKEN}", "local-test-edge")
 
 
 @contextmanager
@@ -144,33 +131,13 @@ http {
     name = "c03-gateway-" + uuid.uuid4().hex[:12]
     docker = os.getenv("SAHOOL_TEST_NGINX_DOCKER") == "1"
     if docker:
-        cmd = [
-            "docker",
-            "run",
-            "-i",
-            "--rm",
-            "--network",
-            "host",
-            "--name",
-            name,
-            "--entrypoint",
-            "sh",
-            "nginx:1.28-alpine",
-            "-c",
-            "cat > /tmp/c03.conf && exec nginx -p /tmp/ -c /tmp/c03.conf -g 'daemon off;'",
-        ]
+        cmd = ["docker", "run", "-i", "--rm", "--network", "host", "--name", name,
+               "--entrypoint", "sh", "nginx:1.28-alpine", "-c",
+               "cat > /tmp/c03.conf && exec nginx -p /tmp/ -c /tmp/c03.conf -g 'daemon off;'"]
     else:
         (tmp_path / "nginx.conf").write_text(conf)
         (tmp_path / "logs").mkdir()
-        cmd = [
-            "nginx",
-            "-p",
-            str(tmp_path),
-            "-c",
-            str(tmp_path / "nginx.conf"),
-            "-g",
-            "daemon off;",
-        ]
+        cmd = ["nginx", "-p", str(tmp_path), "-c", str(tmp_path / "nginx.conf"), "-g", "daemon off;"]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, text=True)
     try:
         proc.stdin.write(conf)
@@ -207,6 +174,7 @@ def test_gateways_isolate_owner_failures_and_foreign_200(monkeypatch, tmp_path):
             monkeypatch.setenv(env, f"http://{HOST}:{owner.server_port}")
             owners[card] = owner
 
+        assert "supervisor-agent" not in settings.PROBES
         for card in settings.PROBES:
             start(card)
         port = stack.enter_context(_platform())
@@ -216,12 +184,15 @@ def test_gateways_isolate_owner_failures_and_foreign_200(monkeypatch, tmp_path):
             assert client.get(url).status_code == 401
 
         def check(**exceptions):
-            expected = {**dict.fromkeys(owners, "ok"), **exceptions}
+            expected = {**dict.fromkeys(owners, "ok"), "supervisor-agent": "unknown", **exceptions}
             for url in urls:
                 resp = client.get(url, headers={"Authorization": "Bearer local-test"})
                 assert resp.status_code == 200 and "not-public" not in resp.text
-                assert {r["name"]: r["status"] for r in resp.json()["services"]} == expected
-            print("both gateways", exceptions or "all owners verified")
+                rows = resp.json()["services"]
+                assert len(rows) == 7
+                assert {"name": "supervisor-agent", "status": "unknown", "latency": None} in rows
+                assert {r["name"]: r["status"] for r in rows} == expected
+            print("both gateways", exceptions or "six owners verified, supervisor unobserved")
 
         check()
         for name in ("notification-agent", "auth-service"):

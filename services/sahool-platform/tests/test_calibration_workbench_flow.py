@@ -1,10 +1,10 @@
 """Workbench delta: exercise routes together, not the effect helper in isolation."""
 
-import json
-import sys
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+import json
 from pathlib import Path
+import sys
 from uuid import uuid4
 
 import pytest
@@ -41,31 +41,16 @@ class Records:
 
     async def fetchrow(self, sql, *args):
         if "FROM fields" in sql:
-            return {
-                "farm_id": "farm",
-                "lat": 14.0,
-                "lon": 44.0,
-                "elevation_m": 100,
-                "crop": "wheat",
-            }
+            return {"farm_id": "farm", "lat": 14.0, "lon": 44.0, "elevation_m": 100, "crop": "wheat"}
         if "FROM calibration_override" in sql:
-            return {
-                "id": "override",
-                "override_values": self.draft,
-                "updated_at": self.now,
-                "source_ar": "source",
-            }
+            return {"id": "override", "override_values": self.draft, "updated_at": self.now, "source_ar": "source"}
         if "stress_cohort_reviewed" in sql:
             days = -1 if self.fault == "expired" else 1
-            return {
-                "actor": "expert",
-                "new_values": {
-                    "valid_until": (self.now + timedelta(days=days)).isoformat(),
-                    "baseline_digest": evidence_digest(apply_region_override("ibb", self.draft)),
-                    "observation_refs": {"o": "original"},
-                    "cohort_digest": "before",
-                },
-            }
+            return {"actor": "expert", "new_values": {
+                "valid_until": (self.now + timedelta(days=days)).isoformat(),
+                "baseline_digest": evidence_digest(apply_region_override("ibb", self.draft)),
+                "observation_refs": {"o": "original"}, "cohort_digest": "before",
+            }}
         if "FROM calibration_audit" in sql:
             return self.audit[-1] if self.audit else None
         raise AssertionError(sql)
@@ -74,22 +59,12 @@ class Records:
         if "SELECT EXISTS" in sql:
             return self.fault == "consumed"
         if "stress_cohort_consumed" in sql:
-            return {
-                "override_digest": evidence_digest(self.draft),
-                "cohort_digest": "a" * 64,
-                "valid_until": (self.now + timedelta(days=2)).isoformat(),
-                "decision_id": "d",
-            }
+            return {"override_digest": evidence_digest(self.draft), "cohort_digest": "a" * 64,
+                    "valid_until": (self.now + timedelta(days=2)).isoformat(), "decision_id": "d"}
         assert "INSERT INTO calibration_audit" in sql
         version = str(uuid4())
-        self.audit.append(
-            {
-                "action": args[2],
-                "new_values": json.loads(args[3]),
-                "actor": args[5],
-                "audit_id": version,
-            }
-        )
+        self.audit.append({"action": args[2], "new_values": json.loads(args[3]),
+                           "actor": args[5], "audit_id": version})
         return version
 
 
@@ -108,14 +83,7 @@ def flow(monkeypatch):
         return {"season_id": "s1"}
 
     async def scope(conn, tenant, field, season, crop, stage):
-        return {
-            "field_id": field,
-            "season_id": "s1",
-            "stage": stage,
-            "crop": crop,
-            "region": "ibb",
-            "cultivar": None,
-        }
+        return {"field_id": field, "season_id": "s1", "stage": stage, "crop": crop, "region": "ibb", "cultivar": None}
 
     async def ledger(*args):
         return db.ledger
@@ -142,13 +110,8 @@ def flow(monkeypatch):
 
 
 def activate(db, state):
-    return {
-        "action": "activate",
-        "expected_scope": state["scope"],
-        "expected_version": state["version"],
-        "review_id": str(uuid4()),
-        "valid_until": (db.now + timedelta(hours=1)).isoformat(),
-    }
+    return {"action": "activate", "expected_scope": state["scope"], "expected_version": state["version"],
+            "review_id": str(uuid4()), "valid_until": (db.now + timedelta(hours=1)).isoformat()}
 
 
 @pytest.mark.parametrize("expected", ["next_ledger_run", None, "no_water_ledger", "rainfed_field"])
@@ -167,13 +130,8 @@ def test_save_reload_revoke_and_reload(flow, expected):
     assert current["version"] == result.json()["version"]
     assert current["effect"] == result.json()["effect"]
     assert current["effect"]["reason"] == expected
-    revoke = {
-        "action": "revoke",
-        "evidence_ref": "report",
-        "evidence_sha256": "b" * 64,
-        "expected_scope": current["scope"],
-        "expected_version": current["version"],
-    }
+    revoke = {"action": "revoke", "evidence_ref": "report", "evidence_sha256": "b" * 64,
+              "expected_scope": current["scope"], "expected_version": current["version"]}
     assert client.post(WRITE, json=revoke).json()["effect"]["reason"] == "revoked"
     assert client.get(READ).json()["version"] is None
     assert client.post(WRITE, json=revoke).status_code == 409
@@ -189,14 +147,11 @@ def test_updated_stage_requires_a_fresh_confirmation(flow):
     assert not db.audit
 
 
-@pytest.mark.parametrize(
-    "fault,reason",
-    [
-        ("expired", "stress_cohort_review_expired"),
-        ("consumed", "stress_cohort_review_consumed"),
-        ("changed", "stress_cohort_changed"),
-    ],
-)
+@pytest.mark.parametrize("fault,reason", [
+    ("expired", "stress_cohort_review_expired"),
+    ("consumed", "stress_cohort_review_consumed"),
+    ("changed", "stress_cohort_changed"),
+])
 def test_apply_rechecks_the_review_before_writing(flow, fault, reason):
     db, client = flow
     db.fault = fault
@@ -222,21 +177,14 @@ def test_manager_can_read_granted_scope_but_not_another_region(flow):
     db.user.farm_ids_access = ["farm"]
     assert client.get(READ).json()["scope"]["field_id"] == "f1"
     mismatch = client.get(READ.replace("/ibb/", "/jawf/"))
-    assert (
-        mismatch.status_code == 409 and mismatch.json()["detail"] == "review_field_region_mismatch"
-    )
+    assert mismatch.status_code == 409 and mismatch.json()["detail"] == "review_field_region_mismatch"
 
 
 def test_an_existing_activation_cannot_be_revoked_with_a_stale_version(flow):
     db, client = flow
     state = client.get(READ).json()
     assert client.post(WRITE, json=activate(db, state)).status_code == 200
-    stale = {
-        "action": "revoke",
-        "expected_scope": state["scope"],
-        "expected_version": "older",
-        "evidence_ref": "report",
-        "evidence_sha256": "c" * 64,
-    }
+    stale = {"action": "revoke", "expected_scope": state["scope"], "expected_version": "older",
+             "evidence_ref": "report", "evidence_sha256": "c" * 64}
     assert client.post(WRITE, json=stale).json()["detail"] == "calibration_activation_changed"
     assert len(db.audit) == 1

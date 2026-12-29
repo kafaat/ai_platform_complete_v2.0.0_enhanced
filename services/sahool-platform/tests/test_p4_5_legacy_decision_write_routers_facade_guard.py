@@ -67,15 +67,9 @@ def test_retired_dispatch_execute_cannot_persist_or_mirror() -> None:
     assert "tenant_connection" not in body
     assert "INSERT INTO dispatch_decisions" not in body
     src = (ROOT / "api/routers/decision_dispatch.py").read_text(encoding="utf-8")
-    assert "_emit_domain_event" not in src, (
-        "The retired dispatch path must never publish, mirror or write to the owner"
-    )
-    assert "_mirror_dispatch_to_service" not in src, (
-        "The retired dispatch path must never publish, mirror or write to the owner"
-    )
-    assert "record_dispatch_decision" not in src, (
-        "The retired dispatch path must never publish, mirror or write to the owner"
-    )
+    assert "_emit_domain_event" not in src, "The retired dispatch path must never publish, mirror or write to the owner"
+    assert "_mirror_dispatch_to_service" not in src, "The retired dispatch path must never publish, mirror or write to the owner"
+    assert "record_dispatch_decision" not in src, "The retired dispatch path must never publish, mirror or write to the owner"
 
 
 def test_recommendation_outcomes_write_path_is_authoritative_then_mirrors() -> None:

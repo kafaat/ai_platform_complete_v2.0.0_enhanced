@@ -157,9 +157,7 @@ def _read(path: Path) -> str:
 # The Platform test compares every mounted HTTP operation with this snapshot.
 PLATFORM_OPERATIONS = REPO / "config/platform_http_operations.json"
 PLATFORM_ROOT = "services/sahool-platform/api/"
-PROBE_PATHS = frozenset(
-    {"/health", "/healthz", "/readyz", "/livez", "/metrics", "/runtime-identity"}
-)
+PROBE_PATHS = frozenset({"/health", "/healthz", "/readyz", "/livez", "/metrics", "/runtime-identity"})
 WEATHER_OPERATIONS = frozenset(
     {"GET /api/v1/weather/health", "GET /api/v1/weather/readyz", "GET /api/v1/weather/metrics.prom"}
 )
@@ -199,12 +197,7 @@ def platform_inventory() -> tuple[dict[str, str], dict[str, dict]]:
         audience = classify(path, cfg["classifications"])
         if audience == "unclassified":
             raise ValueError(f"unclassified Platform operation: {key}")
-        if (
-            audience in USER_FACING_AUDIENCES
-            and key not in review
-            and path not in core
-            and path not in waivers
-        ):
+        if audience in USER_FACING_AUDIENCES and key not in review and path not in core and path not in waivers:
             raise ValueError(f"missing consumer decision: {key}")
     return operations, review
 
@@ -230,9 +223,7 @@ def mounted_http(routes) -> dict[str, str]:
 
 def operation_drift(actual: dict[str, str], expected: dict[str, str]) -> list[str]:
     return [
-        key
-        for key in sorted(actual.keys() | expected.keys())
-        if actual.get(key) != expected.get(key)
+        key for key in sorted(actual.keys() | expected.keys()) if actual.get(key) != expected.get(key)
     ]
 
 

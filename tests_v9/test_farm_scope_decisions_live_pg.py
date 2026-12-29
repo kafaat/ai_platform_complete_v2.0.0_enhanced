@@ -1734,19 +1734,13 @@ async def _historical_outcome(w, decision, key):
     await w.admin.execute(
         "INSERT INTO execution_ledger (ledger_id, tenant_id, decision_id, field_id, "
         "action_type, outcome, content_hash, detail) VALUES ($1,$2::uuid,$3,$4,'irrigate',"
-        "'executed',$5,$6::jsonb)",
-        decision,
-        w.tenant,
-        decision,
-        w.field.get(key),
-        "1" * 64,
+        "'executed',$5,$6::jsonb)", decision, w.tenant, decision, w.field.get(key), "1" * 64,
         json.dumps({"applied_mm": 10, "recommended_mm": 12}),
     )
     await w.admin.execute(
         "SELECT emit_event('dispatch.executed'::text, 'dispatch_decision'::text, "
         "$1::text, $2::uuid, '{}'::jsonb, 'system'::text, 'x'::text, NULL::uuid, now())",
-        decision,
-        w.tenant,
+        decision, w.tenant,
     )
 
 
@@ -2223,9 +2217,7 @@ def test_a_field_that_moves_while_the_queue_is_read_keeps_its_dispatch(monkeypat
                 "UPDATE fields SET farm_id = $2 WHERE field_id = $1", w.field["a"], w.farm["b"]
             )
             async with asyncio.timeout(2):
-                assert (
-                    _code(await w.ask("a", "POST", "/api/v1/decision/dispatch/consume"))[0] == 410
-                )
+                assert _code(await w.ask("a", "POST", "/api/v1/decision/dispatch/consume"))[0] == 410
         state = "SELECT exec_status FROM dispatch_decisions WHERE decision_id = $1"
         assert await w.admin.fetchval(state, row) == "queued"
 

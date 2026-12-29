@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
@@ -82,7 +82,11 @@ jobs:
           ruff check . || rc=1
           ruff format --check . || rc=1
           python scripts/ci/guard_mutation_guard.py || rc=1
-          python -m pytest -q -o addopts= tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests/architecture/test_router_size_ratchet.py services/sahool-platform/tests/test_human_task_evidence.py || rc=1
+          python scripts/ci/db_writer_ownership_guard.py --check || rc=1
+          python scripts/ci/test_marker_coverage_guard.py --check || rc=1
+          python scripts/ci/static_governance_closure.py --check || rc=1
+          python scripts/ci/s5_exec_01_writer_cutover_guard.py || rc=1
+          python -m pytest -q -o addopts= tests_v9/test_s5_exec_01_edge_freeze.py tests_v9/test_s5_exec_01_writer_cutover_guard.py tests_v9/test_connectivity_tile_transport.py tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests/architecture/test_router_size_ratchet.py services/sahool-platform/tests/test_human_task_evidence.py || rc=1
           exit "$rc"
   record:
     needs: regenerate
@@ -138,6 +142,10 @@ jobs:
           set -euo pipefail
           python scripts/ops/field_stress.py --help
           python -m pytest -q -rs -o addopts= tests_v9/test_field_data_boundaries.py tests/architecture/test_platform_core_does_not_import_api.py tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests_v9/test_dispatch_events.py tests_v9/test_helm_network_policy_egress.py
+      - name: Real private gateway without device or provider
+        if: always()
+        run: |
+          python -m pytest -q -rs -o addopts= tests_v9/test_realtime_session_*.py tests_v9/test_realtime_voice_jobs.py tests_v9/test_realtime_webhooks.py services/realtime-session/tests/
       - name: Platform tests
         if: always()
         working-directory: services/sahool-platform
@@ -157,7 +165,7 @@ jobs:
           docker run -d --name decision-033-pg16 -e POSTGRES_DB=decision033_test -e POSTGRES_USER=decision033_admin -e POSTGRES_PASSWORD=disposable_test_only -p 127.0.0.1:5436:5432 public.ecr.aws/docker/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
           for i in $(seq 1 30); do docker exec decision-033-pg16 pg_isready -U decision033_admin -d decision033_test && break; sleep 2; done
           cd services/decision-service
-          python -m pytest -q -rs -o addopts= tests/test_automatic_irrigation_runner_pg16.py tests/test_advice_receipt_lifecycle_pg16.py tests/test_wx10_8_review_queue.py tests/test_execution_request_plan_binding.py tests/test_outbox_backlog_truthfulness.py
+          python -m pytest -q -rs -o addopts= tests/test_migration_033_pg16.py tests/test_automatic_irrigation_runner_pg16.py tests/test_advice_receipt_lifecycle_pg16.py tests/test_wx10_8_review_queue.py tests/test_execution_request_plan_binding.py tests/test_outbox_backlog_truthfulness.py
   platform:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -283,4 +291,4 @@ jobs:
         run: npx --no-install tsc --noEmit
       - working-directory: frontend
         if: always()
-        run: npx --no-install vitest run src/components/DeviceLeaseControl.test.tsx src/sections/GisWorkspace.test.tsx src/components/FieldIndicatorMap.observations.test.tsx src/components/approvals/DecisionPlanHistory.test.tsx
+        run: npx --no-install vitest run src/hooks/useApi.serviceHealth.test.tsx src/components/DeviceLeaseControl.test.tsx src/sections/GisWorkspace.test.tsx src/components/FieldIndicatorMap.observations.test.tsx src/components/approvals/DecisionPlanHistory.test.tsx

@@ -359,9 +359,7 @@ def test_unified_rejects_corrupt_budget_inputs_as_validation_errors(params):
 
 
 @pytest.mark.parametrize("params", [{"duration_sec": 60}, {"field_id": "east"}])
-async def test_cutover_requires_the_governed_chain_without_previewing_a_command(
-    monkeypatch, params
-):
+async def test_cutover_requires_the_governed_chain_without_previewing_a_command(monkeypatch, params):
     from types import SimpleNamespace
 
     from api.routers import decision_dispatch as route

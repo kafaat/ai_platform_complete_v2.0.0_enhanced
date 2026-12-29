@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
+from typing import Callable
 
 from core.field_completeness import current_ndvi
 from core.salinity_policy import (
@@ -107,9 +107,7 @@ def get_field_terrain_sync(*args, **kwargs):
     return read(*args, **kwargs)
 
 
-def fetch_provider_status(
-    *, agent_token: str | None = None, reader: Callable | None = None
-) -> dict | None:
+def fetch_provider_status(*, agent_token: str | None = None, reader: Callable | None = None) -> dict | None:
     """يجلب حالة مزوّدي الصور عبر raster facade — آمن الفشل.
 
     P2.3: لا يفتح هذا المحوّل عنوان raster-service أو توكنه مباشرة.
@@ -135,18 +133,14 @@ def fetch_soil_baseline(req, *, agent_token: str | None = None) -> dict | None:
     )
 
 
-def fetch_terrain_summary(
-    req, *, tenant_id: str | None = None, reader: Callable | None = None
-) -> dict | None:
+def fetch_terrain_summary(req, *, tenant_id: str | None = None, reader: Callable | None = None) -> dict | None:
     """يجلب مُلخّص تضاريس الحقل عبر raster facade — آمن الفشل.
 
     النقطة tenant-scoped عبر ``X-Tenant-Id`` (المستأجِر الموثوق من المنصّة، نمط SEC-3)؛
     raster يشتقّ مضلّع الحقل ذاتيّاً ويقصّ داخله. أيّ تعذّر (raster/DEM/هندسة) ⇒ ``None``
     (⇒ قسم ``terrain`` في البطاقة يبقى missing بصدق، لا اختلاق). لا يُمرَّر tenant من الجسم.
     """
-    return (reader or get_field_terrain_sync)(
-        req.field_id, tenant_id=tenant_id, timeout_s=HTTP_TIMEOUT
-    )
+    return (reader or get_field_terrain_sync)(req.field_id, tenant_id=tenant_id, timeout_s=HTTP_TIMEOUT)
 
 
 def _post_json(
@@ -854,10 +848,8 @@ def guardrails_adapter(decision: dict, state, *, authorization: str | None = Non
 
 
 def build_live_adapters(
-    authorization: str | None = None,
-    *,
-    soil_reader: Callable | None = None,
-    indices_reader: Callable | None = None,
+    authorization: str | None = None, *,
+    soil_reader: Callable | None = None, indices_reader: Callable | None = None,
 ) -> dict:
     """يُرجِع قاموس المحوّلات الحيّة لتمريرها لـrun_field_intelligence.
 

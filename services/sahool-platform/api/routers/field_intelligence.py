@@ -434,8 +434,7 @@ async def _compute_field_intelligence_response(
     from api.raster_service_client import get_indices_sync
 
     adapters = build_live_adapters(
-        authorization=authorization,
-        soil_reader=resolve_canonical_soil_state,
+        authorization=authorization, soil_reader=resolve_canonical_soil_state,
         indices_reader=get_indices_sync,
     )
 

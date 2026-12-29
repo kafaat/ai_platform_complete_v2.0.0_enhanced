@@ -450,16 +450,8 @@ def test_assess_fleet_healthy_when_all_active():
         ("GET", "/tile-cache-plan", None),
         ("GET", "/ogc/collections/fields/items", None),
         ("POST", "/editing-sessions/undo-redo", {"field_id": "f1", "action": "undo"}),
-        (
-            "POST",
-            "/cog-registry",
-            {
-                "field_id": "f1",
-                "product_date": "2026-01-01",
-                "index_type": "ndvi",
-                "cog_url": "https://cdn.example/r.tif",
-            },
-        ),
+        ("POST", "/cog-registry", {"field_id": "f1", "product_date": "2026-01-01",
+                                 "index_type": "ndvi", "cog_url": "https://cdn.example/r.tif"}),
         ("GET", "/stac/search", None),
         ("GET", "/stac/collections/sahool-ndvi", None),
         ("GET", "/mosaicjson", None),

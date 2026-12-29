@@ -1597,9 +1597,7 @@ async def field_integrations(conn, user, field, season=None, device=None):
     for link in GIS_PERMISSIONS:
         links[link] &= gis_allowed(user, farm, link)
     links["graph"] &= allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
-    can_confirm = links["manual"] and allowed_on_server_farm(
-        user, Permission.IRRIGATION_MANAGE, farm
-    )
+    can_confirm = links["manual"] and allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
     memory = None
     if links["stress"] and season:
         from api.crop_stress_memory_service import reviewed_memory

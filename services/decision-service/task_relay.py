@@ -47,23 +47,15 @@ async def publish_one(js, tenant: str, stream: str) -> bool:
                 return False
             event = row["event_id"]
             pointer = {"tenant_id": tenant, "execution_request_id": row["execution_request_id"]}
-            ack = await asyncio.wait_for(
-                js.publish(
-                    subject(tenant),
-                    json.dumps(pointer, sort_keys=True).encode(),
-                    stream=stream,
-                    headers={"Nats-Msg-Id": event},
-                    timeout=2,
-                ),
-                3,
-            )
+            ack = await asyncio.wait_for(js.publish(
+                subject(tenant), json.dumps(pointer, sort_keys=True).encode(), stream=stream,
+                headers={"Nats-Msg-Id": event}, timeout=2,
+            ), 3)
             if ack.stream != stream or not ack.seq:
                 raise RuntimeError("task stream did not acknowledge")
             changed = await conn.execute(
                 """UPDATE decision_outbox_events SET status='published',published_at=clock_timestamp()
-                   WHERE tenant_id=$1::uuid AND event_id=$2 AND status='pending'""",
-                tenant,
-                event,
+                   WHERE tenant_id=$1::uuid AND event_id=$2 AND status='pending'""", tenant, event,
             )
             if changed != "UPDATE 1":
                 raise RuntimeError("task outbox conflict")
@@ -82,15 +74,9 @@ async def run_batch():
     url = os.environ["NATS_URL"].strip()
     if not url:
         raise ValueError("missing NATS_URL")
-    client = await asyncio.wait_for(
-        nats.connect(
-            url,
-            name="decision-task-relay",
-            allow_reconnect=False,
-            connect_timeout=2,
-        ),
-        5,
-    )
+    client = await asyncio.wait_for(nats.connect(
+        url, name="decision-task-relay", allow_reconnect=False, connect_timeout=2,
+    ), 5)
     try:
         js = client.jetstream()
         count = 0

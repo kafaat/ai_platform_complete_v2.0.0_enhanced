@@ -1,5 +1,4 @@
 """Read-only owner releases. No network, registry access, training or fallback thresholds."""
-
 from __future__ import annotations
 
 import hashlib
@@ -9,7 +8,6 @@ import stat
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
-
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
 
 Digest = Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
@@ -90,11 +88,8 @@ def _catalog(path):
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     with os.fdopen(fd, "rb") as handle:
         info = os.fstat(fd)
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_size > limit
-            or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-        ):
+        if (not stat.S_ISREG(info.st_mode) or info.st_size > limit
+                or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)):
             raise ValueError("unsafe release file")
         raw = handle.read(limit + 1)
         if len(raw) > limit:
@@ -113,10 +108,8 @@ def owner_release(tenant: str, model: str, features: str | None) -> Release | No
         if release.feature_set_id != features or holdout_evidence_reasons(release.holdout):
             return None
         if set(release.holdout) != {
-            "tested_independent_fields",
-            "tested_independent_seasons",
-            "dataset_frozen_at",
-            "evaluation_completed_at",
+            "tested_independent_fields", "tested_independent_seasons",
+            "dataset_frozen_at", "evaluation_completed_at",
         }:
             return None
         evaluation = release.evaluation
@@ -130,10 +123,7 @@ def owner_release(tenant: str, model: str, features: str | None) -> Release | No
         if len(set(metrics)) != len(metrics):
             return None
         for metric in metrics:
-            if (
-                metric not in evaluation.baseline_metrics
-                or metric not in evaluation.candidate_metrics
-            ):
+            if metric not in evaluation.baseline_metrics or metric not in evaluation.candidate_metrics:
                 return None
         return release
     except (OSError, ValueError, KeyError, TypeError, RecursionError, ValidationError):
@@ -152,8 +142,7 @@ async def approved_release(conn, tenant: str, promotion) -> Release | None:
             return None
     run = await conn.fetchrow(
         "SELECT * FROM decision_model_evaluation_runs WHERE tenant_id=$1::uuid AND evaluation_run_id=$2",
-        tenant,
-        promotion["evaluation_run_id"],
+        tenant, promotion["evaluation_run_id"],
     )
     if not run or not release.matches(run):
         return None
@@ -174,29 +163,15 @@ async def activation_current(conn, tenant: str, command) -> bool:
               AND v.review_decision='approved' AND p.decision_state='promotion_eligible'
               AND q.target_environment=$4 AND p.model_id=$5
               AND p.feature_set_id IS NOT DISTINCT FROM $6 AND p.candidate_artifact_digest=$7""",
-        tenant,
-        command["activation_request_id"],
-        command["activation_review_id"],
-        command["target_environment"],
-        command["model_id"],
-        command["feature_set_id"],
+        tenant, command["activation_request_id"], command["activation_review_id"],
+        command["target_environment"], command["model_id"], command["feature_set_id"],
         command["candidate_artifact_digest"],
     )
     release = await approved_release(conn, tenant, promotion) if promotion else None
-    return bool(
-        release
-        and all(
-            command[k] == getattr(release, k)
-            for k in (
-                "target_environment",
-                "registry_alias",
-                "previous_artifact_uri",
-                "previous_artifact_digest",
-            )
-        )
-        and command["candidate_artifact_uri"] == release.evaluation.candidate_artifact_uri
-        and command["candidate_artifact_digest"] == release.evaluation.candidate_artifact_digest
-    )
+    return bool(release and all(command[k] == getattr(release, k) for k in (
+        "target_environment", "registry_alias", "previous_artifact_uri", "previous_artifact_digest",
+    )) and command["candidate_artifact_uri"] == release.evaluation.candidate_artifact_uri
+        and command["candidate_artifact_digest"] == release.evaluation.candidate_artifact_digest)
 
 
 async def model_history(conn, tenant: str, model: str, features: str | None):
@@ -233,18 +208,10 @@ async def model_history(conn, tenant: str, model: str, features: str | None):
               AND (z.receipt_state='failed' OR z.active_artifact_digest=c.previous_artifact_digest)
             WHERE e.tenant_id=$1::uuid AND e.model_id=$2 AND e.feature_set_id IS NOT DISTINCT FROM $3
             ORDER BY e.evaluated_at DESC,p.decided_at DESC,q.requested_at DESC LIMIT 30""",
-        tenant,
-        model,
-        features,
+        tenant, model, features,
     )
-    return [
-        {
-            **dict(row),
-            "baseline_metrics": _object(row["baseline_metrics"]),
-            "candidate_metrics": _object(row["candidate_metrics"]),
-        }
-        for row in rows
-    ]
+    return [{**dict(row), "baseline_metrics": _object(row["baseline_metrics"]),
+             "candidate_metrics": _object(row["candidate_metrics"])} for row in rows]
 
 
 def preflight(argv=None) -> int:
@@ -260,15 +227,8 @@ def preflight(argv=None) -> int:
     if release is None:
         print(json.dumps({"valid": False}))
         return 1
-    print(
-        json.dumps(
-            {
-                "valid": True,
-                "environment": release.target_environment,
-                "fingerprint": release.fingerprint(),
-            }
-        )
-    )
+    print(json.dumps({"valid": True, "environment": release.target_environment,
+                      "fingerprint": release.fingerprint()}))
     return 0
 
 

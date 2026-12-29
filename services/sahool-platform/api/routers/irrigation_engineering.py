@@ -147,9 +147,7 @@ async def publish_capability_graph(
                     conn, tenant_id=tenant, project_id=project_id, **req.model_dump()
                 )
             except CapabilityInputsUnavailable as exc:
-                raise HTTPException(
-                    status_code=404, detail="CAPABILITY_INPUTS_UNAVAILABLE"
-                ) from exc
+                raise HTTPException(status_code=404, detail="CAPABILITY_INPUTS_UNAVAILABLE") from exc
             return graph.to_dict()
 
         # Preserve unkeyed engineering clients. The browser supplies both field and retry key.
@@ -516,9 +514,7 @@ async def confirm_manual_execution(
                 if (
                     farm != req.recovery_farm_id
                     or not allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
-                    or not (await enabled_links(conn, tenant, row["field_id"], ["manual"]))[
-                        "manual"
-                    ]
+                    or not (await enabled_links(conn, tenant, row["field_id"], ["manual"]))["manual"]
                 ):
                     raise HTTPException(403, "manual_recovery_not_authorized")
 
@@ -543,7 +539,9 @@ async def confirm_manual_execution(
 
 async def _record_confirmation(conn, user, execution_id, req, row):
     if row["state"] != ManualExecutionState.STOPPED.value:
-        raise HTTPException(status_code=409, detail="EXECUTION_MUST_BE_STOPPED_BEFORE_CONFIRMATION")
+        raise HTTPException(
+            status_code=409, detail="EXECUTION_MUST_BE_STOPPED_BEFORE_CONFIRMATION"
+        )
     plan_recheck = await _live_plan_recheck(
         row,
         str(user.tenant_id),
