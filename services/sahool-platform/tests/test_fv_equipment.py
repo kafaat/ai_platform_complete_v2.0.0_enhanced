@@ -7,8 +7,9 @@ from datetime import UTC, datetime, timedelta
 from math import cos, pi, sin
 
 import pytest
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Polygon
 
+from scripts.ops import fv_equipment
 from scripts.ops.fv_equipment import analyse_equipment, preview_vri
 
 
@@ -534,6 +535,51 @@ def test_a_run_of_two_positions_says_that_a_turn_would_not_show(request_data):
     request_data["targets"] = [dict(zone_id="z", rate=210, ring=_box(-39.9, -39.1, -9, 9))]
     result, verdicts = _compared(request_data, [pass_])
     assert verdicts == (True,) and _unseen(result) == ["z"]
+
+
+@pytest.mark.parametrize(
+    ("accuracy", "metres"),
+    [(0.02, 2), (0.2, 5), (0.9, 11), (3, 12)],  # never beyond the half width that swings
+)
+def test_the_less_sure_the_positions_the_more_of_the_end_is_unseen(accuracy, metres):
+    """How far a 24 m boom goes on before a turn about its inner end leaves three times the doubt
+    of a line through positions a metre apart."""
+    path = LineString([(x, 0) for x in range(41)])
+    turned, unseen = fv_equipment._turns(path, [accuracy] * 41, 24, 0.05)
+    assert turned == []
+    assert [ground for _, ground in unseen] == [pytest.approx(metres * 12)] * 2
+
+
+def test_three_positions_are_enough_to_see_a_turn():
+    path = LineString([(-15, 0), (0, 0), (0, 15)])
+    [ground], _ = fv_equipment._turns(path, [0.02] * 3, 12, 0.05)
+    assert ground.contains(path.interpolate(15)) and ground.area > 100
+
+
+def test_the_bend_that_counts_is_the_tolerance_itself(request_data, monkeypatch):
+    limits, turns = [], fv_equipment._turns
+    monkeypatch.setattr(
+        fv_equipment, "_turns", lambda *a: limits.append(a[-1]) or turns(*a), raising=True
+    )
+    passes = [_pass("p", 0, 10, 10, 210)]
+    _compared(request_data, passes)
+    for tolerance in (2, 20):  # and never more than 5 %, however loose the tolerance
+        request_data["comparison"]["tolerance_pct"] = tolerance
+        analyse_equipment(request_data)
+    assert limits == [0.05, 0.02, 0.05]
+
+
+def test_the_zones_with_an_unseen_turn_are_told_in_order(request_data):
+    _driven(request_data, 12, 1, 0)
+    pass_ = _corner(24, 0)
+    pass_["samples"] = pass_["samples"][:2]
+    names = [f"z{i}" for i in range(9)]
+    request_data["targets"] = [
+        dict(zone_id=name, rate=210, ring=_box(-39.9, -39.1, 2 * i - 9, 2 * i - 7))
+        for i, name in enumerate(names)
+    ]
+    result, _ = _compared(request_data, [pass_], names)
+    assert _unseen(result) == names
 
 
 def test_both_ends_of_a_run_of_two_positions_may_hide_a_turn(request_data):

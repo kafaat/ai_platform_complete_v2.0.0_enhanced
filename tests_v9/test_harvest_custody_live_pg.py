@@ -392,14 +392,16 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
         assert read["season_id"] == season
 
         # A field held for long is not waited for without a limit, and costs the harvest nothing.
-        holder = admin.transaction()
-        await holder.start()
-        try:
-            await admin.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", field)
-            with pytest.raises(WriteInProgress):
-                await asyncio.wait_for(weigh(), LOCK_WAIT_S + 5)
-        finally:
-            await holder.rollback()
+        # An edit of the field (its area, its farm) is waited for like its deletion.
+        for hold in ("UPDATE", "NO KEY UPDATE"):
+            holder = admin.transaction()
+            await holder.start()
+            try:
+                await admin.execute(f"SELECT 1 FROM fields WHERE field_id = $1 FOR {hold}", field)
+                with pytest.raises(WriteInProgress):
+                    await asyncio.wait_for(weigh(), LOCK_WAIT_S + 5)
+            finally:
+                await holder.rollback()
         assert (await weigh())[0]["season_id"] == season
         await app.close()
         await admin.close()
