@@ -17,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TRIAGE = ROOT / "docs/architecture/db_writer_ownership_triage.json"
+EMBEDDED = ROOT / "docs/architecture/embedded_writer_commands.json"
 CALLER = "sahool_r27_call_platform"
 ML = (
     "agriai_record_learning(uuid,text,jsonb)",
@@ -76,10 +77,36 @@ PRODUCERS = {
 }
 
 
+def embedded_commands():
+    """A source owner can run inside another service's database session.
+
+    Retain these sessions in the preflight even after the source ratchet hits zero.
+    An unreviewed deletion must not make a deployment appear eligible.
+    """
+    data = json.loads(EMBEDDED.read_text(encoding="utf-8"))
+    records = data["records"]
+    if (
+        data.get("schema") != "db.embedded-commands.v1"
+        or data.get("cutover_authorized") is not False
+        or len(records) != 32
+        or len({r["table"] for r in records}) != len(records)
+        or not all(r["commands"] and r["owner"] != r["runtime"] for r in records)
+    ):
+        raise ValueError("embedded_writer_inventory_unavailable")
+    return records
+
+
 def triage():
     inventory = json.loads(TRIAGE.read_text(encoding="utf-8"))
     rows = inventory["rows"]
-    if not rows or inventory["counts"]["total"] != len(rows):
+    baseline = json.loads(
+        TRIAGE.with_name("db_writer_ownership_baseline.json").read_text(encoding="utf-8")
+    )
+    if (
+        not isinstance(rows, dict)
+        or inventory["counts"]["total"] != len(rows)
+        or (set(rows) != set(baseline["violations"]) or len(rows) != baseline["violation_count"])
+    ):
         raise ValueError("writer_inventory_unavailable")
     return rows
 
@@ -118,10 +145,12 @@ SELECT p.prosecdef AND NOT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolbypassr
 
 async def assess(conn, writer, expected_role, *, producers_only=False):
     active = {r["table"] for r in triage().values() if r["writer"] == writer}
+    hosted = {r["table"]: r["owner"] for r in embedded_commands() if r["runtime"] == writer}
     delegated = PRODUCERS if writer == "sahool-platform" else {}
     if producers_only:
         active = set()
-    targets = active | delegated.keys()
+        hosted = {}
+    targets = active | delegated.keys() | hosted.keys()
     if not targets or not expected_role:
         raise ValueError("empty_writer_scope")
     async with conn.transaction(readonly=True):
@@ -147,6 +176,8 @@ async def assess(conn, writer, expected_role, *, producers_only=False):
             blockers = []
             if table in active:
                 blockers.append("source_writer_unresolved")
+            if table in hosted:
+                blockers.append("in_process_owner_requires_runtime_cutover")
             if not row["present"]:
                 blockers.append("missing_table")
             if not row["rls"]:
@@ -158,7 +189,13 @@ async def assess(conn, writer, expected_role, *, producers_only=False):
                     blockers.append("owner_call_unavailable")
                 if delegated[table] not in (ML, LEDGER, ERP, DEVICE) and not row["can_read"]:
                     blockers.append("receipt_read_missing")
-            reports.append({"table": table, "blockers": blockers})
+            reports.append(
+                {
+                    "table": table,
+                    "blockers": blockers,
+                    **({"embedded_owner": hosted[table]} if table in hosted else {}),
+                }
+            )
         if len(reports) != len(targets):
             raise ValueError("incomplete_grant_probe")
         return {
@@ -189,7 +226,11 @@ def main():
     parser.add_argument(
         "--writer",
         required=True,
-        choices=sorted({r["writer"] for r in triage().values()} | {"sahool-platform"}),
+        choices=sorted(
+            {r["writer"] for r in triage().values()}
+            | {r["runtime"] for r in embedded_commands()}
+            | {"sahool-platform"}
+        ),
     )
     parser.add_argument(
         "--producers-only",

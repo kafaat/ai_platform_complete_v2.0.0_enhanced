@@ -173,22 +173,17 @@ def test_notification_delivery_sql_is_private_to_one_platform_importer():
 
 
 def test_weather_signals_writer_count_follows_the_tree() -> None:
-    """كان هذا الاختبار يُثبِت بُعدَ «كاتبَين غيرِ مالكَين» على ``weather_signals`` الحقيقيّ.
-    وأُزيل أحدُ الكاتبَين (weather-polygon-worker) بقرار مالك 2026-10-17
-    (WEATHER-FORECAST-TOPIC-HAS-NO-PUBLISHER-01)، فصار الصفُّ كاتباً واحداً. البُعدُ نفسُه
-    يبقى مُثبَتاً على شجرةٍ اصطناعيّة في
-    ``test_an_unobserved_owner_with_two_writers_is_flagged_and_never_called_the_only_one``؛
-    وهنا يُقاس أنّ الصفَّ الحقيقيّ يتبع العدد لا يحمل وصفَ الحالة السابقة."""
+    """The service command owns replacement, including the empty-batch delete."""
     rows = _triage()["rows"]
-    assert "weather_signals::weather-polygon-worker" not in rows, (
-        "صفُّ كاتبٍ أُزيل من الشجرة ما زال في الفرز — الفرزُ بائت"
-    )
-    row = rows["weather_signals::weather-signal-engine"]
-    assert row["declared_owner"] == "weather-service"
-    assert row["owner_writes_table"] is False
-    assert row["measured_writers_of_table"] == ["weather-signal-engine"]
-    assert row["measured_writer_count"] == 1
-    assert row["multiple_non_owner_writers"] is False
+    assert not any(key.startswith("weather_signals::") for key in rows)
+    mod = _guard()
+    rel = Path("services/weather-service/owner_commands/weather_signals.py")
+    tree = ast.parse((ROOT / rel).read_text())
+    assert Counter(
+        op
+        for key, op in mod._write_operations(rel, tree)
+        if key == "weather_signals::weather-service"
+    ) == {"DELETE": 2, "INSERT": 1}
     for key, r in rows.items():
         assert r["measured_writer_count"] == len(r["measured_writers_of_table"]), key
         assert r["multiple_non_owner_writers"] == (len(r["non_owner_writers"]) > 1), key
@@ -375,8 +370,10 @@ def test_a_hand_edited_row_or_exclusion_is_reported_as_drift(monkeypatch) -> Non
     """المصنوعةُ المخزَّنة تُقاس لا تُصدَّق: صفٌّ مُرقّى بيدٍ أو استبعادٌ مُضاف يُحمِّر --check."""
     mod = _guard()
     tampered = json.loads(json.dumps(_triage()))
-    first = next(iter(tampered["rows"]))
-    tampered["rows"][first]["category"] = "dual-writer"
+    # A zero-debt tree must still detect a hand-edited classification.
+    first = "fixture::consumer"
+    measured = {first: {"category": "owner-never-writes"}}
+    tampered["rows"][first] = {"category": "dual-writer"}
     tampered["excluded_write_sites"]["phantom::svc"] = {
         "files": ["services/svc/x.py"],
         "reason": "sqlite_only_backend",
@@ -384,6 +381,6 @@ def test_a_hand_edited_row_or_exclusion_is_reported_as_drift(monkeypatch) -> Non
         "contract_state": "outside_contract",
     }
     monkeypatch.setattr(mod, "_stored_triage", lambda: tampered)
-    drift = mod.triage_drift()
+    drift = mod.triage_drift(rows=measured)
     assert any(first in item and "category" in item for item in drift)
     assert any("phantom::svc" in item for item in drift)

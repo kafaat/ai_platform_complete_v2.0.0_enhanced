@@ -771,18 +771,13 @@ tables:
       finding_ids:
       - DATA-01
       observed_writer_sites:
-        sahool-platform:
-        - services/sahool-platform/api/field_context.py
-        - services/sahool-platform/api/platform_runtime.py
-        - services/sahool-platform/api/routers/fields.py
+        field-management-service:
+        - services/field-management-service/field_commands/fields.py
       observed_operations:
-        services/sahool-platform/api/field_context.py:
-          DELETE: 1
-        services/sahool-platform/api/platform_runtime.py:
-          UPDATE: 1
-        services/sahool-platform/api/routers/fields.py:
+        services/field-management-service/field_commands/fields.py:
+          UPDATE: 2
           INSERT: 1
-          UPDATE: 1
+          DELETE: 1
       closure_criteria:
       - Implement tenant-scoped owner APIs for field create, update and delete, then route all three platform writer
         modules through them.
@@ -1312,7 +1307,9 @@ tables:
   seasons:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # v347 lifecycle.get_or_create checks that a season belongs to the same
+    # tenant and writable field before INSERT. Ownership stays with the platform.
+    readers: [field-management-service]
     source: "migrations/v32_seasons.sql"
   settings:
     # ADR-0064: `shared/agronomy/agronomic_settings.py` reads the farm's agronomic values for the
@@ -1434,11 +1431,11 @@ tables:
       finding_ids:
       - DATA-03
       observed_writer_sites:
-        weather-signal-engine:
-        - services/weather-signal-engine/src/main.py
+        weather-service:
+        - services/weather-service/owner_commands/weather_signals.py
       observed_operations:
-        services/weather-signal-engine/src/main.py:
-          DELETE: 1
+        services/weather-service/owner_commands/weather_signals.py:
+          DELETE: 2
           INSERT: 1
       closure_criteria:
       - Move signal replacement to one tenant-and-field-scoped owner API transaction that contains both DELETE and INSERT.

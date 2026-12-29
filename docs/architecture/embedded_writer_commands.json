@@ -1,0 +1,262 @@
+{
+  "schema": "db.embedded-commands.v1",
+  "cutover_authorized": false,
+  "records": [
+    {
+      "table": "automation_rules",
+      "runtime": "actuator-service",
+      "owner": "sahool-platform",
+      "commands": [
+        "services/sahool-platform/owner_commands/automation.py"
+      ]
+    },
+    {
+      "table": "backfill_run_items",
+      "runtime": "raster-service",
+      "owner": "sahool-platform",
+      "commands": [
+        "services/sahool-platform/owner_commands/imagery.py"
+      ]
+    },
+    {
+      "table": "backfill_runs",
+      "runtime": "raster-service",
+      "owner": "sahool-platform",
+      "commands": [
+        "services/sahool-platform/owner_commands/imagery.py"
+      ]
+    },
+    {
+      "table": "decision_policies",
+      "runtime": "sahool-platform",
+      "owner": "agriai-engine",
+      "commands": [
+        "services/agriai-engine/decision_commands.py"
+      ]
+    },
+    {
+      "table": "documents",
+      "runtime": "sahool-platform",
+      "owner": "rag-retrieval",
+      "commands": [
+        "services/rag-retrieval/document_commands.py"
+      ]
+    },
+    {
+      "table": "farms",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/field_commands/fields.py"
+      ]
+    },
+    {
+      "table": "field_boundaries",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/field_commands/boundaries.py"
+      ]
+    },
+    {
+      "table": "field_boundary_graph",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/field_commands/boundaries.py"
+      ]
+    },
+    {
+      "table": "field_evidence_snapshots",
+      "runtime": "sahool-platform",
+      "owner": "raster-service",
+      "commands": [
+        "services/raster-service/evidence_commands.py"
+      ]
+    },
+    {
+      "table": "field_feature_store_candidate",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/feature_candidates.py"
+      ]
+    },
+    {
+      "table": "field_geometry_history",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/field_commands/boundaries.py"
+      ]
+    },
+    {
+      "table": "field_geometry_versions",
+      "runtime": "raster-service",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/owner_commands/geometry_versions.py"
+      ]
+    },
+    {
+      "table": "field_lifecycle",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/field_commands/lifecycle.py"
+      ]
+    },
+    {
+      "table": "field_lifecycle_transitions",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/field_commands/lifecycle.py"
+      ]
+    },
+    {
+      "table": "field_state",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/field_commands/projection.py"
+      ]
+    },
+    {
+      "table": "fields",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/field_commands/fields.py"
+      ]
+    },
+    {
+      "table": "geometry_editing_sessions",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/field_commands/editing.py"
+      ]
+    },
+    {
+      "table": "geometry_locks",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/field_commands/editing.py"
+      ]
+    },
+    {
+      "table": "invitations",
+      "runtime": "auth",
+      "owner": "sahool-platform",
+      "commands": [
+        "services/sahool-platform/owner_commands/identity.py"
+      ]
+    },
+    {
+      "table": "marketplace_plugin_execution_runs",
+      "runtime": "sahool-platform",
+      "owner": "erp-bridge",
+      "commands": [
+        "services/odoo-bridge/plugin_commands.py"
+      ]
+    },
+    {
+      "table": "mfa_audit_events",
+      "runtime": "auth",
+      "owner": "sahool-platform",
+      "commands": [
+        "services/sahool-platform/owner_commands/identity.py"
+      ]
+    },
+    {
+      "table": "mfa_recovery_codes",
+      "runtime": "auth",
+      "owner": "sahool-platform",
+      "commands": [
+        "services/sahool-platform/owner_commands/identity.py"
+      ]
+    },
+    {
+      "table": "model_promotion_history_runtime",
+      "runtime": "sahool-platform",
+      "owner": "agriai-engine",
+      "commands": [
+        "services/agriai-engine/model_commands.py"
+      ]
+    },
+    {
+      "table": "model_registry_version",
+      "runtime": "sahool-platform",
+      "owner": "agriai-engine",
+      "commands": [
+        "services/agriai-engine/model_commands.py"
+      ]
+    },
+    {
+      "table": "model_rollback_history_runtime",
+      "runtime": "sahool-platform",
+      "owner": "agriai-engine",
+      "commands": [
+        "services/agriai-engine/model_commands.py"
+      ]
+    },
+    {
+      "table": "model_serving_aliases_runtime",
+      "runtime": "sahool-platform",
+      "owner": "agriai-engine",
+      "commands": [
+        "services/agriai-engine/model_commands.py"
+      ]
+    },
+    {
+      "table": "point_in_time_snapshots_runtime",
+      "runtime": "sahool-platform",
+      "owner": "raster-service",
+      "commands": [
+        "services/raster-service/evidence_commands.py"
+      ]
+    },
+    {
+      "table": "recommendations",
+      "runtime": "sahool-platform",
+      "owner": "agriai-engine",
+      "commands": [
+        "services/agriai-engine/decision_commands.py"
+      ]
+    },
+    {
+      "table": "stac_item_registry",
+      "runtime": "raster-service",
+      "owner": "sahool-platform",
+      "commands": [
+        "services/sahool-platform/owner_commands/imagery.py"
+      ]
+    },
+    {
+      "table": "users",
+      "runtime": "auth",
+      "owner": "sahool-platform",
+      "commands": [
+        "services/sahool-platform/owner_commands/identity.py"
+      ]
+    },
+    {
+      "table": "weather_signals",
+      "runtime": "weather-signal-engine",
+      "owner": "weather-service",
+      "commands": [
+        "services/weather-service/owner_commands/weather_signals.py"
+      ]
+    },
+    {
+      "table": "workflow_state",
+      "runtime": "sahool-platform",
+      "owner": "erp-bridge",
+      "commands": [
+        "services/odoo-bridge/workflow_commands.py"
+      ]
+    }
+  ]
+}

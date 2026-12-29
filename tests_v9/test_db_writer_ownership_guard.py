@@ -213,10 +213,12 @@ def test_field_and_weather_transitions_expose_debt_without_permission_expansion(
         assert meta.get("mirror") is None
         assert meta["legacy_write_scope"]["authorizes_writes"] is False
     violations = MOD.survey()
-    assert {
-        "fields::sahool-platform",
-        "weather_signals::weather-signal-engine",
-    } <= violations.keys()
+    assert (
+        not {"fields::sahool-platform", "weather_signals::weather-signal-engine"}
+        & violations.keys()
+    )
+    for table, owner in expected_owners.items():
+        assert set(contract[table]["legacy_write_scope"]["observed_writer_sites"]) == {owner}
     for table in ("weather_automation_locations", "weather_automation_cache"):
         assert contract[table]["owner"] == "weather-service"
         assert contract[table]["writers"] == ["weather-service"]
@@ -924,10 +926,10 @@ def test_transition_operations_stay_in_reviewed_callables():
                     actual.append((table, verb, getattr(node, "name", "module")))
     assert sorted(actual) == sorted(
         [
-            ("fields", "INSERT", "_insert_field_within_tx"),
-            ("fields", "DELETE", "delete_field_row"),
-            ("fields", "UPDATE", "_build_versioned_update"),
-            ("fields", "UPDATE", "revert_field_geometry"),
+            ("fields", "INSERT", "create_field"),
+            ("fields", "DELETE", "delete_field"),
+            ("fields", "UPDATE", "versioned_update"),
+            ("fields", "UPDATE", "replace_geometry"),
             ("field_tasks", "INSERT", "store_create"),
             ("field_tasks", "INSERT", "assign_pin_inspection"),
             ("field_tasks", "UPDATE", "_transition"),
@@ -935,8 +937,9 @@ def test_transition_operations_stay_in_reviewed_callables():
             # authority (fm_task_authority.store_create and _update_sql).
             ("field_tasks", "INSERT", "store_create"),
             ("field_tasks", "UPDATE", "_update_sql"),
-            ("weather_signals", "DELETE", "module"),
-            ("weather_signals", "INSERT", "module"),
+            ("weather_signals", "DELETE", "replace"),
+            ("weather_signals", "DELETE", "replace"),
+            ("weather_signals", "INSERT", "replace"),
         ]
     )
 
