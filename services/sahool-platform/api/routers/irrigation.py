@@ -656,7 +656,7 @@ async def record_water_quality_sample(
                 if decides:
                     await require_current_specialty(conn, user, "water_quality")
                 try:
-                    return await record_water_quality(
+                    sample = await record_water_quality(
                         conn,
                         req,
                         tenant_id=str(user.tenant_id),
@@ -665,6 +665,11 @@ async def record_water_quality_sample(
                         actor_id=str(user.user_id),
                         now=now,
                     )
+                    if req.rejects_sample_id is None:
+                        from api.water_quality_projection import enqueue_water_projection
+
+                        return await enqueue_water_projection(conn, str(user.tenant_id), field_id, sample)
+                    return sample
                 except WaterQualityRefused as refused:
                     if refused.status == 404 and refused.error == "water source not found":
                         raise HTTPException(status_code=404, detail=refused.error) from None

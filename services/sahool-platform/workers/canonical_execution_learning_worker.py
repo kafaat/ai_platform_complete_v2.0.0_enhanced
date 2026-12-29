@@ -305,7 +305,7 @@ async def _process_projection_request(
             "event_id": str(row["result_event_id"]) if row["result_event_id"] else None,
         }
     kind = str(row["projection_type"])
-    if kind == "phenology" and row["status"] == "failed":
+    if kind in {"phenology", "salinity"} and row["status"] == "failed":
         return {"status": "rejected", "inserted": False, "reason": str(row["error_code"])}
     # asyncpg returns jsonb as **str** unless a codec is registered, and this worker's
     # pool registers none. `dict(row["canonical_payload"])` therefore raised
@@ -344,17 +344,37 @@ async def _process_projection_request(
             )
             return {"status": "rejected", "inserted": False, "reason": error}
     elif kind == "salinity":
-        payload = dict(raw_payload)
-        evidence = list(raw_evidence)
-        payload.update(
-            as_of=_dt(payload["as_of"]),
-            limitations=tuple(payload.get("limitations", [])),
-            evidence_digests=tuple(payload.get("evidence_digests", [])),
-        )
-        state = CanonicalSalinityState(**payload)
-        for x in evidence:
-            x["observed_at"] = _dt(x["observed_at"])
-        inserted, event_id = await persist_salinity_projection(conn, state, evidence)
+        from asyncpg import UniqueViolationError
+
+        from api.water_quality_projection import validate_water_claim
+
+        try:
+            async with conn.transaction():
+                if not isinstance(raw_payload, dict) or not isinstance(raw_evidence, list):
+                    raise ValueError("invalid salinity payload")
+                if any(str(row[k]) != raw_payload[k] for k in ("tenant_id", "field_id", "season_id")):
+                    raise ValueError("salinity request scope mismatch")
+                validate_water_claim(request_id, raw_payload, raw_evidence)
+                payload = dict(raw_payload)
+                payload.update(
+                    as_of=_dt(payload["as_of"]),
+                    limitations=tuple(payload.get("limitations", [])),
+                    evidence_digests=tuple(payload.get("evidence_digests", [])),
+                )
+                state = CanonicalSalinityState(**payload)
+                for x in raw_evidence:
+                    x["observed_at"] = _dt(x["observed_at"])
+                inserted, event_id = await persist_salinity_projection(conn, state, raw_evidence)
+                if not event_id:
+                    raise ValueError("missing projection result event")
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError, UniqueViolationError) as exc:
+            error = "SALINITY_PROJECTION_INVALID"
+            LOGGER.warning("rejected salinity projection %s: %s", request_id, type(exc).__name__)
+            await conn.execute(
+                "UPDATE canonical_projection_requests SET status='failed', processed_at=now(), "
+                "error_code=$2 WHERE request_id=$1::uuid", request_id, error,
+            )
+            return {"status": "rejected", "inserted": False, "reason": error}
     elif kind == "nutrient":
         payload = dict(raw_payload)
         evidence = list(raw_evidence)
