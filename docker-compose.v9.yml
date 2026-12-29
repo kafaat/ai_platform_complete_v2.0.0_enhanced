@@ -2476,6 +2476,10 @@ services:
       context: .
       dockerfile: services/edge-inference/Dockerfile.arm64
       args:
+        SAHOOL_GIT_SHA: ${TESTED_SHA:?TESTED_SHA required for immutable build identity}
+        SAHOOL_BUILD_ID: ${SAHOOL_BUILD_ID:?SAHOOL_BUILD_ID required for immutable build identity}
+        SAHOOL_SOURCE_REPOSITORY: ${GITHUB_REPOSITORY:-local/unknown}
+        SAHOOL_SOURCE_REF: ${GITHUB_REF:-local}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
         DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
     mem_limit: 1536m
@@ -3273,6 +3277,10 @@ services:
       context: .
       dockerfile: services/sam2-inference/Dockerfile
       args:
+        SAHOOL_GIT_SHA: ${TESTED_SHA:?TESTED_SHA required for immutable build identity}
+        SAHOOL_BUILD_ID: ${SAHOOL_BUILD_ID:?SAHOOL_BUILD_ID required for immutable build identity}
+        SAHOOL_SOURCE_REPOSITORY: ${GITHUB_REPOSITORY:-local/unknown}
+        SAHOOL_SOURCE_REF: ${GITHUB_REF:-local}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
         DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
     container_name: sahool-v9-sam2-inference

@@ -256,6 +256,62 @@ async def run_advisor_request(
     except Exception as exc:  # noqa: BLE001 — Redis could not confirm an exclusive durable claim
         raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
     if cached is not None:
+        # A retained answer may predate the safety policy. Never rewrite a signed receipt.
+        from .evidence_answer import (
+            REVIEW_ONLY,
+            evidence_lead,
+            permits_measurement_selection,
+            safe_end,
+            safety_response,
+        )
+
+        safety = safety_response(req.question)
+        if safety and (
+            cached.get("answer_ar") != safety[0]
+            or cached.get("message") != safety[0]
+            or cached.get("generation_surfaced")
+            or (cached.get("engine_proposals") or {}).get("proposals")
+            or any(
+                (cached.get("annotations") or {}).get(k)
+                for k in ("rag", "canonical_field_state", "field_evidence")
+            )
+            # A graph reference is published by its identifiers alone.
+            or any(
+                set(edge) - {"subject_id", "edge_id"}
+                for edge in (cached.get("annotations") or {}).get("knowledge_graph") or []
+            )
+            or cached.get("advisory_validation")
+            or not safety[0].startswith(
+                ((cached.get("advisory") or {}).get("summary") or "").rstrip("…")
+            )
+            or cached.get("tool_calls")
+            or cached.get("pending_approvals")
+            or cached.get("generation_status") != "not_attempted"
+            or f"gap:{safety[1]}" not in (cached.get("advisory") or {}).get("evidence_missing", [])
+        ):
+            raise HTTPException(409, "advisor_response_not_retained")
+        if not safety and endpoint_mode == "chat" and not req.voice_read_only:
+            if cached.get("mode") == "evidence_only" and (
+                not (cached.get("answer_ar") or "").endswith(safe_end(req.question))
+                or cached.get("message") != cached.get("answer_ar")
+            ):
+                raise HTTPException(409, "advisor_response_not_retained")
+            if cached.get("mode") == "validated_field_facts":
+                dated = bool(req.selected_imagery_date)
+                _, gap = evidence_lead(
+                    req.question,
+                    owner_state=None,
+                    field_id=req.field_id,
+                    tenant_id=tenant_id,
+                    reference_status=None,
+                    dated=dated,
+                )
+                if (
+                    gap in REVIEW_ONLY
+                    or gap == "question_needs_context"
+                    or not permits_measurement_selection(req.question, dated=dated)
+                ):
+                    raise HTTPException(409, "advisor_response_not_retained")
         # Cached prose can contain the estimate. Refuse the entire answer when
         # the delegated actor can no longer read the identical owner snapshot.
         if "reclamation_evidence" in cached:
