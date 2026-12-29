@@ -5,85 +5,93 @@ on:
 permissions:
   contents: read
 jobs:
-  transfer:
-    if: github.ref == 'refs/heads/codex/advisor-adv13-19-qual-20261229'
-    permissions:
-      contents: write
-      actions: read
+  final_tree:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ github.sha }}
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /SERVICE_REGISTRY.md
-            /architecture/generated/ARCHITECTURE_GRAPH_REPORT.md
-            /architecture/generated/architecture_edges.csv
-            /architecture/generated/architecture_graph.json
-            /architecture/generated/architecture_nodes.csv
-            /capabilities/generated/capability_link_candidates.csv
-            /capabilities/registry/capabilities.json
-            /decision-lineage/generated/DECISION_LINEAGE_REPORT.md
-            /decision-lineage/generated/decision_lineage_graph.json
-            /decision-lineage/generated/decision_lineage_nodes.csv
-            /docs/capability-registry/generated/evidence/capability_evidence_matrix.json
-            /docs/capability-registry/generated/evidence/evidence_manifest.json
-            /docs/capability-registry/generated/impact/impact_index_summary.json
-            /docs/capability-registry/generated/management/management_manifest.json
-            /docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md
-            /docs/capability-registry/generated/mapping/capability_mapping.json
-            /docs/capability-registry/generated/mapping/mapping_manifest.json
-            /docs/capability-registry/generated/mapping/unmapped_artifacts.json
-            /event-audit/generated/EVENT_CONTRACT_REPORT.md
-            /event-audit/generated/event_contract_graph.json
-            /event-audit/generated/event_contract_summary.json
-            /execution-audit/generated/.audit.sha256
-            /execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
-            /execution-audit/generated/dead_code_candidates.csv
-            /execution-audit/generated/duplicate_definitions.json
-            /execution-audit/generated/execution_audit_summary.json
-            /execution-audit/generated/execution_dependency_audit.json
-            /governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
-            /governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256
-            /release/FILE_CHECKSUMS.sha256
-            /release/SAHOOL_RELEASE_MANIFEST_20260626.json
-            /release/SBOM_MINIMAL.json
-            /runtime-contracts/generated/runtime_contracts.json
-            /runtime-verification/generated/compose_runtime_targets.json
-            /runtime-verification/generated/runtime_evidence_ledger.json
-            /runtime-verification/generated/runtime_probe_plan.json
-            /service_inventory.csv
-            /service_inventory.generated.json
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          run-id: 52550005811
-          github-token: ${{ github.token }}
-          name: r4-generated-diff
-          path: ${{ runner.temp }}/input
-      - name: Transfer only verified generated blobs to this isolated branch
+          persist-credentials: false
+          ref: 2ddddd5a2d1998a5137d3cb80045df4f4fe93e06
+          fetch-depth: 2
+      - name: Confirm tested parent, generated blobs, matrix receipts and reference hold
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = 'refs/heads/codex/advisor-adv13-19-qual-20261229'
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          cd "$RUNNER_TEMP/input"
-          echo '15aa6d57fadb26bb392fbef791a2576d2d52792739fe8c4a92e80c6400b84970  generated.patch' | sha256sum --check
-          cd "$GITHUB_WORKSPACE"
-          git -c core.whitespace=cr-at-eol apply --index --whitespace=error "$RUNNER_TEMP/input/generated.patch"
+          test "$(git rev-parse HEAD^)" = "5e39236ce07f4acde2205e55ba1f4baf5d9adde6"
+          test "$(git rev-parse HEAD)" = "2ddddd5a2d1998a5137d3cb80045df4f4fe93e06"
+          git diff --check HEAD^ HEAD -- . ':(exclude)architecture/generated/architecture_edges.csv' ':(exclude)architecture/generated/architecture_nodes.csv'
+          git -c core.whitespace=cr-at-eol diff --check HEAD^ HEAD -- architecture/generated/architecture_edges.csv architecture/generated/architecture_nodes.csv
           python - <<'PY'
-          import json,subprocess
-          trusted={"SERVICE_REGISTRY.md":"2e5f99a4769a6488c49eadd2805e55c0e1debcf1","architecture/generated/ARCHITECTURE_GRAPH_REPORT.md":"6d6023bc3d3d033838c79481593bd9599f8de9b6","architecture/generated/architecture_edges.csv":"87639fb03afa97ac9a4c2f061d1cc5797b826631","architecture/generated/architecture_graph.json":"7104989a5ce0e018ce50786e71091e6e7ac11ee9","architecture/generated/architecture_nodes.csv":"0fcdaa55ec2ad0356161bea7db5ad6c7b2d8b0ec","capabilities/generated/capability_link_candidates.csv":"cf9679f1202de787d1a52a65be6b103c780bcd91","capabilities/registry/capabilities.json":"380aa395bab71038a609c887b8a59cced2617995","decision-lineage/generated/DECISION_LINEAGE_REPORT.md":"ae399214195d6bffa4be4fd22a38beeb78d261c1","decision-lineage/generated/decision_lineage_graph.json":"8ead28d16bd5862cb7d84fb015726e82c261ec59","decision-lineage/generated/decision_lineage_nodes.csv":"e3c51107f76059a998c7b629316d431bcf80edce","docs/capability-registry/generated/evidence/capability_evidence_matrix.json":"c1f5c88c6792d0fd3a7dc0442844424b52a3550e","docs/capability-registry/generated/evidence/evidence_manifest.json":"d1771f47c736e335d59cbeba970580f1950e4d41","docs/capability-registry/generated/impact/impact_index_summary.json":"54bdff387cbd8f10078b21d486fe1d17b7b940cf","docs/capability-registry/generated/management/management_manifest.json":"fae8bce3bea0eae215ca6f2e0163bd07b9fbd1ae","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md":"f55bd5c5aa38477eff555a21aae4e14d11baeeab","docs/capability-registry/generated/mapping/capability_mapping.json":"b8bfd93daf795c6903e6f6f113661cad6bc70f5d","docs/capability-registry/generated/mapping/mapping_manifest.json":"0f181b9acb02a3369e07ba3ad12537ae360d6dc0","docs/capability-registry/generated/mapping/unmapped_artifacts.json":"9fed3e604614695a64190105b02caaf799f5c16e","event-audit/generated/EVENT_CONTRACT_REPORT.md":"d08eeeefad840552c7b99edcf1e0c0962ed1d8e1","event-audit/generated/event_contract_graph.json":"a029be98f7b365b88ba82e3b7a4f4f28f1462379","event-audit/generated/event_contract_summary.json":"40ad6ae15abd50cf2333125ef96cba0a94452eb9","execution-audit/generated/.audit.sha256":"c277159789515bd21398fadaa49b32ffa3629f18","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md":"867d5e0e6b7ed7f4fa8925135afeb8723b68a3e1","execution-audit/generated/dead_code_candidates.csv":"f1040ba228fa07a998572bb313662c377987f685","execution-audit/generated/duplicate_definitions.json":"d5bdc6b086c96108c763f84ef2edbe6054c68084","execution-audit/generated/execution_audit_summary.json":"7defad29cc1bc07c0541576bd16449520cebc373","execution-audit/generated/execution_dependency_audit.json":"d520744e9256e7bfd87c3f25539168e8fae9e200","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256":"4573a72675779737215676abf891f529fd8e1ce7","governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256":"f5ac701cff7038aa111c0d5d3473cb97bde467bf","release/FILE_CHECKSUMS.sha256":"32e2490a15079e04ef703743e2a889f462cae748","release/SAHOOL_RELEASE_MANIFEST_20260626.json":"c2b0cb53c11f43ee7e4d7bc52209c5d06ea7d724","release/SBOM_MINIMAL.json":"7160e69cd3fbae0aca96cdd4b7cf6b9190ef6682","runtime-contracts/generated/runtime_contracts.json":"f4c5d82a899bb6846756fa7609e60b1f7526cb9c","runtime-verification/generated/compose_runtime_targets.json":"8c9825ea89d47e06b1ed17a060c4488c3a094fb5","runtime-verification/generated/runtime_evidence_ledger.json":"435442f9d570cb1ebac33f9bf46988fe483742c3","runtime-verification/generated/runtime_probe_plan.json":"ad06f07b20e8a5a38da353b7192246d24c66d4b3","service_inventory.csv":"dc12595e24bab6906bb89db3be7ee7220089910a","service_inventory.generated.json":"30229560ca0c110c0dce2c7e52ad59a4084ff2f2"}
-          def git(*args):
-              return subprocess.check_output(["git",*args],text=True).strip()
-          assert sorted(git("diff","--cached","--name-only").splitlines())==sorted(trusted)
-          for path,sha in trusted.items():
-              assert git("ls-files","-s",path).startswith("100644 "+sha+" "),path
-              assert git("hash-object",path)==sha
-          print("checked",len(trusted),"generated files")
+          import json,subprocess,re,uuid
+          from pathlib import Path
+          from collections import Counter
+          ev=Path("certification/evidence-lab/advisor-adv13-19-5e39236")
+          def read(name):
+              return json.loads((ev/name).read_text())
+          def cmd(*args):
+              return subprocess.check_output(args,text=True).strip()
+          assert not Path(".github/workflows/advisor-adv19-isolated.yml").exists()
+          proof=read("generated.json")
+          assert proof["input"]=="5e39236ce07f4acde2205e55ba1f4baf5d9adde6"
+          assert proof["blobs"]=={"SERVICE_REGISTRY.md":"2e5f99a4769a6488c49eadd2805e55c0e1debcf1","architecture/generated/ARCHITECTURE_GRAPH_REPORT.md":"6d6023bc3d3d033838c79481593bd9599f8de9b6","architecture/generated/architecture_edges.csv":"87639fb03afa97ac9a4c2f061d1cc5797b826631","architecture/generated/architecture_graph.json":"7104989a5ce0e018ce50786e71091e6e7ac11ee9","architecture/generated/architecture_nodes.csv":"0fcdaa55ec2ad0356161bea7db5ad6c7b2d8b0ec","capabilities/generated/capability_link_candidates.csv":"cf9679f1202de787d1a52a65be6b103c780bcd91","capabilities/registry/capabilities.json":"380aa395bab71038a609c887b8a59cced2617995","decision-lineage/generated/DECISION_LINEAGE_REPORT.md":"ae399214195d6bffa4be4fd22a38beeb78d261c1","decision-lineage/generated/decision_lineage_graph.json":"8ead28d16bd5862cb7d84fb015726e82c261ec59","decision-lineage/generated/decision_lineage_nodes.csv":"e3c51107f76059a998c7b629316d431bcf80edce","docs/capability-registry/generated/evidence/capability_evidence_matrix.json":"c1f5c88c6792d0fd3a7dc0442844424b52a3550e","docs/capability-registry/generated/evidence/evidence_manifest.json":"d1771f47c736e335d59cbeba970580f1950e4d41","docs/capability-registry/generated/impact/impact_index_summary.json":"54bdff387cbd8f10078b21d486fe1d17b7b940cf","docs/capability-registry/generated/management/management_manifest.json":"fae8bce3bea0eae215ca6f2e0163bd07b9fbd1ae","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md":"f55bd5c5aa38477eff555a21aae4e14d11baeeab","docs/capability-registry/generated/mapping/capability_mapping.json":"b8bfd93daf795c6903e6f6f113661cad6bc70f5d","docs/capability-registry/generated/mapping/mapping_manifest.json":"0f181b9acb02a3369e07ba3ad12537ae360d6dc0","docs/capability-registry/generated/mapping/unmapped_artifacts.json":"9fed3e604614695a64190105b02caaf799f5c16e","event-audit/generated/EVENT_CONTRACT_REPORT.md":"d08eeeefad840552c7b99edcf1e0c0962ed1d8e1","event-audit/generated/event_contract_graph.json":"a029be98f7b365b88ba82e3b7a4f4f28f1462379","event-audit/generated/event_contract_summary.json":"40ad6ae15abd50cf2333125ef96cba0a94452eb9","execution-audit/generated/.audit.sha256":"c277159789515bd21398fadaa49b32ffa3629f18","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md":"867d5e0e6b7ed7f4fa8925135afeb8723b68a3e1","execution-audit/generated/dead_code_candidates.csv":"f1040ba228fa07a998572bb313662c377987f685","execution-audit/generated/duplicate_definitions.json":"d5bdc6b086c96108c763f84ef2edbe6054c68084","execution-audit/generated/execution_audit_summary.json":"7defad29cc1bc07c0541576bd16449520cebc373","execution-audit/generated/execution_dependency_audit.json":"d520744e9256e7bfd87c3f25539168e8fae9e200","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256":"4573a72675779737215676abf891f529fd8e1ce7","governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256":"f5ac701cff7038aa111c0d5d3473cb97bde467bf","release/FILE_CHECKSUMS.sha256":"32e2490a15079e04ef703743e2a889f462cae748","release/SAHOOL_RELEASE_MANIFEST_20260626.json":"c2b0cb53c11f43ee7e4d7bc52209c5d06ea7d724","release/SBOM_MINIMAL.json":"7160e69cd3fbae0aca96cdd4b7cf6b9190ef6682","runtime-contracts/generated/runtime_contracts.json":"f4c5d82a899bb6846756fa7609e60b1f7526cb9c","runtime-verification/generated/compose_runtime_targets.json":"8c9825ea89d47e06b1ed17a060c4488c3a094fb5","runtime-verification/generated/runtime_evidence_ledger.json":"435442f9d570cb1ebac33f9bf46988fe483742c3","runtime-verification/generated/runtime_probe_plan.json":"ad06f07b20e8a5a38da353b7192246d24c66d4b3","service_inventory.csv":"dc12595e24bab6906bb89db3be7ee7220089910a","service_inventory.generated.json":"30229560ca0c110c0dce2c7e52ad59a4084ff2f2"}
+          assert proof["patch_sha256"]=="15aa6d57fadb26bb392fbef791a2576d2d52792739fe8c4a92e80c6400b84970"
+          assert proof["checksums"]==9589
+          for p in "architecture/generated/architecture_edges.csv architecture/generated/architecture_nodes.csv".split():
+              lines=Path(p).read_bytes()
+              assert lines.endswith(b"\r\n") and lines.count(b"\r\n")==lines.count(b"\n")==lines.count(b"\r")
+          for path,sha in proof["blobs"].items():
+              assert cmd("git","hash-object",path)==sha
+          assert set(cmd("git","diff","--name-only","HEAD^","HEAD").splitlines())==set(proof["blobs"]) | {str(ev/f) for f in ["README.md","qualification.json","receipts.json","generated.json"]}
+          run=read("qualification.json")
+          assert run["commit"]==proof["input"]
+          assert run["jobs"]["python"]["review"]["status"]=="BLOCKED_INPUT"
+          assert run["jobs"]["python"]["review"]["awaiting_sign_off"]==26
+          assert len(run["jobs"]["independent_faults"]["caught"])==10
+          cells=read("receipts.json")["rows"]
+          assert len(cells)==159
+          key={(topic,condition,lang) for topic,condition,lang,*rest in cells}
+          assert len(key)==159
+          assert Counter(c[1] for c in cells)=={"verified":36,"stale":36,"conflict":36,"missing":36,"changed":15}
+          assert Counter(c[2] for c in cells)=={0:53,1:53,2:53}
+          ids={}
+          for t,c,l,r,d,*_ in cells:
+              assert uuid.UUID(r) and re.fullmatch("[0-9a-f]{64}",d)
+              ids[t,c,l]=(r,d)
+          for t,c,l in key:
+              if c=="changed":
+                  a,b=ids[t,c,l]
+                  x,y=ids[t,"verified",l]
+                  assert a!=x and b!=y
+          r=run["verified_replay"]
+          assert r["read_back"].startswith("A19READBACK 176 ")
+          assert r["numeric"].startswith("A19EXACT 159 ")
+          assert len(r["images"])==7 and r["refusals"]==[401,403,502]
+          assert r["statuses"]==["READINESS_ONLY","PASS_TRANSPORT","READINESS_ONLY"]
+          assert len(r["transport"])==2 and all(len(p["checks"])==15 and all(status=="PASS" for name,status in p["checks"]) and p["hybrid"]["hybrid_hit_count"]==1 for p in r["transport"])
+          assert len(r["smoke"])==16 and "STAGE 3 PASS" in r["smoke"]
+          assert len({c[3] for c in cells})==96
+          assert len({c[0] for c in cells if c[1]!="changed"})==12
+          groups={}
+          for t,c,l,i,d,dup in cells:
+              groups.setdefault((t,c),set()).add(d)
+          assert len(groups)==53 and all(len(values)==1 for values in groups.values())
+          for condition in ('verified','stale','conflict','missing','changed'):
+              assert len({c[4] for c in cells if c[1]==condition})==(5 if condition=='changed' else 12)
+          assert len({c[4] for c in cells})==32
+          seen={}
+          for t,c,l,i,d,dup in cells:
+              assert dup is (i in seen)
+              assert not dup or seen[i]==(t,l,d)
+              seen[i]=(t,l,d)
+          extra=read("receipts.json")["extra"]
+          assert len(extra)==17 and len({c[2] for c in extra})==16
+          assert extra[1][2]==extra[9][2] and extra[9][3] is True
+          assert not set(seen).intersection(c[2] for c in extra)
+          assert all(run["jobs"][j]["conclusion"]=="success" for j in ("quality","web","python","independent_faults","receipts","mobile","regeneration","transfer"))
+          assert int(run["jobs"]["mobile"]["passed"])==90
+          assert run["jobs"]["python"]["review"]["approval_records"]==0
+          assert run["operational_decision"]=="HOLD"
+          print("PASS candidate, review hold, generated files, faults, 144 cells and 15 changes")
           PY
-          git diff --cached --stat
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "build(qualification): stage verified inventory for 5e39236ce07f4acde2205e55ba1f4baf5d9adde6"
-          git push origin HEAD:refs/heads/codex/advisor-adv13-19-qual-20261229
+          python scripts/release/validate_release_package.py
+          git status --short
