@@ -181,7 +181,10 @@ def main():
                     "restart": "on-failure",
                     "security_opt": ["no-new-privileges:true"],
                     "healthcheck": {
-                        "test": ["CMD-SHELL", "wget -qO- http://localhost:8222/healthz || exit 1"],
+                        "test": [
+                            "CMD-SHELL",
+                            "wget -Y off -qO- http://localhost:8222/healthz || exit 1",
+                        ],
                         "interval": "2s",
                         "timeout": "2s",
                         "retries": 20,

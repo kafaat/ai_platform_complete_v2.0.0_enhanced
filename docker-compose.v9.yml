@@ -558,7 +558,7 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - wget -qO- http://localhost:8222/healthz || exit 1
+      - wget -Y off -qO- http://localhost:8222/healthz || exit 1
       interval: 10s
       timeout: 5s
       retries: 8
