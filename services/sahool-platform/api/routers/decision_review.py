@@ -507,9 +507,7 @@ async def read_calibration_dataset_boundary(
     limit: int = 500,
     user: UserSchema = Depends(require_permission(Permission.DECISION_LEARNING_ATTRIBUTE)),
 ):
-    """WX-11.1 thin BFF; returns immutable calibration evidence only."""
     from api.decision_service_client import get_calibration_dataset
-
     try:
         result = await farm_scope.visible_dataset(user, get_calibration_dataset)(
             model_id=model_id,
@@ -532,6 +530,8 @@ async def read_calibration_dataset_boundary(
             status_code=503,
             detail="decision-service did not prove an authoritative calibration dataset",
         )
+    if ("model_history" in result or "owner_release" in result) and result.get("tenant_id") != str(user.tenant_id):
+        raise HTTPException(503, detail="model_history_tenant_mismatch")
     # A model lifecycle spans the whole tenant. Never leak its history into a farm subset.
     if farm_scope._limited(user) or not result.get("dataset_fingerprint"):
         result = {k: v for k, v in result.items() if k not in {"model_history", "owner_release"}}

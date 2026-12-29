@@ -32,7 +32,7 @@ function DeliveryHistory({ requests, grant }: { requests?: DeliveryRecord[]; gra
   })}</ol>;
 }
 
-export function PlanRecord({ candidate, reload }: { candidate: IrrigationWorkflowCandidate; reload?: () => Promise<unknown> }) {
+export function PlanRecord({ candidate, reload }: { candidate: IrrigationWorkflowCandidate; reload?: (uncertain: boolean) => Promise<unknown> }) {
   const plan = candidate.plan_history;
   if (candidate.review_state !== 'approved') return null;
   if (!plan || !validatedReview(candidate, candidate.review) || plan.review_id !== candidate.review.review_id ||
@@ -66,6 +66,7 @@ function FieldHistory() {
   const session = useAuthSessionQueryIdentity();
   const scope = getAuthScope();
   const fields = useSelectedField({ autoSelect: false });
+  const [notice, report] = useState('');
   const [picked, choose] = useState('');
   const [selected, select] = useState('');
   const field = fields.options.some(f => f.id === picked) ? picked : '';
@@ -79,21 +80,25 @@ function FieldHistory() {
   });
   const approved = history.data?.filter(c => c.review_state === 'approved') ?? [];
   return <div className="grid gap-3 py-3">
-    <label>حقل الخطة <select value={field} onChange={e => { choose(e.target.value); select(''); }}>
+    <label>حقل الخطة <select value={field} onChange={e => { choose(e.target.value); select(''); report(''); }}>
       <option value="">اختر الحقل</option>
       {fields.options.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
     </select></label>
-    <label>موسم الخطة <select disabled={!field} value={season} onChange={e => select(e.target.value)}>
+    <label>موسم الخطة <select disabled={!field} value={season} onChange={e => { select(e.target.value); report(''); }}>
       <option value="">اختر الموسم</option>
       {options.map(s => <option key={s.season_id} value={s.season_id}>{s.crops.join('، ')} · {s.sowing_date || s.season_id}</option>)}
     </select></label>
     {(fields.isError || seasons.isError) && <p role="alert">تعذّرت قراءة الحقول أو المواسم.</p>}
     {ready && <>
       <button type="button" disabled={history.isFetching} onClick={() => history.refetch()}>تحديث سجل الخطط</button>
+      {!history.isFetching && notice && <p role="status">{notice}</p>}
       {history.isFetching ? <p>جارٍ استعادة السجلات…</p> : history.isError ?
         <p role="alert">تعذّر التحقق من الخطط والتفويضات المحفوظة.</p> :
         approved.length ? approved.map(candidate => <article key={candidate.decision_id}>
-          <p>قرار {candidate.decision_id}</p><PlanRecord candidate={candidate} reload={() => history.refetch()} />
+          <p>قرار {candidate.decision_id}</p><PlanRecord candidate={candidate} reload={uncertain => {
+            report(uncertain ? 'لم يتأكد رد الحفظ. راجع الحالة المسجّلة قبل إعادة المحاولة.' : '');
+            return history.refetch();
+          }} />
         </article>) : <p>لا قرارات معتمدة ضمن هذه الصفحة.</p>}
     </>}
   </div>;

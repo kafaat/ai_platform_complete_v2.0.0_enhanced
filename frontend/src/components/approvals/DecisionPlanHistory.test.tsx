@@ -7,7 +7,12 @@ import type { IrrigationWorkflowCandidate } from '../../services/api/decisionPla
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../services/api/client', () => ({ kongApi: api }));
 vi.mock('../../lib/authStorage', () => ({ getAuthScope: () => '["t","u"]' }));
-vi.mock('../../hooks/useAuth', () => ({ useAuthSessionQueryIdentity: () => ['t', 'u', 'manager', 4] }));
+vi.mock('../../hooks/useAuth', () => ({
+  useAuthSessionQueryIdentity: () => ['t', 'u', 'manager', 4],
+  useAuthStore: Object.assign(() => 'token', { getState: () => ({
+    token: 'token', tenantId: 't', isAuthenticated: true, user: { id: 'u', role: 'manager' },
+  }) }),
+}));
 vi.mock('../../hooks/useSelectedField', () => ({ useSelectedField: () => ({ options: [
   { id: 'f', name: 'غرب' }, { id: 'g', name: 'شمال' },
 ] }) }));
@@ -75,4 +80,24 @@ it('E02 requires a matching receipt and verified outcome before displaying attri
   expect(screen.getByText(/نتيجة متحقّقة out/)).toBeTruthy();
   expect(screen.getByText(/إسناد التعلّم attr/)).toBeTruthy();
   expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('restores the authoritative grant and uncertainty notice together across the history refresh', async () => {
+  const refs = { policy_version: 'version1', weather_snapshot_id: 'wx1', resource_snapshot_id: 'res1',
+    valid_until: '2099-01-01T00:00:00Z' };
+  function answer(authorization: typeof grant | null) {
+    return { data: { tenant_id: 't', authoritative: true, persisted: true, count: 1,
+      items: [{ ...item, plan_history: { ...plan, dispatch_evidence: refs, authorization } }] } };
+  }
+  api.get.mockResolvedValueOnce(answer(null)).mockResolvedValue(answer(grant));
+  api.post.mockRejectedValueOnce(new Error('timeout'));
+  render(<QueryClientProvider client={new QueryClient()}><DecisionPlanHistory /></QueryClientProvider>);
+  fireEvent.click(screen.getByText('سجل خطط الري وتفويضات الإرسال'));
+  fireEvent.change(screen.getByLabelText('حقل الخطة'), { target: { value: 'f' } });
+  fireEvent.change(screen.getByLabelText('موسم الخطة'), { target: { value: 's' } });
+  fireEvent.click(await screen.findByText('حفظ التفويض فقط'));
+  await screen.findByText(/لم يتأكد رد الحفظ/);
+  expect(screen.getByText(/grant1/)).toBeTruthy();
+  expect(screen.queryByText('حفظ التفويض فقط')).toBeNull();
+  expect(api.post).toHaveBeenCalledTimes(1);
 });

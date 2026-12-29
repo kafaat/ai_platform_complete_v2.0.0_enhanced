@@ -5,7 +5,7 @@ import type { PlanHistory } from '../../services/api/decisionPlanHistory';
 import { attributeOutcome, verifiedLabel, authorizeReviewedPlan, canOperate, currentRefs, humanTarget, requestHumanTask, terminal, verifyDelivery } from '../../services/api/planActions';
 
 export function PlanActions({ plan, reviewer, reload, field }: {
-  field: string; plan: PlanHistory; reviewer: string; reload: () => Promise<unknown>;
+  field: string; plan: PlanHistory; reviewer: string; reload: (uncertain: boolean) => Promise<unknown>;
 }) {
   const context = inspectionScope(useAuthSessionQueryIdentity(), useAuthStore(s => s.token));
   const lock = useRef(false);
@@ -19,13 +19,15 @@ export function PlanActions({ plan, reviewer, reload, field }: {
     if (lock.current) return;
     lock.current = true;
     wait(true);
+    let unknown = false;
     try {
       await send();
     } catch {
+      unknown = true;
       warn(true);
     } finally {
       // The authoritative read replaces this view, even after a lost response.
-      if (inspectionSessionMatches(ctx)) await reload();
+      if (inspectionSessionMatches(ctx)) await reload(unknown);
     }
   }
 
