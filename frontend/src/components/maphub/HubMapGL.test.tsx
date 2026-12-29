@@ -161,6 +161,9 @@ const BASE_PROPS = {
 afterEach(() => { vi.restoreAllMocks(); });
 
 beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    () => mockState.webglOk ? ({} as WebGLRenderingContext) : null,
+  );
   mockState.webglOk = true;
   markerInstances.length = 0;
   mapInstances.length = 0;
@@ -172,8 +175,6 @@ beforeEach(() => {
 
 describe('HubMapGL — تظليل MapLibre GL (تغطية أسلاك/منطق)', () => {
   it.each([true, false])('MapLibre 6 constructor retains selection with WebGL2=%s', (available) => {
-    // FakeMap represents MapLibre's own context. A second canvas probe must never run.
-    const probe = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     mockState.webglOk = available;
     const select = vi.fn();
     function SelectedMap() {
@@ -191,7 +192,8 @@ describe('HubMapGL — تظليل MapLibre GL (تغطية أسلاك/منطق)',
         />;
     }
     render(<SelectedMap />);
-    expect(probe).not.toHaveBeenCalled();
+    // The mock constructor owns availability. Do not allocate a second WebGL context to probe it.
+    expect(HTMLCanvasElement.prototype.getContext).not.toHaveBeenCalled();
     const indicator = mockState.sources.find((source) => source.id === 'sahool-indicator');
     expect(indicator?.spec.tiles?.[0]).toEqual(
       available ? expect.stringContaining('/v1/fields/f2/tiles/') : undefined,

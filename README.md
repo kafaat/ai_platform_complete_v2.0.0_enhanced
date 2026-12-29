@@ -32,30 +32,40 @@ cp .env.example .env
 # 2. Start core infrastructure and services via Docker Compose
 docker compose -f docker-compose.v9.yml up -d
 
-# 3. Verify the in-stack migration job finished successfully.
+# 3. Confirm sahool-migrate exited with code 0 before continuing.
+docker compose -f docker-compose.v9.yml ps -a sahool-migrate
 docker compose -f docker-compose.v9.yml logs sahool-migrate
 
 # 4. Run frontend dev server
 cd frontend && npm ci && npm run dev
 ```
 
-For a separate disposable database, use an unused port and a dedicated container name.
-The bootstrap refuses to replace any existing container. It does not update the Compose database.
+### Optional disposable PostgreSQL database
+
+Use the Compose migrator above for Platform upgrades. The standalone bootstrap creates
+a **separate disposable database only**. It does not migrate the Compose database.
+See [production rollout and simulation](docs/runbooks/PRODUCTION_ROLLOUT.md).
+
+From the repository root, use Bash and Docker, export a private `INGEST_DB_PASSWORD`,
+and choose an unused container name and free loopback port.
 
 ```bash
 PG_CONTAINER=sahool-disposable-dev PGPORT=55432 bash migrations/bootstrap_postgres.sh
 ```
 
-The bootstrap needs Bash, Docker, a free loopback port and an exported `INGEST_DB_PASSWORD`.
-Use distinct owner, application and jobs credentials. The dedicated Platform accounts remain
-NOLOGIN unless their own `PLATFORM_DB_PASSWORD` and `PLATFORM_JOBS_DB_PASSWORD` are supplied.
-Migration starts only after the final server accepts TCP and returns 1 for a query against
-the selected database. The local bootstrap does not maintain a schema migration journal.
-Use the existing Compose migrator for Platform upgrades. Decision-service has its own database
-and checksum journal, managed separately by `services/decision-service/migration_runner.py`.
-Its schema changes require explicit enablement. The optional upgrade tests in
-`tests_v9/test_bootstrap_final_server.py` require `P1_DISPOSABLE_CLUSTER_URL` pointing to
-the freshly bootstrapped loopback test database with CREATEDB.
+The script validates every entry in `migrations/MANIFEST.txt` and requires
+`v206_rls_final_hardening.sql` to be last. If the container already exists, it exits
+and preserves the container. Choose a different name and port for a fresh run.
+Migrations start only when the final server accepts TCP and returns `1` for
+`SELECT 1` against the selected database. The bootstrap keeps no migration journal.
+
+Use distinct owner, application and jobs credentials. The dedicated Platform accounts
+remain NOLOGIN unless their own `PLATFORM_DB_PASSWORD` and `PLATFORM_JOBS_DB_PASSWORD`
+are supplied. Decision-service has its own database and checksum journal, managed by
+`services/decision-service/migration_runner.py`. Its schema changes require explicit
+enablement. The optional upgrade tests in `tests_v9/test_bootstrap_final_server.py`
+require `P1_DISPOSABLE_CLUSTER_URL` pointing to the freshly bootstrapped loopback test
+database with a role that has CREATEDB.
 
 ## Verification & Quality Gates
 

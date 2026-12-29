@@ -93,20 +93,38 @@ def test_mirror_failure_can_never_raise_into_the_request_path() -> None:
     assert "try:" in helper
     assert "except Exception" in helper
     assert "logger.warning" in helper
-    # Recommendations / phase-runtime mirror at their own call sites,
-    # each wrapped in try/except so a mirror failure is logged, never raised.  Anchor on the
-    # awaited CALL (not the import) and use a generous window around it.
-    for rel, needle in [
-        # S5-EXEC-01 converts this witness: recommendations now has an earlier STRICT
-        # authoritative service call whose failure MUST propagate after cutover. The final
-        # occurrence is the pre-cutover mirror and alone must remain fail-soft.
-        ("api/routers/recommendations.py", "await _mirror_recommendation_outcome_to_service("),
-        ("api/phase_runtime_store.py", "await _mirror_learning_update_to_service("),
+    # Dispatch is retired. Weather now relays committed rows in a dedicated helper.
+    # Both remaining paths have an earlier strict owner call and a final best-effort
+    # mirror. Only the latter belongs inside the logging exception handler.
+    for rel, mirror in [
+        ("api/routers/recommendations.py", "_mirror_recommendation_outcome_to_service"),
+        ("api/phase_runtime_store.py", "_mirror_learning_update_to_service"),
     ]:
-        text = (ROOT / rel).read_text(encoding="utf-8")
-        idx = text.rindex(needle)
-        window = text[max(0, idx - 1400) : idx + 1400]
-        assert "try:" in window and "except Exception" in window, rel
+        tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+        calls = sorted(
+            (
+                node
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Await)
+                and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Name)
+                and node.value.func.id == mirror
+            ),
+            key=lambda node: node.lineno,
+        )
+        assert len(calls) == 2, rel
+        strict, best_effort = calls
+        (guard,) = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Try)
+            and any(isinstance(stmt, ast.Expr) and stmt.value is best_effort for stmt in node.body)
+        ]
+        assert strict.lineno < guard.lineno, rel
+        (handler,) = guard.handlers
+        assert isinstance(handler.type, ast.Name) and handler.type.id == "Exception", rel
+        assert "logger.warning(" in ast.unparse(handler), rel
+        assert not any(isinstance(node, ast.Raise) for node in ast.walk(handler)), rel
 
 
 def test_weather_mirror_runs_after_commit_and_isolates_each_failure(monkeypatch, caplog):
@@ -115,23 +133,24 @@ def test_weather_mirror_runs_after_commit_and_isolates_each_failure(monkeypatch,
     # The authoritative cutover call inside the transaction must still propagate errors.
     # Only the queued, post-commit relay is best effort.
     tree = ast.parse((ROOT / "api/routers/weather.py").read_text(encoding="utf-8"))
-    route = next(
-        fn
-        for fn in tree.body
-        if isinstance(fn, ast.AsyncFunctionDef)
-        and fn.name == "weather_create_task_from_operation_plan"
-    )
-    (transaction,) = [node for node in ast.walk(route) if isinstance(node, ast.AsyncWith)]
-    (relay,) = [
-        node
-        for node in ast.walk(route)
-        if isinstance(node, ast.Await)
-        and isinstance(node.value, ast.Call)
-        and isinstance(node.value.func, ast.Name)
-        and node.value.func.id == "mirror_committed_weather_decisions"
-    ]
-    assert relay.lineno > transaction.end_lineno
-    assert ast.unparse(relay.value.args[1]) == "after_commit"
+    for route_name in (
+        "weather_create_task_from_operation_plan",
+        "weather_recommendation_from_operation_plan",
+    ):
+        route = next(
+            fn for fn in tree.body if isinstance(fn, ast.AsyncFunctionDef) and fn.name == route_name
+        )
+        (transaction,) = [node for node in ast.walk(route) if isinstance(node, ast.AsyncWith)]
+        (relay,) = [
+            node
+            for node in ast.walk(route)
+            if isinstance(node, ast.Await)
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Name)
+            and node.value.func.id == "mirror_committed_weather_decisions"
+        ]
+        assert relay.lineno > transaction.end_lineno
+        assert ast.unparse(relay.value.args[1]) == "after_commit"
 
     payloads = [{"decision_id": "first"}, {}, {"decision_id": "last"}]
     send = AsyncMock(side_effect=[TimeoutError("sensitive detail"), ValueError(), {}])

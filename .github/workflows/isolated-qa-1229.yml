@@ -117,6 +117,13 @@ jobs:
           python scripts/ci/capability_linker.py --check || rc=1
           python scripts/ci/capability_projection_sync.py --check || rc=1
           python scripts/ci/capability_shadow_reconciliation.py --check || rc=1
+          python scripts/ci/execution_dependency_audit.py --check || rc=1
+          python scripts/ci/platform_route_ownership_guard.py --check-generated || rc=1
+          python scripts/ci/platform_route_budget_guard.py --check-generated || rc=1
+          python scripts/ci/platform_route_governance_attestation.py --check-generated || rc=1
+          git add -u && git -c user.email=41898282+github-actions[bot]@users.noreply.github.com -c user.name=github-actions[bot] commit --allow-empty -qm "Verify regenerated checkout" || rc=1
+          python scripts/ci/verify_all_generated.py --check || rc=1
+          git diff --exit-code --stat HEAD || rc=1
           exit "$rc"
   record:
     needs: regenerate

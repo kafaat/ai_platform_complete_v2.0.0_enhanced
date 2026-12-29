@@ -32453,6 +32453,14 @@
           ]
         },
         {
+          "path": "README.md",
+          "score": 9,
+          "signals": [
+            "content:rls",
+            "content:row level security"
+          ]
+        },
+        {
           "path": "V49_5_FIELD_MEMORY_EVIDENCE_HARDENING_REPORT_20260701.md",
           "score": 9,
           "signals": [
@@ -32624,14 +32632,6 @@
         {
           "path": "tools/sahool_inspector.py",
           "score": 9,
-          "signals": [
-            "content:rls",
-            "content:row level security"
-          ]
-        },
-        {
-          "path": "README.md",
-          "score": 8,
           "signals": [
             "content:rls",
             "content:row level security"
@@ -82893,22 +82893,22 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 113
+          "line": 131
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "import",
-          "line": 113
+          "line": 131
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "source_read",
-          "line": 162
+          "line": 181
         },
         {
           "source": "services/sahool-platform/api/phase_runtime_store.py",
           "kind": "source_read",
-          "line": 104
+          "line": 101
         },
         {
           "source": "services/sahool-platform/api/routers/decision_dispatch.py",
@@ -82928,7 +82928,7 @@
         {
           "source": "services/sahool-platform/api/routers/weather.py",
           "kind": "source_read",
-          "line": 117
+          "line": 135
         }
       ],
       "unresolved": []
