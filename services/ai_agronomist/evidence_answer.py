@@ -826,8 +826,14 @@ def evidence_lead(
         return safety
     if _reads_gypsum_estimate(q):
         if gypsum_available:
-            # The runtime renders the scoped projection outside the raw context pack.
-            return "", None
+            # The runtime renders the scoped projection outside the raw context pack. Its inputs are
+            # never verified, so a person reviews what is shown.
+            return "", "measurement_value_unverified"
+        if dated:
+            return (
+                "تقدير الجبس لا يتبع تاريخ صورة، ولا يُعرض مع تاريخ مختار. ألغِ التاريخ ثم أعد السؤال.",
+                "question_needs_context",
+            )
         return (
             "لم أتمكن من توثيق تقدير للجبس لهذا الحقل. هل لديك تحليل تربة معتمد؟",
             "question_needs_context",
