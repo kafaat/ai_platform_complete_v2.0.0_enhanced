@@ -232,6 +232,8 @@ const Map<String, String> kLimitationLabels = {
 /// الأدلّة الناقصة كما يرمّزها المظروف (advisory_contract.evidence_missing).
 const Map<String, String> kEvidenceMissingLabels = {
   'gap:equipment_execution_unverified': 'لم يتأكد تنفيذ أمر الجهاز',
+  'gap:medical_help_required': 'تحتاج الحالة إلى مساعدة طبية عاجلة',
+  'gap:measurement_scope_unverified': 'القياس المتاح لا يخصّ الموضوع المطلوب',
   'gap:application_requires_specialist': 'يلزم تقييم مختص قبل التطبيق',
   'gap:reference_verification_required': 'يلزم توثيق المرجع',
   'gap:causality_unverified': 'العلاقة السببية غير مثبتة',

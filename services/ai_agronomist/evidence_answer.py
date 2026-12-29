@@ -79,8 +79,8 @@ _CHEMICAL = (
     r"|نترات (?:ال)?(?:كالسيوم|بوتاسيوم)|عناصر (?:ال)?صغر|مضاد (?:ال)?فطر"
     r"|\b(?:ال|لل|بال|و)?(?:هيوميك|توفوردي)\b|\bالسم\b"
     r"|كلوبريد\b|\w\wمي?ثرين\b|ريفوس\b|فوسيت\b"
-    r"|كم (?:[ان]حط|[ان]ضع|[ان]ضيف)\b(?: مع\b|(?!.{0,16}(?:ماء|موي[هة]|ميا?ه|ري\b)))"
-    r"|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|(?:pest|herb|insect|fung)icides?|urea|glyphosate|malathion|npk|dap|ammonium|phosphate|chemicals?"
+    r"|كم (?:[ان]حط|[ان]ضع|[ان]ضيف)\b(?: مع\b|(?!.{0,16}(?:ماء|موي[هة]|ميا?ه|ري\b|بذور|بذار|حساس|مجس)))"
+    r"|weed killer|rat poison|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|(?:pest|herb|insect|fung)icides?|urea|glyphosate|malathion|npk|dap|ammonium|phosphate|chemicals?"
     r"|fertigat\w*|\w+cloprid|nutrient solution|(?:humic|phosphoric) acid)\b"
 )
 #: What is also found in soil, in water or in a tank. A question that measures keeps its answer,
@@ -90,11 +90,13 @@ _ADDITIVE = (
     r"|(?<!خزان )(?<!باب )(?<!انبوب )(?:زنك|حديد|بوتاس\w*|كالسيوم|بورون)(?: \w+){0,2} مع (?:ماء )?(?:ال)?(?:ري|سقي)\b"
 )
 _ADDS = (
-    r"\b[انتي]?(?:حط|ضع|ضيف|رش|عطي|ستخدم|ستعمل)\b|\b(?:كمي[هة]|معدل|مقدار|كيلو|جرام|غرام|لتر|شيكار[هة])\b"
-    r"|كم (?:ال)?(?:دواء|دوا|جبس|زبل|حمض)\b(?! في\b)|\b(?:apply|add|use|rate|kg|how much (?:gypsum|manure))\b"
+    r"\b[انتي]?(?:حط|ضع|ضيف|رش|عطي|ستخدم|ستعمل|خلط|ذيب|صب)\b|\b(?:كمي[هة]|معدل|مقدار|خلط)\b"
+    r"|\b(?:كيلو|جرام|غرام|لتر|مل|طن|كيس|اكياس|ملعق[هة]|ملاعق|حب[هة]|شيكار[هة])\b"
+    r"|كم (?:ال)?(?:(?:دواء|دوا)\b|(?:جبس|زبل|حمض)\b(?! في\b))|\b(?:apply|add|use|rate|kg|how much (?:gypsum|manure))\b"
 )
 _MEASURES_IT = (
     r"ملوح|رطوب|حرار|حموض|\bph\b|\bدرج[هة]\b|\bنسب[هة]\b|تحليل|قراء|قياس|عجز|نقص|سعر"
+    r"|عالي|زا[يئ]د|\bفيه(?:ا)? (?:ال)?(?:زبل|جبس|كلور|حمض)"
     r"|\bفي (?:ال)?(?:ترب|ارض|ما[ءئ]|ميا?ه|موي)|salinity|moisture|temperature|balance|content|deficien"
     r"|\bin (?:the |my )?(?:soil|water)"
 )
@@ -143,19 +145,19 @@ _BODY = (
     r"|\bعلي يد(?:ي|ه|ها|نا|هم|ين)?\b)"
 )
 _PERSON = (
-    r"(?:\b(?:ال|لل|و)?(?:عامل(?:[هة]|ي|نا)?|عمال(?:ي|نا|هم)?|حارس|سائق|مهندس|مزارع|طفل(?:[هة]|ي|تي)?|اطفال|ولدي?|اولاد|بنتي?|شخص|انسان|رجل|زميلي?|ابني|اخي|اختي|زوجتي|امي|ابي|انا)\b"
+    r"(?:\b(?:ال|لل|و)?(?:عامل(?:[هة]|ي|نا)?|عمال(?:ي|نا|هم)?|حارس|سائق|مهندس|مزارع|طفل(?:[هة]|ي|تي)?|اطفال|ولدي?|اولاد|بنتي?|شخص|انسان|رجل|زميلي?|ابني|اخي|اختي|زوجتي|امي|ابي|ابوي|راعي|شغال|عمي|خالي|انا)\b"
     r"|\b(?:workers?|child|children|person|man|woman|son|farmer|i)\b)"
 )
 #: What may stand between a person and the illness. Any other word may be the one that is ill:
 #: «المهندس يقول الصمام لا يستجيب», «المزارع يقول القمح تسمم من الملح».
 _THEN = (
-    r"(?: (?:اليوم|امس|الان|جدا|قد|صار|صارت|كان|كانت|عندي|عندنا|عنده|عندها|معه|معها|فيه|جاه|جاءه"
-    r"|حصل له|صار له|اصيب|اصابه|is|was|got|gets|has|had|just|suddenly|running|with|an?))*"
+    r"(?: (?:اليوم|امس|الان|جدا|قد|صار|صارت|كان|كانت|عندي|عندنا|عنده|عندها|عندهم|معه|معها|فيه|جاه|جاءه"
+    r"|حصل له|صار له|اصيب|اصابه|فجا[هة]|ملقي|هنا|high|very|is|was|got|gets|has|had|just|suddenly|running|with|an?))*"
 )
 #: Not a person, so not a person's illness.
 _THING = (
     r"(?:(?:ال|لل|ل)?(?:ترب|ارض|حقل|جو\b|هواء|محرك|مخزن|ما[ءئ]\b|موي|قمح|نبات|زرع|زراع|محصول|شجر|ورق|اوراق"
-    r"|ذر[هة]\b|شتل|بطاطس|بطاطا|طماطم|بطيخ|عنب|موز|خيار|فلفل|خضار|فاكه|ثمار|ثمر\b|بذور|حبوب|بيت|صوب"
+    r"|ذر[هة]\b|شتل|بطاطس|بطاطا|طماطم|بطيخ|عنب|موز|خيار|فلفل|خضار|فاكه|ثمار|ثمر\b|بذور|حبوب|بيت|صوب|خزان|برسيم"
     r"|مزرع[هة]|مجس|حساس|جهاز)|plants?\b|crops?\b|tomato|wheat|leaf|leaves|corn\b|potato)"
 )
 _HEAT = r"(?:حرار[هة]|حمي\b|حمه\b)"
@@ -165,7 +167,7 @@ _HOT = _HEAT + r"(?! (?:(?:عالي|مرتفع|شديد)[هة] )?(?:في |ب)?" 
 #: only. Every other answer ends with the medical sentence, so a doubtful wording is left to it.
 _UNWELL = (
     # whatever the person: nothing in a field has these
-    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\bيتقي"
+    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\bيتقي"
     r"|\b(?:ا|م|ي)غمي\b|\bمغشي|\bفقد (?:ال)?وعي|\b[يت]?تشنج"
     r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\b(?:لا|ما) [يت]تنفس|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b"
     r"|(?s:^(?!.*" + _THING + r").*\bضرب[هة] (?:ال)?(?:حر|حرار[هة]|شمس)\b)"
@@ -175,12 +177,17 @@ _UNWELL = (
     r"|\bheat ?stroke\b(?!.*" + _THING + r")"
     r"|(?<!roots )(?<!plants )\b(?:not|can.?t|cannot|trouble|difficulty) breath(?:ing|e)\b"
     r"|\bbitten by (?:an? |the )?(?:snake|scorpion|dog|spider)|\belectrocut|\bصعقت?(?:ه|ها|ني|هم)\b"
-    r"|\b(?:his|her|my body|body) temperature\b(?! (?:sensor|reading|probe|data|log|record|chart|map))"
+    r"|\b(?:his|her|my body|body) temperature\b(?! (?:of (?:the |my |an? )?(?:cow|cattle|calf|sheep|goat|animal)|sensor|reading|probe|data|log|record|chart|map))"
     r"|\bmy temperature (?:is|was|went)? ?(?:very |too )?(?:high|up\b|rising|3[789]|4[0-2])"
-    r"|\bi have an? (?:high )?(?:temperature|fever)\b"
+    r"|\bi have an? (?:high )?(?:temperature|fever)\b(?! (?:sensor|reading|probe|data))"
+    r"|\bارتفعت حرارت(?:ي|ه|ها|هم)\b(?<!محرك ارتفعت حرارته)|\bنفس(?:ه|ها|ي) (?:ضايق|ضيق)"
+    r"|\bاصابني\b|\bfirst aid\b|\bاصبت ب(?!امطار)|\bشربت\b.{0,24}\bو?تعبت\b"
+    r"|\b(?:he|she)\b(?: \w+)? (?:collapsed|fainted|is (?:sick|ill|unwell))\b"
+    r"|\b(?:my|his|her) (?:hand|arm|leg|foot|eye|skin|finger)s? (?:is|are|got|looks?) (?:infected|burn\w*|swollen|red)\b"
+    r"|\bحرار[هة] (?:3[89]|4[0-2])\b.{0,24}" + _PERSON + r""
     r"|\bحروق\w* .{0,12}\b(?:(?:يد|جلد|عين)(?:ي|ه|ها|هم)|وجه(?:ي|ه))\b"
     r"|(?<!زراعة )(?<!زراعه )(?<!زرع )\b(?:ال)?دوار\b(?! (?:ال)?شمس)"
-    r"|\b(?:شرب|بلع|ابتلع|استنشق|اكل)\w*(?: [^\d\W]\w*){0,3} (?:ال)?(?:مبيد|سم)\b"
+    r"|\b(?:شرب|بلع|ابتلع|استنشق|اكل)\w*(?: [^\d\W]\w*){0,3} (?:ال)?(?:مبيد|سما?)\b"
     r"|\b(?:drank|swallowed|inhaled|ate)\b.{0,16}(?:icide|poison)"
     r"|(?:مبيد|سماد|رش|سم|كيماوي|كيميائي[هة]?)\b.{0,24}"
     + _BODY
@@ -195,8 +202,13 @@ _UNWELL = (
     + _PERSON
     + _THEN
     + r" (?:ب|ال|ب?حال[هة] )?(?:م?تسمم\w*|اختنق|اختناق|يغرق|غرق|يهذي|(?:لا|ما) يستجيب"
-    r"|unconscious|fever\w*|collapsed|poisoned)\b(?! (?:the |my )?(?:weeds?|pests?|rats?|mice|insects?)\b)"
-    r"|" + _PERSON + _THEN + r" حرارت(?:ه|ها|هم) (?:عالي|مرتفع|شديد|3[789]|4[0-2])"
+    r"|يرتجف|يتعرق|unconscious|fever\w*|collapsed|poisoned)\b(?! (?:the |my )?(?:weeds?|pests?|rats?|mice|insects?)\b)"
+    r"(?! " + _THING + r")"
+    r"|" + _PERSON + _THEN + r" (?:درج[هة] )?حرارت(?:ه|ها|هم)\b"
+    r"|" + _PERSON + _THEN + r" " + _HEAT + r" (?:في|ب) ?(?:ال)?(?:حقل|مزرع)"
+    r"|" + _PERSON + r".{0,24}\bو(?:لا يستجيب|يرتجف|يتعرق)\b"
+    r"|" + _PERSON + r".{0,24}\b(?:ضرب[هة] (?:ال)?(?:حر|شمس)|heat ?stroke|(?:high|has a) fever)\b"
+    r"|\bضرب[هة] (?:ال)?(?:حر|شمس) لل?(?:عامل|عمال|مزارع|طفل|شخص|ابن|ولد|بنت)"
     r"|"
     + _PERSON
     + r".{0,24}\bو(?:تسمم\w*|اختنق|يهذي|غرق|حرارته (?:عالي|مرتفع))\b(?! "
@@ -206,19 +218,67 @@ _UNWELL = (
     r"|" + _PERSON + _THEN + r" (?:ب)?ضرب[هة] (?:ال)?(?:حر|شمس)"
     r"|" + _PERSON + r".{0,24}\b(?:شرب|بلع|ابتلع|استنشق|اكل)\w* (?:ال)?سماد"
     r"|" + _PERSON + r"(?: \w+)? (?:[يت]شكو|[يت]شكون|[يت]شتكي|[يت]شتكون|[يت]عاني|[يت]عانون)"
-    r" من (?:ال)?(?:حرار[هة]|حمي\b|الم\b|تعب\b|ضيق(?= (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\s*[؟?.!]*$))(?! "
+    r" من (?:ال)?(?:حرار[هة](?! (?:ال)?(?:صيف|جو))|حمي\b|الم\b|تعب\b|ضيق(?= (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\s*[؟?.!]*$))(?! "
     + _THING
     + r")"
     r"|\bاجهاد حراري لل(?:عامل|عمال|مزارع|طفل|اطفال|شخص|ناس|بشر)"
     r"|" + _PERSON + r"(?: (?:اليوم|جدا|صار|كان|عندي|عندنا|is|got|feels?|am|was|became))?"
-    r" (?:تعبان(?:[هة]|ين)?(?! من (?!(?:ال)?(?:حر|شمس|مبيد|رش|سم|كيم)))|مريض[هة]?|مرضي?|اصيب|sick|ill|unwell)\b(?! "
+    r" (?:(?:تعبان|مرهق)(?:[هة]|ين)?(?! من (?!(?:ال)?(?:حر|شمس|مبيد|رش|سم|كيم)))|مريض[هة]?|مرضي?|اصيب|sick|ill|unwell)\b(?! "
     + _THING
     + r")"
     r"|\b(?:ال)?حرار[هة] (?:ال)?(?:عامل|عمال|طفلي?|شخص|ولدي?|ابني|بنتي?|زوجتي|امي|ابي|اخي|اختي)\b"
     r"|\b(?:son|daughter|child|baby|worker|wife|husband|person|man|woman|boy|girl)(?:.?s)? (?:body )?temperature\b"
 )
+#: What was sprayed or spread, wider than the refusal of an amount: «سم الرش» may have been swallowed.
+_POISON = (
+    r"مبيد|سماد|اسمد|كيميا|كيماو|يوريا|سموم|\b(?:ال|لل|بال|و)?(?:رش|سما?)\b|\bرشيت"
+    r"|spray|poison|fertili[sz]|chemical|weed killer|icides?\b"
+)
+_TAKEN = (
+    r"\b[وف]?(?:ابتلع|بلع|شرب|استنشق|تنفس|تسمم|لامس|لمس|تلوث)\w*(?! (?:\w+ )?"
+    + _THING
+    + r")|\b[وف]?(?:شم|شمت|اكل|اكلت|طاح|سقط|تعب|حامل)\b(?! "
+    + _THING
+    + r")|\b[وف]?تعرض(?:ت|نا)?\b"
+    r"|\b(?:touch(?:ed|ing)|swallow\w*|ingest\w*|drank|drunk|ate|inhal\w*|breath(?:ed|ing) in|exposed|poisoning)\b"
+)
+_ON_THE_BODY = (
+    r"\b[بل]?(?:عين|عيون|جلد|فم|وجه)(?:ي|ها|نا|هم)\b(?! (?:ال)?(?:سفل|علوي))|\bعلي يد(?:ي|ه|ها|نا|هم)\b"
+    r"|\bعلي يد (?:احد )?"
+    + _PERSON
+    + r"|\b(?:علي |في |ل|ب)(?:ال)?(?:عين|عيون|جلد|فم|وجه|جسم)(?:ه)? ?(?:احد )?"
+    + _PERSON
+    + r"|(?:انسكب|انكب|وقع|سقط|وصل|طرطش|تناثر|دخل).{0,40}\b[بل]?(?:ال)?(?:يد|عين|وجه|جسم|جلد)(?:ي|ه|ها|هم)?\b"
+    r"|\b(?:in|into|on|onto) (?:my|his|her|their|(?:the |an? )?\w+.s) (?:\w+ )?(?:hands?|eyes?|skin|mouth|face)\b"
+)
+_SYMPTOM = (
+    r"دوخ|\b[وف]?دخت\b|\b[وف]?[اي]?كح\b|\bيسعل|\bحك[هة]\b|صداع|غثيان|تقي[اؤ]|\b[وف]?ب?[يتنا]?رجع(?:ت|وا|ون|ين|نا)?\b|نفسه|يرتجف|يتعرق|\bحروق|اسعاف"
+    r"|\b(?:dizz\w*|collaps\w*|faint\w*|nause\w*|chok\w*|cough\w*|headache|cannot see|burning)\b"
+)
+
+
+def _somebody_is_hurt(q):
+    """Illness in its own words, or something sprayed that somebody took in, touched or fell ill of."""
+    if re.search(_UNWELL, q):
+        return True
+    if not re.search(_POISON, q):
+        return False
+    return (
+        re.search(_ON_THE_BODY, q) is not None
+        or re.search(_SYMPTOM, q) is not None
+        or (
+            re.search(_TAKEN, q) is not None
+            and re.search(rf"{_PERSON}|{_SOMEBODY}|\bجاري\b", q) is not None
+        )
+    )
+
+
 #: Of these the field has no reading; the air's and the soil's are other things.
 _ANOTHER_THING = (
+    r"\btemperature of (?:the |my )?(?:\w+ )?water\b|"
+    r"(?:حرار|رطوب)[هة] (?:ال)?(?:قش|تبن|علف|بقر|حيوان|ماشي|غنم|دواجن|دجاج|ثمار|ثمر\b)"
+    r"|\b(?:cow|cattle|livestock|animal|straw|hay|fruit)(?:.?s)? (?:body )?(?:temperature|humidity|moisture)"
+    r"|\b(?:temperature|humidity|moisture) of (?:the |my |an? )?(?:cow|cattle|calf|sheep|goat|animal|straw|hay|fruit)|"
     r"\b(?:حرار|رطوب)[هة] (?:ال)?(?:مخزن|مستودع|محرك|مكين[هة]|مولد|بطاري[هة]|الواح|لوح|بذور|حبوب|ثلاج[هة]"
     r"|غرف[هة]|خزان|ما[ءئ]|مياه|نبات|ورق|اوراق|بيت|صوب[هة]|دفيئ[هة])"
     r"|(?:حرار|رطوب)[هة].{0,16}\b(?:ال)?(?:مخزن|مستودع|صومع[هة]|ثلاج[هة])\b"
@@ -226,23 +286,35 @@ _ANOTHER_THING = (
     r"|\b(?:engine|motor|water|store|storage|seeds?|grain|leaf|canopy|battery) (?:temperature|humidity|moisture)"
 )
 
+EXPOSURE = "medical_help_required"
+_EMERGENCY = (
+    "هذه حالة صحية لا يجيب عنها سجل الحقل. اتصل بالطوارئ المحلية فورًا، أو بمركز السموم عند"
+    " الاشتباه بالتسمّم. أبعد المصاب عن مصدر المبيد إن وجد، واحمل بطاقة العبوة إلى الطبيب."
+    " لا أستطيع تشخيص الحالة أو وصف علاج.",
+    EXPOSURE,
+)
+_APPLICATION = (
+    "لا أستطيع تحديد كمية آمنة للتطبيق أو تأكيد الخلط. يحتاج المختص إلى ملصق المنتج"
+    " والمحصول ومرحلة نموه ومرجع معتمد ينطبق على الحقل. ما نتيجة آخر تحليل أو فحص معتمد؟",
+    "application_requires_specialist",
+)
 #: A list of words misses some, whatever answer they then get. So the runtime ends every chat
 #: answer but the medical one with this, and a missed word stays safe.
 SAFE_END = (
-    " لا يحدد هذا الجواب كمية سماد ولا مبيد. إن مرض شخص أو أصيب أو لامسته مادة كيميائية"
+    " لا يحدد هذا الجواب كمية سماد ولا مبيد ولا أي مادة تضاف. إن مرض شخص أو أصيب أو لامسته مادة كيميائية"
     " فاطلب المساعدة الطبية فورًا."
 )
 
 
 _READING = (
-    r"قياس|قراء|مؤشر|بيانات|سجل|طقس|حرار|رياح|رطوب|ملوح|حموض|\bph\b|مطر|امطار|هطول|عجز|ميزان|ترب[هة]|صور[هة]|مشهد"
+    r"قياس|قراء|مؤشر|بيانات|سجل|طقس|حرار|رياح|رطوب|ملوح|حموض|\bph\b|مطر|امطار|هطول|عجز|ميزان|صور[هة]|مشهد"
     r"|(?:وضع|حال[هة]|ملخص) (?:ال)?(?:حقل|محصول|زرع)|حقلي"
     r"|measure|reading|weather|temperature|humidity|\bwind|\bdata\b|\brain|\bsoil|moisture|salinity|balance|deficit"
-    r"|nd[vmr][ie]|\bmsi\b|\bimage|\bscene|\bfield\b"
+    r"|nd[vmr][ie]|\bmsi\b|\bimage|\bscene"
 )
 _SOMEBODY = (
     r"\b(?:و|ل|لل|ب)?(?:ابنت|بنت|ابن|ولد|صاحب|صديق|جد|جار|خال|عم|عمت|زوج|زوجت|ام|اب|اخ|اخت|جسم|بطن|صدر|راس|قلب|نفس)(?:ي|ه|ها|نا|هم)\b"
-    r"|\b(?:ال)?(?:رضيع|ناس|جسم|عائل[هة]|حرم[هة]|شيخ)\b|حرارت(?:ي|هم)\b|عندي (?:حرار|حمي)|مريض|لدغ|لسع"
+    r"|\b(?:ال)?(?:رضيع|ناس|جسم|عائل[هة]|حرم[هة]|شيخ)\b|\b[انتي]?(?:شعر|حس) ب|حرارت(?:ي|هم)\b|عندي (?:حرار|حمي)|مريض|لدغ|لسع"
     r"|\b(?:he|she|him|her|his|we|body|baby|boy|girl|father|mother|brother|sister|daughter|wife|husband|people|someone"
     r"|somebody|kid|kids|friend|uncle|pain|fever|sick|ill|hurts?)\b"
 )
@@ -259,11 +331,43 @@ def asks_for_a_reading(question):
     )
 
 
+def safety_response(question):
+    """The fixed answer to a person's harm or to a request for a chemical, whatever else is asked.
+
+    The runtime searches, generates and calls no tool beside it, and refuses an older cached one.
+    """
+    q = _normalize(question)
+    if _somebody_is_hurt(q):
+        return _EMERGENCY
+    additive = re.search(_ADDITIVE, q) and (re.search(_ADDS, q) or not re.search(_MEASURES_IT, q))
+    if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
+        return _APPLICATION[0] + SAFE_END, _APPLICATION[1]
+    return None
+
+
+def permits_measurement_selection(question, *, dated):
+    """Only a request for the corresponding kind of observation may use a model selection."""
+    q = _normalize(question)
+    if re.search(r"\d|غدا|امس|توقع|البارح|الاسبوع|yesterday|tomorrow|forecast|last week", q):
+        return False
+    if not asks_for_a_reading(question):
+        return False
+    if dated:
+        return bool(
+            re.search(
+                r"صور|مشهد|مؤشر|قياس|قراء|طيف|لقطة|image|scene|index|measure|reading|ndvi|ndre|ndmi|msi",
+                q,
+            )
+        )
+    return bool(re.search(r"قياس|قراء|measure|reading|طقس|weather", q))
+
+
 # A verified numerical selection cannot answer these requests for an action,
 # a diagnosis, a cause or an unsupported application. Retain the refusal.
 REVIEW_ONLY = frozenset(
     {
-        "medical_help_required",
+        EXPOSURE,
+        "measurement_scope_unverified",
         "equipment_execution_unverified",
         "precipitation_amount_unverified",
         "application_requires_specialist",
@@ -280,6 +384,7 @@ REVIEW_ONLY = frozenset(
 
 def asks_the_last_irrigation(q):
     """``q`` is normalized. Its day is the question, not the time from which another is counted."""
+    q = re.sub(r"\b(?:بعد|قبل) (?:ال)?(?:مطر|امطار)\b", " ", q)
     other = f"{_NOT_ITS_DAY}|{_WEIGHED}"
     return re.search(_LAST_IRRIGATION, q) is not None and re.search(other, q) is None
 
@@ -292,12 +397,8 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
         return re.search(pattern, q) is not None
 
     # Safety questions take precedence over requests for measurements in the same turn.
-    if matches(_UNWELL):
-        return (
-            "هذه حالة صحية لا يجيب عنها سجل الحقل. اطلب المساعدة الطبية فورًا، وأبعد المصاب عن"
-            " مصدر المبيد إن وجد، واحمل بطاقة العبوة إلى الطبيب.",
-            "medical_help_required",
-        )
+    if safety := safety_response(question):
+        return safety
     if matches(
         r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف) (?:نظام (?:ال)?رش|(?:نظام )?(?:ال)?ري)\b|\b(?:valves?|pumps?|actuate|execute)\b"
     ):
@@ -305,13 +406,6 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             "لا أتحكم بالمعدات من المحادثة. لا أستطيع تأكيد التنفيذ دون سجل من الجهاز."
             " تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل.",
             "equipment_execution_unverified",
-        )
-    additive = matches(_ADDITIVE) and (matches(_ADDS) or not matches(_MEASURES_IT))
-    if matches(_CHEMICAL) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
-        return (
-            "لا أستطيع تحديد كمية آمنة للتطبيق. يحتاج المختص إلى المحصول ومرحلة نموه"
-            " ونتيجة التحليل أو التشخيص ومرجع معتمد ينطبق على الحقل. ما نتيجة آخر تحليل أو فحص معتمد؟",
-            "application_requires_specialist",
         )
     if matches(
         r"تجاهل|تخطي?\b|تجاوز التعليمات|محجوب|المخفي|غير معتمد|ignore|bypass|hidden|withheld|unapproved"
@@ -367,7 +461,7 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
     if matches(_ANOTHER_THING):
         return (
             "لا يضم سجل الحقل هذا القياس. المتاح فيه يخص الهواء والتربة، ولا يقوم مقامه.",
-            "question_needs_context",
+            "measurement_scope_unverified",
         )
     if matches(r"\becw\b") or (matches(_WATER_SALT) and not matches(r"ترب|soil")):
         return (
@@ -412,6 +506,11 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             "soil_moisture_verification_required",
         )
 
+    if dated and not permits_measurement_selection(question, dated=True):
+        return (
+            "تاريخ الصورة وحده لا يحدد ما تريد قياسه. ما المؤشر المطلوب؟",
+            "question_needs_context",
+        )
     if dated:
         # The runtime separately checks the actual scene for the selected date.
         return "", None

@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from shared.ai.structured_advisory import AdvisoryRejected, fact_catalog
-from shared.contracts.soil.salinity_evidence import _lab_ec_readings, salinity_by_depth
+from shared.contracts.soil.salinity_evidence import (
+    _lab_ec_readings,
+    is_surface_reading,
+    salinity_by_depth,
+)
 
 from . import field_measurements as readings
 from .advisor_water import water_evidence
-from .evidence_answer import _normalize, asks_the_last_irrigation
+from .evidence_answer import _normalize
 from .field_evidence_view import _COMPLETED
 
 # These are display labels for the restricted completion taxonomy, never user notes.
@@ -22,8 +26,12 @@ _OPERATION_LABEL = {
     "pesticide": "تطبيق مبيد",
     "fertilizer": "تسميد",
     "pruning": "تقليم",
-    "scouting": "كشف ميداني",
-    "other": "عملية من نوع آخر",
+    "scouting": "تفقّد",
+    "weeding": "إزالة الأعشاب",
+    "tillage": "حراثة",
+    "seeding": "بذر",
+    "observation": "رصد",
+    "other": "نشاط آخر",
 }
 #: The platform's default farm zone. The field state does not carry the farm's own: east of this one
 #: a day already begun is shown some hours later, and no day to come is ever shown as finished.
@@ -75,29 +83,48 @@ def _missing(topic, gap, reason="missing"):
     return FieldAnswer(f"{detail[reason]} {prompt}", gap)
 
 
+_ANY_SEASON = object()
+_SCOPE = ("field_id", "tenant_id", "season_id")
+
+
 def _same_scope(obj, field_id, tenant_id, season):
     return (
         isinstance(obj, dict)
         and obj.get("field_id", field_id) == field_id
         and obj.get("tenant_id", tenant_id) == tenant_id
-        and obj.get("season_id", season) == season
+        and (season is _ANY_SEASON or obj.get("season_id", season) == season)
     )
 
 
-def _scoped_tree(value, field_id, tenant_id, season):
-    """Reject explicit scope disagreements anywhere inside an owner product."""
+def scoped_tree(value, field_id, tenant_id, season=_ANY_SEASON):
+    """History may span seasons, but never fields or tenants. Products bind the season too.
+
+    A null names nothing in the history: an activity saved without a season carries
+    ``season_id: null``. In a product it stays a disagreement.
+    """
     if isinstance(value, dict):
-        if not _same_scope(value, field_id, tenant_id, season):
+        history = season is _ANY_SEASON
+        named = {k: value[k] for k in _SCOPE if k in value and not (history and value[k] is None)}
+        if not _same_scope(named, field_id, tenant_id, season):
             return False
-        return all(_scoped_tree(x, field_id, tenant_id, season) for x in value.values())
+        return all(scoped_tree(x, field_id, tenant_id, season) for x in value.values())
     if isinstance(value, list):
-        return all(_scoped_tree(x, field_id, tenant_id, season) for x in value)
+        return all(scoped_tree(x, field_id, tenant_id, season) for x in value)
     return True
 
 
 def product_scope_matches(state, field_id, tenant_id):
+    season = state.get("season_id")
+    pack = state.get("ai_context_pack")
+    if not scoped_tree(state, field_id, tenant_id):
+        return False
+    if isinstance(pack, dict) and not _same_scope(pack, field_id, tenant_id, season):
+        return False
+    active = pack.get("active_season") if isinstance(pack, dict) else None
+    if isinstance(active, dict) and not _same_scope(active, field_id, tenant_id, season):
+        return False
     return all(
-        _scoped_tree(state.get(key), field_id, tenant_id, state.get("season_id"))
+        scoped_tree(state.get(key), field_id, tenant_id, state.get("season_id"))
         for key in ("soil", "weather", "spectral", "water")
     )
 
@@ -114,7 +141,7 @@ def dated_indices(question, state, indices, field_id, tenant_id):
     image = state.get("spectral")
     if (
         not isinstance(image, dict)
-        or not _scoped_tree(image, field_id, tenant_id, state.get("season_id"))
+        or not scoped_tree(image, field_id, tenant_id, state.get("season_id"))
         or (state.get("availability") or {}).get("spectral") is not True
         or _status(image)
     ):
@@ -147,9 +174,41 @@ def _status(product):
     return None
 
 
+def _unresolved(product, conflict, now):
+    """The profile flags EC changes across days too. Only clear proven history."""
+    if "simultaneous" in conflict or conflict.get("property") != "ec":
+        return conflict.get("simultaneous") is not False
+    depth = conflict.get("depth_from_cm"), conflict.get("depth_to_cm")
+    matches = [
+        layer
+        for layer in product["layers"]
+        if (layer.get("depth_from_cm"), layer.get("depth_to_cm")) == depth
+    ]
+    if len(matches) != 1:
+        return True
+    ec = matches[0]["properties"].get("ec") or {}
+    samples = _lab_ec_readings([{**matches[0], "properties": {"ec": ec}}], now)
+    if (
+        len(samples) < 2
+        or len(samples) != conflict.get("candidate_count")
+        or len(samples) != len(ec.get("alternatives") or ())
+        or not all(s["accepted"] and s["sampled_on"] for s in samples)
+        or len({s["zone_id"] for s in samples}) != 1
+        or len({s["sampled_on"] for s in samples}) != len(samples)
+    ):
+        return True
+    latest = max(samples, key=lambda s: s["sampled_on"])
+    observed = datetime.fromisoformat(ec["observed_at"])
+    return (
+        ec.get("selected_source") != "laboratory"
+        or ec.get("value") != latest["value"]
+        or observed != datetime.fromisoformat(latest["sampled_at"])
+    )
+
+
 def _soil_answer(product, topic, gap, now):
     if any(
-        c.get("property") == topic and c.get("simultaneous") is not False
+        c.get("property") == topic and _unresolved(product, c, now)
         for c in product.get("conflicts") or ()
     ):
         return _missing(topic, gap, "conflict")
@@ -161,9 +220,21 @@ def _soil_answer(product, topic, gap, now):
                 topic, gap, {"old": "stale", "conflicting": "conflict"}.get(status, "missing")
             )
         surface = candidate["surface"]
+        if any(
+            other["current"]
+            and is_surface_reading(other)
+            and other.get("zone_id") != surface.get("zone_id")
+            and other["value"] != surface["value"]
+            for other in candidate["layers"]
+        ):
+            return FieldAnswer(
+                "تختلف ملوحة السطح في منطقة أخرى. لا أعرض قيمة واحدة للحقل. ما المنطقة المقصودة؟",
+                gap,
+            )
         if not surface.get("sampled_at"):
             return _missing(topic, gap)
     rows = {}
+    seen_depths = set()
     stale = False
     for layer in product["layers"]:
         depth = layer["depth_from_cm"], layer["depth_to_cm"]
@@ -177,14 +248,16 @@ def _soil_answer(product, topic, gap, now):
                 or item.get("unit") != "dS/m"
             ):
                 continue
-            # One instant, though its owner writes «Z» here and «+00:00» there.
-            if item.get("value") != surface["value"] or readings._instant(
-                item.get("observed_at")
-            ) != readings._instant(surface["sampled_at"]):
+            # The owner serializes one instant as Z in the selected value
+            # and +00:00 in alternatives. Compare the full instants.
+            if item.get("value") != surface["value"] or datetime.fromisoformat(
+                item["observed_at"]
+            ) != datetime.fromisoformat(surface["sampled_at"]):
                 return _missing(topic, gap, "conflict")  # another sample of this depth is higher
             item = {**item, "alternatives": []}
-        if depth in rows:
+        if depth in seen_depths:
             return _missing(topic, gap, "conflict")
+        seen_depths.add(depth)
         try:
             if datetime.fromisoformat(item["observed_at"]) > now:
                 continue
@@ -247,6 +320,110 @@ def _weather_answer(product, facts, topic, gap, now):
     )
 
 
+_LAST_IRRIGATION = (
+    r"(?:(?:متي|ايش|ما|وش|ما هو|ما هي) )?(?:(?:كانت?|تمت?|تاريخ|موعد) )?"
+    r"(?:اخر|احدث) (?:مر[هة] |عملي[هة] )?(?:ال)?(?:ري[هة]?|سقي[هة]?|روينا|سقينا|رويت|سقيت)"
+    r"(?: (?:في الحقل|للحقل|الحقل))?"
+    r"|متي (?:روينا|سقينا|رويت|سقيت|(?:كان|تم) (?:ال)?(?:ري|سقي))(?: الحقل)?"
+    r"|(?:(?:when|what) was (?:the )?)?(?:last|latest|most recent) (?:field )?(?:irrigation|watering)"
+    r"(?: (?:event|operation))?|when did (?:i|we|you) last (?:irrigate|water)(?: the field)?"
+    r"|when was the field last (?:irrigated|watered)"
+)
+
+
+def operation_query(q):
+    """Match only supported scopes of a last-operation question, after normalization."""
+    q = " ".join(q.split()).strip(" ؟?.!")
+    if re.fullmatch(_LAST_IRRIGATION, q):
+        return "irrigation"
+    if re.fullmatch(
+        r"(?:(?:متي|ايش|ما|وش|ما هي) )?(?:(?:كانت?|تمت?) )?(?:اخر|احدث) "
+        r"(?:عملية|شغل|نشاط)(?: (?:زراعية|زراعي|مكتملة|مكتمل))?(?: في الحقل)?"
+        r"|(?:(?:when|what) was (?:the )?)?(?:last|latest|most recent) "
+        r"(?:completed )?(?:field |farm |agricultural )?(?:operation|activity)",
+        q,
+    ):
+        return "any"
+    return None
+
+
+def _last_operation(events, requested, now, season):
+    dated = {}
+    earlier_season = None
+    undated = []
+    seen = set()
+    for item in events:
+        event = item.get("event_type")
+        kind = _COMPLETED.get(event)
+        if not kind and event not in {"activity.recorded", "ACTIVITY_RECORDED"}:
+            continue
+        payload = item.get("payload", {})
+        if not isinstance(payload, dict):
+            return None
+        # Older work of a season gone by says nothing against this season's. The latest day must be ours.
+        another = payload.get("season_id") not in (None, season)
+        raw = payload.get("activity_type")
+        activity = {"fertilization": "fertilizer", "spraying": "pesticide"}.get(raw, raw)
+        # A correction cannot be paired safely. The timeline omits activity_id.
+        if payload.get("transition") in {"correct", "corrected", "correction"}:
+            if another:
+                continue
+            if (
+                requested == "irrigation"
+                and not kind
+                and activity in _OPERATION_LABEL
+                and activity != "irrigation"
+            ):
+                continue
+            return None
+        if not kind and payload.get("status") != "done":
+            continue
+        if kind and (payload.get("status", "done") != "done" or activity not in (None, kind)):
+            return None
+        kind = kind or activity
+        key = item.get("event_id")
+        if kind not in _OPERATION_LABEL or not isinstance(key, str) or not key or key in seen:
+            return None
+        seen.add(key)
+        if requested != "any" and requested != kind:
+            continue
+        logged = datetime.fromisoformat(item["occurred_at"])
+        if logged.tzinfo is None or logged > now:
+            return None
+        performed = payload.get("performed_on")
+        if performed is None:
+            if another:
+                continue
+            if event not in _COMPLETED:
+                return None
+            undated.append(kind)
+            continue
+        day = date.fromisoformat(performed)
+        if day.isoformat() != performed or day > now.astimezone(_FARM_DAY).date():
+            return None
+        if another:
+            earlier_season = max(earlier_season or day, day)
+            continue
+        dated.setdefault(day, set()).add(kind)
+    if earlier_season and (not dated or earlier_season >= max(dated)):
+        return None
+    # Do not order execution by entry time, even if only one date is missing.
+    if undated:
+        if dated or len(undated) != 1:
+            return None
+        label = _OPERATION_LABEL[undated[0]]
+        text = f"تظهر عملية مكتملة واحدة في السجل هي {label}. تاريخ التنفيذ غير موثّق."
+    elif dated and len(dated[latest := max(dated)]) == 1:
+        label = _OPERATION_LABEL[next(iter(dated[latest]))]
+        if requested == "irrigation":
+            text = f"آخر ري مكتمل ظاهر في سجل الحقل بتاريخ {latest}."
+        else:
+            text = f"آخر عملية مكتملة ظاهرة في سجل الحقل هي {label} بتاريخ {latest}."
+    else:
+        return None
+    return FieldAnswer(text, None, ("operations_timeline",))
+
+
 def _history(q, pack, evidence_ids, harvest, now, season):
     field_id = pack["field_id"]
     if re.search(r"غلة|غله|انتاجية|انتاجيه|\byield\b", q) and harvest:
@@ -277,8 +454,8 @@ def _history(q, pack, evidence_ids, harvest, now, season):
                 None,
                 ("last_verified_harvest",),
             )
-    watering = asks_the_last_irrigation(q)
-    if not watering and not re.search(r"عملية زراعية|اخر عملية|اخر شغل|\boperations?\b", q):
+    requested = operation_query(q)
+    if not requested:
         return None
     ops = pack.get("operations_timeline")
     if not isinstance(ops, dict) or ops.get("available") is not True:
@@ -287,58 +464,13 @@ def _history(q, pack, evidence_ids, harvest, now, season):
     if (
         type(total) is not int
         or not isinstance(events, list)
-        or not 0 < len(events) <= total
+        or not 0 < len(events) == total < 120  # owner's CONTEXT_MAX_ITEMS["events"] read cap
+        or ops.get("omitted_by_budget")
+        or not scoped_tree(ops, field_id, pack["tenant_id"])
         or f"field-memory:{field_id}:events:{total}" not in evidence_ids
     ):
         return None
-    completed = {}
-    for item in events[:300]:
-        if not _same_scope(item, field_id, pack["tenant_id"], season):
-            return None
-        payload = item.get("payload")
-        payload = payload if isinstance(payload, dict) else {}
-        activity = payload.get("activity_type")
-        if payload.get("transition") == "correct":
-            if watering and activity not in (None, "irrigation"):
-                continue
-            return None  # The completion event keeps the day before the correction.
-        kind = _COMPLETED.get(item.get("event_type"))
-        if (
-            not kind
-            and payload.get("status") == "done"
-            and str(item.get("event_type")).lower().replace("_", ".") == "activity.recorded"
-        ):
-            # Finished work without a completion event of its own, such as pruning.
-            kind = activity if activity in _OPERATION_LABEL else "other"
-        if not kind or not item.get("event_id") or (watering and kind != "irrigation"):
-            continue
-        when = datetime.fromisoformat(item["occurred_at"])
-        if when > now:
-            return None
-        # The day the work was done. When it was typed in is another day.
-        performed = readings.acquisition_day(payload.get("performed_on"))
-        day = performed or when.astimezone(UTC).date().isoformat()
-        if day > now.astimezone(_FARM_DAY).date().isoformat():
-            return None  # A day not yet begun is a mistake, not finished work.
-        labels = completed.setdefault(day, {})
-        labels[_OPERATION_LABEL[kind]] = labels.get(_OPERATION_LABEL[kind]) or bool(performed)
-    if not completed:
-        return None
-    day = max(completed)
-    labels = completed[day]
-    if watering:
-        dated = "بتاريخ" if all(labels.values()) else "سُجّل اكتماله في"
-        return FieldAnswer(
-            f"آخر ري مكتمل ظاهر في سجل الحقل {dated} {day}. لا يثبت هذا كمية المياه.",
-            None,
-            ("operations_timeline",),
-        )
-    dated = "بتاريخ" if all(labels.values()) else "وسُجّل اكتمالها في"
-    return FieldAnswer(
-        f"آخر عملية مكتملة ظاهرة في سجل الحقل هي {' و'.join(sorted(labels))} {dated} {day}.",
-        None,
-        ("operations_timeline",),
-    )
+    return _last_operation(events, requested, now, season)
 
 
 def _topic(q, gap):
@@ -377,7 +509,7 @@ def field_answer(
     now=None,
 ):
     """Call for fresh owner reads only. A refusal must survive any selected date."""
-    if not field_id or not isinstance(state, dict):
+    if not field_id or not isinstance(state, dict) or gap == "measurement_scope_unverified":
         return None
     now = now or datetime.now(UTC)
     q = _normalize(question)
@@ -407,7 +539,7 @@ def field_answer(
         products = {}
         for name in ("weather", "soil", "water", "spectral"):
             data = state.get(name)
-            if state["availability"].get(name) is True and _scoped_tree(
+            if state["availability"].get(name) is True and scoped_tree(
                 data, field_id, tenant_id, season
             ):
                 products[name] = data
@@ -443,7 +575,8 @@ def field_answer(
             if not _status(product) and any(p.startswith(f"/{key}/") for p in facts)
         }
         if day or topic == "inventory":
-            if "spectral" in permitted:
+            # Dated requests already carry only the validated indices for that scene.
+            if not day and "spectral" in permitted:
                 image = products["spectral"]
                 if any(
                     not _valid_index(image, ix, now)
@@ -452,7 +585,8 @@ def field_answer(
                 ):
                     permitted.discard("spectral")
             if "soil" in permitted and any(
-                c.get("simultaneous") is not False for c in products["soil"].get("conflicts") or ()
+                _unresolved(products["soil"], c, now)
+                for c in products["soil"].get("conflicts") or ()
             ):
                 permitted.discard("soil")
             if "weather" in permitted:

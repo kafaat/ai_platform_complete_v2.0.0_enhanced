@@ -234,11 +234,12 @@ def test_the_last_operation_is_told_by_the_day_it_was_done(monkeypatch, current)
     watered = event("irrigation", "2025-03-04")
     # Typed in last, done first.
     assert "هي ري بتاريخ 2025-03-04." in told(event("planting", "2025-01-02"), watered)
-    assert "هي ري وزراعة بتاريخ 2025-03-04." in told(event("planting", "2025-03-04"), watered)
+    # Two works of one day have no order, and a work without its day has none either.
+    assert "لم أتحقق" in told(event("planting", "2025-03-04"), watered)
     undated = event("irrigation", None)
-    assert f"هي ري وسُجّل اكتمالها في {current['as_of_time'][:10]}." in told(undated)
-    both = told(undated, event("planting", current["as_of_time"][:10]))
-    assert "هي ري وزراعة وسُجّل اكتمالها في" in both  # one of them has no day of its own
+    alone = told(undated)
+    assert "تاريخ التنفيذ غير موثّق" in alone and current["as_of_time"][:10] not in alone
+    assert "لم أتحقق" in told(undated, event("planting", current["as_of_time"][:10]))
     # A correction moves the day, and the completion event still carries the old one.
     corrected = event("irrigation", "2025-02-01", transition="correct")
     corrected["event_type"] = "activity.recorded"
@@ -280,7 +281,7 @@ WATERED = "operation.irrigation.completed"
 def test_finished_work_without_its_own_event_is_still_the_last(monkeypatch, current):
     ask_last = "ما آخر عملية زراعية؟"
     watered = _work(current, WATERED, "irrigation", "2025-03-04")
-    for activity, label in (("pruning", "تقليم"), ("weeding", "عملية من نوع آخر")):
+    for activity, label in (("pruning", "تقليم"), ("weeding", "إزالة الأعشاب")):
         later = _work(current, "activity.recorded", activity, "2025-03-13")
         told = _told(monkeypatch, current, ask_last, watered, later)
         assert f"هي {label} بتاريخ 2025-03-13." in told
@@ -341,11 +342,11 @@ def test_the_day_of_the_last_irrigation_is_told(monkeypatch, current, question):
     told = _told(monkeypatch, current, question, watered, planted, other)
     assert "آخر ري مكتمل ظاهر في سجل الحقل بتاريخ 2025-03-04." in told and "14.5" not in told
     undated = _work(current, WATERED, "irrigation", None)
-    today = current["as_of_time"][:10]
-    assert f"سُجّل اكتماله في {today}." in _told(monkeypatch, current, question, undated)
-    same = _work(current, WATERED, "irrigation", today)
-    for events in ((undated, same), (same, undated)):
-        assert f"بتاريخ {today}." in _told(monkeypatch, current, question, *events)
+    alone = _told(monkeypatch, current, question, undated)
+    assert "تاريخ التنفيذ غير موثّق" in alone and "2025" not in alone
+    # The one without a day may be the later one.
+    for events in ((undated, watered), (watered, undated)):
+        assert "2025-03-04" not in _told(monkeypatch, current, question, *events)
     fixed = _work(current, "activity.recorded", "irrigation", "2025-02-01", transition="correct")
     told = _told(monkeypatch, current, question, watered, fixed)
     assert "لم أتحقق من تاريخ آخر ري" in told and "2025" not in told
@@ -381,3 +382,90 @@ def test_a_stale_or_undeclared_layer_is_not_answered_with(monkeypatch, current):
     current["soil"]["layers"].pop()
     fresh["uncertainty"] = {"depth_declared": False}
     assert "22.5" not in _chat(monkeypatch, current, question)["answer_ar"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "كم حرارة الماء؟",
+        "كم درجة حرارة مياه الري؟",
+        "What was the last water temperature?",
+        "Temperature of the irrigation water?",
+    ],
+)
+def test_water_temperature_is_not_air_or_depletion(monkeypatch, current, question):
+    body = _chat(monkeypatch, current, question)
+    assert "gap:measurement_scope_unverified" in body["advisory"]["evidence_missing"]
+    assert "24.2" not in body["answer_ar"] and "14.5" not in body["answer_ar"]
+    assert not body["annotations"].get("reading_sources")
+
+
+@pytest.mark.parametrize("key", ["tenant_id", "field_id"])
+@pytest.mark.parametrize("source", ["imagery", "operations", "harvest"])
+def test_foreign_nested_memory_cannot_be_exposed(monkeypatch, current, source, key):
+    day = current["as_of_time"][:10]
+    imagery(current, day)
+    pack = current["ai_context_pack"]
+    request = {"question": INVENTORY}
+    if source == "imagery":
+        pack["imagery_timeline"]["per_indicator"]["ndvi"][key] = OTHER
+        request = {"question": "NDVI", "selected_imagery_date": day}
+    elif source == "operations":
+        pack["operations_timeline"] = {
+            "available": True,
+            "total": 1,
+            "events": [{"payload": {key: OTHER}}],
+        }
+    else:
+        pack["last_verified_harvest"] = {key: OTHER, "season_id": "previous"}
+    body, _ = ask(monkeypatch, rehash(current), request)
+    assert OTHER not in json.dumps(body["annotations"])
+    assert not body.get("selected_imagery_scene_verified")
+    assert not body.get("selected_imagery_measurements_available")
+    assert "0.61" not in body["answer_ar"]
+    assert not any(item.startswith("field-memory:") for item in body["evidence_ids"])
+
+
+def test_dated_ndvi_survives_unrelated_ndmi_conflict(monkeypatch, current):
+    day = current["as_of_time"][:10]
+    imagery(current, day)
+    image = current["spectral"]
+    image["indices"]["ndmi"] = 0.39
+    image["index_provenance"]["ndmi"] = {
+        "value": 0.48,
+        "acquisition_date": day,
+        "quality_status": "validated",
+    }
+    body, _ = ask(monkeypatch, rehash(current), {"question": "NDVI", "selected_imagery_date": day})
+    assert body["selected_imagery_measurements_available"] is True
+    assert "NDVI 0.61" in body["answer_ar"]
+    assert "0.39" not in body["answer_ar"] and "0.48" not in body["answer_ar"]
+
+
+@pytest.mark.parametrize("defect", ["same_day", "another_zone", "partial", "explicit"])
+def test_unresolved_ec_disagreements_still_block(monkeypatch, current, defect):
+    product = current["soil"]
+    item = product["layers"][0]["properties"]["ec"]
+    prior = datetime.fromisoformat(item["observed_at"]) - timedelta(days=1)
+    recent = {
+        "value": item["value"],
+        "source_type": "laboratory",
+        "unit": "dS/m",
+        "accepted": True,
+        "confidence": 0.9,
+        "observed_at": item["observed_at"],
+    }
+    old = {**recent, "value": 4.1, "observed_at": prior.isoformat()}
+    item["alternatives"] = [recent, old]
+    conflict = {"property": "ec", "depth_from_cm": 0, "depth_to_cm": 30, "candidate_count": 2}
+    product["conflicts"] = [conflict]
+    if defect == "same_day":
+        old["observed_at"] = recent["observed_at"]
+    elif defect == "another_zone":
+        old["zone_id"] = "east"
+    elif defect == "partial":
+        conflict["candidate_count"] = 3
+    else:
+        conflict["simultaneous"] = True
+    for question in ("ما ملوحة السطح؟", INVENTORY):
+        assert "6.4" not in _chat(monkeypatch, current, question)["answer_ar"]

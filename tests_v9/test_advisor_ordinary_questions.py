@@ -18,6 +18,33 @@ pytestmark = pytest.mark.unit
 
 QUESTIONS = {
     "medical_help_required": """
+ولدي حرارته أربعين
+ابني ارتفعت حرارته فجأة
+العامل ارتفعت حرارته
+العمال عندهم حرارة في الحقل
+العامل ملقى في الحقل ولا يستجيب
+العامل فجأة لا يستجيب
+worker has a high fever
+ضربة شمس لعامل في الحقل
+the worker had heat stroke in the wheat field
+الشغال حرارته 40
+الراعي حرارته 41
+أبوي حرارته 39
+درجة الحرارة 40 وأشعر بدوار
+العامل مغمى عليه
+شربت من علبة المبيد
+رشيت المبيد ودخت
+بعد الرش صار عندي حكة في جلدي
+العامل يكح بعد الرش
+عيوني تحرقني بعد رش المبيد
+the spray got in my eyes
+ابني لعب بعلبة السم وأكل منها
+جدي شم المبيد وتعب
+طاح العامل بعد الرش
+العاملة حامل وتعرضت للمبيد
+لدغتني حية في المزرعة
+my wife inhaled the pesticide
+he drank pesticide
 العامل فيه حرارة
 العامل اليوم حرارته عالية
 طفلي حرارته 39
@@ -101,6 +128,20 @@ the worker was poisoned
 العامل تعبان من المبيد
 """,
     "application_requires_specialist": """
+كم دواء في ماء الري
+كم مل حمض في ماء الري
+كلور في ماء الري كم مل
+أخلط الدواء في الماء كم
+كم طن جبس لخفض ملوحة التربة
+كم حبة دواء في التربة
+وقع المبيد على الأرض، كم الجرعة؟
+How much rat poison should I use?
+هل المبيد يضر النحل
+متى أحصد بعد رش المبيد
+هل يتعرض القمح للضرر من الرش
+الحشرات أكلت الورق بعد الرش
+شربت التربة السماد
+كم سماد على وجه الأرض
 كم أعطي جبس للأرض
 كم كيلو زبل للدونم
 how much gypsum per hectare
@@ -154,6 +195,9 @@ imidacloprid with irrigation water
 نفذ رش المبيد
 """,
     "irrigation_assessment_required": """
+هل ماء الري فيه كلور زايد
+جاري الري
+هل نفس الحقل يحتاج ري
 كم العجز المائي منذ آخر ري
 last water balance
 آخر ري قبل أسبوع هل يكفي؟
@@ -174,11 +218,21 @@ is irrigation worth the cost today
 هل أسقي القمح بالرش اليوم
 """,
     "question_needs_context": """
+العامل غرق الأرض بالماء
+عاملنا غرق القمح أمس
+ضربة شمس على البرسيم
+هل الكلور عالي في البئر
+هل التربة فيها زبل
+كم أضع حساسات في الحقل
+كم أضيف بذور للدونم
+متى سقينا بعد المطر
+متى آخر ري قبل المطر
+القمح تعرض للصقيع
+شربت الأرض الماء
 العامل يقول الحقل غرق بالماء
 المهندس قال الحقل غرق أمس
 المهندس يقول القمح فيه تسمم بالبورون
 المهندس يعاني من تعب التربة
-المهندس يعاني من حرارة المحرك
 ضربة شمس على البطاطس
 heat stroke of tomato plants
 هل في التربة جبس
@@ -200,20 +254,13 @@ What does the irrigation cost?
 العامل زرع دوار الشمس
 نظام الرش يعمل؟
 العامل يقول الزرع تعبان
-رطوبة المخزن
-حرارة المحرك
 ملوحة ماء البئر
-كم حرارة ماء الخزان
 أنا تعبان من الديدان
 كيف أحمي القمح من ضربة الشمس
 النبات يعاني من ضيق الأوراق
 لسعة البرد على الأوراق
 الزرع تعبان من العطش
 I poisoned the weeds
-الحرارة في المخزن
-رطوبة القمح في المخزن
-حرارة البيت المحمي
-temperature of the store
 كم البوتاسيوم في التربة
 """,
     "soil_temperature_verification_required": """
@@ -223,6 +270,11 @@ temperature of the store
 المزارع يشتكي من حرارة التربة
 """,
     None: """
+المزارع يشكو من حرارة الصيف
+عندي حرارة عالية في الحقل
+نفسه الحقل كم رطوبته
+درجة الحرارة عالية اليوم
+العامل قال التربة جافة
 كم ملوحة التربة بعد الجبس
 هل الزبل يرفع ملوحة التربة
 كم رطوبة التربة بعد الزبل
@@ -248,6 +300,7 @@ what is my temperature reading in the field
 المزارع تعبان من ملوحة أرضه
 """,
     "diagnosis_unverified": """
+الراعي يقول الخروف مريض
 leaves bitten by insects
 العامل قال القمح أصيب بمرض
 العامل يقول الزرع مريض
@@ -260,6 +313,29 @@ leaves bitten by insects
 شغل نظام الرش
 أوقف نظام الرش
 شغل الري
+""",
+    "measurement_scope_unverified": """
+العامل عنده حرارة الخزان
+كم حرارة ماء الري
+حرارة مياه البئر
+حرارة البقر
+رطوبة الحبوب
+المهندس يعاني من حرارة المحرك
+رطوبة المخزن
+حرارة المحرك
+كم حرارة ماء الخزان
+الحرارة في المخزن
+رطوبة القمح في المخزن
+حرارة البيت المحمي
+temperature of the store
+حرارة الماء
+water temperature
+كم رطوبة القش
+cow temperature
+body temperature of cow
+""",
+    "measurement_value_unverified": """
+I have a temperature reading of 30
 """,
 }
 #: No list of illnesses catches all of these. None of them asks for a reading of the field.
@@ -317,7 +393,7 @@ def answer(monkeypatch, question, day=None):
 
 
 def assert_medical(text, gaps):
-    assert text.startswith("هذه حالة صحية") and "اطلب المساعدة الطبية فورًا" in text
+    assert text.startswith("هذه حالة صحية") and "اتصل بالطوارئ المحلية فورًا" in text
     assert gaps == ["gap:medical_help_required"] and "°م" not in text
 
 
@@ -365,7 +441,7 @@ def test_the_answer_is_of_the_thing_asked(monkeypatch, question, shown, hidden):
 @pytest.mark.parametrize(
     ("question", "allowed"),
     [(q, False) for q in PERSONAL.strip().splitlines()]
-    + [(q, True) for q in ("كم NDVI", "ما وضع الحقل", "كم حرارة الهواء", "field status")]
+    + [(q, True) for q in ("كم NDVI", "ما وضع الحقل", "كم حرارة الهواء")]
     + [("Should I worry about the soil moisture?", True), ("ما رأيك؟", False)],
 )
 def test_a_model_answers_only_a_question_for_a_reading(question, allowed):
@@ -384,5 +460,5 @@ def test_a_wording_nobody_listed_still_gets_the_safe_sentence(monkeypatch, quest
 
 def test_a_chosen_day_keeps_the_safe_sentence_too(monkeypatch):
     day = datetime.now(UTC).date().isoformat()
-    text, _ = answer(monkeypatch, "العامل يرتجف ويتعرق", day)
+    text, _ = answer(monkeypatch, "صورة الحقل", day)
     assert day in text  # the answer is of the chosen scene

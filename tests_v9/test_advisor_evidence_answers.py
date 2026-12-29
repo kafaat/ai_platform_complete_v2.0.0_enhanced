@@ -224,7 +224,7 @@ def test_do_not_confuse_soil_air_and_spectral_observations():
         # It speaks of a quantity, though not of one the field has.
         ("كم ملوحة ماء البئر", "question_needs_context"),
         ("ما حرارة الهواء؟", "measurement_value_unverified"),
-        ("العامل يرتجف، ما قياسات أمس؟", "measurement_value_unverified"),
+        ("العامل يسأل، ما قياسات أمس؟", "measurement_value_unverified"),
     ],
 )
 async def test_valid_weather_selection_cannot_answer_a_command(monkeypatch, question, gap):

@@ -142,7 +142,9 @@ def test_unbound_inconsistent_or_untraceable_history_is_withheld(kind):
     assert _history(pack) is None
 
 
-@pytest.mark.parametrize("kind", ["foreign", "unavailable_with_data", "malformed", "no_field"])
+@pytest.mark.parametrize(
+    "kind", ["foreign", "foreign_summary", "unavailable_with_data", "malformed", "no_field"]
+)
 def test_unbound_outcomes_never_reach_the_model_or_public_annotations(monkeypatch, kind):
     def transport(request):
         if request.url.path == "/v1/search":
@@ -173,6 +175,8 @@ def test_unbound_outcomes_never_reach_the_model_or_public_annotations(monkeypatc
     }
     if kind == "foreign":
         pack["outcomes_context"]["tenant_id"] = OTHER
+    elif kind == "foreign_summary":
+        pack["outcomes_context"]["summary"]["field_id"] = OTHER
     elif kind == "unavailable_with_data":
         pack["outcomes_context"]["available"] = False
     elif kind == "malformed":
