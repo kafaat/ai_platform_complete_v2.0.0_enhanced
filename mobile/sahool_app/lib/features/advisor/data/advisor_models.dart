@@ -694,6 +694,9 @@ class FieldRecommendationSet {
     Map<String, dynamic> json,
     String fieldId,
   ) {
+    if (json['field_id'] != null && json['field_id'] != fieldId) {
+      throw const FormatException('لا تخصّ القائمة الحقل المختار.');
+    }
     final recs = json['recommendations'];
     if (recs is! List) {
       throw const FormatException(
@@ -702,7 +705,7 @@ class FieldRecommendationSet {
     }
     final fs = _map(json['field_state']);
     return FieldRecommendationSet(
-      fieldId: _str(json['field_id']) ?? fieldId,
+      fieldId: fieldId,
       items: recs
           .map(FieldRecommendationItem.fromJson)
           .whereType<FieldRecommendationItem>()

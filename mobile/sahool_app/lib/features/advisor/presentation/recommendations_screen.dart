@@ -81,6 +81,7 @@ class RecommendationsScreen extends StatelessWidget {
     final a = api ?? AdvisorApi.instance;
     final loader = fieldLoader ?? FieldsApi.instance.listFields;
     return BlocProvider(
+      key: ValueKey((fieldId, a.sessionGeneration)),
       create: (_) {
         final c = RecommendationsCubit(a, fieldLoader: loader);
         final id = fieldId;
@@ -137,7 +138,7 @@ class _RecommendationsView extends StatelessWidget {
                       ),
                     ),
                     TextButton(
-                      onPressed: state.requesting ? null : () => _pick(context),
+                      onPressed: () => _pick(context),
                       child: Text(field == null ? 'اختر حقلاً' : 'غيّر'),
                     ),
                   ],
@@ -157,7 +158,12 @@ class _RecommendationsView extends StatelessWidget {
                 _Column(state: state, onRetry: cubit.load),
                 const SizedBox(height: SahoolSpacing.lg),
                 if (canRequestRecommendation(role))
-                  _EngineSection(api: api, state: state, field: field)
+                  _EngineSection(
+                    key: ValueKey((field.id, field.farmId)),
+                    api: api,
+                    state: state,
+                    field: field,
+                  )
                 else
                   Text(
                     'طلب توصية من المحرّك وتسجيل القبول/الرفض متاحان للمالك والمدير والمهندس.',
@@ -344,6 +350,7 @@ class _ColumnBody extends StatelessWidget {
 
 class _EngineSection extends StatefulWidget {
   const _EngineSection({
+    super.key,
     required this.api,
     required this.state,
     required this.field,
@@ -427,11 +434,15 @@ class _EngineSectionState extends State<_EngineSection> {
                 value: crop,
                 onChanged: state.requesting
                     ? null
-                    : (v) => setState(() => _crop = v),
+                    : (v) {
+                        if (crop != v) cubit.clearEngine();
+                        setState(() => _crop = v);
+                      },
               ),
               AppTextField(
                 label: 'مرحلة النموّ (اختياريّ)',
                 controller: _stage,
+                onChanged: (_) => cubit.clearEngine(),
                 enabled: !state.requesting,
               ),
               const SizedBox(height: SahoolSpacing.md),
@@ -439,7 +450,7 @@ class _EngineSectionState extends State<_EngineSection> {
                 label: 'اطلب توصية',
                 icon: Icons.auto_awesome_outlined,
                 loading: state.requesting,
-                onPressed: crop == null
+                onPressed: crop == null || state.resolvingField
                     ? null
                     : () => cubit.requestEngine(
                         crop: crop,
