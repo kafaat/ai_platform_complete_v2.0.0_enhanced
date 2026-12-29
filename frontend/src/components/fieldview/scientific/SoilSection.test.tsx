@@ -291,7 +291,7 @@ describe('رطوبة طبقات لقطة التربة', () => {
       {depth_from_cm:30,depth_to_cm:60,properties:{soil_moisture:{...measured,unit:'%'}}}]});
     const table = await screen.findByRole('table',{name:/رطوبة الطبقات/});
     const rows = [...table.querySelectorAll('tbody tr')].map(r=>r.textContent);
-    expect(rows[0]).toMatch(/قراءة أرشيفية.*sensor-A.*لم يصرّح الجهاز بعمقه/);
+    expect(rows[0]).toMatch(/قراءة أرشيفية.*sensor-A.*لم يصرّح الجهاز بعمقه كاملًا \(المخزَّن 0–10 سم\)/);
     expect(rows[1]).toMatch(/بلا قراءة$/);
     expect(rows[2]).toMatch(/غير مؤهلة/);
   });
