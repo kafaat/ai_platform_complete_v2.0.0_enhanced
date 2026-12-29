@@ -1250,6 +1250,22 @@
       ],
       "consumer": "web"
     },
+    "GET /api/v1/learning/governed-proposals": {
+      "call_chain": [
+        "services/api/learningProposalReview.ts",
+        "readProposals",
+        "sections/LearningProposalReviewPanel.tsx"
+      ],
+      "consumer": "web"
+    },
+    "POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review": {
+      "call_chain": [
+        "services/api/learningProposalReview.ts",
+        "reviewProposal",
+        "sections/LearningProposalReviewPanel.tsx"
+      ],
+      "consumer": "web"
+    },
     "POST /api/v1/irrigation/water-sources/{source_id}/quality-samples": {
       "call_chain": [
         "services/api/waterSources.ts",

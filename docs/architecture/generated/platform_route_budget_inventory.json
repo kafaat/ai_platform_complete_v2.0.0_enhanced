@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "22cabefbdff9c1f18445ab65fcda08fd9e290dd4e0001fd62b66aacb98c18414",
+  "inventory_sha256": "0259ef23cab941ca3befb037fe888e35aadd9e24a73146b090e81b4a7ca62e7e",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -42,7 +42,7 @@
     {
       "classification": "domain",
       "function": "delete_region_override",
-      "line": 595,
+      "line": 603,
       "method": "DELETE",
       "path": "/api/v1/calibration/{region}/override",
       "source": "api/routers/calibration.py"
@@ -370,7 +370,7 @@
     {
       "classification": "domain",
       "function": "list_calibration",
-      "line": 203,
+      "line": 206,
       "method": "GET",
       "path": "/api/v1/calibration",
       "source": "api/routers/calibration.py"
@@ -378,7 +378,7 @@
     {
       "classification": "domain",
       "function": "list_region_overrides",
-      "line": 562,
+      "line": 570,
       "method": "GET",
       "path": "/api/v1/calibration/overrides/all",
       "source": "api/routers/calibration.py"
@@ -386,7 +386,7 @@
     {
       "classification": "domain",
       "function": "get_region_calibration",
-      "line": 214,
+      "line": 217,
       "method": "GET",
       "path": "/api/v1/calibration/{region}",
       "source": "api/routers/calibration.py"
@@ -394,7 +394,7 @@
     {
       "classification": "domain",
       "function": "get_region_calibration_audit",
-      "line": 644,
+      "line": 652,
       "method": "GET",
       "path": "/api/v1/calibration/{region}/audit",
       "source": "api/routers/calibration.py"
@@ -402,7 +402,7 @@
     {
       "classification": "domain",
       "function": "get_persisted_region_evidence",
-      "line": 256,
+      "line": 259,
       "method": "GET",
       "path": "/api/v1/calibration/{region}/evidence/persisted",
       "source": "api/routers/calibration.py"
@@ -410,7 +410,7 @@
     {
       "classification": "domain",
       "function": "get_resolved_region_calibration",
-      "line": 533,
+      "line": 536,
       "method": "GET",
       "path": "/api/v1/calibration/{region}/resolved",
       "source": "api/routers/calibration.py"
@@ -610,7 +610,7 @@
     {
       "classification": "domain",
       "function": "list_dispatch_decisions",
-      "line": 492,
+      "line": 499,
       "method": "GET",
       "path": "/api/v1/decision/dispatch/decisions",
       "source": "api/routers/decision_dispatch.py"
@@ -618,7 +618,7 @@
     {
       "classification": "domain",
       "function": "list_dispatch_queue",
-      "line": 527,
+      "line": 534,
       "method": "GET",
       "path": "/api/v1/decision/dispatch/queue",
       "source": "api/routers/decision_dispatch.py"
@@ -666,7 +666,7 @@
     {
       "classification": "domain",
       "function": "list_execution_ledger",
-      "line": 686,
+      "line": 695,
       "method": "GET",
       "path": "/api/v1/decision/ledger",
       "source": "api/routers/decision_dispatch.py"
@@ -1354,7 +1354,7 @@
     {
       "classification": "domain",
       "function": "field_water_efficiency",
-      "line": 298,
+      "line": 332,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/water-efficiency",
       "source": "api/routers/water_ledger.py"
@@ -1362,7 +1362,7 @@
     {
       "classification": "domain",
       "function": "list_water_ledger",
-      "line": 246,
+      "line": 269,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/water-ledger",
       "source": "api/routers/water_ledger.py"
@@ -1666,7 +1666,7 @@
     {
       "classification": "domain",
       "function": "learning_activation_status",
-      "line": 88,
+      "line": 89,
       "method": "GET",
       "path": "/api/v1/learning/activation-status",
       "source": "api/routers/learning.py"
@@ -1682,7 +1682,7 @@
     {
       "classification": "domain",
       "function": "list_governed_learning_proposals",
-      "line": 301,
+      "line": 303,
       "method": "GET",
       "path": "/api/v1/learning/governed-proposals",
       "source": "api/routers/learning.py"
@@ -1690,7 +1690,7 @@
     {
       "classification": "domain",
       "function": "prediction_calibration_status",
-      "line": 204,
+      "line": 205,
       "method": "GET",
       "path": "/api/v1/learning/prediction-calibration",
       "source": "api/routers/learning.py"
@@ -2154,7 +2154,7 @@
     {
       "classification": "domain",
       "function": "list_settings",
-      "line": 252,
+      "line": 254,
       "method": "GET",
       "path": "/api/v1/settings",
       "source": "api/routers/settings.py"
@@ -2602,7 +2602,7 @@
     {
       "classification": "domain",
       "function": "list_manual_executions",
-      "line": 219,
+      "line": 224,
       "method": "GET",
       "path": "/manual-executions",
       "source": "api/routers/irrigation_engineering.py"
@@ -3002,7 +3002,7 @@
     {
       "classification": "domain",
       "function": "compute_learning_feedback",
-      "line": 285,
+      "line": 288,
       "method": "POST",
       "path": "/api/v1/calibration/feedback",
       "source": "api/routers/calibration.py"
@@ -3010,7 +3010,7 @@
     {
       "classification": "domain",
       "function": "change_field_irrigation_calibration",
-      "line": 672,
+      "line": 726,
       "method": "POST",
       "path": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
       "source": "api/routers/calibration.py"
@@ -3018,7 +3018,7 @@
     {
       "classification": "domain",
       "function": "propose_region_adaptation_from_evidence",
-      "line": 297,
+      "line": 300,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/adapt-from-evidence",
       "source": "api/routers/calibration.py"
@@ -3026,7 +3026,7 @@
     {
       "classification": "domain",
       "function": "apply_region_adaptation_from_evidence",
-      "line": 329,
+      "line": 332,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/adapt-from-evidence/apply",
       "source": "api/routers/calibration.py"
@@ -3034,7 +3034,7 @@
     {
       "classification": "domain",
       "function": "review_region_stress_evidence",
-      "line": 719,
+      "line": 769,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/evidence/review",
       "source": "api/routers/calibration.py"
@@ -3042,7 +3042,7 @@
     {
       "classification": "domain",
       "function": "set_region_override",
-      "line": 462,
+      "line": 465,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/override",
       "source": "api/routers/calibration.py"
@@ -3050,7 +3050,7 @@
     {
       "classification": "domain",
       "function": "propose_region_values",
-      "line": 439,
+      "line": 442,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/propose-values",
       "source": "api/routers/calibration.py"
@@ -3178,7 +3178,7 @@
     {
       "classification": "domain",
       "function": "record_execution_outcome",
-      "line": 588,
+      "line": 597,
       "method": "POST",
       "path": "/api/v1/decision/ledger",
       "source": "api/routers/decision_dispatch.py"
@@ -3722,7 +3722,7 @@
     {
       "classification": "domain",
       "function": "upsert_water_ledger",
-      "line": 158,
+      "line": 172,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/water-ledger",
       "source": "api/routers/water_ledger.py"
@@ -4042,7 +4042,7 @@
     {
       "classification": "domain",
       "function": "external_prior_blend",
-      "line": 65,
+      "line": 66,
       "method": "POST",
       "path": "/api/v1/learning/external-prior-blend",
       "source": "api/routers/learning.py"
@@ -4050,7 +4050,7 @@
     {
       "classification": "domain",
       "function": "review_governed_learning_proposal",
-      "line": 318,
+      "line": 329,
       "method": "POST",
       "path": "/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review",
       "source": "api/routers/learning.py"
@@ -4698,7 +4698,7 @@
     {
       "classification": "domain",
       "function": "create_manual_execution",
-      "line": 257,
+      "line": 262,
       "method": "POST",
       "path": "/manual-executions",
       "source": "api/routers/irrigation_engineering.py"
@@ -4706,7 +4706,7 @@
     {
       "classification": "domain",
       "function": "confirm_manual_execution",
-      "line": 461,
+      "line": 466,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/confirm",
       "source": "api/routers/irrigation_engineering.py"
@@ -4714,7 +4714,7 @@
     {
       "classification": "domain",
       "function": "reconcile_manual_execution_to_water_ledger",
-      "line": 653,
+      "line": 658,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/reconcile",
       "source": "api/routers/irrigation_engineering.py"
@@ -4722,7 +4722,7 @@
     {
       "classification": "domain",
       "function": "transition_manual_execution_endpoint",
-      "line": 384,
+      "line": 389,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/transition",
       "source": "api/routers/irrigation_engineering.py"
@@ -4730,7 +4730,7 @@
     {
       "classification": "domain",
       "function": "verify_manual_execution",
-      "line": 549,
+      "line": 554,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/verify",
       "source": "api/routers/irrigation_engineering.py"
@@ -5042,7 +5042,7 @@
     {
       "classification": "domain",
       "function": "upsert_setting",
-      "line": 44,
+      "line": 46,
       "method": "PUT",
       "path": "/api/v1/settings",
       "source": "api/routers/settings.py"

@@ -10185,7 +10185,7 @@
         "POST /api/v1/irrigation/engineering/manual-executions/{execution_id}/transition",
         "POST /api/v1/irrigation/engineering/manual-executions/{execution_id}/verify"
       ],
-      "idempotency_required": true,
+      "idempotency_required": false,
       "kind": "mixed",
       "owner": "sahool-platform",
       "producer": "sahool-platform",
@@ -18208,7 +18208,7 @@
     "capabilities": 860,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 102,
-    "capabilities_idempotent": 84,
+    "capabilities_idempotent": 83,
     "capabilities_season_scoped": 10,
     "capabilities_tenant_scoped": 482,
     "components": 37,
@@ -18217,7 +18217,7 @@
     "indicator_products": 34,
     "ownership_conflicts": 0,
     "route_rows": 1213,
-    "ui_waivers": 53,
+    "ui_waivers": 51,
     "unique_method_path": 1089
   },
   "cross_service_duplicate_method_paths": [
@@ -18481,7 +18481,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "0ccea83408e65094dba03790d43505bc64ac64a6636d41efa176153707444572",
+  "fingerprint": "c69bbaf45ee93a662cbb62824944de21ce9948c2e82888b634bb090d13c08c34",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18914,20 +18914,6 @@
       "owner": "realtime-session",
       "tracking": "XIAOZHI-DEVICE-LEASE-UI",
       "waiver_id": "ui-waiver-051"
-    },
-    {
-      "endpoint": "/api/v1/learning/governed-proposals",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "G14-LEARNING-REVIEW-UI",
-      "waiver_id": "ui-waiver-052"
-    },
-    {
-      "endpoint": "/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "G14-LEARNING-REVIEW-UI",
-      "waiver_id": "ui-waiver-053"
     }
   ]
 }

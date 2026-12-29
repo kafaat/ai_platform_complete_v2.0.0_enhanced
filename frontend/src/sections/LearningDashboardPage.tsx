@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════
 // SAHOOL — LearningDashboardPage (لوحة رصد التعلّم / النَّسَب)
-// قراءة فقط: لقطة موحّدة لحلقة التعلّم — كم قراراً أُدِيم؟ كم نتيجة؟ ما نسبة
+// لقطة موحّدة لحلقة التعلّم — كم قراراً أُدِيم؟ كم نتيجة؟ ما نسبة
 // النجاح؟ وما حالة جمع العيّنات ومراجعة الدليل لكلّ منطقة؟ تستهلك:
 //   GET /api/v1/decision/records (سرد القرارات المُدامة)
 //   GET /api/v1/calibration/{region}/evidence/persisted (دليل كلّ منطقة)
@@ -17,6 +17,7 @@ import {
 import {
   useDecisionRecords, usePersistedEvidence, useLearningSummary,
 } from '../hooks/useApi';
+import LearningProposalReviewPanel from './LearningProposalReviewPanel';
 import { ErrorState, LoadingState, EmptyState } from '../components/StateViews';
 import type { LearningOutcomeReconciliation, LearningSourceSuccess } from '../services/api';
 
@@ -318,6 +319,7 @@ export default function LearningDashboardPage() {
         اكتمال العيّنة يختلف عن الاعتماد الزراعي والمعايرة؛ عدد السجلات وحده لا يثبت فعالية الممارسة.
       </p>
 
+      <LearningProposalReviewPanel />
       {isLoading && <LoadingState message="جارٍ جلب لقطة التعلّم…" />}
       {isError && (
         <ErrorState title="تعذّر جلب سجلّ القرارات المُدامة"
