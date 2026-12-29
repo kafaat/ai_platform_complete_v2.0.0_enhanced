@@ -25,7 +25,7 @@ from api.canonical_hydraulic_capability import (
 )
 
 SCHEMA_VERSION = "canonical_irrigation_capability_graph.v1"
-PRODUCT_VERSION = "irrigation-capability-graph/1.2.0"
+PRODUCT_VERSION = "irrigation-capability-graph/1.3.0"
 REQUIRED_LINKS = ("well", "hydraulic", "machine", "sprinkler", "energy", "controller")
 
 
@@ -103,6 +103,7 @@ class CanonicalIrrigationCapabilityGraph:
     specific_energy_kwh_m3: float | None
     minimum_rest_hours: float
     required_energy_load_ids: list[str]
+    required_electrical_power_kw: float | None
     hourly_operating_windows: list[dict[str, Any]]
     controller_capabilities: dict[str, bool]
     link_states: list[dict[str, Any]]
@@ -150,17 +151,39 @@ def _controller_state(controller: dict[str, Any], machine_id: str) -> dict[str, 
     }
 
 
+def _required_electrical_power_kw(
+    hydraulic_power_kw: float | None, loads: list[dict[str, Any]]
+) -> float | None:
+    """What the field draws while it irrigates: its pump and everything that runs beside it.
+
+    The hydraulic product and the pump's certified load describe the same motor, so the larger of
+    the two counts once. A load without a usable power leaves the sum unknown.
+    """
+    pump_kw = hydraulic_power_kw
+    beside_kw = 0.0
+    for load in loads:
+        kw = _number(load.get("continuous_kw"))
+        if kw is None or kw <= 0:
+            return None
+        if load.get("load_type") == "main_pump":
+            pump_kw = kw if pump_kw is None else max(pump_kw, kw)
+        else:
+            beside_kw += kw
+    return None if pump_kw is None else pump_kw + beside_kw
+
+
 def _hourly_windows(
     *,
     energy: dict[str, Any],
-    hydraulic_power_kw: float | None,
+    required_power_kw: float | None,
     required_load_ids: set[str],
 ) -> list[dict[str, Any]]:
     windows: list[dict[str, Any]] = []
     for envelope in list(energy.get("hourly_envelopes") or []):
         permitted = set(str(item) for item in envelope.get("permitted_load_ids") or [])
         max_power = _number(envelope.get("maximum_continuous_load_kw")) or 0.0
-        power_ok = hydraulic_power_kw is None or hydraulic_power_kw <= max_power + 1e-9
+        power_known = required_power_kw is not None
+        power_ok = required_power_kw is not None and required_power_kw <= max_power + 1e-9
         loads_ok = not required_load_ids or required_load_ids.issubset(permitted)
         windows.append(
             {
@@ -178,7 +201,8 @@ def _hourly_windows(
                 "reason_codes": sorted(
                     code
                     for code, failed in (
-                        ("HYDRAULIC_POWER_EXCEEDS_ENERGY_WINDOW", not power_ok),
+                        ("REQUIRED_ELECTRICAL_POWER_UNKNOWN", not power_known),
+                        ("REQUIRED_POWER_EXCEEDS_ENERGY_WINDOW", power_known and not power_ok),
                         ("REQUIRED_ENERGY_LOAD_NOT_PERMITTED", not loads_ok),
                     )
                     if failed
@@ -200,13 +224,15 @@ def build_canonical_irrigation_capability_graph(
     sprinkler_capability: dict[str, Any] | Any,
     energy_capability: dict[str, Any] | Any,
     controller: dict[str, Any],
-    required_energy_load_ids: list[str] | None = None,
+    required_energy_loads: list[dict[str, Any]] | None = None,
     now: datetime | None = None,
 ) -> CanonicalIrrigationCapabilityGraph:
     """Build the weakest-link irrigation operating capability.
 
     Every source link must be verified, operationally eligible and carry a
     full SHA-256 digest. Any missing or blocked link blocks the whole graph.
+    ``required_energy_loads`` are the field's own loads (``load_id``, ``load_type``,
+    ``continuous_kw``); they run together, so an hour must carry their sum.
     """
     now = now or datetime.now(UTC)
     source_errors: dict[str, list[str]] = {}
@@ -296,10 +322,12 @@ def build_canonical_irrigation_capability_graph(
         blockers.append("GRAPH_CAPACITY::NO_SAFE_EVENT_DEPTH")
 
     hydraulic_power_kw = _number(hydraulic.get("electrical_power_kw"))
-    required_loads = set(str(item) for item in required_energy_load_ids or [])
+    loads = list(required_energy_loads or [])
+    required_loads = {str(load["load_id"]) for load in loads}
+    required_power_kw = _required_electrical_power_kw(hydraulic_power_kw, loads)
     hourly_windows = _hourly_windows(
         energy=energy,
-        hydraulic_power_kw=hydraulic_power_kw,
+        required_power_kw=required_power_kw,
         required_load_ids=required_loads,
     )
     if not hourly_windows:
@@ -382,6 +410,9 @@ def build_canonical_irrigation_capability_graph(
         ),
         "minimum_rest_hours": round(_number(well.get("minimum_rest_hours")) or 0.0, 6),
         "required_energy_load_ids": sorted(required_loads),
+        "required_electrical_power_kw": (
+            None if required_power_kw is None else round(required_power_kw, 6)
+        ),
         "hourly_operating_windows": hourly_windows,
         "controller_capabilities": {
             key: bool(value)
@@ -446,6 +477,7 @@ def irrigation_capability_graph_to_mpc_constraints(
         "terminal_pressure_bar": data["terminal_pressure_bar"],
         "specific_energy_kwh_m3": data["specific_energy_kwh_m3"],
         "required_energy_load_ids": list(data.get("required_energy_load_ids") or []),
+        "required_electrical_power_kw": data.get("required_electrical_power_kw"),
         "hourly_operating_windows": [
             item for item in data["hourly_operating_windows"] if item.get("operational")
         ],

@@ -15,6 +15,7 @@ from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERS
 from api.irrigation_runtime_orchestrator import _latest_capability_graph
 from api.persisted_canonical_repositories import (
     CapabilityInputsUnavailable,
+    _resolve_irrigation_capability_graph,
     publish_irrigation_capability_graph,
     revalidate_persisted_irrigation_graph,
 )
@@ -133,10 +134,10 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
         )
         await db.executemany(
             "INSERT INTO irrigation_energy_loads(id,tenant_id,energy_system_id,asset_id,load_type,"
-            "rated_kw,priority,certification_status) VALUES ($1,$2,$3,$4,$5,50,1,'certified')",
+            "rated_kw,priority,certification_status) VALUES ($1,$2,$3,$4,$5,$6,1,'certified')",
             [
-                (pump_load, tenant, energy, pump, "main_pump"),
-                (machine_load, tenant, energy, machine, "pivot_drive"),
+                (pump_load, tenant, energy, pump, "main_pump", 50),
+                (machine_load, tenant, energy, machine, "pivot_drive", 5),
             ],
         )
         await db.execute(
@@ -314,6 +315,20 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
                     capability_digest=digest,
                 )
 
+            assert await current(graph["capability_digest"])
+            # 50 kW of pump and 5 kW of drive run together inside the 90 kW hour.
+            assert graph["required_electrical_power_kw"] == 55.0
+
+            # The drive measured at 45 kW: each load still fits 90 kW alone, the two do not.
+            drive = "UPDATE irrigation_energy_loads SET measured_kw=$2 WHERE id=$1"
+            await db.execute(drive, machine_load, 45)
+            assert not await current(graph["capability_digest"])
+            refused, _ = await _resolve_irrigation_capability_graph(
+                db, tenant_id=str(tenant), project_id=project, **assets
+            )
+            assert refused.required_electrical_power_kw == 95.0
+            assert "GRAPH_ENERGY::NO_FEASIBLE_OPERATING_WINDOW" in refused.blocking_reasons
+            await db.execute(drive, machine_load, None)
             assert await current(graph["capability_digest"])
 
             async def set_hydraulic_version(version):

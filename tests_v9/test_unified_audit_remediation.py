@@ -115,6 +115,7 @@ def _base_hourly_mpc_inputs(*, quality_status: str = "verified", water_limitatio
         "specific_energy_kwh_m3": 0.3,
         "pump_starting_kva": 25.0,
         "required_energy_load_ids": ["pump-1"],
+        "required_electrical_power_kw": 54.0,
         "remaining_seasonal_volume_m3": 5000.0,
     }
     gate = {

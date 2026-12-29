@@ -171,7 +171,9 @@ def _graph(sprinkler):
             "capabilities": {"read_status": True, "read_position": True, "start_stop": True},
             "capability_digest": "9" * 64,
         },
-        required_energy_load_ids=["pump"],
+        required_energy_loads=[
+            {"load_id": "pump", "load_type": "main_pump", "continuous_kw": 48.0}
+        ],
     )
     assert graph.status == "verified"
     payload = graph.to_dict()

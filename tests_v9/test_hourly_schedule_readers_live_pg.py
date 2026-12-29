@@ -183,7 +183,7 @@ async def _well_chain(farm, field) -> None:
             energy_system_id=energy,
             asset_id=asset,
             load_type=load_type,
-            rated_kw=50,
+            rated_kw=50 if load_type == "main_pump" else 5,
             priority=1,
             certification_status="certified",
         )

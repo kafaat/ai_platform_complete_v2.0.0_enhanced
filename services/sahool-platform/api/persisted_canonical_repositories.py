@@ -943,7 +943,9 @@ async def _resolve_irrigation_capability_graph(
     }
     loads = await conn.fetch(
         """
-        SELECT id, asset_id FROM irrigation_energy_loads
+        SELECT id, asset_id, load_type,
+               COALESCE(measured_kw, rated_kw)::float8 AS continuous_kw
+          FROM irrigation_energy_loads
          WHERE tenant_id = $1 AND energy_system_id = $2
            AND certification_status = 'certified'
            AND ((asset_id = $3 AND load_type = 'main_pump')
@@ -1014,7 +1016,14 @@ async def _resolve_irrigation_capability_graph(
         sprinkler_capability=products["sprinkler"],
         energy_capability=products["energy"],
         controller=controller,
-        required_energy_load_ids=[str(row["id"]) for row in loads],
+        required_energy_loads=[
+            {
+                "load_id": str(row["id"]),
+                "load_type": row["load_type"],
+                "continuous_kw": row["continuous_kw"],
+            }
+            for row in loads
+        ],
         now=now,
     )
     return graph, owner["well_id"]

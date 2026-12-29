@@ -134,6 +134,7 @@ class Conn:
                     "specific_energy_kwh_m3": 0.3,
                     "pump_starting_kva": 30.0,
                     "required_energy_load_ids": ["pump"],
+                    "required_electrical_power_kw": 54.0,
                     "hourly_operating_windows": [
                         {
                             "hour": (now + timedelta(hours=i)).isoformat(),

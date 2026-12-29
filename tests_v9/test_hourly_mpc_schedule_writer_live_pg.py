@@ -117,6 +117,7 @@ def _solved_schedule(*, executable_gate: bool = True) -> dict:
             "specific_energy_kwh_m3": 0.3,
             "pump_starting_kva": 25.0,
             "required_energy_load_ids": ["pump-1"],
+            "required_electrical_power_kw": 54.0,
             "irrigation_capability_digest": "e" * 64,
         },
         commissioning_gate={

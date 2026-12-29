@@ -349,6 +349,12 @@ def solve_hourly_energy_aware_mpc(
     ):
         reasons.append("COMPLETE_ENGINEERING_CAPABILITY_REQUIRED")
 
+    # The pump never runs alone: the machine's drive takes its share of the same hour.
+    required_load_ids = set(irrigation_capability.get("required_energy_load_ids") or [])
+    required_kw = _num(irrigation_capability.get("required_electrical_power_kw"))
+    if required_load_ids and (required_kw is None or required_kw <= 0):
+        reasons.append("REQUIRED_ELECTRICAL_POWER_UNKNOWN")
+
     seasonal_balance = irrigation_capability.get("remaining_seasonal_volume_m3")
     seasonal_volume = _num(seasonal_balance)
     if seasonal_balance is not None:
@@ -440,7 +446,7 @@ def solve_hourly_energy_aware_mpc(
 
     pump_kw = max_flow_lps * specific_energy * 3.6
     pump_start_kva = _num(irrigation_capability.get("pump_starting_kva")) or pump_kw * 1.15
-    required_load_ids = set(irrigation_capability.get("required_energy_load_ids") or [])
+    running_kw = max(pump_kw, required_kw or 0.0)
     feasible: list[dict[str, Any]] = []
     projected_dr = dr
     critical_hours_without_irrigation = 0
@@ -450,7 +456,7 @@ def solve_hourly_energy_aware_mpc(
             critical_hours_without_irrigation += 1
         loads_ok = not required_load_ids or required_load_ids.issubset(set(h["permitted_load_ids"]))
         h["feasible"] = (
-            h["available_kw"] >= pump_kw and h["starting_kva"] >= pump_start_kva and loads_ok
+            h["available_kw"] >= running_kw and h["starting_kva"] >= pump_start_kva and loads_ok
         )
         h["projected_dr"] = projected_dr
         if h["feasible"]:

@@ -44,6 +44,7 @@ class FakeConn:
                         "specific_energy_kwh_m3": 0.3,
                         "pump_starting_kva": 30.0,
                         "required_energy_load_ids": ["pump"],
+                        "required_electrical_power_kw": 54.0,
                         "hourly_operating_windows": [
                             {
                                 "hour": (now + timedelta(hours=i)).isoformat(),
@@ -763,7 +764,7 @@ async def test_hourly_energy_denial_survives_weather_join(monkeypatch, window_ki
                 for hour, permitted in zip(hours, [["pump"], []], strict=True)
             ]
         },
-        hydraulic_power_kw=40.0,
+        required_power_kw=40.0,
         required_load_ids={"pump"},
     )
     assert windows[0]["operational"] is True
@@ -804,6 +805,7 @@ async def test_hourly_energy_denial_survives_weather_join(monkeypatch, window_ki
         },
         capability={
             "required_energy_load_ids": ["pump"],
+            "required_electrical_power_kw": 54.0,
             "hourly_operating_windows": windows,
         },
         horizon_hours=2,
@@ -862,6 +864,7 @@ async def test_operational_window_without_permission_list_through_the_solver(
     }
     if graph_declares_required_loads:
         capability["required_energy_load_ids"] = ["pump-1"]
+        capability["required_electrical_power_kw"] = 54.0
     weather = {
         "status": "verified",
         "quality_status": "provider_native",

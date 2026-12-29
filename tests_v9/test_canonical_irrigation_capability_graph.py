@@ -135,6 +135,13 @@ def _controller(**overrides):
     return data
 
 
+def _loads(pump=50.0, drive=5.0):
+    return [
+        {"load_id": "main-pump", "load_type": "main_pump", "continuous_kw": pump},
+        {"load_id": "pivot-1", "load_type": "pivot_drive", "continuous_kw": drive},
+    ]
+
+
 def _build(**overrides):
     args = {
         "tenant_id": "tenant-1",
@@ -147,7 +154,7 @@ def _build(**overrides):
         "sprinkler_capability": _sprinkler(),
         "energy_capability": _energy(),
         "controller": _controller(),
-        "required_energy_load_ids": ["main-pump", "pivot-1"],
+        "required_energy_loads": _loads(),
     }
     args.update(overrides)
     return build_canonical_irrigation_capability_graph(**args)
@@ -562,3 +569,60 @@ def test_saved_graph_before_required_flow_limits_needs_requalification():
     constraints = irrigation_capability_graph_to_mpc_constraints(saved)
     assert constraints["status"] == "blocked"
     assert "maximum_flow_lps" not in constraints
+
+
+def _hour(limit_kw, permitted=("main-pump", "pivot-1")):
+    return _energy(
+        hourly_envelopes=[
+            {
+                "hour": "2026-07-13T10:00:00Z",
+                "maximum_continuous_load_kw": limit_kw,
+                "maximum_starting_kva": 200.0,
+                "permitted_load_ids": list(permitted),
+            }
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("hydraulic_kw", "pump_kw", "drive_kw", "limit_kw", "required_kw", "runs"),
+    [
+        (48.0, 48.0, 8.0, 50.0, 56.0, False),  # each fits alone, together they do not
+        (30.0, 30.0, 5.0, 50.0, 35.0, True),
+        (48.0, 50.0, 5.0, 55.0, 55.0, True),  # the pump counts once, at its larger figure
+        (52.0, 50.0, 5.0, 55.0, 57.0, False),
+    ],
+)
+def test_the_loads_of_one_field_share_the_hour(
+    hydraulic_kw, pump_kw, drive_kw, limit_kw, required_kw, runs
+):
+    graph = _build(
+        hydraulic_capability=_hydraulic(electrical_power_kw=hydraulic_kw),
+        energy_capability=_hour(limit_kw),
+        required_energy_loads=_loads(pump_kw, drive_kw),
+    )
+    window = graph.hourly_operating_windows[0]
+    assert graph.required_electrical_power_kw == required_kw
+    assert window["operational"] is runs
+    assert window["reason_codes"] == ([] if runs else ["REQUIRED_POWER_EXCEEDS_ENERGY_WINDOW"])
+    assert graph.operational_eligible is runs
+    if runs:
+        constraints = irrigation_capability_graph_to_mpc_constraints(graph)
+        assert constraints["required_electrical_power_kw"] == required_kw
+
+
+@pytest.mark.parametrize("drive_kw", [None, 0.0, -1.0, float("nan"), "5"])
+def test_a_load_without_a_power_never_opens_an_hour(drive_kw):
+    graph = _build(required_energy_loads=_loads(drive=drive_kw))
+    assert graph.required_electrical_power_kw is None
+    assert not graph.operational_eligible
+    assert all(
+        "REQUIRED_ELECTRICAL_POWER_UNKNOWN" in item["reason_codes"]
+        for item in graph.hourly_operating_windows
+    )
+
+
+def test_a_graph_saved_before_the_loads_were_summed_needs_requalification():
+    saved = _build().to_dict()
+    saved["product_version"] = "irrigation-capability-graph/1.2.0"
+    assert irrigation_capability_graph_to_mpc_constraints(saved)["status"] == "blocked"

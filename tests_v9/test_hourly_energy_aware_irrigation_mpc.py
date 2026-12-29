@@ -36,6 +36,7 @@ def capability():
         "specific_energy_kwh_m3": 0.3,
         "pump_starting_kva": 25.0,
         "required_energy_load_ids": ["pump-1", "pivot-1"],
+        "required_electrical_power_kw": 59.0,
         "irrigation_capability_digest": "e" * 64,
     }
 
@@ -135,6 +136,19 @@ def test_required_load_not_permitted_blocks_windows():
         row["permitted_load_ids"] = ["pivot-1"]
     result = solve(hourly_forecast=rows)
     assert "NO_FEASIBLE_HOURLY_ENERGY_WINDOW" in result.blocking_reasons
+
+
+@pytest.mark.parametrize(("power", "runs"), [(58.0, False), (59.0, True)])
+def test_the_hour_carries_the_pump_and_the_drive_together(power, runs):
+    result = solve(hourly_forecast=forecast(power=power))  # the pump alone draws 54 kW
+    assert bool(result.actions) is runs
+    assert ("NO_FEASIBLE_HOURLY_ENERGY_WINDOW" in result.blocking_reasons) is not runs
+
+
+@pytest.mark.parametrize("power", [None, 0.0, float("nan"), "59"])
+def test_an_unknown_total_power_blocks(power):
+    result = solve(irrigation_capability={**capability(), "required_electrical_power_kw": power})
+    assert result.blocking_reasons == ["REQUIRED_ELECTRICAL_POWER_UNKNOWN"]
 
 
 @pytest.mark.parametrize(
