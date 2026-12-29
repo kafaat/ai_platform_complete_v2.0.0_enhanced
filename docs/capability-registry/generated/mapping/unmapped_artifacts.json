@@ -5260,6 +5260,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/ai_agronomist/advisor_water.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/ai_agronomist/advisory_contract.py",
     "kind": "backend"
   },
@@ -5300,7 +5304,15 @@
     "kind": "backend"
   },
   {
+    "path": "services/ai_agronomist/field_answer.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/ai_agronomist/field_evidence_view.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/ai_agronomist/field_measurements.py",
     "kind": "backend"
   },
   {
@@ -12204,6 +12216,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_evidence_answers.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisor_generation_scope.py",
     "kind": "tests"
   },
@@ -12212,11 +12228,27 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_moisture_bounds.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisor_outcome_history.py",
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_owner_activities.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisor_rag_readiness_observation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_reading_boundaries.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_reference_readiness.py",
     "kind": "tests"
   },
   {
@@ -12232,11 +12264,23 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_safety_356.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_shows_measurements.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisor_source_tagging.py",
     "kind": "tests"
   },
   {
     "path": "tests_v9/test_advisor_tools_water_report_v67.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_water.py",
     "kind": "tests"
   },
   {

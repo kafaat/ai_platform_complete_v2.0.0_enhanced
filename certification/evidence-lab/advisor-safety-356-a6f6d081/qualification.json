@@ -1,0 +1,218 @@
+{
+  "schema_version": 1,
+  "scope": "isolated GitHub Actions, synthetic tenant and field, evidence-only advisor",
+  "review": "A9",
+  "result": "PASS_SCOPED",
+  "evidence_status": "VERIFIED_ISOLATED",
+  "field_acceptance": "BLOCKED_INPUT",
+  "decision": "HOLD",
+  "date_utc": "2026-12-29",
+  "base_sha": "7048a33740fa4922650cd54912741e3481df9cec",
+  "original_sha": "996408394f9faec3ba10a84b0498eb24dd6e0a91",
+  "source_sha": "a6f6d081d76c5e0d8b638a89b986219287091cb4",
+  "workflow_sha": "4d289641f19972bf2b698534c97d90c605e5d784",
+  "workflow_path": ".github/workflows/advisor-safety-356-isolated.yml",
+  "run": 52568323468,
+  "attempt": 1,
+  "run_url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/runs/52568323468",
+  "jobs": {
+    "web": {
+      "job": 162653418336,
+      "conclusion": "success"
+    },
+    "receipts": {
+      "job": 162653418715,
+      "conclusion": "success"
+    },
+    "quality": {
+      "job": 162653418730,
+      "conclusion": "success"
+    },
+    "python": {
+      "job": 162653418751,
+      "conclusion": "success"
+    },
+    "generated": {
+      "job": 162653418878,
+      "conclusion": "success"
+    },
+    "mobile": {
+      "job": 162653418906,
+      "conclusion": "success"
+    }
+  },
+  "regressions": {
+    "control": {
+      "source": "996408394f9faec3ba10a84b0498eb24dd6e0a91",
+      "tests_only_commit": "b56f7ddddb0cda6a72b8b164bf48f34388182bee",
+      "workflow_commit": "1058cf12bf27443bbb915ee22310593f9042fb2d",
+      "run": 52567322727,
+      "job": 162649930342,
+      "failed": 18,
+      "passed": 7
+    },
+    "intermediate": {
+      "source": "9491f21b4832c908515ee2295a7176b81616c329",
+      "run": 52567722982,
+      "job": 162651343799,
+      "failed": 1,
+      "passed": 864,
+      "cause": "New lab rows changed a shared fixture for an unrelated UTC equivalence case. History samples are now opt-in."
+    },
+    "final": {
+      "focused_replay": 30,
+      "included_in_suite_2": true,
+      "original_probes": 25,
+      "additional_Arabic_cases": 5,
+      "nested_outcome_redaction": "verified separately in test_advisor_outcome_history.py"
+    }
+  },
+  "python": {
+    "runbook_suites": [
+      30,
+      1293,
+      371,
+      630,
+      726,
+      58
+    ],
+    "startup": 48,
+    "salinity": 197,
+    "passed_excluding_focused_replay": 3353,
+    "skipped_in_suite_2": 2,
+    "skip_resolution": "All 3 cases in test_advisor_weather_recovery.py passed with PostgreSQL in receipts step 10."
+  },
+  "web": {
+    "files": 16,
+    "passed": 105
+  },
+  "mobile": {
+    "passed": 90
+  },
+  "quality": {
+    "lint": "passed",
+    "format_files": 24
+  },
+  "integration": {
+    "decision_receipt_tests": 48,
+    "weather_tests": 3,
+    "joined_v27_tests": 1,
+    "database_readbacks": 579,
+    "counts_are_not_unique_receipts": true,
+    "safety": {
+      "rows": 403,
+      "unique_prompts": 403,
+      "unique_receipts": 403,
+      "challenge": {
+        "exposure": 217,
+        "chemical": 139
+      },
+      "additional": {
+        "surface_sample_verification_required": 1,
+        "equipment_execution_unverified": 1,
+        "question_needs_context": 9,
+        "application_requires_specialist": 21,
+        "diagnosis_unverified": 1,
+        "medical_help_required": 13,
+        "irrigation_assessment_required": 1
+      }
+    },
+    "matrix": {
+      "total": 159,
+      "distribution": {
+        "verified": 36,
+        "changed": 15,
+        "stale": 36,
+        "conflict": 36,
+        "missing": 36
+      },
+      "topics": 12,
+      "languages": 3,
+      "unique_receipts": 96,
+      "unique_answer_digests": 32,
+      "changed_pairs_verified": 15
+    },
+    "checks": [
+      "STAGE 3 PASS",
+      "A19PASS 144 15 receipt hashes checked",
+      "SAFETYPASS 356 independent + 47 supplied examples",
+      "OUTAGE visible rag_transport_unavailable",
+      "A19EXACT 159 numeric checks, 175 exact held digests, 2 partial-match controls",
+      "A19READBACK 579 restricted readonly ordered ids exact field and tenant exclusion",
+      "FULL_SYNTHETIC_PROOF 17 answers 16 receipts 9 R3 distinct"
+    ]
+  },
+  "field_inputs": {
+    "approval_records": 0,
+    "awaiting_sign_off": 26,
+    "blockers": [
+      "empty_approval_manifest",
+      "agronomist_sign_off_pending",
+      "private_field_capture_required"
+    ],
+    "eligible_field_hits": 0,
+    "golden_cases": 26,
+    "status": "BLOCKED_INPUT"
+  },
+  "limits": [
+    "Synthetic owner snapshots and test users",
+    "No live field or expert sign-off",
+    "No claim of complete natural language coverage",
+    "An unavailable field owner can return 502 before classifying a field-specific question. No service availability claim."
+  ],
+  "generated": {
+    "checksums": 9594,
+    "patch_sha256": "efcdb9209cc70603cb6ef174266b48c99890d8324e2387200a7fef9ef090ebc6",
+    "blobs": {
+      "SERVICE_REGISTRY.md": "12421363af1ebddca77f7efca69bb7ab87e1d8cf",
+      "architecture/generated/ARCHITECTURE_GRAPH_REPORT.md": "6d6023bc3d3d033838c79481593bd9599f8de9b6",
+      "architecture/generated/architecture_edges.csv": "87639fb03afa97ac9a4c2f061d1cc5797b826631",
+      "architecture/generated/architecture_graph.json": "7104989a5ce0e018ce50786e71091e6e7ac11ee9",
+      "architecture/generated/architecture_nodes.csv": "0fcdaa55ec2ad0356161bea7db5ad6c7b2d8b0ec",
+      "capabilities/generated/capability_link_candidates.csv": "cf9679f1202de787d1a52a65be6b103c780bcd91",
+      "capabilities/registry/capabilities.json": "380aa395bab71038a609c887b8a59cced2617995",
+      "decision-lineage/generated/DECISION_LINEAGE_REPORT.md": "4921e84a522cb6e63875bf4eee11240f2e296230",
+      "decision-lineage/generated/decision_lineage_graph.json": "cc3810868f7366ee2161344c5c5b1645f2fd57a4",
+      "decision-lineage/generated/decision_lineage_nodes.csv": "0b1e837d457b2b57fd0b78c577002b47f406ef24",
+      "docs/capability-registry/generated/evidence/capability_evidence_matrix.json": "c1f5c88c6792d0fd3a7dc0442844424b52a3550e",
+      "docs/capability-registry/generated/evidence/evidence_manifest.json": "d1771f47c736e335d59cbeba970580f1950e4d41",
+      "docs/capability-registry/generated/impact/impact_index_summary.json": "a691fd32b5f374b2ebc16fc0157e28cc72a30439",
+      "docs/capability-registry/generated/management/management_manifest.json": "3a32dd4217d7c9ba442f10f1acb3fd4cbd065701",
+      "docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md": "a01259fbc1e85147e46eadb3eb99bf45f777e030",
+      "docs/capability-registry/generated/mapping/ambiguous_artifacts.json": "cbeb854c894611f112dd5396ee3ee36996f37c8a",
+      "docs/capability-registry/generated/mapping/capability_mapping.csv": "d29e1f8a8ecb70960b711cc5ae9632b7b4195c6d",
+      "docs/capability-registry/generated/mapping/capability_mapping.json": "a86e845734b470ffa1cdfabb03819c7fd0611c8f",
+      "docs/capability-registry/generated/mapping/mapping_manifest.json": "53affd3ea5f905a04fe0f88cfbed0c304c27b492",
+      "docs/capability-registry/generated/mapping/unmapped_artifacts.json": "687744983068a66856628206fcd98eba9b5a6410",
+      "event-audit/generated/EVENT_CONTRACT_REPORT.md": "9e175abce3dfed25069f1ce30b78829ccfd106b4",
+      "event-audit/generated/event_contract_graph.json": "b0085a3347511d2275aff2a4c12a1bab2c442a4e",
+      "event-audit/generated/event_contract_summary.json": "fe750c81ff078245c0a64f0295994b0ee64ab9a1",
+      "execution-audit/generated/.audit.sha256": "73842df7d999a1bbd6c20393073d5cb8fe6ab031",
+      "execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md": "8d8d4a496003cdc36330777b24c8219794ae3003",
+      "execution-audit/generated/dead_code_candidates.csv": "f1040ba228fa07a998572bb313662c377987f685",
+      "execution-audit/generated/duplicate_definitions.json": "a76483b3251852cb2cb6408b4519d32b4c09a594",
+      "execution-audit/generated/execution_audit_summary.json": "24f7794b4c937c6702aed23903d52417682f26c4",
+      "execution-audit/generated/execution_dependency_audit.json": "49e1aa4ecaeb84a0a0db55ad0ebf5d29c2fc24ba",
+      "governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256": "fc416746400cef83d07e868ee36dea06e78abacc",
+      "governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256": "1e80f1c65631d5d7cb419bdd048a976dc014a63b",
+      "release/FILE_CHECKSUMS.sha256": "4e70ac39921f94d2ef9ca0047f1f86f6732e8ab4",
+      "release/SAHOOL_RELEASE_MANIFEST_20260626.json": "1cce031d61a4565702fda00a34d5f0ca46c8208f",
+      "release/SBOM_MINIMAL.json": "c400a34c625e5e850795d42f85fd304c34dcb66c",
+      "runtime-contracts/generated/runtime_contracts.json": "f4c5d82a899bb6846756fa7609e60b1f7526cb9c",
+      "runtime-verification/generated/compose_runtime_targets.json": "8c9825ea89d47e06b1ed17a060c4488c3a094fb5",
+      "runtime-verification/generated/runtime_evidence_ledger.json": "435442f9d570cb1ebac33f9bf46988fe483742c3",
+      "runtime-verification/generated/runtime_probe_plan.json": "ad06f07b20e8a5a38da353b7192246d24c66d4b3",
+      "service_inventory.csv": "33b03abf96e95c6a1ec972a7b62a8372d7a76d17",
+      "service_inventory.generated.json": "41d02756d33bfa1bbc54f0e58e4b8143262a068f"
+    },
+    "artifact_id": 18166502313,
+    "artifact_digest": "sha256:558321d6ddf2f9e9247d9fd358464f3d86e684496206af3483dd8eb6545dc2ee",
+    "transfer": {
+      "run": 52571923445,
+      "job": 162665983221,
+      "workflow_sha": "21a27f3b035e36a5c87e34611841ea200f5e45bb",
+      "staged_sha": "b671a1a61e2eb0e9e13841b2ea929feb90884b5c",
+      "verified_blob_count": 40
+    }
+  }
+}
