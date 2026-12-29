@@ -16,6 +16,7 @@ import {
 } from '../services/api/irrigationEngineeringCalculator';
 import { asApiError } from '../services/api';
 import { useAuthStore } from '../hooks/useAuth';
+import { requiredNumber, typedNumber } from '../lib/typedNumber';
 
 const SYSTEM_TYPES: IrrigationSystemType[] = [
   'center_pivot', 'linear_move', 'reel', 'sprinkler', 'drip', 'pump_only', 'valve_network',
@@ -38,6 +39,12 @@ const INITIAL: FormState = {
   irrigatedAreaHa: '', netDepthMm: '', effectiveRainMm: '0', lengthM: '',
 };
 
+function positive(box: string, text: string): number {
+  const value = requiredNumber(box, text);
+  if (value > 0) return value;
+  throw new Error(`${box}: اكتب رقمًا أكبر من صفر.`);
+}
+
 export default function IrrigationEngineeringPage() {
   const { user } = useAuthStore();
   const [form, setForm] = useState<FormState>(INITIAL);
@@ -57,13 +64,11 @@ export default function IrrigationEngineeringPage() {
     setLoading(false);
   };
 
-  const area = Number(form.irrigatedAreaHa);
-  const depth = Number(form.netDepthMm);
   const pivotNeedsLength = form.systemType === 'center_pivot' && !form.lengthM;
   const valid =
     !!user?.tenant_id &&
     form.fieldId.trim() && form.systemId.trim() && form.name.trim() &&
-    area > 0 && depth > 0 && !pivotNeedsLength;
+    form.irrigatedAreaHa.trim() && form.netDepthMm.trim() && !pivotNeedsLength;
 
   async function runCalculate() {
     if (!valid || !user?.tenant_id) return;
@@ -78,10 +83,10 @@ export default function IrrigationEngineeringPage() {
         systemId: form.systemId.trim(),
         name: form.name.trim(),
         systemType: form.systemType,
-        irrigatedAreaHa: area,
-        netDepthMm: depth,
-        effectiveRainMm: Number(form.effectiveRainMm) || 0,
-        lengthM: form.lengthM ? Number(form.lengthM) : null,
+        irrigatedAreaHa: positive('المساحة المرويّة', form.irrigatedAreaHa),
+        netDepthMm: positive('العمق الصافي', form.netDepthMm),
+        effectiveRainMm: typedNumber('المطر الفعّال', form.effectiveRainMm) ?? 0,
+        lengthM: form.systemType === 'center_pivot' ? positive('طول الذراع', form.lengthM) : null,
       };
       const result = await calculateIrrigationEngineering(input);
       if (activeRequest === requestId.current) setSummary(result);

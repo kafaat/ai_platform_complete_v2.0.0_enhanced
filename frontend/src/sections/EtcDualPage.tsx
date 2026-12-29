@@ -12,6 +12,7 @@ import { computeFieldEtcDual, asApiError } from '../services/api';
 import type { EtcDualInput, EtcDualResult } from '../services/api';
 import { ndviRefusal } from '../lib/ndviRefusal';
 import { useLocation } from 'react-router';
+import { requiredNumber, typedNumber } from '../lib/typedNumber';
 
 export default function EtcDualPage() {
   const location = useLocation();
@@ -43,31 +44,28 @@ export default function EtcDualPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const numOr = (s: string, d: number): number => {
-    const n = Number(s);
-    return s.trim() === '' || isNaN(n) ? d : n;
-  };
-  const optNum = (s: string): number | null => {
-    if (s.trim() === '') return null;
-    const n = Number(s);
-    return isNaN(n) ? null : n;
-  };
-
   const onCompute = () => {
     if (!fieldId) return;
-    const dasParsed = optNum(dasOverride);
-    const payload: EtcDualInput = {
-      temp_max_c: numOr(tMax, 35),
-      temp_min_c: numOr(tMin, 20),
-      humidity_pct: Math.max(0, Math.min(100, numOr(humidity, 45))),
-      wind_speed_m_s: Math.max(0, numOr(wind, 2)),
-      solar_radiation_mj_m2: Math.max(0, numOr(solar, 25)),
-      latitude_deg: Math.max(-90, Math.min(90, numOr(lat, 24.7))),
-      elevation_m: numOr(elevation, 0),
-      day_of_year: Math.max(1, Math.min(366, Math.round(numOr(doy, 175)))),
-      ndvi: optNum(ndviOverride),
-      days_after_planting: dasParsed === null ? null : Math.max(0, Math.round(dasParsed)),
-    };
+    let payload: EtcDualInput;
+    try {
+      const age = typedNumber('العمر منذ الزراعة', dasOverride);
+      payload = {
+        temp_max_c: requiredNumber('درجة عظمى', tMax),
+        temp_min_c: requiredNumber('درجة صغرى', tMin),
+        humidity_pct: Math.max(0, Math.min(100, requiredNumber('رطوبة', humidity))),
+        wind_speed_m_s: Math.max(0, requiredNumber('رياح', wind)),
+        solar_radiation_mj_m2: Math.max(0, requiredNumber('إشعاع', solar)),
+        latitude_deg: Math.max(-90, Math.min(90, requiredNumber('خط العرض', lat))),
+        elevation_m: requiredNumber('الارتفاع', elevation),
+        day_of_year: Math.max(1, Math.min(366, Math.round(requiredNumber('يوم السنة', doy)))),
+        ndvi: typedNumber('NDVI', ndviOverride),
+        days_after_planting: age === null ? null : Math.max(0, Math.round(age)),
+      };
+    } catch (e) {
+      setResult(null);
+      setError((e as Error).message);
+      return;
+    }
     const sequence = ++requestSequence.current;
     const requestedField = fieldId;
     const isCurrent = () => requestSequence.current === sequence && currentField.current === requestedField;
@@ -187,7 +185,7 @@ export default function EtcDualPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg border p-3 flex items-start gap-2 text-sm"
+        <div role="alert" className="rounded-lg border p-3 flex items-start gap-2 text-sm"
           style={{ background: '#3f1d1d', borderColor: '#7f1d1d', color: '#fecaca' }}>
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{error}</span>
         </div>
