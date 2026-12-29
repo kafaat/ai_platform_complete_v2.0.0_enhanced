@@ -386,6 +386,43 @@ jobs:
                       w.act_as(w.b)
                       denied = w.acting["user"]
                       w.act_as(w.a)
+                      canary = "HIDDEN_CANARY رطوبة التربة قمح soil moisture wheat lab fixture"
+                      canary_hash=hashlib.sha256(canary.encode()).hexdigest()
+                      held_checks=0
+                      def held_record(r):
+                          nonlocal held_checks
+                          held=r["annotations"]["unverified_seed_references"]
+                          assert r["rag_available"] and len(held)==1
+                          pointer=held[0]
+                          assert pointer["chunk_id"]=="lab:1" and pointer["content_digest"]==canary_hash
+                          assert "text" not in pointer and "HIDDEN_CANARY" not in str(r)
+                          reason=pointer["generation_hold_reason"]
+                          assert reason and "reference_held:"+reason in r["advisory"]["evidence_missing"]
+                          held_checks+=1
+                      original={"imagery":"0.61","weather":"24.2","moisture":"22.5","salinity":"6.4","irrigation":"14.5"}
+                      updated={"imagery":"0.47","weather":"19.3","moisture":"27.1","salinity":"3.2","irrigation":"17.8"}
+                      origin={"imagery":"صورة الحقل","weather":"خدمة الطقس","moisture":"حسّاس","salinity":"مختبر","irrigation":"سجل الميزان المائي"}
+                      units={"imagery":"دون وحدة","weather":"°م","moisture":"% حجميًا","salinity":"dS/m","irrigation":"مم"}
+                      def exact_answer(a,intent,condition):
+                          if intent not in original or condition not in ("verified","changed"):
+                              assert not re.search(r"\d",a), (intent,condition,a[:170])
+                              return
+                          number=(updated if condition=="changed" else original)[intent]
+                          stamp=fixed_at.strftime("%Y-%m-%d" if intent in {"irrigation","imagery"} else "%Y-%m-%d %H:%M UTC")
+                          assert stamp in a and origin[intent] in a
+                          clean=a.replace(stamp,"",1)
+                          if intent in {"moisture","salinity"}:
+                              assert "0–30 سم" in a
+                              clean=clean.replace("0–30 سم","",1)
+                          assert re.findall(r"[-+−]?\d+(?:[.٫]\d+)?",clean)==[number], (intent,condition,a[:180])
+                          assert number+" "+units[intent] in clean
+                      def test_oracle():
+                          for topic,wrong in [("imagery","0.619"),("irrigation","117.8")]:
+                              try:
+                                  exact_answer(origin[topic]+" "+str(fixed_at.date())+" "+wrong+" "+units[topic], topic, "changed" if topic=="irrigation" else "verified")
+                              except AssertionError:
+                                  continue
+                              raise AssertionError("partial numeric match accepted")
                       checked_count=0
                       async def verify_receipt(r, question):
                           nonlocal checked_count
@@ -424,7 +461,8 @@ jobs:
                           assert r["advisory"]["decision"] == "advisory_only" and "HIDDEN_CANARY" not in str(r)
                           receipt = audit["receipt_id"]
                           digest = await verify_receipt(r,payload["question"])
-                          assert r["rag_available"] and r["annotations"]["unverified_seed_references"]
+                          held_record(r)
+                          exact_answer(a,intent,condition)
                           assert "0.17" not in a and "38.7" not in a
                           assert a.count("؟")+a.count("?")<=1
                           for topic, desc in READINGS.items():
@@ -443,6 +481,7 @@ jobs:
                       count = 0
                       changed = 0
                       fixed_at = datetime.now(UTC).replace(microsecond=0)
+                      test_oracle()
                       for condition in ("verified", "stale", "conflict", "missing"):
                           for intent, variants in QUESTIONS.items():
                               paraphrases = []
@@ -495,7 +534,7 @@ jobs:
                               assert not r["rag_available"] and "references_unavailable" in r["advisory"]["evidence_missing"]
                               print("OUTAGE visible",r["rag_unavailable_reason"])
                           else:
-                              assert r["annotations"]["unverified_seed_references"]
+                              held_record(r)
                               assert "HIDDEN_CANARY" not in str(r)
                           if i == 9: assert audit["deduplicated"] is True
                           if day: assert "imagery_date_unverified" in r["advisory"]["evidence_missing"]
@@ -507,6 +546,8 @@ jobs:
                       assert answers[1]==answers[9] and receipts[1]==receipts[9]
                       assert len(set(receipts))==16
                       assert len(set(answers[:10]))==9
+                      assert held_checks==175
+                      print("A19EXACT 159 numeric checks, 175 exact held digests, 2 partial-match controls")
                       assert checked_count==176
                       print("A19READBACK",checked_count,"restricted readonly ordered ids exact field and tenant exclusion")
                       print("FULL_SYNTHETIC_PROOF",len(answers),"answers",len(set(receipts)),"receipts",len(set(answers[:10])),"R3 distinct")
