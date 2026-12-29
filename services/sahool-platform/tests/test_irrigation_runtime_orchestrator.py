@@ -758,6 +758,9 @@ async def test_hourly_energy_denial_survives_weather_join(monkeypatch, window_ki
     hours = ["2026-11-28T10:00:00Z", "2026-11-28T11:00:00Z"]
     windows = _hourly_windows(
         energy={
+            "evidence": {
+                "load_profiles": {"pump": {"load_type": "main_pump", "continuous_kw": 40.0}}
+            },
             "hourly_envelopes": [
                 {
                     "hour": hour,
@@ -769,6 +772,7 @@ async def test_hourly_energy_denial_survives_weather_join(monkeypatch, window_ki
             ]
         },
         hydraulic_power_kw=40.0,
+        solver_power_kw=40.0,
         required_load_ids={"pump"},
     )
     assert windows[0]["operational"] is True
