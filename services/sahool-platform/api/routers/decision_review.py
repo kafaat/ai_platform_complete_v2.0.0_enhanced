@@ -519,61 +519,11 @@ async def read_calibration_dataset_boundary(
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service calibration dataset unavailable")
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("read_only") is True
-        and result.get("model_id") == model_id
-        and result.get("feature_set_id") == feature_set_id
-        and isinstance(result.get("items"), list)
+    from api.decision_access import calibration_response
+
+    return await calibration_response(
+        user, result, model_id=model_id, feature_set_id=feature_set_id, summary_only=summary_only
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative calibration dataset",
-        )
-    if summary_only:
-        # Validate the owner response before projecting anything for a browser.
-        items = result["items"]
-        if (
-            not user.tenant_id
-            or result.get("tenant_id") != str(user.tenant_id)
-            or type(result.get("count")) is not int
-            or result["count"] != len(items)
-            or not all(isinstance(row, dict) for row in items)
-        ):
-            raise HTTPException(503, "calibration_summary_unverified")
-        count = len(items)
-        if getattr(user.role, "value", user.role) != "owner" and items:
-            # Even before RLS enforcement is enabled, limit summaries to current grants.
-            fields = sorted(
-                {row["field_id"] for row in items if isinstance(row.get("field_id"), str)}
-            )
-            async with tenant_connection(user) as conn:
-                await farm_scope.require_server_farm_scope(conn, user, refresh=True)
-                allowed = await conn.fetch(
-                    """SELECT field_id FROM fields WHERE tenant_id=$1::uuid
-                       AND field_id=ANY($2::text[]) AND farm_id=ANY($3::text[])""",
-                    str(user.tenant_id),
-                    fields,
-                    user.farm_ids_access,
-                )
-            seen = {row["field_id"] for row in allowed}
-            count = sum(
-                isinstance(item.get("field_id"), str) and item["field_id"] in seen for item in items
-            )
-        return {
-            "tenant_id": str(user.tenant_id),
-            "model_id": model_id,
-            "feature_set_id": feature_set_id,
-            "count": count,
-            "authoritative": True,
-            "persisted": True,
-            "read_only": True,
-            "summary_only": True,
-            "scoped_only": count != len(items) or not result.get("dataset_fingerprint"),
-        }
-    return result
 
 
 class ModelEvaluationRunRequest(BaseModel):

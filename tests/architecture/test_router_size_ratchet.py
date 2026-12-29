@@ -63,7 +63,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 3842 → 3835: the season's sealed harvest is read by api.harvest_models.
     # 3835 → 3832: the newest ledger row is read by api.irrigation_state_guard.
     # 3832 → 3831: the season list asks about the farm once, in its own query.
-    "services/sahool-platform/api/routers/fields.py": 3831,
+    # 3831 → 3821 after extracting decision context and read-side guards.
+    "services/sahool-platform/api/routers/fields.py": 3821,
     # 3022 → 3013 (W1-22, 2026-11-16): the delegated-breaker state moved to weather_service_client
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan
@@ -116,7 +117,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 859 → 850 (water carrier, 2026-12-23): the execution request lives beside its water gate.
     # 850 → 829 (farm scope): storing the source of a manual irrigation plan, with its farm check,
     # moved to api.farm_scope.store_manual_source; (ADR-0058) the execute call beside the water it holds.
-    "services/sahool-platform/api/routers/decision_review.py": 829,
+    # 829 → 821 after extracting decision context and read-side guards.
+    "services/sahool-platform/api/routers/decision_review.py": 821,
 }
 
 

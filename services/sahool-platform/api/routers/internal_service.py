@@ -638,34 +638,11 @@ async def _stored_engine_proposals(actor: UserSchema, field_id: str) -> dict:
     tenant_id = actor.tenant_id
     if not review.flag_enabled():
         return review.disabled_envelope(tenant_id=tenant_id, field_id=field_id)
-    from api.routers.rbac import load_specialties
-    from shared.security.specialty_authority import holds_specialty
+    from api.decision_access import specialist_proposals
 
-    if str(actor.user_id).startswith("service:"):
-        raise HTTPException(401, "field_actor_required")
     try:
         async with platform_runtime.tenant_connection(actor) as conn:
-            await require_server_farm_scope(conn, actor, refresh=True)
-            farm = await conn.fetchval(
-                "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2",
-                str(tenant_id),
-                field_id,
-            )
-            if not farm or not allowed_on_server_farm(actor, Permission.FIELD_VIEW, farm):
-                raise HTTPException(404, "field_not_found")
-            # ADR-0052: ownership alone grants no specialty. Never use a prior JWT claim.
-            held = await load_specialties(conn, actor)
-            if not holds_specialty(held, "irrigation"):
-                return review.review_envelope(
-                    tenant_id=tenant_id,
-                    field_id=field_id,
-                    enabled=True,
-                    reason_codes=["irrigation_specialty_required"],
-                )
-            result = await load_stored_engine_proposals(
-                conn, tenant_id=tenant_id, field_id=field_id
-            )
-            return {**result, "verified_specialty": "irrigation"}
+            return await specialist_proposals(conn, actor, field_id, load_stored_engine_proposals)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500

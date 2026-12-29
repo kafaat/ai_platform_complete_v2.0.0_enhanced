@@ -352,6 +352,10 @@ async def _issue_recommendation(user, req, idem, *, direct):
             if idem:
                 actor = str(user.user_id)
                 scope = inputs.scope
+
+                from api.decision_access import issuance_replay
+
+                checked_replay = issuance_replay(conn, user, req, scope)
                 result = await _idempotent(
                     CommandStore(get_pool(), conn=conn),
                     idem,
@@ -362,6 +366,7 @@ async def _issue_recommendation(user, req, idem, *, direct):
                     actor_id=actor,
                     tenant_id=str(user.tenant_id),
                     payload={"field_id": req.field_id},
+                    present_replay=checked_replay,
                     request_digest=model_digest(
                         req,
                         scope={

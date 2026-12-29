@@ -216,3 +216,75 @@ async def test_optional_owner_timeouts_keep_independent_inputs_and_denials_abort
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             await recommendations.recommendations(req, user=user, idem=key)
         assert not await conn.fetchval("SELECT 1 FROM commands WHERE command_id=$1::uuid", key)
+
+
+@pytest.mark.asyncio
+async def test_direct_without_farm_or_certificate_rechecks_scope_after_command_wait(monkeypatch):
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("needs a migrated TEST_DATABASE_URL")
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "services" / "sahool-platform")
+    )
+    from api import platform_runtime
+    from api.command_store import CommandStore
+    from api.routers import recommendations
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from shared.ai.recommendation_runtime import flags
+
+    monkeypatch.setattr(flags, "ENABLE_RUNTIME_PIPELINE_CONSUMER", False)
+    tenant = str(uuid4())
+    farm, field = uuid4().hex, uuid4().hex
+    actor = UserSchema(str(uuid4()), tenant, UserRole.OWNER, "owner")
+    app = FastAPI()
+    app.include_router(recommendations.router)
+    for route in recommendations.router.routes:
+        for dep in route.dependant.dependencies:
+            if dep.name == "user":
+                app.dependency_overrides[dep.call] = lambda: actor
+
+    async with rolled_back_connection() as db:
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", db)
+        await db.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+        await db.execute(
+            "INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2::uuid,'test')", farm, tenant
+        )
+        await db.execute(
+            """INSERT INTO fields(field_id,tenant_id,farm_id,name,area_ha,crop)
+               VALUES ($1,$2::uuid,$3,'test',2,'wheat')""",
+            field,
+            tenant,
+            farm,
+        )
+        body = dict(tenant_id=tenant, field_id=field, crop="wheat")
+        headers = {"Idempotency-Key": str(uuid4())}
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test", headers=headers
+        ) as client:
+            path = "/api/v1/recommendations"
+            first = await client.post(path, json=body)
+            assert first.status_code == 200, first.text
+            data = first.json()
+            assert data["persisted"] and data["recommendation"]["quality_grade"] == "BLOCKED"
+            assert (
+                await db.fetchval(
+                    "SELECT farm_id FROM recommendations WHERE rec_id=$1", data["rec_id"]
+                )
+                == farm
+            )
+            assert (await client.post(path, json=body)).json() == data
+            get = CommandStore.get
+
+            async def changed_while_waiting(self, command_id):
+                record = await get(self, command_id)
+                await db.execute("UPDATE fields SET area_ha=3 WHERE field_id=$1", field)
+                return record
+
+            monkeypatch.setattr(CommandStore, "get", changed_while_waiting)
+            response = await client.post(path, json=body)
+            assert (
+                response.status_code == 409 and response.json()["detail"] == "field_context_changed"
+            )
+            assert data["rec_id"] not in response.text

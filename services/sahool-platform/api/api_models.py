@@ -71,10 +71,11 @@ class TokenResponse(BaseModel):
 
 class RecommendationRequest(BaseModel):
     tenant_id: str
-    farm_id: str
+    farm_id: str = ""
     field_id: str
     crop: str
-    validation: dict
+    # Legacy clients may send a certificate. The server always computes its own.
+    validation: dict = Field(default_factory=dict)
     current_indicators: dict = Field(default_factory=dict)
     district_id: str | None = None
 
