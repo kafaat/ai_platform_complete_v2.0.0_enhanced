@@ -2,7 +2,7 @@
 
 import logging
 
-from object_store import open_image, open_to_decide
+from object_store import open_to_decide
 
 logger = logging.getLogger("raster-service")
 
@@ -196,7 +196,7 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
             out[i]["excluded_reason"] = "source_asset_unknown"
             continue
         try:
-            with open_image(sc["path"]) as src:
+            with open_to_decide(sc["path"]) as src:
                 if src.crs is None:
                     out[i]["excluded_reason"] = "scene_crs_unknown"
                     continue
@@ -247,6 +247,8 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
                     resampling=Resampling.nearest,
                 )
                 out[i]["values"] = dst
+        except ConnectionError:
+            raise  # the store did not say whether the scene can be read
         except Exception as exc:  # noqa: BLE001 — one unreadable scene is excluded, not fatal
             logger.warning("common mask: scene unreadable (%s)", type(exc).__name__)
             out[i]["excluded_reason"] = "scene_unreadable"

@@ -261,7 +261,7 @@ async def _resolve_field_layer(
 
 def _as_found(layer, result):
     for mark in FOR_VIEWING:
-        if result and layer.get(mark):
+        if result and layer.get(mark) and not result.get(mark):
             result = for_viewing(result, mark)
     return result
 
@@ -289,7 +289,7 @@ async def grid_to_decide(field_id: str, index: str, date: str, grid: int) -> dic
     return (await read_to_decide(layer, field_id, index, date, grid, _grid_from_cog))[1]
 
 
-# Of a layer whose image is only looked at: what GDAL remembers of it will do.
+# Of a layer the store does not answer for: what GDAL remembers of its image is only looked at.
 SHOWN = {"_only_shown": True}
 
 
@@ -298,18 +298,35 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
 
     ``required``: the caller answers for the measurement. The predecessor's lookup must succeed (as in
     ``rehydrate_field_layer_from_db``), and an image that cannot be read raises ``CogReadFailure``:
-    None would read as a day without a measurement. The image is read from the store itself
-    (``object_store.open_to_decide``), and a store that does not answer raises ``ConnectionError``.
+    None would read as a day without a measurement. A store that does not answer raises
+    ``ConnectionError``.
+
+    Whoever asks, the image is read from the store itself (``object_store.open_to_decide``): what
+    the map shows is also read by services that decide on it. When the store does not answer, what
+    is remembered of the image is shown, marked ``image_unconfirmed``.
 
     A predecessor's answer is marked ``successor_unreadable`` for every caller, however the
     predecessor was found: it may be shown, and nothing may be decided on it.
     """
+    ask = (field_id, index, date, grid, reader)
     if required:
-        layer = {**layer, "_report_cog_io_failure": True}
+        return await _read_or_predecessor({**layer, "_report_cog_io_failure": True}, *ask, required)
+    try:
+        return await _read_or_predecessor(layer, *ask, required)
+    except ConnectionError as lost:
+        remembered = {**layer, **SHOWN, "image_unconfirmed": True}
+        found, result = await _read_or_predecessor(remembered, *ask, required)
+        if result is None:  # nothing to show, and nobody said that there is nothing
+            raise HTTPException(503, "raster_lookup_failed") from lost
+        return found, _as_found(remembered, result)
+
+
+async def _read_or_predecessor(layer, field_id, index, date, grid, reader, required):
+    shown = SHOWN if layer.get("_only_shown") else {}
     if not layer.get("signed_ndvi_verified"):
         return layer, _as_found(layer, await run_raster_io(reader, layer, index, date, grid))
     try:
-        asked = {**layer, "_report_cog_io_failure": True, **({} if required else SHOWN)}
+        asked = {**layer, "_report_cog_io_failure": True}
         result = await run_raster_io(reader, asked, index, date, grid)
         return layer, _as_found(layer, result)  # A decoded NoData raster remains NoData.
     except layer_lookup.CogReadFailure as unread:
@@ -329,8 +346,7 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
             if required:
                 raise
             return layer, None
-        if required:
-            prior = {**prior, "_report_cog_io_failure": True}
+        prior = {**prior, **shown, **({"_report_cog_io_failure": True} if required else {})}
         result = await run_raster_io(reader, prior, index, date, grid)
         if required and result is None:
             raise layer_lookup.CogReadFailure(str(unread)) from unread
@@ -716,6 +732,8 @@ async def _common_mask_analysis(
         aligned = await run_raster_io(
             raster_field_coverage.align_scenes_to_field_grid, scenes, geometry, revision
         )
+    except ConnectionError as exc:
+        raise HTTPException(503, "raster_lookup_failed") from exc
     except Exception as exc:  # noqa: BLE001 — declared as unavailable, never a silent fallback
         logger.warning("common mask: alignment failed (%s)", type(exc).__name__)
         aligned = None

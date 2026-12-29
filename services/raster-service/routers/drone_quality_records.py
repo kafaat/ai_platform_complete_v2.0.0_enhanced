@@ -322,7 +322,7 @@ def measured(uri: str) -> dict:
 
     An image without a georeference has no pixel size on the ground. Blocking."""
     found, version = drone_quality._hashed(uri)
-    with object_store.open_image(object_store.to_gdal_path(uri)) as image:
+    with object_store.open_to_decide(object_store.to_gdal_path(uri)) as image:
         placed = image.crs is not None and not image.transform.is_identity
         size = placed and _ground_pixel_size_m(image.crs, image.transform, image.shape)
         system = image.crs.to_string() if size else None

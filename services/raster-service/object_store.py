@@ -125,11 +125,29 @@ def open_image(path: str, **options):
         return rasterio.open(path, **options)
     except rasterio.errors.RasterioIOError:
         if str(path).startswith("/vsis3/"):
-            once = {"MAX_RETRY": "0", "TIMEOUT": "5", "CONNECTTIMEOUT": "5"}
-            env = {f"GDAL_HTTP_{name}": value for name, value in once.items()}
-            with rasterio.Env(CPL_VSIL_CURL_NON_CACHED=path, **env), contextlib.suppress(Exception):
+            with (
+                rasterio.Env(CPL_VSIL_CURL_NON_CACHED=path, **_ASK_ONCE),
+                contextlib.suppress(Exception),
+            ):
                 rasterio.open(path).close()
         raise
+
+
+_ASK_ONCE = {
+    "GDAL_HTTP_MAX_RETRY": "0",
+    "GDAL_HTTP_TIMEOUT": "5",
+    "GDAL_HTTP_CONNECTTIMEOUT": "5",
+}
+
+
+@contextlib.contextmanager
+def open_remembered(path: str):
+    """What GDAL still holds of an image whose store has just not answered: it is not waited for
+    a second time."""
+    import rasterio
+
+    with rasterio.Env(**_ASK_ONCE), open_image(path) as src:
+        yield src
 
 
 @contextlib.contextmanager
@@ -164,7 +182,9 @@ def _fetch(path: str, copy) -> None:
         answer = getattr(exc, "response", None) or {}
         if (answer.get("Error") or {}).get("Code") == "NoSuchKey":
             raise FileNotFoundError("image not in the store") from exc
-        logger.warning("image store did not answer: %s", type(exc).__name__)
+        # The number tells a full disk here from a store that is down.
+        said = type(exc).__name__, getattr(exc, "errno", None)
+        logger.warning("image store did not answer: %s (errno %s)", *said)
         raise ConnectionError("image store did not answer") from exc
 
 
@@ -187,6 +207,7 @@ def gdal_http_defaults() -> None:
     ):
         if bundle and os.path.isfile(bundle):
             os.environ.setdefault("GDAL_CURL_CA_BUNDLE", bundle)
+            os.environ.setdefault("AWS_CA_BUNDLE", bundle)  # boto reads the same store
             break
         if bundle:  # GDAL would refuse every connection
             logger.warning("%s names no file; GDAL does not use it", name)
@@ -291,7 +312,7 @@ def version(uri: str) -> tuple:
     """What tells one version of a stored file from the next. An unreadable file raises."""
     if uri.startswith("s3://"):
         bucket, _, key = uri[len("s3://") :].partition("/")
-        return ("etag", _client().head_object(Bucket=bucket, Key=key)["ETag"])
+        return ("etag", _reader().head_object(Bucket=bucket, Key=key)["ETag"])
     seen = os.stat(to_gdal_path(uri))
     return seen.st_dev, seen.st_ino, seen.st_size, seen.st_mtime_ns, seen.st_ctime_ns
 
@@ -300,7 +321,7 @@ def sha256(uri: str, seen: tuple) -> str:
     """SHA-256 of the bytes of the version ``seen`` (from :func:`version`). Blocking."""
     if uri.startswith("s3://"):
         bucket, _, key = uri[len("s3://") :].partition("/")
-        stream = _client().get_object(Bucket=bucket, Key=key, IfMatch=seen[1])["Body"]
+        stream = _reader().get_object(Bucket=bucket, Key=key, IfMatch=seen[1])["Body"]
     else:
         stream = open(to_gdal_path(uri), "rb")  # noqa: SIM115 - closed below with the remote one
     found = hashlib.sha256()

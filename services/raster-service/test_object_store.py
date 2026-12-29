@@ -5,6 +5,8 @@
 (٣) exists_locally يؤجّل s3:// (True) ويفحص file:// على القرص.
 """
 
+import errno
+import hashlib
 import os
 import re
 import subprocess
@@ -68,6 +70,13 @@ def store(monkeypatch, tmp_path):
     class Store(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
+
+        def do_HEAD(self):
+            asked = tmp_path / os.path.basename(self.path.partition("?")[0])
+            self.send_response(200)
+            self.send_header("ETag", f'"{hashlib.sha256(asked.read_bytes()).hexdigest()}"')
+            self.end_headers()
+            self.close_connection = True
 
         def do_GET(self):
             seen.asked += 1
@@ -185,6 +194,36 @@ def test_one_client_reads_every_image_and_waits_for_a_short_time(store, monkeypa
     assert mean_of(object_store.open_to_decide(store.uri)) == 0.5 and len(made) == 2
 
 
+def test_an_inspection_measures_the_image_it_took_the_digest_of(store):
+    """GDAL remembers the image that was there before. TEST_ONLY"""
+    import rasterio
+    from routers import drone_quality_records
+
+    def put(metres):
+        shape = {"width": 16, "height": 16, "count": 1, "dtype": "float32", "crs": "EPSG:32638"}
+        placed = rasterio.transform.from_origin(400000, 1700000, metres, metres)
+        with rasterio.open(store.path, "w", driver="GTiff", transform=placed, **shape):
+            pass
+
+    put(0.5)
+    with object_store.open_image(store.uri):
+        pass
+    put(5)
+    found = drone_quality_records.measured(f"s3://{store.bucket}/{KEY}")
+    assert found["product_sha256"] == hashlib.sha256(store.path.read_bytes()).hexdigest()
+    assert found["pixel_width_m"] == pytest.approx(5, rel=0.01)
+
+
+def test_a_full_disk_here_is_told_from_a_store_that_is_down(store, monkeypatch, caplog):
+    def full(*args):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(object_store.shutil, "copyfileobj", full)
+    with pytest.raises(ConnectionError):
+        mean_of(object_store.open_to_decide(store.uri))
+    assert f"errno {errno.ENOSPC}" in caplog.text
+
+
 def test_a_local_image_is_opened_where_it_lies(tmp_path):
     write_image(tmp_path / "local.tif", 0.4)
     with object_store.open_to_decide(str(tmp_path / "local.tif")) as ds:
@@ -261,7 +300,8 @@ def test_operator_ca_precedence(monkeypatch, tmp_path, caplog):
         open(path, "w").close()
 
     def chosen(**said):
-        for name in ("GDAL_CURL_CA_BUNDLE", "CURL_CA_BUNDLE", "SSL_CERT_FILE"):
+        names = ("GDAL_CURL_CA_BUNDLE", "AWS_CA_BUNDLE", "CURL_CA_BUNDLE", "SSL_CERT_FILE")
+        for name in names:
             monkeypatch.delenv(name, raising=False)
         for name, value in said.items():
             monkeypatch.setenv(name, value)
@@ -271,6 +311,7 @@ def test_operator_ca_precedence(monkeypatch, tmp_path, caplog):
     assert chosen(SSL_CERT_FILE=worker) == worker
     assert chosen(SSL_CERT_FILE=worker, CURL_CA_BUNDLE="") == worker  # names no bundle
     assert chosen(SSL_CERT_FILE=worker, CURL_CA_BUNDLE=curl) == curl
+    assert os.environ["AWS_CA_BUNDLE"] == curl, "the client that reads to decide trusts it too"
     assert chosen(GDAL_CURL_CA_BUNDLE="explicit.pem", CURL_CA_BUNDLE=curl) == "explicit.pem"
     assert chosen() is chosen(CURL_CA_BUNDLE="", SSL_CERT_FILE="") is None and not caplog.records
     # A path that is no file would make GDAL refuse every connection.

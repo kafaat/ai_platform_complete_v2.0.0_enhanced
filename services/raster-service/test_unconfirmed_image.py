@@ -171,17 +171,55 @@ def test_what_gdal_remembers_of_an_image_decides_nothing(store, objects, signed)
         asks += [images.change(FIELD, OLDER, DAY), images.bundle(FIELD), images.means(FIELD)]
         asks += [images.series(FIELD), images.series(FIELD, latest=1, validated_ndvi=True)]
         assert [await refusal(answer) for answer in [*asks, batch()]] == [LOST] * 8
-        assert (await images.grid(FIELD))["stats"]["mean"] == pytest.approx(0.6)
+        # The map's own answer is read by services that decide: it stays to be looked at.
+        shown = await images.grid(FIELD)
+        assert shown["stats"]["mean"] == pytest.approx(0.6)
+        assert shown["image_unconfirmed"] is True
+        assert shown["indicator_product"]["quality_gate_passed"] is False
+        reasons = shown["indicator_product"]["quality_gate_reasons"]
+        assert reasons.count("image_unconfirmed") == 1
 
         objects.status = 200
         files._write(newest, 0.5)
+        shown = await images.grid(FIELD)
+        assert shown["stats"]["mean"] == pytest.approx(0.5) and "image_unconfirmed" not in shown
+        assert shown["indicator_product"]["quality_gate_passed"] is True
         assert await batch() == [0.5, 0.25]
         assert (await images.means(FIELD))["ndvi"] == pytest.approx(0.5)
 
         newest.unlink()
+        assert (await refusal(images.grid(FIELD)))[0] == 424
         assert await batch() == [None, 0.25]
         assert (await refusal(images.prescription(FIELD, DAY)))[0] == 424
         assert (await images.bundle(FIELD))["unavailable"] == {"ndvi": UNREADABLE}
+
+    asyncio.run(run())
+
+
+def test_a_map_nothing_is_remembered_of_is_not_denied(store, objects):  # noqa: F811
+    store.uri = lambda path: f"s3://{objects.bucket}/f/{path.name}"
+    store(FIELD, DAY, 0.6, "never-read")
+    objects.status = 503
+    assert asyncio.run(refusal(images.grid(FIELD))) == LOST
+
+
+def test_a_trend_over_common_pixels_is_read_from_the_store(store, objects):  # noqa: F811
+    store.uri = lambda path: f"s3://{objects.bucket}/f/{path.name}"
+
+    async def trend():
+        answer = await images.series(FIELD, common_mask=True, min_common_coverage=0.5)
+        return [point["common_mask_mean"] for point in answer["points"]]
+
+    async def run():
+        store(FIELD, OLDER, 0.3, "older")
+        newest = store(FIELD, DAY, 0.6, "newest")
+        assert await trend() == pytest.approx([0.3, 0.6])
+        files._write(newest, 0.1)
+        assert await trend() == pytest.approx([0.3, 0.1])
+        objects.asked = 0
+        await images.series(FIELD)
+        objects.asked, objects.fails_after = 0, objects.asked  # lost before the common pixels
+        assert await refusal(trend()) == LOST
 
     asyncio.run(run())
 

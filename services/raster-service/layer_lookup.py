@@ -18,7 +18,7 @@ from typing import Any
 
 import drone_quality
 import ndvi_revision
-from object_store import open_image, open_to_decide
+from object_store import open_remembered, open_to_decide
 from raster_available_dates import utc_day, utc_instant
 
 GRID_INDEX_ALIASES = {
@@ -250,10 +250,8 @@ def grid_from_cog(
             return json.loads(cached)
     cog_url = layer["cog_url"]
     path = object_store_module.to_gdal_path(cog_url)
-    # A caller that is told of a failure decides on the answer, unless it says it only shows it.
-    decides = layer.get("_report_cog_io_failure") and not layer.get("_only_shown")
     try:
-        with (open_to_decide if decides else open_image)(path) as src:
+        with (open_remembered if layer.get("_only_shown") else open_to_decide)(path) as src:
             if normalize_index(index) == "sar" or (
                 normalize_index(index) == "rvi" and src.count > 1
             ):
