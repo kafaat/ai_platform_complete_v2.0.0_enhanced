@@ -81,6 +81,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
   AdvisorChatCubit({
     required AdvisorApi api,
     required Future<AdvisorChatHistory> history,
+    this.tenantId,
     String? fieldId,
     String? fieldName,
     String? selectedImageryDate,
@@ -108,6 +109,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
   }
 
   final AdvisorApi _api;
+  final String? tenantId;
   final Future<AdvisorChatHistory> _historyFuture;
   final DateTime Function() _clock;
   final int _sessionGeneration;
@@ -250,7 +252,11 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
           'لم يؤكّد المستشار الحقل وتاريخ الصورة المطلوبين.',
         );
       }
-      final reply = AdvisorReply.fromJson(json);
+      final reply = AdvisorReply.fromJson(
+        json,
+        currentTenantId: tenantId,
+        currentFieldId: fieldId == state.fieldId ? fieldId : null,
+      );
       final entry = ChatEntry(
         role: ChatRole.assistant,
         text: reply.answerAr,

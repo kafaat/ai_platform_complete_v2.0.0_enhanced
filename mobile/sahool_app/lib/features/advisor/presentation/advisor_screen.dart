@@ -55,6 +55,7 @@ class AdvisorScreen extends StatelessWidget {
     )),
     create: (_) => AdvisorChatCubit(
       api: api ?? AdvisorApi.instance,
+      tenantId: AuthService.instance.tenantId,
       history:
           history ??
           AdvisorChatStore.instance.openFor(
@@ -207,7 +208,7 @@ class _AdvisorViewState extends State<_AdvisorView> {
         for (final m in state.messages)
           m.role == ChatRole.user
               ? UserBubble(entry: m)
-              : AssistantBubble(entry: m),
+              : AssistantBubble(entry: m, activeFieldId: state.fieldId),
         if (state.sending) const TypingIndicator(),
         if (failure != null)
           FailureCard(

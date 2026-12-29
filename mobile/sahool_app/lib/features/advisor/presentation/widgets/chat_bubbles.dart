@@ -71,7 +71,8 @@ class UserBubble extends StatelessWidget {
 }
 
 class AssistantBubble extends StatelessWidget {
-  const AssistantBubble({super.key, required this.entry});
+  const AssistantBubble({super.key, required this.entry, this.activeFieldId});
+  final String? activeFieldId;
   final ChatEntry entry;
 
   @override
@@ -117,6 +118,13 @@ class AssistantBubble extends StatelessWidget {
             else if (reply.measurementsAvailable != true)
               const Text('لم تتأكد إتاحة قياسات الصورة.'),
           ],
+          if (reply != null &&
+              reply.fieldEvidenceLabels.isNotEmpty &&
+              reply.fieldId == activeFieldId &&
+              entry.fieldId == activeFieldId)
+            Text(
+              'بيانات الحقل المتاحة في هذا الردّ: ${reply.fieldEvidenceLabels.join('، ')}',
+            ),
           if (reply != null && reply.blockedByPolicy)
             _PolicyNotice(text: status!),
           SelectableText(entry.text, style: context.textStyles.bodyLarge),

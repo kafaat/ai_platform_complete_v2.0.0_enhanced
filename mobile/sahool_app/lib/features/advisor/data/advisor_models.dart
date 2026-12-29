@@ -344,6 +344,44 @@ class WithheldApprovals {
   };
 }
 
+// Live, owner-supplied context only. Do not copy private digests, paths,
+// operations or field-view IDs into citations, prompts or local history.
+const _productNames = {
+  'weather': 'الطقس',
+  'water': 'المياه',
+  'soil': 'التربة',
+  'spectral': 'القياسات الطيفية',
+};
+final _hash = RegExp(r'^[a-f0-9]{64}$');
+final _viewId = RegExp(r'^field-view:[a-f0-9]{64}$');
+
+List<String> _fieldEvidenceLabels(Object? raw) {
+  final view = _map(raw);
+  if (view == null ||
+      view['schema'] != 'sahool.field_evidence.v1' ||
+      view['scope'] != 'field' ||
+      view['causal_claim_permitted'] != false ||
+      !_viewId.hasMatch(_str(view['evidence_id']) ?? '') ||
+      !_hash.hasMatch(_str(view['state_digest']) ?? '') ||
+      !_hash.hasMatch(_str(view['evidence_fingerprint']) ?? '')) {
+    return const [];
+  }
+  final labels = <String>{};
+  for (final edge in _list(view['edges']).whereType<Map>()) {
+    final product = edge['product'];
+    final name = _productNames[product];
+    final paths = _list(edge['paths']);
+    if (name != null &&
+        edge['relation'] == 'has_observation' &&
+        _hash.hasMatch(_str(edge['source']) ?? '') &&
+        paths.isNotEmpty &&
+        paths.every((p) => p is String && p.startsWith('/$product/'))) {
+      labels.add(name);
+    }
+  }
+  return List.unmodifiable(labels);
+}
+
 /// ردّ المستشار كما أرسله الخادم.
 class AdvisorReply {
   const AdvisorReply({
@@ -373,6 +411,7 @@ class AdvisorReply {
     this.selectedImageryDate,
     this.sceneVerified,
     this.measurementsAvailable,
+    this.fieldEvidenceLabels = const [],
   });
 
   final String answerAr;
@@ -417,6 +456,7 @@ class AdvisorReply {
   final String? selectedImageryDate;
   final bool? sceneVerified;
   final bool? measurementsAvailable;
+  final List<String> fieldEvidenceLabels;
 
   bool get blockedByPolicy =>
       generationStatus == GenerationStatus.blockedByPolicy;
@@ -457,7 +497,11 @@ class AdvisorReply {
 
   /// يقرأ استجابة /v1/chat. يرمي [FormatException] إن غاب نصّ الإجابة: الشكل
   /// الخاطئ خطأ، لا إجابة فارغة.
-  factory AdvisorReply.fromJson(Map<String, dynamic> json) {
+  factory AdvisorReply.fromJson(
+    Map<String, dynamic> json, {
+    String? currentFieldId,
+    String? currentTenantId,
+  }) {
     final answer = _str(json['answer_ar']) ?? _str(json['message']);
     if (answer == null) {
       throw const FormatException('لم يُرجع المستشار نصّ إجابة (answer_ar).');
@@ -477,9 +521,21 @@ class AdvisorReply {
             (rawStatus != null && rawStatus is! String) ||
             (rawPersisted != null && rawPersisted is! bool) ||
             (rawStatus == null && rawPersisted == null));
+    final currentFieldView =
+        _str(currentFieldId) != null &&
+        _str(currentTenantId) != null &&
+        json['tenant_id'] == currentTenantId &&
+        json['field_id'] == currentFieldId &&
+        json['selected_imagery_date'] == null &&
+        json['endpoint_mode'] == 'chat' &&
+        rawPersisted == true &&
+        (rawStatus == null || rawStatus == 'recorded');
     final seenChunks = <String>{};
     return AdvisorReply(
       answerAr: answer,
+      fieldEvidenceLabels: currentFieldView
+          ? _fieldEvidenceLabels(annotations?['field_evidence'])
+          : const [],
       generationStatus: _str(json['generation_status']),
       mode: _str(json['mode']),
       evidenceSources: _list(json['evidence_sources'])
