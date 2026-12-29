@@ -1,5 +1,6 @@
 """Cross-topic safety boundaries. The 356 prompts are our independent challenge set."""
 
+import asyncio
 import hashlib
 import re
 from collections import Counter
@@ -464,3 +465,14 @@ def test_an_approved_excerpt_does_not_stand_beside_a_refusal(monkeypatch):
         with monkeypatch.context() as wire:
             result, _ = ask(wire, owner_state(), {"question": question}, found=[excerpt])
         assert ("APPROVED_LABEL_RATE" in str(result)) is shown
+    # What was found and is not shown is never told as not found, nor given again from the store.
+    question = "ما المرجع في زراعة الكركم للمزارع الصغيرة"
+    with monkeypatch.context() as wire:
+        result, _ = ask(wire, owner_state(), {"question": question}, found=[excerpt])
+    assert "APPROVED_LABEL_RATE" not in str(result) and "لم يُرجع البحث" not in str(result)
+    assert result["evidence_sources"][0]["result_status"] == "unknown"
+    assert asyncio.run(replay(question, result)) == result
+    result["annotations"] = {**result["annotations"], "rag": [excerpt]}
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(replay(question, result))
+    assert refused.value.detail == "advisor_response_not_retained"
