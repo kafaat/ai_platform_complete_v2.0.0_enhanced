@@ -27,6 +27,17 @@ python scripts/staging/advisor_rag_release.py shadow --ledger "$LEDGER"
 docker compose -f docker-compose.v9.yml -f docker-compose.advisor-rag-pilot.yml config -q
 ```
 
+### اختلاف مستخدم الكاتب عن قارئ الخدمة
+
+خصّص مجموعة قراءة لا تمنح صلاحيات أخرى. استخدم رقمها الفعلي على المضيف وفي الحاوية مع مراعاة إعادة تعيين المعرّفات. اجعل الدليل مملوكًا للكاتب ومجموعة القرّاء مع وضع `0750`. يملك الكاتب حق ضبط مجموعة الملف. ينشئ الأمر الآتي وضع الحجب ويُستخدم قبل التفعيل أو عند التراجع الشامل فقط. يطبّق وضع `0640` ويحافظ على مجموعة القراءة عند الاستبدال الذري. الوضع الافتراضي للملف الجديد هو `0600`.
+
+```bash
+python scripts/staging/advisor_rag_release.py shadow --ledger "$LEDGER" --reader-gid "$ADVISOR_RAG_READER_GID"
+docker compose -f docker-compose.v9.yml -f docker-compose.advisor-rag-pilot.yml -f docker-compose.advisor-rag-reader.yml config -q
+```
+
+صدّر `ADVISOR_RAG_READER_GID` في بيئة Compose. افحص `/readyz` لكل نسخة من المستشار بعد ضبط مسار الملف. يجب أن يكون `details.reference_release` حاضرًا وحالته `withheld` في `shadow` مع صفر نطاقات. عند الترقية راقب `eligible` وعدد النطاقات وانتهاء أقرب نافذة، وطابق `profile_sha256` من خدمة الاسترجاع مع التقييم. تعني `hold` خللًا في قراءة السجل أو عدم تطابق الاعتماد أو البصمة أو النافذة. أوقف التوسّع وافحص النسخ. لا يُستنتج السماح بالمراجع من نجاح HTTP وحده. تلف الملف يحجب المراجع مع بقاء النصائح الأخرى متاحة عند سلامة تبعياتها.
+
 ## شروط تجربة حقل ثم التوسّع
 
 ينشر مالك المحتوى موافقات المختص في `shared/ai/reference_approvals.json` داخل الإصدار نفسه. يراجع المختص أصل كل مقتطف وترخيصه وموضعه ومراجعته والمدة والمحصول والمنطقة والولاية. تحقّق من تطبيق تلك الضوابط على محتوى الحقل بواسطة `scripts/staging/advisor_lab_inputs.py check`. احصل على تقرير نقل حديث عبر `scripts/runtime/v27_advisor_probe.py --verify` في بيئة v27 المؤهلة. احتفظ بملاحظات البحث وإجابة المستشار وأحكام المختص المطابقة وفق مخطط `scripts/runtime/advisor_retrieval_quality.py`. اجمعها في بيئة تقييم معزولة على الإصدار والفهرس نفسيهما قبل طرح المراجع للمستخدمين. تتطلب مطابقة البصمة تطابق جميع بيانات الفهرس الموازي.
@@ -50,6 +61,14 @@ python scripts/staging/advisor_rag_release.py expanded --ledger "$LEDGER" \
 تبدأ نافذة الإصدار من وقت فحص النقل. المدة الافتراضية ساعة، ويمكن ضبطها حتى 24 ساعة مع تطبيق نهاية اعتماد المقتطفات إن كانت أقرب. لا يُمدّد التوسّع مدة الحقل الأول. تغيّر بصمة الفهرس أو سجلّ الموافقات يتطلب تأهيلًا جديدًا. لا يوجد اختيار شامل لكل الحقول.
 
 ## التراجع
+
+لسحب حقل واحد استخدم بصمة `scope_digest` من إيصال الترقية الخاص به. تحقّق من انخفاض العدد واستمرار الحقول السارية. تعود المرحلة إلى `shadow` بعد سحب آخر حقل.
+
+```bash
+python scripts/staging/advisor_rag_release.py withdraw --ledger "$LEDGER" --scope-digest "$SCOPE_DIGEST"
+```
+
+لإيقاف جميع الحقول نفّذ الأمر التالي. إذا كان الملف تالفًا يُرفض استبداله حفاظًا على الدليل. انقله إلى أرشيف خاص بعد إيقاف الكاتب ثم أنشئ ملف حجب جديدًا بالمجموعة المناسبة.
 
 ```bash
 python scripts/staging/advisor_rag_release.py shadow --ledger "$LEDGER"

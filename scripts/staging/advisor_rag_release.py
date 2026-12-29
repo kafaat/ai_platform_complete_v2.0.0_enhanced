@@ -83,17 +83,34 @@ def prepare(judgments, observations, transport, approvals, window, now):
     }
 
 
-def change(path, stage, prepared=None):
+def change(path, stage, prepared=None, *, reader_gid=None, withdraw_key=None):
     """Use one writer lock and atomic replace. Shadow doubles as emergency withdrawal."""
     path = Path(path)
-    with path.with_suffix(path.suffix + ".lock").open("a") as lock:
+    if reader_gid is not None and (
+        type(reader_gid) is not int or reader_gid < 0 or stage != "shadow"
+    ):
+        raise ValueError("reader_group_requires_shadow")
+    if (stage == "withdraw") != (withdraw_key is not None):
+        raise ValueError("scope_digest_required_only_for_withdrawal")
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    flags = os.O_WRONLY | os.O_NONBLOCK | os.O_CREAT | os.O_NOFOLLOW
+    with os.fdopen(os.open(lock_path, flags, 0o600), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         record = {"schema": gate.SCHEMA, "stage": "shadow", "entries": {}}
         if path.is_symlink():
             raise ValueError("regular_ledger_required")
         if stage == "shadow" and path.exists():
             gate.read(path)  # Do not replace an unrelated config or evidence file.
-        if stage != "shadow":
+        if stage == "withdraw":
+            record = gate.read(path)
+            if not gate.sha(withdraw_key) or withdraw_key not in record["entries"]:
+                raise ValueError("unknown_field")
+            del record["entries"][withdraw_key]
+            remaining = len(record["entries"])
+            record["stage"] = (
+                "shadow" if not remaining else ("pilot" if remaining == 1 else "expanded")
+            )
+        elif stage != "shadow":
             record = gate.read(path)
             key, entry = prepared
             if not entry["start"] <= time.time() < entry["end"]:
@@ -117,25 +134,51 @@ def change(path, stage, prepared=None):
         encoded = json.dumps(gate.validate(record), sort_keys=True).encode()
         if len(encoded) > gate.MAX_BYTES:
             raise ValueError("too_many_entries")
+        if path.exists() and reader_gid is None:
+            previous = path.stat()
+            if previous.st_mode & 0o040:
+                reader_gid = previous.st_gid
+        # NamedTemporaryFile defaults to 0600. Retain a deliberate reader group
+        # across atomic updates, including an emergency withdrawal.
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-            tmp.write(encoded)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-        os.replace(tmp.name, path)
-        return {"stage": stage, "fields": len(record["entries"]), "sha256": gate.digest(record)}
+            tmp_path = Path(tmp.name)
+            try:
+                tmp.write(encoded)
+                tmp.flush()
+                if reader_gid is not None:
+                    os.fchown(tmp.fileno(), -1, reader_gid)
+                    os.fchmod(tmp.fileno(), 0o640)
+                os.fsync(tmp.fileno())
+                os.replace(tmp_path, path)
+            finally:
+                tmp_path.unlink(missing_ok=True)
+        result = {
+            "stage": record["stage"],
+            "fields": len(record["entries"]),
+            "sha256": gate.digest(record),
+        }
+        if stage in {"pilot", "expanded"}:
+            result["scope_digest"] = key
+        return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("shadow", "pilot", "expanded"))
+    parser.add_argument("stage", choices=("shadow", "pilot", "expanded", "withdraw"))
     parser.add_argument("--ledger", required=True, type=Path)
     for name in ("judgments", "observations", "transport"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--window-hours", type=int, choices=range(1, 25), default=1)
+    parser.add_argument(
+        "--reader-gid", type=int, help="Dedicated read-only service group, set during shadow"
+    )
+    parser.add_argument(
+        "--scope-digest", help="Opaque field scope returned at promotion, for selective withdrawal"
+    )
     args = parser.parse_args(argv)
     try:
         prepared = None
-        if args.stage != "shadow":
+        if args.stage in {"pilot", "expanded"}:
             inputs = [
                 json.loads(path.read_bytes(), object_pairs_hook=gate.unique)
                 for path in (args.judgments, args.observations, args.transport)
@@ -143,7 +186,13 @@ def main(argv=None):
             prepared = prepare(
                 *inputs, reviews.shipped_approvals(), args.window_hours * 3600, time.time()
             )
-        result = change(args.ledger, args.stage, prepared)
+        result = change(
+            args.ledger,
+            args.stage,
+            prepared,
+            reader_gid=args.reader_gid,
+            withdraw_key=args.scope_digest,
+        )
     except (
         AttributeError,
         KeyError,

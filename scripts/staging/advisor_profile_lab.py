@@ -349,6 +349,22 @@ def verify(report, ollama_port):
                 "advisor_parity_unproven",
             )
             report["dependencies"] = deps
+            require(
+                status["details"].get("reference_release")
+                == {"stage": "shadow", "status": "withheld", "active": 0}
+                and ready.json().get("profile_sha256") == digest(receipt),
+                "shadow_release_identity_unverified",
+            )
+            report["shadow_gate_readable"] = True
+            ledger.write_text("{")
+            impaired = client.get(advisor + "/readyz")
+            require(
+                impaired.status_code == 200
+                and impaired.json()["details"]["reference_release"]["status"] == "hold",
+                "unreadable_release_not_isolated",
+            )
+            report["damaged_release_isolated"] = True
+            ledger.write_text(json.dumps({"schema": SCHEMA, "stage": "shadow", "entries": {}}))
             path = "/v1/query"
             response = client.post(
                 advisor + path,

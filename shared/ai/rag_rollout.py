@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import time
 from pathlib import Path
 
@@ -91,11 +92,53 @@ def validate(record):
 
 
 def read(path):
-    with Path(path).open("rb") as stream:
-        raw = stream.read(MAX_BYTES + 1)
+    # Never follow a substituted link or wait for a FIFO on the request path.
+    fd = os.open(Path(path), os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("regular_ledger_required")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            raw = stream.read(MAX_BYTES + 1)
+    finally:
+        os.close(fd)
     if len(raw) > MAX_BYTES:
         raise ValueError("ledger_too_large")
     return validate(json.loads(raw, object_pairs_hook=unique))
+
+
+def release_health(path, profile):
+    """Report deployment state from the serving identity, with no tenant or source data."""
+    try:
+        record = read(path)
+        entries = list(record["entries"].values())
+        if not entries:
+            return {"stage": "shadow", "status": "withheld", "active": 0}
+        approvals = reviews.shipped_approvals()
+        now = time.time()
+        approval = approvals_id(approvals) if approvals else None
+        active = sum(
+            1
+            for item in entries
+            if item["profile"] == profile
+            and item["approvals"] == approval
+            and item["start"] <= now < item["end"]
+        )
+        return {
+            "stage": record["stage"],
+            "active": active,
+            "status": "eligible" if active == len(entries) else "hold",
+            "earliest_expiry_unix": min(item["end"] for item in entries),
+        }
+    except (
+        OSError,
+        AttributeError,
+        KeyError,
+        TypeError,
+        ValueError,
+        RecursionError,
+        OverflowError,
+    ):
+        return {"stage": "unknown", "status": "hold", "active": 0}
 
 
 def active_entry(path, key):

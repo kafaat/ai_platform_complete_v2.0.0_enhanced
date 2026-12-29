@@ -323,6 +323,10 @@ async def readyz():
         "sparse_index_hydrated": True,
         "sparse_index_count": sparse["loaded_chunks"],
     }
+    if _profile is not None:
+        from shared.ai.structured_advisory import digest
+
+        response["profile_sha256"] = digest(_profile.manifest)
     if profile_index_age is not None:
         response["profile_index_revalidation"] = {
             "age_seconds": profile_index_age,

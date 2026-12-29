@@ -497,6 +497,13 @@ async def readyz() -> dict[str, Any]:
         deps["request_replay_aof"] = replay_aof_ok
     details = {name: {"status": "ready" if ok else "unavailable"} for name, ok in deps.items()}
     details["rag"] = _rag_observation(rag, owner_ready=rag_owner_ok, ready=rag_ok)
+    if (ledger := os.environ.get("ADVISOR_RAG_ROLLOUT_FILE")) is not None:
+        from shared.ai.rag_rollout import release_health
+
+        # A broken optional release must withhold references, never the rest of field advice.
+        details["reference_release"] = await asyncio.to_thread(
+            release_health, ledger, rag.get("profile_sha256") if rag_ok else None
+        )
     if replay_aof_ok is False:
         details["request_replay_aof"]["reason"] = "aof_unconfirmed"
     body = {"service": "ai-agronomist", "dependencies": deps, "details": details}
