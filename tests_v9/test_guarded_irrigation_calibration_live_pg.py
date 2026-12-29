@@ -285,3 +285,93 @@ def test_farm_access_is_refreshed_after_waiting_for_the_saved_override(monkeypat
             assert reads == 2 and await count() == 0
 
     asyncio.run(run())
+
+
+def test_guarded_calibration_rechecks_access_after_insert_before_return(monkeypatch):
+    """An operator commits revocation on a second connection while the HTTP transaction is open."""
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+
+    async def run():
+        if not os.getenv("TEST_DATABASE_ADMIN_URL") or not os.getenv("TEST_DATABASE_URL"):
+            pytest.skip("needs both application and operator roles")
+        asyncpg = pytest.importorskip("asyncpg")
+        admin = await asyncpg.connect(os.environ["TEST_DATABASE_ADMIN_URL"], timeout=5)
+        farm = str(uuid4())
+        seeded = False
+        try:
+            async with _scenario(monkeypatch, seed_grant=True) as (request, count, db, actor, _):
+                from api import calibration_ingest
+                from core.canonical_schemas import UserRole
+
+                tenant = str(actor.tenant_id)
+                async with admin.transaction():
+                    await admin.execute(
+                        "INSERT INTO farms(farm_id,tenant_id,name) VALUES($1,$2::uuid,'scope')",
+                        farm,
+                        tenant,
+                    )
+                    await admin.execute(
+                        "INSERT INTO farm_access_grants(tenant_id,user_id,farm_id,granted_by) "
+                        "VALUES($1::uuid,$2,$3,'fixture')",
+                        tenant,
+                        actor.user_id,
+                        farm,
+                    )
+                seeded = True
+                await db.execute(
+                    "UPDATE fields SET farm_id=$1 WHERE tenant_id=$2::uuid", farm, tenant
+                )
+                await db.execute(db.application_role)
+                actor.role = UserRole.AGRONOMIST
+                preview = await request()
+                assert preview["farm_id"] == farm
+                inserted, withdrawn = asyncio.Event(), asyncio.Event()
+                record = calibration_ingest.record_irrigation_calibration
+
+                async def after_insert(*args, **kwargs):
+                    answer = await record(*args, **kwargs)
+                    assert answer["version"] and await count() == 1
+                    inserted.set()
+                    await asyncio.wait_for(withdrawn.wait(), timeout=5)
+                    return answer
+
+                async def withdraw():
+                    await asyncio.wait_for(inserted.wait(), timeout=5)
+                    assert (
+                        await admin.execute(
+                            "UPDATE farm_access_grants SET is_active=false "
+                            "WHERE tenant_id=$1::uuid AND farm_id=$2 AND user_id=$3",
+                            tenant,
+                            farm,
+                            actor.user_id,
+                        )
+                        == "UPDATE 1"
+                    )
+                    withdrawn.set()
+
+                monkeypatch.setattr(
+                    calibration_ingest, "record_irrigation_calibration", after_insert
+                )
+                await asyncio.gather(
+                    withdraw(),
+                    request(403, action="confirm", expected_scope_digest=preview["scope_digest"]),
+                )
+                assert await count() == 0
+        finally:
+            try:
+                if seeded:
+                    async with admin.transaction():
+                        await admin.execute(
+                            "DELETE FROM farm_access_grants WHERE tenant_id=$1::uuid AND farm_id=$2",
+                            tenant,
+                            farm,
+                        )
+                        await admin.execute(
+                            "DELETE FROM farms WHERE tenant_id=$1::uuid AND farm_id=$2",
+                            tenant,
+                            farm,
+                        )
+            finally:
+                await admin.close()
+
+    asyncio.run(run())

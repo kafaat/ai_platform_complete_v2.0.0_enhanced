@@ -501,7 +501,7 @@ async def guarded_irrigation_calibration(conn, user, field_id, guard):
                 else {"takes_effect": False, "reason": "revoked"}
             ),
         }
-        return await record_irrigation_calibration(
+        result = await record_irrigation_calibration(
             conn,
             tenant_id,
             str(user.user_id),
@@ -511,6 +511,11 @@ async def guarded_irrigation_calibration(conn, user, field_id, guard):
             context=context,
             user=user,
         )
+        # Under READ COMMITTED this final statement sees withdrawals committed while
+        # the write waited. A rejection rolls back the audit insert. The role has
+        # SELECT only on grants, so this is a final read, not a lock through commit.
+        await _require_irrigation_calibration_access(conn, user, farm)
+        return result
 
 
 async def record_irrigation_calibration(
