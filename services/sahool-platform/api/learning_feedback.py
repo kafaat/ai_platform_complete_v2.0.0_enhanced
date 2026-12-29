@@ -467,6 +467,7 @@ async def record_learning_proposal_review(
     reviewed_by: str,
     tenant_id: str,
     reviewed_pool_digest: str | None = None,
+    reviewed_proposal_digest: str | None = None,
 ) -> dict:
     """يسجّل قرار المراجِع على مرشَّحٍ واحد داخل معاملة المستأجِر ولا يطبّقه (``applied: False``).
 
@@ -482,12 +483,20 @@ async def record_learning_proposal_review(
     row = await conn.fetchrow(_LOCK_SQL[kind], proposal_id)
     if row is None:
         raise LookupError("LEARNING_PROPOSAL_NOT_FOUND")
+    # Check the value displayed to the reviewer under the same lock as the
+    # transition, including a replay. A pool digest describes different evidence.
+    if (
+        reviewed_proposal_digest is not None
+        and reviewed_proposal_digest != (row["digest"] or "").strip()
+    ):
+        raise ValueError("LEARNING_PROPOSAL_DIGEST_MISMATCH")
     current = row["status"]
     if current in CANDIDATE_REVIEW_TERMINAL:
         if current != target:
             raise ValueError(f"CANDIDATE_ALREADY_REVIEWED:{current}")
         return {
             **_proposal_item(kind, row),
+            "tenant_id": tenant_id,
             "decision": decision,
             "applied": False,
             "idempotent_replay": True,
@@ -550,6 +559,7 @@ async def record_learning_proposal_review(
     )
     return {
         **item,
+        "tenant_id": tenant_id,
         "decision": decision,
         "reason": reason,
         "applied": False,
