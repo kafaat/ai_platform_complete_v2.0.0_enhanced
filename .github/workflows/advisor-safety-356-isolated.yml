@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 6912b943145480af9ab996a73041e15a9c310126
+          ref: 347230f13d6a8a35dd79dd62e212bba034b95759
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -21,10 +21,10 @@ jobs:
       - run: python -m pip install -q -r tests_v9/requirements-test.txt
       - name: Symptom priority, field matrix and publication
         run: |
-          python -m pytest -q -rs --tb=short --maxfail=12 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers,safety_356}.py tests_v9/test_v25_advisory_publication.py 
+          python -m pytest -q -rs --tb=short --maxfail=12 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers,safety_356}.py tests_v9/test_v25_advisory_publication.py tests_v9/test_advisor_moisture_bounds.py tests_v9/test_advisor_shows_measurements.py
       - name: Quality
         if: always()
         run: |
-          files="services/ai_agronomist/ai_evidence_runtime.py services/ai_agronomist/evidence_answer.py services/ai_agronomist/advisor_request.py tests_v9/advisor_safety_cases.py tests_v9/test_advisor_safety_356.py"
+          files="services/ai_agronomist/ai_evidence_runtime.py services/ai_agronomist/evidence_answer.py services/ai_agronomist/advisor_request.py tests_v9/advisor_safety_cases.py tests_v9/test_advisor_safety_356.py services/ai_agronomist/field_measurements.py tests_v9/test_advisor_moisture_bounds.py tests_v9/test_advisor_shows_measurements.py services/ai_agronomist/field_answer.py"
           ruff check $files
           ruff format --check --diff $files
