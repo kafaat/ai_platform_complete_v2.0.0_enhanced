@@ -56,6 +56,7 @@ def _upload(job):
         ),
         ("integration-tests", "integration-auth", "coverage-integration-auth.xml"),
         (LATE, "integration-late", "coverage-integration-late.xml"),
+        ("integration-general", "integration-general", "coverage-integration-general.xml"),
         (
             "decision-033-pg16-proof",
             "decision-033-pg16",
@@ -259,6 +260,34 @@ def test_the_second_half_exports_and_guards_its_own_coverage():
     assert f"--require-file {required}" in runs[export + 1]
 
 
+def test_the_shared_run_uploads_its_coverage():
+    """The harvest settlement runs live in this job alone, and Codecov read it as unhit."""
+    steps = JOBS["integration-general"]["steps"]
+    runs = [(s.get("run") or "").strip() for s in steps]
+    shared = runs.index(SHARED_RUN)
+    assert steps[shared]["env"]["COVERAGE_FILE"] == ".coverage.integration-general"
+    options = steps[shared]["env"]["PYTEST_ADDOPTS"].split()
+    assert {"--cov=services", f"--cov-config={LIVE_RC}", "--cov-report="} <= set(options)
+    assert not any(option.startswith("--cov-fail-under") for option in options)
+    first = next(
+        s["run"]
+        for s in JOBS["integration-tests"]["steps"]
+        if "-o coverage-integration-auth.xml" in (s.get("run") or "")
+    )
+    assert runs[shared + 1] == first.replace("integration-auth", "integration-general").strip()
+    guard = runs[shared + 2].split()
+    assert guard[:4] == [
+        "python",
+        "scripts/ci/codecov_coverage_guard.py",
+        "--report",
+        "coverage-integration-general.xml",
+    ]
+    assert "--forbid-prefix services/auth/tests" in runs[shared + 2]
+    required = "services/sahool-platform/api/harvest_models.py"
+    assert f"--require-file {required}" in runs[shared + 2]
+    assert [s.get("uses") for s in steps[shared:]] == [None, None, None, ACTION]
+
+
 def test_soil_http_step_measures_the_p5_routes_before_the_live_export():
     """The live report requires p5_certification.py; this step is what reaches it (mutant B6)."""
     steps = JOBS["integration-tests"]["steps"]
@@ -357,7 +386,7 @@ def test_live_auth_reporting_rejects_changed_raster_upload_inputs(key, value):
 
 
 # CI-LIVE-PG-COVERAGE-UNREPORTED-01: every certification step appends its coverage to the
-# job's one data file. The shared run (job integration-general) stays as it is: the lab
+# job's one data file. The shared run (job integration-general) keeps its command: the lab
 # runner (scripts/lab/run_certification.py) matches it verbatim.
 SHARED_RUN = "pytest -v -m integration --tb=short"
 LIVE_DATA_FILE = ".coverage.integration-auth"
@@ -801,7 +830,7 @@ def test_codecov_waits_for_every_report_before_notifying():
             always += sent
     assert by_path == {"m4-bootstrap-pg16.yml": 1}
     uploads = always
-    assert uploads == 7
+    assert uploads == 8
     assert options["codecov"]["notify"]["after_n_builds"] == uploads
     assert options["comment"]["after_n_builds"] == uploads
     assert "coverage" not in options

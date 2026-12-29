@@ -34,8 +34,11 @@ files above, and the upload carries flag integration-auth. The second half of th
 steps runs in its own job, Integration Certifications 2, and uploads its own report with flag
 integration-late under the same rules.
 
+Integration General Run, the shared live run, records --cov=services through PYTEST_ADDOPTS, so
+its command stays as the lab runner matches it, and uploads with flag integration-general.
+
 The uploads are flagged unit-tests / platform-unit-tests / decision-service-tests /
-integration-auth / integration-late / decision-033-pg16 / notification-nats,
+integration-auth / integration-late / integration-general / decision-033-pg16 / notification-nats,
 using the pre-existing pinned Codecov action and no implicit report search.
 scripts/ci/codecov_coverage_guard.py fails closed if generated XML has missing,
 duplicate, untracked, unmeasured, or out-of-scope source paths. Codecov merges

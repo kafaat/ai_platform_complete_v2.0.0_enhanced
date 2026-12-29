@@ -186,7 +186,10 @@ def test_shared_integration_defers_only_required_c3_modules() -> None:
         "tests_v9/test_season_supersession_boundary_live_pg.py": "SEASON_SUPERSESSION_CERTIFICATION_REQUIRED",
     }
     assert set(shlex.split(shared["env"]["PYTEST_ADDOPTS"])) == {
-        f"--ignore={path}" for path in expected
+        *(f"--ignore={path}" for path in expected),
+        "--cov=services",
+        "--cov-config=config/coverage-live-integration.rc",
+        "--cov-report=",
     }
     assert {word for word in shlex.split(c3["run"]) if word.endswith(".py")} == set(expected)
     assert urlsplit(c3["env"]["TEST_DATABASE_URL"]).username == "sahool_app_test"
