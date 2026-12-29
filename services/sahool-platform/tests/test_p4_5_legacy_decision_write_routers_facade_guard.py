@@ -193,7 +193,6 @@ def test_decision_http_clients_reuse_only_the_verified_tls_context(monkeypatch):
     import ssl
 
     import httpx
-
     from api import decision_service_client as client
 
     clients = []

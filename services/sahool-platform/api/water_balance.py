@@ -458,7 +458,9 @@ def water_balance(
 
     if rain_mm > 0:
         limitations.append("daily_rain_using_monthly_scs")
-        advice += " تقدير المطر الفعّال بمعادلة شهرية يحتاج إلى تحقق يومي من رطوبة التربة قبل التنفيذ."
+        advice += (
+            " تقدير المطر الفعّال بمعادلة شهرية يحتاج إلى تحقق يومي من رطوبة التربة قبل التنفيذ."
+        )
 
     return WaterBalanceResult(
         et0_mm=et0,

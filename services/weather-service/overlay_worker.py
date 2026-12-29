@@ -12,8 +12,9 @@ from pathlib import Path
 from uuid import UUID
 
 import asyncpg
-import shared  # noqa: F401  mask process secrets before the worker connects or logs
 from overlay_writer import project
+
+import shared  # noqa: F401  mask process secrets before the worker connects or logs
 
 STATUS = Path("/tmp/weather-overlay-status.json")
 LOG = logging.getLogger("weather-overlay")

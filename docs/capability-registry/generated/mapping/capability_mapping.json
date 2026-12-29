@@ -31,8 +31,8 @@
       "python_functional": 4790,
       "raw": 3848
     },
-    "test_dependency_files": 2502,
-    "test_dependency_edges": 8885,
+    "test_dependency_files": 2503,
+    "test_dependency_edges": 8886,
     "test_dependency_bounded_files": 1422,
     "test_dependency_unresolved_relations": 32
   },
@@ -108208,6 +108208,22 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_gitleaks_allowlist_scope.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file",
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "tests_v9/test_compose_rehearsal.py",
+          "kind": "source_read",
+          "line": 153
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_gitleaks_fixture_guard.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -108455,7 +108471,7 @@
         {
           "source": "tests_v9/conftest.py",
           "kind": "import",
-          "line": 236
+          "line": 238
         }
       ],
       "unresolved": []
