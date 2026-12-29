@@ -35,7 +35,7 @@ const reasons: Record<string, string> = {
 
 function explain(key: string) {
   if (key.startsWith('zone:')) return `منطقة ${key.slice(5)}`;
-  return Object.hasOwn(reasons, key) ? reasons[key] : key;
+  return Object.prototype.hasOwnProperty.call(reasons, key) ? reasons[key] : key;
 }
 
 function caseName(row: PlantingComparisonRow) {
@@ -57,7 +57,7 @@ const surfaceBasis: Record<string, string> = {
 };
 
 function evidenceLabel(labels: Record<string, string>, code?: string | null) {
-  return code ? Object.hasOwn(labels, code) ? labels[code] : code : '—';
+  return code ? Object.prototype.hasOwnProperty.call(labels, code) ? labels[code] : code : '—';
 }
 
 function FieldEvidence({ evidence }: { evidence: PlantingFieldEvidence }) {

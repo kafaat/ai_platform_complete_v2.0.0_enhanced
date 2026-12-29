@@ -5,6 +5,10 @@ name_ar: القمح
 name_en: Wheat
 crop_family: cereal_C3
 aliases:
+  # Until this version every picker offered wheat only as «قمح صلب», so stored wheat fields
+  # carry it. It resolves to this card for water and stage. It names no cultivar: the planting
+  # comparison and the advisor's germination screen still refuse to lend durum this curve.
+  - "قمح صلب"
   - "قمح طري"
 
 kc:

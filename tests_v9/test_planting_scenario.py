@@ -145,7 +145,7 @@ def test_zones_are_screened_individually(post):
 
 
 def test_pump_examples_and_carry_over():
-    from core.planting_choice import daily_budget
+    from core.variety_suitability import daily_budget
 
     for area, flow, hours, eff, deficit, maximum in [
         (100, 120, 12, 0.85, 5618.823529, 20.4),

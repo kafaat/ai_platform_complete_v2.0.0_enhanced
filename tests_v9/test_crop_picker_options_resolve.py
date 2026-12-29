@@ -112,7 +112,15 @@ def test_every_web_option_is_a_card_and_its_label_resolves_to_it() -> None:
 
 def test_wheat_picker_does_not_claim_a_variety():
     assert dict(_web_options())["wheat"] == "قمح"
-    assert resolve_crop_id("قمح صلب") is None  # do not import a bread-wheat curve
+
+
+def test_wheat_fields_stored_under_the_old_label_keep_their_card():
+    """The pickers offered wheat only as «قمح صلب» before, so stored fields carry it: without
+    the card their water need falls back to a generic crop coefficient."""
+    from core.season_phenology import crop_kc_profile
+
+    assert resolve_crop_id("قمح صلب") == "wheat"
+    assert crop_kc_profile(resolve_crop_id("قمح صلب")) is not None
 
 
 def test_mobile_engine_crops_mirror_web_and_resolve() -> None:

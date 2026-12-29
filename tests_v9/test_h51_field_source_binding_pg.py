@@ -455,7 +455,7 @@ async def test_blend_uses_selected_boron_and_chloride_with_only_v170_sample_colu
 
 @pytest.mark.asyncio
 async def test_planting_water_evidence_preserves_scope_samples_and_worst_source_gate():
-    from api.planting_field_evidence import read_water
+    from api.routers.crop_suitability import read_water
 
     app = await _connect(APP_URL)
     admin = await _connect(ADMIN_URL)

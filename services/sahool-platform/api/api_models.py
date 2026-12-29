@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from core.irrigation_water_analysis import WaterSourceType
-from core.planting_choice import PlantingScenario
+from core.variety_suitability import PlantingScenario
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from pydantic import (

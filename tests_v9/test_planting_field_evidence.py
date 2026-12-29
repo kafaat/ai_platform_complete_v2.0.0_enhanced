@@ -15,7 +15,7 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def owner(monkeypatch):
-    from api import planting_field_evidence as evidence
+    from api.routers import crop_suitability as evidence
     from api.routers.crop_suitability import router
     from core.canonical_schemas import UserRole, UserSchema
 
@@ -239,7 +239,7 @@ def test_critical_depth_is_not_misattributed_to_surface(owner):
 
 
 def test_store_failure_never_falls_back_to_client_values(owner, monkeypatch):
-    from api import planting_field_evidence as evidence
+    from api.routers import crop_suitability as evidence
 
     monkeypatch.setattr(evidence, "read_water", AsyncMock(side_effect=TimeoutError()))
     data = example()

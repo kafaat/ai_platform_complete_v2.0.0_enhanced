@@ -27,7 +27,7 @@ function crosses([a, b]: Edge, [c, d]: Edge, includeTouch: boolean) {
 function readRing(zone: PlantingZone) {
   if (!zone || typeof zone.zone_id !== 'string' || !zone.zone_id.trim()
     || typeof zone.reason_ar !== 'string' || typeof zone.status !== 'string'
-    || !Object.hasOwn(plantingStatus, zone.status) || !Array.isArray(zone.polygon)
+    || !Object.prototype.hasOwnProperty.call(plantingStatus, zone.status) || !Array.isArray(zone.polygon)
     || zone.polygon.length < 3 || zone.polygon.length > 129
     || zone.polygon.some(p => !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite))) return null;
   const points = zone.polygon.slice();

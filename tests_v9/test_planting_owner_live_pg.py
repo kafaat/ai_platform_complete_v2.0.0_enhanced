@@ -102,7 +102,7 @@ def test_approved_surface_and_certified_blend_allow_comparison_but_no_decision(m
     """The client omits the surface and all water assays. The field owner supplies them."""
 
     async def run():
-        from api import planting_field_evidence
+        from api.routers import crop_suitability as planting_field_evidence
         from core.canonical_schemas import UserRole, UserSchema
 
         from tests_v9.test_h51_field_source_binding_pg import _bind_blend_source
