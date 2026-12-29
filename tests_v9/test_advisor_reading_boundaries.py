@@ -6,9 +6,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from services.ai_agronomist.evidence_answer import SAFE_END
+from services.ai_agronomist.field_answer import field_answer
 from tests_v9.test_advisor_field_matrix import QUESTIONS, READINGS, _snapshot
 from tests_v9.test_advisor_shows_measurements import ask, imagery
-from tests_v9.test_b6m4_structured_advisory import OTHER, rehash
+from tests_v9.test_b6m4_structured_advisory import FIELD, OTHER, TENANT, rehash
 
 pytestmark = pytest.mark.unit
 INVENTORY = "ما آخر قياسات الحقل؟"
@@ -295,6 +296,41 @@ def test_work_on_a_day_to_come_is_not_finished(monkeypatch, current):
     assert ahead not in told and "لم أتحقق" in told
 
 
+@pytest.mark.parametrize(("hour", "shown"), [(12, False), (20, False), (22, True)])
+def test_tomorrow_is_shown_only_once_it_has_begun_at_the_farm(hour, shown):
+    """At 22:00 UTC it is the next day in Yemen; at noon it is not."""
+    now = datetime(2026, 12, 29, hour, tzinfo=UTC)
+    current = _snapshot("complete", now)
+    current["ai_context_pack"]["operations_timeline"] = {
+        "available": True,
+        "events": [_work(current, WATERED, "irrigation", "2026-12-30")],
+        "total": 1,
+    }
+    told = field_answer(
+        "متى آخر ري",
+        "question_needs_context",
+        state=rehash(current),
+        field_id=FIELD,
+        tenant_id=TENANT,
+        day=None,
+        scene_indices=(),
+        evidence_ids=[f"field-memory:{FIELD}:events:1"],
+        harvest=None,
+        now=now,
+    )
+    assert (told is not None and "2026-12-30" in told.text) is shown
+
+
+def test_a_sample_of_another_hour_with_the_same_value_is_not_the_surface(monkeypatch, current):
+    """The value alone does not prove which sample it is."""
+    ec = current["soil"]["layers"][0]["properties"]["ec"]
+    newer = datetime.fromisoformat(ec["observed_at"]) + timedelta(hours=5)
+    ec["alternatives"] = [
+        {**ec, "source_type": "laboratory", "accepted": True, "observed_at": newer.isoformat()}
+    ]
+    assert "6.4" not in _chat(monkeypatch, current, "ما ملوحة السطح؟")["answer_ar"]
+
+
 @pytest.mark.parametrize("question", ["متى آخر ري", "When was the field last irrigated?"])
 def test_the_day_of_the_last_irrigation_is_told(monkeypatch, current, question):
     watered = _work(current, WATERED, "irrigation", "2025-03-04")
@@ -315,7 +351,7 @@ def test_the_day_of_the_last_irrigation_is_told(monkeypatch, current, question):
     assert "لم أتحقق من تاريخ آخر ري" in _told(monkeypatch, current, question, planted)
 
 
-@pytest.mark.parametrize("value", [-5, 260])
+@pytest.mark.parametrize("value", [-5, 100.5, 260])
 def test_impossible_soil_moisture_is_not_shown(monkeypatch, current, value):
     current["soil"]["layers"][0]["properties"]["soil_moisture"]["value"] = value
     for question in (QUESTIONS["moisture"][0], INVENTORY):

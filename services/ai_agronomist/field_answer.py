@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 from shared.ai.structured_advisory import AdvisoryRejected, fact_catalog
 from shared.contracts.soil.salinity_evidence import _lab_ec_readings, salinity_by_depth
 
 from . import field_measurements as readings
 from .advisor_water import water_evidence
-from .evidence_answer import _LAST_IRRIGATION, _normalize
+from .evidence_answer import _normalize, asks_the_last_irrigation
 from .field_evidence_view import _COMPLETED
 
 # These are display labels for the restricted completion taxonomy, never user notes.
@@ -25,7 +25,9 @@ _OPERATION_LABEL = {
     "scouting": "كشف ميداني",
     "other": "عملية من نوع آخر",
 }
-_DONE_KIND = {"spraying": "pesticide", "fertilization": "fertilizer"}
+#: The platform's default farm zone. The field state does not carry the farm's own: east of this one
+#: a day already begun is shown some hours later, and no day to come is ever shown as finished.
+_FARM_DAY = timezone(timedelta(hours=3))
 _TOPICS = {
     "irrigation_assessment_required": "water",
     "surface_sample_verification_required": "ec",
@@ -275,7 +277,7 @@ def _history(q, pack, evidence_ids, harvest, now, season):
                 None,
                 ("last_verified_harvest",),
             )
-    watering = re.search(_LAST_IRRIGATION, q) is not None
+    watering = asks_the_last_irrigation(q)
     if not watering and not re.search(r"عملية زراعية|اخر عملية|اخر شغل|\boperations?\b", q):
         return None
     ops = pack.get("operations_timeline")
@@ -307,7 +309,7 @@ def _history(q, pack, evidence_ids, harvest, now, season):
             and str(item.get("event_type")).lower().replace("_", ".") == "activity.recorded"
         ):
             # Finished work without a completion event of its own, such as pruning.
-            kind = _DONE_KIND.get(activity, activity if activity in _OPERATION_LABEL else "other")
+            kind = activity if activity in _OPERATION_LABEL else "other"
         if not kind or not item.get("event_id") or (watering and kind != "irrigation"):
             continue
         when = datetime.fromisoformat(item["occurred_at"])
@@ -316,8 +318,8 @@ def _history(q, pack, evidence_ids, harvest, now, season):
         # The day the work was done. When it was typed in is another day.
         performed = readings.acquisition_day(payload.get("performed_on"))
         day = performed or when.astimezone(UTC).date().isoformat()
-        if day > (now + timedelta(hours=14)).date().isoformat():
-            return None  # A day no farm has reached is a mistake, not finished work.
+        if day > now.astimezone(_FARM_DAY).date().isoformat():
+            return None  # A day not yet begun is a mistake, not finished work.
         labels = completed.setdefault(day, {})
         labels[_OPERATION_LABEL[kind]] = labels.get(_OPERATION_LABEL[kind]) or bool(performed)
     if not completed:
