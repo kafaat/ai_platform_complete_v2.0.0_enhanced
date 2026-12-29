@@ -179,6 +179,7 @@ def test_pressure_screen_uses_nearest_pump(upstream_pressure, nearest_pressure, 
     assert ("pressure" in zone["bottlenecks"]) == (expected == "infeasible")
     assert result["overall_feasible"] == (expected != "infeasible")
 
+
 @pytest.mark.parametrize(
     ("missing", "capacity", "expected"),
     [
