@@ -5288,6 +5288,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/ai_agronomist/evidence_answer.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/ai_agronomist/evidence_contract.py",
     "kind": "backend"
   },
@@ -12197,6 +12201,10 @@
   },
   {
     "path": "tests_v9/test_advisor_dated_evidence_helpers.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_evidence_answers.py",
     "kind": "tests"
   },
   {

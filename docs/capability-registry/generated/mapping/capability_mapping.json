@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8617,
+    "files_scanned": 8619,
     "files_by_kind": {
-      "backend": 1372,
+      "backend": 1373,
       "database": 435,
       "governance": 92,
       "mobile": 433,
       "other": 2405,
-      "tests": 3183,
+      "tests": 3184,
       "web": 697
     },
-    "unmapped_artifacts": 4049,
+    "unmapped_artifacts": 4051,
     "ambiguous_artifacts": 335,
     "files_by_reading": {
-      "python_functional": 4775,
+      "python_functional": 4777,
       "raw": 3842
     },
-    "test_dependency_files": 2496,
-    "test_dependency_edges": 8850,
-    "test_dependency_bounded_files": 1424,
+    "test_dependency_files": 2497,
+    "test_dependency_edges": 8856,
+    "test_dependency_bounded_files": 1425,
     "test_dependency_unresolved_relations": 31
   },
   "capabilities": [
@@ -44150,6 +44150,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/ai_agronomist/evidence_answer.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/ai_agronomist/evidence_contract.py",
       "kind": "backend"
     },
@@ -51059,6 +51063,10 @@
     },
     {
       "path": "tests_v9/test_advisor_dated_evidence_helpers.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_advisor_evidence_answers.py",
       "kind": "tests"
     },
     {
@@ -92440,6 +92448,44 @@
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
           "line": 13
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_advisor_evidence_answers.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "services/ai_agronomist/ai_evidence_runtime.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "services/ai_agronomist/ai_generation.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "services/ai_agronomist/evidence_answer.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/ai_agronomist/main.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "tests_v9/test_b6m4_structured_advisory.py",
+          "kind": "import",
+          "line": 14
         }
       ],
       "unresolved": []
