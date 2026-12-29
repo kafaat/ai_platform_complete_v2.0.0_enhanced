@@ -56,12 +56,16 @@ describe('a step of a manual irrigation that was not recorded', () => {
       expect(screen.getByRole('button', { name: 'إيقاف الري' })).toBeEnabled();
     });
 
-  it('keeps the open form and says what the service refused in it', async () => {
-    vi.mocked(kongApi.post).mockRejectedValue(answer(422, 'سبب الانحراف مطلوب'));
-    mount(run('stopped'));
-    fireEvent.click(await screen.findByRole('button', { name: 'تأكيد التنفيذ' }));
+  it.each([
+    ['stopped', 'تأكيد التنفيذ', answer(422, 'DEVIATION_REASON_REQUIRED:+20.0% exceeds ±15%'), 'اكتب سبب الانحراف'],
+    ['stopped', 'تأكيد التنفيذ', answer(409, 'EXECUTION_MUST_BE_STOPPED_BEFORE_CONFIRMATION'), 'راجع حالة العملية في القائمة'],
+    ['confirmed', 'تحقق مستقل', answer(409, { code: 'MANUAL_AS_APPLIED_VERIFICATION_FAILED', blocking_reasons: ['NO_VOLUME_EVIDENCE'] }), 'لا يكفي دليل القياس للتحقق. السبب: NO_VOLUME_EVIDENCE'],
+  ])('keeps the open form and says what the service refused in it: %s %s', async (state, button, error, words) => {
+    vi.mocked(kongApi.post).mockRejectedValue(error);
+    mount(run(state));
+    fireEvent.click(await screen.findByRole('button', { name: button }));
     fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('سبب الانحراف مطلوب');
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
     expect(screen.getByRole('button', { name: 'حفظ' })).toBeInTheDocument();
   });
 
