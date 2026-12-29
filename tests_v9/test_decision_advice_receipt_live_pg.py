@@ -761,10 +761,21 @@ def test_advice_about_a_field_that_changed_since_is_not_accepted(monkeypatch):
             receipt = (await w.advise())["receipt_id"]
             assert await f.verdict(receipt) is None
 
+            async def stored_unrounded():
+                """The same ground, as a row written before the API rounded and dropped repeats."""
+                ring = [[44.0000000004, 15.0], [44.01, 15.0], [44.01, 15.0], [44.01, 15.01]]
+                ring = [*ring, [44.0, 15.01], ring[0]]
+                await w.admin.execute(
+                    "UPDATE fields SET geometry = $2::jsonb WHERE field_id = $1",
+                    w.field,
+                    json.dumps({"type": "Polygon", "coordinates": [ring]}),
+                )
+
             # What says nothing new about the field: the same again, and what advice is not about.
             for same in (
                 lambda: f.boundary(44.01),
                 lambda: f.boundary(44.01, start=2),
+                stored_unrounded,
                 lambda: f.edit(first, crops=["wheat"]),
                 lambda: f.patch(crop="wheat", irrigation_type="drip", description="بئر جديدة"),
                 lambda: f.edit(first, notes_ar="ملاحظة", target_yield_kg_ha=4000),
