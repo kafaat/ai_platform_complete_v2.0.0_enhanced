@@ -1,5 +1,5 @@
 {
-  "edge_count": 1669,
+  "edge_count": 1670,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -1123,6 +1123,16 @@
     },
     {
       "evidence": "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://decision_record",
+      "to": "db://decision_record",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
       "from": "decision-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -16710,7 +16720,7 @@
     "CALLS": 67,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 981,
+    "READS": 982,
     "ROUTES_TO": 86,
     "WRITES": 528
   },
@@ -16727,8 +16737,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1513,
-      "resolved": 1509,
+      "observed": 1514,
+      "resolved": 1510,
       "unresolved_component_paths": 0
     }
   }

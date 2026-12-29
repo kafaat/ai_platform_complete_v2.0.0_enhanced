@@ -1,0 +1,854 @@
+{
+  "commit": "5e39236ce07f4acde2205e55ba1f4baf5d9adde6",
+  "run": 52547934016,
+  "trigger": "8ceb2404768827d92c141f9cd02a8f8b60e4d8ec",
+  "jobs": {
+    "quality": {
+      "id": 162582411017,
+      "conclusion": "success",
+      "tests": [],
+      "checks": [
+        "ruff check",
+        "ruff format --check --diff",
+        "git diff --exit-code 144bc87b9da8902ce8b8ed1157d6b7448957a520 HEAD -- services shared scripts frontend mobile"
+      ]
+    },
+    "independent_faults": {
+      "id": 162582411465,
+      "conclusion": "success",
+      "tests": [],
+      "caught": [
+        "A9 CAUGHT 1 tests_v9/test_advisor_reading_boundaries.py::test_foreign_nested_record_is_not_a_witness",
+        "A9 CAUGHT 2 tests_v9/test_advisor_reading_boundaries.py::test_a_selected_scene_does_not_answer_another_quantity",
+        "A9 CAUGHT 3 tests_v9/test_advisor_reading_boundaries.py::test_inventory_omits_weather_outside_current_window",
+        "A9 CAUGHT 4 tests_v9/test_advisor_reading_boundaries.py::test_surface_salinity_requires_current_shallow_sample",
+        "A9 CAUGHT 5 tests_v9/test_advisor_reading_boundaries.py::test_a_deeper_critical_reading_requires_review",
+        "A9 CAUGHT 6 tests_v9/test_advisor_water.py::test_rejects_stale_conflicting_ineligible_and_unscoped",
+        "A9 CAUGHT 7 tests_v9/test_advisor_water.py::test_rejects_stale_conflicting_ineligible_and_unscoped",
+        "A9 CAUGHT 8 tests_v9/test_advisor_reading_boundaries.py::test_unconfirmed_receipt_cannot_publish_readings_or_snapshot",
+        "A9 CAUGHT 9 tests_v9/test_advisor_shows_measurements.py::test_the_answer_carries_the_verified_values_and_the_receipt_covers_them",
+        "A9 CAUGHT 10 tests_v9/test_advisor_field_matrix.py::test_owner_evidence_matrix"
+      ],
+      "baseline": [
+        "baseline ======================== 280 passed, 1 warning in 5.07s ========================",
+        "restored ======================== 280 passed, 1 warning in 4.99s ========================"
+      ]
+    },
+    "web": {
+      "id": 162582411555,
+      "conclusion": "success",
+      "tests": [
+        "Test Files  16 passed (16)",
+        "Tests  105 passed (105)"
+      ]
+    },
+    "python": {
+      "id": 162582411722,
+      "conclusion": "success",
+      "tests": [
+        "30 passed, 1 warning in 1.10s",
+        "SKIPPED [2] tests_v9/test_advisor_weather_recovery.py:109: TEST_DATABASE_URL is required for the PostgreSQL recovery test",
+        "737 passed, 2 skipped, 1 warning in 22.09s",
+        "371 passed, 1 warning in 7.91s",
+        "630 passed, 1 warning in 17.88s",
+        "726 passed, 1 warning in 52.57s",
+        "58 passed, 7 warnings in 2.32s",
+        "197 passed, 1 warning in 4.05s"
+      ],
+      "review": {
+        "approval_records": 0,
+        "awaiting_sign_off": 26,
+        "blockers": [
+          "empty_approval_manifest",
+          "agronomist_sign_off_pending",
+          "private_field_capture_required"
+        ],
+        "eligible_field_hits": 0,
+        "golden_cases": 26,
+        "status": "BLOCKED_INPUT"
+      },
+      "passed_across_invocations": 2749,
+      "skipped_unit_rechecked_with_pg": 2
+    },
+    "receipts": {
+      "id": 162584221848,
+      "conclusion": "success",
+      "tests": [
+        "48 passed in 13.71s",
+        "3 passed in 0.29s",
+        "1 passed, 1 warning in 24.45s"
+      ],
+      "smoke": [
+        "PASS alive",
+        "PASS not-ready",
+        "PASS provider",
+        "PASS no-tenant",
+        "PASS tenant-mismatch",
+        "PASS abstains",
+        "PASS asks-for-review",
+        "PASS says-not-saved",
+        "PASS recommend-no-decision",
+        "PASS field-closed",
+        "PASS bad-field",
+        "PASS bad-date",
+        "PASS empty-question",
+        "PASS client-state",
+        "PASS metrics",
+        "STAGE 3 PASS"
+      ],
+      "replay": [
+        "A19PASS 144 15 receipt hashes checked",
+        "OUTAGE visible rag_transport_unavailable",
+        "FULL_SYNTHETIC_PROOF 17 answers 16 receipts 9 R3 distinct"
+      ],
+      "images": [
+        "/v27-sahool-ai-agronomist-1 sha256:e85ebb5e4f30a56bcbacf580b7d926b7a612a6c759b72eea03c545f1a61ae5b1",
+        "/v27-sahool-guardrails-engine-1 sha256:4fc5ec716ceb7fb875aaa7dad8d9f1c6214778294bef54b97e57935a91eceb4e",
+        "/v27-sahool-knowledge-graph-1 sha256:711175fb7ba052647d959381c4eb3599270b67c3556d88f0e897df5d3cc103b7",
+        "/v27-sahool-ollama-1 sha256:dacbdaa86a43fb9ed58174a53d15627780829ba4c34badb15263d4104c0a37ec",
+        "/v27-sahool-qdrant-1 sha256:e0f50bf8ac92fa03a35e0ca9539fbb038676fad1fd232fb3471c07951e2e7ef5",
+        "/v27-sahool-rag-retrieval-1 sha256:78b7963813136883819bbc1b5c81a8e57fbba9bd6ba968a04f7b37028420f612",
+        "/v27-sahool-redis-state-1 sha256:14bcef5fba23936a5712b8719d31ed2f135ff2a62d7f245a0f223594aa37063e"
+      ],
+      "bytes": 330313,
+      "statuses": [
+        "READINESS_ONLY",
+        "PASS_TRANSPORT",
+        "READINESS_ONLY"
+      ],
+      "transport": [
+        {
+          "checks": [
+            [
+              "advisor_ready",
+              "PASS"
+            ],
+            [
+              "ollama_version",
+              "PASS"
+            ],
+            [
+              "ollama_chat_model",
+              "PASS"
+            ],
+            [
+              "ollama_embed_model",
+              "PASS"
+            ],
+            [
+              "ollama_embedding_smoke",
+              "PASS"
+            ],
+            [
+              "ollama_chat_smoke",
+              "PASS"
+            ],
+            [
+              "qdrant_rejects_missing_key",
+              "PASS"
+            ],
+            [
+              "qdrant_rejects_wrong_key",
+              "PASS"
+            ],
+            [
+              "qdrant_authenticated",
+              "PASS"
+            ],
+            [
+              "embedding_collection_dimension_parity",
+              "PASS"
+            ],
+            [
+              "rag_ready",
+              "PASS"
+            ],
+            [
+              "rag_tenant_mismatch_rejected",
+              "PASS"
+            ],
+            [
+              "rag_global_tenant_reserved",
+              "PASS"
+            ],
+            [
+              "rag_hybrid_query",
+              "PASS"
+            ],
+            [
+              "ai_local_provider_binding",
+              "PASS"
+            ]
+          ],
+          "hybrid": {
+            "annotations_sha256": "6eda55afa90f7057f0288db5fc000aaaca5eed48357f412e7ddddfdec754d45c",
+            "hit_count": 1,
+            "hybrid_chunk_ids": [
+              "lab:1"
+            ],
+            "hybrid_hit_count": 1,
+            "ranking_trace": [
+              {
+                "bm25_rank": 1,
+                "chunk_id": "lab:1",
+                "dense_rank": 1,
+                "fused_score": 0.01639344262295082,
+                "fusion_version": "weighted_rrf_v1",
+                "rerank_score": 0.016393
+              }
+            ]
+          }
+        },
+        {
+          "checks": [
+            [
+              "advisor_ready",
+              "PASS"
+            ],
+            [
+              "ollama_version",
+              "PASS"
+            ],
+            [
+              "ollama_chat_model",
+              "PASS"
+            ],
+            [
+              "ollama_embed_model",
+              "PASS"
+            ],
+            [
+              "ollama_embedding_smoke",
+              "PASS"
+            ],
+            [
+              "ollama_chat_smoke",
+              "PASS"
+            ],
+            [
+              "qdrant_rejects_missing_key",
+              "PASS"
+            ],
+            [
+              "qdrant_rejects_wrong_key",
+              "PASS"
+            ],
+            [
+              "qdrant_authenticated",
+              "PASS"
+            ],
+            [
+              "embedding_collection_dimension_parity",
+              "PASS"
+            ],
+            [
+              "rag_ready",
+              "PASS"
+            ],
+            [
+              "rag_tenant_mismatch_rejected",
+              "PASS"
+            ],
+            [
+              "rag_global_tenant_reserved",
+              "PASS"
+            ],
+            [
+              "rag_hybrid_query",
+              "PASS"
+            ],
+            [
+              "ai_local_provider_binding",
+              "PASS"
+            ]
+          ],
+          "hybrid": {
+            "annotations_sha256": "a78618a7dba4f7e2cf443011f0c99da5f73f1c5265a491838120617ec66cb350",
+            "hit_count": 1,
+            "hybrid_chunk_ids": [
+              "lab:1"
+            ],
+            "hybrid_hit_count": 1,
+            "ranking_trace": [
+              {
+                "bm25_rank": 1,
+                "chunk_id": "lab:1",
+                "dense_rank": 1,
+                "fused_score": 0.01639344262295082,
+                "fusion_version": "weighted_rrf_v1",
+                "rerank_score": 0.016393
+              }
+            ]
+          }
+        }
+      ],
+      "refusals": [
+        401,
+        403,
+        502
+      ],
+      "read_back": null,
+      "summary": {
+        "cells": 159,
+        "distinct": 96,
+        "reused": 63,
+        "extra": 17,
+        "total_distinct": 112
+      }
+    },
+    "generated": {
+      "id": 162582411552,
+      "conclusion": "failure",
+      "step": "git diff --check",
+      "reason": "CRLF line endings of architecture_edges.csv and architecture_nodes.csv after successful regeneration and verification of 9589 checksums.",
+      "superseded_by": 162589574003
+    },
+    "mobile": {
+      "run": 52548752785,
+      "id": 162585219706,
+      "trigger": "bf7dfd06a37e7aa10ab396bb65b9aace6ae49c1a",
+      "conclusion": "success",
+      "version": "3.38.9",
+      "passed": 90,
+      "analysis": "No issues found",
+      "target": "test/features/advisor"
+    },
+    "restricted_readback": {
+      "run": 52549140704,
+      "id": 162586579507,
+      "trigger": "a10bafa9c8c46b4a1cbf24661f5f173e22029480",
+      "conclusion": "success",
+      "read_back": "A19READBACK 176 restricted readonly ordered ids exact field and tenant exclusion",
+      "summary": {
+        "cells": 159,
+        "distinct": 96,
+        "reused": 63,
+        "extra": 17,
+        "total_distinct": 112
+      }
+    },
+    "regeneration": {
+      "run": 52550005811,
+      "id": 162589574003,
+      "trigger": "ccd37150854ca28b3bf8dc19fcfbef140c0bd682",
+      "conclusion": "success",
+      "generated_files": 38,
+      "source": "5e39236ce07f4acde2205e55ba1f4baf5d9adde6",
+      "checksums": 9589
+    },
+    "transfer": {
+      "run": 52553814808,
+      "id": 162602810810,
+      "trigger": "39686765d17947291fa87cbeaf29a3dd0af600f9",
+      "conclusion": "success",
+      "generated_commit": "5f523ecf5e9b73164181be7e50f06d1153ed5806",
+      "mode": "isolated qualification branch only"
+    }
+  },
+  "verified_replay": {
+    "run": 52549729462,
+    "id": 162588615897,
+    "trigger": "d45279d2ca24114e1d8fd121aab913f9a3a96d2f",
+    "conclusion": "success",
+    "tests": [
+      "48 passed in 11.39s",
+      "3 passed in 0.32s",
+      "1 passed, 1 warning in 28.84s"
+    ],
+    "smoke": [
+      "PASS alive",
+      "PASS not-ready",
+      "PASS provider",
+      "PASS no-tenant",
+      "PASS tenant-mismatch",
+      "PASS abstains",
+      "PASS asks-for-review",
+      "PASS says-not-saved",
+      "PASS recommend-no-decision",
+      "PASS field-closed",
+      "PASS bad-field",
+      "PASS bad-date",
+      "PASS empty-question",
+      "PASS client-state",
+      "PASS metrics",
+      "STAGE 3 PASS"
+    ],
+    "replay": [
+      "A19PASS 144 15 receipt hashes checked",
+      "OUTAGE visible rag_transport_unavailable",
+      "FULL_SYNTHETIC_PROOF 17 answers 16 receipts 9 R3 distinct"
+    ],
+    "images": [
+      "/v27-sahool-ai-agronomist-1 sha256:bed2cca5067497c1249f50e14876bffe567cc8ea0545a6a08b09ce7740f34266",
+      "/v27-sahool-guardrails-engine-1 sha256:799b8cc936d99047cfa9de47dd9fdd1997f56daf712973366b6c93cb732f2810",
+      "/v27-sahool-knowledge-graph-1 sha256:db969caf049c82cf0d9efe15747a91933ef19fadef7faa8ac60394ec51ae3d28",
+      "/v27-sahool-ollama-1 sha256:dacbdaa86a43fb9ed58174a53d15627780829ba4c34badb15263d4104c0a37ec",
+      "/v27-sahool-qdrant-1 sha256:e0f50bf8ac92fa03a35e0ca9539fbb038676fad1fd232fb3471c07951e2e7ef5",
+      "/v27-sahool-rag-retrieval-1 sha256:5582413b96b3a33da8143e8917c9c9075c9b5ce57b52dc2a7ae9aa0cc72a05c4",
+      "/v27-sahool-redis-state-1 sha256:14bcef5fba23936a5712b8719d31ed2f135ff2a62d7f245a0f223594aa37063e"
+    ],
+    "bytes": 336422,
+    "statuses": [
+      "READINESS_ONLY",
+      "PASS_TRANSPORT",
+      "READINESS_ONLY"
+    ],
+    "transport": [
+      {
+        "checks": [
+          [
+            "advisor_ready",
+            "PASS"
+          ],
+          [
+            "ollama_version",
+            "PASS"
+          ],
+          [
+            "ollama_chat_model",
+            "PASS"
+          ],
+          [
+            "ollama_embed_model",
+            "PASS"
+          ],
+          [
+            "ollama_embedding_smoke",
+            "PASS"
+          ],
+          [
+            "ollama_chat_smoke",
+            "PASS"
+          ],
+          [
+            "qdrant_rejects_missing_key",
+            "PASS"
+          ],
+          [
+            "qdrant_rejects_wrong_key",
+            "PASS"
+          ],
+          [
+            "qdrant_authenticated",
+            "PASS"
+          ],
+          [
+            "embedding_collection_dimension_parity",
+            "PASS"
+          ],
+          [
+            "rag_ready",
+            "PASS"
+          ],
+          [
+            "rag_tenant_mismatch_rejected",
+            "PASS"
+          ],
+          [
+            "rag_global_tenant_reserved",
+            "PASS"
+          ],
+          [
+            "rag_hybrid_query",
+            "PASS"
+          ],
+          [
+            "ai_local_provider_binding",
+            "PASS"
+          ]
+        ],
+        "hybrid": {
+          "annotations_sha256": "6eda55afa90f7057f0288db5fc000aaaca5eed48357f412e7ddddfdec754d45c",
+          "hit_count": 1,
+          "hybrid_chunk_ids": [
+            "lab:1"
+          ],
+          "hybrid_hit_count": 1,
+          "ranking_trace": [
+            {
+              "bm25_rank": 1,
+              "chunk_id": "lab:1",
+              "dense_rank": 1,
+              "fused_score": 0.01639344262295082,
+              "fusion_version": "weighted_rrf_v1",
+              "rerank_score": 0.016393
+            }
+          ]
+        }
+      },
+      {
+        "checks": [
+          [
+            "advisor_ready",
+            "PASS"
+          ],
+          [
+            "ollama_version",
+            "PASS"
+          ],
+          [
+            "ollama_chat_model",
+            "PASS"
+          ],
+          [
+            "ollama_embed_model",
+            "PASS"
+          ],
+          [
+            "ollama_embedding_smoke",
+            "PASS"
+          ],
+          [
+            "ollama_chat_smoke",
+            "PASS"
+          ],
+          [
+            "qdrant_rejects_missing_key",
+            "PASS"
+          ],
+          [
+            "qdrant_rejects_wrong_key",
+            "PASS"
+          ],
+          [
+            "qdrant_authenticated",
+            "PASS"
+          ],
+          [
+            "embedding_collection_dimension_parity",
+            "PASS"
+          ],
+          [
+            "rag_ready",
+            "PASS"
+          ],
+          [
+            "rag_tenant_mismatch_rejected",
+            "PASS"
+          ],
+          [
+            "rag_global_tenant_reserved",
+            "PASS"
+          ],
+          [
+            "rag_hybrid_query",
+            "PASS"
+          ],
+          [
+            "ai_local_provider_binding",
+            "PASS"
+          ]
+        ],
+        "hybrid": {
+          "annotations_sha256": "a78618a7dba4f7e2cf443011f0c99da5f73f1c5265a491838120617ec66cb350",
+          "hit_count": 1,
+          "hybrid_chunk_ids": [
+            "lab:1"
+          ],
+          "hybrid_hit_count": 1,
+          "ranking_trace": [
+            {
+              "bm25_rank": 1,
+              "chunk_id": "lab:1",
+              "dense_rank": 1,
+              "fused_score": 0.01639344262295082,
+              "fusion_version": "weighted_rrf_v1",
+              "rerank_score": 0.016393
+            }
+          ]
+        }
+      }
+    ],
+    "refusals": [
+      401,
+      403,
+      502
+    ],
+    "read_back": "A19READBACK 176 restricted readonly ordered ids exact field and tenant exclusion",
+    "summary": {
+      "cells": 159,
+      "distinct": 96,
+      "reused": 63,
+      "extra": 17,
+      "total_distinct": 112
+    },
+    "numeric": "A19EXACT 159 numeric checks, 175 exact held digests, 2 partial-match controls",
+    "answer_digests": {
+      "all_cells": 32,
+      "by_condition": {
+        "verified": 12,
+        "missing": 12,
+        "conflict": 12,
+        "stale": 12,
+        "changed": 5
+      },
+      "numeric": 30,
+      "no_numbers": 129
+    },
+    "reference_document_count": 1,
+    "rag_outage_observed": true
+  },
+  "reported_runs": {
+    "command": "python -m pytest -q -rs --tb=short --maxfail=10 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers}.py tests_v9/test_v25_advisory_publication.py",
+    "reports": [
+      {
+        "run": 52546703239,
+        "trigger": "2e48a948dc81a455cea1c7138c4120d1b94bbe4a",
+        "commit": "783e9c17ba82ce3a24bd52ca635509f14083aca3",
+        "advisor_passed": 730,
+        "advisor_skipped_for_pg": 2,
+        "failed_budget_cases": 0,
+        "reformat_required": 1,
+        "generated_check": "CRLF",
+        "jobs": [
+          {
+            "id": 162578185669,
+            "name": "generated",
+            "conclusion": "failure",
+            "failed_steps": [
+              "Check generated inventory and list tracked deltas"
+            ]
+          },
+          {
+            "id": 162578185892,
+            "name": "python",
+            "conclusion": "failure",
+            "failed_steps": [
+              "Lint and format"
+            ]
+          },
+          {
+            "id": 162578185940,
+            "name": "web",
+            "conclusion": "success",
+            "failed_steps": []
+          },
+          {
+            "id": 162578186160,
+            "name": "independent_faults",
+            "conclusion": "success",
+            "failed_steps": []
+          },
+          {
+            "id": 162579776014,
+            "name": "receipts",
+            "conclusion": "skipped",
+            "failed_steps": []
+          }
+        ]
+      },
+      {
+        "run": 52547079140,
+        "trigger": "b3576dc6da1337f596db6c9054599fe16cfdf4a5",
+        "commit": "adc6d7d1d268efab8991dde69c18d2d2e590d9cb",
+        "advisor_passed": 730,
+        "advisor_skipped_for_pg": 2,
+        "failed_budget_cases": 5,
+        "reformat_required": 3,
+        "generated_check": "CRLF",
+        "jobs": [
+          {
+            "id": 162579517874,
+            "name": "generated",
+            "conclusion": "failure",
+            "failed_steps": [
+              "Check generated inventory and list tracked deltas"
+            ]
+          },
+          {
+            "id": 162579518137,
+            "name": "quality",
+            "conclusion": "failure",
+            "failed_steps": [
+              "Lint and format"
+            ]
+          },
+          {
+            "id": 162579518199,
+            "name": "web",
+            "conclusion": "success",
+            "failed_steps": []
+          },
+          {
+            "id": 162579518301,
+            "name": "python",
+            "conclusion": "failure",
+            "failed_steps": [
+              "Runbook suite 2"
+            ]
+          },
+          {
+            "id": 162579518424,
+            "name": "independent_faults",
+            "conclusion": "success",
+            "failed_steps": []
+          },
+          {
+            "id": 162585144435,
+            "name": "receipts",
+            "conclusion": "skipped",
+            "failed_steps": []
+          }
+        ]
+      },
+      {
+        "run": 52547339135,
+        "trigger": "165de74faf58268b9b0ba4735749847a218b5999",
+        "commit": "144bc87b9da8902ce8b8ed1157d6b7448957a520",
+        "advisor_passed": 730,
+        "advisor_skipped_for_pg": 2,
+        "failed_budget_cases": 5,
+        "reformat_required": 0,
+        "generated_check": "CRLF",
+        "jobs": [
+          {
+            "id": 162580381873,
+            "name": "python",
+            "conclusion": "failure",
+            "failed_steps": [
+              "Runbook suite 2"
+            ]
+          },
+          {
+            "id": 162580382412,
+            "name": "web",
+            "conclusion": "success",
+            "failed_steps": []
+          },
+          {
+            "id": 162580382502,
+            "name": "independent_faults",
+            "conclusion": "success",
+            "failed_steps": []
+          },
+          {
+            "id": 162580382673,
+            "name": "generated",
+            "conclusion": "failure",
+            "failed_steps": [
+              "Check generated inventory and list tracked deltas"
+            ]
+          },
+          {
+            "id": 162580382724,
+            "name": "quality",
+            "conclusion": "success",
+            "failed_steps": []
+          },
+          {
+            "id": 162581855714,
+            "name": "receipts",
+            "conclusion": "skipped",
+            "failed_steps": []
+          }
+        ]
+      },
+      {
+        "run": 52547934016,
+        "trigger": "8ceb2404768827d92c141f9cd02a8f8b60e4d8ec",
+        "commit": "5e39236ce07f4acde2205e55ba1f4baf5d9adde6",
+        "advisor_passed": 737,
+        "advisor_skipped_for_pg": 2,
+        "failed_budget_cases": 0,
+        "reformat_required": 0,
+        "generated_check": "CRLF",
+        "jobs": [
+          {
+            "id": 162582411017,
+            "name": "quality",
+            "conclusion": "success",
+            "failed_steps": []
+          },
+          {
+            "id": 162582411465,
+            "name": "independent_faults",
+            "conclusion": "success",
+            "failed_steps": []
+          },
+          {
+            "id": 162582411552,
+            "name": "generated",
+            "conclusion": "failure",
+            "failed_steps": [
+              "Check generated inventory and list tracked deltas"
+            ]
+          },
+          {
+            "id": 162582411555,
+            "name": "web",
+            "conclusion": "success",
+            "failed_steps": []
+          },
+          {
+            "id": 162582411722,
+            "name": "python",
+            "conclusion": "success",
+            "failed_steps": []
+          },
+          {
+            "id": 162584221848,
+            "name": "receipts",
+            "conclusion": "success",
+            "failed_steps": []
+          }
+        ]
+      }
+    ],
+    "earlier": {
+      "commit": "a51fc06003fe2140c71a255f093a4dd35ff64a7b",
+      "trigger": "6e7e3f76b519e5b3f2bf681b5d2bc73fac53394f",
+      "run": 52545871951,
+      "job": 162575307170,
+      "passed": 320,
+      "failed": 1,
+      "line": 610
+    },
+    "fix": {
+      "commit": "8ab78c89acaeb6b299726a8628132fa0ad755a0f",
+      "path": "tests_v9/test_advisor_shows_measurements.py",
+      "argument": "now=NOW",
+      "freshness_seconds": 14400
+    },
+    "replay": {
+      "trigger": "cca2b775a5e1d1169d5dbe1fed041cbbd860c874",
+      "run": 52553779001,
+      "historical_job": 162602688577,
+      "current_job": 162602687806,
+      "pre_fix": {
+        "passed": 320,
+        "failed": 1,
+        "line": 610
+      },
+      "only_clock_argument": {
+        "passed": 321,
+        "failed": 0
+      },
+      "current": {
+        "commit": "5e39236ce07f4acde2205e55ba1f4baf5d9adde6",
+        "passed": 331,
+        "failed": 0,
+        "isolated_tz_asia_aden_passed": 1
+      }
+    }
+  },
+  "main": "4e875c37bdf7cc104ee63941b61f66739bb6945a",
+  "result": "PASS_SCOPED",
+  "operational_decision": "HOLD",
+  "evidence_status": "VERIFIED_ISOLATED",
+  "field_acceptance": "BLOCKED_INPUT",
+  "review": {
+    "role": "A9",
+    "result": "PASS_SCOPED",
+    "reviewed_commit": "5e39236ce07f4acde2205e55ba1f4baf5d9adde6",
+    "scope": "Code, CI logs and synthetic integration on the pinned commit. Excludes real identities, operational field evidence, agronomic sign-off and generative answers."
+  },
+  "limits": [
+    "synthetic nginx identity",
+    "synthetic field-state snapshots",
+    "one internal test document",
+    "advisor answer generation disabled",
+    "no physical device",
+    "no operational inputs or expert signatures"
+  ],
+  "workflow_path": ".github/workflows/advisor-adv19-isolated.yml"
+}

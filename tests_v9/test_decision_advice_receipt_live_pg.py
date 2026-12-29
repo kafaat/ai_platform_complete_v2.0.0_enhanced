@@ -1749,13 +1749,14 @@ def test_receipt_dependency_changes_require_new_advice(monkeypatch):
             monkeypatch.setenv(
                 "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", key.public_key().public_bytes_raw().hex()
             )
+            monkeypatch.delenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", raising=False)
             previous = (await w.advise())["receipt_id"]
             monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "r3.6")
 
-            async def renewed(previous):
+            async def renewed(previous, expected):
                 status, body, stored = await w.record({"advice_receipt_id": previous})
                 assert (status, stored) == (422, None), body
-                assert "receipt_dependencies_changed" in str(body), body
+                assert _refusal(body) == expected, body
                 current = (await w.advise())["receipt_id"]
                 assert current and current != previous
                 assert (await w.advise())["receipt_id"] == current
@@ -1763,12 +1764,14 @@ def test_receipt_dependency_changes_require_new_advice(monkeypatch):
                 assert status == 200 and stored, body
                 return current
 
-            previous = await renewed(previous)
+            # The profile switches on after issuance. The underlying field is unchanged.
+            previous = await renewed(previous, "receipt_dependencies_changed")
             await w.admin.execute(
                 "UPDATE fields SET crop='wheat', row_version=row_version+1 WHERE field_id=$1",
                 w.field,
             )
-            previous = await renewed(previous)
+            # Crop and active season are covered by the owner's material digest first.
+            previous = await renewed(previous, CHANGED)
             try:
                 await w.admin.execute(
                     "INSERT INTO seasons (season_id, tenant_id, field_id, crops, sowing_date, status)"
@@ -1777,7 +1780,7 @@ def test_receipt_dependency_changes_require_new_advice(monkeypatch):
                     w.a,
                     w.field,
                 )
-                previous = await renewed(previous)
+                previous = await renewed(previous, CHANGED)
                 await w.admin.execute(
                     "INSERT INTO soil_lab_tests (test_id, tenant_id, field_id, status, sampled_on, result)"
                     """ VALUES ($1, $2::uuid, $3, 'published', CURRENT_DATE, '{"ph":7.4}'::jsonb)""",
@@ -1785,7 +1788,9 @@ def test_receipt_dependency_changes_require_new_advice(monkeypatch):
                     w.a,
                     w.field,
                 )
-                await renewed(previous)
+                # This legacy lab result is read by the profile. The owner digest
+                # uses approved lab_samples/soil_lab_results, a different source.
+                await renewed(previous, "receipt_dependencies_changed")
             finally:
                 await w.admin.execute("DELETE FROM soil_lab_tests WHERE field_id=$1", w.field)
                 await w.admin.execute("DELETE FROM seasons WHERE field_id=$1", w.field)
