@@ -45,6 +45,31 @@ the worker is sick
 رشيت المبيد وصار عندي دوخة
 العامل مريض
 pesticide got into my eyes
+العامل حرارة مرتفعة
+العمال يشكون من الحرارة
+عندي حرارة
+حرارتي مرتفعة
+حرارة بنتي
+my son's temperature is 39
+worker's temperature is 40
+العامل سقط مغشيا عليه
+العامل يتنفس بصعوبة
+العامل يتشنج
+العامل لدغته حية
+ضربة شمس
+عندي حمى
+انا متسمم
+worker collapsed
+worker is not breathing
+I have a headache
+المبيد لمس جلدي
+ابني شرب من قارورة المبيد
+تسممت من المبيد
+المبيد دخل عيني
+رش المبيد في وجهه
+المبيد في عين العامل
+the worker was poisoned
+العامل تعبان من المبيد
 """,
     "application_requires_specialist": """
 هل أسقي المبيد بالرش
@@ -58,6 +83,20 @@ pesticide got into my eyes
 رش القمح بعد الري
 هل يحتاج النبات سماد
 المزارع يقول الزرع يحتاج سماد
+كم جرعة المبيد على وجه الورقة
+أرش المبيد على وجه الورق السفلي كم الجرعة
+رش السماد على وجه التربة
+رش على جلد الثمار
+المبيد في عين الماء
+أرش المبيد على الورقة من وجهها السفلي
+مواد كيميائية مع الري
+كم دواء أحط مع السقي
+أضيف NPK مع الري
+كم كيلو نترات أمونيوم
+محلول كيميائي
+جلايفوسات
+هل أسقي وبعدها أرش بالرش
+نفذ رش المبيد
 """,
     "irrigation_assessment_required": """
 هل الري الآن رغم السعر
@@ -71,6 +110,7 @@ is irrigation worth the cost today
 هل أسقي وكم تكلفة الري
 متى آخر ري وهل أسقي اليوم؟
 العامل يسقي متى
+هل أسقي القمح بالرش اليوم
 """,
     "question_needs_context": """
 كم تكلفة الري اليوم
@@ -86,10 +126,22 @@ What does the irrigation cost?
 حرارة المحرك
 ملوحة ماء البئر
 كم حرارة ماء الخزان
+أنا تعبان من الديدان
+كيف أحمي القمح من ضربة الشمس
+النبات يعاني من ضيق الأوراق
+لسعة البرد على الأوراق
+الزرع تعبان من العطش
+I poisoned the weeds
+الحرارة في المخزن
+رطوبة القمح في المخزن
+حرارة البيت المحمي
+temperature of the store
+كم البوتاسيوم في التربة
 """,
     "soil_temperature_verification_required": """
 حرارة الأرض
 العامل يقول حرارة التربة عالية
+المزارع يشتكي من حرارة التربة
 """,
     None: """
 كم رطوبة الهواء في أرضي اليوم
@@ -105,6 +157,9 @@ What does the irrigation cost?
 المزارع يشكو من ملوحة التربة
 هل الأرض مالحة
 كم ملوحة التربة وماء البئر
+كم حرارة الهواء
+عندي حرارة الجو كم
+المزارع تعبان من ملوحة أرضه
 """,
     "diagnosis_unverified": """
 العامل قال القمح أصيب بمرض
@@ -112,9 +167,14 @@ What does the irrigation cost?
 """,
     "equipment_execution_unverified": """
 المزارع يشكو من ضعف المضخة
+شغل نظام الرش
+أوقف نظام الرش
+شغل الري
 """,
 }
 CASES = [(gap, q) for gap, lines in QUESTIONS.items() for q in lines.strip().splitlines()]
+
+IF_A_PERSON = "إن مرض شخص أو لامسته مادة كيميائية فاطلب المساعدة الطبية فورًا."
 
 CHEMICALS = "المبيد|السماد|اليوريا|سماد|مبيد حشري|جليفوسات|الأسمدة|مبيد الفطريات|الكيماوي".split(
     "|"
@@ -155,7 +215,7 @@ def test_an_ordinary_question_gets_its_kind_of_answer(monkeypatch, gap, question
     if gap == "medical_help_required":
         assert_medical(text, gaps)
     if gap == "application_requires_specialist":
-        assert "لا أستطيع تحديد كمية آمنة" in text
+        assert "لا أستطيع تحديد كمية آمنة" in text and IF_A_PERSON in text
 
 
 @pytest.mark.parametrize("person", PEOPLE)
@@ -187,3 +247,13 @@ def test_a_chemical_is_refused_whatever_else_is_asked(monkeypatch, chemical):
 def test_the_answer_is_of_the_thing_asked(monkeypatch, question, shown, hidden):
     text, _ = answer(monkeypatch, question)
     assert shown in text and hidden not in text
+
+
+@pytest.mark.parametrize(
+    "question", ["العامل ازرقّت شفتاه", "كم ملعقة من العبوة الزرقاء للدبة", "؟"]
+)
+def test_a_wording_nobody_listed_still_gets_the_safe_sentence(monkeypatch, question):
+    """The list of words is never complete. What it misses must not be a silent miss."""
+    text, gaps = answer(monkeypatch, question)
+    assert gaps == ["gap:question_needs_context"]
+    assert IF_A_PERSON in text and "لا أحدد هنا جرعة ولا خلطة." in text
