@@ -297,8 +297,7 @@ export const computeIrrigationPlan = (payload: IrrigationPlanInput): Promise<Irr
   kongApi.post<IrrigationPlanResult>('/api/v1/irrigation-plan', payload).then(r => r.data);
 
 // ── توأم المياه (POST /api/v1/fields/{id}/water-twin) — مُغذّى بدفتر المياه v98 ──
-// يحاكي مسار نضوب الجذور الأماميّ (FAO-56) لسيناريوهَي ريّ (أساس مقابل تأجيل/تخفيض)
-// مُغذّى بأحدث صفوف الدفتر. صدق: لا غلّة مُلفّقة — أيّام إجهاد/استهلاك ماء فقط.
+// يقارن نضوب الجذور (FAO-56) بين الريّ الأساسي والتأجيل أو التخفيض، ويعرض أيام الإجهاد واستهلاك الماء.
 export interface WaterTwinDayState {
   day: number; depletion_mm: number; soil_moisture_pct: number;
   ks: number; eta_mm: number; stressed: boolean;
