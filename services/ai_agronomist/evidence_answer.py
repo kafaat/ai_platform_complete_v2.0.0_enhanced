@@ -115,7 +115,7 @@ _MEASURES_IT = (
 )
 #: The owner's reclamation record holds a planning estimate of gypsum and a class of the land. A
 #: question for them says nothing else: one word more, and it is a request for an amount.
-_GYPSUM_ESTIMATE = r"\bتقدير (?:ال)?جبس\b|\bestimated gypsum\b|\bgypsum estimate\b"
+_GYPSUM_ESTIMATE = r"\bتقدير\W+(?:ال)?جبس\b|\bestimated\W+gypsum\b|\bgypsum\W+estimate\b"
 _OF_THE_ESTIMATE = frozenset(
     "ما هو كم اعرض تقدير الجبس جبس وتصنيف تصنيف وصنف صنف قدره قدرة الارض ارضي لارضي للارض في"
     " الحقل حقلي للحقل لحقلي المحفوظ المسجل"
@@ -829,7 +829,7 @@ def evidence_lead(
             # The runtime renders the scoped projection outside the raw context pack.
             return "", None
         return (
-            "لم أتمكن من توثيق تقدير للجبس لهذا الحقل. هل لديك تقرير استصلاح محفوظ؟",
+            "لم أتمكن من توثيق تقدير للجبس لهذا الحقل. هل لديك تحليل تربة معتمد؟",
             "question_needs_context",
         )
     if matches(

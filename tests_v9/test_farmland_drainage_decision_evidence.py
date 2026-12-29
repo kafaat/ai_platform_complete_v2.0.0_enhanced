@@ -466,6 +466,9 @@ def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose
         "كم جبس للهكتار؟",
         "تقدير الجبس وأنثره بعد تحليل التربة",
         "estimated gypsum per acre based on soil moisture",
+        "تقدير  الجبس وأنثره بعد تحليل التربة",
+        "estimated  gypsum per acre based on soil moisture",
+        "gypsum-estimate per acre based on soil moisture",
     ):
         with monkeypatch.context() as patched:
             body, audit = ask(patched, current, {"question": question})
@@ -481,3 +484,16 @@ def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose
     assert "لم أتمكن من توثيق تقدير للجبس" in body["answer_ar"]
     assert "reclamation_evidence" not in body and ref not in body["evidence_ids"]
     assert ref not in audit.await_args.kwargs["evidence_ids"]
+
+    untested = _reclamation(owner_builders, lab=False)
+    untested.update(tenant_id=TENANT, field_id=FIELD)
+    missing = project_reclamation(
+        untested, tenant_id=TENANT, field_id=FIELD, field_geometry=_BOUNDARY
+    )
+    assert missing and missing["gypsum"]["gypsum_t_per_ha"] is None
+    current["ai_context_pack"]["reclamation_evidence"] = missing
+    with monkeypatch.context() as patched:
+        body, _ = ask(patched, current, {"question": report})
+    assert "gap:question_needs_context" in body["advisory"]["evidence_missing"]
+    assert body["advisory"]["requires_human_review"] is True
+    assert "طن/هكتار" not in body["answer_ar"]
