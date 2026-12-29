@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -13,8 +17,8 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, field_validator
 
 from shared.refused_request import MAX_BYTES, MAX_ERRORS, refused_request, short_faults
-from tests_v9.service_module import load_service_main
 
+ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
 
 
@@ -117,15 +121,31 @@ def test_a_message_that_quotes_half_a_pair_is_written_too():
     assert json.loads(answer.body) == {"detail": [told]}
 
 
-def _is_the_shared_one(app) -> bool:
-    # By name: other tests load ``shared`` a second time, and then two equal functions exist.
-    found = app.exception_handlers[RequestValidationError]
-    return (found.__module__, found.__name__) == ("shared.refused_request", "refused_request")
+# Each service in a process of its own: several name their modules alike (``agronomic_context``), and
+# one loaded here would answer in the place of another's in the tests that come after.
+_HANDLER = """
+import importlib, sys
+import pytest
+from fastapi.exceptions import RequestValidationError
+from tests_v9.service_module import load_service_main
+service = sys.argv[1]
+try:
+    if service == "ai_agronomist":  # it is a package
+        main = importlib.import_module("services.ai_agronomist.main")
+    else:
+        main = load_service_main(f"services/{service}", required_attrs=("app",))
+except pytest.skip.Exception as missing:
+    print("skipped:", missing)
+else:
+    found = main.app.exception_handlers[RequestValidationError]
+    print(found.__module__, found.__name__)
+"""
 
 
 @pytest.mark.parametrize(
     "service",
     [
+        "ai_agronomist",
         "auth",
         "decision-service",
         "field-management-service",
@@ -138,11 +158,12 @@ def _is_the_shared_one(app) -> bool:
     ],
 )
 def test_the_service_answers_with_it(service):
-    main = load_service_main(f"services/{service}", required_attrs=("app",))
-    assert _is_the_shared_one(main.app)
-
-
-def test_the_agronomist_answers_with_it():
-    from services.ai_agronomist import main  # it is a package
-
-    assert _is_the_shared_one(main.app)
+    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    command = [sys.executable, "-c", _HANDLER, service]
+    said = subprocess.run(
+        command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=120, check=False
+    )
+    told = (said.stdout.splitlines() or [""])[-1]
+    if told.startswith("skipped:"):
+        pytest.skip(told)
+    assert told == "shared.refused_request refused_request", said.stderr[-2000:]
