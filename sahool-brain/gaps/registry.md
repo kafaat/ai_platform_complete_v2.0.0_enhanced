@@ -8318,6 +8318,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/ai_agronomist/ai_generation.py:851-940` — حتّى 7 طلبات مزوّدٍ متتالية (~8 دقائق) بعد مهلة البوّابة 120 ث.
 - **شرط الإغلاق:** `asyncio.timeout` أقلّ من مهلة البوّابة.
 - **التقرير:** [`reports/ai_review_20261026.md`](../reports/ai_review_20261026.md).
+- **تتمّة (2026-12-29): مُنفَّذ على main.** قُرئ على `7048a3374`: مسار المستشار يحمل مهلةً واحدة للطلب كلّه (`request_deadline` في `services/ai_agronomist/ai_generation.py` من `services/ai_agronomist/ai_evidence_runtime.py`)، وتُختبَر في `tests_v9/test_advisor_request_budget.py`.
 
 ## AGRONOMIST-APPROVAL-ID-CALLER-CHOSEN-GLOBAL-KEY-01 — معرّف الموافقة يختاره المستدعي ومفتاحه عامّ
 
@@ -12767,6 +12768,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/soil-service` مسار `POST /v1/soil/observations`: الصفّ بلا عمق يأخذ نطاق العقد الافتراضي 0–30 ولا يحمل `depth_declared: false`، بخلاف ما يأتي من المنصّة عبر `api/soil_evidence_bridge.py`.
 - **الأثر:** تعرض اللوحة النطاق الافتراضي كأنّه عمق مقيس لهذه الصفوف وحدها.
 - **لماذا لم تُصلَح هنا:** إضافة العلامة تغيّر هويّة الطلب المخزَّن، فتُرفض إعادة إرسال طلب قُبل قبل النشر.
+- **تتمّة (2026-12-29): أُصلح في الفرع `claude/soil-depth-said-20261229`، بلا دمج.** الأبواب الثلاثة (`/v1/soil/observations` و`/v1/fields/{id}/soil/evidence` و`/v1/soil/ingest`) تكتب `depth_declared: false` في أثر المصدر حين لا يسمّي الطلب عمقه، ولو ادّعى صاحبه غير ذلك. والسبب المسجَّل أعلاه للتأجيل لا ينطبق: مطابقة إعادة الإرسال (`stored_observation_matches`) لا تقرأ أثر المصدر، فطلبٌ قُبل قبل النشر يُعاد بلا رفض، ويشهد له اختبار. الصفوف المخزَّنة من قبل تبقى بلا علامة: لا يُعرف منها ما طُلب.
 
 ## TWO-PROBES-NO-AGREED-TOLERANCE-01 — لا حدّ معتمدًا للتفاوت بين مجسّين سليمين في طبقة واحدة
 
@@ -12830,6 +12832,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** لكلّ قاعدةٍ حدٌّ واحد (`automation_rules.trigger_threshold`)، فالحدّان المنفصلان ممكنان بقاعدتين، ولا كودَ يقارن قاعدةَ فتحٍ بقاعدة إغلاقٍ للصمّام نفسه.
 - **الأثر:** قراءةٌ تتأرجح حول حدّين متقاربين تفتح الصمّام وتُغلقه مراراً. يحدّه تبريدُ الفتح والحدُّ اليوميّ؛ والإغلاقُ لا يحدّه شيء، وهذا مقصود.
 - **شرط الإغلاق:** عند حفظ القاعدة أو قراءتها يُنبَّه إلى تداخل الحدّين أو تقاربهما عن فرقٍ يحدّده المختصّ، والتقييدُ على الفتح وحده.
+- **تتمّة (2026-12-29، قراءةُ كود):** تداخلُ الحدّين نفسُه لا يفتح: القراءة التي تطابق القاعدتين تُغلق ولا تفتح (`superseded_by_close` في `services/actuator-service/actuator_runtime.py`). الباقي تقاربُ الحدّين، وفرقُه الأدنى رقمُ المختصّ.
 
 ## VALVE-NO-NETWORK-MAP-TO-ISOLATE-BY-01 — لا يُعرَف أيُّ صمّامٍ أو مضخّةٍ يعزل صمّاماً لم يُغلق
 
