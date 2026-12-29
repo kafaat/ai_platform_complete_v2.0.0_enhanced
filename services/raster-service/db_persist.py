@@ -292,6 +292,7 @@ async def insert_raster_asset(
         WHERE product_identity_key IS NOT NULL
         DO UPDATE SET
             cog_uri = EXCLUDED.cog_uri,
+            acquisition_date = COALESCE(EXCLUDED.acquisition_date, raster_assets.acquisition_date),
             satellite = EXCLUDED.satellite,
             cloud_pct = EXCLUDED.cloud_pct,
             bands = EXCLUDED.bands,

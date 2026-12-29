@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import weather_runtime as rt
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+
+from shared.refused_request import refused_request
 
 app = FastAPI(title="SAHOOL Weather Service", version="10.0")
+app.add_exception_handler(RequestValidationError, refused_request)
 
 # Compatibility re-exports: existing tests/operators monkeypatch these names on ``main``.
 fetch_current = rt.fetch_current

@@ -134,6 +134,7 @@ NOTHING_SENT_REASONS = frozenset(
         "duration_exceeds_plan_window",
         "superseded_by_close",
         "device_already_open",
+        "earlier_close_unconfirmed",
     }
 )
 
