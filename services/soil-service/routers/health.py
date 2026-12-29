@@ -28,7 +28,7 @@ async def health():
 @router.get("/readyz", dependencies=[Depends(require_all_routers_loaded)])
 async def readyz():
     try:
-        response = {"status": "ready"}
+        response = {"status": "ready", "service": "soil-service"}
         if main._pool:
             async with main._pool.acquire() as conn:
                 await conn.fetchval("SELECT 1")

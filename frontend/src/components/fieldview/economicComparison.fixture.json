@@ -1,0 +1,109 @@
+{
+  "request": {
+    "baseline": {
+      "expected_yield_t_ha": 2,
+      "crop_price_per_t": 1500,
+      "irrigation_m3_ha": 100,
+      "water_price_per_m3": 2,
+      "energy_kwh_ha": 10,
+      "energy_price_per_kwh": 1,
+      "fertilizer_kg_ha": 50,
+      "fertilizer_price_per_kg": 3
+    },
+    "currency": "YER",
+    "alternatives": [
+      {
+        "expected_yield_t_ha": 2,
+        "crop_price_per_t": 1500,
+        "irrigation_m3_ha": 100,
+        "water_price_per_m3": 2,
+        "energy_kwh_ha": 10,
+        "energy_price_per_kwh": 1,
+        "fertilizer_kg_ha": 50,
+        "fertilizer_price_per_kg": null,
+        "scenario_id": "alternative-1"
+      },
+      {
+        "expected_yield_t_ha": 2,
+        "crop_price_per_t": 1500,
+        "irrigation_m3_ha": 0,
+        "water_price_per_m3": 2,
+        "energy_kwh_ha": 0,
+        "energy_price_per_kwh": 1,
+        "fertilizer_kg_ha": 0,
+        "fertilizer_price_per_kg": 3,
+        "scenario_id": "alternative-2"
+      }
+    ]
+  },
+  "response": {
+    "schema_version": "economic_scenario_comparison.v2",
+    "status": "evaluated",
+    "currency": "YER",
+    "baseline": {
+      "status": "evaluated",
+      "state": {
+        "gross_revenue": 3000.0,
+        "water_cost": 200.0,
+        "energy_cost": 10.0,
+        "fertilizer_cost": 150.0,
+        "total_cost": 360.0,
+        "expected_margin": 2640.0,
+        "margin_uncertainty": 671.29,
+        "confidence": 0.85,
+        "status": "ok",
+        "missing_inputs": [],
+        "calibrated": false,
+        "warnings_ar": [
+          "أرقام اقتصاديّة من أسعار مُمرَّرة وغلّة متوقّعة غير معايَرة — للإرشاد لا للمحاسبة"
+        ]
+      },
+      "roi_pct": 733.33,
+      "limitations": []
+    },
+    "alternatives": [
+      {
+        "scenario_id": "alternative-1",
+        "status": "not_evaluated",
+        "state": null,
+        "roi_pct": null,
+        "limitations": [
+          "fertilizer_price_per_kg_missing"
+        ],
+        "margin_delta": null,
+        "comparable": false
+      },
+      {
+        "scenario_id": "alternative-2",
+        "status": "evaluated",
+        "state": {
+          "gross_revenue": 3000.0,
+          "water_cost": 0.0,
+          "energy_cost": 0.0,
+          "fertilizer_cost": 0.0,
+          "total_cost": 0.0,
+          "expected_margin": 3000.0,
+          "margin_uncertainty": 670.82,
+          "confidence": 0.85,
+          "status": "ok",
+          "missing_inputs": [],
+          "calibrated": false,
+          "warnings_ar": [
+            "أرقام اقتصاديّة من أسعار مُمرَّرة وغلّة متوقّعة غير معايَرة — للإرشاد لا للمحاسبة"
+          ]
+        },
+        "roi_pct": null,
+        "limitations": [
+          "roi_undefined_zero_total_cost"
+        ],
+        "margin_delta": 360.0,
+        "comparable": true
+      }
+    ],
+    "best_comparable_scenario_id": "alternative-2",
+    "assessment_coverage": 0.6667,
+    "limitations": [
+      "incomplete_assessment_coverage"
+    ]
+  }
+}

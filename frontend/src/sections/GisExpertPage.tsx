@@ -11,10 +11,8 @@ import { T } from '../components/ds';
 import { DegradedState } from '../components/product/DegradedState';
 import { isAvailabilityError } from '../components/product/AdvancedServiceState';
 
-/** كونسول كتالوج GIS للخبراء (قراءة فقط): بوّابة STAC ومجموعاتها وعناصرها +
- *  مطابقة OGC API ومجموعاتها + خطّة كاش البلاطات — طبقة خلفيّة قائمة
- *  (/api/v1/gis/cloud-native/*) كانت بلا أيّ واجهة قارئة. لا كتابة هنا؛
- *  مسارات المعالجة (cog-registry/locks/phase6) خارج نطاق هذه الصفحة عمداً. */
+import { GisWorkspace } from './GisWorkspace';
+
 export default function GisExpertPage() {
   const landingQ = useGisStacLanding();
   const collectionsQ = useGisStacCollections();
@@ -35,6 +33,7 @@ export default function GisExpertPage() {
       <h1 className="inline-flex items-center gap-2 text-lg font-bold" style={{ color: T.ink }}>
         <Globe2 className="w-5 h-5 text-sahool-green-dark" aria-hidden="true" /> كتالوج GIS السحابيّ (STAC · OGC · COG)
       </h1>
+      <GisWorkspace />
 
       {serviceDegraded && (
         <DegradedState
@@ -182,7 +181,7 @@ export default function GisExpertPage() {
 
       <div className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: T.faint }}>
         <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-        القيم من مسارات GIS الحيّة (/api/v1/gis/cloud-native) كما هي — «—» تعني غياب القيمة لا صفراً، وقراءةٌ فقط (لا تسجيل ولا أقفال من هنا).
+        القيم من مسارات GIS الحيّة (/api/v1/gis/cloud-native) كما هي — «—» تعني غياب القيمة لا صفراً، وتظهر أدوات التسجيل والحجز وفق إعدادات المزرعة وصلاحياتك.
       </div>
     </div>
   );

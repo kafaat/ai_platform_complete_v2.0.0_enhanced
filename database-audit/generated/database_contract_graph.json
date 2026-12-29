@@ -13691,9 +13691,11 @@
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/irrigation_source_binding.py",
-        "services/sahool-platform/api/persisted_canonical_repositories.py"
+        "services/sahool-platform/api/persisted_canonical_repositories.py",
+        "services/sahool-platform/api/water_decision_bridge.py"
       ],
       "code_writers": [
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
       "created_in": "v175_unified_irrigation_capability_graph.sql",
@@ -13848,6 +13850,7 @@
         "services/sahool-platform/workers/canonical_execution_learning_worker.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/workers/canonical_execution_learning_worker.py"
       ],
       "created_in": "v227_decision_learning_runtime.sql",
@@ -14264,6 +14267,8 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/crop_stress_ingestion.py",
+        "services/sahool-platform/api/crop_stress_memory_service.py",
         "services/sahool-platform/api/crop_stress_store.py"
       ],
       "code_writers": [
@@ -14294,7 +14299,9 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/crop_stress_memory_service.py"
+      ],
       "code_writers": [
         "services/sahool-platform/api/crop_stress_store.py"
       ],
@@ -14420,11 +14427,13 @@
     {
       "code_readers": [
         "services/decision-service/backfill.py",
+        "services/decision-service/live_claim.py",
         "services/decision-service/migrations/020_learning_agronomic_lineage.sql",
         "services/decision-service/migrations/026_content_digest_lineage.sql",
         "services/decision-service/migrations/036_decision_chain_correlation.sql",
         "services/decision-service/observation_context.py",
         "services/decision-service/persistence.py",
+        "services/decision-service/task_relay.py",
         "services/decision-service/tests/test_ac1_agronomic_context.py",
         "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
         "services/decision-service/tests/test_agronomic_learning_lineage.py",
@@ -14434,6 +14443,7 @@
         "services/decision-service/tests/test_migration_033_pg16.py",
         "services/decision-service/tests/test_migration_036_correlation_pg16.py",
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/decision-service/tests/test_wx10_7_decision_review.py",
         "services/decision-service/tests/test_wx10_9_execution_plan.py",
         "services/sahool-platform/api/routers/agronomic_replay.py",
@@ -14649,7 +14659,6 @@
         "services/decision-service/persistence.py",
         "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
-        "services/sahool-platform/api/routers/decision_dispatch.py",
         "services/sahool-platform/tests/test_p4_5_legacy_decision_write_routers_facade_guard.py",
         "services/sahool-platform/tests/test_s5_exec_01_dispatch_cutover.py"
       ],
@@ -15027,6 +15036,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/crop_stress_memory_service.py",
         "services/sahool-platform/api/data_lineage.py",
         "services/sahool-platform/api/decision_service_client.py",
         "services/sahool-platform/api/event_bus.py",
@@ -15036,6 +15046,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_execution_request_port.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
+        "services/sahool-platform/api/learning_feedback.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/routers/admin.py",
         "services/sahool-platform/api/routers/execution_feedback.py",
@@ -15146,7 +15157,7 @@
       ],
       "code_writers": [
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
-        "services/sahool-platform/api/routers/decision_dispatch.py"
+        "services/sahool-platform/tests/test_s5_exec_01_dispatch_cutover.py"
       ],
       "created_in": "v68_execution_ledger.sql",
       "has_tenant_id": true,
@@ -15332,6 +15343,8 @@
         "services/sahool-platform/api/farm_scope.py"
       ],
       "code_writers": [
+        "services/decision-service/tests/test_farm180_browser_readback.py",
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/sahool-platform/api/farm_scope.py"
       ],
       "created_in": "v287_farm_access_grants.sql",
@@ -15782,13 +15795,15 @@
       "code_readers": [
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/routers/farm_operations_ledger.py",
+        "services/sahool-platform/api/water_decision_bridge.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/api/water_ledger_inputs.py",
         "services/sahool-platform/core/farm_operations_ledger.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/farm_operations_ledger.py"
+        "services/sahool-platform/api/routers/farm_operations_ledger.py",
+        "services/sahool-platform/tests/test_water_pumping_proposal.py"
       ],
       "created_in": "v100_farm_operations_ledger.sql",
       "has_tenant_id": true,
@@ -15994,6 +16009,8 @@
         "services/sahool-platform/core/farm_operations_ledger.py"
       ],
       "code_writers": [
+        "services/decision-service/tests/test_farm180_browser_readback.py",
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/raster-service/test_drone_quality_record_pg.py",
         "services/sahool-platform/api/routers/farms.py"
       ],
@@ -16489,7 +16506,9 @@
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/sahool-platform/api/irrigation_source_binding.py"
+      ],
       "created_in": "v214_field_irrigation_source_assignments.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -16799,6 +16818,7 @@
     {
       "code_readers": [
         "services/actuator-service/actuator_runtime.py",
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/field-management-service/fm_farm_assets.py",
         "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_gateway.py",
@@ -16831,6 +16851,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+        "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/lab_store.py",
         "services/sahool-platform/api/learning_feedback.py",
@@ -16862,6 +16883,7 @@
         "services/sahool-platform/api/routers/indicators.py",
         "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/irrigation.py",
+        "services/sahool-platform/api/routers/irrigation_engineering.py",
         "services/sahool-platform/api/routers/irrigation_mpc.py",
         "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/learning_summary.py",
@@ -16881,7 +16903,10 @@
         "services/sahool-platform/api/scheduler.py",
         "services/sahool-platform/api/scouting_pins.py",
         "services/sahool-platform/api/seed_and_practices.py",
+        "services/sahool-platform/api/service_token_auth.py",
         "services/sahool-platform/api/soil_hydraulic_client.py",
+        "services/sahool-platform/api/spatial_sync.py",
+        "services/sahool-platform/api/water_decision_bridge.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/api/weather_advice.py",
@@ -16902,6 +16927,7 @@
         "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/sahool-platform/tests/test_ui20_field_workspace_backend_facade_guard.py",
+        "services/sahool-platform/tests/test_water_pumping_proposal.py",
         "services/sahool-platform/tests/test_yield_map_ingestion.py",
         "services/scout-ingest-service/grants_admin_api.py",
         "services/scout-ingest-service/main.py",
@@ -16912,6 +16938,7 @@
         "shared/agronomy/agronomic_settings.py"
       ],
       "code_writers": [
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/field-management-service/test_fm_task_authority_live_pg.py",
         "services/field-management-service/tests/test_field_management_pg_isolation_integration.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
@@ -16929,6 +16956,7 @@
         "services/sahool-platform/tests/test_field_geometry_revert_overlap.py",
         "services/sahool-platform/tests/test_field_overlap_postgis.py",
         "services/sahool-platform/tests/test_geo05_report_evidence.py",
+        "services/sahool-platform/tests/test_water_pumping_proposal.py",
         "services/scout-ingest-service/tests/test_ingest_live.py",
         "services/scout-ingest-service/tests/test_media_live.py",
         "services/scout-ingest-service/tests/test_season_live.py"
@@ -16990,6 +17018,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/routers/gis_cloud_native.py"
       ],
       "code_writers": [
@@ -17654,6 +17683,7 @@
       "code_readers": [
         "services/actuator-service/actuator_runtime.py",
         "services/actuator-service/test_actuator_delivery_state_20261103.py",
+        "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
@@ -18121,9 +18151,12 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/irrigation_runtime_orchestrator.py"
+        "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+        "services/sahool-platform/api/water_decision_bridge.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py"
+      ],
       "created_in": "v177_irrigation_commissioning_certification.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -18445,7 +18478,7 @@
         "services/sahool-platform/tests/test_task_irrigation_observations.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/irrigation_engineering.py",
+        "services/sahool-platform/api/irrigation_manual_execution.py",
         "services/sahool-platform/api/task_irrigation_observations.py",
         "services/sahool-platform/tests/test_task_irrigation_observations.py"
       ],
@@ -18518,6 +18551,7 @@
         "services/sahool-platform/tests/test_task_irrigation_observations.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/irrigation_manual_execution.py",
         "services/sahool-platform/api/routers/irrigation_engineering.py"
       ],
       "created_in": "v187_irrx1_manual_execution_lifecycle.sql",
@@ -18636,9 +18670,15 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/persisted_canonical_repositories.py"
+        "services/sahool-platform/api/irrigation_source_binding.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py",
+        "services/sahool-platform/api/routers/irrigation_engineering.py",
+        "services/sahool-platform/api/water_decision_bridge.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
+        "services/sahool-platform/api/irrigation_source_binding.py"
+      ],
       "created_in": "v168_irrigation_engineering_foundation.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -19221,7 +19261,9 @@
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/sahool-platform/api/irrigation_source_binding.py"
+      ],
       "created_in": "v168_irrigation_engineering_foundation.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -19307,7 +19349,9 @@
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py"
+      ],
       "created_in": "v168_irrigation_engineering_foundation.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -20803,6 +20847,7 @@
       "code_readers": [
         "services/decision-service/persistence.py",
         "services/decision-service/tests/test_execution_outcome_receipt_gate.py",
+        "services/decision-service/tests/test_farm180_browser_readback.py",
         "services/decision-service/tests/test_migration_033_pg16.py",
         "services/decision-service/tests/test_outcome_reconcile_order_live_pg.py",
         "services/decision-service/tests/test_s5_exec_01_outcome_record_idempotency.py",
@@ -20826,6 +20871,7 @@
         "services/decision-service/tests/test_outcome_reconcile_order_live_pg.py",
         "services/decision-service/tests/test_s5_exec_01_outcome_record_idempotency.py",
         "services/decision-service/tests/test_snapshot_id_validation.py",
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/decision-service/tests/test_wx10_12_execution_outcome.py",
         "services/decision-service/tests/test_wx11_1_calibration_dataset.py",
         "services/sahool-platform/api/routers/decision_record.py",
@@ -21296,7 +21342,7 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/routers/gis_cloud_native.py"
+        "services/sahool-platform/api/spatial_sync.py"
       ],
       "code_writers": [
         "services/raster-service/db_persist.py",
@@ -22581,12 +22627,15 @@
       "code_readers": [
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
+        "services/sahool-platform/api/crop_stress_ingestion.py",
+        "services/sahool-platform/api/crop_stress_memory_service.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+        "services/sahool-platform/api/lab_store.py",
         "services/sahool-platform/api/learning_feedback.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
@@ -23997,6 +24046,7 @@
         "services/sahool-platform/api/routers/rbac.py"
       ],
       "code_writers": [
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/raster-service/test_drone_quality_record_pg.py",
         "services/sahool-platform/api/routers/rbac.py"
       ],
@@ -24039,6 +24089,7 @@
         "services/field-management-service/fm_task_inspection.py",
         "services/field-management-service/fm_verification_store.py",
         "services/sahool-platform/api/routers/break_glass.py",
+        "services/sahool-platform/api/service_token_auth.py",
         "services/sahool-platform/api/task_irrigation_observations.py",
         "services/sahool-platform/core/tenant_audit.py",
         "services/sahool-platform/tests/test_break_glass.py",
@@ -24059,6 +24110,8 @@
         "services/auth/routers/registration.py",
         "services/auth/routers/tenants.py",
         "services/auth/routers/users.py",
+        "services/decision-service/tests/test_farm180_browser_readback.py",
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/sahool-platform/storage/lite_store.py",
         "services/scout-ingest-service/tests/test_media_live.py"
       ],
@@ -24248,6 +24301,7 @@
         "services/sahool-platform/tests/test_manual_irrigation_source_boundary.py"
       ],
       "code_writers": [
+        "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/water_ledger_compute.py",

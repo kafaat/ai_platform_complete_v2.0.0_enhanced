@@ -34,7 +34,7 @@ async def readyz():
     try:
         async with main._acquire() as conn:
             await conn.fetchval("SELECT 1")
-        return {"status": "ready", "redis": main._redis is not None}
+        return {"status": "ready", "service": "auth", "redis": main._redis is not None}
     except Exception as e:
         # لا نُسرّب تفاصيل الاتصال/المضيف/المستخدم من استثناء asyncpg في readyz العام.
         raise HTTPException(503, "DB not ready") from e

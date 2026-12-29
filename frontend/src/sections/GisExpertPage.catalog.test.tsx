@@ -30,6 +30,9 @@ it('renders the STAC catalog data from the read-only GIS client paths', async ()
   expect(await screen.findByText(/Season imagery catalog/)).toBeInTheDocument();
   expect(await screen.findByText('Field scenes')).toBeInTheDocument();
   expect(await screen.findByText(/scene-1/)).toBeInTheDocument();
-  expect(get).toHaveBeenCalledWith('/api/v1/gis/cloud-native/stac/search', { params: { limit: 50 } });
+  expect(get).toHaveBeenCalledWith('/api/v1/gis/cloud-native/stac/search', {
+    params: { limit: 50 },
+    signal: expect.any(AbortSignal),
+  });
   expect(post).not.toHaveBeenCalled();
 });

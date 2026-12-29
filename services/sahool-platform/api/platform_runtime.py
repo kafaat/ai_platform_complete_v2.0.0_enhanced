@@ -1139,7 +1139,10 @@ def _get_workflow_store(tenant_id: str | None = None):
 
     dsn = os.getenv("DATABASE_URL", "")
     if dsn:
-        return PostgresWorkflowStore(dsn, tenant_id=tenant_id)
+        from uuid import uuid4
+
+        # Each HTTP attempt owns its own lease, even on the same worker process.
+        return PostgresWorkflowStore(dsn, tenant_id=tenant_id, worker_id=str(uuid4()))
     key = str(tenant_id or "")
     store = _INMEM_WORKFLOW_STORES.get(key)
     if store is None:

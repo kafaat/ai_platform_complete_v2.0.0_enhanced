@@ -338,6 +338,63 @@ def _bindings(scope: ast.AST, inherited: dict[str, set[str]]) -> dict[str, set[s
     return bound
 
 
+def _table_targets(tree: ast.Module, scope: ast.AST | None, url: ast.AST) -> set[str]:
+    """Check a fixed path against every host of a literal lookup table.
+
+    Only follow bases of the form getenv(key, TABLE[name][i]).rstrip("/").
+    An arbitrary expression joining two hosts remains ambiguous.
+    """
+    if not isinstance(url, ast.JoinedStr) or len(url.values) != 2 or scope is None:
+        return set()
+    first, suffix = url.values
+    if not isinstance(first, ast.FormattedValue) or not isinstance(suffix, ast.Constant):
+        return set()
+    if not isinstance(first.value, ast.Name):
+        return set()
+    base = _local_assigns(scope).get(first.value.id)
+    if (
+        not isinstance(base, ast.Call)
+        or not isinstance(base.func, ast.Attribute)
+        or base.func.attr != "rstrip"
+    ):
+        return set()
+    call = base.func.value
+    if (
+        not isinstance(call, ast.Call)
+        or ast.unparse(call.func) != "os.getenv"
+        or len(call.args) != 2
+    ):
+        return set()
+    default = call.args[1]
+    if not isinstance(default, ast.Subscript) or not isinstance(default.slice, ast.Constant):
+        return set()
+    row = default.value
+    if (
+        not isinstance(row, ast.Subscript)
+        or not isinstance(row.value, ast.Name)
+        or not isinstance(row.slice, ast.Name)
+    ):
+        return set()
+    table = _local_assigns(tree).get(row.value.id)
+    index = default.slice.value
+    if not isinstance(table, ast.Dict) or not isinstance(index, int) or index < 0:
+        return set()
+    targets = set()
+    for entry in table.values:
+        if not isinstance(entry, ast.Tuple) or len(entry.elts) <= index:
+            return set()
+        cell = entry.elts[index]
+        if not isinstance(cell, ast.Constant) or not isinstance(cell.value, str):
+            return set()
+        if not cell.value:  # No default service host for deployment-only observers.
+            continue
+        match = _INTERNAL_HOST.match(cell.value)
+        if not match:
+            return set()
+        targets.add(match.group(1))
+    return targets
+
+
 def scan_module(source: str, known: set[str]) -> dict:
     """يقرأ وحدةً عميلة: مضيفوها في النطاق، ومساراتُ كلٍّ منهم، وما لم يُنسَب.
 
@@ -362,6 +419,9 @@ def scan_module(source: str, known: set[str]) -> dict:
         target = _hosts_in(item["url"], bound) & hosts
         if len(target) == 1:
             per_host[target.pop()].add(item["path"])
+        elif target and target == _table_targets(tree, scope, item["url"]):
+            for host in target:
+                per_host[host].add(item["path"])
         elif hosts:
             unattributed.append(item["path"])
     return {"hosts": hosts, "requested": per_host, "unattributed": sorted(set(unattributed))}

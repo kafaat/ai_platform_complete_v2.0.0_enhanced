@@ -450,8 +450,16 @@ def test_assess_fleet_healthy_when_all_active():
         ("GET", "/tile-cache-plan", None),
         ("GET", "/ogc/collections/fields/items", None),
         ("POST", "/editing-sessions/undo-redo", {"field_id": "f1", "action": "undo"}),
-        # POST /cog-registry left this list in D1: it no longer opens a DB connection —
-        # it sends a write command to raster-service (test_d1_raster_owner_write_commands).
+        (
+            "POST",
+            "/cog-registry",
+            {
+                "field_id": "f1",
+                "product_date": "2026-01-01",
+                "index_type": "ndvi",
+                "cog_url": "https://cdn.example/r.tif",
+            },
+        ),
         ("GET", "/stac/search", None),
         ("GET", "/stac/collections/sahool-ndvi", None),
         ("GET", "/mosaicjson", None),
@@ -459,7 +467,7 @@ def test_assess_fleet_healthy_when_all_active():
         ("POST", "/editing-sessions", {"field_id": "f1"}),
         ("POST", "/locks", {"field_id": "f1"}),
         ("DELETE", "/locks/f1", None),
-        ("POST", "/geoparquet/export", None),
+        ("POST", "/geoparquet/export?field_id=f1", None),
     ],
 )
 def test_gis_database_failures_remain_503(monkeypatch, method, path, body):
@@ -475,6 +483,9 @@ def test_gis_database_failures_remain_503(monkeypatch, method, path, body):
         raise ConnectionError("private-db-host must not leak")
         yield  # pragma: no cover - marks this as an async context manager
 
+    from api import platform_runtime
+
+    monkeypatch.setattr(platform_runtime, "tenant_connection", unavailable)
     monkeypatch.setattr(gis_cloud_native, "tenant_connection", unavailable)
     app = FastAPI()
     app.include_router(gis_cloud_native.router)

@@ -307,19 +307,6 @@ _CATALOG: dict[str, DomainEvent] = {
             "causation_id",
         ),
     ),
-    # ── توزيع القرار (dispatch): تدقيق نقاط كتابة decision_dispatch (H3) ──────────
-    "DISPATCH_DECISION_RECORDED": DomainEvent(
-        name="DISPATCH_DECISION_RECORDED",
-        category="dispatch",
-        description_ar="سُجِّل قرار توزيع (الوسيط: dispatch.decision.recorded).",
-        payload_keys=("state", "action_type", "field_id", "exec_status"),
-    ),
-    "DISPATCH_EXECUTION_RECORDED": DomainEvent(
-        name="DISPATCH_EXECUTION_RECORDED",
-        category="dispatch",
-        description_ar="سُجِّلت نتيجة تنفيذ قرار (الوسيط: dispatch.execution.recorded).",
-        payload_keys=("outcome", "decision_id", "field_id"),
-    ),
     # ── سلسلة النَّسَب المُدامة (lineage): إدامة القرار ونتيجته (P0-1/P0-3) ──────────
     "DECISION_RECORDED": DomainEvent(
         name="DECISION_RECORDED",
@@ -441,6 +428,24 @@ _CATALOG: dict[str, DomainEvent] = {
 }
 
 
+# Historical rows can still be described by name. They have no active platform producer.
+_HISTORICAL: dict[str, DomainEvent] = {
+    # ── توزيع القرار (dispatch): تدقيق نقاط كتابة decision_dispatch (H3) ──────────
+    "DISPATCH_DECISION_RECORDED": DomainEvent(
+        name="DISPATCH_DECISION_RECORDED",
+        category="dispatch",
+        description_ar="سُجِّل قرار توزيع (الوسيط: dispatch.decision.recorded).",
+        payload_keys=("state", "action_type", "field_id", "exec_status"),
+    ),
+    "DISPATCH_EXECUTION_RECORDED": DomainEvent(
+        name="DISPATCH_EXECUTION_RECORDED",
+        category="dispatch",
+        description_ar="سُجِّلت نتيجة تنفيذ قرار (الوسيط: dispatch.execution.recorded).",
+        payload_keys=("outcome", "decision_id", "field_id"),
+    ),
+}
+
+
 def list_events() -> list[dict]:
     """يُرجِع كلّ الأحداث المسجَّلة (مرتّبة بالاسم) كقواميس — للعرض/الحوكمة."""
     return [get_event(name) for name in sorted(_CATALOG)]  # type: ignore[misc]
@@ -448,10 +453,11 @@ def list_events() -> list[dict]:
 
 def get_event(name: str) -> dict | None:
     """يُرجِع وصف حدث باسمه كقاموس، أو None إن لم يكن مسجَّلاً (لا اختراع)."""
-    ev = _CATALOG.get(name)
+    ev = _CATALOG.get(name) or _HISTORICAL.get(name)
     if ev is None:
         return None
     return {
+        **({"historical_only": True} if name in _HISTORICAL else {}),
         "name": ev.name,
         "version": ev.version,
         "category": ev.category,

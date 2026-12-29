@@ -2135,7 +2135,12 @@ jobs:
             tests_v9/test_soil_moisture_day_live_pg.py \
             tests_v9/test_water_ledger_calibrated_sensor_live_pg.py \
             tests_v9/test_water_ledger_expert_fraction_live_pg.py \
+            tests_v9/test_calibration_workbench_flow_live_pg.py \
             tests_v9/test_agronomic_settings_live_pg.py \
+            tests_v9/test_water_source_assignment_journey_live_pg.py \
+            tests_v9/test_historical_dispatch_receipt_live_pg.py \
+            tests_v9/test_learning_review_readback_live_pg.py \
+            tests_v9/test_geo_workspace_live_pg.py \
             --junitxml="$RUNNER_TEMP/soil-calibration.xml"
           python - "$RUNNER_TEMP/soil-calibration.xml" <<'PYRESULT'
           import sys
@@ -3266,6 +3271,8 @@ jobs:
           DECISION_SERVICE_SOR_ENABLED: "true"
         run: >-
           pytest -q -p no:cacheprovider
+          tests/test_farm180_browser_readback.py
+          tests/test_rollback_pending_work.py
           tests/test_wx10_9_execution_plan.py
           tests/test_wx10_10_dispatch_authorization.py
           tests/test_wx10_11_execution_request.py
@@ -3841,13 +3848,17 @@ jobs:
         env:
           PGPASSWORD: test_password
           DATABASE_URL: postgresql://sahool_user:test_password@localhost:5435/decision_shared
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_user:test_password@localhost:5435/authority_shared
+          TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/authority_shared
           DECISION_SERVICE_SOR_ENABLED: "true"
           DECISION_SERVICE_ALLOW_SCHEMA_CHANGE: "true"
           PYTHONPATH: ${{ github.workspace }}
         run: |
           set -euo pipefail
           psql -h localhost -p 5435 -U sahool_user -d postgres -v ON_ERROR_STOP=1 \
-            -c "create database decision_shared template sahool"
+            -c "create database decision_shared template sahool" \
+            -c "create database authority_shared template sahool"
+          export PYTHONPATH="$GITHUB_WORKSPACE/services/decision-service:$GITHUB_WORKSPACE/services/sahool-platform:$GITHUB_WORKSPACE"
           cd services/decision-service
           python migration_runner.py --apply
           pytest -q -rs -p no:cacheprovider -o addopts= \
@@ -3888,6 +3899,16 @@ jobs:
           set -euo pipefail
           python scripts/ci/live_pg_evidence_guard.py --junit live_pg_evidence.xml \
             --min-executed 30 --evidence live_pg_evidence.json
+      - name: Verify manual COG replay under the restricted PostgreSQL role
+        env:
+          PGPASSWORD: test_password
+          RASTER_TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/sahool
+          PYTHONPATH: .:services/raster-service
+        run: |
+          set -euo pipefail
+          python -m pytest -q -rs -o addopts= --junitxml="$RUNNER_TEMP/manual-cog.xml" \
+            services/raster-service/test_registry_writes_owner_api.py::test_manual_cog_replay_preserves_the_original_scene_in_postgres
+          python -c "import sys,xml.etree.ElementTree as ET; cases=ET.parse(sys.argv[1]).findall('.//testcase');assert len(cases)==1 and cases[0].find('skipped') is None" "$RUNNER_TEMP/manual-cog.xml"
       - name: Certify raster concurrency on PostgreSQL 16
         id: raster_live_pg16
         env:

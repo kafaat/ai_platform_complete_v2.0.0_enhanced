@@ -117,7 +117,7 @@ async def load_stress_events(
         FROM crop_stress_events
         WHERE tenant_id=$1 AND field_id=$2 AND season_id=$3
           AND observed_at >= $4 AND observed_at <= $5
-        ORDER BY observed_at ASC, event_id ASC
+        ORDER BY observed_at ASC, evidence_id ASC, dedup_key ASC
         """,
         tenant_id,
         field_id,

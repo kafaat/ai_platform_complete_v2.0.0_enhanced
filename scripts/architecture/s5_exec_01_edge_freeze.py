@@ -37,16 +37,18 @@ SELECT_FIELDS = ("from", "relation", "resource", "protocol", "to", "evidence")
 # Shrunk 2026-12-26 (31 -> 29, two reads fewer): the season water report in ``api/routers/fields.py``
 # takes the harvest from the farm book, not from ``recommendation_outcomes``, and
 # ``api/routers/execution_feedback.py`` no longer reads ``outcome_record``.
+# Shrunk again (29 -> 28): decision_dispatch.py still reads dispatch_decisions but
+# rejects legacy execution in both modes. Keep the retired route under the cutover guard.
 LEGACY_FULL_GRAPH_FREEZE_FINGERPRINT = (
     "34f240e7e3ca33dcdcc3b54dd88e3ce6c9052b4bb540ee3901ad2f3801088c1a"
 )
 FROZEN_RUNTIME_MIGRATION_FINGERPRINT = (
-    "1f66c7a63207809c51324ab299f73a342ee9bcc374d17574eaf5356a25a6b7ec"
+    "3c9d3d18b108f2a68d5eb6e0232ed59964d178052147acaf74162a7df3c75a03"
 )
 FROZEN_RUNTIME_WRITER_FINGERPRINT = (
-    "c6820171e88b4f785d49f88023828bc59fd32a5b260a42d52a1f0d952376786a"
+    "df377b77f7a854d48fc984d4bf4699bc3cb287df3a6b0ea22885a487163151a5"
 )
-FROZEN_RUNTIME_COUNTS = {"total": 29, "reads": 23, "writes": 6}
+FROZEN_RUNTIME_COUNTS = {"total": 28, "reads": 23, "writes": 5}
 NON_MIGRATION_WITNESS_FLOOR = {"test_witness_total": 19, "decision_service_total": 24}
 
 
