@@ -506,6 +506,8 @@ async def live_plan_recheck(
 class ManualExecutionConfirmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     confirmation: ManualExecutionConfirmation
+    recovery_farm_id: str | None = Field(None, min_length=1, max_length=50)
+    recovery_field_id: str | None = Field(None, min_length=1, max_length=50)
 
 
 # ── DECISION-01 (owner, 2026-12-23): manual irrigation reserves and settles water ─────────────

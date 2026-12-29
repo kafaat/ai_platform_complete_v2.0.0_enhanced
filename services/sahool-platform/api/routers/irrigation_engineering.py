@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict
 
+from api.command_store import CommandStore
+from api.idempotency import _idem_key, _idempotent, model_digest
 from api.decision_service_client import get_execution_plan_state
 from api.farm_scope import (
     ON_VISIBLE_MANUAL,
@@ -73,7 +76,7 @@ from api.persisted_canonical_repositories import (
     CapabilityInputsUnavailable,
     publish_irrigation_capability_graph,
 )
-from api.platform_runtime import require_permission, tenant_connection
+from api.platform_runtime import get_pool, require_permission, tenant_connection
 from api.routers.rbac import require_specialist_approver
 
 router = APIRouter(prefix="/api/v1/irrigation/engineering", tags=["irrigation-engineering"])
@@ -468,81 +471,115 @@ async def confirm_manual_execution(
     execution_id: str,
     req: ManualExecutionConfirmRequest,
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
+    key: Annotated[str | None, Depends(_idem_key)] = None,
 ) -> ManualConfirmationResult:
     async with tenant_connection(user) as conn:
         async with conn.transaction():
             row = await locked_manual_execution(conn, user, execution_id)
-            if row["state"] != ManualExecutionState.STOPPED.value:
-                raise HTTPException(
-                    status_code=409, detail="EXECUTION_MUST_BE_STOPPED_BEFORE_CONFIRMATION"
+            if req.recovery_field_id is not None or req.recovery_farm_id is not None:
+                from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+                from api.field_integrations import enabled_links
+
+                if not key or req.recovery_field_id != row["field_id"] or not req.recovery_farm_id:
+                    raise HTTPException(409, "manual_recovery_scope_missing")
+                await require_server_farm_scope(conn, user)
+                tenant = str(user.tenant_id)
+                farm = await conn.fetchval(
+                    "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
+                    tenant, row["field_id"],
                 )
-            plan_recheck = await _live_plan_recheck(
-                row,
-                str(user.tenant_id),
-                conn=conn,
-                target=ManualExecutionState.CONFIRMED,
-                executed_from=req.confirmation.started_at,
-                executed_until=req.confirmation.stopped_at,
+                if (farm != req.recovery_farm_id
+                        or not allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
+                        or not (await enabled_links(conn, tenant, row["field_id"], ["manual"]))["manual"]):
+                    raise HTTPException(403, "manual_recovery_not_authorized")
+
+            async def record():
+                result = await _record_confirmation(conn, user, execution_id, req, row)
+                return result.model_dump(mode="json")
+
+            if not key:
+                return await _record_confirmation(conn, user, execution_id, req, row)
+            result = await _idempotent(
+                CommandStore(get_pool(), conn=conn), key, record,
+                command_type="manual_execution.confirm", actor_id=str(user.user_id),
+                tenant_id=str(user.tenant_id), payload={"execution_id": execution_id},
+                request_digest=model_digest(req, [execution_id, str(user.user_id)]),
             )
-            rec = ManualRecommendationInput(
-                execution_id=str(row["execution_id"]),
-                tenant_id=str(row["tenant_id"]),
-                field_id=row["field_id"],
-                season_id=row["season_id"],
-                system_id=row["system_id"],
-                recommendation_id=row["recommendation_id"],
-                recommendation_digest=row["recommendation_digest"],
-                mode=row["execution_mode"],
-                target_depth_mm=float(row["target_depth_mm"]),
-                target_volume_m3=float(row["target_volume_m3"]),
-                nominal_flow_m3_h=float(row["nominal_flow_m3_h"])
-                if row["nominal_flow_m3_h"] is not None
-                else None,
-                valid_from=row["valid_from"],
-                valid_until=row["valid_until"],
-                created_by=str(row["created_by"]),
-            )
-            try:
-                result = derive_manual_as_applied(rec, req.confirmation)
-            except DeviationReasonRequired as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            settlement = await settle_confirmed_manual_execution(  # DECISION-01
-                conn, tenant_id=str(user.tenant_id), execution_id=execution_id, as_applied=result
-            )
-            await conn.execute(
-                """UPDATE irrigation_manual_executions SET state='confirmed', confirmed_at=now(),
-                   started_at=$2, stopped_at=$3, completion_ratio=$4, confirmation=$5::jsonb,
-                   as_applied=$6::jsonb, as_applied_digest=$7, ledger_eligible=$8, updated_at=now()
-                   WHERE execution_id=$1::uuid""",
-                execution_id,
-                req.confirmation.started_at,
-                req.confirmation.stopped_at,
-                req.confirmation.completion_ratio,
-                req.confirmation.model_dump_json(),
-                result.model_dump_json(),
-                result.as_applied_digest,
-                result.ledger_eligible,
-            )
-            # IRRIGATION-MANUAL-CONFIRM-HAS-NO-ACTOR-01: actor, plan re-check and deviation.
-            event_body = {
-                "execution_id": execution_id,
-                "from": ManualExecutionState.STOPPED.value,
-                "to": ManualExecutionState.CONFIRMED.value,
-                "actor": str(user.user_id),
-                "as_applied_digest": result.as_applied_digest,
-                "deviation_pct": result.deviation_pct,
-                "deviation_reason": result.deviation_reason,
-                "plan_recheck": plan_recheck,
-                **({"aquifer_settlement": settlement} if settlement is not None else {}),
-            }
-            await _append_execution_event(
-                conn,
-                user,
-                execution_id,
-                ManualExecutionState.STOPPED.value,
-                ManualExecutionState.CONFIRMED.value,
-                event_body,
-            )
+            return ManualConfirmationResult.model_validate(result)
+
+
+async def _record_confirmation(conn, user, execution_id, req, row):
+    if row["state"] != ManualExecutionState.STOPPED.value:
+        raise HTTPException(
+            status_code=409, detail="EXECUTION_MUST_BE_STOPPED_BEFORE_CONFIRMATION"
+        )
+    plan_recheck = await _live_plan_recheck(
+        row,
+        str(user.tenant_id),
+        conn=conn,
+        target=ManualExecutionState.CONFIRMED,
+        executed_from=req.confirmation.started_at,
+        executed_until=req.confirmation.stopped_at,
+    )
+    rec = ManualRecommendationInput(
+        execution_id=str(row["execution_id"]),
+        tenant_id=str(row["tenant_id"]),
+        field_id=row["field_id"],
+        season_id=row["season_id"],
+        system_id=row["system_id"],
+        recommendation_id=row["recommendation_id"],
+        recommendation_digest=row["recommendation_digest"],
+        mode=row["execution_mode"],
+        target_depth_mm=float(row["target_depth_mm"]),
+        target_volume_m3=float(row["target_volume_m3"]),
+        nominal_flow_m3_h=float(row["nominal_flow_m3_h"])
+        if row["nominal_flow_m3_h"] is not None
+        else None,
+        valid_from=row["valid_from"],
+        valid_until=row["valid_until"],
+        created_by=str(row["created_by"]),
+    )
+    try:
+        result = derive_manual_as_applied(rec, req.confirmation)
+    except DeviationReasonRequired as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    settlement = await settle_confirmed_manual_execution(  # DECISION-01
+        conn, tenant_id=str(user.tenant_id), execution_id=execution_id, as_applied=result
+    )
+    await conn.execute(
+        """UPDATE irrigation_manual_executions SET state='confirmed', confirmed_at=now(),
+           started_at=$2, stopped_at=$3, completion_ratio=$4, confirmation=$5::jsonb,
+           as_applied=$6::jsonb, as_applied_digest=$7, ledger_eligible=$8, updated_at=now()
+           WHERE execution_id=$1::uuid""",
+        execution_id,
+        req.confirmation.started_at,
+        req.confirmation.stopped_at,
+        req.confirmation.completion_ratio,
+        req.confirmation.model_dump_json(),
+        result.model_dump_json(),
+        result.as_applied_digest,
+        result.ledger_eligible,
+    )
+    # IRRIGATION-MANUAL-CONFIRM-HAS-NO-ACTOR-01: actor, plan re-check and deviation.
+    event_body = {
+        "execution_id": execution_id,
+        "from": ManualExecutionState.STOPPED.value,
+        "to": ManualExecutionState.CONFIRMED.value,
+        "actor": str(user.user_id),
+        "as_applied_digest": result.as_applied_digest,
+        "deviation_pct": result.deviation_pct,
+        "deviation_reason": result.deviation_reason,
+        "plan_recheck": plan_recheck,
+        **({"aquifer_settlement": settlement} if settlement is not None else {}),
+    }
+    await _append_execution_event(
+        conn,
+        user,
+        execution_id,
+        ManualExecutionState.STOPPED.value,
+        ManualExecutionState.CONFIRMED.value,
+        event_body,
+    )
     return ManualConfirmationResult(
         **result.model_dump(),
         aquifer_settlement=settlement,
