@@ -58,3 +58,14 @@ def test_other_refusals_keep_the_answer_they_had(client):
     assert error["type"] == "less_than_equal"
     assert error["input"] == 2
     assert error["ctx"] == {"le": 1.0}
+
+
+def test_a_value_nested_too_deep_to_repeat_is_refused_with_422(client):
+    answer = client.post(
+        "/reading",
+        content='{"ndvi": ' + "[" * 3000 + "]" * 3000 + "}",
+        headers={"content-type": "application/json"},
+    )
+    assert answer.status_code == 422, answer.text
+    (error,) = answer.json()["detail"]
+    assert (error["type"], error["loc"]) == ("float_type", ["body", "ndvi"])
