@@ -118,7 +118,7 @@ class RevenueRecordIn(BaseModel):
             farm = await conn.fetchval(
                 """SELECT f.farm_id FROM seasons s JOIN fields f USING (tenant_id,field_id)
                    WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.season_id=$3
-                     AND s.harvest_farm_id=f.farm_id FOR SHARE OF s,f""",
+                     AND s.harvest_farm_id=f.farm_id FOR SHARE OF f,s""",
                 str(user.tenant_id),
                 self.field_id,
                 self.season_id,

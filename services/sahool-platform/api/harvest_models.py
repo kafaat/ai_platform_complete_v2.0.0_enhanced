@@ -1505,7 +1505,7 @@ async def _load_history(conn, user, req, season_id, issued_at):
               AND NOT EXISTS (SELECT FROM harvest_lots l WHERE l.tenant_id=s.tenant_id
                     AND l.field_id=s.field_id AND (l.season_id=s.season_id
                       OR (l.harvest_date>=s.sowing_date AND (l.crop IS NULL OR l.crop=$5))))
-            FOR SHARE OF s,f""",
+            FOR SHARE OF f,s""",
         tenant,
         req.field_id,
         req.farm_id,

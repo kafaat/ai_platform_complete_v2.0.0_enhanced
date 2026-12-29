@@ -426,6 +426,92 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
 
 
 # ── market listings are checked against the lot ─────────────────────────────────────────────
+@pytest.mark.parametrize("reader", ["income with its own receipt", "yield history"])
+def test_a_reader_of_field_and_season_asks_for_the_field_first(reader):
+    """``FOR SHARE OF f,s`` locks in the order it is written, and a deletion holds the field."""
+    if str(PLATFORM) not in sys.path:
+        sys.path.insert(0, str(PLATFORM))
+    os.environ.setdefault("JWT_SECRET", secrets.token_hex(32))
+    from api import harvest_models as hr
+    from api.farm_ledger_amounts import RevenueRecordIn
+    from api.field_models import FieldRecommendationRequest
+    from core.canonical_schemas import UserRole, UserSchema
+
+    async def go():
+        seeded = await _seed(T1)
+        field, season, farm = seeded["field_id"], "s_" + uuid.uuid4().hex[:12], uuid.uuid4().hex
+        admin, app = await asyncpg.connect(ADMIN_DSN), await _app(T1)
+        owner = UserSchema(str(uuid.uuid4()), T1, UserRole.OWNER, "owner")
+        reading = None
+        try:
+            await admin.execute(
+                "INSERT INTO farms(farm_id, tenant_id, name) VALUES ($1, $2::uuid, 'farm')",
+                farm,
+                T1,
+            )
+            await admin.execute(
+                "UPDATE fields SET farm_id = $2, area_ha = 2 WHERE field_id = $1", field, farm
+            )
+            await admin.execute(
+                "INSERT INTO seasons(season_id, field_id, tenant_id, crops, sowing_date, status)"
+                " VALUES ($1, $2, $3::uuid, '[\"wheat\"]', $4, 'active')",
+                season,
+                field,
+                T1,
+                date(2026, 12, 1),
+            )
+            if reader != "yield history":  # the seal is what writes down the season's farm
+                await admin.execute(
+                    "UPDATE seasons SET harvest_digest = $2 WHERE season_id = $1", season, "0" * 64
+                )
+
+            async def read():
+                async with app.transaction():
+                    if reader == "yield history":
+                        req = FieldRecommendationRequest(field_id=field, farm_id=farm, crop="wheat")
+                        now = await app.fetchval("SELECT now()")
+                        return await hr._load_history(app, owner, req, season, now)
+                    income = RevenueRecordIn(
+                        season_id=season,
+                        field_id=field,
+                        revenue_date=date(2026, 12, 5),
+                        amount=5,
+                        currency="YER",
+                        distinct_receipt_line="straw",
+                        distinct_from_receipt_line="grain",
+                    )
+                    return await income.insert_args(app, owner, "rev")
+
+            deletion = admin.transaction()
+            await deletion.start()
+            try:
+                me = await admin.fetchval("SELECT pg_backend_pid()")
+                await admin.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", field)
+                reading = asyncio.create_task(read())
+                for _ in range(200):
+                    if await admin.fetchval(
+                        "SELECT count(*) FROM pg_locks WHERE NOT granted"
+                        " AND $1 = ANY(pg_blocking_pids(pid))",
+                        me,
+                    ):
+                        break
+                    await asyncio.sleep(0.01)
+                else:
+                    pytest.fail("the reader never waited for the field")
+                await admin.execute("SET LOCAL lock_timeout = '1s'")
+                assert await admin.fetchval(
+                    "SELECT 1 FROM seasons WHERE season_id = $1 FOR UPDATE", season
+                )
+            finally:
+                await deletion.rollback()
+            await asyncio.wait_for(reading, 10)
+        finally:
+            await app.close()
+            await admin.close()
+
+    _run(go())
+
+
 @pytest.fixture()
 def market(monkeypatch):
     """DW-02: the platform creates listings (POST /internal/market/sales-listings); the market
