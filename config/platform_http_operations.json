@@ -1069,6 +1069,22 @@
       ],
       "consumer": "web"
     },
+    "GET /api/v1/learning/calibration-dataset": {
+      "consumer": "web",
+      "call_chain": [
+        "services/api/modelGovernance.ts",
+        "readModelEvidence",
+        "sections/ModelGovernancePanel.tsx"
+      ]
+    },
+    "GET /api/v1/learning/governed-proposals": {
+      "call_chain": [
+        "services/api/learningProposalReview.ts",
+        "readProposals",
+        "sections/LearningProposalReviewPanel.tsx"
+      ],
+      "consumer": "web"
+    },
     "GET /api/v1/settings": {
       "call_chain": [
         "services/api/serviceHealth.ts",
@@ -1101,6 +1117,45 @@
         "sections/CalibrationEvidencePanel.tsx"
       ],
       "consumer": "web"
+    },
+    "POST /api/v1/decision/dispatch/consume": {
+      "consumer": "pending",
+      "owner": "decision-service",
+      "tracking": "E03-retired-compatibility-removal"
+    },
+    "POST /api/v1/decision/dispatch/execute": {
+      "consumer": "pending",
+      "owner": "decision-service",
+      "tracking": "E03-retired-compatibility-removal"
+    },
+    "POST /api/v1/decision/ledger": {
+      "consumer": "pending",
+      "owner": "decision-service",
+      "tracking": "E03-retired-compatibility-removal"
+    },
+    "POST /api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute": {
+      "consumer": "web",
+      "call_chain": [
+        "services/api/planActions.ts",
+        "requestHumanTask",
+        "components/approvals/PlanActions.tsx"
+      ]
+    },
+    "POST /api/v1/execution-plans/{execution_plan_id}/authorize-dispatch": {
+      "consumer": "web",
+      "call_chain": [
+        "services/api/planActions.ts",
+        "authorizeReviewedPlan",
+        "components/approvals/PlanActions.tsx"
+      ]
+    },
+    "POST /api/v1/execution-requests/{execution_request_id}/verify-outcome": {
+      "consumer": "web",
+      "call_chain": [
+        "services/api/planActions.ts",
+        "verifyDelivery",
+        "components/approvals/PlanActions.tsx"
+      ]
     },
     "POST /api/v1/gis/cloud-native/ai-boundary/plan": {
       "consumer": "pending",
@@ -1250,21 +1305,10 @@
       ],
       "consumer": "web"
     },
-    "GET /api/v1/learning/governed-proposals": {
-      "call_chain": [
-        "services/api/learningProposalReview.ts",
-        "readProposals",
-        "sections/LearningProposalReviewPanel.tsx"
-      ],
-      "consumer": "web"
-    },
-    "POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review": {
-      "call_chain": [
-        "services/api/learningProposalReview.ts",
-        "reviewProposal",
-        "sections/LearningProposalReviewPanel.tsx"
-      ],
-      "consumer": "web"
+    "POST /api/v1/irrigation/engineering/projects/{project_id}/capability-graph": {
+      "consumer": "pending",
+      "owner": "irrigation",
+      "tracking": "D04"
     },
     "POST /api/v1/irrigation/water-sources/{source_id}/quality-samples": {
       "call_chain": [
@@ -1274,10 +1318,53 @@
       ],
       "consumer": "web"
     },
-    "POST /api/v1/irrigation/engineering/projects/{project_id}/capability-graph": {
-      "consumer": "pending",
-      "owner": "irrigation",
-      "tracking": "D04"
+    "POST /api/v1/learning/activation-requests": {
+      "consumer": "web",
+      "call_chain": [
+        "services/api/modelGovernance.ts",
+        "submitActivation",
+        "sections/ModelGovernancePanel.tsx"
+      ]
+    },
+    "POST /api/v1/learning/activation-requests/{activation_request_id}/review": {
+      "consumer": "web",
+      "call_chain": [
+        "services/api/modelGovernance.ts",
+        "reviewActivation",
+        "sections/ModelGovernancePanel.tsx"
+      ]
+    },
+    "POST /api/v1/learning/evaluation-runs": {
+      "consumer": "web",
+      "call_chain": [
+        "services/api/modelGovernance.ts",
+        "registerEvaluation",
+        "sections/ModelGovernancePanel.tsx"
+      ]
+    },
+    "POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review": {
+      "call_chain": [
+        "services/api/learningProposalReview.ts",
+        "reviewProposal",
+        "sections/LearningProposalReviewPanel.tsx"
+      ],
+      "consumer": "web"
+    },
+    "POST /api/v1/learning/promotion-decisions": {
+      "consumer": "web",
+      "call_chain": [
+        "services/api/modelGovernance.ts",
+        "decidePromotion",
+        "sections/ModelGovernancePanel.tsx"
+      ]
+    },
+    "POST /api/v1/outcomes/{outcome_id}/learning-attribution": {
+      "consumer": "web",
+      "call_chain": [
+        "services/api/planActions.ts",
+        "attributeOutcome",
+        "components/approvals/PlanActions.tsx"
+      ]
     }
   },
   "service": "sahool-platform"

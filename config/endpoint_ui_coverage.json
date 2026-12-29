@@ -996,11 +996,6 @@
       "evidence": "/api/v1/decision/dispatch/evaluate"
     },
     {
-      "endpoint": "/api/v1/decision/dispatch/execute",
-      "audience": "agronomist",
-      "evidence": "/api/v1/decision/dispatch/execute"
-    },
-    {
       "endpoint": "/api/v1/decision/dispatch/queue",
       "audience": "agronomist",
       "evidence": "/api/v1/decision/dispatch/queue"

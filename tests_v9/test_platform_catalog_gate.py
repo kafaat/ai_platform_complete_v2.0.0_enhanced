@@ -360,7 +360,8 @@ def test_u4_ui_waivers_governed() -> None:
     (مستوى بيانات خلفيّ/مكتبيّ بلا شاشة مستخدم نهائيّ)."""
     cat = _catalog()
     waivers = cat["ui_waiver_governance"]
-    assert len(waivers) == cat["counts"]["ui_waivers"] == 51
+    # E01–E05: nine web consumers, one retired queue consumer.
+    assert len(waivers) == cat["counts"]["ui_waivers"] == 41
     component_ids = {c["component_id"] for c in cat["components"]}
     from datetime import date
 

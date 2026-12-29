@@ -10,12 +10,12 @@
 | الجمهور | المسارات | مغطّى نصّيّاً |
 |---|---|---|
 | admin | 19 | 9 |
-| agronomist | 216 | 181 |
+| agronomist | 216 | 185 |
 | farmer | 241 | 192 |
-| internal | 455 | 114 |
-| manager | 55 | 51 |
+| internal | 455 | 131 |
+| manager | 55 | 54 |
 
-العقد الملزِم (core): 473 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
+العقد الملزِم (core): 472 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
 
 ## الجدول الكامل
 
@@ -131,17 +131,17 @@
 | `/api/v1/crops/{crop_id}/operations-calendar` | agronomist | ✅ |
 | `/api/v1/cultural-calendar` | farmer | ✅ |
 | `/api/v1/data-readiness` | manager | ✅ |
-| `/api/v1/decision/dispatch/consume` | agronomist | — |
+| `/api/v1/decision/dispatch/consume` | agronomist | POST pending |
 | `/api/v1/decision/dispatch/decisions` | agronomist | ✅ |
 | `/api/v1/decision/dispatch/evaluate` | agronomist | ✅ |
-| `/api/v1/decision/dispatch/execute` | agronomist | ✅ |
+| `/api/v1/decision/dispatch/execute` | agronomist | POST pending |
 | `/api/v1/decision/dispatch/queue` | agronomist | ✅ |
 | `/api/v1/decision/economics` | agronomist | ✅ |
 | `/api/v1/decision/explain` | agronomist | ✅ |
 | `/api/v1/decision/for-location` | agronomist | ✅ |
 | `/api/v1/decision/impact` | agronomist | ✅ |
 | `/api/v1/decision/learning` | agronomist | ✅ |
-| `/api/v1/decision/ledger` | agronomist | ✅ |
+| `/api/v1/decision/ledger` | agronomist | POST pending |
 | `/api/v1/decision/policies` | agronomist | ✅ |
 | `/api/v1/decision/policies/resolve` | agronomist | ✅ |
 | `/api/v1/decision/record` | agronomist | ✅ |
@@ -159,7 +159,7 @@
 | `/api/v1/devices/{device_id}/telemetry` | manager | ✅ |
 | `/api/v1/diagnose` | agronomist | ✅ |
 | `/api/v1/diagnose/symptoms` | agronomist | ✅ |
-| `/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute` | manager | — |
+| `/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute` | manager | POST web |
 | `/api/v1/districts` | farmer | ✅ |
 | `/api/v1/districts/{district_id}` | farmer | ✅ |
 | `/api/v1/districts/{district_id}/active-pests` | farmer | ✅ |
@@ -180,8 +180,8 @@
 | `/api/v1/evidence-graph/analytics` | agronomist | ✅ |
 | `/api/v1/evidence/corroborate` | agronomist | ✅ |
 | `/api/v1/evidence/map` | agronomist | ✅ |
-| `/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | manager | — |
-| `/api/v1/execution-requests/{execution_request_id}/verify-outcome` | manager | — |
+| `/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | manager | POST web |
+| `/api/v1/execution-requests/{execution_request_id}/verify-outcome` | manager | POST web |
 | `/api/v1/execution/feedback` | manager | ✅ |
 | `/api/v1/failures/check` | manager | ✅ |
 | `/api/v1/farm-book/balances` | farmer | ✅ |
@@ -393,16 +393,16 @@
 | `/api/v1/learning/activation-commands/{activation_command_id}/claim` | agronomist | — |
 | `/api/v1/learning/activation-commands/{activation_command_id}/receipt` | agronomist | — |
 | `/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command` | agronomist | — |
-| `/api/v1/learning/activation-requests` | agronomist | — |
-| `/api/v1/learning/activation-requests/{activation_request_id}/review` | agronomist | — |
+| `/api/v1/learning/activation-requests` | agronomist | POST web |
+| `/api/v1/learning/activation-requests/{activation_request_id}/review` | agronomist | POST web |
 | `/api/v1/learning/activation-status` | agronomist | ✅ |
-| `/api/v1/learning/calibration-dataset` | agronomist | — |
-| `/api/v1/learning/evaluation-runs` | agronomist | — |
+| `/api/v1/learning/calibration-dataset` | agronomist | GET web |
+| `/api/v1/learning/evaluation-runs` | agronomist | POST web |
 | `/api/v1/learning/external-prior-blend` | agronomist | ✅ |
 | `/api/v1/learning/governed-proposals` | agronomist | GET web |
 | `/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review` | agronomist | POST web |
 | `/api/v1/learning/prediction-calibration` | agronomist | ✅ |
-| `/api/v1/learning/promotion-decisions` | agronomist | — |
+| `/api/v1/learning/promotion-decisions` | agronomist | POST web |
 | `/api/v1/learning/summary` | agronomist | ✅ |
 | `/api/v1/lifecycle/validate-transition` | internal | — |
 | `/api/v1/lineage/link` | agronomist | ✅ |
@@ -428,7 +428,7 @@
 | `/api/v1/orchard/plan` | farmer | ✅ |
 | `/api/v1/outcome/measure` | agronomist | ✅ |
 | `/api/v1/outcome/record` | agronomist | ✅ |
-| `/api/v1/outcomes/{outcome_id}/learning-attribution` | agronomist | — |
+| `/api/v1/outcomes/{outcome_id}/learning-attribution` | agronomist | POST web |
 | `/api/v1/pest-escalation/run` | agronomist | ✅ |
 | `/api/v1/planting/check` | agronomist | ✅ |
 | `/api/v1/planting/crops` | agronomist | ✅ |
@@ -719,8 +719,8 @@
 | `/v1/decisions/{decision_id}/execution-plan` | internal | ✅ |
 | `/v1/decisions/{decision_id}/lineage` | internal | ✅ |
 | `/v1/decisions/{decision_id}/review` | internal | ✅ |
-| `/v1/dispatch-authorizations/{dispatch_authorization_id}/automatic-run/end` | internal | — |
-| `/v1/dispatch-authorizations/{dispatch_authorization_id}/execute` | internal | — |
+| `/v1/dispatch-authorizations/{dispatch_authorization_id}/automatic-run/end` | internal | ✅ |
+| `/v1/dispatch-authorizations/{dispatch_authorization_id}/execute` | internal | ✅ |
 | `/v1/dispatch/decisions` | internal | — |
 | `/v1/ecosystem/connectors/descriptor` | internal | — |
 | `/v1/ecosystem/cycle` | internal | — |
@@ -747,15 +747,15 @@
 | `/v1/evidence/field-counts` | internal | — |
 | `/v1/evidence/vegetation-snapshots` | internal | — |
 | `/v1/evidence/vegetation-snapshots/latest` | internal | — |
-| `/v1/execution-plans/{execution_plan_id}` | internal | — |
-| `/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | internal | — |
-| `/v1/execution-requests` | internal | — |
+| `/v1/execution-plans/{execution_plan_id}` | internal | ✅ |
+| `/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | internal | ✅ |
+| `/v1/execution-requests` | internal | ✅ |
 | `/v1/execution-requests/recovery` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/claim` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/observation-context` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/receipt` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/remote-sensing-outcome` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/verify-outcome` | internal | — |
+| `/v1/execution-requests/{execution_request_id}/claim` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/observation-context` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/receipt` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/remote-sensing-outcome` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/verify-outcome` | internal | ✅ |
 | `/v1/explain` | internal | — |
 | `/v1/fields/analytics/geoparquet/export` | internal | — |
 | `/v1/fields/{field_id}/available-dates` | internal | ✅ |
@@ -860,13 +860,13 @@
 | `/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command` | internal | — |
 | `/v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan` | internal | — |
 | `/v1/learning/activation-receipts/{activation_receipt_id}/verification` | internal | — |
-| `/v1/learning/activation-requests` | internal | — |
-| `/v1/learning/activation-requests/{activation_request_id}/review` | internal | — |
-| `/v1/learning/calibration-dataset` | internal | — |
-| `/v1/learning/evaluation-runs` | internal | — |
+| `/v1/learning/activation-requests` | internal | ✅ |
+| `/v1/learning/activation-requests/{activation_request_id}/review` | internal | ✅ |
+| `/v1/learning/calibration-dataset` | internal | ✅ |
+| `/v1/learning/evaluation-runs` | internal | ✅ |
 | `/v1/learning/models/{model_id}/active-state` | internal | — |
 | `/v1/learning/monitoring-snapshots` | internal | — |
-| `/v1/learning/promotion-decisions` | internal | — |
+| `/v1/learning/promotion-decisions` | internal | ✅ |
 | `/v1/learning/reconcile-evidence` | internal | — |
 | `/v1/learning/retraining-requests` | internal | — |
 | `/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt` | internal | — |
@@ -889,8 +889,8 @@
 | `/v1/openings/unconfirmed-closes` | internal | — |
 | `/v1/outcomes/reconciled` | internal | — |
 | `/v1/outcomes/record` | internal | — |
-| `/v1/outcomes/{outcome_id}/learning-attribution` | internal | — |
-| `/v1/outcomes/{outcome_id}/remote-sensing-attribution` | internal | — |
+| `/v1/outcomes/{outcome_id}/learning-attribution` | internal | ✅ |
+| `/v1/outcomes/{outcome_id}/remote-sensing-attribution` | internal | ✅ |
 | `/v1/phase10/learning/cycle` | internal | — |
 | `/v1/phase10/learning/dataset` | internal | — |
 | `/v1/phase10/learning/feature-store/offline-dataset` | internal | — |
