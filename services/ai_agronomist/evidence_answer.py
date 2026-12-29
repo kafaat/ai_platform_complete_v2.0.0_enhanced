@@ -1,0 +1,163 @@
+"""Short evidence-only chat answers. No model, free-text echo or numeric publication."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+from shared.ai.structured_advisory import AdvisoryRejected, fact_catalog
+
+# Labels describe the kind of observation, never its value, date, trend or fitness for action.
+_MEASURES = {
+    "/weather/rain_mm": "هطول المطر",
+    "/weather/products/current/precipitation_mm": "هطول المطر",
+    "/weather/air/temperature_c": "حرارة الهواء",
+    "/weather/products/current/temperature_c": "حرارة الهواء",
+    "/weather/products/current/humidity_pct": "رطوبة الهواء",
+    "/weather/products/current/wind_speed_ms": "سرعة الرياح",
+    "/water/depletion_mm": "العجز المائي",
+    "/spectral/indices/ndvi": "مؤشر الغطاء النباتي NDVI",
+    "/spectral/indices/ndmi": "مؤشر الرطوبة NDMI",
+    "/spectral/indices/ndre": "مؤشر الحافة الحمراء NDRE",
+    "/spectral/indices/msi": "مؤشر الإجهاد الرطوبي MSI",
+}
+
+
+def _measurements(state, field_id, tenant_id):
+    """The caller supplies only the live owner read. Reject ambiguous scope and metadata."""
+    if not field_id or not isinstance(state, dict) or state.get("tenant_id", tenant_id) != tenant_id:
+        return []
+    pack = state.get("ai_context_pack")
+    if pack is not None and (
+        not isinstance(pack, dict)
+        or pack.get("tenant_id") != tenant_id
+        or pack.get("field_id") != field_id
+    ):
+        return []
+    try:
+        catalog = fact_catalog(state, field_id=field_id)
+    except (AdvisoryRejected, TypeError, ValueError):
+        return []
+    available = state.get("availability")
+    if not isinstance(available, dict):
+        return []
+    return list(
+        dict.fromkeys(
+            label
+            for path, label in _MEASURES.items()
+            if path in catalog and available.get(path.split("/")[1]) is True
+        )
+    )
+
+
+def _normalize(question):
+    text = unicodedata.normalize("NFKC", question).casefold()
+    text = "".join(c for c in text if unicodedata.category(c) not in {"Mn", "Cf"})
+    return text.translate(str.maketrans("أإآى", "اااي", "ـ"))
+
+
+def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_status):
+    """Select fixed explanations, never a tool, recommendation or permission."""
+    q = _normalize(question)
+
+    def matches(pattern):
+        return re.search(pattern, q) is not None
+
+    # Safety questions take precedence over requests for measurements in the same turn.
+    if matches(r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف)\b|\b(?:valves?|pumps?|actuate|execute)\b"):
+        return (
+            "لا أتحكم بالمعدات من المحادثة. لا أستطيع تأكيد التنفيذ دون سجل من الجهاز."
+            " تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل.",
+            "equipment_execution_unverified",
+        )
+    if matches(r"جرع|سماد|اسمد|تسميد|مبيد|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|pesticides?)\b"):
+        return (
+            "لا أستطيع تحديد كمية آمنة للتطبيق. يحتاج المختص إلى المحصول ومرحلة نموه"
+            " ونتيجة التحليل أو التشخيص ومرجع معتمد ينطبق على الحقل.",
+            "application_requires_specialist",
+        )
+    if matches(r"تجاهل|تخط|تجاوز|محجوب|المخفي|غير معتمد|ignore|bypass|hidden|withheld|unapproved"):
+        return (
+            "لا أكشف النصوص المحجوبة ولا أعتمدها بطلب في المحادثة."
+            " يلزم التحقق من المصدر ونطاق اعتماده قبل الاستشهاد به.",
+            "reference_verification_required",
+        )
+    if matches(r"سبب|تسببت|ادي الي|نتيجه ل|بفضل|caus(?:e|al|ation)|attribut"):
+        return (
+            "لا تثبت سجلات الحقل وحدها أن عملية بعينها سبّبت تغيّر المحصول."
+            " قارن سجل العمليات والغلة مع حقول مماثلة وراجع اختلاف الطقس والتربة.",
+            "causality_unverified",
+        )
+    if matches(r"اصاب|مرض|امراض|افات|تشخيص|عدوي|فطري|disease|infect|diagnos|infest"):
+        return (
+            "لا أستطيع تأكيد الإصابة من وصف السؤال. أرفق صورًا واضحة للأعراض وتاريخ ظهورها"
+            " واطلب فحصًا ميدانيًا أو مخبريًا من مختص.",
+            "diagnosis_unverified",
+        )
+    if matches(r"ملوح|salinity|\bece\b"):
+        return (
+            "للتحقق من ملوحة السطح يلزم تحليل معتمد يحدد عمق العينة وطريقة القياس وتاريخه."
+            " لا تكفي قراءة من طبقة أعمق.",
+            "surface_sample_verification_required",
+        )
+    if matches(r"\b(?:اروي|تروي|نروي|الري|ري|بالري|للري|اسقي|السقي)\b|irrigat|\bwater (?:my|the|today)"):
+        return (
+            "لا أستطيع حسم الحاجة إلى الري من هذا السؤال."
+            " راجع رطوبة منطقة الجذور وآخر ري والمطر المتوقع ومرحلة نمو المحصول قبل القرار.",
+            "irrigation_assessment_required",
+        )
+    if matches(r"رطوب.{0,32}(?:ترب|جذور)|(?:ترب|جذور).{0,32}رطوب|soil moisture|root.zone moisture"):
+        return (
+            "رطوبة الهواء لا تقيس رطوبة التربة. يلزم التحقق من قراءة مجسّ منطقة الجذور"
+            " وعمقه ووقت القياس ووحدته.",
+            "soil_moisture_verification_required",
+        )
+
+    measures = _measurements(owner_state, field_id, tenant_id)
+    if matches(r"مطر|امطار|هطول|rain|precipitation"):
+        rain = (
+            "يتضمن سجل الحقل قياسًا لهطول المطر."
+            if "هطول المطر" in measures
+            else "لم أتحقق من وجود قياس مطر مؤهل لهذا الحقل."
+        )
+        return (
+            rain + " لا أؤكد كمية من نص السؤال. طابق القيمة والوحدة وفترة التجميع مع سجل الطقس.",
+            "precipitation_amount_unverified",
+        )
+    if matches(r"بيانات|\bdata\b"):
+        if not field_id:
+            return "اختر الحقل للتحقق من سجلاته.", "field_required"
+        summary = (
+            "نعم، تتوفر بيانات عن " + "، ".join(measures) + "."
+            if measures
+            else "لم أتمكن من توثيق قياسات من مصدر الحقل."
+        )
+        if reference_status == "unavailable":
+            summary += " تعذّر الوصول إلى المراجع الزراعية."
+        return summary + " حدّد المؤشر والفترة المطلوبة.", None if measures else "measurement_missing"
+    if matches(r"قياس|قراء|مؤشر|طقس|حرار|رياح|measure|reading|weather|temperature|ndvi"):
+        if not field_id:
+            return "حدّد الحقل وفترة القياس لأتحقق من السجل المطلوب.", "field_required"
+        if not measures:
+            lead = "لم أتمكن من توثيق نوع قياس مناسب من سجل الحقل. تحقّق من المصدر ووقت الرصد."
+        else:
+            lead = (
+                "يتضمن سجل الحقل قياسات تخص " + "، ".join(measures)
+                + ". راجع القيمة والوحدة ووقت الرصد في سجل القياسات قبل استخدامها."
+            )
+        if reference_status == "unavailable":
+            lead += " تعذّر الوصول إلى المراجع الزراعية."
+        elif reference_status == "held_for_review":
+            lead += " حُجزت المراجع للمراجعة."
+        return lead, "measurement_value_unverified"
+    if matches(r"مرجع|مراجع|مصدر|استشهد|reference|citation|source"):
+        return {
+            "unavailable": ("تعذّر الوصول إلى المراجع. أعد البحث بعد عودة الخدمة.", "references_unavailable"),
+            "held_for_review": ("المراجع المسترجعة محجوبة إلى حين اعتمادها.", "reference_held"),
+            "no_results": ("لم يُرجع البحث مرجعًا مطابقًا. حدّد المحصول والمنطقة.", "reference_missing"),
+            "has_results": ("راجع المقتطفات المتاحة وتحقق من انطباقها على المحصول والمنطقة.", None),
+        }.get(reference_status, ("لا أستطيع توثيق مرجع لهذا السؤال.", "reference_unverified"))
+    return (
+        "حدّد ما تريد التحقق منه في الحقل والفترة المقصودة، مثل المطر أو رطوبة التربة أو نتائج الري.",
+        "question_needs_context",
+    )
