@@ -579,7 +579,7 @@
           "score": 8
         },
         {
-          "value": "decision_execution_requests @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:744",
+          "value": "decision_execution_requests @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:742",
           "score": 8
         },
         {
@@ -587,15 +587,15 @@
           "score": 8
         },
         {
-          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:776",
+          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:788",
           "score": 8
         },
         {
-          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:783",
+          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:795",
           "score": 8
         },
         {
-          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:790",
+          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:802",
           "score": 8
         },
         {
@@ -4886,7 +4886,7 @@
           "score": 11
         },
         {
-          "value": "decision_execution_requests @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:744",
+          "value": "decision_execution_requests @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:742",
           "score": 11
         },
         {
@@ -119431,27 +119431,27 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 40
+          "line": 41
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 146
+          "line": 150
         },
         {
           "source": "services/sahool-platform/api/event_bus.py",
           "kind": "import",
-          "line": 40
+          "line": 41
         },
         {
           "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
           "kind": "import",
-          "line": 146
+          "line": 150
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 60
+          "line": 63
         },
         {
           "source": "tests_v9/test_water_source_assignment_journey_live_pg.py",
