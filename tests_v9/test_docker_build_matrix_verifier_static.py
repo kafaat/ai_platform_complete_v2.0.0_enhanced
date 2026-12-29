@@ -51,6 +51,30 @@ def test_checklist_mentions_extended_services_and_pcert_boundaries() -> None:
     assert "production-certified" in text
 
 
+@pytest.mark.parametrize("service", ["edge-inference", "sam2-inference", "auth"])
+def test_an_image_that_records_its_commit_is_built_with_it(monkeypatch, service):
+    """These Dockerfiles refuse a build that does not name the full commit."""
+    built = []
+
+    def run(command, **kwargs):
+        if command[0] == "git":
+            return 0, "a" * 40 + "\n", ""
+        built.append(command)
+        return 1, "", "stop here"
+
+    monkeypatch.setattr(matrix, "run_command", run)
+    assert matrix.build_service(service).build_status == "fail"
+    (command,) = built
+    given = [command[i + 1] for i, part in enumerate(command) if part == "--build-arg"]
+    assert given == [f"SAHOOL_GIT_SHA={'a' * 40}", f"SAHOOL_BUILD_ID=matrix-{'a' * 12}"]
+    assert command[-1] == "."
+
+
+def test_an_image_without_an_identity_step_gets_no_identity_argument():
+    dockerfile = matrix.dockerfile_for("odoo-bridge")
+    assert matrix.identity_build_args(dockerfile) == []
+
+
 @pytest.mark.parametrize(
     ("flags", "expected_exit"),
     [
