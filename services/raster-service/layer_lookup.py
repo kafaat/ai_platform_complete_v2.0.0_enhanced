@@ -615,14 +615,17 @@ async def resolve_field_layer(
     # What this worker holds of the same product in another file was made before the file the store
     # names; a signed version beside a legacy one it names was rejected. Withdraw them, so a later
     # outage cannot bring them back. Another scene or geometry of that day proves nothing about them,
-    # and the maker's copy of an image that is not native names no geometry: that one stays.
+    # and the maker's copy of an image that is not native names no geometry: that one stays. So does
+    # every copy while the named file is not on this host: nothing here can be shown in its place.
     durable_day = utc_day(durable.get("acquisition_date"))
     durable_scope, algorithm = ndvi_revision.scope(durable), durable.get("algorithm_version")
     legacy = algorithm == ndvi_revision.LEGACY_NATIVE
+    here = object_store_module.exists_locally(durable["cog_url"])
     for day, row in copies:
         newer = bool(not exact and day and day > durable_day)
         replaced = (
-            day == durable_day
+            here
+            and day == durable_day
             and durable_scope is not None
             and ndvi_revision.scope(row) == durable_scope
             and row.get("cog_url") != durable["cog_url"]

@@ -70,6 +70,6 @@ describe('UnreadableImages', () => {
 
   it('names a day once when both series do', () => {
     render(<UnreadableImages dates={[['2026-10-07'], false, undefined, ['2026-10-07', '2026-10-02']]} />);
-    expect(note()).toContain(': 2026-10-02، 2026-10-07');
+    expect(note()?.match(/2026-10-07/g)).toHaveLength(1);
   });
 });

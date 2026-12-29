@@ -102,17 +102,17 @@ def test_an_image_without_a_predecessor_that_cannot_be_read_is_named(store, how)
 
 
 @pytest.mark.parametrize("asked", ["prescription", "change", "bundle", "means"])
-@pytest.mark.parametrize("earlier", ["older day", "replaced version"])
+@pytest.mark.parametrize("earlier", ["older day", "legacy", "processed again", "signed again"])
 def test_a_refused_decision_leaves_the_map_as_it_was(store, asked, earlier):  # noqa: F811
     """The newest file is not on this host. Whoever asked for a decision is refused, and what the
     worker could show before is still what it shows, with the store and without it."""
 
     async def run():
         store(FIELD, OLDER, 0.3, "older")
-        if earlier == "replaced version":
-            store(FIELD, DAY, 0.4, "replaced")
+        if earlier != "older day":
+            store(FIELD, DAY, 0.4, "replaced", signed=earlier == "signed again")
         await images.fields.field_indicator_grid(FIELD, index="ndvi", date="latest", grid=16)
-        spoil(store(FIELD, DAY, 0.6, "newest", signed=earlier != "older day"), "missing")
+        spoil(store(FIELD, DAY, 0.6, "newest", signed=earlier in ("legacy", "signed again")), "missing")
 
         async def look():
             shown = await fields.field_indicator_grid(FIELD, index="ndvi", date="latest", grid=16)
