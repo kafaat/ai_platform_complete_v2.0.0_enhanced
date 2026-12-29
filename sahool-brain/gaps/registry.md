@@ -8311,6 +8311,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/ai_agronomist/main.py:432-455` — تشترط guardrails (لا يستدعيها مسار النصيحة) ولا تفحص المنصّة.
 - **شرط الإغلاق:** فحصُ `/readyz` للمنصّة بدل guardrails.
 - **التقرير:** [`reports/ai_review_20261026.md`](../reports/ai_review_20261026.md).
+- **تتمّة (2026-12-29):** صار `/readyz` يفحص المنصّة (`PLATFORM_URL` نفسه الذي تُقرأ منه بيانات الحقل) بدل guardrails، ومفتاحُها في الجواب `platform`، ويشترطه فاحصا الشهادة الحيّة و`v27_advisor_probe.py`. بقي في compose انتظارُ المستشار لـguardrails عند الإقلاع و`GUARDRAILS_URL` بلا قارئ: ترتيبُ إقلاع لا جاهزيّة. ينتظر المراجعة والدمج.
 
 ## AGRONOMIST-NO-END-TO-END-GENERATION-DEADLINE-01 — لا مهلةَ شاملة للتوليد
 

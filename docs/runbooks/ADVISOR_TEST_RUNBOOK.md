@@ -82,7 +82,7 @@ DECISION_ADVICE_RECEIPT_CERTIFICATION_REQUIRED=1 \
 
 ```bash
 env RAG_BASE_URL=http://127.0.0.1:9 KNOWLEDGE_GRAPH_URL=http://127.0.0.1:9 \
-  GUARDRAILS_URL=http://127.0.0.1:9 PLATFORM_URL=http://127.0.0.1:9 \
+  PLATFORM_URL=http://127.0.0.1:9 \
   OLLAMA_BASE_URL=http://127.0.0.1:9 AI_GENERATION_ENABLED=false \
   SAHOOL_AGENT_STORE_BACKEND=memory \
   python -m uvicorn services.ai_agronomist.main:app --host 127.0.0.1 --port 18080
