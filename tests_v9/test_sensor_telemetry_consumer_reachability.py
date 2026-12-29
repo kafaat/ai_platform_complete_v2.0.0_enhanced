@@ -7,7 +7,7 @@
 منقطع: لا عاملٌ ولا مجدوِلٌ ولا سيرُ عملٍ ينقل قراءةً من الأوّل إلى الثاني.
 
 **وثمّة جسرٌ واحد، وهو ليس تلقائيّاً** (كشفته مراجعةُ المالك، وكانت دعواي الأولى
-**مطلَقةً وكاذبة**): `scripts/soil/reconcile_historical.py::reconcile_device_telemetry`
+**مطلَقةً وكاذبة**): `services/soil-service/historical_reconciliation.py::reconcile_device_telemetry`
 يقرأ `device_telemetry` ويكتب `soil_observations` ويُدرِج مهمّةَ إسقاط. لكنّه أداةُ
 مشغّلٍ تُستدعى باليد (`--tenant` + `DATABASE_URL`)، لا يستدعيها شيءٌ في الشجرة. وما
 تُدرجه يحمل `'suspect'` وثقةً 0.60 و`depth_unknown`/`calibration_unknown` — وذلك
@@ -245,7 +245,7 @@ def test_the_separation_is_bound_to_the_registry_status_in_both_directions() -> 
         )
 
 
-BACKFILL = ROOT / "scripts/soil/reconcile_historical.py"
+BACKFILL = ROOT / "services/soil-service/historical_reconciliation.py"
 BACKFILL_FUNC = "reconcile_device_telemetry"
 
 

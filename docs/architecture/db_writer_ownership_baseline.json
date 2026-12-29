@@ -1,12 +1,11 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "475d83e6c90da50e07a746922e3f0d5065a6e14c",
+  "measured_on": "96a824880fb569b67744c8e43bb7dc4a29d74974",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
       "actuator_command_dedup::sahool-platform",
-      "actuator_command_outbox::sahool-platform",
       "approval_workflows::sahool-platform",
       "autonomous_recommendations::sahool-platform",
       "boundary_extraction_jobs::sahool-platform",
@@ -34,7 +33,6 @@
       "guardrails_log::sahool-platform",
       "historical_weather_daily::agriai-engine",
       "historical_weather_daily::decision-service",
-      "iot_command_dispatch::sahool-platform",
       "irrigation_water_profiles::sahool-platform",
       "irrigation_water_samples::sahool-platform",
       "knowledge_snippets::sahool-platform",
@@ -100,6 +98,7 @@
     ],
     "declared_writer_unobserved": [
       "actuation_killswitch::sahool-platform",
+      "actuator_command_outbox::actuator-service",
       "automation_rules::sahool-platform",
       "backfill_run_items::sahool-platform",
       "backfill_runs::sahool-platform",
@@ -140,6 +139,7 @@
       "geometry_editing_sessions::field-management-service",
       "imagery_automation_fields::raster-service",
       "invitations::sahool-platform",
+      "iot_command_dispatch::actuator-service",
       "iot_devices::actuator-service",
       "irrigation_controller_telemetry::sahool-platform",
       "irrigation_controllers::sahool-platform",
@@ -170,8 +170,6 @@
       "soil_lab_tests::soil-service",
       "soil_learning_datasets::soil-service",
       "soil_outcome_records::soil-service",
-      "soil_reconciliation_checkpoints::soil-service",
-      "soil_reconciliation_deferrals::soil-service",
       "soil_regional_calibrations::soil-service",
       "soil_verification_records::soil-service",
       "stac_item_registry::sahool-platform",
@@ -205,6 +203,12 @@
       "actuation_killswitch": {
         "measured_readers": [
           "shared"
+        ],
+        "table_name_value_sites": []
+      },
+      "actuator_command_outbox": {
+        "measured_readers": [
+          "sahool-platform"
         ],
         "table_name_value_sites": []
       },
@@ -282,6 +286,12 @@
         ],
         "table_name_value_sites": []
       },
+      "field_state_snapshots": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": []
+      },
       "field_weather_overlay": {
         "measured_readers": [
           "weather-signal-engine"
@@ -294,6 +304,14 @@
         ],
         "table_name_value_sites": [
           "services/sahool-platform/api/routers/etc_dual.py"
+        ]
+      },
+      "iot_command_dispatch": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": [
+          "services/sahool-platform/api/phase_runtime_workers.py"
         ]
       },
       "irrigation_controller_telemetry": {
@@ -553,9 +571,6 @@
       "decision_model_rollout_receipts::scripts": [
         "scripts/staging/c12_live_activation_receipt.py"
       ],
-      "device_telemetry::scripts": [
-        "scripts/soil/reconcile_historical.py"
-      ],
       "distributed_raster_jobs::scripts": [
         "scripts/diagnostics/element84_legacy_inventory.py"
       ],
@@ -589,9 +604,6 @@
       "invitations::auth": [
         "services/auth/routers/invitations.py"
       ],
-      "iot_devices::scripts": [
-        "scripts/soil/reconcile_historical.py"
-      ],
       "market_sales_listings::mcp_servers": [
         "services/mcp_servers/market_server.py"
       ],
@@ -624,15 +636,6 @@
       ],
       "soil_profile_projection_jobs::scripts": [
         "scripts/soil/run_production_certification.py"
-      ],
-      "soil_readings::scripts": [
-        "scripts/soil/reconcile_historical.py"
-      ],
-      "soil_reconciliation_checkpoints::scripts": [
-        "scripts/soil/reconcile_historical.py"
-      ],
-      "soil_reconciliation_deferrals::scripts": [
-        "scripts/soil/reconcile_historical.py"
       ],
       "stac_item_registry::raster-service": [
         "services/raster-service/db_persist.py"
@@ -763,12 +766,6 @@
         ],
         "table_name_value_sites": []
       },
-      "actuator_command_outbox": {
-        "measured_writers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
       "agent_authority_envelopes": {
         "measured_writers": [
           "sahool-platform"
@@ -798,14 +795,6 @@
           "auth"
         ],
         "table_name_value_sites": []
-      },
-      "autonomous_execution_plan": {
-        "measured_writers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": [
-          "services/sahool-platform/api/phase9_autonomous_farm_os.py"
-        ]
       },
       "canonical_root_zone_profiles": {
         "measured_writers": [
@@ -882,14 +871,6 @@
           "sahool-platform"
         ],
         "table_name_value_sites": []
-      },
-      "iot_command_dispatch": {
-        "measured_writers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": [
-          "services/sahool-platform/api/phase_runtime_workers.py"
-        ]
       },
       "irrigation_outcome_evidence": {
         "measured_writers": [
@@ -1043,11 +1024,8 @@
       }
     }
   },
-  "violation_count": 63,
+  "violation_count": 54,
   "violations": {
-    "actuator_command_outbox::sahool-platform": [
-      "services/sahool-platform/api/phase_runtime_store.py"
-    ],
     "automation_rules::actuator-service": [
       "services/actuator-service/actuator_runtime.py"
     ],
@@ -1060,9 +1038,6 @@
       "services/raster-service/backfill_scan_worker.py",
       "services/raster-service/cdse_backfill_recovery.py",
       "services/raster-service/db_persist.py"
-    ],
-    "canonical_projection_requests::scripts": [
-      "scripts/e2e/canonical_projection_jetstream_roundtrip.py"
     ],
     "decision_policies::sahool-platform": [
       "services/sahool-platform/api/routers/decision_policies.py"
@@ -1134,9 +1109,6 @@
     "field_state::sahool-platform": [
       "services/sahool-platform/api/field_state_projection.py"
     ],
-    "field_state_snapshots::sahool-platform": [
-      "services/sahool-platform/api/event_replay.py"
-    ],
     "fields::sahool-platform": [
       "services/sahool-platform/api/field_context.py",
       "services/sahool-platform/api/platform_runtime.py",
@@ -1150,9 +1122,6 @@
     ],
     "invitations::auth": [
       "services/auth/routers/invitations.py"
-    ],
-    "iot_command_dispatch::sahool-platform": [
-      "services/sahool-platform/api/phase_runtime_store.py"
     ],
     "iot_devices::sahool-platform": [
       "services/sahool-platform/api/routers/devices.py"
@@ -1192,9 +1161,6 @@
     "model_versions_runtime::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"
     ],
-    "notification_delivery::shared": [
-      "shared/notification_delivery_state.py"
-    ],
     "point_in_time_snapshots_runtime::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"
     ],
@@ -1204,18 +1170,6 @@
     ],
     "scenario_runs::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"
-    ],
-    "soil_observations::scripts": [
-      "scripts/soil/reconcile_historical.py"
-    ],
-    "soil_profile_projection_jobs::scripts": [
-      "scripts/soil/reconcile_historical.py"
-    ],
-    "soil_reconciliation_checkpoints::scripts": [
-      "scripts/soil/reconcile_historical.py"
-    ],
-    "soil_reconciliation_deferrals::scripts": [
-      "scripts/soil/reconcile_historical.py"
     ],
     "stac_item_registry::raster-service": [
       "services/raster-service/db_persist.py"

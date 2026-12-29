@@ -18,6 +18,8 @@ from uuid import UUID
 
 from fastapi import HTTPException, Request
 
+from api.owner_commands import enqueue_command, previous_plan, record_dispatches
+
 logger = logging.getLogger(__name__)
 
 
@@ -209,10 +211,17 @@ async def persist_phase9_plan(request: Request, plan: dict[str, Any]) -> dict[st
     tenant_error = _tenant_required(request, tenant)
     if tenant_error is not None:
         return tenant_error
-    if pool is None or field is None:
-        return _missing_runtime_dependency(request, "db_pool_or_valid_field_id_missing")
+    if pool is None or field is None or tenant is None:
+        return _missing_runtime_dependency(request, "db_pool_or_valid_tenant_field_missing")
     async with pool.acquire() as conn, conn.transaction():
         await _set_rls_tenant(conn, tenant)
+        existing_id = await previous_plan(conn, tenant, field, plan)
+        if existing_id:
+            return {
+                "persisted": True,
+                "execution_plan_id": str(existing_id),
+                "commands": len(plan["commands"]),
+            }
         row = await conn.fetchrow(
             """
             INSERT INTO autonomous_execution_plan
@@ -231,24 +240,7 @@ async def persist_phase9_plan(request: Request, plan: dict[str, Any]) -> dict[st
         )
         plan_id = row["id"]
         for cmd in plan.get("commands") or []:
-            await conn.execute(
-                """
-                INSERT INTO actuator_command_outbox
-                    (tenant_id, field_id, execution_plan_id, command_id, actuator_type, protocol, target_id,
-                     command, idempotency_key, status)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,'pending')
-                ON CONFLICT (idempotency_key) DO NOTHING
-                """,
-                tenant,
-                field,
-                plan_id,
-                str(cmd.get("command_id")),
-                str(cmd.get("actuator_type")),
-                str(cmd.get("protocol")),
-                str(cmd.get("target_id")),
-                _json(cmd.get("command")),
-                str(cmd.get("idempotency_key")),
-            )
+            await enqueue_command(conn, tenant, field, plan_id, cmd)
     return {
         "persisted": True,
         "execution_plan_id": str(plan_id),
@@ -449,37 +441,9 @@ async def persist_iot_dispatch_batch(
         return tenant_error
     if pool is None or tenant is None or field is None:
         return _missing_runtime_dependency(request, "db_pool_or_valid_tenant_field_missing")
-    rows = 0
     async with pool.acquire() as conn, conn.transaction():
         await _set_rls_tenant(conn, tenant)
-        for result in batch.get("results") or []:
-            await conn.execute(
-                """
-                INSERT INTO iot_command_dispatch
-                    (tenant_id, field_id, execution_id, dispatch_batch_id, envelope_id, command_id,
-                     protocol, target_id, status, physical_effect, reason, adapter_receipt, verification_contract)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb)
-                ON CONFLICT (tenant_id, envelope_id) DO UPDATE SET
-                    status = EXCLUDED.status,
-                    physical_effect = EXCLUDED.physical_effect,
-                    adapter_receipt = EXCLUDED.adapter_receipt,
-                    verification_contract = EXCLUDED.verification_contract
-                """,
-                tenant,
-                field,
-                str(execution_plan.get("execution_id")),
-                str(batch.get("dispatch_batch_id")),
-                str(result.get("envelope_id")),
-                str(result.get("command_id")),
-                str(result.get("protocol")),
-                str(result.get("target_id")),
-                str(result.get("status")),
-                bool(result.get("physical_effect")),
-                result.get("reason"),
-                _json(result.get("adapter_receipt")),
-                _json(result.get("verification_contract")),
-            )
-            rows += 1
+        rows = await record_dispatches(conn, tenant, field, execution_plan, batch)
     return {
         "persisted": True,
         "rows": rows,

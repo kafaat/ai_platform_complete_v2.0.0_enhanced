@@ -270,7 +270,7 @@ tables:
   device_telemetry:
     owner: actuator-service
     writers: [actuator-service]
-    readers: [sahool-platform]
+    readers: [sahool-platform, soil-service]
     source: "migrations/v24_iot_devices.sql"
   digital_twin_scenarios:
     owner: agriai-engine
@@ -611,6 +611,11 @@ tables:
     writers: [field-management-service]
     readers: [sahool-platform]
     source: "migrations/v10_command_store_lifecycle.sql"
+  field_connector_events:
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: []
+    source: "migrations/v340_field_connector_events.sql"
   field_measurement_events:
     owner: sahool-platform
     writers: [sahool-platform]
@@ -858,7 +863,7 @@ tables:
   iot_devices:
     owner: actuator-service
     writers: [actuator-service]
-    readers: [sahool-platform, weather-service]
+    readers: [sahool-platform, weather-service, soil-service]
     source: "migrations/v24_iot_devices.sql"
   irrigation_configs:
     owner: sahool-platform
@@ -1574,13 +1579,7 @@ tables:
     readers: []
     source: "migrations/v157_soil_projection_jobs_reconciliation.sql"
   soil_reconciliation_deferrals:
-    # RECONCILIATION-CURSOR-SKIPS-ROWS-THAT-BECOME-ELIGIBLE-01. كاتبٌ واحدٌ في العقد
-    # كشقيقَيه `soil_reconciliation_checkpoints` و`soil_profile_projection_jobs`.
-    # وأوّلُ صياغةٍ لي أعلنت `writers: [soil-service, scripts]` لتُرضي
-    # `db_writer_ownership_guard` — فرفضها `build_platform_catalog` بـ
-    # `ownership conflict (multi_writer)`: نموذجُ هذا المستودع مالكٌ واحدٌ لا قائمة.
-    # فكتابةُ `scripts/soil/reconcile_historical.py` تُسجَّل ديناً **مُعلَناً** في
-    # `db_writer_ownership_baseline.json` كما سُجِّلت للشقيقَين بالضبط، لا كاتباً ثانياً.
+    # Historical reconciliation and its cursor belong to the same soil-service job.
     owner: soil-service
     writers: [soil-service]
     readers: []

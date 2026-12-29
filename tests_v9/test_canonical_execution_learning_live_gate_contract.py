@@ -120,7 +120,10 @@ def test_the_jetstream_roundtrip_proves_consumption_not_merely_connectivity():
         "the round trip must assert the FK-safe command id on a live event"
     )
     assert "replay created duplicate canonical state or outbox intent" in text
-    assert "DELETE FROM canonical_projection_requests" in text, "the fixture must be removed"
+    assert "await fixture.remove(conn)" in text and "await fixture.enqueue(conn, payload)" in text
+    store = (ROOT / "services/sahool-platform/workers/projection_fixture_store.py").read_text()
+    assert "DELETE FROM canonical_projection_requests" in store, "the fixture must be removed"
+    assert "request_id=$1 AND tenant_id=$2 AND field_id=$3 AND season_id=$4" in store
 
     runner = (ROOT / "scripts/e2e/run_canonical_execution_learning_live_gate.sh").read_text(
         encoding="utf-8"

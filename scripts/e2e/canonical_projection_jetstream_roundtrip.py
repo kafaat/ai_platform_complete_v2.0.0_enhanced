@@ -16,8 +16,11 @@ import asyncio
 import hashlib
 import json
 import os
+import sys
 import uuid
 from datetime import UTC, datetime
+from importlib import import_module
+from pathlib import Path
 from typing import Any
 
 SUBJECT = "sahool.events.agronomy.projection.requested"
@@ -89,21 +92,17 @@ async def main() -> None:
         "payload": {"request_id": str(request_id)},
     }
 
+    if __name__ == "__main__":
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    owner = import_module("services.sahool-platform.workers.projection_fixture_store")
+    fixture = owner.ProjectionFixture(tenant_id, request_id, field_id)
+    inserted = False
     conn = await asyncpg.connect(database_url)
     nc = await nats.connect(nats_url, connect_timeout=5)
     try:
         await conn.execute("SELECT set_config('app.current_tenant',$1,false)", str(tenant_id))
-        await conn.execute(
-            """INSERT INTO canonical_projection_requests (
-                 request_id, tenant_id, projection_type, field_id, season_id,
-                 canonical_payload, evidence_payload
-               ) VALUES ($1,$2,'salinity',$3,$4,$5::jsonb,'[]'::jsonb)""",
-            request_id,
-            tenant_id,
-            str(field_id),
-            payload["season_id"],
-            json.dumps(payload, sort_keys=True),
-        )
+        await fixture.enqueue(conn, payload)
+        inserted = True
 
         await nc.publish(SUBJECT, json.dumps(envelope, sort_keys=True).encode("utf-8"))
         await nc.flush()
@@ -185,9 +184,8 @@ async def main() -> None:
             # is removed. Each run uses a fresh random tenant_id, so what remains is
             # tenant-isolated, and it is named in the emitted facts above rather than
             # quietly left behind.
-            await conn.execute(
-                "DELETE FROM canonical_projection_requests WHERE request_id=$1", request_id
-            )
+            if inserted:
+                await fixture.remove(conn)
         finally:
             await nc.drain()
             await conn.close()

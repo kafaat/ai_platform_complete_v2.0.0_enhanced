@@ -126,16 +126,14 @@ def test_the_triage_claims_no_resolution() -> None:
         assert row["remedy"].strip(), key
 
 
-def test_notification_delivery_has_two_sql_sites_and_one_direct_service_importer():
-    """ADR-0043 changes the interpretation of one finding, never its enforcement."""
+def test_notification_delivery_sql_is_private_to_one_platform_importer():
+    """Both SQL sites and their runtime consumer must stay inside the platform."""
     mod = _guard()
     key = "notification_delivery::shared"
-    entry = _triage()["rows"][key]
-    assert entry["category"] == "dual-writer"
-    assert entry["files"] == ["shared/notification_delivery_state.py"]
-    assert entry["measured_writers_of_table"] == ["sahool-platform", "shared"]
-    assert "ADR-0043" in entry["remedy"]
-    assert entry["deployment_evidence"]["cutover_ready"] is False
+    assert key not in _triage()["rows"]
+    assert not any(k.startswith("notification_delivery::") for k in _triage()["rows"])
+    assert "CLAIM_SQL" not in (ROOT / "shared/notification_delivery_state.py").read_text()
+    sql_files = ["shared/notification_delivery_state.py"]
 
     # Pin direct Python consumers of the SQL, including aliased and module imports.
     # A new consumer needs review even if it carries no literal SQL of its own.
@@ -147,30 +145,30 @@ def test_notification_delivery_has_two_sql_sites_and_one_direct_service_importer
             if any(part in "/" + rel for part in mod._SKIP_PARTS):
                 continue
             source = file.read_text(encoding="utf-8")
-            if "notification_delivery_state" not in source:
+            if "notification_attempt_store" not in source:
                 continue
             for node in ast.walk(ast.parse(source)):
                 if isinstance(node, ast.ImportFrom):
                     names = {n.name for n in node.names}
-                    if (node.module or "").split(".")[-1] == "notification_delivery_state":
+                    if (node.module or "").split(".")[-1] == "notification_attempt_store":
                         if names & (statements | {"*"}):
                             importers.add(rel)
-                    elif "notification_delivery_state" in names:
+                    elif "notification_attempt_store" in names:
                         importers.add(rel)
                 elif isinstance(node, ast.Import):
                     if any(
-                        n.name.split(".")[-1] == "notification_delivery_state" for n in node.names
+                        n.name.split(".")[-1] == "notification_attempt_store" for n in node.names
                     ):
                         importers.add(rel)
     assert importers == {"services/sahool-platform/api/routers/notifications.py"}
 
     # Any additional measured writer must restore the ordinary conflict assessment.
     sites = {
-        key: entry["files"],
+        key: sql_files,
         "notification_delivery::sahool-platform": list(importers),
         "notification_delivery::agents": ["agents/notification/agent.py"],
     }
-    row = mod.triage_rows(sites=sites, violations={key: entry["files"]})[key]
+    row = mod.triage_rows(sites=sites, violations={key: sql_files})[key]
     assert row["remedy"] == mod.remedy("dual-writer", 2)[0]
 
 
