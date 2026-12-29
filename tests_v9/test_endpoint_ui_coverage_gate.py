@@ -442,14 +442,13 @@ def test_governed_bindings_match_route_permission_and_effective_roles(monkeypatc
     cfg = gate.load_config()
     entries = {entry["endpoint"]: entry for entry in cfg["core_endpoints"]}
     routes = gate.collect_backend_routes()
-    for path in (
-        "/api/v1/learning/governed-proposals",
-        "/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review",
-        "/api/v1/calibration/fields/{field_id}/irrigation-raw",
-    ):
+    guarded = {path for path, entry in entries.items() if entry.get("permission")}
+    assert len(guarded) >= 12
+    for path in sorted(guarded):
         entry = entries[path]
         assert gate.client_call(entry)
-        assert gate.classify(path, cfg["classifications"]) in gate.USER_FACING_AUDIENCES
+        assert gate.classify(path, cfg["classifications"]) == entry["audience"]
+        assert entry["audience"] in gate.USER_FACING_AUDIENCES
         method = entry["method"].lower()
         [file] = [pair.split("@")[1] for pair in routes[path] if pair.startswith(method + "@")]
         [handler] = [
@@ -476,3 +475,59 @@ def test_governed_bindings_match_route_permission_and_effective_roles(monkeypatc
                 Permission[permission],
             )
         }
+
+
+@pytest.mark.unit
+def test_native_device_actions_have_independent_verbs_and_live_entry():
+    gate = _load_gate()
+    root = "/api/v1/realtime/xiaozhi/leases"
+    entries = {i["endpoint"]: i for i in gate.load_config()["core_endpoints"]}
+    methods = gate.collect_backend_routes()
+    for endpoint, verb in ((root, "POST"), (root + "/{session_id}", "DELETE")):
+        entry = entries[endpoint]
+        assert entry["method"] == verb
+        assert entry["client_file"].endswith("/device_lease_api.dart")
+        assert gate.client_call(entry)
+        assert not gate.client_call(dict(entry, method="GET"))
+        assert not gate.client_call(dict(entry, endpoint=root + "/different"))
+        assert (
+            f"{verb.lower()}@services/realtime-session/realtime_session/xiaozhi_gateway.py"
+            in methods[endpoint]
+        )
+    mobile = REPO / "mobile/sahool_app/lib"
+    screen = (mobile / "features/realtime/device_lease_screen.dart").read_text()
+    assert "import 'device_lease_api.dart'" in screen
+    assert "_api!.create(" in screen and "_api!.close(" in screen
+    assert (
+        "DeviceLeaseScreen(fieldId: _fieldId)"
+        in (mobile / "screens/field_workspace_screen.dart").read_text()
+    )
+
+
+@pytest.mark.unit
+def test_completed_interface_backlog_cannot_silently_be_waived_again():
+    gate = _load_gate()
+    entries = gate.load_config()["core_endpoints"]
+    backlog = [
+        item for item in gate.load_waivers().values() if item["reason_category"] == "backlog-ui"
+    ]
+    assert not backlog
+    # Require each action even if a neighboring route shares an identical stem.
+    by_client = {}
+    for entry in entries:
+        if "client_file" in entry:
+            by_client.setdefault(Path(entry["client_file"]).name, set()).add(entry["endpoint"])
+    assert {
+        k: len(by_client[k])
+        for k in (
+            "decisionOperations.ts",
+            "modelRelease.ts",
+            "waterQuality.ts",
+            "device_lease_api.dart",
+        )
+    } == {
+        "decisionOperations.ts": 4,
+        "modelRelease.ts": 4,
+        "waterQuality.ts": 1,
+        "device_lease_api.dart": 2,
+    }

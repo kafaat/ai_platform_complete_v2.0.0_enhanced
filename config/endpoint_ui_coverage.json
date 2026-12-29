@@ -2,6 +2,38 @@
   "$comment": "عقد تغطية backend⇒واجهة. core_endpoints: مسارات جوهريّة يجب أن يبقى لها دليل نصّيّ في frontend/src أو mobile/lib (تحرسها scripts/ci/endpoint_ui_coverage_gate.py + tests_v9/test_endpoint_ui_coverage_gate.py). classifications: تصنيف جمهور بالبادئة (الأوّل يفوز) لمصفوفة docs/api/BACKEND_FRONTEND_COVERAGE.md — internal/admin لا تُطالَب بواجهة مستخدم عاديّ.",
   "classifications": [
     {
+      "prefix": "/api/v1/learning/calibration-dataset",
+      "audience": "manager"
+    },
+    {
+      "prefix": "/api/v1/learning/activation-requests/{activation_request_id}/review",
+      "audience": "owner"
+    },
+    {
+      "prefix": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
+      "audience": "agronomist"
+    },
+    {
+      "prefix": "/api/v1/outcomes/{outcome_id}/learning-attribution",
+      "audience": "manager"
+    },
+    {
+      "prefix": "/api/v1/learning/activation-requests",
+      "audience": "manager"
+    },
+    {
+      "prefix": "/api/v1/learning/promotion-decisions",
+      "audience": "manager"
+    },
+    {
+      "prefix": "/api/v1/decision/dispatch/consume",
+      "audience": "manager"
+    },
+    {
+      "prefix": "/api/v1/learning/evaluation-runs",
+      "audience": "manager"
+    },
+    {
       "prefix": "/api/v1/learning/governed-proposals",
       "audience": "owner"
     },
@@ -2131,7 +2163,12 @@
       "audience": "manager",
       "evidence": "/api/v1/learning/calibration-dataset",
       "method": "GET",
-      "client_file": "frontend/src/services/api/calibrationSummary.ts"
+      "client_file": "frontend/src/services/api/calibrationSummary.ts",
+      "ui_roles": [
+        "owner",
+        "manager"
+      ],
+      "permission": "DECISION_LEARNING_ATTRIBUTE"
     },
     {
       "endpoint": "/api/v1/learning/external-prior-blend",
@@ -2969,6 +3006,130 @@
         "agronomist"
       ],
       "permission": "CALIBRATION_RUN"
+    },
+    {
+      "endpoint": "/api/v1/decision/dispatch/consume",
+      "audience": "manager",
+      "evidence": "/api/v1/decision/dispatch/consume",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/decisionOperations.ts",
+      "ui_roles": [
+        "owner",
+        "manager"
+      ],
+      "permission": "DECISION_DISPATCH_AUTHORIZE"
+    },
+    {
+      "endpoint": "/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch",
+      "audience": "manager",
+      "evidence": "/api/v1/execution-plans/${encodeURIComponent(execution_plan_id)}/authorize-dispatch",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/decisionOperations.ts",
+      "ui_roles": [
+        "owner",
+        "manager"
+      ],
+      "permission": "DECISION_DISPATCH_AUTHORIZE"
+    },
+    {
+      "endpoint": "/api/v1/execution-requests/{execution_request_id}/verify-outcome",
+      "audience": "manager",
+      "evidence": "/api/v1/execution-requests/${encodeURIComponent(execution_request_id)}/verify-outcome",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/decisionOperations.ts",
+      "ui_roles": [
+        "owner",
+        "manager"
+      ],
+      "permission": "DECISION_EXECUTE"
+    },
+    {
+      "endpoint": "/api/v1/learning/activation-requests",
+      "audience": "manager",
+      "evidence": "/api/v1/learning/activation-requests",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/modelRelease.ts",
+      "ui_roles": [
+        "owner",
+        "manager"
+      ],
+      "permission": "DECISION_MODEL_ACTIVATION_REQUEST"
+    },
+    {
+      "endpoint": "/api/v1/learning/activation-requests/{activation_request_id}/review",
+      "audience": "owner",
+      "evidence": "/api/v1/learning/activation-requests/${encodeURIComponent(item.activation_request_id)}/review",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/modelRelease.ts",
+      "ui_roles": [
+        "owner"
+      ],
+      "permission": "DECISION_MODEL_ACTIVATION_APPROVE"
+    },
+    {
+      "endpoint": "/api/v1/learning/evaluation-runs",
+      "audience": "manager",
+      "evidence": "/api/v1/learning/evaluation-runs",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/modelRelease.ts",
+      "ui_roles": [
+        "owner",
+        "manager"
+      ],
+      "permission": "DECISION_LEARNING_ATTRIBUTE"
+    },
+    {
+      "endpoint": "/api/v1/learning/promotion-decisions",
+      "audience": "manager",
+      "evidence": "/api/v1/learning/promotion-decisions",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/modelRelease.ts",
+      "ui_roles": [
+        "owner",
+        "manager"
+      ],
+      "permission": "DECISION_LEARNING_ATTRIBUTE"
+    },
+    {
+      "endpoint": "/api/v1/outcomes/{outcome_id}/learning-attribution",
+      "audience": "manager",
+      "evidence": "/api/v1/outcomes/${encodeURIComponent(row.outcome_id)}/learning-attribution",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/decisionOperations.ts",
+      "ui_roles": [
+        "owner",
+        "manager"
+      ],
+      "permission": "DECISION_LEARNING_ATTRIBUTE"
+    },
+    {
+      "endpoint": "/api/v1/realtime/xiaozhi/leases",
+      "audience": "farmer",
+      "evidence": "/api/v1/realtime/xiaozhi/leases",
+      "method": "POST",
+      "client_file": "mobile/sahool_app/lib/features/realtime/device_lease_api.dart",
+      "authorization": "verified_user_and_field_consent"
+    },
+    {
+      "endpoint": "/api/v1/realtime/xiaozhi/leases/{session_id}",
+      "audience": "farmer",
+      "evidence": "/api/v1/realtime/xiaozhi/leases/$id",
+      "method": "DELETE",
+      "client_file": "mobile/sahool_app/lib/features/realtime/device_lease_api.dart",
+      "authorization": "lease_owner"
+    },
+    {
+      "endpoint": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
+      "audience": "agronomist",
+      "evidence": "/api/v1/irrigation/water-sources/${encodeURIComponent(source.water_source_id)}/quality-samples",
+      "method": "POST",
+      "client_file": "frontend/src/services/waterQuality.ts",
+      "ui_roles": [
+        "owner",
+        "manager",
+        "agronomist"
+      ],
+      "permission": "IRRIGATION_MANAGE"
     }
   ]
 }

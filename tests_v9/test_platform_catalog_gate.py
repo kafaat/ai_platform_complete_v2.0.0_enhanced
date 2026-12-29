@@ -325,6 +325,7 @@ def test_u4_ui_waivers_governed() -> None:
     """U4: كلّ الإعفاءات محكومة — مالك (مكوّن كتالوج فعليّ) + انتهاء صالح
     + تتبّع؛ ومالك إعفاءات break-glass مُشتقّ من مصدر مساره لا من الافتراض الأعمى.
 
+    بعد ربط الإجراءات الـ17 على الويب والجوال بقي 38 إعفاءً آليًا أو إداريًا.
     2026-12-23: العدد 55 (كان 54): إعفاء `backlog-ui` مؤقّت لـ`POST /api/v1/irrigation/water-sources/{source_id}/quality-samples`
     (كاتب WAT-11، #2001؛ يتتبّعه `WAT-11-WATER-QUALITY-ENTRY-UI`، وينقضي 2027-03-31).
     2026-12-06: العدد 54 (كان 53): إعفاء `backlog-ui` مؤقّت لـ`POST /api/v1/calibration/fields/{field_id}/irrigation-raw`
@@ -357,8 +358,8 @@ def test_u4_ui_waivers_governed() -> None:
     (مستوى بيانات خلفيّ/مكتبيّ بلا شاشة مستخدم نهائيّ)."""
     cat = _catalog()
     waivers = cat["ui_waiver_governance"]
-    # Six backlog routes now have production clients and method-specific checks.
-    assert len(waivers) == cat["counts"]["ui_waivers"] == 49
+    # The last eleven UI paths are now mandatory clients, including two native device actions.
+    assert len(waivers) == cat["counts"]["ui_waivers"] == 38
     component_ids = {c["component_id"] for c in cat["components"]}
     from datetime import date
 

@@ -9,13 +9,13 @@
 | الجمهور | المسارات | مغطّى نصّيّاً |
 |---|---|---|
 | admin | 19 | 9 |
-| agronomist | 184 | 174 |
-| farmer | 226 | 180 |
-| internal | 484 | 129 |
-| manager | 54 | 50 |
-| owner | 2 | 2 |
+| agronomist | 178 | 174 |
+| farmer | 225 | 182 |
+| internal | 484 | 144 |
+| manager | 60 | 58 |
+| owner | 3 | 3 |
 
-العقد الملزِم (core): 479 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
+العقد الملزِم (core): 490 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
 
 ## استدعاءات تتحقق البوابة من طريقتها ومسارها داخل ملف العميل
 
@@ -24,10 +24,21 @@
 | الطلب | الملف | الصلاحية | الأدوار |
 |---|---|---|---|
 | `POST /api/v1/calibration/fields/{field_id}/irrigation-raw` | `frontend/src/services/api/irrigationCalibration.ts` | CALIBRATION_RUN | owner, manager, agronomist |
+| `POST /api/v1/decision/dispatch/consume` | `frontend/src/services/api/decisionOperations.ts` | DECISION_DISPATCH_AUTHORIZE | owner, manager |
+| `POST /api/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | `frontend/src/services/api/decisionOperations.ts` | DECISION_DISPATCH_AUTHORIZE | owner, manager |
+| `POST /api/v1/execution-requests/{execution_request_id}/verify-outcome` | `frontend/src/services/api/decisionOperations.ts` | DECISION_EXECUTE | owner, manager |
 | `GET /api/v1/fields/{field_id}/indicator-observations/{view}` | `frontend/src/services/api/indicatorObservations.ts` | — | — |
-| `GET /api/v1/learning/calibration-dataset` | `frontend/src/services/api/calibrationSummary.ts` | — | — |
+| `POST /api/v1/irrigation/water-sources/{source_id}/quality-samples` | `frontend/src/services/waterQuality.ts` | IRRIGATION_MANAGE | owner, manager, agronomist |
+| `POST /api/v1/learning/activation-requests` | `frontend/src/services/api/modelRelease.ts` | DECISION_MODEL_ACTIVATION_REQUEST | owner, manager |
+| `POST /api/v1/learning/activation-requests/{activation_request_id}/review` | `frontend/src/services/api/modelRelease.ts` | DECISION_MODEL_ACTIVATION_APPROVE | owner |
+| `GET /api/v1/learning/calibration-dataset` | `frontend/src/services/api/calibrationSummary.ts` | DECISION_LEARNING_ATTRIBUTE | owner, manager |
+| `POST /api/v1/learning/evaluation-runs` | `frontend/src/services/api/modelRelease.ts` | DECISION_LEARNING_ATTRIBUTE | owner, manager |
 | `GET /api/v1/learning/governed-proposals` | `frontend/src/services/api/governedLearning.ts` | DECISION_MODEL_ACTIVATION_APPROVE | owner |
 | `POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review` | `frontend/src/services/api/governedLearning.ts` | DECISION_MODEL_ACTIVATION_APPROVE | owner |
+| `POST /api/v1/learning/promotion-decisions` | `frontend/src/services/api/modelRelease.ts` | DECISION_LEARNING_ATTRIBUTE | owner, manager |
+| `POST /api/v1/outcomes/{outcome_id}/learning-attribution` | `frontend/src/services/api/decisionOperations.ts` | DECISION_LEARNING_ATTRIBUTE | owner, manager |
+| `POST /api/v1/realtime/xiaozhi/leases` | `mobile/sahool_app/lib/features/realtime/device_lease_api.dart` | verified_user_and_field_consent | — |
+| `DELETE /api/v1/realtime/xiaozhi/leases/{session_id}` | `mobile/sahool_app/lib/features/realtime/device_lease_api.dart` | lease_owner | — |
 | `POST /api/v1/scenario/economics` | `frontend/src/services/api/economicScenarios.ts` | — | — |
 
 ## الجدول الكامل
@@ -140,7 +151,7 @@
 | `/api/v1/crops/{crop_id}/operations-calendar` | agronomist | ✅ |
 | `/api/v1/cultural-calendar` | farmer | ✅ |
 | `/api/v1/data-readiness` | manager | ✅ |
-| `/api/v1/decision/dispatch/consume` | agronomist | — |
+| `/api/v1/decision/dispatch/consume` | manager | ✅ |
 | `/api/v1/decision/dispatch/decisions` | agronomist | ✅ |
 | `/api/v1/decision/dispatch/evaluate` | agronomist | ✅ |
 | `/api/v1/decision/dispatch/execute` | agronomist | ✅ |
@@ -188,8 +199,8 @@
 | `/api/v1/evidence-graph/analytics` | agronomist | ✅ |
 | `/api/v1/evidence/corroborate` | agronomist | ✅ |
 | `/api/v1/evidence/map` | agronomist | ✅ |
-| `/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | manager | — |
-| `/api/v1/execution-requests/{execution_request_id}/verify-outcome` | manager | — |
+| `/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | manager | ✅ |
+| `/api/v1/execution-requests/{execution_request_id}/verify-outcome` | manager | ✅ |
 | `/api/v1/execution/feedback` | manager | ✅ |
 | `/api/v1/failures/check` | manager | ✅ |
 | `/api/v1/farm-book/balances` | farmer | ✅ |
@@ -351,7 +362,7 @@
 | `/api/v1/irrigation/valves` | farmer | ✅ |
 | `/api/v1/irrigation/valves/{valve_id}/state` | farmer | ✅ |
 | `/api/v1/irrigation/water-analysis` | farmer | ✅ |
-| `/api/v1/irrigation/water-sources/{source_id}/quality-samples` | farmer | — |
+| `/api/v1/irrigation/water-sources/{source_id}/quality-samples` | agronomist | ✅ |
 | `/api/v1/lab/samples` | agronomist | ✅ |
 | `/api/v1/lab/samples/{sample_id}/transition` | agronomist | ✅ |
 | `/api/v1/lab/soil-results` | agronomist | ✅ |
@@ -359,16 +370,16 @@
 | `/api/v1/learning/activation-commands/{activation_command_id}/claim` | agronomist | — |
 | `/api/v1/learning/activation-commands/{activation_command_id}/receipt` | agronomist | — |
 | `/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command` | agronomist | — |
-| `/api/v1/learning/activation-requests` | agronomist | — |
-| `/api/v1/learning/activation-requests/{activation_request_id}/review` | agronomist | — |
+| `/api/v1/learning/activation-requests` | manager | ✅ |
+| `/api/v1/learning/activation-requests/{activation_request_id}/review` | owner | ✅ |
 | `/api/v1/learning/activation-status` | agronomist | ✅ |
-| `/api/v1/learning/calibration-dataset` | agronomist | ✅ |
-| `/api/v1/learning/evaluation-runs` | agronomist | — |
+| `/api/v1/learning/calibration-dataset` | manager | ✅ |
+| `/api/v1/learning/evaluation-runs` | manager | ✅ |
 | `/api/v1/learning/external-prior-blend` | agronomist | ✅ |
 | `/api/v1/learning/governed-proposals` | owner | ✅ |
 | `/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review` | owner | ✅ |
 | `/api/v1/learning/prediction-calibration` | agronomist | ✅ |
-| `/api/v1/learning/promotion-decisions` | agronomist | — |
+| `/api/v1/learning/promotion-decisions` | manager | ✅ |
 | `/api/v1/learning/summary` | agronomist | ✅ |
 | `/api/v1/lifecycle/validate-transition` | internal | — |
 | `/api/v1/lineage/link` | agronomist | ✅ |
@@ -394,7 +405,7 @@
 | `/api/v1/orchard/plan` | farmer | ✅ |
 | `/api/v1/outcome/measure` | agronomist | ✅ |
 | `/api/v1/outcome/record` | agronomist | ✅ |
-| `/api/v1/outcomes/{outcome_id}/learning-attribution` | agronomist | — |
+| `/api/v1/outcomes/{outcome_id}/learning-attribution` | manager | ✅ |
 | `/api/v1/pest-escalation/run` | agronomist | ✅ |
 | `/api/v1/planting/check` | agronomist | ✅ |
 | `/api/v1/planting/crops` | agronomist | ✅ |
@@ -418,8 +429,8 @@
 | `/api/v1/realtime/internal/jobs/{session_id}` | internal | — |
 | `/api/v1/realtime/sessions` | farmer | ✅ |
 | `/api/v1/realtime/sessions/{session_id}` | farmer | ✅ |
-| `/api/v1/realtime/xiaozhi/leases` | farmer | — |
-| `/api/v1/realtime/xiaozhi/leases/{session_id}` | farmer | — |
+| `/api/v1/realtime/xiaozhi/leases` | farmer | ✅ |
+| `/api/v1/realtime/xiaozhi/leases/{session_id}` | farmer | ✅ |
 | `/api/v1/recommendations` | farmer | ✅ |
 | `/api/v1/recommendations/candidates` | farmer | ✅ |
 | `/api/v1/recommendations/capacity-profiles` | farmer | ✅ |
@@ -772,15 +783,15 @@
 | `/v1/evidence/field-counts` | internal | — |
 | `/v1/evidence/vegetation-snapshots` | internal | — |
 | `/v1/evidence/vegetation-snapshots/latest` | internal | — |
-| `/v1/execution-plans/{execution_plan_id}` | internal | — |
-| `/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | internal | — |
-| `/v1/execution-requests` | internal | — |
+| `/v1/execution-plans/{execution_plan_id}` | internal | ✅ |
+| `/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | internal | ✅ |
+| `/v1/execution-requests` | internal | ✅ |
 | `/v1/execution-requests/recovery` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/claim` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/observation-context` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/receipt` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/remote-sensing-outcome` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/verify-outcome` | internal | — |
+| `/v1/execution-requests/{execution_request_id}/claim` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/observation-context` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/receipt` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/remote-sensing-outcome` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/verify-outcome` | internal | ✅ |
 | `/v1/explain` | internal | — |
 | `/v1/fields/analytics/geoparquet/export` | internal | — |
 | `/v1/fields/{field_id}/available-dates` | internal | ✅ |
@@ -884,13 +895,13 @@
 | `/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command` | internal | — |
 | `/v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan` | internal | — |
 | `/v1/learning/activation-receipts/{activation_receipt_id}/verification` | internal | — |
-| `/v1/learning/activation-requests` | internal | — |
-| `/v1/learning/activation-requests/{activation_request_id}/review` | internal | — |
+| `/v1/learning/activation-requests` | internal | ✅ |
+| `/v1/learning/activation-requests/{activation_request_id}/review` | internal | ✅ |
 | `/v1/learning/calibration-dataset` | internal | ✅ |
-| `/v1/learning/evaluation-runs` | internal | — |
+| `/v1/learning/evaluation-runs` | internal | ✅ |
 | `/v1/learning/models/{model_id}/active-state` | internal | — |
 | `/v1/learning/monitoring-snapshots` | internal | — |
-| `/v1/learning/promotion-decisions` | internal | — |
+| `/v1/learning/promotion-decisions` | internal | ✅ |
 | `/v1/learning/reconcile-evidence` | internal | — |
 | `/v1/learning/retraining-requests` | internal | — |
 | `/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt` | internal | — |
@@ -913,8 +924,8 @@
 | `/v1/openings/unconfirmed-closes` | internal | — |
 | `/v1/outcomes/reconciled` | internal | — |
 | `/v1/outcomes/record` | internal | — |
-| `/v1/outcomes/{outcome_id}/learning-attribution` | internal | — |
-| `/v1/outcomes/{outcome_id}/remote-sensing-attribution` | internal | — |
+| `/v1/outcomes/{outcome_id}/learning-attribution` | internal | ✅ |
+| `/v1/outcomes/{outcome_id}/remote-sensing-attribution` | internal | ✅ |
 | `/v1/plan` | internal | — |
 | `/v1/predict` | internal | — |
 | `/v1/prescription/export-preview` | internal | — |
@@ -1001,5 +1012,5 @@
 | `/verify-loop` | internal | — |
 | `/webhooks` | internal | — |
 | `/webhooks/delivery-plan` | internal | — |
-| `/xiaozhi/v1/` | internal | — |
+| `/xiaozhi/v1/` | internal | ✅ |
 | `/{approval_id}/persist` | internal | — |

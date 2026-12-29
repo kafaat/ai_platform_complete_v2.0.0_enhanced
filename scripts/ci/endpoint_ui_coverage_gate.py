@@ -74,8 +74,18 @@ def client_call(entry: dict) -> bool:
     source = _LINE_COMMENT.sub("", _read(path))
     source = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
     method, literal = entry["method"].lower(), entry["evidence"]
+    # Dart's Dio accepts nested type parameters e.g. Map<String, dynamic>.
+    # A mentioned path or a verb on another receiver is not a call.
+    if path.suffix == ".dart":
+        receiver, generic = "_dio", r"(?:<[\w,\s?]+(?:<[\w,\s?]+>)?>)?"
+    else:
+        receiver, generic = "kongApi", r"(?:<[^>]+>)?"
+    if "endpoint" in entry:
+        resolved = re.sub(r"\$(?:\{[^}]+\}|\w+)", "{}", literal)
+        if resolved != re.sub(r"\{[^}]+\}", "{}", entry["endpoint"]):
+            return False
     pattern = (
-        rf"""\bkongApi\.{re.escape(method)}(?:<[^>]+>)?\s*\(\s*(['"`]){re.escape(literal)}\1"""
+        rf"""\b{receiver}\.{re.escape(method)}{generic}\s*\(\s*(['"`]){re.escape(literal)}\1"""
     )
     return re.search(pattern, source) is not None
 
@@ -422,8 +432,9 @@ def write_report() -> None:
     ]
     for path, entry in sorted(bindings.items()):
         roles = ", ".join(entry.get("ui_roles", [])) or "—"
+        permission = entry.get("permission") or entry.get("authorization", "—")
         lines.append(
-            f"| `{entry['method']} {path}` | `{entry['client_file']}` | {entry.get('permission', '—')} | {roles} |"
+            f"| `{entry['method']} {path}` | `{entry['client_file']}` | {permission} | {roles} |"
         )
     lines += [
         "",

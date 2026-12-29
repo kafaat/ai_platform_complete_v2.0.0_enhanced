@@ -3,13 +3,13 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `1a8510bf21cba31bed2fac48d94848c5e362347eab4db7df3da1c43e379d0661`
+- fingerprint: `07aba1d659f19c61f3ac110a0108a5d4d7dce75fb6da5eeb6e758fa25ef5c04f`
 - components: **37** (backend: 33)
 - route rows: **1213** → unique method/path: **1089**
 - capabilities (derived, uncurated): **860**
 - cross-service duplicate method/paths: **12**
 - ownership conflicts (incl. TBD/alias): **0**
-- UI waivers pending U4 classification: **49**
+- UI waivers pending U4 classification: **38**
 
 ## Components
 
@@ -39,7 +39,7 @@
 | raster-service | service | remote-sensing-truth | sahool-raster-backfill-scan-worker, sahool-raster-cache-invalidation-worker, sahool-raster-service | 16 | True |
 | raster-tiler-service | service | remote-sensing-truth | — | 0 | True |
 | realtime-agent | worker | realtime-voice-experimental | sahool-realtime-agent | 0 | True |
-| realtime-session | service | realtime-control-plane-experimental | sahool-realtime-session | 0 | True |
+| realtime-session | service | realtime-control-plane-experimental | sahool-realtime-session, sahool-xiaozhi | 0 | True |
 | remote-sensing-workspace-bff | bff | remote-sensing-workspace | sahool-remote-sensing-workspace-bff | 0 | True |
 | sahool-platform | service | platform-core | sahool-actuator-dispatch-worker, sahool-canonical-execution-learning-worker, sahool-irrigation-reservation-lifecycle-worker, sahool-model-registry-worker, sahool-phase-runtime-outbox-worker, sahool-plugin-runtime-worker, sahool-reservation-dispatch-relay-worker, sahool-water-ledger-worker | 202 | True |
 | sam2-inference | service | fields-boundary | sahool-sam2-inference | 0 | True |
@@ -56,8 +56,8 @@
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1618**
-- S2 relations: CALLS=68, CONSUMES=4, EMITS=3, READS=951, ROUTES_TO=86, WRITES=506
+- ARCH-S2 dependency truth: `PASS` — edges **1621**
+- S2 relations: CALLS=69, CONSUMES=4, EMITS=3, READS=951, ROUTES_TO=88, WRITES=506
 
 ## Governance gates (U3/U4)
 
