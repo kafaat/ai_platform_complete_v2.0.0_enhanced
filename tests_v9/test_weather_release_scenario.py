@@ -130,7 +130,11 @@ async def run():
                       gen_random_uuid()
                FROM weather_signals CROSS JOIN generate_series(1,5) AS series(n)"""
         )
-        require(await admin.fetchval("SELECT count(*) FROM weather_signals WHERE valid_until>now()")==6,"six active rows")
+        require(
+            await admin.fetchval("SELECT count(*) FROM weather_signals WHERE valid_until>now()")
+            == 6,
+            "six active rows",
+        )
         cycle = await engine.run_cycle(jobs, app)
         require(cycle.failed == 0 and cycle.signals == 1, "61 minute replay")
         events = await admin.fetch("SELECT * FROM weather_signals")
