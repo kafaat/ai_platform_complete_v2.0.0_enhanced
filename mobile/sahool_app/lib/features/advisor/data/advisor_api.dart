@@ -223,6 +223,14 @@ class AdvisorApi {
   }
 }
 
+/// Distinguish a 503 with no eligible result from a transport outage.
+String? recommendationFailureReason(ApiException error) {
+  final cause = error.cause;
+  if (error.statusCode != 503 || cause is! DioException) return null;
+  final values = cause.response?.headers['x-recommendation-reason'];
+  return values != null && values.length == 1 ? values.single : null;
+}
+
 /// جسم استجابة الخطأ كما أرسله الخادم (إن كان كائناً).
 Map<String, dynamic>? serverBody(ApiException e) {
   final cause = e.cause;

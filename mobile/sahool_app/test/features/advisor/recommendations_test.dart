@@ -90,6 +90,69 @@ void main() {
     expect(find.text('أعد المحاولة'), findsOneWidget);
   });
 
+  testWidgets('partial results retain independent guidance and explain gaps', (
+    tester,
+  ) async {
+    final adapter = FakeAdapter(
+      (_) async => const FakeReply(200, {
+        ..._columnBody,
+        'season_id': 's1',
+        'snapshot_id': 'snap-1',
+        'completeness': 'partial',
+        'engine_results': [
+          {'id': 'fertilizer', 'status': 'ready'},
+          {
+            'id': 'irrigation',
+            'status': 'missing_data',
+            'missing': ['forecast_rain_mm'],
+          },
+          {'id': 'disease', 'status': 'failed'},
+        ],
+      }),
+    );
+    await pumpRecs(tester, adapter);
+    expect(find.text('توصيات جزئية'), findsOneWidget);
+    expect(find.textContaining('يلزم استكمال توقع المطر'), findsOneWidget);
+    expect(find.textContaining('الأمراض — تعذّر إكمال الحساب'), findsOneWidget);
+    expect(find.text('سمّد بالنيتروجين'), findsOneWidget);
+    expect(find.text('تحتاج مراجعة قبل التنفيذ'), findsOneWidget);
+  });
+
+  testWidgets('503 for insufficient inputs does not claim a database outage', (
+    tester,
+  ) async {
+    final adapter = FakeAdapter(
+      (_) async => const FakeReply(
+        503,
+        {'detail': 'unavailable'},
+        {
+          'x-recommendation-reason': ['insufficient_inputs'],
+        },
+      ),
+    );
+    await pumpRecs(tester, adapter);
+    expect(find.textContaining('راجع موقع الحقل وموسمه'), findsOneWidget);
+    expect(find.textContaining('قاعدة البيانات'), findsNothing);
+    expect(find.text('أعد المحاولة'), findsNothing);
+  });
+
+  test('distinguishes field scope changes from crop and farm errors', () {
+    expect(
+      recommendationsErrorText(
+        apiError(409, {'detail': 'field_context_changed'}),
+      ),
+      contains('تغيّر سياق الحقل'),
+    );
+    expect(
+      recommendationsErrorText(apiError(422, {'detail': 'crop_mismatch'})),
+      contains('الموسم الحالي'),
+    );
+    expect(
+      recommendationsErrorText(apiError(422, {'detail': 'field_not_in_farm'})),
+      contains('المزرعة المحددة'),
+    );
+  });
+
   testWidgets('worker sees the column but not the engine request', (
     tester,
   ) async {
@@ -132,14 +195,16 @@ void main() {
     testWidgets('no actions without confirmed persistence: $persisted', (
       tester,
     ) async {
-      final adapter = FakeAdapter((o) async => o.path.endsWith('/for-field')
-          ? FakeReply(200, {
-              'delivered': true,
-              'rec_id': 'rec-a',
-              if (persisted != null) 'persisted': persisted,
-              'recommendation': {'headline': 'معاينة'},
-            })
-          : const FakeReply(200, _columnBody));
+      final adapter = FakeAdapter(
+        (o) async => o.path.endsWith('/for-field')
+            ? FakeReply(200, {
+                'delivered': true,
+                'rec_id': 'rec-a',
+                if (persisted != null) 'persisted': persisted,
+                'recommendation': {'headline': 'معاينة'},
+              })
+            : const FakeReply(200, _columnBody),
+      );
       await pumpRecs(tester, adapter);
       await tester.ensureVisible(find.text('اطلب توصية'));
       await tester.pumpAndSettle();

@@ -84,11 +84,13 @@ class RecommendationsCubit extends Cubit<RecommendationsState> {
     if (!_current) return;
     _engineRequest++;
     if (state.requesting || state.engine != null || state.engineError != null) {
-      emit(state.copyWith(
-        requesting: false,
-        engine: () => null,
-        engineError: () => null,
-      ));
+      emit(
+        state.copyWith(
+          requesting: false,
+          engine: () => null,
+          engineError: () => null,
+        ),
+      );
     }
   }
 
@@ -140,6 +142,11 @@ class RecommendationsCubit extends Cubit<RecommendationsState> {
       final json = await _api.getFieldRecommendations(field.id);
       final set = FieldRecommendationSet.fromJson(json, field.id);
       if (!_current || read != _columnRead) return;
+      final previous = state.column;
+      if (previous?.seasonId != set.seasonId ||
+          previous?.snapshotId != set.snapshotId) {
+        clearEngine();
+      }
       emit(state.copyWith(columnPhase: LoadPhase.loaded, column: () => set));
     } catch (e) {
       if (!_current || read != _columnRead) return;
@@ -160,7 +167,10 @@ class RecommendationsCubit extends Cubit<RecommendationsState> {
     String? growthStage,
   }) async {
     final field = state.field;
-    if (!_current || field == null || state.requesting || state.resolvingField) {
+    if (!_current ||
+        field == null ||
+        state.requesting ||
+        state.resolvingField) {
       return;
     }
     final request = ++_engineRequest;
@@ -180,6 +190,12 @@ class RecommendationsCubit extends Cubit<RecommendationsState> {
       );
       if (!_current || request != _engineRequest) return;
       final rec = EngineRecommendation.fromJson(json);
+      final seasonId = state.column?.seasonId;
+      if (rec.seasonId != null &&
+          seasonId != null &&
+          rec.seasonId != seasonId) {
+        throw const FormatException('تغيّر موسم الحقل. حدّث التوصيات.');
+      }
       if (rec.fieldId != null && rec.fieldId != field.id) {
         throw const FormatException('لا تخصّ التوصية الحقل المختار.');
       }

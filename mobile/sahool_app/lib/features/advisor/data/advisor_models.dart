@@ -665,10 +665,46 @@ class FieldRecommendationItem {
   }
 }
 
+/// Read the owner's assessment verbatim. Never infer that an engine ran
+/// from the presence or absence of a recommendation in its category.
+class FieldEngineResult {
+  const FieldEngineResult({
+    required this.id,
+    required this.status,
+    this.missing = const [],
+    this.reasonCode,
+    this.nextStepAr,
+  });
+
+  final String id;
+  final String status;
+  final List<String> missing;
+  final String? reasonCode;
+  final String? nextStepAr;
+
+  static FieldEngineResult? fromJson(Object? raw) {
+    final m = _map(raw);
+    final id = _str(m?['id']);
+    final status = _str(m?['status']);
+    if (m == null || id == null || status == null) return null;
+    return FieldEngineResult(
+      id: id,
+      status: status,
+      missing: _strList(m['missing']),
+      reasonCode: _str(m['reason_code']),
+      nextStepAr: _str(m['next_step_ar']),
+    );
+  }
+}
+
 class FieldRecommendationSet {
   const FieldRecommendationSet({
     required this.fieldId,
     required this.items,
+    this.seasonId,
+    this.snapshotId,
+    this.completeness,
+    this.engineResults = const [],
     this.crop,
     this.stage,
     this.weatherAvailable,
@@ -681,6 +717,10 @@ class FieldRecommendationSet {
 
   final String fieldId;
   final List<FieldRecommendationItem> items;
+  final String? seasonId;
+  final String? snapshotId;
+  final String? completeness;
+  final List<FieldEngineResult> engineResults;
   final String? crop;
   final String? stage;
   final bool? weatherAvailable;
@@ -706,6 +746,13 @@ class FieldRecommendationSet {
     final fs = _map(json['field_state']);
     return FieldRecommendationSet(
       fieldId: fieldId,
+      seasonId: _str(json['season_id']),
+      snapshotId: _str(json['snapshot_id']),
+      completeness: _str(json['completeness']),
+      engineResults: _list(json['engine_results'])
+          .map(FieldEngineResult.fromJson)
+          .whereType<FieldEngineResult>()
+          .toList(growable: false),
       items: recs
           .map(FieldRecommendationItem.fromJson)
           .whereType<FieldRecommendationItem>()

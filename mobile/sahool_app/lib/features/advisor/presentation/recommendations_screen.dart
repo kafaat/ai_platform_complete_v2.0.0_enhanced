@@ -159,7 +159,11 @@ class _RecommendationsView extends StatelessWidget {
                 const SizedBox(height: SahoolSpacing.lg),
                 if (canRequestRecommendation(role))
                   _EngineSection(
-                    key: ValueKey((field.id, field.farmId)),
+                    key: ValueKey((
+                      field.id,
+                      field.farmId,
+                      state.column?.seasonId,
+                    )),
                     api: api,
                     state: state,
                     field: field,
@@ -199,7 +203,21 @@ class _RecommendationsView extends StatelessWidget {
 /// نصّ خطأ التوصيات: عقد الرسالة + سبب الخادم إن أرسله (503 هنا يعني «لا توصية
 /// أمكن توليدها» ويقول الخادم لماذا).
 String recommendationsErrorText(ApiException e) {
+  switch (recommendationFailureReason(e)) {
+    case 'insufficient_inputs':
+      return 'لا تكفي البيانات لتوليد توصيات. راجع موقع الحقل وموسمه ثم حدّث القائمة.';
+    case 'engines_disabled':
+      return 'محركات التوصيات غير مفعلة لهذا الحساب.';
+    case 'engines_unavailable':
+      return 'تعذّر إكمال التقييم حالياً. حاول لاحقاً.';
+  }
   final d = e.detail;
+  if (e.statusCode == 409 && d == 'field_context_changed') {
+    return 'تغيّر سياق الحقل. حدّث بياناته قبل طلب توصية جديدة.';
+  }
+  if (e.statusCode == 422 && d == 'crop_mismatch') {
+    return 'المحصول المختار لا يطابق الموسم الحالي. راجع محصول الحقل.';
+  }
   if (e.statusCode == 422 && d == 'field_not_in_farm') {
     return 'الحقل لا يتبع المزرعة المحددة. حدّث اختيار الحقل.';
   }
@@ -237,7 +255,12 @@ class _Column extends StatelessWidget {
                 recommendationsErrorText(e),
                 style: context.textStyles.bodyMedium,
               ),
-              if (!e.isForbidden && !e.isUnauthorized) ...[
+              if (!e.isForbidden &&
+                  !e.isUnauthorized &&
+                  !const {
+                    'engines_disabled',
+                    'insufficient_inputs',
+                  }.contains(recommendationFailureReason(e))) ...[
                 const SizedBox(height: SahoolSpacing.sm),
                 SecondaryButton(
                   label: 'أعد المحاولة',
@@ -252,6 +275,47 @@ class _Column extends StatelessWidget {
         return _ColumnBody(set: state.column!);
     }
   }
+}
+
+const _inputNames = {
+  'et0_mm': 'البخر والنتح المرجعي',
+  'rain_recent_mm': 'المطر الأخير',
+  'forecast_rain_mm': 'توقع المطر',
+  'temp_c': 'الحرارة',
+  'humidity_pct': 'الرطوبة',
+  'rain_mm_3d': 'مطر آخر ثلاثة أيام',
+  'crop': 'المحصول',
+  'stage': 'مرحلة النمو',
+  'sowing_date': 'تاريخ البذار',
+  'salinity_class': 'تصنيف الملوحة',
+  'critical_ece': 'قياس ملوحة التربة',
+};
+
+String _engineNotice(FieldEngineResult result) {
+  final name = result.id == 'salinity_caution'
+      ? 'تنبيه الملوحة'
+      : kRecommendationCategoryAr[result.id] ?? 'تقييم إضافي';
+  final missing = result.missing
+      .map((k) => _inputNames[k])
+      .whereType<String>()
+      .toSet();
+  final message = switch (result.status) {
+    'missing_data' when result.id == 'salinity_caution' =>
+      'يلزم تصنيف الملوحة أو قياسها المعتمد',
+    'missing_data' =>
+      missing.isEmpty ? 'بيانات ناقصة' : 'يلزم استكمال ${missing.join('، ')}',
+    'failed' => 'تعذّر إكمال الحساب',
+    'unavailable' => 'مصدر البيانات غير متاح',
+    'disabled' => 'التقييم غير مفعّل',
+    'not_applicable' => 'لا ينطبق على هذا الحقل',
+    'blocked' when result.reasonCode == 'salinity_check_failed' =>
+      'الري محجوب لتعذّر التحقق من الملوحة',
+    'blocked' => 'التقييم محجوب',
+    'no_action' => 'اكتمل التقييم دون توصية',
+    _ => 'حالة التقييم غير معروفة',
+  };
+  final next = result.nextStepAr;
+  return '• $name — $message${next == null ? '' : '. $next'}';
 }
 
 class _ColumnBody extends StatelessWidget {
@@ -280,7 +344,13 @@ class _ColumnBody extends StatelessWidget {
                 label: 'مستوى الثقة: ${set.confidenceLevel}',
                 icon: Icons.speed_outlined,
               ),
-            if (set.weatherAvailable == false)
+            if (set.completeness == 'partial')
+              const StatusChip(
+                label: 'توصيات جزئية',
+                tone: StatusTone.warning,
+                icon: Icons.info_outline,
+              ),
+            if (set.weatherAvailable == false && set.engineResults.isEmpty)
               const StatusChip(
                 label: 'الطقس غير متاح',
                 tone: StatusTone.warning,
@@ -288,7 +358,7 @@ class _ColumnBody extends StatelessWidget {
               ),
           ],
         ),
-        if (set.weatherAvailable == false)
+        if (set.weatherAvailable == false && set.engineResults.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: SahoolSpacing.xs),
             child: Text(
@@ -296,6 +366,9 @@ class _ColumnBody extends StatelessWidget {
               style: small,
             ),
           ),
+        for (final result in set.engineResults)
+          if (result.status != 'ready')
+            Text(_engineNotice(result), style: small),
         for (final r in set.reasonsAr.take(3)) Text('• $r', style: small),
         const SizedBox(height: SahoolSpacing.sm),
         if (set.items.isEmpty)
