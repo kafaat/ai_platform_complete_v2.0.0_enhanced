@@ -425,7 +425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8a9e54e5b104ba4f8c0bf4a8065ec3c3d1875fba0f5ca230fef8275ab501aea2"
+          "content": "492886fbd605811c3f2bdf7266770721395c180687cd9d0e77293abb9bdb1203"
         }
       ],
       "name": "frontend/e2e/scientific-wheat.spec.ts",
