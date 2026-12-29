@@ -356,6 +356,47 @@ def test_logout_clears_cookie_but_reports_unconfirmed_revocation(
     assert "unavailable backend" not in response.text
 
 
+@pytest.mark.parametrize("backend", ["there", None])
+def test_a_token_without_an_end_is_blocked_by_logout(auth_session, monkeypatch, backend):
+    """The observe policy accepts it. It used to log out with a 200 and stay usable."""
+    main, _ = auth_session
+    monkeypatch.setenv("SAHOOL_ACCESS_TOKEN_CLAIM_POLICY", "observe")
+
+    class Store(dict):
+        async def set(self, key, value):
+            self[key] = value
+
+        async def exists(self, key):
+            return int(key in self)
+
+    monkeypatch.setattr(main, "_redis", Store() if backend else None)
+    claims = {
+        "sub": "1",
+        "role": "owner",
+        "tenant_id": "tenant-1",
+        "aud": "sahool",
+        "iss": "sahool-auth",
+        "jti": "fixture-no-end",
+        "iat": int(time.time()),
+    }
+    token = main.jwt.encode(claims, main.JWT_SIGNING_KEY, algorithm=main.JWT_ALGORITHM)
+
+    async def request():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=main.app, raise_app_exceptions=False),
+            base_url="http://auth.local",
+            headers={"Authorization": "Bearer " + token},
+        ) as client:
+            before = await client.get("/v1/auth/me")
+            left = await client.post("/v1/auth/logout", json={})
+            return before, left, await client.get("/v1/auth/me")
+
+    before, left, after = asyncio.run(request())
+    assert left.status_code == (200 if backend else 503)
+    if backend:
+        assert (before.status_code, after.status_code) == (200, 401)
+
+
 def test_logout_refresh_revocation_failure_is_not_reported_as_success(auth_session, monkeypatch):
     main, _ = auth_session
 

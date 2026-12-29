@@ -121,8 +121,16 @@ async def store_refresh_token(
     )
 
 
-async def revoke_access_jti(redis: Any, jti: str, exp: int | float | str, *, now: float) -> None:
+async def revoke_access_jti(
+    redis: Any, jti: str, exp: int | float | str | None, *, now: float
+) -> None:
     """Block an access token until expiry using the caller's backend and timestamp."""
+    if exp is None:
+        # Signed without an end, which the observe policy still accepts: blocked without one too.
+        if redis is None:
+            raise RuntimeError("Session revocation backend unavailable")
+        await redis.set(f"sahool:jti:revoked:{jti}", "1")
+        return
     # JWT validation accepts numeric expiry strings/floats without rewriting the claim.
     # A token may also expire between validation and this call; Redis rejects SETEX 0.
     ttl = int(exp) - int(now)

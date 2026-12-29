@@ -10361,6 +10361,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — منخفض؛ غير مُصلَح.
 - **المصدر:** `services/auth/routers/session.py:278-281` يأخذ `exp = payload.get("exp", 0)`، والإبطال لا يكتب TTL منقضياً (`services/auth/main.py:634-636` ← `revoke_access_jti`).
 - **الأثر:** توكن بلا exp يقبله وضع observe يخرج بـ200 ولا يُسجَّل jti في قائمة الإبطال.
+- **تتمّة (2026-12-29):** رمزٌ بلا موعد انتهاء يُسجَّل في قائمة الإبطال بلا موعد أيضاً، والخروج بلا Redis يجيب 503. الفرع `claude/gaps-20261229-k`، بلا دمج. يثبته `test_a_token_without_an_end_is_blocked_by_logout`.
 
 ## SERVICE-FEATURE-UI-CONTRACT-GATE-REWRITES-TRACKED-FILES-01 — خطوة بوّابة عقد واجهة الخدمات تعيد كتابة ملفّات متتبَّعة
 

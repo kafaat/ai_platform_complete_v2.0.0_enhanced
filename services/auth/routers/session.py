@@ -268,7 +268,7 @@ async def logout(
             if payload.get("iss") not in main._ALLOWED_ISS:
                 raise InvalidIssuerError("Invalid token issuer")
             jti = payload.get("jti")
-            exp = payload.get("exp", 0)
+            exp = payload.get("exp")
             if jti:
                 try:
                     await main.revoke_jti(jti, exp)
