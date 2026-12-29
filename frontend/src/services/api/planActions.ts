@@ -1,6 +1,6 @@
 import { assertInspectionSession, type InspectionScope } from '../../lib/inspectionSession';
 import { kongApi } from './client';
-import { nonempty, sha256, type DeliveryRecord, type PlanHistory } from './decisionPlanHistory';
+import { nonempty, sha256, validatedReview, type IrrigationWorkflowCandidate, type DeliveryRecord, type PlanHistory } from './decisionPlanHistory';
 
 export function canOperate(ctx: InspectionScope) {
   return ['owner', 'manager'].includes(String(ctx.session[2]));
@@ -95,6 +95,36 @@ export async function attributeOutcome(ctx: InspectionScope, plan: PlanHistory, 
   await kongApi.post(`/api/v1/outcomes/${encodeURIComponent(id)}/learning-attribution`, {
     model_id: model, evidence_snapshot_id: row.evidence_snapshot_id, label,
     attribution_method: 'verified_outcome', idempotency_key: `attribute:${id}:${model}`,
+  }, { expectedAuthScope: ctx.authScope });
+  assertInspectionSession(ctx);
+}
+
+export function reviewedTask(candidate: IrrigationWorkflowCandidate) {
+  const review = candidate.review;
+  const value = candidate.decision_value;
+  const source = value?.task_source as Record<string, unknown> | undefined;
+  const refs = value?.dispatch_evidence as Record<string, unknown> | undefined;
+  if (candidate.stage !== 'candidate' || candidate.decision_type !== 'irrigation' ||
+    candidate.review_state !== 'approved' || candidate.plan_history !== null ||
+    !validatedReview(candidate, review) || !nonempty(candidate.field_id) ||
+    !source || !nonempty(source.target_id) || !nonempty(source.season_id) ||
+    source.season_id !== (candidate.season_id ?? value?.season_id) ||
+    !refs || !sha256(refs.resource_snapshot_id) || !nonempty(refs.weather_snapshot_id) ||
+    !nonempty(refs.policy_version) || !nonempty(refs.valid_until) ||
+    !(Date.parse(refs.valid_until) > Date.now())) return null;
+  return { review, target: source.target_id, end: refs.valid_until, weather: refs.weather_snapshot_id,
+    resource: refs.resource_snapshot_id, policy: refs.policy_version };
+}
+
+export async function planReviewedTask(ctx: InspectionScope, candidate: IrrigationWorkflowCandidate) {
+  check(ctx);
+  const proof = reviewedTask(candidate);
+  if (!proof) throw new Error('task_evidence_missing');
+  await kongApi.post(`/api/v1/decisions/${encodeURIComponent(candidate.decision_id)}/execution-plan`, {
+    review_id: proof.review.review_id, candidate_lineage_id: candidate.candidate_lineage_id,
+    operation_type: 'irrigation', planned_end: proof.end,
+    required_resources: [{ target_type: 'task', target_id: proof.target }],
+    idempotency_key: `human-plan:${proof.review.review_id}:${proof.review.decision_value_digest}`,
   }, { expectedAuthScope: ctx.authScope });
   assertInspectionSession(ctx);
 }

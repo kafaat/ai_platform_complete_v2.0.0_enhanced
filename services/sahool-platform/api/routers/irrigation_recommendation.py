@@ -695,6 +695,11 @@ async def field_irrigation_recommendation(
         # (`candidate_lineage_mismatch` — NULL لا يساوي شيئاً). النَّسَبُ بصمةُ المحتوى نفسِه (نمطُ MPC)،
         # والمعرّفُ حتميٌّ منه، فإعادةُ التقديم بالمحتوى نفسِه إعادةٌ لا مرشّحٌ ثانٍ.
         tenant_key = str(getattr(user, "tenant_id", "") or "")
+        provenance = irrigation_decision_provenance(rec, evidence_refs=evidence_ids)
+        if not execution and not applied_hold and not supply.get("source_blocker"):
+            from api.task_dispatch_evidence import bind
+
+            await bind(user, candidate, provenance["policy_version"], ledger_date)
         record_payload = {
             "decision_id": seal_irrigation_candidate(
                 candidate, tenant_key=tenant_key, field_id=field_id
@@ -705,7 +710,7 @@ async def field_irrigation_recommendation(
             "stage": CANDIDATE_STAGE,
             "decision_value": candidate,
             "created_by": getattr(user, "user_id", None),  # what an approver is compared with
-            "provenance": irrigation_decision_provenance(rec, evidence_refs=evidence_ids),
+            "provenance": provenance,
             **ac1.record_fields,
         }
         try:

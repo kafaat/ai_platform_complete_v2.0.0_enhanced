@@ -233,12 +233,12 @@ def test_the_reviewer_may_authorize_when_sod_is_off(monkeypatch):
 
 
 async def _versioned_plan(*, different_version=False, expired=False, refs=None, task=False, learning=False,
-                          reviewer="reviewer", field=None):
+                          reviewer="reviewer", field=None, issued=None):
     from persistence import decision_value_digest
 
     field = field or "e01-" + uuid4().hex
     plan, decision, review, lineage = [uuid4().hex for _ in range(4)]
-    value = {"season_id": "current", "candidate_lineage_id": lineage}
+    value = {**(issued or {"season_id": "current"}), "candidate_lineage_id": lineage}
     if refs is not None:
         value["dispatch_evidence"] = refs
     digest = decision_value_digest(value)
@@ -278,6 +278,8 @@ async def _versioned_plan(*, different_version=False, expired=False, refs=None, 
                          $4,$5,$6,'review-policy',$6)""",
                 review, decision, TENANT, lineage, uuid4().hex, digest, reviewer,
             )
+            if issued:
+                return field, (None, decision, review, lineage)
             await conn.execute(
                 """INSERT INTO decision_execution_plans
                  (execution_plan_id,tenant_id,decision_id,review_id,candidate_lineage_id,decision_value_digest,
@@ -755,7 +757,7 @@ async def _live_platform(monkeypatch):
         async with asyncio.timeout(5):
             while not server.started:
                 await asyncio.sleep(.01)
-        farm, field = uuid4().hex, uuid4().hex
+        farm, field = uuid4().hex, str(uuid4())
         await admin.execute("INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2,'demo')",
                             farm, TENANT)
         await admin.execute(
@@ -889,4 +891,150 @@ def test_c05_signed_scope_isolation(monkeypatch, tamper):
                                             params=params, headers=headers)
                 assert response.status_code == 401
                 assert response.json() == {"detail": "claim_signature_invalid"}
+    _run(run())
+
+
+async def _issue(monkeypatch, admin, field, actors, change):
+    from api.irrigation_recommendation_policy import irrigation_decision_provenance
+    from api.task_dispatch_evidence import bind
+    from api.water_ledger_compute import ledger_today
+    from core.canonical_schemas import UserRole, UserSchema
+
+    season, weather = str(uuid4()), uuid4().hex
+    day = ledger_today()
+    project = await admin.fetchval(
+        """INSERT INTO irrigation_projects(tenant_id,field_id,season_id,farm_id,name,lifecycle_state)
+           SELECT tenant_id,field_id,$2,farm_id,'demo','operational' FROM fields
+           WHERE field_id=$1 RETURNING id""", field, season,
+    )
+    ids = []
+    for table, column, value in [
+        ("water_sources","source_type","well"), ("pumps","pump_type","surface"),
+        ("machines","machine_type","drip"), ("controllers","provider","demo"),
+        ("energy_systems","system_type","grid"),
+    ]:
+        ids.append(await admin.fetchval(
+            f"INSERT INTO irrigation_{table}(tenant_id,project_id,name,{column}) "
+            "VALUES ($1,$2,'demo',$3) RETURNING id", TENANT, project, value,
+        ))
+    well = await admin.fetchval(
+        "INSERT INTO irrigation_wells(tenant_id,water_source_id,name) VALUES ($1,$2,'well') RETURNING id",
+        TENANT, ids[0],
+    )
+    await admin.execute(
+        """INSERT INTO canonical_irrigation_capability_graphs
+           (capability_id,tenant_id,project_id,field_id,season_id,well_id,pump_id,machine_id,
+            controller_id,energy_system_id,status,operational_eligible,maximum_flow_lps,
+            maximum_daily_depth_mm,maximum_safe_depth_mm_event,terminal_pressure_bar,capability_digest,payload)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'verified',true,10,10,10,1,repeat('a',64),'{}')""",
+        uuid4().hex, TENANT, project, field, season, well, *ids[1:],
+    )
+
+    async def gate(allowed):
+        await admin.execute(
+            """INSERT INTO irrigation_executability_gates
+               (tenant_id,project_id,field_id,season_id,machine_id,irrigation_capability_digest,
+                commissioning_certification_digest,execution_allowed,valid_until,blocking_reasons,
+                executability_digest,snapshot)
+               VALUES ($1,$2,$3,$4,$5,repeat('a',64),repeat('b',64),$6,
+                       now()+interval '2 hours','[]',$7,'{}')""",
+            TENANT, project, field, season, ids[2], allowed, uuid4().hex + uuid4().hex,
+        )
+    await gate(True)
+    await admin.execute(
+        """INSERT INTO water_ledger(tenant_id,field_id,ledger_date,weather_snapshot_id,
+           et0_mm,et0_method,et0_quality) VALUES ($1,$2,$3,$4,3,'fao56_penman_monteith','validated')""",
+        TENANT, field, day, weather,
+    )
+    policy = irrigation_decision_provenance(
+        {"policy_knobs": {"policy": "test"}, "policy": "net_only"}, evidence_refs=[]
+    )["policy_version"]
+    monkeypatch.setenv("IRRIGATION_TASK_TARGET_ID", "human-provider")
+    monkeypatch.setenv("IRRIGATION_TASK_POLICY_VERSION", policy)
+    candidate = dict(
+        field_id=field, season_id=season, requires_expert_review=False,
+        recommendation=dict(should_irrigate=True, forecast_hold=False,
+                            application={"gross_refill_mm": 11 if change == "depth" else 4}),
+        provenance=dict(et0="wrong" if change == "missing" else weather,
+                        applied_water_status="recorded"),
+    )
+    user = UserSchema(user_id=actors[1], tenant_id=TENANT, role=UserRole.MANAGER, name_ar="")
+    await bind(user, candidate, policy, day)
+    return candidate, gate
+
+
+async def _prepared_task(monkeypatch, admin, field, actors, change):
+    import datetime
+    from persistence import create_execution_plan, create_execution_request, list_review_queue
+
+    candidate, gate = await _issue(monkeypatch, admin, field, actors, change)
+    if change in ("missing", "depth"):
+        assert "dispatch_evidence" not in candidate and "task_source" not in candidate
+        return
+    refs = candidate["dispatch_evidence"]
+    _, (_, decision, review, lineage) = await _versioned_plan(
+        field=field, reviewer=actors[0], issued=candidate,
+    )
+    payload = SimpleNamespace(
+        operation_type="irrigation", target_zone_ids=[], constraints={}, safety_conditions={},
+        planned_start=None, planned_end=datetime.datetime.fromisoformat(refs["valid_until"]),
+        weather_window_reference=None,
+        required_resources=[dict(target_type="task", target_id="other" if change=="target" else "human-provider")],
+    )
+    saved = await create_execution_plan(
+        tenant_id=TENANT, decision_id=decision, review_id=review, candidate_lineage_id=lineage,
+        payload=payload, created_by=actors[1], idempotency_key=uuid4().hex,
+    )
+    if change == "target":
+        assert saved["reason"] == "task_source_mismatch"
+        return
+    assert saved["status"] == "ok", saved
+    row, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id=candidate["season_id"])
+    plan = row["plan_history"]
+    assert plan["dispatch_evidence"] == refs and plan["task_target_id"] == "human-provider"
+    if change == "weather":
+        await admin.execute("UPDATE water_ledger SET weather_snapshot_id='changed' WHERE field_id=$1", field)
+    if change == "blocked":
+        await gate(False)
+    if change == "policy":
+        monkeypatch.setenv("IRRIGATION_TASK_POLICY_VERSION", "rotated")
+    grant = await _authorize(
+        plan["execution_plan_id"], decision, review, lineage, authorized_by=actors[1],
+        payload=_payload(**refs, expected_plan_digest=plan["plan_digest"]),
+    )
+    if change in {"weather", "blocked", "policy"}:
+        assert grant == {"status":"conflict", "reason":"task_evidence_or_authority_changed"}
+        return
+    assert grant["status"] == "ok", grant
+    aid = grant["dispatch_authorization_id"]
+    task = SimpleNamespace(
+        execution_plan_id=plan["execution_plan_id"], decision_id=decision, dispatch_authorization_id=aid,
+        target_type="task", target_id=plan["task_target_id"], operation_type="irrigation",
+        idempotency_key="human:" + aid, command_payload={"field_id": field},
+    )
+    queued = await create_execution_request(
+        tenant_id=TENANT, dispatch_authorization_id=aid, requested_by=actors[2], payload=task,
+    )
+    assert queued["status"] == "ok", queued
+    if change == "late":
+        await gate(False)
+    return dict(tenant_id=TENANT, execution_request_id=queued["execution_request_id"],
+                adapter_id="human-provider", adapter_kind="task", delivery_token=uuid4().hex)
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated authority needed")
+@pytest.mark.parametrize("change", ["current","weather","blocked","late","policy","missing","depth","target"])
+def test_e01_owner_snapshots(monkeypatch, change):
+    from persistence import claim_execution_request
+
+    async def run():
+        async with _live_platform(monkeypatch) as (admin, field, actors, _grant):
+            delivery = await _prepared_task(monkeypatch, admin, field, actors, change)
+            if delivery:
+                result = await claim_execution_request(**delivery)
+                if change == "late":
+                    assert result["reason"] == "task_evidence_or_authority_changed"
+                else:
+                    assert result["status"] == "ok", result
+                    assert 0 < result["plan_window_remaining_s"] <= 7200
     _run(run())

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { PlanActions } from './PlanActions';
+import { TaskPlanning, PlanActions } from './PlanActions';
 import type { PlanHistory } from '../../services/api/decisionPlanHistory';
 
 const api = vi.hoisted(() => ({ post: vi.fn(), reload: vi.fn(), role: 'manager' }));
@@ -85,4 +85,31 @@ it.each([true, false])('E04 attribution derives label from saved proof and guard
   if (duplicate) expect(api.post).not.toHaveBeenCalled();
   else expect(api.post.mock.calls[0][1]).toMatchObject({ label: 'failure', evidence_snapshot_id: 'snapshot',
     idempotency_key: 'attribute:result:M' });
+});
+
+it.each(['current', 'season', 'expired', 'unbound'])('E01 issued proof %s', async state => {
+  render(<TaskPlanning reload={api.reload} candidate={{
+    decision_id: 'd', field_id: 'f', decision_type: 'irrigation', stage: 'candidate',
+    candidate_lineage_id: 'l', decision_value_digest: plan.decision_value_digest,
+    season_id: 's', review_state: 'approved', plan_history: null,
+    review: { reviewed_by: 'specialist', reviewed_at: '2026-01-01', state: 'approved',
+      previous_state: 'pending_approval', decision_id: 'd', review_id: 'r', candidate_lineage_id: 'l',
+      decision_value_digest: state === 'unbound' ? 'c'.repeat(64) : plan.decision_value_digest },
+    decision_value: {
+      task_source: {target_id: 'provider', season_id: state === 'season' ? 'other' : 's'},
+      dispatch_evidence: {...plan.dispatch_evidence, resource_snapshot_id: 'c'.repeat(64),
+        valid_until: state === 'expired' ? '2000-01-01' : '2099-01-01T00:00:00Z'},
+    },
+  }} />);
+  if (state !== 'current') {
+    expect(screen.queryByRole('button')).toBeNull();
+    return;
+  }
+  fireEvent.click(screen.getByRole('button'));
+  await waitFor(() => expect(api.reload).toHaveBeenCalledWith(false));
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(api.post).toHaveBeenCalledWith('/api/v1/decisions/d/execution-plan', expect.objectContaining({
+    review_id: 'r', planned_end: '2099-01-01T00:00:00Z',
+    required_resources: [{target_type: 'task', target_id: 'provider'}],
+  }), expect.anything());
 });

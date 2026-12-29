@@ -50,13 +50,34 @@ async def _query(url, tenant, field, payload):
         return allowed
 
 
+async def verify_task(tenant, source, payload):
+    """Check the reviewed resource and weather against the platform owner, without a cached grant."""
+    value = source["decision_value"]
+    task = value.get("task_source")
+    if (not isinstance(task, dict) or source.get("decision_type") != "irrigation"
+            or not source.get("field_id") or not task.get("season_id")
+            or task["season_id"] != (source.get("season_id") or value.get("season_id"))):
+        return "task_source_mismatch"
+    url = os.getenv("DECISION_CLAIM_PLATFORM_URL", "").strip()
+    if not url:
+        return "claim_authority_unavailable"
+    payload["task_snapshot"] = {"task_source": task, "dispatch_evidence": value.get("dispatch_evidence")}
+    try:
+        allowed = await asyncio.wait_for(_query(url, tenant, source["field_id"], payload), 3)
+    except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError):
+        return "claim_authority_unavailable"
+    return None if allowed else "task_evidence_or_authority_changed"
+
+
 async def refusal(conn, request, source, *, production):
     url = os.getenv("DECISION_CLAIM_PLATFORM_URL", "").strip()
     required = production or os.getenv("DECISION_CLAIM_AUTHORITY_KEY") or any(
         os.getenv(flag, "").lower().strip() in {"1", "true", "on", "yes"}
         for flag in ("SAHOOL_SPECIALTY_ENFORCE", "SAHOOL_FARM_SCOPE_ENFORCE")
     )
-    if not url and not required:
+    value = source.get("decision_value")
+    bound = isinstance(value, dict) and "task_source" in value
+    if not url and not required and not bound:
         return None
     if not url:
         return "claim_authority_unavailable"
@@ -72,6 +93,14 @@ async def refusal(conn, request, source, *, production):
             actors, requested_by=request["requested_by"], request_id=request["execution_request_id"],
             specialty=specialty_for_decision(source["decision_type"], source["decision_value"]),
         )
+        if bound:
+            if (request["target_type"] != "task" or not isinstance(value["task_source"], dict)
+                    or request["target_id"] != value["task_source"].get("target_id")):
+                return "task_source_mismatch"
+            return await verify_task(tenant, source, payload)
+        if (production and request["target_type"] == "task" and isinstance(value, dict)
+                and "dispatch_evidence" in value):
+            return "task_source_missing"
         allowed = await asyncio.wait_for(_query(url, tenant, source["field_id"], payload), 3)
     except AuthorityRefused:
         return "claim_authority_denied"

@@ -3443,6 +3443,17 @@ def _plan_operation_violation(decision: Any, operation_type: Any, payload: Any) 
     elif normalize_operation_type(operation_type) == MANUAL_IRRIGATION_OPERATION:
         if violation := _manual_irrigation_plan_violation(decision, payload):
             return violation
+    if "task_source" in value and not is_safe_direction(operation_type):
+        task = value["task_source"]
+        refs = _dispatch_evidence(value)
+        if (not isinstance(task, dict) or not task.get("target_id") or not refs
+                or normalize_operation_type(operation_type) != "irrigation"
+                or payload.required_resources != [{"target_type": "task", "target_id": task["target_id"]}]
+                or payload.target_zone_ids or payload.constraints or payload.safety_conditions
+                or payload.weather_window_reference or payload.planned_start
+                or payload.planned_end != _aware_datetime(refs["valid_until"])
+                or _plan_expired(payload.planned_end, datetime.now(UTC))):
+            return "task_source_mismatch"
     if not is_safe_direction(operation_type) and ledger_versions.rests_on_ledger_row(
         decision_id=row.get("decision_id"),
         decision_type=row.get("decision_type"),
@@ -3930,7 +3941,7 @@ async def authorize_dispatch(
                 SELECT p.execution_plan_id, p.decision_id, p.review_id,
                        p.candidate_lineage_id, p.status AS plan_state, p.planned_end,
                        p.operation_type AS plan_operation_type,
-                       p.request_hash AS plan_digest,
+                       p.request_hash AS plan_digest, p.required_resources, p.target_zone_ids,
                        p.decision_value_digest AS plan_version, d.decision_value_digest AS current_version,
                        r.approved_decision_value_digest AS reviewed_version,
                        d.candidate_lineage_id AS current_lineage, r.candidate_lineage_id AS reviewed_lineage,
@@ -3991,6 +4002,29 @@ async def authorize_dispatch(
                 plan_operation=source["plan_operation_type"],
             ):
                 return refused
+            from shared.actuation_killswitch import is_safe_direction
+
+            if not is_safe_direction(source["plan_operation_type"]) and isinstance(decision, dict):
+                stored = _jsonish(source["advice_source"])
+                target = _human_task_target(source, stored.get("field_id"))
+                if "task_source" in decision:
+                    from live_claim import verify_task
+
+                    task = decision["task_source"]
+                    if (not isinstance(task, dict) or not target or task.get("target_id") != target
+                            or source["plan_operation_type"] != "irrigation"):
+                        return {"status": "conflict", "reason": "task_source_mismatch"}
+                    reason = await verify_task(tenant_id, stored, {
+                        "reviewed_by": source["reviewed_by"], "authorized_by": authorized_by,
+                        "stage": "authorize", "specialty": "irrigation",
+                        "request_id": execution_plan_id,
+                    })
+                    if reason:
+                        return {"status": "conflict", "reason": reason}
+                    if _plan_expired(source["planned_end"], datetime.now(UTC)):
+                        return {"status": "conflict", "reason": "plan_expired"}
+                elif target and _production_environment() and source["plan_operation_type"] == "irrigation":
+                    return {"status": "conflict", "reason": "task_source_missing"}
             # Separation of duties: the reviewer who approved the decision may not authorize it.
             if (expected or separation_of_duties_required()) and same_actor(
                 source.get("reviewed_by"), authorized_by
@@ -5047,8 +5081,11 @@ async def create_execution_request(
                 return {"status": "conflict", "reason": "execution_plan_id_mismatch"}
             if auth["decision_id"] != payload.decision_id:
                 return {"status": "conflict", "reason": "decision_id_mismatch"}
+            decision = _jsonish(auth["decision_value"])
+            if (isinstance(decision, dict) and "task_source" in decision
+                    and payload.target_type != "task" and _acts(payload.target_type, _command_layers(payload.command_payload))):
+                return {"status": "conflict", "reason": "human_target_mismatch"}
             if payload.target_type == "task":
-                decision = _jsonish(auth["decision_value"])
                 if isinstance(decision, dict) and "dispatch_evidence" in decision:
                     refs = _dispatch_evidence(decision)
                     if not refs or _plan_expired(refs["valid_until"], datetime.now(UTC)):

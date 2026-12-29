@@ -1,4 +1,4 @@
-import { PlanActions } from './PlanActions';
+import { TaskPlanning, PlanActions } from './PlanActions';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthSessionQueryIdentity } from '../../hooks/useAuth';
@@ -35,6 +35,9 @@ function DeliveryHistory({ requests, grant }: { requests?: DeliveryRecord[]; gra
 export function PlanRecord({ candidate, reload }: { candidate: IrrigationWorkflowCandidate; reload?: (uncertain: boolean) => Promise<unknown> }) {
   const plan = candidate.plan_history;
   if (candidate.review_state !== 'approved') return null;
+  if (reload && plan === null && candidate.decision_value?.task_source) {
+    return <TaskPlanning candidate={candidate} reload={reload} />;
+  }
   if (!plan || !validatedReview(candidate, candidate.review) || plan.review_id !== candidate.review.review_id ||
       plan.decision_id !== candidate.decision_id || plan.candidate_lineage_id !== candidate.candidate_lineage_id ||
       plan.decision_value_digest !== candidate.decision_value_digest || !sha256(plan.plan_digest) ||

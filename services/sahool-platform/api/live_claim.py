@@ -42,7 +42,17 @@ async def _memberships(tenant, subjects):
 
 
 async def _allowed(tenant, field, data):
-    subjects = {data.get(k) for k in _PERMISSIONS}
+    snapshot = data.get("task_snapshot")
+    if snapshot is not None:
+        from api.task_dispatch_evidence import current
+
+        # Re-read in a tenant scope with the actual reviewer's field visibility below.
+        if not isinstance(snapshot, dict) or not isinstance(snapshot.get("task_source"), dict):
+            return False
+    permissions = _PERMISSIONS
+    if snapshot is not None and data.get("stage") == "authorize":
+        permissions = {k: v for k, v in permissions.items() if k != "requested_by"}
+    subjects = {data.get(k) for k in permissions}
     if any(not isinstance(s, str) or not s.isascii() or not s.isdigit() or len(s) > 10
            or int(s) > 2147483647 or str(int(s)) != s for s in subjects):
         return False
@@ -51,7 +61,7 @@ async def _allowed(tenant, field, data):
     roles = await _memberships(tenant, subjects)
     if subjects != roles.keys():
         return False
-    for actor, permission in _PERMISSIONS.items():
+    for actor, permission in permissions.items():
         subject = data[actor]
         user = UserSchema(user_id=subject, tenant_id=tenant, role=roles[subject], name_ar="")
         async with platform_runtime.tenant_connection(user, read_only=True) as conn:
@@ -63,6 +73,10 @@ async def _allowed(tenant, field, data):
                 return False
             if not authorize(user, permission, resource_tenant_id=tenant, farm_id=row["farm_id"]).allowed:
                 return False
+            if actor == "reviewed_by" and snapshot is not None:
+                season = snapshot["task_source"].get("season_id")
+                if snapshot != await current(conn, tenant, field, season):
+                    return False
             if actor == "reviewed_by" and data["specialty"] is not None:
                 if not holds_specialty(await load_specialties(conn, user), data["specialty"]):
                     return False

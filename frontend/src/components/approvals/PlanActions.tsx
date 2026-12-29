@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../../hooks/useAuth';
 import { inspectionScope, inspectionSessionMatches } from '../../lib/inspectionSession';
-import type { PlanHistory } from '../../services/api/decisionPlanHistory';
-import { attributeOutcome, verifiedLabel, authorizeReviewedPlan, canOperate, currentRefs, humanTarget, requestHumanTask, terminal, verifyDelivery } from '../../services/api/planActions';
+import type { IrrigationWorkflowCandidate, PlanHistory } from '../../services/api/decisionPlanHistory';
+import { planReviewedTask, reviewedTask, attributeOutcome, verifiedLabel, authorizeReviewedPlan, canOperate, currentRefs, humanTarget, requestHumanTask, terminal, verifyDelivery } from '../../services/api/planActions';
 
 export function PlanActions({ plan, reviewer, reload, field }: {
   field: string; plan: PlanHistory; reviewer: string; reload: (uncertain: boolean) => Promise<unknown>;
@@ -75,4 +75,26 @@ export function PlanActions({ plan, reviewer, reload, field }: {
     <button type="button" className="rounded border px-3 py-2" disabled={pending}
       onClick={() => save(() => authorizeReviewedPlan(ctx, plan))}>حفظ التفويض فقط</button>
   </div>;
+}
+
+export function TaskPlanning({candidate, reload}: {
+  candidate: IrrigationWorkflowCandidate; reload: (uncertain: boolean) => Promise<unknown>;
+}) {
+  const ctx = inspectionScope(useAuthSessionQueryIdentity(), useAuthStore(s => s.token));
+  const locked = useRef(false);
+  const [pending, wait] = useState(false);
+  const proof = reviewedTask(candidate);
+  if (!ctx || !canOperate(ctx) || !proof) return <p>لا توجد خطة موثقة متاحة لهذه النسخة.</p>;
+  return <section className="space-y-1 break-all">
+    <p>مهمة بشرية إلى {proof.target} · تنتهي {new Date(proof.end).toLocaleString('ar')}</p>
+    <p>سياسة الري {proof.policy} · لقطة الطقس {proof.weather} · لقطة الموارد {proof.resource}</p>
+    <button type="button" disabled={pending} className="rounded border p-2" onClick={async () => {
+      if (locked.current) return;
+      locked.current = true;
+      wait(true);
+      let uncertain = false;
+      try { await planReviewedTask(ctx, candidate); } catch { uncertain = true; }
+      if (inspectionSessionMatches(ctx)) await reload(uncertain);
+    }}>إنشاء خطة مهمة بشرية فقط</button>
+  </section>;
 }
