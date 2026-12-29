@@ -153,6 +153,9 @@ def test_the_live_bootstrap_job_uploads_its_coverage():
     (upload,) = [i for i, s in enumerate(steps) if s.get("uses") == ACTION]
     assert max(proofs) < export < guard < upload
     assert "--data-file=.coverage.m4-bootstrap-pg16" in runs[export].split()
+    # Product lines only: a test file counted with them is always covered.
+    assert "--omit=*/tests/*,*/test_*.py" in runs[export].split()
+    assert not any("continue-on-error" in steps[i] for i in (*proofs, export, guard))
     for path in (
         "services/sahool-platform/api/freshness_store.py",
         "services/raster-service/bootstrap_admission.py",
@@ -160,6 +163,7 @@ def test_the_live_bootstrap_job_uploads_its_coverage():
         assert f"--require-file {path}" in runs[guard]
     assert steps[upload]["with"]["files"] == "coverage-m4-bootstrap-pg16.xml"
     assert steps[upload]["with"]["flags"] == "m4-bootstrap-pg16"
+    assert steps[upload]["with"]["disable_search"] is True  # this report and no other
     assert steps[upload]["with"]["fail_ci_if_error"] is False
 
 

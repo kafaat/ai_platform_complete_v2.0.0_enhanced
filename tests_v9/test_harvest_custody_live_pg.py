@@ -398,8 +398,10 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
         await admin.executemany(
             "INSERT INTO harvest_lots(harvest_lot_id, tenant_id, field_id, season_id, crop,"
             " harvest_date, quantity_kg) VALUES ($1, $2::uuid, $3, $4, 'wheat', $5, 10)",
-            [(lot, T1, field, season, date(2026, 9, 1)) for lot in lots],
+            [(lot, T1, field, season, date(2026, 9, 1)) for lot in reversed(lots)],
         )
+        # The limit went with its transaction: the connection returns to the pool without it.
+        assert await app.fetchval("SHOW lock_timeout") == "0"
 
         # What is held for long is not waited for without a limit, and costs the harvest nothing.
         # An edit of the field (its area, its farm) is waited for like its deletion.
@@ -415,8 +417,39 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
                 await admin.execute("SELECT 1 FROM " + held, field)
                 with pytest.raises(WriteInProgress):
                     await asyncio.wait_for(weigh(), LOCK_WAIT_S + 5)
+                # Reading the review asks for no lock, so nobody's edit holds it back.
+                async with app.transaction():
+                    await asyncio.wait_for(
+                        hr._harvest_records(app, owner, (T1, field, season), lock=False),
+                        LOCK_WAIT_S + 5,
+                    )
             finally:
                 await holder.rollback()
+
+        # Two harvests that share lots ask for them in one order, whatever order they lie in: one
+        # that waits for the first holds none of the later ones.
+        holder, harvest = admin.transaction(), None
+        await holder.start()
+        try:
+            me = await admin.fetchval("SELECT pg_backend_pid()")
+            one = "SELECT 1 FROM harvest_lots WHERE harvest_lot_id = $1 FOR UPDATE"
+            await admin.execute(one, lots[0])
+            harvest = asyncio.create_task(weigh())
+            for _ in range(100):
+                if await admin.fetchval(
+                    "SELECT count(*) FROM pg_locks WHERE NOT granted"
+                    " AND $1 = ANY(pg_blocking_pids(pid))",
+                    me,
+                ):
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                pytest.fail("the harvest never waited for the lot")
+            await admin.execute(one + " NOWAIT", lots[1])
+        finally:
+            await holder.rollback()
+            if harvest is not None:
+                await asyncio.wait_for(harvest, 10)
         read, weighed, _ = await weigh()
         assert read["season_id"] == season and [x["harvest_lot_id"] for x in weighed] == lots
         await app.close()

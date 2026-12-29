@@ -2778,15 +2778,16 @@ def test_approved_inspection_creates_one_durable_planned_maintenance():
 def test_a_finished_repair_returns_broken_equipment_to_work():
     async def target():
         async with Live() as live:
-            pump, late, retired = ("eqp_" + uuid.uuid4().hex[:12] for _ in range(3))
+            pump, late, retired, serviced = ("eqp_" + uuid.uuid4().hex[:12] for _ in range(4))
             await live.admin.execute(
                 "INSERT INTO equipment (equipment_id,tenant_id,name,type,status) VALUES"
                 " ($1,$4::uuid,$1,'pump','operational'),($2,$4::uuid,$2,'pump','operational'),"
-                "($3,$4::uuid,$3,'pump','retired')",
+                "($3,$4::uuid,$3,'pump','retired'),($5,$4::uuid,$5,'pump','maintenance')",
                 pump,
                 late,
                 retired,
                 live.tenant,
+                serviced,
             )
             live.platform_user("manager", "manager")
 
@@ -2824,6 +2825,8 @@ def test_a_finished_repair_returns_broken_equipment_to_work():
                     await log(pump, "repair", "done", performed_date=today.isoformat())
                     == "operational"
                 )
+                # One that breaks down while it is being serviced is broken too.
+                assert await log(serviced, "breakdown", "planned") == "broken"
                 assert await log(retired, "repair", "done") == "retired"
                 # A retired pump is not implicitly recommissioned by maintenance history.
                 breakdown_state = await log(retired, "breakdown", "planned", scheduled_date=old)
@@ -2842,7 +2845,7 @@ def test_a_finished_repair_returns_broken_equipment_to_work():
                 for table in ("equipment_maintenance", "equipment"):
                     await live.admin.execute(
                         f"DELETE FROM {table} WHERE equipment_id=ANY($1::text[])",
-                        [pump, late, retired],
+                        [pump, late, retired, serviced],
                     )
 
     run(target())
