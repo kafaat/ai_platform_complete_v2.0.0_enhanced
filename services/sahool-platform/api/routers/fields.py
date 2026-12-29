@@ -2750,7 +2750,6 @@ async def field_recommendations(
         if isinstance(e, HTTPException) or e is build_error:
             raise
         raise _db_unavailable("قراءة سياق الحقل للتوصيات", e) from e
-
     return {
         "field_id": field_id,
         "crop": ctx.crop,
@@ -2758,9 +2757,10 @@ async def field_recommendations(
         "season_id": inputs.scope.season_id,
         "snapshot_id": inputs.scope.snapshot_id(
             as_of_time=datetime.now(UTC).isoformat(),
-            evidence_digests={"inputs": _digest(asdict(ctx)), "facts": facts["facts_id"]},
+            evidence_digests={"inputs": _digest(asdict(ctx)), "context": _digest(context)},
         ),
         "field_facts": facts,
+        "scientific_assessment": context["scientific_assessment"],
         "engine_results": [e.to_dict() for e in batch.engines],
         "completeness": "partial" if batch.partial else "complete",
         "weather_available": weather_available,

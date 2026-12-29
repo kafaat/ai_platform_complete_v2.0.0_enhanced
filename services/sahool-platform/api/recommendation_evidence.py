@@ -19,6 +19,7 @@ from api.field_context import recorded_sprays
 from api.irrigation_runtime_orchestrator import _current_salinity_proof
 from api.lab_store import approved_soil_percentages, latest_approved_soil_analyte
 from api.measurement_facts import comparison_indicators, field_facts, read_measurements
+from api.measurement_science import scientific_assessment
 from api.optional_evidence import read_optional
 
 
@@ -44,6 +45,7 @@ def evidence_status(context, validation):
         "blocking": validation.get("blocking_observables", []),
         "stage_source": context["stage_source"],
         "field_facts": context["field_facts"],
+        "scientific_assessment": context["scientific_assessment"],
     }
 
 
@@ -167,9 +169,12 @@ async def _read_evidence(conn, inputs, stored, crop, now, *, indicators, distric
         "source_state_digests": sorted(item["source_state_digest"] for item in candidates),
         "observations": dict(observed.evidence),
         "field_facts": facts,
+        "scientific_assessment": await scientific_assessment(
+            conn, inputs, facts, readings, now, limitations
+        ),
         "field_material": scope.material_digest,
         "engine_policy": scope.policy_digest,
-        "humidity_mode": readings["C2"].get("mode"),
+        "humidity_mode": "bound" if readings["C2"].get("bound") else readings["C2"].get("mode"),
         "comparison_indicators": {
             key: float(value) if value is not None else None for key, value in compared.items()
         },
