@@ -2269,3 +2269,48 @@ def test_an_outcome_recorded_on_another_farms_field_is_not_explained(monkeypatch
             assert {key for key in ("a", "b") if f"out-{key}-{w.tag}" in text} == seen, who
 
     _run(monkeypatch, "on", case)
+
+
+@pytest.mark.parametrize("flag", ["on", None])
+def test_calibration_summary_has_only_granted_counts_and_no_private_rows(monkeypatch, flag):
+    async def case(w):
+        from api import decision_service_client as client
+
+        path = "/api/v1/learning/calibration-dataset"
+        whole = {
+            "tenant_id": str(w.tenant),
+            "authoritative": True,
+            "persisted": True,
+            "read_only": True,
+            "model_id": "m",
+            "feature_set_id": None,
+            "count": 3,
+            "dataset_fingerprint": "private",
+            "items": [
+                {"field_id": w.field[key], "weight": 1.0, "actual": {"private": True}}
+                for key in ("a", "b", "none")
+            ],
+        }
+
+        async def dataset(**_kwargs):
+            return whole
+
+        monkeypatch.setattr(client, "get_calibration_dataset", dataset)
+        for who, count in (("owner", 3), ("a", 1), ("nobody", 0)):
+            data = await w.ok(who, "GET", path, model_id="m", summary_only=True)
+            assert data == {
+                "tenant_id": str(w.tenant),
+                "authoritative": True,
+                "persisted": True,
+                "read_only": True,
+                "model_id": "m",
+                "feature_set_id": None,
+                "count": count,
+                "scoped_only": who != "owner",
+                "summary_only": True,
+            }
+        whole["tenant_id"] = "another"
+        response = await w.ask("owner", "GET", path, model_id="m", summary_only=True)
+        assert response.status_code == 503 and "private" not in response.text
+
+    _run(monkeypatch, flag, case)

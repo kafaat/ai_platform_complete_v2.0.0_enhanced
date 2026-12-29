@@ -1335,49 +1335,52 @@ import type {
 
 /** طابور أوامر المُشغِّل المنتظِرة (queued، الأقدم أوّلاً). 404 ⇒ الميزة مُطفأة. */
 export function useDispatchQueue(enabled = true): UseQueryResult<DispatchQueueResponse> {
+  const scope = usePrecisionScope();
   return useQuery<DispatchQueueResponse>({
-    queryKey: ['dispatch-queue'],
-    queryFn:  () => kongApi.get('/api/v1/decision/dispatch/queue').then(r => r.data as DispatchQueueResponse)
-      .catch((e) => { if (isDisabled404(e)) return { queued: [], count: 0, disabled: true }; throw e; }),
+    queryKey: ['dispatch-queue', scope?.identity],
+    queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/dispatch/queue', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DispatchQueueResponse)
+      .catch((e) => { if (isDisabled404(e)) return { queued: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:60_000,
-    enabled,
+    enabled: enabled && !!scope,
     retry:    false,
   });
 }
 
 /** آخر قرارات التوزيع بحالاتها المحروسة (blocked/pending_approval/ready). */
 export function useDispatchDecisions(enabled = true): UseQueryResult<DispatchDecisionsResponse> {
-  const identity = useAuthSessionQueryIdentity();
+  const scope = usePrecisionScope();
   return useQuery<DispatchDecisionsResponse>({
-    queryKey: ['dispatch-decisions', identity],
-    queryFn:  ({ signal }) => kongApi.get('/api/v1/decision/dispatch/decisions', { signal }).then(r => r.data as DispatchDecisionsResponse)
-      .catch((e) => { if (isDisabled404(e)) return { decisions: [], count: 0, disabled: true }; throw e; }),
+    queryKey: ['dispatch-decisions', scope?.identity],
+    queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/dispatch/decisions', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DispatchDecisionsResponse)
+      .catch((e) => { if (isDisabled404(e)) return { decisions: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:60_000,
-    enabled: enabled && identity !== null,
+    enabled: enabled && !!scope,
     retry:    false,
   });
 }
 
 /** سجلّ تنفيذ القرارات (نتائج مُسجَّلة). */
 export function useDecisionLedger(enabled = true): UseQueryResult<DecisionLedgerResponse> {
+  const scope = usePrecisionScope();
   return useQuery<DecisionLedgerResponse>({
-    queryKey: ['decision-ledger'],
-    queryFn:  () => kongApi.get('/api/v1/decision/ledger').then(r => r.data as DecisionLedgerResponse)
-      .catch((e) => { if (isDisabled404(e)) return { ledger: [], count: 0, disabled: true }; throw e; }),
+    queryKey: ['decision-ledger', scope?.identity],
+    queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/ledger', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DecisionLedgerResponse)
+      .catch((e) => { if (isDisabled404(e)) return { ledger: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:60_000,
-    enabled,
+    enabled: enabled && !!scope,
     retry:    false,
   });
 }
 
 /** سياسات القرار (الأعلى أولويّة أوّلاً). */
 export function useDecisionPolicies(enabled = true): UseQueryResult<DecisionPoliciesResponse> {
+  const scope = usePrecisionScope();
   return useQuery<DecisionPoliciesResponse>({
-    queryKey: ['decision-policies'],
-    queryFn:  () => kongApi.get('/api/v1/decision/policies').then(r => r.data as DecisionPoliciesResponse)
-      .catch((e) => { if (isDisabled404(e)) return { policies: [], count: 0, disabled: true }; throw e; }),
+    queryKey: ['decision-policies', scope?.identity],
+    queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/policies', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DecisionPoliciesResponse)
+      .catch((e) => { if (isDisabled404(e)) return { policies: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:5 * 60_000,
-    enabled,
+    enabled: enabled && !!scope,
     retry:    false,
   });
 }
