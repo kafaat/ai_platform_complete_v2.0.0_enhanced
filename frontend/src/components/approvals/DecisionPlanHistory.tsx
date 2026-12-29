@@ -1,3 +1,4 @@
+import { PlanActions } from './PlanActions';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthSessionQueryIdentity } from '../../hooks/useAuth';
@@ -31,7 +32,7 @@ function DeliveryHistory({ requests, grant }: { requests?: DeliveryRecord[]; gra
   })}</ol>;
 }
 
-export function PlanRecord({ candidate }: { candidate: IrrigationWorkflowCandidate }) {
+export function PlanRecord({ candidate, reload }: { candidate: IrrigationWorkflowCandidate; reload?: () => Promise<unknown> }) {
   const plan = candidate.plan_history;
   if (candidate.review_state !== 'approved') return null;
   if (!plan || !validatedReview(candidate, candidate.review) || plan.review_id !== candidate.review.review_id ||
@@ -55,6 +56,8 @@ export function PlanRecord({ candidate }: { candidate: IrrigationWorkflowCandida
         <p>السياسة {grant.policy_version} · لقطة الطقس {grant.weather_snapshot_id} · لقطة الموارد {grant.resource_snapshot_id}</p>
         <DeliveryHistory requests={grant.requests} grant={grant.dispatch_authorization_id} />
       </> : <p>تعذّر إثبات ارتباط التفويض بالخطة.</p>}
+    {reload && (plan.dispatch_evidence || grant?.requests?.length) && (grant === null || matches) && <PlanActions key={plan.plan_digest} plan={plan}
+      reviewer={candidate.review.reviewed_by} reload={reload} />}
     <p>يعرض السجل ما حُفظ وقت القراءة. التفويض وحده لا يثبت صلاحية التشغيل الآن أو إنشاء طلب تنفيذ.</p>
   </section>;
 }
@@ -90,7 +93,7 @@ function FieldHistory() {
       {history.isFetching ? <p>جارٍ استعادة السجلات…</p> : history.isError ?
         <p role="alert">تعذّر التحقق من الخطط والتفويضات المحفوظة.</p> :
         approved.length ? approved.map(candidate => <article key={candidate.decision_id}>
-          <p>قرار {candidate.decision_id}</p><PlanRecord candidate={candidate} />
+          <p>قرار {candidate.decision_id}</p><PlanRecord candidate={candidate} reload={() => history.refetch()} />
         </article>) : <p>لا قرارات معتمدة ضمن هذه الصفحة.</p>}
     </>}
   </div>;

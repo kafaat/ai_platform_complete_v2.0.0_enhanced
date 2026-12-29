@@ -1717,6 +1717,7 @@ class DispatchAuthorizationIn(BaseModel):
     review_id: str
     candidate_lineage_id: str
     expected_plan_state: str = "planned"
+    expected_plan_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     policy_version: str
     weather_snapshot_id: str
     resource_snapshot_id: str

@@ -2253,6 +2253,23 @@ async def review_decision(
         await conn.close()
 
 
+def _dispatch_evidence(value: Any) -> dict[str, str] | None:
+    """References in the reviewed decision. Never substitute the review policy or client clock."""
+    evidence = value.get("dispatch_evidence") if isinstance(value, dict) else None
+    keys = ("policy_version", "weather_snapshot_id", "resource_snapshot_id", "valid_until")
+    if not isinstance(evidence, dict) or not all(
+        isinstance(evidence.get(k), str) and evidence[k].strip() for k in keys
+    ):
+        return None
+    try:
+        end = datetime.fromisoformat(evidence["valid_until"])
+    except ValueError:
+        return None
+    if end.tzinfo is None:
+        return None
+    return {k: evidence[k] for k in keys}
+
+
 async def list_review_queue(
     *,
     tenant_id: str,
@@ -2415,6 +2432,7 @@ async def list_review_queue(
                             "operation_type": plan["operation_type"],
                             "plan_state": plan["status"],
                             "plan_digest": plan["request_hash"],
+                            "dispatch_evidence": _dispatch_evidence(value),
                             "planned_end": plan.get("planned_end"),
                             "expired": _plan_expired(plan.get("planned_end"), datetime.now(UTC)),
                             "authorization": json.loads(auth) if isinstance(auth, str) else auth,
@@ -3813,6 +3831,8 @@ def _dispatch_authorization_request_hash(
             "review_id": review_id,
             "candidate_lineage_id": candidate_lineage_id,
             "expected_plan_state": payload.expected_plan_state,
+            **({"expected_plan_digest": payload.expected_plan_digest}
+               if getattr(payload, "expected_plan_digest", None) else {}),
             "policy_version": payload.policy_version,
             "weather_snapshot_id": payload.weather_snapshot_id,
             "resource_snapshot_id": payload.resource_snapshot_id,
@@ -3895,6 +3915,7 @@ async def authorize_dispatch(
                 SELECT p.execution_plan_id, p.decision_id, p.review_id,
                        p.candidate_lineage_id, p.status AS plan_state, p.planned_end,
                        p.operation_type AS plan_operation_type,
+                       p.request_hash AS plan_digest,
                        p.decision_value_digest AS plan_version, d.decision_value_digest AS current_version,
                        r.approved_decision_value_digest AS reviewed_version,
                        d.candidate_lineage_id AS current_lineage, r.candidate_lineage_id AS reviewed_lineage,
@@ -3923,6 +3944,19 @@ async def authorize_dispatch(
                 and source["current_version"] == source["reviewed_version"] == source["plan_version"]
             ):
                 return {"status": "conflict", "reason": "dispatch_evidence_mismatch"}
+            expected = getattr(payload, "expected_plan_digest", None)
+            decision = _jsonish(source["advice_source"])["decision_value"]
+            if expected or (isinstance(decision, dict) and "dispatch_evidence" in decision):
+                refs = _dispatch_evidence(decision)
+                if not source["current_version"] or expected != source["plan_digest"]:
+                    return {"status": "conflict", "reason": "dispatch_plan_changed"}
+                if not refs or any(
+                    getattr(payload, key) != refs[key]
+                    for key in ("weather_snapshot_id", "resource_snapshot_id", "policy_version")
+                ):
+                    return {"status": "conflict", "reason": "dispatch_snapshot_mismatch"}
+                if _plan_expired(refs["valid_until"], datetime.now(UTC)):
+                    return {"status": "conflict", "reason": "dispatch_policy_expired"}
             if source["plan_state"] != "planned" or payload.expected_plan_state != "planned":
                 return {"status": "conflict", "reason": "execution_plan_not_planned"}
             if (source["review_state"] != "approved" or source["new_state"] != "approved"

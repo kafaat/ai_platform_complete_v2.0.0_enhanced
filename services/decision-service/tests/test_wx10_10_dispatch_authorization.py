@@ -232,12 +232,14 @@ def test_the_reviewer_may_authorize_when_sod_is_off(monkeypatch):
     assert _run(_authorize(plan, did, rid, lin, authorized_by="reviewer"))["status"] == "ok"
 
 
-async def _versioned_plan(*, different_version=False, expired=False):
+async def _versioned_plan(*, different_version=False, expired=False, refs=None):
     from persistence import decision_value_digest
 
     field = "e01-" + uuid4().hex
     plan, decision, review, lineage = [uuid4().hex for _ in range(4)]
     value = {"season_id": "current", "candidate_lineage_id": lineage}
+    if refs is not None:
+        value["dispatch_evidence"] = refs
     digest = decision_value_digest(value)
     conn = await _connect()
     try:
@@ -444,3 +446,34 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
             left = attempt["plan_window_remaining_s"]
             assert (0 < left <= 30) if mode == "short" else left > 3600
     _run(case())
+
+
+def _reviewed_dispatch_refs():
+    return dict(policy_version="dispatch-policy-v1", weather_snapshot_id="wx-snapshot-1",
+                resource_snapshot_id="resource-snapshot-1", valid_until="2099-01-01T00:00:00Z")
+
+
+@pytest.mark.parametrize("case,reason", [
+    ("expired", "dispatch_policy_expired"), ("snapshot", "dispatch_snapshot_mismatch"),
+    ("plan", "dispatch_plan_changed"), ("exact", None),
+])
+def test_e01_reviewed_dispatch_policy_and_plan_binding(case, reason):
+    from persistence import list_review_queue
+
+    async def attempt():
+        refs = _reviewed_dispatch_refs()
+        if case == "expired":
+            refs["valid_until"] = "2020-01-01T00:00:00Z"
+        field, chain = await _versioned_plan(refs=refs)
+        row, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
+        plan = row["plan_history"]
+        assert plan["dispatch_evidence"] == refs
+        payload = _payload(expected_plan_digest="c" * 64 if case == "plan" else plan["plan_digest"])
+        if case == "snapshot":
+            payload.weather_snapshot_id = "different"
+        result = await _authorize(*chain, payload=payload)
+        if reason:
+            assert result == {"status": "conflict", "reason": reason}
+        else:
+            assert result["status"] == "ok"
+    _run(attempt())

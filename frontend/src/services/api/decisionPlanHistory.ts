@@ -9,7 +9,12 @@ export interface DeliveryRecord {
   attributions: { learning_attribution_id: string; model_id: string }[];
 }
 
-interface PlanHistory {
+export interface DispatchEvidence {
+  policy_version: string; weather_snapshot_id: string; resource_snapshot_id: string; valid_until: string;
+}
+
+export interface PlanHistory {
+  dispatch_evidence?: DispatchEvidence | null;
   decision_id: string; candidate_lineage_id: string; decision_value_digest: string; review_id: string;
   execution_plan_id: string; operation_type: string; plan_state: string; plan_digest: string;
   planned_end: string | null; expired: boolean;
