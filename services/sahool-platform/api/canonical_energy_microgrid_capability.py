@@ -302,8 +302,10 @@ def build_canonical_energy_microgrid_capability(
 
         permitted: list[str] = []
         blocked: list[dict[str, str]] = []
+        # The graph consumes the permitted set together, not as individual alternatives.
+        allocated_kw = 0.0
         for load in sorted(governed_loads, key=lambda item: (item["priority"], item["load_id"])):
-            if load["continuous_kw"] > maximum_continuous_kw + 1e-9:
+            if allocated_kw + load["continuous_kw"] > maximum_continuous_kw + 1e-9:
                 blocked.append(
                     {"load_id": load["load_id"], "reason": "CONTINUOUS_POWER_LIMIT_EXCEEDED"}
                 )
@@ -313,6 +315,7 @@ def build_canonical_energy_microgrid_capability(
                 )
             else:
                 permitted.append(load["load_id"])
+                allocated_kw += load["continuous_kw"]
 
         nonrenewable_kw = generator_kw + grid_kw
         renewable_fraction = (
