@@ -127,6 +127,29 @@ def test_a_store_that_failed_once_is_asked_again(store, status):
     assert store.asked == asked, "what was read is kept: tiles of one image do not wait in turn"
 
 
+def test_the_open_that_forgets_is_short_and_silent(monkeypatch):
+    """The caller learns of its own failure, and waits for no more than one short try."""
+    import rasterio
+
+    path, tries = "/vsis3/bucket/f.tif", []
+
+    def fails(asked, **options):
+        limits = ("MAX_RETRY", "TIMEOUT", "CONNECTTIMEOUT")
+        env = rasterio.env.getenv() if rasterio.env.hasenv() else {}
+        said = {k.removeprefix("GDAL_HTTP_"): str(v) for k, v in env.items()}
+        kept_out = env.get("CPL_VSIL_CURL_NON_CACHED")
+        tries.append((asked, options, kept_out, [said.get(name) for name in limits]))
+        if len(tries) > 1:
+            raise ValueError("another trouble")
+        raise rasterio.errors.RasterioIOError("the caller's own")
+
+    monkeypatch.setattr(rasterio, "open", fails)
+    with pytest.raises(rasterio.errors.RasterioIOError, match="the caller's own"):
+        object_store.open_image(path, OVERVIEW_LEVEL="NONE")
+    assert tries[0] == (path, {"OVERVIEW_LEVEL": "NONE"}, None, [None] * 3)
+    assert tries[1:] == [(path, {}, path, ["0", "5", "5"])]
+
+
 def test_a_file_that_is_no_image_is_opened_once(tmp_path, monkeypatch):
     import rasterio
 
