@@ -7775,7 +7775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a5ab6b3733cb6a193975db4e4cc90b2a151683be9162d149ed22704681261b23"
+          "content": "212b0355690fdcb70cde6a892473ce4a2caaac02877e5e82d36566f3ba842ea3"
         }
       ],
       "name": "frontend/src/sections/ExtensionImpactPanel.tsx",
@@ -10665,7 +10665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "85f6180f60839336dfa3a3fae164f82d11ecfc88af44689ffaa787e840756780"
+          "content": "c45d784d1fa20d5fd8c4681b758fc7b1566ace335c425e6c60e9fc5d97a84a4c"
         }
       ],
       "name": "migrations/schema_probe_contract.env",

@@ -4522,7 +4522,7 @@
           "score": 20
         },
         {
-          "value": "farm_access_grants @ tests_v9/test_farm_access_scope_live_pg.py:660",
+          "value": "farm_access_grants @ tests_v9/test_farm_access_scope_live_pg.py:667",
           "score": 20
         },
         {
@@ -4535,7 +4535,7 @@
           ]
         },
         {
-          "value": "users @ tests_v9/test_farm_access_scope_live_pg.py:286",
+          "value": "users @ tests_v9/test_farm_access_scope_live_pg.py:289",
           "score": 20
         },
         {
@@ -107146,72 +107146,72 @@
         {
           "source": "scripts/ops/farm_access_backfill.py",
           "kind": "loader",
-          "line": 352
+          "line": 359
         },
         {
           "source": "scripts/ops/farm_access_common.py",
           "kind": "loader",
-          "line": 352
+          "line": 359
         },
         {
           "source": "scripts/ops/farm_access_diff.py",
           "kind": "loader",
-          "line": 352
+          "line": 359
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 362
+          "line": 369
         },
         {
           "source": "services/sahool-platform/api/farm_scope.py",
           "kind": "import",
-          "line": 362
+          "line": 369
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 361
+          "line": 368
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 702
+          "line": 709
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 363
+          "line": 370
         },
         {
           "source": "services/sahool-platform/api/routers/farms.py",
           "kind": "import",
-          "line": 363
+          "line": 370
         },
         {
           "source": "services/sahool-platform/api/routers/field_ai_context.py",
           "kind": "import",
-          "line": 703
+          "line": 710
         },
         {
           "source": "services/sahool-platform/api/routers/regional_bulletin.py",
           "kind": "import",
-          "line": 1006
+          "line": 1013
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 369
+          "line": 376
         },
         {
           "source": "services/sahool-platform/core/jwt_denylist.py",
           "kind": "import",
-          "line": 704
+          "line": 711
         },
         {
           "source": "shared/security/tenant_assertion_headers.py",
           "kind": "import",
-          "line": 706
+          "line": 713
         }
       ],
       "unresolved": []
@@ -109430,7 +109430,7 @@
         {
           "source": "services/sahool-platform/api/irrigation_observations.py",
           "kind": "import",
-          "line": 2360
+          "line": 2365
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -109440,7 +109440,7 @@
         {
           "source": "services/sahool-platform/api/task_irrigation_observations.py",
           "kind": "import",
-          "line": 2361
+          "line": 2366
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",

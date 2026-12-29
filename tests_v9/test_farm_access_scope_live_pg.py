@@ -1,6 +1,6 @@
 """Farm scope (v287, decision C) on a live PostgreSQL, with auth in a SEPARATE database.
 
-Each case copies a template built from ``migrations/MANIFEST.txt`` without v287, seeds one
+Each case copies a template built from the manifest prefix before v287, seeds one
 tenant (three farms' worth of rows plus a farm-less field, and a second tenant's farm), and
 creates an auth database of its own whose ``users.id`` differ from the platform's for the same
 people (platform 7..10, auth 42..45). Reads run under a throwaway NOSUPERUSER NOBYPASSRLS role.
@@ -97,8 +97,10 @@ def _manifest() -> list[str]:
     return [s for s in (line.strip() for line in lines) if s and not s.startswith("#")]
 
 
-def _without_v287() -> list[str]:
-    return [f for f in _manifest() if f != V287]
+def _before_v287() -> list[str]:
+    # Later restrictive policies depend on sc_farm_visible, introduced in v287.
+    files = _manifest()
+    return files[: files.index(V287)]
 
 
 def _tail_from_v287() -> list[str]:
@@ -160,7 +162,7 @@ async def _admin(sql: str) -> None:
 
 @pytest.fixture(scope="module")
 def template():
-    """A database holding the manifest without v287, copied per case."""
+    """A database holding the manifest prefix before v287, copied per case."""
     if _WHY:
         yield None
         return
@@ -170,8 +172,9 @@ def template():
         await _admin(f'CREATE DATABASE "{name}"')
         conn = await asyncpg.connect(_dsn(name))
         try:
-            await _apply(conn, _without_v287())
+            await _apply(conn, _before_v287())
             assert await conn.fetchval("SELECT to_regclass('public.farm_access_grants')") is None
+            assert await conn.fetchval("SELECT to_regclass('public.extension_events')") is None
         finally:
             await conn.close()
 
@@ -301,6 +304,10 @@ class Live:
         """The migrator's run from v287, then its broad re-grant to the application role
         (migrations/apply_in_compose.sh: GRANT ... ON ALL TABLES after the manifest)."""
         await _apply(self.owner, _tail_from_v287())
+        assert await self.owner.fetchval(
+            """SELECT EXISTS (SELECT FROM pg_policies WHERE schemaname='public'
+               AND tablename='extension_events' AND policyname='extension_tenant')"""
+        )
         await self.owner.execute(
             f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{self.role}"'
         )

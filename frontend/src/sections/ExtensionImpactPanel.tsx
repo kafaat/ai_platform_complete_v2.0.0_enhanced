@@ -74,7 +74,7 @@ function Evidence({ report }: { report: ExtensionReport }) {
     {report.impact ? <ImpactTable impact={report.impact} /> : <p>لا تتوفر مقارنة للأثر في هذا السجل.</p>}
     <details>
       <summary className="cursor-pointer">سجل الأدلة ({report.events.length})</summary>
-      <ol className="divide-y divide-slate-800">{report.events.map(event => <li key={event.event_id} className="py-2">
+      <ol>{report.events.map(event => <li key={event.event_id} className="border-b border-slate-800 py-2 last:border-b-0">
         {event.revision} · {eventLabels.get(event.kind) ?? event.kind} · <time dateTime={event.recorded_at}>
           {new Date(event.recorded_at).toLocaleString('ar')}
         </time> · <bdi className="break-all font-mono text-xs">{event.event_id}</bdi>

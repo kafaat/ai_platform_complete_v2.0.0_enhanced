@@ -3059,12 +3059,17 @@ jobs:
             services/raster-service/test_ndvi_revision_inventory.py \
             services/raster-service/test_ndvi_revision_resolution.py \
             -p tests_v9.required_passes --required-passes 41 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+          DOK_TEST_DSN="$TEST_DATABASE_ADMIN_URL" DOK_LIVE_MIGRATED=1 \
           PYTHONPATH=.:services/sahool-platform pytest -v -rs \
             services/sahool-platform/tests/test_crop_georag_point_pg.py \
             services/sahool-platform/tests/test_field_overlap_postgis.py \
             services/sahool-platform/tests/test_geo05_report_evidence.py \
             services/sahool-platform/tests/test_w6_offline_recovery.py \
-            -p tests_v9.required_passes --required-passes 8 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+            services/sahool-platform/tests/test_extension_impact.py \
+            services/sahool-platform/tests/test_extension_observations.py \
+            services/sahool-platform/tests/test_extension_program.py \
+            services/sahool-platform/tests/test_extension_withdrawals.py \
+            -p tests_v9.required_passes --required-passes 104 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
           TEST_ADMIN_URL="$TEST_DATABASE_ADMIN_URL" pytest -v -m integration -rs \
             services/scout-ingest-service/tests/test_media_live.py \
             services/scout-ingest-service/tests/test_evidence_ledgers_live.py \
