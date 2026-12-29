@@ -93,8 +93,7 @@ from api.field_models import (
 )
 from api.field_owner import fields as field_commands
 
-# رموز صارت يتيمة في api.main بعد نقل المعالِجات — تُستورَد هنا من وحداتها الحقيقيّة
-# مباشرةً (نفس الرموز التي كان main يستوردها) لإزالة تحذيرات F401 من main بعد النقل.
+# تُستورَد هذه الرموز هنا مباشرةً بعد نقل المعالِجات من api.main.
 from api.field_timeline import assemble_timeline
 from api.geospatial_integrity import validate_field_geometry
 from api.gis_geometry_guard import (
@@ -127,7 +126,6 @@ from api.platform_runtime import (
     _row_to_soil_test,
     _rx_generator,
     _trueup_engine,
-    get_current_user,
     get_pool,
     require_permission,
     tenant_connection,
@@ -161,6 +159,7 @@ from api.trueup import TrueUpInput, TrueUpStatus
 from api.walk_plan_pdf import walk_plan_to_pdf_bytes
 from api.yield_heuristics import detect_anomalies, estimate_yield
 from api.zones_kmeans import ZoneCell, delineate_zones
+from shared.owner_calls import owner_db
 
 router = APIRouter()
 
@@ -498,7 +497,8 @@ async def _persist_field(
 
 @router.get("/api/v1/fields", response_model=list[FieldSummary] | FieldListPage)
 async def list_fields(
-    page: FieldListParams = Depends(), user: UserSchema = Depends(get_current_user)
+    page: FieldListParams = Depends(),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """قائمة حقول المستأجر من القاعدة — للـHomeScreen/الخريطة.
 
@@ -1264,7 +1264,7 @@ async def update_field(
                 # وكتابته. نرفض 409 (لا فقد صامت) قبل إصدار أيّ حدث — المعاملة تتراجع.
                 if req.base_version is not None and upd.rsplit(" ", 1)[-1] == "0":
                     # تعارض إصدار: نقرأ سجلّ الخادم الحاليّ لتصنيف تغييرات العميل.
-                    srow = await conn.fetchrow(
+                    srow = await owner_db(conn).fetchrow(
                         f"SELECT {_FIELD_DETAIL_SELECT} FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                         field_id,
                         str(user.tenant_id),
@@ -1588,7 +1588,7 @@ async def delete_field(
     """
     try:
         async with tenant_connection(user) as conn:
-            row = await conn.fetchrow(
+            row = await owner_db(conn).fetchrow(
                 "SELECT field_id, name, crop, farm_id FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                 field_id,
                 str(user.tenant_id),
@@ -1696,7 +1696,7 @@ async def merge_fields(
                 # 1) ملكيّة كلّ مصدر (404) + رفض الموسم النشط (409) — قبل أيّ كتابة.
                 source_geometries: list[dict | None] = []
                 for src_id in req.source_field_ids:
-                    src = await conn.fetchrow(
+                    src = await owner_db(conn).fetchrow(
                         "SELECT field_id, name, crop, geometry FROM fields "
                         "WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                         src_id,
@@ -1834,7 +1834,7 @@ async def split_field(
 
             async def _work():
                 # ثبّت ملكيّة المصدر ومزرعته إلى أن يكتمل إدراج الأطفال وحذف الأصل.
-                src = await conn.fetchrow(
+                src = await owner_db(conn).fetchrow(
                     "SELECT field_id, name, crop, geometry, farm_id FROM fields "
                     "WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                     req.source_field_id,
@@ -3266,7 +3266,7 @@ def apply_trueup(
 @router.post("/api/v1/fields/validate-geometry")
 def validate_geometry(
     req: GeometryValidateRequest,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """يتحقّق من صلاحيّة حدود حقل قبل الحفظ.
 
@@ -3405,7 +3405,7 @@ async def estimate_field_yield(
 def field_timeline(
     field_id: str,
     req: TimelineRequest,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """يبني الخطّ الزمني للحقل (مُصنّف + مرتّب + بإحصاءات الفئات).
 
@@ -3425,7 +3425,7 @@ def field_timeline(
 async def field_history(
     field_id: str,
     limit: int = 200,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """السياق التاريخي للحقل: أحداثه + القضايا المتكرّرة (farm memory).
 
@@ -3443,12 +3443,12 @@ async def field_history(
     try:
         async with tenant_connection(user) as conn:
             out_events = await read_field_history(conn, field_id, limit)
-    except Exception as e:  # noqa: BLE001 — صدق: نُعلن الفشل لا نخترع تاريخاً
+    except Exception:  # noqa: BLE001 — do not disclose database errors
         return {
             "field_id": field_id,
             "events": [],
             "total_events": 0,
-            "error": f"تعذّر جلب التاريخ: {e}",
+            "error": "تعذّر جلب تاريخ الحقل.",
         }
     return {"field_id": field_id, "events": out_events, "total_events": len(out_events)}
 
@@ -3459,7 +3459,7 @@ async def field_unified_timeline(
     limit: int = 200,
     newest_first: bool = True,
     category: str | None = None,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """الخطّ الزمنيّ الموحّد للحقل: يدمج أحداثه عبر كلّ أنواع الكيانات.
 
@@ -3543,7 +3543,7 @@ async def _persist_scouting_pin(user: UserSchema, pin) -> bool:
 def field_walk_plan(
     field_id: str,
     req: WalkPlanRequest,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """يحوّل وصفة الحقل إلى خطة مشي يدويّة قابلة للتنفيذ."""
     return _build_walk_plan(req).to_dict()
@@ -3553,7 +3553,7 @@ def field_walk_plan(
 def field_walk_plan_pdf(
     field_id: str,
     req: WalkPlanRequest,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """نفس خطة المشي لكن كـPDF عربي للطباعة وأخذها للحقل."""
     plan = _build_walk_plan(req)
@@ -3572,7 +3572,7 @@ def field_walk_plan_pdf(
 def field_zones(
     field_id: str,
     req: ZoningRequest,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """يقترح مناطق إدارة من قيم NDVI عبر k-means."""
     cells = [ZoneCell(c.cell_id, c.value, c.confidence) for c in req.cells]
