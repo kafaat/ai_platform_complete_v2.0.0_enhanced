@@ -2075,6 +2075,9 @@
       },
       "integration_test_paths": [
         "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py",
         "tests_v9/test_actuator_open_duration_live_pg.py",
         "tests_v9/test_agronomic_settings_live_pg.py",
         "tests_v9/test_api_writes_persist_live_pg.py",
@@ -2246,6 +2249,21 @@
           "signal": "filename:test_"
         },
         {
+          "evidence_type": "integration",
+          "path": "services/sahool-platform/tests/test_extension_observations.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "services/sahool-platform/tests/test_extension_program.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "services/sahool-platform/tests/test_extension_withdrawals.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_farm_closed_loop.py",
           "signal": "filename:test_"
@@ -2337,23 +2355,8 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_learning_summary_reconciled_outcomes.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_orchestrator_and_api.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_phase9_autonomous_farm_os_api.py",
           "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_planned_vs_executed_lifecycle.py",
-          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
@@ -2647,10 +2650,7 @@
         "services/sahool-platform/tests/test_farmonaut.py",
         "services/sahool-platform/tests/test_learn_from_harvest.py",
         "services/sahool-platform/tests/test_learning.py",
-        "services/sahool-platform/tests/test_learning_summary_reconciled_outcomes.py",
-        "services/sahool-platform/tests/test_orchestrator_and_api.py",
         "services/sahool-platform/tests/test_phase9_autonomous_farm_os_api.py",
-        "services/sahool-platform/tests/test_planned_vs_executed_lifecycle.py",
         "services/sahool-platform/tests/test_regional_bulletin_route.py",
         "services/sahool-platform/tests/test_reports.py",
         "services/sahool-platform/tests/test_simple_farm_book.py",
@@ -6867,6 +6867,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "services/sahool-platform/tests/test_extension_observations.py",
         "tests_v9/test_automatic_as_applied_producer_live_pg.py",
         "tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py",
         "tests_v9/test_soil_moisture_calibration_live_pg.py"
@@ -6882,6 +6883,11 @@
           "evidence_type": "unit",
           "path": "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
           "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "services/sahool-platform/tests/test_extension_observations.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
@@ -7543,6 +7549,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "services/sahool-platform/tests/test_extension_program.py",
         "tests_v9/test_decision_advice_receipt_live_pg.py",
         "tests_v9/test_work_order_field_task_link_live_pg.py"
       ],
@@ -7553,6 +7560,11 @@
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
       "test_evidence_attribution": [
+        {
+          "evidence_type": "integration",
+          "path": "services/sahool-platform/tests/test_extension_program.py",
+          "signal": "pytest.mark.integration"
+        },
         {
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_work_order.py",

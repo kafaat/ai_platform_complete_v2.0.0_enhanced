@@ -1,0 +1,319 @@
+"""Resolve field extension evidence from its owners (DOK-02/07/08/09).
+
+The actor supplies references, never approvals, doses, counts or volumes. The caller
+checks permissions on the field and supplies its open tenant-scoped transaction.
+All results are observations as of the read, never commands or new ledger entries.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StringConstraints
+from shapely.geometry import LineString, Point
+
+from api import lab_store
+from api.canonical_as_applied_irrigation import VOLUME_QUALITY_MEASURED
+from api.irrigation_state_guard import _as_recorded
+from api.nutrient_4r import approved_sample_4r_plan
+from shared.agronomy import pest_taxonomy
+from shared.farm_clock import farm_zone
+from shared.gis.spatial_buffer import distance_m
+
+_Ref = Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^\S+$")]
+
+
+class _Reference(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+
+class SensorCoverage(_Reference):
+    kind: Literal["sensor_coverage"]
+    device_id: _Ref
+    lat: StrictFloat = Field(ge=-90, le=90)
+    lon: StrictFloat = Field(ge=-180, le=180)
+
+
+class FlowMeter(_Reference):
+    kind: Literal["flow_meter"]
+    run_id: UUID
+
+
+class SoilPlan(_Reference):
+    kind: Literal["soil_plan"]
+    sample_id: _Ref
+
+
+class PestVisit(_Reference):
+    kind: Literal["pest_visit"]
+    trap_id: _Ref
+    telemetry_id: int = Field(strict=True, gt=0, le=2**63 - 1)
+    pin_id: str = Field(min_length=1, max_length=200, pattern=r"^\S+$")
+
+
+Observation = Annotated[
+    SensorCoverage | FlowMeter | SoilPlan | PestVisit, Field(discriminator="kind")
+]
+
+
+def _utc(at: datetime) -> str:
+    return at.astimezone(UTC).isoformat()
+
+
+async def _coverage(conn, obs: SensorCoverage, tenant_id, field_id, now):
+    # Reuse the same check as the device map for the survey, CRS, polygon and its holes.
+    from api.routers.devices import _installation, _survey_boundary
+
+    row = await conn.fetchrow(
+        """SELECT d.device_id, d.field_id, (d.metadata->'installation')::text AS installation,
+                  f.geometry::text AS geometry
+             FROM iot_devices d JOIN fields f USING (tenant_id,field_id)
+            WHERE d.tenant_id=$1::uuid AND d.field_id=$2 AND d.device_id=$3
+              AND d.type IN ('soil_moisture','weather_station')""",
+        tenant_id,
+        field_id,
+        obs.device_id,
+    )
+    if not row:
+        raise ValueError("sensor_not_found")
+    boundary = _survey_boundary(row["geometry"])
+    point = _installation(row, tenant_id, {field_id: boundary})["installation"]
+    if not point or not boundary.covers(Point(obs.lon, obs.lat)):
+        raise ValueError("sensor_or_target_not_in_surveyed_field")
+    radius = json.loads(row["installation"]).get("coverage_radius_m")
+    if type(radius) not in (int, float) or not 0 < radius < math.inf:
+        raise ValueError("missing_surveyed_coverage_radius")
+    origin = (point["lat"], point["lon"])
+    target = (obs.lat, obs.lon)
+    distance = distance_m(origin, target)
+    # A radius cannot silently bridge a hole or jump to another part of a multipolygon.
+    contiguous = origin == target or boundary.covers(LineString([origin[::-1], target[::-1]]))
+    covered = contiguous and distance <= radius
+    return {
+        "evidence_ref": f"sensor:{obs.device_id}:{obs.lat}:{obs.lon}",
+        "observed_at": _utc(now),
+        "status": "covered" if covered else "outside_radius" if contiguous else "disconnected",
+        "covered": covered,
+        "distance_m": distance,
+        "coverage_radius_m": radius,
+        "scope": "target_point",
+    }
+
+
+# A measurement is the recorded meter delta of a device-confirmed, reconciled run.
+# Compare the complete digest sets, including late corrections, as in water_ledger_inputs.
+_METER_SQL = """
+SELECT to_jsonb(r)::text AS run_row, to_jsonb(t)::text AS truth_row, w.applied_volume_m3
+  FROM as_applied_irrigation_runs r
+  JOIN irrigation_water_ledger_reconciliations w
+    ON w.tenant_id=r.tenant_id AND w.run_id=r.id AND w.field_id=r.field_id
+   AND w.season_id=r.season_id AND w.execution_plan_id=r.execution_plan_id
+  JOIN canonical_as_applied_irrigation_truths t
+    ON t.tenant_id=r.tenant_id AND t.run_id=r.id AND t.as_applied_digest=w.as_applied_digest
+ WHERE r.tenant_id=$1::uuid AND r.field_id=$2 AND r.season_id=$3 AND r.id=$4::uuid
+   AND r.application_profile='fixed_block_valve' AND w.status='reconciled'
+   AND t.status='verified' AND t.verification_status='verified' AND t.water_ledger_eligible
+   AND t.snapshot->>'volume_quality'=$5 AND t.actual_start_at<t.actual_end_at
+   AND NOT EXISTS (SELECT 1 FROM canonical_as_applied_irrigation_truths newer
+                    WHERE newer.tenant_id=r.tenant_id AND newer.run_id=r.id
+                      AND newer.created_at>=t.created_at AND newer.as_applied_digest<>t.as_applied_digest)
+   AND t.snapshot->'source_receipt_digests' = (
+       SELECT jsonb_agg(x.receipt_digest::text ORDER BY x.receipt_digest)
+         FROM as_applied_irrigation_receipts x WHERE x.tenant_id=r.tenant_id AND x.run_id=r.id)
+   AND t.snapshot->'source_observation_digests' = (
+       SELECT jsonb_agg(x.observation_digest::text ORDER BY x.observation_digest)
+         FROM as_applied_irrigation_observations x WHERE x.tenant_id=r.tenant_id AND x.run_id=r.id)
+"""
+
+
+async def _meter(conn, obs: FlowMeter, tenant_id, field_id, season_id, now):
+    row = await conn.fetchrow(
+        _METER_SQL, tenant_id, field_id, season_id, obs.run_id, VOLUME_QUALITY_MEASURED
+    )
+    if not row or not _as_recorded(row["run_row"], row["truth_row"]):
+        raise ValueError("reconciled_meter_evidence_required")
+    truth = json.loads(row["truth_row"])["snapshot"]
+    meter = truth["measurement"]["meter"]
+    volume = truth["actual_volume_m3"]
+    start, end = meter["start_reading"], meter["end_reading"]
+    if (
+        meter["reliable"] is not True
+        or meter["volume_m3"] != volume
+        or volume != row["applied_volume_m3"]
+        or not 0 <= volume < math.inf
+        or not math.isclose(end["m3"] - start["m3"], volume)
+        or datetime.fromisoformat(end["at"]) > now
+        or truth["tenant_id"] != tenant_id
+        or truth["field_id"] != field_id
+        or truth["season_id"] != season_id
+    ):
+        raise ValueError("inconsistent_meter_evidence")
+    return {
+        "evidence_ref": f"meter:{obs.run_id}",
+        "meter_ref": str(obs.run_id),
+        "status": VOLUME_QUALITY_MEASURED,
+        "metered_m3": volume,
+        "meter_start_m3": start["m3"],
+        "meter_end_m3": end["m3"],
+        "meter_start_at": start["at"],
+        "meter_end_at": end["at"],
+        "started_at": truth["actual_start_at"],
+        "observed_at": truth["actual_end_at"],
+        "as_applied_digest": truth["as_applied_digest"],
+        "limitations": truth["limitations"],
+    }
+
+
+async def _soil_plan(conn, obs: SoilPlan, tenant_id, field_id, now, season, crops):
+    if not crops or season["status"] not in ("planned", "active"):
+        raise ValueError("cropped_open_season_required")
+    # Match the field 4R route: a client cannot cherry-pick a superseded analysis.
+    rows = await lab_store.latest_soil_4r_rows(conn, tenant_id=tenant_id, field_id=field_id)
+    if not rows or any(
+        row["sample_id"] != obs.sample_id
+        or row["quality_status"] != "approved"
+        or not row["approved_at"]
+        or row["approved_at"] > now
+        for row in rows
+    ):
+        raise ValueError("current_approved_sample_required")
+    plan = approved_sample_4r_plan(field_id, rows, as_of=now.date())
+    if plan["status"] != "available":
+        raise ValueError("current_usable_sample_required")
+    plan["sampled_on"] = plan["sampled_on"].isoformat()
+    return {
+        "evidence_ref": f"soil:{obs.sample_id}",
+        "observed_at": _utc(max(row["approved_at"] for row in rows)),
+        "status": "advisory",
+        "season_crops": crops,
+        "nutrient_plan": plan,
+    }
+
+
+# pest_count is the device's stored count. channel_id is its taxon. A pin has no
+# season column, so the observation, pin and inspection must fit the crop window.
+_VISIT_SQL = """
+SELECT t.recorded_at, t.value, t.channel_id, p.crop, p.issue_code, p.created_at AS pinned,
+       v.task_id, v.status, h.action, h.evidence_version, h.occurred_at
+  FROM device_telemetry t
+  JOIN iot_devices d USING (tenant_id, field_id, device_id)
+  JOIN scouting_pins p ON p.tenant_id=t.tenant_id AND p.field_id=t.field_id
+  JOIN field_tasks v ON v.tenant_id=p.tenant_id AND v.field_id=p.field_id
+   AND v.source_scouting_pin_id=p.pin_id AND v.task_type='scouting'
+  LEFT JOIN LATERAL (
+     SELECT action, evidence_version, occurred_at FROM inspection_handoffs
+      WHERE tenant_id=v.tenant_id AND field_id=v.field_id AND task_id=v.task_id
+      ORDER BY revision DESC LIMIT 1
+  ) h ON TRUE
+ WHERE t.tenant_id=$1::uuid AND t.field_id=$2 AND t.device_id=$3 AND t.telemetry_id=$4
+   AND d.type IN ('camera','other') AND t.sensor_type='pest_count' AND t.unit='count'
+   AND t.recorded_at_declared AND t.value>=0 AND t.value=trunc(t.value) AND t.value<'Infinity'::numeric
+   AND NOT EXISTS (SELECT 1 FROM device_telemetry x
+                    WHERE x.tenant_id=t.tenant_id AND x.device_id=t.device_id
+                      AND x.sensor_type=t.sensor_type AND x.channel_id=t.channel_id
+                      AND x.recorded_at=t.recorded_at AND (x.value,x.unit) IS DISTINCT FROM (t.value,t.unit))
+   AND p.pin_id=$5 AND p.issue_category='pest'
+   AND (v.season_id IS NULL OR v.season_id=$6)
+   AND v.status IN ('pending','in_progress','completed')
+"""
+
+
+async def _visit(conn, obs: PestVisit, tenant_id, field_id, season_id, now, crops):
+    row = await conn.fetchrow(
+        _VISIT_SQL, tenant_id, field_id, obs.trap_id, obs.telemetry_id, obs.pin_id, season_id
+    )
+    if not row or row["crop"] not in crops:
+        raise ValueError("seasonal_pest_visit_required")
+    taxon = pest_taxonomy.resolve(row["channel_id"])
+    if (
+        not taxon
+        or taxon.category != "pest"
+        or taxon.code != pest_taxonomy.resolve_code(row["issue_code"])
+        or not row["recorded_at"] <= row["pinned"] <= now
+        or row["occurred_at"]
+        and not row["pinned"] <= row["occurred_at"] <= now
+    ):
+        raise ValueError("inconsistent_trap_and_inspection")
+    reviewed = (
+        row["status"] == "completed"
+        and row["action"] == "approve"
+        and bool(row["evidence_version"])
+    )
+    return {
+        "evidence_ref": f"trap:{obs.telemetry_id}:{obs.pin_id}",
+        "observed_at": _utc(row["recorded_at"]),
+        "status": "reviewed_visit" if reviewed else "visit_pending",
+        "count": int(row["value"]),
+        "visit_task_id": str(row["task_id"]),
+        "visit_evidence_version": row["evidence_version"] if reviewed else None,
+        "visit_updated_at": _utc(row["occurred_at"] or row["pinned"]),
+        "diagnosis_code": taxon.code,
+        "diagnosis_source": "scouting_pin",
+        "ipm_plan_ref": pest_taxonomy.ipm_plan_ref(taxon.code),
+        "chemical_authorized": False,
+    }
+
+
+async def resolve_observation(
+    conn, observation: Observation, *, tenant_id: str, field_id: str, season_id: str, now: datetime
+) -> dict:
+    """Resolve a typed reference in the authenticated field. Never accept client measurements."""
+    if now.utcoffset() is None:
+        raise ValueError("aware_clock_required")
+    season = await conn.fetchrow(
+        """SELECT s.status, s.crops::text AS crops, s.sowing_date, s.season_end,
+                  a.timezone AS farm_timezone
+             FROM seasons s JOIN fields f USING (tenant_id,field_id)
+             JOIN farms a ON a.tenant_id=f.tenant_id AND a.farm_id=f.farm_id
+            WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.season_id=$3""",
+        tenant_id,
+        field_id,
+        season_id,
+    )
+    if not season or not (zone := farm_zone(season["farm_timezone"])):
+        raise ValueError("field_season_clock_required")
+    crops = json.loads(season["crops"])
+    if not isinstance(crops, list) or not all(isinstance(c, str) and c.strip() for c in crops):
+        raise ValueError("invalid_season_crops")
+    obs = observation
+    now = now.astimezone(UTC)
+    end = season["season_end"]
+    if isinstance(obs, (SensorCoverage, SoilPlan)):
+        if season["status"] == "closed" or end and now.astimezone(zone).date() > end:
+            raise ValueError("season_ended")
+        if isinstance(obs, SensorCoverage):
+            data = await _coverage(conn, obs, tenant_id, field_id, now)
+        else:
+            data = await _soil_plan(conn, obs, tenant_id, field_id, now, season, crops)
+    else:
+        if isinstance(obs, FlowMeter):
+            data = await _meter(conn, obs, tenant_id, field_id, season_id, now)
+        else:
+            data = await _visit(conn, obs, tenant_id, field_id, season_id, now, crops)
+        start = season["sowing_date"]
+        if not start or season["status"] == "planned":
+            raise ValueError("season_window_required")
+        for key in (
+            "meter_start_at",
+            "meter_end_at",
+            "started_at",
+            "observed_at",
+            "visit_updated_at",
+        ):
+            if key in data:
+                at = datetime.fromisoformat(data[key])
+                day = at.astimezone(zone).date()
+                if at > now or day < start or end and day > end:
+                    raise ValueError("observation_outside_season")
+    return {
+        **obs.model_dump(mode="json"),
+        **data,
+        "tenant_id": tenant_id,
+        "field_id": field_id,
+        "season_id": season_id,
+        "execution_authorized": False,
+    }

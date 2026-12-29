@@ -105,8 +105,13 @@ async def get_impact(
     field_id: str | None = None,
     limit: int = Query(200, ge=1, le=1000),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    extension_season_id: str | None = None,
 ) -> dict:
     """الأثر المُحقَّق من سجلّ التنفيذ (نُفِّذ/فشل، نسبة نجاح، فرق المطلوب عن المُنفَّذ — لا وفر). الشريحة 8."""
+    if extension_season_id is not None:
+        from api.extension_program import read_extension
+
+        return await read_extension(user, field_id, extension_season_id)
     _require_enabled()
     try:
         async with tenant_connection(user) as conn:

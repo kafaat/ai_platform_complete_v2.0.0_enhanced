@@ -17424,6 +17424,7 @@
           "evidence_graph_nodes",
           "execution_ledger",
           "execution_verification_event",
+          "extension_events",
           "external_ingest_sources",
           "farm_access_grants",
           "farm_ledger_entries",
@@ -18487,7 +18488,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "ac28765a94b7e2963cc1b8b1fed9e10b78e576a30ab841b869e23a2188ffce3b",
+  "fingerprint": "5c52b7ad16c53e99e0570ed4b0227027ea4027a734e728b8d10cea92e3f92ddf",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18541,16 +18542,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1629,
+      "edge_count": 1685,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 958,
+        "READS": 983,
         "ROUTES_TO": 86,
-        "WRITES": 510
+        "WRITES": 541
       }
     },
     "u3_wiring_ownership": {
