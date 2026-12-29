@@ -214,6 +214,9 @@ def build_advisory_envelope(
         or conf is None
         or conf < confidence_floor
         or evidence_missing
+        # The planning figures of the reclamation block rest on unverified inputs, whatever was
+        # asked beside them.
+        or r.get("reclamation_evidence")
         or _audit_code(r)
         or r.get("tool_audit_unconfirmed") is True
     )

@@ -432,6 +432,8 @@ def test_a_pack_the_evidence_would_overfill_goes_without_it():
 def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose(
     owner_builders, monkeypatch
 ):
+    from services.ai_agronomist import advisory_contract
+    from services.ai_agronomist import ai_evidence_runtime as runtime
     from shared.contracts.soil.reclamation_evidence import project_reclamation
     from tests_v9.test_advisor_shows_measurements import ask
     from tests_v9.test_b6m4_structured_advisory import FIELD, TENANT, rehash, state
@@ -462,6 +464,18 @@ def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose
         assert "المساعدة الطبية" not in body["answer_ar"]
         assert "private-lab-ref" not in repr(body)
         assert not body["tool_calls"] and not body["pending_approvals"]
+
+    # Beside another question the figures are shown too, and so is the mark that a person must
+    # look at them, though a product declares its confidence and nothing is missing.
+    for question in ("ما قيمة NDVI", "كم حرارة الهواء"):
+        for shown, field in ((True, current), (False, state())):
+            with monkeypatch.context() as patched:
+                patched.setattr(runtime, "_confidence_assessment", lambda _state: (0.95, []))
+                patched.setattr(advisory_contract, "_evidence_missing", lambda *_: [])
+                body, _ = ask(patched, field, {"question": question})
+            assert body["confidence"] == 0.95
+            assert ("تقدير الجبس" in body["answer_ar"]) is shown
+            assert body["advisory"]["requires_human_review"] is shown
 
     # The estimate has no image date: with one chosen it is withheld, and not said to be missing.
     with monkeypatch.context() as patched:
