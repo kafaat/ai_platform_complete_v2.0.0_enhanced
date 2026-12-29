@@ -196,6 +196,18 @@ def test_what_gdal_remembers_of_an_image_decides_nothing(store, objects, signed)
     asyncio.run(run())
 
 
+def test_the_version_before_a_signed_one_is_remembered_too(store, objects):  # noqa: F811
+    store.uri = lambda path: f"s3://{objects.bucket}/f/{path.name}"
+    store(FIELD, DAY, 0.4, "legacy")
+    asyncio.run(images.healthy(FIELD, 0.4))
+    store(FIELD, DAY, 0.6, "never-read", signed=True)
+    objects.status = 503
+    shown = asyncio.run(images.grid(FIELD))
+    assert shown["stats"]["mean"] == pytest.approx(0.4)
+    assert shown["successor_unreadable"] is shown["image_unconfirmed"] is True
+    assert shown["indicator_product"]["quality_gate_passed"] is False
+
+
 def test_a_map_nothing_is_remembered_of_is_not_denied(store, objects):  # noqa: F811
     store.uri = lambda path: f"s3://{objects.bucket}/f/{path.name}"
     store(FIELD, DAY, 0.6, "never-read")

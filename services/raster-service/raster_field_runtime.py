@@ -290,7 +290,7 @@ async def grid_to_decide(field_id: str, index: str, date: str, grid: int) -> dic
 
 
 # Of a layer the store does not answer for: what GDAL remembers of its image is only looked at.
-SHOWN = {"_only_shown": True}
+SHOWN = {"_only_shown": True, "image_unconfirmed": True}
 
 
 async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, required=False):
@@ -314,11 +314,10 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
     try:
         return await _read_or_predecessor(layer, *ask, required)
     except ConnectionError as lost:
-        remembered = {**layer, **SHOWN, "image_unconfirmed": True}
-        found, result = await _read_or_predecessor(remembered, *ask, required)
+        found, result = await _read_or_predecessor({**layer, **SHOWN}, *ask, required)
         if result is None:  # nothing to show, and nobody said that there is nothing
             raise HTTPException(503, "raster_lookup_failed") from lost
-        return found, _as_found(remembered, result)
+        return found, result
 
 
 async def _read_or_predecessor(layer, field_id, index, date, grid, reader, required):
@@ -350,7 +349,7 @@ async def _read_or_predecessor(layer, field_id, index, date, grid, reader, requi
         result = await run_raster_io(reader, prior, index, date, grid)
         if required and result is None:
             raise layer_lookup.CogReadFailure(str(unread)) from unread
-        return prior, result and for_viewing(result, "successor_unreadable")
+        return prior, _as_found({**prior, "successor_unreadable": True}, result)
 
 
 async def _real_field_grid(
