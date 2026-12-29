@@ -5,13 +5,16 @@ from __future__ import annotations
 import math
 from datetime import date, timedelta
 
+import pytest
 from core.gdd_phenology import (
     CRITICAL_STAGE,
+    complete_gdd_total,
     gdd_base_c,
     gdd_stage_thresholds,
     phenology_progress,
     project_next_critical_window,
     stage_from_gdd,
+    valid_temperature_pair,
 )
 
 # WS-C.1c Zero-Legacy: نواة daily_gdd/accumulate_gdd أُزيلت من core.gdd_phenology (مِلك المحرّك
@@ -212,3 +215,50 @@ class TestProjectNextCriticalWindow:
                 "maize", sowing_date=self.TODAY - timedelta(days=das), today=self.TODAY
             )
             assert out["lead_days"] is None or out["lead_days"] >= 0
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "valid"),
+    [
+        (10, 20, True),
+        (0, 0, True),
+        (20.1, 20, False),
+        (None, 20, False),
+        (10, None, False),
+        (True, 20, False),
+        (float("nan"), 20, False),
+    ],
+)
+def test_a_temperature_pair_has_two_numbers_in_order(low, high, valid):
+    assert valid_temperature_pair(low, high) is valid
+
+
+@pytest.mark.parametrize(
+    ("change", "total"),
+    [
+        ({}, 30.0),
+        ({"coverage": {"missing_days": 0}}, 30.0),
+        ({"coverage": {}}, 30.0),
+        ({"coverage": {"missing_days": 1}}, None),
+        ({"accumulated_gdd": 0, "daily_gdd": [0, 0]}, 0.0),  # two cold days are two days
+        ({"accumulated_gdd": 0.5, "daily_gdd": [0, 0.5]}, 0.5),
+        ({"accumulated_gdd": -1, "daily_gdd": [0]}, None),
+        ({"accumulated_gdd": -1, "daily_gdd": [-1]}, None),
+        ({"accumulated_gdd": 9, "daily_gdd": [10, -1]}, None),
+        ({"daily_gdd": []}, None),
+        ({"accumulated_gdd": 0, "daily_gdd": []}, None),
+        ({"daily_gdd": (10.0, 20.0)}, None),
+        ({"daily_gdd": {"10": 1}}, None),
+        ({"daily_gdd": [10, None]}, None),
+        ({"daily_gdd": [10, "20"]}, None),
+        ({"daily_gdd": [10, 15]}, None),  # not what they add up to
+    ],
+)
+def test_a_total_counts_only_with_the_days_it_is_made_of(change, total):
+    product = {"accumulated_gdd": 30.0, "daily_gdd": [10.0, 20.0]} | change
+    assert complete_gdd_total(product) == total
+
+
+def test_a_total_without_its_days_is_read_only_where_none_are_asked_for():
+    assert complete_gdd_total({"accumulated_gdd": 30.0}) == 30.0
+    assert complete_gdd_total({"accumulated_gdd": 30.0}, require_series=True) is None

@@ -23,6 +23,7 @@ from shared.actuation_killswitch import (
     SAFE_DIRECTION_COMMANDS,
     is_actuation_halted,
     is_safe_direction,
+    tells_a_person_only_to_stop,
 )
 
 pytestmark = pytest.mark.unit
@@ -158,3 +159,40 @@ def test_safe_set_matches_the_firmware_close_vocabulary():
     assert mapping, "_FIRMWARE_WIRE_COMMANDS غير موجود في actuator_runtime.py"
     close_commands = {cmd for cmd, wire in mapping.items() if wire == "CLOSE"}
     assert close_commands == set(SAFE_DIRECTION_COMMANDS)
+
+
+@pytest.mark.parametrize(
+    ("target", "task", "only_stops"),
+    [
+        ("task", {"command": "close"}, True),
+        ("task", {"action": "stop_irrigation", "valve_id": "valve-3", "duration_sec": 60}, True),
+        ("task", {"payload": {"cmd": "close_valve"}}, True),
+        # Not asked under which plan, so it cannot tell whether a place is the plan's own.
+        ("task", {"command": "close", "field_id": "f-1"}, True),
+        # It also tells to open, or says what nobody here can judge.
+        ("task", {"command": "close", "payload": {"command": "open"}}, False),
+        ("task", {"command": "close", "note": "open it first"}, False),
+        ("task", {"command": "close", "valve_id": "valve 3, open it first"}, False),
+        ("task", {"command": "close", "amount_mm": 5}, False),
+        ("task", {"command": "open"}, False),
+        # It names no command: it tells of its plan.
+        ("task", {}, False),
+        ("task", {"valve_id": "valve-3"}, False),
+        # A device is judged by its own rule.
+        ("equipment", {"command": "close"}, False),
+        (None, {"command": "close"}, False),
+    ],
+)
+def test_a_task_that_only_sends_a_person_to_stop(target, task, only_stops):
+    """What it lets through reserves no water, so anything beside the stop keeps it out."""
+    assert tells_a_person_only_to_stop(target, [task]) is only_stops
+
+
+def test_a_request_without_a_command_layer_tells_nobody_to_stop():
+    assert tells_a_person_only_to_stop("task", []) is False
+
+
+def test_only_the_layer_the_person_reads_first_is_the_task():
+    """The second layer is the first one's own ``payload``, which is read with it."""
+    layers = [{"command": "open", "payload": {"command": "close"}}, {"command": "close"}]
+    assert tells_a_person_only_to_stop("task", layers) is False
