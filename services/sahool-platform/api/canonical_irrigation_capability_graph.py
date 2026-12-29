@@ -197,12 +197,15 @@ def _hourly_windows(
         joint_ok = total_kw is not None and total_kw <= max_power + 1e-9
         # Another field on this source counts this pump at its certified power, for it does not know
         # its demand. A pump that needs more than that is not opened, or both would overdraw it.
-        pump_ok = certified_kw is None or pump_demand_kw <= certified_kw + 1e-9
+        # The demand comes from products rounded at the sixth digit, so equal powers differ a little.
+        pump_ok = certified_kw is None or pump_demand_kw <= certified_kw + 1e-5
         windows.append(
             {
                 "hour": str(envelope.get("hour") or ""),
                 "operational": bool(power_ok and loads_ok and pump_ok and joint_ok),
                 "permitted_load_ids": sorted(permitted),
+                "pump_demand_kw": round(pump_demand_kw, 6),
+                "certified_pump_kw": certified_kw,
                 "maximum_available_power_kw": round(max_power, 6),
                 "maximum_starting_kva": round(
                     _number(envelope.get("maximum_starting_kva")) or 0.0, 6
@@ -217,7 +220,11 @@ def _hourly_windows(
                         ("HYDRAULIC_POWER_EXCEEDS_ENERGY_WINDOW", not power_ok),
                         ("REQUIRED_ENERGY_LOAD_NOT_PERMITTED", not loads_ok),
                         ("PUMP_DEMAND_EXCEEDS_CERTIFIED_LOAD", loads_ok and not pump_ok),
-                        ("JOINT_POWER_LIMIT_EXCEEDED", power_ok and loads_ok and not joint_ok),
+                        ("CERTIFIED_LOAD_POWER_UNKNOWN", loads_ok and total_kw is None),
+                        (
+                            "JOINT_POWER_LIMIT_EXCEEDED",
+                            power_ok and loads_ok and total_kw is not None and not joint_ok,
+                        ),
                     )
                     if failed
                 ),

@@ -317,9 +317,13 @@ def test_permitted_loads_fit_joint_continuous_power(profiles, capacity, expected
     assert constraints["hourly_energy_envelopes"][0]["permitted_load_ids"] == expected
 
 
-def test_unqualified_measurement_cannot_lower_joint_power_or_reuse_old_envelope():
+@pytest.mark.parametrize(
+    ("measured", "grid_kw", "permitted"),
+    [(20.0, 50, ["main-pump"]), (60.0, 65, ["main-pump"]), (60.0, 59, ["pivot-1"])],
+)
+def test_a_measurement_raises_the_certified_power_and_never_lowers_it(measured, grid_kw, permitted):
     loads = _loads()
-    loads[0]["measured_kw"] = 20.0
+    loads[0]["measured_kw"] = measured
     out = build_canonical_energy_microgrid_capability(
         tenant_id="t1",
         project_id="p1",
@@ -328,7 +332,7 @@ def test_unqualified_measurement_cannot_lower_joint_power_or_reuse_old_envelope(
         generator=None,
         grid={
             "available": True,
-            "contracted_kw": 50,
+            "contracted_kw": grid_kw,
             "starting_kva": 120,
             "voltage_within_limits": True,
             "frequency_within_limits": True,
@@ -336,7 +340,7 @@ def test_unqualified_measurement_cannot_lower_joint_power_or_reuse_old_envelope(
         loads=loads,
         weather_hours=[_weather()[1]],
     )
-    assert out.hourly_envelopes[0]["permitted_load_ids"] == ["main-pump"]
+    assert out.hourly_envelopes[0]["permitted_load_ids"] == permitted
     legacy = {**out.to_dict(), "product_version": "energy-microgrid-capability/1.0.0"}
     assert energy_capability_to_mpc_constraints(legacy)["status"] == "blocked"
 

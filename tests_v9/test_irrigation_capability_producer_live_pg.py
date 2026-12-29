@@ -368,6 +368,59 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
             )
             assert await current(graph["capability_digest"])
 
+            # The energy product answers for every certified load of its source, not this field's.
+            async def store_energy(payload):
+                await db.execute(
+                    "UPDATE canonical_energy_capabilities SET payload=$1,capability_digest=$2",
+                    json.dumps(payload),
+                    payload["capability_digest"],
+                )
+
+            async def publish():
+                return await publish_irrigation_capability_graph(
+                    db, tenant_id=str(tenant), project_id=project, **assets
+                )
+
+            neighbour = uuid4()
+            await db.execute(
+                "INSERT INTO irrigation_energy_loads(id,tenant_id,energy_system_id,asset_id,"
+                "load_type,rated_kw,starting_kva,priority,certification_status,evidence_digest) "
+                "VALUES ($1,$2,$3,$4,'booster_pump',80,90,3,'reviewed',$5)",
+                neighbour,
+                tenant,
+                energy,
+                uuid4(),
+                "c" * 64,
+            )
+            assert await current(graph["capability_digest"]), "it is not certified yet"
+            certify = "UPDATE irrigation_energy_loads SET certification_status=$1 WHERE id=$2"
+            await db.execute(certify, "certified", neighbour)
+            assert not await current(graph["capability_digest"])
+            await store_energy(
+                await _synthetic_solar_grid(db, tenant, project, energy, first_hour, 2)
+            )
+            # This field needs its own two loads; the neighbour's has no room and stops nothing.
+            beside = await publish()
+            assert [item["operational"] for item in beside.hourly_operating_windows] == [
+                False,
+                True,
+            ]
+            await db.execute(certify, "superseded", machine_load)
+            await store_energy(
+                await _synthetic_solar_grid(db, tenant, project, energy, first_hour, 2)
+            )
+            with pytest.raises(CapabilityInputsUnavailable):  # no certified drive for this pivot
+                await publish()
+            await db.execute(certify, "certified", machine_load)
+            await db.execute(certify, "rejected", neighbour)
+            await db.execute(
+                "UPDATE canonical_irrigation_capability_graphs "
+                "SET created_at=created_at - interval '1 day' WHERE capability_digest=$1",
+                beside.capability_digest,
+            )
+            await store_energy(energy_payload)
+            assert await current(graph["capability_digest"])
+
             async def set_hydraulic_version(version):
                 await db.execute(
                     "UPDATE canonical_hydraulic_capabilities "
@@ -421,7 +474,7 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
                 )
             assert (
                 await db.fetchval("SELECT count(*) FROM canonical_irrigation_capability_graphs")
-                == 2
+                == 3
             )
             await db.execute(
                 "UPDATE canonical_well_capabilities SET effective_at=$1 WHERE capability_id = 'well'",
@@ -448,7 +501,7 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
                 )
             assert (
                 await db.fetchval("SELECT count(*) FROM canonical_irrigation_capability_graphs")
-                == 3
+                == 4
             )
             await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(foreign_tenant))
             assert not await current(newer.capability_digest)

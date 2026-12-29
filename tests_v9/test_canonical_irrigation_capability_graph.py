@@ -224,6 +224,7 @@ def test_saved_graph_requires_energy_evidence(key):
         (56.384, 48.384, 48.0, None),
         (58.0, 50.0, 50.0, None),
         (90.0, 48.0, 48.0, "PUMP_DEMAND_EXCEEDS_CERTIFIED_LOAD"),  # the solver's 48.384
+        (90.0, 50.0, 50.000002, None),  # a rounded product of the same power
         (90.0, 50.0, 50.1, "PUMP_DEMAND_EXCEEDS_CERTIFIED_LOAD"),
     ],
 )
@@ -240,6 +241,8 @@ def test_a_window_holds_every_load_and_the_pump_within_its_certificate(
     window = graph.hourly_operating_windows[0]
     assert graph.operational_eligible is window["operational"] is (reason is None)
     assert window["reason_codes"] == ([reason] if reason else [])
+    assert window["pump_demand_kw"] == max(pump_kw, 48.384)
+    assert window["certified_pump_kw"] == certified
 
 
 @pytest.mark.parametrize(
@@ -317,6 +320,19 @@ def test_two_fields_opened_in_one_hour_never_overdraw_their_source(demand, suppl
     assert windows[0]["maximum_available_power_kw"] == supply
     assert [window["operational"] for window in windows] == opened
     assert sum(demand + 5 for window in windows if window["operational"]) <= supply
+
+
+def test_two_certified_records_of_one_pump_open_nothing():
+    energy = _energy()
+    energy["evidence"]["load_profiles"]["again"] = {"load_type": "main_pump", "continuous_kw": 60.0}
+    energy["hourly_envelopes"][0]["permitted_load_ids"].append("again")
+    energy["hourly_envelopes"][0]["maximum_continuous_load_kw"] = 900.0
+    graph = _build(
+        energy_capability=energy, required_energy_load_ids=["main-pump", "again", "pivot-1"]
+    )
+    window = graph.hourly_operating_windows[0]
+    assert not window["operational"]
+    assert window["reason_codes"] == ["CERTIFIED_LOAD_POWER_UNKNOWN"]
 
 
 def test_joint_window_requires_every_competing_profile():
