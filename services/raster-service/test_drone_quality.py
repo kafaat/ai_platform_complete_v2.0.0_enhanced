@@ -74,7 +74,7 @@ class _Bucket:
 
 def test_a_remote_image_is_read_again_when_the_store_names_another_version(monkeypatch):
     bucket = _Bucket(b"first" * 500_000)
-    monkeypatch.setattr(object_store, "_client", lambda: bucket)
+    monkeypatch.setattr(object_store, "_reader", lambda: bucket)
     monkeypatch.setattr(drone_quality, "_digests", type(drone_quality._digests)())
     uri = "s3://cogs/tenant/ndvi.tif"
     for _ in range(2):
