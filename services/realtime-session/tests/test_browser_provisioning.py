@@ -67,3 +67,69 @@ def test_device_secret_is_delivered_only_to_the_bound_receiver(tmp_path, monkeyp
             assert response.status_code == 200 and set(response.json()) == {"session_id", "status", "expires_at"}
             assert client.post(PATH, headers=headers, json={**body, "action": "revoke", "session_id": sid}).json() == {"status": "closed"}
         assert calls[-1] == ("DELETE", "/api/v1/realtime/xiaozhi/leases/" + sid)
+
+
+def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
+    """Only identity, farm reads and the physical receiver are external doubles."""
+    import asyncio
+
+    from realtime_session.contracts import SessionError
+    from realtime_session.platform import PlatformAuthority
+    from realtime_session.xiaozhi_gateway import create_gateway
+    from realtime_session.xiaozhi_leases import DeviceLeases
+
+    monkeypatch.setenv("PLATFORM_API_URL", "https://platform.example")
+    binding = dict(field_id="field", device_id="sensor", client_id=str(uuid4()), tenant_id="t",
+                   farm_id="farm", mac="aa:00:01:02:03:04")
+    config = dict(management="https://gateway.example", devices=[binding],
+                  receiver="https://receiver.example", receiver_bearer="delivery")
+    delivered = []
+
+    async def send(req):
+        if req.url.host == "gateway.example":
+            return await gateway.handle_async_request(req)
+        if req.url.host == "receiver.example":
+            assert req.headers["authorization"] == "Bearer delivery"
+            item = json.loads(req.content)
+            delivered.append(item)
+            return httpx.Response(200, json={
+                "accepted": True, "session_id": item["session_id"], "client_id": item["client_id"],
+            })
+        assert req.url.host == "platform.example"
+        if req.url.path == "/api/v1/me":
+            return httpx.Response(200, json=dict(tenant_id="t", user_id="u", ai_policy_envelope={
+                "tenant_id": "t", "contract": "sahool.ai_policy_envelope", "contract_version": 2,
+                "allowed_tools": [], "version": "v52", "policy_mode": "local_only",
+                "external_llm_allowed": False, "external_tts_allowed": False,
+            }))
+        return httpx.Response(200, json={**binding, "links": {"leases": True}})
+
+    gateway = None
+
+    async def case():
+        nonlocal gateway
+        async with httpx.AsyncClient(transport=httpx.MockTransport(send)) as client:
+            authority = PlatformAuthority("https://platform.example", client)
+            leases = DeviceLeases(authority)
+            app = create_gateway(leases=leases, providers=object(), recognizer=object())
+            gateway = httpx.ASGITransport(app=app)
+            try:
+                grant = provisioning.ProvisionRequest(action="grant", field_id="field",
+                    device_id="sensor", consent=True, voice_consent=True)
+                result = await provisioning.broker(client, config, grant, "caller")
+                assert set(result) == {"session_id", "expires_at", "status"}
+                item = delivered[0]
+                token = item["websocket"]["token"]
+                args = (token, item["device_id"], item["client_id"])
+                lease = await leases.claim(*args)
+                assert lease.session_id == result["session_id"]
+                with pytest.raises(SessionError):
+                    await leases.claim(*args)
+                revoke = grant.model_copy(update={"action": "revoke", "session_id": lease.session_id})
+                assert await provisioning.broker(client, config, revoke, "caller") == {"status": "closed"}
+                with pytest.raises(SessionError):
+                    await leases.fetch(lease)
+            finally:
+                leases.close()
+
+    asyncio.run(case())
