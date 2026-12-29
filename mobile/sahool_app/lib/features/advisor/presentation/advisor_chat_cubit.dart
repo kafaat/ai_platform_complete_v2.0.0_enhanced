@@ -1,12 +1,15 @@
 // SAHOOL — features/advisor/presentation/advisor_chat_cubit.dart
 // حالة محادثة المستشار: السجلّ المشفّر لكلّ مستخدم، الإرسال (واحد في كلّ مرّة)،
 // الخطأ الصادق مع «أعد المحاولة» دون تكرار سؤال المستخدم، وسياق الحقل.
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sahool_app/core/network/api_exception.dart';
 import 'package:sahool_app/core/network/idempotency.dart';
 import 'package:sahool_app/features/advisor/data/advisor_api.dart';
 import 'package:sahool_app/features/advisor/data/advisor_models.dart';
 import 'package:sahool_app/features/advisor/data/chat_history_store.dart';
+import 'package:sahool_app/features/advisor/data/irrigation_review.dart';
 
 /// حدّ الخادم لطول السؤال (AdvisorQuery.question max_length=4000).
 const int kMaxQuestionLength = 4000;
@@ -38,6 +41,7 @@ class AdvisorChatState {
     this.selectedImageryDate,
     this.fieldName,
     this.inputError,
+    this.reviewUntil,
   });
 
   final bool loadingHistory;
@@ -51,6 +55,7 @@ class AdvisorChatState {
   final String? selectedImageryDate;
   final String? fieldName;
   final String? inputError;
+  final DateTime? reviewUntil;
 
   AdvisorChatState copyWith({
     bool? loadingHistory,
@@ -62,6 +67,7 @@ class AdvisorChatState {
     String? Function()? selectedImageryDate,
     String? Function()? fieldName,
     String? Function()? inputError,
+    DateTime? Function()? reviewUntil,
   }) => AdvisorChatState(
     loadingHistory: loadingHistory ?? this.loadingHistory,
     persistent: persistent ?? this.persistent,
@@ -74,6 +80,7 @@ class AdvisorChatState {
         : this.selectedImageryDate,
     fieldName: fieldName != null ? fieldName() : this.fieldName,
     inputError: inputError != null ? inputError() : this.inputError,
+    reviewUntil: reviewUntil != null ? reviewUntil() : this.reviewUntil,
   );
 }
 
@@ -114,6 +121,24 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
   final DateTime Function() _clock;
   final int _sessionGeneration;
   AdvisorChatHistory? _history;
+  int _context = 0;
+  Timer? _reviewTimer;
+
+  @override
+  Future<void> close() {
+    _reviewTimer?.cancel();
+    return super.close();
+  }
+
+  void checkCurrentScope() {
+    if (isClosed) return;
+    if (!_sessionIsCurrent) {
+      _reviewTimer?.cancel();
+      emit(const AdvisorChatState(loadingHistory: false));
+    } else if (state.reviewUntil?.isAfter(_clock()) == false) {
+      emit(state.copyWith(reviewUntil: () => null));
+    }
+  }
 
   /// قفل متزامن: يُضبَط قبل أوّل await فلا تمرّ ضغطتان متتاليتان.
   bool _busy = false;
@@ -142,13 +167,19 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     );
   }
 
-  void setField(String? id, String? name) => emit(
-    state.copyWith(
-      fieldId: () => (id == null || id.isEmpty) ? null : id,
-      fieldName: () => name,
-      selectedImageryDate: () => null,
-    ),
-  );
+  void setField(String? id, String? name) {
+    if (!_sessionIsCurrent) return;
+    _context++;
+    _reviewTimer?.cancel();
+    emit(
+      state.copyWith(
+        reviewUntil: () => null,
+        fieldId: () => (id == null || id.isEmpty) ? null : id,
+        fieldName: () => name,
+        selectedImageryDate: () => null,
+      ),
+    );
+  }
 
   /// يُرجع true إن قُبل السؤال (فيُفرَّغ حقل الإدخال).
   Future<bool> send(String text) async {
@@ -178,6 +209,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     String? fieldId,
     String? imageDay,
   ) async {
+    final context = _context;
     final h = await _ready();
     if (!_sessionIsCurrent) return;
     final entry = ChatEntry(
@@ -194,7 +226,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
         inputError: () => null,
       ),
     );
-    await _ask(question, fieldId, imageDay);
+    await _ask(question, fieldId, imageDay, context: context);
   }
 
   /// يعيد إرسال آخر سؤال فشل (نفس الحقل) دون إضافة رسالة مستخدم جديدة.
@@ -207,6 +239,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
         f.question,
         f.fieldId,
         f.selectedImageryDate,
+        context: _context,
         previousFailure: f,
       );
     } finally {
@@ -218,9 +251,17 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     String question,
     String? fieldId,
     String? imageDay, {
+    required int context,
     FailedAsk? previousFailure,
   }) async {
-    emit(state.copyWith(sending: true, failure: () => null));
+    _reviewTimer?.cancel();
+    emit(
+      state.copyWith(
+        sending: true,
+        failure: () => null,
+        reviewUntil: () => null,
+      ),
+    );
     var key = previousFailure?.idempotencyKey;
     try {
       if (previousFailure == null || key != null) {
@@ -255,7 +296,9 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
       final reply = AdvisorReply.fromJson(
         json,
         currentTenantId: tenantId,
-        currentFieldId: fieldId == state.fieldId ? fieldId : null,
+        currentFieldId: context == _context && fieldId == state.fieldId
+            ? fieldId
+            : null,
       );
       final entry = ChatEntry(
         role: ChatRole.assistant,
@@ -268,9 +311,29 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
       if (!_sessionIsCurrent) return;
       await _persist(h, entry);
       if (!_sessionIsCurrent) return;
+      // Only this live answer can display the notice, never a restored turn.
+      final now = _clock();
+      final expiry =
+          context == _context &&
+              fieldId == state.fieldId &&
+              imageDay == null &&
+              !reply.blockedByPolicy
+          ? reviewedIrrigationExpiry(
+              json,
+              tenantId: tenantId,
+              fieldId: fieldId,
+              now: now,
+            )
+          : null;
+      if (expiry != null) {
+        _reviewTimer = Timer(expiry.difference(now), () {
+          if (!isClosed) emit(state.copyWith(reviewUntil: () => null));
+        });
+      }
       emit(
         state.copyWith(
           sending: false,
+          reviewUntil: () => expiry,
           messages: List.unmodifiable([...state.messages, entry]),
         ),
       );
@@ -299,7 +362,15 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
       // المسح المحلّيّ أفضل-جهد؛ القائمة المعروضة تُفرَّغ على أيّ حال.
     }
     if (isClosed) return;
-    emit(state.copyWith(messages: const [], failure: () => null));
+    _context++;
+    _reviewTimer?.cancel();
+    emit(
+      state.copyWith(
+        messages: const [],
+        failure: () => null,
+        reviewUntil: () => null,
+      ),
+    );
   }
 
   Future<void> _persist(AdvisorChatHistory h, ChatEntry entry) async {

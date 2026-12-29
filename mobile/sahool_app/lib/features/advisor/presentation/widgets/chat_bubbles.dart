@@ -71,7 +71,13 @@ class UserBubble extends StatelessWidget {
 }
 
 class AssistantBubble extends StatelessWidget {
-  const AssistantBubble({super.key, required this.entry, this.activeFieldId});
+  const AssistantBubble({
+    super.key,
+    required this.entry,
+    this.activeFieldId,
+    this.reviewUntil,
+  });
+  final DateTime? reviewUntil;
   final String? activeFieldId;
   final ChatEntry entry;
 
@@ -124,6 +130,15 @@ class AssistantBubble extends StatelessWidget {
               entry.fieldId == activeFieldId)
             Text(
               'بيانات الحقل المتاحة في هذا الردّ: ${reply.fieldEvidenceLabels.join('، ')}',
+            ),
+          if (reviewUntil != null &&
+              activeFieldId != null &&
+              entry.fieldId == activeFieldId &&
+              reply?.fieldId == activeFieldId)
+            Text(
+              'مقترح من محرّك الري بانتظار مراجعة المختص. تنتهي صلاحيته في ${fmtDateTime(reviewUntil!.toLocal())}. لا يوجد إذن بالتنفيذ.',
+              key: const Key('advisor-irrigation-review'),
+              style: context.textStyles.bodySmall?.copyWith(color: t.warning),
             ),
           if (reply != null && reply.blockedByPolicy)
             _PolicyNotice(text: status!),

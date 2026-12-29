@@ -78,12 +78,27 @@ class _AdvisorView extends StatefulWidget {
   State<_AdvisorView> createState() => _AdvisorViewState();
 }
 
-class _AdvisorViewState extends State<_AdvisorView> {
+class _AdvisorViewState extends State<_AdvisorView>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      context.read<AdvisorChatCubit>().checkCurrentScope();
+    }
+  }
+
   final _controller = TextEditingController();
   final _scroll = ScrollController();
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     _scroll.dispose();
     super.dispose();
@@ -208,7 +223,13 @@ class _AdvisorViewState extends State<_AdvisorView> {
         for (final m in state.messages)
           m.role == ChatRole.user
               ? UserBubble(entry: m)
-              : AssistantBubble(entry: m, activeFieldId: state.fieldId),
+              : AssistantBubble(
+                  entry: m,
+                  activeFieldId: state.fieldId,
+                  reviewUntil: identical(m, state.messages.last)
+                      ? state.reviewUntil
+                      : null,
+                ),
         if (state.sending) const TypingIndicator(),
         if (failure != null)
           FailureCard(
