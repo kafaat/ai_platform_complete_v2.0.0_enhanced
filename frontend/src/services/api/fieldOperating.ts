@@ -95,5 +95,7 @@ export const getFieldDataCompleteness = (fieldId: string): Promise<FieldDataComp
 export const getFarmPriorityQueue = (farmId: string): Promise<PriorityQueueResponse> =>
   kongApi.get<PriorityQueueResponse>(`/api/v1/farms/${farmId}/priority-queue`).then(r => r.data);
 
-export const getFieldPriorityQueue = (fieldId: string): Promise<PriorityQueueResponse> =>
-  kongApi.get<PriorityQueueResponse>(`/api/v1/fields/${fieldId}/priority-queue`).then(r => r.data);
+export const getFieldPriorityQueue = (
+  fieldId: string, options?: { signal: AbortSignal; expectedAuthScope: string },
+): Promise<PriorityQueueResponse> =>
+  kongApi.get<PriorityQueueResponse>(`/api/v1/fields/${encodeURIComponent(fieldId)}/priority-queue`, options).then(r => r.data);

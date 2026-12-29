@@ -1,5 +1,5 @@
 {
-  "edge_count": 1618,
+  "edge_count": 1617,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -219,16 +219,6 @@
       "relation": "CALLS",
       "resource": "/api/v1",
       "to": "sahool-platform",
-      "to_kind": "component"
-    },
-    {
-      "evidence": "frontend/src/hooks/useApi.ts:249",
-      "from": "frontend",
-      "from_kind": "component",
-      "protocol": "ui",
-      "relation": "CALLS",
-      "resource": "/api/agent",
-      "to": "supervisor-agent",
       "to_kind": "component"
     },
     {
@@ -16197,7 +16187,7 @@
     "DB ownership alone is not treated as a READS/WRITES access edge"
   ],
   "relation_counts": {
-    "CALLS": 68,
+    "CALLS": 67,
     "CONSUMES": 4,
     "EMITS": 3,
     "READS": 951,

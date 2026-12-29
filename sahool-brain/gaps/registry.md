@@ -9316,6 +9316,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/routers/decision_dispatch.py:410-435` (`Depends(require_permission(Permission.RECOMMENDATION_REQUEST))`، ووثيقة تبني إشعارات لمزارعٍ أو فنّيٍّ يتصرّف يدويّاً وتُرجِع `consumed_by=user_id`) · `docs/api/UI_DEBT_MAP.md:57` (P0 حرِج، صفحة؛ لكنّ السطور 22-24 من الوثيقة نفسها تَعُدّ الجدول قديماً وتسجّل إعادة تصنيفه operational — وهو ادّعاء لم يثبت) · `config/endpoint_ui_coverage_waivers.json` (backlog-ui/human مؤقّت حتّى 2027-03-31).
 - **الخلل:** صُنِّف المسار «عامل طابور آليّ» بلا عاملٍ يستدعيه في المستودع، بينما حمايته صلاحيّة بشريّة وحقوله تسجّل دَين واجهة P0 على `DecisionRuntimePage`.
 - **شرط الإغلاق:** إمّا ربط واجهة الاستهلاك في `DecisionRuntimePage` بدليل واجهة فعليّ (فيُرقّى إلى العقد الملزِم)، أو إثبات مستهلِك آليّ فعليّ ونقل الحماية إلى service token، ثمّ تصحيح الإعفاء.
+- **تسليم 2026-12-29** — B01 محلي في `87fad04` يوحّد المعاينة ويسمح بتسجيل التقييم غير المنفّذ فقط في `frontend/src/components/decision/DispatchReviewPanel.tsx`. لا يُغلق ذلك بند الاستهلاك البشري E03 أو تفويض التنفيذ E01.
 
 ## SEASON-SIM-IRRIGATION-LOG-COMPLETENESS-UNATTESTED-01 — سجلّ الريّ الجزئيّ يُجمَع كأنّه كامل
 
@@ -10170,6 +10171,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01 — مراجعة دليل الإجهاد وتفعيل RAW للحقل بلا شاشة
 
+- **تسليم محلي 2026-12-29** — D03 في `b5f33c3` يربط الإصدار والمعاينة والتطبيق في CalibrationEvidencePanel، ويعيد قراءة حالة RAW بحسب الحقل ويعرض أولوية الدفتر. أزيل الإعفاء المؤقت. تحقق HTTP مع بديل تخزين واختبارات مكوّن. تبقى جولة موصولة بالبيئة الحقيقية قبل الإغلاق.
+
 - **الحالة:** open — مسار المراجعة له عميلٌ في طبقة الـAPI (`submitStressEvidenceReview` في `frontend/src/services/api/calibration.ts`) فانتقل إلى العقد الملزِم `config/endpoint_ui_coverage.json`، ولا شاشة تستدعيه بعد. مسار RAW وحده مُعفى مؤقّتاً حتّى 2027-01-31 (backlog-ui، agronomist).
 - **المصدر:** رقعة المعايرة المالكة (2026-12-06، فرع `claude/calibration-prediction-eval-20261206`). أضافت `POST /api/v1/calibration/{region}/evidence/review` و`POST /api/v1/calibration/fields/{field_id}/irrigation-raw` في `services/sahool-platform/api/routers/calibration.py`. `git grep -F evidence/review` و`git grep -F irrigation-raw` لا يجدان ملفّاً في `frontend/src` ولا `mobile`.
 - **الأثر:** طاولة المعايرة تطلب `review_id` عند تطبيق التكيّف، ولا شاشة تُنشئ المراجعة. والتوصية تقرأ RAW المفعَّل فقط لحقلٍ مرويّ قيدُه بلا TAW/RAW صالحين (راجع IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01؛ القيد اليوميّ الآليّ يحملهما دائماً)، ولا شاشة تفعّله أو تلغيه. فالمساران يُستعملان عبر الـAPI وحده.
@@ -10391,6 +10394,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **خارج الإصلاح:** `services/vegetation-analysis-service/main.py:146-147` من الصنف نفسه (GET/POST فقط)، و`frontend/nginx.conf:409` يمرّر `$http_x_tenant_id` إلى المنصّة كما هو. الثانية مسألة ثقة منفصلة للمالك.
 
 ## GATEWAY-SERVICE-HEALTH-CARDS-MISATTRIBUTED-01 — بطاقات حالة الخدمات تنسب ردّ البوّابة إلى auth، وبطاقة الإشعارات حمراء دائماً
+
+- **تسليم محلي 2026-12-29** — C03 في `06b25e0` يقرأ `GET /api/v1/settings?view=service-health` بصلاحية عرض الإعدادات ويفصل رفض القياس عن الانقطاع. لا تعتمد المسار التجريبي في الالتزام السابق. تحقق بكتلتَي Nginx وخوادم محلية معزولة، وتبقى مطابقة النشر.
 
 - **الحالة:** open — partial — جزء الواجهة على الفرع، وجزء البوّابة قرار مالك.
 - **المصدر:** `frontend/src/hooks/useApi.ts:239,245` عند `33e7022c`:
@@ -12816,6 +12821,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الأثر:** بعد إغلاقٍ لم يتأكّد يُقبَل فتحٌ يدويّ أو فتحُ قاعدةٍ للصمّام نفسه أو لصمّامٍ على الخطّ نفسه، والماءُ قد يكون جارياً من الأوّل.
 - **شرط الإغلاق:** فتحٌ جديد يتأثّر بإغلاقٍ غير مؤكَّد يُرفَض بسببٍ مسمّى حتى يُؤكَّد الإغلاق أو يُقرّه إنسان؛ والإغلاقُ لا يُرفَض أبداً؛ واختبارٌ حيّ لليدويّ وللقاعدة. يعتمد على VALVE-CLOSED-IS-THE-RELAY-NOT-THE-WATER-01 لمعرفة أنّ الماء توقّف.
 - **تتمّة (2026-12-29):** للصمّام نفسه بُني الرفض `earlier_close_unconfirmed` في معاملة الطابور للمسارات الأربعة، ويرفعه إغلاقٌ أكّده الجهاز أو إغلاقٌ يدويّ يحمل `valve_seen_closed: true` باسم مُرسِله (ADR-0048، التكملة 5، الفرع `claude/gaps-20261229-k`، بلا دمج)، واختباراته الحيّة في `tests_v9/test_actuator_open_duration_live_pg.py`. **تبقى مفتوحة:** الصمّامات على الخطّ نفسه لا يُحجَب فتحها، إذ لا خريطة للشبكة تقول أيّها عليه، والتأكيد يخصّ المرحّل لا الماء.
+- **تسليم 2026-12-29** — B03 محلي في `7bb85df`. يفحص القبول سجل الأوامر تحت القفل عند الفتح، مع استثناء الإغلاق. نطاق المنع المؤقت يشمل المستأجر كله عند غياب فصل مثبت للخطوط. اجتازت خمس حالات جديدة PostgreSQL بدور مقيّد مع وسيط محاكى في `tests_v9/test_valve_end_close_live_pg.py:1698`. تبقى مفتوحة لاعتماد نطاق الخطوط والتحقق الميداني. لا يثبت إقرار المرحّل توقف الماء.
 
 ## VALVE-END-CLOSE-OF-THE-SERVER-IS-SWITCHED-OFF-01 — الإغلاقُ الاحتياطيّ من الخادم مبنيّ ومطفأ
 

@@ -148,6 +148,18 @@ def _service_of(rel: Path) -> str:
     return parts[0]
 
 
+# These records have one authoritative writer even while legacy decision
+# tables are in shadow mode. A widened YAML grant must not mask a second writer.
+_EXCLUSIVE_WRITERS = {
+    "irrigation_water_sources": "sahool-platform",
+    "field_irrigation_source_assignments": "sahool-platform",
+    "irrigation_water_quality_samples": "sahool-platform",
+    "decision_execution_plans": "decision-service",
+    "decision_dispatch_authorizations": "decision-service",
+    "decision_execution_requests": "decision-service",
+}
+
+
 def load_contract() -> dict[str, Any]:
     """العقدُ يُقرأ من مفتاح ``tables``، ويُتحقَّق أنّه غيرُ فارغ.
 
@@ -164,6 +176,12 @@ def load_contract() -> dict[str, Any]:
             f"{len(tables) if isinstance(tables, dict) else 'لا شيء'} جدولاً — "
             "الحارسُ كان سيمرّ صفراً كاذباً، فيفشل صراحةً بدلاً من ذلك"
         )
+    for table, owner in _EXCLUSIVE_WRITERS.items():
+        if table not in tables:
+            continue  # Partial contracts are used by isolated scanner tests.
+        rule = tables[table]
+        if not isinstance(rule, dict) or rule.get("owner") != owner or rule.get("writers") != [owner]:
+            raise SystemExit(f"EXCLUSIVE_WRITER_REQUIRED: {table} must be owned and written only by {owner}")
     return tables
 
 

@@ -73,6 +73,27 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
+# Validate the entire manifest before replacing a development container.
+manifest=()
+while IFS= read -r line || [[ -n "$line" ]]; do
+  line="${line%%#*}"
+  [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+  if [[ ! "$line" =~ ^[[:space:]]*([a-zA-Z0-9_.-]+\.sql)[[:space:]]*$ ]]; then
+    echo "✗ مدخل غير صالح في MANIFEST: $line" >&2
+    exit 1
+  fi
+  file="${BASH_REMATCH[1]}"
+  if [[ ! -f "$MIG_DIR/$file" || ! -r "$MIG_DIR/$file" ]]; then
+    echo "✗ ملف هجرة مفقود أو غير مقروء: $file" >&2
+    exit 1
+  fi
+  manifest+=("$file")
+done < "$MIG_DIR/MANIFEST.txt"
+if (( ${#manifest[@]} == 0 )) || [[ "${manifest[${#manifest[@]}-1]}" != v206_rls_final_hardening.sql ]]; then
+  echo "✗ MANIFEST must end with v206_rls_final_hardening.sql" >&2
+  exit 1
+fi
+
 # ١. شغّل الحاوية (احذف القديمة لو موجودة)
 echo "─ ١. تشغيل حاوية PostGIS ($PG_IMAGE) ─"
 docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true
@@ -86,14 +107,25 @@ echo "  ✓ الحاوية: $PG_CONTAINER (منفذ 127.0.0.1:$PG_PORT)"
 
 # ٢. انتظر الجاهزيّة
 echo "─ ٢. انتظار جاهزيّة القاعدة ─"
-for i in $(seq 1 30); do
-  if docker exec "$PG_CONTAINER" pg_isready -U "$PG_USER" -d "$PG_DB" >/dev/null 2>&1; then
-    echo "  ✓ جاهزة (بعد ${i}s)"
+# The image starts a temporary socket-only server while running init scripts.
+# Read the password inside the container. A socket probe or TCP alone is insufficient.
+ready=0
+for ((i=1; i<=30; i++)); do
+  if docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -p 5432 -t 2 -U "$PG_USER" -d "$PG_DB" >/dev/null 2>&1 &&
+     result="$(docker exec "$PG_CONTAINER" sh -ec '
+       export PGPASSWORD="$POSTGRES_PASSWORD" PGCONNECT_TIMEOUT=2 PGOPTIONS="-c statement_timeout=2000"
+       exec psql -X -w -h 127.0.0.1 -p 5432 -U "$1" -d "$2" -v ON_ERROR_STOP=1 -Atqc "SELECT 1"
+     ' bootstrap-probe "$PG_USER" "$PG_DB" 2>/dev/null)" && [[ "$result" == 1 ]]; then
+    ready=1
     break
   fi
-  sleep 1
-  [ "$i" -eq 30 ] && { echo "✗ المهلة انتهت"; exit 1; }
+  if (( i < 30 )); then sleep 1; fi
 done
+if (( !ready )); then
+  echo "✗ PostgreSQL TCP/SQL readiness timeout after 30 attempts on 127.0.0.1:5432/$PG_DB. No migrations applied." >&2
+  exit 1
+fi
+echo "  ✓ جاهزة عبر TCP وSQL (المحاولة $i)"
 
 # ٣. طبّق الـmigrations بالترتيب الصحيح من MANIFEST
 echo "─ ٣. تطبيق الـmigrations (ترتيب MANIFEST، لا أبجدي) ─"
@@ -101,18 +133,18 @@ psql_exec() { docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$PG_USE
 
 # The admin password reaches only the provisioning psql process (never argv, never migrations).
 psql_exec_admin() { docker exec -i -e SCOUT_GRANT_ADMIN_DB_PASSWORD "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" "$@"; }
-while IFS= read -r line; do
-  line="$(echo "$line" | sed 's/#.*//' | xargs)"   # احذف التعليقات والمسافات
-  [ -z "$line" ] && continue
-  f="$MIG_DIR/$line"
-  if [ ! -f "$f" ]; then echo "  ⚠ مفقود: $line (تخطّي)"; continue; fi
+migration_error="$(mktemp)"
+trap 'rm -f "$migration_error"' EXIT
+for line in "${manifest[@]}"; do
   printf "  → %-38s " "$line"
-  if psql_exec < "$f" >/dev/null 2>/tmp/mig_err; then
+  if psql_exec < "$MIG_DIR/$line" >/dev/null 2>"$migration_error"; then
     echo "✓"
   else
-    echo "✗"; echo "    الخطأ:"; sed 's/^/      /' /tmp/mig_err | head -5; exit 1
+    echo "✗"
+    head -5 "$migration_error" | sed 's/^/      /' >&2
+    exit 1
   fi
-done < "$MIG_DIR/MANIFEST.txt"
+done
 
 # ٤. التحقّق
 echo "─ ٤. التحقّق ─"

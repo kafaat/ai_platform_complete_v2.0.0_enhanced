@@ -1018,7 +1018,7 @@ async def readyz():
                 await conn.fetchval("SELECT 1")
         except Exception as e:
             raise HTTPException(503, {"status": "not_ready", "reason": "db"}) from e
-    return {"status": "ready"}
+    return {"status": "ready", "service": "notification-agent"}
 
 
 @app.get("/metrics")

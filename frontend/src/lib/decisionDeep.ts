@@ -1,7 +1,7 @@
 // Decision Deep Console — يعكس نقاط القرار العميقة اليتيمة (P0 في UI_DEBT_MAP) في
 // الواجهة: القرار الموحّد (unified) + قرار الموقع (for-location) + الشرح (explain)
 // + الاقتصاد (economics) + استشارة السياسات (policies/resolve) + إدامة القرار
-// (record) + التنفيذ المحروس (dispatch/execute). صدق: أحكام الخادم (state/
+// (record) + تسجيل التقييم (dispatch/execute). صدق: أحكام الخادم (state/
 // halt_reasons/reason_ar/notes_ar) تمرّ كما هي دون تعديل؛ القيمة الغائبة تُعرَض
 // «—» ولا تُختلَق صفراً؛ الميزات خلف SAHOOL_DECISION_DISPATCH تُكشَف 404 ⇒ حالة
 // «غير مُفعَّلة» صادقة. المسارات والأشكال منقولة حرفيّاً من الخادم:
@@ -164,19 +164,13 @@ export interface DecisionRecordResult {
 
 // ── التنفيذ المحروس (POST /api/v1/decision/dispatch/execute) ──
 
-/** نفس عقد الخادم (DispatchExecuteRequest): مدخلات المعاينة + هدف التنفيذ.
- *  device_id/command إلزاميّان فعليّاً فقط عند قرار READY (وإلّا 422 من الخادم). */
+/** التقييم غير القابل للتنفيذ فقط. لا حقول جهاز أو موافقات من المتصفح. */
 export interface DispatchExecuteInput {
   recommendation_id: string;
   action_type: string;
-  risk_level: string; // مجهول ⇒ الخادم يعامله CRITICAL (fail-closed)
-  field_id?: string | null;
-  approvals_collected?: number;
-  has_governing_data?: boolean;
-  pesticide_phi_satisfied?: boolean | null;
-  device_id?: string | null;
-  command?: string | null;
-  params?: Record<string, unknown>;
+  risk_level: string;
+  field_id?: string;
+  has_governing_data: boolean;
 }
 
 /** حكم الخادم بعد التنفيذ — يُعرَض حرفيّاً (بما فيه أسباب الحجب/الإيقاف). */

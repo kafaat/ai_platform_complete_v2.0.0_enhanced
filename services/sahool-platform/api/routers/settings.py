@@ -19,10 +19,12 @@ import uuid as _uuid
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 
 from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
 from api.idempotency import take_lock
 from api.platform_runtime import require_permission, tenant_connection
+from api.service_health import service_health_snapshot
 from api.setting_models import SettingRequest, checked_setting
 from shared.agronomy.agronomic_settings import (
     AGRONOMIC_SETTINGS,
@@ -254,12 +256,19 @@ async def list_settings(
     scope: str | None = None,
     farm_id: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.SETTINGS_VIEW)),
+    view: str | None = None,
 ):
     """إعدادات المستأجر (مُرشَّحة اختياريّاً بالنطاق).
 
     ``farm_id``: the agronomic settings of that farm alone, with unit, limits and history
     (ADR-0064). Without it they are not listed: not everybody who reads the list has that farm.
     """
+    if view is not None:
+        if view != "service-health" or scope is not None or farm_id is not None:
+            raise HTTPException(422, "invalid_settings_view")
+        return JSONResponse(
+            await service_health_snapshot(), headers={"Cache-Control": "private, no-store"}
+        )
     async with tenant_connection(user) as conn:
         if farm_id is not None:
             await _authorize_farm(conn, user, farm_id, Permission.SETTINGS_VIEW)

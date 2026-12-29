@@ -30,13 +30,25 @@ cp .env.example .env
 # 2. Start core infrastructure and services via Docker Compose
 docker compose -f docker-compose.v9.yml up -d
 
-# 3. Bootstrap a local PostgreSQL/PostGIS container and apply migrations in MANIFEST.txt order
-#    (this script does not write a public.schema_migrations ledger)
-bash migrations/bootstrap_postgres.sh
+# 3. Optional disposable development database, separate from Compose.
+#    Supply a private INGEST_DB_PASSWORD in the shell. The script replaces PG_CONTAINER.
+#    Select an unused port and a dedicated name. Never point this at a database to keep.
+PG_CONTAINER=sahool-disposable-dev PGPORT=55432 bash migrations/bootstrap_postgres.sh
 
 # 4. Run frontend dev server
 cd frontend && npm ci && npm run dev
 ```
+
+The bootstrap needs Bash, Docker, a free loopback port and an exported `INGEST_DB_PASSWORD`.
+Use distinct owner, application and jobs credentials. The dedicated Platform accounts remain
+NOLOGIN unless their own `PLATFORM_DB_PASSWORD` and `PLATFORM_JOBS_DB_PASSWORD` are supplied.
+Migration starts only after the final server accepts TCP and returns 1 for a query against
+the selected database. The local bootstrap does not maintain a schema migration journal.
+Use the existing Compose migrator for Platform upgrades. Decision-service has its own database
+and checksum journal, managed separately by `services/decision-service/migration_runner.py`.
+Its schema changes require explicit enablement. The optional upgrade tests in
+`tests_v9/test_bootstrap_final_server.py` require `P1_DISPOSABLE_CLUSTER_URL` pointing to
+the freshly bootstrapped loopback test database with CREATEDB.
 
 ## Verification & Quality Gates
 

@@ -38,7 +38,6 @@ WAIVERS = REPO / "config" / "endpoint_ui_coverage_waivers.json"
 ROUTE_RE = re.compile(
     r'@(?:router|app)\.(get|post|put|delete|patch|websocket)\(\s*["\']([^"\']+)["\']'
 )
-HEALTH_TOKENS = ("health", "readyz", "livez", "metrics")
 
 # جذور الواجهة الفعليّة. ملاحظة: مسار Flutter هو mobile/sahool_app/lib (لا mobile/lib)
 # — الخطأ السابق كان يُخفي كلّ أدلّة تطبيق الجوّال عن البوّابة بصمت.
@@ -154,19 +153,108 @@ def _read(path: Path) -> str:
         return ""
 
 
-def collect_backend_routes() -> dict[str, set[str]]:
-    """كلّ المسارات غير الصحّيّة في services/ ⇒ {path: {method@file}}."""
-    routes: dict[str, set[str]] = {}
-    for py in (REPO / "services").rglob("*.py"):
-        parts = set(py.parts)
-        if parts & {"tests", "__pycache__", "node_modules"}:
+# Loaded by structural CI without importing services or their environment.
+# The Platform test compares every mounted HTTP operation with this snapshot.
+PLATFORM_OPERATIONS = REPO / "config/platform_http_operations.json"
+PLATFORM_ROOT = "services/sahool-platform/api/"
+PROBE_PATHS = frozenset({"/health", "/healthz", "/readyz", "/livez", "/metrics", "/runtime-identity"})
+WEATHER_OPERATIONS = frozenset(
+    {"GET /api/v1/weather/health", "GET /api/v1/weather/readyz", "GET /api/v1/weather/metrics.prom"}
+)
+
+
+def platform_inventory() -> tuple[dict[str, str], dict[str, dict]]:
+    document = json.loads(PLATFORM_OPERATIONS.read_text(encoding="utf-8"))
+    if document["service"] != "sahool-platform" or document["protocol"] != "HTTP":
+        raise ValueError("incorrect application or protocol")
+    operations = {}
+    for source, keys in document["mounts"].items():
+        if not source.startswith(PLATFORM_ROOT) or not (REPO / source).is_file():
+            raise ValueError(f"unknown Platform source: {source}")
+        for key in keys:
+            if key in operations:
+                raise ValueError(f"duplicate HTTP operation: {key}")
+            operations[key] = source
+    review = document["review"]
+    for key, item in review.items():
+        if key not in operations:
+            raise ValueError(f"stale operation decision: {key}")
+        kind = item["consumer"]
+        if kind == "web" and len(item.get("call_chain", [])) in (3, 5):
+            continue  # validated with TypeScript in the frontend test job
+        if kind == "pending" and item.get("owner") and item.get("tracking"):
+            continue  # explicitly outstanding, never counted as UI coverage
+        if kind == "operations" and key in WEATHER_OPERATIONS:
             continue
-        text = _read(py)
-        for m in ROUTE_RE.finditer(text):
-            path = m.group(2)
-            if any(tok in path for tok in HEALTH_TOKENS):
+        raise ValueError(f"missing or invalid consumer evidence: {key}")
+    cfg = load_config()
+    core = {e["endpoint"] for e in cfg["core_endpoints"]}
+    waivers = load_waivers()
+    for key in operations:
+        method, path = key.split(" ", 1)
+        if method == "GET" and path in PROBE_PATHS:
+            continue
+        audience = classify(path, cfg["classifications"])
+        if audience == "unclassified":
+            raise ValueError(f"unclassified Platform operation: {key}")
+        if audience in USER_FACING_AUDIENCES and key not in review and path not in core and path not in waivers:
+            raise ValueError(f"missing consumer decision: {key}")
+    return operations, review
+
+
+def mounted_http(routes) -> dict[str, str]:
+    """Read FastAPI's final paths, retaining the method and the owning module."""
+    import inspect
+
+    from fastapi.routing import APIRoute
+
+    mounted = {}
+    for route in routes:
+        if not isinstance(route, APIRoute):
+            continue  # e.g. websocket routes must never satisfy HTTP evidence
+        source = Path(inspect.getfile(route.endpoint)).resolve().relative_to(REPO).as_posix()
+        for method in route.methods:
+            key = f"{method} {route.path}"
+            if key in mounted:
+                raise ValueError(f"duplicate registration in the same app: {key}")
+            mounted[key] = source
+    return mounted
+
+
+def operation_drift(actual: dict[str, str], expected: dict[str, str]) -> list[str]:
+    return [
+        key for key in sorted(actual.keys() | expected.keys()) if actual.get(key) != expected.get(key)
+    ]
+
+
+def production_client(path: Path) -> bool:
+    return not (
+        set(path.parts) & {"test", "tests", "__tests__", "e2e", "mocks", "__mocks__"}
+        or re.search(r"\.(?:spec|test|stories|d)\.[jt]sx?$|_test\.dart$", path.name)
+        or any(path.as_posix().endswith(p) for p in PHANTOM_EVIDENCE_FILES)
+    )
+
+
+def collect_backend_routes() -> dict[str, set[str]]:
+    """Effective Platform paths and the separate service contracts, including WS."""
+    operations, _ = platform_inventory()
+    routes: dict[str, set[str]] = {}
+    for key, source in operations.items():
+        method, path = key.split(" ", 1)
+        if method == "GET" and path in PROBE_PATHS:
+            continue
+        routes.setdefault(path, set()).add(f"{method.lower()}@{source}")
+    for py in (REPO / "services").rglob("*.py"):
+        if set(py.parts) & {"tests", "__pycache__", "node_modules"} or py.name.startswith("test_"):
+            continue
+        source = py.relative_to(REPO).as_posix()
+        for m in ROUTE_RE.finditer(_read(py)):
+            method, path = m.groups()
+            if source.startswith(PLATFORM_ROOT) and method != "websocket":
                 continue
-            routes.setdefault(path, set()).add(f"{m.group(1)}@{py.relative_to(REPO)}")
+            if method == "get" and path in PROBE_PATHS:
+                continue
+            routes.setdefault(path, set()).add(f"{method}@{source}")
     return routes
 
 
@@ -185,8 +273,7 @@ def collect_frontend_corpus() -> str:
         for f in base.rglob("*"):
             if f.suffix.lower() not in {".ts", ".tsx", ".js", ".jsx", ".dart"}:
                 continue
-            rel = f.relative_to(REPO).as_posix()
-            if any(rel.endswith(p) for p in PHANTOM_EVIDENCE_FILES):
+            if not production_client(f.relative_to(REPO)):
                 continue  # سجلّ سرد صريح — لا يُحتسب دليلاً.
             text = _read(f)
             text = _LINE_COMMENT.sub("", text)  # مسار في تعليق ليس استدعاءً.
@@ -273,6 +360,7 @@ def run_reverse_gate() -> int:
     cfg = load_config()
     corpus = collect_frontend_corpus()
     routes = collect_backend_routes()
+    operations, review = platform_inventory()
     core_entries = {e["endpoint"]: e for e in cfg["core_endpoints"]}
     core = set(core_entries)
     waived = load_waivers()
@@ -299,6 +387,14 @@ def run_reverse_gate() -> int:
         audience = classify(path, cfg["classifications"])
         if audience not in USER_FACING_AUDIENCES:
             continue  # داخليّ/عامل — تحرسه بوّابة عقود الخدمات المنفصلة.
+        # A decision for a Platform GET never exempts a different service or POST.
+        reviewed = {
+            f"{method.lower()}@{operations[key]}"
+            for method in ("GET", "POST", "PUT", "PATCH", "DELETE")
+            if (key := f"{method} {path}") in review
+        }
+        if routes[path] <= reviewed:
+            continue
         if _covered(path):
             continue  # مغطّى بالعقد (دليل ذاتيّ أو downstream فعليّ).
         if path in waived:
@@ -340,8 +436,9 @@ def run_reverse_gate() -> int:
         if classify(p, cfg["classifications"]) in USER_FACING_AUDIENCES and p in core
     )
     print(
-        "endpoint-ui-coverage-reverse-gate: PASS — كلّ مسار مواجِه للمستخدم داخل العقد "
-        f"({covered_core} core + {len(waived)} إعفاء صريح؛ لا مسار فالت)."
+        f"endpoint-ui-coverage-reverse-gate: PASS — {covered_core} legacy core paths, "
+        f"{len(waived)} registered waivers, {len(review)} method-specific decisions, "
+        f"{sum(x['consumer'] == 'pending' for x in review.values())} pending, not covered."
     )
     return 0
 
@@ -352,6 +449,11 @@ def write_report() -> None:
     routes = collect_backend_routes()
     classifications = cfg["classifications"]
 
+    _, review = platform_inventory()
+    decisions: dict[str, list[str]] = {}
+    for key, item in review.items():
+        method, path = key.split(" ", 1)
+        decisions.setdefault(path, []).append(f"{method} {item['consumer']}")
     rows: list[tuple[str, str, str]] = []
     audience_counts: dict[str, list[int]] = {}
     for path in sorted(routes):
@@ -359,7 +461,12 @@ def write_report() -> None:
         # دليل التغطية: المسار الحرفيّ أو جذعه قبل أوّل {param} موجود في نصّ الواجهة.
         stem = re.split(r"\{", path)[0].rstrip("/")
         covered = bool(stem) and len(stem) > len("/api/v1/") and stem in corpus
-        rows.append((path, audience, "✅" if covered else "—"))
+        if path in decisions:
+            covered = all(d.endswith(" web") for d in decisions[path])
+            label = ", ".join(decisions[path])
+        else:
+            label = "✅" if covered else "—"
+        rows.append((path, audience, label))
         agg = audience_counts.setdefault(audience, [0, 0])
         agg[0] += 1
         agg[1] += 1 if covered else 0
@@ -371,6 +478,7 @@ def write_report() -> None:
         "> «مغطّى» = جذع المسار (قبل أوّل معامل) يظهر حرفيّاً في frontend/src أو mobile/lib.",
         "> التغطية النصّيّة استدلاليّة: وجود الجذع لا يعني شاشة كاملة، وغيابه لمسار داخليّ ليس نقصاً.",
         "",
+        "> للتصنيفات حسب الطريقة يُحتسب web وحده، وتبقى pending وoperations خارج تغطية الواجهة.",
         "## ملخّص حسب الجمهور",
         "",
         "| الجمهور | المسارات | مغطّى نصّيّاً |",

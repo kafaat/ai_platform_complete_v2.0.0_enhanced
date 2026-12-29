@@ -146,3 +146,19 @@ def test_route_growth_requires_ownership_map_update():
     policy = data["p2_6_route_budget_reduction"]
     assert "No platform domain-route growth" in policy["policy"]
     assert "explicit method-and-normalized-path allowlist" in policy["infrastructure_budget_policy"]
+
+
+def test_p0_fleet_health_cannot_be_excluded_from_domain_inventory(tmp_path):
+    from scripts.ci import platform_route_budget_guard as budget
+
+    policy = json.loads(budget.POLICY_PATH.read_text(encoding="utf-8"))
+    path = "/api/v1/devices/fleet-health"
+    assert not is_infrastructure_route("GET", path)
+    policy["p2_6_route_budget_reduction"]["infrastructure_route_allowlist"].append(
+        {"method": "GET", "path": path}
+    )
+    changed = tmp_path / "changed-policy.json"
+    changed.write_text(json.dumps(policy), encoding="utf-8")
+    with pytest.raises(AssertionError, match="allowlist differs"):
+        budget.build_inventory(policy_path=changed)
+    budget.check_generated(budget.build_inventory())

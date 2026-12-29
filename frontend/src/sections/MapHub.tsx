@@ -3397,13 +3397,7 @@ function MapHubCore() {
           activeLayerId={indicatorActive}
         />
 
-        <PriorityQueuePanel
-          fieldId={fieldId}
-          activeSeasonId={activeSeasonId}
-          hasAlerts={alertMarkers.length > 0}
-          hasTasks={operationalMarkers.length > 0}
-          hasWeatherWindow={Boolean(weatherMarker)}
-        />
+        <PriorityQueuePanel fieldId={fieldId} />
 
         <MapActionPalette
           fieldId={fieldId}
@@ -3411,7 +3405,6 @@ function MapHubCore() {
           hasGeometry={Boolean(selected?.geometry)}
           hasActiveSeason={Boolean(strictlyActiveSeason)}
           hasAlerts={alertMarkers.length > 0}
-          hasTasks={operationalMarkers.length > 0}
           // UI-G2: CompareMap و3D لا يقبلان الدبابيس؛ الدخول من اللوحة يعود إلى الخريطة
           // التفاعليّة ثنائيّة الأبعاد ويُطفئ الأوضاع المتنافسة — كزرّ «دبابيس» في الشريط.
           onPinScouting={() => { setMode('2d'); setCompare(false); setPinMode(true); setDrawTools(false); setPivotDesigner(false); setZoneDesigner(false); }}
