@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
+          ref: 00d2989cee364f012cbbfe8e7a248517732cc8ac
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -126,7 +126,7 @@ jobs:
         env:
           IRRIGATION_CAPABILITY_PUBLICATION_CERTIFICATION_REQUIRED: "1"
           IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN: postgresql://sahool_test:test_password@localhost:5433/sahool_test
-          CANDIDATE: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
+          CANDIDATE: 00d2989cee364f012cbbfe8e7a248517732cc8ac
           BASE: ada77941bcd120c23b16fa931a1baee44e0bbace
           REPLAY: 286cad018fac30f9a9d476bdbc5c30f2a2fcae48
         shell: bash
