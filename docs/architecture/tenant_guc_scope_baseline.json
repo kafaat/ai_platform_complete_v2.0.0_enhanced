@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "2c3d8fc6474c64080bd4ab4ba6b53ebd75312598",
+  "measured_on": "4752ca4d59a1b0214fd6aa8381bf87f667e79f27",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "8992a2ba5496353914ec42123b19f7e77b528e63cbe5bde0e930755a409fc320",
+  "measurement_input_digest": "27ebf572bb6aaff1c3bf685d13a2a529fa72d3e63458b22dfcba9601af7996bd",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "690610f471582f3f876a7fb785cd164606ad925d87c8c5375a1f4233012b4456",
+  "measurement_basis_digest": "1f2008e479b0974ddd20480e1464fd72d064991335aa248e4ff4dc98144026ee",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -148,11 +148,11 @@
     },
     {
       "path": "services/raster-service/layer_lookup.py",
-      "sha256": "f4b35a99789df608369ac145aed2f1a6a4c542501be52589a4d8ede9b561d3f1"
+      "sha256": "e9e01046d53e5155a563a2fcbf34ec0111be7802a4a314de3f9965982bf184c4"
     },
     {
       "path": "services/raster-service/ndvi_batch.py",
-      "sha256": "22fda11a9ede2c1402642c9dd24618464befda2a516c07b129a617d241e8c76e"
+      "sha256": "c8dfe6f07d8d13bfc66e4c2368c60116b81b246b377ddbaeb727575f84bf0e0d"
     },
     {
       "path": "services/raster-service/ndvi_revision_inventory.py",
@@ -180,7 +180,7 @@
     },
     {
       "path": "services/raster-service/routers/drone_quality_records.py",
-      "sha256": "1bc585b3fdb9083a190d86e9cf5350387bd3b38624c32dd98c7672eb7bb1bf49"
+      "sha256": "c2385157e77fad56a807ccd1c7783739b465f078dfe5251f7a9ae095345fed05"
     },
     {
       "path": "services/sahool-platform/api/event_bus.py",
