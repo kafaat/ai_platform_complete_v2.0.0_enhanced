@@ -601,6 +601,26 @@ def _reconcile_meter(track, unit):
     }
 
 
+def _meters_run_on(passes):
+    """A counter never runs back: over all passes, one that does was reset or replaced, or two
+    were given one name. The readings of the passes then do not add up, however well each pass
+    agrees with its own. ``passes`` may come in any order."""
+    readings = {}
+    for track in passes:
+        for unit, meter in track.meters.items():
+            readings.setdefault((unit, meter.meter_id), []).extend(
+                [
+                    (track.samples[0].observed_at, meter.start),
+                    (track.samples[-1].observed_at, meter.end),
+                ]
+            )
+    for points in readings.values():
+        points.sort()
+        for (before, low), (after, high) in zip(points[:-1], points[1:], strict=True):
+            if high < low or (before == after and high != low):
+                raise ValueError("meter readings run back or differ between passes")
+
+
 def _source_review(req, track, stale):
     """Review all source measurements independently of implement switches and map clips."""
     gaps = []
@@ -700,6 +720,7 @@ def analyse_equipment(data: dict) -> dict:
                 review["diagnostics"]["time_gap_after"] or review["diagnostics"]["poor_accuracy"]
             ),
         }
+    _meters_run_on(req.passes)
     covered = unary_union([poly for poly, _ in strips])
     turned = unary_union(turns)
     targets = {}

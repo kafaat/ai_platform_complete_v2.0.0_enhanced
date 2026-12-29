@@ -1360,6 +1360,57 @@ def test_meter_must_span_one_pass_without_reset(request_data, change):
         analyse_equipment(request_data)
 
 
+def _second_pass(first, start, end, *, meter_id="F", seconds=3):
+    second = deepcopy(first)
+    second["pass_id"] = "q"
+    for i, sample in enumerate(second["samples"]):
+        sample["sample_id"] += "-q"
+        sample["observed_at"] = f"2026-01-02T00:00:0{i + seconds}Z"
+    second["meters"] = {
+        "fuel_l": dict(
+            meter_id=meter_id, first_sample_id="0-q", last_sample_id="2-q", start=start, end=end
+        )
+    }
+    return second
+
+
+@pytest.mark.parametrize("turned_round", [False, True])
+@pytest.mark.parametrize(
+    ("start", "end", "other", "refused"),
+    [
+        (13, 16, {}, False),
+        (20, 23, {}, False),
+        (12.9, 15.9, {}, True),
+        (9, 12, {}, True),
+        (9, 12, {"meter_id": "G"}, False),
+        # The last fix of one pass is the first of the next: one moment has one reading.
+        (13, 16, {"seconds": 2}, False),
+        (14, 17, {"seconds": 2}, True),
+    ],
+)
+def test_one_meter_never_runs_back_between_passes(
+    request_data, start, end, other, refused, turned_round
+):
+    first = metered_pass(request_data)
+    passes = [first, _second_pass(first, start, end, **other)]
+    request_data["passes"] = passes[::-1] if turned_round else passes
+    if refused:
+        with pytest.raises(ValueError, match="meter readings run back or differ between passes"):
+            analyse_equipment(request_data)
+        return
+    result = analyse_equipment(request_data)["passes"]
+    assert {row["consumption"]["fuel_l"]["status"] for row in result.values()} == {"match"}
+
+
+def test_fuel_and_energy_of_one_meter_name_are_two_meters(request_data):
+    first = metered_pass(request_data)
+    first["meters"]["energy_kwh"].update(meter_id="F", start=1, end=1.3)
+    request_data["passes"].append(_second_pass(first, 13, 16))
+    assert analyse_equipment(request_data)["passes"]["q"]["consumption"]["fuel_l"]["status"] == (
+        "match"
+    )
+
+
 def test_device_reference_binds_every_pass_and_receipt(request_data):
     track = request_data["passes"][0]
     track["source_device_id"] = "machine-display"
