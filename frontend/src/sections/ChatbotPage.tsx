@@ -25,7 +25,7 @@ import { useSelectedField } from '../hooks/useSelectedField';
 import { kongApi } from '../services/api';
 import { describeAdvisorFailure } from '../lib/advisorError';
 import {
-  advisorSceneDays, recordedFieldProducts, advisoryNotices, approvalsWithheldText, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
+  advisorSceneDays, recordedFieldProducts, reviewedIrrigationExpiry, advisoryNotices, approvalsWithheldText, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
   ragUnavailableText, sourceBadgeText, unverifiedReferenceCount, type AdvisorCitation, type AdvisorNotices,
 } from '@/lib/advisorEvidence';
 import { FieldBoundaryProposalPanel } from '../components/maphub/FieldBoundaryProposalPanel';
@@ -86,6 +86,7 @@ interface AiChatResponse {
   rag_unavailable_reason?: string | null;
   confidence_calibrated?: boolean;
   confidence_unscored?: unknown;
+  engine_proposals?: unknown;
   audit_event?: { persisted?: boolean; status?: string; advisory_validation?: Record<string, unknown> };
   approvals_withheld?: unknown;
 }
@@ -221,9 +222,28 @@ interface Msg {
   sceneDay?: string;
   datedEvidenceUnavailable?: boolean;
   fieldProducts?: string[];
+  reviewExpiry?: number;
 }
 
 // ── BotMessage component ─────────────────────────────────────────
+function IrrigationReviewNote({ until }: { until: number }) {
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    const refresh = () => setExpired(Date.now() >= until);
+    const timer = window.setTimeout(refresh, Math.max(0, until - Date.now()));
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [until]);
+  if (expired || until <= Date.now()) return null;
+  return <p className="text-xs text-sahool-muted">
+    مقترح من محرّك الري بانتظار مراجعة المختص. تنتهي صلاحية الجدول في{' '}
+    <time dateTime={new Date(until).toISOString()}>{new Date(until).toLocaleString('ar')}</time>. لا يوجد إذن بالتنفيذ.
+  </p>;
+}
+
 function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: React.Key }) {
   const { displayed, done } = useTypewriter(msg.content, 10, isLatest);
   const [copied, setCopied] = useState(false);
@@ -338,6 +358,7 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
               {msg.datedEvidenceUnavailable && (
                 <p role="status" className="text-xs text-amber-800">لم يتأكد وجود قياسات للصورة في التاريخ المحدد.</p>
               )}
+              {isLatest && msg.reviewExpiry !== undefined && <IrrigationReviewNote until={msg.reviewExpiry} />}
               {!!msg.fieldProducts?.length && (
                 <p className="text-xs text-sahool-muted">مشاهدات مسجّلة للحقل · {msg.fieldProducts.join('، ')}</p>
               )}
@@ -721,6 +742,8 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
         auditNotPersisted: auditNotPersistedText(data.audit_event),
         approvalsWithheld: approvalsWithheldText(data.approvals_withheld),
         reclamationNote: reclamationNote(data, tenantId, turn.body.field_id),
+        reviewExpiry: turn.body.selected_imagery_date ? undefined :
+          reviewedIrrigationExpiry(data, tenantId, turn.body.field_id, Date.now()),
         fieldProducts: recordedFieldProducts(data, tenantId, turn.body.field_id, turn.body.selected_imagery_date),
         datedEvidenceUnavailable: !!turn.body.selected_imagery_date && (
           data.field_id !== turn.body.field_id || data.tenant_id !== tenantId ||

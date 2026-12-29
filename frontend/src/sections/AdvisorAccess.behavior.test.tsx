@@ -358,3 +358,35 @@ describe('advisor field evidence selection', () => {
     expect(screen.queryByText(/field-view:abc/)).toBeNull();
   });
 });
+
+describe('specialist irrigation summary', () => {
+  const proposal = {
+    tenant_id:'A', field_id:'field-A', proposal_kind:'irrigation', owning_service:'sahool-platform',
+    status:'awaiting_specialist_review', requires_human_review:true, approved:false,
+    execution_allowed:false, executable:false, recommendation_only:true, computed_in_request:false,
+    validity:{state:'current', basis:'owner_schedule_horizon',
+      valid_from:new Date(Date.now()-60_000).toISOString(), valid_until:new Date(Date.now()+300_000).toISOString()},
+    amounts:{dose:'private-dose'}, actions:['private-action'], source_record:{record_id:'private-id'},
+  };
+  it.each(['verified','no specialty','wrong field','expired','no receipt','execution allowed'])('specialist irrigation summary with %s', async mode => {
+    network();
+    vi.spyOn(kongApi,'post').mockResolvedValue({data: {
+      tenant_id:'A',field_id:'field-A',answer_ar:'ملخص الحقل',audit_event:{
+        status:'recorded',persisted:true,entity_id:'field-A',event_type:'ai.suggestion.generated',
+        receipt_id:mode==='no receipt'?null:'c5375a10-0b9a-4c32-8477-8a99450dc47b',
+      },
+      engine_proposals:{schema_version:'sahool.engine_proposal_review.v1',tenant_id:'A',field_id:'field-A',
+        verified_specialty:mode==='no specialty'?undefined:'irrigation', enabled:true, read_only:true,
+        computed_in_request:false,requires_human_review:true,model_may_alter_amounts:false,
+        proposals:[{...proposal,field_id:mode==='wrong field'?'another':'field-A',
+          execution_allowed:mode==='execution allowed',
+          validity:mode==='expired'?{...proposal.validity,valid_until:'2020-01-01T00:00:00Z'}:proposal.validity}],
+      },
+    }});
+    show(<ChatbotPage />);
+    await act(async () => { sendQuestion(); });
+    expect(await screen.findByText('ملخص الحقل')).toBeVisible();
+    expect(!!screen.queryByText(/بانتظار مراجعة المختص/)).toBe(mode==='verified');
+    expect(document.body.textContent).not.toContain('private-');
+  });
+});
