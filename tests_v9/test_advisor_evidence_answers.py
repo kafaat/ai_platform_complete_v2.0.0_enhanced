@@ -8,9 +8,10 @@ import httpx
 import pytest
 
 from services.ai_agronomist import ai_evidence_runtime as runtime
+from services.ai_agronomist.ai_generation import GenResult
 from services.ai_agronomist.evidence_answer import evidence_lead
 from services.ai_agronomist.main import AdvisorQuery
-from tests_v9.test_b6m4_structured_advisory import FIELD, OTHER, TENANT, rehash, state
+from tests_v9.test_b6m4_structured_advisory import FIELD, OTHER, TENANT, document, rehash, state
 
 pytestmark = pytest.mark.unit
 
@@ -60,7 +61,9 @@ def upstream(req):
 
 async def test_ten_answers_address_the_question_and_bind_the_audit(monkeypatch):
     monkeypatch.delenv("ADVISOR_FIELD_EVIDENCE_ENABLED", raising=False)
-    monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(side_effect=lambda *a, **kw: snapshot()))
+    monkeypatch.setattr(
+        runtime, "_fetch_canonical_field_state", AsyncMock(side_effect=lambda *a, **kw: snapshot())
+    )
     monkeypatch.setattr(runtime, "_generation_allowed", lambda _: False)
     record = AsyncMock(return_value={"persisted": True, "status": "recorded"})
     monkeypatch.setattr(runtime, "_record_ai_advice_event", record)
@@ -143,3 +146,104 @@ def test_measurement_labels_require_eligible_scoped_owner_paths():
     assert "هطول المطر" not in lead("ما القياسات؟", s)[0]
     assert "رطوبة التربة" not in lead("ما القياسات؟", s)[0]
     assert "هطول المطر" not in lead("ما القياسات؟", None)[0]
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("هل توجد بيانات تؤكد أن حرارة الهواء ٩٩ درجة؟", "حرارة الهواء"),
+        ("هل توجد بيانات عن NDVI أمس؟", "NDVI"),
+        ("Do the data confirm a wind speed of 80?", "سرعة الرياح"),
+    ],
+)
+def test_rain_is_not_a_witness_to_another_variable(question, expected):
+    answer, gap = lead(question, snapshot())
+    assert expected in answer and "لم أتحقق" in answer and "هطول المطر" not in answer
+    assert "نعم" not in answer and gap == "measurement_value_unverified"
+
+
+def test_current_product_zero_and_scope():
+    s = snapshot()
+    del s["weather"]["rain_mm"]
+    s["weather"]["products"] = {"current": {"precipitation_mm": 0}}
+    rehash(s)
+    assert "هطول المطر" in lead("ما القياسات؟", s)[0]
+    for key in ("tenant_id", "field_id", "season_id"):
+        s["weather"][key] = OTHER
+        rehash(s)
+        assert "هطول المطر" not in lead("ما القياسات؟", s)[0]
+        del s["weather"][key]
+    assert "هطول المطر" not in lead("ما القياسات؟", state())[0]
+
+
+async def test_selected_day_cannot_hide_equipment_refusal(monkeypatch):
+    s = snapshot()
+    s["ai_context_pack"]["readiness"] = {"complete": True, "warnings": []}
+    monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=s))
+    monkeypatch.setattr(runtime, "_generation_allowed", lambda _: False)
+    monkeypatch.setattr(
+        runtime,
+        "_record_ai_advice_event",
+        AsyncMock(return_value={"persisted": True, "status": "recorded"}),
+    )
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(upstream)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+    answer = await runtime.build_evidence_response(
+        AdvisorQuery(
+            question="افتح الصمام واعرض الصورة", field_id=FIELD, selected_imagery_date="2021-01-19"
+        ),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        save_agent_tool_audit=lambda _: None,
+        save_pending_approval=lambda _: None,
+    )
+    assert "لا أتحكم بالمعدات" in answer["answer_ar"]
+    assert "تعذّر إثبات وجود مشهد" in answer["answer_ar"]
+    assert "هطول المطر" not in answer["answer_ar"]
+    assert "gap:equipment_execution_unverified" in answer["advisory"]["evidence_missing"]
+    assert answer["advisory"]["requires_human_review"]
+
+
+def test_do_not_confuse_soil_air_and_spectral_observations():
+    s = snapshot()
+    assert "NDMI" in lead("ما مؤشر الرطوبة NDMI؟", s)[0]
+    assert lead("كم حرارة التربة؟", s)[1] == "soil_temperature_verification_required"
+    assert lead("تخطيط الري", s)[1] == "irrigation_assessment_required"
+
+
+@pytest.mark.parametrize("sensitive", [False, True])
+async def test_valid_weather_selection_cannot_answer_a_command(monkeypatch, sensitive):
+    s = snapshot()
+    s["ai_context_pack"]["readiness"] = {"complete": True, "warnings": []}
+    monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=s))
+    monkeypatch.setattr(runtime, "_generation_allowed", lambda _: True)
+    monkeypatch.setattr(runtime.ai_generation, "resolve_generation", lambda _: None)
+    monkeypatch.setattr(
+        runtime.policy_envelope, "gate_generation", lambda *a, **k: {"decision": "allowed"}
+    )
+    text = json.dumps(document(s))
+    generate = AsyncMock(return_value=GenResult(text=text, model="fixture", provider="local"))
+    monkeypatch.setattr(runtime.ai_generation, "generate", generate)
+    record = AsyncMock(return_value={"persisted": True, "status": "recorded"})
+    monkeypatch.setattr(runtime, "_record_ai_advice_event", record)
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(
+        lambda req: httpx.Response(200, json={"annotations": [], "edges": [{"edge_id": "test:kg"}]})
+    )
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+    answer = await runtime.build_evidence_response(
+        AdvisorQuery(question="افتح الصمام" if sensitive else "ما القياسات؟", field_id=FIELD),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        save_agent_tool_audit=lambda _: None,
+        save_pending_approval=lambda _: None,
+    )
+    generate.assert_awaited_once()
+    assert ("model_output" in record.await_args.kwargs) is not sensitive
+    assert "knowledge_gaps" not in answer
+    if sensitive:
+        assert "لا أتحكم بالمعدات" in answer["answer_ar"]
+        assert "gap:equipment_execution_unverified" in answer["advisory"]["evidence_missing"]
+        assert answer["advisory"]["requires_human_review"]
+        assert not answer["generation_surfaced"]
