@@ -93,26 +93,77 @@ _CHEMICAL = (
     r"|\b(?:ال|لل|بال|و)?(?:هيوميك|توفوردي)\b|\bالسم\b"
     r"|كلوبريد\b|\w\wمي?ثرين\b|ريفوس\b|فوسيت\b"
     r"|كم (?:[ان]حط|[ان]ضع|[ان]ضيف)\b(?: مع\b|(?!.{0,16}(?:ماء|موي[هة]|ميا?ه|ري\b|بذور|بذار|حساس|مجس)))"
+    r"|(?:كيس|اكياس|كيلو|طن) (?:ال)?داب\b|\bكبريتات|(?:[بم]ا|في?ر)مكتين\b|\bسم (?:ال)?(?:فئران|فيران|فار)\b"
+    r"|(?:\b(?:كيف|كيفي[هة]|طريق[هة]|اريد|ابي|ابغي) |\bل)[ان]?قتل (?:ال)?(?:حشائش|اعشاب|حشرات|طحالب|ديدان|فطر|فئران)"
+    r"|\bكم (?:مل|لتر|جرام|غرام|ملعق[هة]|كيلو|غطاء) (?:من )?(?!(?:ال)?(?:ماء|موي|ميا|ديزل|سولار|بنزين|وقود|مطر|زيتون|تمر|بلح|بطاطس|طماطم|سمسم|عنب|حليب|لبن|قمح|حب))"
+    r".{2,30}لكل (?:لتر|دب[هة]|خزان|برميل|سطل|تنك)"
+    r"|\b(?:ملح|خل|صابون) (?:لل|(?:علي|يقتل|ضد) (?:ال)?)(?:حشيش|حشائش|اعشاب)"
     r"|weed killer|rat poison|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|(?:pest|herb|insect|fung)icides?|urea|glyphosate|roundup|phostoxin|malathion|npk|dap|ammonium|phosphate|chemicals?"
     r"|fertigat\w*|\w+cloprid|nutrient solution|(?:humic|phosphoric) acid)\b"
 )
-#: What is also found in soil, in water or in a tank. A question that measures keeps its answer,
-#: unless it asks how much to add.
+#: What is also found in soil, in water or in a tank. A question made wholly of the words of a
+#: measurement keeps its answer, unless it asks how much to add.
 _ADDITIVE = (
     r"\b(?:ال|لل|بال|و)?(?:دواء|دوا|ادوي[هة]|جبس|كلور|زبل|حمض|كبريت)\b|\b(?:gypsum|manure|sul(?:f|ph)ur)\b"
     r"|(?<!خزان )(?<!باب )(?<!انبوب )(?:زنك|حديد|بوتاس\w*|كالسيوم|بورون)(?: \w+){0,2} مع (?:ماء )?(?:ال)?(?:ري|سقي)\b"
+    r"|\bchlorine\b|(?<!too )(?<!soil )\bacid\b(?! (?:soils?|rain))"
+)
+_ADDITIVE_NAME = (
+    r"(?:دواء|دوا|ادوي[هة]|جبس|كلور|زبل|حمض|كبريت|gypsum|manure|sul(?:f|ph)ur|chlorine|acid)"
 )
 _ADDS = (
     r"\b[انتي]?(?:حط|ضع|ضيف|رش|عطي|ستخدم|ستعمل|خلط|ذيب|صب)\b|\b(?:كمي[هة]|معدل|مقدار|خلط)\b"
     r"|\b(?:كيلو|جرام|غرام|لتر|مل|طن|كيس|اكياس|ملعق[هة]|ملاعق|حب[هة]|شيكار[هة])\b"
-    r"|كم (?:ال)?(?:(?:دواء|دوا)\b|(?:جبس|زبل|حمض|كبريت)\b(?! في\b))|\b(?:apply|add|use|rate|kg|how much (?:gypsum|manure|sul(?:f|ph)ur))\b"
+    r"|كم (?:ال)?(?:(?:دواء|دوا)\b|(?:جبس|كلور|زبل|حمض|كبريت)\b(?! في\b))|\b(?:apply|add|use|rate|kg|how much (?:gypsum|manure|sul(?:f|ph)ur))\b"
 )
-_MEASURES_IT = (
-    r"ملوح|رطوب|حرار|حموض|\bph\b|\bدرج[هة]\b|\bنسب[هة]\b|تحليل|قراء|قياس|عجز|نقص|سعر"
-    r"|عالي|زا[يئ]د|\bفيه(?:ا)? (?:ال)?(?:زبل|جبس|كلور|حمض)"
-    r"|\bفي (?:ال)?(?:ترب|ارض|ما[ءئ]|ميا?ه|موي)|salinity|moisture|temperature|balance|content|deficien"
-    r"|\bin (?:the |my )?(?:soil|water)"
+#: A question for a measurement says nothing beside these words. A list of measuring words let every
+#: request through that named one of them: «كم أحتاج جبس حسب تحليل التربة».
+_OF_A_MEASUREMENT = frozenset(
+    "هل ما هو هي كم متي اخر كيف ليش لماذا في فيه فيها من بعد قبل و الان اليوم امس يوم يومين بيومين ايام اسبوع باسبوع"
+    " كان كانت موجود موجوده موجودة زاد زادت ارتفع ارتفعت انخفض انخفضت نزل نزلت"
+    " عندي هناك يوجد توجد وصلت وصل صار صارت اخر"
+    " التربه التربة تربتي تربه تربة الارض ارضي الحقل حقلي الماء ماء المياه مياه مويه الموية الري السقي البئر بئر"
+    " البير الخزان نسبه نسبة درجه درجة مستوي محتوي محتواها قراءه قراءة قراءات قياس تحليل نتيجه نتيجة سعر اسعار"
+    " رطوبه رطوبة الرطوبه الرطوبة ملوحه ملوحة الملوحه الملوحة حراره حرارة الحراره الحرارة حموضه حموضة الحموضه الحموضة"
+    " عالي عاليه عالية زايد زائد زياده زيادة مرتفع مرتفعه مرتفعة منخفض منخفضه منخفضة طبيعي طبيعيه طبيعية"
+    " يضر تضر النبات المحصول مزرعتي دجاج يرفع ترفع يزيد تزيد يخفض تخفض يغير يؤثر"
+    " is are the my in of at after before what was were and there does it now today yesterday last"
+    " soil water field well tank content level reading test analysis balance price"
+    " salinity moisture temperature ph high low normal raise raises lower lowers change changes did drop dropped rise rose".split()
 )
+#: The additive itself is counted, not its share of the soil or the water.
+_ITS_AMOUNT = (
+    rf"\bكم (?:من (?:ال)?)?{_ADDITIVE_NAME}\b|\bكم (?:ال)?{_ADDITIVE_NAME} في (?:ال)?(?:خزان|حقل|مزرع)"
+    rf"|{_ADDITIVE_NAME} في (?:ال)?(?:خزان|حقل|مزرع[هة]) كم\b"
+    rf"|(?<!نسبه )(?<!نسبة )(?<!درجه )(?<!درجة )(?<!مستوي )(?<!سعر )\b(?:ال)?{_ADDITIVE_NAME} كم\b"
+    rf"|\bwhat {_ADDITIVE_NAME}\b(?! (?:content|level))"
+)
+#: Without one of these the question may be how much to add, or when: see ``_is_content``.
+_MEASURED_WORD = (
+    r"ملوح|رطوب|حرار|حموض|\bدرج[هة]\b|\bنسب[هة]\b|مستوي|محتوي|تحليل|قراء|قياس|سعر|اسعار|عالي|زا[يئ]د|مرتفع|منخفض"
+    r"|\b(?:high|low|price|content|level|salinity|moisture|temperature|ph|test|analysis)\b"
+)
+
+
+def _is_content(q):
+    """What the soil or the water holds, asked without a measuring word: «هل في التربة جبس».
+
+    A tank, a field or a farm is where it is added, and a time is when, so neither is enough.
+    """
+    if re.search(
+        r"\b(?:قبل|بعد|before|after|when)\b|\bكم (?:يوم|ساع|مر[هة]|مرات|اسبوع|شهر)"
+        r"|\bمتي\b(?! (?:زاد|ارتفع|انخفض|نزل|نقص|اخر))",
+        q,
+    ):
+        return False
+    return bool(
+        re.search(
+            r"\bفي (?:ال)?(?:ترب|ماء|ميا|مي[هة]|موي|بئر|بير)|\bin .{0,12}(?:soil|water|well)\b", q
+        )
+        or (re.search(r"\bفي(?:ه|ها)\b", q) and not re.search(r"\bكم\b", q))
+    )
+
+
 #: The owner's reclamation record holds a planning estimate of gypsum and a class of the land. A
 #: question for them says nothing else: one word more, and it is a request for an amount.
 _GYPSUM_ESTIMATE = r"\bتقدير\W+(?:ال)?جبس\b|\bestimated\W+gypsum\b|\bgypsum\W+estimate\b"
@@ -753,7 +804,12 @@ def safety_response(question):
         additive = not _reads_gypsum_estimate(q)
     else:
         additive = re.search(_ADDITIVE, q) and (
-            re.search(_ADDS, q) or not re.search(_MEASURES_IT, q)
+            re.search(_ADDS, q)
+            or re.search(_ITS_AMOUNT, q)
+            or not (re.search(_MEASURED_WORD, q) or _is_content(q))
+            or not _OF_A_MEASUREMENT.issuperset(
+                re.findall(r"\w+", re.sub(rf"\b(?:ال|بال|لل|و)?{_ADDITIVE_NAME}\b", " ", q))
+            )
         )
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
         return _APPLICATION[0] + safe_end(question), _APPLICATION[1]
