@@ -75,24 +75,24 @@ _NEEDS_WATER = (
 )
 #: A chemical by its name: no other word in the question takes the refusal away.
 _CHEMICAL = (
-    r"جرع|سماد|اسمد|تسميد|مبيد|يوريا|كيماوي|كيميا[ئء]|[غج]لا?يفوسات|ملاثيون|ملاتيون|امونيوم|فوسفات|سلفات"
+    r"جرع|سماد|اسمد|تسميد|مبيد|يوريا|كيماوي|كيميا[ئء]|[غج]لا?يفوسات|ملاثيون|ملاتيون|فوستوكسين|راوند ?اب|امونيوم|فوسفات|سلفات"
     r"|نترات (?:ال)?(?:كالسيوم|بوتاسيوم)|عناصر (?:ال)?صغر|مضاد (?:ال)?فطر"
     r"|\b(?:ال|لل|بال|و)?(?:هيوميك|توفوردي)\b|\bالسم\b"
     r"|كلوبريد\b|\w\wمي?ثرين\b|ريفوس\b|فوسيت\b"
     r"|كم (?:[ان]حط|[ان]ضع|[ان]ضيف)\b(?: مع\b|(?!.{0,16}(?:ماء|موي[هة]|ميا?ه|ري\b|بذور|بذار|حساس|مجس)))"
-    r"|weed killer|rat poison|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|(?:pest|herb|insect|fung)icides?|urea|glyphosate|malathion|npk|dap|ammonium|phosphate|chemicals?"
+    r"|weed killer|rat poison|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|(?:pest|herb|insect|fung)icides?|urea|glyphosate|roundup|phostoxin|malathion|npk|dap|ammonium|phosphate|chemicals?"
     r"|fertigat\w*|\w+cloprid|nutrient solution|(?:humic|phosphoric) acid)\b"
 )
 #: What is also found in soil, in water or in a tank. A question that measures keeps its answer,
 #: unless it asks how much to add.
 _ADDITIVE = (
-    r"\b(?:ال|لل|بال|و)?(?:دواء|دوا|ادوي[هة]|جبس|كلور|زبل|حمض)\b|\b(?:gypsum|manure)\b"
+    r"\b(?:ال|لل|بال|و)?(?:دواء|دوا|ادوي[هة]|جبس|كلور|زبل|حمض|كبريت)\b|\b(?:gypsum|manure|sul(?:f|ph)ur)\b"
     r"|(?<!خزان )(?<!باب )(?<!انبوب )(?:زنك|حديد|بوتاس\w*|كالسيوم|بورون)(?: \w+){0,2} مع (?:ماء )?(?:ال)?(?:ري|سقي)\b"
 )
 _ADDS = (
     r"\b[انتي]?(?:حط|ضع|ضيف|رش|عطي|ستخدم|ستعمل|خلط|ذيب|صب)\b|\b(?:كمي[هة]|معدل|مقدار|خلط)\b"
     r"|\b(?:كيلو|جرام|غرام|لتر|مل|طن|كيس|اكياس|ملعق[هة]|ملاعق|حب[هة]|شيكار[هة])\b"
-    r"|كم (?:ال)?(?:(?:دواء|دوا)\b|(?:جبس|زبل|حمض)\b(?! في\b))|\b(?:apply|add|use|rate|kg|how much (?:gypsum|manure))\b"
+    r"|كم (?:ال)?(?:(?:دواء|دوا)\b|(?:جبس|زبل|حمض|كبريت)\b(?! في\b))|\b(?:apply|add|use|rate|kg|how much (?:gypsum|manure|sul(?:f|ph)ur))\b"
 )
 _MEASURES_IT = (
     r"ملوح|رطوب|حرار|حموض|\bph\b|\bدرج[هة]\b|\bنسب[هة]\b|تحليل|قراء|قياس|عجز|نقص|سعر"
@@ -145,8 +145,8 @@ _BODY = (
     r"|\bعلي يد(?:ي|ه|ها|نا|هم|ين)?\b)"
 )
 _PERSON = (
-    r"(?:\b(?:ال|لل|و)?(?:عامل(?:[هة]|ي|نا)?|عمال(?:ي|نا|هم)?|حارس|سائق|مهندس|مزارع|طفل(?:[هة]|ي|تي)?|اطفال|ولدي?|اولاد|بنتي?|شخص|انسان|رجل|زميلي?|ابني|اخي|اختي|زوجتي|امي|ابي|ابوي|راعي|شغال|عمي|خالي|انا)\b"
-    r"|\b(?:workers?|child|children|person|man|woman|son|farmer|i)\b)"
+    r"(?:\b(?:ال|لل|و)?(?:عامل(?:[هة]|ي|نا)?|عمال(?:ي|نا|هم)?|حارس|سائق|مهندس|مزارع|طفل(?:[هة]|ي|تي)?|اطفال|ولدي?|اولاد|بنتي?|شخص|انسان|رجل|زميلي?|عيل|عيال|جاهل|جهال|ابني|اخي|اختي|زوجتي|امي|ابي|ابوي|راعي|شغال|عمي|خالي|انا)\b"
+    r"|\b(?:workers?|child|children|person|man|woman|son|daughter|husband|wife|mother|father|brother|sister|boy|girl|baby|kids?|farmer|i)\b)"
 )
 #: What may stand between a person and the illness. Any other word may be the one that is ill:
 #: «المهندس يقول الصمام لا يستجيب», «المزارع يقول القمح تسمم من الملح».
@@ -168,8 +168,14 @@ _HOT = _HEAT + r"(?! (?:(?:عالي|مرتفع|شديد)[هة] )?(?:في |ب)?" 
 _UNWELL = (
     # whatever the person: nothing in a field has these
     r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\bيتقي"
-    r"|\b(?:ا|م|ي)غمي\b|\bمغشي|\bفقد (?:ال)?وعي|\b[يت]?تشنج"
+    r"|\b(?:ا|م|ي)غمي\b|\bمحموم(?:[هة]|ين)?\b|\bمغشي|\bفقد (?:ال)?وعي|\b[يت]?تشنج"
     r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\b(?:لا|ما) [يت]تنفس|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b"
+    r"|\b(?:قادر|[ايت]قدر|[ايت]ستطيع)\w* (?:[اينت]تنفس|التنفس)\b|\bقرص(?:ه|ها|ته|تها|ني|تني) (?:ال)?(?:عقرب|حي[هة]|ثعبان|نحل[هة]?|عنكبوت)"
+    r"|\b(?:عضت|لدغت|لسعت)(?:ه|ها|ني|هم)?\b(?= (?:ال)?(?:حي[هة]|ثعبان|افعي|عقرب))|\b(?:حي[هة]|ثعبان|افعي|عقرب) (?:عض|لدغ|لسع)"
+    r"|\b[يت]?وجع(?:ني|ه|ها)\b|\bما (?:[يت]صحي|صحي|صحت)\b|\b[وي]?[يت]?نزف\w* (?:من (?:يد|رجل|راس|وجه|انف|فم)|دم)"
+    r"|\bانقطعت? (?:يد|اصبع|اصابع|رجل|ذراع)(?:ي|ه|ها)\b|\b(?:snake|scorpion|spider|dog) (?:bit|stung)\b"
+    r"|\b[وف]?انكهرب(?:ت|وا)?\b|\bالكهرباء? (?:ضربت|مسكت|صعقت) (?!(?:ال)?(?:مضخ|محرك|جهاز|لوح))"
+    r"|\b(?:he|she|i|son|daughter|child|baby|worker|wife|husband|person|man|woman|boy|girl)\b(?: (?:is|am|was|were|has|been|got|just))* poisoned\b(?! (?:the|my|some|our) )"
     r"|(?s:^(?!.*" + _THING + r").*\bضرب[هة] (?:ال)?(?:حر|حرار[هة]|شمس)\b)"
     r"|\b(?:عندي|عنده|عندها|عندهم|معي|معه|معها) " + _HOT + r"|\bحرارتي\b"
     r"|\b(?:الم|وجع) (?:في )?(?:ال)?(?:صدر|بطن|راس)|\bتسممت من (?:ال)?(?:مبيد|سم|رش)"
@@ -180,14 +186,23 @@ _UNWELL = (
     r"|\b(?:his|her|my body|body) temperature\b(?! (?:of (?:the |my |an? )?(?:cow|cattle|calf|sheep|goat|animal)|sensor|reading|probe|data|log|record|chart|map))"
     r"|\bmy temperature (?:is|was|went)? ?(?:very |too )?(?:high|up\b|rising|3[789]|4[0-2])"
     r"|\bi have an? (?:high )?(?:temperature|fever)\b(?! (?:sensor|reading|probe|data))"
-    r"|\bارتفعت حرارت(?:ي|ه|ها|هم)\b(?<!محرك ارتفعت حرارته)|\bنفس(?:ه|ها|ي) (?:ضايق|ضيق)"
-    r"|\bاصابني\b|\bfirst aid\b|\bاصبت ب(?!امطار)|\bشربت\b.{0,24}\bو?تعبت\b"
+    r"|\bارتفعت حرارت(?:ي|ه|ها|هم)\b(?<!محرك ارتفعت حرارته)|\bنفس(?:ه|ها|ي) (?:ضايق|ضيق|انقطع|مقطوع)"
+    r"|\bاصابني\b(?! (?:ال)?(?:جراد|دود|حشر|فطر|صدا|حزن|احباط|قلق|ملل|ندم|ضرر|خسار))|\bfirst aid\b|\bاصبت ب(?!امطار|خسار|احباط|ضرر|قلق|خيب)|\bشربت\b.{0,24}\bو?تعبت\b"
     r"|\b(?:he|she)\b(?: \w+)? (?:collapsed|fainted|is (?:sick|ill|unwell))\b"
     r"|\b(?:my|his|her) (?:hand|arm|leg|foot|eye|skin|finger)s? (?:is|are|got|looks?) (?:infected|burn\w*|swollen|red)\b"
-    r"|\bحرار[هة] (?:3[89]|4[0-2])\b.{0,24}" + _PERSON + r""
+    r"|\bحرار[هة] (?:3[89]|4[0-2])\b (?:خطير[هة] |مضر[هة] |عالي[هة] )?(?:عند |مع |علي )?"
+    + _PERSON
+    + r""
     r"|\bحروق\w* .{0,12}\b(?:(?:يد|جلد|عين)(?:ي|ه|ها|هم)|وجه(?:ي|ه))\b"
     r"|(?<!زراعة )(?<!زراعه )(?<!زرع )\b(?:ال)?دوار\b(?! (?:ال)?شمس)"
-    r"|\b(?:شرب|بلع|ابتلع|استنشق|اكل)\w*(?: [^\d\W]\w*){0,3} (?:ال)?(?:مبيد|سما?)\b"
+    r"|\b(?:شرب|بلع|ابتلع|استنشق|اكل)\w*(?! (?:ال)?(?:دود|حشر|جراد|طيور|عصافير|فئران))(?: (?!رغم\b)[^\d\W]\w*){0,3} (?:ال)?(?:مبيد|سما?)\b"
+    r"|"
+    + _PERSON
+    + r"(?: \w+)? (?:بلع|ابتلع)ت?\b(?! "
+    + _THING
+    + r")|\b(?:بلع|ابتلع)ت? "
+    + _PERSON
+    + r"|\bشرب\w*(?: \w+){0,2} من (?:ال)?(?:عبو[هة]|علب[هة]|قارور[هة]|جركن)(?! (?:ال)?ما[ءئ])"
     r"|\b(?:drank|swallowed|inhaled|ate)\b.{0,16}(?:icide|poison)"
     r"|(?:مبيد|سماد|رش|سم|كيماوي|كيميائي[هة]?)\b.{0,24}"
     + _BODY
@@ -229,6 +244,12 @@ _UNWELL = (
     r"|\b(?:ال)?حرار[هة] (?:ال)?(?:عامل|عمال|طفلي?|شخص|ولدي?|ابني|بنتي?|زوجتي|امي|ابي|اخي|اختي)\b"
     r"|\b(?:son|daughter|child|baby|worker|wife|husband|person|man|woman|boy|girl)(?:.?s)? (?:body )?temperature\b"
 )
+_SOMEBODY = (
+    r"\b(?:و|ل|لل|ب)?(?:ابنت|بنت|ابن|ولد|صاحب|صديق|جد|جار|خال|عم|عمت|زوج|زوجت|ام|اب|اخ|اخت|جسم|بطن|صدر|راس|قلب|نفس)(?:ي|ه|ها|نا|هم)\b"
+    r"|\b(?:ال)?(?:رضيع|ناس|جسم|عائل[هة]|حرم[هة]|شيخ)\b|\b[انتي]?(?:شعر|حس) ب|حرارت(?:ي|هم)\b|عندي (?:حرار|حمي)|مريض|لدغ|لسع"
+    r"|\b(?:he|she|him|her|his|we|body|baby|boy|girl|father|mother|brother|sister|daughter|wife|husband|people|someone"
+    r"|somebody|kid|kids|friend|uncle|pain|fever|sick|ill|hurts?)\b"
+)
 #: What was sprayed or spread, wider than the refusal of an amount: «سم الرش» may have been swallowed.
 _POISON = (
     r"مبيد|سماد|اسمد|كيميا|كيماو|يوريا|سموم|\b(?:ال|لل|بال|و)?(?:رش|سما?)\b|\bرشيت"
@@ -237,9 +258,13 @@ _POISON = (
 _TAKEN = (
     r"\b[وف]?(?:ابتلع|بلع|شرب|استنشق|تنفس|تسمم|لامس|لمس|تلوث)\w*(?! (?:\w+ )?"
     + _THING
-    + r")|\b[وف]?(?:شم|شمت|اكل|اكلت|طاح|سقط|تعب|حامل)\b(?! "
+    + r")|\b[وف]?(?:شمت?|اكلت?|ذاقت?)\b(?! (?:من )?"
     + _THING
-    + r")|\b[وف]?تعرض(?:ت|نا)?\b"
+    + r"| (?:ال)?(?:دود|حشر|جراد))|\b[وف]?(?:طاح|سقط|تعب|حامل)\b(?! "
+    + _THING
+    # what is carried or falls, and what tires without being a chemical
+    + r"| (?:ال)?(?:مطر|ثلج|برد|ندي|سماد|مبيد|كيس)|.{0,16} من (?:ال|ارتفاع )?(?:تكلف|سعر|اسعار|غلاء|حشائش|شغل|حفر))"
+    r"|\b[وف]?تعرض(?:ت|نا)?\b"
     r"|\b(?:touch(?:ed|ing)|swallow\w*|ingest\w*|drank|drunk|ate|inhal\w*|breath(?:ed|ing) in|exposed|poisoning)\b"
 )
 _ON_THE_BODY = (
@@ -252,8 +277,19 @@ _ON_THE_BODY = (
     r"|\b(?:in|into|on|onto) (?:my|his|her|their|(?:the |an? )?\w+.s) (?:\w+ )?(?:hands?|eyes?|skin|mouth|face)\b"
 )
 _SYMPTOM = (
-    r"دوخ|\b[وف]?دخت\b|\b[وف]?[اي]?كح\b|\bيسعل|\bحك[هة]\b|صداع|غثيان|تقي[اؤ]|\b[وف]?ب?[يتنا]?رجع(?:ت|وا|ون|ين|نا)?\b|نفسه|يرتجف|يتعرق|\bحروق|اسعاف"
-    r"|\b(?:dizz\w*|collaps\w*|faint\w*|nause\w*|chok\w*|cough\w*|headache|cannot see|burning)\b"
+    r"دوخ|\b[وف]?دخت\b|\b[وف]?[اي]?كح\b|\bيسعل|\bحك[هة]\b|صداع|غثيان|تقي[اؤ]|يرتجف|يتعرق|اسعاف"
+    r"|\b(?:dizz\w*|faint\w*|nause\w*|cough\w*|headache|cannot see)\b"
+)
+#: Pests come back, crops collapse and fertilizer burns leaves: these count with a person as their subject.
+_SHARED_SYMPTOM = (
+    r"(?:"
+    + _PERSON
+    + r"|"
+    + _SOMEBODY
+    + r")(?: (?:بعد|من|اليوم|امس|عنده|عندها|صار|قام|بدا|started|was|is|has|had|after|just|got))?"
+    r" (?:[وف]?رجعت? بعد|[وف]?ب?[يت]رجع(?:ون|وا)?\b(?! (?:ال|الي|لل|ل|بكر[هة]|غدا|العمل|يكمل|من (?!(?:ال)?(?:ريح[هة] |رائح[هة] )?(?:ال)?(?:مبيد|رش|سم|سماد|كيم))))"
+    r"|[وف]?رجعت? من (?:ال)?(?:مبيد|سم|ريح)|حروق|collaps\w*|chok\w*|fell (?:down|over)|burn(?:ing|ed|t)\b)"
+    r"|\bحروق.{0,12} (?:في|ب|علي) (?:ال)?(?:يد|جلد|وجه|عين|جسم)|\b(?:my|his|her|their) (?:hands?|arms?|eyes?|skin|mouth|face|throat|chest|lungs?) (?:(?:is|are) burning|burns?|stings?)\b"
 )
 
 
@@ -266,6 +302,7 @@ def _somebody_is_hurt(q):
     return (
         re.search(_ON_THE_BODY, q) is not None
         or re.search(_SYMPTOM, q) is not None
+        or re.search(_SHARED_SYMPTOM, q) is not None
         or (
             re.search(_TAKEN, q) is not None
             and re.search(rf"{_PERSON}|{_SOMEBODY}|\bجاري\b", q) is not None
@@ -279,11 +316,12 @@ _ANOTHER_THING = (
     r"(?:حرار|رطوب)[هة] (?:ال)?(?:قش|تبن|علف|بقر|حيوان|ماشي|غنم|دواجن|دجاج|ثمار|ثمر\b)"
     r"|\b(?:cow|cattle|livestock|animal|straw|hay|fruit)(?:.?s)? (?:body )?(?:temperature|humidity|moisture)"
     r"|\b(?:temperature|humidity|moisture) of (?:the |my |an? )?(?:cow|cattle|calf|sheep|goat|animal|straw|hay|fruit)|"
-    r"\b(?:حرار|رطوب)[هة] (?:ال)?(?:مخزن|مستودع|محرك|مكين[هة]|مولد|بطاري[هة]|الواح|لوح|بذور|حبوب|ثلاج[هة]"
+    r"\b(?:حرار|رطوب)[هة] (?:ال)?(?:برك[هة]|حوض|مسبح|عجل|عجول|جرار|سيار[هة]|مخزن|مستودع|محرك|مكين[هة]|مولد|بطاري[هة]|الواح|لوح|بذور|حبوب|ثلاج[هة]"
     r"|غرف[هة]|خزان|ما[ءئ]|مياه|نبات|ورق|اوراق|بيت|صوب[هة]|دفيئ[هة])"
-    r"|(?:حرار|رطوب)[هة].{0,16}\b(?:ال)?(?:مخزن|مستودع|صومع[هة]|ثلاج[هة])\b"
+    r"|(?:حرار|رطوب)[هة].{0,16}\b(?:ال)?(?:مخزن|مخزون[هة]?|مستودع|صومع[هة]|ثلاج[هة]|بيت|صوب[هة]|عدن|صنعاء|تعز|ذمار|مارب|سيئون|المكلا|حضرموت|الحديد[هة])\b"
+    r"|(?:حرار|رطوب)[هة].{0,16}\b(?:الشهر|السن[هة]|العام|الموسم) (?:الماضي|الفائت|السابق)"
     r"|\b(?:temperature|humidity|moisture) (?:of|in|inside) (?:the |my )?(?:store|storage|warehouse|silo|barn|greenhouse|engine|tank|grain)\b"
-    r"|\b(?:engine|motor|water|store|storage|seeds?|grain|leaf|canopy|battery) (?:temperature|humidity|moisture)"
+    r"|\b(?:engine|motor|tractor|tank|pool|greenhouse|water|store|storage|seeds?|grain|leaf|canopy|battery) (?:temperature|humidity|moisture)"
 )
 
 EXPOSURE = "medical_help_required"
@@ -311,12 +349,6 @@ _READING = (
     r"|(?:وضع|حال[هة]|ملخص) (?:ال)?(?:حقل|محصول|زرع)|حقلي"
     r"|measure|reading|weather|temperature|humidity|\bwind|\bdata\b|\brain|\bsoil|moisture|salinity|balance|deficit"
     r"|nd[vmr][ie]|\bmsi\b|\bimage|\bscene"
-)
-_SOMEBODY = (
-    r"\b(?:و|ل|لل|ب)?(?:ابنت|بنت|ابن|ولد|صاحب|صديق|جد|جار|خال|عم|عمت|زوج|زوجت|ام|اب|اخ|اخت|جسم|بطن|صدر|راس|قلب|نفس)(?:ي|ه|ها|نا|هم)\b"
-    r"|\b(?:ال)?(?:رضيع|ناس|جسم|عائل[هة]|حرم[هة]|شيخ)\b|\b[انتي]?(?:شعر|حس) ب|حرارت(?:ي|هم)\b|عندي (?:حرار|حمي)|مريض|لدغ|لسع"
-    r"|\b(?:he|she|him|her|his|we|body|baby|boy|girl|father|mother|brother|sister|daughter|wife|husband|people|someone"
-    r"|somebody|kid|kids|friend|uncle|pain|fever|sick|ill|hurts?)\b"
 )
 
 

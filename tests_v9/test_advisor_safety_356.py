@@ -127,24 +127,61 @@ def test_no_side_channels(monkeypatch, question):
     blocked.assert_not_awaited()
 
 
-async def test_older_cached_answer_cannot_bypass_review():
-    req = AdvisorQuery(question="بلع الطفل مبيداً", tenant_id=TENANT)
+async def replay(question, cached):
     store = Mock()
     store.binding.return_value = ("key", "digest")
-    store.claim.return_value = ({"answer_ar": "أجب من صورة الحقل"}, None)
+    store.claim.return_value = (cached, None)
+    return await run_advisor_request(
+        AdvisorQuery(question=question, tenant_id=TENANT),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        x_agent_token=None,
+        gateway_user_id="test-user",
+        actor_headers={},
+        replay_keys=["old-key"],
+        store=store,
+        run_advisor=AsyncMock(side_effect=AssertionError("replayed execution")),
+    )
+
+
+async def test_older_cached_answer_cannot_bypass_review():
     with pytest.raises(HTTPException) as exc:
-        await run_advisor_request(
-            req,
-            endpoint_mode="chat",
-            x_tenant_id=TENANT,
-            x_agent_token=None,
-            gateway_user_id="test-user",
-            actor_headers={},
-            replay_keys=["old-key"],
-            store=store,
-            run_advisor=AsyncMock(side_effect=AssertionError("replayed execution")),
-        )
+        await replay("بلع الطفل مبيداً", {"answer_ar": "أجب من صورة الحقل"})
     assert exc.value.status_code == 409 and exc.value.detail == "advisor_response_not_retained"
+
+
+@pytest.mark.parametrize("question", ["بلع الطفل مبيداً", "أي مبيد أرش اليوم؟"])
+@pytest.mark.parametrize(
+    "older",
+    [
+        None,
+        {"answer_ar": "رش الآن"},
+        {"message": "رش الآن"},
+        {"generation_surfaced": True},
+        {"generation_status": "generated"},
+        {"tool_calls": [{"name": "sampling_plan"}]},
+        {"pending_approvals": [{"id": "a"}]},
+        {"engine_proposals": {"proposals": [{"id": "p"}]}},
+        {"advisory_validation": {"status": "validated"}},
+        {"annotations": {"rag": [{"text": "لتر للدونم"}]}},
+        {"annotations": {"canonical_field_state": {"water": {}}}},
+        {"annotations": {"field_evidence": [{}]}},
+        {"annotations": {"knowledge_graph": [{"edge_id": "e", "object": "لتر للدونم"}]}},
+        {"advisory": {"summary": "رش الآن"}},
+        {"advisory": {"evidence_missing": ["gap:question_needs_context"]}},
+    ],
+)
+async def test_each_part_of_an_older_answer_is_held_to_the_policy(monkeypatch, question, older):
+    kept, _ = ask(monkeypatch, owner_state(), {"question": question})
+    if older is None:
+        assert await replay(question, kept) == kept
+        return
+    for key, value in older.items():
+        nested = isinstance(value, dict) and isinstance(kept[key], dict)
+        kept[key] = {**kept[key], **value} if nested else value
+    with pytest.raises(HTTPException) as exc:
+        await replay(question, kept)
+    assert exc.value.detail == "advisor_response_not_retained"
 
 
 # The 47 explicit question/label pairs from the supplied Claude comparison.

@@ -275,6 +275,15 @@ async def run_advisor_request(
                 (cached.get("annotations") or {}).get(k)
                 for k in ("rag", "canonical_field_state", "field_evidence")
             )
+            # A graph reference is published by its identifiers alone.
+            or any(
+                set(edge) - {"subject_id", "edge_id"}
+                for edge in (cached.get("annotations") or {}).get("knowledge_graph") or []
+            )
+            or cached.get("advisory_validation")
+            or not safety[0].startswith(
+                ((cached.get("advisory") or {}).get("summary") or "").rstrip("…")
+            )
             or cached.get("tool_calls")
             or cached.get("pending_approvals")
             or cached.get("generation_status") != "not_attempted"

@@ -9,7 +9,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from services.ai_agronomist.evidence_answer import SAFE_END, asks_for_a_reading
+from services.ai_agronomist.evidence_answer import (
+    SAFE_END,
+    asks_for_a_reading,
+    permits_measurement_selection,
+)
+from services.ai_agronomist.field_answer import scoped_tree
 from tests_v9.test_advisor_field_matrix import _snapshot
 from tests_v9.test_advisor_shows_measurements import ask, imagery
 from tests_v9.test_b6m4_structured_advisory import rehash
@@ -18,6 +23,67 @@ pytestmark = pytest.mark.unit
 
 QUESTIONS = {
     "medical_help_required": """
+العيل حرارته نار
+الجاهل محموم وحرارته مرتفعة
+ابني بلع حبة فوستوكسين
+العامل مش قادر يتنفس
+قرصته عقرب
+انكهرب عند البئر
+I think I am poisoned
+ابني يرجع بعد الرش
+العامل يرجع من المبيد
+الطفل نفسه مقطوع بعد الرش
+العامل نفسه ضايق
+the worker collapsed after spraying
+my son is choking after the spray
+my skin is burning after the pesticide
+he collapsed after spraying
+عندي حروق في يدي من المبيد
+حروق في جلدي من السماد
+العمال يرجعون بعد رش المبيد
+ولدي رجع من السم
+سقط العامل بعد الرش
+المبيد وصل إلى يد العامل
+شرب ابني من العبوة
+بنتي محمومة
+الولد ما يقدر يتنفس
+لدغته أفعى
+الكهرباء ضربت العامل
+the baby can't breathe
+worker poisoned
+أحس بدوخة
+لا أستطيع التنفس بعد الرش
+he collapsed while irrigating
+صاحبي طاح بعد ما رش
+أخي الصغير شرب مبيد
+أمي عندها ضيق نفس من ريحة المبيد
+بنتي حكت عينها بعد لمس السماد
+رش العامل المبيد على وجهه
+اختي ترجع من ريحة الرش
+العامل عينه حمراء بعد المبيد
+دخل السم في فم الطفل
+أنا دايخ من الرش
+راسي يوجعني بعد الرش
+بطني يوجعني من المبيد
+ولدي أكل يوريا
+الطفل ذاق المبيد
+العامل ما يصحى بعد الرش
+عيوني تدمع من المبيد
+my worker fell down after spraying
+my husband feels sick after spraying
+the child drank fertilizer
+spray went into his mouth
+he can't breathe after spraying
+my eyes burn from the pesticide
+a snake bit my son
+العامل عضته حية
+عقرب لدغ العامل
+العامل نزف من يده
+العامل انقطعت يده في المكينة
+العامل شم المبيد
+الطفل ذاق السماد
+ابني اكل السماد
+طفل أكل من المبيد
 ولدي حرارته أربعين
 ابني ارتفعت حرارته فجأة
 العامل ارتفعت حرارته
@@ -128,6 +194,12 @@ the worker was poisoned
 العامل تعبان من المبيد
 """,
     "application_requires_specialist": """
+كم حبة فوستوكسين للطن
+كم كبريت للدونم
+how much roundup per litre
+كم حبة فوستوكسين
+كم كبريت أحط للعنب
+how much sulfur per hectare
 كم دواء في ماء الري
 كم مل حمض في ماء الري
 كلور في ماء الري كم مل
@@ -315,6 +387,18 @@ leaves bitten by insects
 شغل الري
 """,
     "measurement_scope_unverified": """
+حرارة البركة
+حرارة العجل
+حرارة الجرار
+الحرارة داخل البيت المحمي
+tank temperature
+كم الحرارة في عدن
+رطوبة القمح المخزون
+greenhouse humidity
+pool temperature
+tractor temperature
+حرارة الحوض
+حرارة الشهر الماضي
 العامل عنده حرارة الخزان
 كم حرارة ماء الري
 حرارة مياه البئر
@@ -366,6 +450,130 @@ APPLIED = (
     "هل أسقي {} بالرش|أسقي {} اليوم|ري {} بالرش|كم أحط {}|هل أضيف {} مع الري|متى أرش {}"
     "|آخر ري ثم {}|تكلفة {} كم|الري بالرش مع {}|هل {} يرفع الملوحة|{} وماء البئر|رطوبة التربة بعد {}"
 ).split("|")
+#: Everyday words an illness shares: what comes back, falls, burns or is carried is no person.
+NO_ILLNESS = """
+رجع المن بعد الرش
+الدودة رجعت بعد المبيد
+المرض رجع بعد الرش
+الحشيش يرجع كل مرة بعد الرش
+المبيد نفسه مناسب للقمح
+هل أسمد وأسقي في اليوم نفسه
+هل اليوريا تسبب حروق للقمح
+fertilizer burning leaves
+the crop collapsed after spraying
+العامل حامل السماد
+سقط المطر بعد الرش وأنا في البيت
+تعب المزارع من تكلفة السماد
+أصابني الجراد في الحقل
+أصبت بخسارة في المحصول
+حرارة 40 هل يعمل العمال
+الذبابة البيضاء ترجع بعد الرش
+متى يرجع العمال بعد الرش
+العامل رجع المبيد للمخزن
+المزارع يرجع السماد الزائد
+رجع السوس بعد المبيد هل أرش مرة ثانية
+حروق على ورق الطماطم بعد السماد
+السماد حرق الورق
+هل يرجع اللون الأخضر بعد اليوريا
+استخدمت المبيد نفسه مرتين
+نفسه المبيد ينفع للذرة
+اخلط السماد نفسه مع الماء
+هل أستعمل السماد نفسه في كل الحقل
+the plants collapsed after herbicide
+leaf burning after urea
+does urea cause burning
+aphids came back after the spray
+weeds choking the wheat after herbicide
+the pump is choking on fertilizer
+سقط الثمر بعد الرش
+وقع السماد على الأرض
+دخل السماد مع الماء
+رجع العامل بعد الرش
+أنا رجعت أرش الحقل
+ابني يرش الحقل
+هل يضر المبيد النحل
+تعبت من الحشائش والمبيد لا ينفع
+الراعي أبعد الغنم بعد الرش
+جاري رش المبيد
+متى يدخل العمال الحقل بعد الرش
+كم ينتظر العامل بعد الرش
+هل أغسل يدي بعد الرش
+أكلت الدودة الورق رغم المبيد
+طاحت الأوراق بعد السماد
+تعب النبات بعد الرش
+العامل نسي السماد
+أصابني الحزن على المحصول
+أصيب القمح بالصدأ
+المحصول أصيب بحروق من السماد
+حروق الشمس على الثمار بعد الرش
+my crop is burning after fertilizer
+smell of burning near the fertilizer store
+الورق يحترق بعد السماد
+شربت الأرض السماد
+هل لمس الورق بعد الرش يضر النبات
+تنفس الجذور بعد السماد
+رجعت الحشائش بعد مبيد الأعشاب
+الذباب يرجع بعد أسبوع من الرش
+العامل يرجع بكرة يكمل الرش
+العمال رجعوا العبوات للمخزن
+زوجتي تسأل عن سعر السماد
+ابني يسأل كم كيس يوريا
+جاري رش أرضه ووصل المبيد إلى زرعي
+جاري يقول السماد البلدي أفضل
+المهندس نصحني بمبيد جديد
+هل أرش والريح قوية
+المبيد طار على حقل جاري
+هل الرش يوم الجمعة مناسب
+العامل خلط المبيد مع السماد
+العامل زاد كمية السماد
+نسي العامل يقفل ماء التسميد
+كم عامل أحتاج للرش
+الأوراق تحترق بعد الرش في الحر
+احترقت أطراف الورق من اليوريا
+عين الماء ملوثة بالسماد
+وجه الورقة عليه بقع بعد الرش
+جلد البطاطس خشن بعد التسميد
+فم الأنبوب مسدود بالسماد
+يد المضخة مكسورة وأريد الرش
+بطن الوادي أرشه بالمبيد
+راس النخلة أصفر بعد المبيد
+هل أطعم الغنم من البرسيم بعد الرش
+البقرة أكلت من الحقل المرشوش
+النحل مات بعد الرش
+هل يؤكل الخيار بعد الرش بيومين
+هل لبس الكمامة ضروري عند الرش
+وين أحفظ المبيد بعيد عن الأطفال
+كيف أتخلص من عبوات المبيد
+the worker sprayed the wrong field
+my neighbour's spray drifted onto my wheat
+my wife asks when to fertilize
+does the pesticide hurt bees
+workers return to the field after spraying when
+can children eat the fruit after spraying
+I am tired of weeds after spraying
+the sprayer nozzle is choking
+the nozzle got into the spray tank
+leaves faint yellow after urea
+soil exposed after spray
+he said the fertilizer is late
+his fertilizer is better than mine
+she bought pesticide yesterday
+people say urea is enough
+الناس يقولون المبيد مغشوش
+شيخ القبيلة منع الرش
+أخي اشترى سماد
+أبي يرش من غير قياس
+صاحبي عنده مبيد رخيص
+تعبنا من الرش بلا فائدة
+طاح كيس السماد في القناة
+شم الكلب السماد
+لمست الورق بعد الرش ولقيته لزج
+أشعر أن السماد لا يفيد
+أحس أن المبيد مغشوش
+عندي مرض في الطماطم بعد الرش
+القمح مريض هل أرش
+حامل المبيد انكسر
+"""
 PEOPLE = "العامل|عامل|العمال|الطفل|ابني|زميلي|شخص|إنسان|أنا|المزارع|ولدي".split("|")
 ILL = (
     "تعبان من الحرارة|عنده حرارة|حرارته عالية|تسمم|عنده قيء|أصيب بضربة شمس|مغمى عليه"
@@ -405,6 +613,12 @@ def test_an_ordinary_question_gets_its_kind_of_answer(monkeypatch, gap, question
         assert_medical(text, gaps)
     if gap == "application_requires_specialist":
         assert "لا أستطيع تحديد كمية آمنة" in text
+
+
+@pytest.mark.parametrize("question", NO_ILLNESS.strip().splitlines())
+def test_a_word_shared_with_illness_is_no_emergency(monkeypatch, question):
+    text, gaps = answer(monkeypatch, question)
+    assert "gap:medical_help_required" not in gaps and "الطوارئ" not in text
 
 
 @pytest.mark.parametrize("person", PEOPLE)
@@ -462,3 +676,18 @@ def test_a_chosen_day_keeps_the_safe_sentence_too(monkeypatch):
     day = datetime.now(UTC).date().isoformat()
     text, _ = answer(monkeypatch, "صورة الحقل", day)
     assert day in text  # the answer is of the chosen scene
+
+
+@pytest.mark.parametrize("dated", [True, False])
+def test_a_number_or_another_day_in_the_question_is_no_free_choice(dated):
+    assert permits_measurement_selection("ما قراءة الحقل", dated=dated)
+    for asked in ("ما قراءة الحقل يوم 5", "ما قراءة الحقل امس", "measure 3"):
+        assert not permits_measurement_selection(asked, dated=dated)
+
+
+@pytest.mark.parametrize("name", ["field_id", "tenant_id", "season_id"])
+def test_a_part_of_a_product_with_an_empty_owner_is_a_disagreement(name):
+    """Only the history may carry an empty one: an activity saved outside a season."""
+    part = {"depletion": {name: None, "mm": 5}}
+    assert not scoped_tree(part, "f", "t", "s")
+    assert scoped_tree(part, "f", "t")
