@@ -1000,6 +1000,8 @@ def sectional(data):
 
 def test_section_clip_and_rate_weight_by_actual_traversal(request_data):
     track = sectional(request_data)
+    track["samples"][0]["energy_kwh"] = 4
+    track["samples"][1]["energy_kwh"] = 0
     track["clip_m"] = [2, 9]
     track["samples"][1]["section_states"]["left"] = {"active": False}
     request_data["yield_points"] = {"on": [500007, 1003.5], "off": [500007, 1006]}
@@ -1011,6 +1013,7 @@ def test_section_clip_and_rate_weight_by_actual_traversal(request_data):
     assert result["yield_assignments"]["off"]["status"] == "uncovered"
     rows = result["passes"]["p"]["segments"]
     assert len(rows) == 2 and sum(row["source_interval_fuel_l"] for row in rows) == 3
+    assert [row["source_interval_energy_kwh"] for row in rows] == [4, 0]
     assert [s["section_id"] for s in rows[1]["sections"]] == ["right"]
     assert not result["execution_allowed"]
 
@@ -1198,4 +1201,220 @@ def test_a_part_of_a_boom_too_narrow_to_measure_is_refused(request_data):
         {"section_id": "left", "width_m": 4 - 1e-6},
     ]
     with pytest.raises(ValueError, match="unresolvable section width"):
+        analyse_equipment(request_data)
+
+
+def test_offline_diagnostics_separate_faults_from_signal_loss(request_data):
+    track = request_data["passes"][0]
+    track["clip_m"] = [5, 10]
+    samples = track["samples"]
+    samples[0].update(active=False, accuracy_m=4, fault="old")
+    samples[1]["observed_at"] = "2026-01-02T00:00:04Z"
+    samples[2].update(observed_at=request_data["as_of"], fault="engine")
+    row = analyse_equipment(request_data)["passes"]["p"]
+    assert row["has_gaps"]
+    diag = row["diagnostics"]
+    assert diag["time_gap_after"] == ["0"]
+    assert diag["poor_accuracy"] == ["0"]
+    assert diag["latest_fault_report"] == "engine"
+    assert diag["maintenance_ref"] is None
+    assert diag["connection"] == "unknown"
+    track["maintenance_ref"] = "service-1"
+    request_data["as_of"] = "2026-01-02T00:01:00Z"
+    row = analyse_equipment(request_data)["passes"]["p"]
+    assert row["stale"] and row["diagnostics"]["latest_fault_report"] is None
+    assert row["faults"] == ["engine", "old"]
+    assert row["diagnostics"]["maintenance_ref"] == "service-1"
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ({}, "declared_match_only"),
+        ({"task_controller_version": "4.1"}, "incompatible"),
+        ({"controller": "other"}, "incompatible"),
+        ({"function": "section_control"}, "incompatible"),
+        ({"operation": "spray"}, "incompatible"),
+        ({"crop": "barley"}, "incompatible"),
+        ({"unit": "seeds/m2"}, "incompatible"),
+    ],
+)
+def test_exact_function_row(request_data, change, expected):
+    cap = dict(
+        controller="cc",
+        task_controller_version="4",
+        crop="wheat",
+        operation="seed",
+        unit="seeds/ha",
+        function="variable_rate",
+    )
+    request_data["required_function"] = cap["function"]
+    request_data["profile"] = dict(
+        machine_id="m",
+        vendor="john_deere",
+        controller="cc",
+        task_controller_version="4",
+        supports_isoxml=True,
+        supported_units=["seeds/ha"],
+        crops=["wheat"],
+        operations=["seed"],
+        capabilities=[cap | change, cap | {"controller": "other", "function": "section_control"}],
+    )
+    result = analyse_equipment(request_data)
+    assert result["compatibility"] == expected
+    assert not result["execution_allowed"]
+    request_data["profile"]["vendor"] = "generic_isobus"
+    assert analyse_equipment(request_data)["compatibility"] == "unconfirmed_vendor"
+    request_data["profile"]["vendor"] = "john_deere"
+    del request_data["profile"]["capabilities"]
+    assert analyse_equipment(request_data)["compatibility"] == "missing_capabilities"
+
+
+def metered_pass(data):
+    track = data["passes"][0]
+    track["clip_m"] = [2, 4]
+    track["samples"][0]["energy_kwh"] = 0.1
+    track["samples"][1].update(energy_kwh=0.2, active=False)
+    track["meters"] = dict(
+        fuel_l=dict(meter_id="F", first_sample_id="0", last_sample_id="2", start=10, end=13),
+        energy_kwh=dict(meter_id="E", first_sample_id="0", last_sample_id="2", start=10, end=10.3),
+    )
+    return track
+
+
+def test_meter_reconciles_source_intervals_once_even_when_clipped(request_data):
+    track = metered_pass(request_data)
+    usage = analyse_equipment(request_data)["passes"]["p"]["consumption"]
+    assert not usage["meter_identity_verified"]
+    assert usage["fuel_l"]["status"] == usage["energy_kwh"]["status"] == "match"
+    assert usage["fuel_l"]["interval_total"] == 3
+    assert usage["energy_kwh"]["interval_total"] == 0.3
+    first, second = usage["intervals"]
+    assert first["geometry"]["coordinates"] == tuple(
+        map(tuple, [s["xy"] for s in track["samples"][:2]])
+    )
+    assert first["fuel_l"] == 1
+    assert not second["active"] and second["fuel_l"] == 2
+    track["meters"]["fuel_l"]["end"] = 14
+    track["samples"][1]["energy_kwh"] = None
+    track["samples"][1]["accuracy_m"] = 2
+    usage = analyse_equipment(request_data)["passes"]["p"]["consumption"]
+    assert usage["fuel_l"]["status"] == "mismatch"
+    assert usage["energy_kwh"]["status"] == "incomplete"
+    assert usage["energy_kwh"]["interval_total"] is None
+    assert all(r["geometry"] is None for r in usage["intervals"])
+
+
+@pytest.mark.parametrize(
+    "change", [{"first_sample_id": "1"}, {"last_sample_id": "x"}, {"end": 9}, {"start": True}]
+)
+def test_meter_must_span_one_pass_without_reset(request_data, change):
+    metered_pass(request_data)["meters"]["fuel_l"].update(change)
+    with pytest.raises(ValueError):
+        analyse_equipment(request_data)
+
+
+def test_device_reference_binds_every_pass_and_receipt(request_data):
+    track = request_data["passes"][0]
+    track["source_device_id"] = "machine-display"
+    result = analyse_equipment(request_data)
+    assert result["source_device_id"] == "machine-display"
+    assert not result["device_identity_verified"]
+    hashes = dict(package_sha256="a" * 64, prescription_digest="b" * 64, device_id="other")
+    receipt = dict(
+        scope=request_data["scope"], receipt_id="r", observed_at=request_data["as_of"], **hashes
+    )
+    request_data["comparison"] = dict(artifact_id="a", tolerance_pct=5, receipt=receipt, **hashes)
+    with pytest.raises(ValueError, match="device"):
+        analyse_equipment(request_data)
+    del request_data["comparison"]
+    other = deepcopy(track)
+    other["pass_id"] = "q"
+    for sample in other["samples"]:
+        sample["sample_id"] += "-q"
+    request_data["passes"].append(other)
+    del other["source_device_id"]
+    with pytest.raises(ValueError, match="device"):
+        analyse_equipment(request_data)
+    other["source_device_id"] = "other"
+    with pytest.raises(ValueError, match="device"):
+        analyse_equipment(request_data)
+
+
+def test_stationary_measurement_and_gap_keep_distinct_locations(request_data):
+    samples = request_data["passes"][0]["samples"]
+    samples[1]["xy"] = samples[0]["xy"]
+    samples[2]["observed_at"] = request_data["as_of"]
+    result = analyse_equipment(request_data)["passes"]["p"]["consumption"]
+    idle, gap = result["intervals"]
+    assert idle["geometry"]["type"] == "Point"
+    assert gap["geometry"] is None
+    assert result["fuel_l"] == {"interval_total": 3, "status": "missing_meter"}
+    assert result["energy_kwh"]["interval_total"] is None
+
+
+@pytest.mark.parametrize("unit", ["seeds/m2", "seeds/ha"])
+def test_wheat_json_draft_round_trip(request_data, unit):
+    request_data["targets"][0]["wheat_seed_class"] = "low"
+    request_data["unit"] = request_data["passes"][0]["unit"] = unit
+    row = json.loads(json.dumps(analyse_equipment(request_data)))["zones"]["z"]
+    draft = row["wheat_scenario"]["draft"]
+    assert draft["field_id"] == "f" and draft["season_id"] == "s"
+    assert draft["zones"][0]["zone_id"] == "z" and draft["zones"][0]["unit"] == "seeds/m²"
+    assert draft["total_amount"] == row["target_m2"] * draft["zones"][0]["rate"] == 35000
+    assert row["wheat_scenario"]["scope"] == request_data["scope"]
+    assert not draft["authoritative"] and draft["requires_agronomist_review"]
+
+
+def _lab_case(data):
+    data["operation"] = "fertilizer"
+    data["unit"] = data["passes"][0]["unit"] = "kg/ha"
+    row = dict(
+        scope=data["scope"].copy(),
+        zone_id="z",
+        sample_id="s1",
+        result_id="r1",
+        sampled_on="2026-01-01",
+        quality_status="approved",
+        analyte="phosphorus_mg_kg",
+        unit="mg/kg",
+        method_code="olsen",
+        value_json=0.0,
+    )
+    data["targets"][0].update(lab_result_id="r1", phosphorus_sample=row)
+    return row
+
+
+def test_retain_possible_zero_phosphorus_without_authorizing_dose(request_data):
+    _lab_case(request_data)
+    z = analyse_equipment(request_data)["zones"]["z"]
+    assert z["sample_review"]["sample_id"] == "s1"
+    assert z["sample_review"]["evidence_ids"] == {"p_ppm": "r1"}
+    assert z["sample_review"]["method_code"] == "olsen"
+    assert not z["lab_reference_verified"] and not z["sample_review"]["dose_authorized"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(quality_status="pending"),
+        dict(result_id="other"),
+        dict(zone_id="other"),
+        dict(method_code="bray_1"),
+        dict(sampled_on="2026-01-03"),
+        dict(sampled_on="2010-01-01"),
+        dict(analyte="potassium_mg_kg"),
+        dict(unit="kg/ha"),
+        dict(value_json=True),
+    ],
+)
+def test_unusable_phosphorus_sample(request_data, change):
+    _lab_case(request_data).update(change)
+    with pytest.raises(ValueError):
+        analyse_equipment(request_data)
+
+
+def test_other_phosphorus_scope(request_data):
+    _lab_case(request_data)["scope"]["boundary_version"] = "other"
+    with pytest.raises(ValueError):
         analyse_equipment(request_data)

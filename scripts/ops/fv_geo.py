@@ -68,6 +68,16 @@ def _area(geom):
     return sum(_area(part) for part in getattr(geom, "geoms", ()))
 
 
+def _accuracy(source):
+    raw = source.get("accuracy_m", 0)
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        raise ValueError("invalid GPS accuracy")
+    radius = float(raw)
+    if not math.isfinite(radius) or radius < 0:
+        raise ValueError("invalid GPS accuracy")
+    return radius
+
+
 class HarvestReview:
     """One season group, one scoped authorised boundary snapshot, one harvest import."""
 
@@ -81,7 +91,9 @@ class HarvestReview:
             "field_id": original_field,
             "season_id": self.source.season_id,
         }
-        if set(self.source.column_mapping.model_dump().values()).intersection(expected):
+        if set(self.source.column_mapping.model_dump().values()).intersection(
+            {*expected, "accuracy_m"}
+        ):
             raise ValueError("reserved scope column")
         for attributes in [self.source.metadata, *(r.attributes for r in self.batch.records)]:
             if any(attributes.get(k, v) != v for k, v in expected.items()):
@@ -101,10 +113,21 @@ class HarvestReview:
             raise ValueError("unknown source field or season")
 
     def assignments(self):
+        batch_radius = _accuracy(self.source.metadata)
         for row in self.batch.records:
             point = Point(row.longitude, row.latitude)
-            hits = [key for key, geom in self.shapes.items() if geom.covers(point)]
-            destination = hits[0] if len(hits) == 1 else None
+            # Conservative angular envelope for a reported GPS radius. A fix
+            # touching a boundary (including a hole) cannot select a field.
+            radius = max(batch_radius, _accuracy(row.attributes))
+            latitude = abs(row.latitude) + radius / 110000
+            margin = (
+                radius / (110000 * math.cos(math.radians(latitude))) if latitude < 90 else math.inf
+            )
+            hits = [key for key, geom in self.shapes.items() if geom.distance(point) <= margin]
+            uncertain = abs(row.longitude) + margin >= 180 or any(
+                self.shapes[k].boundary.distance(point) <= margin for k in hits
+            )
+            destination = hits[0] if len(hits) == 1 and not uncertain else None
             if destination is None:
                 status = "ambiguous" if hits else "outside"
             else:
@@ -119,9 +142,28 @@ class HarvestReview:
                 },
             )
 
+    def _summary(self, assignments=None):
+        values = {key: [] for key in self.fields}
+        pending = dict.fromkeys(self.fields, 0)
+        for i, row in enumerate(self.batch.records):
+            key = self.original if assignments is None else assignments[i]["destination"]
+            if row.yield_kg_ha:
+                values[key].append(row.yield_kg_ha)
+            else:
+                pending[key] += 1
+        return {
+            key: {
+                "measured_points": len(points),
+                "pending_zero": pending[key],
+                "point_mean_kg_ha": fmean(points) if points else None,
+            }
+            for key, points in values.items()
+        }
+
     def preview(self):
         plan = {
-            "version": 1,
+            "version": 2,
+            "status": "preview_only",
             "tenant_id": self.tenant,
             "original_field": self.original,
             "source_sha256": self.batch.source_sha256,
@@ -138,6 +180,8 @@ class HarvestReview:
             "assignments": [decision for _, decision in self.assignments()],
         }
         plan["blocked"] = any(not d["destination"] for d in plan["assignments"])
+        plan["before"] = self._summary()
+        plan["proposed"] = None if plan["blocked"] else self._summary(plan["assignments"])
         plan["preview_sha256"] = _digest(plan)
         return plan
 
@@ -159,6 +203,11 @@ class HarvestReview:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS fv_reviews (batch TEXT PRIMARY KEY, receipt TEXT NOT NULL)"
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS fv_withdrawals (batch TEXT PRIMARY KEY, receipt TEXT NOT NULL)"
+            )
+            if db.execute("SELECT 1 FROM fv_withdrawals WHERE batch=?", (key,)).fetchone():
+                raise ValueError("review already withdrawn")
             prior = db.execute("SELECT receipt FROM fv_reviews WHERE batch=?", (key,)).fetchone()
             if prior:
                 receipt = json.loads(prior[0])
@@ -167,6 +216,42 @@ class HarvestReview:
                 return {**receipt, "replayed": True}
             receipt = {"audit": audit, "at": datetime.now(UTC).isoformat()}
             db.execute("INSERT INTO fv_reviews VALUES (?,?)", (key, _json(receipt)))
+            return {**receipt, "replayed": False}
+
+    def withdraw(self, db: sqlite3.Connection, *, expected: str, operator: str, reason: str):
+        """Append a compensating local receipt. Never erase or reactivate a review."""
+        plan = self.preview()
+        if expected != plan["preview_sha256"] or not operator.strip() or not reason.strip():
+            raise ValueError("current preview, operator and reason required")
+        key = _digest([self.tenant, self.batch.source_sha256])
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='fv_reviews'"
+            ).fetchone():
+                raise ValueError("no matching review")
+            row = db.execute("SELECT receipt FROM fv_reviews WHERE batch=?", (key,)).fetchone()
+            if not row or json.loads(row[0])["audit"]["plan"] != plan:
+                raise ValueError("no matching review")
+            audit = {
+                "operator": operator,
+                "reason": reason,
+                "preview_sha256": expected,
+                "review_sha256": _digest(json.loads(row[0])),
+                "restored": plan["before"],
+                "original_field": self.original,
+                "production_applied": False,
+            }
+            prior = db.execute(
+                "SELECT receipt FROM fv_withdrawals WHERE batch=?", (key,)
+            ).fetchone()
+            if prior:
+                receipt = json.loads(prior[0])
+                if receipt["audit"] != audit:
+                    raise ValueError("already withdrawn differently")
+                return {**receipt, "replayed": True}
+            receipt = {"audit": audit, "at": datetime.now(UTC).isoformat()}
+            db.execute("INSERT INTO fv_withdrawals VALUES (?,?)", (key, _json(receipt)))
             return {**receipt, "replayed": False}
 
     def report(self, field_id: str, *, region=None, pivot=None, scout_below=None):

@@ -24,6 +24,8 @@ void main() {
   });
 
   for (final text in [
+    '<Polygon xmlns:k-1="urn:kml"><outerBoundaryIs><coordinates>0,0 1,0 0,1 0,0</coordinates></outerBoundaryIs><k-1:innerBoundaryIs/></Polygon>',
+    '<kml><Polygon><outerBoundaryIs><coordinates>0,0 1,0 0,1 0,0</coordinates></outerBoundaryIs></Polygon><Polygon><outerBoundaryIs><coordinates>2,2 3,2 2,3 2,2</coordinates ></outerBoundaryIs ></Polygon></kml>',
     '{"type":"Polygon","coordinates":[[[200,95],[1,0],[0,1],[200,95]]]}',
     '<Polygon><outerBoundaryIs><coordinates>200,95 1,0 0,1 200,95</coordinates></outerBoundaryIs></Polygon>',
     '{"type":"Polygon","coordinates":[[[0,0],[1,0],[0,1],[0,0]],[[0,0],[0,1],[1,1],[0,0]]]}',
@@ -59,6 +61,17 @@ void main() {
       () => parseBoundaryText(
         '{"crs":{"type":"name","properties":{"name":"WGS84 / UTM zone 38N"}},$polygon}',
       ),
+      throwsA(isA<BoundaryImportException>()),
+    );
+  });
+
+  test('accept one namespaced polygon and reject malformed XML', () {
+    const text = '<k-1:Polygon xmlns:k-1="urn:kml"><k-1:outerBoundaryIs>'
+        '<k-1:coordinates>0,0 1,0 0,1 0,0</k-1:coordinates >'
+        '</k-1:outerBoundaryIs></k-1:Polygon>';
+    expect(parseBoundaryText(text).ring, hasLength(4));
+    expect(
+      () => parseBoundaryText('$text<'),
       throwsA(isA<BoundaryImportException>()),
     );
   });

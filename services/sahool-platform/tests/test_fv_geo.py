@@ -152,3 +152,199 @@ def test_foreign_crs_not_reassigned(scope, level):
     scope["request"].update(source_format="geojson", payload=doc)
     with pytest.raises(ValueError, match="EPSG:4326"):
         HarvestReview(**scope)
+
+
+def test_recalculate_and_withdraw_overlay(scope, tmp_path):
+    job = HarvestReview(**scope)
+    original = job.batch.model_dump()
+    plan = job.preview()
+    assert plan["before"]["a"]["point_mean_kg_ha"] == 1600
+    assert plan["proposed"]["b"]["point_mean_kg_ha"] == 1200
+    assert plan["proposed"]["a"]["measured_points"] == 1
+    args = dict(expected=plan["preview_sha256"], operator="u", reason="fix")
+    path = tmp_path / "audit.sqlite"
+    with sqlite3.connect(path) as db:
+        with pytest.raises(ValueError, match="no matching"):
+            job.withdraw(db, **args)
+        job.review(db, **args)
+        undo = job.withdraw(db, **args)
+        assert not undo["replayed"]
+        assert undo["audit"]["restored"] == plan["before"]
+        assert not undo["audit"]["production_applied"]
+    db.close()
+    with sqlite3.connect(path) as db:
+        assert job.withdraw(db, **args) == {**undo, "replayed": True}
+        with pytest.raises(ValueError, match="differently"):
+            job.withdraw(db, **{**args, "operator": "v"})
+        with pytest.raises(ValueError, match="withdrawn"):
+            job.review(db, **args)
+        assert db.execute("SELECT COUNT(*) FROM fv_reviews").fetchone()[0] == 1
+    db.close()
+    assert original == job.batch.model_dump()
+
+
+def test_accuracy_and_overlap_block_moves(scope):
+    scope["request"]["payload"] = (
+        "longitude,latitude,yield_kg_ha,accuracy_m\n44.010001,15.003,1200,1"
+    )
+    plan = HarvestReview(**scope).preview()
+    assert plan["blocked"] and plan["proposed"] is None
+    assert plan["assignments"][0]["destination"] is None
+    scope["registry"][0]["geometry"]["coordinates"] = [box(44, 15, 0.015)]
+    scope["request"]["payload"] = "longitude,latitude,yield_kg_ha\n44.012,15.003,1200"
+    assert HarvestReview(**scope).preview()["blocked"]
+
+
+@pytest.fixture
+def track():
+    sc = dict(
+        tenant_id="t",
+        field_id="a",
+        season_id="s",
+        machine_id="m",
+        operation_id="o",
+        boundary_version="v",
+        crs="EPSG:32638",
+    )
+    samples = [
+        dict(
+            sample_id=str(i),
+            xy=[500000 + x, 1005],
+            observed_at=f"2026-01-02T00:00:0{i}Z",
+            active=True,
+            accuracy_m=0.5,
+        )
+        for i, x in enumerate([5, 9.9, 10.1, 11, 9, 12, 13, 14])
+    ]
+    registry = [
+        dict(scope={**sc, "field_id": k}, field_ring=box(x, 1000, 10))
+        for k, x in [("a", 500000), ("b", 500010)]
+    ]
+    request = dict(
+        scope=sc.copy(),
+        field_ring=box(500000, 1000, 10),
+        as_of="2026-01-02T00:00:08Z",
+        max_gap_s=2,
+        max_age_s=10,
+        max_accuracy_m=1,
+        crop="wheat",
+        operation="seed",
+        unit="seeds/ha",
+        passes=[dict(scope=sc.copy(), pass_id="p", unit="seeds/ha", width_m=2, samples=samples)],
+    )
+    return dict(scope=sc, registry=registry, request=request)
+
+
+def test_track_jitter_and_seed_crossing(track):
+    from scripts.ops.fv_geo_track import preview_track
+
+    plan = preview_track(**track)
+    assert plan["status"] == "preview_only"
+    p = plan["passes"]["p"]
+    assert [r["status"] for r in p["positions"][1:3]] == ["ambiguous"] * 2
+    assert p["suggested_field"] == "b"
+    assert p["intervals"][4]["destination"] is None
+    assert p["intervals"][-1]["destination"] == "b"
+    assert track["request"]["scope"]["field_id"] == "a"
+    assert plan == preview_track(**track)
+
+
+@pytest.mark.parametrize("case", ["overlap", "stale", "inaccurate", "gap", "omitted", "duplicate"])
+def test_track_no_switch(track, case):
+    from scripts.ops.fv_geo_track import preview_track
+
+    req = track["request"]
+    samples = req["passes"][0]["samples"]
+    if case == "overlap":
+        track["registry"][0]["field_ring"] = req["field_ring"] = box(500000, 1000, 15)
+    elif case == "stale":
+        req["max_age_s"] = 0.5
+    elif case == "inaccurate":
+        samples[-2]["accuracy_m"] = 2
+    elif case == "gap":
+        req["max_gap_s"] = 0.75
+    elif case == "omitted":
+        track["registry"].pop()
+    else:
+        samples[-2]["sample_id"] = samples[0]["sample_id"]
+        with pytest.raises(ValueError, match="duplicate"):
+            preview_track(**track)
+        return
+    assert preview_track(**track)["passes"]["p"]["suggested_field"] is None
+
+
+@pytest.mark.parametrize(
+    "key", ["tenant_id", "crs", "machine_id", "operation_id", "boundary_version", "season_id"]
+)
+def test_track_scope(track, key):
+    from scripts.ops.fv_geo_track import preview_track
+
+    track["registry"][0]["scope"][key] = "EPSG:32639" if key == "crs" else "other"
+    with pytest.raises(ValueError, match="scope"):
+        preview_track(**track)
+
+
+def test_track_stationary_noise(track):
+    from scripts.ops.fv_geo_track import preview_track
+
+    for sample, x in zip(
+        track["request"]["passes"][0]["samples"][-3:], [12, 12.1, 11.9], strict=True
+    ):
+        sample["xy"][0] = 500000 + x
+    assert preview_track(**track)["passes"]["p"]["suggested_field"] is None
+
+
+def test_track_cli(track, tmp_path, monkeypatch, capsys):
+    import json
+
+    from scripts.ops.fv_geo_review import main
+
+    request = tmp_path / "request.json"
+    scope = tmp_path / "scope.json"
+    request.write_text(json.dumps(track.pop("request")), encoding="utf-8")
+    scope.write_text(json.dumps(track), encoding="utf-8")
+    monkeypatch.setattr(
+        "sys.argv", ["fv_geo_review", "--scope", str(scope), "--request", str(request), "track"]
+    )
+    main()
+    assert json.loads(capsys.readouterr().out)["passes"]["p"]["suggested_field"] == "b"
+
+
+def test_accuracy_cannot_be_mapped_away(scope):
+    scope["request"]["column_mapping"] = {"yield_kg_ha": "accuracy_m"}
+    scope["request"]["payload"] = "longitude,latitude,accuracy_m\n44.010001,15.003,1200"
+    with pytest.raises(ValueError, match="reserved"):
+        HarvestReview(**scope)
+
+
+@pytest.mark.parametrize("batch,point", [(100, 0.01), (0.01, 100)])
+def test_accuracy_uses_widest_reported_uncertainty(scope, batch, point):
+    scope["request"]["metadata"] = {"accuracy_m": batch}
+    scope["request"]["payload"] = (
+        f"longitude,latitude,yield_kg_ha,accuracy_m\n44.010001,15.003,1200,{point}"
+    )
+    plan = HarvestReview(**scope).preview()
+    assert plan["blocked"] and plan["assignments"][0]["status"] == "ambiguous"
+
+
+@pytest.mark.parametrize("accuracy", [-1, False, "NaN", None])
+def test_bad_batch_accuracy_is_not_ignored(scope, accuracy):
+    scope["request"]["metadata"] = {"accuracy_m": accuracy}
+    with pytest.raises(ValueError):
+        HarvestReview(**scope).preview()
+
+
+def test_track_cannot_mix_source_devices(track):
+    from copy import deepcopy
+
+    from scripts.ops.fv_geo_track import preview_track
+
+    first = track["request"]["passes"][0]
+    first["source_device_id"] = "A"
+    second = deepcopy(first)
+    second.update(pass_id="q", source_device_id="B")
+    for row in second["samples"]:
+        row["sample_id"] = "other-" + row["sample_id"]
+    track["request"]["passes"].append(second)
+    with pytest.raises(ValueError, match="source device"):
+        preview_track(**track)

@@ -11,7 +11,7 @@ the entire load manifest. Re-run with tickets and optionally --previous
 "control" is the reserved comparison treatment. Each pass must be a single
 homogeneous allocation of non-overlapping equal-area samples in EPSG:4326,
 CSV columns longitude,latitude,yield_kg_ha,moisture_pct or PA-003 GeoJSON.
-Use null for unmeasured water or cost. No writes or authentication.
+Use null for unrecorded cultivar, water or cost. No writes or authentication.
 Pass --manifest owner.json for a separately issued load register. Obtain its
 schema with --manifest-schema. The register must carry the same source digest,
 each load once and its exact net scale measurement before moisture adjustment.
@@ -62,7 +62,7 @@ class Pass(Record):
     combine_id: Name
     pass_id: Name
     zone_id: Name
-    cultivar: Name
+    cultivar: Name | None
     treatment: Name
     application_ref: Name
     area_ha: Positive
@@ -75,6 +75,8 @@ class Pass(Record):
 
     @model_validator(mode="after")
     def check_references(self):
+        if self.cultivar == "unrecorded":
+            raise ValueError("use null for an unrecorded cultivar")
         for value, ref in (
             (self.variable_cost, self.cost_allocation_ref),
             (self.water_m3, self.meter_allocation_ref),
@@ -155,7 +157,7 @@ def source_digest(snapshot: Snapshot) -> str:
     return _digest(snapshot.model_dump(exclude={"tickets"}))
 
 
-def _mass(p: Pass, standard: float, seen: set):
+def _parse_pass(p: Pass):
     if isinstance(p.payload, str):
         header = next(csv.reader(io.StringIO(p.payload)), [])
         if len(set(header)) != len(header):
@@ -180,10 +182,16 @@ def _mass(p: Pass, standard: float, seen: set):
             idempotency_key="preview",
         )
     )
-    rows = []
     for record in parsed.records:
         if any(record.attributes.get(key, value) != value for key, value in identities.items()):
             raise ValueError("sample assignment contradicts pass scope")
+    return parsed
+
+
+def _mass(p: Pass, standard: float, seen: set):
+    parsed = _parse_pass(p)
+    rows = []
+    for record in parsed.records:
         if record.moisture_pct is None or not 0 <= record.moisture_pct < 100:
             raise ValueError("valid sample moisture required")
         key = (round(record.longitude, 8), round(record.latitude, 8))
@@ -315,7 +323,7 @@ def preview(
             "processing_digest": qc,
         }
         for key, group in groups.items():
-            group[getattr(p, key)].append(item)
+            group[getattr(p, key) or "unrecorded"].append(item)
     summaries = {
         key: {label: _summary(values, price) for label, values in group.items()}
         for key, group in groups.items()
