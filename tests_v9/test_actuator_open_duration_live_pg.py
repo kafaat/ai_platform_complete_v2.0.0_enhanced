@@ -876,6 +876,250 @@ async def _queue(runtime, tenant: str, device: str, command: str, payload: dict)
     return queue.command_id
 
 
+# ── an opening after a CLOSE nobody confirmed (addendum 5) ──
+async def _ended(runtime, tenant: str, device: str, *, ago: float = 100) -> str:
+    """An acknowledged opening of 60 s that ended ``ago`` seconds ago."""
+    cid = await _publish(runtime, tenant, device, "open_valve", {"duration_sec": 60})
+    assert (await _ack(runtime, tenant, device, cid)).accepted
+    await _age(tenant, cid, 60 + ago)
+    return cid
+
+
+async def _said_closed(runtime, tenant: str, device: str, said=True, by: str = "manual") -> str:
+    """Queue a CLOSE that carries somebody's word for the valve; it is not published."""
+    queue = await runtime._prepare_publication(
+        tenant_id=tenant,
+        device_id=device,
+        command="close_valve",
+        payload={"valve_seen_closed": said},
+        command_id=runtime.cd.new_command_id(),
+        triggered_by=by,
+    )
+    assert queue.may_publish and queue.recorded, queue
+    return queue.command_id
+
+
+async def test_a_manual_opening_waits_for_the_close_before_it_or_for_a_person(
+    runtime, world, manual
+):
+    from fastapi import HTTPException
+
+    tenant, _field, device = world
+    await _ended(runtime, tenant, device)
+    closed = await manual(tenant, device, "close_valve")
+
+    async def held():
+        sent = len(_Broker.published)
+        with pytest.raises(HTTPException) as refused:
+            await manual(tenant, device, "open_valve", {"duration_sec": 60})
+        assert refused.value.status_code == 409
+        detail = refused.value.detail
+        assert (detail["error"], detail["sent"]) == ("earlier_close_unconfirmed", False)
+        assert "valve_seen_closed=true" in detail["message_ar"]
+        assert len(_Broker.published) == sent
+
+    await held()
+    # A CLOSE is never held; its acknowledgement lets the valve open again.
+    again = await manual(tenant, device, "close_valve")
+    assert closed["sent"] is again["sent"] is True
+    await held()
+    assert (await _ack(runtime, tenant, device, again["command_id"])).accepted
+    assert (await manual(tenant, device, "open_valve", {"duration_sec": 60}))["sent"] is True
+
+
+async def test_a_persons_word_is_recorded_with_who_gave_it(runtime, world, manual, monkeypatch):
+    tenant, _field, device = world
+    await _ended(runtime, tenant, device)
+    await manual(tenant, device, "close_valve")
+    monkeypatch.setitem(CLAIMS, "sub", "user-7")
+    said = {"valve_seen_closed": True, "valve_seen_closed_by": "somebody else"}
+    assert (await manual(tenant, device, "close_valve", said))["sent"] is True
+    [row] = [r for r in await _rows(tenant) if "seen" in r["payload"]]
+    assert json.loads(row["payload"]) == {
+        "valve_seen_closed": True,
+        "valve_seen_closed_by": "user-7",
+    }
+    # Nothing of it goes to the device.
+    assert "seen" not in _Broker.published[-1][1]
+    assert (await manual(tenant, device, "open_valve", {"duration_sec": 60}))["sent"] is True
+
+
+@pytest.mark.parametrize("path", ["rules", "dispatch"])
+async def test_a_rule_or_an_approved_plan_does_not_open_after_an_unconfirmed_close(
+    runtime, world, dispatch, path
+):
+    """The rule skips and undoes nothing; the plan's receipt proves that nothing was sent."""
+    tenant, field, device = world
+    second = "valve-second-" + uuid.uuid4().hex[:8]
+    await _admin(
+        "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id, status) "
+        "VALUES ($1, $2::uuid, $1, 'actuator', $3, 'online')",
+        second,
+        tenant,
+        field,
+    )
+    try:
+        await _ended(runtime, tenant, device)
+        close = await _publish(runtime, tenant, device, "close_valve", {})
+        await _age(tenant, close, 90)
+        if path == "rules":
+            for target in (second, device):
+                await _add_rule(tenant, field, target, "open_valve", {"duration_sec": 90})
+
+        async def attempt():
+            if path == "rules":
+                return {
+                    o["device"]: o
+                    for o in await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+                }
+            await _seen(tenant, device)
+            now = datetime.now(UTC).isoformat()
+            item = _item(device, "open_valve", {"duration_sec": 90}, requested_at=now)
+            [receipt] = (await dispatch(tenant, item)).receipts
+            return receipt
+
+        out = await attempt()
+        if path == "rules":
+            assert out[second]["sent"] is True
+            assert out[device]["sent"] is False
+            assert out[device]["reason"] == "earlier_close_unconfirmed"
+        else:
+            assert out["receipt_status"] == "failed"
+            assert out["receipt_payload"]["reason"] == "earlier_close_unconfirmed"
+            assert out["receipt_payload"]["nothing_sent"] is True
+        assert "compensation" not in {r["triggered_by"] for r in await _rows(tenant)}
+        assert _wire() == (["OPEN"] if path == "rules" else [])
+
+        assert (await _ack(runtime, tenant, device, close)).accepted
+        out = await attempt()
+        if path == "rules":
+            assert out[device]["sent"] is True, "the refusal kept the rule from trying again"
+        else:
+            assert out["receipt_status"] == "accepted"
+    finally:
+        await _admin("DELETE FROM iot_devices WHERE device_id = $1", second)
+
+
+async def test_every_close_but_an_acknowledged_one_holds_the_next_opening(runtime, world):
+    """Sent or not, a CLOSE was due. Only the device's own answer says that it ran."""
+    tenant, _field, device = world
+    opened = await _ended(runtime, tenant, device)
+
+    async def reason():
+        [row] = [r for r in await _rows(tenant) if r["command_id"] == opened]
+        assert row["delivery_state"] == "device_acked"
+        got = await _try_open(runtime, tenant, device)
+        if got.may_publish:
+            await _admin("DELETE FROM device_commands_log WHERE command_id = $1", got.command_id)
+        return got.reason
+
+    assert await reason() is None, "the device's own timer ended it and no CLOSE was due"
+    for state, held in (
+        ("simulated", None),
+        ("queued", "earlier_close_unconfirmed"),
+        ("publish_failed", "earlier_close_unconfirmed"),
+        ("published", "earlier_close_unconfirmed"),
+        ("expired", "earlier_close_unconfirmed"),
+        ("device_rejected", "earlier_close_unconfirmed"),
+        ("device_acked", None),
+    ):
+        cid = await _queue(runtime, tenant, device, "stop", {})
+        if state not in ("queued", "publish_failed", "simulated", "expired"):
+            await runtime.log_command(
+                None, device, "stop", {}, "sent", tenant, command_id=cid, delivery_state="published"
+            )
+        if state in ("publish_failed", "simulated"):
+            await runtime.log_command(
+                None, device, "stop", {}, "sent", tenant, command_id=cid, delivery_state=state
+            )
+        elif state == "expired":
+            await _age(tenant, cid, 0)
+            await _admin(
+                "UPDATE device_commands_log SET ack_deadline = now() - interval '1 second' "
+                "WHERE command_id = $1",
+                cid,
+            )
+            await _expire(runtime, tenant)
+        elif state == "device_rejected":
+            assert (await _ack(runtime, tenant, device, cid, "unknown_command")).accepted
+        elif state == "device_acked":
+            assert (await _ack(runtime, tenant, device, cid)).accepted
+        assert await _state(tenant, cid) == state
+        assert await reason() == held, state
+        await _admin("DELETE FROM device_commands_log WHERE command_id = $1", cid)
+
+
+async def test_a_close_that_ran_before_the_open_did_confirms_nothing(runtime, world):
+    """Sent second, acknowledged first: the OPEN ran after it."""
+    tenant, _field, device = world
+    opened = await _publish(runtime, tenant, device, "open_valve", {"duration_sec": 60})
+    closed = await _publish(runtime, tenant, device, "close_valve", {})
+    assert (await _ack(runtime, tenant, device, closed)).accepted
+    assert (await _ack(runtime, tenant, device, opened)).accepted
+    for cid in (opened, closed):
+        await _age(tenant, cid, 100)
+    assert (await _try_open(runtime, tenant, device)).reason == "earlier_close_unconfirmed"
+
+
+async def test_an_opening_the_service_must_end_holds_before_any_close_has_a_row(
+    runtime, world, monkeypatch
+):
+    """The database was away at the end, or the process: there is no CLOSE on record."""
+    tenant, _field, device = world
+    monkeypatch.setattr(runtime, "FEATURE_ACTUATOR_END_CLOSE", "true")
+    first = await _ended(runtime, tenant, device)
+    assert (await _try_open(runtime, tenant, device)).reason == "earlier_close_unconfirmed"
+    # Neither time nor switching the feature off closes a valve.
+    await _age(tenant, first, 30 * 86400)
+    monkeypatch.setattr(runtime, "FEATURE_ACTUATOR_END_CLOSE", None)
+    assert (await _try_open(runtime, tenant, device)).reason == "earlier_close_unconfirmed"
+    # The same OPEN again is itself, and another tenant's device of this name is another device.
+    again = await _try_open(runtime, tenant, device, cid=first)
+    assert again.reason == "existing_device_acked", again
+    other = str(uuid.uuid4())
+    try:
+        assert (await _try_open(runtime, other, device)).may_publish
+    finally:
+        await _admin("DELETE FROM device_commands_log WHERE tenant_id = $1::uuid", other)
+
+
+async def test_a_confirmed_close_answers_every_opening_before_it(runtime, world):
+    """An opening from before this rule, with a lost CLOSE, followed by one that ended well."""
+    tenant, _field, device = world
+    await _ended(runtime, tenant, device, ago=900)
+    lost = await _publish(runtime, tenant, device, "close_valve", {})
+    await _age(tenant, lost, 890)
+    await _said_closed(runtime, tenant, device)
+    await _ended(runtime, tenant, device, ago=0)
+    closed = await _publish(runtime, tenant, device, "close_valve", {})
+    assert (await _try_open(runtime, tenant, device)).reason == "earlier_close_unconfirmed"
+    assert (await _ack(runtime, tenant, device, closed)).accepted
+    assert (await _try_open(runtime, tenant, device)).may_publish
+
+
+async def test_only_a_persons_word_after_the_end_stands_for_the_answer(runtime, world):
+    tenant, _field, device = world
+    opened = await _publish(runtime, tenant, device, "open_valve", {"duration_sec": 60})
+    assert (await _ack(runtime, tenant, device, opened)).accepted
+    early = await _said_closed(runtime, tenant, device)
+    await _age(tenant, opened, 100)
+    await _age(tenant, early, 45)  # five seconds before the end
+
+    async def held(why: str):
+        got = await _try_open(runtime, tenant, device)
+        assert got.reason == "earlier_close_unconfirmed", why
+
+    await held("said while the opening still ran")
+    for said in ("true", 1, False, None, {"by": "x"}):
+        await _said_closed(runtime, tenant, device, said)
+        await held(f"not a yes: {said!r}")
+    for by in ("rule", "compensation", "decision_dispatch", "open_end"):
+        await _said_closed(runtime, tenant, device, by=by)
+        await held(f"not a person: {by}")
+    await _said_closed(runtime, tenant, device)
+    assert (await _try_open(runtime, tenant, device)).may_publish
+
+
 # ── finding 1: a queued or lost OPEN ──
 async def test_a_queued_open_holds_the_next_open(runtime, world):
     """Between the queue insert and the recorded publish the OPEN may already be on the wire."""
