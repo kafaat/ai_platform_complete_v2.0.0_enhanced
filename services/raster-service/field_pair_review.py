@@ -14,6 +14,7 @@ import re
 from datetime import date
 from pathlib import Path
 
+from fastapi import HTTPException
 from raster_api_models import ChangeComparisonEvidence, FieldChangeRequest
 
 from shared.field_change_summary import image_identity
@@ -97,6 +98,8 @@ def _common_pixels(req, before, after):
             len(grid[0]),
             bounds=(-1, 1) if req.index == "ndvi" else None,
         )
+    except ConnectionError as exc:
+        raise HTTPException(503, "raster_lookup_failed") from exc
     except Exception as exc:  # noqa: BLE001 — said as a refusal, never as the older figure
         logger.warning("field change: source pixels not read (%s)", type(exc).__name__)
         return None

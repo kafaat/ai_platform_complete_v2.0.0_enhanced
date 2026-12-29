@@ -83,6 +83,24 @@ def test_outcome_delegates_to_decision_service(monkeypatch):
     assert "X-Tenant-Id" not in captured["headers"]
 
 
+@pytest.mark.parametrize("body", [b"", b"<html>", b"[]", b"\xff"])
+@pytest.mark.parametrize("asked", ["outcome_verification", "learning_attribution"])
+def test_an_accepted_request_whose_answer_cannot_be_read_is_said_so(monkeypatch, asked, body):
+    original_client = httpx.AsyncClient
+    answer = httpx.MockTransport(lambda _request: httpx.Response(200, content=body))
+    monkeypatch.setattr(
+        mod.httpx, "AsyncClient", lambda **kwargs: original_client(transport=answer, **kwargs)
+    )
+    bridge = mod.PostExecutionBridge()
+    said = {"authorization": "Bearer x", "tenant_id": "t", "payload": {}}
+    if asked == "outcome_verification":
+        call = bridge.verify_outcome(execution_request_id="E", verified_by="u", **said)
+    else:
+        call = bridge.attribute_learning(outcome_id="O", attributed_by="u", **said)
+    with pytest.raises(RuntimeError, match=f"^{asked}_unconfirmed$"):
+        asyncio.run(call)
+
+
 def test_attribution_uses_session_boundary_without_caller_actor(monkeypatch):
     captured = []
 

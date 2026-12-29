@@ -17,6 +17,18 @@ import httpx
 from shared.contracts.imagery_followup import ImageryFollowUpRequest, request_identity
 
 
+def _record(response: httpx.Response, unconfirmed: str) -> dict[str, Any]:
+    """The stored record. An accepted request whose answer cannot be read may have been stored:
+    that is said, and the caller's idempotency key lets it ask again."""
+    try:
+        record = response.json()
+    except ValueError:
+        record = None
+    if not isinstance(record, dict):
+        raise RuntimeError(unconfirmed)
+    return record
+
+
 class PostExecutionBridge:
     def __init__(self) -> None:
         self.raster_url = os.getenv(
@@ -117,7 +129,7 @@ class PostExecutionBridge:
             raise RuntimeError("outcome_verification_unavailable") from None
         if response.status_code >= 400:
             raise RuntimeError(f"outcome_verification_rejected:{response.status_code}")
-        return response.json()
+        return _record(response, "outcome_verification_unconfirmed")
 
     async def attribute_learning(
         self,
@@ -149,4 +161,4 @@ class PostExecutionBridge:
             raise RuntimeError("learning_attribution_unavailable") from None
         if response.status_code >= 400:
             raise RuntimeError(f"learning_attribution_rejected:{response.status_code}")
-        return response.json()
+        return _record(response, "learning_attribution_unconfirmed")

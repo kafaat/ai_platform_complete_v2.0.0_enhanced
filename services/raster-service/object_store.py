@@ -18,6 +18,9 @@ import contextlib
 import hashlib
 import logging
 import os
+import shutil
+import tempfile
+import threading
 from contextlib import closing
 
 from shared.storage.s3_endpoint_security import (
@@ -129,6 +132,42 @@ def open_image(path: str, **options):
         raise
 
 
+@contextlib.contextmanager
+def open_to_decide(path: str, **options):
+    """``rasterio.open`` over the bytes the store gives now, for an answer to decide on.
+
+    Once GDAL has read an object it answers from memory, and asks nobody: an image deleted or
+    replaced since, or behind a store that is down, would still be decided on. One request for the
+    whole object leaves no memory in between and cannot mix two versions of it.
+
+    ``FileNotFoundError``: the store holds no such image. ``ConnectionError``: it did not say.
+    """
+    if not str(path).startswith("/vsis3/"):
+        with open_image(path, **options) as src:
+            yield src
+        return
+    import rasterio
+
+    with tempfile.NamedTemporaryFile(suffix=".tif") as copy:
+        _fetch(path, copy)
+        with rasterio.open(copy.name, **options) as src:
+            yield src
+
+
+def _fetch(path: str, copy) -> None:
+    bucket, _, key = path[len("/vsis3/") :].partition("/")
+    try:
+        with closing(_reader().get_object(Bucket=bucket, Key=key)["Body"]) as body:
+            shutil.copyfileobj(body, copy, 1024 * 1024)
+        copy.flush()
+    except Exception as exc:  # noqa: BLE001 - whatever stopped it, only "no such key" is an answer
+        answer = getattr(exc, "response", None) or {}
+        if (answer.get("Error") or {}).get("Code") == "NoSuchKey":
+            raise FileNotFoundError("image not in the store") from exc
+        logger.warning("image store did not answer: %s", type(exc).__name__)
+        raise ConnectionError("image store did not answer") from exc
+
+
 # R9: بلا مهلة، قراءة GDAL HTTP (/vsicurl · /vsis3) من COG بطيء تنتظر بلا حدّ وتحبس خيطاً.
 # افتراضات محافظة يغلبها ضبط المشغّل للمتغيّر نفسه (setdefault) — GDAL يقرأ البيئة كإعداد.
 GDAL_HTTP_DEFAULTS = {
@@ -216,7 +255,23 @@ def upload_cog(local_path: str, key: str) -> str:
         raise ObjectStoreUploadError(f"S3 upload failed for s3://{S3_BUCKET}/{key}: {_e}") from _e
 
 
-def _client():
+# One request a decision waits for: a store that hangs is not waited for five times.
+READ_LIMITS = {"connect_timeout": 5, "read_timeout": 30, "retries": {"total_max_attempts": 2}}
+_readers: dict[tuple, object] = {}
+_reader_lock = threading.Lock()
+
+
+def _reader():
+    """The client that reads images: kept, because making one costs more than reading an image."""
+    settings = (S3_ENDPOINT, S3_USE_SSL, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION)
+    with _reader_lock:
+        if settings not in _readers:
+            _readers.clear()
+            _readers[settings] = _client(**READ_LIMITS)
+        return _readers[settings]
+
+
+def _client(**limits):
     """S3 client for the configured store; path-style, as MinIO needs."""
     import boto3
     from botocore.client import Config
@@ -228,7 +283,7 @@ def _client():
         aws_secret_access_key=S3_SECRET_KEY or None,
         region_name=S3_REGION,
         use_ssl=_use_ssl(),
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, **limits),
     )
 
 

@@ -4,12 +4,14 @@ is named: neither leads to a decision, and neither passes for a day without an i
 import asyncio
 
 import db_persist
+import ndvi_batch
 import pytest
 import raster_field_runtime as runtime
 import test_cache_qualification as files
 import test_replaced_image as images
 from fastapi import HTTPException
-from routers import fields, observability
+from routers import fields, observability, observation_feed
+from test_object_store import store as objects  # noqa: F401 - fixture
 from test_replaced_image import (  # noqa: F401 - fixtures
     DAY,
     OLDER,
@@ -112,7 +114,10 @@ def test_a_refused_decision_leaves_the_map_as_it_was(store, asked, earlier):  # 
         if earlier != "older day":
             store(FIELD, DAY, 0.4, "replaced", signed=earlier == "signed again")
         await images.fields.field_indicator_grid(FIELD, index="ndvi", date="latest", grid=16)
-        spoil(store(FIELD, DAY, 0.6, "newest", signed=earlier in ("legacy", "signed again")), "missing")
+        spoil(
+            store(FIELD, DAY, 0.6, "newest", signed=earlier in ("legacy", "signed again")),
+            "missing",
+        )
 
         async def look():
             shown = await fields.field_indicator_grid(FIELD, index="ndvi", date="latest", grid=16)
@@ -140,6 +145,68 @@ def test_a_refused_decision_leaves_the_map_as_it_was(store, asked, earlier):  # 
         assert await look() == before
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("signed", [True, False])
+def test_what_gdal_remembers_of_an_image_decides_nothing(store, objects, signed):  # noqa: F811
+    """The catalogue answers and names the image; its file lies in the object store. This worker
+    has read it, so GDAL would answer without asking anybody. TEST_ONLY"""
+    store.uri = lambda path: f"s3://{objects.bucket}/f/{path.name}"
+    other = "replaced-neighbour"
+
+    async def batch():
+        asked = ndvi_batch.CurrentFields(field_ids=[FIELD, other])
+        answer = await observation_feed.current_ndvi_batch(asked, "service")
+        return [row["point"] and row["point"]["mean"] for row in answer["observations"]]
+
+    async def run():
+        store(FIELD, OLDER, 0.3, "older")
+        store(other, DAY, 0.25, "neighbour")
+        newest = store(FIELD, DAY, 0.6, "newest", signed=signed)
+        await images.healthy(FIELD, 0.6)
+        assert await batch() == [0.6, 0.25]
+
+        objects.status = 503
+        asks = [images.prescription(FIELD, DAY), images.prescription(FIELD, OLDER)]
+        asks += [images.change(FIELD, OLDER, DAY), images.bundle(FIELD), images.means(FIELD)]
+        asks += [images.series(FIELD), images.series(FIELD, latest=1, validated_ndvi=True)]
+        assert [await refusal(answer) for answer in [*asks, batch()]] == [LOST] * 8
+        assert (await images.grid(FIELD))["stats"]["mean"] == pytest.approx(0.6)
+
+        objects.status = 200
+        files._write(newest, 0.5)
+        assert await batch() == [0.5, 0.25]
+        assert (await images.means(FIELD))["ndvi"] == pytest.approx(0.5)
+
+        newest.unlink()
+        assert await batch() == [None, 0.25]
+        assert (await refusal(images.prescription(FIELD, DAY)))[0] == 424
+        assert (await images.bundle(FIELD))["unavailable"] == {"ndvi": UNREADABLE}
+
+    asyncio.run(run())
+
+
+def test_a_change_whose_second_reading_the_store_does_not_answer(store, objects):  # noqa: F811
+    """The map is drawn from a second reading of both files."""
+    store.uri = lambda path: f"s3://{objects.bucket}/f/{path.name}"
+
+    async def run():
+        store(FIELD, OLDER, 0.3, "older")
+        store(FIELD, DAY, 0.4, "own")
+        assert (await images.change(FIELD, OLDER, DAY))["status"] == "assessed"
+        objects.asked, objects.fails_after = 0, 2
+        assert await refusal(images.change(FIELD, OLDER, DAY)) == LOST
+
+    asyncio.run(run())
+
+
+def test_a_radar_mean_is_not_taken_from_what_gdal_remembers(objects):  # noqa: F811
+    import layer_lookup
+
+    layer_lookup._rvi_mean(FIELD, objects.uri, runtime.logger)
+    objects.status = 503
+    with pytest.raises(ConnectionError):
+        layer_lookup._rvi_mean(FIELD, objects.uri, runtime.logger)
 
 
 def test_a_series_that_is_only_shown_confirms_no_absence(store):  # noqa: F811

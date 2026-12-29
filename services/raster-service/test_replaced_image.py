@@ -184,7 +184,7 @@ def store(service, monkeypatch, tmp_path):
         kind = ndvi_revision.SIGNED_NATIVE if signed else ndvi_revision.LEGACY_NATIVE
         row = dict(
             field_id=field,
-            cog_url=path.as_uri(),
+            cog_url=add.uri(path),
             acquisition_date=day,
             scene_id="cdse:sh:" + day.replace("-", ""),
             algorithm_version=algorithm or kind,
@@ -242,7 +242,7 @@ def store(service, monkeypatch, tmp_path):
     monkeypatch.setattr(db_persist, "field_owner_tenant", owner)
     monkeypatch.setattr(fields, "_require_field_tenant", owner)
     monkeypatch.setattr(ndvi_batch, "select_candidates", candidates)
-    add.down = down
+    add.down, add.uri = down, lambda path: path.as_uri()
     add.withdraw = lambda field, day: rows[field, day].pop(0)
     add.publish = lambda field, day, row: rows[field, day].insert(0, row)
     return add

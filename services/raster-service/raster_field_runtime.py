@@ -289,12 +289,17 @@ async def grid_to_decide(field_id: str, index: str, date: str, grid: int) -> dic
     return (await read_to_decide(layer, field_id, index, date, grid, _grid_from_cog))[1]
 
 
+# Of a layer whose image is only looked at: what GDAL remembers of it will do.
+SHOWN = {"_only_shown": True}
+
+
 async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, required=False):
     """Return the actual source alongside its grid, trying one predecessor only on COG I/O failure.
 
     ``required``: the caller answers for the measurement. The predecessor's lookup must succeed (as in
     ``rehydrate_field_layer_from_db``), and an image that cannot be read raises ``CogReadFailure``:
-    None would read as a day without a measurement.
+    None would read as a day without a measurement. The image is read from the store itself
+    (``object_store.open_to_decide``), and a store that does not answer raises ``ConnectionError``.
 
     A predecessor's answer is marked ``successor_unreadable`` for every caller, however the
     predecessor was found: it may be shown, and nothing may be decided on it.
@@ -304,9 +309,8 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
     if not layer.get("signed_ndvi_verified"):
         return layer, _as_found(layer, await run_raster_io(reader, layer, index, date, grid))
     try:
-        result = await run_raster_io(
-            reader, {**layer, "_report_cog_io_failure": True}, index, date, grid
-        )
+        asked = {**layer, "_report_cog_io_failure": True, **({} if required else SHOWN)}
+        result = await run_raster_io(reader, asked, index, date, grid)
         return layer, _as_found(layer, result)  # A decoded NoData raster remains NoData.
     except layer_lookup.CogReadFailure as unread:
         prior = await layer_lookup.rehydrate_field_layer_from_db(

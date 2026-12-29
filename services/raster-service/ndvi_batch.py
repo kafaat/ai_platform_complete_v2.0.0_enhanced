@@ -161,7 +161,7 @@ def _read_summary(layer, index, day, grid):
             if key in _summaries:
                 _summaries.move_to_end(key)
                 return dict(_summaries[key])
-    with object_store.open_image(object_store.to_gdal_path(uri)) as src:
+    with object_store.open_to_decide(object_store.to_gdal_path(uri)) as src:
         if src.crs is None:
             raise OSError("asset without georeferencing")
         if any(b != ColorInterp.alpha for b in src.colorinterp[1:]):
@@ -191,6 +191,8 @@ def read_stats(layer, index, day, grid):
 
     try:
         stats = _source_summary(layer, index, day, grid)
+    except ConnectionError:
+        raise  # the store did not say whether the image can be read
     except (OSError, rasterio.errors.RasterioError, ValueError, IndexError, OverflowError) as exc:
         if layer.get("_report_cog_io_failure"):
             raise layer_lookup.CogReadFailure(type(exc).__name__) from exc

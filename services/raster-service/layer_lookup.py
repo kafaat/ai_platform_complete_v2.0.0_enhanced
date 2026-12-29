@@ -9,6 +9,7 @@ keeps public ``main._*`` compatibility wrappers small while avoiding importing
 
 from __future__ import annotations
 
+import asyncio
 from collections import OrderedDict
 from collections.abc import Callable
 from math import isfinite
@@ -17,7 +18,7 @@ from typing import Any
 
 import drone_quality
 import ndvi_revision
-from object_store import open_image
+from object_store import open_image, open_to_decide
 from raster_available_dates import utc_day, utc_instant
 
 GRID_INDEX_ALIASES = {
@@ -249,8 +250,10 @@ def grid_from_cog(
             return json.loads(cached)
     cog_url = layer["cog_url"]
     path = object_store_module.to_gdal_path(cog_url)
+    # A caller that is told of a failure decides on the answer, unless it says it only shows it.
+    decides = layer.get("_report_cog_io_failure") and not layer.get("_only_shown")
     try:
-        with open_image(path) as src:
+        with (open_to_decide if decides else open_image)(path) as src:
             if normalize_index(index) == "sar" or (
                 normalize_index(index) == "rvi" and src.count > 1
             ):
@@ -297,6 +300,8 @@ def grid_from_cog(
                 bbox = list(transform_bounds(src.crs, "EPSG:4326", *src.bounds))
             else:
                 bbox = list(src.bounds)
+    except ConnectionError:
+        raise  # the store did not say whether the image can be read
     except Exception as exc:  # noqa: BLE001
         if layer.get("_report_cog_io_failure"):
             raise CogReadFailure(type(exc).__name__) from exc
@@ -681,7 +686,8 @@ async def rvi_from_sar_cog(
     # Of two images of one day, the approved one, and the other if it can't be read.
     newest.sort(key=lambda pair: not pair[1]["sufficient"])
     for layer, evidence in newest:
-        mean = _rvi_mean(field_id, object_store_module.to_gdal_path(layer["cog_url"]), logger)
+        path = object_store_module.to_gdal_path(layer["cog_url"])
+        mean = await asyncio.to_thread(_rvi_mean, field_id, path, logger)
         if mean is not None:
             return mean, evidence
     evidence = newest[0][1]
@@ -694,8 +700,10 @@ def _rvi_mean(field_id: str, path: str, logger: Any) -> float | None:
         import numpy as np
         from sar_rvi import read_rvi
 
-        with open_image(path) as src:
+        with open_to_decide(path) as src:
             rvi = read_rvi(src)
+    except ConnectionError:
+        raise
     except Exception:  # noqa: BLE001
         return None
     if rvi is None:

@@ -2,7 +2,7 @@
 
 import logging
 
-from object_store import open_image
+from object_store import open_image, open_to_decide
 
 logger = logging.getLogger("raster-service")
 
@@ -324,8 +324,8 @@ def common_pixel_grids(path_a, path_b, rows, cols, *, bounds=None):
         raise ValueError("positive grid dimensions required")
     totals = np.zeros((4, rows, cols), dtype="float64")
     with (
-        open_image(path_a, OVERVIEW_LEVEL="NONE") as a,
-        open_image(path_b, OVERVIEW_LEVEL="NONE") as b,
+        open_to_decide(path_a, OVERVIEW_LEVEL="NONE") as a,
+        open_to_decide(path_b, OVERVIEW_LEVEL="NONE") as b,
     ):
         across = list(_axis_tiles(a.width, b.width, cols))
         for ay, by, cy, dy in _axis_tiles(a.height, b.height, rows):

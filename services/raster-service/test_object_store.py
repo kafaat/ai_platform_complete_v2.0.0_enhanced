@@ -48,18 +48,22 @@ def test_exists_locally():
 KEY = "field/ndvi_0123abcd.tif"
 
 
-@pytest.fixture
-def store(monkeypatch, tmp_path):
-    """An image behind GDAL's /vsis3/, its store's answer (``status``) and the requests it got."""
+def write_image(path, value):
     import numpy as np
     import rasterio
 
-    path = tmp_path / "image.tif"
-    with rasterio.open(
-        path, "w", driver="GTiff", width=16, height=16, count=1, dtype="float32"
-    ) as ds:
-        ds.write(np.full((16, 16), 0.5, dtype="float32"), 1)
-    seen = SimpleNamespace(status=200, asked=0)
+    shape = {"width": 16, "height": 16, "count": 1, "dtype": "float32"}
+    with rasterio.open(path, "w", driver="GTiff", **shape) as ds:
+        ds.write(np.full((16, 16), value, dtype="float32"), 1)
+
+
+@pytest.fixture
+def store(monkeypatch, tmp_path):
+    """The files of ``tmp_path`` behind GDAL's /vsis3/, one image among them, the store's answer
+    (``status``; ``cut``: it stops midway) and the requests it got."""
+    path = tmp_path / os.path.basename(KEY)
+    write_image(path, 0.5)
+    seen = SimpleNamespace(status=200, asked=0, fails_after=None, cut=False, path=path)
 
     class Store(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -67,7 +71,11 @@ def store(monkeypatch, tmp_path):
 
         def do_GET(self):
             seen.asked += 1
-            body = path.read_bytes() if seen.status == 200 else b""
+            if seen.fails_after and seen.asked > seen.fails_after:
+                seen.status = 503
+            asked = tmp_path / os.path.basename(self.path.partition("?")[0])
+            status = 404 if seen.status == 200 and not asked.exists() else seen.status
+            body = asked.read_bytes() if status == 200 else b""
             span = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
             total = len(body)
             if span and body:
@@ -76,10 +84,13 @@ def store(monkeypatch, tmp_path):
                 end = int(span[1]) + len(body) - 1
                 self.send_header("Content-Range", f"bytes {span[1]}-{end}/{total}")
             else:
-                self.send_response(seen.status)
+                self.send_response(status)
+                if status == 404:
+                    body = b"<Error><Code>" + seen.gone + b"</Code></Error>"
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            self.wfile.write(body[: len(body) // 2] if seen.cut else body)
+            self.close_connection = True
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Store) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -104,6 +115,7 @@ def store(monkeypatch, tmp_path):
         ):
             monkeypatch.setattr(object_store, name, value)
         object_store.gdal_configure()
+        seen.bucket, seen.gone = bucket, b"NoSuchKey"
         seen.uri = object_store.to_gdal_path(f"s3://{bucket}/{KEY}")
         yield seen
         server.shutdown()
@@ -125,6 +137,88 @@ def test_a_store_that_failed_once_is_asked_again(store, status):
     with object_store.open_image(store.uri) as ds:
         assert ds.read(1).mean() == 0.5
     assert store.asked == asked, "what was read is kept: tiles of one image do not wait in turn"
+
+
+def mean_of(opened):
+    with opened as ds:
+        return round(float(ds.read(1).mean()), 4)
+
+
+def test_what_is_decided_on_is_what_the_store_holds_now(store):
+    """GDAL has read the image, and answers from then on without asking the store. TEST_ONLY"""
+    assert mean_of(object_store.open_image(store.uri)) == 0.5
+    write_image(store.path, 0.7)
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.7
+    store.path.unlink()
+    with pytest.raises(FileNotFoundError):
+        mean_of(object_store.open_to_decide(store.uri))
+    store.gone = b"NoSuchBucket"  # the settings are wrong; nothing is known of the image
+    with pytest.raises(ConnectionError):
+        mean_of(object_store.open_to_decide(store.uri))
+    for status in (403, 500, 503):
+        store.status = status
+        with pytest.raises(ConnectionError):
+            mean_of(object_store.open_to_decide(store.uri))
+    assert mean_of(object_store.open_image(store.uri)) == 0.5, "to look at, it is still there"
+
+
+def test_an_answer_cut_off_midway_is_no_image_and_is_not_remembered(store):
+    store.cut = True
+    with pytest.raises(ConnectionError):
+        mean_of(object_store.open_to_decide(store.uri))
+    store.cut = False
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+
+
+def test_one_client_reads_every_image_and_waits_for_a_short_time(store, monkeypatch):
+    made, real = [], object_store._client
+    monkeypatch.setattr(object_store, "_client", lambda **k: made.append(k) or real(**k))
+    for _ in range(3):
+        assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+    assert made == [object_store.READ_LIMITS]
+    store.status, store.asked = 503, 0
+    with pytest.raises(ConnectionError):
+        mean_of(object_store.open_to_decide(store.uri))
+    assert store.asked == 2
+    monkeypatch.setattr(object_store, "S3_SECRET_KEY", "another")  # not kept with the old key
+    store.status = 200
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5 and len(made) == 2
+
+
+def test_a_local_image_is_opened_where_it_lies(tmp_path):
+    write_image(tmp_path / "local.tif", 0.4)
+    with object_store.open_to_decide(str(tmp_path / "local.tif")) as ds:
+        assert ds.name == str(tmp_path / "local.tif")
+
+
+def test_readers_side_by_side_while_the_store_fails_and_returns(store):
+    """Eight threads, as many as the service reads with. Whoever fails clears what is remembered
+    while others read: nobody gets a wrong pixel, and once the store is back nobody fails."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import rasterio
+
+    shown = [store.uri.replace("ndvi_", f"ndvi_{n}_") for n in range(4)]
+    values = {uri: round(0.1 * (n + 1), 4) for n, uri in enumerate(shown)}
+    for uri, value in values.items():
+        write_image(store.path.parent / os.path.basename(uri), value)
+
+    def read(turn):
+        uri = shown[turn % 4]
+        opened = object_store.open_to_decide if turn % 8 > 3 else object_store.open_image
+        try:
+            return mean_of(opened(uri)) == values[uri]
+        except (rasterio.errors.RasterioIOError, ConnectionError):
+            return None
+
+    with ThreadPoolExecutor(8) as readers:
+        store.status = 503
+        assert set(readers.map(read, range(32))) == {None}
+        turns = [readers.submit(read, turn) for turn in range(200)]
+        store.status = 200
+        assert False not in {turn.result() for turn in turns}
+        list(readers.map(read, range(8)))  # a failure from before the return is dropped here
+        assert set(readers.map(read, range(64))) == {True}
 
 
 def test_the_open_that_forgets_is_short_and_silent(monkeypatch):

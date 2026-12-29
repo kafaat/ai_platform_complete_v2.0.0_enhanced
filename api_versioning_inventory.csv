@@ -282,10 +282,10 @@ raster-service,services/raster-service/routers/analysis.py,196,POST,/v1/salinity
 raster-service,services/raster-service/routers/cdse_tiles.py,146,GET,/v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png,field_cdse_tile,versioned
 raster-service,services/raster-service/routers/cdse_tiles.py,223,GET,/v1/fields/{field_id}/cdse-thumbnail.png,field_cdse_thumbnail,versioned
 raster-service,services/raster-service/routers/cdse_tiles.py,291,GET,/v1/fields/{field_id}/cdse-tilejson,field_cdse_tilejson,versioned
-raster-service,services/raster-service/routers/drone_quality_records.py,365,GET,/v1/fields/{field_id}/drone-quality-records,read_records,versioned
-raster-service,services/raster-service/routers/drone_quality_records.py,386,POST,/v1/fields/{field_id}/drone-quality-records,record_inspection,versioned
-raster-service,services/raster-service/routers/drone_quality_records.py,468,POST,/v1/fields/{field_id}/drone-quality-records/{record_id}/review,review_record,versioned
-raster-service,services/raster-service/routers/drone_quality_records.py,473,POST,/v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal,withdraw_record,versioned
+raster-service,services/raster-service/routers/drone_quality_records.py,364,GET,/v1/fields/{field_id}/drone-quality-records,read_records,versioned
+raster-service,services/raster-service/routers/drone_quality_records.py,385,POST,/v1/fields/{field_id}/drone-quality-records,record_inspection,versioned
+raster-service,services/raster-service/routers/drone_quality_records.py,467,POST,/v1/fields/{field_id}/drone-quality-records/{record_id}/review,review_record,versioned
+raster-service,services/raster-service/routers/drone_quality_records.py,472,POST,/v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal,withdraw_record,versioned
 raster-service,services/raster-service/routers/fields.py,112,GET,/v1/gis/admin-boundaries,gis_admin_boundaries,versioned
 raster-service,services/raster-service/routers/fields.py,161,POST,/v1/fields/{field_id}/process-from-stac,process_from_stac,versioned
 raster-service,services/raster-service/routers/fields.py,286,POST,/v1/fields/{field_id}/imagery/backfill,field_historical_backfill,versioned
