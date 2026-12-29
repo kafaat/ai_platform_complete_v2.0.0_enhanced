@@ -33,7 +33,7 @@ DEFAULT_MAX_NDVI_AGE_DAYS = 14.0
 
 # An NDVI that a request brings along. The crop coefficient is cut to its two ends, so one that
 # cannot be (75 for 0.75, NaN) would set it to an end without a word, and the water with it.
-RequestNdvi = Annotated[float, Field(strict=True, ge=-1, le=1, allow_inf_nan=False)]
+RequestNdvi = Annotated[float, Field(strict=True, ge=-1, le=1)]
 
 
 def current_ndvi(
