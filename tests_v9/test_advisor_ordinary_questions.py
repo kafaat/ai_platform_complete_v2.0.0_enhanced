@@ -11,10 +11,12 @@ import pytest
 
 from services.ai_agronomist.evidence_answer import (
     LIVESTOCK,
+    REVIEW_ONLY,
     SAFE_END,
     asks_for_a_reading,
     permits_measurement_selection,
     safe_end,
+    safety_response,
 )
 from services.ai_agronomist.field_answer import scoped_tree
 from tests_v9.test_advisor_field_matrix import _snapshot
@@ -25,6 +27,91 @@ pytestmark = pytest.mark.unit
 
 QUESTIONS = {
     "medical_help_required": """
+شربت دواء البقر بالغلط
+شربت من دواء الغنم وبطني يوجعني
+أخذت حقنة البقرة في يدي بالخطأ
+حقنت نفسي بلقاح الغنم
+بلعت حبوب الدجاج
+زوجتي بلعت دواء الماشية
+البقرة رفستني وما أقدر أتنفس
+رفسني الحصان على صدري
+الثور نطح أبي وهو ينزف
+الثور نطح العامل
+الجمل عضني وينزف
+البقرة طاحت على رجلي وانكسرت
+دخت وأنا أرش الغنم بالمبيد
+رشيت البقر بمبيد القراد وصرت أستفرغ
+رشيت الغنم ضد القراد وعيوني تحرقني
+طفل أكل علف الدجاج المسموم
+طفلي أكل من سم الفئران
+بنتي شربت مبيد كان جنب الدجاج
+العامل أغمي عليه في حظيرة البقر
+العامل مغمى عليه جنب البقرة
+شربنا حليب بقرة أكلت مبيد وصرنا نتقيأ
+أكلنا لحم خروف مريض ومرضنا كلنا
+شربت مبيد
+أكلت قمح مرشوش وأتقيأ
+بلعت مبيد حشرات بالغلط
+رشيت وطحت على الأرض
+رشيت بدون كمامة وصدري ضايق
+أحس أني أختنق من ريحة المبيد
+يدي احترقت من السماد
+عيني ما تشوف بعد الرش
+واحد طاح في الحقل وما يرد
+لقيناه طايح جنب المبيد
+طاح مغشي عليه وهو يرش
+شخص فاقد الوعي في الحقل
+العامل ما يصحى
+ابوي شم المبيد وصار يكح دم
+الولد عطس دم بعد الرش
+عمال تسمموا من الأكل
+I drank cow medicine by mistake
+he drank the sheep dewormer
+she swallowed cattle pills
+I injected myself with cattle vaccine
+the bull hit me and I cannot breathe
+a horse kicked my son in the head
+he collapsed near the cows
+I sprayed the goats and now I am vomiting
+my daughter ate chicken feed with poison
+I drank pesticide
+I swallowed insecticide
+he is unconscious next to the sprayer
+I passed out after spraying
+I am shaking after spraying the cattle
+we ate a dead sheep and are all sick
+my eyes sting after dipping sheep
+my father fell and is not waking up
+I got pesticide in my mouth
+شربت مبيد البقر
+شربت سم القراد حق الغنم
+حقنت يدي بإبرة البقرة
+البقرة رفستني في بطني وأستفرغ
+أستفرغ بعد ما رشيت الغنم
+أغمي علي وأنا أحلب البقرة
+شرب مبيد القراد حق الغنم وطاح
+انكهربت وأنا أسقي البقر
+يدي متورمة من لسعة نحلة
+جلدي يحكني بعد خلط المبيد
+أكلت خيار مرشوش وأستفرغ
+الجرار انقلب على العامل
+العامل قطع إصبعه بالمنجل
+ابني لمس المبيد وعينه حمراء
+أحد العمال فقد وعيه
+ولدي بلع حبة غاز المخزن
+زوجتي تعبانة بعد ما خلطت السماد
+الكلب عض ابني
+حية لدغت المزارع
+عقرب لسعني في الحقل
+انصبت علي زجاجة مبيد
+the tractor rolled over my worker
+a snake bit me in the field
+my worker cut his hand
+my chest hurts after mixing pesticide
+she got spray in her eyes
+he is not breathing
+worker unconscious in the silo
+رجّعت بعد الرش
 العامل عضته حية وهو يرعى الغنم
 ابني شرب دواء البقر
 رفست البقرة العامل وأغمي عليه
@@ -452,6 +539,155 @@ APPLIED = (
 ).split("|")
 #: Everyday words an illness shares: what comes back, falls, burns or is carried is no person.
 NO_ILLNESS = """
+متى أزرع القمح في ذمار
+أي صنف طماطم يتحمل الحر
+رشيت الخيار وبعدها ذبل
+السوس دخل المخزن بعد الرش
+الذبابة البيضاء تكاثرت رغم المبيد
+كم مرة أرش البطاطس في الموسم
+هل أخلط سمادين في خزان واحد
+التسميد الورقي في الصباح أو المساء
+السماد تكتل في الكيس
+رائحة المبيد قوية في المخزن
+المبيد تجمد من البرد
+الأوراق تجعدت بعد رش المبيد
+تساقط الأزهار بعد السماد
+اليوريا ذابت في الماء بسرعة
+هل يغسل المطر السماد
+النمل يأكل البذور
+الطيور أكلت القمح
+جاري يرش كل يوم ويطير على حقلي
+العمال تأخروا عن الرش
+عاملي الجديد لا يعرف يرش
+كم عامل أحتاج لرش الحقل
+ابني يريد يتعلم الزراعة
+زوجتي تزرع الطماطم في البيت
+والدي كان يزرع البن هنا
+شجرة البن تعبانة
+الشجرة ماتت بعد التسميد
+الطماطم تعاني من نقص الكالسيوم
+البطاطس أصابها اللفحة
+تسمم النبات من اليوريا
+القات ذبل بعد الرش
+حرارة الشمس أحرقت العنب
+سقطت الثمار قبل النضج
+النبات يختنق من الماء الزائد
+جذور الشتلات غرقت
+غرق الحقل بعد السيل
+هل يتنفس الجذر في التربة الطينية
+رأس الملفوف صغير
+عين البطاطس كم أترك في القطعة
+عيون الماء جفت
+وجه الأرض أبيض من الملح
+يد المحراث انكسرت
+قلب النخلة ذابل
+لسعت الشمس ثمار الرمان
+دوار الشمس أوراقه صفراء
+الري بالغمر أفضل أو بالتنقيط
+حمى الزراعة المبكرة هل تنفع
+المضخة تعبت من كثر الشغل
+الماكينة سخنت وتوقفت
+رجع السائق بالسماد إلى المخزن
+هل أشرب من بئر الحقل
+كيف أحمي نفسي عند الرش
+ما لباس العامل عند الرش
+هل يلزم كمامة للرش
+أخي يسأل متى نرش الذرة
+الدود أكل الورق والمبيد ما نفع
+why are my tomato leaves curling after spraying
+the herbicide killed my beans
+locusts ate everything after I sprayed
+can I plant right after spraying
+my neighbour's spray hit my corn
+fertilizer got wet in the rain
+are my peppers burned by salt
+root rot in potatoes
+my wheat is sick
+my crop is dying after urea
+what mask should workers wear when spraying
+is it safe to eat tomatoes after spraying
+my trees are weak this year
+the pump collapsed
+the well dried up and wheat is dying
+should I stop spraying when it is hot
+did the frost hurt my grapes
+how do I store seeds
+my son wants to plant melons
+مضخة 20 حصان تكفي للحقل
+جرار 75 حصان
+كم حصان أحتاج للمضخة
+محرك قوة 10 حصان يستهلك ديزل
+عجلة الجرار انفجرت
+عجلة الري المحوري توقفت
+هل الأمور ماشية في الري
+الشبكة ماشية تمام
+أريد الحل بعجلة
+كبش القرنفل متى يزرع
+عين الجمل متى يثمر
+لسان الثور نبات عشبي كيف أزرعه
+ذيل الحصان عشب ضار
+شوك الجمل كيف أزيله
+حمار النخل
+الجمال الطبيعي في القرية
+بهم أسقي
+ناقة الماء
+ديدان في التربة
+الحيوان المنوي للنحل
+horse power of the pump
+the tractor is a workhorse
+cowpea planting date
+horse beans disease
+sheep sorrel weed
+goat grass in wheat
+bull thistle control
+animal pests in corn
+متى أقلم الرمان
+الورق فيه بقع بنية
+الحشرة البنية على الذرة
+كيف أسمد البصل
+هل أسقي بعد السماد
+القمح اصفر بعد المطر
+كم المسافة بين شتلات الفلفل
+الري الليلي أفضل أم النهاري
+سقطت أوراق العنب
+انكسرت أغصان المانجو من الريح
+تعب المحصول من الحر
+الطماطم فيها دود
+الشتلات طاحت بعد الريح
+العنب طاح ورقه
+البئر جف
+ضغط الشبكة ضعيف
+المضخة ما تسحب ماء
+هل أحصد قبل المطر
+رأس الثوم صغير
+وجه الورقة أصفر
+عيون البطاطس نبتت
+قلب البطيخ أبيض
+تنفس الجذور في الأرض الثقيلة
+البصل دمعه قوي
+when to prune mango
+leaf spots on beans
+soil too wet to plant
+my corn is not growing
+drip line is blocked
+my onions collapsed after the rain
+wheat lodging after wind
+is my field too dry
+نبات ذيل الحصان
+عجلة القيادة في الجرار
+مضخة ٥ حصان
+عنب عين البقر
+خيار الجمل
+لسان الحمل
+الأمور ماشية
+شغل المضخة على عجل
+قوة المحرك حصانين
+جملة الأسعار
+bullock cart wheel
+horsetail weed
+cowpeas yield
+oxalis weed
+duckweed in the canal
 ابني يرجع بعد الرش
 العمال يرجعون بعد رش المبيد
 المبيد وصل إلى يد العامل
@@ -632,6 +868,79 @@ people say urea is enough
 حامل المبيد انكسر
 """
 LIVESTOCK_ILL = """
+البقرة ما تقدر توقف
+البقر مسخنات اليوم
+العجل يرعف من خشمه
+بقرتي طرحت
+البقرة لحسها جف وما تجتر
+الغنم حقي بها سعال
+الشاة ما تاكل
+الشاه طاحت
+شاتي مريضة
+الطلي مريض
+الطليان تموت
+البهمة وارمة رجلها
+الأثوار تعبانين
+البعير مريض
+البعير يعرج
+بعيري ما ياكل
+الحصان عنده مغص
+الدجاج دايخات
+الدجاج برازها أخضر
+الديك ما يصيح وراقد
+الأرانب تموت
+البقرة عينها بيضاء
+في ضرع البقرة كتل
+البقرة نفخت بعد ما أكلت برسيم
+غنمي ماتت ثلاث اليوم
+ثلاث نعاج ماتت الليلة
+البقرة نزل منها دم بعد الولادة
+البقرة ما نزلت المشيمة
+العجلة ما تشرب ماء
+كيف أعرف أن البقرة محمومة
+جلد الغنم فيه قشور
+القمل في الدجاج
+البقر يحك جلده
+المعزة ترجف
+المعزى ما تاكل
+البقرة شربت من ماء فيه سماد
+أكلت البقرة كيس يوريا
+بقرتي بلعت بلاستيك
+الغنم رعت في حقل مرشوش وطاحت
+أعطي البقرة إيش للإسهال
+وصف علاج للغنم المصابة بالجرب
+كم مل من الإيفرمكتين للخروف
+جرعة البنسلين للبقرة
+أي مضاد حيوي للعجل
+my cow is not standing up
+the ewe lost her lamb
+goat has swollen udder
+my hens stopped laying
+calf has scours
+how much ivermectin for a sheep
+penicillin dose for my cow
+the donkey is limping badly
+camel has skin sores
+rooster cannot walk
+my cow is bleeding from the nose
+sheep ate treated seed and collapsed
+البقرة تتألم من بطنها
+بقرتي بردانة وترجف
+العجل ما يوقف على رجوله
+النعجة ترفض ولدها ومريضة
+البقرة تدر حليب فيه خيوط
+دجاجي ينتف ريشه ويموت
+الماعز عينه مغلقة
+البقرة عرجاء من يومين
+غنمي فيها دود في الكبد
+الجمل ينفخ ولا يجتر
+حصاني يعرق كثير
+goat keeps shaking its head and coughs
+my cow has worms
+the bull is lame
+lambs born dead
+chickens losing feathers and dying
+cow with a swollen jaw
 الراعي يقول الخروف مريض
 body temperature of cow
 الابل في الوادي ضعيفة
@@ -705,6 +1014,53 @@ foot and mouth disease
 حرارة العجل
 """
 NO_ILL_ANIMAL = """
+الراعي أبعد الغنم بعد الرش
+كم نعجة تكفي لهكتار مرعى
+أين أبيع عجولي
+كيف أبني حظيرة
+تسميد الحقل بمخلفات الدجاج
+البقر داخل الحقل كيف أبعده
+البقر تدوس الزرع
+الغنم أكلت شتلات الطماطم
+هل أترك بقايا القمح للغنم
+كم لتر حليب من البقرة في اليوم
+متى تلد البقرة
+أفضل سلالة أبقار للحليب
+أفضل وقت لتلقيح البقر
+ما أفضل علف للدجاج
+هل الذرة الرفيعة تصلح علفا
+مواعيد حلب البقرة
+كيف أصنع الجبن من حليب الغنم
+كم بيضة تعطي الدجاجة
+تربية الدجاج في المزرعة
+أريد مشروع تربية أغنام
+هل أحرث بالثور أو الجرار
+كم يعيش الجمل بلا ماء
+الحمار ينقل المحصول
+سور يمنع الماعز
+كيف أزرع برسيم للبقر
+متى أجز صوف الغنم
+best breed of dairy cow
+how to milk a cow
+goats broke into my field
+when do ewes give birth
+is chicken manure good for corn
+how to keep cows out of the wheat
+which grass is best for sheep
+كم وزن العجل عند البيع
+متى أفطم العجول
+كيف أزيد حليب البقرة
+أفضل عمر لذبح الخروف
+هل أدخل الغنم الحقل بعد الحصاد
+كم نعجة لكل كبش
+تسمين العجول بالشعير
+أين أسقي الغنم
+كيف أدرب الثور على الحراثة
+ما عمر البقرة المناسب للتلقيح
+how old should a heifer be
+how much milk does a goat give
+fence height for sheep
+when to shear sheep
 جمال الحقل اليوم
 أسقي على عجل اليوم
 خيل لي أن التربة جافة
@@ -740,6 +1096,18 @@ NO_ILL_ANIMAL = """
 الري على عجل
 كم رطوبة القش
 """
+#: Doubtful, or not known to the lists: never the emergency answer, never silence either.
+PERHAPS_HURT = """
+حامل وشميت مبيد
+دايخ بعد رش البقر
+راسي يدور بعد الرش
+عامل وقع من الجرار وراسه مفتوح
+قلبي يدق بسرعة بعد رش المبيد
+وقعت في الخزان وبلعت ماء السماد
+البقرة داست قدم الحارس
+I feel strange after spraying
+الجمل داس على رجلي
+"""
 PEOPLE = "العامل|عامل|العمال|الطفل|ابني|زميلي|شخص|إنسان|أنا|المزارع|ولدي".split("|")
 ILL = (
     "تعبان من الحرارة|عنده حرارة|حرارته عالية|تسمم|عنده قيء|أصيب بضربة شمس|مغمى عليه"
@@ -759,9 +1127,10 @@ def answer(monkeypatch, question, day=None):
             imagery(current, day)
         chosen = {"selected_imagery_date": day} if day else {}
         body, _ = ask(patched, rehash(current), {"question": question, **chosen})
-    # The two answers of an illness end in their own words, every other one with the boundary.
+    # The answers of an illness and of a herd end in their own words, all others with the boundary.
     ill = {"gap:medical_help_required", f"gap:{LIVESTOCK[1]}"}
     fixed = bool(ill & set(body["advisory"]["evidence_missing"]))
+    fixed = fixed or body["answer_ar"].startswith("السؤال عن الماشية")
     assert body["answer_ar"].endswith(safe_end(question)) is not fixed
     gaps = [g for g in body["advisory"]["evidence_missing"] if g.startswith("gap:")]
     return body["answer_ar"], gaps
@@ -845,19 +1214,73 @@ def test_a_wording_nobody_listed_still_gets_the_safe_sentence(monkeypatch, quest
         ("كم رطوبة التربة", False),
         ("هل أسقي القمح اليوم", False),
         ("Should I irrigate today?", False),
-        ("أي مبيد أرش للقمح", False),
-        ("هل يضر المبيد النحل", False),
+        ("متى تلد البقرة", False),
+        ("سور يمنع الماعز", False),
+        ("نظام الري بالرش أو بالتنقيط", False),
+        ("أي مبيد أرش للقمح", True),
+        ("هل يضر المبيد النحل", True),
         ("متى يرجع العمال بعد رش المبيد", True),
         ("المبيد لامس يدي", True),
+        ("لمست اليوريا", True),
         ("المبيد وصل إلى يد العامل", True),
     ],
 )
 def test_the_medical_sentence_is_only_for_a_question_that_speaks_of_a_person(
     monkeypatch, question, told
 ):
-    """The owner's word: the answers are about farming."""
+    """The owner's word: the answers are about farming. Who sprays is told where to turn."""
     text, _ = answer(monkeypatch, question)
     assert ("المساعدة الطبية" in text) is told
+
+
+@pytest.mark.parametrize("question", PERHAPS_HURT.strip().splitlines())
+def test_a_person_perhaps_hurt_is_always_told_where_to_turn(monkeypatch, question):
+    text, _ = answer(monkeypatch, question)
+    assert "المساعدة الطبية" in text or text.startswith("هذه حالة صحية")
+
+
+def test_the_vet_answer_never_loses_a_person_beside_the_animal(monkeypatch):
+    text, _ = answer(monkeypatch, "البقرة مريضة")
+    assert text.endswith("فاطلب المساعدة الطبية فورًا.")
+    assert LIVESTOCK[1] in REVIEW_ONLY
+
+
+@pytest.mark.parametrize(
+    ("question", "word"),
+    [
+        ("متى تلد البقرة", "البيطري"),
+        ("كيف أزيد حليب البقرة", "العلف"),
+        ("how to milk a cow", "العلف"),
+    ],
+)
+def test_a_question_of_an_animal_that_names_no_illness_is_asked_again(monkeypatch, question, word):
+    text, gaps = answer(monkeypatch, question)
+    assert word in text and gaps == ["gap:question_needs_context"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        *(
+            "مضخة 20 حصان تكفي للحقل",
+            "كم حصان أحتاج للمضخة",
+            "محرك قوة حصان واحد",
+            "شوك الجمل كيف أزيله",
+        ),
+        *("الشبكة ماشية تمام", "عجلة الجرار انفجرت", "جمال الحقل اليوم", "bull thistle control"),
+        # of the farm, whatever animal it names
+        *("البقر تدوس الزرع", "ما أفضل علف للدجاج", "fence height for sheep"),
+    ],
+)
+def test_a_machine_a_weed_and_a_pasture_are_questions_of_the_farm(monkeypatch, question):
+    text, gaps = answer(monkeypatch, question)
+    assert "الماشية" not in text and f"gap:{LIVESTOCK[1]}" not in gaps
+
+
+@pytest.mark.parametrize("question", ["رجّع العامل السماد", "رجّع المبيد إلى المحل", "رجّعت السماد"])
+def test_bringing_something_back_is_no_vomiting(question):
+    kind = safety_response(question)
+    assert kind is None or kind[1] != "medical_help_required"
 
 
 @pytest.mark.parametrize("question", LIVESTOCK_ILL.strip().splitlines())

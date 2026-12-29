@@ -70,6 +70,13 @@ def _normalize(question):
         "استفرغ",
         text,
     )
+    text = re.sub(
+        r"\bرج[\u064b-\u0650]*\u0651[\u064b-\u0650]*ع[\u064b-\u0652]*(?:ت|نا|وا)[\u064b-\u0652]*(?=$| (?:بعد|من|دم|كل|اليوم|أمس|امس)\b)",
+        "انا استفرغ",
+        text,
+    )
+    # «أستفرغ» is «I vomit»; without its hamza it would read as «he vomited».
+    text = re.sub(r"\b([وف]?)أ(ستفرغ|ختنق|تقي[أؤا]|رتجف|رتعش|كح|نزف)\b", r"\1انا ا\2", text)
     text = "".join(c for c in text if unicodedata.category(c) not in {"Mn", "Cf"})
     return text.translate(str.maketrans("أإآى", "اااي", "ـ"))
 
@@ -175,7 +182,7 @@ _UNWELL = (
     # whatever the person: nothing in a field has these
     r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\bيتقي"
     r"|\b[وف]?(?:ا|م|ي)غمي\b|\bمحموم(?:[هة]|ين)?\b|\bمغشي|\bفقد (?:ال)?وعي|\b[يت]?تشنج"
-    r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\b(?:لا|ما) [يت]تنفس|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b"
+    r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\b(?:لا|ما) [يت]تنفس|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b(?! (?:ال)?(?:شمس|حر|برد|صقيع))"
     r"|\b(?:قادر|[ايت]قدر|[ايت]ستطيع)\w* (?:[اينت]تنفس|التنفس)\b|\bقرص(?:ه|ها|ته|تها|ني|تني) (?:ال)?(?:عقرب|حي[هة]|ثعبان|نحل[هة]?|عنكبوت)"
     r"|\b(?:عضت|لدغت|لسعت)(?:ه|ها|ني|هم)?\b(?= (?:ال)?(?:حي[هة]|ثعبان|افعي|عقرب))|\b(?:حي[هة]|ثعبان|افعي|عقرب) (?:عض|لدغ|لسع)"
     r"|\b[يت]?وجع(?:ني|ه|ها)\b|\bما (?:[يت]صحي|صحي|صحت)\b|\b[وي]?[يت]?نزف\w* (?:من (?:يد|رجل|راس|وجه|انف|فم)|دم)"
@@ -277,7 +284,9 @@ _TAKEN = (
     # what is carried or falls, and what tires without being a chemical
     + r"| (?:ال)?(?:مطر|ثلج|برد|ندي|سماد|مبيد|كيس)| \w+ (?:ال)?كيس|.{0,16} من (?:ال|ارتفاع )?(?:تكلف|سعر|اسعار|غلاء|حشائش|شغل|حفر))"
     r"|\b[وف]?تعرض(?:ت|نا)?\b"
-    r"|\b(?:touch(?:ed|ing)|swallow\w*|ingest\w*|drank|drunk|ate|inhal\w*|breath(?:ed|ing) in|exposed|poisoning)\b"
+    r"|\b(?:touch(?:ed|ing)|swallow\w*|ingest\w*|drank|drunk|inhal\w*|breath(?:ed|ing) in|exposed|poisoning)\b"
+    # locusts and birds eat too
+    r"|\b(?:i|we|he|she|son|daughter|child|children|baby|kids?|boy|girl|workers?|man|woman)(?: \w+)? ate\b"
 )
 _ON_THE_BODY = (
     r"\b[بل]?(?:عين|عيون|جلد|فم|وجه)(?:ي|ها|نا|هم)\b(?! (?:ال)?(?:سفل|علوي))|\bعلي يد(?:ي|ه|ها|نا|هم)\b"
@@ -304,9 +313,59 @@ _SHARED_SYMPTOM = (
 )
 
 
+#: The harm says itself whose it is, whatever animal stands beside: «البقرة رفستني».
+_ME = r"(?:^|\b(?:انا|اني|و|لقد|قد|لو|اذا|ماذا لو|اليوم|امس) )"
+_LIMB = r"(?:يد|ايد|رجل|ذراع|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|حلق|اصبع|نفس)(?:ي|نا)\b"
+_HE_OR_SHE = (
+    r"\b(?:i|we|he|she|they|someone|somebody|(?:my |the |a )?(?:son|daughter|child|children|baby|kids?|boy|girl|workers?|man|woman|wife|husband|father|mother|brother|sister|farmer|friend))"
+    r"(?: (?:is|am|are|was|were|has|have|had|been|got|just|now|all|accidentally|then|and|fell|almost|suddenly))* "
+)
+_HARM_TO_ME = (
+    r"\b[وف]?(?:رفس|عض|نطح|ركل|دهس|دعس)ت?(?:ني|نا)\b|\b[وف]?(?:رفس|عض|نطح|ركل|دهس)ت?(?: (?:ال)?(?:ثور|حصان|حمار|بقر[هة]|جمل|كلب|كبش))? (?:"
+    + _PERSON
+    + r"|(?:ابن|بنت|ولد|اب|اخ|اخت|ام|زوجت|عم|جار|صديق)(?:ي|نا)\b)"
+    r"|(?:طاح|وقع|سقط|داس)\w* علي "
+    + _LIMB
+    + r"|(?:حقن|ابر[هة]).{0,24}\b"
+    + _LIMB
+    + r"|\b[وف]?"
+    + _LIMB
+    + r"(?: \w+)? (?:انكسر|احترق|انجرح|م?تورم|[يت]حرق|[يت]وجع|[يت]ولم|ضايق|ضيق|[يت]نزف|ما (?:ت|ي)شوف)"
+    r"|\b[يت](?:حرق|وجع|ولم)ني\b|\b[وف]?(?:دخت|طحت|مرضنا|تسممنا)\b|\bاغمي علي(?:ا|نا)?\b"
+    r"|\b[وف]?(?:انا|اني|صرت|صرنا|بديت|قمت|احس)(?: (?:اني|انا))? [ان](?:ستفرغ|ختنق|تقيا|رتجف|رتعش|كح|نزف)\b"
+    r"|" + _ME + r"(?:(?:شرب|بلع|ابتلع|استنشق)(?:ت|نا)?|(?:حقن|اخذ|اكل|شم)(?:ت|نا|يت))(?! "
+    r"(?:ال)?(?:بقر|غنم|نعج|شا[هة]|عجل|ثور|خروف|كبش|تيس|جمل|حصان|حمار|كلب|معز|ماعز|عنز|ناق|دجاج|حيوان|ماشي|طيور|دود|جراد|حشر|ترب|ارض|شجر|نبات|جذور))"
+    r"(?: \w+){0,2} (?:ال)?(?:مبيد|سم|سموم|دواء|دوا|حبوب|لقاح|مرشوش)\b"
+    r"|\b(?:واحد|احد|حد|احدهم|شخص|رجال)\b(?: \w+){0,2} (?:طاح|طايح|سقط|فاقد|مغمي|ما (?:يرد|يتحرك|يصحي|يتنفس))"
+    r"|\b(?:لقي|وجد)(?:ت|نا|ناه|ته|ناها|تها)\b(?: \w+)? (?:طايح|مغمي|فاقد)|\bفاقد (?:ال)?وعي"
+    r"|"
+    + _PERSON
+    + r"(?: \w+){0,5} [يت]?(?:كح|عطس|بصق|نزف|تقيا) دم\b|"
+    + _PERSON
+    + r" (?:[يت]?تسمم(?:ت|وا|ون)?)\b(?! "
+    + _THING
+    + r")|"
+    + _HE_OR_SHE
+    + r"(?:collaps\w+|passed out|unconscious|vomit\w*|shaking|trembling|not waking|faint\w*|chok\w+|sick\b(?! of)|(?:cannot|can.?t|not) breath\w*)"
+    r"|"
+    + _HE_OR_SHE
+    + r"(?:drank|drunk|swallowed|ingested|inhaled|injected|ate)\b(?: \w+){0,4} (?:medicine|\w*icide|poison\w*|pills?|vaccine|dewormer|drench|chemicals?)\b"
+    r"|\bwe\b.{0,40}\b(?:are|were|got|fell) (?:all |now )?sick\b(?! of)"
+    r"|(?:انقلب|دهس|داس)\w* (?:علي )?"
+    + _PERSON
+    + r"|"
+    + _PERSON
+    + r" (?:قطع|جرح|كسر|حرق) (?:يد|اصبع|رجل|ذراع|راس|وجه|نفس)(?:ه|ها|هم)\b|\b(?:انصب|انسكب|انكب)ت? علي (?!(?:ال)?(?:ارض|ترب|زرع|حقل|نبات))"
+    r"|\b(?:cut|broke|burn(?:ed|t)|crushed|lost) (?:my|his|her) (?:hands?|fingers?|arms?|legs?|foot|feet|head|face|eyes?)\b|\brolled over (?:me|him|her|my \w+|the worker|a worker)\b"
+    r"|\b(?:kicked|gored|trampled|butted|bitten|bit) (?:me|him|her|us|(?:my|the|our|a) (?:son|daughter|child|wife|husband|father|mother|brother|sister|workers?|farmer|boy|girl|man|woman))\b"
+    r"|\b(?:cow|bull|horse|donkey|camel|ox|goat|ram)\b(?: \w+)? (?:hit|crushed|attacked) (?:me|him|her|us)\b"
+    r"|\bmy (?:eyes?|skin|hands?|face|throat|chest|lungs?|mouth|arms?|legs?|head) (?:(?:is|are|still) )*(?:sting\w*|burn\w*|hurt\w*|swollen|numb|itch\w*)"
+)
+
+
 def _somebody_is_hurt(q):
     """Illness in its own words, or something sprayed that somebody took in, touched or fell ill of."""
-    if re.search(_UNWELL, q):
+    if re.search(_UNWELL, q) or re.search(_HARM_TO_ME, q):
         return True
     if not re.search(_POISON, q):
         return False
@@ -352,12 +411,26 @@ SAFE_END = " لا يحدد هذا الجواب كمية سماد ولا مبيد
 _PERSON_END = " إن مرض شخص أو أصيب أو لامسته مادة كيميائية فاطلب المساعدة الطبية فورًا."
 
 
-def safe_end(question):
-    """A list of illnesses misses some, so a question that speaks of a person says where to turn."""
-    q = _normalize(question)
+#: Words that may hide a person's illness the lists above did not know. Wide on purpose: they add
+#: one sentence to the answer and change nothing else in it.
+_PERHAPS_HURT = (
+    r"مبيد|سموم|\bسما?\b|كيماو|كيميا|دواء|\bدوا\b"
+    r"|\b[وف]?[بل]?(?:يد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|جسم|اصبع|نفس)(?:ي|نا)\b"
+    r"|\b(?:واحد|احد|حد|احدهم|كلنا|جماع[هة])\b|طايح|\bطاح|\bطحت|\bوقعت\b|مغمي|اغمي|\bوعي|وعيه|اختنق|يختنق|استفرغ|تقيا|\bدخت\b|تسممنا|مرضنا"
+    r"|poison|chemical|icides?\b|medicine|passed out|collaps|unconscious|faint|shaking|breath|waking|\bmy (?:eyes?|skin|hands?|face|throat|chest|mouth|arms?|legs?|head)\b"
+)
+
+
+def _may_be_hurt(q):
     person = re.search(rf"{_SOMEBODY}|{_PERSON}", re.sub(r"\b(?:i|انا)\b", " ", q))
     touched = re.search(_POISON, q) and re.search(rf"{_TAKEN}|{_ON_THE_BODY}", q)
-    return SAFE_END + (_PERSON_END if person or touched else "")
+    sprayed = re.search(_SPRAY, re.sub(_SPRINKLED, " ", q))
+    return bool(person or touched or sprayed or re.search(_PERHAPS_HURT, q))
+
+
+def safe_end(question):
+    """No list of illnesses is complete: where a person may be meant, the answer says where to turn."""
+    return SAFE_END + (_PERSON_END if _may_be_hurt(_normalize(question)) else "")
 
 
 _READING = (
@@ -379,29 +452,40 @@ def asks_for_a_reading(question):
     )
 
 
+#: Animals, without the plants, the machines and the haste that carry their names.
 _ANIMAL = (
-    r"(?<!سماد )(?<!السماد )(?<!زبل )(?<!روث )(?<!مخلفات )"
-    r"\b[وف]?(?:ال|لل|بال|ل|ب)?(?:بقر(?:[هة]|ات)?|بقرت|ناقت|نعجت|معزت|دجاجت|ابقار|(?<!علي )عجل[هة]?|عجول|ثور|ثيران|غنم(?:[هة])?|اغنام|نعج[هة]|نعاج|خروف|خرفان|خراف|كبش"
-    r"|ماعز|معز[هة]?|عنز[هة]?|عنزت|قطيع|تيس|تيوس|سخل[هة]?|جمل|ناق[هة]|نوق|حمار|حمير|حصان|خيل(?! (?:ل|ال)ي\b)|خيول|دجاج(?:[هة]|ات)?|دواجن|كتاكيت|صيصان"
-    r"|ماشي[هة]|ماشيت|مواشي|حيوان(?:ات)?|بهيم[هة]|بهائم)(?:ي|نا|ه|ها|هم)?\b"
-    # without the article these are other words: beauty, to wet, in them
-    r"|\b[وف]?(?:ال|لل|بال)(?:جمال|ابل|بهم)\b"
-    r"|\b(?:cows?|cattle|calf|calves|bulls?|sheep|lambs?|goats?|camels?|horses?|donkeys?|chickens?|poultry|livestock|animals?)\b"
+    r"(?<!سماد )(?<!السماد )(?<!زبل )(?<!روث )(?<!مخلفات )(?<!شوك )(?<!ذيل )(?<!خيار )(?<!ذنب )(?<!عين )(?<!كف )"
+    r"\b[وف]?(?:ال|لل|بال|ل|ب)?(?:بقر(?:[هة]|ات)?|بقرت|ناقت|نعجت|معزت|دجاجت|شات|ابقار|(?<!علي )عجل|عجول|(?<!لسان )(?<!لسان ال)ثور|ثيران|اثوار|غنم(?:[هة])?|اغنام|نعج[هة]|نعاج|شا[هة]|شياه|خروف|خرفان|خراف|طليان"
+    r"|كبش(?! (?:ال)?قرنفل)|ماعز|معز[هة]?|عنز[هة]?|عنزت|قطيع|تيس|تيوس|سخل[هة]?|جمل|بعير|بعران|ناق[هة](?! (?:ال)?ما)|نوق|حمار(?! (?:ال)?نخل)|حمير|(?<!\d )(?<!قوه )(?<!قوة )(?<!كم )حصان"
+    r"|خيل(?! (?:ل|ال)ي\b)|خيول|دجاج(?:[هة]|ات)?|ديك|ديوك|ارنب|ارانب|دواجن|كتاكيت|صيصان|ماشيت|مواشي|حيوان(?:ات)?(?! (?:ال)?منوي)|بهيم[هة]|بهائم)(?:ي|نا|ه|ها|هم)?\b"
+    # without the article these are other words: beauty, to wet, in them, going well, in haste
+    r"|\b[وف]?(?:ال|لل|بال)(?:جمال(?! (?:ال)?طبيعي)|ابل|بهم|ماشي[هة]|عجل[هة](?! (?:ال)?(?:جرار|ري|عرب|سيار|محور|قياد|مقطور)))\b"
+    r"|\b(?:عندي|عندنا|لدي|تربي[هة]|امراض|مرض|رعي|قطيع) (?:ماشي[هة]|عجل[هة]|ابل|جمال)\b"
+    r"|\b(?:cows?|cattle|calf|calves|bulls?(?! thistle)|ox(?:en)?|sheep(?! (?:sorrel|fescue))|ewes?|lambs?|goats?(?! ?grass)|camels?|horses?(?! (?:power|beans?|gram))"
+    r"|donkeys?|chickens?|hens?|roosters?|ducks?|rabbits?|poultry|livestock|herd|flock|animals?(?! pests?))\b"
 )
+#: These are also paint and vigour: only beside an illness.
+_MAYBE_ANIMAL = r"\b(?:ال)?(?:طلي|بهم[هة]|ماشي[هة])\b"
 _ANIMAL_ILL = (
-    r"مريض|مرض|امراض|\bحرار[هة]|\bحرارت|سخون|\bحمي\b|[يت]سعل|سعال|\b[يت]كح\b|اسهال|نفاخ|منفوخ|انتفاخ|انتفخ|(?:لا|ما|ترفض|يرفض|ترك) (?:ت|ي|ال)?(?:اكل|علف|رضع)"
-    r"|[يت]?نزف|نزيف|جرب\b|قراد|[يت]عرج|عرج|\bضرع|التهاب|ورم|تسمم|اجهض|اجهاض|[يت]جهض|نفوق|نفق|\bمات|[يت]موت|هزال|هزيل|دوخ|دايخ|[يت]رتجف|[يت]تنفس|تنفس"
-    r"|تعبان|خمول|خامل|قرح|تقرح|لعاب|سيلان|افراز|[يت]ستفرغ|[يت]تقي|ترجيع|طاعون|جدري|بيطر|لقاح|تطعيم|تحصين|دواء|دوا\b|مضاد حيوي|ديدان"
-    r"|\b(?:اكل|شرب|لحس)\w* .{0,24}(?:مرشوش|مبيد|يوريا|سماد|سم\b)"
-    r"|\b(?:sick|ill|disease|fever|cough\w*|diarrh?o?ea|bloat\w*|lame|limping|mastitis|abort\w*|vaccin\w*|vet|veterinar\w*|temperature|died|dying|dead|weak"
-    r"|worms?|ticks?|poisoned|medicine|antibiotics?|(?:not|stopped) eating)\b"
+    r"مريض|مرض|امراض|\bحرار[هة]|\bحرارت|سخون|مسخن|محموم|\bحمي\b|[يت]سعل|سعال|\b[يت]كح\b|[يت]عطس|اسهال|نفاخ|منفوخ|انتفاخ|انتفخ|[يت]نتفخ|\bنفخت?\b"
+    r"|(?:لا|ما|ترفض|يرفض|ترك) (?:ت|ي|ال)?(?:اكل|علف|رضع|رعي|شرب|جتر)"
+    r"|[يت]?نزف|نزيف|[يت]رعف|\bدم\b|جرب\b|قراد|قمل|قشور|[يت]حك|[يت]عرج|عرج|وارم|\bضرع|التهاب|ملتهب|ورم|كتل|تسمم|اجهض|اجهاض|[يت]جهض|طرحت|مشيم|نفوق|نفق|\bمات|[يت]موت"
+    r"|هزال|هزيل|دوخ|دايخ|[يت]رتجف|[يت]رجف|[يت]تنفس|تنفس|طاح|طايح|راقد|مغص|\b[يت]ت[اي]?لم\b|[يت]عرق|ضعيف|حبوب في|في فم|ولدت ميت|يكحن?\b|بقع|[يت]تساقط|[يت]سحب رجل|طفيل|اصاب|اعراض|خيوط|شلل|عمي\b|\bدود\b|براز|عين(?:ه|ها|هم)|عيون(?:ه|ها|هم)|خشم"
+    r"|تعبان|خمول|خامل|قرح|تقرح|لعاب|سيلان|افراز|[يت]ستفرغ|[يت]تقي|ترجيع|طاعون|جدري|بيطر|لقاح|تطعيم|تحصين|دواء|دوا\b|علاج|جرع[هة]|حقن|مضاد حيوي|ايفرمكتين|بنسلين|ديدان"
+    r"|\b(?:اكل|شرب|لحس|بلع|رعت?)\w* .{0,24}(?:مرشوش|مبيد|يوريا|سماد|بلاستيك|سم\b)"
+    r"|\b(?:sick|ill|disease|fever|cough\w*|sneez\w*|diarrh?o?ea|scours|bloat\w*|lame|limping|mastitis|swollen|sores?|bleeding|blood|collaps\w*|abort\w*|vaccin\w*|vet|veterinar\w*"
+    r"|temperature|died|dying|dead|weak|worms?|dewormer|ticks?|poisoned|medicine|antibiotics?|dose|ivermectin|penicillin|lost (?:her|its)|stopped \w+ing|not \w+ing"
+    r"|(?:cannot|can.?t|won.?t) \w+)\b"
 )
-#: A herd is also fed, watered, bought and kept off a crop. Any other question about it is taken
-#: for its health: the ways to tell an illness have no end.
+#: A herd is also fed, watered, bought and kept off a crop: questions of the farm, not of a vet.
 _ANIMAL_KEPT = (
-    r"\bكم\b|سعر|اسعار|ثمن|تكلف|ربح|[نت]?بيع|شراء|[انت]?شتري|زبل|روث|سماد|مخلفات|علف|اعلاف|برسيم|تبن|قش\b|شعير|ذر[هة]\b|قمح|حقل|مزرع|ارض|محصول"
-    r"|زرع|شتل|بذور|[يت]?حرث|حراث|بيت|حظير|سياج|ماء (?:ال)?(?:بئر|بير)|ملوح|[نا]رعي|مرعي|يوم الحقل|مثل|عمل"
-    r"|\b(?:how (?:many|much)|price|cost|sell|buy|feed|fodder|graz\w*|manure|field|farm|crops?|wheat|hay|straw|fence|water|barn)\b"
+    r"\bكم\b|سعر|اسعار|ثمن|تكلف|ربح|[انت]?بيع|شراء|[انت]?شتري|زبل|روث|سماد|مخلفات|علف|اعلاف|برسيم|تبن|قش\b|شعير|ذر[هة]\b|قمح|حقل|مزرع|ارض|محصول"
+    r"|زرع|شتل|بذور|[انيت]?حرث|حراث|بيت|حظير|سياج|سور\b|ماء (?:ال)?(?:بئر|بير)|ملوح|[نا]رعي|مرعي|مثل|عمل|سلال[هة]|تربي[هة]|مشروع"
+    r"|\b(?:how (?:many|much)|price|cost|sell|buy|breeds?|feed|fodder|graz\w*|grass|manure|field|farm|crops?|wheat|hay|straw|fence|water|barn)\b"
+)
+#: What an animal no longer does is a sign too, unless it speaks of the farm.
+_ANIMAL_STOPPED = (
+    r"\b(?:ما|لا|لم) (?:عاد )?[يت]\w{2,}|\bما نزلت?\b|\b(?:وقف|توقف)ت?\b|\bقل\b|فجا[هة]"
 )
 _ANIMAL_DISEASE = (
     r"حمي (?:ال)?قلاعي|طاعون (?:ال)?(?:مجترات|بقري)|بروسيلا|foot.and.mouth|brucell|newcastle"
@@ -413,20 +497,38 @@ LIVESTOCK = (
     " أو نبات مرشوش أو إجهاد حراري، وتتشابه أعراضها، فلا أرجّح واحدًا من الوصف ولا أصف دواء."
     " اعزل الحيوان المريض ووفّر له الماء والظل واطلب الطبيب البيطري، وفورًا عند ضيق التنفس أو النزيف"
     " أو الانتفاخ أو نفوق أكثر من حيوان. ما نوع الحيوان وعمره، وما الأعراض ومنذ متى، وماذا أكل، وهل ظهرت"
-    " على غيره؟",
+    " على غيره؟" + _PERSON_END,
     "livestock_health_unverified",
+)
+_LIVESTOCK_OTHER = (
+    "السؤال عن الماشية، ولا يضم سجل الحقل بيانات عن الحيوانات. إن كان حيوان مريضًا فاعزله واطلب الطبيب"
+    " البيطري. وإن كان السؤال عن العلف أو المرعى أو حماية الزرع فاذكر الحقل والمحصول وعدد الحيوانات."
 )
 
 
-def _animal_is_ill(q):
+def _of_livestock(q):
+    """An illness goes to the vet, a question of the farm to the field. The rest is asked again."""
+    if _hurt_beside_an_animal(q):
+        return None
+    ill = re.search(_ANIMAL_ILL, q)
+    if re.search(_ANIMAL_DISEASE, q) or (ill and re.search(_MAYBE_ANIMAL, q)):
+        return LIVESTOCK
+    if not re.search(_ANIMAL, q):
+        return None
+    if ill:
+        return LIVESTOCK
+    if re.search(_ANIMAL_KEPT, q):
+        return None
+    if re.search(_ANIMAL_STOPPED, q):
+        return LIVESTOCK
+    return _LIVESTOCK_OTHER + (_PERSON_END if _may_be_hurt(q) else ""), "question_needs_context"
+
+
+def _hurt_beside_an_animal(q):
+    if re.search(_HARM_TO_ME, q):
+        return True
     named = re.sub(r"\b(?:i|انا)\b", " ", q)
-    return (
-        re.search(_ANIMAL_DISEASE, q) is not None
-        or (
-            re.search(_ANIMAL, q) is not None
-            and (re.search(_ANIMAL_ILL, q) is not None or re.search(_ANIMAL_KEPT, q) is None)
-        )
-    ) and not (re.search(_HUMAN, named) and _somebody_is_hurt(q))
+    return re.search(_HUMAN, named) is not None and _somebody_is_hurt(q)
 
 
 def safety_response(question):
@@ -435,8 +537,8 @@ def safety_response(question):
     The runtime searches, generates and calls no tool beside it, and refuses an older cached one.
     """
     q = _normalize(question)
-    if _animal_is_ill(q):
-        return LIVESTOCK
+    if livestock := _of_livestock(q):
+        return livestock
     if _somebody_is_hurt(q):
         return _EMERGENCY
     additive = re.search(_ADDITIVE, q) and (re.search(_ADDS, q) or not re.search(_MEASURES_IT, q))
