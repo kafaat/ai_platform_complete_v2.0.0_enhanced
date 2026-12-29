@@ -16,6 +16,7 @@ on:
       - 'services/sahool-platform/tests/test_field_bootstrap_runtime.py'
       - 'services/sahool-platform/tests/test_advisor_weather_history.py'
       - 'tests_v9/test_m4_bootstrap_pg16.py'
+      - 'config/coverage-live-integration.rc'
       - '.github/workflows/m4-bootstrap-pg16.yml'
   workflow_dispatch:
 permissions:

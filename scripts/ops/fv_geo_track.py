@@ -10,6 +10,7 @@ from __future__ import annotations
 from math import dist
 
 from pydantic import Field
+from shapely import STRtree
 from shapely.geometry import LineString, Point
 from shapely.ops import unary_union
 
@@ -62,7 +63,9 @@ def _classify(geometry, accuracy, fields, original):
 
 def _turned(req, track):
     """The ground the boom swept where the machine turned. Beside a corner, the outer end of the
-    boom swings over ground that lies in neither of the two straight ways that meet there."""
+    boom swings over ground that lies in neither of the two straight ways that meet there. The
+    whole boom counts here, a closed part of it too. A turn begun just where a run ends, which the
+    positions do not show, is not in it."""
     runs = {}
     for first, last, _, _, path, _, _ in _intervals(req, track):
         runs.setdefault(id(path), (path, [first.accuracy_m]))[1].append(last.accuracy_m)
@@ -81,7 +84,7 @@ def _pass_preview(req, track, fields, seen):
     segments = {
         row["sample_id"]: row["status"] for _, row in _segments(req, track, fields[original], seen)
     }
-    turned = _turned(req, track)
+    turned = STRtree(_turned(req, track))
     positions = []
     intervals = []
     candidate = None
@@ -102,12 +105,13 @@ def _pass_preview(req, track, fields, seen):
                 assignment = {"status": status, "destination": None}
                 if status == "observed":
                     line = LineString([previous.xy, sample.xy])
+                    near = turned.geometries.take(turned.query(line))
                     strips = unary_union(
                         [
                             _swath(line, 0, line.length, 0, line, 0, track.width_m, share)
                             for _, share, _ in _boom(track, previous)
                         ]
-                        + [ground for ground in turned if ground.intersection(line).length > 0]
+                        + [ground for ground in near if ground.intersection(line).length > 0]
                     )
                     assignment = _classify(
                         strips, max(previous.accuracy_m, sample.accuracy_m), fields, original

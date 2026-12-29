@@ -368,6 +368,54 @@ def test_track_looks_at_the_ground_outside_a_turn(track):
     assert [row["status"] for row in rows] == ["retain"] * 4
 
 
+def test_track_takes_no_noise_for_a_turn(track):
+    """Positions sure to half a metre that waver by twenty centimetres go straight on: the boom
+    did not swing over the ground behind the first of them, where another field ends 1.3 m off."""
+    from scripts.ops.fv_geo_track import preview_track
+
+    way = [(500005 + (0.2 if i % 2 else -0.2), 1001 + i) for i in range(6)]
+    track["registry"][0]["field_ring"] = track["request"]["field_ring"] = box(499980, 980, 50)
+    track["registry"][1]["field_ring"] = box(500002.5, 994.7, 5)
+    rows = preview_track(**_track_of(track, way, width=4))["passes"]["p"]["intervals"]
+    assert [row["status"] for row in rows] == ["retain"] * 5
+
+
+def test_track_looks_at_the_turns_near_an_interval_alone(track, monkeypatch):
+    """A pass may hold fifty thousand positions: every interval against every turn is too many."""
+    from shapely.geometry import LineString, Polygon
+
+    from scripts.ops import fv_geo_track
+
+    count = 120
+    data = track["request"]["passes"][0]
+    data["samples"] = [
+        {
+            **data["samples"][0],
+            "sample_id": str(i),
+            "xy": [500005 + 3 * (-1) ** (i // 2), 1001 + 4 * i],
+            "observed_at": f"2026-01-02T00:{i // 60:02}:{i % 60:02}Z",
+        }
+        for i in range(count)
+    ]
+    track["request"].update(as_of="2026-01-02T00:03:00Z", max_age_s=600)
+    turns, looked_at = [], []
+    find, meet = fv_geo_track._turned, Polygon.intersection
+
+    def found(*args):
+        turns.extend(find(*args))
+        return turns
+
+    def counted(ground, other, *args, **kwargs):
+        looked_at.append(isinstance(other, LineString))
+        return meet(ground, other, *args, **kwargs)
+
+    monkeypatch.setattr(fv_geo_track, "_turned", found)
+    monkeypatch.setattr(Polygon, "intersection", counted)
+    fv_geo_track.preview_track(**track)
+    assert len(turns) >= count / 3
+    assert 0 < sum(looked_at) < 8 * count
+
+
 def test_track_cli(track, tmp_path, monkeypatch, capsys):
     import json
 

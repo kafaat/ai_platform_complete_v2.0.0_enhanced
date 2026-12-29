@@ -281,3 +281,18 @@ async def test_the_timeline_takes_days_that_have_been(monkeypatch, row, taken):
     assert timeline["unique_scene_dates"] == 1 + taken
     # The day before the window is old, not wrong: it is left out without a word.
     assert ("ndvi: rows_without_a_past_acquisition_day:1" in (warning or "")) is not taken
+
+
+@pytest.mark.asyncio
+async def test_the_timeline_says_how_many_rows_it_left_out(monkeypatch):
+    async def dates(field_id, *, tenant_id, index, limit):
+        return {"dates": [None, {"date": "soon"}, {"date": date.today().isoformat()}]}
+
+    async def no_grid(*args):
+        return None, None, None
+
+    monkeypatch.setattr(ctx, "get_available_dates", dates)
+    monkeypatch.setattr(ctx, "_optional_ndvi_grid", no_grid)
+    timeline, warning = await ctx._optional_imagery_timeline("f-1", "t-1", 30)
+    assert timeline["per_indicator"]["ndvi"]["total"] == 1
+    assert "ndvi: rows_without_a_past_acquisition_day:2" in warning

@@ -337,7 +337,9 @@ def _turns(path, accuracy, width, limit):
     grounds = []
     for i in np.flatnonzero(turning):
         before, after = min(width, at[i] - at[i - 1]) / 2, min(width, at[i + 1] - at[i]) / 2
-        part = substring(path, at[i] - before, at[i] + after)
+        # Within the two steps that meet here: cut from them, not from a path of thousands.
+        here = at[i] - at[i - 1]
+        part = substring(LineString(xy[i - 1 : i + 2]), here - before, here + after)
         grounds.append(part.buffer(width / 2, cap_style=2))
     unseen = []
     for run in ((xy, at, weight), (xy[::-1], at[-1] - at[::-1], weight[::-1])):
