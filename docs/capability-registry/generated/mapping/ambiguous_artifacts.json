@@ -3043,6 +3043,29 @@
     ]
   },
   {
+    "path": "migrations/v351_nursery_events.sql",
+    "kind": "database",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 9,
+        "signals": [
+          "content:rls",
+          "content:tenant isolation",
+          "content:Tenant RLS"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      }
+    ]
+  },
+  {
     "path": "migrations/v58_field_boundary_quality.sql",
     "kind": "database",
     "candidates": [

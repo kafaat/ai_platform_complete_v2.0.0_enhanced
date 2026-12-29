@@ -779,7 +779,9 @@
 \i migrations/v338_automation_rule_time_basis.sql
 \echo '═══ 317. v339_weather_overlay_evidence.sql ═══'
 \i migrations/v339_weather_overlay_evidence.sql
-\echo '═══ 318. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 318. v351_nursery_events.sql ═══'
+\i migrations/v351_nursery_events.sql
+\echo '═══ 319. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 319. v206_rls_final_hardening.sql ═══'
+\echo '═══ 320. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

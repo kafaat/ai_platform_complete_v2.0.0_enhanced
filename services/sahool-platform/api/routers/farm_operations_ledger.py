@@ -31,12 +31,14 @@ from core.farm_costing import (
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from api import platform_runtime
+from api import nursery, platform_runtime
 from api.api_models import (
     EnergyRecordIn,
     EquipmentRecordIn,
     InputRecordIn,
     LaborRecordIn,
+    OperationEventIn,
+    ResourceUseIn,  # noqa: F401 — preserved for callers of the preview model
     WaterRecordIn,
     _non_negative_or_none,
 )
@@ -101,6 +103,15 @@ class OperationLedgerIn(BaseModel):
     labor: list[LaborRecordIn] = Field(default_factory=list)
     inputs: list[InputRecordIn] = Field(default_factory=list)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _no_mixed_command(cls, values):
+        if isinstance(values, dict) and any(
+            key in values for key in ("nursery_batch_id", "expected_revision", "kind", "body")
+        ):
+            raise ValueError("use_a_separate_nursery_command")
+        return values
+
     @field_validator("cost_amount")
     @classmethod
     def _cost_positive(cls, v):
@@ -125,7 +136,7 @@ def _request_digest(req: OperationLedgerIn) -> str:
 
 @router.post("/api/v1/farm-ledger/operations", status_code=201)
 async def create_operation_ledger_record(
-    req: OperationLedgerIn,
+    req: OperationLedgerIn | nursery.NurseryCommand,
     user: UserSchema = Depends(require_permission(Permission.ACTIVITY_EXECUTE)),
     idem: str | None = Depends(_idem_key),
 ):
@@ -143,6 +154,10 @@ async def create_operation_ledger_record(
     if platform_runtime._DB_POOL is None:
         raise HTTPException(status_code=503, detail="farm_operations_ledger_database_unavailable")
     deduct = _flag_enabled(_INVENTORY_DEDUCTION_FLAG)
+    if isinstance(req, nursery.NurseryCommand):
+        _require_nursery()
+        async with tenant_connection(user) as conn:
+            return await nursery.append(conn, user, req, idem, deduct=deduct)
     has_batches = any(i.inventory_batch_id for i in req.inputs)
     if refusal := ledger_core.inventory_deduction_refusal(
         enabled=deduct, has_batches=has_batches, idempotency_key=idem, status=req.status, user=user
@@ -268,6 +283,11 @@ async def create_operation_ledger_record(
     return result
 
 
+def _require_nursery():
+    if not is_enabled("FEATURE_NURSERY", os.getenv("FEATURE_NURSERY", "")):
+        raise HTTPException(404, "nursery_disabled")
+
+
 @router.get("/api/v1/farm-ledger/operations")
 async def list_operation_ledger_records(
     field_id: str | None = None,
@@ -276,8 +296,21 @@ async def list_operation_ledger_records(
     date_from: date | None = Query(None, alias="from"),
     date_to: date | None = Query(None, alias="to"),
     user: UserSchema = Depends(require_permission(Permission.ACTIVITY_VIEW)),
+    farm_id: str | None = None,
+    nursery_batch_id: str | None = None,
+    compare_nursery_batch_id: str | None = None,
 ):
     _require_enabled()
+    if any(v is not None for v in (nursery_batch_id, compare_nursery_batch_id, farm_id)):
+        _require_nursery()
+        if any(v is not None for v in (field_id, season_id, task_id, date_from, date_to)):
+            raise HTTPException(422, "mixed_nursery_and_operation_filters")
+        if platform_runtime._DB_POOL is None:
+            raise HTTPException(503, "farm_operations_ledger_database_unavailable")
+        async with tenant_connection(user) as conn:
+            return await nursery.read(
+                conn, user, farm_id, nursery_batch_id, compare_nursery_batch_id
+            )
     if platform_runtime._DB_POOL is None:
         return {"entries": [], "total": 0, "note_ar": "القاعدة غير مفعلة"}
     clauses = ["tenant_id = $1::uuid", on_visible_operation("farm_operation_ledger")]
@@ -699,45 +732,6 @@ _CANONICAL_ECONOMICS_FLAG = "FEATURE_CANONICAL_ECONOMICS"
 
 def _flag_enabled(name: str) -> bool:
     return is_enabled(name, os.getenv(name, ""))
-
-
-class ResourceUseIn(BaseModel):
-    resource_type: str
-    quantity: float
-    unit: str
-    estimated_cost: float | None = None
-    inventory_item_id: str | None = None
-
-    @field_validator("quantity", "estimated_cost")
-    @classmethod
-    def _positive(cls, v, info):
-        return _non_negative_or_none(v, info.field_name)
-
-
-class OperationEventIn(BaseModel):
-    event_id: str | None = None
-    occurred_on: date
-    operation_type: str
-    season_id: str | None = None
-    farm_id: str | None = None
-    field_id: str | None = None
-    production_unit_id: str | None = None
-    execution_mode: str = "self"
-    cost_category: str | None = None
-    cost_amount: float | None = None
-    water_m3: float | None = None
-    energy_kwh: float | None = None
-    diesel_liters: float | None = None
-    equipment_hours: float | None = None
-    labor_hours: float | None = None
-    inputs: list[ResourceUseIn] = Field(default_factory=list)
-
-    @field_validator(
-        "cost_amount", "water_m3", "energy_kwh", "diesel_liters", "equipment_hours", "labor_hours"
-    )
-    @classmethod
-    def _positive(cls, v, info):
-        return _non_negative_or_none(v, info.field_name)
 
 
 @router.post("/api/v1/farm-ledger/autowrite-preview")

@@ -3608,6 +3608,10 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v351_nursery_events.down.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v35_activities.sql",
     "kind": "database"
   },
@@ -14757,6 +14761,22 @@
   },
   {
     "path": "tests_v9/test_notification_ws_auth_ack.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_nursery_advice.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_nursery_economics.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_nursery_lifecycle.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_nursery_measurements.py",
     "kind": "tests"
   },
   {

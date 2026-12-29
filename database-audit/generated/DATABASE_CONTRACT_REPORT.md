@@ -8,16 +8,16 @@
 
 ## Summary
 
-- **manifest_entries**: 319
-- **sql_files**: 373
+- **manifest_entries**: 320
+- **sql_files**: 375
 - **manifest_missing_count**: 0
 - **unlisted_sql_count**: 0
-- **tables**: 381
-- **tenant_tables**: 364
+- **tables**: 382
+- **tenant_tables**: 365
 - **tenant_column_unknown**: 0
 - **rls_enabled**: 250
 - **rls_forced**: 233
-- **tenant_rls_gaps**: 138
+- **tenant_rls_gaps**: 139
 - **policies**: 258
 - **surviving_policies**: 251
 - **policy_declarations**: 258
@@ -119,6 +119,7 @@
 - `master_data` — enabled=False, forced=False, policies=0
 - `ndvi_timeseries` — enabled=True, forced=False, policies=0
 - `notification_preferences` — enabled=False, forced=False, policies=0
+- `nursery_events` — enabled=False, forced=False, policies=0
 - `offline_synced_operations` — enabled=False, forced=False, policies=0
 - `processing_jobs` — enabled=True, forced=False, policies=0
 - `raster_assets` — enabled=True, forced=False, policies=1

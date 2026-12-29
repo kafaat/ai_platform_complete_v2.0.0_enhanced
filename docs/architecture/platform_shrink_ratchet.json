@@ -518,6 +518,13 @@
       "owner": "season-harvest-learning",
       "reason": "Owner decision of 2026-12-24: only these three tables, until 2027-02-28; no new platform module (the count stays 689) and no new route (domain ceiling 623). v330: one cursor per season that asks for a new evaluation when a late or corrected result arrives after closing. Triggers on recommendation_outcomes and the writer of decision_learning_runs, both owned by the platform, keep it in their own transaction. Close by an owner decision on whether the harvest and learning tables move together to an owning service, or by lowering the identity into the baseline with that decision; an identity exception, not a count waiver.",
       "target_close_by": "2027-02-28"
+    },
+    {
+      "category": "platform_domain_table_ownership",
+      "identity": "nursery_events",
+      "owner": "sahool-platform",
+      "reason": "Owner approval 2026-12-30 for this table through 2027-02-28. v351 records the batch revision in the same tenant transaction as the platform-owned inventory_batches deduction and commands receipt. Review joint ownership or move the transaction intact before expiry. No other identity or route is admitted.",
+      "target_close_by": "2027-02-28"
     }
   ],
   "exception_contract": {

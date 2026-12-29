@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1122,
+      "evidence_count": 1129,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -132,6 +132,8 @@
         "migrations/v337_device_measurement_identity.down.sql",
         "migrations/v339_weather_overlay_evidence.down.sql",
         "migrations/v339_weather_overlay_evidence.sql",
+        "migrations/v351_nursery_events.down.sql",
+        "migrations/v351_nursery_events.sql",
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
@@ -510,6 +512,7 @@
         "services/sahool-platform/api/learning_summary.py",
         "services/sahool-platform/api/lexicographic_irrigation_mpc.py",
         "services/sahool-platform/api/main.py",
+        "services/sahool-platform/api/nursery.py",
         "services/sahool-platform/api/nutrient_4r.py",
         "services/sahool-platform/api/offline_sync_contracts.py",
         "services/sahool-platform/api/onboarding.py",
@@ -1149,6 +1152,10 @@
         "shared/knowledge/providers.py",
         "shared/mlops/agronomic_candidate.py",
         "shared/mlops/runtime.py",
+        "shared/nursery/advice.py",
+        "shared/nursery/economics.py",
+        "shared/nursery/lifecycle.py",
+        "shared/nursery/measurements.py",
         "shared/observation_time.py",
         "shared/precision_agriculture/__init__.py",
         "shared/precision_agriculture/fertigation_plan.py",
@@ -1172,7 +1179,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 705,
+      "evidence_count": 707,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1897,6 +1904,8 @@
         "shared/mlops/agronomic_candidate.py",
         "shared/mlops/runtime.py",
         "shared/notification_consumers.py",
+        "shared/nursery/advice.py",
+        "shared/nursery/economics.py",
         "shared/precision_agriculture/fertigation_plan.py",
         "shared/precision_agriculture/rtk_survey.py",
         "shared/precision_agriculture/sowing_depth_zones.py",
@@ -2209,7 +2218,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 589,
+      "evidence_count": 593,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2519,6 +2528,7 @@
         "services/sahool-platform/api/lexicographic_mpc_bridge.py",
         "services/sahool-platform/api/machinery_export.py",
         "services/sahool-platform/api/main.py",
+        "services/sahool-platform/api/nursery.py",
         "services/sahool-platform/api/outcome_measurement.py",
         "services/sahool-platform/api/phase9_autonomous_farm_os.py",
         "services/sahool-platform/api/phase_runtime_store.py",
@@ -2815,6 +2825,9 @@
         "shared/marketplace_ecosystem_phase12.py",
         "shared/marketplace_plugin_runtime.py",
         "shared/mlops/agronomic_candidate.py",
+        "shared/nursery/advice.py",
+        "shared/nursery/lifecycle.py",
+        "shared/nursery/measurements.py",
         "shared/open_meteo_policy.py",
         "shared/precision_agriculture/nutrient_units.py",
         "shared/precision_agriculture/phase6_intelligence.py",
@@ -2933,7 +2946,7 @@
       "kind": "lineage_stage",
       "stage": "authorization",
       "order": 6,
-      "evidence_count": 370,
+      "evidence_count": 371,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -3122,6 +3135,7 @@
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/learning_feedback.py",
+        "services/sahool-platform/api/nursery.py",
         "services/sahool-platform/api/phase9_autonomous_farm_os.py",
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/raster_service_client.py",
@@ -3647,7 +3661,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 564,
+      "evidence_count": 568,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3711,6 +3725,7 @@
         "migrations/v336_drone_quality_records.sql",
         "migrations/v337_device_measurement_identity.down.sql",
         "migrations/v337_device_measurement_identity.sql",
+        "migrations/v351_nursery_events.sql",
         "migrations/v46_lifecycle_event_sync.sql",
         "migrations/v49_zone_key_recommendation_outcomes.sql",
         "migrations/v51_review_round2_fixes.sql",
@@ -3910,6 +3925,7 @@
         "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/learning_feedback.py",
         "services/sahool-platform/api/main.py",
+        "services/sahool-platform/api/nursery.py",
         "services/sahool-platform/api/nutrient_4r.py",
         "services/sahool-platform/api/outcome_measurement.py",
         "services/sahool-platform/api/phase9_autonomous_farm_os.py",
@@ -4231,6 +4247,8 @@
         "shared/nats_stream_contract.py",
         "shared/notification_consumers.py",
         "shared/notification_delivery_state.py",
+        "shared/nursery/advice.py",
+        "shared/nursery/measurements.py",
         "shared/precision_agriculture/test_phase6_intelligence.py",
         "shared/security/gateway_deps.py",
         "shared/security/service_tenant_assertion.py",
@@ -4348,8 +4366,8 @@
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_replaced_image.py"
       ],
-      "source_evidence_count": 1122,
-      "target_evidence_count": 705,
+      "source_evidence_count": 1129,
+      "target_evidence_count": 707,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4460,7 +4478,7 @@
         "services/sahool-platform/api/routers/decision_explain.py",
         "services/sahool-platform/api/routers/decision_impact.py"
       ],
-      "source_evidence_count": 705,
+      "source_evidence_count": 707,
       "target_evidence_count": 270,
       "static_supported": true,
       "runtime_verified": false
@@ -4573,7 +4591,7 @@
         "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py"
       ],
       "source_evidence_count": 270,
-      "target_evidence_count": 589,
+      "target_evidence_count": 593,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4639,7 +4657,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 589,
+      "source_evidence_count": 593,
       "target_evidence_count": 79,
       "static_supported": true,
       "runtime_verified": false
@@ -4709,7 +4727,7 @@
         "shared/iot_execution_runtime.py"
       ],
       "source_evidence_count": 79,
-      "target_evidence_count": 370,
+      "target_evidence_count": 371,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4771,7 +4789,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 370,
+      "source_evidence_count": 371,
       "target_evidence_count": 77,
       "static_supported": true,
       "runtime_verified": false
@@ -4919,7 +4937,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 85,
-      "target_evidence_count": 564,
+      "target_evidence_count": 568,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4929,5 +4947,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "7f5c02f09714d48b7081dee0689070e60315e5558ad6c3dc1a4e48e2556fe4cd"
+  "content_sha256": "8ccd53b92ead89be92c0b1aeea2dfcdd17d6d7f4f3329726963f7c63ad19d50d"
 }
