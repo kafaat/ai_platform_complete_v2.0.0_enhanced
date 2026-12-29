@@ -3,6 +3,7 @@
 The service boundary is in-process. All relations are connection-local TEMP tables.
 """
 
+import json
 import os
 import uuid
 from contextlib import asynccontextmanager
@@ -101,6 +102,40 @@ async def test_device_to_soil_replay(monkeypatch):
             await conn.execute(down)
         await conn.execute("DELETE FROM device_telemetry")
 
+        # Keep this v337 replay strictly connection-local. Exercise the v346
+        # receipt/identity body against the original temporary tables, without
+        # granting any roles. Real RLS is tested in test_device_owner_live_pg.
+        sql = (ROOT / "migrations/v346_device_owner_commands.sql").read_text()
+        receipt_sql = sql[
+            sql.index("    SELECT field_id INTO current_field") : sql.index("END\n$body$;")
+        ]
+        receipt_sql = receipt_sql.replace("public.", "pg_temp.")
+        await conn.execute(
+            """
+            CREATE FUNCTION pg_temp.sc_field_writable(text) RETURNS boolean
+                LANGUAGE sql AS 'SELECT true';
+            CREATE FUNCTION pg_temp.test_receipt(t uuid, kind text, p jsonb) RETURNS jsonb
+            LANGUAGE plpgsql AS $body$
+            DECLARE
+            """
+            + sql.split("$body$\nDECLARE", 1)[1].split("BEGIN", 1)[0]
+            + "BEGIN\n"
+            + receipt_sql
+            + "END\n$body$;"
+        )
+
+        async def temp_command(db, tenant_id, action, device, body):
+            assert action == "reading"
+            return json.loads(
+                await db.fetchval(
+                    "SELECT pg_temp.test_receipt($1,$2,$3)",
+                    tenant_id,
+                    action,
+                    json.dumps(dict(body, device_id=device)),
+                )
+            )
+
+        monkeypatch.setattr(devices, "device_command", temp_command)
         forwarded = []
 
         async def forward(**kwargs):
@@ -294,9 +329,14 @@ async def test_device_to_soil_replay(monkeypatch):
         for row in await conn.fetch(historical._TELEMETRY_COLUMNS):
             assert await historical._process_telemetry_row(conn, tenant, row, stats, set()) is None
         assert stats.inserted == 0
-        for sensor in ("soil_temperature", "pore_water_ec", "ec"):
+        for sensor in ("device_temperature", "pore_water_ec", "ec"):
             assert "agronomic_path" not in await send(sensor_type=sensor)
         assert await conn.fetchval("SELECT count(*) FROM soil_observations") == 5
+
+        # S2 is now a separate agronomic path. Soil acceptance is independent of S1.
+        temperature = await send(sensor_type="soil_temperature", unit="degC")
+        assert temperature["agronomic_path"]["inserted"]
+        assert forwarded[-1]["property_name"] == "soil_temperature"
 
         # A repeat without a time of its own keeps the first receipt.
         first = await conn.fetchrow("SELECT * FROM device_telemetry WHERE message_id='one'")

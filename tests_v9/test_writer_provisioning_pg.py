@@ -7,6 +7,7 @@ import shutil
 import socket
 import subprocess
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -157,6 +158,24 @@ async def test_dedicated_logins_survive_full_grant_reprovision(tmp_path):
                     )
                     assert reg == (role == "sahool_platform")
                     assert pub == (role == "sahool_platform_jobs")
+            # Exercise the installed procedure with a positive grant and a second
+            # actor on the same tenant, not just the effective ACLs.
+            tenant, farm, field, actor = (str(uuid4()) for _ in range(4))
+            await admin.execute(
+                "INSERT INTO farms(farm_id,tenant_id,name) VALUES($1,$2,'lab')", farm, tenant
+            )
+            await admin.execute(
+                "INSERT INTO fields(field_id,tenant_id,farm_id,name,area_ha) VALUES($1,$2,$3,'lab',1)",
+                field,
+                tenant,
+                farm,
+            )
+            await admin.execute(
+                "INSERT INTO farm_access_grants(tenant_id,user_id,farm_id,granted_by) VALUES($1,$2,$3,'owner')",
+                tenant,
+                actor,
+                farm,
+            )
         finally:
             await admin.close()
         app = await connect("sahool_platform", env["PLATFORM_DB_PASSWORD"])
@@ -177,6 +196,45 @@ async def test_dedicated_logins_survive_full_grant_reprovision(tmp_path):
                 """,
                     journal,
                 )
+            async with app.transaction():
+                await app.execute(
+                    """
+                    SELECT set_config('app.current_tenant',$1,true),set_config('app.current_user_id',$2,true),
+                           set_config('app.current_role','manager',true),set_config('app.enforce_farm_scope','on',true)
+                    """,
+                    tenant,
+                    actor,
+                )
+                await app.execute("SET LOCAL ROLE sahool_r27_call_platform")
+                cmd = "SELECT public.actuator_device_command($1,$2,$3)"
+                device = {"device_id": "dev_123456789012", "tenant_id": tenant, "field_id": field}
+                await app.fetchval(
+                    cmd,
+                    tenant,
+                    "register",
+                    json.dumps({**device, "name": "probe", "type": "other"}),
+                )
+                now = await app.fetchval("SELECT now()::text")
+                sample = json.dumps(
+                    {
+                        **device,
+                        "received_at": now,
+                        "recorded_at": now,
+                        "recorded_at_declared": False,
+                        "sensor_type": "temperature",
+                        "measurement_key": "key",
+                        "measurement_digest": "first",
+                        "value": 12,
+                    }
+                )
+                assert not json.loads(await app.fetchval(cmd, tenant, "reading", sample))[
+                    "duplicate"
+                ]
+                assert json.loads(await app.fetchval(cmd, tenant, "reading", sample))["duplicate"]
+                await app.execute("SELECT set_config('app.current_user_id',$1,true)", str(uuid4()))
+                with pytest.raises(asyncpg.NoDataFoundError):
+                    async with app.transaction():
+                        await app.fetchval(cmd, tenant, "reading", sample)
             if dest := os.getenv("WRITER_PROBE_PROOF_DIR"):
                 (Path(dest) / "sahool-writer-dedicated-v5.json").write_text(
                     json.dumps(
@@ -188,6 +246,7 @@ async def test_dedicated_logins_survive_full_grant_reprovision(tmp_path):
                             "provisioning_passes": 2,
                             "weather_acl_split": True,
                             "journals_append_only": True,
+                            "device_scope_and_replay": True,
                         },
                         indent=2,
                     )

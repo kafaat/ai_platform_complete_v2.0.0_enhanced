@@ -739,7 +739,7 @@ async def persist_phase10_learning_outputs(
 
 async def _marketplace(request, kind, record):
     """Only the ERP function writes. Bind both tenant settings before switching role."""
-    from api.owner_commands import platform_caller
+    from core.platform_caller import platform_caller
 
     pool = _pool(request)
     if pool is None:

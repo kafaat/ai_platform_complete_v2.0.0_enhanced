@@ -791,7 +791,9 @@
 \i migrations/v344_farm_ledger_commands.sql
 \echo '═══ 323. v345_erp_owner_commands.sql ═══'
 \i migrations/v345_erp_owner_commands.sql
-\echo '═══ 324. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 324. v346_device_owner_commands.sql ═══'
+\i migrations/v346_device_owner_commands.sql
+\echo '═══ 325. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 325. v206_rls_final_hardening.sql ═══'
+\echo '═══ 326. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql
