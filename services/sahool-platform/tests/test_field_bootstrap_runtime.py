@@ -73,6 +73,13 @@ def test_the_platforms_scheduler_runs_the_bootstrap_tasks(monkeypatch):
     monkeypatch.setitem(sys.modules, "api.main", main)
     monkeypatch.setenv("FIELD_BOOTSTRAP_TENANTS", TENANT)
     names = {"field_bootstrap", "field_weather_history", "field_cdse_admission"}
+    pools = {}
+
+    def one_replica_at_a_time(task, *, task_name, pool_getter):
+        pools[task_name] = pool_getter
+        return task
+
+    monkeypatch.setattr(module, "cluster_singleton", one_replica_at_a_time)
     for value, registered in (("false", set()), ("true", names)):
         for flag in (
             "FIELD_BOOTSTRAP_ENABLED",
@@ -83,6 +90,8 @@ def test_the_platforms_scheduler_runs_the_bootstrap_tasks(monkeypatch):
         monkeypatch.setattr(module, "scheduler", module.Scheduler())
         module.register_default_tasks()
         assert names & set(module.scheduler._tasks) == registered
+    # Without the pool every replica would run them.
+    assert all(pools[name]() is main._JOBS_POOL for name in names)
 
 
 @pytest.mark.asyncio

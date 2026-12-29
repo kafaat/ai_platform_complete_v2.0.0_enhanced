@@ -352,7 +352,7 @@ async def test_a_boundary_does_not_change_while_its_days_are_stored_live_pg(
     day = datetime.now(UTC).date() - timedelta(days=1)
     monkeypatch.setenv("ADVISOR_WEATHER_HISTORY_ENABLED", "true")
     monkeypatch.setenv("FIELD_BOOTSTRAP_TENANTS", tenant)
-    check, asked, refused = archive._check_field, [], []
+    refused = []
 
     async with isolated_db(_live_dsn()) as (admin, connect, _):
         await admin.execute(
@@ -365,29 +365,31 @@ async def test_a_boundary_does_not_change_while_its_days_are_stored_live_pg(
         async def edit():
             await admin.execute("UPDATE fields SET geometry='{}' WHERE field_id='f'")
 
-        async def checked(conn, *args, **kwargs):
-            point = await check(conn, *args, **kwargs)
-            if asked and not refused:  # the check of the pass that stores what the owner gave
-                with pytest.raises(asyncpg.LockNotAvailableError):
-                    await edit()
-                refused.append(True)
-            return point
+        @asynccontextmanager
+        async def edited_before_the_commit(tid):
+            async with connect(tid) as conn:
+                yield conn
+                if await conn.fetchval(
+                    "SELECT count(*) FROM historical_weather_daily"
+                    " WHERE xmin = pg_current_xact_id()::xid"
+                ):
+                    with pytest.raises(asyncpg.LockNotAvailableError):
+                        await edit()
+                    refused.append(True)
 
         async def owner(lat, lon, *, tenant_id, start_date, end_date):
-            asked.append(start_date)
             return canonical_owner(date.fromisoformat(start_date), date.fromisoformat(end_date))
 
-        monkeypatch.setattr(archive, "_check_field", checked)
         monkeypatch.setattr(archive.weather, "get_weather_historical", owner)
         receipt = await archive.sync_weather_history(
-            connection_factory=connect,
+            connection_factory=edited_before_the_commit,
             tenant_id=tenant,
             field_id="f",
             geometry_digest=DIGEST,
             start_date=day.isoformat(),
             end_date=day.isoformat(),
         )
-        assert receipt["status"] == "completed" and refused and len(asked) == 1
+        assert receipt["status"] == "completed" and refused == [True]
         await edit()
 
 

@@ -45,7 +45,12 @@ def test_a_review_is_not_withdrawn_without_who_and_why():
     said = {"expected": job.preview()["preview_sha256"], "operator": "u", "reason": "fix"}
     with sqlite3.connect(":memory:") as db:
         job.review(db, **said)
-        for missing in ({"reason": " "}, {"operator": ""}, {"expected": "0" * 64}):
+        for missing in (
+            {"reason": " "},
+            {"operator": ""},
+            {"operator": " "},
+            {"expected": "0" * 64},
+        ):
             with pytest.raises(ValueError, match="operator and reason"):
                 job.withdraw(db, **{**said, **missing})
         assert json.loads(json.dumps(job.withdraw(db, **said)))

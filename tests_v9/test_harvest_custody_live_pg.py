@@ -440,6 +440,8 @@ def test_a_reader_of_field_and_season_asks_for_the_field_first(reader):
         seeded = await _seed(T1)
         field, season, farm = seeded["field_id"], "s_" + uuid.uuid4().hex[:12], uuid.uuid4().hex
         admin, app = await asyncpg.connect(ADMIN_DSN), await _app(T1)
+        # Its own connection: ``admin`` may still be ending the deletion when the reader goes on.
+        editor = await asyncpg.connect(ADMIN_DSN)
         owner = UserSchema(str(uuid.uuid4()), T1, UserRole.OWNER, "owner")
         reading = None
         try:
@@ -483,10 +485,13 @@ def test_a_reader_of_field_and_season_asks_for_the_field_first(reader):
             async def read():
                 async with app.transaction():
                     await ask()
-                    # Both rows stay held until the reader is done, not the field alone.
+                    # Both rows stay held until the reader is done, not the field alone, and against
+                    # an ordinary edit too, which asks for less than a deletion.
                     for row in ("fields WHERE field_id = $1", "seasons WHERE field_id = $1"):
                         with pytest.raises(asyncpg.LockNotAvailableError):
-                            await admin.execute(f"SELECT 1 FROM {row} FOR UPDATE NOWAIT", field)
+                            await editor.execute(
+                                f"SELECT 1 FROM {row} FOR NO KEY UPDATE NOWAIT", field
+                            )
 
             deletion = admin.transaction()
             await deletion.start()
@@ -514,6 +519,7 @@ def test_a_reader_of_field_and_season_asks_for_the_field_first(reader):
         finally:
             await app.close()
             await admin.close()
+            await editor.close()
 
     _run(go())
 
