@@ -84,7 +84,8 @@ _DELETE_CURRENT_SQL = (
     "AND valid_until > statement_timestamp() AND id <> ALL($4::uuid[]) "
     "AND ($5::boolean OR payload->>'forecast_issued_at' IS NULL) "
     "AND ($3::text[] IS NULL OR signal_type = ANY($3::text[]) "
-    "OR (payload->>'field_geometry_version')::integer IS DISTINCT FROM $7::integer) "
+    "OR ($5::boolean AND "
+    "(payload->>'field_geometry_version')::integer IS DISTINCT FROM $7::integer)) "
     "AND ($6::timestamptz IS NULL OR (payload->>'forecast_issued_at')::timestamptz <= $6)"
 )
 _INSERT_SIGNAL_SQL = (

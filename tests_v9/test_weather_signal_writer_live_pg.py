@@ -925,7 +925,12 @@ def test_a_new_issue_ends_the_signals_it_judged_and_no_other():
                     )
 
                 async def issue(minutes, **values):
-                    record = live.overlay() | hours | {"forecast_source": "grid"} | values
+                    record = (
+                        live.overlay()
+                        | hours
+                        | {"forecast_source": "grid", "field_geometry_version": 1}
+                        | values
+                    )
                     await live.engine._write_scoped(
                         pool, record | {"time": now - timedelta(minutes=minutes)}
                     )
@@ -948,9 +953,18 @@ def test_a_new_issue_ends_the_signals_it_judged_and_no_other():
                 assert await _signals(live) == set()
 
                 # A warning for another boundary ends even where this issue could not judge it.
-                await issue(8, **calm, frost_risk_hours=6, field_geometry_version=1)
+                await issue(8, **calm, frost_risk_hours=6)
                 await issue(6, **calm, frost_evaluable_hours=0, field_geometry_version=2)
                 assert await _signals(live) == set()
+
+                # A call without an issue time still replaces the types it raises and no other.
+                undated = live.overlay() | hours | calm
+                await live.engine._write_scoped(pool, undated | {"frost_risk_hours": 6})
+                for version in (None, 2):
+                    await live.engine._write_scoped(
+                        pool, undated | {"field_geometry_version": version}
+                    )
+                    assert await _signals(live) == {"frost_imminent"}
             finally:
                 await pool.close()
 
@@ -1057,6 +1071,26 @@ def test_a_changed_boundary_replaces_the_overlay_of_its_hour_and_its_signals():
                     assert mild["frost_risk_hours"] == 0
                     await signal(mild)
                     assert "frost_imminent" not in await _signals(live)
+
+                    # A row from another source is never computed over, whatever its boundary.
+                    async def recorded(source, version):
+                        await live.admin.execute(
+                            "UPDATE field_weather_overlay SET forecast_source=$3,"
+                            " field_geometry_version=$4 WHERE tenant_id=$1 AND field_id=$2",
+                            tenant,
+                            live.field,
+                            source,
+                            version,
+                        )
+
+                    await recorded("other", 1)
+                    with pytest.raises(ValueError, match="different forecast source"):
+                        await project()
+                    assert (await stored())["field_geometry_version"] == 1
+                    # A row that does not say its boundary is.
+                    await recorded(source, None)
+                    assert await project() == "replaced"
+                    assert await stored() == mild
 
                     # A slower writer that read the earlier boundary never leaves its row.
                     await move(44, 45)
