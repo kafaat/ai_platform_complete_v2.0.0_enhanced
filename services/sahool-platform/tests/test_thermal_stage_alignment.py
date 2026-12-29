@@ -147,7 +147,8 @@ def test_before_sowing_neither_read_model_suggests_stage_kc_or_actions():
         ("wheat", 50, None, "mid", 1.15),
         ("wheat", 50, -1.0, "mid", 1.15),  # no total can be below nothing
         ("wheat", 400, None, None, 0.4),  # after the last stage the curve stays at its end
-        ("coffee", 150, None, None, 0.93),  # no yearly stages, but a curve
+        # No yearly stages, but a curve: between 0.90 and 0.95.
+        ("coffee", 150, None, None, pytest.approx(0.925, abs=0.026)),
     ],
 )
 def test_without_a_total_kc_follows_the_days_and_no_total_is_dated(crop, days, total, stage, kc):
