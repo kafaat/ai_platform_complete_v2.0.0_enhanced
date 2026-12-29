@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8619,
+    "files_scanned": 8633,
     "files_by_kind": {
-      "backend": 1373,
+      "backend": 1376,
       "database": 435,
       "governance": 92,
       "mobile": 433,
-      "other": 2405,
-      "tests": 3184,
+      "other": 2411,
+      "tests": 3189,
       "web": 697
     },
-    "unmapped_artifacts": 4051,
+    "unmapped_artifacts": 4058,
     "ambiguous_artifacts": 335,
     "files_by_reading": {
-      "python_functional": 4777,
-      "raw": 3842
+      "python_functional": 4787,
+      "raw": 3846
     },
-    "test_dependency_files": 2497,
-    "test_dependency_edges": 8856,
-    "test_dependency_bounded_files": 1425,
+    "test_dependency_files": 2502,
+    "test_dependency_edges": 8874,
+    "test_dependency_bounded_files": 1428,
     "test_dependency_unresolved_relations": 31
   },
   "capabilities": [
@@ -17227,6 +17227,14 @@
           ]
         },
         {
+          "path": "shared/contracts/soil/salinity_evidence.py",
+          "score": 14,
+          "signals": [
+            "path:salinity",
+            "content:salinity"
+          ]
+        },
+        {
           "path": "runtime-verification/functional_probes/sahool-platform.json",
           "score": 9,
           "signals": [
@@ -17264,7 +17272,7 @@
         "mobile": 0,
         "tests": 16,
         "governance": 0,
-        "other_evidence": 14
+        "other_evidence": 15
       },
       "coverage_dimensions": 6,
       "mapped": true
@@ -25967,7 +25975,7 @@
           "score": 8
         },
         {
-          "value": "sahool.structured_advisory.v1 @ tests_v9/test_v25_advisory_publication.py:92",
+          "value": "sahool.structured_advisory.v1 @ tests_v9/test_v25_advisory_publication.py:110",
           "score": 8
         },
         {
@@ -27131,6 +27139,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_advisor_field_matrix.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "tests_v9/test_advisor_field_sync.py",
           "score": 8,
           "signals": [
@@ -27188,14 +27204,6 @@
         },
         {
           "path": "tests_v9/test_evidence_contract_v62_3.py",
-          "score": 8,
-          "signals": [
-            "content:NDVI",
-            "dedup:NDVI=ndvi"
-          ]
-        },
-        {
-          "path": "tests_v9/test_field_ai_context_hardening_v49_5.py",
           "score": 8,
           "signals": [
             "content:NDVI",
@@ -27532,7 +27540,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "events": 24,
-        "tests": 23
+        "tests": 24
       },
       "evidence_counts": {
         "backend": 67,
@@ -32413,15 +32421,15 @@
           "score": 11
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:313",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:315",
           "score": 10
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:420",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:422",
           "score": 10
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:830",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:832",
           "score": 10
         },
         {
@@ -32441,7 +32449,7 @@
           "score": 10
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1582",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1559",
           "score": 10
         },
         {
@@ -35726,15 +35734,15 @@
           "score": 20
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:313",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:315",
           "score": 12
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:420",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:422",
           "score": 12
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:830",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:832",
           "score": 12
         },
         {
@@ -35746,7 +35754,7 @@
           "score": 12
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1582",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1559",
           "score": 12
         },
         {
@@ -44122,6 +44130,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/ai_agronomist/advisor_water.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/ai_agronomist/advisory_contract.py",
       "kind": "backend"
     },
@@ -44166,7 +44178,15 @@
       "kind": "backend"
     },
     {
+      "path": "services/ai_agronomist/field_answer.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/ai_agronomist/field_evidence_view.py",
+      "kind": "backend"
+    },
+    {
+      "path": "services/ai_agronomist/field_measurements.py",
       "kind": "backend"
     },
     {
@@ -51086,6 +51106,14 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_advisor_reading_boundaries.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_advisor_reference_readiness.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_advisor_request_budget.py",
       "kind": "tests"
     },
@@ -51098,11 +51126,19 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_advisor_shows_measurements.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_advisor_source_tagging.py",
       "kind": "tests"
     },
     {
       "path": "tests_v9/test_advisor_tools_water_report_v67.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_advisor_water.py",
       "kind": "tests"
     },
     {
@@ -92491,6 +92527,24 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_advisor_field_matrix.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "tests_v9/test_advisor_shows_measurements.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "tests_v9/test_b6m4_structured_advisory.py",
+          "kind": "import",
+          "line": 22
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_advisor_field_sync.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -92725,6 +92779,54 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_advisor_reading_boundaries.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "tests_v9/test_advisor_field_matrix.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "tests_v9/test_advisor_shows_measurements.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
+          "source": "tests_v9/test_b6m4_structured_advisory.py",
+          "kind": "import",
+          "line": 10
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_advisor_reference_readiness.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "scripts/runtime/advisor_reference_readiness.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "tests_v9/test_reference_approval_manifest.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
+          "source": "tests_v9/test_reviewed_field_references.py",
+          "kind": "import",
+          "line": 10
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_advisor_request_budget.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -92767,7 +92869,7 @@
         {
           "source": "services/ai_agronomist/tool_governance.py",
           "kind": "import",
-          "line": 708
+          "line": 731
         },
         {
           "source": "services/ai_agronomist/tool_loop.py",
@@ -92934,6 +93036,46 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_advisor_shows_measurements.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/ai_agronomist/ai_evidence_runtime.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/ai_agronomist/field_answer.py",
+          "kind": "import",
+          "line": 160
+        },
+        {
+          "source": "services/ai_agronomist/field_measurements.py",
+          "kind": "import",
+          "line": 19
+        },
+        {
+          "source": "services/ai_agronomist/main.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "tests_v9/test_b6m4_structured_advisory.py",
+          "kind": "import",
+          "line": 20
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_advisor_source_tagging.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -92979,6 +93121,34 @@
           "source": "shared/ai/tool_registry.py",
           "kind": "import",
           "line": 27
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_advisor_water.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/advisor_water.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "shared/ai/structured_advisory.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "shared/contracts/soil/moisture_policy.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
+          "source": "tests_v9/test_b6m4_structured_advisory.py",
+          "kind": "import",
+          "line": 10
         }
       ],
       "unresolved": []
@@ -126797,12 +126967,12 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 264
+          "line": 287
         },
         {
           "source": "services/sahool-platform/api/canonical_spectral_state.py",
           "kind": "import",
-          "line": 265
+          "line": 288
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -126812,7 +126982,7 @@
         {
           "source": "services/sahool-platform/api/raster_service_client.py",
           "kind": "import",
-          "line": 264
+          "line": 287
         },
         {
           "source": "services/sahool-platform/api/routers/internal_service.py",
@@ -126822,7 +126992,7 @@
         {
           "source": "services/sahool-platform/core/canonical_field_state.py",
           "kind": "import",
-          "line": 266
+          "line": 289
         },
         {
           "source": "shared/ai/structured_advisory.py",
