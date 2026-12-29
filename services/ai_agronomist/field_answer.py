@@ -355,9 +355,7 @@ def field_answer(
         return None
     topic = _topic(q, gap)
     # No confirmation of a supplied amount, alternative date or forecast by a current reading.
-    supplied = re.search(
-        r"\d|غدا|امس|توقع|البارح|الاسبوع|yesterday|tomorrow|forecast|last week", q
-    )
+    supplied = re.search(r"\d|غدا|امس|توقع|البارح|الاسبوع|yesterday|tomorrow|forecast|last week", q)
     if gap == "precipitation_amount_unverified" and re.search(
         r"اليوم|ليلة|البارح|يومي|today|daily|last night", q
     ):

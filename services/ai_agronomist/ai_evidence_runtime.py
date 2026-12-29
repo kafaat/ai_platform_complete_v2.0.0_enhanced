@@ -2283,9 +2283,8 @@ async def build_evidence_response(
             "reason": "owner_receipt_scope_mismatch",
             "advisory_validation": {"status": "blocked"},
         }
-    reading_receipt = (
-        audit_event.get("persisted") is True
-        and not _receipt_refusal(audit_event, req.field_id)
+    reading_receipt = audit_event.get("persisted") is True and not _receipt_refusal(
+        audit_event, req.field_id
     )
     if focused and focused.sources:
         if reading_receipt:

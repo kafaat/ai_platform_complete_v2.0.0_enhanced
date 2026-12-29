@@ -215,9 +215,7 @@ def test_selected_scene_never_announces_a_conflicting_index(monkeypatch, current
     day = current["as_of_time"][:10]
     imagery(current, day)
     current["spectral"]["index_provenance"]["ndvi"]["value"] = 0.48
-    body, _ = ask(
-        monkeypatch, rehash(current), {"question": "NDVI", "selected_imagery_date": day}
-    )
+    body, _ = ask(monkeypatch, rehash(current), {"question": "NDVI", "selected_imagery_date": day})
     assert body["selected_imagery_scene_verified"]
     assert body["selected_imagery_measurements_available"] is False
     assert "0.61" not in body["answer_ar"]
