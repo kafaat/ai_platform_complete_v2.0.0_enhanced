@@ -870,8 +870,8 @@ class SalinityRequest(BaseModel):
 
 class SeedSourceRequest(BaseModel):
     certified: bool
-    purity_pct: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
-    germination_pct: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    purity_pct: float | None = None
+    germination_pct: float | None = None
 
 
 class FieldFitRequest(_CropFieldConditions):
