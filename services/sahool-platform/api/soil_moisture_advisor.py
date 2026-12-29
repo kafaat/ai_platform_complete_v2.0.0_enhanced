@@ -114,10 +114,8 @@ def _input_error(
     if root_depth_m is not None and not (math.isfinite(root_depth_m) and root_depth_m > 0):
         return "عمق الجذور يجب أن يكون أكبر من صفر."
     if _soil_params(soil_type) is None and (theta_fc is None or theta_wp is None):
-        return (
-            f"قوام التربة «{soil_type or '—'}» غير معروف — اختر قوامًا من القائمة، "
-            "أو أدخل السعة الحقليّة ونقطة الذبول المقيستين معًا."
-        )
+        named = f"قوام التربة «{soil_type}» غير معروف" if soil_type else "لم يُذكر قوام التربة"
+        return f"{named} — اختر قوامًا من القائمة، أو أدخل السعة الحقليّة ونقطة الذبول المقيستين معًا."
     return None
 
 

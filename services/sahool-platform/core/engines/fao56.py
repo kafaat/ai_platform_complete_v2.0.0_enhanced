@@ -375,10 +375,10 @@ def canonical_texture(texture: str | None) -> str | None:
     """
     if not texture:
         return None
-    raw = texture.strip().translate(ARABIC_MARKS)
+    raw = " ".join(texture.translate(ARABIC_MARKS).replace("_", " ").replace("-", " ").split())
     alias = _TEXTURE_ALIASES.get(raw) or _TEXTURE_ALIASES.get(raw.lower())
     alias = alias or normalize_texture_label(raw)
-    key = alias or " ".join(raw.lower().replace("_", " ").replace("-", " ").split())
+    key = alias or raw.lower()
     return key if key in _THETA_FC_WP_BY_TEXTURE else None
 
 

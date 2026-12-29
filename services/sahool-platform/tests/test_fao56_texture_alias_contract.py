@@ -53,6 +53,10 @@ def _result(texture, **overrides):
         ("غرينية", "silt"),
         ("طينيّة طميّة", "clay loam"),
         ("طميّة طينيّة", "clay loam"),
+        ("طميّة-طينيّة", "clay loam"),
+        ("طمية_طينية", "clay loam"),
+        ("طمية  طينية", "clay loam"),
+        ("رمـلية", "sand"),
         ("طينية غرينية", "silty clay"),
     ],
 )
