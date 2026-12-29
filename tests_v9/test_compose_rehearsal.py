@@ -104,7 +104,9 @@ def verify_source(expected):
     require(re.fullmatch("[0-9a-f]{40}", expected) is not None, "expected a full commit")
 
     def git(*args):
-        return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+        return subprocess.check_output(
+            ["git", *args], cwd=ROOT, text=True, encoding="utf-8"
+        ).strip()
 
     require(git("rev-parse", "HEAD") == expected, "checkout does not match the requested commit")
     require(not git("status", "--porcelain", "--untracked-files=normal"), "clean checkout required")
@@ -158,7 +160,9 @@ def certificates(tmp: Path):
             "-subj",
             f"/CN={name}",
         )
-        (tmp / "extensions").write_text(f"subjectAltName=DNS:{name}\nextendedKeyUsage=serverAuth\n")
+        (tmp / "extensions").write_text(
+            f"subjectAltName=DNS:{name}\nextendedKeyUsage=serverAuth\n", encoding="utf-8"
+        )
         openssl(
             "x509",
             "-req",
@@ -222,9 +226,14 @@ def sample_feed(issued="2026-10-30T18:00:00Z"):
 
 def variables():
     # Satisfy required interpolations in inactive services with unique synthetic values.
-    names = re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", BASE.read_text() + PROD.read_text())
+    names = re.findall(
+        r"\$\{([A-Z][A-Z0-9_]*):\?",
+        BASE.read_text(encoding="utf-8") + PROD.read_text(encoding="utf-8"),
+    )
     values = {name: secrets.token_hex(24) for name in names}
-    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8"
+    )
     values.update(
         SAHOOL_ENV="production",
         TESTED_SHA=head.stdout.strip() if head.returncode == 0 else "0" * 40,
@@ -257,8 +266,8 @@ def variables():
 
 
 def override(tmp: Path, ca_bundle: Path | None):
-    production = yaml.safe_load(PROD.read_text())["services"]
-    base = yaml.safe_load(BASE.read_text())["services"]
+    production = yaml.safe_load(PROD.read_text(encoding="utf-8"))["services"]
+    base = yaml.safe_load(BASE.read_text(encoding="utf-8"))["services"]
     ca = f"{tmp}/ca:/qa-ca:ro"
     pg_ca = f"{tmp}/{PG}/ca:/etc/sahool/postgres-ca:ro"
     redis_command = (
@@ -317,8 +326,10 @@ class Stack:
         self.name = "sahool-qa-" + secrets.token_hex(6)
         self.tmp = tmp
         self.values = variables()
-        (tmp / "qa.yaml").write_text(override(tmp, ca_bundle))
-        (tmp / "qa.env").write_text("".join(f"{k}='{v}'\n" for k, v in self.values.items()))
+        (tmp / "qa.yaml").write_text(override(tmp, ca_bundle), encoding="utf-8")
+        (tmp / "qa.env").write_text(
+            "".join(f"{k}='{v}'\n" for k, v in self.values.items()), encoding="utf-8"
+        )
         self.base = [
             "docker",
             "compose",
@@ -368,6 +379,7 @@ class Stack:
             text=True,
             capture_output=True,
             timeout=timeout,
+            encoding="utf-8",
         )
         if bool(result.returncode) != fail:
             error = (result.stderr or result.stdout)[-1300:]
@@ -442,7 +454,7 @@ class Stack:
             self.sql(
                 f"CREATE ROLE sahool_weather_{role} LOGIN NOINHERIT NOBYPASSRLS PASSWORD '{password}'"
             )
-        provisioning = (ROOT / "scripts/deploy/weather_roles.psql").read_text()
+        provisioning = (ROOT / "scripts/deploy/weather_roles.psql").read_text(encoding="utf-8")
         for _ in range(2):
             self.sql((ROOT / "scripts/deploy/weather_grid.psql").read_text(encoding="utf-8"))
             self.sql(f"\\set weather_tenants {TENANT}\n" + provisioning)
@@ -750,7 +762,7 @@ def test_compose_rehearsal_ignores_local_credentials(tmp_path, monkeypatch):
     assert "APP_DB_PASSWORD" not in stack.env
     assert stack.values["APP_DB_PASSWORD"] != "unrelated-password"
     assert stack.values["QA_OVERLAY"] != stack.values["QA_READER"] != stack.values["QA_WRITER"]
-    assert "ports: !reset []" in (tmp_path / "qa.yaml").read_text()
+    assert "ports: !reset []" in (tmp_path / "qa.yaml").read_text(encoding="utf-8")
 
 
 def test_compose_rehearsal_refuses_remote_daemon(tmp_path, monkeypatch):

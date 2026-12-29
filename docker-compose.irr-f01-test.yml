@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgis/postgis:15-3.4
+    image: postgis/postgis:15-3.4@sha256:3f4a5d48e0be9580ed70ed618cd039ce57bbb2dd113053d3836e28513f1f87cd
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: postgres
@@ -10,7 +10,8 @@ services:
     ports:
       - "127.0.0.1::5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      # PostGIS initializes extensions on a temporary Unix socket before TCP is ready.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres", "-d", "postgres"]
       interval: 2s
       timeout: 3s
       retries: 30

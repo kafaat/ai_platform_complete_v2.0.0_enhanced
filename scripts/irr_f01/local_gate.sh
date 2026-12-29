@@ -71,8 +71,10 @@ sql=(psql -X -h 127.0.0.1 -p "$db_port" -U postgres -d sahool_irr_test -v ON_ERR
 stage=migration
 db_command psql -X -h 127.0.0.1 -p "$db_port" -U postgres -d postgres -v ON_ERROR_STOP=1 \
   -c 'CREATE DATABASE sahool_irr_test TEMPLATE template0'
+# Docker exec multiplexes stdout and stderr. A psql diagnostic can split a
+# migration marker mid-line if both streams share the manifest audit log.
 db_command bash scripts/ci/apply_migration_manifest.sh --host 127.0.0.1 --port "$db_port" \
-  --user postgres --db sahool_irr_test >"$REPORT_DIR/migration-output.log" 2>&1
+  --user postgres --db sahool_irr_test >"$REPORT_DIR/migration-output.log" 2>"$REPORT_DIR/migration-stderr.log"
 sed -nE 's/^migration\[[0-9]+\/[0-9]+\] (.+)$/\1/p' "$REPORT_DIR/migration-output.log" >"$REPORT_DIR/applied.txt"
 grep -vE '^[[:space:]]*(#|$)' migrations/MANIFEST.txt >"$REPORT_DIR/expected.txt"
 diff -u "$REPORT_DIR/expected.txt" "$REPORT_DIR/applied.txt"
@@ -95,4 +97,7 @@ run_tests fresh sahool_irr_test
 stage=upgrade
 db_command bash scripts/irr_f01/upgrade_gate_u1.sh >"$REPORT_DIR/upgrade-output.log" 2>&1
 run_tests upgrade "$U1_DB"
+stage=upgrade-head
+db_command bash scripts/irr_f01/upgrade_gate_u1.sh --to-head >"$REPORT_DIR/upgrade-head-output.log" 2>&1
+run_tests upgrade-head "$U1_DB"
 stage=complete

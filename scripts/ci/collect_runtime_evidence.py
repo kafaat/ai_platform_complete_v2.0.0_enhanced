@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import httpx
 from defusedxml import ElementTree
@@ -75,12 +75,24 @@ def redis_fields() -> dict:
     dsn = os.environ["WEATHER_REDIS_INTEGRATION_URL"]
     if urlsplit(dsn).scheme != "rediss":
         raise ValueError("certification requires a TLS test Redis endpoint")
+    endpoint = urlsplit(dsn)
+    if not endpoint.hostname or endpoint.fragment:
+        raise ValueError("invalid Redis test endpoint")
+    # redis-py accepts TLS overrides in the URL. Require both checks explicitly
+    # even on clients whose default for hostname verification is false.
+    policy = {"ssl_cert_reqs": "required", "ssl_check_hostname": "true"}
+    query = parse_qsl(endpoint.query, keep_blank_values=True)
+    if any(k in policy and v.lower() != policy[k] for k, v in query):
+        raise ValueError("Redis certificate and hostname verification are required")
+    options = [(k, v) for k, v in query if k not in policy]
+    verified = endpoint._replace(query=urlencode(options + list(policy.items()))).geturl()
     test = "services/weather-service/tests/test_weather_redis_live_optional.py::test_weather_cache_live_redis_roundtrip"
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "redis.xml"
         # Do not copy exception messages containing Redis connection details into artifacts.
         result = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", test, f"--junitxml={report}"],
+            env={**os.environ, "WEATHER_REDIS_INTEGRATION_URL": verified},
             stdout=subprocess.DEVNULL,
             stderr=subprocess.STDOUT,
             timeout=120,
@@ -90,6 +102,8 @@ def redis_fields() -> dict:
         cases = ElementTree.parse(report).findall(".//testcase")
         if len(cases) != 1 or any(c.tag in {"skipped", "failure", "error"} for c in cases[0]):
             raise ValueError("expected exactly one passing Redis test")
+        if cases[0].get("name") != test.split("::")[-1]:
+            raise ValueError("unexpected Redis test identity")
     cache = ready("weather-service", "WEATHER_READYZ_URL")["cache"]
     if (
         cache["backend"] != "redis"
@@ -116,4 +130,4 @@ if __name__ == "__main__":
         fields = redis_fields()
     else:
         raise SystemExit("expected redis or models")
-    Path(path).write_text(json.dumps(fields) + "\n")
+    Path(path).write_text(json.dumps(fields) + "\n", encoding="utf-8")

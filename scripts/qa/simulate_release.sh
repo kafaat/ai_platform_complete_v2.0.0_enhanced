@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Synthetic data only. No external database or Redis URLs are accepted.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+if [[ ! "$0" -ef scripts/qa/simulate_release.sh ]]; then
+  echo "Run this script from the repository root." >&2
+  exit 2
+fi
 umask 077
 case "$*" in
   "") pg_image=postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07 ;;
@@ -9,7 +12,7 @@ case "$*" in
     pg_image=$(python - <<'PYTHON'
 import re, yaml
 from pathlib import Path
-services = yaml.safe_load(Path("docker-compose.production.yml").read_text())["services"]
+services = yaml.safe_load(Path("docker-compose.production.yml").read_text(encoding="utf-8"))["services"]
 image = services["sahool-postgres"]["image"]
 if not re.fullmatch(r"postgis/postgis:[0-9.-]+@sha256:[a-f0-9]{64}", image):
     raise SystemExit("expected a pinned PostGIS release")

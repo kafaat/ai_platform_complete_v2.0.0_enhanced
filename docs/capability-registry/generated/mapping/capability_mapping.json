@@ -32,7 +32,7 @@
       "raw": 3845
     },
     "test_dependency_files": 2500,
-    "test_dependency_edges": 8862,
+    "test_dependency_edges": 8863,
     "test_dependency_bounded_files": 1424,
     "test_dependency_unresolved_relations": 32
   },
@@ -91669,17 +91669,17 @@
         {
           "source": "random_forest/agb_model.py",
           "kind": "import",
-          "line": 165
+          "line": 168
         },
         {
           "source": "sentinel_hub/vegetation_real.py",
           "kind": "import",
-          "line": 236
+          "line": 240
         },
         {
           "source": "shared/wofost/__init__.py",
           "kind": "import",
-          "line": 38
+          "line": 39
         }
       ],
       "unresolved": []
@@ -99847,14 +99847,19 @@
           "line": 36
         },
         {
+          "source": "scripts/ci/collect_runtime_evidence.py",
+          "kind": "source_read",
+          "line": 370
+        },
+        {
           "source": "scripts/ci/emit_certification_evidence.py",
           "kind": "loader",
-          "line": 439
+          "line": 440
         },
         {
           "source": "scripts/ci/emit_certification_evidence.py",
           "kind": "source_read",
-          "line": 370
+          "line": 371
         },
         {
           "source": "scripts/ci/guard_catalogue.py",
@@ -99869,12 +99874,12 @@
         {
           "source": "scripts/ci/production_certification_blockers_status.py",
           "kind": "source_read",
-          "line": 371
+          "line": 372
         },
         {
           "source": "scripts/ci/verify_certification_evidence_digests.py",
           "kind": "source_read",
-          "line": 372
+          "line": 373
         }
       ],
       "unresolved": []
@@ -100087,7 +100092,7 @@
         {
           "source": "services/weather-service/grid_import.py",
           "kind": "import",
-          "line": 786
+          "line": 798
         }
       ],
       "unresolved": []
@@ -110393,12 +110398,12 @@
         {
           "source": "tests_v9/test_irr_f01_compensation_live_pg.py",
           "kind": "import",
-          "line": 82
+          "line": 93
         },
         {
           "source": "tests_v9/test_irr_f01_compensation_live_pg.py",
           "kind": "source_read",
-          "line": 95
+          "line": 106
         }
       ],
       "unresolved": []
@@ -116885,7 +116890,7 @@
         {
           "source": "scripts/ci/prepare_attested_runtime_images.py",
           "kind": "import",
-          "line": 191
+          "line": 193
         },
         {
           "source": "scripts/deploy/production_release.py",

@@ -25,7 +25,9 @@ IMAGE_WORKFLOW = ".github/workflows/runtime-image-provenance.yml"
 
 
 def gateway_image() -> str:
-    production = yaml.safe_load((ROOT / "docker-compose.production.yml").read_text())
+    production = yaml.safe_load(
+        (ROOT / "docker-compose.production.yml").read_text(encoding="utf-8")
+    )
     return production["services"]["sahool-nginx"]["image"]
 
 
@@ -75,14 +77,14 @@ def dns_name(host: str) -> str:
 
 
 def release_values(spec: dict, commit: str) -> dict:
-    version = (CHART / "Chart.yaml").read_text()
+    version = (CHART / "Chart.yaml").read_text(encoding="utf-8")
     tag = yaml.safe_load(version)["appVersion"]
     if (
-        not (ROOT / "VERSION").read_text().strip().endswith("_" + tag)
+        not (ROOT / "VERSION").read_text(encoding="utf-8").strip().endswith("_" + tag)
         or spec.get("commit") != commit
     ):
         raise ValueError("release version or commit mismatch")
-    base = yaml.safe_load((CHART / "values.yaml").read_text())
+    base = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))
     images = {k: v["image"] for k, v in base["workloads"].items() if v.get("enabled")}
     images.update(migration=base["jobs"]["migration"]["image"], gateway=base["gateway"]["image"])
     pins = spec["images"]
@@ -206,13 +208,15 @@ def main():
     parser.add_argument("evidence", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, encoding="utf-8"
+    ).strip()
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
         raise SystemExit("deploy from a clean checkout; keep inputs outside the tree")
-    values = release_values(json.loads(args.spec.read_text()), commit)
+    values = release_values(json.loads(args.spec.read_text(encoding="utf-8")), commit)
     verify_pack(args.evidence, commit)
     verify_images(values, commit)
-    args.output.write_text(json.dumps(values) + "\n")
+    args.output.write_text(json.dumps(values) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -386,6 +386,30 @@
       "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت unit_parts_guard.py.",
       "positive_witness": "test_the_two_parts_run_every_selected_test_once: the records of two real parts pass, with and without workers.",
       "impact": "merge"
+    },
+    "scripts/ci/collect_runtime_evidence.py::production-certification-blockers.yml::model-provisioning-evidence": {
+      "counterexample": "A model with the right digest format but outside the approved set must fail certification.",
+      "mutation": "test_model_evidence_requires_all_approved_weights",
+      "positive_witness": "test_model_evidence_requires_all_approved_weights accepts matching approved digests for all active models.",
+      "impact": "release"
+    },
+    "scripts/ci/emit_certification_evidence.py::production-certification-blockers.yml::model-provisioning-evidence": {
+      "counterexample": "An empty required field in the evidence for the approved model digests cannot attest that the release passed.",
+      "mutation": "test_emitter_rejects_an_empty_minimum_field",
+      "positive_witness": "test_emitter_writes_evidence_the_strict_guard_accepts emits a complete record with CI provenance.",
+      "impact": "release"
+    },
+    "scripts/ci/collect_runtime_evidence.py::production-certification-blockers.yml::redis-live-evidence": {
+      "counterexample": "A skipped Redis round trip can exit with status zero without observing the cache.",
+      "mutation": "test_redis_evidence_rejects_incomplete_roundtrip",
+      "positive_witness": "test_redis_evidence_accepts_verified_roundtrip accepts a passing round trip and a ready Redis backend.",
+      "impact": "release"
+    },
+    "scripts/ci/emit_certification_evidence.py::production-certification-blockers.yml::redis-live-evidence": {
+      "counterexample": "An empty required field in the evidence for the live Redis round trip cannot attest that the release passed.",
+      "mutation": "test_emitter_rejects_an_empty_minimum_field",
+      "positive_witness": "test_emitter_writes_evidence_the_strict_guard_accepts emits a complete record with CI provenance.",
+      "impact": "release"
     }
   }
 }

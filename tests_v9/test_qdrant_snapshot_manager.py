@@ -31,7 +31,7 @@ def test_offline_snapshot_verification_detects_tamper(tmp_path: Path):
             }
         ],
     }
-    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert verify(tmp_path)["snapshots"][0]["collection"] == "c"
     snapshot.write_bytes(b"tampered------")
     with pytest.raises(QdrantError, match="digest mismatch"):
@@ -51,7 +51,8 @@ def test_manifest_rejects_path_traversal(tmp_path: Path):
                     }
                 ]
             }
-        )
+        ),
+        encoding="utf-8",
     )
     with pytest.raises(QdrantError, match="unsafe snapshot filename"):
         verify(tmp_path)
@@ -88,7 +89,8 @@ def _drill_fixture(tmp_path: Path, collection: str = "production_vectors"):
                     }
                 ],
             }
-        )
+        ),
+        encoding="utf-8",
     )
     return tmp_path
 
@@ -150,7 +152,7 @@ def test_the_drill_workflow_preserves_the_snapshot_bytes_and_restores_from_them_
 def test_malformed_input_stops_before_upload(tmp_path, fault):
     directory = _drill_fixture(tmp_path)
     control = directory / "manifest.json"
-    manifest = json.loads(control.read_text())
+    manifest = json.loads(control.read_text(encoding="utf-8"))
     row = manifest["snapshots"][0]
     path = directory / row["snapshot_file"]
     if fault in ("symlink", "manifest_link"):
@@ -170,7 +172,7 @@ def test_malformed_input_stops_before_upload(tmp_path, fault):
         elif fault == "header":
             row["snapshot_file"] = 'bad"\nfile'
             path.rename(directory / row["snapshot_file"])
-        control.write_text(json.dumps(manifest))
+        control.write_text(json.dumps(manifest), encoding="utf-8")
     client = _RecordingClient(7)
     with pytest.raises(QdrantError):
         restore_drill(client, directory, tmp_path / "result.json")

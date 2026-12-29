@@ -17,7 +17,7 @@ DIGEST = "cd" * 32
 
 
 def spec():
-    chart = yaml.safe_load((release.CHART / "values.yaml").read_text())
+    chart = yaml.safe_load((release.CHART / "values.yaml").read_text(encoding="utf-8"))
     images = {k: v["image"] for k, v in chart["workloads"].items() if v["enabled"]}
     images.update(gateway=chart["gateway"]["image"], migration=chart["jobs"]["migration"]["image"])
     pins = {k: "ghcr.io/kafaat/" + k + "@sha256:" + DIGEST for k in images}
@@ -164,7 +164,9 @@ def test_verify_images_binds_each_digest_and_predicate_to_commit(monkeypatch):
 
 def test_builder_produces_helm_pins_and_separate_compose_manifest(tmp_path):
     # upload-artifact preserves directories under their common ancestor.
-    jobs = yaml.safe_load((release.ROOT / release.IMAGE_WORKFLOW).read_text())["jobs"]
+    jobs = yaml.safe_load((release.ROOT / release.IMAGE_WORKFLOW).read_text(encoding="utf-8"))[
+        "jobs"
+    ]
     matrix = jobs["build-and-attest"]["strategy"]["matrix"]["include"]
     steps = jobs["publish-manifest"]["steps"]
     fragments = tmp_path / steps[0]["with"]["path"] / "image-manifest-fragments"
@@ -174,7 +176,7 @@ def test_builder_produces_helm_pins_and_separate_compose_manifest(tmp_path):
         service = row["service"]
         image = "ghcr.io/kafaat/" + row["image_name"] + "@sha256:" + DIGEST
         (fragments / f"{service}.json").write_text(
-            json.dumps(dict(service=service, source_sha=SHA, image=image))
+            json.dumps(dict(service=service, source_sha=SHA, image=image)), encoding="utf-8"
         )
     env = dict(
         SOURCE_SHA=SHA,
@@ -185,9 +187,9 @@ def test_builder_produces_helm_pins_and_separate_compose_manifest(tmp_path):
     import os
 
     subprocess.run(["bash", "-ec", steps[1]["run"]], cwd=tmp_path, env=os.environ | env, check=True)
-    pins = json.loads((tmp_path / "helm-images.json").read_text())
+    pins = json.loads((tmp_path / "helm-images.json").read_text(encoding="utf-8"))
     assert pins | {"gateway": release.gateway_image()} == spec()["images"]
-    compose = json.loads((tmp_path / "runtime-image-manifest.json").read_text())
+    compose = json.loads((tmp_path / "runtime-image-manifest.json").read_text(encoding="utf-8"))
     from scripts.ci.prepare_attested_runtime_images import BUILDER_SERVICES
 
     assert set(compose["images"]) == BUILDER_SERVICES
@@ -196,10 +198,12 @@ def test_builder_produces_helm_pins_and_separate_compose_manifest(tmp_path):
 def test_every_compose_startup_path_waits_for_preflight():
     # A standalone dependency (including an init container) can start even when
     # its consumer is gated. Check the merged startup graph from its roots.
-    base = yaml.safe_load((release.ROOT / "docker-compose.v9.yml").read_text())["services"]
-    production = yaml.safe_load((release.ROOT / "docker-compose.production.yml").read_text())[
+    base = yaml.safe_load((release.ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))[
         "services"
     ]
+    production = yaml.safe_load(
+        (release.ROOT / "docker-compose.production.yml").read_text(encoding="utf-8")
+    )["services"]
     gate = "production-preflight"
     assert not production[gate].get("depends_on")
     waiting = set(base)
@@ -219,3 +223,80 @@ def test_every_compose_startup_path_waits_for_preflight():
         assert ready, sorted(waiting)
         waiting -= ready
         checked.update(ready)
+
+
+@pytest.fixture
+def redis_report(monkeypatch):
+    monkeypatch.setenv("WEATHER_REDIS_INTEGRATION_URL", "rediss://cache.invalid/0")
+    cache = {"backend": "redis", "redis_configured": True}
+    monkeypatch.setattr(observe, "ready", lambda service, variable: {"cache": cache})
+
+    def install(status="", name="test_weather_cache_live_redis_roundtrip"):
+        def run(cmd, **kwargs):
+            assert cmd[4].endswith("::test_weather_cache_live_redis_roundtrip")
+            dsn = kwargs["env"]["WEATHER_REDIS_INTEGRATION_URL"]
+            assert "ssl_cert_reqs=required" in dsn
+            assert "ssl_check_hostname=true" in dsn
+            report = observe.Path(cmd[-1].removeprefix("--junitxml="))
+            report.write_text(
+                f'<testsuites><testsuite><testcase name="{name}">{status}</testcase></testsuite></testsuites>',
+                encoding="utf-8",
+            )
+            return subprocess.CompletedProcess(cmd, 0)
+
+        monkeypatch.setattr(observe.subprocess, "run", run)
+        return cache
+
+    return install
+
+
+def test_redis_evidence_accepts_verified_roundtrip(redis_report):
+    redis_report()
+    result = observe.redis_fields()
+    assert result["redis_url_kind"] == "rediss"
+    assert result["readyz_cache_backend"] == "redis"
+    assert "cache.invalid" not in json.dumps(result)
+
+
+def test_redis_evidence_rejects_plaintext(monkeypatch, redis_report):
+    redis_report()
+    monkeypatch.setenv("WEATHER_REDIS_INTEGRATION_URL", "redis://cache.invalid/0")
+    with pytest.raises(ValueError, match="TLS"):
+        observe.redis_fields()
+
+
+@pytest.mark.parametrize("tag", ["skipped", "failure", "error"])
+def test_redis_evidence_rejects_incomplete_roundtrip(redis_report, tag):
+    redis_report(f"<{tag}/>")
+    with pytest.raises(ValueError, match="exactly one passing"):
+        observe.redis_fields()
+
+
+@pytest.mark.parametrize(
+    "change", [{"backend": "memory"}, {"redis_configured": False}, {"redis_error": True}]
+)
+def test_redis_evidence_rejects_degraded_cache(redis_report, change):
+    redis_report().update(change)
+    with pytest.raises(ValueError, match="cache is not ready"):
+        observe.redis_fields()
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "ssl_cert_reqs=none",
+        "ssl_check_hostname=false",
+        "ssl_cert_reqs=required&ssl_cert_reqs=optional",
+    ],
+)
+def test_redis_evidence_rejects_disabled_tls_checks(monkeypatch, redis_report, option):
+    redis_report()
+    monkeypatch.setenv("WEATHER_REDIS_INTEGRATION_URL", f"rediss://cache.invalid/0?{option}")
+    with pytest.raises(ValueError, match="verification"):
+        observe.redis_fields()
+
+
+def test_redis_evidence_rejects_unrelated_passing_test(redis_report):
+    redis_report(name="test_different_case")
+    with pytest.raises(ValueError, match="identity"):
+        observe.redis_fields()

@@ -374,7 +374,7 @@ def test_an_empty_reason_is_rejected(tmp_path: Path) -> None:
     """Keep testing the missing-producer branch even when every job has a producer."""
     contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
     dummy = tmp_path / "no-emitter.yml"
-    dummy.write_text("name: missing-producer\n")
+    dummy.write_text("name: missing-producer\n", encoding="utf-8")
     contract["producers"]["P-CERT-4"] = {
         "state": "no_honest_producer",
         "workflow": str(dummy),
