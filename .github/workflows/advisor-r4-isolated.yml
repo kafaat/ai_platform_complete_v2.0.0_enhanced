@@ -5,24 +5,74 @@ on:
 permissions:
   contents: read
 jobs:
-  mobile_scoped:
+  transfer:
+    if: github.ref == 'refs/heads/codex/advisor-r4-qualification-20261229'
+    permissions:
+      contents: write
+      actions: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          persist-credentials: false
-          ref: e676b2c08bbf84d17cc3fccaee814b652baffdbb
-          sparse-checkout: mobile/sahool_app
-          sparse-checkout-cone-mode: true
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+          ref: ${{ github.sha }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /SERVICE_REGISTRY.md
+            /capabilities/generated/capability_link_candidates.csv
+            /capabilities/registry/capabilities.json
+            /decision-lineage/generated/DECISION_LINEAGE_REPORT.md
+            /decision-lineage/generated/decision_lineage_graph.json
+            /decision-lineage/generated/decision_lineage_nodes.csv
+            /docs/capability-registry/generated/impact/impact_index_summary.json
+            /docs/capability-registry/generated/management/management_manifest.json
+            /docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md
+            /docs/capability-registry/generated/mapping/capability_mapping.json
+            /docs/capability-registry/generated/mapping/mapping_manifest.json
+            /docs/capability-registry/generated/mapping/unmapped_artifacts.json
+            /event-audit/generated/EVENT_CONTRACT_REPORT.md
+            /event-audit/generated/event_contract_graph.json
+            /event-audit/generated/event_contract_summary.json
+            /execution-audit/generated/.audit.sha256
+            /execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
+            /execution-audit/generated/duplicate_definitions.json
+            /execution-audit/generated/execution_audit_summary.json
+            /execution-audit/generated/execution_dependency_audit.json
+            /governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
+            /governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256
+            /release/FILE_CHECKSUMS.sha256
+            /release/SAHOOL_RELEASE_MANIFEST_20260626.json
+            /release/SBOM_MINIMAL.json
+            /service_inventory.csv
+            /service_inventory.generated.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          flutter-version: "3.38.9"
-          channel: stable
-          cache: false
-      - name: Advisor model and widget tests
-        working-directory: mobile/sahool_app
+          run-id: 52539016503
+          github-token: ${{ github.token }}
+          name: r4-generated-diff
+          path: ${{ runner.temp }}/input
+      - name: Transfer only verified generated blobs to this isolated branch
         run: |
-          flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings lib/features/advisor
-          flutter test test/features/advisor --reporter expanded
+          set -euo pipefail
+          test "$GITHUB_REF" = 'refs/heads/codex/advisor-r4-qualification-20261229'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/input"
+          echo '9a79eeb304e86d8f27c113deeb3a01896fb254f55e34a43b36947548f0764596  generated.patch' | sha256sum --check
+          cd "$GITHUB_WORKSPACE"
+          git apply --index --whitespace=error "$RUNNER_TEMP/input/generated.patch"
+          python - <<'PY'
+          import json,subprocess
+          trusted={"SERVICE_REGISTRY.md":"af76b6d762065a190e99893ff1a531d999233950","capabilities/generated/capability_link_candidates.csv":"691faa3c6477e2fa376d83c457bd75da6c6b1f14","capabilities/registry/capabilities.json":"e82d13d89697f504aabd8d300ba001c57b0dbe17","decision-lineage/generated/DECISION_LINEAGE_REPORT.md":"c4e5b96d8f6601e34594b6defc52175ad415463e","decision-lineage/generated/decision_lineage_graph.json":"116727395edc6afd5d33a97a9611eafa86f9be37","decision-lineage/generated/decision_lineage_nodes.csv":"69f0820dde984cac2da8ef061c3fae7eb9a54453","docs/capability-registry/generated/impact/impact_index_summary.json":"70f755ffd517f2584ef320b05be22fe5d8ae04ac","docs/capability-registry/generated/management/management_manifest.json":"7f312ea2f35380e8d00f928a44908e30e8b7b276","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md":"7070c1357af42b66fe5e9e70b83d5955b0643948","docs/capability-registry/generated/mapping/capability_mapping.json":"d88f626acb91be0a6340ed3bcf68335881664ec9","docs/capability-registry/generated/mapping/mapping_manifest.json":"45944b76f10d65e962c01d05a9d8e06b21be2598","docs/capability-registry/generated/mapping/unmapped_artifacts.json":"f096e2d7b29cbc7f4fb532b8955bd22e297aa8fa","event-audit/generated/EVENT_CONTRACT_REPORT.md":"7721f4197f4eb7cf87a0f352d69cffca6f536068","event-audit/generated/event_contract_graph.json":"7b018b4a07a3f884e64ce4d0af93e993462f35ad","event-audit/generated/event_contract_summary.json":"60f48f094e0c27ee4790b2ac72a725226d1ab679","execution-audit/generated/.audit.sha256":"d3f9d7020a859f1768c81e344973c906274de759","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md":"aa5e1b8eed07ffa14ea468a9f5049e5fe3edd536","execution-audit/generated/duplicate_definitions.json":"993e87a9d5a68146c979d4da88b95d5cc50ddd60","execution-audit/generated/execution_audit_summary.json":"70217e0b5274786b4b047ea36b563b4796a37dea","execution-audit/generated/execution_dependency_audit.json":"fef0d1a1a34c75913ca726e674bddab47170e0ec","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256":"f57f7dbd5e536d0c3e37d8cd9476c8e752da3f41","governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256":"61159669856fb63a075008fc6a216741cd6b809c","release/FILE_CHECKSUMS.sha256":"17751b0307e81e86e60186f1249485298896acab","release/SAHOOL_RELEASE_MANIFEST_20260626.json":"f6a26264944e082abc2e27761b3c6d038c82cc36","release/SBOM_MINIMAL.json":"05b5f94fadeb8ddaa0186f1615369d4c7370f413","service_inventory.csv":"690c4a7826fbe4fb3146ad242327e10d6c369fb8","service_inventory.generated.json":"57ef49fc4945677d773ad6e4bc022ea4d5d2ea4f"}
+          def git(*args):
+              return subprocess.check_output(["git",*args],text=True).strip()
+          assert sorted(git("diff","--cached","--name-only").splitlines())==sorted(trusted)
+          for path,sha in trusted.items():
+              assert git("ls-files","-s",path).startswith("100644 "+sha+" "),path
+              assert git("hash-object",path)==sha
+          print("checked",len(trusted),"generated files")
+          PY
+          git diff --cached --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build(qualification): stage verified inventory for e676b2c08bbf84d17cc3fccaee814b652baffdbb"
+          git push origin HEAD:refs/heads/codex/advisor-r4-qualification-20261229
