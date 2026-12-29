@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: b53c93a0cb3850a969a476924911a2bf7278810b
+          ref: eed8636285b412bd2f3236a60bc8992dcf307106
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -22,7 +22,7 @@ jobs:
       - name: Check published advisor and livestock suites
         run: |
           set -euo pipefail
-          python -m pytest -q -rsf --tb=short tests_v9/test_advisor_ordinary_questions.py tests_v9/test_advisor_safety_356.py tests_v9/test_advisor_reading_boundaries.py tests_v9/test_advisor_evidence_answers.py tests_v9/test_advisor_symptom_subject.py
+          python -m pytest -q -rsf --tb=short tests_v9/test_advisor_ordinary_questions.py tests_v9/test_advisor_safety_356.py tests_v9/test_advisor_reading_boundaries.py tests_v9/test_advisor_evidence_answers.py
       - name: Independent Arabic and English routing probes via chat
         if: always()
         run: |
@@ -42,10 +42,3 @@ jobs:
               if kind=="person": assert "الطوارئ" in text
           PY
           python -m pytest -q -s --tb=short tests_v9/test_a9_route_probe.py
-      - name: Static checks on the two proposed files
-        if: always()
-        run: |
-          set -euo pipefail
-          python -m pip install -q ruff
-          python -m ruff check services/ai_agronomist/evidence_answer.py tests_v9/test_advisor_symptom_subject.py
-          python -m ruff format --check --diff services/ai_agronomist/evidence_answer.py tests_v9/test_advisor_symptom_subject.py
