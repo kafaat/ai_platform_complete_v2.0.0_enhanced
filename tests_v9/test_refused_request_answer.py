@@ -102,6 +102,13 @@ def test_the_answer_is_short_whatever_was_sent(asked):
     assert answer.json()["detail"][0]["loc"][0] == "body"
 
 
+def test_a_short_answer_still_names_no_more_faults_than_the_limit():
+    names = {f"n{n}": "x" for n in range(MAX_ERRORS + 10)}
+    raw = json.dumps({"depth": 1, "names": names})
+    assert len(_post(raw, shared=False).content) < MAX_BYTES, "short enough without the byte limit"
+    assert len(_post(raw).json()["detail"]) == MAX_ERRORS
+
+
 @pytest.mark.parametrize("letter", ["a", "ب", "🌾", "\x01"])
 @pytest.mark.parametrize("steps", [3, 20, 300])
 def test_the_paths_do_not_make_it_long(letter, steps):
@@ -145,6 +152,7 @@ else:
 @pytest.mark.parametrize(
     "service",
     [
+        "actuator-service",
         "ai_agronomist",
         "auth",
         "decision-service",
