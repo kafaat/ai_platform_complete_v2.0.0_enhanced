@@ -3895,8 +3895,9 @@ jobs:
           PYTHONPATH: .:services/raster-service
         run: |
           set -euo pipefail
-          python -m pytest -q -rs -o addopts= \
+          python -m pytest -q -rs -o addopts= --junitxml="$RUNNER_TEMP/manual-cog.xml" \
             services/raster-service/test_registry_writes_owner_api.py::test_manual_cog_replay_preserves_the_original_scene_in_postgres
+          python -c "import sys,xml.etree.ElementTree as ET; cases=ET.parse(sys.argv[1]).findall('.//testcase');assert len(cases)==1 and cases[0].find('skipped') is None" "$RUNNER_TEMP/manual-cog.xml"
       - name: Certify raster concurrency on PostgreSQL 16
         id: raster_live_pg16
         env:

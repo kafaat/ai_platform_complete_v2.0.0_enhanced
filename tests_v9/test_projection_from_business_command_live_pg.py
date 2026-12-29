@@ -22,8 +22,9 @@ async def _season(db, field):
     return season
 
 
-async def _record(client, db, field, actor):
-    await _season(db, field)
+async def _record(client, db, field, actor, *, seed_season=True):
+    if seed_season:
+        await _season(db, field)
     url, params, _ = await _bound(client, field)
     sample = await post_sample(client, url, params, _sample())
     assert sample.status_code == 201 and "projection" not in sample.json()
@@ -44,6 +45,8 @@ async def _read(db, projection):
         "WHERE e.event_id=$1 AND o.status='pending'",
         projection["event_id"],
     )
+    # A projection replay key belongs in the payload. It has no originating
+    # commands row, so the immutable event must never reference it as a command.
     assert row["command_id"] is None
     envelope = outbox_envelope(row)
     assert envelope["payload"] == {"request_id": projection["request_id"]}
@@ -143,13 +146,20 @@ def test_f01_no_ambiguous_season_and_outbox_failure_rolls_back(monkeypatch):
     monkeypatch.setenv("SAHOOL_WATER_QUALITY_PROJECTIONS", "1")
 
     async def case(client, db, fields, actor):
+        import asyncpg
         from api import persisted_canonical_repositories as repositories
 
         field = fields[0]
-        other = await _season(db, field)
-        result = await _record(client, db, field, actor)
+        result = await _record(client, db, field, actor, seed_season=False)
         assert result["reason"] == "single_active_season_required"
-        await db.execute("UPDATE seasons SET status='closed' WHERE season_id=$1", other)
+        assert not await db.fetchval(
+            "SELECT 1 FROM canonical_projection_requests WHERE field_id=$1", field
+        )
+        await _season(db, field)
+        # Production enforces at most one active season per field.
+        with pytest.raises(asyncpg.UniqueViolationError) as duplicate:
+            await _season(db, field)
+        assert duplicate.value.constraint_name == "uq_seasons_one_active"
         actor[:] = [0, 0, "owner"]
         from tests_v9.test_water_source_assignment_journey_live_pg import view
 
@@ -162,7 +172,12 @@ def test_f01_no_ambiguous_season_and_outbox_failure_rolls_back(monkeypatch):
         url = f"/api/v1/irrigation/water-sources/{sid}/quality-samples"
         params = dict(field_id=field, assignment_revision=current["revision"])
         emit = repositories._EMIT_PROJECTION_SQL
-        monkeypatch.setattr(repositories, "_EMIT_PROJECTION_SQL", "SELECT 1/0")
+        # Run the actual outbox insert with its six bindings, then fail in PostgreSQL.
+        fail_after_emit = (
+            f"WITH emitted(id) AS MATERIALIZED ({emit}) "
+            "SELECT 1 / (length(id::text) - length(id::text)) FROM emitted"
+        )
+        monkeypatch.setattr(repositories, "_EMIT_PROJECTION_SQL", fail_after_emit)
         data = {**_sample(), "ec_ds_m": "0.7", "report_ref": "fresh"}
         pending = await post_sample(client, url, params, data)
         assert pending.json()["pending_second_approval"]
