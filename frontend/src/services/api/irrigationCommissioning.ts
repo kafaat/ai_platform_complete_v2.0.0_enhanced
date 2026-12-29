@@ -60,3 +60,27 @@ export async function saveAssetDesign(context: InspectionScope, design: {
   assertInspectionSession(context);
   return data;
 }
+
+export type ProjectAssets = Record<
+  'project_id' | 'machine_id' | 'pump_id' | 'controller_id' | 'package_id' | 'energy_system_id', string
+>;
+
+export async function publishProjectGraph(
+  context: InspectionScope, field: string, assets: ProjectAssets, key: string,
+) {
+  assertInspectionSession(context);
+  const { project_id, ...components } = assets;
+  const { data } = await kongApi.post(
+    `/api/v1/irrigation/engineering/projects/${encodeURIComponent(project_id)}/capability-graph`,
+    components, {
+      params: { field_id: field }, expectedAuthScope: context.authScope,
+      headers: { 'Idempotency-Key': key },
+    },
+  );
+  assertInspectionSession(context);
+  if (data?.tenant_id !== context.scope || data.field_id !== field ||
+      data.project_id !== project_id || data.machine_id !== components.machine_id ||
+      !/^[a-f0-9]{64}$/.test(data.capability_digest) ||
+      !['verified', 'degraded', 'blocked'].includes(data.status)) throw new Error('unconfirmed graph');
+  return { status: String(data.status), digest: String(data.capability_digest) };
+}

@@ -11,11 +11,11 @@
 |---|---|---|
 | admin | 19 | 9 |
 | agronomist | 216 | 186 |
-| farmer | 242 | 193 |
+| farmer | 242 | 194 |
 | internal | 455 | 131 |
 | manager | 55 | 54 |
 
-العقد الملزِم (core): 472 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
+العقد الملزِم (core): 473 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
 
 ## الجدول الكامل
 
@@ -372,7 +372,7 @@
 | `/api/v1/irrigation/engineering/manual-executions/{execution_id}/transition` | farmer | POST web |
 | `/api/v1/irrigation/engineering/manual-executions/{execution_id}/verify` | farmer | POST web |
 | `/api/v1/irrigation/engineering/network-calculate` | farmer | POST web |
-| `/api/v1/irrigation/engineering/projects/{project_id}/capability-graph` | farmer | POST pending |
+| `/api/v1/irrigation/engineering/projects/{project_id}/capability-graph` | farmer | POST web |
 | `/api/v1/irrigation/executions/reconcile` | farmer | — |
 | `/api/v1/irrigation/moisture-decision` | farmer | ✅ |
 | `/api/v1/irrigation/mpc/capabilities` | farmer | ✅ |

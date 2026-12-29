@@ -204,6 +204,7 @@ async def _idempotent(
     payload,
     request_digest,
     present_replay: Callable[[Any], Awaitable[Any]] | None = None,
+    source=None,
 ):
     """منطق idempotency نقيّ (store مُحقَن ⇒ قابل للاختبار). يُرجِع نتيجة العمل (JSON).
 
@@ -237,7 +238,7 @@ async def _idempotent(
         actor_id,
         tenant_id,
         stored_payload,
-        source=CommandSource.MOBILE,
+        source=CommandSource.MOBILE if source is None else CommandSource(source),
         command_id=command_id,
     )
     if await store.insert(cmd):  # أُدرِج الآن ⇒ تنفيذ أوّل

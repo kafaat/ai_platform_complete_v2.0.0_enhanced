@@ -1326,9 +1326,12 @@
       "consumer": "web"
     },
     "POST /api/v1/irrigation/engineering/projects/{project_id}/capability-graph": {
-      "consumer": "pending",
-      "owner": "irrigation",
-      "tracking": "D04"
+      "call_chain": [
+        "services/api/irrigationCommissioning.ts",
+        "publishProjectGraph",
+        "sections/IrrigationGraphPublication.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/irrigation/water-sources/{source_id}/quality-samples": {
       "call_chain": [

@@ -86,6 +86,7 @@ async def field_integrations(conn, user, field, season=None, device=None):
             "AND status NOT IN ('retired','disabled','revoked')", tenant, field, device,
         )
     )
+    links["graph"] &= allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
     can_confirm = links["manual"] and allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
     memory = None
     if links["stress"] and season:

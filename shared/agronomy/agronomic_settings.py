@@ -32,6 +32,7 @@ NDVI_CHANGE = "ndvi_change_from"
 ADVICE_CLAIM = "advice.claim_earliest"
 # name: (Arabic title, behaviour when unset, explanation)
 FARM_LINKS = {
+    "graph": ("نشر رسم قدرة الري من الواجهة", False, "ربط مكوّنات مشروع الحقل وحفظ تقييمها دون تفويض التشغيل"),
     "salinity": ("إسقاط ملوحة مياه الري", True, "بعد اعتماد العينة، إذا أتاح الخادم الإنتاج"),
     "stress": ("ذاكرة الإجهاد في الطقس", False, "الرصدات التاريخية المعتمدة فقط"),
     "observations": ("مشاهدات المؤشرات", True, "الخط الزمني للموسم ومشاهدة المؤشر الأخيرة"),

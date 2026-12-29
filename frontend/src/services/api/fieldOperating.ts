@@ -106,7 +106,7 @@ export interface FieldIntegrations {
   farm_id: string;
   season_id: string | null;
   device_id: string | null;
-  links: Record<'salinity' | 'observations' | 'stress' | 'economics' | 'manual' | 'leases', boolean>;
+  links: { graph?: boolean } & Record<'salinity' | 'observations' | 'stress' | 'economics' | 'manual' | 'leases', boolean>;
   memory: { status: string; as_of: string; burden: number | null; observations: number; sources: string[] } | null;
 }
 

@@ -12,7 +12,7 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from api.command_store import CommandStore
+from api.command_store import CommandSource, CommandStore
 from api.idempotency import _idem_key, _idempotent, model_digest
 from api.decision_service_client import get_execution_plan_state
 from api.farm_scope import (
@@ -131,16 +131,48 @@ async def publish_capability_graph(
     project_id: uuid.UUID,
     req: CapabilityGraphPublicationRequest,
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
+    field_id: str | None = None,
+    key: Annotated[str | None, Depends(_idem_key)] = None,
 ) -> dict:
-    async with tenant_connection(user) as conn:
-        try:
-            graph = await publish_irrigation_capability_graph(
-                conn, tenant_id=str(user.tenant_id), project_id=project_id, **req.model_dump()
-            )
-        except CapabilityInputsUnavailable as exc:
-            raise HTTPException(status_code=404, detail="CAPABILITY_INPUTS_UNAVAILABLE") from exc
-    return graph.to_dict()
+    from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+    from api.field_integrations import enabled_links
 
+    tenant = str(user.tenant_id)
+    async with tenant_connection(user) as conn:
+        async def publish():
+            try:
+                graph = await publish_irrigation_capability_graph(
+                    conn, tenant_id=tenant, project_id=project_id, **req.model_dump()
+                )
+            except CapabilityInputsUnavailable as exc:
+                raise HTTPException(status_code=404, detail="CAPABILITY_INPUTS_UNAVAILABLE") from exc
+            return graph.to_dict()
+
+        # Preserve unkeyed engineering clients. The browser supplies both field and retry key.
+        if field_id is None and not key:
+            return await publish()
+        if not key or not field_id:
+            raise HTTPException(422, "field_and_publication_key_required")
+        await require_server_farm_scope(conn, user)
+        farm = await conn.fetchval(
+            """SELECT f.farm_id FROM irrigation_projects p
+                JOIN fields f ON (f.tenant_id,f.field_id)=(p.tenant_id,p.field_id)
+                WHERE p.tenant_id=$1::uuid AND p.id=$2 AND f.field_id=$3
+                  AND (p.farm_id IS NULL OR p.farm_id=f.farm_id)
+                  AND p.lifecycle_state <> 'retired' FOR SHARE OF f,p""",
+            tenant, project_id, field_id,
+        )
+        if not farm or not allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm):
+            raise HTTPException(404, "project_unavailable")
+        if not (await enabled_links(conn, tenant, field_id, ["graph"]))["graph"]:
+            raise HTTPException(403, "publication_disabled")
+        return await _idempotent(
+            CommandStore(get_pool(), conn=conn), key, publish,
+            command_type="irrigation.graph.publish", source=CommandSource.WEB,
+            actor_id=str(user.user_id), tenant_id=tenant,
+            payload={"project_id": str(project_id), "field_id": field_id},
+            request_digest=model_digest(req, [str(project_id), field_id, farm, str(user.user_id)]),
+        )
 
 # ── IRR-X1.1 Digital Commissioning Runtime ───────────────────────────────────
 @router.post("/commissioning/certificates", response_model=CommissioningAnswer)
