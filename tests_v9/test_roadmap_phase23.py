@@ -1657,16 +1657,6 @@ def test_automation_persistence():
         ],
     }
     r = []
-    # pool وهمي مشترك — يربط args بأسماء الأعمدة (لا بالترتيب) لمقاومة تغيّر
-    # المخطّط (Contract Stabilization، مراجعة الهشاشة). يحلّل INSERT(col,...).
-    import re as _re
-
-    def _parse_insert_cols(q):
-        """يستخرج أسماء الأعمدة من INSERT INTO t (c1, c2, ...) — مطابقة بالاسم."""
-        m = _re.search(r"INSERT\s+INTO\s+\w+\s*\(([^)]+)\)", q, _re.IGNORECASE)
-        if not m:
-            return []
-        return [c.strip() for c in m.group(1).split(",")]
 
     class FConn:
         def __init__(s, st):
@@ -1685,16 +1675,13 @@ def test_automation_persistence():
             if "set_config('app.current_tenant'" in q:
                 s.tenant = a[0]
                 return
-            if "INSERT" not in q:
-                return
-            cols = _parse_insert_cols(q)
-            # خرائط args→أسماء (مقاومة لتغيّر الترتيب)
-            named = dict(zip(cols, a, strict=False)) if cols else {}
-            if "weather_automation_locations" in q:
-                s.st["wloc"].setdefault(a[0], named)
-            elif "weather_automation_cache" in q:
-                # cache: المفتاح location_key، القيمة data (ثاني عمود)
-                s.st["wc"][a[0]] = named.get("weather_data", a[1] if len(a) > 1 else None)
+            if "public.weather_register_cell" in q:
+                assert s.tenant == tenant
+                key, lat, lon, field_id = a
+                s.st["wloc"].setdefault(key, dict(lat=lat, lon=lon, field_id=field_id))
+                return "SELECT 1"
+            if "public.weather_publish_cell" in q:
+                s.st["wc"][a[0]] = a[1]
 
         async def fetchrow(s, q, key, *args):
             if "JOIN public.imagery_automation_fields i" in q:
@@ -1804,6 +1791,9 @@ def test_automation_persistence():
         # طقس دائم
         wa2 = WeatherAutomation()
         wa2.set_pool(pool)
+        async with pool.acquire() as conn:
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+            await wa2.register_on_connection(conn, lat=16.79, lon=44.33, field_id="f1")
         await wa2.register_location_persistent(16.79, 44.33, "f1")
         await wa2.refresh_all()
         if "16.79,44.33" in pool.st["wloc"] and "16.79,44.33" in pool.st["wc"]:

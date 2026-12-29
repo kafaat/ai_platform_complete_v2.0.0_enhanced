@@ -240,7 +240,7 @@ async def test_field_creation_registers_both_imagery_and_weather_intents():
     sqls = [call.args[0] for call in conn.execute.call_args_list]
     assert len(sqls) == 2
     assert "public.write_imagery_automation_fields_track" in sqls[0]
-    assert sqls[1].split("INSERT INTO ")[1].split()[0] == "weather_automation_locations"
+    assert sqls[1].startswith("SELECT 1 WHERE public.weather_register_cell")
 
 
 @pytest.mark.asyncio
@@ -272,7 +272,7 @@ async def test_weather_registration_uses_callers_transaction_and_failure_propaga
     conn = SimpleNamespace(execute=AsyncMock())
     await automation.register_on_connection(conn, lat=15.0, lon=44.0, field_id="f1")
     sql = conn.execute.call_args.args[0]
-    assert "INSERT INTO weather_automation_locations" in sql
+    assert sql.startswith("SELECT 1 WHERE public.weather_register_cell")
     assert conn.execute.call_args.args[-1] == "f1"
 
     conn.execute.side_effect = RuntimeError("database unavailable")
@@ -297,7 +297,7 @@ async def test_second_field_in_the_same_rounded_cell_never_steals_or_fails():
     conn = SimpleNamespace(execute=AsyncMock())
     await automation.register_on_connection(conn, lat=15.0, lon=44.0, field_id="first")
     sql = conn.execute.call_args.args[0]
-    assert "ON CONFLICT DO NOTHING" in sql and "ON CONFLICT (location_key)" not in sql
+    assert sql.startswith("SELECT 1 WHERE public.weather_register_cell")
     assert "DO UPDATE" not in sql, "تحديثُ التعارض يسرق ارتباطاً قائماً أو يُفشِل إنشاء الحقل"
     # حقلٌ ثانٍ في الخليّة نفسها: مفتاح الخليّة نفسه، وصفٌّ خاصّ بحقله.
     await automation.register_on_connection(conn, lat=15.0004, lon=44.0004, field_id="second")
@@ -436,12 +436,13 @@ async def test_job_weather_registration_uses_only_committed_location():
     service.set_pool(pool)
     conn.fetchrow.return_value = {"lat": 15.0, "lon": 44.0, "field_id": "original"}
     await service.register_location_persistent(15.0001, 44.0001, "later")
-    sql = conn.execute.await_args.args[0]
-    assert "ON CONFLICT DO NOTHING" in sql and "ON CONFLICT (location_key)" not in sql
+    conn.execute.assert_not_awaited()
+    assert "WHERE location_key = $1" in conn.fetchrow.await_args.args[0]
     assert service._locations[(15.0, 44.0)]["field_id"] == "original"
     conn.fetchrow.side_effect = RuntimeError("readback unavailable")
     await service.register_location_persistent(16.0, 44.0, "unconfirmed")
     assert (16.0, 44.0) not in service._locations
-    conn.execute.side_effect = RuntimeError("write rejected")
+    conn.fetchrow.side_effect = None
+    conn.fetchrow.return_value = None
     await service.register_location_persistent(17.0, 44.0, "rejected")
     assert (17.0, 44.0) not in service._locations
