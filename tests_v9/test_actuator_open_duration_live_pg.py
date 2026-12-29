@@ -942,6 +942,9 @@ async def test_a_persons_word_is_recorded_with_who_gave_it(runtime, world, manua
     # Nothing of it goes to the device.
     assert "seen" not in _Broker.published[-1][1]
     assert (await manual(tenant, device, "open_valve", {"duration_sec": 60}))["sent"] is True
+    # Nobody's name is taken from a request, whatever else it says.
+    await manual(tenant, device, "close_valve", {"valve_seen_closed_by": "somebody else"})
+    assert (await _rows(tenant))[-1]["payload"] == "{}"
 
 
 @pytest.mark.parametrize("path", ["rules", "dispatch"])
@@ -1047,6 +1050,50 @@ async def test_every_close_but_an_acknowledged_one_holds_the_next_opening(runtim
         assert await _state(tenant, cid) == state
         assert await reason() == held, state
         await _admin("DELETE FROM device_commands_log WHERE command_id = $1", cid)
+
+
+async def test_a_close_from_before_the_opening_was_not_due_for_it(runtime, world):
+    tenant, _field, device = world
+    early = await _publish(runtime, tenant, device, "close_valve", {})
+    await _age(tenant, early, 200)
+    await _ended(runtime, tenant, device)
+    assert (await _try_open(runtime, tenant, device)).may_publish
+
+
+@pytest.mark.parametrize("state", ["publish_failed", "device_rejected"])
+async def test_an_open_that_did_not_open_hides_no_unconfirmed_close(runtime, world, state):
+    """Refused by the broker or the device after the unconfirmed CLOSE: the valve is as it was."""
+    tenant, _field, device = world
+    await _ended(runtime, tenant, device)
+    close = await _publish(runtime, tenant, device, "close_valve", {})
+    await _age(tenant, close, 90)
+    later = "cmd_later_" + uuid.uuid4().hex
+    await _admin(
+        """INSERT INTO device_commands_log
+             (tenant_id, device_id, command, payload, status, command_id, delivery_state,
+              queued_at, ack_deadline, triggered_by, mqtt_topic)
+           VALUES ($1::uuid, $2::text, 'open_valve', '{"duration_sec": 60}', 'queued', $3,
+                   'queued', now(), now() + interval '1 minute', 'rule',
+                   'sahool/actuator/' || $2::text || '/command')""",
+        tenant,
+        device,
+        later,
+    )
+    failed = state == "publish_failed"
+    await runtime.log_command(
+        None,
+        device,
+        "open_valve",
+        {"duration_sec": 60},
+        "failed" if failed else "sent",
+        tenant,
+        command_id=later,
+        delivery_state=state if failed else "published",
+    )
+    if not failed:
+        assert (await _ack(runtime, tenant, device, later, "unknown_command")).accepted
+    assert await _state(tenant, later) == state
+    assert (await _try_open(runtime, tenant, device)).reason == "earlier_close_unconfirmed"
 
 
 async def test_a_close_that_ran_before_the_open_did_confirms_nothing(runtime, world):
