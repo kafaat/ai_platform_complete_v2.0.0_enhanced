@@ -1038,3 +1038,102 @@ def test_e01_owner_snapshots(monkeypatch, change):
                     assert result["status"] == "ok", result
                     assert 0 < result["plan_window_remaining_s"] <= 7200
     _run(run())
+
+
+@pytest.mark.skipif(not os.getenv("TEST_NATS_URL") or not os.getenv("TEST_DATABASE_ADMIN_URL"),
+                    reason="requires disposable JetStream and PostgreSQL")
+@pytest.mark.parametrize("scenario", ["crash", "race", "wrong_stream", "revoked"])
+def test_e02_real_jetstream(monkeypatch, scenario):
+    import nats
+    import task_relay
+    from nats.js.errors import APIError
+    from persistence import claim_execution_request, record_execution_receipt
+
+    async def run():
+        tenant = str(uuid4())
+        monkeypatch.setattr(sys.modules[__name__], "TENANT", tenant)
+        name = "TASK_" + uuid4().hex
+        monkeypatch.setenv("DECISION_SERVICE_SOR_ENABLED", "true")
+        monkeypatch.setenv("DECISION_TASK_RELAY_ENABLED", "1")
+        monkeypatch.setenv("DECISION_TASK_TENANT", tenant)
+        monkeypatch.setenv("DECISION_TASK_STREAM", name)
+        monkeypatch.setenv("NATS_URL", os.environ["TEST_NATS_URL"])
+        client = await nats.connect(os.environ["TEST_NATS_URL"], allow_reconnect=False)
+        js = client.jetstream()
+        topic = task_relay.subject(tenant)
+        await js.add_stream(name=name, subjects=[topic], duplicate_window=120)
+        sub = await js.pull_subscribe(topic, durable="local_consumer", stream=name)
+        try:
+            async with _live_platform(monkeypatch) as (admin, field, actors, specialty):
+                delivery = await _prepared_task(monkeypatch, admin, field, actors, "broker")
+                rid = delivery["execution_request_id"]
+
+                async def outbox():
+                    conn = await _connect()
+                    try:
+                        async with conn.transaction():
+                            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+                            return await conn.fetchrow(
+                                """SELECT event_id,status,published_at FROM decision_outbox_events
+                                   WHERE tenant_id=$1::uuid AND aggregate_id=$2
+                                     AND event_type='EXECUTION_REQUEST_CREATED'""", tenant, rid,
+                            )
+                    finally:
+                        await conn.close()
+
+                assert not await task_relay.publish_one(js, OTHER, name)
+                if scenario == "wrong_stream":
+                    with pytest.raises(APIError):
+                        await task_relay.publish_one(js, tenant, name + "_other")
+                    assert (await outbox())["status"] == "pending"
+                    assert (await js.stream_info(name)).state.messages == 0
+                    return
+                if scenario == "crash":
+                    async def lose_ack(*args, **kwargs):
+                        await js.publish(*args, **kwargs)
+                        raise TimeoutError("broker committed, database did not")
+
+                    with pytest.raises(TimeoutError):
+                        await task_relay.publish_one(SimpleNamespace(publish=lose_ack), tenant, name)
+                    assert (await outbox())["published_at"] is None
+                if scenario == "race":
+                    results = await asyncio.gather(
+                        task_relay.publish_one(js, tenant, name),
+                        task_relay.publish_one(js, tenant, name),
+                    )
+                    assert sorted(results) == [False, True]
+                else:
+                    assert await task_relay.run_batch() == 1
+                saved = await outbox()
+                assert saved["status"] == "published" and saved["published_at"]
+                assert (await js.stream_info(name)).state.messages == 1
+                msg, = await sub.fetch(1, timeout=2)
+                assert msg.headers["Nats-Msg-Id"] == saved["event_id"]
+                assert json.loads(msg.data) == {"tenant_id":tenant, "execution_request_id":rid}
+                if scenario == "revoked":
+                    await specialty("revoke")
+                    assert (await claim_execution_request(**delivery))["reason"] == "task_evidence_or_authority_changed"
+                    await msg.term()
+                    return
+                first = await claim_execution_request(**delivery)
+                assert first["status"] == "ok" and first["plan_window_remaining_s"] > 0
+                await msg.nak()
+                again, = await sub.fetch(1, timeout=2)
+                assert again.metadata.num_delivered == 2 and again.data == msg.data
+                retry = await claim_execution_request(**delivery)
+                assert retry["replay"] and retry["delivery_attempt_id"] == first["delivery_attempt_id"]
+                assert 0 < retry["plan_window_remaining_s"] <= first["plan_window_remaining_s"]
+                delivery.pop("adapter_kind")
+                receipt = await record_execution_receipt(
+                    **delivery, receipt_id=uuid4().hex, receipt_status="accepted",
+                    receipt_payload={"provider_task_id": "local-test-only"},
+                )
+                assert receipt["status"] == "ok"
+                await again.ack_sync()
+                assert (await sub.consumer_info()).num_ack_pending == 0
+                assert not await task_relay.publish_one(js, tenant, name)
+        finally:
+            await js.delete_stream(name)
+            await client.close()
+
+    _run(run())

@@ -1826,10 +1826,8 @@ async def emit_outbox_event(
     )
 
 
-# F-D01: the outbox is written and never relayed. ``emit_outbox_event`` inserts a ``pending``
-# row; nothing in the tree reads ``decision_outbox_events`` back, sets ``published_at`` or moves
-# a row out of ``pending``. So no surface may describe a row as published or delivered: the
-# truthful state is "pending row recorded, not delivered". Building a relay is an owner decision.
+# F-D01: no general-purpose outbox relay. task_relay.py only notifies on approved human
+# irrigation requests. A stream acknowledgement never proves downstream delivery.
 OUTBOX_TABLE = "decision_outbox_events"
 OUTBOX_RELAY_IMPLEMENTED = False
 OUTBOX_UNMEASURED_REASONS = frozenset(
@@ -1863,6 +1861,8 @@ def outbox_state(
     return {
         "table": OUTBOX_TABLE,
         "relay_implemented": OUTBOX_RELAY_IMPLEMENTED,
+        **({"task_notifications": "jetstream_ack_only"}
+           if os.getenv("DECISION_TASK_RELAY_ENABLED") == "1" else {}),
         "delivery": "not_delivered",
         "measured": bool(measured),
         "pending_count": int(pending_count) if measured else None,
