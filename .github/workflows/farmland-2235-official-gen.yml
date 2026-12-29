@@ -10,12 +10,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      CANDIDATE: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
+      CANDIDATE: 00d2989cee364f012cbbfe8e7a248517732cc8ac
       BASE: ada77941bcd120c23b16fa931a1baee44e0bbace
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
+          ref: 00d2989cee364f012cbbfe8e7a248517732cc8ac
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -50,12 +50,27 @@ jobs:
           assert all(c.find("failure") is not None and c.find("error") is None and c.find("skipped") is None for c in cases)
           print("Native RED reproduced on the previous producer and graph:", len(cases))
           PY
-          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider "$spec" tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_hourly_energy_aware_irrigation_mpc.py --junitxml="$RUNNER_TEMP/green.xml"
+          git restore --source="70b2971faf1b84556d1ccccbb5eec86392bcbb88" -- services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py
+          set +e
+          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider tests_v9/test_canonical_irrigation_capability_graph.py -k 'test_joint_window' --junitxml="$RUNNER_TEMP/red-joint.xml"
+          rc=$?
+          set -e
+          git restore --source="$CANDIDATE" -- services/sahool-platform/api
+          test "$rc" = 1
+          python - "$RUNNER_TEMP/red-joint.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          assert len(cases) == 6 and sum(c.find("failure") is not None for c in cases) == 4
+          assert all(c.find("error") is None and c.find("skipped") is None for c in cases)
+          print("Native RED for hydraulic and MPC demand: 4 failed and 2 passed")
+          PY
+          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider "$spec" tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_hourly_energy_aware_irrigation_mpc.py tests_v9/test_canonical_knowledge_to_hourly_mpc_runtime.py --junitxml="$RUNNER_TEMP/green.xml"
           python - "$RUNNER_TEMP/green.xml" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
           cases = ET.parse(sys.argv[1]).findall(".//testcase")
-          assert len(cases) >= 4
+          assert len(cases) >= 179
           assert sum(c.attrib["name"].startswith("test_permitted_loads_fit_joint_continuous_power[") for c in cases) == 4
           assert any(c.attrib["name"] == "test_builds_verified_weakest_link_graph" for c in cases)
           assert not any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in cases)
@@ -68,8 +83,8 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
           test -z "$(git status --porcelain)"
-          ruff check services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/api/persisted_canonical_repositories.py tests_v9/test_canonical_energy_microgrid_capability.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py tests_v9/test_hourly_schedule_readers_live_pg.py services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py
-          ruff format --check --diff services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/api/persisted_canonical_repositories.py tests_v9/test_canonical_energy_microgrid_capability.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py tests_v9/test_hourly_schedule_readers_live_pg.py services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py
+          ruff check services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/api/persisted_canonical_repositories.py tests_v9/test_canonical_energy_microgrid_capability.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py tests_v9/test_hourly_schedule_readers_live_pg.py services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py tests_v9/test_canonical_knowledge_to_hourly_mpc_runtime.py
+          ruff format --check --diff services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/api/persisted_canonical_repositories.py tests_v9/test_canonical_energy_microgrid_capability.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py tests_v9/test_hourly_schedule_readers_live_pg.py services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py tests_v9/test_canonical_knowledge_to_hourly_mpc_runtime.py
           bash scripts/ci/regenerate_all_generated.sh
           git diff --stat
           git add -A
@@ -88,6 +103,7 @@ jobs:
           name: farmland-2235-native-official
           path: |
             ${{ runner.temp }}/red.xml
+            ${{ runner.temp }}/red-joint.xml
             ${{ runner.temp }}/green.xml
             ${{ runner.temp }}/generated-paths.txt
             ${{ runner.temp }}/identity.txt
@@ -103,12 +119,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      CANDIDATE: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
-      TARGET: qa/farmland-2235-generated-10b38ce1edca
+      CANDIDATE: 00d2989cee364f012cbbfe8e7a248517732cc8ac
+      TARGET: qa/farmland-2235-generated-00d2989cee36
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
+          ref: 00d2989cee364f012cbbfe8e7a248517732cc8ac
           fetch-depth: 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
