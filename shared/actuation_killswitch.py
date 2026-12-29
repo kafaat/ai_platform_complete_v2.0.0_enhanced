@@ -110,7 +110,7 @@ def _says_only_stop(task: Mapping[str, Any], *, stop_named: bool, places: set[st
             clear = stop_named and not isinstance(value, Mapping | list | str)
         elif key in ("zone_id", "field_id") and places:
             # Compare names only. A container holding another instruction is never a place.
-            clear = isinstance(value, str) and value.strip() in places
+            clear = _place(value) in places
         else:
             # A name is one word; "valve 3, open it first" is not.
             clear = key in _STOP_TASK_NAMES and len(str(value).split()) == 1
@@ -120,10 +120,16 @@ def _says_only_stop(task: Mapping[str, Any], *, stop_named: bool, places: set[st
     return True
 
 
+def _place(name: Any) -> str | None:
+    """A place by its name or its number: 7 and "7" are one zone, as the plan's binding reads them."""
+    if isinstance(name, str) or type(name) is int:
+        return str(name).strip() or None
+    return None
+
+
 def _places(plan_zones: Any) -> set[str]:
-    if not isinstance(plan_zones, list):
-        return set()
-    return {z.strip() for z in plan_zones if isinstance(z, str) and z.strip()}
+    named = map(_place, plan_zones) if isinstance(plan_zones, list) else ()
+    return {name for name in named if name}
 
 
 def sends_a_person_to_stop(

@@ -30,7 +30,7 @@ GEOM = {
 }
 
 
-@pytest.mark.parametrize("configured", ["", "*", TENANT + ",bad"])
+@pytest.mark.parametrize("configured", ["", "*", TENANT + ",bad"], ids=["none", "any", "malformed"])
 def test_default_deny_missing_or_malformed_tenant(monkeypatch, configured):
     monkeypatch.setenv("FIELD_BOOTSTRAP_TENANTS", configured)
     monkeypatch.setenv("FIELD_BOOTSTRAP_ENABLED", "true")

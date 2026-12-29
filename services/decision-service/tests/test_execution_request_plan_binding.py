@@ -1182,6 +1182,25 @@ def test_a_stop_repeats_the_plans_name_of_the_zone_as_it_is(monkeypatch, key):
     assert asked(command="close", **{key: "North block"}) == says_more
 
 
+@pytest.mark.parametrize("key", ["zone_id", "field_id"])
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_stop_may_write_the_number_of_its_zone_as_a_number(key, nested):
+    """The binding to the plan reads 7 and "7" as one zone, so the stop may not wait for it."""
+
+    def clear(value, zones):
+        place = {key: value}
+        task = {"command": "close_valve"} | ({"payload": place} if nested else place)
+        return sends_a_person_to_stop("stop_irrigation", zones, "task", [task])
+
+    for zones in (["7"], [7], [" 7 "], ["7", "North block"]):
+        assert clear(7, zones) and clear("7", zones), zones
+        assert not clear(8, zones), zones
+    # Neither a yes nor a quantity is the number of a zone.
+    assert not clear(True, ["True"]) and not clear(1.5, ["1.5"])
+    for held in ([7], {"action": "open"}):
+        assert not clear(held, [str(held)]) and not clear(held, ["7"])
+
+
 @pytest.mark.parametrize("command", _TOLD_TO_OPEN)
 def test_a_plan_to_stop_sends_nobody_to_open(monkeypatch, command):
     plan = _plan(plan_operation_type="stop_irrigation")
