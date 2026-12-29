@@ -17,7 +17,7 @@ from api.agronomic_state_consumers import (
 )
 from api.field_context import recorded_sprays
 from api.irrigation_runtime_orchestrator import _current_salinity_proof
-from api.lab_store import latest_approved_soil_analyte
+from api.lab_store import approved_soil_percentages, latest_approved_soil_analyte
 from api.optional_evidence import read_optional
 
 
@@ -59,6 +59,16 @@ async def read_evidence(conn, inputs, stored, crop, now: datetime, *, indicators
             analyte=analyte,
             include_legacy=False,
         )
+    percentages = await read_optional(
+        conn,
+        "soil_percentages",
+        limitations,
+        approved_soil_percentages,
+        field_id=scope.field_id,
+        tenant_id=scope.tenant_id,
+        now=now,
+    )
+    soil.update(percentages or {})
     water = await read_optional(
         conn,
         "water_quality",

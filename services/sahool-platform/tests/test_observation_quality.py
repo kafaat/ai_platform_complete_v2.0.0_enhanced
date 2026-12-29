@@ -33,6 +33,8 @@ def sample(**kwargs):
         "sampled_on": DAY,
         "value": 0.0,
         "analyte": "ec_dsm",
+        "unit": "dS/m",
+        "whole_field_review": True,
         **kwargs,
     }
 
@@ -76,7 +78,7 @@ def test_zero_measurement_and_every_active_water_source_required():
     clear = {"status": "clear", "water_ec_ds_m": 0.0, "water_quality_sample_id": "w"}
     water = {"enforced": True, "source_verdicts": [clear]}
     data = accepted(
-        soil={"ec_dsm": sample(), "ph": sample(analyte="ph", value=7.5)},
+        soil={"ec_dsm": sample(), "ph": sample(analyte="ph", unit="1", value=7.5)},
         water=water,
         phi_refs=("spray",),
     )
@@ -115,3 +117,52 @@ def test_every_matrix_code_has_an_explicit_disposition_including_unmapped_reader
 def test_missing_water_identity_never_overrides_an_explicit_conflict():
     with pytest.raises(ValueError, match="scope_mismatch"):
         accepted(water={"enforced": True, "source_verdicts": [{"tenant_id": "another"}]})
+
+
+def percentages():
+    return {
+        analyte: sample(
+            analyte=analyte,
+            unit="%",
+            value=amount,
+            method_code=method,
+            sample_id="a",
+            result_id=analyte,
+        )
+        for analyte, amount, method in (
+            ("organic_matter_pct", 0, "Walkley-Black"),
+            ("sand_pct", 40, "hydrometer"),
+            ("silt_pct", 40, "hydrometer"),
+            ("clay_pct", 20, "hydrometer"),
+        )
+    }
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"sample_id": "b"},
+        {"unit": "g/kg"},
+        {"method_code": "unknown"},
+        {"value": 33},
+        {"sampled_on": DAY - timedelta(days=2)},
+        {"value": True},
+        {"whole_field_review": False},
+        {"value": 10**310},
+    ],
+)
+def test_texture_needs_one_reviewed_hydrometer_sample_and_cannot_erase_organic_matter(bad):
+    soil = percentages()
+    assert gate.available_observables(accepted(soil=soil)) >= {"S7", "S8"}
+    soil["clay_pct"].update(bad)
+    evidence = dict(accepted(soil=soil).evidence)
+    assert evidence["S7"] == "organic_matter_pct"
+    assert "S8" not in evidence
+
+
+@pytest.mark.parametrize(
+    "change", [{"unit": "mS/cm"}, {"whole_field_review": False}, {"unit": None}]
+)
+def test_approved_chemistry_cannot_lose_units_or_be_a_single_zone(change):
+    data = accepted(soil={"ec_dsm": sample(**change), "ph": sample(analyte="ph", **change)})
+    assert {"S3", "S4"} <= set(gate.validate(data)["blocking_observables"])

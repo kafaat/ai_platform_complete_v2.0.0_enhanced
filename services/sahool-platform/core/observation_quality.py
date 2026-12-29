@@ -16,6 +16,8 @@ OBSERVATION_READERS = {
     "O5": "field.area_ha",
     "S3": "approved_soil.ec_dsm",
     "S4": "approved_soil.ph",
+    "S7": "approved_soil.organic_matter_pct",
+    "S8": "approved_soil.hydrometer_fractions",
     "I3": "active_sources.water_ec_ds_m",
     "L3": "recorded_sprays.phi",
 }
@@ -33,7 +35,58 @@ class FieldObservations:
 
 
 def nonnegative(value) -> bool:
-    return type(value) in (float, int) and math.isfinite(value) and value >= 0
+    if type(value) not in (float, int):
+        return False
+    try:
+        return math.isfinite(value) and value >= 0
+    except OverflowError:
+        return False
+
+
+def _soil_observations(scope, soil, as_of):
+    accepted = {}
+    for analyte, unit, ceiling, method in (
+        ("ec_dsm", "dS/m", None, None),
+        ("ph", "1", 14, None),
+        ("organic_matter_pct", "%", 100, "walkley_black"),
+        ("sand_pct", "%", 100, "hydrometer"),
+        ("silt_pct", "%", 100, "hydrometer"),
+        ("clay_pct", "%", 100, "hydrometer"),
+    ):
+        row = soil.get(analyte)
+        if not row:
+            continue
+        scope.check(row)
+        method_code = str(row.get("method_code") or "").strip().casefold()
+        if (
+            row.get("available") is True
+            and row.get("whole_field_review") is True
+            and row.get("analyte") == analyte
+            and row.get("unit") == unit
+            and (method is None or method_code.replace("-", "_").replace(" ", "_") == method)
+            and row.get("sampled_on_source") == "sampled_on"
+            and row.get("result_id")
+            and sample_currency_limitation(row.get("sampled_on"), as_of) is None
+            and nonnegative(row.get("value"))
+            and (ceiling is None or row["value"] <= ceiling)
+        ):
+            accepted[analyte] = row
+
+    refs = {
+        code: str(accepted[name]["result_id"])
+        for name, code in (("ec_dsm", "S3"), ("ph", "S4"), ("organic_matter_pct", "S7"))
+        if name in accepted
+    }
+    parts = [accepted.get(name) for name in ("sand_pct", "silt_pct", "clay_pct")]
+    # Use the same tolerance as the laboratory entry boundary.
+    if (
+        all(part and part.get("sample_id") for part in parts)
+        and len({(part["sample_id"], part["sampled_on"]) for part in parts}) == 1
+        and len({part["result_id"] for part in parts}) == 3
+        and abs(sum(part["value"] for part in parts) - 100) <= 1
+    ):
+        refs["S8"] = ",".join(str(part["result_id"]) for part in parts)
+    return refs
 
 
 def field_observations(
@@ -56,21 +109,7 @@ def field_observations(
             refs["O2"] = scope.season_id
     if nonnegative(area_ha) and area_ha > 0:
         refs["O5"] = scope.material_digest
-    for code, analyte in (("S3", "ec_dsm"), ("S4", "ph")):
-        row = soil.get(analyte)
-        if not row:
-            continue
-        scope.check(row)
-        if (
-            row.get("available") is True
-            and row.get("analyte") == analyte
-            and row.get("sampled_on_source") == "sampled_on"
-            and row.get("result_id")
-            and sample_currency_limitation(row.get("sampled_on"), as_of) is None
-            and nonnegative(row.get("value"))
-            and (code != "S4" or row["value"] <= 14)
-        ):
-            refs[code] = str(row["result_id"])
+    refs.update(_soil_observations(scope, soil, as_of))
     if water:
         scope.check(water)
         for verdict in water.get("source_verdicts") or ():
