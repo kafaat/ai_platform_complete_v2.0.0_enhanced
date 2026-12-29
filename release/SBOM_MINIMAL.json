@@ -9065,7 +9065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d10f3df6d3b56082c2668b4fe2a6b3173be71335168f73f651b8cf773eded6b2"
+          "content": "ecd872f2f4924932a36259ee1cb616880926f5f0ec4ea9eedc375dd3d25a12ab"
         }
       ],
       "name": "frontend/src/sections/WaterTwinPage.tsx",
@@ -9355,7 +9355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8044616e7ef54e306a144b1ba0c8697e7ce13aa8ea170a2571d95952a78e65ad"
+          "content": "6210898e48c2890567c7b71dca11fb903f53ea8e4e782749ae6114193debc402"
         }
       ],
       "name": "frontend/src/sections/typedNumberPages.test.tsx",
@@ -9735,7 +9735,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "929a142f4086ae137a9e499a9967972b9170b0066f3fc4b8c3e9cac6c405090a"
+          "content": "82d26967185c86e1eee3e2bc35828d0546a4e85c6df80ac87429721aeff37544"
         }
       ],
       "name": "frontend/src/services/api.ts",
