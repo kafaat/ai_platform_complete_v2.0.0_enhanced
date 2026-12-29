@@ -737,128 +737,73 @@ async def persist_phase10_learning_outputs(
     return {"persisted": True}
 
 
-async def persist_marketplace_app(request: Request, registration: dict[str, Any]) -> dict[str, Any]:
+async def _marketplace(request, kind, record):
+    """Only the ERP function writes. Bind both tenant settings before switching role."""
+    from api.owner_commands import platform_caller
+
     pool = _pool(request)
-    app = registration.get("app") or {}
-    manifest = app.get("manifest") or {}
     if pool is None:
         return _missing_runtime_dependency(request, "db_pool_missing")
-    async with pool.acquire() as conn:
-        await conn.execute(
-            """
-            INSERT INTO marketplace_apps
-                (app_key, name, version, author, category, manifest, status, risk_level, review_findings, published_at)
-            VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9::jsonb,NULL)
-            ON CONFLICT (app_key) DO UPDATE SET
-                manifest = EXCLUDED.manifest,
-                status = EXCLUDED.status,
-                risk_level = EXCLUDED.risk_level,
-                review_findings = EXCLUDED.review_findings,
-                updated_at = now()
-            """,
-            str(app.get("app_id")),
-            str(manifest.get("name")),
-            str(manifest.get("version")),
-            str(manifest.get("author")),
-            str(app.get("category", "agronomy")),
-            _json(manifest),
-            str(app.get("status")),
-            str(app.get("risk_level")),
-            _json(app.get("review_findings", [])),
-        )
-    return {"persisted": True, "app_key": str(app.get("app_id"))}
+    tenant = _uuid(tenant_id_from_request(request))
+    if tenant is None:
+        raise HTTPException(400, "marketplace_tenant_header_required")
+    if kind != "app" and _uuid(record.get("tenant_id")) != tenant:
+        raise HTTPException(409, "marketplace_tenant_mismatch")
+    try:
+        payload = json.dumps(record, default=str, allow_nan=False)
+    except ValueError as exc:
+        raise HTTPException(422, "marketplace_payload_invalid") from exc
+    async with pool.acquire() as conn, conn.transaction():
+        await _set_rls_tenant(conn, tenant)
+        try:
+            async with platform_caller(conn, tenant):
+                receipt = await conn.fetchval(
+                    "SELECT public.erp_marketplace_command($1::uuid,$2::text,$3::jsonb)",
+                    tenant,
+                    kind,
+                    payload,
+                )
+        except Exception as exc:
+            status = {"23505": 409, "P0002": 404, "22023": 422, "42501": 403}.get(
+                getattr(exc, "sqlstate", None)
+            )
+            if status is None:
+                raise
+            raise HTTPException(status, "marketplace_command_refused") from exc
+        if not isinstance(receipt, UUID):
+            raise HTTPException(503, "marketplace_receipt_missing")
+    return {"persisted": True, "record_id": str(receipt)}
+
+
+async def persist_marketplace_app(request: Request, registration: dict[str, Any]) -> dict[str, Any]:
+    app = registration.get("app") or {}
+    result = await _marketplace(request, "app", app)
+    if result["persisted"]:
+        result["app_key"] = app["app_id"]
+    return result
 
 
 async def persist_marketplace_installation(
     request: Request, result: dict[str, Any], app_key: str | None = None
 ) -> dict[str, Any]:
-    pool = _pool(request)
-    installation = result.get("installation") or {}
-    tenant = _uuid(installation.get("tenant_id") or tenant_id_from_request(request))
-    tenant_error = _tenant_required(request, tenant)
-    if tenant_error is not None:
-        return tenant_error
-    if pool is None or tenant is None or not result.get("installed"):
-        return _missing_runtime_dependency(request, "db_pool_or_tenant_or_installed_missing")
-    async with pool.acquire() as conn, conn.transaction():
-        await _set_rls_tenant(conn, tenant)
-        app_row = await conn.fetchrow(
-            "SELECT id FROM marketplace_apps WHERE app_key = $1",
-            str(app_key or installation.get("app_id")),
-        )
-        if app_row is None:
-            return _missing_runtime_dependency(
-                request, "marketplace_app_not_found", status_code=404
-            )
-        installed_by = _uuid(installation.get("installed_by"))
-        await conn.execute(
-            """
-            INSERT INTO marketplace_installations
-                (tenant_id, app_id, granted_permissions, status, installed_by, quota)
-            VALUES ($1,$2,$3::jsonb,$4,$5,$6::jsonb)
-            ON CONFLICT (tenant_id, app_id) DO UPDATE SET
-                granted_permissions = EXCLUDED.granted_permissions,
-                status = EXCLUDED.status,
-                quota = EXCLUDED.quota
-            """,
-            tenant,
-            app_row["id"],
-            _json(installation.get("granted_permissions", [])),
-            str(installation.get("status", "active")),
-            installed_by,
-            _json(installation.get("quota", {})),
-        )
-    return {"persisted": True}
+    if not result.get("installed"):
+        return _missing_runtime_dependency(request, "installation_not_accepted")
+    installation = result["installation"]
+    if app_key and app_key != installation.get("app_id"):
+        raise HTTPException(409, "marketplace_app_mismatch")
+    return await _marketplace(request, "install", installation)
 
 
 async def persist_webhook_subscription(request: Request, result: dict[str, Any]) -> dict[str, Any]:
-    pool = _pool(request)
-    wh = result.get("webhook") or {}
-    tenant = _uuid(wh.get("tenant_id") or tenant_id_from_request(request))
-    if pool is None or tenant is None or not result.get("created"):
-        return _missing_runtime_dependency(request, "db_pool_or_tenant_or_created_missing")
-    async with pool.acquire() as conn, conn.transaction():
-        await _set_rls_tenant(conn, tenant)
-        await conn.execute(
-            """
-            INSERT INTO webhook_subscriptions (tenant_id, url, events, secret_ref, active)
-            VALUES ($1,$2,$3::jsonb,$4,$5)
-            ON CONFLICT (tenant_id, url) DO UPDATE SET events = EXCLUDED.events, active = EXCLUDED.active
-            """,
-            tenant,
-            str(wh.get("url")),
-            _json(wh.get("events", [])),
-            str(wh.get("secret_ref")),
-            bool(wh.get("active", True)),
-        )
-    return {"persisted": True}
+    if not result.get("created"):
+        return _missing_runtime_dependency(request, "webhook_not_accepted")
+    return await _marketplace(request, "webhook", result["webhook"])
 
 
 async def persist_usage_record(request: Request, result: dict[str, Any]) -> dict[str, Any]:
-    pool = _pool(request)
-    usage = result.get("usage") or {}
-    tenant = _uuid(usage.get("tenant_id") or tenant_id_from_request(request))
-    if pool is None or tenant is None or not result.get("recorded"):
-        return _missing_runtime_dependency(request, "db_pool_or_tenant_or_recorded_missing")
-    async with pool.acquire() as conn, conn.transaction():
-        await _set_rls_tenant(conn, tenant)
-        app_row = await conn.fetchrow(
-            "SELECT id FROM marketplace_apps WHERE app_key = $1", str(usage.get("app_id"))
-        )
-        await conn.execute(
-            """
-            INSERT INTO usage_metering_records (tenant_id, app_id, meter, quantity, idempotency_key, metadata)
-            VALUES ($1,$2,$3,$4,$5,$6::jsonb)
-            ON CONFLICT (tenant_id, app_id, idempotency_key) DO NOTHING
-            """,
-            tenant,
-            app_row["id"] if app_row else None,
-            str(usage.get("meter")),
-            float(usage.get("quantity", 0)),
-            str(usage.get("idempotency_key")),
-            _json(usage.get("metadata")),
-        )
-    return {"persisted": True}
+    if not result.get("recorded"):
+        return _missing_runtime_dependency(request, "usage_not_accepted")
+    return await _marketplace(request, "usage", result["usage"])
 
 
 async def persist_phase11_cycle(request: Request, cycle: dict[str, Any]) -> dict[str, Any]:
