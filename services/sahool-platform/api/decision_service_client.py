@@ -216,6 +216,7 @@ SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, en
        actor_id, payload_hash, occurred_at,
        payload->>'field_id' AS field_id, payload->>'runtime' AS runtime,
        payload->'advisory_validation'->>'status' AS validation_status,
+       payload->>'advice_dependencies' AS advice_dependencies,
        payload->>'field_material_digest' AS field_digest
   FROM events
  WHERE event_id = $1::uuid AND tenant_id = $2::uuid AND event_type = 'ai.suggestion.generated'
@@ -223,7 +224,8 @@ SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, en
 
 
 async def advice_field_refusal(
-    conn: Any, *, tenant_id: str, field_id: str | None, digest: str | None
+    conn: Any, *, tenant_id: str, field_id: str | None, digest: str | None,
+    dependencies: str | None = None,
 ) -> str | None:
     """Why advice stored with this ``digest`` of its field may not be acted on, or ``None``.
 
@@ -239,7 +241,15 @@ async def advice_field_refusal(
     if not digest:
         return FIELD_NOT_RECORDED
     present = await field_material_digest(conn, tenant_id=tenant_id, field_id=field_id)
-    return None if present == digest else FIELD_CHANGED
+    if present != digest:
+        return FIELD_CHANGED
+    from shared.ai.advice_audit_receipt import r36_profile_enabled
+    if r36_profile_enabled():
+        from api.lab_store import advice_field_dependencies
+
+        if not dependencies or await advice_field_dependencies(conn, tenant_id, field_id) != dependencies:
+            return "receipt_dependencies_changed"
+    return None
 
 
 async def asked_advice_refusal(
@@ -260,7 +270,8 @@ async def asked_advice_refusal(
     if row["field_id"] != field_id:
         return "field_mismatch"
     refusal = await advice_field_refusal(
-        conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
+        conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"],
+        dependencies=row.get("advice_dependencies"),
     )
     if refusal:
         return refusal
