@@ -14,7 +14,10 @@ import api.main  # noqa: F401 — initialise the router registry before individu
 import pytest
 from api import weather_service_client
 from api.routers import etc_dual
+from api.routers.crop_twin import CropTwinComposeRequest
+from api.water_balance_models import WaterBalanceRequest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 pytestmark = pytest.mark.unit
 
@@ -116,7 +119,7 @@ async def test_observed_calm_and_humidity_endpoints_remain_valid(monkeypatch, hu
     assert weather.humidity_pct == humidity
 
 
-async def _route_answer(monkeypatch, *, freshness, prefer_fresh_ndvi=False):
+async def _route_answer(monkeypatch, *, freshness, prefer_fresh_ndvi=False, ndvi=None):
     _weather_transport(monkeypatch, DAILY)
     posted = []
 
@@ -162,6 +165,7 @@ async def _route_answer(monkeypatch, *, freshness, prefer_fresh_ndvi=False):
             elevation_m=1800.0,
             days_after_planting=30,
             prefer_fresh_ndvi=prefer_fresh_ndvi,
+            ndvi=ndvi,
         ),
         field_id="field-weather-test",
         user=SimpleNamespace(tenant_id="tenant-weather-test"),
@@ -218,3 +222,43 @@ async def test_an_ndvi_older_than_its_limit_does_not_set_the_crop_coefficient(
     used = result["ndvi"]
     assert (used["source"], used["used"]) == (source, expected[0])
     assert used["date"] == (expected[1].isoformat() if expected[1] else None)
+
+
+@pytest.mark.parametrize("prefer_fresh_ndvi", [False, True])
+async def test_a_typed_ndvi_does_not_take_the_day_of_the_stored_image(
+    monkeypatch, prefer_fresh_ndvi
+):
+    result, _posted = await _route_answer(
+        monkeypatch,
+        freshness={"ndvi_mean": 0.6, "ndvi_date": date.today()},
+        prefer_fresh_ndvi=prefer_fresh_ndvi,
+        ndvi=0.0,
+    )
+    assert result["ndvi"] == {"used": 0.0, "source": "request", "date": None}
+
+
+@pytest.mark.parametrize(
+    "ask",
+    [
+        lambda **ndvi: etc_dual.EtcDualRequest(**ndvi),
+        lambda **ndvi: WaterBalanceRequest(crop="wheat", t_min_c=15.0, t_max_c=30.0, **ndvi),
+        lambda **ndvi: CropTwinComposeRequest(crop="wheat", **ndvi),
+    ],
+    ids=["etc", "water balance", "crop twin"],
+)
+def test_a_typed_ndvi_that_cannot_be_is_refused_before_it_sets_the_water(ask):
+    """Kc is cut to its two ends: 75 typed for 0.75 asked for the water of a full canopy."""
+    for value in (75, 1.001, -1.001, float("nan"), float("inf"), True, "0.5"):
+        with pytest.raises(ValidationError) as refused:
+            ask(ndvi=value)
+        assert [error["loc"] for error in refused.value.errors()] == [("ndvi",)]
+    for value in (-1, 0, 0.5, 1, None):
+        assert ask(ndvi=value).ndvi == value
+
+
+@pytest.mark.parametrize("end", ["ndvi_bare", "ndvi_full"])
+def test_the_ndvi_of_bare_and_of_full_ground_can_be_one(end):
+    for value in (float("nan"), 15, -2):
+        with pytest.raises(ValidationError):
+            etc_dual.EtcDualRequest(**{end: value})
+    assert getattr(etc_dual.EtcDualRequest(**{end: 0.3}), end) == 0.3

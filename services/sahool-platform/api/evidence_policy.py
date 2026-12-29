@@ -18,6 +18,9 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from typing import Annotated
+
+from pydantic import Field
 
 # أدوار الدليل (مجموعة مغلقة).
 EVIDENCE_INFORMATIONAL = "informational"
@@ -27,6 +30,10 @@ EVIDENCE_DECISION_BLOCKING = "decision_blocking"
 # عتبات جودة المشهد الافتراضيّة لاعتماد NDVI حاجباً (قابلة للضبط عند الاستدعاء).
 DEFAULT_MAX_CLOUD_PCT = 20.0
 DEFAULT_MAX_NDVI_AGE_DAYS = 14.0
+
+# An NDVI that a request brings along. The crop coefficient is cut to its two ends, so one that
+# cannot be (75 for 0.75, NaN) would set it to an end without a word, and the water with it.
+RequestNdvi = Annotated[float, Field(strict=True, ge=-1, le=1, allow_inf_nan=False)]
 
 
 def current_ndvi(

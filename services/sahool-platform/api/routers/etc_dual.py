@@ -35,7 +35,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field
 
 from api import platform_runtime
-from api.evidence_policy import current_ndvi
+from api.evidence_policy import RequestNdvi, current_ndvi
 from api.field_state_projection import gather_field_freshness
 from api.irrigation_models import resolve_day_of_year
 from api.platform_runtime import (
@@ -79,10 +79,10 @@ class EtcDualRequest(BaseModel):
     texture: str = "loam"
     crop_height_m: float = Field(default=0.5, gt=0)
     fw: float = Field(default=1.0, ge=0, le=1, description="كسر السطح المبلّل (1=سطحيّ، ~0.3=تنقيط)")
-    ndvi_bare: float = 0.15
-    ndvi_full: float = 0.85
+    ndvi_bare: RequestNdvi = 0.15
+    ndvi_full: RequestNdvi = 0.85
     # تجاوزات تسبق الحقن من الحقل (None ⇒ يُحقَن من الحقل)
-    ndvi: float | None = Field(default=None, description="تجاوز NDVI (وإلّا طازج COG ثمّ مخزَّن)")
+    ndvi: RequestNdvi | None = Field(default=None, description="تجاوز NDVI (وإلّا طازج COG ثمّ مخزَّن)")
     prefer_fresh_ndvi: bool = Field(
         default=True,
         description="حاوِل جلب NDVI طازجاً من COG (raster-service) قبل المخزَّن؛ False ⇒ مخزَّن فقط.",
@@ -311,8 +311,8 @@ async def field_etc_dual(
     ndvi_used, ndvi_source = _pick_ndvi(req.ndvi, fresh_ndvi, stored_ndvi)
     if ndvi_source == "raster_fresh_cog":
         ndvi_date = fresh_ndvi_date  # تاريخ اقتناء المنتج المرصود (لا date.today())
-    elif ndvi_source == "none":
-        ndvi_date = None  # تاريخ قيمةٍ لم تُستعمَل
+    elif ndvi_source != "imagery_automation_fields":
+        ndvi_date = None  # تاريخ قيمةٍ لم تُستعمَل، ولا يومَ لقيمةٍ كتبها صاحب الطلب
 
     # 4. الملوحة (تجاوز الطلب > أحدث ECe معتمَد > 0)
     soil_ece, soil_ece_source, salinity_review_required = _soil_ece_input(req.soil_ece, freshness)
