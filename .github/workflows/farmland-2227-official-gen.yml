@@ -1,0 +1,100 @@
+name: Farmland 2227 immutable native replay and official generation
+on:
+  push:
+    branches: [ci/farmland-2227-official-gen-6af6a378]
+    paths: ['.github/workflows/farmland-2227-official-gen.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CANDIDATE: 6af6a37821602468ecc91e82a52c35513a0818af
+      BASE: a3f61b8ccd25e4fef57db9f6320a3ad36c05054e
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 6af6a37821602468ecc91e82a52c35513a0818af
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            tests_v9/requirements-test.txt
+            services/sahool-platform/api/requirements.txt
+      - name: Install existing CI dependencies
+        run: pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
+      - name: RED and GREEN using actual native platform regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test -z "$(git status --porcelain)"
+          src=services/sahool-platform/api/routers/field_ai_context.py
+          spec=tests/test_zoning_grid_transport.py
+          git show "$BASE:$src" > "$src"
+          set +e
+          (cd services/sahool-platform && PYTHONPATH=. pytest -q -p no:cacheprovider "$spec::test_timeline_admits_only_valid_past_or_current_calendar_days" --junitxml="$RUNNER_TEMP/red.xml")
+          rc=$?
+          set -e
+          git restore --source="$CANDIDATE" -- "$src"
+          test "$rc" = 1
+          python - "$RUNNER_TEMP/red.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          assert len(cases) == 1
+          case = cases[0]
+          assert case.attrib["name"] == "test_timeline_admits_only_valid_past_or_current_calendar_days"
+          assert case.find("failure") is not None
+          assert case.find("error") is None and case.find("skipped") is None
+          assert "AssertionError" in (case.find("failure").text or "")
+          print("Native RED reproduced")
+          PY
+          (cd services/sahool-platform && PYTHONPATH=. pytest -q -p no:cacheprovider "$spec" --junitxml="$RUNNER_TEMP/green.xml")
+          python - "$RUNNER_TEMP/green.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          assert cases
+          assert any(c.attrib["name"] == "test_timeline_admits_only_valid_past_or_current_calendar_days" for c in cases)
+          assert not any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in cases)
+          print("Native GREEN:", len(cases))
+          PY
+          test -z "$(git status --porcelain)"
+      - name: Official generators and release gates on immutable candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test -z "$(git status --porcelain)"
+          ruff check services/sahool-platform/api/routers/field_ai_context.py services/sahool-platform/tests/test_zoning_grid_transport.py
+          ruff format --check services/sahool-platform/api/routers/field_ai_context.py services/sahool-platform/tests/test_zoning_grid_transport.py
+          bash scripts/ci/regenerate_all_generated.sh
+          git diff --stat
+          git add -A
+          git diff --cached --name-status | tee "$RUNNER_TEMP/generated-paths.txt"
+          git diff --cached --exit-code -- services/sahool-platform/api/routers/field_ai_context.py services/sahool-platform/tests/test_zoning_grid_transport.py docs/architecture/platform_extraction_map.json
+          git switch -c measured-2227
+          git -c user.name="Farmland isolated CI" -c user.email="ci@example.invalid" commit -m "chore(farmland): official generated artifacts for 2227"
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+          git bundle create "$RUNNER_TEMP/carrier.bundle" refs/heads/measured-2227 "^$CANDIDATE"
+          git bundle verify "$RUNNER_TEMP/carrier.bundle"
+          git rev-parse HEAD HEAD^{tree} HEAD^ | tee "$RUNNER_TEMP/identity.txt"
+          sha256sum "$RUNNER_TEMP/carrier.bundle" | tee "$RUNNER_TEMP/bundle.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-2227-native-official
+          path: |
+            ${{ runner.temp }}/red.xml
+            ${{ runner.temp }}/green.xml
+            ${{ runner.temp }}/generated-paths.txt
+            ${{ runner.temp }}/identity.txt
+            ${{ runner.temp }}/carrier.bundle
+            ${{ runner.temp }}/bundle.sha256
+          retention-days: 7
+          if-no-files-found: warn
