@@ -29,6 +29,7 @@ from typing import Any
 from shared import automatic_irrigation_run as automatic_run
 from shared import water_ledger_version as ledger_versions
 from shared.agronomy.numeric_validation import validate_finite_result
+from shared.ai.advice_farm_age import FARM_AGE_REFUSED
 from shared.field_runtime_cohesion import derive_success, measure_outcome
 
 logger = logging.getLogger(__name__)
@@ -4847,9 +4848,12 @@ async def create_execution_request(
     payload: Any,
     ledger_version: str | None = None,
     field_unchanged: str | None = None,
+    advice_valid_until: datetime | None = None,
 ) -> dict[str, Any]:
     """``ledger_version``: the version the platform has just found unchanged, by its signed word.
-    ``field_unchanged``: the advice receipt whose field it has just found unchanged."""
+    ``field_unchanged``: the advice receipt whose field it has just found unchanged.
+    ``advice_valid_until``: the end of the time the farm lets that advice be acted on, for the
+    claim. Kept only with a request that waits for its advice: never with a stop."""
     request_hash = _execution_request_hash(
         dispatch_authorization_id=dispatch_authorization_id, payload=payload
     )
@@ -4984,8 +4988,8 @@ async def create_execution_request(
                 """INSERT INTO decision_execution_requests
                    (execution_request_id,tenant_id,dispatch_authorization_id,execution_plan_id,
                     decision_id,target_type,target_id,operation_type,command_payload,status,
-                    idempotency_key,request_hash,requested_by,run_opening)
-                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12,$13)
+                    idempotency_key,request_hash,requested_by,run_opening,advice_valid_until)
+                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12,$13,$14)
                    ON CONFLICT DO NOTHING RETURNING *""",
                 request_id,
                 tenant_id,
@@ -5000,6 +5004,7 @@ async def create_execution_request(
                 request_hash,
                 requested_by,
                 run_opening,
+                advice_valid_until if waits else None,
             )
             if row is None:
                 # The winning insert may have committed after the first replay lookup.
@@ -5346,6 +5351,10 @@ async def claim_execution_request(
                     target_type=request["target_type"],
                     layers=layers,
                 )
+                # The farm's own limit, as the platform found it when this was requested.
+                until = request.get("advice_valid_until")
+                if not refused and until is not None and now > until:
+                    refused = {"status": "conflict", "reason": FARM_AGE_REFUSED}
                 if refused and not prior:
                     return refused
                 run_over = run_over or (refused and refused["reason"])

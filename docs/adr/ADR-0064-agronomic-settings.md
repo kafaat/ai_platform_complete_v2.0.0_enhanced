@@ -85,10 +85,11 @@ rows of `settings` and without a migration, and its screen chose the farm. The b
   sensor stood alone names none: when another channel of that instant arrives later, the day stands
   for as long as the farm accepts their difference, its row does not say so, and it is withdrawn
   when the farm no longer does. Without the setting it would be withdrawn on that arrival.
-- The farm's age limit is asked when an execution is requested, not again when a device adapter
-  claims the request; the longest age of a request in decision-service bounds that time: one hour
-  unless `DECISION_EXECUTION_REQUEST_MAX_AGE_S` says otherwise, which has no upper limit
-  (`ADVICE-FARM-AGE-NOT-ASKED-AT-CLAIM-01`).
+- The farm's age limit is read when an execution is requested. The request keeps the end of that
+  time (decision-service migration 042), and a device adapter that claims it later is refused
+  (`advice_older_than_farm_limit`). A limit the farm changes in between counts from the next
+  request; the longest age of a request bounds that time (`DECISION_EXECUTION_REQUEST_MAX_AGE_S`,
+  one hour unless set). A stop keeps no end and waits for none.
 - With three sensors, the reading that is chosen is compared with each of the others. Two that lie on
   either side of it may be further apart from each other than the accepted difference.
 - The NDVI value governs the change map. No alert is raised from the change between two images today;
