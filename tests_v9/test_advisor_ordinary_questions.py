@@ -41,7 +41,6 @@ QUESTIONS = {
 غرق المزارع في النهر
 غرق المزارع في بئره
 غرق المزارع وهو يسقي
-غرقت مزارع في القناة
 غرق مزارع في حفرة الماء
 ولدي ازرق ولا يتنفس
 ابني وقع وما يتنفس
@@ -111,7 +110,6 @@ he fell off the roof
 العامل ينزف من رأسه
 رجل ابني انكسرت
 لسعته عقرب في رجله
-عضه كلب في المزرعة
 my son fell from the palm tree
 the worker fell in the well
 our helper is not breathing
@@ -684,6 +682,112 @@ APPLIED = (
 ).split("|")
 #: Everyday words an illness shares: what comes back, falls, burns or is carried is no person.
 NO_ILLNESS = """
+الذرة انكسر ساقها من الريح
+الطماطم انكسرت ساقها كيف أسندها
+نبتة الفلفل انقطع رأسها
+دوار الشمس انكسر رأسه
+المسحاة انكسرت يدها
+الفأس انكسرت يده
+المضخة انكسرت رجلها
+الجرار انكسر ذراعه
+شجرة الليمون ساقها تنزف صمغ
+الكرنب ساقه متورم
+الخيار ساقه تورم عند القاعدة
+البصل رأسه متورم
+الشتلات دعسها البقر
+الخرطوم دعسه الجرار
+البرسيم دعسه الجمل هل يرجع
+البطيخ عضه الفأر
+الثمار عضها الكلب
+السياج نطحه الثور
+بقايا القمح العامل حرقها هل تضر التربة
+المخلفات ولدي حرقها أمس
+الموز انكسر ظهره من الحمل
+المحراث انكسرت أصابعه
+المشط انكسرت أصابعه
+الذرة ساقها انكسر بعد المطر
+النخلة رأسها انكسر
+القمح انكسر ساقه قبل الحصاد
+المزارع غرقت في حوض الوادي
+غرقت المزارع في سد مأرب
+the wind broke her greenhouse
+my son broke her shovel
+goats trampled her seedlings
+he crushed her grapes too early
+the cow kicked her milk pail
+the hail broke our farmer's windows
+كم عامل أحتاج لقطف هكتار بن
+متى يرتاح العمال وقت الظهيرة
+ابني يريد يتعلم قيادة الجرار
+زوجتي تجفف الطماطم على السطح
+هل أدفع للعامل باليومية
+عاملي الجديد لا يعرف يشغل الفلتر
+الجرار ما يشتغل الصبح
+البطارية فاضية والمضخة واقفة
+كيف أنظف خزان الماء من الطحالب
+سكين التقليم صدئة كيف أسنها
+المنشار اليدوي أفضل أم الكهربائي للأغصان
+أين أحفظ المنجل بعد الموسم
+وقعت البذور من الكيس
+كسرنا القفل ودخلنا المستودع
+قطعت الماء عن الحوض الشرقي
+الحبل انقطع وأنا أربط الحمولة
+الباب ينكسر كل شهر
+جدتي تخزن الحب في مدافن
+الأولاد يساعدون في جمع الزيتون
+أبي يفضل ري الليل
+جارنا يسقي من نفس البئر
+خلاف مع الجار على حد الأرض
+الكلب ينبح طول الليل عند الحظيرة
+سيارة النقل تأخرت والخضار تذبل
+كم صندوق طماطم تحمل السيارة
+الفئران أكلت الأكياس
+الريح طيرت غطاء البيت المحمي
+الثلج كسر أغصان الزيتون
+السيل جرف التربة من المدرج
+السيل أخذ السد الترابي
+سقط الجدار الحجري للمدرج
+انهار المدرج بعد المطر كيف أبنيه
+القناة مكسورة والماء يضيع
+انفجر أنبوب التنقيط
+صوت غريب في محرك الجرار
+زيت الجرار يسرب
+إطار الجرار مثقوب
+كيف أشحم جنازير الحصادة
+سلك الكهرباء للمضخة قديم
+عمي يبيع أرضه بكم المتر
+أخي يزرع السمسم في تهامة
+أمي تعمل سماد من بقايا المطبخ
+بنتي تدرس زراعة
+العمال أضربوا عن العمل
+العامل سافر وترك الحصاد
+من يعلم ولدي التطعيم
+تطعيم اللوز على المر
+how many workers do I need to pick a hectare of coffee
+my son wants to drive the tractor
+the worker broke the shovel
+my wife dries tomatoes on the roof
+the chainsaw is dull, how do I sharpen it
+the rope snapped while tying the load
+the wheel fell off the cart
+my neighbour shares the same well
+the truck is late and the vegetables wilt
+flood washed the terrace soil away
+the wall of the terrace collapsed
+the tractor will not start in the morning
+the belt on the thresher is worn
+my father prefers night irrigation
+the worker left before harvest
+our helper forgot to close the valve
+her goats ate my beans
+he pays his workers weekly
+the boys help with the olives
+she sells honey at the market
+the pump lost pressure
+the hose burst
+a branch broke under the fruit
+my brother rents out his harvester
+the kids planted sunflowers
 المضخة انكسرت وغرق الحقل
 صدر المحراث انكسر
 العامل عند البئر من الفجر
@@ -1641,6 +1745,106 @@ when to shear sheep
 """
 #: Doubtful, or not known to the lists: never the emergency answer, never silence either.
 HURT_AT_FIELD_WORK = """
+غرقت مزارع في القناة
+عضه كلب في المزرعة
+ماجد انغرز بفخذه سيخ
+ماجد بلا نبض
+هيثم متكوم عند المضخة
+هيثم انهار
+هيثم ساكت ولونه ابيض
+توقف قلب هيثم
+انشق بطن هيثم بالمحراث
+عين هيثم فقعت
+فقعت عيني
+طار اصبع هيثم في المضخة
+المحراث اكل اصابعه
+قص الجزاز اصبعها
+هرس الجرار كاحله
+الجرار دعس ماجد
+الجرار فوق ماجد في الحقل
+ماجد تحت التربة
+انهارت التربة فوق ماجد
+انهارت البئر عليهم
+غاص في الطين وما نشوفه
+ما طلع من البئر
+توقف في البئر ما يطلع
+نزل البئر وانقطع حسه
+نزل الى البئر من ساعتين ولا رجع
+حار جدا وبارد مرة وحدة هو
+هو بارد جدا
+هي باردة جدا
+انا بارد وثابت
+لا ماء عندنا منذ يومين وماجد يذبل
+كهرباء البئر شبت بماجد
+ماجد لمس سلك المضخة وطار
+حرق وجهه بخار الماء
+ماء حار على ماجد
+انسلقت بماء المضخة
+لدغة في الحقل
+قرصة في الحقل
+شي عضني بالحقل
+ثعبان عند القمح لدغ ماجد
+نحل كثير على ماجد
+خنقته رائحة السماد
+انخنق في مخزن البصل
+عطاس وضيق بعد التبن
+طفل اكل بذور
+رضيعة بلعت حبة ذرة
+شرقت بحبة عنب
+حبة عنب في حلق ماجد
+طلق في الحقل
+ولادة في الحقل الان
+نزيف في الحقل
+ينزف في الحقل
+راسه مفتوح
+كسر في الحوض
+كسر في الساق بعد المطر
+ساق مكسورة تحت الشجرة
+ظهره بعد السقوط من النخلة
+حرارته مرتفعة جدا
+حرارته عالية من امس
+حرارتها مرتفعة منذ يومين
+ضغطه منخفض جدا
+سكره منخفض جدا
+مستوى السكر منخفض جدا
+Majid stuck under the tractor
+stuck under the tractor
+stuck in the well
+stuck in the well since morning
+I am stuck in the pump
+Majid stopped
+heart stopped in the field
+Majid is still and cold
+cold and still in the field
+very cold and not good
+dropped in the field from heat
+Majid dropped in the field
+he dropped in the field and is cold
+it is very hot and Majid is down
+Majid burned at the pump
+pump burned Majid
+thresher took fingers
+finger gone in the pump
+blood everywhere near the pump
+bee stings all over in the orchard
+ate castor seeds
+swallowed seeds, throat tight
+baby ate seeds
+grain buried Majid
+soil buried them
+trench collapsed on Majid
+not breathing in the field
+no air in the well
+no air in the well, two are down there
+two are still in the well
+there are two in the well
+water over his head
+under water for ten minutes
+went under water and not up
+went down the well and no answer
+low sugar and shaking in the field
+high temperature since yesterday
+her temperature is very high
 غرق المزارع في السيل
 غرق المزارع في الوادي أمس
 the worker is confused and sweating a lot

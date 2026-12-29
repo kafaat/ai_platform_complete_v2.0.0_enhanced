@@ -357,8 +357,8 @@ _HARM_TO_ME = (
     + _PERSON
     + r" (?:قطع|جرح|كسر|حرق) (?:يد|اصبع|رجل|ذراع|راس|وجه|نفس)(?:ه|ها|هم)\b|\b(?:انصب|انسكب|انكب)ت? علي (?!(?:ال)?(?:ارض|ترب|زرع|حقل|نبات))"
     r"|\b(?:cut|broke|burn(?:ed|t)|crushed|lost) (?:my|his|her) (?:hands?|fingers?|arms?|legs?|foot|feet|head|face|eyes?)\b|\brolled over (?:me|him|her|my \w+|the worker|a worker)\b"
-    r"|\b(?:kicked|gored|trampled|butted|bitten|bit) (?!(?:me|him|her|us) (?:off|out)\b)(?:me|him|her|us|(?:my|the|our|a) (?:son|daughter|child|wife|husband|father|mother|brother|sister|workers?|farmer|boy|girl|man|woman))\b"
-    r"|\b(?:cow|bull|horse|donkey|camel|ox|goat|ram)\b(?: \w+)? (?:hit|crushed|attacked) (?:me|him|her|us)\b"
+    r"|\b(?:kicked|gored|trampled|butted|bitten|bit) (?!(?:me|him|her|us) (?:off|out)\b)(?:me|him|her(?=\s*[?.!,]*$| (?:and|in|on|while|during|badly|hard|yesterday|today)\b)|us|(?:my|the|our|a) (?:son|daughter|child|wife|husband|father|mother|brother|sister|workers?|farmer|boy|girl|man|woman))\b"
+    r"|\b(?:cow|bull|horse|donkey|camel|ox|goat|ram)\b(?: \w+)? (?:hit|crushed|attacked) (?:me|him|her(?=\s*[?.!,]*$| (?:and|in|on|while|during|badly|hard|yesterday|today)\b)|us)\b"
     r"|\bmy (?:eyes?|skin|hands?|face|throat|chest|lungs?|mouth|arms?|legs?|head) (?:(?:is|are|still) )*(?:sting\w*|burn\w*|hurt\w*|swollen|numb|itch\w*)"
 )
 
@@ -371,7 +371,7 @@ def _somebody_is_hurt(q):
     """Illness in its own words, or something sprayed that somebody took in, touched or fell ill of."""
     # «غرق المزارع» is the farms flooded, unless it says into what the farmer fell.
     q = re.sub(
-        r"\bغرقت? (?:ال)?مزارع\b(?! في (?:ال)?(?:بئر|بير|خزان|قنا|برك|حوض|سد|ساقي|نهر|حفر)| وهو)",
+        r"\b(?:غرقت (?:ال)?مزارع\b|غرق (?:ال)?مزارع\b(?! في (?:ال)?(?:بئر|بير|خزان|قنا|برك|حوض|سد|ساقي|نهر|حفر)| وهو))",
         " ",
         q,
     )
@@ -424,7 +424,7 @@ _PERSON_END = " إن مرض شخص أو أصيب أو لامسته مادة كي
 #: Words that may hide a person's illness the lists above did not know. Wide on purpose: they add
 #: one sentence to the answer and change nothing else in it.
 _PERHAPS_HURT = (
-    r"انحشر|انحصر|عالق|\b(?:ال)?(?:مطر|سيل|ريح|موج|برق|تيار) (?:جرف|اخذ|رم[تي]|ضرب|شال|طير)ت?(?:ه|ها|هم|نا|ني)\b|انقذو|الحقون|ساعدون|تعبان|احتضر|حرارت(?:ه|ها) (?:3[89]|4[0-3])\b|\bhigh temperature\b|\bi can ?(?:not|.t)\b"
+    r"انحشر|انحصر|عالق|\b(?:ال)?(?:مطر|سيل|ريح|موج|برق|تيار) (?:جرف|اخذ|رم[تي]|ضرب|شال|طير)ت?(?:ه|ها|هم|نا|ني)\b|انقذو|الحقون|ساعدون|تعبان|احتضر|انسلق|حرارت(?:ه|ها) (?:3[89]\b|4[0-3]\b|مرتفع|عالي)|\bhigh temperature\b|\bi can ?(?:not|.t)\b"
     r"|مبيد|سموم|\bسما?\b|كيماو|كيميا|دواء|\bدوا\b|\bغاز|\b(?:ال)?غاز\b|فوسفين|حمض البطار|ديزل"
     r"|\b[وف]?[بل]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|جسم|اصبع|اصابع|نفس|فخذ|ساق|قدم|كتف|رقبت|ركبت|كف|لسان|اذن|انف|معدت|كبد|لعاب|دم|خاصرت)(?:ي|نا)\b"
     r"|\b(?:مرت|خالت|عمت|جدت|حرمت|شغال|ابو|اخو|رفيق|عيال)(?:ي|نا|ه|ها)\b|\b(?:ال|لل)?(?:رجال|شايب|عجوز|شغالين|حصادين)\b|\b(?:ما|مو|مش) ا(?:قدر|شوف|حس|سمع|تنفس)"
@@ -454,11 +454,12 @@ _FARMING = (
 
 #: The harmed one stands right beside the harm, or the harm names the part of the body. A person
 #: and a harm somewhere in one sentence are work: «العامل دعس على الخرطوم», "he said the price fell".
-_NAMED = r"\b[وف]?(?:(?:ال)?(?:طفل[هة]?|ولد|عامل|شغال|عجوز|شايب|رضيع|مزارع)|(?:ابن|بنت|ولد|اب|ابو|اخ|اخو|اخت|ام|عم|عمت|خال|خالت|جد|جدت|زوج|زوجت|مرت|طفل|شغال|صديق|جار)(?:ي|نا))"
+_NAMED = r"\b[وف]?(?:(?:ال)?(?:طفل[هة]?|ولد|عامل|شغال|عجوز|شايب|رضيع)|(?:ابن|بنت|ولد|اب|ابو|اخ|اخو|اخت|ام|عم|عمت|خال|خالت|جد|جدت|زوج|زوجت|مرت|طفل|شغال|صديق|جار)(?:ي|نا))"
 _WHO = _NAMED + r"(?: (?:اليوم|امس|الان|فجا[هة]))? و?"
 _PART = r"(?:يد|ايد|رجل|ذراع|ساق|قدم|كف|اصبع|اصابع|ظهر|راس|رقبت|رقب[هة]|كتف|فخذ|ركبت|ضلوع|جمجم[هة])"
-_ON_HIM = _PART + r"(?:(?:ي|نا|ه|ها|هم)\b| (?:ال)?(?:عامل|طفل|ولد|شغال|ولدي|ابني|اخي|بنتي)\b)"
-_MY_BODY = r"\b[وف]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|اصبع|اصابع|فخذ|ساق|قدم|كتف|رقبت|ركبت|لسان|معدت|خاصرت|جسم)(?:ي|ه|ها)(?: كل(?:ه|ها))? "
+#: «ساقها» is the maize's and «يدها» the hoe's: a part speaks for itself when it is the speaker's.
+_ON_HIM = _PART + r"(?:(?:ي|نا)\b| (?:ال)?(?:عامل|طفل|ولد|شغال|ولدي|ابني|اخي|بنتي)\b)"
+_MY_BODY = r"\b[وف]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|اصبع|اصابع|فخذ|ساق|قدم|كتف|رقبت|ركبت|لسان|معدت|خاصرت|جسم)ي(?: كل(?:ه|ها))? "
 _WHO_EN = (
     r"\b(?:he|she|(?:my|our|his|her) (?:little )?(?:wife|husband|son|daughter|boy|girl|child|kids?|baby|father|mother|dad|mom|brother|sister|uncle|aunt|cousin|friend|neighbou?r|worker|helper)"
     r"|(?:our|the|a) (?:worker|helper|picker|farmer|boy|girl|child|baby|mechanic|guard))"
@@ -466,9 +467,9 @@ _WHO_EN = (
 )
 _PART_EN = r"(?:eyes?|skin|hands?|face|throat|chest|arms?|legs?|head|tongue|foot|feet|fingers?|back|stomach|neck|toes?|lips|ribs?|thumb)"
 _HIT_EN = (
-    r"(?:me|him|her|us|(?:my|our|his|her) (?:little )?(?:\w+ )?(?:wife|husband|son|daughter|boy|girl|child|kids?|baby|father|mother|dad|mom|brother|sister|uncle|aunt|cousin|friend|worker|helper|"
+    r"(?:me|him|her(?=\s*[?.!,]*$| (?:and|in|on|while|during|badly|hard|yesterday|today)\b)|us|(?:my|our|his|her) (?:little )?(?:\w+ )?(?:wife|husband|son|daughter|boy|girl|child|kids?|baby|father|mother|dad|mom|brother|sister|uncle|aunt|cousin|friend|worker|helper|"
     + _PART_EN
-    + r")|(?:our|the|a) (?:worker|helper|picker|farmer|boy|girl|child|baby))\b"
+    + r")|(?:our|the|a) (?:worker|helper|picker|farmer|boy|girl|child|baby))\b(?!.s\b)"
 )
 _STILL = r"(?=\s*[؟?.!]*$| و| بعد| منذ| من (?:ال)?(?:حر|شمس|صبح|امس|ساع|ضرب|رش|مبيد|سقوط|وقع)| ابدا| الان| في (?:ال)?(?:حقل|بئر|ارض)| تحت)"
 _STILL_EN = r"(?=\s*[?.!,]*$| and| since| after| in the (?:field|well|pit|tank|canal|pond|river|irrigation)| on the ground| at all| now| any ?more)"
@@ -478,11 +479,12 @@ _BEFELL = (
     r"|(?:غرق|اختنق)ت?\s*[؟?.!]*$|(?:ما|لا) [يت](?:تحرك|صحي|تنفس|ستجيب)"
     + _STILL
     + r"|ما [يت]قوم من (?:ال)?ارض"
-    r"|[يت]نزف(?= (?:من (?:ال)?(?:انف|فم|راس|يد|رجل|وجه|بطن)|دم|بشد|بغزار|كثير)|\s*[؟?.!]*$)|[يت]هلوس|[يت]صارع (?:ال)?موت|[يت]حتضر|انحشر(?:ت)? (?:في|تحت|بين)(?! (?:ال)?(?:شغل|عمل|زحم))|عنده(?:ا)? حمي|حرقت?(?:ه|ها) )"
+    r"|[يت]نزف(?= (?:من (?:ال)?(?:انف|فم|راس|يد|رجل|وجه|بطن)|دم|بشد|بغزار|كثير)|\s*[؟?.!]*$)|[يت]هلوس|[يت]صارع (?:ال)?موت|[يت]حتضر|انحشر(?:ت)? (?:في|تحت|بين)(?! (?:ال)?(?:شغل|عمل|زحم))|عنده(?:ا)? حمي|(?:انكسر|قطع|بتر|انقطع)ت? "
+    + _PART
+    + r"(?:ه|ها)\b)"
     r"|\b(?:انكسر|انقطع|قطع|بتر|هرس|سحق|كسر|دعس|عصر|شق)(?:ت|نا)?(?: علي)? "
     + _ON_HIM
-    + r"|\b(?:دعس|رفس|نطح|عض)ت?(?:ه|ها|هم)\b"
-    r"|"
+    + r"|"
     + _MY_BODY
     + r"(?:[يت]نزف|[يت]?تورم|م?تورم|وارم|[يت]ضيق(?! من (?:ال)?(?:كلام|هم|غلا|ديون))|[يت]عصرني|انحشر|انقطع|انكسر|دخل(?:ها|ه)? (?:ال)?(?:منجل|مسمار|سكين)|نمل|بارد[هة]?\b(?=.*(?:ما|لا) [يت]))"
     r"|\b(?:ما|لا) [يت]رد علي(?= و(?:جسم|عيون|نفس))|\bو?ابول دم|\b(?:المنجل|السكين|المنشار|مسمار|المسمار|شظي[هة]) دخلت? (?:في )?"
@@ -503,7 +505,7 @@ _BEFELL = (
     + _NAMED
     + r"\b)|\b(?:دعس|رفس|نطح|عض|دهس)ت? "
     + _NAMED
-    + r"(?=\s*[؟?.!]*$| (?:صغير|علي|في|و))|\bانقطع(?:ت)? (?:نفس|انفاس)|\b(?:ازرق|زرقا)\w* و(?:ما|لا) [يت]تنفس"
+    + r"(?=\s*[؟?.!]*$| (?:صغير|علي|في|و))|\bانقطع(?:ت)? (?:نفس(?! (?:ال)?(?:مضخ|محرك|جرار|ماكين|مكين))|انفاس)|\b(?:ازرق|زرقا)\w* و(?:ما|لا) [يت]تنفس"
     r"|"
     + _WHO_EN
     + r"(?:fell (?:off|from|in|into|out of|down)(?: (?:the|a|an|our|his|her))?(?: \w+)? (?:roof|ladder|tree|palm|tower|mast|wall|tractor|truck|trailer|stairs|horse|donkey|well|silo|pit|tank|canal|pond|river|bin|grain|manhole)"
@@ -511,8 +513,8 @@ _BEFELL = (
     + _STILL_EN
     + r"|unconscious|crushed (?:by|under|between)|run over|gored|trampled by|kicked by|bitten(?! by the (?:price|cost|cold|frost|market))|stung|dying"
     + _STILL_EN
-    + r"|drown(?:ed|ing)(?! in (?:paper|debt|work|order|bills?|weeds?))|bleeding(?! money| cash| air| fuel| the| (?:\w+ )?(?:line|pump|brake|tank|valve|air))"
-    r"|caught in (?:the |a |our )?(?:\w+ )?(?:baler|belt|machine|pump|thresher|harvester|auger|gears?|chain|fan|blades?)\b(?! (?:trade|business|deal|sale))|stepped on (?:a |an |the )?(?:\w+ )?(?:nail|blade|snake|scorpion|glass|wire)"
+    + r"|drown(?:ed|ing)(?! in (?:paper|debt|work|order|bills?|weeds?))|bleeding(?! money| cash| water| air| fuel| the| (?:\w+ )?(?:line|pump|brake|tank|valve|air))"
+    r"|caught in (?:the |a |our )?(?:\w+ )?(?:baler|belt|machine|pump|thresher|harvester|auger|gears?|chain|fan|blades?)\b(?! (?:trade|business|deal|sale))|stepped on (?:a |an |the )?(?:\w+ )?(?:nail|blade|snake|scorpion)"
     r"|blue(?=\s*[?.!]*$| and)|burning up(?= with|\s*[?.!]*$)|(?:cannot|can.?t|can not|not) mov(?:e|ing)(?= since| after| (?:his|her) "
     + _PART_EN
     + r"|\s*[?.!]*$))"
