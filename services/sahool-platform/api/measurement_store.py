@@ -23,8 +23,9 @@ from core.measurement_catalog import (
 from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
+from api import measurement_connectors as connectors
 from api.idempotency import short_lock_waits
-from api.measurement_sources import effective_mode
+from api.measurement_sources import effective_mode, optional_source
 from api.platform_runtime import _db_unavailable, tenant_connection
 from api.recommendation_context_loader import read_field_inputs
 from api.weather_advice import _refuse_point_outside_field
@@ -65,10 +66,34 @@ class ReviewMeasurement(_Command):
     review_note: str = Field(min_length=3, max_length=500, pattern=r"^[^\x00-\x1f\x7f]+$")
 
 
+class BindMeasurement(_Command):
+    action: Literal["bind"]
+    profile: connectors.Profile
+
+
+class UnbindMeasurement(_Command):
+    action: Literal["unbind"]
+    binding_id: UUID
+
+
+class ReviewBinding(_Command):
+    action: Literal["review_binding"]
+    binding_id: UUID
+    decision: Literal["approved", "rejected"]
+    review_note: str = Field(min_length=3, max_length=500, pattern=r"^[^\x00-\x1f\x7f]+$")
+
+
 class MeasurementRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     measurement: Annotated[
-        ConfigureMeasurement | SubmitMeasurement | ReviewMeasurement, Field(discriminator="action")
+        ConfigureMeasurement
+        | SubmitMeasurement
+        | ReviewMeasurement
+        | BindMeasurement
+        | UnbindMeasurement
+        | ReviewBinding
+        | connectors.SignedSample,
+        Field(discriminator="action"),
     ]
 
 
@@ -108,8 +133,7 @@ SELECT m.code, m.revision, m.mode, p.request_id, p.actor_id, p.components, p.obs
 """
 
 
-async def load_measurements(conn, scope: DecisionScope) -> dict[str, dict]:
-    """Single statement snapshot. Missing migration propagates to optional-evidence handling."""
+async def _journal(conn, scope):
     if not scope.season_id:
         return {}
     rows = await conn.fetch(
@@ -126,7 +150,7 @@ async def load_measurements(conn, scope: DecisionScope) -> dict[str, dict]:
         entry = stored.setdefault(
             code,
             {
-                "mode": effective_mode(code, row["mode"]),
+                "mode": row["mode"],
                 "revision": row["revision"],
                 "approved": None,
                 "pending": None,
@@ -156,6 +180,28 @@ async def load_measurements(conn, scope: DecisionScope) -> dict[str, dict]:
             entry[reading["status"]] = reading
         if row["price"]:
             entry.setdefault("approved_history", []).append(reading)
+    return stored
+
+
+async def load_measurements(conn, scope: DecisionScope, limitations=None):
+    """Require complete settings on writes. Give each advisory source its own timeout."""
+    if limitations is None:
+        stored = await _journal(conn, scope)
+        if scope.season_id:
+            await connectors.load_bindings(conn, scope, stored)
+        return stored
+    stored = await optional_source(conn, "measurement_settings", limitations, _journal, scope)
+    if stored is None or not scope.season_id:
+        return stored
+    if not await optional_source(
+        conn, "device_bindings", limitations, connectors.load_bindings, scope, stored
+    ):
+        # A missing binding guard must not re-enable an unselected automatic feed.
+        for code in connectors.OPTIONS:
+            entry = stored.setdefault(code, {"mode": None})
+            entry["binding"] = {"status": "unavailable", "id": None}
+        connectors.resolve_modes(stored)
+
     return stored
 
 
@@ -202,7 +248,20 @@ async def read_measurement_workspace(field_id: str, user):
                 scope.season_id and has_permission(user, Permission.OBSERVATION_RECORD)
             )
             can_review = can_submit and has_permission(user, Permission.INSPECTION_REVIEW)
+            setup = can_submit and has_permission(user, Permission.SETTINGS_MANAGE)
+            inspect = setup or can_review
             return {
+                "connector_options": connectors.OPTIONS,
+                "devices": await connectors.devices(conn, scope)
+                if inspect and has_permission(user, Permission.DEVICE_VIEW)
+                else [],
+                "bindings": {
+                    code: connectors.public_binding(scope.tenant_id, entry)
+                    for code, entry in stored.items()
+                    if entry.get("binding")
+                }
+                if inspect
+                else {},
                 "field_id": field_id,
                 "tenant_id": scope.tenant_id,
                 "actor_id": str(user.user_id),
@@ -210,13 +269,15 @@ async def read_measurement_workspace(field_id: str, user):
                 "scope_digest": _scope_digest(user, scope, stored),
                 "can_submit": can_submit,
                 "can_review": can_review,
-                "can_configure": can_submit and has_permission(user, Permission.SETTINGS_MANAGE),
+                "can_configure": setup,
                 "reviewable_codes": await _reviewable_codes(conn, user) if can_review else [],
                 "catalog": measurement_catalog(),
                 "facts": facts,
                 "stored": {
                     code: {
-                        k: v for k, v in item.items() if k not in ("approved_history", "revision")
+                        k: v
+                        for k, v in item.items()
+                        if k not in ("approved_history", "revision", "binding", "sample")
                     }
                     for code, item in stored.items()
                 },
@@ -238,7 +299,9 @@ def _prepare(req, entry, actor, now):
     if isinstance(req, ConfigureMeasurement):
         if req.code in DERIVED_CODES and req.mode == "manual":
             raise HTTPException(422, "measurement_is_derived")
-        if req.mode != effective_mode(req.code, req.mode):
+        if req.mode != effective_mode(
+            req.code, req.mode, entry.get("binding", {}).get("status") == "approved"
+        ):
             raise HTTPException(422, "measurement_automatic_unsupported")
         return {"mode": req.mode}
     if req.code in DERIVED_CODES:
@@ -271,6 +334,10 @@ async def _authorize(conn, user, req):
 
     permission = {
         "submit": Permission.OBSERVATION_RECORD,
+        "bind": Permission.SETTINGS_MANAGE,
+        "unbind": Permission.SETTINGS_MANAGE,
+        "review_binding": Permission.INSPECTION_REVIEW,
+        "sample": Permission.OBSERVATION_RECORD,
         "configure": Permission.SETTINGS_MANAGE,
         "review": Permission.INSPECTION_REVIEW,
     }[req.action]
@@ -281,7 +348,7 @@ async def _authorize(conn, user, req):
     inputs = await read_field_inputs(conn, user, req.field_id, permission=permission)
     if inputs.scope.season_id != req.season_id:
         raise HTTPException(409, "measurement_season_changed")
-    if req.action == "review" and (specialty := _specialty(req.code)):
+    if req.action in ("review", "review_binding") and (specialty := _specialty(req.code)):
         await require_current_specialty(conn, user, specialty)
     return inputs.scope
 
@@ -312,6 +379,9 @@ async def record_measurement(conn, user, req):
         scope = await _authorize(conn, user, req)
         previous = await conn.fetchrow(
             """SELECT request_digest,material_digest FROM field_measurement_events
+                WHERE tenant_id=$1::uuid AND request_id=$2::uuid
+               UNION ALL
+               SELECT request_digest,material_digest FROM field_connector_events
                 WHERE tenant_id=$1::uuid AND request_id=$2::uuid""",
             tenant,
             req.request_id,
@@ -324,8 +394,21 @@ async def record_measurement(conn, user, req):
                 raise HTTPException(409, "measurement_request_conflict")
             return receipt
         stored = await load_measurements(conn, scope)
-        if req.scope_digest != _scope_digest(user, scope, stored):
+        if req.action != "sample" and req.scope_digest != _scope_digest(user, scope, stored):
             raise HTTPException(409, "measurement_scope_changed")
+        if req.action in connectors.ACTIONS:
+            await connectors.append(
+                conn,
+                scope,
+                actor,
+                req,
+                stored.get(req.code, {}),
+                await conn.fetchval("SELECT clock_timestamp()"),
+                digest,
+            )
+            if await _authorize(conn, user, req) != scope:
+                raise HTTPException(409, "measurement_scope_changed")
+            return receipt
         data = _prepare(
             req, stored.get(req.code, {}), actor, await conn.fetchval("SELECT clock_timestamp()")
         )

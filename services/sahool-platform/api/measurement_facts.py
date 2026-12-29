@@ -1,6 +1,6 @@
 """Select a scoped measurement once for the workspace and every evidence consumer."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from core.canonical_field_state import DecisionScopeMismatch, _digest
 from core.measurement_catalog import (
@@ -11,12 +11,12 @@ from core.measurement_catalog import (
     load_matrix,
 )
 
+from api.measurement_connectors import verified_sample
 from api.measurement_sources import (
     AUTOMATIC_CODES,
     automatic_readings,
     checked,
     effective_mode,
-    optional_source,
 )
 
 
@@ -98,7 +98,9 @@ def select_measurements(scope, stored, automatic, now):
     facts = {}
     for code in sorted(MEASUREMENT_CODES - DERIVED_CODES):
         entry = stored.get(code, {})
-        mode = effective_mode(code, entry.get("mode"))
+        binding = entry.get("binding")
+        linked = bool(binding and binding["status"] == "approved")
+        mode = effective_mode(code, entry.get("mode"), linked)
         instrument = automatic.get(code, {"status": "missing"})
         if mode == "disabled":
             selected = {"status": "disabled"}
@@ -110,7 +112,13 @@ def select_measurements(scope, stored, automatic, now):
                 selected = instrument
         else:
             selected = {"status": "invalid"}
-        facts[code] = _status(mode, code in AUTOMATIC_CODES, instrument, selected)
+        facts[code] = _status(mode, linked or code in AUTOMATIC_CODES, instrument, selected)
+        if binding:
+            facts[code]["bound"] = True
+            if selected.get("source") == "auto":
+                facts[code]["bound_device_id"] = binding["profile"]["device_id"]
+                facts[code]["bound_certificate"] = binding["profile"]["certificate"]
+            facts[code]["binding_id"] = binding["id"]
     for code in sorted(DERIVED_CODES):
         mode = stored.get(code, {}).get("mode", "auto")
         computed = (
@@ -125,18 +133,53 @@ async def measurement_status(conn, inputs, stored, *, now=None, limitations=None
     wanted = {
         code for code in AUTOMATIC_CODES if stored.get(code, {}).get("mode", "auto") == "auto"
     }
+    pins = {}
+    bound = {}
+    for code, entry in stored.items():
+        binding = entry.get("binding")
+        if not binding or entry.get("mode") != "auto":
+            continue
+        wanted.discard(code)
+        if binding["status"] == "unavailable":
+            bound[code] = {"status": "unavailable"}
+            continue
+        p = binding["profile"]
+        if binding["status"] != "approved":
+            bound[code] = {"status": "invalid"}
+        elif (
+            not datetime.fromisoformat(p["valid_from"])
+            <= now
+            < datetime.fromisoformat(p["valid_until"])
+        ):
+            bound[code] = {"status": "stale"}
+        elif p["kind"] == "signed":
+            bound[code] = verified_sample(inputs.scope, code, entry, now)
+        else:
+            pins[code] = p
+            wanted.add(code)
     readings = await automatic_readings(
-        conn, inputs, now, wanted, limitations if limitations is not None else []
+        conn, inputs, now, wanted, limitations if limitations is not None else [], pins
     )
+    readings.update(bound)
+    for code, item in readings.items():
+        binding = stored.get(code, {}).get("binding")
+        if not binding or item["status"] != "available":
+            continue
+        p = binding["profile"]
+        at = datetime.fromisoformat(item["observed_at"])
+        start = at - timedelta(days=1) if p["kind"] == "station" else at
+        if (
+            start < datetime.fromisoformat(p["valid_from"])
+            or (now - at).total_seconds() > p["max_minutes"] * 60
+        ):
+            readings[code] = {"status": "stale"}
     return select_measurements(inputs.scope, stored, readings, now)
 
 
 async def read_measurements(conn, inputs, now, limitations):
     from api.measurement_store import load_measurements
 
-    stored = await optional_source(
-        conn, "measurement_settings", limitations, load_measurements, inputs.scope
-    )
+    stored = await load_measurements(conn, inputs.scope, limitations)
     if stored is None:
         # A timeout reading operator settings must never bypass a disabled channel.
         return {code: {"status": "unavailable"} for code in MEASUREMENT_CODES}
@@ -201,6 +244,7 @@ def field_facts(inputs, observed, readings, *, soil, water, sprays, stage):
             "evidence": observed.evidence,
             "facts": facts,
             "statuses": statuses,
+            "bindings": {k: v["binding_id"] for k, v in readings.items() if v.get("binding_id")},
             "modes": {k: v.get("mode") for k, v in readings.items()},
         }
     )
