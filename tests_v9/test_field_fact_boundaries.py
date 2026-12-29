@@ -106,18 +106,20 @@ async def test_bad_moisture_cannot_hide_temperature_or_become_available_water(ba
 
 async def test_partial_station_record_does_not_manufacture_radiation_or_temperature():
     db = AsyncMock()
-    db.fetchrow.return_value = {
-        "id": 5,
-        "obs_date": NOW.date() - timedelta(days=1),
-        "tmin_c": 10,
-        "tmax_c": None,
-        "solar_rad_mj": 30,
-        "radiation_unit": "W/m²",
-        "rainfall_mm": 0,
-    }
+    db.fetch.return_value = [
+        {
+            "code": "C5",
+            "id": 5,
+            "obs_date": NOW.date() - timedelta(days=1),
+            "tmin_c": 10,
+            "tmax_c": None,
+            "solar_rad_mj": None,
+            "rainfall_mm": 0,
+        }
+    ]
     values = await sources._daily_station(db, SimpleNamespace(scope=SCOPE), NOW)
     assert "C1" not in values
-    assert values["C4"] == {"status": "invalid"}
+    assert "C4" not in values
     assert values["C5"]["values"] == {"value": 0}
 
 

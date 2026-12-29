@@ -24,6 +24,7 @@ from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from api.idempotency import short_lock_waits
+from api.measurement_sources import effective_mode
 from api.platform_runtime import _db_unavailable, tenant_connection
 from api.recommendation_context_loader import read_field_inputs
 from api.weather_advice import _refuse_point_outside_field
@@ -73,7 +74,7 @@ class MeasurementRequest(BaseModel):
 
 # Mode belongs to the field's season. A changed decision subject (e.g. redrawn field)
 # retains the operator's disabled setting but never inherits the old polygon's readings.
-# Keep only current rows and the latest approved price per UTC day for the 30-day CV.
+# Keep only current rows and the latest approved price per currency, basis and UTC day for the 30-day CV.
 _LOAD = """
 WITH scoped AS (
     SELECT * FROM field_measurement_events
@@ -89,7 +90,8 @@ WITH scoped AS (
            row_number() OVER (PARTITION BY s.code ORDER BY s.event_seq DESC) AS latest,
            row_number() OVER (PARTITION BY s.code,r.decision
                               ORDER BY s.observed_at DESC,s.event_seq DESC) AS best,
-           row_number() OVER (PARTITION BY s.code,r.decision,(s.observed_at AT TIME ZONE 'UTC')::date
+           row_number() OVER (PARTITION BY s.code,r.decision,(s.observed_at AT TIME ZONE 'UTC')::date,
+                                           s.components->>'currency',s.components->>'basis'
                               ORDER BY s.observed_at DESC,s.event_seq DESC) AS daily
       FROM scoped s LEFT JOIN scoped r ON r.reading_id=s.request_id
      WHERE s.action='submit'
@@ -124,7 +126,7 @@ async def load_measurements(conn, scope: DecisionScope) -> dict[str, dict]:
         entry = stored.setdefault(
             code,
             {
-                "mode": row["mode"] or "auto",
+                "mode": effective_mode(code, row["mode"]),
                 "revision": row["revision"],
                 "approved": None,
                 "pending": None,
@@ -236,6 +238,8 @@ def _prepare(req, entry, actor, now):
     if isinstance(req, ConfigureMeasurement):
         if req.code in DERIVED_CODES and req.mode == "manual":
             raise HTTPException(422, "measurement_is_derived")
+        if req.mode != effective_mode(req.code, req.mode):
+            raise HTTPException(422, "measurement_automatic_unsupported")
         return {"mode": req.mode}
     if req.code in DERIVED_CODES:
         raise HTTPException(422, "measurement_is_derived")

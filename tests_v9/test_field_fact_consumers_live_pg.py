@@ -34,8 +34,8 @@ async def _weather_writer(db, sql, *args):
 async def _sensor_data(db, tenant, field, now):
     device = str(uuid4())
     await db.execute(
-        """INSERT INTO iot_devices (device_id,tenant_id,name,type,field_id,metadata,created_at)
-           VALUES ($1,$2::uuid,'station','weather_station',$3,'{"solar_rad_unit":"MJ/m2"}',CURRENT_DATE-3)""",
+        """INSERT INTO iot_devices (device_id,tenant_id,name,type,field_id,created_at)
+           VALUES ($1,$2::uuid,'station','weather_station',$3,CURRENT_DATE-3)""",
         device,
         tenant,
         field,
@@ -43,12 +43,31 @@ async def _sensor_data(db, tenant, field, now):
     await db.execute(
         """INSERT INTO weather_observations
               (station_id,tenant_id,field_id,source,obs_date,tmin_c,tmax_c,rainfall_mm,solar_rad_mj)
-           VALUES ($1,$2::uuid,$3,'station',$4,12,28,0,14.5)""",
+           VALUES ($1,$2::uuid,$3,'station_daily_v1',$4,12,28,NULL,14.5)""",
         device,
         tenant,
         field,
         now.date() - timedelta(days=1),
     )
+    for source, rain in (("station_daily_v1", 0), ("station", 65)):
+        station_id = str(uuid4())
+        await db.execute(
+            """INSERT INTO iot_devices (device_id,tenant_id,name,type,field_id,created_at)
+               VALUES ($1,$2::uuid,'gauge','weather_station',$3,CURRENT_DATE-3)""",
+            station_id,
+            tenant,
+            field,
+        )
+        await db.execute(
+            """INSERT INTO weather_observations (station_id,tenant_id,field_id,source,obs_date,rainfall_mm)
+               VALUES ($1,$2::uuid,$3,$4,$5,$6)""",
+            station_id,
+            tenant,
+            field,
+            source,
+            now.date() - timedelta(days=1),
+            rain,
+        )
     # A unique cell inside this rolled-back fixture. Never overwrite an existing cache row.
     lat = 14 + int(uuid4().hex[:6], 16) % 999 / 1000
     lon = 40 + int(uuid4().hex[:6], 16) % 999 / 1000

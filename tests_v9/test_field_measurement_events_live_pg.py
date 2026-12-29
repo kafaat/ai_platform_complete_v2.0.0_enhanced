@@ -195,6 +195,51 @@ def test_price_history_uses_observation_order_and_distinct_utc_days(monkeypatch)
     asyncio.run(run())
 
 
+def test_manual_only_channels_cannot_claim_a_connector(monkeypatch):
+    async def run():
+        async with scenario(monkeypatch) as (client, db, actor, field, _):
+            view = await workspace(client, field)
+            manual = {k for k, v in view["facts"].items() if not v["automatic_supported"]}
+            assert len(manual) == 41 and "M1" in manual
+            assert all(view["facts"][k]["mode"] == "manual" for k in manual)
+            for code in sorted(manual):
+                await send(client, command(view, code, "configure", mode="auto"), 422)
+            assert not (await workspace(client, field))["stored"]
+            await send(client, command(view, "M1", "configure", mode="disabled"))
+            view = await workspace(client, field)
+            assert view["facts"]["M1"]["status"] == "disabled"
+            await send(client, command(view, "M1", "configure", mode="manual"))
+            assert (await workspace(client, field))["stored"]["M1"]["mode"] == "manual"
+
+    asyncio.run(run())
+
+
+def test_an_unrelated_quote_cannot_displace_the_last_comparable_price(monkeypatch):
+    async def run():
+        async with scenario(monkeypatch) as (client, _, actor, field, _):
+            day = (datetime.now(UTC) - timedelta(days=3)).replace(hour=12, minute=0)
+            for offset, value, currency, basis in [
+                (0, 700, "YER", "kg"),
+                (1, 2, "USD", "kg"),
+                (2, 900000, "YER", "t"),
+                (24, 900, "YER", "kg"),
+            ]:
+                item = submission(
+                    await workspace(client, field),
+                    "M1",
+                    {"value": value, "currency": currency, "basis": basis},
+                    day + timedelta(hours=offset),
+                )
+                await send(client, item)
+                actor.user_id = str(uuid4())
+                await send(client, review(await workspace(client, field), item))
+            view = await workspace(client, field)
+            assert view["stored"]["M1"]["mode"] == "manual"
+            assert view["facts"]["M3"]["values"]["value"] == pytest.approx(0.125)
+
+    asyncio.run(run())
+
+
 def test_invalid_inputs_cannot_downgrade_to_legacy_or_spoof_auto(monkeypatch):
     async def run():
         async with scenario(monkeypatch) as (client, db, actor, field, _):

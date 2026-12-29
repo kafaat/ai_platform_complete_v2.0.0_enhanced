@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, time, timedelta
 
 from core.canonical_field_state import _digest
-from core.measurement_catalog import validate_reading
+from core.measurement_catalog import DERIVED_CODES, validate_reading
 
 from api.optional_evidence import read_optional
 from api.persisted_canonical_repositories import decode_jsonb
@@ -14,6 +14,13 @@ _STATION = {"C1", "C4", "C5"}
 _WEATHER = {"C2": "humidity_pct", "C3": "wind_speed_ms", "C6": "cloud_cover_pct"}
 _SOIL = {"soil_moisture": "S1", "soil_temperature": "S2"}
 AUTOMATIC_CODES = frozenset(_STATION | set(_WEATHER) | set(_SOIL.values()))
+
+
+def effective_mode(code, mode):
+    # A manual-only channel never advertises an adapter, even on an older auto setting.
+    if mode is None or mode == "auto":
+        return "auto" if code in AUTOMATIC_CODES or code in DERIVED_CODES else "manual"
+    return mode
 
 
 async def optional_source(conn, name, limitations, reader, *args):
@@ -45,38 +52,39 @@ def checked(code, values, observed_at, now, ref, source):
 
 async def _daily_station(conn, inputs, now):
     # The daily row must be complete (closed UTC day), not a single instantaneous sample.
-    # Never convert an unqualified MJ reading or a W/m² reading to daily MJ/m².
-    row = await conn.fetchrow(
-        """SELECT w.id, w.obs_date, w.tmin_c, w.tmax_c, w.rainfall_mm, w.solar_rad_mj,
-                  d.metadata->>'solar_rad_unit' AS radiation_unit
+    # station_daily_v1 reports signed UTC daily MJ/m². Legacy station rows have no unit proof.
+    # Stations can report disjoint subsets. Select per channel, keeping both
+    # temperatures from one report and one station. Do not sum co-located gauges.
+    rows = await conn.fetch(
+        """SELECT DISTINCT ON (ch.code) ch.code, w.id, w.obs_date, w.tmin_c, w.tmax_c,
+                  w.rainfall_mm, w.solar_rad_mj
              FROM weather_observations w
              JOIN iot_devices d ON d.tenant_id=w.tenant_id AND d.field_id=w.field_id
                    AND d.type='weather_station' AND d.device_id=w.station_id
-            WHERE w.tenant_id=$1::uuid AND w.field_id=$2 AND w.source='station'
-              AND w.obs_date < $3::date AND w.created_at <= $4
+             CROSS JOIN LATERAL (VALUES
+                 ('C1', w.tmin_c IS NOT NULL AND w.tmax_c IS NOT NULL),
+                 ('C4', w.solar_rad_mj IS NOT NULL),
+                 ('C5', w.rainfall_mm IS NOT NULL)) ch(code, present)
+            WHERE w.tenant_id=$1::uuid AND w.field_id=$2 AND w.source='station_daily_v1'
+              AND ch.present AND w.obs_date < $3::date AND w.created_at <= $4
               AND d.created_at <= (w.obs_date::timestamp AT TIME ZONE 'UTC')
               AND w.created_at >= ((w.obs_date+1)::timestamp AT TIME ZONE 'UTC')
-            ORDER BY w.obs_date DESC, w.created_at DESC, w.id DESC LIMIT 1""",
+            ORDER BY ch.code, w.obs_date DESC, w.created_at DESC, w.id DESC""",
         inputs.scope.tenant_id,
         inputs.scope.field_id,
         now.astimezone(UTC).date(),
         now,
     )
-    if not row:
-        return {}
-    at = datetime.combine(row["obs_date"] + timedelta(days=1), time.min, UTC)
-    ref = f"weather_observations:{row['id']}"
     out = {}
-    if row["tmin_c"] is not None and row["tmax_c"] is not None:
-        out["C1"] = checked(
-            "C1", {"min": float(row["tmin_c"]), "max": float(row["tmax_c"])}, at, now, ref, "auto"
-        )
-    for code, column in (("C5", "rainfall_mm"), ("C4", "solar_rad_mj")):
-        if row[column] is not None:
-            if code == "C4" and row["radiation_unit"] not in ("MJ/m2", "MJ/m²"):
-                out[code] = {"status": "invalid"}
-                continue
-            out[code] = checked(code, {"value": float(row[column])}, at, now, ref, "auto")
+    for row in rows:
+        code = row["code"]
+        at = datetime.combine(row["obs_date"] + timedelta(days=1), time.min, UTC)
+        ref = f"weather_observations:{row['id']}"
+        if code == "C1":
+            values = {"min": float(row["tmin_c"]), "max": float(row["tmax_c"])}
+        else:
+            values = {"value": float(row["rainfall_mm" if code == "C5" else "solar_rad_mj"])}
+        out[code] = checked(code, values, at, now, ref, "auto")
     return out
 
 

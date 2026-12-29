@@ -11,7 +11,13 @@ from core.measurement_catalog import (
     load_matrix,
 )
 
-from api.measurement_sources import AUTOMATIC_CODES, automatic_readings, checked, optional_source
+from api.measurement_sources import (
+    AUTOMATIC_CODES,
+    automatic_readings,
+    checked,
+    effective_mode,
+    optional_source,
+)
 
 
 def _approved(scope, code, row, now):
@@ -92,7 +98,7 @@ def select_measurements(scope, stored, automatic, now):
     facts = {}
     for code in sorted(MEASUREMENT_CODES - DERIVED_CODES):
         entry = stored.get(code, {})
-        mode = entry.get("mode", "auto")
+        mode = effective_mode(code, entry.get("mode"))
         instrument = automatic.get(code, {"status": "missing"})
         if mode == "disabled":
             selected = {"status": "disabled"}
