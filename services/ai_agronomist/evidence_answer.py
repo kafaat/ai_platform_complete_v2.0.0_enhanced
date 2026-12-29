@@ -138,12 +138,32 @@ _ITS_AMOUNT = (
     rf"|(?<!نسبه )(?<!نسبة )(?<!درجه )(?<!درجة )(?<!مستوي )(?<!سعر )\b(?:ال)?{_ADDITIVE_NAME} كم\b"
     rf"|\bwhat {_ADDITIVE_NAME}\b(?! (?:content|level))"
 )
-#: Without one of these it may be a time to apply it: «هل الجبس قبل الري». A place alone does not
-#: say so when the question names a time: «هل الكلور في الخزان قبل الري».
+#: Without one of these the question may be how much to add, or when: see ``_is_content``.
 _MEASURED_WORD = (
     r"ملوح|رطوب|حرار|حموض|\bدرج[هة]\b|\bنسب[هة]\b|مستوي|محتوي|تحليل|قراء|قياس|سعر|اسعار|موجود|يوجد|توجد|عالي|زا[يئ]د|مرتفع|منخفض|يضر|تضر|يرفع|ترفع"
     r"|\b(?:high|low|price|content|level|salinity|moisture|temperature|ph|test|analysis)\b"
 )
+
+
+def _is_content(q):
+    """What the soil or the water holds, asked without a measuring word: «هل في التربة جبس».
+
+    A tank, a field or a farm is where it is added, and a time is when, so neither is enough.
+    """
+    if re.search(
+        r"\b(?:قبل|بعد|before|after|when)\b|\bكم (?:يوم|ساع|مر[هة]|مرات|اسبوع|شهر)"
+        r"|\bمتي\b(?! (?:زاد|ارتفع|انخفض|نزل|نقص|اخر))",
+        q,
+    ):
+        return False
+    return bool(
+        re.search(
+            r"\bفي (?:ال)?(?:ترب|ماء|ميا|مي[هة]|موي|بئر|بير)|\bin .{0,12}(?:soil|water|well)\b", q
+        )
+        or (re.search(r"\bفي(?:ه|ها)\b", q) and not re.search(r"\bكم\b", q))
+    )
+
+
 #: The owner's reclamation record holds a planning estimate of gypsum and a class of the land. A
 #: question for them says nothing else: one word more, and it is a request for an amount.
 _GYPSUM_ESTIMATE = r"\bتقدير\W+(?:ال)?جبس\b|\bestimated\W+gypsum\b|\bgypsum\W+estimate\b"
@@ -786,11 +806,7 @@ def safety_response(question):
         additive = re.search(_ADDITIVE, q) and (
             re.search(_ADDS, q)
             or re.search(_ITS_AMOUNT, q)
-            or not re.search(_MEASURED_WORD, q)
-            and (
-                re.search(r"\b(?:قبل|بعد|before|after)\b", q)
-                or not re.search(r"\bفي(?:ه|ها)?\b|\bin\b", q)
-            )
+            or not (re.search(_MEASURED_WORD, q) or _is_content(q))
             or not _OF_A_MEASUREMENT.issuperset(
                 re.findall(r"\w+", re.sub(rf"\b(?:ال|بال|لل|و)?{_ADDITIVE_NAME}\b", " ", q))
             )
