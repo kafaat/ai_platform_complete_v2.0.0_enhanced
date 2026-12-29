@@ -515,3 +515,39 @@ async def test_weather_series_nonfinite_http_is_json_safe_with_sample_location(
     assert any(item["loc"] == expected and item["type"] == "finite_number" for item in errors)
     assert all(isinstance(item["input"], str) for item in errors)
     json.dumps(response.json(), allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    "model_name",
+    ["WaterBalanceRequest", "IrrigationRecommendationRequest", "FieldIrrigationRequest"],
+)
+@pytest.mark.parametrize("leaf", [0.0, float("nan")])
+def test_deep_weather_array_fails_without_recursion(model_name, leaf):
+    from pydantic import ValidationError
+
+    value = leaf
+    for _ in range(1500):
+        value = [value]
+    with pytest.raises(ValidationError) as error:
+        _weather_request_model(model_name)(crop="wheat", t_min_c=value, t_max_c=30)
+    details = error.value.errors()
+    assert any(
+        item["loc"] == ("t_min_c", 0) and item["type"] == "float_type"
+        for item in details
+    )
+    json.dumps(details, allow_nan=False)
+
+
+@pytest.mark.parametrize("path", ["/api/v1/water-balance", "/api/v1/irrigation-recommendation"])
+async def test_nested_weather_array_refused_without_owner_call(bff_app, hop, path):
+    value = 0.0
+    for _ in range(64):
+        value = [value]
+    response = await _bff_post(bff_app, {**_bff_body(), "t_min_c": value}, path)
+    assert response.status_code == 422
+    assert hop == []
+    assert any(
+        item["loc"] == ["body", "t_min_c", 0] and item["type"] == "float_type"
+        and item["input"] == "nested array"
+        for item in response.json()["detail"]
+    )
