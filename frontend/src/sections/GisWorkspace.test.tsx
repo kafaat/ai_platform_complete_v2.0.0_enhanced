@@ -184,15 +184,13 @@ it('preserves Arabic zero, rejects empty costs, and accepts a multi-zone profit'
 });
 
 it('blocks signed URLs and keeps cloud unknown until a scoped raster receipt', async () => {
-  const post = vi
-    .spyOn(kongApi, 'post')
-    .mockResolvedValue(
-      response({
-        registered: true,
-        quality: { score: 60 },
-        stac_item: { id: 's1', properties: { 'sahool:tenant_id': 't', 'sahool:field_id': 'a' } },
-      }),
-    );
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue(
+    response({
+      registered: true,
+      quality: { score: 60 },
+      stac_item: { id: 's1', properties: { 'sahool:tenant_id': 't', 'sahool:field_id': 'a' } },
+    }),
+  );
   view('gis_cog', 'تسجيل صورة COG');
   fill('عنوان الصورة', 'https://cdn.example/x.tif?key=secret');
   fill('تاريخ المنتج', '2026-04-01');
@@ -230,4 +228,26 @@ it('downloads JSONL under its actual extension, never as Parquet', async () => {
   await screen.findByText(/تم تجهيز JSONL/);
   expect(filename).toBe('field-a.jsonl');
   expect(post.mock.calls[0][2]?.params).toEqual({ workspace_field: 'a', field_id: 'a', download: true });
+});
+
+it('uses server index choices, allows custom products and clears the previous result', async () => {
+  const get = vi
+    .spyOn(kongApi, 'get')
+    .mockResolvedValueOnce(response({ conformsTo: [] }))
+    .mockResolvedValueOnce(response({ properties: { index_type: { enum: ['all', 'ndmi', 'farm_index'] } } }))
+    .mockResolvedValueOnce(response({ title: 'OGC', links: [] }))
+    .mockResolvedValueOnce(response({ ranked: [] }));
+  view('gis_catalog', 'مشاهد الحقل والكتالوج');
+  click('معايير STAC وخدمات OGC');
+  await screen.findByText(/مرشحات البحث/);
+  expect(document.querySelector('datalist option[value="farm_index"]')).toBeTruthy();
+  fill('المؤشر', 'custom_1');
+  expect(screen.queryByText(/مرشحات البحث/)).toBeNull();
+  click('ترتيب المشاهد');
+  await screen.findByText(/لا توجد مشاهد لهذا المؤشر/);
+  expect(get.mock.calls[3][1]?.params).toMatchObject({ index_type: 'custom_1' });
+  fill('المؤشر', '../x');
+  click('ترتيب المشاهد');
+  await screen.findByRole('alert');
+  expect(get).toHaveBeenCalledTimes(4);
 });

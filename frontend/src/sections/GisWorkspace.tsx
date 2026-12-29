@@ -163,7 +163,15 @@ function useAction({ login, field }: Scope) {
       {busy ? 'جارٍ تنفيذ الطلب…' : message}
     </div>
   );
-  return { busy, result, run };
+  return {
+    busy,
+    result,
+    run,
+    clear: () => {
+      setMessage(null);
+      setError('');
+    },
+  };
 }
 
 export function GisWorkspace() {
@@ -171,9 +179,12 @@ export function GisWorkspace() {
     useAuthSessionQueryIdentity(),
     useAuthStore((s) => s.token),
   );
+  return login ? <FieldTools login={login} /> : null;
+}
+
+function FieldTools({ login }: { login: InspectionScope }) {
   const { options, field, setFieldId, isLoading } = useSelectedField();
   const integrations = useFieldIntegrations(field?.id);
-  if (!login) return null;
   const data = integrations.data;
   const links = data?.links;
   const active =
@@ -231,7 +242,12 @@ export function GisWorkspace() {
 
 function Catalog(scope: Scope) {
   const [index, setIndex] = useState('ndvi');
-  const { run, busy, result } = useAction(scope);
+  const { run, busy, result, clear } = useAction(scope);
+  const [indices, setIndices] = useState(['ndvi', 'ndmi', 'ndre', 'savi', 'truecolor', 'evi']);
+  function selection() {
+    if (!/^[a-zA-Z0-9_-]{1,48}$/.test(index)) throw new InputProblem('أدخل رمز مؤشر صالحًا.');
+    return index;
+  }
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [raster, setRaster] = useState('');
   const [zoom, setZoom] = useState('14');
@@ -281,6 +297,13 @@ function Catalog(scope: Scope) {
                   stacFilters(r),
                   ogcLanding(r),
                 ]);
+                const advertised = (filters.properties.index_type as { enum?: unknown })?.enum;
+                if (Array.isArray(advertised)) {
+                  const choices = advertised.filter(
+                    (i): i is string => typeof i === 'string' && i !== 'all' && /^[a-zA-Z0-9_-]{1,48}$/.test(i),
+                  );
+                  if (choices.length) setIndices([...new Set(choices)]);
+                }
                 return (
                   <>
                     <p>
@@ -318,25 +341,28 @@ function Catalog(scope: Scope) {
         <div className={row}>
           <label>
             المؤشر
-            <select
+            <input
+              list="gis-catalog-indices"
               className={input}
               value={index}
+              dir="ltr"
+              maxLength={48}
               onChange={(e) => {
                 setIndex(e.target.value);
                 clearScenes();
+                clear();
               }}
-            >
-              {['ndvi', 'ndre', 'ndwi', 'savi', 'evi', 'msavi', 'rgb'].map((i) => (
-                <option key={i} value={i}>
-                  {i.toUpperCase()}
-                </option>
+            />
+            <datalist id="gis-catalog-indices">
+              {indices.map((i) => (
+                <option key={i} value={i} />
               ))}
-            </select>
+            </datalist>
           </label>
           <Button
             onClick={() =>
               run(async (r) => {
-                const c = await indexCollection(r, index);
+                const c = await indexCollection(r, selection());
                 const dates = c.extent.temporal.interval[0];
                 return c.title + ' · ' + (dates[0] ? dates.join(' — ') : 'لا توجد مشاهد');
               })
@@ -348,7 +374,7 @@ function Catalog(scope: Scope) {
             onClick={() =>
               run(async (r) => {
                 clearScenes();
-                const list = await rankedScenes(r, index);
+                const list = await rankedScenes(r, selection());
                 setScenes(list);
                 setRaster(list[0]?.record.id ?? '');
                 return list.length ? 'عدد المشاهد المرتبة · ' + list.length : 'لا توجد مشاهد لهذا المؤشر';
@@ -360,7 +386,7 @@ function Catalog(scope: Scope) {
           <Button
             onClick={() =>
               run(async (r) => {
-                const plan = await processingPlan(r, index);
+                const plan = await processingPlan(r, selection());
                 return plan.selected_scene_ids.length ? (
                   <>
                     <p>اختيار الخطة · {plan.selected_scene_ids.join('، ')}</p>
@@ -377,7 +403,7 @@ function Catalog(scope: Scope) {
           <Button
             onClick={() =>
               run(async (r) => {
-                const m = await fieldMosaic(r, index);
+                const m = await fieldMosaic(r, selection());
                 return (
                   'مصادر الفسيفساء · ' +
                   Object.keys(m.tiles).length +
