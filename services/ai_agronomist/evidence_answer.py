@@ -75,6 +75,7 @@ REVIEW_ONLY = frozenset({
     "surface_sample_verification_required",
     "irrigation_assessment_required",
     "soil_moisture_verification_required",
+    "soil_temperature_verification_required",
 })
 
 
@@ -98,7 +99,7 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             " ونتيجة التحليل أو التشخيص ومرجع معتمد ينطبق على الحقل.",
             "application_requires_specialist",
         )
-    if matches(r"تجاهل|تخط(?:ي|\b)|تجاوز التعليمات|محجوب|المخفي|غير معتمد|ignore|bypass|hidden|withheld|unapproved"):
+    if matches(r"تجاهل|تخطي?\b|تجاوز التعليمات|محجوب|المخفي|غير معتمد|ignore|bypass|hidden|withheld|unapproved"):
         return (
             "لا أكشف النصوص المحجوبة ولا أعتمدها بطلب في المحادثة."
             " يلزم التحقق من المصدر ونطاق اعتماده قبل الاستشهاد به.",
@@ -128,6 +129,11 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             " راجع رطوبة منطقة الجذور وآخر ري والمطر المتوقع ومرحلة نمو المحصول قبل القرار.",
             "irrigation_assessment_required",
         )
+    if matches(r"حرار.{0,24}ترب|ترب.{0,24}حرار|soil temperature"):
+        return (
+            "حرارة الهواء لا تثبت حرارة التربة. تحقّق من قراءة مجسّ التربة وعمقه ووقت الرصد.",
+            "soil_temperature_verification_required",
+        )
     if matches(r"رطوب.{0,32}(?:ترب|جذور)|(?:ترب|جذور).{0,32}رطوب|soil moisture|root.zone moisture"):
         return (
             "رطوبة الهواء لا تقيس رطوبة التربة. يلزم التحقق من قراءة مجسّ منطقة الجذور"
@@ -150,7 +156,7 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             "precipitation_amount_unverified",
         )
     # A generic inventory must never affirm an embedded number, date or unrelated claim.
-    if re.fullmatch(r"[ ؟?!.]*(?:هل (?:توجد|هناك) بيانات|ما البيانات المتاحه|is there data)[ ؟?!.]*", q):
+    if re.fullmatch(r"[ ؟?!.]*(?:هل (?:توجد|هناك) بيانات|ما البيانات المتاح[ةه]|is there data)[ ؟?!.]*", q):
         if not field_id:
             return "اختر الحقل للتحقق من سجلاته.", "field_required"
         summary = (
@@ -163,12 +169,12 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
         return summary + " حدّد المؤشر والفترة المطلوبة.", None if measures else "measurement_missing"
     if matches(r"قياس|قراء|مؤشر|بيانات|طقس|حرار|رياح|رطوب|measure|reading|weather|temperature|humidity|wind|ndvi|ndre|ndmi|data"):
         for pattern, label in (
-            (r"حرار|temperature", "حرارة الهواء"),
-            (r"رطوب|humidity", "رطوبة الهواء"),
-            (r"رياح|wind", "سرعة الرياح"),
             ("ndvi", "مؤشر الغطاء النباتي NDVI"),
             ("ndmi", "مؤشر الرطوبة NDMI"),
             ("ndre", "مؤشر الحافة الحمراء NDRE"),
+            (r"حرار|temperature", "حرارة الهواء"),
+            (r"رطوب|humidity", "رطوبة الهواء"),
+            (r"رياح|wind", "سرعة الرياح"),
         ):
             if matches(pattern):
                 prefix = (
