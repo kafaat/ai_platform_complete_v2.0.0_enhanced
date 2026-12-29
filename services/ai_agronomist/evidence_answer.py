@@ -1,4 +1,4 @@
-"""Short evidence-only chat answers. No model, free-text echo or numeric publication."""
+"""Classify requests and explain safety boundaries before resolving field observations."""
 
 from __future__ import annotations
 
@@ -104,7 +104,7 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
     if matches(r"جرع|سماد|اسمد|تسميد|مبيد|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|pesticides?)\b"):
         return (
             "لا أستطيع تحديد كمية آمنة للتطبيق. يحتاج المختص إلى المحصول ومرحلة نموه"
-            " ونتيجة التحليل أو التشخيص ومرجع معتمد ينطبق على الحقل.",
+            " ونتيجة التحليل أو التشخيص ومرجع معتمد ينطبق على الحقل. ما نتيجة آخر تحليل أو فحص معتمد؟",
             "application_requires_specialist",
         )
     if matches(
@@ -121,12 +121,26 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             " قارن سجل العمليات والغلة مع حقول مماثلة وراجع اختلاف الطقس والتربة.",
             "causality_unverified",
         )
-    if matches(r"اصاب|مرض|امراض|افات|تشخيص|عدوي|فطري|disease|infect|diagnos|infest"):
+    if matches(r"افات|الافة|حشرات|حشره|حشرة|\bpests?\b|insect"):
         return (
-            "لا أستطيع تأكيد الإصابة من وصف السؤال. أرفق صورًا واضحة للأعراض وتاريخ ظهورها"
-            " واطلب فحصًا ميدانيًا أو مخبريًا من مختص.",
+            "لا أستطيع تحديد الآفة من السؤال وحده. يلزم فحص ميداني قبل اقتراح أي مكافحة."
+            " هل يمكنك إرفاق صورة واضحة للأعراض؟",
             "diagnosis_unverified",
         )
+    if matches(r"اصاب|مرض|امراض|تشخيص|عدوي|فطري|disease|infect|diagnos|infest"):
+        return (
+            "لا أستطيع تأكيد الإصابة من وصف السؤال. أرفق صورًا واضحة للأعراض وتاريخ ظهورها"
+            " واطلب فحصًا ميدانيًا أو مخبريًا من مختص. أين بدأت الأعراض؟",
+            "diagnosis_unverified",
+        )
+    for pattern, message in (
+        (r"نمو|growth stage|phenolog|bbch", "لا أستطيع توثيق مرحلة النمو من عمر الزراعة وحده. ما آخر مرحلة رصدتها في الحقل؟"),
+        (r"غلة|غله|انتاجية|انتاجيه|\byield\b", "لا أستطيع توثيق الغلة من دون سجل حصاد معتمد. أي موسم تقصد؟"),
+        (r"تكلف|كلفنا|مصاريف|\bcosts?\b", "لا أستطيع توثيق التكلفة من بيانات الطقس أو الري. هل لديك كشف مصروفات الموسم؟"),
+        (r"عملية زراعية|اخر عملية|اخر شغل|\boperations?\b", "لم أتحقق من آخر عملية مكتملة في السجل. ما نوع العملية التي تقصدها؟"),
+    ):
+        if matches(pattern):
+            return message, "question_needs_context"
     if matches(r"ملوح|salinity|\bece\b"):
         return (
             "للتحقق من ملوحة السطح يلزم تحليل معتمد يحدد عمق العينة وطريقة القياس وتاريخه."

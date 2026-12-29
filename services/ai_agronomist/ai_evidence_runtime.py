@@ -60,6 +60,8 @@ from .decision_contracts import (
     compose_confidence,
 )
 from .field_boundary_ai import propose_boundaries
+from .field_measurements import acquisition_day as _acquisition_day
+from .field_measurements import index_day
 from .productivity_zones import propose_productivity_zones, with_proposed_outlines
 from .soil_sampling_planner import plan_copies_for_platform, plan_soil_sampling
 from .tenant_policies import build_store_from_env, normalize_policy
@@ -1211,22 +1213,6 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
     return ids[:20]
 
 
-def _acquisition_day(value: Any) -> str | None:
-    """Use the calendar day recorded by the owner; reject malformed timestamps."""
-    if isinstance(value, dict):
-        for key in ("date", "acquisition_date", "acquisition_datetime"):
-            if day := _acquisition_day(value.get(key)):
-                return day
-        return None
-    if not isinstance(value, str) or value[10:11] not in {"", "T", " "}:
-        return None
-    try:
-        day = datetime.fromisoformat(value).date().isoformat()
-    except ValueError:
-        return None
-    return day if day == value[:10] else None
-
-
 def _scene_indices_on_date(
     pack: dict[str, Any] | None, day: str, *, field_id: str | None, tenant_id: str
 ) -> set[str]:
@@ -1259,16 +1245,7 @@ def _dated_spectral_paths(state: dict[str, Any], day: str, indices: set[str]) ->
     spectral = state.get("spectral")
     if not isinstance(spectral, dict):
         return set()
-    provenance = spectral.get("index_provenance") or {}
-    paths = set()
-    for index in indices:
-        record = provenance.get(index) if isinstance(provenance, dict) else None
-        if not isinstance(record, dict):
-            # The legacy top-level acquisition date belongs to NDVI alone.
-            record = spectral if index == "ndvi" else {}
-        if _acquisition_day(record.get("acquisition_date")) == day:
-            paths.add(f"/spectral/indices/{index}")
-    return paths
+    return {f"/spectral/indices/{index}" for index in indices if index_day(spectral, index) == day}
 
 
 def _evidence_sources(
@@ -1998,6 +1975,7 @@ async def build_evidence_response(
         else "لم تتوفر أدلة كافية للإجابة عن السؤال."
     )
     answer_gap = None
+    focused = None
     review_only = False
     if day:
         answer_ar = (
@@ -2018,7 +1996,23 @@ async def build_evidence_response(
                 (s.get("result_status") for s in evidence_sources if s.get("key") == "rag"), None
             ),
         )
-        review_only = answer_gap in REVIEW_ONLY
+        from .field_answer import field_answer
+
+        if req.current_field_state is None:
+            focused = field_answer(
+                req.question, answer_gap, state=field_state, field_id=req.field_id,
+                tenant_id=tenant_id, day=day, scene_indices=scene_indices,
+                evidence_ids=evidence_ids, harvest=_harvest_measure(ai_pack) if ai_pack else None,
+            )
+        review_only = answer_gap in REVIEW_ONLY or focused is not None
+        if focused:
+            lead, answer_gap = focused.text, focused.gap
+            if focused.sources:
+                # The answer digest also binds the rendered facts, including their times.
+                # No volatile read-time or product hash in the idempotency key.
+                for source in focused.sources:
+                    if len(evidence_ids) < MAX_ADVICE_EVIDENCE_IDS:
+                        evidence_ids.append(f"field-reading:{source}")
         if lead:
             answer_ar = f"{lead} {answer_ar}"
     if endpoint_mode != "chat" or day or voice_read_only:
@@ -2253,6 +2247,15 @@ async def build_evidence_response(
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
         **({"field_digest": field_digest} if field_digest else {}),
     )
+    if focused and focused.sources:
+        if audit_event.get("persisted") is True:
+            annotations["reading_sources"] = [
+                {"source": key, "product_digest": field_state["evidence_digests"].get(key)}
+                for key in focused.sources
+            ]
+        else:
+            answer_ar = "تعذّر تأكيد حفظ إيصال المشورة، فحجبت قراءات الحقل. أعد المحاولة بعد عودة الخدمة."
+            answer_gap = "measurement_value_unverified"
     if field_view and audit_event.get("persisted") is True:
         annotations["field_evidence"] = field_view
     validation = audit_event.get("advisory_validation")
