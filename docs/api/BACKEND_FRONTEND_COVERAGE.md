@@ -11,7 +11,7 @@
 |---|---|---|
 | admin | 19 | 9 |
 | agronomist | 216 | 186 |
-| farmer | 241 | 192 |
+| farmer | 242 | 193 |
 | internal | 455 | 131 |
 | manager | 55 | 54 |
 
@@ -448,6 +448,7 @@
 | `/api/v1/rbac/permission-matrix` | manager | ✅ |
 | `/api/v1/rbac/preview-role-change` | manager | ✅ |
 | `/api/v1/rbac/who-can` | manager | ✅ |
+| `/api/v1/realtime/device-provisioning` | farmer | ✅ |
 | `/api/v1/realtime/hooks/livekit` | internal | — |
 | `/api/v1/realtime/internal/jobs/{session_id}` | internal | — |
 | `/api/v1/realtime/sessions` | farmer | ✅ |

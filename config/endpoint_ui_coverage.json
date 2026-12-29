@@ -2881,6 +2881,11 @@
       "evidence": "/auth/verify/status"
     },
     {
+      "endpoint": "/api/v1/realtime/device-provisioning",
+      "audience": "farmer",
+      "evidence": "/api/v1/realtime/device-provisioning"
+    },
+    {
       "endpoint": "/api/v1/realtime/sessions",
       "audience": "farmer",
       "evidence": "/api/v1/realtime/sessions"
