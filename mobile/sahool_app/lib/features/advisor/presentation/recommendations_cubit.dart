@@ -4,6 +4,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sahool_app/core/network/api_exception.dart';
 import 'package:sahool_app/core/network/idempotency.dart';
+import 'package:sahool_app/core/network/idempotency_conflict.dart';
 import 'package:sahool_app/features/advisor/data/advisor_api.dart';
 import 'package:sahool_app/features/advisor/data/advisor_models.dart';
 import 'package:sahool_app/features/advisor/presentation/widgets/field_picker.dart';
@@ -34,6 +35,13 @@ class RecommendationsState {
   final bool requesting;
   final EngineRecommendation? engine;
   final ApiException? engineError;
+
+  bool get issueConflict {
+    final error = engineError;
+    return error != null &&
+        error.statusCode == 409 &&
+        !isCommandInProgress(error);
+  }
 
   RecommendationsState copyWith({
     FieldChoice? Function()? field,
@@ -72,9 +80,25 @@ class RecommendationsCubit extends Cubit<RecommendationsState> {
   int _columnRead = 0;
   int _engineRequest = 0;
 
-  bool get _current => !isClosed && _session == _api.sessionGeneration;
+  // The key lives only in this active form. There is no offline submission.
+  PayloadIdempotencyKey? _issue;
+
+  bool get _current {
+    if (isClosed) return false;
+    if (_session == _api.sessionGeneration) return true;
+    _issue = null;
+    if (state.field != null) emit(const RecommendationsState());
+    return false;
+  }
+
+  @override
+  Future<void> close() {
+    _issue = null;
+    return super.close();
+  }
 
   void _select(FieldChoice field, {bool resolving = false}) {
+    _issue = null;
     _selection++;
     _engineRequest++;
     emit(RecommendationsState(field: field, resolvingField: resolving));
@@ -82,6 +106,7 @@ class RecommendationsCubit extends Cubit<RecommendationsState> {
 
   void clearEngine() {
     if (!_current) return;
+    _issue = null;
     _engineRequest++;
     if (state.requesting || state.engine != null || state.engineError != null) {
       emit(
@@ -135,6 +160,7 @@ class RecommendationsCubit extends Cubit<RecommendationsState> {
     final field = state.field;
     if (!_current || field == null) return;
     final read = ++_columnRead;
+    final reviewConflict = state.issueConflict;
     emit(
       state.copyWith(columnPhase: LoadPhase.loading, columnError: () => null),
     );
@@ -143,25 +169,30 @@ class RecommendationsCubit extends Cubit<RecommendationsState> {
       final set = FieldRecommendationSet.fromJson(json, field.id);
       if (!_current || read != _columnRead) return;
       final previous = state.column;
-      if (previous?.seasonId != set.seasonId ||
+      if (reviewConflict ||
+          previous?.seasonId != set.seasonId ||
           previous?.snapshotId != set.snapshotId) {
         clearEngine();
       }
       emit(state.copyWith(columnPhase: LoadPhase.loaded, column: () => set));
     } catch (e) {
       if (!_current || read != _columnRead) return;
+      final error = ApiException.from(e);
+      final transient = error.isConnectivity || (error.statusCode ?? 0) >= 500;
+      if (!transient) clearEngine();
       emit(
         state.copyWith(
           columnPhase: LoadPhase.failed,
-          column: () => null,
-          columnError: () => ApiException.from(e),
+          // Keep a pending retry bound to its previous season through a
+          // temporary outage. The failed phase hides the previous column.
+          column: () => transient && _issue != null ? state.column : null,
+          columnError: () => error,
         ),
       );
     }
   }
 
-  /// يطلب توصية من المحرّك. لا مفتاح منع تكرار (الخادم لا يحترمه هنا) — لذلك
-  /// يُمنَع الإرسال المزدوج محلّيّاً ولا يُعاد الطلب تلقائيّاً.
+  /// تبقى المحاولة اليدوية مرتبطة بطلبها حتى يكتمل أو يغيّر المستخدم السياق.
   Future<void> requestEngine({
     required String crop,
     String? growthStage,
@@ -170,10 +201,20 @@ class RecommendationsCubit extends Cubit<RecommendationsState> {
     if (!_current ||
         field == null ||
         state.requesting ||
+        state.issueConflict ||
         state.resolvingField) {
       return;
     }
     final request = ++_engineRequest;
+    final key = (_issue ??= PayloadIdempotencyKey()).forPayload([
+      _session,
+      field.id,
+      field.farmId,
+      state.column?.seasonId,
+      state.column?.snapshotId,
+      crop,
+      growthStage ?? '',
+    ]);
     emit(
       state.copyWith(
         requesting: true,
@@ -183,6 +224,7 @@ class RecommendationsCubit extends Cubit<RecommendationsState> {
     );
     try {
       final json = await _api.requestRecommendationForField(
+        idempotencyKey: key,
         fieldId: field.id,
         crop: crop,
         farmId: field.farmId ?? '',
@@ -199,6 +241,7 @@ class RecommendationsCubit extends Cubit<RecommendationsState> {
       if (rec.fieldId != null && rec.fieldId != field.id) {
         throw const FormatException('لا تخصّ التوصية الحقل المختار.');
       }
+      _issue = null;
       emit(state.copyWith(requesting: false, engine: () => rec));
     } catch (e) {
       if (!_current || request != _engineRequest) return;

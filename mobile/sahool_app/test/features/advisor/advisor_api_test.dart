@@ -212,9 +212,11 @@ void main() {
           }),
         );
         await expectLater(
-          fakeAdvisorApi(
-            adapter,
-          ).requestRecommendationForField(fieldId: 'f', crop: 'قمح'),
+          fakeAdvisorApi(adapter).requestRecommendationForField(
+            idempotencyKey: IdempotencyKey.generate(),
+            fieldId: 'f',
+            crop: 'قمح',
+          ),
           throwsA(
             isA<ApiException>().having((e) => e.statusCode, 'statusCode', code),
           ),
@@ -233,18 +235,17 @@ void main() {
             'rec_id': 'rec-1',
           }),
         );
-        final r = await fakeAdvisorApi(
-          adapter,
-        ).requestRecommendationForField(fieldId: 'f-1', crop: 'شعير');
+        final key = IdempotencyKey.generate();
+        final r = await fakeAdvisorApi(adapter).requestRecommendationForField(
+          idempotencyKey: key,
+          fieldId: 'f-1',
+          crop: 'شعير',
+        );
         expect(r['delivered'], isFalse);
         expect(r['reason_ar'], contains('تحليل التربة'));
         final body = jsonBody(adapter.requests.single.data);
         expect(body, {'field_id': 'f-1', 'farm_id': '', 'crop': 'شعير'});
-        expect(
-          adapter.requests.single.headers[kIdempotencyHeader],
-          isNull,
-          reason: 'for-field does not honour Idempotency-Key',
-        );
+        expect(adapter.requests.single.headers[kIdempotencyHeader], key.value);
       },
     );
 
@@ -256,9 +257,11 @@ void main() {
         }),
       );
       await expectLater(
-        fakeAdvisorApi(
-          adapter,
-        ).requestRecommendationForField(fieldId: 'f', crop: 'c'),
+        fakeAdvisorApi(adapter).requestRecommendationForField(
+          idempotencyKey: IdempotencyKey.generate(),
+          fieldId: 'f',
+          crop: 'c',
+        ),
         throwsA(
           isA<ApiException>().having(
             (e) => e.messageAr,

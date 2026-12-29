@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sahool_app/core/network/api_exception.dart';
+import 'package:sahool_app/core/network/idempotency_conflict.dart';
 import 'package:sahool_app/core/permissions/permissions.dart';
 import 'package:sahool_app/core/routing/app_navigator.dart';
 import 'package:sahool_app/core/theme/sahool_tokens.dart';
@@ -211,7 +212,21 @@ String recommendationsErrorText(ApiException e) {
     case 'engines_unavailable':
       return 'تعذّر إكمال التقييم حالياً. حاول لاحقاً.';
   }
+  switch (idempotencyConflictReason(e)) {
+    case IdempotencyConflict.inProgress:
+      return 'الطلب السابق قيد المعالجة. أعد المحاولة لاحقًا بنفس الطلب.';
+    case IdempotencyConflict.payloadMismatch:
+      return 'تغيّرت بيانات الطلب. راجع التوصيات السابقة قبل أي طلب جديد.';
+    case IdempotencyConflict.retentionExpired:
+      return 'انتهت مهلة استعادة الطلب. راجع السجل قبل أي طلب جديد.';
+  }
   final d = e.detail;
+  if (e.statusCode == 503 && d == 'recommendation_not_stored') {
+    return 'تعذّر حفظ التوصية. أعد المحاولة بنفس الطلب.';
+  }
+  if (e.statusCode == 503 && d == 'recommendation_store_required') {
+    return 'حفظ التوصيات غير متاح حاليًا. أعد المحاولة لاحقًا.';
+  }
   if (e.statusCode == 409 && d == 'field_context_changed') {
     return 'تغيّر سياق الحقل. حدّث بياناته قبل طلب توصية جديدة.';
   }
@@ -527,10 +542,20 @@ class _EngineSectionState extends State<_EngineSection> {
               ),
               const SizedBox(height: SahoolSpacing.md),
               PrimaryButton(
-                label: 'اطلب توصية',
-                icon: Icons.auto_awesome_outlined,
+                label: state.issueConflict
+                    ? 'حدّث توصيات الحقل'
+                    : state.engineError != null
+                    ? 'أعد طلب التوصية'
+                    : 'اطلب توصية',
+                icon: state.issueConflict
+                    ? Icons.refresh
+                    : Icons.auto_awesome_outlined,
                 loading: state.requesting,
-                onPressed: crop == null || state.resolvingField
+                onPressed: state.issueConflict
+                    ? (state.columnPhase == LoadPhase.loading
+                          ? null
+                          : cubit.load)
+                    : crop == null || state.resolvingField
                     ? null
                     : () => cubit.requestEngine(
                         crop: crop,

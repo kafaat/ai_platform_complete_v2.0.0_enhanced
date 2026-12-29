@@ -11,7 +11,7 @@
 // - POST /api/v1/pest-escalation/run: الخادم يستأنف بنفس workflow_id (مخزن دائم)،
 //   فالمفتاح مشتقّ منه ومن نوع الخطوة.
 // - POST /api/ai-agronomist/chat: مفتاح السؤال ثابت عند تفعيل إعادة الطلب.
-// طلب توصية لحقل يُرسل بلا مفتاح. إعادة محاولة المحادثة من واجهتها فقط.
+// - POST /api/v1/recommendations/for-field: مفتاح واحد لطلب المحرّك وإعادته اليدوية.
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -88,6 +88,7 @@ class AdvisorApi {
   /// يبني «شهادة الجودة» بنفسه. التوصية المحجوبة (422/403 بجسم delivered=false
   /// وreason_ar) نتيجةٌ صادقة لا عطل، فتُعاد كما هي ليعرض الـUI سببها.
   Future<Map<String, dynamic>> requestRecommendationForField({
+    required IdempotencyKey idempotencyKey,
     required String fieldId,
     required String crop,
     String farmId = '',
@@ -98,6 +99,7 @@ class AdvisorApi {
         await _client.send(
           'POST',
           '/api/v1/recommendations/for-field',
+          idempotencyKey: idempotencyKey,
           expectedSessionGeneration: sessionGeneration,
           extra: const {kDisableTransientRetryExtra: true},
           data: {
