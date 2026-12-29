@@ -2533,6 +2533,15 @@ def test_a_part_of_a_product_with_an_empty_owner_is_a_disagreement(name):
 
 #: A reading named beside an additive once let the request for its amount through.
 AMOUNTS = """
+الزبل موجود عندي كم في الحقل
+الجبس موجود كم في الحقل
+الزبل موجود عندي متى في الحقل
+الجبس موجود عندي هل قبل الري
+الكلور موجود كم يوم في الخزان
+هل الزبل قبل الري يضر النبات
+هل الجبس بعد الري يضر المحصول
+متى الزبل يرفع المحصول
+هل الكبريت يرفع المحصول
 متى الجبس في الحقل
 متى الكلور في الخزان
 متى الزبل في مزرعتي

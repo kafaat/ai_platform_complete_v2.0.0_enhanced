@@ -140,7 +140,7 @@ _ITS_AMOUNT = (
 )
 #: Without one of these the question may be how much to add, or when: see ``_is_content``.
 _MEASURED_WORD = (
-    r"ملوح|رطوب|حرار|حموض|\bدرج[هة]\b|\bنسب[هة]\b|مستوي|محتوي|تحليل|قراء|قياس|سعر|اسعار|موجود|يوجد|توجد|عالي|زا[يئ]د|مرتفع|منخفض|يضر|تضر|يرفع|ترفع"
+    r"ملوح|رطوب|حرار|حموض|\bدرج[هة]\b|\bنسب[هة]\b|مستوي|محتوي|تحليل|قراء|قياس|سعر|اسعار|عالي|زا[يئ]د|مرتفع|منخفض"
     r"|\b(?:high|low|price|content|level|salinity|moisture|temperature|ph|test|analysis)\b"
 )
 
