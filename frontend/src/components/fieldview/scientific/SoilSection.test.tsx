@@ -276,7 +276,7 @@ describe('رطوبة طبقات لقطة التربة', () => {
   it('says that the farm setting is why two sensors of one depth are not in dispute', async () => {
     const apart = {property:'soil_moisture',depth_from_cm:0,depth_to_cm:10,simultaneous:false};
     const {unmount} = mount({...snapshot,conflicts:[{...apart,accepted_difference:3}]});
-    expect(await screen.findByText(/قراءة أخرى متزامنة .*إعداد المزرعة وقت اللقطة \(3 نقطة مئوية\)/)).toBeTruthy();
+    expect(await screen.findByText(/قراءة أخرى لهذا العمق .*إعداد المزرعة وقت اللقطة \(3 نقطة مئوية\)/)).toBeTruthy();
     expect(screen.queryAllByText(/إعداد المزرعة/)).toHaveLength(1);
     unmount();
     mount({...snapshot,conflicts:[apart]});

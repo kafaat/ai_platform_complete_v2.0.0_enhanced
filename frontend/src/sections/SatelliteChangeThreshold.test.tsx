@@ -62,6 +62,11 @@ describe('حدّ خريطة التغيّر', () => {
     expect(screen.getByText(NOTE)).toBeTruthy();
   });
 
+  it('وتعذّر قراءته يُعلن: الحدّ المستعمل هو الافتراضي', () => {
+    shown({ data: { ...measured, thresholds: { ...measured.thresholds, slight_from: 'service_default_farm_value_unread' } } });
+    expect(screen.getByText(/تعذّرت قراءة إعداد المزرعة .*الحدّ الافتراضي \(0\.08\)/)).toBeTruthy();
+  });
+
   it.each([
     ['الافتراضي', { data: { ...measured, thresholds: { ...measured.thresholds, slight_from: 'service_default' } } }],
     ['نتيجة غير متاحة', { data: { ...measured, available: false } }],

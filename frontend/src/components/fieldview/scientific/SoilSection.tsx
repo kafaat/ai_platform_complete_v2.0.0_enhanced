@@ -291,7 +291,7 @@ function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[
             !reading ? 'قراءة غير مؤهلة للعرض' : <>
             {now - reading.at > SENSOR_TTL_MS && 'قراءة أرشيفية · '}
             {reading.label} {Number(reading.pct.toFixed(3))}٪ · <bdi>{reading.source}</bdi> · <bdi>{new Date(reading.at).toISOString()}</bdi>
-            {within && ` · قراءة أخرى متزامنة لهذا العمق تختلف ضمن الفرق المقبول في إعداد المزرعة وقت اللقطة (${within.points} نقطة مئوية)`}
+            {within && ` · قراءة أخرى لهذا العمق تختلف ضمن الفرق المقبول في إعداد المزرعة وقت اللقطة (${within.points} نقطة مئوية)`}
             {!reading.depthDeclared && ` · ${UNDECLARED_DEPTH}`}
             <meter min={0} max={100} value={reading.pct} aria-label={reading.label} style={{width:'100%'}}/>
           </>}</td>
