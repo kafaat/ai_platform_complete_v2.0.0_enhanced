@@ -117,6 +117,12 @@ def test_a_message_that_quotes_half_a_pair_is_written_too():
     assert json.loads(answer.body) == {"detail": [told]}
 
 
+def _is_the_shared_one(app) -> bool:
+    # By name: other tests load ``shared`` a second time, and then two equal functions exist.
+    found = app.exception_handlers[RequestValidationError]
+    return (found.__module__, found.__name__) == ("shared.refused_request", "refused_request")
+
+
 @pytest.mark.parametrize(
     "service",
     [
@@ -133,10 +139,10 @@ def test_a_message_that_quotes_half_a_pair_is_written_too():
 )
 def test_the_service_answers_with_it(service):
     main = load_service_main(f"services/{service}", required_attrs=("app",))
-    assert main.app.exception_handlers[RequestValidationError] is refused_request
+    assert _is_the_shared_one(main.app)
 
 
 def test_the_agronomist_answers_with_it():
     from services.ai_agronomist import main  # it is a package
 
-    assert main.app.exception_handlers[RequestValidationError] is refused_request
+    assert _is_the_shared_one(main.app)
