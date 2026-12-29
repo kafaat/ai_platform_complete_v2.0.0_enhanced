@@ -142,16 +142,15 @@ GDAL_HTTP_DEFAULTS = {
 def gdal_http_defaults() -> None:
     """Bound every GDAL HTTP read; an operator-set variable of the same name wins."""
     # Rasterio can otherwise select certifi instead of the operator's CA bundle.
-    if "GDAL_CURL_CA_BUNDLE" not in os.environ:
-        for name, bundle in (
-            ("CURL_CA_BUNDLE", os.getenv("CURL_CA_BUNDLE")),
-            ("SSL_CERT_FILE", os.getenv("SSL_CERT_FILE")),
-        ):
-            if bundle and os.path.isfile(bundle):
-                os.environ["GDAL_CURL_CA_BUNDLE"] = bundle
-                break
-            if bundle:  # GDAL would refuse every connection
-                logger.warning("%s names no file; GDAL does not use it", name)
+    for name, bundle in (
+        ("CURL_CA_BUNDLE", os.getenv("CURL_CA_BUNDLE")),
+        ("SSL_CERT_FILE", os.getenv("SSL_CERT_FILE")),
+    ):
+        if bundle and os.path.isfile(bundle):
+            os.environ.setdefault("GDAL_CURL_CA_BUNDLE", bundle)
+            break
+        if bundle:  # GDAL would refuse every connection
+            logger.warning("%s names no file; GDAL does not use it", name)
     for key, value in GDAL_HTTP_DEFAULTS.items():
         os.environ.setdefault(key, value)
 

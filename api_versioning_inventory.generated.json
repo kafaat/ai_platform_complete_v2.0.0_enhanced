@@ -2549,7 +2549,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/drone_quality_records.py",
-    "line": 365,
+    "line": 364,
     "method": "GET",
     "path": "/v1/fields/{field_id}/drone-quality-records",
     "handler": "read_records",
@@ -2558,7 +2558,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/drone_quality_records.py",
-    "line": 386,
+    "line": 385,
     "method": "POST",
     "path": "/v1/fields/{field_id}/drone-quality-records",
     "handler": "record_inspection",
@@ -2567,7 +2567,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/drone_quality_records.py",
-    "line": 468,
+    "line": 467,
     "method": "POST",
     "path": "/v1/fields/{field_id}/drone-quality-records/{record_id}/review",
     "handler": "review_record",
@@ -2576,7 +2576,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/drone_quality_records.py",
-    "line": 473,
+    "line": 472,
     "method": "POST",
     "path": "/v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal",
     "handler": "withdraw_record",
