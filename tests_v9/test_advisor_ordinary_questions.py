@@ -2533,6 +2533,14 @@ def test_a_part_of_a_product_with_an_empty_owner_is_a_disagreement(name):
 
 #: A reading named beside an additive once let the request for its amount through.
 AMOUNTS = """
+هل الكلور في الخزان قبل الري
+هل الحمض في الخزان بعد الري
+الجبس في الحقل قبل الري
+هل الزبل في الحقل بعد الري
+is gypsum before water
+is gypsum after water
+كم الجبس في الحقل
+الجبس في الحقل كم
 الجبس كم على الأرض
 الجبس كم على الحقل
 الجبس كم على التربة قبل الري
@@ -2591,6 +2599,12 @@ is acid needed for high ph water
 كم لتر خل لكل دبة ماء
 """.strip().splitlines()
 MEASURED = """
+كم كيلو بطاطس لكل سطل
+كم كيلو سمسم لكل لتر زيت
+سعر الجبس كم
+متى آخر تحليل للكبريت
+هل نسبة الكلور في الماء عالية بعد الري
+is my soil acid
 كم لتر ماء لكل خزان
 كم لتر ديزل لكل برميل
 كم كيلو زيتون لكل لتر زيت
