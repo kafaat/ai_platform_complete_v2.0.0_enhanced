@@ -16908,6 +16908,7 @@
         "services/scout-ingest-service/media_api.py",
         "services/scout-ingest-service/tests/test_season_live.py",
         "services/weather-service/overlay_writer.py",
+        "services/weather-signal-engine/src/main.py",
         "shared/agronomy/agronomic_settings.py"
       ],
       "code_writers": [

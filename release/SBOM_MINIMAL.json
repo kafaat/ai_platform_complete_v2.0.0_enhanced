@@ -65,7 +65,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b4fbf0c950444a7277aae01b8f31b72e4e71592775650d7c205ad8fc3ec92582"
+          "content": "1d2c025b8d31c5f348bb9b59f8db211f186ad6eea82dddf7c1858d939065893e"
         }
       ],
       "name": "docker-compose.production.yml",
@@ -6225,7 +6225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2425d8ecc42c8b6e630f45f1d22e47405659128bd5035f3b25f400d13e233252"
+          "content": "44af0f1bd1893499182a342d03fef06ed2c259290703e4d53ce9dde98a5fa60a"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -10105,7 +10105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c50cc454798750039768ac60dc0872dcc950d1d51508a4ad4778f7356ddf9d77"
+          "content": "85f6180f60839336dfa3a3fae164f82d11ecfc88af44689ffaa787e840756780"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -12975,7 +12975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4b4615200096c13c21478479f76c25cc95049526b9779b3b3ed224fc73a68f3a"
+          "content": "fc22cfcc94c8ca66c4d68e6c33dbe808ebe7f243b1c60118ccf148c673ae2063"
         }
       ],
       "name": "migrations/v339_weather_overlay_evidence.down.sql",
@@ -12985,7 +12985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8a2e1078347f06ce34fbf15c1b61554fb337ccab74d67ecaf4da6454a7827867"
+          "content": "8eb6aff3f4c120e5fa927a60e47db9392bda4cb136dc6d5b7c29b25b8b48954b"
         }
       ],
       "name": "migrations/v339_weather_overlay_evidence.sql",
@@ -23535,7 +23535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3b155ff71167785028a5a4bff52699fffe7062848216629bb458709100483afa"
+          "content": "7f06d8acaf15f59a38f10280bebe1e87e4da1dfdf1330c399bf9893f994644f9"
         }
       ],
       "name": "services/edge-inference/Dockerfile.arm64",
@@ -23575,7 +23575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5e20567323fe95a2dcdef8623a5fff42c1bcde940acc65b0f7417a4f68402635"
+          "content": "baa79fb5672d97a6249c9b97a1b0c410966b7eeb9e1781d3daa551c0734ee9fb"
         }
       ],
       "name": "services/edge-inference/main.py",
@@ -43765,7 +43765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bea7d16cba1fe48b4f32ff1a7df7bcedbd2ada675bf446bc07170c0d0fb14d5a"
+          "content": "1d92665973264c48a566d8f2302db08d0a3d0bdc527a6d9a029100e55d6ccfb9"
         }
       ],
       "name": "services/sam2-inference/Dockerfile",
@@ -43785,7 +43785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c629e37200f38fce07077c7c247b0008d42296ae2dcfa4f31bd1870ed10bec51"
+          "content": "dcb89d345bf12b092252e396c4862e38f0b3dcd1eacf876bd858d7945aa6a151"
         }
       ],
       "name": "services/sam2-inference/main.py",
@@ -46385,7 +46385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3cd14f580edc67efe64063129c36075310992072585635b8240d13be94a4d8ae"
+          "content": "0c04b384a49506439b8361cb704e2026b67573961c0af50d94e0636c864eff53"
         }
       ],
       "name": "services/weather-service/Dockerfile",
@@ -46405,7 +46405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6803fbebfd2487cde5abaf74477c5b3e6ac5bc0e67c85f0918661a8be51b55a3"
+          "content": "897283c04619464ea80e38db98b637d2c60ed26b638d23671ebbfbbf8f00e070"
         }
       ],
       "name": "services/weather-service/cache.py",
@@ -46465,7 +46465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "912a65b5c71d7e11ed76046d3d538e025e3a4bd2ed182582edd82b40260a074c"
+          "content": "3308440e591282ec64c37a70fc523c728462bfd6d7345839e14e9c766b0c90b2"
         }
       ],
       "name": "services/weather-service/grid_import.py",
@@ -46525,7 +46525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5feef6e592aac00e17f1581a5116c8d40644b83adc4ea43e0957a09dd8030d0c"
+          "content": "62710f576db1a8cc5454e25ca8362aecc4f5fb8c3aaa4d7695c2b3000318fe4c"
         }
       ],
       "name": "services/weather-service/overlay_worker.py",
@@ -46535,7 +46535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "82cbfb8b1d1ca5a8ce86011ce0a1697f9435362e09746b9d477336c3fc294212"
+          "content": "e9747f6d0145ebcc23bd647a0d16df30f6759f4eab1b447d6d26ebc28f0906a4"
         }
       ],
       "name": "services/weather-service/overlay_writer.py",
@@ -46935,7 +46935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "af0e3e8bf147aab564a3b9715df124fc0f665a887b88ca1b25a88ce743d39a30"
+          "content": "c4e1e36dfd04062acf1ec72d9d773ccdf6bb01da39de6c92bbff5c24bfabee58"
         }
       ],
       "name": "services/weather-service/tests/test_weather_readyz_and_cache_backend.py",
@@ -46995,7 +46995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f2295e38f2701fc99587db5ea322b87add5ff7bb20c75d1619529e570234b773"
+          "content": "e2d22ac50a7562b52fb3bbc89a211108571668b3436c7facef6079ea56bb04c2"
         }
       ],
       "name": "services/weather-service/weather_runtime.py",
@@ -47035,7 +47035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "40c21a5d5fd7ac2439995073384306b0c4be9c429f252b5b309a0216873bd23e"
+          "content": "4ba18ef1c60ab3a329edaad1f776bcb3ef974e286febffd4c9a343ff35151e75"
         }
       ],
       "name": "services/weather-signal-engine/src/main.py",
@@ -48995,7 +48995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ef4a0ff594f91f6dee25ed89309c49f4f15d03d44c12065c8039d7112b81610f"
+          "content": "b412aa3b493110a1b82e51ba0fcacb4a24284096ef489dcb48ba695a21a6ed67"
         }
       ],
       "name": "shared/runtime_identity.py",
