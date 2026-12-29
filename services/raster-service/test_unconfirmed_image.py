@@ -61,7 +61,7 @@ def test_a_map_of_an_unconfirmed_image_says_so_and_is_not_kept(store):  # noqa: 
 
 
 def test_a_worker_that_never_saw_the_image_does_not_deny_it(store):  # noqa: F811
-    """Nothing in memory: "no image" would send the caller to order one that is there."""
+    """Nothing in memory: "no image" would send the caller to order one that is there. TEST_ONLY"""
 
     async def run():
         store(FIELD, DAY, 0.4, "own")
