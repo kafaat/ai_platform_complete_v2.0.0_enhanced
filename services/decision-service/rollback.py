@@ -41,13 +41,11 @@ def _truthy(value: str | None) -> bool:
 def _plan() -> list[RollbackStep]:
     return [
         RollbackStep(
-            1,
-            "freeze new work",
+            1, "freeze new work",
             "pause task relay, command consumers and new writes, preserve safe stops and receipts",
         ),
         RollbackStep(
-            2,
-            "reconcile before cutback",
+            2, "reconcile before cutback",
             "use --inspect-tenant for every tenant, reconcile outstanding work, then freeze "
             "DECISION_SERVICE_SOR_ENABLED=false and verify read parity and schema compatibility "
             "before restoring the previous writer. Halt on missing evidence",
@@ -118,8 +116,7 @@ async def inspect_tenant(conn, tenant: str) -> dict[str, Any]:
                   WHERE c.tenant_id=$1::uuid AND NOT EXISTS (
                    SELECT FROM decision_model_registry_rollback_receipts r
                    WHERE r.tenant_id=c.tenant_id AND r.rollback_command_id=c.rollback_command_id
-                 )) AS unsettled_rollbacks""",
-            tenant,
+                 )) AS unsettled_rollbacks""", tenant,
         )
         return {"counts": dict(row), "settled": not any(row.values()), "authorizes_cutover": False}
 
@@ -166,9 +163,7 @@ def run_rollback(args: argparse.Namespace) -> dict[str, Any]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Decision SoR rollback preflight")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument(
-        "--inspect-tenant", help="read-only outstanding-work snapshot from DATABASE_URL"
-    )
+    mode.add_argument("--inspect-tenant", help="read-only outstanding-work snapshot from DATABASE_URL")
     mode.add_argument(
         "--live",
         action="store_true",

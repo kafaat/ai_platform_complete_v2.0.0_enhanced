@@ -180,14 +180,8 @@ def load_contract() -> dict[str, Any]:
         if table not in tables:
             continue  # Partial contracts are used by isolated scanner tests.
         rule = tables[table]
-        if (
-            not isinstance(rule, dict)
-            or rule.get("owner") != owner
-            or rule.get("writers") != [owner]
-        ):
-            raise SystemExit(
-                f"EXCLUSIVE_WRITER_REQUIRED: {table} must be owned and written only by {owner}"
-            )
+        if not isinstance(rule, dict) or rule.get("owner") != owner or rule.get("writers") != [owner]:
+            raise SystemExit(f"EXCLUSIVE_WRITER_REQUIRED: {table} must be owned and written only by {owner}")
     return tables
 
 

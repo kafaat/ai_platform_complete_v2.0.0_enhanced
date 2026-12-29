@@ -62,6 +62,7 @@ from api.persisted_canonical_repositories import (  # noqa: E402  (import after 
     persist_nutrient_projection,
     persist_phenology_projection,
     persist_salinity_projection,
+    validate_water_claim,
 )
 
 import shared  # noqa: E402,F401  masks the secrets of this process in its log
@@ -346,16 +347,13 @@ async def _process_projection_request(
             )
             return {"status": "rejected", "inserted": False, "reason": error}
     elif kind == "salinity":
-        from api.water_quality_projection import validate_water_claim
         from asyncpg import UniqueViolationError
 
         try:
             async with conn.transaction():
                 if not isinstance(raw_payload, dict) or not isinstance(raw_evidence, list):
                     raise ValueError("invalid salinity payload")
-                if any(
-                    str(row[k]) != raw_payload[k] for k in ("tenant_id", "field_id", "season_id")
-                ):
+                if any(str(row[k]) != raw_payload[k] for k in ("tenant_id", "field_id", "season_id")):
                     raise ValueError("salinity request scope mismatch")
                 validate_water_claim(request_id, raw_payload, raw_evidence)
                 payload = dict(raw_payload)
@@ -370,21 +368,12 @@ async def _process_projection_request(
                 inserted, event_id = await persist_salinity_projection(conn, state, raw_evidence)
                 if not event_id:
                     raise ValueError("missing projection result event")
-        except (
-            AttributeError,
-            IndexError,
-            KeyError,
-            TypeError,
-            ValueError,
-            UniqueViolationError,
-        ) as exc:
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError, UniqueViolationError) as exc:
             error = "SALINITY_PROJECTION_INVALID"
             LOGGER.warning("rejected salinity projection %s: %s", request_id, type(exc).__name__)
             await conn.execute(
                 "UPDATE canonical_projection_requests SET status='failed', processed_at=now(), "
-                "error_code=$2 WHERE request_id=$1::uuid",
-                request_id,
-                error,
+                "error_code=$2 WHERE request_id=$1::uuid", request_id, error,
             )
             return {"status": "rejected", "inserted": False, "reason": error}
     elif kind == "nutrient":

@@ -139,15 +139,9 @@ def _ui_routes(repo: Path, matches: list[Match], read_text: Callable[[Path], str
         parts = Path(match.path).parts
         if not parts or parts[0] not in {"frontend", "mobile"} or not match.pattern.startswith("/"):
             continue
-        if any(
-            name in parts
-            for name in ("__tests__", "tests", "test", "e2e", "integration_test", "__mocks__")
-        ):
+        if any(name in parts for name in ("__tests__", "tests", "test", "e2e", "integration_test", "__mocks__")):
             continue
-        if any(
-            token in match.path
-            for token in (".test.", ".spec.", "_test.dart", ".stories.", ".fixture.")
-        ):
+        if any(token in match.path for token in (".test.", ".spec.", "_test.dart", ".stories.", ".fixture.")):
             continue
         if Path(match.path).suffix not in {".ts", ".tsx", ".js", ".jsx", ".dart"}:
             continue
@@ -223,11 +217,7 @@ def run_gate(repo: Path, manifest_path: Path) -> tuple[bool, dict]:
                     "matched_patterns": matched_patterns,
                     "missing_patterns": missing_patterns,
                     "matches": [m.__dict__ for m in matches[:12]],
-                    **(
-                        {"ui_routes": _ui_routes(repo, matches, read_text)}
-                        if evidence["kind"] == "ui"
-                        else {}
-                    ),
+                    **({"ui_routes": _ui_routes(repo, matches, read_text)} if evidence["kind"] == "ui" else {}),
                     "match_count": len(matches),
                 }
             )

@@ -211,11 +211,8 @@ def findings() -> list[str]:
         if table == "dispatch_decisions":
             import re
 
-            if re.search(
-                r"(?i)\b(?:insert\s+into|update|delete\s+from)\s+(?:public\.)?"
-                r"(?:dispatch_decisions|execution_ledger)\b|for\s+update",
-                text,
-            ):
+            if re.search(r"(?i)\b(?:insert\s+into|update|delete\s+from)\s+(?:public\.)?"
+                         r"(?:dispatch_decisions|execution_ledger)\b|for\s+update", text):
                 errors.append(f"RETIRED_DISPATCH_WRITER {writer}")
         for marker in CONTRACTS[writer][table]:
             if marker not in text:

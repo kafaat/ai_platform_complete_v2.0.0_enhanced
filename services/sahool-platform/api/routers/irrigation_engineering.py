@@ -16,8 +16,11 @@ from api.command_store import CommandSource, CommandStore
 from api.decision_service_client import get_execution_plan_state
 from api.farm_scope import (
     ON_VISIBLE_MANUAL,
+    allowed_on_server_farm,
+    enabled_links,
     locked_manual_execution,
     refuse_ungranted_field,
+    require_server_farm_scope,
 )
 from api.idempotency import _idem_key, _idempotent, model_digest
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
@@ -135,9 +138,6 @@ async def publish_capability_graph(
     field_id: str | None = None,
     key: Annotated[str | None, Depends(_idem_key)] = None,
 ) -> dict:
-    from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
-    from api.field_integrations import enabled_links
-
     tenant = str(user.tenant_id)
     async with tenant_connection(user) as conn:
 
@@ -147,9 +147,7 @@ async def publish_capability_graph(
                     conn, tenant_id=tenant, project_id=project_id, **req.model_dump()
                 )
             except CapabilityInputsUnavailable as exc:
-                raise HTTPException(
-                    status_code=404, detail="CAPABILITY_INPUTS_UNAVAILABLE"
-                ) from exc
+                raise HTTPException(status_code=404, detail="CAPABILITY_INPUTS_UNAVAILABLE") from exc
             return graph.to_dict()
 
         # Preserve unkeyed engineering clients. The browser supplies both field and retry key.
@@ -504,9 +502,6 @@ async def confirm_manual_execution(
         async with conn.transaction():
             row = await locked_manual_execution(conn, user, execution_id)
             if req.recovery_field_id is not None or req.recovery_farm_id is not None:
-                from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
-                from api.field_integrations import enabled_links
-
                 if not key or req.recovery_field_id != row["field_id"] or not req.recovery_farm_id:
                     raise HTTPException(409, "manual_recovery_scope_missing")
                 await require_server_farm_scope(conn, user)
@@ -519,9 +514,7 @@ async def confirm_manual_execution(
                 if (
                     farm != req.recovery_farm_id
                     or not allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
-                    or not (await enabled_links(conn, tenant, row["field_id"], ["manual"]))[
-                        "manual"
-                    ]
+                    or not (await enabled_links(conn, tenant, row["field_id"], ["manual"]))["manual"]
                 ):
                     raise HTTPException(403, "manual_recovery_not_authorized")
 
@@ -546,7 +539,9 @@ async def confirm_manual_execution(
 
 async def _record_confirmation(conn, user, execution_id, req, row):
     if row["state"] != ManualExecutionState.STOPPED.value:
-        raise HTTPException(status_code=409, detail="EXECUTION_MUST_BE_STOPPED_BEFORE_CONFIRMATION")
+        raise HTTPException(
+            status_code=409, detail="EXECUTION_MUST_BE_STOPPED_BEFORE_CONFIRMATION"
+        )
     plan_recheck = await _live_plan_recheck(
         row,
         str(user.tenant_id),

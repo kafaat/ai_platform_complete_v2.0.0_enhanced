@@ -43,19 +43,11 @@ fi
         (tmp_path / name).chmod(0o755)
     env = dict(
         PATH=f"{tmp_path}:{os.environ['PATH']}",
-        MODE=mode,
-        PGUSER="owner",
-        PGDATABASE="target",
-        INGEST_DB_PASSWORD="fixture-only",
+        MODE=mode, PGUSER="owner", PGDATABASE="target", INGEST_DB_PASSWORD="fixture-only",
     )
     return subprocess.run(
-        ["bash", "bootstrap_postgres.sh"],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=12,
-        check=False,
+        ["bash", "bootstrap_postgres.sh"], cwd=tmp_path, env=env,
+        capture_output=True, text=True, timeout=12, check=False,
     )
 
 
@@ -152,18 +144,12 @@ async def test_decision_snapshot_resume_is_separate_from_platform(monkeypatch):
             assert not await copy.fetchval(column)
             result = await runner.apply_migrations()
             assert result["ok"]
-            assert result["applied_now"] == [m.version for m in migrations[len(first) :]]
+            assert result["applied_now"] == [m.version for m in migrations[len(first):]]
             assert await copy.fetchval(column)
-            assert (
-                await copy.fetchval(
-                    "SELECT field_id FROM decision_record WHERE decision_id='seed' AND tenant_id=$1",
-                    tenant,
-                )
-                == "prior"
-            )
-            assert await runner.applied_versions(copy) == {
-                m.version: m.checksum for m in migrations
-            }
+            assert await copy.fetchval(
+                "SELECT field_id FROM decision_record WHERE decision_id='seed' AND tenant_id=$1", tenant
+            ) == "prior"
+            assert await runner.applied_versions(copy) == {m.version: m.checksum for m in migrations}
             assert await copy.fetchval("SELECT to_regclass('public.automation_rules') IS NULL")
             assert await control.fetchval(
                 "SELECT to_regclass('public.decision_service_schema_migrations') IS NULL"
@@ -199,9 +185,7 @@ async def test_platform_upgrade_preserves_utc_rows_and_restricted_roles():
             "sahool_platform": (False, False),
             "sahool_platform_jobs": (False, True),
         }
-        assert await conn.fetchval(
-            "SELECT to_regclass('public.decision_service_schema_migrations') IS NULL"
-        )
+        assert await conn.fetchval("SELECT to_regclass('public.decision_service_schema_migrations') IS NULL")
         await conn.execute(
             "CREATE TEMP TABLE automation_rules (LIKE public.automation_rules INCLUDING DEFAULTS);"
             "ALTER TABLE pg_temp.automation_rules DROP COLUMN time_basis"
@@ -218,8 +202,7 @@ async def test_platform_upgrade_preserves_utc_rows_and_restricted_roles():
         await conn.execute((ROOT / "migrations/v338_automation_rule_time_basis.sql").read_text())
         await conn.execute(insert, "after")
         assert dict(await conn.fetch("SELECT name,time_basis FROM pg_temp.automation_rules")) == {
-            "before": "utc",
-            "after": "farm_local",
+            "before": "utc", "after": "farm_local",
         }
         shape = """SELECT attname,atttypid,attnotnull,pg_get_expr(adbin,adrelid)
                    FROM pg_attribute a LEFT JOIN pg_attrdef d ON a.attrelid=d.adrelid AND a.attnum=d.adnum

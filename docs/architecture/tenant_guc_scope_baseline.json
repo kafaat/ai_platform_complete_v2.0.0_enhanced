@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "ed1436441680a3f376faca6017dcb5a9ddc54aae",
+  "measured_on": "597e5cdcc1e2d33ac377a4618ec4ea63fc219afd",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "7406c1bf66c961a6385660e790f77cdca213175d5d4dd58a204ef936d14c01a2",
+  "measurement_input_digest": "050890c708eb8a64fc9d671546cadfb9be48bf12df74cf3cd00a4f0a40ab083c",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "1e482dd933418d9204c16a92c402043e6c0233331535a712c5e68e06c02e22a9",
+  "measurement_basis_digest": "099b9f7ce4654d2adafb2b015429c9973953152324d98ae0c445f271b7c0f656",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -12,7 +12,7 @@
     },
     {
       "path": "agents/notification/agent.py",
-      "sha256": "fe1d72e2d01bc7c9ee2232a234547cbf701f147b4e42dfb70fb0bbedc84ab5ce"
+      "sha256": "4902de922e45924c27026cf923c52bc65ce79e3b474e42194c8a31f6c3ecb32a"
     },
     {
       "path": "scripts/advisor_ndvi_projection.py",
@@ -76,15 +76,7 @@
     },
     {
       "path": "services/decision-service/persistence.py",
-      "sha256": "d40d141319378412608d26b32567607f836d9f1640b61ccc18b5bdb494b3ee58"
-    },
-    {
-      "path": "services/decision-service/rollback.py",
-      "sha256": "384bd29a275b65339aa26b0d69b2b0660c471932f3f1bfc06d0cdec4f0a92966"
-    },
-    {
-      "path": "services/decision-service/task_relay.py",
-      "sha256": "c08848df24ac08f391273a1a3a9db89b6b55323f10336c86318284f3c1e73f3f"
+      "sha256": "eec6d02b996f710f3714897512b3baebe9c5220bb644cd7826c2ae6a9f9ea303"
     },
     {
       "path": "services/field-management-service/fm_gateway.py",
@@ -144,7 +136,7 @@
     },
     {
       "path": "services/raster-service/db_persist.py",
-      "sha256": "c16819573cb81d29bd8c581031fe959dce3f20ac0dbec2f97af96f7b157c19fb"
+      "sha256": "3ded433f9d6791e9937f7d3d16fc86202673c9de627f2f5d9f33be92621d0f0e"
     },
     {
       "path": "services/raster-service/field_pair_review.py",
@@ -211,10 +203,6 @@
       "sha256": "88126087c8a612e23992aa2c099eb923f957debfacbd72583a2dd4bfc54b9f67"
     },
     {
-      "path": "services/sahool-platform/api/live_claim.py",
-      "sha256": "a84580531cea15498a9b9e5642734e278edc6d620a5604b0ed623032405799b0"
-    },
-    {
       "path": "services/sahool-platform/api/phase_runtime_store.py",
       "sha256": "6f20efad98730f060bb6d3d76b9b26c42c0e3b178ec55fbe8b9067b31af41866"
     },
@@ -224,7 +212,7 @@
     },
     {
       "path": "services/sahool-platform/api/platform_runtime.py",
-      "sha256": "f1a5a90a48acd4e203370d3449c8163860408640ecbee831422a9165c60488a0"
+      "sha256": "5a71e4ab3dcab93d75db599edfd7dc3c808d82c1f49b16bfccc10b44a59bb2a9"
     },
     {
       "path": "services/sahool-platform/api/routers/break_glass.py",
@@ -236,19 +224,15 @@
     },
     {
       "path": "services/sahool-platform/core/tenant_audit.py",
-      "sha256": "3e1a62b6e04d0042ada87267ac14ea1288354b611044c748f9bcc30fbb29f2ec"
+      "sha256": "10bb04cc15733d4dbd3333ba0c8e66378b5f4377f2a18904f223577f29fbfd16"
     },
     {
       "path": "services/sahool-platform/core/workflow_engine.py",
-      "sha256": "eb2458965db36910e0ab14f499493eb5d862e7c5016557ab77287033bc888621"
+      "sha256": "830cd4b5739adaf681c1978c5e9640c67098930194f8692b9a8c4b047d6de426"
     },
     {
       "path": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
-      "sha256": "4d3dfd72aea771ca287bdd553da3ffe092e561f6f242bcae476b175494b6aeca"
-    },
-    {
-      "path": "services/sahool-platform/workers/crop_stress_import.py",
-      "sha256": "5ba53272b82b3a583a24e871dc6dd5b357e46f729c7371fcee349e3cf98ff03c"
+      "sha256": "e91fe8b43c3162fa5afaabb3c823ea2ca224f14bc92b981e4e890393a80e880e"
     },
     {
       "path": "services/scout-ingest-service/field_forms_api.py",

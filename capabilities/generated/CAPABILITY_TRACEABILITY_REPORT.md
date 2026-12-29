@@ -8,7 +8,7 @@ Generated from the field-authority-resolved capability view. Canonical definitio
 - Service linked: **73**
 - API linked: **64**
 - Test linked: **74**
-- UI linked: **21**
+- UI linked: **20**
 - Mobile linked: **23**
 - Owner assigned: **74**
 - Fully traceable across all six surfaces: **9**

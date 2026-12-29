@@ -136,14 +136,15 @@ jobs:
       - name: Probe receipt, owner tasks, approval and routing contracts
         run: |
           set -euo pipefail
-          python -m pytest -q -rs -o addopts= tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests_v9/test_dispatch_events.py tests_v9/test_helm_network_policy_egress.py
+          python scripts/ops/field_stress.py --help
+          python -m pytest -q -rs -o addopts= tests_v9/test_field_data_boundaries.py tests/architecture/test_platform_core_does_not_import_api.py tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests_v9/test_dispatch_events.py tests_v9/test_helm_network_policy_egress.py
       - name: Platform tests
         if: always()
         working-directory: services/sahool-platform
         env:
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/services/sahool-platform
         run: |
-          python -m pytest -q -rs -o addopts= tests/test_human_task_evidence.py tests/test_operational_truth_closure.py tests/test_decision_dispatch_endpoint.py tests/test_advice_domain_write_guards.py tests/test_decision_sor_write_guard.py tests/test_p4_5_legacy_decision_write_routers_facade_guard.py tests/test_p4_7_decision_direct_db_final_sweep.py tests/test_event_catalog_completeness.py tests/test_ui17_ui19_workspace_data_panels_guard.py tests/test_ui20_field_workspace_backend_facade_guard.py tests/test_ui4_field_operating_contract_guard.py tests/test_ui8_ui10_maphub_operating_surface_guard.py
+          python -m pytest -q -rs -o addopts= tests/test_settings_service_health.py tests/test_service_health_gateways.py tests/test_crop_stress_ingestion.py tests/test_crop_stress_memory_service.py tests/test_spatial_sync_geometry_revision_contract.py tests/test_human_task_evidence.py tests/test_operational_truth_closure.py tests/test_decision_dispatch_endpoint.py tests/test_advice_domain_write_guards.py tests/test_decision_sor_write_guard.py tests/test_p4_5_legacy_decision_write_routers_facade_guard.py tests/test_p4_7_decision_direct_db_final_sweep.py tests/test_event_catalog_completeness.py tests/test_ui17_ui19_workspace_data_panels_guard.py tests/test_ui20_field_workspace_backend_facade_guard.py tests/test_ui4_field_operating_contract_guard.py tests/test_ui8_ui10_maphub_operating_surface_guard.py
       - name: Isolated three-opening run and expiry against PG16
         if: always()
         env:
@@ -203,6 +204,27 @@ jobs:
             grant usage, select on all sequences in schema public to sahool_app;
             grant execute on function public.sahool_field_owner_tenant(text) to sahool_app;
           "
+      - name: Install pinned nats-server for the W3-01 outbox proof
+        run: |
+          set -euo pipefail
+          dir=/tmp/sahool-nats-server-v2.15.0
+          tgz="$dir/nats-server.tar.gz"
+          sum=5d2c51caca950333aba84911df7d377f826f3a59ec36061c6539105084f65c92
+          mkdir -p "$dir"
+          # A shared host must not hand us a directory someone else controls.
+          if [ -L "$dir" ] || [ ! -O "$dir" ]; then
+            echo "refusing $dir: symlink or not owned by $(id -un)" >&2
+            exit 1
+          fi
+          chmod 700 "$dir"
+          if ! echo "$sum  $tgz" | sha256sum --check --status 2>/dev/null; then
+            curl --fail --location --retry 3 --max-time 90 \
+              https://github.com/nats-io/nats-server/releases/download/v2.15.0/nats-server-v2.15.0-linux-amd64.tar.gz \
+              -o "$tgz"
+          fi
+          echo "$sum  $tgz" | sha256sum --check
+          tar -xzf "$tgz" -C "$dir"
+          "$dir/nats-server-v2.15.0-linux-amd64/nats-server" --version
       - name: Execution chain on the schema the platform and decision-service share
         # The service's own schema has text ids and few NOT NULLs; the platform's has varchar ids.
         # An INSERT that runs on the first was refused by the second (42P08, PR #2240).
@@ -222,6 +244,10 @@ jobs:
           export PYTHONPATH="$GITHUB_WORKSPACE/services/decision-service:$GITHUB_WORKSPACE/services/sahool-platform:$GITHUB_WORKSPACE"
           cd services/decision-service
           python migration_runner.py --apply
+          /tmp/sahool-nats-server-v2.15.0/nats-server-v2.15.0-linux-amd64/nats-server -a 127.0.0.1 -p 4222 -js -sd "$RUNNER_TEMP/nats" > "$RUNNER_TEMP/nats.log" 2>&1 &
+          broker=$!
+          trap 'kill "$broker"' EXIT
+          export TEST_NATS_URL=nats://127.0.0.1:4222
           pytest -q -rs -p no:cacheprovider -o addopts= \
             tests/test_wx10_9_execution_plan.py \
             tests/test_wx10_10_dispatch_authorization.py \

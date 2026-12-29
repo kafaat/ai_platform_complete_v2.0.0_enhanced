@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "ed1436441680a3f376faca6017dcb5a9ddc54aae",
+  "measured_on": "774635ae8c446ccb98fb74213735596176b6de7f",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -25,11 +25,9 @@
     "services/raster-service/test_registry_writes_owner_api.py",
     "services/sahool-platform/tests/test_absent_reading_is_not_zero_at_the_edge.py",
     "services/sahool-platform/tests/test_break_glass.py",
-    "services/sahool-platform/tests/test_calibration_workbench_flow.py",
     "services/sahool-platform/tests/test_crop_stress_ingestion.py",
     "services/sahool-platform/tests/test_crop_stress_memory_service.py",
     "services/sahool-platform/tests/test_crop_stress_store.py",
-    "services/sahool-platform/tests/test_d1_raster_owner_write_commands.py",
     "services/sahool-platform/tests/test_decision_impact_endpoint.py",
     "services/sahool-platform/tests/test_decision_interim_bridge.py",
     "services/sahool-platform/tests/test_decision_lineage_endpoints.py",

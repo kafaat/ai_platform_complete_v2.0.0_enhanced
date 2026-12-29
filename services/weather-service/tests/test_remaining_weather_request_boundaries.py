@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -42,22 +42,15 @@ def _post(path, raw):
     "path,raw,loc",
     [
         (ET0, '{"t_max_c":{"n":NaN}}', ["t_max_c"]),
-        (ET0, '{"rh_mean_pct":' + '{"n":' * 450 + "1" + "}" * 451, ["rh_mean_pct"]),
+        (ET0, '{"rh_mean_pct":' + '{"n":' * 450 + '1' + '}' * 451, ["rh_mean_pct"]),
         (SERIES, '{"daily_t_min":[0,{"v":{"n":Infinity}}]}', ["daily_t_min", 1]),
         (SERIES, '{"daily_dates":[null,NaN]}', ["daily_dates", 1]),
         (SERIES, '{"daily_dates":[{"day":-Infinity}]}', ["daily_dates", 0]),
         (SERIES, '{"daily_dates":{"bad":Infinity}}', ["daily_dates"]),
         (SERIES, '{"valid_period":{"meta":[{"n":NaN}]}}', ["valid_period"]),
     ],
-    ids=[
-        "object-nan",
-        "deep-object",
-        "sample-object",
-        "date-nan",
-        "date-dict",
-        "date-container",
-        "unsafe-response-metadata",
-    ],
+    ids=["object-nan", "deep-object", "sample-object", "date-nan", "date-dict",
+         "date-container", "unsafe-response-metadata"],
 )
 def test_weather_owner_refusal_is_json_safe_and_located(path, raw, loc):
     response = _post(path, raw)
@@ -71,18 +64,10 @@ def test_weather_owner_refusal_is_json_safe_and_located(path, raw, loc):
 
 def test_valid_period_is_preserved_for_a_safe_sparse_series():
     period = {"source": {"name": "sensor-A"}, "days": 2}
-    response = _post(
-        SERIES,
-        json.dumps(
-            {
-                "valid_period": period,
-                "daily_dates": [None, "2026-11-01"],
-                "daily_t_min": [None, 12],
-                "daily_t_max": [None, 30],
-                "lat_deg": 15.5,
-            }
-        ),
-    )
+    response = _post(SERIES, json.dumps({
+        "valid_period": period, "daily_dates": [None, "2026-11-01"],
+        "daily_t_min": [None, 12], "daily_t_max": [None, 30], "lat_deg": 15.5,
+    }))
     assert response.status_code == 200
     assert response.json()["valid_period"] == period
 
@@ -107,12 +92,7 @@ def test_ordinary_date_errors_have_a_separate_http_budget():
     details = response.json()["detail"]
     assert details[0]["loc"] == ["body", "daily_dates", 0]
     assert details[0]["type"] == "string_type"
-    print(
-        "date errors: model, HTTP, bytes",
-        exc.value.error_count(),
-        len(details),
-        len(response.content),
-    )
+    print("date errors: model, HTTP, bytes", exc.value.error_count(), len(details), len(response.content))
     # Only the shared HTTP policy in #2236 promises these bounds.
     try:
         from shared.refused_request import MAX_BYTES, MAX_ERRORS

@@ -1,9 +1,8 @@
 """E03: legacy rows only. No producer, notification provider or device is started."""
-
 import asyncio
 import os
-import sys
 from pathlib import Path
+import sys
 from uuid import uuid4
 
 import pytest
@@ -16,10 +15,10 @@ def test_e03_retired_even_in_platform_mode_with_readable_history(monkeypatch):
     if not os.getenv("TEST_DATABASE_URL") or not os.getenv("TEST_DATABASE_ADMIN_URL"):
         pytest.skip("requires disposable PostgreSQL")
     import asyncpg
+    from fastapi import HTTPException
     from api import platform_runtime
     from api.routers import decision_dispatch as router
     from core.canonical_schemas import UserRole, UserSchema
-    from fastapi import HTTPException
 
     monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
     monkeypatch.setenv("SAHOOL_DECISION_WRITE_MODE", "platform_sor")
@@ -39,27 +38,19 @@ def test_e03_retired_even_in_platform_mode_with_readable_history(monkeypatch):
                 """INSERT INTO dispatch_decisions
                  (decision_id,tenant_id,recommendation_id,action_type,state,risk_level,exec_status)
                  VALUES ($1,$2,'old','irrigation','ready','low','queued')""",
-                str(uuid4()),
-                tenant,
+                str(uuid4()), tenant,
             )
-            for call in (
-                consume(),
-                consume("unavailable"),
-                router.execute_dispatch_endpoint(req=None, user=user),
-                router.record_execution_outcome(req=None, user=user),
-            ):
+            for call in (consume(), consume("unavailable"),
+                         router.execute_dispatch_endpoint(req=None, user=user),
+                         router.record_execution_outcome(req=None, user=user)):
                 with pytest.raises(HTTPException) as refusal:
                     await call
                 assert refusal.value.status_code == 410
             history = await router.list_dispatch_queue(limit=1, user=user)
             assert history["legacy_writes_retired"] and history["count"] == 1
-            assert (
-                await admin.fetchval(
-                    "SELECT exec_status FROM dispatch_decisions WHERE tenant_id=$1",
-                    tenant,
-                )
-                == "queued"
-            )
+            assert await admin.fetchval(
+                "SELECT exec_status FROM dispatch_decisions WHERE tenant_id=$1", tenant,
+            ) == "queued"
         finally:
             await admin.execute("DELETE FROM dispatch_decisions WHERE tenant_id=$1", tenant)
             await admin.close()

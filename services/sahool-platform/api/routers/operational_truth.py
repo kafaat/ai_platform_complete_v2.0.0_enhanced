@@ -11,13 +11,13 @@ from typing import Any
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from core.erp_projection_contract import verify_reconciliation_binding
-from core.historical_weather_contract import (
+from core.operational_truth import (
+    HISTORY_OWNER,
     HistoricalWeatherIn,
+    content_digest,
+    reconciliation_status,
 )
-from core.historical_weather_contract import (
-    HistoricalWeatherPayload as HistoricalWeatherPayload,
-)
-from core.operational_truth import HISTORY_OWNER, content_digest, reconciliation_status
+from core.operational_truth import HistoricalWeatherPayload as HistoricalWeatherPayload
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 

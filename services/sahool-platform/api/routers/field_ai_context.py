@@ -16,8 +16,8 @@ from typing import Any
 from core.ai_policy_envelope import build_ai_policy_envelope, load_tenant_ai_policy_row
 from core.authorization import Permission
 from core.crop_intelligence.knowledge_layer import compose_advisor_crop_reference
-from core.data_freshness import _freshness_score
-from core.data_freshness import _parse_dt as _parse_dt
+from core.field_completeness import _freshness_score
+from core.field_completeness import _parse_dt as _parse_dt
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 

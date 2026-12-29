@@ -221,7 +221,6 @@ class WaterDemandInput(BaseModel):
 
 class EngineeringPreview(BaseModel):
     """A pure calculation supplies neither a stored design nor an execution decision."""
-
     model_config = ConfigDict(extra="forbid")
     result_kind: Literal["design_preview"] = "design_preview"
     persisted: Literal[False] = False

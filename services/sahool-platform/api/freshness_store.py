@@ -11,10 +11,9 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
-from core.data_freshness import _freshness_score
-from core.historical_weather_contract import HistoricalWeatherIn, HistoricalWeatherPayload
+from core.field_completeness import _freshness_score
 from core.operational_truth import HISTORY_OWNER as SOURCE
-from core.operational_truth import content_digest
+from core.operational_truth import HistoricalWeatherIn, HistoricalWeatherPayload, content_digest
 from fastapi import HTTPException
 
 from api import weather_service_client as weather

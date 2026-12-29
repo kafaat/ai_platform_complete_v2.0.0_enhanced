@@ -24,7 +24,16 @@ OTHER = "00000000-0000-0000-0000-000000002010"
 
 
 def _run(coro):
-    return asyncio.run(coro)
+    async def exercise():
+        from persistence import close_pools
+
+        try:
+            return await coro
+        finally:
+            # Each scenario owns its event loop. Release its pool before asyncio closes it.
+            await close_pools()
+
+    return asyncio.run(exercise())
 
 
 async def _connect():
@@ -233,17 +242,8 @@ def test_the_reviewer_may_authorize_when_sod_is_off(monkeypatch):
     assert _run(_authorize(plan, did, rid, lin, authorized_by="reviewer"))["status"] == "ok"
 
 
-async def _versioned_plan(
-    *,
-    different_version=False,
-    expired=False,
-    refs=None,
-    task=False,
-    learning=False,
-    reviewer="reviewer",
-    field=None,
-    issued=None,
-):
+async def _versioned_plan(*, different_version=False, expired=False, refs=None, task=False, learning=False,
+                          reviewer="reviewer", field=None, issued=None):
     from persistence import decision_value_digest
 
     field = field or "e01-" + uuid4().hex
@@ -269,14 +269,8 @@ async def _versioned_plan(
                     "($1,$2::uuid,$3,now(),now(),$4,'owner',now(),$1,$4)",
                 ):
                     scope = [value["season_id"]] if "'current'" in spec else []
-                    await conn.execute(
-                        "INSERT INTO " + spec.replace("'current'", "$5"),
-                        decision,
-                        TENANT,
-                        field,
-                        digest,
-                        *scope,
-                    )
+                    await conn.execute("INSERT INTO " + spec.replace("'current'", "$5"),
+                                       decision, TENANT, field, digest, *scope)
             await conn.execute(
                 """INSERT INTO decision_record
                  (decision_id,tenant_id,field_id,decision_type,stage,decision_value,review_state,
@@ -285,15 +279,8 @@ async def _versioned_plan(
                   feature_manifest_hash,season_id,crop_id,cultivar_id)
                  VALUES ($1,$2::uuid,$3,'irrigation','candidate',$4::jsonb,'approved',$5,$6,
                          $7,$7,$7,$7,$8,$9,'wheat','variety')""",
-                decision,
-                TENANT,
-                field,
-                json.dumps(value),
-                lineage,
-                digest,
-                decision if learning else None,
-                digest if learning else None,
-                value["season_id"] if learning else None,
+                decision, TENANT, field, json.dumps(value), lineage, digest,
+                decision if learning else None, digest if learning else None, value["season_id"] if learning else None,
             )
             await conn.execute(
                 """INSERT INTO decision_reviews
@@ -301,13 +288,7 @@ async def _versioned_plan(
                   candidate_lineage_id,idempotency_key,request_hash,policy_version,approved_decision_value_digest)
                  VALUES ($1,$2,$3::uuid,'approve','pending_approval','approved','ok',$7,
                          $4,$5,$6,'review-policy',$6)""",
-                review,
-                decision,
-                TENANT,
-                lineage,
-                uuid4().hex,
-                digest,
-                reviewer,
+                review, decision, TENANT, lineage, uuid4().hex, digest, reviewer,
             )
             if issued:
                 return field, (None, decision, review, lineage)
@@ -317,15 +298,8 @@ async def _versioned_plan(
                   operation_type,status,idempotency_key,request_hash,created_by,planned_end,required_resources)
                  VALUES ($1,$2::uuid,$3,$4,$5,$6,'irrigation','planned',$7,$8,'planner',
                          now()+CASE WHEN $9::boolean THEN interval '-1 day' ELSE interval '1 day' END,$10::jsonb)""",
-                plan,
-                TENANT,
-                decision,
-                review,
-                lineage,
-                ("0" * 64 if different_version else digest),
-                uuid4().hex,
-                "1" * 64,
-                expired,
+                plan, TENANT, decision, review, lineage, ("0"*64 if different_version else digest),
+                uuid4().hex, "1"*64, expired,
                 json.dumps([{"target_type": "task", "target_id": "operator"}] if task else []),
             )
         return field, (plan, decision, review, lineage)
@@ -339,26 +313,19 @@ def test_e01_field_and_season_readback_after_concurrent_same_key_grant():
     async def case():
         field, chain = await _versioned_plan()
         key = uuid4().hex
-
         async def reload(f=field):
             return await list_review_queue(tenant_id=TENANT, field_id=f, season_id="current")
 
-        (initial,) = await reload()
-        assert (
-            initial["execution_plan"] is None and initial["plan_history"]["authorization"] is None
-        )
-        receipts = await asyncio.gather(
-            *(_authorize(*chain, idempotency_key=key) for _ in range(2))
-        )
+        initial, = await reload()
+        assert initial["execution_plan"] is None and initial["plan_history"]["authorization"] is None
+        receipts = await asyncio.gather(*(_authorize(*chain, idempotency_key=key) for _ in range(2)))
         assert sorted(r["replay"] for r in receipts) == [False, True]
         assert not await reload("other-" + field)
-        (after,) = await reload()
+        after, = await reload()
         history = after["plan_history"]
         assert history["review_id"] == chain[2] and not history["expired"]
         authorization = history["authorization"]
-        assert (
-            authorization["dispatch_authorization_id"] == receipts[0]["dispatch_authorization_id"]
-        )
+        assert authorization["dispatch_authorization_id"] == receipts[0]["dispatch_authorization_id"]
         assert authorization["weather_snapshot_id"] == _payload().weather_snapshot_id
         assert authorization["resource_snapshot_id"] == _payload().resource_snapshot_id
         assert authorization["policy_version"] == _payload().policy_version
@@ -373,14 +340,11 @@ def test_e01_field_and_season_readback_after_concurrent_same_key_grant():
                 )
         finally:
             await conn.close()
-
     _run(case())
 
 
-@pytest.mark.parametrize(
-    "change,reason",
-    [("different_version", "dispatch_evidence_mismatch"), ("expired", "plan_expired")],
-)
+@pytest.mark.parametrize("change,reason", [("different_version", "dispatch_evidence_mismatch"),
+                                           ("expired", "plan_expired")])
 def test_e01_invalid_evidence_is_not_an_active_authorization(change, reason):
     from persistence import list_review_queue
 
@@ -388,12 +352,11 @@ def test_e01_invalid_evidence_is_not_an_active_authorization(change, reason):
         field, chain = await _versioned_plan(**{change: True})
         refusal = await _authorize(*chain)
         assert refusal == {"status": "conflict", "reason": reason}
-        (item,) = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
+        item, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
         if change == "expired":
             assert item["plan_history"]["expired"] and not item["plan_history"]["authorization"]
         else:
             assert item["plan_history"] is None
-
     _run(case())
 
 
@@ -417,25 +380,14 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
                        target_type,target_id,operation_type,status,idempotency_key,request_hash,requested_by,
                        receipt_id,receipt_status,received_at)
                       VALUES ($1,$2::uuid,$3,$4,$5,$6,'test','irrigation','accepted',$1,'hash','user',
-                              $7,'accepted',now())""",
-                    request,
-                    TENANT,
-                    grant,
-                    plan,
-                    decision,
-                    kind,
-                    receipt,
+                              $7,'accepted',now())""", request, TENANT, grant, plan, decision, kind, receipt,
                 )
                 await conn.execute(
                     """INSERT INTO decision_execution_delivery_attempts
                       (delivery_attempt_id,tenant_id,execution_request_id,adapter_id,adapter_kind,
                        delivery_token_hash,receipt_id,receipt_status,received_at)
                       VALUES ($1,$2::uuid,$3,'test',$4,'private',$5,'accepted',now())""",
-                    attempt,
-                    TENANT,
-                    request,
-                    kind,
-                    "different" if proof == "wrong_receipt" else receipt,
+                    attempt, TENANT, request, kind, "different" if proof == "wrong_receipt" else receipt,
                 )
                 if proof != "accepted_only":
                     await conn.execute(
@@ -445,66 +397,37 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
                            verified_by,verified_at,success,planned,actual,metrics)
                           VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,'verified_success','evidence','u',
                                   now(),true,'{}'::jsonb,'{}'::jsonb,'{}'::jsonb)""",
-                        outcome,
-                        TENANT,
-                        decision,
-                        request,
-                        plan,
-                        grant,
-                        receipt,
+                        outcome, TENANT, decision, request, plan, grant, receipt,
                     )
                 if proof == "verified_task":
                     await conn.execute(
                         """INSERT INTO decision_learning_attributions
                          (learning_attribution_id,tenant_id,outcome_id,decision_id,execution_request_id,field_id,
-                          model_id,label,evidence_snapshot_id,idempotency_key,request_hash,attributed_by)
-                         VALUES ($1,$2::uuid,$3,$4,$5,$6,'model','success','evidence',$1,'h','u')""",
-                        attribution,
-                        TENANT,
-                        outcome,
-                        decision,
-                        request,
-                        field,
+                          model_id,label,evidence_snapshot_id,idempotency_key,request_hash,attributed_by,crop_id,cultivar_id)
+                         VALUES ($1,$2::uuid,$3,$4,$5,$6,'model','success','evidence',$1,'h','u','wheat','variety')""",
+                        attribution, TENANT, outcome, decision, request, field,
                     )
         finally:
             await conn.close()
-        (item,) = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
-        (row,) = item["plan_history"]["authorization"]["requests"]
+        item, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
+        row, = item["plan_history"]["authorization"]["requests"]
         assert row["execution_request_id"] == request and row["delivery_attempt_id"] == attempt
         assert row["receipt_id"] == (None if proof == "wrong_receipt" else receipt)
         assert "private" not in json.dumps(row)
         if proof == "verified_task":
-            assert (
-                row["verified_outcome_id"] == outcome
-                and row["verification_state"] == "verified_success"
-            )
-            assert row["attributions"] == [
-                {"learning_attribution_id": attribution, "model_id": "model"}
-            ]
+            assert row["verified_outcome_id"] == outcome and row["verification_state"] == "verified_success"
+            assert row["attributions"] == [{"learning_attribution_id": attribution, "model_id": "model"}]
         else:
             assert not row["verified_outcome_id"] and not row["attributions"]
-
     _run(case())
 
 
-@pytest.mark.parametrize(
-    "mode",
-    [
-        "expired",
-        "short",
-        "disabled",
-        "invalid",
-        "stop",
-        "farm_first",
-        "farm_request",
-        "deployment_first",
-    ],
-)
+@pytest.mark.parametrize("mode", ["expired", "short", "disabled", "invalid", "stop",
+                                  "farm_first", "farm_request", "deployment_first"])
 def test_c05_attested_claim_cutoff(monkeypatch, mode):
     from datetime import UTC, datetime, timedelta
 
     from persistence import claim_execution_request, create_execution_request
-
     from shared.ai.advice_farm_age import farm_deadline
 
     if mode in {"disabled", "farm_first", "farm_request"}:
@@ -517,46 +440,30 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
         grant = (await _authorize(*chain))["dispatch_authorization_id"]
         moment = datetime.now(UTC)
         end = farm_deadline(
-            {"irrigation": 1},
-            [{"operation_type": "irrigation"}],
+            {"irrigation": 1}, [{"operation_type": "irrigation"}],
             moment - timedelta(seconds=3570 if mode == "short" else 3601),
         )
         if mode == "invalid":
             end = "2027-01-01T00:00:00"
         command = {"command": "CLOSE"} if mode == "stop" else {}
         payload = SimpleNamespace(
-            execution_plan_id=chain[0],
-            decision_id=chain[1],
-            target_type="task",
-            target_id="task-provider",
-            command_payload=command,
-            operation_type="irrigation",
-            idempotency_key=uuid4().hex,
-            dispatch_authorization_id=grant,
+            execution_plan_id=chain[0], decision_id=chain[1], target_type="task",
+            target_id="task-provider", command_payload=command, operation_type="irrigation",
+            idempotency_key=uuid4().hex, dispatch_authorization_id=grant,
         )
         made = await create_execution_request(
-            tenant_id=TENANT,
-            dispatch_authorization_id=grant,
-            requested_by="operator",
-            payload=payload,
-            field_unchanged="attested",
-            farm_deadline=end,
-            farm_mode={
-                "farm_first": "earliest-v1",
-                "farm_request": "request-only-v1",
-                "deployment_first": "request-only-v1",
-            }.get(mode),
+            tenant_id=TENANT, dispatch_authorization_id=grant, requested_by="operator",
+            payload=payload, field_unchanged="attested", farm_deadline=end,
+            farm_mode={"farm_first": "earliest-v1", "farm_request": "request-only-v1",
+                       "deployment_first": "request-only-v1"}.get(mode),
         )
         if mode == "invalid":
             assert made["reason"] == "invalid_advice_deadline"
             return
         request = made["execution_request_id"]
         attempt = await claim_execution_request(
-            tenant_id=TENANT,
-            execution_request_id=request,
-            adapter_id="isolated",
-            adapter_kind="task",
-            delivery_token=uuid4().hex,
+            tenant_id=TENANT, execution_request_id=request, adapter_id="isolated",
+            adapter_kind="task", delivery_token=uuid4().hex,
         )
         if mode != "short":
             # 042 sets a hard deadline even when no policy is selected or the
@@ -569,8 +476,7 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
                     await conn.execute("SELECT set_config('app.current_tenant',$1,true)", TENANT)
                     assert not await conn.fetchval(
                         "SELECT EXISTS(SELECT FROM decision_execution_delivery_attempts "
-                        "WHERE execution_request_id=$1)",
-                        request,
+                        "WHERE execution_request_id=$1)", request,
                     )
             finally:
                 await conn.close()
@@ -578,28 +484,18 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
             assert attempt["status"] == "ok"
             left = attempt["plan_window_remaining_s"]
             assert 0 < left <= 30
-
     _run(case())
 
 
 def _reviewed_dispatch_refs():
-    return dict(
-        policy_version="dispatch-policy-v1",
-        weather_snapshot_id="wx-snapshot-1",
-        resource_snapshot_id="resource-snapshot-1",
-        valid_until="2099-01-01T00:00:00Z",
-    )
+    return dict(policy_version="dispatch-policy-v1", weather_snapshot_id="wx-snapshot-1",
+                resource_snapshot_id="resource-snapshot-1", valid_until="2099-01-01T00:00:00Z")
 
 
-@pytest.mark.parametrize(
-    "case,reason",
-    [
-        ("expired", "dispatch_policy_expired"),
-        ("snapshot", "dispatch_snapshot_mismatch"),
-        ("plan", "dispatch_plan_changed"),
-        ("exact", None),
-    ],
-)
+@pytest.mark.parametrize("case,reason", [
+    ("expired", "dispatch_policy_expired"), ("snapshot", "dispatch_snapshot_mismatch"),
+    ("plan", "dispatch_plan_changed"), ("exact", None),
+])
 def test_e01_reviewed_dispatch_policy_and_plan_binding(case, reason):
     from persistence import list_review_queue
 
@@ -608,7 +504,7 @@ def test_e01_reviewed_dispatch_policy_and_plan_binding(case, reason):
         if case == "expired":
             refs["valid_until"] = "2020-01-01T00:00:00Z"
         field, chain = await _versioned_plan(refs=refs)
-        (row,) = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
+        row, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
         plan = row["plan_history"]
         assert plan["dispatch_evidence"] == refs
         payload = _payload(expected_plan_digest="c" * 64 if case == "plan" else plan["plan_digest"])
@@ -619,27 +515,19 @@ def test_e01_reviewed_dispatch_policy_and_plan_binding(case, reason):
             assert result == {"status": "conflict", "reason": reason}
         else:
             assert result["status"] == "ok"
-
     _run(attempt())
 
 
 async def _operator_journey(*, tamper=False, learning=False):
     from persistence import (
-        claim_execution_request,
-        create_execution_request,
-        list_review_queue,
-        record_execution_receipt,
-        verify_execution_outcome,
+        claim_execution_request, create_execution_request, list_review_queue,
+        record_execution_receipt, verify_execution_outcome,
     )
 
-    field, chain = await _versioned_plan(
-        refs=_reviewed_dispatch_refs(), task=True, learning=learning
-    )
+    field, chain = await _versioned_plan(refs=_reviewed_dispatch_refs(), task=True, learning=learning)
 
     async def read():
-        (candidate,) = await list_review_queue(
-            tenant_id=TENANT, field_id=field, season_id="current"
-        )
+        candidate, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
         return candidate["plan_history"]
 
     plan = await read()
@@ -647,63 +535,39 @@ async def _operator_journey(*, tamper=False, learning=False):
     aid = grant["dispatch_authorization_id"]
     identity = dict(execution_plan_id=chain[0], decision_id=chain[1], dispatch_authorization_id=aid)
     task = SimpleNamespace(
-        **identity,
-        target_type="task",
-        target_id=plan["task_target_id"],
-        operation_type="irrigation",
-        idempotency_key="human:" + aid,
-        command_payload={"field_id": "other" if tamper else field},
+        **identity, target_type="task", target_id=plan["task_target_id"], operation_type="irrigation",
+        idempotency_key="human:" + aid, command_payload={"field_id": "other" if tamper else field},
     )
-
     async def submit():
         return await create_execution_request(
-            tenant_id=TENANT,
-            dispatch_authorization_id=aid,
-            requested_by="operator",
-            payload=task,
+            tenant_id=TENANT, dispatch_authorization_id=aid, requested_by="operator", payload=task,
         )
-
     first = await submit()
     if tamper:
         assert first["reason"] == "human_target_mismatch"
         assert not (await read())["authorization"]["requests"]
         return
     # Lost reply. Read the committed request before replaying a duplicate transport message.
-    (stored,) = (await read())["authorization"]["requests"]
+    stored, = (await read())["authorization"]["requests"]
     rid = stored["execution_request_id"]
     assert rid == first["execution_request_id"] == (await submit())["execution_request_id"]
-    delivery = dict(
-        tenant_id=TENANT,
-        execution_request_id=rid,
-        adapter_id="test-provider",
-        delivery_token=uuid4().hex,
-    )
+    delivery = dict(tenant_id=TENANT, execution_request_id=rid, adapter_id="test-provider",
+                    delivery_token=uuid4().hex)
     assert (await claim_execution_request(**delivery, adapter_kind="task"))["status"] == "ok"
     receipt = uuid4().hex
-    assert (
-        await record_execution_receipt(
-            **delivery,
-            receipt_id=receipt,
-            receipt_status="accepted",
-            receipt_payload={"provider_task_id": "simulated"},
-        )
-    )["status"] == "ok"
+    assert (await record_execution_receipt(
+        **delivery, receipt_id=receipt, receipt_status="accepted",
+        receipt_payload={"provider_task_id": "simulated"},
+    ))["status"] == "ok"
     body = SimpleNamespace(
-        **identity,
-        receipt_id=receipt,
-        verification_state="verified_success",
-        evidence_snapshot_id="ev-" + uuid4().hex,
-        actual={"observation": "field report"},
-        metrics={},
-        idempotency_key="verify:" + rid,
+        **identity, receipt_id=receipt, verification_state="verified_success",
+        evidence_snapshot_id="ev-" + uuid4().hex, actual={"observation": "field report"},
+        metrics={}, idempotency_key="verify:" + rid,
     )
     outcome = await verify_execution_outcome(
-        tenant_id=TENANT,
-        execution_request_id=rid,
-        verified_by="observer",
-        payload=body,
+        tenant_id=TENANT, execution_request_id=rid, verified_by="observer", payload=body,
     )
-    (row,) = (await read())["authorization"]["requests"]
+    row, = (await read())["authorization"]["requests"]
     assert row["verified_outcome_id"] == outcome["outcome_id"]
     return row, read, body
 
@@ -723,21 +587,13 @@ async def _attributed_model():
 
     async def submit():
         return await create_learning_attribution(
-            tenant_id=TENANT,
-            outcome_id=outcome,
-            attributed_by="analyst",
+            tenant_id=TENANT, outcome_id=outcome, attributed_by="analyst",
             payload=SimpleNamespace(
-                model_id=model,
-                feature_set_id=None,
-                label="success",
-                weight=1.0,
-                attribution_method="verified_outcome",
-                evidence_snapshot_id=row["evidence_snapshot_id"],
-                metadata={},
-                idempotency_key=f"attribute:{outcome}:{model}",
+                model_id=model, feature_set_id=None, label="success", weight=1.0,
+                attribution_method="verified_outcome", evidence_snapshot_id=row["evidence_snapshot_id"],
+                metadata={}, idempotency_key=f"attribute:{outcome}:{model}",
             ),
         )
-
     return model, read, submit
 
 
@@ -747,19 +603,12 @@ def test_e04_two_sessions_recover_one_attribution_in_scope():
     async def case():
         model, read, submit = await _attributed_model()
         replies = await asyncio.gather(submit(), submit())
-        (row,) = (await read())["authorization"]["requests"]
-        (entry,) = row["attributions"]
+        row, = (await read())["authorization"]["requests"]
+        entry, = row["attributions"]
         assert {r["learning_attribution_id"] for r in replies} == {entry["learning_attribution_id"]}
-        own = await build_calibration_dataset(
-            tenant_id=TENANT, model_id=model, feature_set_id=None, limit=500
-        )
+        own = await build_calibration_dataset(tenant_id=TENANT, model_id=model, feature_set_id=None, limit=500)
         assert own["count"] == 1 and own["items"][0]["outcome_id"] == row["verified_outcome_id"]
-        assert not (
-            await build_calibration_dataset(
-                tenant_id=OTHER, model_id=model, feature_set_id=None, limit=500
-            )
-        )["items"]
-
+        assert not (await build_calibration_dataset(tenant_id=OTHER, model_id=model, feature_set_id=None, limit=500))["items"]
     _run(case())
 
 
@@ -780,111 +629,64 @@ def test_e05_owner_release_to_delayed_registry_proof(monkeypatch, tmp_path, prov
 
         async def read(tenant=TENANT):
             return await db.build_calibration_dataset(
-                tenant_id=tenant,
-                model_id=model,
-                feature_set_id=None,
-                limit=500,
-                include_workflow=True,
+                tenant_id=tenant, model_id=model, feature_set_id=None, limit=500, include_workflow=True,
             )
 
         dataset = await read()
         manifest = tmp_path / "fixtures.json"
         monkeypatch.setenv("DECISION_MODEL_RELEASES_FILE", str(manifest))
-        policy = dict(
-            policy_version="test-policy",
-            primary_metric="mae",
-            min_improvement=0.1,
-            lower_is_better=True,
-            max_regression=0.0,
-            guardrail_metrics=["accuracy"],
-        )
-        holdout = dict(
-            tested_independent_fields=2,
-            tested_independent_seasons=2,
-            dataset_frozen_at="2025-02-01T10:00:00Z",
-            evaluation_completed_at="2025-02-02T10:00:00Z",
-        )
+        policy = dict(policy_version="test-policy", primary_metric="mae", min_improvement=0.1,
+                      lower_is_better=True, max_regression=0.0, guardrail_metrics=["accuracy"])
+        holdout = dict(tested_independent_fields=2, tested_independent_seasons=2,
+                       dataset_frozen_at="2025-02-01T10:00:00Z", evaluation_completed_at="2025-02-02T10:00:00Z")
         evidence = dict(
-            dataset_fingerprint=dataset["dataset_fingerprint"],
-            dataset_count=dataset["count"],
-            evaluator_version="fixture",
-            baseline_metrics={"mae": 2.0, "accuracy": 0.8},
-            candidate_metrics={"mae": 1.0, "accuracy": 0.9},
-            candidate_artifact_uri="local://test/new",
-            candidate_artifact_digest=uuid4().hex * 2,
-            artifact_format="fixture",
+            dataset_fingerprint=dataset["dataset_fingerprint"], dataset_count=dataset["count"],
+            evaluator_version="fixture", baseline_metrics={"mae": 2.0, "accuracy": 0.8},
+            candidate_metrics={"mae": 1.0, "accuracy": 0.9}, candidate_artifact_uri="local://test/new",
+            candidate_artifact_digest=uuid4().hex * 2, artifact_format="fixture",
         )
-        registry = dict(
-            registry_alias="demo",
-            previous_artifact_uri="local://test/old",
-            previous_artifact_digest="b" * 64,
-        )
-        release = dict(
-            owner_reference="fixture-only",
-            feature_set_id=None,
-            evaluation=evidence,
-            holdout=holdout,
-            policy=policy,
-            target_environment="staging",
-            **registry,
-        )
+        registry = dict(registry_alias="demo", previous_artifact_uri="local://test/old",
+                        previous_artifact_digest="b" * 64)
+        release = dict(owner_reference="fixture-only", feature_set_id=None, evaluation=evidence,
+                       holdout=holdout, policy=policy, target_environment="staging", **registry)
 
         async def evaluate(data):
             return await db.create_model_evaluation_run(
-                tenant_id=TENANT,
-                evaluated_by="operator",
-                payload=body(
-                    model_id=model, feature_set_id=None, **data, metadata={"holdout": holdout}
-                ),
+                tenant_id=TENANT, evaluated_by="operator",
+                payload=body(model_id=model, feature_set_id=None, **data, metadata={"holdout": holdout}),
             )
-
-        invalid = await evaluate({**evidence, "dataset_fingerprint": "0" * 64})
+        invalid = await evaluate({**evidence, "dataset_fingerprint": "0"*64})
         assert invalid["reason"] == "dataset_fingerprint_mismatch"
         evaluation = await evaluate(evidence)
         assert evaluation["status"] == "ok", evaluation
 
         async def decide(criteria):
             return await db.create_model_promotion_decision(
-                tenant_id=TENANT,
-                decided_by="operator",
-                payload=body(
-                    evaluation_run_id=evaluation["evaluation_run_id"], **criteria, metadata={}
-                ),
+                tenant_id=TENANT, decided_by="operator",
+                payload=body(evaluation_run_id=evaluation["evaluation_run_id"], **criteria, metadata={}),
             )
-
         assert (await decide(policy))["reason"] == "owner_evaluation_required"
         manifest.write_text(json.dumps({TENANT: {model: release}}))
         assert (await read())["owner_release"]["owner_reference"] == "fixture-only"
-        assert (await decide({**policy, "min_improvement": 0.0}))[
-            "reason"
-        ] == "owner_policy_mismatch"
+        assert (await decide({**policy, "min_improvement": 0.0}))["reason"] == "owner_policy_mismatch"
         eligibility = await decide(policy)
         assert eligibility["decision_state"] == "promotion_eligible"
         request = await db.create_model_activation_request(
-            tenant_id=TENANT,
-            requested_by="operator",
-            payload=body(
-                promotion_decision_id=eligibility["promotion_decision_id"],
-                target_environment="staging",
-                metadata={},
-            ),
+            tenant_id=TENANT, requested_by="operator", payload=body(
+                promotion_decision_id=eligibility["promotion_decision_id"], target_environment="staging",
+                metadata={}),
         )
         assert request["status"] == "ok", request
 
         async def approve(actor):
             return await db.review_model_activation_request(
-                tenant_id=TENANT,
-                activation_request_id=request["activation_request_id"],
-                reviewed_by=actor,
-                payload=body(
-                    review_decision="approved", review_reason="reviewed", **registry, metadata={}
-                ),
+                tenant_id=TENANT, activation_request_id=request["activation_request_id"], reviewed_by=actor,
+                payload=body(review_decision="approved", review_reason="reviewed", **registry, metadata={}),
             )
-
         assert (await approve("operator"))["status"] == "forbidden"
         approved = await approve("independent")
         command = approved["activation_command"]["activation_command_id"]
-        (before,) = (await read())["model_history"]
+        before, = (await read())["model_history"]
         assert not before["activation_receipt_id"] and before["activation_command_id"] == command
         assert not (await read(OTHER))["model_history"]
         worker = dict(adapter_id="isolated", delivery_token=uuid4().hex)
@@ -896,26 +698,17 @@ def test_e05_owner_release_to_delayed_registry_proof(monkeypatch, tmp_path, prov
 
             async def claim():
                 return await db.claim_model_registry_activation_command(
-                    tenant_id=TENANT,
-                    command_id=command,
-                    **worker,
+                    tenant_id=TENANT, command_id=command, **worker,
                 )
-
             args = ["--tenant", TENANT, "--model", model]
             assert preflight(args) == 0
-            for delta in (
-                {"owner_reference": "superseded"},
-                {"registry_alias": "other"},
-                {"previous_artifact_digest": "e" * 64},
-                {"target_environment": "production"},
-            ):
+            for delta in ({"owner_reference": "superseded"}, {"registry_alias": "other"},
+                          {"previous_artifact_digest": "e"*64}, {"target_environment": "production"}):
                 write({**release, **delta})
                 assert (await claim())["reason"] == "owner_activation_policy_required"
             write(release)
             valid = manifest.read_text()
-            manifest.write_text(
-                valid.replace('"owner_reference":', '"owner_reference":"fake","owner_reference":')
-            )
+            manifest.write_text(valid.replace('"owner_reference":', '"owner_reference":"fake","owner_reference":'))
             assert preflight(args) == 1
             assert (await claim())["reason"] == "owner_activation_policy_required"
             write(release)
@@ -927,64 +720,40 @@ def test_e05_owner_release_to_delayed_registry_proof(monkeypatch, tmp_path, prov
             write(release)
             assert (await claim())["activation_claim_id"] == first["activation_claim_id"]
             return
-        assert (
-            await db.claim_model_registry_activation_command(
-                tenant_id=TENANT,
-                command_id=command,
-                **worker,
-            )
-        )["status"] == "ok"
+        assert (await db.claim_model_registry_activation_command(
+            tenant_id=TENANT, command_id=command, **worker,
+        ))["status"] == "ok"
         failed = provision == "failed"
         receipt = await db.record_model_registry_activation_receipt(
-            tenant_id=TENANT,
-            command_id=command,
-            recorded_by="worker",
-            payload=body(
-                **worker,
-                receipt_state="failed" if failed else "activated",
-                active_artifact_uri=None if failed else evidence["candidate_artifact_uri"],
-                active_artifact_digest=None if failed else evidence["candidate_artifact_digest"],
-                registry_version="simulated",
-                failure_reason="unavailable" if failed else None,
-                receipt_payload={},
-            ),
+            tenant_id=TENANT, command_id=command, recorded_by="worker",
+            payload=body(**worker, receipt_state="failed" if failed else "activated",
+                         active_artifact_uri=None if failed else evidence["candidate_artifact_uri"],
+                         active_artifact_digest=None if failed else evidence["candidate_artifact_digest"],
+                         registry_version="simulated", failure_reason="unavailable" if failed else None,
+                         receipt_payload={}),
         )
         assert receipt["status"] == "ok", receipt
-        (history,) = (await read())["model_history"]
+        history, = (await read())["model_history"]
         assert history["activation_state"] == ("failed" if failed else "activated")
         if failed:
             return
         rollback = await db.create_model_registry_rollback_command(
-            tenant_id=TENANT,
-            receipt_id=history["activation_receipt_id"],
-            requested_by="worker",
+            tenant_id=TENANT, receipt_id=history["activation_receipt_id"], requested_by="worker",
             payload=body(reason="simulated regression"),
         )
         undo = rollback["rollback_command_id"]
-        assert (
-            await db.claim_model_registry_rollback_command(
-                tenant_id=TENANT,
-                command_id=undo,
-                **worker,
-            )
-        )["status"] == "ok"
+        assert (await db.claim_model_registry_rollback_command(
+            tenant_id=TENANT, command_id=undo, **worker,
+        ))["status"] == "ok"
         await db.record_model_registry_rollback_receipt(
-            tenant_id=TENANT,
-            command_id=undo,
-            recorded_by="worker",
-            payload=body(
-                **worker,
-                receipt_state="rolled_back",
-                registry_version="restored",
-                active_artifact_uri=registry["previous_artifact_uri"],
-                active_artifact_digest=registry["previous_artifact_digest"],
-                failure_reason=None,
-                receipt_payload={},
-            ),
+            tenant_id=TENANT, command_id=undo, recorded_by="worker",
+            payload=body(**worker, receipt_state="rolled_back", registry_version="restored",
+                         active_artifact_uri=registry["previous_artifact_uri"],
+                         active_artifact_digest=registry["previous_artifact_digest"],
+                         failure_reason=None, receipt_payload={}),
         )
-        (end,) = (await read())["model_history"]
+        end, = (await read())["model_history"]
         assert end["rollback_state"] == "rolled_back" and end["rollback_receipt_id"]
-
     _run(case())
 
 
@@ -994,12 +763,9 @@ def test_bound_dispatch_never_relaxes_independent_authorization(monkeypatch):
     async def case():
         _, chain = await _versioned_plan(refs=_reviewed_dispatch_refs())
         reply = await _authorize(
-            *chain,
-            payload=_payload(expected_plan_digest="1" * 64),
-            authorized_by=" Reviewer ",
+            *chain, payload=_payload(expected_plan_digest="1" * 64), authorized_by=" Reviewer ",
         )
         assert reply["status"] == "forbidden"
-
     _run(case())
 
 
@@ -1032,34 +798,24 @@ async def _live_platform(monkeypatch):
     try:
         async with asyncio.timeout(5):
             while not server.started:
-                await asyncio.sleep(0.01)
+                await asyncio.sleep(.01)
         farm, field = uuid4().hex, str(uuid4())
-        await admin.execute(
-            "INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2,'demo')", farm, TENANT
-        )
+        await admin.execute("INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2,'demo')",
+                            farm, TENANT)
         await admin.execute(
             "INSERT INTO fields(field_id,tenant_id,name,farm_id) VALUES ($1,$2,'demo',$3)",
-            field,
-            TENANT,
-            farm,
+            field, TENANT, farm,
         )
         actors = []
         for role in ("agronomist", "manager", "manager"):
-            actor = str(
-                await admin.fetchval(
-                    """INSERT INTO users(email,password_hash,full_name,role,tenant_id)
+            actor = str(await admin.fetchval(
+                """INSERT INTO users(email,password_hash,full_name,role,tenant_id)
                    VALUES ($1,'disabled','case',$2,$3) RETURNING id""",
-                    uuid4().hex + "@example.invalid",
-                    role,
-                    TENANT,
-                )
-            )
+                uuid4().hex + "@example.invalid", role, TENANT,
+            ))
             await admin.execute(
                 """INSERT INTO farm_access_grants(tenant_id,user_id,farm_id,granted_by)
-                   VALUES ($1,$2,$3,'test-owner')""",
-                TENANT,
-                actor,
-                farm,
+                   VALUES ($1,$2,$3,'test-owner')""", TENANT, actor, farm,
             )
             actors.append(actor)
 
@@ -1069,12 +825,8 @@ async def _live_platform(monkeypatch):
                    (tenant_id,user_id,specialty,action,actor_user_id,reason,expires_at)
                    VALUES ($1,$2,'irrigation',$3,'test-owner','claim integration case',
                            CASE WHEN $4 THEN now()-interval '1 second' END)""",
-                TENANT,
-                actors[0],
-                action,
-                expired,
+                TENANT, actors[0], action, expired,
             )
-
         await specialty("grant")
         yield admin, field, actors, specialty
     finally:
@@ -1089,12 +841,9 @@ async def _queue_live(field, actors, refs=None):
     from persistence import create_execution_request, list_review_queue
 
     _, chain = await _versioned_plan(
-        refs=refs or _reviewed_dispatch_refs(),
-        task=True,
-        reviewer=actors[0],
-        field=field,
+        refs=refs or _reviewed_dispatch_refs(), task=True, reviewer=actors[0], field=field,
     )
-    (row,) = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
+    row, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
     plan = row["plan_history"]
     payload = _payload(expected_plan_digest=plan["plan_digest"])
     for key, value in (refs or {}).items():
@@ -1102,34 +851,19 @@ async def _queue_live(field, actors, refs=None):
     grant = await _authorize(*chain, authorized_by=actors[1], payload=payload)
     aid = grant["dispatch_authorization_id"]
     task = SimpleNamespace(
-        execution_plan_id=chain[0],
-        decision_id=chain[1],
-        dispatch_authorization_id=aid,
-        target_type="task",
-        target_id=plan["task_target_id"],
-        operation_type="irrigation",
-        idempotency_key="human:" + aid,
-        command_payload={"field_id": field},
+        execution_plan_id=chain[0], decision_id=chain[1], dispatch_authorization_id=aid,
+        target_type="task", target_id=plan["task_target_id"], operation_type="irrigation",
+        idempotency_key="human:" + aid, command_payload={"field_id": field},
     )
     queued = await create_execution_request(
-        tenant_id=TENANT,
-        dispatch_authorization_id=aid,
-        requested_by=actors[2],
-        payload=task,
+        tenant_id=TENANT, dispatch_authorization_id=aid, requested_by=actors[2], payload=task,
     )
-    return dict(
-        tenant_id=TENANT,
-        execution_request_id=queued["execution_request_id"],
-        adapter_id="local-task",
-        adapter_kind="task",
-        delivery_token=uuid4().hex,
-    )
+    return dict(tenant_id=TENANT, execution_request_id=queued["execution_request_id"],
+                adapter_id="local-task", adapter_kind="task", delivery_token=uuid4().hex)
 
 
 @pytest.mark.skipif(not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated authority needed")
-@pytest.mark.parametrize(
-    "change", ["specialty", "farm", "role", "inactive", "expired", "replay", "offline"]
-)
+@pytest.mark.parametrize("change", ["specialty", "farm", "role", "inactive", "expired", "replay", "offline"])
 def test_c05_live_authority_after_enqueue(monkeypatch, change):
     from persistence import claim_execution_request
 
@@ -1145,9 +879,8 @@ def test_c05_live_authority_after_enqueue(monkeypatch, change):
             elif change == "expired":
                 await specialty("grant", expired=True)
             elif change == "farm":
-                await admin.execute(
-                    "UPDATE farm_access_grants SET is_active=false WHERE user_id=$1", actors[2]
-                )
+                await admin.execute("UPDATE farm_access_grants SET is_active=false WHERE user_id=$1",
+                                    actors[2])
             elif change == "role":
                 await admin.execute("UPDATE users SET role='viewer' WHERE id::text=$1", actors[1])
             elif change == "inactive":
@@ -1159,24 +892,18 @@ def test_c05_live_authority_after_enqueue(monkeypatch, change):
                 assert result["delivery_attempt_id"] == first["delivery_attempt_id"]
                 assert result["plan_window_remaining_s"] == 0
                 return
-            reason = (
-                "claim_authority_unavailable" if change == "offline" else "claim_authority_denied"
-            )
+            reason = "claim_authority_unavailable" if change == "offline" else "claim_authority_denied"
             assert result == {"status": "conflict", "reason": reason}
             conn = await _connect()
             try:
                 async with conn.transaction():
                     await conn.execute("SELECT set_config('app.current_tenant',$1,true)", TENANT)
-                    assert (
-                        await conn.fetchval(
-                            "SELECT status FROM decision_execution_requests WHERE execution_request_id=$1",
-                            delivery["execution_request_id"],
-                        )
-                        == "queued"
-                    )
+                    assert await conn.fetchval(
+                        "SELECT status FROM decision_execution_requests WHERE execution_request_id=$1",
+                        delivery["execution_request_id"],
+                    ) == "queued"
             finally:
                 await conn.close()
-
     _run(run())
 
 
@@ -1184,49 +911,34 @@ def test_c05_live_authority_after_enqueue(monkeypatch, change):
 @pytest.mark.parametrize("tamper", ["tenant", "field", "scope", "mixed"])
 def test_c05_signed_scope_isolation(monkeypatch, tamper):
     import httpx
-
     from shared.security import claim_check
     from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
     async def run():
         async with _live_platform(monkeypatch) as (_, field, actors, _grant):
-            payload = json.dumps(
-                dict(
-                    reviewed_by=actors[0],
-                    authorized_by=actors[1],
-                    requested_by=actors[2],
-                    specialty="irrigation",
-                )
-            )
+            payload = json.dumps(dict(reviewed_by=actors[0], authorized_by=actors[1],
+                                      requested_by=actors[2], specialty="irrigation"))
             headers = tenant_assertion_headers(
-                key=claim_check.key(),
-                key_id="current",
-                service=claim_check.SERVICE,
-                tenant_id=TENANT,
-                method="GET",
-                path=claim_check.path_for(field, payload),
+                key=claim_check.key(), key_id="current", service=claim_check.SERVICE,
+                tenant_id=TENANT, method="GET", path=claim_check.path_for(field, payload),
             )
-            headers[claim_check.HEADER] = (
-                payload.replace("irrigation", "soil") if tamper == "scope" else payload
-            )
+            headers[claim_check.HEADER] = payload.replace("irrigation", "soil") if tamper == "scope" else payload
             params = {"tenant_id": OTHER if tamper == "tenant" else TENANT}
             if tamper == "mixed":
                 params["water_preopen"] = "true"
             url = os.environ["DECISION_CLAIM_PLATFORM_URL"]
             target = "other" if tamper == "field" else field
             async with httpx.AsyncClient(trust_env=False) as client:
-                response = await client.get(
-                    f"{url}/internal/fields/{target}/state", params=params, headers=headers
-                )
+                response = await client.get(f"{url}/internal/fields/{target}/state",
+                                            params=params, headers=headers)
                 assert response.status_code == 401
                 assert response.json() == {"detail": "claim_signature_invalid"}
-
     _run(run())
 
 
 async def _issue(monkeypatch, admin, field, actors, change):
     from api.irrigation_recommendation_policy import irrigation_decision_provenance
-    from api.task_dispatch_evidence import bind
+    from api.water_decision_bridge import bind_task_evidence
     from api.water_ledger_compute import ledger_today
     from core.canonical_schemas import UserRole, UserSchema
 
@@ -1235,31 +947,21 @@ async def _issue(monkeypatch, admin, field, actors, change):
     project = await admin.fetchval(
         """INSERT INTO irrigation_projects(tenant_id,field_id,season_id,farm_id,name,lifecycle_state)
            SELECT tenant_id,field_id,$2,farm_id,'demo','operational' FROM fields
-           WHERE field_id=$1 RETURNING id""",
-        field,
-        season,
+           WHERE field_id=$1 RETURNING id""", field, season,
     )
     ids = []
     for table, column, value in [
-        ("water_sources", "source_type", "well"),
-        ("pumps", "pump_type", "surface"),
-        ("machines", "machine_type", "drip"),
-        ("controllers", "provider", "demo"),
-        ("energy_systems", "system_type", "grid"),
+        ("water_sources","source_type","well"), ("pumps","pump_type","surface"),
+        ("machines","machine_type","drip"), ("controllers","provider","demo"),
+        ("energy_systems","system_type","grid"),
     ]:
-        ids.append(
-            await admin.fetchval(
-                f"INSERT INTO irrigation_{table}(tenant_id,project_id,name,{column}) "
-                "VALUES ($1,$2,'demo',$3) RETURNING id",
-                TENANT,
-                project,
-                value,
-            )
-        )
+        ids.append(await admin.fetchval(
+            f"INSERT INTO irrigation_{table}(tenant_id,project_id,name,{column}) "
+            "VALUES ($1,$2,'demo',$3) RETURNING id", TENANT, project, value,
+        ))
     well = await admin.fetchval(
         "INSERT INTO irrigation_wells(tenant_id,water_source_id,name) VALUES ($1,$2,'well') RETURNING id",
-        TENANT,
-        ids[0],
+        TENANT, ids[0],
     )
     await admin.execute(
         """INSERT INTO canonical_irrigation_capability_graphs
@@ -1267,13 +969,7 @@ async def _issue(monkeypatch, admin, field, actors, change):
             controller_id,energy_system_id,status,operational_eligible,maximum_flow_lps,
             maximum_daily_depth_mm,maximum_safe_depth_mm_event,terminal_pressure_bar,capability_digest,payload)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'verified',true,10,10,10,1,repeat('a',64),'{}')""",
-        uuid4().hex,
-        TENANT,
-        project,
-        field,
-        season,
-        well,
-        *ids[1:],
+        uuid4().hex, TENANT, project, field, season, well, *ids[1:],
     )
 
     async def gate(allowed):
@@ -1284,24 +980,14 @@ async def _issue(monkeypatch, admin, field, actors, change):
                 executability_digest,snapshot)
                VALUES ($1,$2,$3,$4,$5,repeat('a',64),repeat('b',64),$6,
                        now()+interval '2 hours','[]',$7,'{}')""",
-            TENANT,
-            project,
-            field,
-            season,
-            ids[2],
-            allowed,
-            uuid4().hex + uuid4().hex,
+            TENANT, project, field, season, ids[2], allowed, uuid4().hex + uuid4().hex,
         )
-
     await gate(True)
     ledger = await admin.fetchrow(
         """INSERT INTO water_ledger(tenant_id,field_id,ledger_date,weather_snapshot_id,
            et0_mm,et0_method,et0_quality) VALUES ($1,$2,$3,$4,3,'fao56_penman_monteith','validated')
            RETURNING ledger_id, updated_at, ledger_date""",
-        TENANT,
-        field,
-        day,
-        weather,
+        TENANT, field, day, weather,
     )
     policy = irrigation_decision_provenance(
         {"policy_knobs": {"policy": "test"}, "policy": "net_only"}, evidence_refs=[]
@@ -1309,17 +995,11 @@ async def _issue(monkeypatch, admin, field, actors, change):
     monkeypatch.setenv("IRRIGATION_TASK_TARGET_ID", "human-provider")
     monkeypatch.setenv("IRRIGATION_TASK_POLICY_VERSION", policy)
     candidate = dict(
-        field_id=field,
-        season_id=season,
-        requires_expert_review=False,
-        recommendation=dict(
-            should_irrigate=True,
-            forecast_hold=False,
-            application={"gross_refill_mm": 11 if change == "depth" else 4},
-        ),
-        provenance=dict(
-            et0="wrong" if change == "missing" else weather, applied_water_status="recorded"
-        ),
+        field_id=field, season_id=season, requires_expert_review=False,
+        recommendation=dict(should_irrigate=True, forecast_hold=False,
+                            application={"gross_refill_mm": 11 if change == "depth" else 4}),
+        provenance=dict(et0="wrong" if change == "missing" else weather,
+                        applied_water_status="recorded"),
     )
     user = UserSchema(user_id=actors[1], tenant_id=TENANT, role=UserRole.MANAGER, name_ar="")
     if change == "revision":
@@ -1327,13 +1007,12 @@ async def _issue(monkeypatch, admin, field, actors, change):
             "UPDATE water_ledger SET updated_at=updated_at+interval '1 second' WHERE field_id=$1",
             field,
         )
-    await bind(user, candidate, policy, ledger)
+    await bind_task_evidence(user, candidate, policy, ledger)
     return candidate, gate
 
 
 async def _prepared_task(monkeypatch, admin, field, actors, change):
     import datetime
-
     from persistence import create_execution_plan, create_execution_request, list_review_queue
 
     candidate, gate = await _issue(monkeypatch, admin, field, actors, change)
@@ -1342,94 +1021,57 @@ async def _prepared_task(monkeypatch, admin, field, actors, change):
         return
     refs = candidate["dispatch_evidence"]
     _, (_, decision, review, lineage) = await _versioned_plan(
-        field=field,
-        reviewer=actors[0],
-        issued=candidate,
+        field=field, reviewer=actors[0], issued=candidate,
     )
     payload = SimpleNamespace(
-        operation_type="irrigation",
-        target_zone_ids=[],
-        constraints={},
-        safety_conditions={},
-        planned_start=None,
-        planned_end=datetime.datetime.fromisoformat(refs["valid_until"]),
+        operation_type="irrigation", target_zone_ids=[], constraints={}, safety_conditions={},
+        planned_start=None, planned_end=datetime.datetime.fromisoformat(refs["valid_until"]),
         weather_window_reference=None,
-        required_resources=[
-            dict(target_type="task", target_id="other" if change == "target" else "human-provider")
-        ],
+        required_resources=[dict(target_type="task", target_id="other" if change=="target" else "human-provider")],
     )
     saved = await create_execution_plan(
-        tenant_id=TENANT,
-        decision_id=decision,
-        review_id=review,
-        candidate_lineage_id=lineage,
-        payload=payload,
-        created_by=actors[1],
-        idempotency_key=uuid4().hex,
+        tenant_id=TENANT, decision_id=decision, review_id=review, candidate_lineage_id=lineage,
+        payload=payload, created_by=actors[1], idempotency_key=uuid4().hex,
     )
     if change == "target":
         assert saved["reason"] == "task_source_mismatch"
         return
     assert saved["status"] == "ok", saved
-    (row,) = await list_review_queue(
-        tenant_id=TENANT, field_id=field, season_id=candidate["season_id"]
-    )
+    row, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id=candidate["season_id"])
     plan = row["plan_history"]
     assert plan["dispatch_evidence"] == refs and plan["task_target_id"] == "human-provider"
     if change == "weather":
-        await admin.execute(
-            "UPDATE water_ledger SET weather_snapshot_id='changed' WHERE field_id=$1", field
-        )
+        await admin.execute("UPDATE water_ledger SET weather_snapshot_id='changed' WHERE field_id=$1", field)
     if change == "blocked":
         await gate(False)
     if change == "policy":
         monkeypatch.setenv("IRRIGATION_TASK_POLICY_VERSION", "rotated")
     grant = await _authorize(
-        plan["execution_plan_id"],
-        decision,
-        review,
-        lineage,
-        authorized_by=actors[1],
+        plan["execution_plan_id"], decision, review, lineage, authorized_by=actors[1],
         payload=_payload(**refs, expected_plan_digest=plan["plan_digest"]),
     )
     if change in {"weather", "blocked", "policy"}:
-        assert grant == {"status": "conflict", "reason": "task_evidence_or_authority_changed"}
+        assert grant == {"status":"conflict", "reason":"task_evidence_or_authority_changed"}
         return
     assert grant["status"] == "ok", grant
     aid = grant["dispatch_authorization_id"]
     task = SimpleNamespace(
-        execution_plan_id=plan["execution_plan_id"],
-        decision_id=decision,
-        dispatch_authorization_id=aid,
-        target_type="task",
-        target_id=plan["task_target_id"],
-        operation_type="irrigation",
-        idempotency_key="human:" + aid,
-        command_payload={"field_id": field},
+        execution_plan_id=plan["execution_plan_id"], decision_id=decision, dispatch_authorization_id=aid,
+        target_type="task", target_id=plan["task_target_id"], operation_type="irrigation",
+        idempotency_key="human:" + aid, command_payload={"field_id": field},
     )
     queued = await create_execution_request(
-        tenant_id=TENANT,
-        dispatch_authorization_id=aid,
-        requested_by=actors[2],
-        payload=task,
+        tenant_id=TENANT, dispatch_authorization_id=aid, requested_by=actors[2], payload=task,
     )
     assert queued["status"] == "ok", queued
     if change == "late":
         await gate(False)
-    return dict(
-        tenant_id=TENANT,
-        execution_request_id=queued["execution_request_id"],
-        adapter_id="human-provider",
-        adapter_kind="task",
-        delivery_token=uuid4().hex,
-    )
+    return dict(tenant_id=TENANT, execution_request_id=queued["execution_request_id"],
+                adapter_id="human-provider", adapter_kind="task", delivery_token=uuid4().hex)
 
 
 @pytest.mark.skipif(not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated authority needed")
-@pytest.mark.parametrize(
-    "change",
-    ["current", "weather", "blocked", "late", "policy", "missing", "depth", "revision", "target"],
-)
+@pytest.mark.parametrize("change", ["current","weather","blocked","late","policy","missing","depth","revision","target"])
 def test_e01_owner_snapshots(monkeypatch, change):
     from persistence import claim_execution_request
 
@@ -1443,21 +1085,17 @@ def test_e01_owner_snapshots(monkeypatch, change):
                 else:
                     assert result["status"] == "ok", result
                     assert 0 < result["plan_window_remaining_s"] <= 7200
-
     _run(run())
 
 
-@pytest.mark.skipif(
-    not os.getenv("TEST_NATS_URL") or not os.getenv("TEST_DATABASE_ADMIN_URL"),
-    reason="requires disposable JetStream and PostgreSQL",
-)
+@pytest.mark.skipif(not os.getenv("TEST_NATS_URL") or not os.getenv("TEST_DATABASE_ADMIN_URL"),
+                    reason="requires disposable JetStream and PostgreSQL")
 @pytest.mark.parametrize("scenario", ["crash", "race", "wrong_stream", "revoked"])
 def test_e02_real_jetstream(monkeypatch, scenario):
+    import nats
     import task_relay
     from nats.js.errors import APIError
     from persistence import claim_execution_request, record_execution_receipt
-
-    import nats
 
     async def run():
         tenant = str(uuid4())
@@ -1482,15 +1120,11 @@ def test_e02_real_jetstream(monkeypatch, scenario):
                     conn = await _connect()
                     try:
                         async with conn.transaction():
-                            await conn.execute(
-                                "SELECT set_config('app.current_tenant',$1,true)", tenant
-                            )
+                            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
                             return await conn.fetchrow(
                                 """SELECT event_id,status,published_at FROM decision_outbox_events
                                    WHERE tenant_id=$1::uuid AND aggregate_id=$2
-                                     AND event_type='EXECUTION_REQUEST_CREATED'""",
-                                tenant,
-                                rid,
+                                     AND event_type='EXECUTION_REQUEST_CREATED'""", tenant, rid,
                             )
                     finally:
                         await conn.close()
@@ -1503,15 +1137,12 @@ def test_e02_real_jetstream(monkeypatch, scenario):
                     assert (await js.stream_info(name)).state.messages == 0
                     return
                 if scenario == "crash":
-
                     async def lose_ack(*args, **kwargs):
                         await js.publish(*args, **kwargs)
                         raise TimeoutError("broker committed, database did not")
 
                     with pytest.raises(TimeoutError):
-                        await task_relay.publish_one(
-                            SimpleNamespace(publish=lose_ack), tenant, name
-                        )
+                        await task_relay.publish_one(SimpleNamespace(publish=lose_ack), tenant, name)
                     assert (await outbox())["published_at"] is None
                 if scenario == "race":
                     results = await asyncio.gather(
@@ -1524,31 +1155,25 @@ def test_e02_real_jetstream(monkeypatch, scenario):
                 saved = await outbox()
                 assert saved["status"] == "published" and saved["published_at"]
                 assert (await js.stream_info(name)).state.messages == 1
-                (msg,) = await sub.fetch(1, timeout=2)
+                msg, = await sub.fetch(1, timeout=2)
                 assert msg.headers["Nats-Msg-Id"] == saved["event_id"]
-                assert json.loads(msg.data) == {"tenant_id": tenant, "execution_request_id": rid}
+                assert json.loads(msg.data) == {"tenant_id":tenant, "execution_request_id":rid}
                 if scenario == "revoked":
                     await specialty("revoke")
-                    assert (await claim_execution_request(**delivery))[
-                        "reason"
-                    ] == "task_evidence_or_authority_changed"
+                    assert (await claim_execution_request(**delivery))["reason"] == "task_evidence_or_authority_changed"
                     await msg.term()
                     return
                 first = await claim_execution_request(**delivery)
                 assert first["status"] == "ok" and first["plan_window_remaining_s"] > 0
                 await msg.nak()
-                (again,) = await sub.fetch(1, timeout=2)
+                again, = await sub.fetch(1, timeout=2)
                 assert again.metadata.num_delivered == 2 and again.data == msg.data
                 retry = await claim_execution_request(**delivery)
-                assert (
-                    retry["replay"] and retry["delivery_attempt_id"] == first["delivery_attempt_id"]
-                )
+                assert retry["replay"] and retry["delivery_attempt_id"] == first["delivery_attempt_id"]
                 assert 0 < retry["plan_window_remaining_s"] <= first["plan_window_remaining_s"]
                 delivery.pop("adapter_kind")
                 receipt = await record_execution_receipt(
-                    **delivery,
-                    receipt_id=uuid4().hex,
-                    receipt_status="accepted",
+                    **delivery, receipt_id=uuid4().hex, receipt_status="accepted",
                     receipt_payload={"provider_task_id": "local-test-only"},
                 )
                 assert receipt["status"] == "ok"
@@ -1562,9 +1187,7 @@ def test_e02_real_jetstream(monkeypatch, scenario):
     _run(run())
 
 
-@pytest.mark.skipif(
-    not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated service databases needed"
-)
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated service databases needed")
 def test_e01_e02_http_contract_from_plan_to_live_claim(monkeypatch):
     """Only the browser identity and the reviewed fixture are injected. Service traffic uses HTTP."""
     import socket
@@ -1591,80 +1214,54 @@ def test_e01_e02_http_contract_from_plan_to_live_claim(monkeypatch):
         try:
             async with asyncio.timeout(5):
                 while not server.started:
-                    await asyncio.sleep(0.01)
+                    await asyncio.sleep(.01)
             async with _live_platform(monkeypatch) as (admin, field, actors, _grant):
                 candidate, _gate = await _issue(monkeypatch, admin, field, actors, "http")
                 _, (_, did, review, lineage) = await _versioned_plan(
-                    field=field,
-                    reviewer=actors[0],
-                    issued=candidate,
+                    field=field, reviewer=actors[0], issued=candidate,
                 )
                 bff = FastAPI()
                 bff.include_router(router)
                 bff.dependency_overrides[platform_runtime.get_current_user] = lambda: UserSchema(
-                    user_id=actors[1],
-                    tenant_id=TENANT,
-                    role=UserRole.MANAGER,
-                    name_ar="operator",
+                    user_id=actors[1], tenant_id=TENANT, role=UserRole.MANAGER, name_ar="operator",
                 )
                 async with httpx.AsyncClient(
                     transport=httpx.ASGITransport(app=bff), base_url="http://platform"
                 ) as browser:
-
                     async def post(path, **body):
                         response = await browser.post("/api/v1/" + path, json=body)
                         assert response.status_code == 200, (path, response.text)
                         return response.json()
 
                     async def history():
-                        response = await browser.get(
-                            "/api/v1/decisions/review-queue",
-                            params={
-                                "field_id": field,
-                                "season_id": candidate["season_id"],
-                            },
-                        )
+                        response = await browser.get("/api/v1/decisions/review-queue", params={
+                            "field_id":field, "season_id":candidate["season_id"],
+                        })
                         assert response.status_code == 200, response.text
-                        (row,) = response.json()["items"]
-                        assert (
-                            row["review"]["decision_value_digest"] == row["decision_value_digest"]
-                        )
+                        row, = response.json()["items"]
+                        assert row["review"]["decision_value_digest"] == row["decision_value_digest"]
                         return row
 
                     row = await history()
                     refs = row["decision_value"]["dispatch_evidence"]
                     target = row["decision_value"]["task_source"]["target_id"]
-                    await post(
-                        f"decisions/{did}/execution-plan",
-                        review_id=review,
-                        candidate_lineage_id=lineage,
-                        operation_type="irrigation",
-                        planned_end=refs["valid_until"],
-                        idempotency_key=uuid4().hex,
-                        required_resources=[{"target_id": target, "target_type": "task"}],
-                    )
+                    await post(f"decisions/{did}/execution-plan",
+                               review_id=review, candidate_lineage_id=lineage, operation_type="irrigation",
+                               planned_end=refs["valid_until"], idempotency_key=uuid4().hex,
+                               required_resources=[{"target_id":target, "target_type":"task"}])
                     plan = (await history())["plan_history"]
                     pid = plan["execution_plan_id"]
                     grant = await post(
-                        f"execution-plans/{pid}/authorize-dispatch",
-                        decision_id=did,
-                        review_id=review,
-                        candidate_lineage_id=lineage,
-                        expected_plan_digest=plan["plan_digest"],
-                        expected_plan_state="planned",
-                        idempotency_key=uuid4().hex,
-                        **{k: v for k, v in refs.items() if k != "valid_until"},
+                        f"execution-plans/{pid}/authorize-dispatch", decision_id=did, review_id=review,
+                        candidate_lineage_id=lineage, expected_plan_digest=plan["plan_digest"],
+                        expected_plan_state="planned", idempotency_key=uuid4().hex,
+                        **{k:v for k,v in refs.items() if k != "valid_until"},
                     )
                     aid = grant["dispatch_authorization_id"]
                     request = await post(
-                        f"dispatch-authorizations/{aid}/execute",
-                        decision_id=did,
-                        execution_plan_id=pid,
-                        dispatch_authorization_id=aid,
-                        target_type="task",
-                        target_id=target,
-                        operation_type="irrigation",
-                        command_payload={"field_id": field},
+                        f"dispatch-authorizations/{aid}/execute", decision_id=did, execution_plan_id=pid,
+                        dispatch_authorization_id=aid, target_type="task", target_id=target,
+                        operation_type="irrigation", command_payload={"field_id":field},
                         idempotency_key=f"human:{aid}",
                     )
                     rid = request["execution_request_id"]
@@ -1673,15 +1270,11 @@ def test_e01_e02_http_contract_from_plan_to_live_claim(monkeypatch):
                         response = await worker.post(
                             f"/v1/execution-requests/{rid}/claim",
                             headers={"X-Tenant-Id": TENANT, "Authorization": "Bearer " + token},
-                            json={
-                                "adapter_id": target,
-                                "adapter_kind": "task",
-                                "delivery_token": uuid4().hex,
-                            },
+                            json={"adapter_id":target,"adapter_kind":"task","delivery_token":uuid4().hex},
                         )
                         assert response.status_code == 200, response.text
                         result = response.json()
-                    (item,) = (await history())["plan_history"]["authorization"]["requests"]
+                    item, = (await history())["plan_history"]["authorization"]["requests"]
                     assert item["delivery_attempt_id"] == result["delivery_attempt_id"]
                     assert item["execution_request_id"] == rid and result["accepted"]
         finally:

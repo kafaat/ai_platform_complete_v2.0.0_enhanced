@@ -73,9 +73,10 @@ from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from typing import Any, Literal
 
-from core.irrigation_water_analysis import BLEND_ION_FIELDS, compute_blend_water_quality
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from core.irrigation_water_analysis import BLEND_ION_FIELDS, compute_blend_water_quality
 
 from api.canonical_well_capability import (
     AQUIFER_ALLOCATION_UNVERIFIED,
@@ -1153,9 +1154,7 @@ class RegisterWaterSource(BaseModel):
     source_action: Literal["register"]
     name: str = Field(min_length=1, max_length=120)
     source_type: Literal["well", "reservoir", "canal", "river", "municipal", "rainwater", "other"]
-    maximum_allowed_ec_ds_m: Decimal = Field(
-        ge=0, allow_inf_nan=False, max_digits=12, decimal_places=6
-    )
+    maximum_allowed_ec_ds_m: Decimal = Field(ge=0, allow_inf_nan=False, max_digits=12, decimal_places=6)
     limit_ref: str = Field(min_length=1, max_length=200)
 
     @field_validator("name", "limit_ref")
@@ -1190,7 +1189,6 @@ class ReplaceSourceMix(BaseModel):
 
 async def _source_farm(conn, user, field_id, *, write):
     from core.authorization import Permission
-
     from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
     from api.idempotency import short_lock_waits
 
@@ -1199,8 +1197,7 @@ async def _source_farm(conn, user, field_id, *, write):
         farm = await conn.fetchval(
             "SELECT farm_id::text FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 "
             + ("FOR UPDATE" if write else "FOR SHARE"),
-            str(user.tenant_id),
-            field_id,
+            str(user.tenant_id), field_id,
         )
     permission = Permission.IRRIGATION_MANAGE if write else Permission.IRRIGATION_VIEW
     if not farm or not allowed_on_server_farm(user, permission, farm):
@@ -1232,15 +1229,12 @@ ORDER BY priority, water_source_id, id
 
 def _selectable(row):
     return row["status"] == "active" and row["lifecycle_state"] not in (
-        "retired",
-        "blocked",
-        "maintenance",
+        "retired", "blocked", "maintenance"
     )
 
 
 def _mix_revision(tenant, field, farm, rows):
     from api.idempotency import request_digest
-
     return request_digest([tenant, field, farm, [[str(v) for v in row.values()] for row in rows]])
 
 
@@ -1275,7 +1269,9 @@ async def field_source_view(conn, user, field_id: str):
         and has_permission(user, Permission.IRRIGATION_MANAGE),
         "can_sample": has_permission(user, Permission.IRRIGATION_MANAGE),
         "can_approve": can_approve,
-        "sources": [{**dict(s), "selectable": _selectable(s)} for s in catalog],
+        "sources": [
+            {**dict(s), "selectable": _selectable(s)} for s in catalog
+        ],
         "assignments": active,
         "scheduled_change": any(r["valid_from"] > now or r["valid_to"] is not None for r in rows),
     }
@@ -1296,8 +1292,7 @@ async def change_field_sources(conn, user, field_id, req, key):
     async def work():
         if isinstance(req, RegisterWaterSource):
             await take_lock(
-                conn,
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                conn, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                 f"water-source:{tenant}:{farm}",
             )
             existing = await conn.fetch(_SOURCE_ROWS, tenant, farm, field_id)
@@ -1308,28 +1303,17 @@ async def change_field_sources(conn, user, field_id, req, key):
             project = await conn.fetchval(
                 """INSERT INTO irrigation_projects (tenant_id,farm_id,name,evidence)
                    VALUES ($1::uuid,$2,$3,$4::jsonb) RETURNING id""",
-                tenant,
-                farm,
-                req.name,
-                json.dumps({"registered_by": actor, "kind": "source_registry"}),
+                tenant, farm, req.name, json.dumps({"registered_by": actor, "kind": "source_registry"}),
             )
             source = await conn.fetchrow(
                 """INSERT INTO irrigation_water_sources
                    (tenant_id,project_id,name,source_type,maximum_allowed_ec_ds_m,evidence)
                    VALUES ($1::uuid,$2,$3,$4,$5,$6::jsonb) RETURNING id, updated_at""",
-                tenant,
-                project,
-                req.name,
-                req.source_type,
-                req.maximum_allowed_ec_ds_m,
+                tenant, project, req.name, req.source_type, req.maximum_allowed_ec_ds_m,
                 json.dumps({"limit_ref": req.limit_ref, "registered_by": actor}),
             )
-            return {
-                "field_id": field_id,
-                "source_id": str(source["id"]),
-                "revision": source["updated_at"].isoformat(),
-                "status": "registered",
-            }
+            return {"field_id": field_id, "source_id": str(source["id"]),
+                    "revision": source["updated_at"].isoformat(), "status": "registered"}
 
         catalog = await conn.fetch(_SOURCE_ROWS + " FOR SHARE OF s,p", tenant, farm, field_id)
         allowed = {s["source_id"] for s in catalog if _selectable(s)}
@@ -1344,36 +1328,23 @@ async def change_field_sources(conn, user, field_id, req, key):
         await conn.execute(
             """UPDATE field_irrigation_source_assignments SET valid_to=$3, updated_at=$3
                WHERE tenant_id=$1::uuid AND field_id=$2 AND status='active'
-                 AND valid_from<$3 AND valid_to IS NULL""",
-            tenant,
-            field_id,
-            now,
+                 AND valid_from<$3 AND valid_to IS NULL""", tenant, field_id, now,
         )
         await conn.executemany(
             """INSERT INTO field_irrigation_source_assignments
                (tenant_id,field_id,water_source_id,priority,mixing_ratio,valid_from,note)
                VALUES ($1::uuid,$2,$3,$4,$5,$6,$7)""",
-            [
-                (tenant, field_id, s.source_id, i, s.mixing_ratio, now, f"command:{key}")
-                for i, s in enumerate(req.sources, 1)
-            ],
+            [(tenant, field_id, s.source_id, i, s.mixing_ratio, now, f"command:{key}")
+             for i, s in enumerate(req.sources, 1)],
         )
         current = await conn.fetch(_ASSIGNMENTS, tenant, field_id, now)
-        return {
-            "field_id": field_id,
-            "status": "assigned",
-            "valid_from": now.isoformat(),
-            "revision": _mix_revision(tenant, field_id, farm, current),
-            "source_ids": [r["source_id"] for r in current],
-        }
+        return {"field_id": field_id, "status": "assigned", "valid_from": now.isoformat(),
+                "revision": _mix_revision(tenant, field_id, farm, current),
+                "source_ids": [r["source_id"] for r in current]}
 
     return await _idempotent(
-        CommandStore(get_pool(), conn=conn),
-        key,
-        work,
-        command_type="water_source." + req.source_action,
-        actor_id=actor,
-        tenant_id=tenant,
+        CommandStore(get_pool(), conn=conn), key, work,
+        command_type="water_source." + req.source_action, actor_id=actor, tenant_id=tenant,
         payload={"field_id": field_id, "farm_id": farm},
         request_digest=model_digest(req, [field_id, farm]),
     )
@@ -1382,9 +1353,7 @@ async def change_field_sources(conn, user, field_id, req, key):
 async def _pending_reviews(conn, user, active):
     """Use the writer's adjudication of corrections and rejections, without exposing actor ids."""
     from api.canonical_well_capability import (
-        WQ_DECISION_GRADE_QUALITY_LIST,
-        WQ_OBSERVATIONS,
-        water_quality_approval_problem,
+        WQ_DECISION_GRADE_QUALITY_LIST, WQ_OBSERVATIONS, water_quality_approval_problem,
         wq_judged_samples_ctes,
     )
 
@@ -1398,9 +1367,7 @@ async def _pending_reviews(conn, user, active):
             ) j
             JOIN irrigation_water_quality_samples q ON q.tenant_id=$1::uuid AND q.id=j.id
             ORDER BY q.sampled_at DESC, q.id""",
-        str(user.tenant_id),
-        [r["source_id"] for r in active],
-        WQ_DECISION_GRADE_QUALITY_LIST,
+        str(user.tenant_id), [r["source_id"] for r in active], WQ_DECISION_GRADE_QUALITY_LIST,
     )
     pending = []
     for review in reviews:
@@ -1409,27 +1376,21 @@ async def _pending_reviews(conn, user, active):
             evidence = json.loads(evidence)
         if isinstance(data, str):
             data = json.loads(data)
-        pending.append(
-            {
-                "sample_id": str(review["id"]),
-                "source_id": str(review["water_source_id"]),
-                "sampled_at": review["sampled_at"],
-                "laboratory": review["laboratory"],
-                "report_ref": evidence.get("report_ref"),
-                "quality": evidence.get("proposed_quality"),
-                "risks": evidence.get("risk_reasons", []),
-                "observed": {k: data[k] for k in WQ_OBSERVATIONS if data.get(k) is not None},
-                "independent": water_quality_approval_problem(evidence, str(user.user_id)) is None,
-            }
-        )
+        pending.append({
+            "sample_id": str(review["id"]), "source_id": str(review["water_source_id"]),
+            "sampled_at": review["sampled_at"], "laboratory": review["laboratory"],
+            "report_ref": evidence.get("report_ref"), "quality": evidence.get("proposed_quality"),
+            "risks": evidence.get("risk_reasons", []),
+            "observed": {k: data[k] for k in WQ_OBSERVATIONS if data.get(k) is not None},
+            "independent": water_quality_approval_problem(evidence, str(user.user_id)) is None,
+        })
     return pending
 
 
 async def require_sample_scope(conn, user, source_id, field_id, revision, key):
     """Authorize before replay. Existing unassigned tenant projects keep their original API."""
-    from core.authorization import Permission
-
     from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+    from core.authorization import Permission
 
     tenant = str(user.tenant_id)
     farm = await _source_farm(conn, user, field_id, write=False) if field_id is not None else None
@@ -1438,9 +1399,7 @@ async def require_sample_scope(conn, user, source_id, field_id, revision, key):
                   p.evidence->>'kind' AS kind, COALESCE(s.evidence->>'status','active') AS status
            FROM irrigation_water_sources s
            JOIN irrigation_projects p ON p.id=s.project_id AND p.tenant_id=s.tenant_id
-           WHERE s.tenant_id=$1::uuid AND s.id=$2::uuid FOR SHARE OF s,p""",
-        tenant,
-        source_id,
+           WHERE s.tenant_id=$1::uuid AND s.id=$2::uuid FOR SHARE OF s,p""", tenant, source_id,
     )
     if not row:
         raise HTTPException(404, "water source not found")

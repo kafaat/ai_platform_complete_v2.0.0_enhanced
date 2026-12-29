@@ -28,15 +28,13 @@ PLATFORM = ROOT / "services" / "sahool-platform"
 sys.path.insert(0, str(PLATFORM))
 sys.path.insert(0, str(ROOT))
 
-from api.field_workspace_completion_contract import (
-    FIELD_WORKSPACE_COMPLETION_CONTRACT,  # noqa: E402
+from api.field_workspace_completion_contract import (  # noqa: E402
+    FIELD_WORKSPACE_COMPLETION_CONTRACT,
 )
 from api.field_workspace_route_contract import FIELD_WORKSPACE_ROUTE_OWNERSHIP  # noqa: E402
 
 # Query parameters are part of the caller contract, never of a mounted FastAPI path.
-ROUTE_OWNERS = {
-    key.partition("?")[0]: owner for key, owner in FIELD_WORKSPACE_ROUTE_OWNERSHIP.items()
-}
+ROUTE_OWNERS = {key.partition("?")[0]: owner for key, owner in FIELD_WORKSPACE_ROUTE_OWNERSHIP.items()}
 FIELD_WORKSPACE_ROUTES = set(ROUTE_OWNERS)
 
 REQUIRED_FRONTEND = [
@@ -132,11 +130,7 @@ def check_openapi() -> None:
         method, path = binding.split(" ", 1)
         if path not in paths or method.lower() not in paths[path]:
             fail(f"OpenAPI missing {route}")
-        declared = {
-            p["name"]
-            for p in paths[path][method.lower()].get("parameters", [])
-            if p["in"] == "query"
-        }
+        declared = {p["name"] for p in paths[path][method.lower()].get("parameters", []) if p["in"] == "query"}
         if query and any(pair.partition("=")[0] not in declared for pair in query.split("&")):
             fail(f"OpenAPI missing query binding for {route}")
     ok("OpenAPI exposes all Field Workspace route contracts")
@@ -146,11 +140,8 @@ def check_fields_router_budget() -> None:
     fields_py = ROOT / "services/sahool-platform/api/routers/fields.py"
     text = fields_py.read_text(encoding="utf-8")
     forbidden_paths = [
-        route.split(" ", 1)[1]
-        for route in FIELD_WORKSPACE_ROUTES
-        if route.startswith("GET ")
-        and route
-        not in FIELD_WORKSPACE_COMPLETION_CONTRACT["fields_router_allowed_workspace_routes"]
+        route.split(" ", 1)[1] for route in FIELD_WORKSPACE_ROUTES
+        if route.startswith("GET ") and route not in FIELD_WORKSPACE_COMPLETION_CONTRACT["fields_router_allowed_workspace_routes"]
     ]
     for path in forbidden_paths:
         if re.search(r"@router\.get\(\s*['\"]" + re.escape(path), text):
@@ -164,18 +155,12 @@ def check_workspace_reads(text: str) -> None:
     if len(matches) != 1:
         fail("Expected one literal backendOwnedReads array")
     reads = ast.literal_eval(matches[0])
-    if Counter("GET " + path for path in reads) != Counter(
-        FIELD_WORKSPACE_COMPLETION_CONTRACT["backend_owned_reads"]
-    ):
+    if Counter("GET " + path for path in reads) != Counter(FIELD_WORKSPACE_COMPLETION_CONTRACT["backend_owned_reads"]):
         fail("Field Workspace reads differ from the registered field contract")
 
 
 def check_frontend_contracts() -> None:
-    check_workspace_reads(
-        (ROOT / "frontend/src/sections/fieldWorkspaceCompletionContract.ts").read_text(
-            encoding="utf-8"
-        )
-    )
+    check_workspace_reads((ROOT / "frontend/src/sections/fieldWorkspaceCompletionContract.ts").read_text(encoding="utf-8"))
     pkg = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))
     scripts = pkg.get("scripts", {})
     for name in ["build", "typecheck:field-workspace-contract"]:

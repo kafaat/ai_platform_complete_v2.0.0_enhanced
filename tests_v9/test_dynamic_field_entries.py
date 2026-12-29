@@ -1,5 +1,4 @@
 """Integration-inventory regression, restricted to the affected dynamic entries."""
-
 import importlib
 from pathlib import Path
 
@@ -24,15 +23,10 @@ def test_discovered_field_tools_and_lifecycle_probe(monkeypatch):
     registry = importlib.import_module("core.agri_tools")
     for tool in ("pivot_coverage", "irrigation_volume", "polygon_area", "index_explorer"):
         assert f"core/agri_tools/tools/{tool}.py" in reached
-        assert (
-            registry.get_tool("vegetation_index_explorer" if tool == "index_explorer" else tool)
-            is not None
-        )
+        assert registry.get_tool("vegetation_index_explorer" if tool == "index_explorer" else tool) is not None
     assert registry.run_tool("pivot_coverage", {"radius_m": 112})["effective_radius_m"] == 112
     target = "api.irrigation_reservation_lifecycle_worker"
-    assert f"python -m {target} --probe" in guard._compose_service_commands(
-        root / "docker-compose.v9.yml"
-    )
+    assert f"python -m {target} --probe" in guard._compose_service_commands(root / "docker-compose.v9.yml")
     worker = importlib.import_module(target)
     monkeypatch.setattr(worker, "run_probe", lambda: 17)
     assert worker.main(["--probe"]) == 17
@@ -58,9 +52,7 @@ def test_read_only_archive_flags_incomplete_and_changed_rows(monkeypatch):
     result = subprocess.run(
         [sys.executable, str(root / "scripts/ops/audit_dispatch_history.py")],
         input="".join(json.dumps(r) + "\n" for r in lines),
-        capture_output=True,
-        text=True,
-        timeout=10,
+        capture_output=True, text=True, timeout=10,
     )
     assert result.returncode == 1 and not result.stderr
     assert "private" not in result.stdout

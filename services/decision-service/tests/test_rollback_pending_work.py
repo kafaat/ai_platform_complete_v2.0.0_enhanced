@@ -1,5 +1,4 @@
 """H02 cutback rehearsal, using the migrated isolated DS. Does not change database grants."""
-
 import asyncio
 import os
 from uuid import uuid4
@@ -20,36 +19,28 @@ def test_freeze_rejects_work_and_exposes_reconciliation_debt(monkeypatch):
         monkeypatch.setenv("DECISION_SERVICE_SOR_ENABLED", "true")
         conn = await fixtures._connect()
         try:
-            initial = await rollback.inspect_tenant(conn, tenant)
+            initial = await rollback.inspect_tenant(conn,tenant)
             assert initial["settled"] and not initial["authorizes_cutover"]
-            delivery = await fixtures._queue_live(uuid4().hex, ["11", "12", "13"])
-            snapshot = await rollback.inspect_tenant(conn, tenant)
+            delivery = await fixtures._queue_live(uuid4().hex, ["11","12","13"])
+            snapshot = await rollback.inspect_tenant(conn,tenant)
             assert snapshot["counts"]["queued"] == 1 and not snapshot["settled"]
             assert snapshot["counts"]["oldest_pending_seconds"] >= 0
-            assert (await rollback.inspect_tenant(conn, str(uuid4()))) == initial
+            assert (await rollback.inspect_tenant(conn,str(uuid4()))) == initial
             monkeypatch.setenv("DECISION_SERVICE_SOR_ENABLED", "false")
             with pytest.raises(HTTPException) as rejected:
                 await main.claim_execution_delivery(
-                    delivery["execution_request_id"],
-                    main.ExecutionDeliveryClaimIn(**delivery),
-                    tenant,
-                )
+                    delivery["execution_request_id"], main.ExecutionDeliveryClaimIn(**delivery), tenant)
             assert rejected.value.status_code == 503
-            after = await rollback.inspect_tenant(conn, tenant)
+            after = await rollback.inspect_tenant(conn,tenant)
             assert not after["authorizes_cutover"] and after["counts"]["queued"] == 1
             assert after["counts"]["pending_events"] == snapshot["counts"]["pending_events"]
             async with conn.transaction(readonly=True):
                 await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
-                assert (
-                    await conn.fetchval(
-                        "SELECT count(*) FROM decision_execution_delivery_attempts WHERE tenant_id=$1",
-                        tenant,
-                    )
-                    == 0
-                )
+                assert await conn.fetchval(
+                    "SELECT count(*) FROM decision_execution_delivery_attempts WHERE tenant_id=$1",tenant
+                ) == 0
         finally:
             await conn.close()
-
     asyncio.run(rehearse())
 
 
@@ -61,5 +52,5 @@ def test_no_cutback_from_missing_database_or_unapproved_live(monkeypatch):
     assert rollback.main(["--inspect-tenant", str(uuid4())]) == 1
     assert rollback.main(["--live"]) == 1
     with pytest.raises(SystemExit):
-        rollback.build_parser().parse_args(["--inspect-tenant", str(uuid4()), "--live"])
+        rollback.build_parser().parse_args(["--inspect-tenant",str(uuid4()),"--live"])
     assert all(not step.destructive for step in rollback._plan())

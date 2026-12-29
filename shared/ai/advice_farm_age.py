@@ -72,7 +72,6 @@ def farm_age_refusal(
     age = (datetime.now(UTC) - occurred_at).total_seconds()
     return f"{FARM_AGE_REFUSED}:{limit / 3600:.4g}" if age > limit or age < -CLOCK_SKEW_S else None
 
-
 FARM_DEADLINE_KEY = "advice_farm_deadline"
 FARM_POLICY = "farm-at-request-v1"
 

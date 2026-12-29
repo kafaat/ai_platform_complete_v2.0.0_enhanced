@@ -1,7 +1,7 @@
 """Delta contract for the mounted Platform app, collected by Platform Unit Tests."""
 
-import sys
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -20,9 +20,7 @@ def test_platform_http_mounts_match_the_reviewed_operation_set():
     assert gate.operation_drift(gate.mounted_http(app.routes), expected) == []
 
 
-@pytest.mark.parametrize(
-    "wrong", ["POST /api/v1/devices/fleet-health", "GET /devices/fleet-health"]
-)
+@pytest.mark.parametrize("wrong", ["POST /api/v1/devices/fleet-health", "GET /devices/fleet-health"])
 def test_verb_and_prefix_mutations_are_detected(wrong):
     key = "GET /api/v1/devices/fleet-health"
     assert sorted([key, wrong]) == gate.operation_drift({wrong: "f.py"}, {key: "f.py"})
@@ -70,12 +68,6 @@ def test_same_app_duplicate_rejected_and_websocket_excluded():
 
 
 def test_test_and_mock_clients_never_count_as_production():
-    for name in [
-        "__tests__/real.ts",
-        "api.test.tsx",
-        "a.spec.js",
-        "source_test.dart",
-        "mocks/a.ts",
-    ]:
+    for name in ["__tests__/real.ts", "api.test.tsx", "a.spec.js", "source_test.dart", "mocks/a.ts"]:
         assert not gate.production_client(Path(name))
     assert gate.production_client(Path("frontend/src/services/api.ts"))

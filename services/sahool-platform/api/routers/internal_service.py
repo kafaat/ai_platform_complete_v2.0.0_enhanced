@@ -88,9 +88,9 @@ async def _require_field_state_service(
     x_agent_token: str | None = Header(None, alias="X-Agent-Token"),
 ) -> dict | None:
     if "x-claim-check" in request.headers:
-        from api.live_claim import check
+        from api.service_token_auth import check_decision_claim
 
-        return await check(request, tenant_id)
+        return await check_decision_claim(request, tenant_id)
     if water_preopen:
         verify_actuator_water_preopen(request, tenant_id)
     else:

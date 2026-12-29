@@ -24,9 +24,9 @@
 
 القرار مؤقتاً هو تعليق المصدر الإنتاجي وعرض الذاكرة إلى أن يعتمد مالك المحصول منتجات تاريخية محددة. لا تُؤخذ شدة من توقعات الطقس ولا من طلب GET. لا يوجد مصدر خارجي معتمد مرفق هنا. استيراد الأدلة أداة مشغّل منفصلة بصلاحيات قاعدة المنصة مع RLS. يجب أن يكون ملف الاعتمادات للقراءة فقط ومملوكاً لجهة مراجعة منفصلة.
 
-من دليل خدمات المنصة شغّل `python -m workers.crop_stress_import --product path.json` على قاعدة المنصة المعينة في DATABASE_URL. يقرأ SAHOOL_STRESS_APPROVALS_FILE مسار كائن JSON مفتاحه SHA-256 لبايتات الملف المعتمد وقيمته كائن يحوي approval_id وtenant_id وfield_id وseason_id وsource_service وproduct_version. لا تُقبل بصمة خارج القائمة ولا نطاق مختلف. المنتج يتبع عقد normalize_stress_product مع الحقول نفسها وproduct_id وkind=observation وunit=ratio وquality_status=final وobserved_at بطابع زمني مع المنطقة الزمنية. يلزم evidence_id مستقل لكل إشارة في لحظة الرصد نفسها. يستدعي تضارب الهوية أو التاريخ غير المراجع مصالحة المالك.
+من جذر المستودع شغّل `python scripts/ops/field_stress.py --product path.json` على قاعدة المنصة المعينة في DATABASE_URL. يقرأ SAHOOL_STRESS_APPROVALS_FILE مسار كائن JSON مفتاحه SHA-256 لبايتات الملف المعتمد وقيمته كائن يحوي approval_id وtenant_id وfield_id وseason_id وsource_service وproduct_version. لا تُقبل بصمة خارج القائمة ولا نطاق مختلف. المنتج يتبع عقد normalize_stress_product مع الحقول نفسها وproduct_id وkind=observation وunit=ratio وquality_status=final وobserved_at بطابع زمني مع المنطقة الزمنية. يلزم evidence_id مستقل لكل إشارة في لحظة الرصد نفسها. يستدعي تضارب الهوية أو التاريخ غير المراجع مصالحة المالك.
 
-تُحفظ الإشارة واللقطة وحدث agronomy.stress.ingested معاً. تقاس اللقطة عند أحدث رصد، والمشاهدات المتأخرة داخل نافذة الحساب تعيد بناء ذلك القطع. لا تصف اللقطة الوضع الحالي تلقائياً. يقرأ المشغّل اللقطة عبر `python -m workers.crop_stress_import --read TENANT FIELD SEASON` في معاملة قراءة فقط. لا يفعّل ذلك مستخدماً أو عميلاً جديداً أو اشتراكاً في الوسيط.
+تُحفظ الإشارة واللقطة وحدث agronomy.stress.ingested معاً. تقاس اللقطة عند أحدث رصد، والمشاهدات المتأخرة داخل نافذة الحساب تعيد بناء ذلك القطع. لا تصف اللقطة الوضع الحالي تلقائياً. يقرأ المشغّل اللقطة عبر `python scripts/ops/field_stress.py --read TENANT FIELD SEASON` في معاملة قراءة فقط. لا يفعّل ذلك مستخدماً أو عميلاً جديداً أو اشتراكاً في الوسيط.
 
 ## F03 وF04
 

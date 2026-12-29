@@ -3,7 +3,6 @@
 No transport, publisher, device connection, queue access or database credentials.
 The report never contains the historical command, recipients, or farm identifiers.
 """
-
 import json
 import sys
 from pathlib import Path
@@ -37,12 +36,9 @@ def audit(item: dict) -> list[str]:
         if status == "executed":
             problems.append("missing_receipt")
         return problems
-    if (
-        entry["decision_id"] != decision["decision_id"]
-        or entry["outcome"] != status
-        or status not in ("executed", "failed")
-        or entry.get("tenant_id") != decision.get("tenant_id")
-    ):
+    if (entry["decision_id"] != decision["decision_id"] or entry["outcome"] != status
+            or status not in ("executed", "failed")
+            or entry.get("tenant_id") != decision.get("tenant_id")):
         problems.append("receipt_mismatch")
     channel = entry.get("channel")
     if channel and normalize_channel(channel) != channel:

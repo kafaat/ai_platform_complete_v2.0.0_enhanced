@@ -600,18 +600,14 @@ def _compensation_checkpoints(steps: list[WorkflowStep], state: WorkflowState):
             marker["error"] = str(exc)
             logger.exception(
                 "فشل تعويض Saga: workflow=%s tenant=%s step=%s error=%s",
-                state.workflow_id,
-                state.tenant_id,
-                sid,
-                exc,
+                state.workflow_id, state.tenant_id, sid, exc,
             )
         else:
             state.compensation_failures.remove(marker)
             state.compensated_steps.append(sid)
         yield state
     state.status = (
-        WorkflowStatus.COMPENSATION_FAILED
-        if state.compensation_failures
+        WorkflowStatus.COMPENSATION_FAILED if state.compensation_failures
         else WorkflowStatus.COMPENSATED
     )
     yield state
@@ -622,9 +618,7 @@ def _awaiting_decision(state: WorkflowState, steps: list[WorkflowStep]) -> bool:
         return False
     last = next((s for s in steps if s.step_id == state.current_step), None)
     return bool(
-        last
-        and callable(last.suspends)
-        and last.suspends(state.context)
+        last and callable(last.suspends) and last.suspends(state.context)
         and state.context.get("approval_status") == "pending"
     )
 
