@@ -634,16 +634,15 @@ async def test_a_day_without_a_number_is_still_a_missing_day(weather_app):
     [
         ("gdd", {"daily_t_min": [1e308], "daily_t_max": [1e308], "base_c": 8}),
         ("gdd", {"daily_t_min": [8e307] * 3, "daily_t_max": [8e307] * 3, "base_c": 8}),
-        *(
-            (route, {"t_min_c": -1e308, "t_max_c": 1e308})
-            for route in ("canonical-state", "state-report")
+        ("canonical-state", {"t_min_c": -1e308, "t_max_c": 1e308}),
+        ("state-report", {"t_min_c": -1e308, "t_max_c": 1e308}),
+        (
+            "canonical-state",
+            {"gdd_daily_t_min": [1e308], "gdd_daily_t_max": [1e308], "gdd_base_c": 8},
         ),
-        *(
-            (
-                route,
-                {"gdd_daily_t_min": [1e308], "gdd_daily_t_max": [1e308], "gdd_base_c": 8},
-            )
-            for route in ("canonical-state", "state-report")
+        (
+            "state-report",
+            {"gdd_daily_t_min": [1e308], "gdd_daily_t_max": [1e308], "gdd_base_c": 8},
         ),
     ],
 )
