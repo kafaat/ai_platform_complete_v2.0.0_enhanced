@@ -19,6 +19,33 @@ async def enabled_links(conn, tenant, field, names=FARM_LINKS):
             for n in names}
 
 
+GIS_PERMISSIONS = {
+    "gis_catalog": Permission.RECOMMENDATION_VIEW,
+    "gis_analysis": Permission.RECOMMENDATION_VIEW,
+    "gis_export": Permission.FIELD_EDIT,
+    "gis_edit": Permission.FIELD_EDIT,
+    "gis_cog": Permission.FIELD_EDIT,
+}
+
+
+def gis_allowed(user, farm, link):
+    return all(allowed_on_server_farm(user, permission, farm) for permission in {
+        Permission.FIELD_VIEW, Permission.RECOMMENDATION_VIEW, GIS_PERMISSIONS[link],
+    })
+
+
+async def require_gis_link(conn, user, field, link):
+    tenant = str(user.tenant_id)
+    await require_server_farm_scope(conn, user)
+    farm = await conn.fetchval(
+        "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2", tenant, field,
+    )
+    if not farm or not allowed_on_server_farm(user, Permission.FIELD_VIEW, farm):
+        raise HTTPException(404, "field unavailable")
+    if not gis_allowed(user, farm, link) or not (await enabled_links(conn, tenant, field, [link]))[link]:
+        raise HTTPException(403, "GIS operation unavailable")
+
+
 async def reviewed_memory(conn, tenant, field, season):
     """Read a scoped historical cut only while every observation still has its approval."""
     path = os.getenv("SAHOOL_STRESS_APPROVALS_FILE")
@@ -86,6 +113,8 @@ async def field_integrations(conn, user, field, season=None, device=None):
             "AND status NOT IN ('retired','disabled','revoked')", tenant, field, device,
         )
     )
+    for link in GIS_PERMISSIONS:
+        links[link] &= gis_allowed(user, farm, link)
     links["graph"] &= allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
     can_confirm = links["manual"] and allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
     memory = None

@@ -29,6 +29,17 @@ def _client(monkeypatch, register_cog_asset):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    # Isolate the owner-command contract from the farm policy tested over real RLS.
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock
+
+    @asynccontextmanager
+    async def connection(user):
+        yield object()
+
+    monkeypatch.setenv("COG_TILE_ALLOWED_HOSTS", "cdn.example")
+    monkeypatch.setattr(gis_cloud_native, "tenant_connection", connection)
+    monkeypatch.setattr(gis_cloud_native, "require_gis_link", AsyncMock())
     monkeypatch.setattr(gis_cloud_native, "register_cog_asset", register_cog_asset)
     app = FastAPI()
     app.include_router(gis_cloud_native.router)

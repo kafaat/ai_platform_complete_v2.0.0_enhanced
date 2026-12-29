@@ -106,7 +106,7 @@ export interface FieldIntegrations {
   farm_id: string;
   season_id: string | null;
   device_id: string | null;
-  links: { graph?: boolean } & Record<'salinity' | 'observations' | 'stress' | 'economics' | 'manual' | 'leases', boolean>;
+  links: Partial<Record<'graph' | 'gis_catalog' | 'gis_analysis' | 'gis_export' | 'gis_edit' | 'gis_cog', boolean>> & Record<'salinity' | 'observations' | 'stress' | 'economics' | 'manual' | 'leases', boolean>;
   memory: { status: string; as_of: string; burden: number | null; observations: number; sources: string[] } | null;
 }
 

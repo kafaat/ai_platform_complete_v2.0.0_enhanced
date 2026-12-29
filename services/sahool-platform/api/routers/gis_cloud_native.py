@@ -2,14 +2,17 @@
 
 DB-backed endpoints for STAC, MosaicJSON, TileJSON, COG registry, GeoParquet export,
 editing sessions and geometry locks.  This turns the Phase 4 facade into an executable
-adapter over the durable tables from migrations v96/v97.
+adapter over the durable tables from migrations v114.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+from datetime import date
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from core.authorization import Permission
@@ -19,9 +22,11 @@ from pydantic import BaseModel, Field
 
 from api.api_models import SowingDepthZonesRequest, ZonesRouteRequest
 from api.farm_scope import ON_VISIBLE_RASTER, person_uuid, refuse_ungranted_field
+from api.field_integrations import require_gis_link
 from api.platform_runtime import UserSchema, _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import register_cog_asset
 from api.seed_and_practices import sowing_depth_spatial_advisory
+from shared.agronomy.agronomic_settings import read_settings
 from shared.gis.cloud_native_gis import score_scene_quality
 from shared.gis.cloud_native_runtime import (
     export_records_to_geoparquet,
@@ -32,7 +37,7 @@ from shared.gis.cloud_native_runtime import (
     tilejson_for_cog,
 )
 from shared.gis.cog_display_policy import display_for_cog
-from shared.gis.cog_tile_proxy import fetch_registered_cog_tile
+from shared.gis.cog_tile_proxy import fetch_registered_cog_tile, validate_cog_source
 from shared.gis.phase5_runtime import (
     OGC_CONFORMANCE,
     STAC_CONFORMANCE,
@@ -60,6 +65,77 @@ from shared.precision_agriculture.phase6_intelligence import (
 )
 
 router = APIRouter(prefix="/api/v1/gis/cloud-native", tags=["gis-cloud-native"])
+
+
+def _match(workspace_field, field):
+    if workspace_field is not None and (not workspace_field.strip() or workspace_field != field):
+        raise HTTPException(422, "GIS field mismatch")
+
+
+def _workspace(link):
+    """The scoped web view opts in separately from existing STAC/OGC protocol clients."""
+    async def authorize(
+        workspace_field: str | None = None,
+        user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    ):
+        if workspace_field is not None:
+            _match(workspace_field, workspace_field)
+            try:
+                async with tenant_connection(user) as conn:
+                    await require_gis_link(conn, user, workspace_field, link)
+            except HTTPException:
+                raise
+            except Exception as exc:
+                raise _db_unavailable("إعدادات الخريطة", exc) from exc
+        return workspace_field
+
+    return authorize
+
+
+_catalog = _workspace("gis_catalog")
+_analysis = _workspace("gis_analysis")
+
+
+def _decoded(row):
+    data = dict(row)
+    for key in ("geometry", "undo_stack", "redo_stack", "viewport", "enabled_layers"):
+        if key in data and isinstance(data[key], str):
+            data[key] = json.loads(data[key])
+    return data
+
+
+async def _editor(conn, user, field, workspace_field, *, acquiring=False):
+    _match(workspace_field, field)
+    await refuse_ungranted_field(conn, user, field)
+    # Retain personal drafts on farms with no workspace decision (ADR-0064).
+    # Once configured, omitting the web parameter must never bypass a decision or lock.
+    if workspace_field is None:
+        bad = set()
+        configured = await read_settings(
+            conn, user.tenant_id, field, ["links.gis_edit"], broken=bad,
+        )
+        if not configured and not bad:
+            return
+    await require_gis_link(conn, user, field, "gis_edit")
+    if not acquiring and not await conn.fetchval(
+        "SELECT 1 FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 "
+        "AND locked_by=$3::uuid AND expires_at>clock_timestamp() FOR UPDATE",
+        str(user.tenant_id), field, person_uuid(user.tenant_id, user.user_id),
+    ):
+        raise HTTPException(409, "An active lock is required")
+
+
+def _download(payload):
+    with TemporaryDirectory(prefix="sahool-field-") as directory:
+        result = export_records_to_geoparquet(payload, Path(directory) / "field.geoparquet")
+        fallback = result["fallback"]
+        suffix = "jsonl" if fallback else "geoparquet"
+        return Response(
+            Path(result["path"]).read_bytes(),
+            media_type="application/x-ndjson" if fallback else "application/vnd.apache.parquet",
+            headers={"Cache-Control": "private, no-store",
+                     "Content-Disposition": f'attachment; filename="field.{suffix}"'},
+        )
 
 
 class Phase6BoundaryExtractRequest(BaseModel):
@@ -190,6 +266,7 @@ async def stac_root(
 
 @router.get("/stac/conformance")
 async def stac_conformance(
+    workspace_field: str | None = Depends(_catalog),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     return {"conformsTo": STAC_CONFORMANCE}
@@ -197,6 +274,7 @@ async def stac_conformance(
 
 @router.get("/stac/queryables")
 async def get_stac_queryables(
+    workspace_field: str | None = Depends(_catalog),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     return stac_queryables()
@@ -252,8 +330,10 @@ async def scene_ranking(
     field_id: str | None = None,
     index_type: str | None = None,
     limit: int = Query(default=200, ge=1, le=1000),
+    workspace_field: str | None = Depends(_catalog),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
+    _match(workspace_field, field_id)
     try:
         async with tenant_connection(user) as conn:
             records = await _records(conn, field_id=field_id, index_type=index_type, limit=limit)
@@ -269,8 +349,10 @@ async def scene_processing_plan(
     field_id: str | None = None,
     index_type: str | None = None,
     limit: int = Query(default=200, ge=1, le=1000),
+    workspace_field: str | None = Depends(_catalog),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
+    _match(workspace_field, field_id)
     try:
         async with tenant_connection(user) as conn:
             records = await _records(conn, field_id=field_id, index_type=index_type, limit=limit)
@@ -299,6 +381,7 @@ async def get_tile_cache_plan(
 
 @router.get("/ogc")
 async def ogc_root(
+    workspace_field: str | None = Depends(_catalog),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     return ogc_landing_page()
@@ -322,8 +405,10 @@ async def get_ogc_collections(
 async def ogc_field_items(
     limit: int = Query(default=100, ge=1, le=1000),
     field_id: str | None = None,
+    workspace_field: str | None = Depends(_catalog),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
+    _match(workspace_field, field_id)
     try:
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
@@ -337,7 +422,7 @@ async def ogc_field_items(
                 field_id,
                 limit,
             )
-        return ogc_feature_collection([dict(r) for r in rows])
+        return ogc_feature_collection([_decoded(r) for r in rows])
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -347,8 +432,10 @@ async def ogc_field_items(
 @router.post("/ai-boundary/plan")
 async def plan_ai_boundary_extraction(
     req: BoundaryPlanRequest,
+    workspace_field: str | None = Depends(_analysis),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
+    _match(workspace_field, req.field_id)
     return ai_boundary_extraction_plan(
         field_id=req.field_id, input_type=req.input_type, bbox=req.bbox, model=req.model
     )
@@ -357,6 +444,7 @@ async def plan_ai_boundary_extraction(
 @router.post("/management-zones/summary")
 async def summarize_management_zones(
     req: ManagementZoneRequest,
+    workspace_field: str | None = Depends(_analysis),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     return management_zone_summary(req.values, n_zones=req.n_zones)
@@ -365,11 +453,12 @@ async def summarize_management_zones(
 @router.post("/editing-sessions/undo-redo")
 async def editing_session_undo_redo(
     req: UndoRedoRequest,
+    workspace_field: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     try:
         async with tenant_connection(user) as conn:
-            await refuse_ungranted_field(conn, user, req.field_id)
+            await _editor(conn, user, req.field_id, workspace_field)
             row = await conn.fetchrow(
                 """
                 SELECT undo_stack, redo_stack, viewport, enabled_layers, active_tool
@@ -381,7 +470,7 @@ async def editing_session_undo_redo(
                 person_uuid(user.tenant_id, user.user_id),
             )
             current = (
-                dict(row)
+                _decoded(row)
                 if row
                 else {
                     "undo_stack": [],
@@ -391,6 +480,8 @@ async def editing_session_undo_redo(
                     "active_tool": None,
                 }
             )
+            if req.action == "push" and not req.event:
+                raise HTTPException(422, "event required")
             updated = apply_undo_redo(current, action=req.action, event=req.event)
             saved = await conn.fetchrow(
                 """
@@ -413,7 +504,7 @@ async def editing_session_undo_redo(
                 json.dumps(updated["redo_stack"]),
             )
         return {
-            **dict(saved),
+            **_decoded(saved),
             "can_undo": bool(updated["undo_stack"]),
             "can_redo": bool(updated["redo_stack"]),
         }
@@ -426,6 +517,7 @@ async def editing_session_undo_redo(
 @router.post("/cog-registry")
 async def register_cog(
     req: CogRegistryRequest,
+    workspace_field: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     """Register a COG through raster-service, the owner of ``raster_registry`` (D1).
@@ -446,6 +538,19 @@ async def register_cog(
             status_code=422,
             detail="field_id مطلوب: كتالوج الراستر يملكه raster-service ويُفهرس بالحقل",
         )
+    _match(workspace_field, req.field_id)
+    try:
+        async with tenant_connection(user) as conn:
+            await require_gis_link(conn, user, req.field_id, "gis_cog")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _db_unavailable("تفويض تسجيل الراستر", exc) from exc
+    validate_cog_source(req.cog_url, registration=True)
+    try:
+        date.fromisoformat(req.product_date)
+    except ValueError as exc:
+        raise HTTPException(422, "invalid product date") from exc
     payload = {
         "field_id": req.field_id,
         "scene_id": req.scene_id,
@@ -470,6 +575,8 @@ async def register_cog(
     entry = data.get("entry") if isinstance(data, dict) else None
     if not isinstance(entry, dict):
         raise HTTPException(status_code=502, detail="raster-service لم يُعِد صفَّ الكتالوج")
+    if str(entry.get("tenant_id")) != str(user.tenant_id) or entry.get("field_id") != req.field_id:
+        raise HTTPException(502, "Raster acknowledgement scope mismatch")
     rec = record_from_db_row(entry)
     return {
         "registered": True,
@@ -502,12 +609,13 @@ async def stac_search(
 @router.get("/stac/collections/{collection_id}")
 async def get_collection(
     collection_id: str,
+    workspace_field: str | None = Depends(_catalog),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     index_type = collection_id.removeprefix("sahool-")
     try:
         async with tenant_connection(user) as conn:
-            records = await _records(conn, field_id=None, index_type=index_type, limit=500)
+            records = await _records(conn, field_id=workspace_field, index_type=index_type, limit=500)
         return stac_collection(records, index_type=index_type)
     except HTTPException:
         raise
@@ -520,8 +628,10 @@ async def mosaicjson(
     field_id: str | None = None,
     index_type: str | None = None,
     limit: int = Query(default=100, ge=1, le=1000),
+    workspace_field: str | None = Depends(_catalog),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
+    _match(workspace_field, field_id)
     try:
         async with tenant_connection(user) as conn:
             records = await _records(conn, field_id=field_id, index_type=index_type, limit=limit)
@@ -538,12 +648,13 @@ async def mosaicjson(
 async def raster_tilejson(
     raster_id: str,
     rescale: str | None = None,
+    workspace_field: str | None = Depends(_catalog),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     try:
         async with tenant_connection(user) as conn:
             row = await conn.fetchrow(f"{_RASTERS} AND id::text = $1", raster_id)
-        if row is None:
+        if row is None or (workspace_field is not None and row["field_id"] != workspace_field):
             raise HTTPException(status_code=404, detail="Raster not found")
         return tilejson_for_cog(record_from_db_row(row), rescale)
     except HTTPException:
@@ -559,6 +670,7 @@ async def raster_cog_tile(
     x: int,
     y: int,
     rescale: str | None = None,
+    workspace_field: str | None = Depends(_catalog),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     """Resolve the COG under tenant RLS before contacting the internal tile service."""
@@ -569,7 +681,7 @@ async def raster_cog_tile(
         raise
     except Exception as exc:
         raise _db_unavailable("قراءة مصدر بلاطة الراستر", exc) from exc
-    if row is None:
+    if row is None or (workspace_field is not None and row["field_id"] != workspace_field):
         raise HTTPException(404, "Raster not found")
     display = display_for_cog(row["index_type"], rescale)
     content = await fetch_registered_cog_tile(
@@ -587,11 +699,12 @@ async def raster_cog_tile(
 @router.post("/editing-sessions")
 async def upsert_editing_session(
     req: EditingSessionRequest,
+    workspace_field: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     try:
         async with tenant_connection(user) as conn:
-            await refuse_ungranted_field(conn, user, req.field_id)
+            await _editor(conn, user, req.field_id, workspace_field)
             row = await conn.fetchrow(
                 """
                 INSERT INTO geometry_editing_sessions
@@ -601,10 +714,10 @@ async def upsert_editing_session(
                 DO UPDATE SET viewport = EXCLUDED.viewport,
                               enabled_layers = EXCLUDED.enabled_layers,
                               active_tool = EXCLUDED.active_tool,
-                              undo_stack = EXCLUDED.undo_stack,
-                              redo_stack = EXCLUDED.redo_stack,
+                              undo_stack = CASE WHEN $9 THEN EXCLUDED.undo_stack ELSE geometry_editing_sessions.undo_stack END,
+                              redo_stack = CASE WHEN $10 THEN EXCLUDED.redo_stack ELSE geometry_editing_sessions.redo_stack END,
                               updated_at = now()
-                RETURNING id, field_id, viewport, enabled_layers, active_tool, updated_at
+                RETURNING id, field_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at
                 """,
                 str(user.tenant_id),
                 req.field_id,
@@ -614,8 +727,10 @@ async def upsert_editing_session(
                 req.active_tool,
                 json.dumps(req.undo_stack),
                 json.dumps(req.redo_stack),
+                "undo_stack" in req.model_fields_set,
+                "redo_stack" in req.model_fields_set,
             )
-        return dict(row)
+        return _decoded(row)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -625,11 +740,12 @@ async def upsert_editing_session(
 @router.post("/locks")
 async def acquire_geometry_lock(
     req: LockRequest,
+    workspace_field: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     try:
         async with tenant_connection(user) as conn:
-            await refuse_ungranted_field(conn, user, req.field_id)
+            await _editor(conn, user, req.field_id, workspace_field, acquiring=True)
             row = await conn.fetchrow(
                 """
                 INSERT INTO geometry_locks (tenant_id, field_id, locked_by, locked_at, expires_at, reason)
@@ -662,10 +778,13 @@ async def acquire_geometry_lock(
 @router.delete("/locks/{field_id}")
 async def release_geometry_lock(
     field_id: str,
+    workspace_field: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     try:
         async with tenant_connection(user) as conn:
+            # Release only one's own lock, including after a feature is switched off.
+            _match(workspace_field, field_id)
             deleted = await conn.fetchval(
                 "DELETE FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 AND locked_by=$3::uuid RETURNING 1",
                 str(user.tenant_id),
@@ -673,6 +792,8 @@ async def release_geometry_lock(
                 person_uuid(user.tenant_id, user.user_id),
             )
         return {"released": bool(deleted)}
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise _db_unavailable("تحرير قفل الهندسة", exc) from exc
 
@@ -680,11 +801,17 @@ async def release_geometry_lock(
 @router.post("/geoparquet/export")
 async def export_geoparquet(
     field_id: str | None = None,
+    download: bool = False,
+    workspace_field: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     out_dir = Path(os.getenv("GEOEXPORT_DIR", "/tmp/sahool-geoparquet")) / str(user.tenant_id)
     try:
         async with tenant_connection(user) as conn:
+            _match(workspace_field, field_id)
+            if not field_id:
+                raise HTTPException(422, "field_id required for export")
+            await require_gis_link(conn, user, field_id, "gis_export")
             rows = await conn.fetch(
                 """
                 SELECT field_id, name, crop, area_ha, ST_AsGeoJSON(geom)::json AS geometry
@@ -694,8 +821,14 @@ async def export_geoparquet(
                 """,
                 field_id,
             )
-        payload = [dict(r) for r in rows]
-        return export_records_to_geoparquet(payload, out_dir / "fields.geoparquet")
+        payload = [_decoded(r) for r in rows]
+        if not payload:
+            raise HTTPException(404, "field unavailable")
+        if download:
+            return await asyncio.to_thread(_download, payload)
+        return await asyncio.to_thread(export_records_to_geoparquet, payload, out_dir / "fields.geoparquet")
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise _db_unavailable("تصدير هندسات الحقول", exc) from exc
 
@@ -706,8 +839,10 @@ async def export_geoparquet(
 @router.post("/phase6/boundaries/extract")
 async def phase6_extract_boundary(
     req: Phase6BoundaryExtractRequest,
+    workspace_field: str | None = Depends(_analysis),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
+    _match(workspace_field, req.field_id)
     try:
         return extract_boundary(
             field_id=req.field_id,
@@ -744,6 +879,7 @@ async def phase6_generate_management_zones(
 @router.post("/phase6/prescriptions/generate")
 async def phase6_generate_prescription_map(
     req: PrescriptionGenerateRequest,
+    workspace_field: str | None = Depends(_analysis),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     try:
@@ -760,6 +896,7 @@ async def phase6_generate_prescription_map(
 @router.post("/phase6/yield-stability")
 async def phase6_yield_stability(
     req: YieldStabilityRequest,
+    workspace_field: str | None = Depends(_analysis),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     return compute_yield_stability(req.history)
@@ -768,6 +905,7 @@ async def phase6_yield_stability(
 @router.post("/phase6/profitability-map")
 async def phase6_profitability_map(
     req: ProfitabilityMapRequest,
+    workspace_field: str | None = Depends(_analysis),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     try:
@@ -784,6 +922,7 @@ async def phase6_profitability_map(
 @router.post("/phase6/digital-twin/snapshot")
 async def phase6_digital_twin_snapshot(
     req: DigitalTwinSnapshotRequest,
+    workspace_field: str | None = Depends(_analysis),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ):
     return compose_digital_twin_snapshot(
