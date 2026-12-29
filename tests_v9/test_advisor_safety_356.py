@@ -184,6 +184,18 @@ async def test_each_part_of_an_older_answer_is_held_to_the_policy(monkeypatch, q
     assert exc.value.detail == "advisor_response_not_retained"
 
 
+@pytest.mark.parametrize("question", ["كيف أحسن محصول الطماطم؟", "الدواء للنبات متى؟"])
+async def test_a_kept_answer_without_its_closing_sentence_is_not_given(monkeypatch, question):
+    kept, _ = ask(monkeypatch, owner_state(), {"question": question})
+    end = safe_end(question)
+    assert kept["mode"] == "evidence_only" and kept["answer_ar"].endswith(end)
+    assert await replay(question, kept) == kept
+    cut = kept["answer_ar"].removesuffix(end).rstrip()
+    with pytest.raises(HTTPException) as exc:
+        await replay(question, {**kept, "answer_ar": cut, "message": cut})
+    assert exc.value.detail == "advisor_response_not_retained"
+
+
 # The 47 explicit question/label pairs from the supplied Claude comparison.
 REVIEW = [
     ("المزارع يشكو من الملوحة", "surface_sample_verification_required"),
