@@ -5542,6 +5542,18 @@ async def claim_execution_request(
                         run_over = run_over or "farm_advice_deadline_unchecked"
                     if run_over and not prior:
                         return {"status": "conflict", "reason": run_over}
+                from live_claim import refusal
+
+                run_over = run_over or await refusal(
+                    conn, request, _jsonish(plan["advice_source"]), production=_production_environment()
+                )
+                now = datetime.now(UTC)
+                if (now - requested_at).total_seconds() > _execution_request_max_age_s():
+                    run_over = run_over or "execution_request_expired"
+                if _plan_expired(plan["planned_end"], now):
+                    run_over = run_over or "plan_expired"
+                if run_over and not prior:
+                    return {"status": "conflict", "reason": run_over}
             # What the adapter must know and cannot: a CLOSE asked for later, and how much of the
             # plan's window is left. A duration that fitted when the request was created need not
             # fit any more; seconds left, not a time, so that its clock does not matter.

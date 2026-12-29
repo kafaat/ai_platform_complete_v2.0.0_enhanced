@@ -232,10 +232,11 @@ def test_the_reviewer_may_authorize_when_sod_is_off(monkeypatch):
     assert _run(_authorize(plan, did, rid, lin, authorized_by="reviewer"))["status"] == "ok"
 
 
-async def _versioned_plan(*, different_version=False, expired=False, refs=None, task=False, learning=False):
+async def _versioned_plan(*, different_version=False, expired=False, refs=None, task=False, learning=False,
+                          reviewer="reviewer", field=None):
     from persistence import decision_value_digest
 
-    field = "e01-" + uuid4().hex
+    field = field or "e01-" + uuid4().hex
     plan, decision, review, lineage = [uuid4().hex for _ in range(4)]
     value = {"season_id": "current", "candidate_lineage_id": lineage}
     if refs is not None:
@@ -273,9 +274,9 @@ async def _versioned_plan(*, different_version=False, expired=False, refs=None, 
                 """INSERT INTO decision_reviews
                  (review_id,decision_id,tenant_id,action,previous_state,new_state,reason,reviewed_by,
                   candidate_lineage_id,idempotency_key,request_hash,policy_version,approved_decision_value_digest)
-                 VALUES ($1,$2,$3::uuid,'approve','pending_approval','approved','ok','reviewer',
+                 VALUES ($1,$2,$3::uuid,'approve','pending_approval','approved','ok',$7,
                          $4,$5,$6,'review-policy',$6)""",
-                review, decision, TENANT, lineage, uuid4().hex, digest,
+                review, decision, TENANT, lineage, uuid4().hex, digest, reviewer,
             )
             await conn.execute(
                 """INSERT INTO decision_execution_plans
@@ -719,3 +720,173 @@ def test_bound_dispatch_never_relaxes_independent_authorization(monkeypatch):
         )
         assert reply["status"] == "forbidden"
     _run(case())
+
+
+# Integration-only fixtures. The two DSNs must point at disposable platform databases.
+from contextlib import asynccontextmanager
+
+
+@asynccontextmanager
+async def _live_platform(monkeypatch):
+    import socket
+
+    import asyncpg
+    import uvicorn
+    from api import platform_runtime
+    from api.routers.internal_service import router
+    from fastapi import FastAPI
+
+    admin = await asyncpg.connect(os.environ["TEST_DATABASE_ADMIN_URL"])
+    pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], min_size=1, max_size=4)
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
+    monkeypatch.setenv("DECISION_CLAIM_AUTH_DATABASE_URL", os.environ["TEST_DATABASE_URL"])
+    monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "true")
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "true")
+    monkeypatch.setenv("DECISION_CLAIM_AUTHORITY_KEY", uuid4().hex)
+    app = FastAPI()
+    app.include_router(router)
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    url = f"http://127.0.0.1:{sock.getsockname()[1]}"
+    monkeypatch.setenv("DECISION_CLAIM_PLATFORM_URL", url)
+    server = uvicorn.Server(uvicorn.Config(app, log_level="error", lifespan="off"))
+    serve = asyncio.create_task(server.serve(sockets=[sock]))
+    try:
+        async with asyncio.timeout(5):
+            while not server.started:
+                await asyncio.sleep(.01)
+        farm, field = uuid4().hex, uuid4().hex
+        await admin.execute("INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2,'demo')",
+                            farm, TENANT)
+        await admin.execute(
+            "INSERT INTO fields(field_id,tenant_id,name,farm_id) VALUES ($1,$2,'demo',$3)",
+            field, TENANT, farm,
+        )
+        actors = []
+        for role in ("agronomist", "manager", "manager"):
+            actor = str(await admin.fetchval(
+                """INSERT INTO users(email,password_hash,full_name,role,tenant_id)
+                   VALUES ($1,'disabled','case',$2,$3) RETURNING id""",
+                uuid4().hex + "@example.invalid", role, TENANT,
+            ))
+            await admin.execute(
+                """INSERT INTO farm_access_grants(tenant_id,user_id,farm_id,granted_by)
+                   VALUES ($1,$2,$3,'test-owner')""", TENANT, actor, farm,
+            )
+            actors.append(actor)
+
+        async def specialty(action, expired=False):
+            await admin.execute(
+                """INSERT INTO user_specialty_events
+                   (tenant_id,user_id,specialty,action,actor_user_id,reason,expires_at)
+                   VALUES ($1,$2,'irrigation',$3,'test-owner','claim integration case',
+                           CASE WHEN $4 THEN now()-interval '1 second' END)""",
+                TENANT, actors[0], action, expired,
+            )
+        await specialty("grant")
+        yield admin, field, actors, specialty
+    finally:
+        server.should_exit = True
+        await serve
+        sock.close()
+        await pool.close()
+        await admin.close()
+
+
+async def _queue_live(field, actors, refs=None):
+    from persistence import create_execution_request, list_review_queue
+
+    _, chain = await _versioned_plan(
+        refs=refs or _reviewed_dispatch_refs(), task=True, reviewer=actors[0], field=field,
+    )
+    row, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
+    plan = row["plan_history"]
+    payload = _payload(expected_plan_digest=plan["plan_digest"])
+    for key, value in (refs or {}).items():
+        setattr(payload, key, value)
+    grant = await _authorize(*chain, authorized_by=actors[1], payload=payload)
+    aid = grant["dispatch_authorization_id"]
+    task = SimpleNamespace(
+        execution_plan_id=chain[0], decision_id=chain[1], dispatch_authorization_id=aid,
+        target_type="task", target_id=plan["task_target_id"], operation_type="irrigation",
+        idempotency_key="human:" + aid, command_payload={"field_id": field},
+    )
+    queued = await create_execution_request(
+        tenant_id=TENANT, dispatch_authorization_id=aid, requested_by=actors[2], payload=task,
+    )
+    return dict(tenant_id=TENANT, execution_request_id=queued["execution_request_id"],
+                adapter_id="local-task", adapter_kind="task", delivery_token=uuid4().hex)
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated authority needed")
+@pytest.mark.parametrize("change", ["specialty", "farm", "role", "inactive", "expired", "replay", "offline"])
+def test_c05_live_authority_after_enqueue(monkeypatch, change):
+    from persistence import claim_execution_request
+
+    async def run():
+        async with _live_platform(monkeypatch) as (admin, field, actors, specialty):
+            delivery = await _queue_live(field, actors)
+            if change == "replay":
+                first = await claim_execution_request(**delivery)
+                assert first["status"] == "ok", first
+                assert first["plan_window_remaining_s"] > 0
+            if change in {"specialty", "replay"}:
+                await specialty("revoke")
+            elif change == "expired":
+                await specialty("grant", expired=True)
+            elif change == "farm":
+                await admin.execute("UPDATE farm_access_grants SET is_active=false WHERE user_id=$1",
+                                    actors[2])
+            elif change == "role":
+                await admin.execute("UPDATE users SET role='viewer' WHERE id::text=$1", actors[1])
+            elif change == "inactive":
+                await admin.execute("UPDATE users SET active=false WHERE id::text=$1", actors[0])
+            elif change == "offline":
+                monkeypatch.delenv("DECISION_CLAIM_AUTH_DATABASE_URL")
+            result = await claim_execution_request(**delivery)
+            if change == "replay":
+                assert result["delivery_attempt_id"] == first["delivery_attempt_id"]
+                assert result["plan_window_remaining_s"] == 0
+                return
+            reason = "claim_authority_unavailable" if change == "offline" else "claim_authority_denied"
+            assert result == {"status": "conflict", "reason": reason}
+            conn = await _connect()
+            try:
+                async with conn.transaction():
+                    await conn.execute("SELECT set_config('app.current_tenant',$1,true)", TENANT)
+                    assert await conn.fetchval(
+                        "SELECT status FROM decision_execution_requests WHERE execution_request_id=$1",
+                        delivery["execution_request_id"],
+                    ) == "queued"
+            finally:
+                await conn.close()
+    _run(run())
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated authority needed")
+@pytest.mark.parametrize("tamper", ["tenant", "field", "scope", "mixed"])
+def test_c05_signed_scope_isolation(monkeypatch, tamper):
+    import httpx
+    from shared.security import claim_check
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    async def run():
+        async with _live_platform(monkeypatch) as (_, field, actors, _grant):
+            payload = json.dumps(dict(reviewed_by=actors[0], authorized_by=actors[1],
+                                      requested_by=actors[2], specialty="irrigation"))
+            headers = tenant_assertion_headers(
+                key=claim_check.key(), key_id="current", service=claim_check.SERVICE,
+                tenant_id=TENANT, method="GET", path=claim_check.path_for(field, payload),
+            )
+            headers[claim_check.HEADER] = payload.replace("irrigation", "soil") if tamper == "scope" else payload
+            params = {"tenant_id": OTHER if tamper == "tenant" else TENANT}
+            if tamper == "mixed":
+                params["water_preopen"] = "true"
+            url = os.environ["DECISION_CLAIM_PLATFORM_URL"]
+            target = "other" if tamper == "field" else field
+            async with httpx.AsyncClient(trust_env=False) as client:
+                response = await client.get(f"{url}/internal/fields/{target}/state",
+                                            params=params, headers=headers)
+                assert response.status_code == 401
+                assert response.json() == {"detail": "claim_signature_invalid"}
+    _run(run())

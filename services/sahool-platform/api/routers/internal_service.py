@@ -92,12 +92,16 @@ async def _check_field_access(conn, actor: UserSchema, field_id: str) -> None:
 # here duplicated ownership and exceeded the platform route budget.
 
 
-def _require_field_state_service(
+async def _require_field_state_service(
     request: Request,
     tenant_id: str = Query(...),
     water_preopen: bool = Query(False),
     x_agent_token: str | None = Header(None, alias="X-Agent-Token"),
-) -> None:
+) -> dict | None:
+    if "x-claim-check" in request.headers:
+        from api.live_claim import check
+
+        return await check(request, tenant_id)
     if water_preopen:
         verify_actuator_water_preopen(request, tenant_id)
     else:
@@ -130,7 +134,7 @@ async def internal_field_state(
         description="F8: stored owner-engine proposals only, for specialist review (read-only).",
     ),
     request: Request = None,
-    _: None = Depends(_require_field_state_service),
+    _: dict | None = Depends(_require_field_state_service),
     water_preopen: bool = False,
     device_id: str | None = Query(None, min_length=1, max_length=128),
     duration_ms: int | None = Query(None, gt=0, le=1_800_000),
@@ -161,6 +165,9 @@ async def internal_field_state(
     المنصّة لا تعيد حساب أي حقيقة طقس: تقبل فقط view يحمل ``canonical_state_id`` ونسخة الحالة
     و``source_snapshot_id``؛ غياب أيٍّ منها يُعامل كغياب صريح ويُبقي الحالة fail-closed.
     """
+    if isinstance(_, dict):
+        response.headers["Cache-Control"] = "no-store"
+        return _
     if water_preopen:
         if not (field_id and device_id and duration_ms) or len(field_id) > 128:
             raise HTTPException(422, "invalid_water_preopen_parameters")
