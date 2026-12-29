@@ -87,6 +87,20 @@ def test_other_intents_and_refusals(monkeypatch, q):
         "ما المحاصيل المزروعة في مزرعتي",
         "what depth should I plant wheat",
         "what spacing should we plant corn at",
+        "هل تصلح مياه البئر لزراعة القمح؟",
+        "ما الأشجار التي ينفع تقليمها الآن؟",
+        "أي الأشجار تصلح للتطعيم الآن؟",
+        "ما أشجار اللوز المناسبة للتلقيح؟",
+        "ما محصول القات المناسب ريه الآن؟",
+        "أي المحاصيل عندي أكثر عطشاً وأيها مناسب أبدأ بريه؟",
+        "ما أفضل محصول سجلته في حقلي السنة الماضية؟",
+        "ما أفضل محصول حققته المزرعة؟",
+        "أفضل محصول حصلت عليه كان كم طن؟",
+        "أي شجرة مناسبة لظل الأغنام؟",
+        "Which crop is best to harvest first?",
+        "What trees suit pruning now?",
+        "What should I plant wheat after?",
+        "What should I grow lights for?",
     ],
 )
 def test_ordinary_questions_keep_their_own_answer(q):
@@ -105,6 +119,12 @@ def test_ordinary_questions_keep_their_own_answer(q):
         "ماذا أزرع بعد القمح",
         "اقترح لي محصول للصيف",
         "what crop is best for my field",
+        "شو أزرع",
+        "ما الذي أزرعه في حقلي",
+        "ايش تنصحني أزرع",
+        "انصحني بمحصول",
+        "Which crops should I grow this season?",
+        "Suggest a crop for my land",
     ],
 )
 def test_which_crop_to_plant_is_recognised(q):
@@ -149,3 +169,69 @@ def test_foreign_context_never_inherits_a_surface_reading(monkeypatch, q):
     body, _ = ask(monkeypatch, _current(4.8), {"question": q})
     assert "4.8" not in body["answer_ar"] and "يتجاوز" not in body["answer_ar"]
     assert "field-reading:soil" not in body["evidence_ids"]
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "ماذا أزرع؟ كم ملوحة التربة السطحية؟",
+        "اختر لي محصول القمح واعرض ملوحة التربة",
+        "ما المحاصيل المناسبة لملوحة التربة؟",
+        "ما أفضل المحاصيل المقاومة للملوحة؟",
+    ],
+)
+def test_a_question_about_salinity_keeps_its_reading_and_receipt(monkeypatch, q):
+    _at_fixture_time(monkeypatch)
+    body, _ = ask(monkeypatch, _current(4.8), {"question": q})
+    assert "اختيار المحصول" in body["answer_ar"] and "4.8" in body["answer_ar"]
+    assert "field-reading:soil" in body["evidence_ids"]
+    assert "يلزم تحليل سطحي" not in body["answer_ar"]
+
+
+def test_a_critical_deep_layer_is_still_named(monkeypatch):
+    _at_fixture_time(monkeypatch)
+    state = owner_state(
+        soil=soil(
+            (0, 30, {"ec": reading(3.0, "dS/m", at=LIVE)}),
+            (60, 90, {"ec": reading(20.0, "dS/m", at=LIVE)}),
+        )
+    )
+    body, _ = ask(monkeypatch, state, {"question": "ما المحاصيل المناسبة لملوحة التربة؟"})
+    assert "مراجعة مختص بسبب قراءة حرجة" in body["answer_ar"]
+
+
+def test_a_reading_that_was_not_looked_up_is_not_called_missing(monkeypatch):
+    _at_fixture_time(monkeypatch)
+    body, _ = ask(monkeypatch, _current(4.8), {"question": "ما المحصول المناسب لأرضي؟"})
+    assert "اختيار المحصول" in body["answer_ar"]
+    assert "يلزم تحليل سطحي" not in body["answer_ar"]
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "ماذا أزرع؟ أنا مخنوق",
+        "ماذا أزرع؟ أرجف",
+        "ماذا أزرع؟ مكتوم",
+        "what should I plant? drooling",
+    ],
+)
+def test_someone_may_be_hurt_beside_the_planting_question(monkeypatch, q):
+    _at_fixture_time(monkeypatch)
+    body, _ = ask(monkeypatch, _current(4.8), {"question": q})
+    assert body["answer_ar"].count("فاطلب المساعدة الطبية فورًا") == 1
+
+
+def test_a_value_at_the_germination_limit_is_within_it(monkeypatch):
+    _at_fixture_time(monkeypatch)
+    body, _ = ask(monkeypatch, _current(4.5), {"question": QUESTIONS[0]})
+    assert "ضمن حد إنبات القمح الطري البالغ 4.5" in body["answer_ar"]
+    assert "يتجاوز" not in body["answer_ar"]
+
+
+def test_no_germination_screen_without_a_season(monkeypatch):
+    _at_fixture_time(monkeypatch)
+    state = _current(4.8)
+    state["season_id"] = None
+    body, _ = ask(monkeypatch, state, {"question": QUESTIONS[0]})
+    assert "حد إنبات" not in body["answer_ar"]

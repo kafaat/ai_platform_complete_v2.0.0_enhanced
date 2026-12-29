@@ -664,9 +664,13 @@ GERMINATION_SCREEN = {"wheat": ("القمح", 4.5), "barley": ("الشعير", 5
 _CROPS = r"(?:ال)?(?:محاصيل|اشجار|محصول|شجرة)\b"
 _BEST = r"(?:افضل|انسب)(?: \d+)?"
 _WHAT_TO_PLANT = re.compile(
-    r"\b(?:ماذا|ما ذا|ويش|ايش|اش|وش|شنو|ايه) (?:[ان]زرع|[ان]غرس)\b"
-    r"|\bwhat(?: (?:crops?|trees?|fruit|vegetables?|and|or|else|kinds?|types?|of))*"
-    r" (?:should|can|could) (?:i|we) (?:grow|plant)\b"
+    r"\b(?:ماذا|ما ذا|ويش|ايش|اش|وش|شو|شنو|ايه)(?: ت?(?:نصح|قترح)(?:ني|نا|وني)?)?(?: ان)?"
+    r" (?:[ان]زرع|[ان]غرس)\b"
+    r"|\bما الذي [ان]زرعه?\b"
+    r"|\b(?:what|which)(?: (?:crops?|trees?|fruit|vegetables?|and|or|else|kinds?|types?|of))*"
+    # «What should I plant wheat after» already names the crop.
+    r" (?:should|can|could) (?:i|we) (?:grow|plant)"
+    r"(?= *(?:[?!.,;؟]|$)| (?:in|on|here|this|next|now|for|after|with|if|instead)\b)"
 )
 _WHICH_CROP = re.compile(
     # The crop itself is asked for: the noun follows the question word or the superlative.
@@ -674,6 +678,8 @@ _WHICH_CROP = re.compile(
     rf"\b(?:ما|ماهي|ماهو|اي|ايش|وش)(?: هي| هو)? {_CROPS}"
     r".{0,55}(?:مناسب|تناسب|يناسب|اصلح|تصلح|يصلح|ازرع|تنفع|ينفع)"
     rf"|(?:^|\b(?:ما|ماهي|ماهو|ايش|وش|رتب|اقترح|اختر)(?: هي| هو| لي| لنا| علي)? ){_BEST} {_CROPS}"
+    r"|\bانصح(?:ني|نا|وني)? ب(?:محصول|زراعة|شجرة)\b"
+    r"|\b(?:suggest|recommend)(?: me| us)?(?: an?| some| the best)? (?:crops?|trees?)\b"
     rf"|\b(?:اقترح|اختر)(?: لي| لنا| علي)? {_CROPS}"
     r"|\b(?:اصلح|تصلح|يصلح|ينفع|يناسب|تناسب|مناسبة?)(?: \S+){0,2} لزراعة\b"
     r"|\b(?:what|which) (?:crops?|trees?)\b.{0,20}\b(?:best|suitable|suits?)\b"
@@ -681,6 +687,9 @@ _WHICH_CROP = re.compile(
 _ANOTHER_SUBJECT = re.compile(
     r"سماد|اسمدة|تسميد|مبيد|رش|علاج|مرض|امراض|افة|افات|اصفرار|بذور|تقاوي|مسافة|عمق|كمية"
     r"|موعد|وقت|متي|كيف|طريقة|حصاد|سعر|تكلفة|fertili|pesticide|spray|disease|spacing|depth"
+    # Work on what stands already, its water, and what past seasons gave.
+    r"|تقليم|تطعيم|تلقيح|ريه|بريه|سقي|عطش|سجلت|حقق|حصلت|كان|الماضي|ظل|(?:تصلح|يصلح) (?:مياه|ماء)"
+    r"|harvest|prun|graft|irrigat|yield|water first"
 )
 
 
@@ -692,36 +701,39 @@ def planting_question(question: str) -> bool:
     return bool(_WHICH_CROP.search(q)) and not _ANOTHER_SUBJECT.search(q)
 
 
-def planting_answer(question: str, *, owner: bool, **context) -> FieldAnswer:
-    """Read-only clarification. Surface EC is never a root-zone average or an ECw."""
+def planting_answer(
+    question: str, *, owner: bool, ordinary: FieldAnswer | None = None, lead: str = "", **context
+) -> FieldAnswer:
+    """Adds what choosing a crop needs. It never takes away what the ordinary answer said.
+
+    ``ordinary`` and ``lead`` hold the reading, the critical or conflict wording and the
+    receipt of a question that also asks for a value. Surface EC is never a root-zone average.
+    """
     q = _normalize(question)
     trees = re.search(r"اشجار|شجرة|بستان|عنب|مانجو|لوز|تفاح|نخيل|زيتون|trees?|orchard", q)
-    # Route through the same receipt, date, depth, scope and conflict checks as a reading.
     # Free text can refer to a neighbour, another place or a past season.
     # Only an unqualified request or an explicit current field can show owner data.
     current = re.fullmatch(
-        r"(?:(?:ماذا|ما ذا|ويش|ايش|اش|وش|شنو|ايه) (?:[ان]زرع|[ان]غرس)"
+        r"(?:(?:ماذا|ما ذا|ويش|ايش|اش|وش|شو|شنو|ايه) (?:[ان]زرع|[ان]غرس)"
         r"(?: في (?:حقلي|الحقل|هذا الحقل|هذه الارض|ارضي))?"
         r"|what (?:should|can) (?:i|we) (?:grow|plant)(?: (?:on|in) (?:this|my) field)?)"
         r"[؟?!.]*",
         " ".join(q.split()),
     )
-    surface = (
-        field_answer("كم ملوحة التربة السطحية؟", "surface_sample_verification_required", **context)
-        if owner and current
-        else None
-    )
-    lines = ["لاختيار المحصول، حدّد الحقل والموسم والمساحة وهدفك من الزراعة."]
-    sources = ()
-    if (
-        surface
-        and surface.sources
-        and context["state"].get("season_id")
-        and not re.search(r"\d|منطقتي|منطقة|محافظة|تهامة|صنعاء|الجوف|امس|غدا|yesterday|tomorrow", q)
-    ):
-        sources = surface.sources
-        lines.append(surface.text)
-        if not trees and not re.search(r"صلب|durum|لزراعة|[\u0621-\u064a]+ ام ", q):
+    lines, sources = [], ()
+    if ordinary or lead:
+        lines.append(ordinary.text if ordinary else lead)
+        sources = ordinary.sources if ordinary else ()
+    lines.append("لاختيار المحصول، حدّد الحقل والموسم والمساحة وهدفك من الزراعة.")
+    if owner and current and not lines[1:]:
+        # Same receipt, date, depth, scope and conflict checks as a question for the reading.
+        surface = field_answer(
+            "كم ملوحة التربة السطحية؟", "surface_sample_verification_required", **context
+        )
+        if surface:
+            lines.append(surface.text)
+            sources = surface.sources
+        if sources and context["state"].get("season_id"):
             now = datetime.now(UTC)
             soil = context["state"]["soil"]
             measured = salinity_by_depth(_lab_ec_readings(soil["layers"], now), now.date())
@@ -733,10 +745,11 @@ def planting_answer(question: str, *, owner: bool, **context) -> FieldAnswer:
                     verb = "يتجاوز" if value > limit else "ضمن"
                     lines.append(f"القياس {verb} حد إنبات {label} البالغ {limit:g} dS/m.")
                 lines.append("تحتاج الذرة الرفيعة إلى حد إنبات موثّق.")
-    else:
-        if surface and not surface.sources:
-            lines.append(surface.text)
-        lines.append("يلزم تحليل سطحي معتمد بعمق وتاريخ واضحين.")
+        elif not sources:
+            lines.append("يلزم تحليل سطحي معتمد بعمق وتاريخ واضحين.")
+    elif not (ordinary or lead):
+        # Nothing was looked up here, so nothing is said to be missing.
+        lines.append("لعرض قراءة ملوحة الحقل المسجّلة اسأل: كم ملوحة التربة السطحية؟")
     lines.append(
         "أحتاج ملوحة منطقة الجذور ECe ودرجة حموضة التربة ومناخ الموسم."
         " للريّ أحتاج تحليل الماء ECw وتصريف المصدر وساعات التشغيل للتحقق من كفاية الموسم والذروة."

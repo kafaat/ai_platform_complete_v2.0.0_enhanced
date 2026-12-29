@@ -85,13 +85,16 @@ function norm(s: string | null | undefined): string {
 }
 
 /** يطابق تسمية محصول الحقل (عربيّ/إنجليزيّ/معرّف) مع فهرس البطاقات؛ null إن لم يُوجَد. */
+/** ما كان المنتقي يحفظه قبل «قمح»: الخادم يحلّه إلى البطاقة نفسها (wheat.yaml aliases). */
+const FORMER_PICKER_LABELS: Readonly<Record<string, string>> = { 'قمح صلب': 'wheat' };
+
 export function matchCropId(cropLabel: string | null | undefined, crops: CropIndexEntry[] | null | undefined): string | null {
   const label = norm(cropLabel);
   if (!label || !Array.isArray(crops)) return null;
-  // Cultivar and species qualifiers are significant. Never collapse durum into bread wheat.
+  // Cultivar and species qualifiers are significant, so nothing is matched by containment.
   const picker = CROP_OPTIONS.filter((o) => norm(o.label) === label);
   const matches = crops.filter((c) =>
-    picker.some((o) => o.id === c.crop_id) ||
+    picker.some((o) => o.id === c.crop_id) || FORMER_PICKER_LABELS[label] === c.crop_id ||
     [c.name_ar, c.name_en, c.crop_id].some((value) => norm(value) === label),
   );
   return matches.length === 1 ? matches[0].crop_id : null;

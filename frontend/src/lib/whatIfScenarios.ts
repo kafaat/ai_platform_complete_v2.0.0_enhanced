@@ -58,7 +58,7 @@ const CROP_ALIASES = new Map<string, string>([
 export function cropKeyFromLabel(label: string | null | undefined): string | null {
   const key = (label ?? '').trim().toLowerCase();
   if ((WATER_CROPS as readonly string[]).includes(key)) return key;
-  const name = key.replace(/[\u0640\u064b-\u0652\u0670]/g, '').split(/[_\s]+/)
+  const name = key.replace(/\u0640|[\u064b-\u0652]|\u0670/g, '').split(/[_\s]+/)
     .map(word => word.replace(/^ال/, '')).join(' ');
   return CROP_ALIASES.get(name) ?? null;
 }

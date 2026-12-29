@@ -11,6 +11,7 @@ import re
 import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
@@ -2024,7 +2025,12 @@ async def build_evidence_response(
             else f"تعذّر إثبات وجود مشهد بتاريخ {day} من تواريخ الالتقاط المحمّلة."
         )
     if not safety and endpoint_mode == "chat" and not voice_read_only:
-        from .evidence_answer import REVIEW_ONLY, evidence_lead, permits_measurement_selection
+        from .evidence_answer import (
+            _PERSON_END,
+            REVIEW_ONLY,
+            evidence_lead,
+            permits_measurement_selection,
+        )
 
         lead, answer_gap = evidence_lead(
             req.question,
@@ -2053,19 +2059,7 @@ async def build_evidence_response(
             and answer_gap in {"question_needs_context", "surface_sample_verification_required"}
             and planting_question(req.question)
         )
-        if planting:
-            focused = planting_answer(
-                req.question,
-                owner=req.current_field_state is None,
-                state=field_state,
-                field_id=req.field_id,
-                tenant_id=tenant_id,
-                day=None,
-                scene_indices=(),
-                evidence_ids=evidence_ids,
-                harvest=None,
-            )
-        elif req.current_field_state is None:
+        if req.current_field_state is None:
             focused = field_answer(
                 req.question,
                 answer_gap,
@@ -2077,6 +2071,24 @@ async def build_evidence_response(
                 evidence_ids=evidence_ids,
                 harvest=_harvest_measure(ai_pack) if ai_pack else None,
             )
+        if planting:
+            asked_value = answer_gap != "question_needs_context"
+            planned = planting_answer(
+                req.question,
+                owner=req.current_field_state is None,
+                ordinary=focused,
+                lead=lead if asked_value else "",
+                state=field_state,
+                field_id=req.field_id,
+                tenant_id=tenant_id,
+                day=None,
+                scene_indices=(),
+                evidence_ids=evidence_ids,
+                harvest=None,
+            )
+            if _PERSON_END in lead and _PERSON_END not in planned.text:
+                planned = replace(planned, text=planned.text + _PERSON_END)
+            focused = planned
         review_only = (
             answer_gap in REVIEW_ONLY
             or answer_gap == "question_needs_context"

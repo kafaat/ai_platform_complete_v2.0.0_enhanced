@@ -21,8 +21,12 @@ describe('matchCropId — explicit, no guessing', () => {
     expect(matchCropId('WHEAT', crops)).toBe('wheat');
     expect(matchCropId('faba_bean', crops)).toBe('faba_bean');
   });
-  it.each(['قمح بلدي', 'قمح صلب', 'Durum wheat', 'wheat_durum'])('requires exact identities for %s', (label) => {
+  it.each(['قمح بلدي', 'Durum wheat', 'wheat_durum'])('requires exact identities for %s', (label) => {
     expect(matchCropId(label, crops)).toBeNull();
+  });
+  it('keeps the card of fields stored under the former picker label', () => {
+    expect(matchCropId('قمح صلب', crops)).toBe('wheat');
+    expect(matchCropId('قمح صلب', crops.filter((c) => c.crop_id !== 'wheat'))).toBeNull();
   });
   it('withholds ambiguous normalized labels', () => {
     expect(matchCropId('قمح', [...crops, { ...crops[0], crop_id: 'other' }])).toBeNull();
