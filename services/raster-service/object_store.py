@@ -104,6 +104,12 @@ def gdal_configure() -> None:
     # تحسين القراءة الجزئيّة من /vsis3 (لا فهرسة دليل عند الفتح).
     os.environ["GDAL_DISABLE_READDIR_ON_OPEN"] = "EMPTY_DIR"
     os.environ["CPL_VSIL_CURL_ALLOWED_EXTENSIONS"] = ".tif"
+    # GDAL remembers what it read of an object, and also that it could not read it: after one failed
+    # answer of the store the image stayed unreadable until the process ended. Every open asks again.
+    # Prefixes an operator lists are kept.
+    prefix, listed = f"/vsis3/{S3_BUCKET}/", os.environ.get("CPL_VSIL_CURL_NON_CACHED", "")
+    if prefix not in listed.split(":"):
+        os.environ["CPL_VSIL_CURL_NON_CACHED"] = f"{listed}:{prefix}".lstrip(":")
 
 
 # R9: بلا مهلة، قراءة GDAL HTTP (/vsicurl · /vsis3) من COG بطيء تنتظر بلا حدّ وتحبس خيطاً.
@@ -118,6 +124,10 @@ GDAL_HTTP_DEFAULTS = {
 
 def gdal_http_defaults() -> None:
     """Bound every GDAL HTTP read; an operator-set variable of the same name wins."""
+    # Rasterio can otherwise select certifi instead of the operator's CA bundle.
+    bundle = os.getenv("CURL_CA_BUNDLE") or os.getenv("SSL_CERT_FILE")
+    if bundle:
+        os.environ.setdefault("GDAL_CURL_CA_BUNDLE", bundle)
     for key, value in GDAL_HTTP_DEFAULTS.items():
         os.environ.setdefault(key, value)
 
@@ -236,13 +246,16 @@ def to_gdal_path(uri: str) -> str:
 
 def exists_locally(uri: str) -> bool:
     """فحص التوافر: لـ`file://` نفحص القرص؛ لـ`s3://`/`/vsis3` نُرجِع True
-    (نؤجّل التحقّق من الوجود إلى rasterio — لا نستعلم عن الكائن هنا)."""
+    (نؤجّل التحقّق من الوجود إلى rasterio — لا نستعلم عن الكائن هنا).
+
+    ما ليس ملفّاً عاديّاً (أنبوب، مجلّد) غير متاح: فتحُ GDAL لأنبوب ينتظر بلا حدّ. ويفتح GDAL المسار
+    بعد هذا الفحص بنفسه، فمجلّد الصور يجب ألّا يكتب فيه غير هذه الخدمة."""
     if uri.startswith("file://"):
-        return os.path.exists(uri[len("file://") :])
+        return os.path.isfile(uri[len("file://") :])
     if uri.startswith("s3://") or uri.startswith("/vsis3"):
         return True
     # مسار قرص خام (بلا scheme) — افحصه كما هو.
-    return os.path.exists(uri)
+    return os.path.isfile(uri)
 
 
 # اضبط GDAL مرّة عند الاستيراد (S3 no-op إن لم يُضبط؛ مهلات HTTP دائماً).
