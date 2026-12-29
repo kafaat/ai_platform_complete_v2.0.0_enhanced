@@ -1,0 +1,92 @@
+"""One evidence reader for both recommendation POSTs, always on the caller's RLS lease."""
+
+from dataclasses import asdict
+from datetime import UTC, datetime
+
+import validate_observations
+from core.canonical_field_state import _digest
+from core.engines.pesticide import evaluate_harvest_phi
+from core.observation_quality import field_observations
+from core.season_phenology import resolve_crop_id
+from fastapi import HTTPException
+
+from api.agronomic_state_consumers import (
+    consume_nutrient_ledger,
+    consume_phenology_state,
+    consume_salinity_state,
+)
+from api.field_context import recorded_sprays
+from api.irrigation_runtime_orchestrator import _current_salinity_proof
+from api.lab_store import latest_approved_soil_analyte
+
+
+def crop_key(value):
+    return resolve_crop_id(value) or value.strip().casefold()
+
+
+async def read_evidence(conn, inputs, stored, crop, now: datetime):
+    scope = inputs.scope
+    if stored["season_id"] != scope.season_id:
+        raise HTTPException(409, "field_context_changed")
+    if scope.season_id and inputs.crop and crop_key(crop) != crop_key(inputs.crop):
+        raise HTTPException(422, "crop_mismatch")
+    candidates = []
+    for key, consume in (
+        ("phenology", consume_phenology_state),
+        ("salinity", consume_salinity_state),
+        ("nutrients", consume_nutrient_ledger),
+    ):
+        state = stored.get(key)
+        if state is None:
+            continue
+        scope.check(
+            {name: getattr(state, name, None) for name in ("field_id", "season_id", "tenant_id")}
+        )
+        options = {"now": now, "crop_id": crop} if key == "nutrients" else {}
+        candidates.append(asdict(consume(state, **options)))
+
+    soil = {}
+    for analyte in ("ec_dsm", "ph"):
+        soil[analyte] = await latest_approved_soil_analyte(
+            conn,
+            field_id=scope.field_id,
+            tenant_id=scope.tenant_id,
+            analyte=analyte,
+            include_legacy=False,
+        )
+    water = await _current_salinity_proof(
+        conn, field_id=scope.field_id, now=now, raise_on_read_error=True
+    )
+    today = now.astimezone(UTC).date()
+    sprays = await recorded_sprays(conn, scope.field_id, today)
+    phi = evaluate_harvest_phi(today, sprays)
+    phi_refs = ()
+    if (
+        phi.allowed
+        and not phi.limitations
+        and all(s.phi_days is not None and s.activity_id for s in sprays)
+    ):
+        phi_refs = tuple(str(s.activity_id) for s in sprays)
+    observed = field_observations(
+        scope,
+        as_of=today,
+        cultivar=inputs.cultivar,
+        sowing_date=inputs.sowing_date,
+        area_ha=inputs.area_ha,
+        soil=soil,
+        water=water,
+        phi_refs=phi_refs,
+    )
+    context = {
+        "season_id": scope.season_id,
+        "candidates": candidates,
+        "source_state_digests": sorted(item["source_state_digest"] for item in candidates),
+        "observations": dict(observed.evidence),
+        "field_material": scope.material_digest,
+        "engine_policy": scope.policy_digest,
+    }
+    context["snapshot_id"] = scope.snapshot_id(
+        as_of_time=now.isoformat(),
+        evidence_digests={"context": _digest(context)},
+    )
+    return validate_observations.validate(observed), context

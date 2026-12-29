@@ -596,21 +596,14 @@ def _phi_override_grant(user, detail: dict, override, reason) -> dict:
     }
 
 
-async def harvest_phi_check(conn, user, field_id, harvest_date, override=False, reason=None):
-    """يقيّم PHI لحصاد الحقل في ``harvest_date`` (None ⇒ لا تاريخ ⇒ لا فحص ⇒ None).
-
-    يرفع 409/422/403 (انظر ``phi_override_record``)؛ وإلّا يُرجع نتيجة الفحص كقاموس
-    (``limitations`` تحمل ``phi_unknown`` حين لا PHI لآخر رشّة، و``override`` حين تُجووِز).
-    خطأ القاعدة يتسرّب إلى معالِج المسار ⇒ 503 (لا حصاد بلا فحص — فشل مغلق)."""
+async def recorded_sprays(conn, field_id, harvest_date):
+    """Use the same dated spray journal for PHI checks and field evidence."""
     from core.engines.pesticide import (
         SprayRecord,
-        evaluate_harvest_phi,
         phi_days_from_details,
         spray_product_from_details,
     )
 
-    if harvest_date is None:
-        return None
     rows = await conn.fetch(_DONE_SPRAYS_SQL, field_id, harvest_date)
     sprays = []
     for r in rows:
@@ -628,6 +621,20 @@ async def harvest_phi_check(conn, user, field_id, harvest_date, override=False, 
                 activity_id=r["activity_id"],
             )
         )
+    return sprays
+
+
+async def harvest_phi_check(conn, user, field_id, harvest_date, override=False, reason=None):
+    """يقيّم PHI لحصاد الحقل في ``harvest_date`` (None ⇒ لا تاريخ ⇒ لا فحص ⇒ None).
+
+    يرفع 409/422/403 (انظر ``phi_override_record``)؛ وإلّا يُرجع نتيجة الفحص كقاموس
+    (``limitations`` تحمل ``phi_unknown`` حين لا PHI لآخر رشّة، و``override`` حين تُجووِز).
+    خطأ القاعدة يتسرّب إلى معالِج المسار ⇒ 503 (لا حصاد بلا فحص — فشل مغلق)."""
+    from core.engines.pesticide import evaluate_harvest_phi
+
+    if harvest_date is None:
+        return None
+    sprays = await recorded_sprays(conn, field_id, harvest_date)
     check = evaluate_harvest_phi(harvest_date, sprays)
     out = check.to_dict()
     if not check.allowed:

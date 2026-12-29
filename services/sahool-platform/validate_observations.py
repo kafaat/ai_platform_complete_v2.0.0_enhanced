@@ -1,8 +1,8 @@
 """
 validate_observations.py
 ========================
-Runs BEFORE any recommendation. Reads the observation matrix + a tenant's
-available observations, then:
+Reads the observation matrix and verified field observations. The directory-only
+CLI reports missing evidence until a scoped reader supplies observations. It then:
 
   1. Classifies coverage by criticality (A/B/C).
   2. Enforces the no-fallback rule for strict governing observables.
@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from core.observation_quality import FieldObservations
 
 CORE = Path(__file__).parent / "core"
 MATRIX = CORE / "observation_matrix.yaml"
@@ -36,25 +37,14 @@ def load_fallback() -> dict:
     return yaml.safe_load(open(FALLBACK, encoding="utf-8"))
 
 
-def available_observables(tenant_dir: Path) -> set[str]:
-    """Infer which observables a tenant currently provides.
-    In production this reads live sensor/data feeds. Here we infer from
-    the tenant's files (farm_map, well_specs, yield_history, economics)."""
-    available: set[str] = set()
-    fm = tenant_dir / "farm_map.yaml"
-    if fm.exists():
-        # farm map implies: crop variety (O1), area (O5), energy (I6), irrigation
-        available |= {"O1", "O5", "I6"}
-    if (tenant_dir / "well_specs.yaml").exists():
-        available |= {"I5"}  # well depth
-    if (tenant_dir / "yield_history.csv").exists():
-        available |= {"G1", "O2"}  # actual yield + planting dates
-    if (tenant_dir / "economics.yaml").exists():
-        available |= {"E2"}  # installed power
-    return available
+def available_observables(tenant_dir: Path | FieldObservations) -> set[str]:
+    """File names cannot establish measured data, even in the offline CLI."""
+    if isinstance(tenant_dir, FieldObservations):
+        return {code for code, _ in tenant_dir.evidence}
+    return set()
 
 
-def validate(tenant_dir: Path) -> dict:
+def validate(tenant_dir: Path | FieldObservations) -> dict:
     matrix = load_matrix()
     fb = load_fallback()
     avail = available_observables(tenant_dir)

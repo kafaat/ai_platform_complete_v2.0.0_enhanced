@@ -5561,6 +5561,12 @@ scripts/ci/capability_mapping_engine.py:270      ["git","ls-files","-z"]
 - **حدُّ صدق:** التصنيفُ بوجود ملفٍّ تحت الجذرين؛ حزمةٌ خارجيّة تحمل اسمَ مجلّدٍ في المستودع تُصنَّف داخليّة فتفشل بدل أن تُتخطّى — وهو الاتّجاه الآمن.
 ## AI-RUNTIME-WIRING-01 — خطُّ التوصية المحروس بلا مستهلكٍ إنتاجيّ، ولا يمكن أن يكون له واحدٌ في الصور المنشورة كما هي
 
+> تحديث 4A على فرع تكامل الحقل. القياس الأصلي أدناه تاريخي. يشترك مسارا الإصدار في
+> `_issue_recommendation` ويقرآن حالة الموسم والأدلة المعتمدة قبل استدعاء المحرك.
+> تبقى قراءة القاعدة خارج النطاق المتزامن. شهادة العميل وأسماء الملفات لا تثبت جودة الرصد.
+> هذا الربط وحده لا يصرّح بإجراء ميداني أو تشغيل مسار الإنتاج المحروس.
+
+
 - **الحالة:** fixed — الخطوةُ ② نُفِّذت والشروطُ الثلاثةُ اجتمعت (2026-09-20). التفعيلُ **لم يقع**: الرايةُ مطفأةٌ افتراضاً، وقلبُها في الإنتاج قرارٌ مستقلّ.
 - **المصدر:** [`services/ai_agronomist/recommendation_runtime_pipeline.py:38`](../../services/ai_agronomist/recommendation_runtime_pipeline.py) — `RecommendationRuntimePipeline` مُعرَّفٌ ووثيقتُه تقول «a single safe callable that can be wired behind a feature flag»؛ المراجعُ غيرُ الاختباريّة **صفر** (`execution-audit/generated/dead_code_candidates.csv`: `RecommendationRuntimePipeline … 0 refs · review_before_delete`)؛ المستهلكُ الوحيد `tests/test_remaining_ai_runtime_phases.py` بمحرّكٍ وهميّ وسياقٍ مصنوع. وثيقةُ #1011 Finding 5 تقول حرفيّاً: «must not be described as the universal live recommendation path until a production call site and live certification prove it».
 - **القياس الذي يُغيّر الخطّة (حدُّ الحاوية):** صورةُ المنصّة (`services/sahool-platform/Dockerfile:33-34`) تنسخ `shared/` و`services/sahool-platform/` فقط، وصورةُ ai_agronomist (`services/ai_agronomist/Dockerfile:11,16`) تنسخ `services/ai_agronomist` و`shared/` فقط. فالمسارُ الإنتاجيّ الوحيد الذي يُنتج توصيةً ويُثبِتها — `POST /api/v1/recommendations` → `orchestrate_recommendation` (`core/internal_orchestrator.py:160`، مدخلٌ مسجَّل في `execution_control_plane.py:362`) — يعيش في حاويةٍ **لا تستطيع استيراد** الخطّ الأنبوبيّ. ونقاطُ ai_agronomist (`/v1/recommend` وأخواتها) «evidence-only, never prescriptions» بعقدها (`main.py:394`)، و`decision_contracts.FORBIDDEN_DECISION_KEYS` يحظر مفتاح `recommendation` فيها. أي أنّ الخطّ ميّتٌ **بالبناء** لا بالإهمال: لا مكانَ له في أيٍّ من الحاويتين.

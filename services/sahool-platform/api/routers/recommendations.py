@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated
 
+import validate_observations
 from core.api_adapter import ApiRequest, handle_recommendation_request
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
@@ -71,7 +76,12 @@ def _numeric_indicator_map(raw: dict | None) -> dict:
     offenders = sorted(
         key
         for key, value in values.items()
-        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)))
+        if value is not None
+        and (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        )
     )
     if offenders:
         raise HTTPException(
@@ -106,7 +116,7 @@ async def _persist_recommendation_on_connection(
         _jsonb(enriched.get("provenance")),
         recommendation_issued_at(enriched.get("timestamp")),
     )
-    await _emit_domain_event(
+    recorded = await _emit_domain_event(
         conn,
         user,
         "RECOMMENDATION_CREATED",
@@ -117,7 +127,10 @@ async def _persist_recommendation_on_connection(
             "field_id": getattr(req, "field_id", None),
             "crop": getattr(req, "crop", None),
         },
+        critical=True,
     )
+    if not recorded:
+        raise RuntimeError("recommendation_event_not_stored")
     return True
 
 
@@ -217,177 +230,147 @@ async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | No
 async def recommendations(
     req: RecommendationRequest,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
+    idem: Annotated[str | None, Depends(_idem_key)] = None,
 ):
-    """Both public entry points honor the guarded flag; legacy writes report actual persistence."""
-    # تحقّق tenant isolation
+    """The legacy validation field is accepted for compatibility, never trusted."""
     if req.tenant_id != user.tenant_id:
         raise HTTPException(status_code=403, detail="Cross-tenant recommendation request forbidden")
-    req = await on_the_fields_farm(user, req)
-
-    api_req = ApiRequest(
-        user=user,
-        payload=req.model_dump(),
-        path="/api/v1/recommendations",
-        method="POST",
-    )
-    runtime_outcome = await _run_guarded_runtime_pipeline(user, req, api_req)
-    if runtime_outcome is not None:
-        return runtime_outcome
-    resp = handle_recommendation_request(api_req)
-    enriched = getattr(resp, "enriched", None)
-    if not enriched:
-        return JSONResponse(status_code=resp.status_code, content=resp.body)
-    persisted = await _persist_recommendation(user, req, enriched)
-    return JSONResponse(
-        status_code=resp.status_code, content=with_persisted_flag(resp.body, persisted)
-    )
+    return await _issue_recommendation(user, await on_the_fields_farm(user, req), idem, direct=True)
 
 
 @router.post("/api/v1/recommendations/for-field")
 async def recommendations_for_field(
     req: FieldRecommendationRequest,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
+    idem: Annotated[str | None, Depends(_idem_key)] = None,
 ):
-    """توصية لحقل دون أن يبني العميل «شهادة الجودة» (validation) يدويّاً.
-
-    الواجهة كانت تعجز عن استدعاء /api/v1/recommendations لأنّه يتطلّب dict
-    validation معقّداً (خرج بوّابة الجودة). هنا نبنيه خادميّاً من ملاحظات
-    المستأجر عبر validate_observations ثمّ نستدعي المحرّك الحقيقيّ نفسه. صدق:
-    عند نقص الملاحظات تُعاد توصية «محجوبة/محدودة» تُبيّن ما يلزم قياسه — لا
-    سيناريو مفبرَك، وهو السلوك المُصمَّم لبوّابة الجودة."""
-    req = await on_the_fields_farm(user, req)
-    import os as _os
-    from pathlib import Path as _Path
-
-    import validate_observations as _vo
-
-    # جذر بيانات المستأجر (قابل للضبط). غيابه ⇒ شهادة منخفضة الجودة بصدق
-    # (لا اختراع ملاحظات)، فيُعيد المحرّك توصية محدودة تُرشد لما يجب قياسه.
-    root = _os.getenv(
-        "SAHOOL_TENANT_DATA_ROOT",
-        _os.path.join(_os.path.dirname(__file__), "..", "tenants"),
+    """بناء شهادة الجودة من سجلات الحقل والموسم ضمن نطاق المستأجر."""
+    return await _issue_recommendation(
+        user, await on_the_fields_farm(user, req), idem, direct=False
     )
-    # تقوية: نُطبّع المسار ونتأكّد أنّ مجلّد المستأجر داخل الجذر (دفاع ضدّ "../"
-    # أو فواصل مسار في tenant_id — تجنّب قراءة بيانات خارج عزل المستأجر).
-    root_path = _Path(root).resolve()
-    tenant_dir = (root_path / str(user.tenant_id)).resolve()
-    if not tenant_dir.is_relative_to(root_path):
-        raise HTTPException(status_code=400, detail="معرّف مستأجر غير صالح")
-    try:
-        validation = _vo.validate(tenant_dir)
-    except Exception as e:  # noqa: BLE001 — صدق: لا توصية بلا شهادة جودة
-        # لا نُسرّب مسارات ملفات/تفاصيل داخلية من أداة التحقّق في استجابة عامة.
-        raise HTTPException(status_code=503, detail="تعذّر بناء شهادة الجودة") from e
 
-    # Canonical agronomic truth is read from the persisted Sources of Truth under the
-    # current tenant's RLS, on the SAME tenant-scoped transaction that writes the
-    # recommendation row and its outbox event — one snapshot, so the lineage recorded
-    # with a recommendation is the state that was actually read when it was made.
-    # The client supplies identifiers only; no canonical object or digest is accepted
-    # from the request body.
-    from dataclasses import asdict as _asdict
-    from datetime import UTC as _UTC
-    from datetime import datetime as _dt
 
-    from api.agronomic_state_consumers import (
-        consume_nutrient_ledger as _consume_nutrients,
-    )
-    from api.agronomic_state_consumers import (
-        consume_phenology_state as _consume_phenology,
-    )
-    from api.agronomic_state_consumers import (
-        consume_salinity_state as _consume_salinity,
-    )
+async def _issue_recommendation(user, req, idem, *, direct):
+    from api import platform_runtime
     from api.persisted_canonical_repositories import load_agronomic_context
+    from api.recommendation_context_loader import read_field_inputs
+    from api.recommendation_evidence import read_evidence
 
-    # CONTRACT: current_indicators is Mapping[str, float]. Every consumer coerces
-    # its values with float() — cross-reference similarity, ranking, clustering,
-    # feature extraction, analytics, exports. A nested value does not merely risk a
-    # TypeError; it changes the semantic type of the map for all of them.
-    # Rejected fail-closed rather than silently dropped: a caller who sends a
-    # non-numeric indicator has a bug, and swallowing it would hide it.
+    path = "/api/v1/recommendations" + ("" if direct else "/for-field")
     numeric_indicators = _numeric_indicator_map(req.current_indicators)
-
     api_req = ApiRequest(
         user=user,
+        path=path,
         payload={
             "tenant_id": user.tenant_id,
-            # لا نخلط farm_id بـfield_id (كيانان مختلفان): هذه مزرعة الحقل المخزَّنة خادميّاً
-            # (on_the_fields_farm)، لا ما يدّعيه العميل؛ "" لحقل قديم بلا مزرعة مسجَّلة.
             "farm_id": req.farm_id,
             "field_id": req.field_id,
             "crop": req.crop,
-            "validation": validation,
             "current_indicators": numeric_indicators,
-            "growth_stage": req.growth_stage,
             "district_id": req.district_id,
         },
-        path="/api/v1/recommendations/for-field",
-        method="POST",
     )
-    # AI-RUNTIME-WIRING-01: flag ON uses the same canonical gate as the direct endpoint;
-    # until the engine consumes owner state, the guarded path refuses instead of computing.
     runtime_outcome = await _run_guarded_runtime_pipeline(user, req, api_req)
     if runtime_outcome is not None:
         return runtime_outcome
 
-    resp = handle_recommendation_request(api_req)
-    enriched = getattr(resp, "enriched", None)
-    persisted = False
-    issued_season = None
-    if enriched:
-        # A failed load degrades HONESTLY: the response still carries the context key,
-        # carrying an explicit limitation. Omitting the key on failure would make
-        # "no persisted state" and "the read broke" indistinguishable to every reader.
-        canonical_context: dict = {
-            "season_id": None,
-            "candidates": [],
-            "limitations": ["CANONICAL_CONTEXT_UNAVAILABLE"],
-        }
-        try:
-            async with tenant_connection(user) as conn:
-                stored_context = await load_agronomic_context(conn, field_id=req.field_id)
-                candidates = []
-                if stored_context.get("phenology") is not None:
-                    candidates.append(_asdict(_consume_phenology(stored_context["phenology"])))
-                if stored_context.get("salinity") is not None:
-                    candidates.append(_asdict(_consume_salinity(stored_context["salinity"])))
-                if stored_context.get("nutrients") is not None:
-                    # Latest ledger only drives advice when fresh and built for this crop.
-                    nutrients = _consume_nutrients(
-                        stored_context["nutrients"], now=_dt.now(_UTC), crop_id=req.crop
-                    )
-                    candidates.append(_asdict(nutrients))
-                canonical_context = {
-                    "season_id": stored_context.get("season_id"),
-                    "candidates": candidates,
-                    "source_state_digests": sorted(
-                        item["source_state_digest"] for item in candidates
-                    ),
-                }
-                _record_canonical_context(enriched, canonical_context)
-                await attach_yield_forecast(
-                    conn, user, req, enriched, canonical_context["season_id"]
-                )
-                # Same connection ⇒ the recommendation row and its outbox event commit
-                # with the snapshot the lineage above was read from.
-                persisted = await _persist_recommendation(user, req, enriched, conn=conn)
-                if persisted:
-                    issued_season = canonical_context.get("season_id")
-        except Exception:  # noqa: BLE001 — best-effort persistence remains non-fatal
-            logger.warning("canonical context transaction failed", exc_info=True)
-            _record_canonical_context(enriched, canonical_context)
-            # The row was written inside the transaction that just failed: it did not commit.
-            persisted = False
+    async def decide(conn, inputs):
+        now = datetime.now(UTC)
+        if inputs is None:
+            # An owner may ask about an unregistered field (ADR-0053). No inherited evidence.
+            validation = validate_observations.validate(Path(str(user.tenant_id)))
+            canonical_context = {
+                "season_id": None,
+                "candidates": [],
+                "limitations": ["CANONICAL_CONTEXT_UNAVAILABLE"],
+            }
+        else:
+            stored = await load_agronomic_context(conn, field_id=req.field_id)
+            validation, canonical_context = await read_evidence(conn, inputs, stored, req.crop, now)
+        api_req.payload["validation"] = validation
+        api_req.payload["growth_stage"] = next(
+            (
+                c["payload"]["canonical_stage"]
+                for c in canonical_context["candidates"]
+                if c["source_domain"] == "phenology" and c["status"] == "ready"
+            ),
+            None,
+        )
+        resp = handle_recommendation_request(api_req)
+        enriched = getattr(resp, "enriched", None)
+        if not enriched:
+            if idem:
+                raise HTTPException(resp.status_code if resp.status_code >= 400 else 503, resp.body)
+            return {"code": resp.status_code, "body": resp.body}
+        _record_canonical_context(enriched, canonical_context)
+        if isinstance(enriched.get("base_recommendation"), dict):
+            enriched["base_recommendation"]["requires_review"] = True
+        if isinstance(resp.body.get("recommendation"), dict):
+            resp.body["recommendation"]["requires_review"] = True
+        season = canonical_context["season_id"]
+        if not direct and season and enriched.get("delivered"):
+            await attach_yield_forecast(conn, user, req, enriched, season)
+        persisted = await _persist_recommendation(user, req, enriched, conn=conn)
+        if idem and not persisted:
+            raise HTTPException(503, "recommendation_not_stored")
         content = with_persisted_flag(resp.body, persisted)
-        if persisted and issued_season and isinstance(content, dict):
-            content["season_id"] = issued_season
+        if inputs is not None:
+            content["requires_review"] = True
+            content["snapshot_id"] = canonical_context["snapshot_id"]
+        if persisted and season:
+            content["season_id"] = season
             if enriched.get("delivered") and "yield_forecast" in (
                 enriched.get("base_recommendation") or {}
             ):
                 content["recommendation"] = enriched["base_recommendation"]
-        return JSONResponse(status_code=resp.status_code, content=content)
-    return JSONResponse(status_code=resp.status_code, content=resp.body)
+        return {"code": resp.status_code, "body": content}
+
+    if platform_runtime._DB_POOL is None:
+        if idem:
+            raise HTTPException(503, "recommendation_store_required")
+        result = await decide(None, None)
+    else:
+        async with tenant_connection(user) as conn:
+            try:
+                inputs = await read_field_inputs(
+                    conn, user, req.field_id, permission=Permission.RECOMMENDATION_REQUEST
+                )
+            except HTTPException as exc:
+                if (
+                    idem
+                    or exc.status_code != 404
+                    or getattr(user.role, "value", user.role) != "owner"
+                ):
+                    raise
+                inputs = None
+            if inputs and inputs.scope.farm_id and inputs.scope.farm_id != req.farm_id:
+                raise HTTPException(409, "field_context_changed")
+            if idem:
+                actor = str(user.user_id)
+                scope = inputs.scope
+                result = await _idempotent(
+                    CommandStore(get_pool(), conn=conn),
+                    idem,
+                    lambda: decide(conn, inputs),
+                    command_type="recommendation.issue.direct"
+                    if direct
+                    else "recommendation.issue.for_field",
+                    actor_id=actor,
+                    tenant_id=str(user.tenant_id),
+                    payload={"field_id": req.field_id},
+                    request_digest=model_digest(
+                        req,
+                        scope={
+                            "actor": actor,
+                            "season": scope.season_id,
+                            "material": scope.material_digest,
+                            "policy": scope.policy_digest,
+                        },
+                    ),
+                )
+            else:
+                result = await decide(conn, inputs)
+    return JSONResponse(status_code=result["code"], content=result["body"])
 
 
 @router.get("/api/v1/recommendations/engines")

@@ -364,7 +364,9 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
         assert pending.status_code == 201 and pending.json()["predicted_yield_t_ha"] == 3.6, (
             pending.text
         )
-        assert (await issue("barley"))["recommendation"]["predicted_yield_t_ha"] is None
+        other = await client.post(path + "/for-field", json={"field_id": field, "crop": "barley"})
+        assert other.status_code == 422 and other.json()["detail"] == "crop_mismatch"
+        assert "3.6" not in other.text
         await conn.execute("UPDATE fields SET farm_id=$1 WHERE field_id=$2", other_farm, field)
         # The new farm's people never had it; the owner still holds both farms.
         owner, actor = actor, UserSchema(str(uuid4()), tenant, UserRole.MANAGER, "manager")

@@ -1,0 +1,87 @@
+from datetime import date, timedelta
+
+import pytest
+import validate_observations as gate
+from core.canonical_field_state import DecisionScope
+from core.observation_quality import field_observations
+
+DAY = date(2026, 1, 2)
+SCOPE = DecisionScope("tenant", "farm", "field", "season", "material", "policy")
+
+
+def accepted(**kwargs):
+    return field_observations(
+        SCOPE,
+        **{
+            "as_of": DAY,
+            "sowing_date": DAY,
+            "cultivar": "named",
+            "area_ha": 2.5,
+            "soil": {},
+            "water": None,
+            "phi_refs": (),
+            **kwargs,
+        },
+    )
+
+
+def sample(**kwargs):
+    return {
+        "available": True,
+        "result_id": "lab",
+        "sampled_on_source": "sampled_on",
+        "sampled_on": DAY,
+        "value": 0.0,
+        "analyte": "ec_dsm",
+        **kwargs,
+    }
+
+
+def test_files_cannot_raise_the_grade(tmp_path):
+    for name in ("weather.json", "soil.json", "observations.csv", "O1", "S3.csv"):
+        (tmp_path / name).touch()
+    assert gate.available_observables(tmp_path) == set()
+    assert gate.validate(tmp_path)["quality_grade"] == "BLOCKED"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"sampled_on": DAY - timedelta(days=1200)},
+        {"sampled_on": DAY + timedelta(days=1)},
+        {"sampled_on_source": "created_at"},
+        {"value": True},
+        {"value": float("inf")},
+        {"value": -1},
+        {"result_id": None},
+    ],
+)
+def test_unsuitable_soil_never_removes_unrelated_evidence(bad):
+    data = accepted(soil={"ec_dsm": sample(**bad)})
+    assert gate.available_observables(data) == {"O1", "O2", "O5"}
+    assert "S3" in gate.validate(data)["blocking_observables"]
+
+
+def test_zero_measurement_and_every_active_water_source_required():
+    clear = {"status": "clear", "water_ec_ds_m": 0.0, "water_quality_sample_id": "w"}
+    water = {"enforced": True, "source_verdicts": [clear]}
+    data = accepted(
+        soil={"ec_dsm": sample(), "ph": sample(analyte="ph", value=7.5)},
+        water=water,
+        phi_refs=("spray",),
+    )
+    assert gate.available_observables(data) == {"S3", "S4", "I3", "L3", "O1", "O2", "O5"}
+    water["source_verdicts"].append({**clear, "status": "blocked"})
+    assert "I3" not in gate.available_observables(accepted(water=water))
+    assert (
+        gate.available_observables(
+            accepted(sowing_date=DAY + timedelta(days=1), cultivar=" ", area_ha=0)
+        )
+        == set()
+    )
+
+
+@pytest.mark.parametrize("mismatch", ["field_id", "season_id", "tenant_id", "farm_id"])
+def test_wrong_scope_is_rejected(mismatch):
+    with pytest.raises(ValueError, match="decision_scope_mismatch"):
+        accepted(soil={"ec_dsm": sample(**{mismatch: "elsewhere"})})
