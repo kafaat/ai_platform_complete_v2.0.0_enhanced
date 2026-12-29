@@ -27,7 +27,12 @@ from typing import Literal
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
-from core.engines.fao56 import root_depth_for_crop, taw_from_root_depth, theta_fc_wp_for_texture
+from core.engines.fao56 import (
+    canonical_texture,
+    root_depth_for_crop,
+    taw_from_root_depth,
+    theta_fc_wp_for_texture,
+)
 from core.field_twin import water_twin_crop_context
 from core.season_phenology import crop_kc_profile, resolve_crop_id
 from fastapi import APIRouter, Depends, HTTPException, Path
@@ -135,6 +140,8 @@ def resolve_taw_raw(
         raise ValueError(
             "عمر المحصول مفقود (لا تاريخ زراعة للحقل) لاشتقاق TAW من عمق الجذور — مرّر taw_mm صراحةً."
         )
+    if canonical_texture(req.texture) is None:
+        raise ValueError("قوام التربة غير معروف — مرّر texture معتمداً أو taw_mm صراحةً.")
     zr = root_depth_for_crop(profile, days_after_planting, req.zr_min, req.zr_max)
     taw = taw_from_root_depth(zr, req.texture)
     if taw <= 0.0:
@@ -151,6 +158,7 @@ def resolve_taw_raw(
             "notes": [
                 "TAW مُشتقّ من عمق الجذور Zr (FAO-56 §8 + Eq.82): "
                 "Zr/θFC/θWP تقديريّة نوعيّة تحتاج معايرة محلّيّة (لا قياسات موقعيّة).",
+                *([] if "texture" in req.model_fields_set else ["قوام loam افتراضيّ (لا قياس موقعيّ)."]),
             ],
         },
     )
