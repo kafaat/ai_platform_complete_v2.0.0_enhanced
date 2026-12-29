@@ -1175,6 +1175,12 @@ def test_a_stop_repeats_the_plans_name_of_the_zone_as_it_is(monkeypatch, key):
     assert asked(command="close", zone_id="North block", valve_id="North block") == says_more
     # Spaces around a name are no word of it; the seconds are a number, or they may say anything.
     assert asked(command="close", **{key: " North block"})["status"] == "ok"
+    # A zone named by its number, written as one: the plan's binding reads it as the same zone.
+    plan["target_zone_ids"] = json.dumps(["7"])
+    for held in ({key: 7}, {"payload": {key: 7}}):
+        assert asked(command="close", **held)["status"] == "ok"
+    another = {"status": "conflict", "reason": "target_zone_mismatch"}
+    assert asked(command="close", **{key: 8}) == another
     for seconds, clear in ((600, True), ("600, then open it", False)):
         task = {"command": "close", "duration_sec": seconds}
         assert sends_a_person_to_stop("stop_irrigation", [], "task", [task]) is clear
