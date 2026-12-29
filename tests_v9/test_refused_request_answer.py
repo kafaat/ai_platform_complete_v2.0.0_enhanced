@@ -161,7 +161,14 @@ def test_the_service_answers_with_it(service):
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
     command = [sys.executable, "-c", _HANDLER, service]
     said = subprocess.run(
-        command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=120, check=False
+        command,
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
     )
     told = (said.stdout.splitlines() or [""])[-1]
     if told.startswith("skipped:"):
