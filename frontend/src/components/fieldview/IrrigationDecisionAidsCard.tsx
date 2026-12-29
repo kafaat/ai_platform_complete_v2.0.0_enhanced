@@ -14,7 +14,7 @@ import {
 import {
   IRRIGATION_METHOD_OPTIONS,
   SAMPLING_PURPOSE_OPTIONS,
-  SOIL_TYPE_OPTIONS,
+  soilTypeOptions,
   confidenceBadge,
   confidenceComponentFacts,
   cropsRows,
@@ -166,6 +166,7 @@ export default function IrrigationDecisionAidsCard({ cropLabel, enabled = true }
   const gFacts = useMemo(() => grossFacts(grossQ.data), [grossQ.data]);
   const crops = useMemo(() => cropsRows(cropsQ.data), [cropsQ.data]);
   const soils = useMemo(() => soilTypeRows(soilTypesQ.data), [soilTypesQ.data]);
+  const soilOptions = useMemo(() => soilTypeOptions(soilTypesQ.data), [soilTypesQ.data]);
   const sFacts = useMemo(() => subsampleFacts(subsQ.data), [subsQ.data]);
   const dRows = useMemo(() => depthRows(depthQ.data), [depthQ.data]);
 
@@ -208,7 +209,7 @@ export default function IrrigationDecisionAidsCard({ cropLabel, enabled = true }
             <input id="ida-vwc" type="number" min="0" max="100" step="0.1" value={vwcPctInput} onChange={(e) => setVwcPctInput(e.target.value)} placeholder="من قياس" className="w-20 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
             <label htmlFor="ida-soil" className="font-bold" style={{ color: T.ink }}>التربة:</label>
             <select id="ida-soil" value={soilType} onChange={(e) => setSoilType(e.target.value)} className="px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle}>
-              {SOIL_TYPE_OPTIONS.map((s) => (
+              {soilOptions.map((s) => (
                 <option key={s.key} value={s.key}>{s.label_ar}</option>
               ))}
             </select>

@@ -18,6 +18,8 @@ import httpx
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
+import shared  # noqa: F401  masks the secrets of this process in its log
+
 logger = logging.getLogger("qdrant-seed")
 logging.basicConfig(level=logging.INFO)
 

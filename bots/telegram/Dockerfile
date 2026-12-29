@@ -25,6 +25,8 @@ ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
 RUN pip install --no-cache-dir --timeout 300 --retries 10 -r requirements.txt
 
 COPY bots/telegram/ /app/
+COPY shared/__init__.py /app/shared/__init__.py
+COPY shared/process_secrets.py /app/shared/process_secrets.py
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app

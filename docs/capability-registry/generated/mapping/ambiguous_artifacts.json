@@ -4175,6 +4175,28 @@
     ]
   },
   {
+    "path": "services/decision-service/tests/test_wx10_12_execution_outcome.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "DEC-005",
+        "score": 8,
+        "signals": [
+          "content:Dispatch authorization",
+          "dedup:Dispatch authorization=dispatch authorization"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/field-management-service/fm_task_inspection.py",
     "kind": "backend",
     "candidates": [
