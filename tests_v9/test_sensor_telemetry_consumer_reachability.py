@@ -124,8 +124,12 @@ def _table_written_by_the_ingest_endpoint() -> set[str]:
         command = _function(PLATFORM / "api/device_owner.py", "device_command")
         assert "SELECT public.actuator_device_command(" in _sql_text(command)
         path = ROOT / "migrations/v346_device_owner_commands.sql"
-        assert path.name in (ROOT / "migrations/MANIFEST.txt").read_text().splitlines()
-        owner = path.read_text().split("FUNCTION public.actuator_device_command(", 1)[1]
+        assert (
+            path.name in (ROOT / "migrations/MANIFEST.txt").read_text(encoding="utf-8").splitlines()
+        )
+        owner = path.read_text(encoding="utf-8").split(
+            "FUNCTION public.actuator_device_command(", 1
+        )[1]
         sql += owner.split("ELSIF kind IS DISTINCT FROM 'reading'", 1)[1].split("$body$", 1)[0]
     return set(re.findall(r"\bINSERT\s+INTO\s+(?:public\.)?(\w+)", sql, re.IGNORECASE))
 

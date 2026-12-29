@@ -61,7 +61,7 @@ def require(value, reason):
 
 def docker(*args):
     return subprocess.check_output(
-        [*DOCKER, *args], timeout=30, text=True, stderr=subprocess.DEVNULL
+        [*DOCKER, *args], timeout=30, text=True, stderr=subprocess.DEVNULL, encoding="utf-8"
     ).strip()
 
 
@@ -293,7 +293,7 @@ def verify(report, ollama_port, *, ranking_only=False):
             source_preserved=receipt["source_preserved"],
         )
         manifest = tmp / "manifest.json"
-        manifest.write_text(json.dumps(receipt))
+        manifest.write_text(json.dumps(receipt), encoding="utf-8")
         with ExitStack() as candidate:
             rag = start(
                 candidate,
@@ -358,7 +358,9 @@ def verify(report, ollama_port, *, ranking_only=False):
                 tenant_and_field_isolated=True, replay_refused=True, unreviewed_text_held=True
             )
             ledger = tmp / "rollout.json"
-            ledger.write_text(json.dumps({"schema": SCHEMA, "stage": "shadow", "entries": {}}))
+            ledger.write_text(
+                json.dumps({"schema": SCHEMA, "stage": "shadow", "entries": {}}), encoding="utf-8"
+            )
             env["ADVISOR_RAG_ROLLOUT_FILE"] = str(ledger)
             advisor = start(
                 candidate,
@@ -388,7 +390,7 @@ def verify(report, ollama_port, *, ranking_only=False):
                 "shadow_release_identity_unverified",
             )
             report["shadow_gate_readable"] = True
-            ledger.write_text("{")
+            ledger.write_text("{", encoding="utf-8")
             impaired = client.get(advisor + "/readyz")
             require(
                 impaired.status_code == 200
@@ -396,7 +398,9 @@ def verify(report, ollama_port, *, ranking_only=False):
                 "unreadable_release_not_isolated",
             )
             report["damaged_release_isolated"] = True
-            ledger.write_text(json.dumps({"schema": SCHEMA, "stage": "shadow", "entries": {}}))
+            ledger.write_text(
+                json.dumps({"schema": SCHEMA, "stage": "shadow", "entries": {}}), encoding="utf-8"
+            )
             path = "/v1/query"
             response = client.post(
                 advisor + path,

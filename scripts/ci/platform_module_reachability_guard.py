@@ -533,11 +533,12 @@ def projection_cli_roots(files: dict[str, Path]) -> set[str]:
     gate = ROOT / "scripts/e2e/run_canonical_execution_learning_live_gate.sh"
     command = "scripts/e2e/canonical_projection_jetstream_roundtrip.py"
     if not gate.is_file() or not any(
-        line.strip().startswith(f"python {command} ") for line in gate.read_text().splitlines()
+        line.strip().startswith(f"python {command} ")
+        for line in gate.read_text(encoding="utf-8").splitlines()
     ):
         return set()
     source = ROOT / command
-    if not source.is_file() or "asyncio.run(main())" not in source.read_text():
+    if not source.is_file() or "asyncio.run(main())" not in source.read_text(encoding="utf-8"):
         return set()
     return _called_platform_imports(source, files) & {"workers/projection_fixture_store.py"}
 

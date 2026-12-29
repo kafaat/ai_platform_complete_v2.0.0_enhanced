@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 )
 def test_import_vendored_owner_commands(tmp_path, caller, exports):
     dockerfile = ROOT / "services" / caller / "Dockerfile"
-    for line in dockerfile.read_text().splitlines():
+    for line in dockerfile.read_text(encoding="utf-8").splitlines():
         if line == "COPY shared/ /app/shared/":
             shutil.copytree(
                 ROOT / "shared", tmp_path / "shared", ignore=shutil.ignore_patterns("__pycache__")

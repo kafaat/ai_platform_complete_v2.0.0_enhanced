@@ -175,7 +175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "500ce65716f43deb0b15c48dac785c6eb157f0397b44ad84152999bdb08c0217"
+          "content": "d370463f4789ac5e77ca47f27b9080e0c1d85de8e3c91de1028951c569280f72"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -2495,7 +2495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "998e1d32142dc5cb3671f474f8a4eb3abd396ccd56bb6db5c13c47e5197cc6b8"
+          "content": "1258ff1339210f55117a109e2ffa51b4b589f120bef8b9278acbe7115ea71206"
         }
       ],
       "name": "frontend/src/components/fieldview/scientific/SoilSection.test.tsx",
@@ -22185,7 +22185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "43f7397bf9d8358ac31f6732a352cbf922dfb0e909bf1d0d0c761f81f3bb98cd"
+          "content": "8cc302caa0c368d9d171d1a5654b83beeda018378ed39b56492815d060e1a082"
         }
       ],
       "name": "services/ai_agronomist/evidence_answer.py",
@@ -23645,7 +23645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb01afa4e9c571bc6fba874d87869e9b17691dbf3c5c32d825b3f6a100dca2e7"
+          "content": "c9d5f3992c3b3f287a254e093340bf23a99678d50291d9354ef32b7c541ab05e"
         }
       ],
       "name": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
@@ -47975,7 +47975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9aac38b28dbecbc18bc7aa49fc5cf5f8d9a4aaea5dae700a13724ecb1b38fef9"
+          "content": "b4b4c2645038519973597cded48c87216459f82eb64f7ecc9ecb198e95534c58"
         }
       ],
       "name": "services/weather-service/overlay_archive.py",
@@ -48015,7 +48015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "55ab3ff8b2e9f1fc55a57db647d303807a017a65613beef0007ca28341a295c2"
+          "content": "e7f525f90f0cc404151e556926eeb15ce17289e4ea7df21738f45f1fd512ddf2"
         }
       ],
       "name": "services/weather-service/requirements-station.txt",
@@ -48035,7 +48035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "48b491abab6a833633f37b649167f7503a36ec2b97a17227af6952c9723869de"
+          "content": "828b2c9e98651866a725832fa7d705d43dcd0fe913d738fb77c87e4664f33e44"
         }
       ],
       "name": "services/weather-service/station_archive.py",
@@ -48365,7 +48365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ea5316e9e3b5f8f077a4b246bd59faf2f46fd48780c6efd0dce289e980e298ec"
+          "content": "1881970c313e256755710a7064e1cad4f9efed515468bd4e871f4a16f6295170"
         }
       ],
       "name": "services/weather-service/tests/test_routes_witnessed_through_the_request_path.py",

@@ -30,7 +30,7 @@ class Lab:
         self.service = service
         self.results = {}
         self.rows = {}
-        with (ROOT / "route_inventory.csv").open() as f:
+        with (ROOT / "route_inventory.csv").open(encoding="utf-8-sig") as f:
             for row in csv.DictReader(f):
                 if row["service"] == service:
                     row["line"] = int(row["line"])
@@ -211,4 +211,6 @@ async def run(service):
 
 if __name__ == "__main__":
     result = asyncio.run(run(sys.argv[1]))
-    Path(sys.argv[2]).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    Path(sys.argv[2]).write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )

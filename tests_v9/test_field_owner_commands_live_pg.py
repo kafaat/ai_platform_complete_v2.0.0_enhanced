@@ -270,7 +270,9 @@ async def test_denied_editor_cannot_plant_or_release_a_lock_or_change_stage():
 async def test_v347_down_refuses_to_discard_text_seasons():
     if not os.getenv("TEST_DATABASE_ADMIN_URL"):
         pytest.skip("requires TEST_DATABASE_ADMIN_URL")
-    down = (ROOT / "migrations/v347_field_lifecycle_season_identity.down.sql").read_text()
+    down = (ROOT / "migrations/v347_field_lifecycle_season_identity.down.sql").read_text(
+        encoding="utf-8"
+    )
     db = await asyncpg.connect(os.environ["TEST_DATABASE_ADMIN_URL"])
     tx = db.transaction()
     await tx.start()

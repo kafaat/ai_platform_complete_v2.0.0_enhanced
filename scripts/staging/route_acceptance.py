@@ -51,7 +51,7 @@ def read_events(files):
     matrix = {}
     for file in files:
         within = set()
-        for row in json.loads(file.read_text()):
+        for row in json.loads(file.read_text(encoding="utf-8")):
             k = key(row)
             if k in within:
                 raise ValueError("ambiguous probe identity")
@@ -153,12 +153,13 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("evidence", nargs="+", type=Path)
     args = parser.parse_args()
-    with (ROOT / "route_inventory.csv").open() as f:
+    with (ROOT / "route_inventory.csv").open(encoding="utf-8-sig") as f:
         inventory = list(csv.DictReader(f))
     rows, summary = combine(inventory, previous(args.previous), read_events(args.evidence))
     args.output.mkdir(exist_ok=True, parents=True)
     (args.output / "sahool-api-v8.json").write_text(
-        json.dumps({"summary": summary, "routes": rows}, indent=2, ensure_ascii=False) + "\n"
+        json.dumps({"summary": summary, "routes": rows}, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
     )
     with (args.output / "sahool-route-coverage-v8-ar.csv").open(
         "w", encoding="utf-8-sig", newline=""

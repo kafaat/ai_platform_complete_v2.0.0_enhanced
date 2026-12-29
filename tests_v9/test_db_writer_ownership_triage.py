@@ -132,7 +132,9 @@ def test_notification_delivery_sql_is_private_to_one_platform_importer():
     key = "notification_delivery::shared"
     assert key not in _triage()["rows"]
     assert not any(k.startswith("notification_delivery::") for k in _triage()["rows"])
-    assert "CLAIM_SQL" not in (ROOT / "shared/notification_delivery_state.py").read_text()
+    assert "CLAIM_SQL" not in (ROOT / "shared/notification_delivery_state.py").read_text(
+        encoding="utf-8"
+    )
     sql_files = ["shared/notification_delivery_state.py"]
 
     # Pin direct Python consumers of the SQL, including aliased and module imports.
@@ -178,7 +180,7 @@ def test_weather_signals_writer_count_follows_the_tree() -> None:
     assert not any(key.startswith("weather_signals::") for key in rows)
     mod = _guard()
     rel = Path("services/weather-service/owner_commands/weather_signals.py")
-    tree = ast.parse((ROOT / rel).read_text())
+    tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
     assert Counter(
         op
         for key, op in mod._write_operations(rel, tree)

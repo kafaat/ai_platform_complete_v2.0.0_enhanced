@@ -154,7 +154,7 @@ def test_the_router_resolves_time_once_for_the_raw_row_and_the_forwarded_observa
         open(DEVICES_ROUTER, encoding="utf-8").read(), funcs["ingest_telemetry"]
     )
     forward = ast.unparse(funcs["_forward_agronomic_reading"])
-    owner = (Path(ROOT) / "migrations/v346_device_owner_commands.sql").read_text()
+    owner = (Path(ROOT) / "migrations/v346_device_owner_commands.sql").read_text(encoding="utf-8")
     insert = owner.split("INSERT INTO public.device_telemetry", 1)[1].split(";", 1)[0]
     assert '"recorded_at": recorded.isoformat()' in ingest
     assert '"received_at": now.isoformat()' in ingest
@@ -221,13 +221,13 @@ def test_message_id_is_optional_and_bounded_in_the_request():
 def test_the_online_update_is_gated_by_the_online_window_freshness():
     from api.device_models import _DEVICE_ONLINE_WINDOW_MIN, DEVICE_CLOCK_SKEW_TOLERANCE_S
 
-    owner = (Path(ROOT) / "migrations/v346_device_owner_commands.sql").read_text()
+    owner = (Path(ROOT) / "migrations/v346_device_owner_commands.sql").read_text(encoding="utf-8")
     assert f"observed > receipt + interval '{DEVICE_CLOCK_SKEW_TOLERANCE_S} seconds'" in owner
     guard = f"IF NOT replay AND observed >= receipt - interval '{_DEVICE_ONLINE_WINDOW_MIN} minutes' THEN"
     assert guard in owner
     assert "status='online'" in owner.split(guard, 1)[1].split("END IF;", 1)[0]
     assert owner.count("status='online'") == 1
-    assert "UPDATE iot_devices" not in Path(DEVICES_ROUTER).read_text()
+    assert "UPDATE iot_devices" not in Path(DEVICES_ROUTER).read_text(encoding="utf-8")
 
 
 def test_backdated_stale_and_slightly_future_readings_classify_as_expected():

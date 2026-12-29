@@ -46,8 +46,8 @@ def test_package_helpers_change_only_the_consumer_digest(tmp_path):
         records.append({"runtime": runtime, "commands": [f"services/source/{source}"]})
     contract = tmp_path / CONTRACT
     contract.parent.mkdir(parents=True)
-    contract.write_text(json.dumps({"records": records}))
+    contract.write_text(json.dumps({"records": records}), encoding="utf-8")
     assert stale(tmp_path, write=True) == []
     assert stale(tmp_path) == []
-    helper.write_text("VERSION = 2\n")
+    helper.write_text("VERSION = 2\n", encoding="utf-8")
     assert stale(tmp_path) == [f"services/platform/{FILENAME}"]

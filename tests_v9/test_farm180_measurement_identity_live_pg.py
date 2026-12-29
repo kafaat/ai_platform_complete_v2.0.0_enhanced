@@ -105,7 +105,7 @@ async def test_device_to_soil_replay(monkeypatch):
         # Keep this v337 replay strictly connection-local. Exercise the v346
         # receipt/identity body against the original temporary tables, without
         # granting any roles. Real RLS is tested in test_device_owner_live_pg.
-        sql = (ROOT / "migrations/v346_device_owner_commands.sql").read_text()
+        sql = (ROOT / "migrations/v346_device_owner_commands.sql").read_text(encoding="utf-8")
         receipt_sql = sql[
             sql.index("    SELECT field_id INTO current_field") : sql.index("END\n$body$;")
         ]

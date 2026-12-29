@@ -1,2 +1,2 @@
-# Offline station importer only. No database dependency in the weather web process.
+# Offline station and forecast importers only. No database dependency in the weather web process.
 asyncpg==0.30.0

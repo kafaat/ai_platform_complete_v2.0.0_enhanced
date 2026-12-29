@@ -200,7 +200,9 @@ async def test_optional_owner_timeouts_keep_independent_inputs_and_denials_abort
         assert data["recommendation"]["quality_grade"] == "BLOCKED"
         state = data["evidence_status"]
         assert state["unavailable"] == ["nutrients_unavailable", "water_quality_unavailable"]
-        assert "I3" in state["blocking"] and "G1" in state["unsupported"]
+        assert "I3" in state["blocking"]
+        # Harvest yield now has a measurement path, but this season has no harvest.
+        assert "G1" in state["missing"] and "G1" not in state["unsupported"]
         assert not {"O1", "O2", "O5"}.intersection(state["missing"])
         snapshot = await conn.fetchval(
             "SELECT provenance->'input_snapshot'->'canonical_agronomic_context' FROM recommendations WHERE rec_id=$1",
@@ -306,7 +308,7 @@ async def test_issued_observations_require_approved_whole_field_methods_and_one_
     from core.canonical_schemas import UserRole, UserSchema
 
     from shared.ai.recommendation_runtime import flags
-    from tests_v9.fixtures.lab_samples_pg import seed_sample
+    from tests_v9.test_support.lab_samples_pg import seed_sample
 
     tenant = str(uuid4())
     farm, field, season = uuid4().hex, uuid4().hex, uuid4().hex

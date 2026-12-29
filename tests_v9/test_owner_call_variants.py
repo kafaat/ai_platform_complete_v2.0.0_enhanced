@@ -70,7 +70,7 @@ async def test_denied_procedure_never_retries_table_write(monkeypatch):
 def test_legacy_platform_reprovision_keeps_every_revocation():
     from scripts.staging.writer_cutover import ROOT, targets
 
-    helper = (ROOT / "migrations/helpers/provision_platform_roles.psql").read_text()
+    helper = (ROOT / "migrations/helpers/provision_platform_roles.psql").read_text(encoding="utf-8")
     block = helper.split("DO $owner_calls$")[1].split("$owner_calls$;")[0]
     assert "FROM sahool_platform, sahool_platform_jobs;" in block
     for table in targets(records(), "sahool-platform"):

@@ -14,7 +14,7 @@ pytestmark = pytest.mark.unit
 
 
 def contract():
-    doc = json.loads(review.CONTRACT.read_text())
+    doc = json.loads(review.CONTRACT.read_text(encoding="utf-8"))
     data = review.guard.load_contract()
     measured = {k: list(decl["queries"]) for k, decl in doc["reads"].items()}
     active = [r for r in doc["dynamic"] + doc["additional"] if r["status"] != "replaced"]
@@ -76,7 +76,7 @@ def test_dynamic_targets_include_both_gate_pairs_and_each_soil_identifier():
     }
     for num, attrs in [(2, ["_PRODUCT_IDS"]), (3, ["_ALLOWED"]), (4, ["_EVIDENCE", "_PRODUCTS"])]:
         path = Path(f"services/soil-service/p{num}_store.py")
-        tree = ast.parse((review.ROOT / path).read_text())
+        tree = ast.parse((review.ROOT / path).read_text(encoding="utf-8"))
         names = set()
         for node in tree.body:
             if not isinstance(node, ast.Assign) or ast.unparse(node.targets[0]) not in attrs:

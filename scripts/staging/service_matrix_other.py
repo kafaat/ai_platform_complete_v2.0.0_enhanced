@@ -423,7 +423,7 @@ def child():
         if isinstance(exc, ModuleNotFoundError):
             reason += " " + str(exc.name)
         result = [evidence(row, "blocked", None, "startup " + reason) for row in rows]
-    Path("result.json").write_text(json.dumps(result))
+    Path("result.json").write_text(json.dumps(result), encoding="utf-8")
 
 
 def worker(rows, options):
@@ -459,7 +459,7 @@ def worker(rows, options):
                 check=True,
                 timeout=100,
             )
-            return json.loads((Path(tmp) / "result.json").read_text())
+            return json.loads((Path(tmp) / "result.json").read_text(encoding="utf-8"))
         except (subprocess.SubprocessError, OSError) as exc:
             return [evidence(r, "blocked", None, "process " + type(exc).__name__) for r in rows]
 

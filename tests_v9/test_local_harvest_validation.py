@@ -19,22 +19,25 @@ PRED = "zone_id,season_year,crop,model_version,issued_on,forecast_t_ha\n"
 def district(path, n=2):
     d = path / "districts" / "district"
     d.mkdir(parents=True)
-    (d / "climate.yaml").write_text(f"district_id: district\ncalibration: {{farms_required: {n}}}")
+    (d / "climate.yaml").write_text(
+        f"district_id: district\ncalibration: {{farms_required: {n}}}", encoding="utf-8"
+    )
 
 
 def farm(path, name, first=4, last=6, issued="2025-02-28"):
     d = path / f"tenants_{name}"
     d.mkdir()
     (d / "farm_map.yaml").write_text(
-        f"tenant_id: {name}\ndistrict_id: district\nzones:\n  Z1: {{area_ha: 3}}"
+        f"tenant_id: {name}\ndistrict_id: district\nzones:\n  Z1: {{area_ha: 3}}", encoding="utf-8"
     )
     (d / "yield_history.csv").write_text(
         HEADER + f"Z1,2024,wheat,2,2024-01-01,2024-03-05,{first},true,weighed_harvest\n"
         f"Z1,2025,wheat,2,2025-01-01,2025-03-05,{last},true,weighed_harvest\n"
-        "Z1,2026,wheat,2,2026-01-01,2026-03-05,8,false,weighed_harvest\n"
+        "Z1,2026,wheat,2,2026-01-01,2026-03-05,8,false,weighed_harvest\n",
+        encoding="utf-8",
     )
     (d / "yield_forecasts.csv").write_text(
-        PRED + f"Z1,2024,wheat,V1,2024-02-28,4\nZ1,2025,wheat,V1,{issued},5\n"
+        PRED + f"Z1,2024,wheat,V1,2024-02-28,4\nZ1,2025,wheat,V1,{issued},5\n", encoding="utf-8"
     )
     return d
 
@@ -73,11 +76,11 @@ def test_bad_harvest_pairs_never_produce_a_candidate(tmp_path, fault):
         duplicate = farm(tmp_path, "duplicate")
         (duplicate / "farm_map.yaml").write_bytes((d / "farm_map.yaml").read_bytes())
     if fault == "duplicate":
-        with (d / "yield_forecasts.csv").open("a") as f:
+        with (d / "yield_forecasts.csv").open("a", encoding="utf-8") as f:
             f.write("Z1,2025,wheat,V1,2025-01-01,5\n")
     if fault == "outside_zone":
         p = d / "yield_history.csv"
-        p.write_text(p.read_text().replace("Z1", "OTHER"))
+        p.write_text(p.read_text(encoding="utf-8").replace("Z1", "OTHER"), encoding="utf-8")
     with pytest.raises(local.Hold):
         local.evaluate(
             tmp_path,

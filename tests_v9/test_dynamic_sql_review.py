@@ -61,7 +61,7 @@ def test_activation_adapters_cannot_cross_wire_gate_history(monkeypatch):
 @pytest.mark.unit
 def test_status_gate_requires_the_scoped_call_in_its_own_handler():
     path = ROOT / "services/sahool-platform/api/routers/fields.py"
-    src = path.read_text()
+    src = path.read_text(encoding="utf-8")
     assert scoped_backfill_lookup(src)
     a = src.index("async def field_imagery_backfill_status_proxy(")
     b = src.index("return await get_imagery_backfill_status(", a)

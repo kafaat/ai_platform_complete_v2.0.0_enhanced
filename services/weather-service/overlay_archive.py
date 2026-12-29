@@ -240,5 +240,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         print(json.dumps(asyncio.run(_run(args.packet, args.signature))))
+    except ModuleNotFoundError as exc:
+        if exc.name == "asyncpg":
+            raise SystemExit("install services/weather-service/requirements-station.txt") from None
+        raise SystemExit("forecast import refused (ModuleNotFoundError)") from None
     except Exception as exc:
         raise SystemExit(f"forecast import refused ({type(exc).__name__})") from None

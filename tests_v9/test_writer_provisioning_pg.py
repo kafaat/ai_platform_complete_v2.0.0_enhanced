@@ -92,10 +92,10 @@ async def test_dedicated_logins_survive_full_grant_reprovision(tmp_path):
         admin = await connect("fixture_owner", env["PGPASSWORD"])
         files = [
             line.strip()
-            for line in (MIGRATIONS / "MANIFEST.txt").read_text().splitlines()
+            for line in (MIGRATIONS / "MANIFEST.txt").read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         ]
-        helper = (MIGRATIONS / "helpers/provision_platform_roles.psql").read_text()
+        helper = (MIGRATIONS / "helpers/provision_platform_roles.psql").read_text(encoding="utf-8")
         args = [
             "-v",
             "ON_ERROR_STOP=1",
@@ -116,7 +116,7 @@ async def test_dedicated_logins_survive_full_grant_reprovision(tmp_path):
         ]
         try:
             for file in files:
-                await admin.execute((MIGRATIONS / file).read_text())
+                await admin.execute((MIGRATIONS / file).read_text(encoding="utf-8"))
             await admin.execute("CREATE ROLE sahool_app; CREATE ROLE sahool_jobs;")
             for _ in range(2):
                 # Model a prior broad shared-role bootstrap and prove the helper
@@ -250,7 +250,8 @@ async def test_dedicated_logins_survive_full_grant_reprovision(tmp_path):
                         },
                         indent=2,
                     )
-                    + "\n"
+                    + "\n",
+                    encoding="utf-8",
                 )
         finally:
             await app.close()

@@ -414,7 +414,7 @@ def test_description_test_and_wrong_method_cannot_substitute_for_live_client(tmp
     ):
         p = root / file
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("kongApi.get('/private/only-in-test')")
+        p.write_text("kongApi.get('/private/only-in-test')", encoding="utf-8")
     assert "only-in-test" not in gate.collect_frontend_corpus()
     p = root / "source.ts"
     entry = {"method": "GET", "client_file": "frontend/src/source.ts", "evidence": "/a/${id}/b"}
@@ -425,9 +425,9 @@ def test_description_test_and_wrong_method_cannot_substitute_for_live_client(tmp
         "/* kongApi.get(`/a/${id}/b`) */",
         "const path = `/a/${id}/b`",
     ):
-        p.write_text(bad)
+        p.write_text(bad, encoding="utf-8")
         assert not gate.client_call(entry)
-    p.write_text("await kongApi.get<Result>(\n `/a/${id}/b`, {signal})")
+    p.write_text("await kongApi.get<Result>(\n `/a/${id}/b`, {signal})", encoding="utf-8")
     assert gate.client_call(entry)
 
 
@@ -454,7 +454,7 @@ def test_governed_bindings_match_route_permission_and_effective_roles(monkeypatc
         [file] = [pair.split("@")[1] for pair in routes[path] if pair.startswith(method + "@")]
         [handler] = [
             node
-            for node in ast.parse((REPO / file).read_text()).body
+            for node in ast.parse((REPO / file).read_text(encoding="utf-8")).body
             if isinstance(node, ast.AsyncFunctionDef)
             and any(
                 isinstance(dec, ast.Call)
@@ -496,13 +496,12 @@ def test_native_device_actions_have_independent_verbs_and_live_entry():
             in methods[endpoint]
         )
     mobile = REPO / "mobile/sahool_app/lib"
-    screen = (mobile / "features/realtime/device_lease_screen.dart").read_text()
+    screen = (mobile / "features/realtime/device_lease_screen.dart").read_text(encoding="utf-8")
     assert "import 'device_lease_api.dart'" in screen
     assert "_api!.create(" in screen and "_api!.close(" in screen
-    assert (
-        "DeviceLeaseScreen(fieldId: _fieldId)"
-        in (mobile / "screens/field_workspace_screen.dart").read_text()
-    )
+    assert "DeviceLeaseScreen(fieldId: _fieldId)" in (
+        mobile / "screens/field_workspace_screen.dart"
+    ).read_text(encoding="utf-8")
 
 
 @pytest.mark.unit

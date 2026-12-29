@@ -75,10 +75,12 @@ def test_the_dedup_key_sites_are_exactly_the_two_the_card_accounts_for():
         if _DEDUP_TARGET.search(text) or (rel == _EDGE_ROUTER and _EDGE_TENANT_TARGET in text):
             found.add(rel)
     for path in (_ROOT / "migrations").glob("*.sql"):
-        if _DEDUP_TARGET.search(path.read_text()):
+        if _DEDUP_TARGET.search(path.read_text(encoding="utf-8")):
             found.add(path.relative_to(_ROOT).as_posix())
-    store = (_ROOT / "services/sahool-platform/api/phase_runtime_store.py").read_text()
-    owner = (_ROOT / "services/sahool-platform/api/owner_commands.py").read_text()
+    store = (_ROOT / "services/sahool-platform/api/phase_runtime_store.py").read_text(
+        encoding="utf-8"
+    )
+    owner = (_ROOT / "services/sahool-platform/api/owner_commands.py").read_text(encoding="utf-8")
     assert "await enqueue_command(" in store
     assert "SELECT public.write_actuator_command_outbox_enqueue(" in owner
     assert found == _DEDUP_SITES, (

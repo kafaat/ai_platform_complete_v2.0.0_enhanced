@@ -37,10 +37,10 @@ def test_each_record_is_measured_in_its_single_declared_owner():
 
 
 def test_missing_runtime_scope_is_never_a_pass(tmp_path, monkeypatch):
-    doc = json.loads(probe.EMBEDDED.read_text())
+    doc = json.loads(probe.EMBEDDED.read_text(encoding="utf-8"))
     doc["records"].pop()
     replacement = tmp_path / "incomplete.json"
-    replacement.write_text(json.dumps(doc))
+    replacement.write_text(json.dumps(doc), encoding="utf-8")
     monkeypatch.setattr(probe, "EMBEDDED", replacement)
     with pytest.raises(ValueError, match="embedded_writer_inventory"):
         probe.embedded_commands()
@@ -57,10 +57,9 @@ def test_source_and_runtime_have_separate_closure_criteria():
 async def test_scoped_probe_does_not_drop_the_last_32_when_source_reaches_zero():
     if not os.getenv("TEST_DATABASE_URL"):
         pytest.skip("requires a migrated, isolated non-elevated test DB")
-    import asyncpg
+    from tests_v9.live_connection import rolled_back_connection
 
-    db = await asyncpg.connect(os.environ["TEST_DATABASE_URL"], timeout=5)
-    try:
+    async with rolled_back_connection(restrict_session=True) as db:
         login = await db.fetchval("SELECT current_user")
         records = probe.embedded_commands()
         checked = {}
@@ -83,7 +82,6 @@ async def test_scoped_probe_does_not_drop_the_last_32_when_source_reaches_zero()
                     },
                     indent=2,
                 )
-                + "\n"
+                + "\n",
+                encoding="utf-8",
             )
-    finally:
-        await db.close()

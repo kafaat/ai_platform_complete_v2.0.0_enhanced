@@ -6,6 +6,16 @@
   "failure_mode": "الحاوية تُقلِع خضراء (لا استيراد وقت الإقلاع)، ثمّ يفشل أوّل نداء يمرّ بالمسار بـModuleNotFoundError — وغالباً يبتلعه `except Exception` عريض فيظهر «الخدمة غير متاحة». فيُرسَل المشغّل إلى خادم سليم بينما العطل نقصٌ في الصورة.",
   "optional_by_design": [
     {
+      "service": "weather-service",
+      "module": "asyncpg",
+      "sites": [
+        "services/weather-service/overlay_archive.py:224",
+        "services/weather-service/owner_commands/weather_signals.py:12",
+        "services/weather-service/station_archive.py:301"
+      ],
+      "why": "The weather HTTP process does not use a database. The two archive CLI jobs require the separate driver pin in requirements-station.txt. The signal worker declares asyncpg in its own image. The owner command module imports Connection for type checking only."
+    },
+    {
       "service": "ai_agronomist",
       "module": "numpy",
       "sites": ["services/ai_agronomist/field_boundary_backends.py:131"],

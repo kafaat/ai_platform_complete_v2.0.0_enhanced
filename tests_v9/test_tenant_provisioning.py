@@ -131,7 +131,7 @@ class TestOwnerRoleAndFreshTenant:
         assert "identity.register_founder(" in body
         commands = ROOT / "services" / "sahool-platform" / "owner_commands" / "identity.py"
         founder = (
-            commands.read_text()
+            commands.read_text(encoding="utf-8")
             .split("async def register_founder(", 1)[1]
             .split("\nasync def ", 1)[0]
         )

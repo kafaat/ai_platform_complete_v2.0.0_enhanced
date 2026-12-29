@@ -103,7 +103,9 @@ def test_shadow_canary_second_independent_field_then_withdrawal(pilot):
     assert release.change(path, "expanded", second)["fields"] == 2
     assert gate.restrict([second_hit], [], second_scope, PROFILE)[0] == [second_hit]
     assert gate.restrict([hit], [], SCOPE, PROFILE)[0] == [hit]
-    assert hit["text"] not in path.read_text() and SCOPE["tenant_id"] not in path.read_text()
+    assert hit["text"] not in path.read_text(encoding="utf-8") and SCOPE[
+        "tenant_id"
+    ] not in path.read_text(encoding="utf-8")
     assert release.change(path, "shadow")["fields"] == 0
     verify_held(second_hit, second_scope)
     verify_held(hit)
@@ -118,9 +120,9 @@ def test_configured_pilot_fails_closed(pilot, bad, monkeypatch):
         verify_held(hit)
         return
     if bad == "bad_json":
-        path.write_text("not JSON")
+        path.write_text("not JSON", encoding="utf-8")
     elif bad == "duplicate":
-        path.write_text('{"schema":{},"schema":{}}')
+        path.write_text('{"schema":{},"schema":{}}', encoding="utf-8")
     elif bad == "oversize":
         path.write_bytes(b"x" * (gate.MAX_BYTES + 1))
     else:
@@ -177,11 +179,11 @@ def test_cli_refuses_corrupt_input_without_clobbering_pilot(pilot, capsys):
     assert release.main(["shadow", *cmd]) == 0
     for name, payload in zip(("judgments", "observations", "transport"), args[:3], strict=True):
         p = path.with_name(name + ".json")
-        p.write_text(json.dumps(payload))
+        p.write_text(json.dumps(payload), encoding="utf-8")
         cmd.extend(["--" + name, str(p)])
     assert release.main(["pilot", *cmd]) == 0
     before = path.read_bytes()
-    p.write_text('{"invalid":')
+    p.write_text('{"invalid":', encoding="utf-8")
     assert release.main(["expanded", *cmd]) == 3
     assert path.read_bytes() == before
     out = capsys.readouterr().out
@@ -212,13 +214,13 @@ def test_unconfigured_service_preserves_legacy_approved_only_policy(pilot, monke
 
 def test_shadow_cannot_overwrite_approval_source_or_follow_link(tmp_path):
     source = tmp_path / "approvals.json"
-    source.write_text('{"approvals":[]}')
+    source.write_text('{"approvals":[]}', encoding="utf-8")
     ledger = tmp_path / "ledger.json"
     ledger.symlink_to(source)
     for path in (source, ledger):
         with pytest.raises(ValueError):
             release.change(path, "shadow")
-        assert source.read_text() == '{"approvals":[]}'
+        assert source.read_text(encoding="utf-8") == '{"approvals":[]}'
 
 
 def test_expansion_never_extends_first_field_or_switches_profile(pilot):

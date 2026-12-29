@@ -65,7 +65,7 @@ def test_immutable_identity_http_boundary(tmp_path, monkeypatch):
 
     path = tmp_path / "fixture.json"
     stamp = {"service": "matrix", "git_sha": "a" * 40, "build_id": "fixture-2026"}
-    path.write_text(json.dumps(stamp))
+    path.write_text(json.dumps(stamp), encoding="utf-8")
     assert http_build_identity("matrix", metadata_path=path) == load_build_identity("matrix", path)
     monkeypatch.setenv("GIT_SHA", "b" * 40)
     with pytest.raises(BuildIdentityError):

@@ -48,10 +48,13 @@ def temporary_redis():
             "no",
         ],
         text=True,
+        encoding="utf-8",
     ).strip()
     try:
         port = int(
-            subprocess.check_output(["docker", "port", cid, "6379/tcp"], text=True).split(":")[-1]
+            subprocess.check_output(
+                ["docker", "port", cid, "6379/tcp"], text=True, encoding="utf-8"
+            ).split(":")[-1]
         )
         yield f"redis://127.0.0.1:{port}/0"
     finally:
@@ -166,7 +169,9 @@ async def sessions(conn, auth, client, roles, permissions):
             matrix[role]["allowed" if response.status_code == 200 else "denied"].append(
                 permission.value
             )
-    baseline = json.loads(Path(__file__).with_name("mobile_role_policy.json").read_text())
+    baseline = json.loads(
+        Path(__file__).with_name("mobile_role_policy.json").read_text(encoding="utf-8")
+    )
     if {role: sorted(entries["allowed"]) for role, entries in matrix.items()} != baseline:
         raise RuntimeError("Role grants drifted from reviewed role policy")
     return sessions, matrix, fixture_ids
@@ -206,7 +211,7 @@ async def run_flutter(url, sessions):
                 if "mobile_roles_test.dart:" in line and "Error:" in line:
                     print(line)
             raise RuntimeError("No Flutter client result")
-        data = json.loads(result.read_text())
+        data = json.loads(result.read_text(encoding="utf-8"))
         if child.returncode != 0 or data["errors"]:
             print(data["errors"])
             raise RuntimeError("Flutter role checks failed")
@@ -224,7 +229,9 @@ async def verify_login(conn, expected):
     )
     if not safe:
         raise RuntimeError("Unexpected database role")
-    registry = json.loads((ROOT / "docs/architecture/embedded_writer_commands.json").read_text())
+    registry = json.loads(
+        (ROOT / "docs/architecture/embedded_writer_commands.json").read_text(encoding="utf-8")
+    )
     targets = [r["table"] for r in registry["records"] if r["runtime"] == runtime]
     if expected == "sahool_platform":
         targets += ["iot_devices", "device_telemetry"]

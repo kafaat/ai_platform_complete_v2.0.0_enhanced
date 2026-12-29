@@ -119,7 +119,9 @@ async def test_private_role_matrix(tmp_path):
         "reports": rows,
     }
     path = Path(os.environ.get("WRITER_PROBE_PROOF_DIR", tmp_path))
-    (path / "sahool-writer-runtime-v7.json").write_text(json.dumps(proof, indent=2) + "\n")
+    (path / "sahool-writer-runtime-v7.json").write_text(
+        json.dumps(proof, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 async def test_regrant_or_changed_owner_cannot_pass():

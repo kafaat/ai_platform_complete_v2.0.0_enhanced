@@ -287,6 +287,18 @@ def test_state_report_route_reads_the_state_not_the_engine(client):
     )
 
 
+@pytest.mark.parametrize(
+    "where", ["{}", "[{}]", "[[1.0, {}]]"], ids=["plain", "row", "row of rows"]
+)
+def test_an_overflow_is_refused_however_deep_the_product_keeps_it(where):
+    product = {"daily": json.loads(where.replace("{}", "1e999"))}
+    with pytest.raises(rt.HTTPException) as refused:
+        rt._require_finite_weather_product(product)
+    assert refused.value.status_code == 422
+    kept = {"daily": json.loads(where.replace("{}", "1e300"))}
+    assert rt._require_finite_weather_product(kept) is kept
+
+
 # ── إحصاءُ المخبّأ: يعكس المخبّأ الذي تُكتب فيه المسارات الأخرى فعلاً ───────────────
 
 

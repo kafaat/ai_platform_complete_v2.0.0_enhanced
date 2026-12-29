@@ -316,6 +316,14 @@ def main() -> int:
     args = parser.parse_args()
     try:
         receipt = asyncio.run(_run(args.report, args.signature))
+    except ModuleNotFoundError as exc:
+        message = (
+            "install services/weather-service/requirements-station.txt"
+            if exc.name == "asyncpg"
+            else "station_archive_unavailable"
+        )
+        print(message, file=sys.stderr)
+        return 1
     except ArchiveRejected as exc:
         print(str(exc), file=sys.stderr)
         return 1

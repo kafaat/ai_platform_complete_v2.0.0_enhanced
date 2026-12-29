@@ -179,7 +179,8 @@ async def main():
                 },
                 indent=2,
             )
-            + "\n"
+            + "\n",
+            encoding="utf-8",
         )
 
 

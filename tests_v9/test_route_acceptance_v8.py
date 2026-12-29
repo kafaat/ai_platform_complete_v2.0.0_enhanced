@@ -44,7 +44,8 @@ def test_duplicate_scenario_and_wrong_handler_not_accepted(tmp_path):
     file.write_text(
         json.dumps(
             [{**item, "events": {"owner": {"handler": "health", "kind": "success", "status": 200}}}]
-        )
+        ),
+        encoding="utf-8",
     )
     with pytest.raises(ValueError, match="duplicate"):
         evidence.read_events([file, file])
@@ -56,7 +57,8 @@ def test_duplicate_scenario_and_wrong_handler_not_accepted(tmp_path):
 def test_error_status_cannot_be_recorded_as_success(code, tmp_path):
     file = tmp_path / "test.json"
     file.write_text(
-        json.dumps([{**row("one.py"), "note": "test", "kind": "success", "status": code}])
+        json.dumps([{**row("one.py"), "note": "test", "kind": "success", "status": code}]),
+        encoding="utf-8",
     )
     with pytest.raises(ValueError, match="success code"):
         evidence.read_events([file])

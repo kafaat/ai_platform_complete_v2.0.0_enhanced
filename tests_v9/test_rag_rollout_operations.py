@@ -61,7 +61,7 @@ def test_nonregular_or_invalid_mount_is_held(tmp_path, kind):
         release.change(valid, "shadow")
         path.symlink_to(valid)
     if kind == "corrupt":
-        path.write_text("null")
+        path.write_text("null", encoding="utf-8")
     assert gate.release_health(path, PROFILE) == {"stage": "unknown", "status": "hold", "active": 0}
     assert gate.active_entry(path, "x") is None
 

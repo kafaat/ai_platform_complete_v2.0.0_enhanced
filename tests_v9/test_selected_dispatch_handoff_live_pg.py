@@ -4,14 +4,15 @@ import asyncio
 
 import pytest
 
-from tests_v9.test_farm_scope_decisions_live_pg import _dispatches, _run
+from tests_v9 import test_farm_scope_decisions_live_pg as scope
+from tests_v9.platform_test_login import create_platform_test_login
 
 pytestmark = [pytest.mark.integration, pytest.mark.security]
 
 
 def test_handoff_is_scoped_locked_and_never_sends_an_equipment_command(monkeypatch):
     async def case(w):
-        ids = await _dispatches(w)
+        ids = await scope._dispatches(w)
         base = "/api/v1/decision/dispatch"
         before = await w.written()
         page = await w.ok("owner", "GET", base + "/queue")
@@ -41,4 +42,18 @@ def test_handoff_is_scoped_locked_and_never_sends_an_equipment_command(monkeypat
         assert {r["decision_id"] for r in after["queued"]} == set(ids.values()) - {ids["b"]}
         assert (await w.written())["execution_ledger"] == before["execution_ledger"]
 
-    _run(monkeypatch, "on", case)
+    if not scope.DSN:
+        pytest.skip("needs a migrated TEST_DATABASE_URL")
+    if scope.ADMIN_DSN and scope.ADMIN_DSN != scope.DSN:
+        scope._run(monkeypatch, "on", case)
+        return
+
+    # General CI supplies only the fixture owner's URL. Keep the concurrent HTTP
+    # requests under RLS on their own restricted login, as in certification.
+    app_dsn, cleanup = asyncio.run(create_platform_test_login(scope.DSN))
+    try:
+        monkeypatch.setattr(scope, "ADMIN_DSN", scope.DSN)
+        monkeypatch.setattr(scope, "DSN", app_dsn)
+        scope._run(monkeypatch, "on", case)
+    finally:
+        asyncio.run(cleanup())

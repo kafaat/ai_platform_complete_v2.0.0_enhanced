@@ -52,7 +52,7 @@ DONE = (
 
 
 def remaining():
-    with (ROOT / "route_inventory.csv").open() as f:
+    with (ROOT / "route_inventory.csv").open(encoding="utf-8-sig") as f:
         all_rows = [r for r in csv.DictReader(f) if r["service"] in (PLATFORM, "auth")]
     cases = [r for r in all_rows if (r["service"], r["method"], r["path"]) not in DONE]
     if len(all_rows) - len(cases) != len(DONE):
@@ -687,7 +687,7 @@ async def qualify(args, auth, platform, client, calls, tokens, ids):
     selected = remaining()
     repair = {}
     if args.retry:
-        for row in json.loads(args.retry.read_text()):
+        for row in json.loads(args.retry.read_text(encoding="utf-8")):
             failed = {
                 name
                 for name, e in row["events"].items()
@@ -697,7 +697,7 @@ async def qualify(args, auth, platform, client, calls, tokens, ids):
                 repair[row["function"], row["path"]] = failed
         selected = [r for r in selected if (r["function"], r["path"]) in repair]
     if args.only:
-        allow = set(args.only.read_text().splitlines())
+        allow = set(args.only.read_text(encoding="utf-8").splitlines())
         selected = [r for r in selected if r["function"] in allow or r["path"] in allow]
         assert selected
     schemas = {"auth": auth.app.openapi(), PLATFORM: platform.app.openapi()}
@@ -749,13 +749,13 @@ async def qualify(args, auth, platform, client, calls, tokens, ids):
         if events:
             results.append({**case, "events": events})
         if events and len(results) % 50 == 0:
-            args.output.write_text(json.dumps(results))
+            args.output.write_text(json.dumps(results), encoding="utf-8")
             print(len(results), flush=True)
     if args.phase == "roles" and not args.only and not args.retry:
         assert len(results) == 5 and sum(len(row["events"]) for row in results) == 14
     if not results:
         raise ValueError("no applicable cases")
-    args.output.write_text(json.dumps(results, indent=2) + "\n")
+    args.output.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     if any(e["kind"] in ("unmatched", "error") for r in results for e in r["events"].values()):
         raise RuntimeError("unmatched_handler_or_failed_request")
     print(

@@ -3859,6 +3859,8 @@ services:
     build:
       context: .
       dockerfile: services/realtime-session/Dockerfile.xiaozhi
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
     environment:
       SAHOOL_XIAOZHI_ENABLED: ${SAHOOL_XIAOZHI_ENABLED:-0}
       XIAOZHI_PUBLIC_WSS_URL: ${XIAOZHI_PUBLIC_WSS_URL:-}

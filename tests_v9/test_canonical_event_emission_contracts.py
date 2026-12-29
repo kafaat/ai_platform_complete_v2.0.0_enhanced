@@ -179,7 +179,9 @@ def test_the_live_round_trip_never_deletes_from_an_append_only_table():
     text = (ROOT / "scripts/e2e/canonical_projection_jetstream_roundtrip.py").read_text(
         encoding="utf-8"
     )
-    text += (ROOT / "services/sahool-platform/workers/projection_fixture_store.py").read_text()
+    text += (ROOT / "services/sahool-platform/workers/projection_fixture_store.py").read_text(
+        encoding="utf-8"
+    )
     append_only = _append_only_tables()
     assert {"events", "canonical_salinity_states"} <= append_only, (
         f"append-only discovery missed a known table; found {sorted(append_only)}"

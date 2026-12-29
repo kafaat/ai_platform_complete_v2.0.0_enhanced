@@ -34,7 +34,7 @@ def test_local_manifest_preview_never_calls_the_publisher(tmp_path, monkeypatch,
         item["page_content"] += " ..."
     bundle.write_bytes(raw(item))
     candidate = tmp_path / "draft.json"
-    candidate.write_text(json.dumps(manifest))
+    candidate.write_text(json.dumps(manifest), encoding="utf-8")
     args = [
         "--payloads",
         str(bundle),

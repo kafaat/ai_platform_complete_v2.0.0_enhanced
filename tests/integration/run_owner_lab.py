@@ -101,12 +101,13 @@ def run(path, provision_only, *, on_ready=None):
             migrations = ROOT / "migrations"
             files = [
                 s.strip()
-                for s in (migrations / "MANIFEST.txt").read_text().splitlines()
+                for s in (migrations / "MANIFEST.txt").read_text(encoding="utf-8").splitlines()
                 if s.strip() and not s.lstrip().startswith("#")
             ]
             plan = Path(socket) / "plan.psql"
             plan.write_text(
-                "SET client_min_messages=warning;\n" + "".join("\\i " + s + "\n" for s in files)
+                "SET client_min_messages=warning;\n" + "".join("\\i " + s + "\n" for s in files),
+                encoding="utf-8",
             )
             shell("psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-f", plan, cwd=migrations)
             asyncio.run(provision())
@@ -153,7 +154,9 @@ def run(path, provision_only, *, on_ready=None):
                 post_bootstrap=asyncio.run(verify()),
                 production=False,
             )
-            (path / "sahool-bootstrap-v7.json").write_text(json.dumps(report, indent=2) + "\n")
+            (path / "sahool-bootstrap-v7.json").write_text(
+                json.dumps(report, indent=2) + "\n", encoding="utf-8"
+            )
             if on_ready is not None:
                 on_ready(path)
             if not provision_only:

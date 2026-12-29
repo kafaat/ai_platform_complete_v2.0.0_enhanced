@@ -43,7 +43,8 @@ def test_direct_command_writes_remain_prohibited_after_v307(tmp_path):
     source.parent.mkdir(parents=True)
     source.write_text(
         'OUTBOX = "INSERT INTO actuator_command_outbox DEFAULT VALUES"\n'
-        'DISPATCH = "UPDATE iot_command_dispatch SET status = status"\n'
+        'DISPATCH = "UPDATE iot_command_dispatch SET status = status"\n',
+        encoding="utf-8",
     )
     violations = MOD.survey(sites=MOD.write_sites(tmp_path))
     for key in (

@@ -140,7 +140,7 @@ def test_only_local_ai_rag_calls_the_canonical_ingest():
 
 def test_profile_lab_cannot_ingest_into_a_serving_collection_or_remote_endpoint():
     path = ROOT / "scripts/staging/advisor_profile_lab.py"
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     definitions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
     start = ast.unparse(definitions["start"])
     verify = ast.unparse(definitions["verify"])
