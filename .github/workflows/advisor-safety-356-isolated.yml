@@ -5,21 +5,28 @@ on:
 permissions:
   contents: read
 jobs:
-  control:
+  review:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: b56f7ddddb0cda6a72b8b164bf48f34388182bee
+          ref: 9491f21b4832c908515ee2295a7176b81616c329
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: tests_v9/requirements-test.txt
       - run: python -m pip install -q -r tests_v9/requirements-test.txt
-      - name: Observe regression tests against 99640839 with only the tests updated
+      - name: Reproduce A9 regressions and adjacent cases
         run: |
           set -euo pipefail
-          python -m pytest -q -rsf --tb=short tests_v9/test_advisor_reading_boundaries.py tests_v9/test_advisor_safety_356.py tests_v9/test_advisor_shows_measurements.py -k 'test_water_temperature_is_not_air_or_depletion or test_foreign_nested_memory_cannot_be_exposed or test_dated_ndvi_survives_unrelated_ndmi_conflict or test_human_incident_precedes_field_context or test_crop_and_unit_do_not_imply_a_human_incident or test_reference_request_is_not_a_symptom or test_what_the_owners_really_publish_reaches_the_answer or test_unresolved_ec_disagreements_still_block'
+          python -m pytest -q -rsf --tb=short tests_v9/test_advisor_outcome_history.py tests_v9/test_advisor_reading_boundaries.py tests_v9/test_advisor_safety_356.py tests_v9/test_advisor_shows_measurements.py tests_v9/test_advisor_owner_activities.py tests_v9/test_advisor_field_matrix.py tests_v9/test_advisor_request_budget.py
+      - name: Check changed files
+        if: always()
+        run: |
+          set -euo pipefail
+          files="services/ai_agronomist/ai_evidence_runtime.py services/ai_agronomist/evidence_answer.py services/ai_agronomist/field_answer.py tests_v9/test_advisor_outcome_history.py tests_v9/test_advisor_reading_boundaries.py tests_v9/test_advisor_safety_356.py tests_v9/test_advisor_shows_measurements.py"
+          ruff check $files
+          ruff format --check --diff $files
