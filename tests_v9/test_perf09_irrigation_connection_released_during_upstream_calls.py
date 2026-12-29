@@ -23,6 +23,7 @@ import pytest
 from api import canonical_root_zone_profile as root_zone
 from api import canonical_water_state as water
 from api import irrigation_runtime_orchestrator as orchestrator
+from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
 from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
 from api.canonical_irrigation_capability_graph import PRODUCT_VERSION as GRAPH_VERSION
 from api.connection_lease import TenantConnectionLease, released
@@ -125,6 +126,8 @@ class Conn:
                     "status": "verified",
                     "operational_eligible": True,
                     "evidence": {
+                        "energy_capability_digest": D,
+                        "energy_product_version": ENERGY_VERSION,
                         "hydraulic_capability_digest": D,
                         "hydraulic_product_version": HYDRAULIC_VERSION,
                     },

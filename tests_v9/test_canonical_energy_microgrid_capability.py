@@ -19,6 +19,45 @@ def _system():
     }
 
 
+async def _synthetic_solar_grid(conn, tenant, project, energy, first_hour, hours):
+    """Use real owner loads. Source approval, grid and sunlight are test fixtures only."""
+    from datetime import timedelta
+
+    from api.persisted_canonical_repositories import load_certified_energy_loads
+
+    loads = await load_certified_energy_loads(
+        conn, tenant_id=tenant, project_id=project, energy_system_id=energy
+    )
+    product = build_canonical_energy_microgrid_capability(
+        tenant_id=str(tenant),
+        project_id=str(project),
+        system={**_system(), "energy_system_id": str(energy), "pv_capacity_kwp": 20},
+        battery=None,
+        generator=None,
+        grid={
+            "available": True,
+            "contracted_kw": 50,
+            "starting_kva": 120,
+            "voltage_within_limits": True,
+            "frequency_within_limits": True,
+            "evidence_digest": "b" * 64,
+        },
+        loads=loads,
+        weather_hours=[
+            {
+                "hour": (first_hour + timedelta(hours=k)).isoformat(),
+                "solar_radiation_w_m2": 1000 if k else 0,
+                "temperature_c": 20,
+                "quality": "forecast",
+                "snapshot_digest": f"{k + 1:064x}",
+            }
+            for k in range(hours)
+        ],
+    )
+    assert product.operational_eligible, product.blocking_reasons
+    return product.to_dict()
+
+
 def _battery(**overrides):
     data = {
         "chemistry": "lifepo4",

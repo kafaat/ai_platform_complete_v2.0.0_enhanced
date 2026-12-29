@@ -11,7 +11,7 @@ import asyncpg
 import httpx
 import pytest
 from api import platform_runtime
-from api.canonical_energy_microgrid_capability import build_canonical_energy_microgrid_capability
+from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
 from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
 from api.canonical_irrigation_capability_graph import irrigation_capability_graph_to_mpc_constraints
 from api.irrigation_runtime_orchestrator import _latest_capability_graph
@@ -23,6 +23,7 @@ from api.persisted_canonical_repositories import (
 from api.routers import irrigation_engineering
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from test_canonical_energy_microgrid_capability import _synthetic_solar_grid
 from test_canonical_irrigation_capability_graph import (
     _controller,
     _hydraulic,
@@ -127,7 +128,7 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
         )
         await db.execute(
             "INSERT INTO irrigation_energy_systems(id,tenant_id,project_id,name,system_type) "
-            "VALUES ($1,$2,$3,'energy','grid')",
+            "VALUES ($1,$2,$3,'energy','solar_grid_hybrid')",
             energy,
             tenant,
             project,
@@ -135,10 +136,10 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
         await db.executemany(
             "INSERT INTO irrigation_energy_loads(id,tenant_id,energy_system_id,asset_id,load_type,"
             "rated_kw,starting_kva,priority,certification_status,evidence_digest) "
-            "VALUES ($1,$2,$3,$4,$5,$6,10,$7,'certified',$8)",
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'certified',$9)",
             [
-                (pump_load, tenant, energy, pump, "main_pump", 48, 1, "a" * 64),
-                (machine_load, tenant, energy, machine, "pivot_drive", 8, 2, "b" * 64),
+                (pump_load, tenant, energy, pump, "main_pump", 48, 60, 1, "a" * 64),
+                (machine_load, tenant, energy, machine, "pivot_drive", 8, 10, 2, "b" * 64),
             ],
         )
         await db.execute(
@@ -149,58 +150,16 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
         )
         now = datetime.now(UTC)
         owner = {"tenant_id": str(tenant), "project_id": str(project)}
-        # Explicitly synthetic acceptance data, not a production energy authority.
-        # The load facts are read from the same owner tables used by graph publication.
-        load_rows = await db.fetch(
-            """
-            SELECT id::text AS load_id, load_type, rated_kw::double precision AS rated_kw,
-                   starting_kva::double precision AS starting_kva, priority,
-                   certification_status, evidence_digest
-            FROM irrigation_energy_loads
-            WHERE tenant_id=$1 AND energy_system_id=$2
-            """,
-            tenant,
-            energy,
-        )
-        energy_payload = build_canonical_energy_microgrid_capability(
-            **owner,
-            system={
-                "energy_system_id": str(energy),
-                "certification_status": "certified",
-                "quality": "field_validated",
-                "pv_capacity_kwp": 20,
-                "inverter_continuous_kw": 80,
-                "inverter_peak_kva": 120,
-                "evidence_digest": "a" * 64,
-            },
-            battery=None,
-            generator=None,
-            grid={
-                "available": True,
-                "contracted_kw": 50,
-                "starting_kva": 120,
-                "voltage_within_limits": True,
-                "frequency_within_limits": True,
-                "evidence_digest": "b" * 64,
-            },
-            loads=[dict(row) for row in load_rows],
-            weather_hours=[
-                {
-                    "hour": now.isoformat(),
-                    "solar_radiation_w_m2": 0,
-                    "temperature_c": 20,
-                    "quality": "forecast",
-                    "snapshot_digest": "c" * 64,
-                },
-                {
-                    "hour": (now + timedelta(hours=1)).isoformat(),
-                    "solar_radiation_w_m2": 1000,
-                    "temperature_c": 20,
-                    "quality": "forecast",
-                    "snapshot_digest": "d" * 64,
-                },
-            ],
-        ).to_dict()
+        first_hour = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        async with db.transaction():
+            await db.execute(f"SET LOCAL ROLE {role}")
+            await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+            energy_payload = await _synthetic_solar_grid(db, tenant, project, energy, first_hour, 2)
+            with pytest.raises(CapabilityInputsUnavailable):
+                await _synthetic_solar_grid(db, tenant, wrong_project, energy, first_hour, 2)
+            await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(foreign_tenant))
+            with pytest.raises(CapabilityInputsUnavailable):
+                await _synthetic_solar_grid(db, tenant, project, energy, first_hour, 2)
         rows = [
             (
                 "well",
@@ -367,6 +326,44 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
                     capability_digest=digest,
                 )
 
+            assert await current(graph["capability_digest"])
+
+            assert persisted["evidence"]["energy_product_version"] == ENERGY_VERSION
+            # A matching load ID does not authorize an old or edited energy snapshot.
+            for modified in (
+                {**energy_payload, "product_version": "energy-microgrid-capability/1.0.0"},
+                {**energy_payload, "hourly_envelopes": energy_payload["hourly_envelopes"][1:]},
+            ):
+                await db.execute(
+                    "UPDATE canonical_energy_capabilities SET payload=$1",
+                    json.dumps(modified),
+                )
+                assert not await current(graph["capability_digest"])
+                with pytest.raises(CapabilityInputsUnavailable):
+                    await publish_irrigation_capability_graph(
+                        db, tenant_id=str(tenant), project_id=project, **assets
+                    )
+            await db.execute(
+                "UPDATE canonical_energy_capabilities SET payload=$1",
+                json.dumps(energy_payload),
+            )
+            for rated, evidence in [(80, "b" * 64), (8, "f" * 64), (8, None)]:
+                await db.execute(
+                    "UPDATE irrigation_energy_loads SET rated_kw=$1,evidence_digest=$2 WHERE id=$3",
+                    rated,
+                    evidence,
+                    machine_load,
+                )
+                assert not await current(graph["capability_digest"])
+                with pytest.raises(CapabilityInputsUnavailable):
+                    await publish_irrigation_capability_graph(
+                        db, tenant_id=str(tenant), project_id=project, **assets
+                    )
+            await db.execute(
+                "UPDATE irrigation_energy_loads SET rated_kw=8, evidence_digest=$1 WHERE id=$2",
+                "b" * 64,
+                machine_load,
+            )
             assert await current(graph["capability_digest"])
 
             async def set_hydraulic_version(version):

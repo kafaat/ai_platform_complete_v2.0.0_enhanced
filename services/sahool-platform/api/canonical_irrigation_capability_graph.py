@@ -16,6 +16,13 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from api.canonical_energy_microgrid_capability import (
+    ENERGY_REQUALIFICATION_REQUIRED,
+    ENERGY_VERSION_MISMATCH,
+)
+from api.canonical_energy_microgrid_capability import (
+    PRODUCT_VERSION as ENERGY_PRODUCT_VERSION,
+)
 from api.canonical_hydraulic_capability import (
     HYDRAULIC_REQUALIFICATION_REQUIRED,
     HYDRAULIC_VERSION_MISMATCH,
@@ -237,6 +244,9 @@ def build_canonical_irrigation_capability_graph(
     machine = scoped("machine", machine_capability)
     sprinkler = scoped("sprinkler", sprinkler_capability)
     energy = scoped("energy", energy_capability)
+    if energy and energy.get("product_version") != ENERGY_PRODUCT_VERSION:
+        source_errors["energy"] = [ENERGY_VERSION_MISMATCH]
+        energy = {}
 
     machine_id = str(machine.get("machine_id") or "")
     controller_input = scoped("controller", controller)
@@ -337,6 +347,7 @@ def build_canonical_irrigation_capability_graph(
         "machine_capability_digest": machine.get("capability_digest"),
         "sprinkler_capability_digest": sprinkler.get("capability_digest"),
         "energy_capability_digest": energy.get("capability_digest"),
+        "energy_product_version": energy.get("product_version"),
         "controller_capability_digest": controller_state.get("capability_digest"),
         "well_water_source_id": well.get("water_source_id"),
         "sprinkler_package_id": sprinkler.get("package_id"),
@@ -396,7 +407,7 @@ def build_canonical_irrigation_capability_graph(
 
 
 def irrigation_capability_graph_blocker(graph: dict[str, Any]) -> str | None:
-    """Reject saved graphs without versioned proof of the hydraulic source."""
+    """Reject saved graphs without versioned hydraulic and joint energy evidence."""
     if graph.get("status") != "verified" or graph.get("operational_eligible") is not True:
         return "canonical_irrigation_capability_graph_not_operational"
     evidence = graph.get("evidence")
@@ -409,6 +420,13 @@ def irrigation_capability_graph_blocker(graph: dict[str, Any]) -> str | None:
         or len(digest) != 64
     ):
         return HYDRAULIC_REQUALIFICATION_REQUIRED
+    energy_digest = evidence.get("energy_capability_digest")
+    if (
+        evidence.get("energy_product_version") != ENERGY_PRODUCT_VERSION
+        or not isinstance(energy_digest, str)
+        or len(energy_digest) != 64
+    ):
+        return ENERGY_REQUALIFICATION_REQUIRED
     return None
 
 
@@ -419,13 +437,17 @@ def irrigation_capability_graph_to_mpc_constraints(
     data = graph.to_dict() if isinstance(graph, CanonicalIrrigationCapabilityGraph) else graph
     reason = irrigation_capability_graph_blocker(data)
     if reason:
+        mismatches = {
+            HYDRAULIC_REQUALIFICATION_REQUIRED: HYDRAULIC_VERSION_MISMATCH,
+            ENERGY_REQUALIFICATION_REQUIRED: ENERGY_VERSION_MISMATCH,
+        }
         return {
             "status": "blocked",
             "reason": reason,
             "weakest_link": data.get("weakest_link"),
             "blocking_reasons": (
-                [HYDRAULIC_VERSION_MISMATCH]
-                if reason == HYDRAULIC_REQUALIFICATION_REQUIRED
+                [mismatches[reason]]
+                if reason in mismatches
                 else list(data.get("blocking_reasons") or ["unknown"])
             ),
             "irrigation_capability_digest": data.get("capability_digest"),

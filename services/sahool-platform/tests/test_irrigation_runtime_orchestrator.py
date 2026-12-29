@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from api import irrigation_runtime_orchestrator as mod
+from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
 from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
 from api.canonical_irrigation_capability_graph import PRODUCT_VERSION as GRAPH_VERSION
 from httpx import ASGITransport, AsyncClient
@@ -35,6 +36,8 @@ class FakeConn:
                         "status": "verified",
                         "operational_eligible": True,
                         "evidence": {
+                            "energy_capability_digest": D,
+                            "energy_product_version": ENERGY_VERSION,
                             "hydraulic_capability_digest": D,
                             "hydraulic_product_version": HYDRAULIC_VERSION,
                         },
@@ -593,6 +596,8 @@ class _AquiferSnapshotConnection:
                     "status": "verified",
                     "operational_eligible": True,
                     "evidence": {
+                        "energy_capability_digest": "a" * 64,
+                        "energy_product_version": ENERGY_VERSION,
                         "hydraulic_capability_digest": "a" * 64,
                         "hydraulic_product_version": HYDRAULIC_VERSION,
                     },
