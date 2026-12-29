@@ -3796,7 +3796,6 @@ async def authorize_dispatch(
     idempotency_key: str,
     authorized_by: str,
     payload: Any,
-    field_unchanged: str | None = None,
 ) -> dict[str, Any]:
     """WX-10.10: persist one authorization for a still-valid planned execution plan.
 
@@ -3884,8 +3883,17 @@ async def authorize_dispatch(
                     and source["current_lineage"] == candidate_lineage_id
                 ):
                     return {"status": "conflict", "reason": "decision_version_mismatch"}
+            # An answer that was lost is given again to the same person. It grants nothing new:
+            # what opens water is asked for its advice, its field and its time when it is
+            # requested and when it is claimed. The authorization may be needed for a stop.
+            if prior:
+                if prior["authorized_by"] != authorized_by:
+                    return {"status": "conflict", "reason": "idempotency_key_actor_mismatch"}
+                return _authoritative_dispatch_authorization(prior, replay=True)
             if _plan_expired(source.get("planned_end"), datetime.now(UTC)):
                 return {"status": "conflict", "reason": "plan_expired"}
+            # Whether the field is still the one the advice was about is not asked here. A plan
+            # called an irrigation may be authorized in order to stop, and nobody knows it yet.
             if refused := _stored_advice_refusal(
                 source["advice_source"],
                 tenant_id=tenant_id,
@@ -3897,18 +3905,6 @@ async def authorize_dispatch(
                 expected is not None and same_actor(source.get("reviewed_by"), authorized_by)
             ):
                 return {"status": "forbidden", "reason": "separation_of_duties_violation"}
-            # The authorization can still be used. A replay must prove the same actor and
-            # recheck the approved advice, including the field only the platform can see.
-            if prior and prior["authorized_by"] != authorized_by:
-                return {"status": "conflict", "reason": "idempotency_key_actor_mismatch"}
-            if question := _advice_field_question(
-                source["advice_source"],
-                plan_operation=source["plan_operation_type"],
-                vouched=field_unchanged,
-            ):
-                return question
-            if prior:
-                return _authoritative_dispatch_authorization(prior, replay=True)
 
             authorization_id = (
                 "dauth_"

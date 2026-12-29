@@ -850,6 +850,8 @@ def resolve(
             )
             break
 
+    # نداءٌ من المتصفّح لا يُثبت أنّ **خدمةً** تنادي العمليّةَ نفسها؛ حافّةُ الخدمة تُثبَت من مصدرها (``classify``).
+    services = {c["component_id"] for c in components if c.get("component_kind") != "frontend"}
     resolved: list[dict[str, Any]] = []
     remaining: list[dict[str, Any]] = []
     for edge in edges:
@@ -859,7 +861,7 @@ def resolve(
             parts = entrypoint.split(None, 1)
             chains = (
                 index.get((edge["from"], parts[0].upper(), normalise(parts[1])), [])
-                if len(parts) == 2
+                if len(parts) == 2 and edge["to"] not in services
                 else []
             )
             if not chains:

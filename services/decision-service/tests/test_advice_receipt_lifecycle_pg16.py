@@ -151,7 +151,6 @@ class World:
                 review_id=self.review,
                 execution_plan_id=self.plan,
                 authorized_by="operator",
-                field_unchanged=self.advice,
                 payload=SimpleNamespace(
                     expected_plan_state="planned",
                     policy_version="p1",

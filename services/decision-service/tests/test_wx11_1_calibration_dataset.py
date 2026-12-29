@@ -4,6 +4,7 @@ ROOT = Path(__file__).resolve().parents[3]
 MAIN = (ROOT / "services/decision-service/main.py").read_text()
 PERSISTENCE = (ROOT / "services/decision-service/persistence.py").read_text()
 ROUTER = (ROOT / "services/sahool-platform/api/routers/decision_review.py").read_text()
+ACCESS = (ROOT / "services/sahool-platform/api/decision_access.py").read_text()
 CLIENT = (ROOT / "services/sahool-platform/api/decision_service_client.py").read_text()
 
 
@@ -30,7 +31,8 @@ def test_dataset_uses_verified_attribution_lineage_only():
 def test_bff_proves_authoritative_dataset():
     assert "/api/v1/learning/calibration-dataset" in ROUTER
     assert "Permission.DECISION_LEARNING_ATTRIBUTE" in ROUTER
-    assert "did not prove an authoritative calibration dataset" in ROUTER
+    assert "return await calibration_response(" in ROUTER
+    assert "did not prove an authoritative calibration dataset" in ACCESS
     assert "async def get_calibration_dataset" in CLIENT
 
 

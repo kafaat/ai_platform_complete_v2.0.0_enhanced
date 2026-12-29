@@ -1756,7 +1756,6 @@ class DispatchAuthorizationIn(KeepsUndeclaredKeys):
 
 @app.post("/v1/execution-plans/{execution_plan_id}/authorize-dispatch")
 async def authorize_execution_plan_dispatch(
-    request: Request,
     execution_plan_id: str,
     payload: DispatchAuthorizationIn,
     x_tenant_id: str | None = Header(default=None),
@@ -1807,7 +1806,6 @@ async def authorize_execution_plan_dispatch(
         idempotency_key=payload.idempotency_key,
         authorized_by=authorized_by,
         payload=payload,
-        field_unchanged=_vouched(request, tenant, FIELD_UNCHANGED_KEY, "advice_field_check"),
     )
     if result.get("status") == "ok":
         return {"accepted": True, "tenant_id": tenant, **result}
@@ -1815,8 +1813,6 @@ async def authorize_execution_plan_dispatch(
         raise HTTPException(status_code=404, detail="execution plan not found")
     if result.get("status") == "forbidden":
         raise HTTPException(status_code=403, detail=result.get("reason"))
-    if question := result.get("question"):
-        raise HTTPException(status_code=409, detail={"reason": result["reason"], **question})
     raise HTTPException(
         status_code=409, detail=result.get("reason", "dispatch authorization conflict")
     )

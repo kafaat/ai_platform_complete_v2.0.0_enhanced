@@ -242,6 +242,24 @@ async def test_learning_caller_has_receipts_but_no_direct_write_grants():
         await record_learning(db, tenant, "scenario", {**rec, "projected": {"new": 0}})
         with pytest.raises(HTTPException, match="learning_identity_conflict"):
             await record_learning(db, tenant, "scenario", {**rec, "field_id": str(uuid4())})
+        # The same artifact judged again on corrected data is the same model; another is not.
+        model = {
+            "model_id": "m",
+            "model_name": "yield",
+            "version": "v1",
+            "task": "yield",
+            "artifact_uri": "minio://fixture/m",
+            "artifact_hash": "a" * 64,
+            "dataset_version_id": "ds-1",
+            "metrics": {"score": 1},
+        }
+        await record_learning(db, tenant, "model", model)
+        again = {**model, "dataset_version_id": "ds-2", "feature_set_id": "fs", "status": "blocked"}
+        await record_learning(db, tenant, "model", again)
+        for other in ({"artifact_hash": "b" * 64}, {"version": "v2"}, {"task": "other"}):
+            with pytest.raises(HTTPException, match="learning_identity_conflict"):
+                async with db.transaction():
+                    await record_learning(db, tenant, "model", {**model, **other})
         with pytest.raises(HTTPException, match="learning_tenant_mismatch"):
             await record_learning(db, tenant, "scenario", {**rec, "tenant_id": str(uuid4())})
         await db.execute("SELECT set_config('app.tenant_id',$1,true)", str(uuid4()))

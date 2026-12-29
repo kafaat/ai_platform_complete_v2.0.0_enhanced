@@ -43,8 +43,10 @@ async def client(monkeypatch):
         yield http
 
 
-async def test_advice_is_checked_again_before_returning_an_existing_authorization(world, client):
-    await world.start(value={"partial": True, "missing_inputs": ["soil"]})
+async def test_an_authorization_does_not_ask_for_the_field_and_is_given_again(world, client):
+    """The plan is called an irrigation, and the valve may be told to close under it. Whether the
+    field is unchanged is asked of what opens water, when it is requested."""
+    await world.start(value={"partial": True, "missing_inputs": ["soil"]}, valve="close")
     await world.until("authorize")
     path = f"/v1/execution-plans/{world.plan}/authorize-dispatch"
     body = {
@@ -57,54 +59,30 @@ async def test_advice_is_checked_again_before_returning_an_existing_authorizatio
         "resource_snapshot_id": "r-1",
     }
 
-    async def ask(word=None, *, signed=True, actor="operator"):
-        url = path
-        headers = {"X-Authorized-By": actor}
-        if word:
-            url += f"?{advice.FIELD_UNCHANGED_KEY}={word}"
-            if signed:
-                headers.update(
-                    tenant_assertion_headers(
-                        key=KEY,
-                        key_id="current",
-                        service=water_ledger_version.SERVICE,
-                        tenant_id=TENANT,
-                        method="POST",
-                        path=url,
-                    )
-                )
-        return await client.post(url, json=body, headers=headers)
+    async def ask(actor="operator", **other):
+        return await client.post(path, json=body | other, headers={"X-Authorized-By": actor})
 
     before = await world.rows()
-    assert (await ask(world.advice, signed=False)).status_code == 403
-    for word in (None, str(uuid4())):
-        blocked = await ask(word)
-        assert blocked.status_code == 409, blocked.text
-        detail = blocked.json()["detail"]
-        assert detail["reason"] == advice.FIELD_UNCHECKED
-        assert detail["receipt_id"] == world.advice and detail["field_id"] == "f-1"
-    assert await world.rows() == before
-    first = await ask(world.advice)
-    assert first.status_code == 200 and first.json()["replay"] is False, first.text
-    replay_without_check = await ask()
-    assert replay_without_check.status_code == 409
-    assert replay_without_check.json()["detail"]["reason"] == advice.FIELD_UNCHECKED
-    replay = await ask(world.advice)
-    assert (
-        replay.json()["replay"] is True
-        and replay.json()["dispatch_authorization_id"] == first.json()["dispatch_authorization_id"]
-    )
-    assert (await ask(world.advice, actor="other")).status_code == 409
     with world.env.context() as changed:
         changed.setenv(MAX_AGE, "60")
-        expired = await ask(world.advice)
+        expired = await ask()
         assert expired.status_code == 409 and expired.json()["detail"] == "receipt_expired"
     with world.env.context() as changed:
         changed.setenv(VERIFY, "a" * 64)
-        invalid = await ask(world.advice)
-        assert (
-            invalid.status_code == 409 and invalid.json()["detail"] == "receipt_signature_invalid"
-        )
+        invalid = await ask()
+        assert invalid.status_code == 409
+        assert invalid.json()["detail"] == "receipt_signature_invalid"
+    assert await world.rows() == before
+    first = await ask()
+    assert first.status_code == 200 and first.json()["replay"] is False, first.text
+    world.authorization = first.json()["dispatch_authorization_id"]
+    # The answer was lost and the advice has expired since: the same person still gets it.
+    world.env.setenv(MAX_AGE, "60")
+    replay = await ask()
+    assert replay.status_code == 200 and replay.json()["replay"] is True, replay.text
+    assert replay.json()["dispatch_authorization_id"] == world.authorization
+    for other in (await ask("other"), await ask(weather_snapshot_id="wx-2")):
+        assert other.status_code == 409
     assert len((await world.rows())["decision_dispatch_authorizations"]) == 1
     assert (
         await world.admin.fetchval(
@@ -112,7 +90,12 @@ async def test_advice_is_checked_again_before_returning_an_existing_authorizatio
         )
         == 1
     )
-    assert not (await world.rows())["decision_execution_requests"]
+    # It opens nothing, and it closes.
+    close, world.valve = world.valve, "open_valve"
+    assert await world.step("request") == {"status": "conflict", "reason": "receipt_expired"}
+    world.valve, world.advice = close, None
+    assert (await world.step("request"))["status"] == "ok"
+    assert (await world.step("claim"))["status"] == "ok"
 
 
 async def test_unbound_citations_cannot_be_added_to_an_existing_decision(client, monkeypatch):
@@ -303,9 +286,9 @@ async def test_platform_and_decision_service_recheck_advice_across_databases(wor
 
     async def in_process(_transport, request):
         assert request.url.host == "decision.invalid"
-        assert not request.url.path.endswith("/execute")
-        if request.url.path.endswith("/authorize-dispatch"):
-            checks.append(request.url.params.get(advice.FIELD_UNCHANGED_KEY))
+        assert advice.FIELD_UNCHANGED_KEY not in request.url.params
+        if request.url.path.endswith("/execute"):
+            checks.append(request.url.path)
         return await service.handle_async_request(request)
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", in_process)
@@ -404,14 +387,30 @@ async def test_platform_and_decision_service_recheck_advice_across_databases(wor
         replay = await post(authorize, body)
         assert replay["replay"] and replay["dispatch_authorization_id"] == world.authorization
         await conn.execute("UPDATE fields SET crop='barley' WHERE field_id=$1", field)
-        stale = await post(authorize, body, status=409)
+        # What acts on the advice is asked for the field; the visit is refused and nothing written.
+        execute = f"dispatch-authorizations/{world.authorization}/execute"
+        stale = await post(
+            execute,
+            {
+                "dispatch_authorization_id": world.authorization,
+                "execution_plan_id": world.plan,
+                "decision_id": world.decision,
+                "target_type": "task",
+                "target_id": "visit",
+                "operation_type": "inspection",
+                "command_payload": {},
+                "idempotency_key": "execute",
+            },
+            status=409,
+        )
         assert stale["detail"]["reason"] == advice.FIELD_CHANGED
-        assert checks == [None, receipt.event_id, None, receipt.event_id, None]
+        assert (await post(authorize, body))["dispatch_authorization_id"] == world.authorization
+        assert checks == [f"/v1/{execute}"]
         assert len((await world.rows())["decision_dispatch_authorizations"]) == 1
         assert not (await world.rows())["decision_execution_requests"]
 
         # Document a visit that was already complete. The changed field blocks a new
-        # authorization and cannot stand in for the visit's independent evidence.
+        # request and cannot stand in for the visit's independent evidence.
         await _seed_completed_visit(world)
         outcome = await post(
             "execution-requests/visit/verify-outcome",
