@@ -141,15 +141,31 @@ def _surface(lab: dict) -> dict:
     }
 
 
-async def load_field_evidence(req, user) -> dict:
-    """Derive tenant and farm access from the session, never the request body."""
-    scope = req.owner_scope
+def _permitted(req, user) -> list[Permission]:
     permissions = [Permission.FIELD_VIEW]
     if req.irrigated:
         permissions.append(Permission.IRRIGATION_VIEW)
     if not all(has_permission(user, p) for p in permissions):
         raise HTTPException(403, "planting_read_forbidden")
+    return permissions
 
+
+def _admitted(rows, scope, user, permissions):
+    """The one active season asked about, in a farm this account may read."""
+    if len(rows) != 1 or rows[0]["season_id"] != scope.season_id:
+        raise HTTPException(404, "active_field_season_unavailable")
+    farm = rows[0]["farm_id"]
+    if not user.farm_access_all and (
+        not farm or not all(allowed_on_server_farm(user, p, str(farm)) for p in permissions)
+    ):
+        raise HTTPException(404, "active_field_season_unavailable")
+    return rows[0]
+
+
+async def read_owner_records(scope, user, permissions, now, *, irrigated):
+    """Season row, surface assay and water proof from one read-only snapshot.
+
+    Admission comes first: a refused account causes no assay or water read."""
     async with platform_runtime.tenant_connection(
         user, read_only=True, consistent_snapshot=True
     ) as conn:
@@ -163,32 +179,36 @@ async def load_field_evidence(req, user) -> dict:
             scope.field_id,
             str(user.tenant_id),
         )
-        if len(rows) != 1 or rows[0]["season_id"] != scope.season_id:
-            raise HTTPException(404, "active_field_season_unavailable")
-        row = rows[0]
-        farm = row["farm_id"]
-        if not user.farm_access_all and (
-            not farm or not all(allowed_on_server_farm(user, p, str(farm)) for p in permissions)
-        ):
-            raise HTTPException(404, "active_field_season_unavailable")
-        area = float(row["area_ha"] or 0)
+        row = _admitted(rows, scope, user, permissions)
         lab = await lab_store.soil_ece_evidence(
             conn, field_id=scope.field_id, tenant_id=str(user.tenant_id), include_legacy=True
         )
-        now = datetime.now(UTC)
-        data = {
-            "field_id": scope.field_id,
-            "season_id": scope.season_id,
-            "area_ha": area if math.isfinite(area) and area > 0 else None,
-            "sowing_date": row["sowing_date"],
-            "season_end": row["season_end"],
-            "irrigation_type": normalize_irrigation_type(row["irrigation_type"])
-            or normalize_irrigation_type(row.get("field_irrigation")),
-            "surface": _surface(lab),
-            "read_at": now.isoformat(),
-        }
-        if req.irrigated:
-            data["water"] = await read_water(conn, scope.field_id, now)
+        water = await read_water(conn, scope.field_id, now) if irrigated else None
+    return row, lab, water
+
+
+async def load_field_evidence(req, user) -> dict:
+    """Derive tenant and farm access from the session, never the request body."""
+    scope = req.owner_scope
+    permissions = _permitted(req, user)
+    now = datetime.now(UTC)
+    row, lab, water = await read_owner_records(
+        scope, user, permissions, now, irrigated=bool(req.irrigated)
+    )
+    area = float(row["area_ha"] or 0)
+    data = {
+        "field_id": scope.field_id,
+        "season_id": scope.season_id,
+        "area_ha": area if math.isfinite(area) and area > 0 else None,
+        "sowing_date": row["sowing_date"],
+        "season_end": row["season_end"],
+        "irrigation_type": normalize_irrigation_type(row["irrigation_type"])
+        or normalize_irrigation_type(row.get("field_irrigation")),
+        "surface": _surface(lab),
+        "read_at": now.isoformat(),
+    }
+    if req.irrigated:
+        data["water"] = water
     return data
 
 

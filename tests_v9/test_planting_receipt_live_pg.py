@@ -8,11 +8,13 @@ import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from tests_v9 import test_decision_advice_receipt_live_pg as live
 from tests_v9.test_advisor_shows_measurements import owner_state, reading, rehash, soil
 
 # Import the certification suite first so that a missing driver fails a required run.
-pytestmark = list(live.pytestmark)
+pytestmark = [pytest.mark.integration, *live.pytestmark]
 httpx = live.httpx
 
 

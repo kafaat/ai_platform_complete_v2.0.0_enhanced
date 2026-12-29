@@ -3,17 +3,28 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from tests_v9 import test_decision_advice_receipt_live_pg as live
 from tests_v9.test_agronomic_settings_live_pg import farm_of, forget
 from tests_v9.test_planting_scenario import example
 
-pytestmark = list(live.pytestmark)
+pytestmark = [pytest.mark.integration, *live.pytestmark]
 
 
 def test_planting_evidence_is_scoped_to_the_stored_field_farm_and_season(monkeypatch):
     async def run():
+        from api.routers import crop_suitability
         from core.canonical_schemas import UserRole, UserSchema
 
+        assays = []
+        real_assays = crop_suitability.lab_store.soil_ece_evidence
+
+        async def counted(conn, *, field_id, **rest):
+            assays.append(field_id)
+            return await real_assays(conn, field_id=field_id, **rest)
+
+        monkeypatch.setattr(crop_suitability.lab_store, "soil_ece_evidence", counted)
         # Account scope comes from the database, even when the optional RLS switch is off.
         monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
         async with live._lab_world(monkeypatch) as (w, field, lab):
@@ -45,8 +56,11 @@ def test_planting_evidence_is_scoped_to_the_stored_field_farm_and_season(monkeyp
                         start_date=start.isoformat(), surface_ece_ds_m=surface
                     )
                     payload["owner_scope"] = {"field_id": field_id, "season_id": season_id}
+                    assays.clear()
                     r = await w.client.post("/api/v1/crop-suitability", json=payload)
                     assert r.status_code == expect, r.text[:300]
+                    # A refused account causes no assay read, not even an unused one.
+                    assert assays == ([field_id] if expect == 200 else [])
                     if expect != 200:
                         assert r.json() == {"detail": "active_field_season_unavailable"}
                         return

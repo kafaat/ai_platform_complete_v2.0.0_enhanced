@@ -1,8 +1,6 @@
 """Owner inputs are opt-in, permission scoped and never silently replaced by manual assays."""
 
-from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -51,31 +49,25 @@ def owner(monkeypatch):
             samples=[],
         ),
         reads=[],
+        store_error=None,
     )
 
-    @asynccontextmanager
-    async def scoped(user, *, read_only, consistent_snapshot):
-        assert read_only and consistent_snapshot and user is actor
-        ctx.reads.append("transaction")
-        yield SimpleNamespace(fetch=AsyncMock(return_value=ctx.rows))
-
-    async def assays(conn, *, field_id, tenant_id, include_legacy):
-        assert (field_id, tenant_id) == ("f", "tenant")
+    # Stored records are values here. The transaction, the SQL and the read order are proven on
+    # a real server in test_planting_owner_live_pg.py.
+    async def records(scope, user, permissions, now, *, irrigated):
+        assert scope.field_id == "f" and user is actor and now.utcoffset() is not None
+        if ctx.store_error:
+            raise ctx.store_error
+        # The owner's scope needs no stored grant, so this asks nothing of the connection.
+        await evidence.require_server_farm_scope(None, user)
+        row = evidence._admitted(ctx.rows, scope, user, permissions)
+        lab = ctx.lab
         if hasattr(ctx, "lab_rows"):
-            return evidence.lab_store.ece_evidence_from_candidates(
-                ctx.lab_rows, include_legacy=include_legacy
-            )
-        ctx.reads.append("lab")
-        return ctx.lab
+            lab = evidence.lab_store.ece_evidence_from_candidates(ctx.lab_rows, include_legacy=True)
+        ctx.reads.append("water" if irrigated else "no water")
+        return row, lab, ctx.water if irrigated else None
 
-    async def water(conn, field_id, now):
-        assert field_id == "f" and now.utcoffset() is not None
-        ctx.reads.append("water")
-        return ctx.water
-
-    monkeypatch.setattr(evidence.platform_runtime, "tenant_connection", scoped)
-    monkeypatch.setattr(evidence.lab_store, "soil_ece_evidence", assays)
-    monkeypatch.setattr(evidence, "read_water", water)
+    monkeypatch.setattr(evidence, "read_owner_records", records)
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[evidence.platform_runtime.get_current_user] = lambda: actor
@@ -117,7 +109,7 @@ def test_owner_measurements_are_separate_from_root_zone(owner):
     assert out["comparison"][0]["relative_yield_salinity_only_pct"] == pytest.approx(97.16)
     assert out["decision"] == "HOLD" and not out["ranked"]
     assert out["comparison_order"] == [0] and out["mix"]
-    assert owner.reads == ["transaction", "lab", "water"]
+    assert owner.reads == ["water"]
 
 
 @pytest.mark.parametrize(
@@ -167,7 +159,7 @@ def test_conflicts_and_source_gate_precede_cost_or_mix(owner, issue):
 
 
 @pytest.mark.parametrize("problem", ["absent", "wrong", "ambiguous", "forbidden", "no_grant"])
-def test_access_denials_precede_any_assay_read(owner, problem):
+def test_access_denials_show_nothing(owner, problem):
     from core.canonical_schemas import UserRole
 
     if problem == "absent":
@@ -182,7 +174,7 @@ def test_access_denials_precede_any_assay_read(owner, problem):
         owner.actor.role = UserRole.MANAGER
         owner.actor.farm_scope_loaded = True
     owner.post(scoped_example(), 403 if problem == "forbidden" else 404)
-    assert "water" not in owner.reads and "lab" not in owner.reads
+    assert not owner.reads
 
 
 def test_rainfed_does_not_load_water(owner):
@@ -238,10 +230,8 @@ def test_critical_depth_is_not_misattributed_to_surface(owner):
     assert surface["result_id"] == "deep" and surface["depth_from_cm"] == 50
 
 
-def test_store_failure_never_falls_back_to_client_values(owner, monkeypatch):
-    from api.routers import crop_suitability as evidence
-
-    monkeypatch.setattr(evidence, "read_water", AsyncMock(side_effect=TimeoutError()))
+def test_store_failure_never_falls_back_to_client_values(owner):
+    owner.store_error = TimeoutError()
     data = example()
     data["owner_scope"] = {"field_id": "f", "season_id": "s"}
     assert owner.post(data, 503) == {"detail": "planting_evidence_unavailable"}
