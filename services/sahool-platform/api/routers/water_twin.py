@@ -158,7 +158,11 @@ def resolve_taw_raw(
             "notes": [
                 "TAW مُشتقّ من عمق الجذور Zr (FAO-56 §8 + Eq.82): "
                 "Zr/θFC/θWP تقديريّة نوعيّة تحتاج معايرة محلّيّة (لا قياسات موقعيّة).",
-                *([] if "texture" in req.model_fields_set else ["قوام loam افتراضيّ (لا قياس موقعيّ)."]),
+                *(
+                    []
+                    if "texture" in req.model_fields_set
+                    else ["قوام loam افتراضيّ (لا قياس موقعيّ)."]
+                ),
             ],
         },
     )
