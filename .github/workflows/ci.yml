@@ -1810,6 +1810,11 @@ jobs:
           REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.task_cost_history, public.farm_access_grants
             FROM sahool_app_test;
           REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM sahool_app_test;
+          -- The ledger worker scans every active field. Keep a migrated database from
+          -- before the other suites insert fields, so concurrent corrections target only
+          -- the test's ledger and the worker cannot rewrite another suite's evidence.
+          CREATE DATABASE sahool_partial_ledger TEMPLATE sahool_test;
+          GRANT CONNECT ON DATABASE sahool_partial_ledger TO sahool_app_test;
           SQL
           role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
             "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
@@ -2351,8 +2356,8 @@ jobs:
       # worker on the owner URL, as deployed. The flag turns any skip into a failure.
       - name: Water ledger partial irrigation write (W0-13, v280, restricted role)
         env:
-          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
-          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_partial_ledger
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_partial_ledger
           WATER_LEDGER_PARTIAL_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_water_ledger_partial_write_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
@@ -2642,6 +2647,11 @@ jobs:
           REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.task_cost_history, public.farm_access_grants
             FROM sahool_app_test;
           REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM sahool_app_test;
+          -- The ledger worker scans every active field. Keep a migrated database from
+          -- before the other suites insert fields, so concurrent corrections target only
+          -- the test's ledger and the worker cannot rewrite another suite's evidence.
+          CREATE DATABASE sahool_partial_ledger TEMPLATE sahool_test;
+          GRANT CONNECT ON DATABASE sahool_partial_ledger TO sahool_app_test;
           SQL
           role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
             "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")

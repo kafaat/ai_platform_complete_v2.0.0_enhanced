@@ -68,13 +68,22 @@ prepare_pitr() {
     [[ " $SUPPORTED_PG_MAJORS " == *" $base_major "* ]] || { err "Base is PostgreSQL $base_major; supported majors: $SUPPORTED_PG_MAJORS"; return 1; }
     recovery_major="${RECOVERY_PG_MAJOR:-}"
     if [[ -z "$recovery_major" ]] && command -v postgres >/dev/null 2>&1; then
-        recovery_major="$(postgres --version 2>/dev/null | sed -nE 's/.*[^0-9]([0-9]+)(\.[0-9]+)?[^0-9]*$/\1/p')"
+        # Distribution packages append a second version with a build/revision number.
+        # Read only the server version immediately after the PostgreSQL product name.
+        local version
+        version="$(LC_ALL=C postgres --version 2>/dev/null)" || { err "Cannot read recovery server version"; return 1; }
+        if [[ "$version" =~ ^postgres[[:space:]]+\(PostgreSQL\)[[:space:]]+([0-9]+)(\.[0-9]+)*([[:space:]]|$) ]]; then
+            recovery_major="${BASH_REMATCH[1]}"
+        else
+            err "Cannot identify recovery server major"
+            return 1
+        fi
     fi
     [[ -z "$recovery_major" || "$recovery_major" == "$base_major" ]] || { err "Base is PostgreSQL $base_major but the recovery server is $recovery_major; majors must match"; return 1; }
     [[ "$target" == /* && ! -L "$target" ]] || { err "Use an absolute, non-symlink target"; return 1; }
     [[ -n "$target_time" && "$wal" =~ ^/[A-Za-z0-9_./-]+$ && -d "$wal" ]] || { err "WAL directory and target time are required"; return 1; }
     [[ ! -e "$target" || ( -d "$target" && -z "$(find "$target" -mindepth 1 -maxdepth 1 -print -quit)" ) ]] || { err "Target must be NEW or EMPTY"; return 1; }
-    target_time=$(date -u -d "$target_time" '+%Y-%m-%d %H:%M:%S+00')
+    target_time=$(date -u -d "$target_time" '+%Y-%m-%d %H:%M:%S.%6N+00')
     [[ ! -d "$base/pg_tblspc" || -z "$(find "$base/pg_tblspc" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { err "External tablespaces need an explicit recovery mapping"; return 1; }
     pg_verifybackup "$base"
     if [[ "$dry" -eq 1 ]]; then

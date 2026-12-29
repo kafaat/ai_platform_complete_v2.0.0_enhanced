@@ -1191,6 +1191,6 @@ async def mirror_committed_weather_decisions(tenant_id: str, payloads: list[dict
         except Exception as exc:  # noqa: BLE001 — local decision and event committed together
             logging.getLogger(__name__).warning(
                 "decision-service mirror failed for committed weather decision %s (%s)",
-                payload["decision_id"],
+                payload.get("decision_id", "unknown"),
                 type(exc).__name__,
             )

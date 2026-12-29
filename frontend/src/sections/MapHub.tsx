@@ -1497,7 +1497,12 @@ function MapHubCore() {
   const stageActionsQ = useFieldStageActions(expertMode ? (fieldId ?? null) : null);
   // سجلّ التتبّع: مواسم الحقل + العمليّات المكتملة (Farmonaut) — تقرير قابل للمشاركة.
   // A zone or pivot drawn in either mode is stored under the field's season.
-  const seasonsQ = useSeasons(expertMode || zoneDesigner || pivotDesigner || fieldPivotDrafts.length > 0 ? (fieldId ?? undefined) : undefined);
+  const seasonsField = expertMode || zoneDesigner || pivotDesigner || fieldPivotDrafts.length > 0 ? (fieldId ?? undefined) : undefined;
+  const seasonsQ = useSeasons(seasonsField);
+  // A pending save can outlive the designer, its field or the session. Keep the owner's
+  // offline draft, but never refetch a disabled query or another field's seasons.
+  const seasonsFieldRef = useRef(seasonsField);
+  seasonsFieldRef.current = seasonsField;
   // Strictly the active season: the crop twin reads only this, never a planned/closed one.
   const strictlyActiveSeason = useMemo(
     () => (seasonsQ.data ?? []).find((s) => s.status === 'active') ?? null,
@@ -1681,7 +1686,8 @@ function MapHubCore() {
     try {
       const season = await askSeasonOfDrawing(savingFieldId, drawingOwnerScope);
       if (someoneElseSignedIn(drawingOwnerScope)) return;
-      if ((season.id ?? null) !== selectedActiveSeasonId) void rereadSeasons();
+      if ((season.id ?? null) !== selectedActiveSeasonId && seasonsFieldRef.current === savingFieldId
+          && getAuthScope() === drawingOwnerScope) void rereadSeasons();
       const outcomes = await savePivotDraftBatch(fieldPivotDrafts.map((draft) => (
         { ...draft, properties: { ...draft.properties, seasonId: season.id } })), drawingOwnerScope);
       if (currentOwnerRef.current !== drawingOwnerScope) return;
@@ -1736,7 +1742,8 @@ function MapHubCore() {
     try {
       const season = await askSeasonOfDrawing(selected.id, drawingOwnerScope);
       if (someoneElseSignedIn(drawingOwnerScope)) return;
-      if ((season.id ?? null) !== selectedActiveSeasonId) void rereadSeasons();
+      if ((season.id ?? null) !== selectedActiveSeasonId && seasonsFieldRef.current === selected.id
+          && getAuthScope() === drawingOwnerScope) void rereadSeasons();
       const feature = buildAgriculturalZoneFeature({ ...drawing, seasonId: season.id });
       const saved = await createDrawingFeature(feature, drawingOwnerScope);
       if (season.unsure && currentOwnerRef.current === drawingOwnerScope) warnSeasonless();
@@ -3039,7 +3046,7 @@ function MapHubCore() {
 
       {selected && fieldMode === 'expert' && drawingOwnerScope && (
         <FieldEconomicsCard
-          key={JSON.stringify([drawingOwnerScope, selected.id, activeSeasonId, selected.area])}
+          key={JSON.stringify(['economics', drawingOwnerScope, selected.id, activeSeasonId, selected.area])}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
           irrigationMm={seasonWaterMm}
           irrigationPeriod={waterPeriod}
@@ -3048,7 +3055,7 @@ function MapHubCore() {
 
       {selected && fieldMode === 'expert' && drawingOwnerScope && (
         <PumpingCostScenarioCard
-          key={JSON.stringify([drawingOwnerScope, selected.id, lifecycleMpcSeasonId, selected.area])}
+          key={JSON.stringify(['pumping-cost', drawingOwnerScope, selected.id, lifecycleMpcSeasonId, selected.area])}
           authScope={drawingOwnerScope}
           fieldId={selected.id}
           activeSeasonId={lifecycleMpcSeasonId}
