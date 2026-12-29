@@ -56,7 +56,7 @@ SAT-005,satellite,Cloud screening,True,4,7,6,0,1,0,0,17,0
 SAT-006,satellite,Historical imagery timeline,True,3,1,0,0,1,0,0,3,0
 SAT-007,satellite,Change detection,True,3,1,1,0,0,0,0,3,0
 SAT-008,satellite,Stress zones,True,5,3,1,7,4,0,0,6,0
-SAT-009,satellite,COG persistence and tiling,True,6,12,52,0,20,2,1,32,0
+SAT-009,satellite,COG persistence and tiling,True,6,12,52,0,20,2,1,33,0
 SEC-001,security,Tenant RLS,True,5,19,20,100,55,0,0,100,1
 SEC-002,security,Signed tenant assertion,True,4,4,5,0,15,0,0,9,0
 SEC-003,security,Worker identity binding,True,1,0,0,0,0,0,0,1,0

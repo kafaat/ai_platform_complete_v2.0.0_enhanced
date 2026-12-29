@@ -6444,6 +6444,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_available_dates_authority.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_available_dates_provider_datetime.py",
     "kind": "tests"
   },
@@ -6572,10 +6576,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/raster-service/test_layer_lookup_chronology.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/raster-service/test_masked_read_cast_before_fill.py",
     "kind": "tests"
   },
@@ -6589,6 +6589,10 @@
   },
   {
     "path": "services/raster-service/test_object_store.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_object_store_reads.py",
     "kind": "tests"
   },
   {
@@ -9541,6 +9545,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_decision_provenance_producers.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_decision_raster_outages.py",
     "kind": "tests"
   },
   {
@@ -15521,6 +15529,10 @@
   },
   {
     "path": "tests_v9/test_startup_db_connect_retry.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_storage_sdk_logging.py",
     "kind": "tests"
   },
   {

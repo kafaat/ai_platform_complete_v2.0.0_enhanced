@@ -469,7 +469,7 @@
     },
     {
       "kind": "router",
-      "line": 37,
+      "line": 36,
       "module": "services.raster-service.routers.drone_quality_records",
       "node_id": "services.raster-service.routers.drone_quality_records:router",
       "route_count": 4,
@@ -478,7 +478,7 @@
     },
     {
       "kind": "router",
-      "line": 102,
+      "line": 103,
       "module": "services.raster-service.routers.fields",
       "node_id": "services.raster-service.routers.fields:router",
       "route_count": 18,
@@ -523,7 +523,7 @@
     },
     {
       "kind": "router",
-      "line": 31,
+      "line": 37,
       "module": "services.raster-service.routers.observability",
       "node_id": "services.raster-service.routers.observability:router",
       "route_count": 8,
@@ -2574,7 +2574,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 108,
+  "include_edge_count": 111,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2730,6 +2730,15 @@
       "target": null
     },
     {
+      "expression": "fields.router",
+      "line": 54,
+      "module": "services/raster-service/test_available_dates_authority.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_available_dates_authority:<dynamic-source>",
+      "target": "services.raster-service.routers.fields:router"
+    },
+    {
       "expression": "analysis.router",
       "line": 93,
       "module": "services/raster-service/test_change_comparison_evidence.py",
@@ -2767,7 +2776,7 @@
     },
     {
       "expression": "fields.router",
-      "line": 58,
+      "line": 59,
       "module": "services/raster-service/test_geo03_pair.py",
       "prefix": null,
       "resolved": false,
@@ -2836,6 +2845,15 @@
       "resolved": false,
       "source": "services.raster-service.test_timeseries_recent_window_bounds:<dynamic-source>",
       "target": null
+    },
+    {
+      "expression": "fields.router",
+      "line": 515,
+      "module": "services/raster-service/test_validated_ndvi_series.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_validated_ndvi_series:<dynamic-source>",
+      "target": "services.raster-service.routers.fields:router"
     },
     {
       "expression": "phase9_autonomous_router",
@@ -3513,6 +3531,15 @@
       "target": null
     },
     {
+      "expression": "outcomes.router",
+      "line": 1582,
+      "module": "services/vegetation-analysis-service/test_ground_verification_bridge.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.vegetation-analysis-service.test_ground_verification_bridge:<dynamic-source>",
+      "target": null
+    },
+    {
       "expression": "analysis.router",
       "line": 55,
       "module": "services/vegetation-analysis-service/test_last_recorded_ndvi.py",
@@ -3549,7 +3576,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "2e888983f2423e6bbf8a214c0428d0bc734d0a35c6cd20d40f2e24f2f2da9b9e",
+  "inventory_sha256": "e513f8e3b7e1f8084bdc26dab76b5fcd350343fb268aee06869b7b5a13513bc1",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -3765,7 +3792,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 37,
+      "line": 36,
       "module": "services.raster-service.routers.drone_quality_records",
       "node_id": "services.raster-service.routers.drone_quality_records:router",
       "route_count": 4,
@@ -3775,7 +3802,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 102,
+      "line": 103,
       "module": "services.raster-service.routers.fields",
       "node_id": "services.raster-service.routers.fields:router",
       "route_count": 18,
@@ -3825,7 +3852,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 31,
+      "line": 37,
       "module": "services.raster-service.routers.observability",
       "node_id": "services.raster-service.routers.observability:router",
       "route_count": 8,
@@ -5970,7 +5997,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 97,
+  "unresolved_include_count": 100,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6046,6 +6073,14 @@
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_available_dates_authority.py",
+      "line": 54,
+      "module": "services.raster-service.test_available_dates_authority",
+      "source": null,
+      "target_expression": "fields.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_change_comparison_evidence.py",
       "line": 93,
       "module": "services.raster-service.test_change_comparison_evidence",
@@ -6079,7 +6114,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_geo03_pair.py",
-      "line": 58,
+      "line": 59,
       "module": "services.raster-service.test_geo03_pair",
       "source": null,
       "target_expression": "fields.router"
@@ -6137,6 +6172,14 @@
       "file": "services/raster-service/test_timeseries_recent_window_bounds.py",
       "line": 185,
       "module": "services.raster-service.test_timeseries_recent_window_bounds",
+      "source": null,
+      "target_expression": "fields.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_validated_ndvi_series.py",
+      "line": 515,
+      "module": "services.raster-service.test_validated_ndvi_series",
       "source": null,
       "target_expression": "fields.router"
     },
@@ -6715,6 +6758,14 @@
       "module": "services.vegetation-analysis-service.router_registry",
       "source": null,
       "target_expression": "_tmp"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/vegetation-analysis-service/test_ground_verification_bridge.py",
+      "line": 1582,
+      "module": "services.vegetation-analysis-service.test_ground_verification_bridge",
+      "source": null,
+      "target_expression": "outcomes.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

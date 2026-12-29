@@ -10476,6 +10476,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_layer_lookup_chronology.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_local_tile_revision.py",
           "signal": "filename:test_"
         },
@@ -10806,11 +10811,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_field_ai_context_hardening_v49_5.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_field_state_ndvi_enrichment.py",
           "signal": "pytest.mark.unit"
         },
@@ -10889,6 +10889,7 @@
         "services/raster-service/test_indicator_product_identity.py",
         "services/raster-service/test_indicator_provenance_transport.py",
         "services/raster-service/test_indicator_values_integrity.py",
+        "services/raster-service/test_layer_lookup_chronology.py",
         "services/raster-service/test_local_tile_revision.py",
         "services/raster-service/test_ndvi_batch.py",
         "services/raster-service/test_ndvi_batch_pg.py",
@@ -10952,7 +10953,6 @@
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_etc_dual_router.py",
         "tests_v9/test_evidence_contract_v62_3.py",
-        "tests_v9/test_field_ai_context_hardening_v49_5.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
         "tests_v9/test_kc_from_ndvi.py",
         "tests_v9/test_kc_ndvi.py",
@@ -12025,6 +12025,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_replaced_image.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_rgba_cog_photometric.py",
           "signal": "filename:test_"
         },
@@ -12115,6 +12120,7 @@
         "services/raster-service/test_local_tile_revision.py",
         "services/raster-service/test_p2_tile_observability_static.py",
         "services/raster-service/test_raster_io_offload_r9.py",
+        "services/raster-service/test_replaced_image.py",
         "services/raster-service/test_rgba_cog_photometric.py",
         "services/raster-service/test_tiles.py",
         "services/raster-tiler-service/tests/test_raster_tiler_wrapper_routes.py",
