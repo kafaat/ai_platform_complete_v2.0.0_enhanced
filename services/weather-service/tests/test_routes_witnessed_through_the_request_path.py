@@ -94,7 +94,10 @@ def test_runtime_identity_serves_the_image_file_and_never_invents_one(
         runtime_identity.load_build_identity, metadata_path=tmp_path / "absent.json"
     )
     monkeypatch.setattr(runtime_identity, "load_build_identity", missing)
-    assert client.get("/runtime-identity").status_code == 500
+    absent = client.get("/runtime-identity")
+    assert absent.status_code == 503
+    assert absent.headers["cache-control"] == "no-store"
+    assert absent.json()["detail"] == "immutable_build_identity_unavailable"
 
     # (ب) ملفٌّ صالح ⇒ الجوابُ منه حرفيّاً، واسمُ الخدمة هو ما يطلبه المسار نفسُه.
     metadata = tmp_path / "build.json"
