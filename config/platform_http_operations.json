@@ -1385,6 +1385,16 @@
         "attributeOutcome",
         "components/approvals/PlanActions.tsx"
       ]
+    },
+    "POST /api/v1/scenario/economics": {
+      "call_chain": [
+        "services/api/scenarioEconomics.ts",
+        "compareEconomics",
+        "components/fieldview/ScenarioEconomics.tsx",
+        "ScenarioEconomics",
+        "components/fieldview/WhatIfScenariosCard.tsx"
+      ],
+      "consumer": "web"
     }
   },
   "service": "sahool-platform"

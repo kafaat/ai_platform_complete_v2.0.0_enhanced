@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { FlaskConical, Thermometer, CloudRain, CalendarDays, Waves } from 'lucide-react';
+import ScenarioEconomics from './ScenarioEconomics';
+import { FlaskConical, Thermometer, CloudRain, CalendarDays, Waves, Calculator } from 'lucide-react';
 import {
   useScenarioTemperature, useScenarioRainfall, useScenarioPlantingDate, useScenarioWaterTwin,
 } from '../../hooks/useApi';
@@ -20,13 +21,14 @@ interface Props {
   enabled?: boolean;
 }
 
-type Tab = 'temperature' | 'rainfall' | 'planting' | 'watertwin';
+type Tab = 'temperature' | 'rainfall' | 'planting' | 'watertwin' | 'economics';
 
 const TABS: [Tab, string, typeof Thermometer][] = [
   ['temperature', 'حرارة', Thermometer],
   ['rainfall', 'مطر', CloudRain],
   ['planting', 'موعد الزراعة', CalendarDays],
   ['watertwin', 'توأم المياه', Waves],
+  ['economics', 'الاقتصاد', Calculator],
 ];
 
 /** سيناريوهات «ماذا لو» الفيزيائيّة (POST /api/v1/scenario/*): حرارة ±° · مطر موسميّ ·
@@ -201,7 +203,7 @@ export default function WhatIfScenariosCard({ fieldId, cropLabel, areaHa, enable
         <span className="inline-flex items-center gap-2 text-sm font-bold" style={{ color: T.ink }}>
           <FlaskConical className="w-4 h-4 text-emerald-300" aria-hidden="true" /> ماذا لو؟ — محاكاة افتراضات
         </span>
-        <div className="inline-flex items-center gap-1 rounded-xl p-0.5" style={{ background: T.card, border: `1px solid ${T.line}` }}>
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl p-0.5" style={{ background: T.card, border: `1px solid ${T.line}` }}>
           {TABS.map(([t, label, Icon]) => (
             <button
               key={t} type="button" onClick={() => { setTab(t); setBuildErr(null); }}
@@ -213,6 +215,8 @@ export default function WhatIfScenariosCard({ fieldId, cropLabel, areaHa, enable
           ))}
         </div>
       </div>
+
+      {tab === 'economics' && <ScenarioEconomics key={fieldId} />}
 
       {tab === 'temperature' && (
         <div className="flex flex-col gap-2">
