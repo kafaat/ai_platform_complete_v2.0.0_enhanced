@@ -3122,7 +3122,7 @@ function MapHubCore() {
           أصناف يمنيّة) على محصول الحقل النشط — كانت قدرة خلفيّة يتيمة عن الواجهة. */}
       {selected && fieldMode === 'expert' && (
         <CropKnowledgeCard
-          key={JSON.stringify([drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
+          key={JSON.stringify(['crop-knowledge', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
           cropLabel={selected.crop}
           sowingDate={activeSeason?.sowing_date ?? null}
           enabled={expertMode}
@@ -3184,7 +3184,7 @@ function MapHubCore() {
           المستخدم، الخادم يعلن أنّها ليست تنبّؤاً معايَراً والإخلاء يُعرَض بارزاً. */}
       {selected && fieldMode === 'expert' && (
         <WhatIfScenariosCard
-          key={JSON.stringify([drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
+          key={JSON.stringify(['what-if', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
           fieldId={fieldId ?? null}
           cropLabel={selected.crop}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
@@ -3196,7 +3196,7 @@ function MapHubCore() {
           كانت بلا مسار عمليّ في الواجهة. أحكام الخادم تُعرَض لا يُعاد الحكم. */}
       {selected && fieldMode === 'expert' && (
         <PlantingAdvisorCard
-          key={JSON.stringify([drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
+          key={JSON.stringify(['planting-advisor', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
           fieldId={selected.id}
           farmId={!detailQ.isPlaceholderData && !detailQ.isError && detailQ.data?.field_id === selected.id
             ? detailQ.data.farm_id : null}
@@ -3252,7 +3252,7 @@ function MapHubCore() {
           الإدخال وملاءمة الحقل + تخطيط البستان واقتصاده + النجوم/التقويم الثقافيّ/الإقليميّ. */}
       {selected && fieldMode === 'expert' && (
         <SpecialtyCropsCard
-          key={JSON.stringify([drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])} cropLabel={selected.crop} enabled={expertMode} />
+          key={JSON.stringify(['specialty-crops', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])} cropLabel={selected.crop} enabled={expertMode} />
       )}
 
       {/* المديريّات والطقس والتهيئة: معرفة إقليميّة (نوافذ الآفات) + توصية موقع +
