@@ -471,6 +471,9 @@ how much gypsum per hectare
 السم مع ماء الري بالرش
 كم أحط مع ماء الري بالرش
 كم جبس أحط للملوحة
+ما تقدير كمية الجبس
+كم أحط جبس حسب تقدير الأرض
+estimate how much gypsum to add
 مضاد فطري بالرش
 manure before irrigation
 fertigate with irrigation
@@ -525,6 +528,9 @@ is irrigation worth the cost today
 هل أسقي القمح بالرش اليوم
 """,
     "question_needs_context": """
+ما تقدير الجبس وتصنيف الأرض؟
+كم تقدير الجبس للحقل
+what is the estimated gypsum need
 العامل غرق الأرض بالماء
 عاملنا غرق القمح أمس
 ضربة شمس على البرسيم

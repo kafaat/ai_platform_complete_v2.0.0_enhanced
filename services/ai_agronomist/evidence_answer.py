@@ -109,7 +109,8 @@ _ADDS = (
 )
 _MEASURES_IT = (
     r"ملوح|رطوب|حرار|حموض|\bph\b|\bدرج[هة]\b|\bنسب[هة]\b|تحليل|قراء|قياس|عجز|نقص|سعر"
-    r"|عالي|زا[يئ]د|\bفيه(?:ا)? (?:ال)?(?:زبل|جبس|كلور|حمض)"
+    # What the owner's reclamation record holds: an estimate for planning, not an amount to add.
+    r"|\b(?:ال)?(?:تقدير|تصنيف)\b|\bestimated?\b|عالي|زا[يئ]د|\bفيه(?:ا)? (?:ال)?(?:زبل|جبس|كلور|حمض)"
     r"|\bفي (?:ال)?(?:ترب|ارض|ما[ءئ]|ميا?ه|موي)|salinity|moisture|temperature|balance|content|deficien"
     r"|\bin (?:the |my )?(?:soil|water)"
 )
