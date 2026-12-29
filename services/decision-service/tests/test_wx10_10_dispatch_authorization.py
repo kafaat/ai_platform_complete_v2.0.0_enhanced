@@ -597,7 +597,7 @@ def test_e04_two_sessions_recover_one_attribution_in_scope():
     _run(case())
 
 
-@pytest.mark.parametrize("provision", ["failed", "rolled_back"])
+@pytest.mark.parametrize("provision", ["failed", "rolled_back", "owner_withdrawal"])
 def test_e05_owner_release_to_delayed_registry_proof(monkeypatch, tmp_path, provision):
     import persistence as db
 
@@ -675,6 +675,36 @@ def test_e05_owner_release_to_delayed_registry_proof(monkeypatch, tmp_path, prov
         assert not before["activation_receipt_id"] and before["activation_command_id"] == command
         assert not (await read(OTHER))["model_history"]
         worker = dict(adapter_id="isolated", delivery_token=uuid4().hex)
+        if provision == "owner_withdrawal":
+            from model_governance import preflight
+
+            def write(data):
+                manifest.write_text(json.dumps({TENANT: {model: data}}))
+
+            async def claim():
+                return await db.claim_model_registry_activation_command(
+                    tenant_id=TENANT, command_id=command, **worker,
+                )
+            args = ["--tenant", TENANT, "--model", model]
+            assert preflight(args) == 0
+            for delta in ({"owner_reference": "superseded"}, {"registry_alias": "other"},
+                          {"previous_artifact_digest": "e"*64}, {"target_environment": "production"}):
+                write({**release, **delta})
+                assert (await claim())["reason"] == "owner_activation_policy_required"
+            write(release)
+            valid = manifest.read_text()
+            manifest.write_text(valid.replace('"owner_reference":', '"owner_reference":"fake","owner_reference":'))
+            assert preflight(args) == 1
+            assert (await claim())["reason"] == "owner_activation_policy_required"
+            write(release)
+            first = await claim()
+            assert first["status"] == "ok" and first["replay"] is False
+            manifest.rename(tmp_path / "withdrawn.json")
+            assert preflight(args) == 1
+            assert (await claim())["reason"] == "owner_activation_withdrawn_after_claim"
+            write(release)
+            assert (await claim())["activation_claim_id"] == first["activation_claim_id"]
+            return
         assert (await db.claim_model_registry_activation_command(
             tenant_id=TENANT, command_id=command, **worker,
         ))["status"] == "ok"

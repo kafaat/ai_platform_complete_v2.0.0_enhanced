@@ -6763,6 +6763,7 @@ async def create_model_promotion_decision(
                 )
             )
             policy_snapshot = {
+                "release_fingerprint": release.fingerprint(),
                 "primary_metric": payload.primary_metric,
                 "min_improvement": payload.min_improvement,
                 "lower_is_better": payload.lower_is_better,
@@ -7216,6 +7217,14 @@ async def claim_model_registry_activation_command(
             if receipt:
                 return {"status": "conflict", "reason": "activation_command_already_terminal"}
             replay = await find_replay()
+            if replay is not None and replay["status"] != "ok":
+                return replay
+            from model_governance import activation_current
+
+            if not await activation_current(conn, tenant_id, command):
+                return {"status": "conflict", "reason": (
+                    "owner_activation_withdrawn_after_claim" if replay else "owner_activation_policy_required"
+                )}
             if replay is not None:
                 return replay
             claim_id = (

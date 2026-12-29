@@ -1,9 +1,10 @@
 """Read-only owner releases. No network, registry access, training or fallback thresholds."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
-from pathlib import Path
+import stat
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
@@ -58,6 +59,10 @@ class Release(_Strict):
                 return False
         return _object(run["metadata"]).get("holdout") == self.holdout
 
+    def fingerprint(self) -> str:
+        data = json.dumps(self.model_dump(), allow_nan=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(data.encode()).hexdigest()
+
     def public(self):
         return self.model_dump()
 
@@ -68,13 +73,37 @@ def _object(value):
     return value if isinstance(value, dict) else {}
 
 
+def _unique(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("ambiguous release catalog")
+        obj[key] = value
+    return obj
+
+
+def _catalog(path):
+    # Open once so the checks and the read use the same inode on a rotating mount.
+    limit = 4 * 1024 * 1024
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_size > limit
+                or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)):
+            raise ValueError("unsafe release file")
+        raw = handle.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError("oversized catalog")
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+
+
 def owner_release(tenant: str, model: str, features: str | None) -> Release | None:
     """The operator mounts a reviewed tenant/model manifest. Never use a caller-selected path."""
     path = os.getenv("DECISION_MODEL_RELEASES_FILE")
     if not path:
         return None
     try:
-        catalog = json.loads(Path(path).read_text(encoding="utf-8"))
+        catalog = _catalog(path)
         release = Release.model_validate(catalog[tenant][model])
         if release.feature_set_id != features or holdout_evidence_reasons(release.holdout):
             return None
@@ -90,11 +119,14 @@ def owner_release(tenant: str, model: str, features: str | None) -> Release | No
         for ref in (evaluation.candidate_artifact_uri, release.previous_artifact_uri):
             if any(c in ref for c in ("?", "#", "@")):
                 return None
-        for metric in [release.policy.primary_metric, *release.policy.guardrail_metrics]:
+        metrics = [release.policy.primary_metric, *release.policy.guardrail_metrics]
+        if len(set(metrics)) != len(metrics):
+            return None
+        for metric in metrics:
             if metric not in evaluation.baseline_metrics or metric not in evaluation.candidate_metrics:
                 return None
         return release
-    except (OSError, ValueError, KeyError, TypeError, ValidationError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, ValidationError):
         return None
 
 
@@ -103,6 +135,8 @@ async def approved_release(conn, tenant: str, promotion) -> Release | None:
     if not release or promotion["policy_version"] != release.policy.policy_version:
         return None
     snapshot = _object(promotion["policy_snapshot"])
+    if snapshot.get("release_fingerprint") != release.fingerprint():
+        return None
     for key, value in release.policy.model_dump(exclude={"policy_version"}).items():
         if snapshot.get(key) != (sorted(value) if key == "guardrail_metrics" else value):
             return None
@@ -113,6 +147,31 @@ async def approved_release(conn, tenant: str, promotion) -> Release | None:
     if not run or not release.matches(run):
         return None
     return release
+
+
+async def activation_current(conn, tenant: str, command) -> bool:
+    """Read the approval again immediately before the worker can change an alias."""
+    promotion = await conn.fetchrow(
+        """SELECT p.* FROM decision_model_promotion_decisions p
+             JOIN decision_model_activation_requests q
+               ON q.tenant_id=p.tenant_id AND q.promotion_decision_id=p.promotion_decision_id
+              AND q.model_id=p.model_id AND q.evaluation_run_id=p.evaluation_run_id
+              AND q.candidate_artifact_digest=p.candidate_artifact_digest
+             JOIN decision_model_activation_reviews v
+               ON v.tenant_id=q.tenant_id AND v.activation_request_id=q.activation_request_id
+            WHERE p.tenant_id=$1::uuid AND q.activation_request_id=$2 AND v.activation_review_id=$3
+              AND v.review_decision='approved' AND p.decision_state='promotion_eligible'
+              AND q.target_environment=$4 AND p.model_id=$5
+              AND p.feature_set_id IS NOT DISTINCT FROM $6 AND p.candidate_artifact_digest=$7""",
+        tenant, command["activation_request_id"], command["activation_review_id"],
+        command["target_environment"], command["model_id"], command["feature_set_id"],
+        command["candidate_artifact_digest"],
+    )
+    release = await approved_release(conn, tenant, promotion) if promotion else None
+    return bool(release and all(command[k] == getattr(release, k) for k in (
+        "target_environment", "registry_alias", "previous_artifact_uri", "previous_artifact_digest",
+    )) and command["candidate_artifact_uri"] == release.evaluation.candidate_artifact_uri
+        and command["candidate_artifact_digest"] == release.evaluation.candidate_artifact_digest)
 
 
 async def model_history(conn, tenant: str, model: str, features: str | None):
@@ -153,3 +212,25 @@ async def model_history(conn, tenant: str, model: str, features: str | None):
     )
     return [{**dict(row), "baseline_metrics": _object(row["baseline_metrics"]),
              "candidate_metrics": _object(row["candidate_metrics"])} for row in rows]
+
+
+def preflight(argv=None) -> int:
+    """Only validate the operator-mounted file. No database, training or registry calls."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Validate one owner release, read-only.")
+    parser.add_argument("--tenant", required=True)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--features")
+    args = parser.parse_args(argv)
+    release = owner_release(args.tenant, args.model, args.features)
+    if release is None:
+        print(json.dumps({"valid": False}))
+        return 1
+    print(json.dumps({"valid": True, "environment": release.target_environment,
+                      "fingerprint": release.fingerprint()}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(preflight())
