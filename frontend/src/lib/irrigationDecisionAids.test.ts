@@ -13,6 +13,7 @@ import {
   parseMeasure,
   parsePctToFraction,
   pctFromFraction,
+  soilTypeOptions,
   soilTypeRows,
   subsampleFacts,
   unsupportedMessage,
@@ -131,6 +132,15 @@ describe('soilTypeRows / cropsRows — server dict/list as-is, missing ⇒ []', 
     expect(rows).toHaveLength(1);
     expect(rows[0].key).toBe('sand');
     expect(rows[0].name_ar).toBe('رمليّة');
+  });
+  it('offers every texture the server knows, and the three fixed ones until it answers', () => {
+    const soil_types = { loam: { name_ar: 'طميّة' }, 'sandy loam': { name_ar: 'طميّة رمليّة' }, x: {} };
+    expect(soilTypeOptions({ soil_types })).toEqual([
+      { key: 'loam', label_ar: 'طميّة' },
+      { key: 'sandy loam', label_ar: 'طميّة رمليّة' },
+      { key: 'x', label_ar: 'x' },
+    ]);
+    expect(soilTypeOptions(null).map((o) => o.key)).toEqual(['sand', 'loam', 'clay']);
   });
   it('is empty when the server sent nothing', () => {
     expect(soilTypeRows(null)).toEqual([]);

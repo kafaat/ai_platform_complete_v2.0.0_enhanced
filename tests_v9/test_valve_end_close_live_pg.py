@@ -930,6 +930,8 @@ async def test_an_outage_of_the_database_for_the_whole_time_is_counted_too(
     assert _gauge(service, "end_closes_given_up_total") == 0, "it does not wait for the giving up"
     await _until(lambda: _gauge(service, "end_closes_given_up_total") == 1)
     assert service._openings == {} and _gauge(service, "unconfirmed_closes") == 1
+    # The time to give up must not run out again while the connections recover.
+    monkeypatch.setattr(service, "_END_CLOSE_GIVE_UP_SEC", 60.0)
     line.heal()
     await _until(lambda: _acked(tenant, "close"), seconds=15)
     await _until(lambda: _gauge(service, "unconfirmed_closes") == 0)

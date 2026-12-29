@@ -2252,7 +2252,7 @@ export interface TelemetryPoint {
   message_id?: string | null;
   device_id?: string;
   measurement_key?: string | null;
-  measurement_conflict?: boolean;
+  measurement_conflict?: boolean; measurement_superseded?: boolean | null;
   received_at?: string | null;
   recorded_at_declared?: boolean | null;
   sensor_type: string;

@@ -157,30 +157,24 @@ def _controller_state(controller: dict[str, Any], machine_id: str) -> dict[str, 
     }
 
 
-def _joint_power_fits(
-    profiles: Any,
-    permitted: set[str],
-    required: set[str],
-    pump_demand_kw: float,
-    supply_kw: float,
-) -> bool:
-    """Reserve every permitted load once, using the highest demand for this pump."""
-    if not isinstance(profiles, dict):
-        return False
+def _joint_power(
+    profiles: Any, permitted: set[str], required: set[str]
+) -> tuple[float | None, float | None]:
+    """What every permitted load draws together, and this field's pump alone, as certified.
+
+    ``None`` when a load's certified power, or which one is this pump, is not known.
+    """
     total_kw = 0.0
-    pump_count = 0
+    pumps: list[float] = []
     for load_id in sorted(permitted):
-        profile = profiles.get(load_id)
-        if not isinstance(profile, dict):
-            return False
-        kw = _number(profile.get("continuous_kw"))
+        profile = profiles.get(load_id) if isinstance(profiles, dict) else None
+        kw = _number(profile.get("continuous_kw")) if isinstance(profile, dict) else None
         if kw is None or kw <= 0:
-            return False
+            return None, None
         if load_id in required and profile.get("load_type") == "main_pump":
-            pump_count += 1
-            kw = max(kw, pump_demand_kw)
+            pumps.append(kw)
         total_kw += kw
-    return pump_count == 1 and total_kw <= supply_kw + 1e-9
+    return (total_kw, pumps[0]) if len(pumps) == 1 else (None, None)
 
 
 def _hourly_windows(
@@ -199,14 +193,19 @@ def _hourly_windows(
         max_power = _number(envelope.get("maximum_continuous_load_kw")) or 0.0
         power_ok = hydraulic_power_kw is None or hydraulic_power_kw <= max_power + 1e-9
         loads_ok = required_load_ids.issubset(permitted)
-        joint_ok = _joint_power_fits(
-            profiles, permitted, required_load_ids, pump_demand_kw, max_power
-        )
+        total_kw, certified_kw = _joint_power(profiles, permitted, required_load_ids)
+        joint_ok = total_kw is not None and total_kw <= max_power + 1e-9
+        # Another field on this source counts this pump at its certified power, for it does not know
+        # its demand. A pump that needs more than that is not opened, or both would overdraw it.
+        # The demand comes from products rounded at the sixth digit, so equal powers differ a little.
+        pump_ok = certified_kw is None or pump_demand_kw <= certified_kw + 1e-5
         windows.append(
             {
                 "hour": str(envelope.get("hour") or ""),
-                "operational": bool(power_ok and loads_ok and joint_ok),
+                "operational": bool(power_ok and loads_ok and pump_ok and joint_ok),
                 "permitted_load_ids": sorted(permitted),
+                "pump_demand_kw": round(pump_demand_kw, 6),
+                "certified_pump_kw": certified_kw,
                 "maximum_available_power_kw": round(max_power, 6),
                 "maximum_starting_kva": round(
                     _number(envelope.get("maximum_starting_kva")) or 0.0, 6
@@ -220,7 +219,12 @@ def _hourly_windows(
                     for code, failed in (
                         ("HYDRAULIC_POWER_EXCEEDS_ENERGY_WINDOW", not power_ok),
                         ("REQUIRED_ENERGY_LOAD_NOT_PERMITTED", not loads_ok),
-                        ("JOINT_POWER_LIMIT_EXCEEDED", power_ok and loads_ok and not joint_ok),
+                        ("PUMP_DEMAND_EXCEEDS_CERTIFIED_LOAD", loads_ok and not pump_ok),
+                        ("CERTIFIED_LOAD_POWER_UNKNOWN", loads_ok and total_kw is None),
+                        (
+                            "JOINT_POWER_LIMIT_EXCEEDED",
+                            power_ok and loads_ok and total_kw is not None and not joint_ok,
+                        ),
                     )
                     if failed
                 ),

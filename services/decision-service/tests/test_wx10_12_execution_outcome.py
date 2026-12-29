@@ -136,3 +136,111 @@ def test_nonterminal_and_wrong_tenant_fail_closed():
         )["status"]
         == "not_found"
     )
+
+
+@pytest.mark.skipif(not DB, reason="requires real Postgres")
+def test_an_outcome_belongs_to_the_field_of_its_decision():
+    """New outcomes store the field; one stored before that is read through its decision."""
+    from decision_chain_fixture import seed_authorization_for_decision
+    from persistence import (
+        field_evidence_counts,
+        read_learning_inputs,
+        verify_execution_outcome,
+    )
+
+    tenant, field = str(uuid4()), "field-" + uuid4().hex[:8]
+
+    async def seed():
+        c = await _connect()
+        try:
+            did, lin = "dec_" + uuid4().hex, "lin_" + uuid4().hex
+            await c.execute(
+                "INSERT INTO decision_record(decision_id,tenant_id,field_id,region,decision_type,"
+                "stage,decision_value,review_state,candidate_lineage_id) VALUES($1,$2::uuid,$3,"
+                "'ibb','candidate','candidate',jsonb_build_object('candidate_lineage_id',$4::text),"
+                "'approved',$4)",
+                did,
+                tenant,
+                field,
+                lin,
+            )
+            aid, pid, _ = await seed_authorization_for_decision(c, tenant, did, lin)
+            rid, receipt = "exec_" + uuid4().hex, "rec_" + uuid4().hex
+            await c.execute(
+                "INSERT INTO decision_execution_requests(execution_request_id,tenant_id,"
+                "dispatch_authorization_id,execution_plan_id,decision_id,target_type,target_id,"
+                "operation_type,command_payload,status,idempotency_key,request_hash,requested_by,"
+                "receipt_id,receipt_status,receipt_payload,received_at) VALUES($1,$2::uuid,$3,$4,$5,"
+                "'task','t','op','{}'::jsonb,'accepted',$1,$1,'u',$6,'accepted','{}'::jsonb,now())",
+                rid,
+                tenant,
+                aid,
+                pid,
+                did,
+                receipt,
+            )
+            await c.execute(
+                "INSERT INTO decision_execution_delivery_attempts(delivery_attempt_id,tenant_id,"
+                "execution_request_id,adapter_id,adapter_kind,delivery_token_hash,receipt_id,"
+                "receipt_status,receipt_payload,received_at) VALUES($1,$2::uuid,$1,'a','task','h',"
+                "$3,'accepted','{}'::jsonb,now())",
+                rid,
+                tenant,
+                receipt,
+            )
+            return SimpleNamespace(rid=rid, aid=aid, pid=pid, did=did, receipt=receipt)
+        finally:
+            await c.close()
+
+    async def stored(outcome_id):
+        c = await _connect()
+        try:
+            return tuple(
+                await c.fetchrow(
+                    "SELECT field_id, region FROM outcome_record WHERE outcome_id=$1", outcome_id
+                )
+            )
+        finally:
+            await c.close()
+
+    async def an_old_row(did):
+        c = await _connect()
+        try:
+            await c.execute(
+                "INSERT INTO outcome_record(outcome_id,tenant_id,decision_id,planned,actual,metrics,"
+                "success) VALUES($1,$2::uuid,$3,'{}'::jsonb,'{}'::jsonb,$4::jsonb,false)",
+                "out_" + uuid4().hex[:12],
+                tenant,
+                did,
+                '{"n_evaluated": 2}',
+            )
+        finally:
+            await c.close()
+
+    seeded = _run(seed())
+    payload = SimpleNamespace(
+        execution_plan_id=seeded.pid,
+        dispatch_authorization_id=seeded.aid,
+        decision_id=seeded.did,
+        receipt_id=seeded.receipt,
+        verification_state="verified_success",
+        evidence_snapshot_id="ev-" + uuid4().hex,
+        actual={},
+        metrics={"n_evaluated": 1},
+        idempotency_key="idem-" + uuid4().hex,
+    )
+    outcome = _run(
+        verify_execution_outcome(
+            tenant_id=tenant, execution_request_id=seeded.rid, verified_by="u", payload=payload
+        )
+    )
+    assert _run(stored(outcome["outcome_id"])) == (field, "ibb")
+    counts = _run(field_evidence_counts(tenant, [field, "another"]))
+    assert (counts[field]["outcomes"], counts[field]["successes"]) == (1, 1)
+
+    _run(an_old_row(seeded.did))
+    counts = _run(field_evidence_counts(tenant, [field, "another"]))
+    assert (counts[field]["outcomes"], counts[field]["successes"]) == (2, 1)
+    assert counts["another"]["outcomes"] == 0
+    outcomes = _run(read_learning_inputs(tenant_id=tenant))["outcomes"]
+    assert [(o["field_id"], o["region"]) for o in outcomes] == [(field, "ibb")] * 2

@@ -64,6 +64,8 @@ from api.persisted_canonical_repositories import (  # noqa: E402  (import after 
     persist_salinity_projection,
 )
 
+import shared  # noqa: E402,F401  masks the secrets of this process in its log
+
 LOGGER = logging.getLogger("canonical-execution-learning-worker")
 SUBJECTS = (
     "sahool.events.irrigation.execution.completed",

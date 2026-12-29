@@ -60,6 +60,8 @@ from .decision_contracts import (
     compose_confidence,
 )
 from .field_boundary_ai import propose_boundaries
+from .field_measurements import acquisition_day as _acquisition_day
+from .field_measurements import index_day, measurements_ar
 from .productivity_zones import propose_productivity_zones, with_proposed_outlines
 from .soil_sampling_planner import plan_copies_for_platform, plan_soil_sampling
 from .tenant_policies import build_store_from_env, normalize_policy
@@ -1211,22 +1213,6 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
     return ids[:20]
 
 
-def _acquisition_day(value: Any) -> str | None:
-    """Use the calendar day recorded by the owner; reject malformed timestamps."""
-    if isinstance(value, dict):
-        for key in ("date", "acquisition_date", "acquisition_datetime"):
-            if day := _acquisition_day(value.get(key)):
-                return day
-        return None
-    if not isinstance(value, str) or value[10:11] not in {"", "T", " "}:
-        return None
-    try:
-        day = datetime.fromisoformat(value).date().isoformat()
-    except ValueError:
-        return None
-    return day if day == value[:10] else None
-
-
 def _scene_indices_on_date(
     pack: dict[str, Any] | None, day: str, *, field_id: str | None, tenant_id: str
 ) -> set[str]:
@@ -1259,16 +1245,7 @@ def _dated_spectral_paths(state: dict[str, Any], day: str, indices: set[str]) ->
     spectral = state.get("spectral")
     if not isinstance(spectral, dict):
         return set()
-    provenance = spectral.get("index_provenance") or {}
-    paths = set()
-    for index in indices:
-        record = provenance.get(index) if isinstance(provenance, dict) else None
-        if not isinstance(record, dict):
-            # The legacy top-level acquisition date belongs to NDVI alone.
-            record = spectral if index == "ndvi" else {}
-        if _acquisition_day(record.get("acquisition_date")) == day:
-            paths.add(f"/spectral/indices/{index}")
-    return paths
+    return {f"/spectral/indices/{index}" for index in indices if index_day(spectral, index) == day}
 
 
 def _evidence_sources(
@@ -2002,6 +1979,16 @@ async def build_evidence_response(
             f"تتضمن تواريخ الالتقاط المحمّلة مشهداً بتاريخ {day}."
             if scene_indices
             else f"تعذّر إثبات وجود مشهد بتاريخ {day} من تواريخ الالتقاط المحمّلة."
+        )
+    # Only what the owner itself answered now: never a state a caller sent, never the voice path.
+    if (
+        endpoint_mode == "chat"
+        and req.field_id
+        and req.current_field_state is None
+        and not voice_read_only
+    ):
+        answer_ar += measurements_ar(
+            field_state, field_id=req.field_id, day=day, scene_indices=scene_indices
         )
     if endpoint_mode != "chat" or day or voice_read_only:
         history = None

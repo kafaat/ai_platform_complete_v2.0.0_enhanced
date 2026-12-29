@@ -2489,8 +2489,12 @@ async def read_learning_inputs(*, tenant_id: str) -> dict[str, Any]:
                 tenant_id,
             )
             outcomes = await conn.fetch(
-                """SELECT outcome_id, tenant_id, field_id, decision_id, region, success, created_at
-                   FROM outcome_record WHERE tenant_id=$1::uuid""",
+                # Verified outcomes stored before 2026-12-29 name their field only through the decision.
+                """SELECT o.outcome_id, o.tenant_id, COALESCE(o.field_id, d.field_id) AS field_id,
+                          o.decision_id, COALESCE(o.region, d.region) AS region, o.success, o.created_at
+                   FROM outcome_record o LEFT JOIN decision_record d
+                     ON d.tenant_id=o.tenant_id AND d.decision_id=o.decision_id
+                   WHERE o.tenant_id=$1::uuid""",
                 tenant_id,
             )
             recommendations = await conn.fetch(
@@ -2528,14 +2532,15 @@ async def field_evidence_counts(tenant_id: str, field_ids: list[str]) -> dict:
                      SELECT field_id, count(*) AS decisions FROM decision_record
                      WHERE tenant_id = $1::uuid AND field_id = ANY($2) GROUP BY field_id
                    ), outcomes AS (
-                     SELECT field_id, count(*) AS outcomes,
-                            count(*) FILTER (WHERE success IS TRUE) AS successes,
-                            max(created_at) AS last_outcome_at
-                     FROM outcome_record
-                     WHERE tenant_id = $1::uuid AND field_id = ANY($2)
-                       AND CASE WHEN metrics->>'n_evaluated' ~ '^[0-9]+([.][0-9]+)?$'
-                                THEN (metrics->>'n_evaluated')::numeric ELSE 0 END > 0
-                     GROUP BY field_id
+                     SELECT COALESCE(o.field_id, d.field_id) AS field_id, count(*) AS outcomes,
+                            count(*) FILTER (WHERE o.success IS TRUE) AS successes,
+                            max(o.created_at) AS last_outcome_at
+                     FROM outcome_record o LEFT JOIN decision_record d
+                       ON d.tenant_id = o.tenant_id AND d.decision_id = o.decision_id
+                     WHERE o.tenant_id = $1::uuid AND COALESCE(o.field_id, d.field_id) = ANY($2)
+                       AND CASE WHEN o.metrics->>'n_evaluated' ~ '^[0-9]+([.][0-9]+)?$'
+                                THEN (o.metrics->>'n_evaluated')::numeric ELSE 0 END > 0
+                     GROUP BY 1
                    )
                    SELECT t.field_id, coalesce(d.decisions, 0) AS decisions,
                           coalesce(o.outcomes, 0) AS outcomes, coalesce(o.successes, 0) AS successes,
@@ -5942,10 +5947,13 @@ async def verify_execution_outcome(
             success = payload.verification_state == "verified_success"
             row = await conn.fetchrow(
                 """INSERT INTO outcome_record
-                   (outcome_id,tenant_id,decision_id,planned,actual,metrics,success,created_by,
+                   (outcome_id,tenant_id,decision_id,field_id,region,planned,actual,metrics,success,created_by,
                     idempotency_key,execution_request_id,dispatch_authorization_id,execution_plan_id,
                     receipt_id,verification_state,evidence_snapshot_id,verified_by,verified_at,request_hash)
-                   VALUES($1,$2::uuid,$3,'{}'::jsonb,$4::jsonb,$5::jsonb,$6,$7::text,$8,$9,$10,$11,$12,$13,$14,$7::text,now(),$15)
+                   VALUES($1,$2::uuid,$3::text,
+                          (SELECT d.field_id FROM decision_record d WHERE d.tenant_id=$2::uuid AND d.decision_id=$3::text),
+                          (SELECT d.region FROM decision_record d WHERE d.tenant_id=$2::uuid AND d.decision_id=$3::text),
+                          '{}'::jsonb,$4::jsonb,$5::jsonb,$6,$7::text,$8,$9,$10,$11,$12,$13,$14,$7::text,now(),$15)
                    ON CONFLICT DO NOTHING RETURNING *""",
                 outcome_id,
                 tenant_id,
