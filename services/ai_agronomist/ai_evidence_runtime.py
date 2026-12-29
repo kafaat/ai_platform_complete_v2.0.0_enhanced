@@ -312,6 +312,7 @@ async def _fetch_canonical_field_state(
             not isinstance(canonical, dict)
             or canonical.get("schema_version") != "canonical_field_state.v1"
             or canonical.get("field_id") != field_id
+            or canonical.get("tenant_id", tenant_id) != tenant_id
             or not isinstance(pack, dict)
             or pack.get("field_id") != field_id
             or str(pack.get("tenant_id")) != tenant_id
@@ -1570,6 +1571,15 @@ def validate_advisor_request_scope(
     service_token = os.getenv("SAHOOL_AGENT_TOKEN", "")
     if req.current_field_state is not None and not service_token_ok(x_agent_token, service_token):
         raise HTTPException(403, "current_field_state_requires_service_token")
+    if req.current_field_state is not None:
+        # After authenticating the service, check the supplied field and
+        # tenant in both parts of its context before either retrieval hop.
+        for source in (req.current_field_state, _extract_ai_context_pack(req.current_field_state)):
+            if isinstance(source, dict) and (
+                source.get("tenant_id", tenant_id) != tenant_id
+                or source.get("field_id", req.field_id) != req.field_id
+            ):
+                raise HTTPException(403, "current_field_state_scope_mismatch")
     return tenant_id
 
 
@@ -1842,8 +1852,11 @@ async def build_evidence_response(
                 )
         except HTTPException as exc:
             detail = exc.detail
+            # Local tenant signing errors also produce a sanitized 502.
+            # Only a transport error or an exhausted deadline is optional.
             if (
-                exc.status_code not in (502, 504)
+                not isinstance(exc.__cause__, (TimeoutError, httpx.TransportError))
+                or exc.status_code not in (502, 504)
                 or not isinstance(detail, dict)
                 or detail.get("dependency") != "rag-retrieval"
                 or detail.get("reason_code")

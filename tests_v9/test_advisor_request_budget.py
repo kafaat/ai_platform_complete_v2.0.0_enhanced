@@ -292,6 +292,129 @@ async def test_slow_dependency_uses_remaining_work_budget_and_still_gets_owner_a
         assert answer["generation_status"] == "attempted_failed"
 
 
+@pytest.mark.parametrize("graph_uses_budget", [False, True])
+async def test_both_references_absent_keep_verified_field_and_reserve_owner_time(
+    monkeypatch, set_transport, graph_uses_budget
+):
+    """Two transport failures, or KG using all work time: neither spends the receipt."""
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "false")
+    paths = []
+    owner = {
+        **_FIELD_STATE,
+        "ai_context_pack": {
+            **_FIELD_STATE["ai_context_pack"],
+            "crop_knowledge": {"status": "reference_only", "crop_id": "wheat"},
+        },
+    }
+
+    async def handler(request):
+        path = request.url.path
+        paths.append(path)
+        if path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=owner)
+        if path == "/v1/edges":
+            if graph_uses_budget:
+                await asyncio.Future()
+            raise httpx.ReadTimeout("sensitive upstream text")
+        if path == "/v1/search":
+            raise httpx.ConnectTimeout("sensitive upstream text")
+        assert path == "/internal/events/ai-advice"
+        return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+
+    set_transport(handler)
+    result = await asyncio.wait_for(_query(), timeout=1.5)
+    expected = [f"/internal/fields/{FIELD}/state", "/v1/edges"]
+    if not graph_uses_budget:
+        expected.append("/v1/search")
+    assert paths == [*expected, "/internal/events/ai-advice"]
+    assert result["audit_event"]["status"] == "recorded"
+    assert result["field_id"] == FIELD
+    assert result["confidence"] is None
+    annotations = result["annotations"]
+    assert annotations["canonical_field_state"]["field_id"] == FIELD
+    assert annotations["knowledge_graph"] == annotations["rag"] == []
+    assert annotations["graph_retrieval_expansion"]["knowledge_graph_available"] is False
+    assert annotations["rag_retrieval"]["transport_reason"] == "advisory_dependency_timeout"
+    assert "sensitive upstream text" not in repr(result)
+
+
+async def test_rag_tenant_signing_denial_never_becomes_transport_fallback(
+    monkeypatch, set_transport
+):
+    monkeypatch.setenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY", "short")
+    paths = []
+
+    async def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(200, json=_FIELD_STATE)
+
+    set_transport(handler)
+    with pytest.raises(HTTPException) as denied:
+        await _query()
+    assert denied.value.status_code == 502
+    assert denied.value.detail["dependency"] == "rag-retrieval"
+    assert paths == [f"/internal/fields/{FIELD}/state"]
+
+
+async def test_owner_tenant_conflict_stops_before_optional_references(set_transport):
+    paths = []
+
+    async def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={
+                **_FIELD_STATE,
+                "canonical_field_state": {
+                    **_FIELD_STATE["canonical_field_state"],
+                    "tenant_id": "another-tenant",
+                },
+            },
+        )
+
+    set_transport(handler)
+    with pytest.raises(HTTPException) as denied:
+        await _query()
+    assert denied.value.status_code == 502
+    assert denied.value.detail["dependency"] == "canonical-field-state"
+    assert "another-tenant" not in repr(denied.value.detail)
+    assert paths == [f"/internal/fields/{FIELD}/state"]
+
+
+@pytest.mark.parametrize("key,other", [("field_id", "other-field"), ("tenant_id", "other-tenant")])
+async def test_internal_pack_conflicts_stop_before_references(
+    monkeypatch, set_transport, key, other
+):
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "trusted-fixture")
+    paths = []
+
+    async def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(200, json={"annotations": []})
+
+    set_transport(handler)
+    request = AdvisorQuery(
+        question="ما قياسات الحقل؟",
+        field_id=FIELD,
+        current_field_state={
+            "field_id": FIELD,
+            "ai_context_pack": {**_FIELD_STATE["ai_context_pack"], key: other},
+        },
+    )
+    with pytest.raises(HTTPException) as denied:
+        await runtime.build_evidence_response(
+            request,
+            endpoint_mode="chat",
+            x_tenant_id=TENANT,
+            x_agent_token="trusted-fixture",
+            save_agent_tool_audit=lambda _: None,
+            save_pending_approval=lambda _: None,
+        )
+    assert denied.value.status_code == 403
+    assert denied.value.detail == "current_field_state_scope_mismatch"
+    assert not paths
+
+
 async def test_audit_uses_remaining_request_budget_and_does_not_retry(set_transport):
     calls = []
 
