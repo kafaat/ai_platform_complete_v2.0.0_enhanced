@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { western } from '../lib/sessionRequests';
-import type { Change, Component, Definition, Measurements, Mode, Reading, Values } from '../services/api/fieldMeasurements';
+import { effectiveMode, type Change, type Component, type Definition, type Measurements, type Mode, type Reading, type Values } from '../services/api/fieldMeasurements';
 
 const input = 'mt-1 block w-full min-w-0 rounded-lg border border-slate-600 bg-slate-950 p-2 text-sm text-slate-100';
 const button = 'rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white disabled:opacity-50';
@@ -9,7 +9,7 @@ const modes = {auto: 'آلي مع بديل يدوي معتمد', manual: 'يدو
 const sources = {auto: 'قراءة آلية', manual: 'قراءة يدوية معتمدة', derived: 'محسوب'};
 const statusText = {
   available: 'متاح', disabled: 'معطّل', missing: 'لا توجد قراءة', invalid: 'قراءة غير صالحة',
-  stale: 'انتهت صلاحية القراءة', unavailable: 'تعذّر جلب القراءة', unsupported: 'لا يوجد ربط آلي لهذا القياس',
+  stale: 'انتهت صلاحية القراءة', unavailable: 'تعذّر جلب القراءة', unsupported: 'لا يوجد ربط آلي لهذا القياس. يُعتمد على إدخال يدوي موثّق بعد المراجعة.',
 };
 type Save = (change: Change) => void;
 
@@ -147,17 +147,18 @@ function ReviewForm({reading, save}: {reading: Reading; save: Save}) {
   </form>;
 }
 
-function Setting({mode, derived, save}: {mode: Mode; derived: boolean; save: Save}) {
+function Setting({mode, derived, automatic, save}: {mode: Mode; derived: boolean; automatic: boolean; save: Save}) {
+  const allowed: Mode[] = derived ? ['auto', 'disabled'] : automatic ? ['auto', 'manual', 'disabled'] : ['manual', 'disabled'];
   const [next, setNext] = useState(mode);
   return <form className="flex flex-wrap items-end gap-3" onSubmit={e => {
     e.preventDefault();
-    if (mode !== next) save({action: 'configure', mode: next});
+    if (mode !== next && allowed.includes(next)) save({action: 'configure', mode: next});
   }}>
     <label className="min-w-0 flex-1">طريقة الحصول على القياس
       <select value={next} className={input} onChange={e => setNext(e.target.value as Mode)}>
-        <option value="auto">{derived ? 'حساب آلي' : modes.auto}</option>
-        {!derived && <option value="manual">{modes.manual}</option>}
-        <option value="disabled">{modes.disabled}</option>
+        {allowed.map(value => <option key={value} value={value}>
+          {derived && value === 'auto' ? 'حساب آلي' : modes[value]}
+        </option>)}
       </select>
     </label>
     <button className={button} disabled={mode === next} type="submit">حفظ الإعداد</button>
@@ -169,7 +170,7 @@ export function MeasurementDetail({data, def, save, select}: {
 }) {
   const fact = data.facts[def.code];
   const stored = data.stored[def.code];
-  const mode = stored?.mode ?? 'auto';
+  const mode = effectiveMode(def, fact);
   const pending = stored?.pending;
   const latest = stored?.latest;
   const reviewing = data.can_review && data.reviewable_codes.includes(def.code) && pending?.submitted_by.trim().toLowerCase() !== data.actor_id.trim().toLowerCase();
@@ -192,7 +193,7 @@ export function MeasurementDetail({data, def, save, select}: {
       {parent && <button type="button" className="text-emerald-200 underline" onClick={() => select(parent.code)}>
         انتقل إلى المدخل · {parent.name_ar} <bdi>{parent.code}</bdi>
       </button>}
-      {data.can_configure && <Setting mode={mode} derived={!!def.derived_from} save={save}/>}
+      {data.can_configure && <Setting mode={mode} derived={!!def.derived_from} automatic={fact.automatic_supported} save={save}/>}
       {!def.derived_from && mode === 'auto' &&
         <p className="text-slate-300">للقياس الآلي الصالح الأولوية. عند غيابه يُستخدم البديل اليدوي المعتمد الساري.</p>}
     </section>

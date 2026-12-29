@@ -217,3 +217,41 @@ it('drops unsent values on a field switch and a late old-login response after a 
   expect(screen.queryByRole('form',{name:'مراجعة مستقلة'})).toBeNull();
   expect(screen.getByLabelText(/مرجع القياس/)).toHaveValue('');
 });
+
+it.each([
+  ['auto',null], ['manual',null], ['manual','auto'], ['auto','auto'],
+])('manual-only channel with fact mode %s and stored mode %s displays no automatic option', async (mode, storedMode) => {
+  const stored = storedMode ? {I6:{mode:storedMode,approved:null,pending:null,latest:null}} : {};
+  vi.spyOn(kongApi,'get').mockResolvedValueOnce(ok({...workspace,stored,facts:{...facts,I6:{...facts.I6,mode}}}));
+  mount('&measurement=I6');
+  expect(await screen.findByText(/الإعداد الحالي · يدوي معتمد فقط/)).toBeVisible();
+  const field = screen.getByLabelText(/طريقة الحصول/) as HTMLSelectElement;
+  expect(field.value).toBe('manual');
+  expect(Array.from(field.options, o => o.value)).toEqual(['manual','disabled']);
+  expect(screen.getByText(/لا يوجد ربط آلي لهذا القياس.*إدخال يدوي موثّق/)).toBeVisible();
+  expect(screen.queryByText(/للقياس الآلي الصالح الأولوية/)).toBeNull();
+  expect(screen.getByRole('form',{name:'إدخال يدوي'})).toBeVisible();
+});
+
+it('manual-only channel can be re-enabled from disabled without an unsupported auto request', async () => {
+  const stored = {I6:{mode:'disabled',approved:null,pending:null,latest:null}};
+  vi.spyOn(kongApi,'get').mockResolvedValueOnce(ok({...workspace,stored,
+    facts:{...facts,I6:{...facts.I6,mode:'disabled',status:'disabled'}}})).mockResolvedValueOnce(ok(workspace));
+  const post = vi.spyOn(kongApi,'post').mockImplementationOnce(receipt);
+  mount('&measurement=I6');
+  expect(await screen.findByText(/الإعداد الحالي · معطّل/)).toBeVisible();
+  expect(screen.queryByRole('form',{name:'إدخال يدوي'})).toBeNull();
+  change(/طريقة الحصول/,'manual');
+  click(/حفظ الإعداد/);
+  expect(await screen.findByText(/الإعداد الحالي · يدوي معتمد فقط/)).toBeVisible();
+  expect(post.mock.calls[0][1]).toMatchObject({measurement:{code:'I6',action:'configure',mode:'manual'}});
+});
+
+it('manual-only channel cannot present an unsupported automatic reading as verified', async () => {
+  vi.spyOn(kongApi,'get').mockResolvedValueOnce(ok({...workspace,facts:{...facts,
+    I6:{...facts.I6,source:'auto',status:'available',source_ref:'false-auto',observed_at:reading.observed_at,values:{value:'solar'}}}}));
+  mount();
+  expect(await screen.findByText(/تعذّر التحقق من بعض القياسات/)).toBeVisible();
+  expect(screen.queryByRole('button',{name:/I6/})).toBeNull();
+  expect(screen.getByRole('button',{name:/C1/})).toBeVisible();
+});

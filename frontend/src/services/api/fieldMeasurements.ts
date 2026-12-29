@@ -91,6 +91,11 @@ function validValues(def: Definition, v: Values | null) {
       (def.code === 'G2' && k === 'moisture_pct' && Number.isFinite(v[k])));
 }
 
+// Legacy workspaces reported the default as auto even without an automatic adapter.
+export function effectiveMode(def: Definition, fact: Fact, mode: Mode = fact.mode): Mode {
+  return mode === 'auto' && !def.derived_from && !fact.automatic_supported ? 'manual' : mode;
+}
+
 function usable(def: Definition, fact: Fact, stored?: Stored) {
   if (!text(def.name_ar) || !text(def.group) || !text(def.source) || !text(def.unit) || !text(def.ground_truth) ||
       (def.guidance_ar != null && typeof def.guidance_ar !== 'string') || (def.note != null && !text(def.note)) ||
@@ -101,7 +106,9 @@ function usable(def: Definition, fact: Fact, stored?: Stored) {
         (c.kind === 'number' || c.kind === 'integer' ||
           (c.kind === 'choice' && Array.isArray(c.choices) && c.choices.length &&
             c.choices.every(o => text(o?.value) && text(o.label_ar)))))) return false;
-  if (fact?.mode !== (stored?.mode ?? 'auto') || !statuses.includes(fact?.status) || typeof fact.automatic_supported !== 'boolean' ||
+  if (!fact || !statuses.includes(fact.status) || typeof fact.automatic_supported !== 'boolean' ||
+      effectiveMode(def, fact) !== effectiveMode(def, fact, stored?.mode ?? 'auto') ||
+      (fact.source === 'auto' && !fact.automatic_supported) ||
       !(statuses.includes(fact.automatic_status) || fact.automatic_status === 'unsupported')) return false;
   if (fact.status === 'available' && (!fact.source || !['manual', 'auto', 'derived'].includes(fact.source) ||
       !validValues(def, fact.values) || !text(fact.source_ref) || !text(fact.observed_at) || !Number.isFinite(Date.parse(fact.observed_at)))) return false;
