@@ -21,7 +21,7 @@ const answer = (review?: boolean) => ({
   },
 });
 
-beforeEach(() => vi.mocked(computeFieldEtcDual).mockReset());
+beforeEach(() => { vi.mocked(computeFieldEtcDual).mockReset(); });
 afterEach(cleanup);
 
 it.each([[true, 1], [false, 0], [undefined, 0]])(
@@ -31,4 +31,12 @@ it.each([[true, 1], [false, 0], [undefined, 0]])(
     fireEvent.click(screen.getByRole('button', { name: 'احسب' }));
     await screen.findByText('default_ece_unknown_last_ece_too_old');
     expect(screen.queryAllByText(/تلزم مراجعة بشريّة/)).toHaveLength(told);
+  });
+
+it.each([[['body', 'ndvi'], 'قيمة NDVI تكون بين 1- و1. اكتبها كسرًا، مثل 0.75.'], [['body', 'fw'], 'تعذّر حساب ETc المزدوج.']])(
+  'says why the server refused %s', async (loc, told) => {
+    vi.mocked(computeFieldEtcDual).mockRejectedValue({ response: { status: 422, data: { detail: [{ loc }] } } });
+    render(<MemoryRouter><EtcDualPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'احسب' }));
+    expect(await screen.findByText(told)).toBeTruthy();
   });

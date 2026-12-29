@@ -4,13 +4,14 @@
 من ``main.py`` إلى وحدته الخاصّة ليستورده الموجِّه ``api/routers/water_balance.py``
 مباشرةً (لا عبر ``api.main``)، تقليلاً لحجم ``main.py`` ولفكّ الارتباط الدائريّ.
 
-self-contained: يعتمد على pydantic + الأنواع المعياريّة فقط.
+يعتمد على pydantic والأنواع المعياريّة وحدود NDVI في ``api.evidence_policy`` فقط.
 """
 
 from __future__ import annotations
 
 from pydantic import StrictFloat, StrictInt, field_validator
 
+from api.evidence_policy import RequestNdvi
 from shared.weather_input_contract import Et0WeatherInput
 
 
@@ -22,7 +23,7 @@ class WaterBalanceRequest(Et0WeatherInput):
     # Absent ⇒ None ⇒ 503 WEATHER_PRECIPITATION_INCOMPLETE (as the irrigation recommendation):
     # an omitted rain is not a measured zero that raises the irrigation need.
     rain_mm: float | None = None
-    ndvi: float | None = None  # إن توفّر ⇒ Kc ديناميكيّ من الغطاء (وإلّا ثابت بالمرحلة)
+    ndvi: RequestNdvi | None = None  # إن توفّر ⇒ Kc ديناميكيّ من الغطاء (وإلّا ثابت بالمرحلة)
     forecast_rain_mm: float | None = None  # مطر متوقّع خلال النافذة ⇒ تأجيل (لا خصم كمّيّة)
     forecast_window_days: int = 3
     forecast_confidence: float = 1.0  # احتماليّة التنبّؤ [0,1] — تُضرب في المطر المتوقّع

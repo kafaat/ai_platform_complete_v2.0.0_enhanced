@@ -38,6 +38,7 @@ from api.data_quality import assess_data_quality
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.decision_service_client import cited_advice
 from api.decision_sor_mode import crop_twin_direct_decision_enabled
+from api.evidence_policy import RequestNdvi
 from api.irrigation_method import gross_irrigation_mm, method_profile
 from api.irrigation_mpc import ForecastDay, plan_irrigation
 from api.irrigation_policy import PolicyContext, resolve_policy
@@ -104,7 +105,7 @@ class CropTwinComposeRequest(BaseModel):
     crop: str | None = None
     stage: str = "mid"
     forecast: list[ComposeForecastDay] = Field(default_factory=list)
-    ndvi: float | None = None
+    ndvi: RequestNdvi | None = None
     ndre: float | None = None
     ndmi: float | None = None
     msi: float | None = None
