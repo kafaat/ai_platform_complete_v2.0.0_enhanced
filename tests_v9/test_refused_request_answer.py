@@ -117,7 +117,26 @@ def test_a_message_that_quotes_half_a_pair_is_written_too():
     assert json.loads(answer.body) == {"detail": [told]}
 
 
-@pytest.mark.parametrize("service", ["field-management-service", "weather-service"])
+@pytest.mark.parametrize(
+    "service",
+    [
+        "auth",
+        "decision-service",
+        "field-management-service",
+        "indicators-service",
+        "raster-service",
+        "scout-ingest-service",
+        "soil-service",
+        "vegetation-analysis-service",
+        "weather-service",
+    ],
+)
 def test_the_service_answers_with_it(service):
     main = load_service_main(f"services/{service}", required_attrs=("app",))
+    assert main.app.exception_handlers[RequestValidationError] is refused_request
+
+
+def test_the_agronomist_answers_with_it():
+    from services.ai_agronomist import main  # it is a package
+
     assert main.app.exception_handlers[RequestValidationError] is refused_request

@@ -17,11 +17,14 @@ from datetime import UTC, datetime
 
 import asyncpg
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, field_validator
+
+from shared.pool_shutdown import close_pool_bounded, stop_task_bounded
 
 # بلا try/except قصداً: الوحدة stdlib-only وتُنسخ إلى الصورة، فغيابُها عطلُ توصيلٍ
 # يجب أن يُرى لا أن يُبتلَع إلى بديلٍ أضعف (درسُ GUARDRAIL-FLAGS-FILE-NOT-IN-ANY-IMAGE-01).
-from shared.pool_shutdown import close_pool_bounded, stop_task_bounded
+from shared.refused_request import refused_request
 from shared.security.trusted_tenant import service_token_ok
 from shared.startup_retry import retry_startup_connect
 
@@ -99,6 +102,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="SAHOOL Soil Service", version=VERSION, lifespan=lifespan)
+app.add_exception_handler(RequestValidationError, refused_request)
 
 
 # ─── سياق المستأجِر للطلب (تفويض ملكيّة الحقل — عزل متعدّد المستأجرين) ──────

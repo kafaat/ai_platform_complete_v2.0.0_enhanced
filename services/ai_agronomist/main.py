@@ -9,10 +9,12 @@ from typing import Annotated, Any
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from starlette.middleware.base import RequestResponseEndpoint
 
 from shared.ai.rag_readiness import rag_operational_ready
+from shared.refused_request import refused_request
 from shared.security.gateway_deps import VerifiedIdentity
 from shared.tracing import configure_tracing
 
@@ -119,6 +121,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="SAHOOL AI Agronomist Runtime", version=VERSION, lifespan=lifespan)
+app.add_exception_handler(RequestValidationError, refused_request)
 configure_tracing(app, "sahool-ai-agronomist")
 _METRICS = AdvisorMetrics()
 
