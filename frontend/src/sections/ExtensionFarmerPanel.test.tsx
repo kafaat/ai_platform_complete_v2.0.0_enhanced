@@ -85,6 +85,62 @@ it.each(['accepted', 'rejected'] as const)('sends %s for the displayed task only
   expect(screen.queryByLabelText(/سبب القرار/)).toBeNull();
 });
 
+it('shows the pending scouting reason separately from the farmer response and clears it on read-back', async () => {
+  const prompt = 'تحقّق من آثار الآفة قرب المصيدة';
+  const {post} = open({...row, pending_task_type:'scouting', pending_task_stale:false, pending_scouting_reason:prompt},
+    {...row, revision:4, pending_task_id:null, pending_task_type:null, pending_scouting_reason:null,
+      farmer_decision:'accepted', decision_reason:'سأفحص الحقل'});
+  expect(await screen.findByText('استكشاف')).toBeVisible();
+  expect(screen.getByText(prompt)).toBeVisible();
+  expect(screen.getByLabelText(/سبب القرار/)).toHaveValue('');
+  change(/سبب القرار/, 'سأفحص الحقل');
+  fireEvent.click(screen.getByText('قبول التوصية'));
+  await screen.findByText('سأفحص الحقل');
+  expect(screen.queryByText(prompt)).toBeNull();
+  expect(post.mock.calls[0][1]).toEqual({
+    field_id:'plot', season_id:'s1', expected_revision:3, event_id:expect.any(String),
+    extension:{kind:'response', task_id:row.pending_task_id, decision:'accepted', reason:'سأفحص الحقل'},
+  });
+});
+
+it.each([null, undefined])('omits a missing scouting reason (%s) without inventing one', async pending_scouting_reason => {
+  open({...row, pending_task_type:'scouting', pending_scouting_reason});
+  expect(await screen.findByText('استكشاف')).toBeVisible();
+  expect(screen.queryByText(/سبب الاستكشاف/)).toBeNull();
+});
+
+it('blocks stale acceptance but permits a reasoned rejection without disclosing a scouting prompt', async () => {
+  const {post} = open({...row, pending_task_stale:true, pending_task_type:'scouting', pending_scouting_reason:null},
+    {...row, revision:4, pending_task_id:null, pending_task_type:null, pending_task_stale:false,
+      farmer_decision:'rejected', decision_reason:'أحتاج أدلة محدثة'});
+  expect(await screen.findByRole('alert')).toHaveTextContent('أدلة المهمة لم تعد محدثة');
+  expect(screen.queryByText(/سبب الاستكشاف/)).toBeNull();
+  change(/سبب القرار/, 'أحتاج أدلة محدثة');
+  const accept = screen.getByText('قبول التوصية');
+  expect(accept).toBeDisabled();
+  fireEvent.click(accept);
+  expect(post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('رفض التوصية'));
+  await screen.findByText('أحتاج أدلة محدثة');
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0][1]).toMatchObject({
+    extension:{kind:'response', task_id:row.pending_task_id, decision:'rejected', reason:'أحتاج أدلة محدثة'},
+  });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('keeps revocation available even when the pending task is stale', async () => {
+  const stale = {...row, pending_task_stale:true};
+  const {post} = open({...stale, consent_active:true, reviewer_id:'47', expires_at:new Date(Date.now()+86400000).toISOString()},
+    {...stale, revision:4});
+  fireEvent.click(await screen.findByText('سحب إذن المشاركة'));
+  await screen.findByText('منح إذن المشاركة');
+  expect(post.mock.calls[0][1]).toMatchObject({
+    extension:{kind:'consent', reviewer_id:'47', purpose:'impact_review', grant:false},
+  });
+  expect(screen.getByText('قبول التوصية')).toBeDisabled();
+});
+
 it('grants time-limited review and revokes only the active reviewer returned by the server', async () => {
   const future = new Date(Date.now()+86400000).toISOString().slice(0,16);
   const expires_at = new Date(future).toISOString();
@@ -127,6 +183,10 @@ it.each(['field','season','tenant'])('clears task and consent forms after a %s s
 });
 
 it.each([{season_id:'s2'}, {field_id:'other'}, {consent_active:true}, {pending_task_type:null},
+  {pending_scouting_reason:'تفاصيل مهمة أخرى'}, {pending_task_type:'scouting', pending_scouting_reason:45},
+  {pending_task_id:null, pending_task_type:null, pending_scouting_reason:'مهمة سابقة'},
+  {pending_task_stale:'true'}, {pending_task_stale:null}, {pending_task_stale:true, pending_task_id:null, pending_task_type:null},
+  {pending_task_stale:true, pending_task_type:'scouting', pending_scouting_reason:'سبب قديم'},
   {impact:{}}, {advisory_only:false}])('rejects inconsistent farmer evidence %#', async patch => {
   vi.spyOn(kongApi,'get').mockResolvedValue({data:{...row,...patch}});
   render(panel);

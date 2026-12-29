@@ -393,3 +393,99 @@ async def test_ready_refusal_previews_the_bound_command_or_names_its_error(monke
     assert bad.value.status_code == 409
     assert bad.value.detail["command_error"] == "command_field_id_mismatch"
     assert "command_preview" not in bad.value.detail
+
+
+@pytest.mark.parametrize("mode", ["platform_sor", "shadow"])
+async def test_retired_handlers_keep_valid_legacy_requests_read_only(monkeypatch, mode):
+    from api.routers import decision_dispatch as route
+
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
+    monkeypatch.setenv("SAHOOL_DECISION_WRITE_MODE", mode)
+
+    from api import platform_runtime
+
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+    # Positive control: historical reads need the real pool; retired paths must refuse first.
+    with pytest.raises(HTTPException) as offline:
+        await route.list_dispatch_queue(limit=1, user=_USER)
+    assert offline.value.status_code == 503
+    cases = [
+        (route.consume_dispatch_queue, {"channel": "sms", "limit": 1}, "legacy_consumer_retired"),
+        (
+            route.execute_dispatch_endpoint,
+            {"req": route.DispatchExecuteRequest(**_req().model_dump())},
+            "legacy_dispatch_retired",
+        ),
+        (
+            route.record_execution_outcome,
+            {"req": route.LedgerRecordRequest(decision_id="disp_1", outcome="executed")},
+            "legacy_ledger_retired",
+        ),
+    ]
+    for handler, kwargs, code in cases:
+        with pytest.raises(HTTPException) as refusal:
+            await handler(user=_USER, **kwargs)
+        assert refusal.value.status_code == 410
+        assert refusal.value.detail == {"code": code}
+
+
+@pytest.mark.parametrize(
+    "extra,expected",
+    [
+        ({"pesticide_phi_satisfied": False}, "blocked"),
+        ({"risk_level": "HIGH"}, "pending_approval"),
+        ({"risk_level": "LOW"}, "ready"),
+    ],
+)
+async def test_retired_execute_keeps_a_redacted_tenant_denial(monkeypatch, extra, expected):
+    import json
+    from types import SimpleNamespace
+
+    from api.routers import decision_dispatch as route
+    from core.tenant_audit import TenantAuditLog, denial_row
+
+    queued = []
+    audit = TenantAuditLog(store=SimpleNamespace(enqueue=queued.append))
+    monkeypatch.setattr(route, "AUDIT", audit)
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "true")
+    body = {
+        "recommendation_id": "private-recommendation",
+        "action_type": "irrigation",
+        "risk_level": "LOW",
+        "field_id": "private-field",
+        "device_id": "private-device",
+        "command": "open_valve",
+        "params": {"token": "private-token"},
+        **extra,
+    }
+    req = route.DispatchExecuteRequest(**body)
+    with pytest.raises(HTTPException) as exc:
+        await route.execute_dispatch_endpoint(req, user=_USER)
+    assert exc.value.status_code == 409
+    assert audit.recent(tenant_id="other") == []
+    (record,) = audit.recent(tenant_id=str(_USER.tenant_id))
+    assert record["user_id"] == str(_USER.user_id)
+    assert record["action"] == "execute"
+    assert record["detail"]["preview_state"] == expected
+    assert record["detail"]["status_code"] == 409 and record["detail"]["executed"] is False
+    assert len(record["detail"]["recommendation_digest"]) == 64
+    (pending,) = queued
+    tenant, args = denial_row(pending)
+    assert tenant == str(_USER.tenant_id) and args[0] == "denial:retired_dispatch"
+    assert json.loads(args[2]) == record
+    assert "private-" not in args[2] and "open_valve" not in args[2]
+
+
+async def test_retirement_survives_an_audit_outage(monkeypatch):
+    from api.routers import decision_dispatch as route
+
+    def unavailable(*_args, **_kwargs):
+        raise RuntimeError("audit unavailable")
+
+    monkeypatch.setattr(route.AUDIT, "record", unavailable)
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "true")
+    req = route.DispatchExecuteRequest(**_req().model_dump())
+    with pytest.raises(HTTPException) as exc:
+        await route.execute_dispatch_endpoint(req, _USER)
+    assert exc.value.status_code == 410
+    assert exc.value.detail == {"code": "legacy_dispatch_retired"}

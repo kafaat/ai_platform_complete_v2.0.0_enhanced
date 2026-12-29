@@ -23,6 +23,8 @@ export interface DispatchDecision {
 
 export interface DispatchQueueResponse {
   queued: DispatchDecision[];
+  queue_kind?: 'legacy_human_notifications';
+  legacy_writes_retired?: boolean;
   count: number;
   disabled?: boolean;
 }

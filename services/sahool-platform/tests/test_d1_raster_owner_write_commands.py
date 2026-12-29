@@ -23,17 +23,33 @@ PLATFORM = Path(__file__).resolve().parents[1]
 TENANT = "11111111-1111-1111-1111-111111111111"
 
 
-def _client(monkeypatch, register_cog_asset):
+def _client(monkeypatch, register_cog_asset, *, farm="farm_d1"):
+    from api.farm_scope import gis_allowed
     from api.main import UserSchema, get_current_user
     from api.routers import gis_cloud_native
+    from core.canonical_schemas import UserRole
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    # Isolate only the field lookup and farm setting. Check actual permissions on the scoped owner.
+    async def authorize(user, field, link):
+        if (user.tenant_id, field, link) != (TENANT, "fld_d1", "gis_cog") or not gis_allowed(
+            user, "farm_d1", link
+        ):
+            raise HTTPException(403, "field unavailable")
+
+    monkeypatch.setenv("COG_TILE_ALLOWED_HOSTS", "cdn.example")
+    monkeypatch.setattr(gis_cloud_native, "require_workspace_link", authorize)
     monkeypatch.setattr(gis_cloud_native, "register_cog_asset", register_cog_asset)
     app = FastAPI()
     app.include_router(gis_cloud_native.router)
     app.dependency_overrides[get_current_user] = lambda: UserSchema(
-        user_id="42", tenant_id=TENANT, role="owner", name_ar="اختبار"
+        user_id="42",
+        tenant_id=TENANT,
+        role=UserRole.OWNER,
+        name_ar="اختبار",
+        farm_scope_loaded=True,
+        farm_ids_access=[farm],
     )
     return TestClient(app, raise_server_exceptions=False)
 
@@ -221,3 +237,14 @@ def test_invalidation_call_sites_still_write_the_intent_on_the_transaction_conne
         for n in tree.body
         if isinstance(n, (ast.Import, ast.ImportFrom))
     )
+
+
+@pytest.mark.unit
+def test_cog_registry_refuses_a_field_outside_the_granted_farm_before_sending(monkeypatch):
+    async def never_send(**kwargs):
+        pytest.fail("an out-of-scope command reached the raster owner")
+
+    with _client(monkeypatch, never_send, farm="another-farm") as client:
+        response = client.post("/api/v1/gis/cloud-native/cog-registry", json=_BODY)
+    assert response.status_code == 403
+    assert response.json()["detail"] == "field unavailable"

@@ -375,3 +375,16 @@ def test_allowlist_patterns_expand_to_concrete_paths():
         "/v1/fields/{}/soil/profile/history",
     ], "فكُّ البدائل والمقطع المتغيّر انكسر"
     assert guard.expand_pattern(r"v1/.*") is None, "نمطٌ لا يُفَكّ يجب ألّا يُدَّعى فكُّه"
+
+
+def test_readiness_table_proves_each_possible_target_and_rejects_unknown_rows():
+    source = """
+PROBES = {"weather": ("t", "http://sahool-weather"), "soil": ("s", "http://sahool-soil")}
+async def probe(client, name, setting):
+    base = os.getenv(setting, PROBES[name][1]).rstrip("/")
+    return await client.get(f"{base}/readyz")
+"""
+    known = {"sahool-weather", "sahool-soil"}
+    assert guard.scan_module(source, known)["requested"] == {name: {"/readyz"} for name in known}
+    broken = source.replace('("s", "http://sahool-soil")', '("http://sahool-soil", dynamic())')
+    assert guard.scan_module(broken, known)["unattributed"] == ["/readyz"]

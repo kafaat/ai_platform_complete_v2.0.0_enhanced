@@ -1,13 +1,8 @@
-"""اختبار أحداث توزيع القرار (H3): تدقيق نقاط كتابة decision_dispatch.
-
-يثبت: (أ) نوعا الحدث موجودان في EventType بقيمتهما المنقّطة؛ (ب) مُسجَّلان في الكتالوج؛
-(ج) سلوكيّاً: نقطتا الكتابة (execute/record) تُصدِران الحدثين فعلاً (مسح المصدر).
-نواة بلا خدمات.
-"""
+"""Legacy dispatch event identities remain readable after the platform queue retired."""
 
 from __future__ import annotations
 
-import re
+import ast
 import sys
 from pathlib import Path
 
@@ -30,27 +25,35 @@ def test_dispatch_event_members_exist():
     assert EventType["DISPATCH_EXECUTION_RECORDED"].value == "dispatch.execution.recorded"
 
 
-def test_dispatch_events_registered_in_catalog():
-    assert event_catalog.is_registered("DISPATCH_DECISION_RECORDED")
-    assert event_catalog.is_registered("DISPATCH_EXECUTION_RECORDED")
+@pytest.mark.parametrize(
+    "name,keys",
+    [
+        ("DISPATCH_DECISION_RECORDED", ["state", "action_type", "field_id", "exec_status"]),
+        ("DISPATCH_EXECUTION_RECORDED", ["outcome", "decision_id", "field_id"]),
+    ],
+)
+def test_legacy_event_schema_is_readable_without_advertising_a_live_producer(name, keys):
+    event = event_catalog.get_event(name)
+    assert event["historical_only"] is True
+    assert event["payload_keys"] == keys
+    assert name not in event_catalog.known_event_names(), "legacy queue cannot emit new events"
+    assert not event_catalog.is_registered(name), "no active platform producer after E03"
 
 
-def test_execution_write_point_still_emits_its_event():
-    """DISPATCH_EXECUTION_RECORDED remains a platform-owned ledger write-point event."""
-    src = _DISPATCH_SRC.read_text(encoding="utf-8")
-    emitted = set(re.findall(r'_emit_domain_event\(\s*conn,\s*user,\s*"([A-Z_]+)"', src))
-    assert "DISPATCH_EXECUTION_RECORDED" in emitted
-
-
-def test_dispatch_decision_recording_is_authoritative_then_mirrored():
-    """INTERIM bridge: dispatch persistence is AUTHORITATIVE in the platform (temporary SoR)
-    and best-effort mirrored to decision-service.
-
-    The execute route writes ``dispatch_decisions`` and emits DISPATCH_DECISION_RECORDED via
-    the outbox (authoritative), then best-effort mirrors through the decision-service facade.
-    """
-    src = _DISPATCH_SRC.read_text(encoding="utf-8")
-    emitted = set(re.findall(r'_emit_domain_event\(\s*conn,\s*user,\s*"([A-Z_]+)"', src))
-    assert "DISPATCH_DECISION_RECORDED" in emitted
-    assert "INSERT INTO dispatch_decisions" in src
-    assert "_mirror_dispatch_to_service" in src
+def test_history_only_router_cannot_publish_events_or_mirror_dispatches():
+    tree = ast.parse(_DISPATCH_SRC.read_text(encoding="utf-8"))
+    calls = {
+        ast.unparse(node.func).split(".")[-1]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+    }
+    assert {"fetch", "_shape_dispatch_row", "_shape_ledger_row"} <= calls
+    forbidden = {
+        "_emit_domain_event",
+        "emit",
+        "publish",
+        "_mirror_dispatch_to_service",
+        "record_dispatch_decision",
+        "execute_dispatch",
+    }
+    assert calls.isdisjoint(forbidden), "legacy dispatch history must not send or publish anything"

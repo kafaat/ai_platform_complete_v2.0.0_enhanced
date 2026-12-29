@@ -31,13 +31,18 @@ function FarmerActions({row, send}: {row: FarmerRecord; send: (action: FarmerAct
   return <div className="space-y-4">
     {row.pending_task_id ? <fieldset className="space-y-2">
       <legend>مهمة بانتظار ردك · <bdi>{taskTypeLabel(row.pending_task_type)}</bdi></legend>
+      {row.pending_task_stale ? <p role="alert" className="text-amber-200">
+        أدلة المهمة لم تعد محدثة. لا يمكنك قبول التوصية الآن. يمكنك رفضها مع توضيح السبب.
+      </p> : row.pending_task_type === 'scouting' && row.pending_scouting_reason &&
+        <p className="break-words">سبب الاستكشاف · <bdi>{row.pending_scouting_reason}</bdi></p>}
       <p className="break-all">راجع المهمة <bdi>{row.pending_task_id}</bdi> قبل تسجيل ردك.</p>
       <label>سبب القرار (من 3 إلى 500 حرف)
         <input className={input} value={reason} maxLength={500} onChange={event => setReason(event.target.value)} />
       </label>
       <div className="flex flex-wrap gap-2">
         {(['accepted', 'rejected'] as const).map(decision => <button key={decision} className={button} type="button"
-          disabled={!validReason} onClick={() => row.pending_task_id && send({
+          disabled={!validReason || (decision === 'accepted' && row.pending_task_stale)}
+          onClick={() => row.pending_task_id && send({
             kind:'response', task_id:row.pending_task_id, decision, reason:reason.trim(),
           })}>{decision === 'accepted' ? 'قبول التوصية' : 'رفض التوصية'}</button>)}
       </div>
@@ -75,7 +80,7 @@ function ScopedFarmer({fieldId, seasonId, context}: {fieldId:string; seasonId:st
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   async function load(action?: FarmerAction) {
-    if (pending.current) return;
+    if (pending.current || (record?.pending_task_stale && action?.kind === 'response' && action.decision === 'accepted')) return;
     const controller = new AbortController();
     const scope = {fieldId, seasonId, expectedAuthScope:context.authScope, signal:controller.signal};
     pending.current = controller;

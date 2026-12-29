@@ -26,7 +26,6 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
 
 from api import field_aggregate as agg
 from api import idempotency, platform_runtime
@@ -73,9 +72,11 @@ from api.field_models import (
     DriftRiskRequest,
     FieldCreateRequest,
     FieldDetail,
+    FieldImageryBackfillProxyRequest,
     FieldImageryProcessDateRequest,
     FieldImageryRefreshRequest,
     FieldImportRequest,
+    FieldIntegrations,
     FieldListPage,
     FieldListParams,
     FieldMergeRequest,
@@ -848,29 +849,6 @@ async def field_imagery_timeline(
         raise _db_unavailable("الخطّ الزمنيّ لصور الأقمار", e) from e
 
 
-class FieldImageryBackfillProxyRequest(BaseModel):
-    """Tenant-scoped platform proxy contract for raster historical imagery backfill.
-
-    The browser must not receive ``X-Agent-Token``. The platform verifies field
-    ownership, injects service credentials, and forwards this bounded payload to
-    raster-service.
-    """
-
-    preset: str | None = None
-    from_date: str | None = None
-    to_date: str | None = None
-    months: int | None = Field(default=None, ge=1, le=60)
-    indices: list[str] | None = None
-    max_cloud_pct: float | None = Field(default=None, ge=0, le=100)
-    limit_per_month: int | None = Field(default=None, ge=1, le=10)
-    apply_cloud_mask: bool | None = None
-    clip_polygon_geojson: dict | None = None
-    dry_run: bool | None = False
-    # v9-F7: النَّسَب — إن مرّرته الواجهة يُحترَم؛ وإلّا يستنتجه الخادم من
-    # field_geometry_history كي لا تبقى أصول backfill بـgeometry_revision=NULL.
-    geometry_revision: int | None = None
-
-
 @router.post("/api/v1/fields/{field_id}/imagery/backfill")
 async def field_imagery_backfill_proxy(
     field_id: str,
@@ -977,10 +955,13 @@ async def field_imagery_backfill_status_proxy(
         raise _db_unavailable("قراءة حالة backfill التاريخي", e) from e
 
 
-@router.get("/api/v1/fields/{field_id}", response_model=FieldDetail)
+@router.get("/api/v1/fields/{field_id}", response_model=FieldDetail | FieldIntegrations)
 async def get_field(
     field_id: str,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    view: str | None = None,
+    season_id: str | None = None,
+    device_id: str | None = None,
 ):
     """تفاصيل حقل كاملة (لوحة التفاصيل) — الأساسيّات + الأعمدة المتقدّمة (v37).
 
@@ -988,6 +969,10 @@ async def get_field(
     """
     try:
         async with tenant_connection(user) as conn:
+            if view == "integrations":
+                from api.field_context import field_integrations
+
+                return await field_integrations(conn, user, field_id, season_id, device_id)
             row = await conn.fetchrow(
                 f"SELECT {_FIELD_DETAIL_SELECT} FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
                 field_id,

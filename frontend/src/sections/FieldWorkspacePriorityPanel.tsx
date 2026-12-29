@@ -1,6 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { useFieldPriorityQueue } from '../hooks/useFieldPriorityQueue';
 import { ListChecks } from 'lucide-react';
-import { getFieldPriorityQueue } from '../services/api/fieldOperating';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import { DegradedState } from '../components/product/DegradedState';
 
@@ -19,29 +18,27 @@ function PriorityState({ error, onRetry }: { error: unknown; onRetry: () => void
 }
 
 export default function FieldWorkspacePriorityPanel({ fieldId }: { fieldId: string }) {
-  const query = useQuery({
-    queryKey: ['field-workspace', fieldId, 'priority-queue'],
-    queryFn: () => getFieldPriorityQueue(fieldId),
-    enabled: Boolean(fieldId),
-    staleTime: 60_000,
-  });
+  const { query, enabled } = useFieldPriorityQueue(fieldId);
+  const data = enabled && !query.isError && !query.isPlaceholderData ? query.data : undefined;
 
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-950/70 p-5" dir="rtl" aria-label="أولوية الحقل">
       <div className="mb-4 flex items-center gap-2">
         <ListChecks className="h-5 w-5 text-emerald-300" aria-hidden="true" />
         <h2 className="text-base font-bold text-slate-100">أولوية الحقل</h2>
+        {data && <span className="text-xs text-slate-400">العناصر المعروضة {data.items.length}</span>}
       </div>
 
+      {!enabled && <EmptyState title="أولوية الحقل غير متاحة" hint="تحقّق من الجلسة والحقل المحدد." />}
       {query.isLoading && <LoadingState message="جارٍ تحميل أولوية الحقل…" />}
-      {query.isError && <PriorityState error={query.error} onRetry={() => query.refetch()} />}
-      {query.data && (
+      {enabled && query.isError && <PriorityState error={query.error} onRetry={() => query.refetch()} />}
+      {data && (
         <div className="space-y-3">
-          {query.data.degraded && <DegradedState title="أولوية الحقل متدهورة" detail={query.data.warning_ar ?? 'الخادم أعاد حالة متدهورة.'} />}
-          {query.data.items?.length ? (
+          {data.degraded && <DegradedState title="أولوية الحقل متدهورة" detail={data.warning_ar ?? 'الخادم أعاد حالة متدهورة.'} />}
+          {data.items?.length ? (
             <ol className="space-y-2">
-              {query.data.items.map((item) => (
-                <li key={item.id} className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+              {data.items.map((item) => (
+                <li key={item.type + ':' + item.id} data-priority-id={item.id} className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-slate-100">{item.title_ar}</p>
                     {item.severity && <span className="rounded-full border border-slate-700 px-2 py-0.5 text-[11px] text-slate-400">{item.severity}</span>}
@@ -50,7 +47,7 @@ export default function FieldWorkspacePriorityPanel({ fieldId }: { fieldId: stri
                 </li>
               ))}
             </ol>
-          ) : (
+          ) : data.degraded ? null : (
             <EmptyState title="لا توجد أولويات محفوظة" hint="لا يتم إنشاء قائمة أولويات وهمية داخل مساحة العمل." />
           )}
         </div>

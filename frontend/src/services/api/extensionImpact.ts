@@ -83,6 +83,8 @@ export async function fetchExtensionReport(scope: Scope) {
 export type FarmerRecord = Pick<ExtensionReport, 'field_id' | 'season_id' | 'revision' | 'consent_active' | 'advisory_only'> & {
   pending_task_id: string | null;
   pending_task_type: string | null;
+  pending_task_stale?: boolean;
+  pending_scouting_reason?: string | null;
   farmer_decision: 'accepted' | 'rejected' | null;
   decision_reason: string | null;
   reviewer_id: string | null;
@@ -100,6 +102,10 @@ export async function fetchFarmerRecord(scope: Scope) {
     || !Number.isSafeInteger(row.revision) || row.revision < 1 || 'impact' in row || 'events' in row
     || (row.pending_task_id === null ? row.pending_task_type !== null
       : !text(row.pending_task_id) || !text(row.pending_task_type))
+    || (row.pending_task_stale !== undefined && typeof row.pending_task_stale !== 'boolean')
+    || (row.pending_task_stale && (row.pending_task_id === null || row.pending_scouting_reason != null))
+    || (row.pending_scouting_reason != null
+      && (row.pending_task_type !== 'scouting' || !text(row.pending_scouting_reason)))
     || (row.farmer_decision === null ? row.decision_reason !== null
       : !['accepted', 'rejected'].includes(row.farmer_decision) || !text(row.decision_reason))
     || typeof row.consent_active !== 'boolean'

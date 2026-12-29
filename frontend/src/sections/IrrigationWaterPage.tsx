@@ -6,7 +6,7 @@
 // «حفظ كنتيجة مخبر لحقل» إجراءٌ منفصل صريح (قرار المالك 2026-11-14): يختار المستخدم حقلاً
 // ويُرسَل القياس نفسه عبر مسار المختبر المُخزَّن القائم — عيّنة ماء للحقل (POST /api/v1/lab/samples)
 // ثمّ POST /api/v1/lab/water-results — حيث يفرض الخادم ملكيّة المستأجِر للحقل والعيّنة.
-// لا مسار جديد (ميزانية المسارات 629/629).
+// لا مسار جديد (استخدام دفتر مياه الحقل).
 // ═══════════════════════════════════════════════════════════════
 import { useMemo, useRef, useState } from 'react';
 import { Droplets, FlaskConical, AlertTriangle, CheckCircle, Save } from 'lucide-react';
@@ -14,7 +14,8 @@ import { useCreateLabSample, useLabSamples, useWaterAnalysis } from '../hooks/us
 import { useSubmitWaterLabResult } from '../hooks/useWaterFieldOps';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { apiErrorMessage, type LabSampleRecord, type WaterSampleInput, type WaterSourceKind } from '../services/api';
-import { WATER_SOURCE_OPTIONS, type WaterLabAnalysis, type WaterSamplePayload } from '../lib/waterFieldOps';
+import WaterSourceSelector from './WaterSourceSelector';
+import { waterRequestKey, WATER_SOURCE_OPTIONS, type WaterLabAnalysis, type WaterSamplePayload } from '../lib/waterFieldOps';
 import { fieldRepresentativePoint } from '../lib/geo';
 import { today as localDate } from '../lib/harvestEntry';
 import { ErrorState } from '../components/StateViews';
@@ -43,6 +44,7 @@ export default function IrrigationWaterPage() {
   // نوع مصدر الماء (أنواع v168: بئر/خزّان/قناة/نهر/بلديّة/أمطار/أخرى) — لا اسم حقل.
   const [source, setSource] = useState<WaterSourceKind>('well');
   const [submittedFormKey, setSubmittedFormKey] = useState<string | null>(null);
+  const [showSources, setShowSources] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const mut = useWaterAnalysis();
   // Never present the prior analysis as if it belonged to newly edited readings/source.
@@ -95,6 +97,11 @@ export default function IrrigationWaterPage() {
         <Droplets className="w-5 h-5 text-ops-info" />
         <h2 className="text-xl font-bold text-sahool-text">تحليل ماء الريّ</h2>
       </div>
+      <button type="button" className="rounded-lg border border-sky-600 px-3 py-2 text-sky-300"
+        aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>
+        مصادر مياه الحقل وعيّناتها
+      </button>
+      {showSources && <WaterSourceSelector />}
       <p className="text-sm text-sahool-muted">
         أدخِل نتائج تحليل العيّنة المخبريّ (الأيونات بـmeq/L). يُحسب SAR وRSC ويُصنَّف
         خطر الملوحة/الصوديوم/القلويّة. القيم الغائبة تُعلَن «غير محسوبة» (لا تقدير مفبرَك).
@@ -298,7 +305,7 @@ function SaveAsLabResult({ measurement }: { measurement: Measurement }) {
     const attempt = usingNew
       ? (created.current?.scope === scope && !created.current.stored
         ? created.current
-        : { scope, key: requestKey() })
+        : { scope, key: waterRequestKey() })
       : null;
     if (attempt) created.current = attempt;
     try {
@@ -411,13 +418,4 @@ function SaveAsLabResult({ measurement }: { measurement: Measurement }) {
 
 function sourceLabel(kind: string): string {
   return WATER_SOURCE_OPTIONS.find(o => o.key === kind)?.label_ar ?? kind;
-}
-
-function requestKey(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }

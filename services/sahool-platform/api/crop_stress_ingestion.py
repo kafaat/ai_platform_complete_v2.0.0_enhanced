@@ -7,11 +7,13 @@ signals are rejected so persistence never manufactures agronomic evidence.
 
 from __future__ import annotations
 
+import json
 import math
 from typing import Any
 from uuid import UUID
 
 from api.crop_stress_store import append_stress_event
+from shared.agronomy.reviewed_stress import approved_product, observation_evidence
 
 _ALLOWED_PRODUCT_SCHEMAS = {
     "canonical_stress_product.v1",
@@ -114,3 +116,96 @@ async def ingest_stress_product(
         "source_service": product["source_service"],
         "source_product_id": product["product_id"],
     }
+
+
+async def import_product(conn, raw):
+    """Persist a reviewed product, snapshot and outbox event as one operator transaction."""
+    from api.crop_stress_memory_service import rebuild_stress_memory_snapshot
+    from api.idempotency import evidence_request_id, request_digest
+    from api.persisted_canonical_repositories import _EMIT_PROJECTION_SQL
+
+    product, digest, approval = approved_product(raw)
+    tenant = UUID(product["tenant_id"])
+    field, season = product["field_id"], product["season_id"]
+    scope = dict(tenant_id=tenant, field_id=field, season_id=season)
+    signals = normalize_stress_product(product)
+    at, evidence = observation_evidence(product)
+
+    async with conn.transaction():
+        await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+        row = await conn.fetchrow(
+            "SELECT sowing_date,season_end,status FROM seasons WHERE tenant_id=$1 AND field_id=$2 "
+            "AND season_id=$3 FOR UPDATE",
+            tenant,
+            field,
+            season,
+        )
+        if (
+            not row
+            or not row["sowing_date"]
+            or row["status"] == "planned"
+            or (row["status"] == "closed" and not row["season_end"])
+            or at.date() < row["sowing_date"]
+            or (row["season_end"] and at.date() > row["season_end"])
+        ):
+            raise ValueError("observation outside the registered season")
+
+        # Reject mixed legacy history instead of silently interpreting its quality.
+        history = await conn.fetchrow(
+            "SELECT max(observed_at) AS latest, count(*) FILTER (WHERE "
+            "payload#>>'{product_provenance,intake}' IS DISTINCT FROM 'reviewed.v1' OR "
+            "payload->>'quality_status' IS DISTINCT FROM 'final') AS unreviewed "
+            "FROM crop_stress_events WHERE tenant_id=$1 AND field_id=$2 AND season_id=$3",
+            tenant,
+            field,
+            season,
+        )
+        if history["unreviewed"]:
+            raise ValueError("legacy history requires review")
+        prior = await conn.fetch(
+            "SELECT payload#>>'{product_provenance,digest}' AS digest FROM crop_stress_events "
+            "WHERE tenant_id=$1 AND field_id=$2 AND season_id=$3 AND "
+            "((source_service=$4 AND source_product_id=$5) OR evidence_id=ANY($6::text[]))",
+            tenant,
+            field,
+            season,
+            product["source_service"],
+            product["product_id"],
+            list(evidence),
+        )
+        if prior and (len(prior) != len(signals) or any(r["digest"] != digest for r in prior)):
+            raise ValueError("product identity or evidence reused with different content")
+        product["provenance"] = {
+            "intake": "reviewed.v1",
+            "approval_id": approval,
+            "digest": digest,
+            "unit": "ratio",
+            "field_id": field,
+            "season_id": season,
+            "upstream": product.get("provenance"),
+        }
+        result = await ingest_stress_product(conn, **scope, product=product)
+        if result["persisted"] != (0 if prior else len(signals)):
+            raise ValueError("inconsistent stress intake")
+        as_of = max(at, history["latest"] or at)
+        rebuilt = await rebuild_stress_memory_snapshot(conn, **scope, as_of=as_of)
+        request_id = evidence_request_id("reviewed-stress", digest)
+        if result["persisted"]:
+            event_id = await conn.fetchval(
+                _EMIT_PROJECTION_SQL,
+                "agronomy.stress.ingested",
+                field,
+                tenant,
+                json.dumps(
+                    dict(
+                        request_id=request_id,
+                        season_id=season,
+                        snapshot_digest=request_digest(rebuilt["snapshot"]),
+                    )
+                ),
+                None,
+                at,
+            )
+            if not event_id:
+                raise RuntimeError("missing stress outbox event")
+        return dict(request_id=request_id, receipt=result, **rebuilt)

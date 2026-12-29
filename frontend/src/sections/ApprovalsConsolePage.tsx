@@ -14,6 +14,7 @@ import {
 import { httpStatusOf } from '../lib/decisionDeep';
 import { dispatchStateColor, dispatchStateLabel } from '../lib/decisionRuntime';
 import { T } from '../components/ds';
+import DecisionPlanHistory from '../components/approvals/DecisionPlanHistory';
 import DecisionEvidencePanel from '../components/approvals/DecisionEvidencePanel';
 
 /** كونسول الموافقات الموحَّد (آخر طبقة partial في سجلّ التغطية): طلبات أدوات وكيل
@@ -182,8 +183,8 @@ function ApprovalsConsole() {
             })}
           </div>
         )}
-        <div className="mt-2 text-[10px]" style={{ color: T.faint }}>
-          الانتقال وحفظ سجل المراجعة مملوكان لـdecision-service؛ هذه الشاشة لا تنشئ مهمة ولا dispatch ولا أمر معدّة.
+        <div className="mt-2 text-sm" style={{ color: T.ink }}>
+          <DecisionPlanHistory />
         </div>
       </section>}
 

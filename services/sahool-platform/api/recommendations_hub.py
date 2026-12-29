@@ -570,3 +570,13 @@ def record_canonical_context(enriched: dict, canonical_context: dict) -> None:
     input_snapshot = provenance.setdefault("input_snapshot", {})
     if isinstance(input_snapshot, dict):
         input_snapshot["canonical_agronomic_context"] = canonical_context
+        # A caller's indicators can populate input_snapshot on the legacy route.
+        # Only the field reader may attest a season outside that input map.
+        import os
+
+        from api.feature_registry import is_enabled
+
+        if canonical_context.get("season_id") and is_enabled(
+            "SAHOOL_EXTENSION_EVIDENCE", os.getenv("SAHOOL_EXTENSION_EVIDENCE")
+        ):
+            provenance["extension_issued_season_id"] = canonical_context["season_id"]

@@ -45,6 +45,7 @@ DEFAULT_MAX_LEDGER_AGE_HOURS = WATER_LEDGER_MAX_AGE_HOURS
 # the 72 h limit; a UTC day end then read an Aden day as three hours younger than it is.
 LATEST_LEDGER_ROW_SQL = (
     "SELECT depletion_mm, confidence, soil_moisture_pct, ledger_date, decision, taw_mm, raw_mm,"
+    " ledger_id, updated_at,"
     " EXTRACT(EPOCH FROM (now() - LEAST(updated_at,"
     " (ledger_date + 1)::timestamp AT TIME ZONE $2))) / 3600.0 AS age_hours"
     " FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3"
@@ -819,3 +820,15 @@ def net_volume_limitations(efficiency: float | None) -> list[str]:
         if problem
         else []
     )
+
+
+def require_growth_stage(state: dict, stage) -> dict:
+    """An unknown growth stage blocks advice while retaining a prior refusal's status."""
+    if stage is None:
+        return {
+            **state,
+            "available": False,
+            "status": "insufficient_data" if state["available"] else state["status"],
+            "limitations": [*state["limitations"], "growth_stage_unavailable"],
+        }
+    return state

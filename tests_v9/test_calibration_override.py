@@ -420,6 +420,7 @@ async def test_raw_revocation_reports_no_effect(monkeypatch, action):
     monkeypatch.setattr(router, "active_season_row", anything)
     monkeypatch.setattr(router, "irrigation_calibration_scope", anything)
     monkeypatch.setattr(router, "record_irrigation_calibration", record)
+    monkeypatch.setattr(router, "_authorize_raw_field", anything)
     monkeypatch.setattr(router, "irrigation_calibration_effect", effect)
     user = SimpleNamespace(tenant_id="t1", user_id="u1")
     req = IrrigationCalibrationRequest.model_construct(action=action)

@@ -20,7 +20,7 @@ from core.work_order_from_recommendation import OUTCOME_RESULTS, classify_recomm
 from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
-from api.extension_observations import Observation, resolve_observation
+from api.extension_observations import Observation, PestVisit, resolve_observation
 from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
 from api.feature_registry import is_enabled
 from api.idempotency import request_digest, take_lock
@@ -66,6 +66,7 @@ class Baseline(_Command):
 class Recommendation(_Command):
     kind: Literal["recommendation"]
     work_order_id: UUID
+    scouting_reason: _Reason | None = None
 
 
 class Response(_Command):
@@ -292,37 +293,117 @@ async def _study(conn, user, events, scope, field, after, now):
     return result
 
 
+def _assignment_basis(stored, wo_type, issued_season_id):
+    """Only an agronomist may request a separate inspection of an issued summary."""
+    if (
+        not isinstance(stored, dict)
+        or stored.get("status", "issued") != "issued"
+        or stored.get("quality_grade") == "BLOCKED"
+        or stored.get("guardrail_blocked")
+    ):
+        return None
+    kind, reason = classify_recommendation(stored)
+    if kind is not None and kind == wo_type:
+        return "stored_action"
+    # Recommendation.to_log_dict has no work-order type. Never infer one from
+    # a headline or treat an unrecognized action as an inspection request.
+    summary_keys = {"status", "headline", "confidence", "quality_grade", "predicted_yield_t_ha"}
+    if (
+        wo_type == "scouting"
+        and reason == "no_action_text"
+        and issued_season_id
+        and summary_keys
+        <= stored.keys()
+        <= summary_keys | {"yield_forecast", "season_id", "crop", "crop_id"}
+        and stored["quality_grade"] in ("HIGH", "MEDIUM", "LOW")
+        and stored["confidence"] in ("high", "medium", "low")
+        and isinstance(stored["headline"], str)
+        and stored["headline"].strip()
+    ):
+        return "agronomist_scouting"
+    return None
+
+
+async def _visit_follow_up(conn, scope, task, events, crop):
+    """The agronomist's private follow-up is bound to the reviewed visit, not an engine result."""
+    visit = next((e for e in events if e["event_id"] == task["visit_id"]), None)
+    _check(
+        visit
+        and visit["kind"] == "pest_visit"
+        and visit.get("follow_up_reason")
+        and visit["actor"] == events[0]["agronomist_id"]
+        and visit["crop_id"] == crop
+        and visit["status"] == "reviewed_visit"
+        and task["wo_type"] == "scouting"
+        and task["task_id"] != visit["visit_task_id"]
+        and task["recommendation_row"] is None,
+        "visit_follow_up_required",
+    )
+    ref = PestVisit.model_validate({key: visit[key] for key in PestVisit.model_fields})
+    try:
+        current = await resolve_observation(
+            conn,
+            ref,
+            tenant_id=scope[0],
+            field_id=scope[1],
+            season_id=scope[2],
+            now=await conn.fetchval("SELECT clock_timestamp()"),
+        )
+    except ValueError as exc:
+        raise HTTPException(409, "stale_visit_follow_up") from exc
+    _check(all(visit.get(k) == v for k, v in current.items()), "stale_visit_follow_up")
+    return {
+        **task,
+        "assignment_basis": "reviewed_visit",
+        "recommendation_row": visit["event_id"],
+        "source_digest": request_digest(current),
+        "scouting_reason": visit["follow_up_reason"],
+    }
+
+
 async def _task(conn, scope, field, events, work_order_id):
     # The task owner only writes season_id for certain task types. For a legacy task the
     # stored order or recommendation must carry the season explicitly.
     rows = await conn.fetch(
         """SELECT w.recommendation_id, w.wo_type, w.payload->'outcome' AS outcome,
                   t.task_id::text, t.status, t.completed_at, r.id::text AS recommendation_row,
-                  r.content_digest, r.recommendation::text AS rec, r.crop
+                  r.content_digest, r.recommendation::text AS rec, r.crop,
+                  v.event_id::text AS visit_id,
+                  CASE WHEN r.provenance->>'extension_issued_season_id'=$3
+                       THEN r.provenance #>> '{input_snapshot,canonical_agronomic_context,season_id}'
+                  END AS issued_season_id
              FROM work_orders w
              JOIN field_tasks t ON t.tenant_id=w.tenant_id AND t.field_id=w.field_id
               AND t.task_id::text=w.payload->>'field_task_id' AND t.task_type=w.wo_type
-             JOIN recommendations r ON r.tenant_id=w.tenant_id AND r.field_id=w.field_id
+             LEFT JOIN recommendations r ON r.tenant_id=w.tenant_id AND r.field_id=w.field_id
               AND r.rec_id=w.recommendation_id AND r.delivered IS TRUE
-            WHERE w.tenant_id=$1::uuid AND w.field_id=$2 AND w.work_order_id=$4::uuid
+             LEFT JOIN extension_events v ON v.tenant_id=w.tenant_id AND v.field_id=w.field_id
+              AND v.season_id=$3 AND v.kind='pest_visit'
+              AND w.recommendation_id='visit:'||v.event_id::text
+            WHERE (r.id IS NOT NULL OR v.event_id IS NOT NULL)
+              AND w.tenant_id=$1::uuid AND w.field_id=$2 AND w.work_order_id=$4::uuid
+              AND (r.farm_id IS NULL OR r.farm_id='' OR r.farm_id=$5)
               AND w.status <> 'cancelled' AND t.source_event_type='WORK_ORDER_CREATED'
               AND t.source_agent='work-order'
               AND COALESCE(t.season_id, w.payload->>'season_id', r.recommendation->>'season_id',
-                  r.provenance #>> '{input_snapshot,canonical_agronomic_context,season_id}')=$3
+                  r.provenance #>> '{input_snapshot,canonical_agronomic_context,season_id}',v.season_id)=$3
               AND COALESCE(r.provenance #>> '{input_snapshot,canonical_agronomic_context,season_id}',$3)=$3
               AND COALESCE(w.payload->>'season_id',$3)=$3
               AND COALESCE(r.recommendation->>'season_id',$3)=$3 LIMIT 2""",
         *scope,
         work_order_id,
+        field["farm_id"],
     )
     _check(len(rows) == 1, "unbound_recommendation_task")
     task = dict(rows[0])
-    stored = json.loads(task["rec"])
     crop = _last(events, "baseline")["baseline"]["crop_id"]
+    _check(_season_has_crop(field, crop), "recommendation_context_mismatch")
+    if task["visit_id"]:
+        return await _visit_follow_up(conn, scope, task, events, crop)
+    stored = json.loads(task["rec"] or "null")
+    task["assignment_basis"] = _assignment_basis(stored, task["wo_type"], task["issued_season_id"])
     _check(
-        _season_has_crop(field, crop)
-        and isinstance(stored, dict)
-        and classify_recommendation(stored)[0] == task["wo_type"]
+        task["assignment_basis"] is not None
         and task["crop"] == crop
         and all(stored.get(k, crop) == crop for k in ("crop", "crop_id")),
         "recommendation_context_mismatch",
@@ -341,8 +422,19 @@ def _task_link(task):
             "content_digest",
             "wo_type",
             "source_digest",
+            "assignment_basis",
         )
     }
+
+
+async def _validate_pending(conn, scope, field, events, recommendation):
+    task = await _task(conn, scope, field, events, recommendation["work_order_id"])
+    _check(
+        task["status"] == "pending"
+        and not task["outcome"]
+        and _task_link(task).items() <= recommendation.items(),
+        "task_changed",
+    )
 
 
 async def _decide(conn, user, scope, field, events, cmd, now):
@@ -412,11 +504,10 @@ async def _decide(conn, user, scope, field, events, cmd, now):
             and (not response or response["revision"] < recommendation["revision"]),
             "no_pending_recommendation",
         )
-        task = await _task(conn, scope, field, events, recommendation["work_order_id"])
-        _check(
-            task["status"] == "pending" and _task_link(task).items() <= recommendation.items(),
-            "task_changed",
-        )
+        # A refusal concerns the exact journal assignment. It never authorizes or
+        # changes the underlying order, even after the evidence becomes stale.
+        if cmd.decision == "accepted":
+            await _validate_pending(conn, scope, field, events, recommendation)
         return data
 
     _check(
@@ -471,6 +562,12 @@ async def _decide(conn, user, scope, field, events, cmd, now):
         )
         task = await _task(conn, scope, field, events, cmd.work_order_id)
         _check(task["status"] == "pending" and not task["outcome"], "task_not_pending")
+        _check(
+            bool(cmd.scouting_reason) == (task["assignment_basis"] == "agronomist_scouting"),
+            "scouting_reason_mismatch",
+        )
+        if task["assignment_basis"] == "reviewed_visit":
+            data["scouting_reason"] = task["scouting_reason"]
         return {**data, **_task_link(task)}
     if isinstance(cmd, Verification):
         _check(
@@ -514,9 +611,20 @@ async def _decide(conn, user, scope, field, events, cmd, now):
             "premature_outcome",
         )
         return {**data, "result": await _study(conn, user, events, scope, field, data, now)}
-    return await resolve_observation(
+    result = await resolve_observation(
         conn, cmd, tenant_id=scope[0], field_id=scope[1], season_id=scope[2], now=now
     )
+    if isinstance(cmd, PestVisit) and cmd.follow_up_reason:
+        baseline = _last(events, "baseline")
+        _check(
+            baseline
+            and result["status"] == "reviewed_visit"
+            and baseline["baseline"]["crop_id"] == result["crop_id"]
+            and field["status"] == "active"
+            and _in_season(field, now),
+            "reviewed_visit_required",
+        )
+    return result
 
 
 async def record_extension(user, req: ExtensionRequest):
@@ -608,8 +716,21 @@ async def read_extension(user, field_id, season_id):
                 pending = _last(events, "recommendation")
                 response = _last(events, "response")
                 awaiting = pending and (not response or pending["revision"] > response["revision"])
+                stale = False
+                if awaiting:
+                    try:
+                        await _validate_pending(conn, scope, field, events, pending)
+                        stale = field["status"] != "active" or not _in_season(field, now)
+                    except HTTPException as exc:
+                        if exc.status_code != 409:
+                            raise
+                        stale = True
                 private = {
+                    "pending_task_stale": stale,
                     "pending_task_type": pending["wo_type"] if awaiting else None,
+                    "pending_scouting_reason": pending.get("scouting_reason")
+                    if awaiting and not stale
+                    else None,
                     "group_id": enrollment.get("group_id"),
                     "lead_farmer": enrollment.get("lead_farmer"),
                     "agronomist_id": enrollment.get("agronomist_id"),

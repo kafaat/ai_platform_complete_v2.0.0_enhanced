@@ -2,7 +2,7 @@
 // SAHOOL v8.0 — SettingsPage.tsx (مكسوّة على نظام التصميم DS)
 // ✅ تبويبات: عام | إشعارات | اتصالات | أمان | (مشاركة | فريق — owner)
 // ✅ ربط NotificationSettingsPage كتبويب
-// ✅ حالة الخدمات الحقيقية (checkAllServices)
+// ✅ حالة الخدمات الحقيقية (useAllServicesHealth)
 // ✅ إعدادات الخريطة والمظهر
 // ✅ تبويب «المشاركة»: واجهة مشاركة بمستوى الحقل (components/sharing/SharingPanel)
 // عبر نقاط sharing-keys القائمة. الكسوة عرضيّة فقط — كلّ المنطق/النداءات محفوظة.
@@ -150,39 +150,24 @@ export default function SettingsPage() {
               </div>
             ) : (
               (services || []).map((svc: ServiceHealth) => {
-                // ServiceHealth.status ∈ {'ok','error','unknown'}؛ 'unknown' = أجابت البوّابة عن
-                // نفسها لا الخدمة المسمّاة (FE-02) ⇒ «غير مؤكَّد» لا «متاح».
-                // 'ready'/'alive' كانتا شرطين ميّتين لا يتحقّقان أبداً — أُزيلتا.
                 const ok = svc.status === 'ok';
-                const unverified = svc.status === 'unknown';
+                const unverified = svc.status === 'unknown' || svc.status === 'forbidden';
                 return (
                   // مفتاح ثابت باسم الخدمة (لا فهرس المصفوفة): إعادة الترتيب/التحديث
                   // الجزئيّ لا يُعيد استخدام حالة صفٍّ لخدمة أخرى (continuation-1 P1).
                   <div key={svc.name} className="flex items-center justify-between py-2"
                     style={{ borderBottom: `1px solid ${T.line}` }}>
                     <span className="capitalize" style={{ fontSize: 13, color: T.ink }}>{svc.name}</span>
-                    <Pill tone={ok ? 'ok' : unverified ? 'neutral' : 'danger'}>{ok ? 'متاح' : unverified ? 'غير مؤكَّد' : 'غير متاح'}</Pill>
+                    <Pill tone={ok ? 'ok' : unverified ? 'neutral' : 'danger'}>
+                      {svc.status === 'forbidden' ? 'لا توجد صلاحية للفحص' : ok ? 'متاح' : unverified ? 'غير مؤكَّد' : 'غير متاح'}
+                    </Pill>
                   </div>
                 );
               })
             )}
 
             {(!services || services.length === 0) && !svLoading && (
-              <div className="space-y-2">
-                {[
-                  {n:'auth-service (:8120)'},
-                  {n:'indicators-contract (:8091)'},
-                  {n:'vegetation-service (:8090)'},
-                  {n:'weather-service (:8092)'},
-                  {n:'soil-service (:8094)'},
-                  {n:'kong-gateway (:8000)'},
-                ].map((s,i)=>(
-                  <div key={i} className="flex justify-between items-center py-1">
-                    <span style={{ fontSize: 12, color: T.muted }}>{s.n}</span>
-                    <span style={{ fontSize: 12, color: T.faint }}>—</span>
-                  </div>
-                ))}
-              </div>
+              <span style={{ fontSize: 12, color: T.muted }}>تعذّر التحقّق من الخدمات</span>
             )}
           </Section>
 

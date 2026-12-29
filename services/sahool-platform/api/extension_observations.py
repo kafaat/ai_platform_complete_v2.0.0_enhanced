@@ -50,6 +50,15 @@ class SoilPlan(_Reference):
 
 class PestVisit(_Reference):
     kind: Literal["pest_visit"]
+    follow_up_reason: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True, min_length=3, max_length=500, pattern=r"^[^\x00-\x1f\x7f]+$"
+            ),
+        ]
+        | None
+    ) = None
     trap_id: _Ref
     telemetry_id: int = Field(strict=True, gt=0, le=2**63 - 1)
     pin_id: str = Field(min_length=1, max_length=200, pattern=r"^\S+$")
@@ -198,7 +207,11 @@ async def _soil_plan(conn, obs: SoilPlan, tenant_id, field_id, now, season, crop
 # season column, so the observation, pin and inspection must fit the crop window.
 _VISIT_SQL = """
 SELECT t.recorded_at, t.value, t.channel_id, p.crop, p.issue_code, p.created_at AS pinned,
-       v.task_id, v.status, h.action, h.evidence_version, h.occurred_at
+       v.task_id, v.status, h.action, h.evidence_version, h.occurred_at,
+       (ev.version=h.evidence_version AND ev.version=sub.evidence_version
+         AND ev.pin_id=p.pin_id
+         AND ev.photo_evidence_id IS NOT DISTINCT FROM ph.evidence_id
+         AND ev.photo_content_sha256 IS NOT DISTINCT FROM ph.content_sha256) AS approval_current
   FROM device_telemetry t
   JOIN iot_devices d USING (tenant_id, field_id, device_id)
   JOIN scouting_pins p ON p.tenant_id=t.tenant_id AND p.field_id=t.field_id
@@ -209,6 +222,17 @@ SELECT t.recorded_at, t.value, t.channel_id, p.crop, p.issue_code, p.created_at 
       WHERE tenant_id=v.tenant_id AND field_id=v.field_id AND task_id=v.task_id
       ORDER BY revision DESC LIMIT 1
   ) h ON TRUE
+  LEFT JOIN LATERAL (
+     SELECT evidence_version FROM inspection_handoffs
+      WHERE tenant_id=v.tenant_id AND field_id=v.field_id AND task_id=v.task_id AND action='submit'
+      ORDER BY revision DESC LIMIT 1
+  ) sub ON TRUE
+  LEFT JOIN LATERAL (
+     SELECT version,pin_id,photo_evidence_id,photo_content_sha256 FROM inspection_evidence_versions
+      WHERE tenant_id=v.tenant_id AND field_id=v.field_id AND task_id=v.task_id
+      ORDER BY version DESC LIMIT 1
+  ) ev ON TRUE
+  LEFT JOIN scout_photo_evidence ph ON ph.tenant_id=p.tenant_id AND ph.field_id=p.field_id AND ph.pin_id=p.pin_id
  WHERE t.tenant_id=$1::uuid AND t.field_id=$2 AND t.device_id=$3 AND t.telemetry_id=$4
    AND d.type IN ('camera','other') AND t.sensor_type='pest_count' AND t.unit='count'
    AND t.recorded_at_declared AND t.value>=0 AND t.value=trunc(t.value) AND t.value<'Infinity'::numeric
@@ -242,12 +266,14 @@ async def _visit(conn, obs: PestVisit, tenant_id, field_id, season_id, now, crop
         row["status"] == "completed"
         and row["action"] == "approve"
         and bool(row["evidence_version"])
+        and row["approval_current"] is True
     )
     return {
         "evidence_ref": f"trap:{obs.telemetry_id}:{obs.pin_id}",
         "observed_at": _utc(row["recorded_at"]),
         "status": "reviewed_visit" if reviewed else "visit_pending",
         "count": int(row["value"]),
+        "crop_id": row["crop"],
         "visit_task_id": str(row["task_id"]),
         "visit_evidence_version": row["evidence_version"] if reviewed else None,
         "visit_updated_at": _utc(row["occurred_at"] or row["pinned"]),

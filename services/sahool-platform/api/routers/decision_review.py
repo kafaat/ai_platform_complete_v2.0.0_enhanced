@@ -17,7 +17,17 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api import farm_scope
-from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
+from api.api_models import (
+    KeepsUndeclaredKeys,
+    ModelActivationRequest,
+    ModelActivationReview,
+    ModelEvaluationRunRequest,
+    ModelPromotionDecisionRequest,
+    RegistryActivationClaim,
+    RegistryActivationReceipt,
+    RegistryRollbackCommand,
+    refuse_unbound_advice,
+)
 from api.decision_service_client import list_review_queue as ds_list_review_queue
 from api.decision_service_client import require_authoritative_response, validate_review_queue
 from api.decision_service_client import review_decision as ds_review_decision
@@ -279,6 +289,7 @@ class DispatchAuthorizationRequest(BaseModel):
     review_id: str
     candidate_lineage_id: str
     expected_plan_state: str = "planned"
+    expected_plan_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     policy_version: str
     weather_snapshot_id: str
     resource_snapshot_id: str
@@ -506,7 +517,6 @@ async def read_calibration_dataset_boundary(
     limit: int = 500,
     user: UserSchema = Depends(require_permission(Permission.DECISION_LEARNING_ATTRIBUTE)),
 ):
-    """WX-11.1 thin BFF; returns immutable calibration evidence only."""
     from api.decision_service_client import get_calibration_dataset
 
     try:
@@ -531,22 +541,14 @@ async def read_calibration_dataset_boundary(
             status_code=503,
             detail="decision-service did not prove an authoritative calibration dataset",
         )
+    if ("model_history" in result or "owner_release" in result) and result.get("tenant_id") != str(
+        user.tenant_id
+    ):
+        raise HTTPException(503, detail="model_history_tenant_mismatch")
+    # A model lifecycle spans the whole tenant. Never leak its history into a farm subset.
+    if farm_scope._limited(user) or not result.get("dataset_fingerprint"):
+        result = {k: v for k, v in result.items() if k not in {"model_history", "owner_release"}}
     return result
-
-
-class ModelEvaluationRunRequest(BaseModel):
-    model_id: str
-    feature_set_id: str | None = None
-    dataset_fingerprint: str
-    dataset_count: int = Field(gt=0)
-    evaluator_version: str
-    baseline_metrics: dict
-    candidate_metrics: dict
-    candidate_artifact_uri: str
-    candidate_artifact_digest: str
-    artifact_format: str
-    idempotency_key: str
-    metadata: dict = Field(default_factory=dict)
 
 
 @router.post("/api/v1/learning/evaluation-runs")
@@ -557,6 +559,8 @@ async def register_model_evaluation_boundary(
     """WX-11.2 BFF: register evaluated candidate metadata; no training or promotion."""
     from api.decision_service_client import create_model_evaluation_run
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await create_model_evaluation_run(
             req.model_dump(),
@@ -584,18 +588,6 @@ async def register_model_evaluation_boundary(
     return result
 
 
-class ModelPromotionDecisionRequest(BaseModel):
-    evaluation_run_id: str
-    policy_version: str
-    primary_metric: str
-    min_improvement: float = 0.0
-    lower_is_better: bool = False
-    max_regression: float = Field(default=0.0, ge=0.0)
-    guardrail_metrics: list[str] = Field(default_factory=list)
-    idempotency_key: str
-    metadata: dict = Field(default_factory=dict)
-
-
 @router.post("/api/v1/learning/promotion-decisions")
 async def register_model_promotion_decision_boundary(
     req: ModelPromotionDecisionRequest,
@@ -604,6 +596,8 @@ async def register_model_promotion_decision_boundary(
     """WX-11.3 BFF: record policy eligibility/rejection; never activate a model."""
     from api.decision_service_client import create_model_promotion_decision
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await create_model_promotion_decision(
             req.model_dump(),
@@ -630,13 +624,6 @@ async def register_model_promotion_decision_boundary(
     return result
 
 
-class ModelActivationRequest(BaseModel):
-    promotion_decision_id: str
-    target_environment: str
-    idempotency_key: str
-    metadata: dict = Field(default_factory=dict)
-
-
 @router.post("/api/v1/learning/activation-requests")
 async def register_model_activation_request_boundary(
     req: ModelActivationRequest,
@@ -645,6 +632,8 @@ async def register_model_activation_request_boundary(
     """WX-11.4 BFF: create a pending activation request; never mutate registry state."""
     from api.decision_service_client import create_model_activation_request
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await create_model_activation_request(
             req.model_dump(),
@@ -671,16 +660,6 @@ async def register_model_activation_request_boundary(
     return result
 
 
-class ModelActivationReview(BaseModel):
-    review_decision: str
-    review_reason: str | None = None
-    registry_alias: str | None = None
-    previous_artifact_uri: str | None = None
-    previous_artifact_digest: str | None = None
-    idempotency_key: str
-    metadata: dict = Field(default_factory=dict)
-
-
 @router.post("/api/v1/learning/activation-requests/{activation_request_id}/review")
 async def review_model_activation_request_boundary(
     activation_request_id: str,
@@ -690,6 +669,8 @@ async def review_model_activation_request_boundary(
     """WX-11.5 BFF: governed review and queued registry command; never mutates an alias directly."""
     from api.decision_service_client import review_model_activation_request
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await review_model_activation_request(
             activation_request_id,
@@ -726,11 +707,6 @@ async def review_model_activation_request_boundary(
     return result
 
 
-class RegistryActivationClaim(BaseModel):
-    adapter_id: str
-    delivery_token: str
-
-
 @router.post("/api/v1/learning/activation-commands/{activation_command_id}/claim")
 async def claim_registry_activation_command_bff(
     activation_command_id: str,
@@ -754,18 +730,6 @@ async def claim_registry_activation_command_bff(
         proof_name="registry claim",
     )
     return result
-
-
-class RegistryActivationReceipt(BaseModel):
-    adapter_id: str
-    delivery_token: str
-    receipt_state: str
-    active_artifact_uri: str | None = None
-    active_artifact_digest: str | None = None
-    registry_version: str | None = None
-    failure_reason: str | None = None
-    receipt_payload: dict = Field(default_factory=dict)
-    idempotency_key: str
 
 
 @router.post("/api/v1/learning/activation-commands/{activation_command_id}/receipt")
@@ -796,11 +760,6 @@ async def record_registry_activation_receipt_bff(
         proof_name="registry receipt",
     )
     return result
-
-
-class RegistryRollbackCommand(BaseModel):
-    reason: str
-    idempotency_key: str
 
 
 @router.post("/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command")

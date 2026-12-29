@@ -216,6 +216,9 @@ CREATE TEMP TABLE field_tasks(tenant_id uuid,field_id text,task_id uuid,source_s
                              season_id text,task_type text,status text);
 CREATE TEMP TABLE inspection_handoffs(tenant_id uuid,field_id text,task_id uuid,revision int,
                                       action text,evidence_version int,occurred_at timestamptz);
+CREATE TEMP TABLE inspection_evidence_versions(tenant_id uuid,field_id text,task_id uuid,version int,
+                                      pin_id text,photo_evidence_id uuid,photo_content_sha256 text);
+CREATE TEMP TABLE scout_photo_evidence(tenant_id uuid,field_id text,pin_id text,evidence_id uuid,content_sha256 text);
 CREATE TEMP TABLE lab_samples(tenant_id uuid,field_id text,sample_id text,kind text,status text,
     sampled_on date,created_at timestamptz,depth_cm_from numeric,depth_cm_to numeric,sampling_origin jsonb);
 CREATE TEMP TABLE soil_lab_results(tenant_id uuid,sample_id text,result_id uuid,analyte text,unit text,
@@ -279,7 +282,13 @@ async def seed_extension_observations(conn, *, tenant_id, field_id, season_id, n
         task,
     )
     await conn.execute(
-        """INSERT INTO inspection_handoffs VALUES ($1,$2,$3,1,'approve',1,$4)""",
+        """INSERT INTO inspection_evidence_versions VALUES ($1,$2,$3,1,'pin-1',NULL,NULL)""",
+        tenant_id,
+        field_id,
+        task,
+    )
+    await conn.execute(
+        """INSERT INTO inspection_handoffs VALUES ($1,$2,$3,1,'submit',1,$4),($1,$2,$3,2,'approve',1,$4)""",
         tenant_id,
         field_id,
         task,
@@ -359,6 +368,18 @@ async def test_resolve_observations_live_pg():
         pest = await read(_PEST)
         assert pest["count"] == 5 and pest["diagnosis_code"] == "aphid"
         assert pest["status"] == "reviewed_visit" and not pest["chemical_authorized"]
+        await conn.execute(
+            "INSERT INTO scout_photo_evidence SELECT tenant_id,field_id,pin_id,$1,'different' FROM scouting_pins",
+            uuid4(),
+        )
+        assert (await read(_PEST))["status"] == "visit_pending"
+        await conn.execute("DELETE FROM scout_photo_evidence")
+        await conn.execute(
+            "INSERT INTO inspection_evidence_versions SELECT tenant_id,field_id,task_id,2,pin_id,NULL,NULL FROM inspection_evidence_versions"
+        )
+        assert (await read(_PEST))["status"] == "visit_pending"
+        await conn.execute("DELETE FROM inspection_evidence_versions WHERE version=2")
+        assert (await read(_PEST))["status"] == "reviewed_visit"
         await conn.execute("UPDATE inspection_handoffs SET action='reopen'")
         assert (await read(_PEST))["status"] == "visit_pending"
         for change, body in (

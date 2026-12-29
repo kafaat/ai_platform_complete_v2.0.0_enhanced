@@ -13,12 +13,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import json as _json
+import os
+import time
 import uuid as _uuid
 
+import httpx
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 
 from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
 from api.idempotency import take_lock
@@ -254,12 +259,19 @@ async def list_settings(
     scope: str | None = None,
     farm_id: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.SETTINGS_VIEW)),
+    view: str | None = None,
 ):
     """إعدادات المستأجر (مُرشَّحة اختياريّاً بالنطاق).
 
     ``farm_id``: the agronomic settings of that farm alone, with unit, limits and history
     (ADR-0064). Without it they are not listed: not everybody who reads the list has that farm.
     """
+    if view is not None:
+        if view != "service-health" or scope is not None or farm_id is not None:
+            raise HTTPException(422, "invalid_settings_view")
+        return JSONResponse(
+            await service_health_snapshot(), headers={"Cache-Control": "private, no-store"}
+        )
     async with tenant_connection(user) as conn:
         if farm_id is not None:
             await _authorize_farm(conn, user, farm_id, Permission.SETTINGS_VIEW)
@@ -281,3 +293,81 @@ async def list_settings(
         }
         for r in rows
     ]
+
+
+# Service cards are a read-only settings view. Never forward a user credential or host.
+# Public card name -> expected readiness owner, deployment setting, internal default.
+PROBES = {
+    "auth-service": ("auth", "AUTH_SERVICE_URL", "http://sahool-auth:8000"),
+    "indicators-service": (
+        "indicators-service",
+        "INDICATORS_SERVICE_URL",
+        "http://sahool-indicators-service:8000",
+    ),
+    "vegetation-service": (
+        "vegetation-analysis-service",
+        "VEGETATION_SERVICE_URL",
+        "http://sahool-vegetation-analysis:8000",
+    ),
+    "weather-service": (
+        "weather-service",
+        "WEATHER_SERVICE_URL",
+        "http://sahool-weather-service:8000",
+    ),
+    "soil-service": ("soil-service", "SOIL_SERVICE_URL", "http://sahool-soil-service:8000"),
+    "supervisor-agent": (
+        "supervisor-agent",
+        # This agent calls the platform. Query only a separate, deployment-owned
+        # readiness observer, never the agent's business API as a dependency.
+        "SAHOOL_SUPERVISOR_READINESS_FEED",
+        "",
+    ),
+    "notification-agent": (
+        "notification-agent",
+        "NOTIFICATION_AGENT_URL",
+        "http://sahool-notification-agent:8123",
+    ),
+}
+
+
+def _verdict(response: httpx.Response, expected: str) -> str:
+    if response.status_code in (401, 403):
+        return "forbidden"
+    if response.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        return "unknown"
+    payload = response.json()
+    if not isinstance(payload, dict) or payload.get("service") != expected:
+        return "unknown"
+    if payload.get("component", expected) != expected:
+        return "unknown"
+    if response.status_code == 200 and payload.get("status") == "ready":
+        return "ok" if payload.get("ready", True) is True else "unknown"
+    if response.status_code >= 500 or payload.get("status") in (
+        "degraded",
+        "not_ready",
+        "unhealthy",
+    ):
+        return "error"
+    return "unknown"
+
+
+async def _probe(client: httpx.AsyncClient, name: str) -> dict:
+    owner, setting, _ = PROBES[name]
+    base = os.getenv(setting, PROBES[name][2]).rstrip("/")
+    if not base:
+        return {"name": name, "status": "unknown", "latency": None}
+    started = time.monotonic()
+    try:
+        response = await asyncio.wait_for(client.get(f"{base}/readyz"), timeout=3)
+        status = _verdict(response, owner)
+    except (TimeoutError, httpx.ConnectError, httpx.TimeoutException):
+        status = "error"
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, RecursionError):
+        status = "unknown"
+    return {"name": name, "status": status, "latency": int((time.monotonic() - started) * 1000)}
+
+
+async def service_health_snapshot() -> dict:
+    async with httpx.AsyncClient(timeout=2.5, follow_redirects=False, trust_env=False) as client:
+        cards = await asyncio.gather(*(_probe(client, name) for name in PROBES))
+    return {"component": "service-health", "services": cards}

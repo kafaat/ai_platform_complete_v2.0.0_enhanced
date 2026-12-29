@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "467544f03f0014e456583f806ed6489042626889",
+  "measured_on": "26a7b57aa9e1719d2fa4f7e0e713c820a22b5beb",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -30,7 +30,6 @@
       "field_feature_store_candidate::sahool-platform",
       "field_geometry_versions::sahool-platform",
       "field_weather_overlay::sahool-platform",
-      "geometry_locks::sahool-platform",
       "guardrails_log::sahool-platform",
       "historical_weather_daily::agriai-engine",
       "historical_weather_daily::decision-service",
@@ -113,8 +112,10 @@
       "crop_root_policies::sahool-platform",
       "decision_policies::agriai-engine",
       "device_telemetry::actuator-service",
+      "dispatch_decisions::sahool-platform",
       "distributed_raster_jobs::raster-service",
       "documents::rag-retrieval",
+      "execution_ledger::sahool-platform",
       "farm_energy_records::field-management-service",
       "farm_equipment_records::field-management-service",
       "farm_input_records::field-management-service",
@@ -131,13 +132,13 @@
       "field_boundary_graph::field-management-service",
       "field_evidence_snapshots::raster-service",
       "field_geometry_history::field-management-service",
-      "field_irrigation_source_assignments::sahool-platform",
       "field_lifecycle::field-management-service",
       "field_lifecycle_transitions::field-management-service",
       "field_state::field-management-service",
       "field_state_snapshots::raster-service",
       "fields::field-management-service",
       "geometry_editing_sessions::field-management-service",
+      "geometry_locks::field-management-service",
       "imagery_automation_fields::raster-service",
       "invitations::sahool-platform",
       "iot_devices::actuator-service",
@@ -149,11 +150,9 @@
       "irrigation_hydraulic_nodes::sahool-platform",
       "irrigation_hydraulic_segments::sahool-platform",
       "irrigation_machines::sahool-platform",
-      "irrigation_projects::sahool-platform",
       "irrigation_pumps::sahool-platform",
       "irrigation_sprinkler_packages::sahool-platform",
       "irrigation_target_bindings::sahool-platform",
-      "irrigation_water_sources::sahool-platform",
       "irrigation_wells::sahool-platform",
       "machine_control_profiles::sahool-platform",
       "management_zones::field-management-service",
@@ -258,6 +257,12 @@
         ],
         "table_name_value_sites": []
       },
+      "execution_ledger": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": []
+      },
       "farm_ledger_erp_projection_outbox": {
         "measured_readers": [
           "sahool-platform"
@@ -273,12 +278,6 @@
         "table_name_value_sites": []
       },
       "farm_season_projects": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "field_irrigation_source_assignments": {
         "measured_readers": [
           "sahool-platform"
         ],
@@ -342,12 +341,6 @@
         ],
         "table_name_value_sites": []
       },
-      "irrigation_projects": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
       "irrigation_pumps": {
         "measured_readers": [
           "field-management-service",
@@ -362,12 +355,6 @@
         "table_name_value_sites": []
       },
       "irrigation_target_bindings": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "irrigation_water_sources": {
         "measured_readers": [
           "sahool-platform"
         ],
@@ -594,6 +581,9 @@
       "fields::weather-signal-engine": [
         "services/weather-signal-engine/src/main.py"
       ],
+      "inspection_evidence_versions::sahool-platform": [
+        "services/sahool-platform/api/extension_observations.py"
+      ],
       "inventory_batches::mcp_servers": [
         "services/mcp_servers/market_db_authz.py"
       ],
@@ -617,6 +607,9 @@
       ],
       "raster_registry::scripts": [
         "scripts/diagnostics/element84_legacy_inventory.py"
+      ],
+      "scout_photo_evidence::sahool-platform": [
+        "services/sahool-platform/api/extension_observations.py"
       ],
       "season_crop::sahool-platform": [
         "services/sahool-platform/api/routers/seasons.py"
@@ -823,12 +816,6 @@
         ],
         "table_name_value_sites": []
       },
-      "crop_stress_memory_snapshots": {
-        "measured_writers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
       "decision_consumer_heartbeats": {
         "measured_writers": [
           "decision-service"
@@ -880,12 +867,6 @@
         "table_name_value_sites": [
           "services/raster-service/routers/imagery.py"
         ]
-      },
-      "geometry_locks": {
-        "measured_writers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
       },
       "hourly_irrigation_mpc_actions": {
         "measured_writers": [

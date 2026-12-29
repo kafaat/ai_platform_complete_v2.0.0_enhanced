@@ -68,7 +68,7 @@ async def pest_escalation_run(
         run_pest_escalation,
         summarize_pest_execution,
     )
-    from core.workflow_engine import workflow_trace
+    from core.workflow_engine import WorkflowInputConflict, WorkflowLeasedError, workflow_trace
 
     set_correlation()  # خيط تتبّع موحّد لكلّ ما ينتج عن هذا الطلب
     lineage = audit_chemical_lineage(
@@ -147,14 +147,19 @@ async def pest_escalation_run(
 
     store = _get_workflow_store(str(user.tenant_id))  # سياق RLS للقراءة/الاستئناف
     # المخزن المعمّر متزامن (asyncio.run داخليّاً) ⇒ نُشغّله في thread لا في الحلقة
-    state = await _aio.to_thread(
-        run_pest_escalation,
-        req.workflow_id,
-        store=store,
-        tenant_id=str(user.tenant_id),
-        initial_context=initial or None,
-        safety_gate_fn=_safety_gate,
-    )
+    try:
+        state = await _aio.to_thread(
+            run_pest_escalation,
+            req.workflow_id,
+            store=store,
+            tenant_id=str(user.tenant_id),
+            initial_context=initial or None,
+            safety_gate_fn=_safety_gate,
+        )
+    except WorkflowInputConflict as exc:
+        raise HTTPException(status_code=409, detail="workflow_input_conflict") from exc
+    except WorkflowLeasedError as exc:
+        raise HTTPException(status_code=409, detail="workflow_in_progress") from exc
     execute_result = state.step_results.get("execute") or {}
     if execute_result.get("blocked_by") == "guardrails":
         logger.warning(

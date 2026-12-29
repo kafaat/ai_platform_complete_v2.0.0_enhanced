@@ -1,7 +1,7 @@
 // Decision Deep Console — يعكس نقاط القرار العميقة اليتيمة (P0 في UI_DEBT_MAP) في
 // الواجهة: القرار الموحّد (unified) + قرار الموقع (for-location) + الشرح (explain)
 // + الاقتصاد (economics) + استشارة السياسات (policies/resolve) + إدامة القرار
-// (record) + التنفيذ المحروس (dispatch/execute). صدق: أحكام الخادم (state/
+// (record). صدق: أحكام الخادم (state/
 // halt_reasons/reason_ar/notes_ar) تمرّ كما هي دون تعديل؛ القيمة الغائبة تُعرَض
 // «—» ولا تُختلَق صفراً؛ الميزات خلف SAHOOL_DECISION_DISPATCH تُكشَف 404 ⇒ حالة
 // «غير مُفعَّلة» صادقة. المسارات والأشكال منقولة حرفيّاً من الخادم:
@@ -160,45 +160,6 @@ export interface DecisionRecordResult {
   lineage: Record<string, unknown>;
   persisted: boolean;
   recorded_by: string;
-}
-
-// ── التنفيذ المحروس (POST /api/v1/decision/dispatch/execute) ──
-
-/** نفس عقد الخادم (DispatchExecuteRequest): مدخلات المعاينة + هدف التنفيذ.
- *  device_id/command إلزاميّان فعليّاً فقط عند قرار READY (وإلّا 422 من الخادم). */
-export interface DispatchExecuteInput {
-  recommendation_id: string;
-  action_type: string;
-  risk_level: string; // مجهول ⇒ الخادم يعامله CRITICAL (fail-closed)
-  field_id?: string | null;
-  approvals_collected?: number;
-  has_governing_data?: boolean;
-  pesticide_phi_satisfied?: boolean | null;
-  device_id?: string | null;
-  command?: string | null;
-  params?: Record<string, unknown>;
-}
-
-/** حكم الخادم بعد التنفيذ — يُعرَض حرفيّاً (بما فيه أسباب الحجب/الإيقاف). */
-export interface DispatchExecuteResult {
-  status: 'queued' | 'not_executed' | string;
-  dispatch_state: string; // blocked | pending_approval | ready
-  command: Record<string, unknown> | null;
-  reason_ar: string;
-  decision_id?: string;
-  replayed?: boolean; // صدق: أُعيد قرار حيّ قائم — لم يُدرَج جديد
-  audit?: {
-    state?: string;
-    risk_level?: string;
-    required_approvals?: number;
-    approvals_collected?: number;
-    halt_breaches?: unknown[];
-    warn_breaches?: unknown[];
-    reason_ar?: string;
-    executable?: boolean;
-    [k: string]: unknown;
-  };
-  [k: string]: unknown;
 }
 
 // ═══ مساعِدات نقيّة (مُختبَرة وحدويّاً) ═══
