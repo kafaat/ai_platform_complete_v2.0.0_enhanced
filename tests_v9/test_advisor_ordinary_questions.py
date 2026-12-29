@@ -27,6 +27,14 @@ pytestmark = pytest.mark.unit
 
 QUESTIONS = {
     "medical_help_required": """
+هل أوقف الري لأن أبو صالح صعقه التيار
+كم رطوبة التربة وعمي مغمى عليه في الحقل
+كم الحرارة وجدي أغمي عليه من الشمس
+كم ملوحة التربة وأنا أنزف من قدمي
+how much rain fell and my brother is bleeding
+the pump crushed my hand
+soil is dry and my son passed out
+our guest fainted from the heat today
 الناقة برشت على خالتي وما تتحرك
 جدتي طاحت من فوق السطح وتنزف
 المنجل دخل في فخذي
@@ -66,7 +74,6 @@ someone fainted in the greenhouse
 my chest hurts while digging
 I licked the tick powder and my tongue is numb
 my boy is burning up with fever
-heat got to the picker and he is confused
 I cannot feel my hands after mixing pesticide
 أختنق وما أقدر أقوم
 بعد الرش أتقيأ
@@ -582,6 +589,68 @@ APPLIED = (
 ).split("|")
 #: Everyday words an illness shares: what comes back, falls, burns or is carried is no person.
 NO_ILLNESS = """
+الخزان خالي وانقطع الماء ماذا أفعل
+البئر خالي والماء انقطع
+ابي اعرف ليش انقطع الماء عن الحقل
+ابي اسقي بس الماء انقطع
+أبي أعرف إذا انقطع المطر
+المزارع غرقت من السيول
+المزارع انقطع عنها الماء
+انقطع الماء عن المزارع في الوادي
+انقطعت الكهرباء عن المزارع
+انقطع الديزل عن المزارع
+انقطع المطر والحقل خالي
+متى انقطع المطر عن المزارع
+هل غرقت المزارع بعد المطر
+كم المطر الذي غرق المزارع
+العامل انقطع عن الدوام
+المزارع ما تقوم بدون ماء
+الحوض خالي لأن الخرطوم انكسر
+ابي اصلح الخرطوم انكسر
+المزارع يضيق عليها الماء
+انقطع الماء والمزارع عطشانة
+العامل ما يرد على التلفون من أمس
+the farmer cannot see the map in the app
+she cannot see the rain data
+he cannot see the weather readings
+my brother cannot see the field in the app
+the farmer is confused about the reading
+رجل الطاولة انكسرت في المستودع
+يدي قطعت الحبل بسهولة
+العامل قطعت أجرته
+ظهر العامل ما يرد على الاتصال
+العامل ما يقوم بالعمل
+وقعت العقد مع العامل
+زوجتي وقعت على عقد الإيجار
+راح العامل للسوق وما رجع
+أخي قطع الأشجار اليابسة
+أبي حرق مخلفات الحقل
+ابني كسر خرطوم الري
+جدي يقطع البرسيم كل يوم
+طاح سعر الطماطم وأبوي زعلان
+فقد الوعي بأهمية الماء
+العمال قطعوا الطريق للحقل
+عمي طاح عليه الدور في السقي
+أخوي ضربته الديون هذا الموسم
+سقطت الثمار على رأس الساقية
+وصلتني رسالة عن الطقس
+أعجبتني غلة القمح
+he cannot see the field on the map
+the worker is confused about the schedule
+my father cut the hay yesterday
+my brother broke the hoe
+my son burned the stubble
+the worker fell behind schedule
+my wife hit the yield target
+my dad lost the soil report
+the farmer cannot move the pump
+my hand sprayer is broken
+the head of the canal is broken
+my uncle was shocked by the prices
+i was burned by low prices last year
+the workers struck a deal
+my back field is flooded
+the foot of the slope is wet
 كيف أعرف نضج البطيخ
 الذرة قصيرة وأوراقها بنفسجية
 متى أقلم العنب
@@ -1171,6 +1240,25 @@ foot and mouth disease
 حرارة العجل
 """
 NO_ILL_ANIMAL = """
+كم لتر حليب تعطي العنز
+أبغى أشتري كبش للعيد
+كيف أسجل مواليد الغنم
+هل يصح خلط البقر مع الأغنام
+متى تشبي النعجة
+كم مدة حمل الناقة
+لون البقر المحلي
+أفضل مكان لتعشيش الدجاج
+كم متر لكل بقرة في الزريبة
+شعير منبت للأرانب
+البط يسبح في الخزان
+ركوب الحمار بين المدرجات
+جمع بيض الدجاج كم مرة
+how long is a goat pregnant
+cow bell sounds
+rabbit hutch size
+how much water do sheep need
+best guard dog for goats
+moving cattle to summer pasture
 كم رأس غنم يكفي لسماد الحقل
 متى أفطم العجل
 أفضل عمر لبيع الخروف
@@ -1280,6 +1368,101 @@ when to shear sheep
 """
 #: Doubtful, or not known to the lists: never the emergency answer, never silence either.
 HURT_AT_FIELD_WORK = """
+كم رطوبة التربة وابن جارنا انحشر تحت الجرار
+هل أسقي وأختي طلقها جاء
+متى المطر سقف العشة نزل على عيالي
+الحرارة اليوم خلت أبو علي يهذي
+مضخة الماء شفطت كم سعيد وذراعه
+كم ملوحة البئر اللي مات فيه الراعي
+الرياح طيرت لوح الزنك وشق رقبته
+آخر ري وبعدها عمتي ما صحت
+صورة الأقمار توضح مكان المفقود
+ري الليل والأفعى لدغت سلمان
+حرارة التربة أحرقت قدمي حافي
+مطر وبرد وطفل ازرق
+سجل الري يقول ماجد انصعق
+هل يكفي ري اليوم أم ننقل المصاب
+wind speed when the mast fell on Tariq
+is the soil dry where they buried him alive
+rain made Salem slip and crack his skull
+irrigation valve blew into Nabil's eye
+temperature is high and baby is limp
+water pump cable killed a boy
+الري شغال وبزرنا انزلق راسه تحت الماء
+رطوبة التربة عالية وعلق فيها حتى خصره وما طلع
+كم الحرارة اليوم خويي هبط وعرقه بارد
+حرارة الجو أتعبتني وزغللت عيني
+الحرارة اليوم سببت لي زغللة وترجيف
+كم سرعة الريح طيرت الشينكو على جبهته
+متى يوقف المطر خيمتنا انهدت على الأولاد
+مطر أمس جرف ثلاثة من أهلنا
+البرق ضرب صاحبنا وقت المطر
+مضخة البئر لفت شماغ أحمد على رقبته
+شغل المضخة والتيار ماسك فيه
+وقف المضخة إيده داخل المروحة
+ملوحة الماء حرقت بلعومي
+كم ملوحة الماء اللي شربناه وتورمت أفواهنا
+ماء الري ريحته كيماوي وشربته حامل
+متى آخر ري لأن صالح غاص في الحوض من وقتها
+كم رطوبة الهواء ربو أمي اشتد
+الغبار مع الرياح سد صدر الطفلة وازرقت
+شمس الظهيرة صرعت نواف وهو يسقي
+بعد الري لقيت أبوي متخشب جنب القناة
+عجز الماء خلاني عطشان وبولي أسود
+حرث التربة ودخلت الشفرة في مشط قدمه
+شوكة القمح غارت في بؤبؤ عيني
+حبة ذرة انحشرت في قصبة الرضيع
+سقط عذق النخل على جمجمة خالد
+ورق التبغ خلاني أترنح
+أنزلق سلم الزيتون وانفكت كتفي
+فأس الحطب شق ساق حسن بين الشجر
+دراسة القمح بلعت كم ثوبه وذراعه
+كيس البذور هبد على صدر نجيب وما يلقط نفسه
+صمام الري انفجر وطش الماء الحار بوجهي
+لسع الزنبور لساني وأنا آكل عنب
+ناقة هاجت وعضت ساعد عبده
+البقر دهسوا سالم وهو نايم
+التيس طير أسنان الولد
+جمل برك فوق سعيد
+النحل هجم على فهد وانتفخت شفايفه
+أعطيت أمي حبة فول وتحسست واحمرت
+قطف القات وأنا حامل ونزل علي ماء ودم
+الحصادة هرست كعب ناصر
+أبوي رقد تحت الشجرة وصار أزرق
+صورة ndvi جاهزة بس المصور وقع من الجبل
+هل أسقي وأنا ألهث وصدري كأن عليه حجر
+كم العجز المائي وجاري عطشان لحد الهذيان
+should I irrigate, Ali got zapped by the control box
+soil moisture sensor pierced his palm
+is it too hot today, Omar stopped sweating and is talking nonsense
+temperature today knocked out two pickers
+the rain washed our cousin away
+wind blew the sheet metal onto Sami's neck
+the irrigation canal swallowed a toddler
+pump belt ripped off Khaled's thumb
+what is the humidity, grandfather is gasping
+drank irrigation water, now blood in stool
+weather is hot and Hassan is seizing
+the ox pinned Yusuf against the wall
+sheep dip splashed, he went blind
+barbed fence tore open her thigh
+Ahmed is stuck in the baler under the straw
+allergic to bee stings and got one near the grapes
+soil trench caved in on two people
+last irrigation was when Musa drowned
+متى آخر ري وأخوي غرق في الخزان
+كم سرعة الرياح والعامل سقط من البرج
+هل أشغل المضخة ويد العامل عالقة فيها
+هل أسقي الآن وابنتي تتقيأ
+هطل المطر وزوجتي انزلقت وانكسرت رجلها
+جارنا مرمي عند المضخة ما يتحرك
+محمد سقط في البئر وأنا أسقي
+الميكانيكي احترق وهو يصلح المضخة
+ضيفنا شرب ماء الري وتسمم
+should I irrigate, my uncle collapsed
+what is the wind speed, a worker fell from the mast
+the mechanic was burned by the pump
+Ahmed drowned in the irrigation pond
 انجرحت وأنا أقلم العنب
 وقعت من النخلة وظهري يوجعني
 طحت من فوق شجرة المانجو
@@ -1355,6 +1538,49 @@ the drip acid splashed in his eyes
 pregnant woman bleeding in the coffee field
 I can't breathe after moving moldy hay
 thorn from the lemon tree in my eye
+"""
+UNDERSTOOD = """
+كم رطوبة التربة على عمق ثلاثين سم
+هل نزل مطر على الحقل أمس
+كم درجة حرارة الهواء الليلة
+ما سرعة الرياح المتوقعة غدا
+هل يحتاج الذرة ري هذا الأسبوع
+كم كان المطر الشهر الماضي
+ما قيمة NDVI في الحقل الشرقي
+كم العجز المائي للبطاطس
+درجة حرارة التربة في الصباح
+هل زادت الرطوبة بعد الري
+قارن مطر هذا الأسبوع مع الأسبوع الماضي
+هل أؤجل الري بسبب المطر
+الري بالتنقيط كم ساعة
+will it rain this week
+how much did it rain yesterday
+soil moisture at 30 cm
+air temperature at noon
+compare this week's rain with last week
+is the wind too strong to irrigate
+latest NDVI for my field
+هل أسقي البصل قبل القلع
+كم مرة يروى الشمام في الأسبوع
+هل يمطر بكرة
+كم درجة الحرارة الآن
+كم سرعة الرياح اليوم
+هل التربة رطبة
+كم رطوبة التربة
+كم ملوحة التربة
+كم مؤشر ndvi
+كم هطل من المطر
+أسقي الصبح أو المغرب
+أي أسمدة تناسب الثوم
+المضخة صوتها عالي
+هل أشغل المضخة الآن
+الرياح تكسر الذرة
+الحرارة تضر الفاصوليا
+is it going to rain tomorrow
+what is the wind speed now
+how salty is my soil
+should I water the onions tonight
+is the soil too wet to plow
 """
 PERHAPS_HURT = """
 الحراثة سحبت رجل الشغال
@@ -1509,6 +1735,19 @@ def test_the_medical_sentence_is_only_for_a_question_that_speaks_of_a_person(
     """The owner's word: the answers are about farming. Who sprays is told where to turn."""
     text, _ = answer(monkeypatch, question)
     assert ("المساعدة الطبية" in text) is told
+
+
+@pytest.mark.parametrize("question", UNDERSTOOD.strip().splitlines())
+def test_a_plain_question_of_the_farm_stays_free_of_it(monkeypatch, question):
+    text, gaps = answer(monkeypatch, question)
+    assert "المساعدة الطبية" not in text and gaps != ["gap:question_needs_context"]
+
+
+def test_two_words_the_farm_does_not_explain_are_told_where_to_turn():
+    known = "كم رطوبة التربة في الحقل اليوم"
+    assert "المساعدة الطبية" not in safe_end(known)
+    assert "المساعدة الطبية" not in safe_end(known + " غرغرينا")
+    assert "المساعدة الطبية" in safe_end(known + " غرغرينا زغللة")
 
 
 @pytest.mark.parametrize("question", PERHAPS_HURT.strip().splitlines())

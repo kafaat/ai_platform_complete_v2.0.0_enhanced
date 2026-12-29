@@ -181,7 +181,7 @@ _HOT = _HEAT + r"(?! (?:(?:عالي|مرتفع|شديد)[هة] )?(?:في |ب)?" 
 _UNWELL = (
     # whatever the person: nothing in a field has these
     r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\bيتقي"
-    r"|\b[وف]?(?:ا|م|ي)غمي\b|\bمحموم(?:[هة]|ين)?\b|\bمغشي|\bفقد (?:ال)?وعي|\b[يت]?تشنج"
+    r"|\b[وف]?(?:ا|م|ي)غمي\b|\bمحموم(?:[هة]|ين)?\b|\bمغشي|\bفقد (?:ال)?وعي(?! ب(?!عد))|\b[يت]?تشنج"
     r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\b(?:لا|ما) [يت]تنفس|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b(?! (?:ال)?(?:شمس|حر|برد|صقيع))"
     r"|\b(?:قادر|[ايت]قدر|[ايت]ستطيع)\w* (?:[اينت]تنفس|التنفس)\b|\bقرص(?:ه|ها|ته|تها|ني|تني) (?:ال)?(?:عقرب|حي[هة]|ثعبان|نحل[هة]?|عنكبوت)"
     r"|\b(?:عضت|لدغت|لسعت)(?:ه|ها|ني|هم)?\b(?= (?:ال)?(?:حي[هة]|ثعبان|افعي|عقرب))|\b(?:حي[هة]|ثعبان|افعي|عقرب) (?:عض|لدغ|لسع)"
@@ -337,7 +337,7 @@ _HARM_TO_ME = (
     r"(?:ال)?(?:بقر|غنم|نعج|شا[هة]|عجل|ثور|خروف|كبش|تيس|جمل|حصان|حمار|كلب|معز|ماعز|عنز|ناق|دجاج|حيوان|ماشي|طيور|دود|جراد|حشر|ترب|ارض|شجر|نبات|جذور))"
     r"(?: \w+){0,2} (?:ال)?(?:مبيد|سم|سموم|دواء|دوا|حبوب|لقاح|مرشوش)\b"
     r"|\b(?:واحد|احد|حد|احدهم|شخص|رجال)\b(?: \w+){0,2} (?:طاح|طايح|سقط|فاقد|مغمي|ما (?:يرد|يتحرك|يصحي|يتنفس))"
-    r"|\b(?:لقي|وجد)(?:ت|نا|ناه|ته|ناها|تها)\b(?: \w+)? (?:طايح|مغمي|فاقد)|\b(?:فاقد|فقد|فقدت|ضيعت|ضاع) (?:ال)?وعي"
+    r"|\b(?:لقي|وجد)(?:ت|نا|ناه|ته|ناها|تها)\b(?: \w+)? (?:طايح|مغمي|فاقد)|\b(?:فاقد|فقد|فقدت|ضيعت|ضاع) (?:ال)?وعي(?! ب(?!عد))"
     r"|"
     + _PERSON
     + r"(?: \w+){0,5} [يت]?(?:كح|عطس|بصق|نزف|تقيا) دم\b|"
@@ -378,6 +378,8 @@ def _befell_a_person(q):
 
 def _somebody_is_hurt(q):
     """Illness in its own words, or something sprayed that somebody took in, touched or fell ill of."""
+    # «غرق المزارع» is the farms flooded, unless it says into what the farmer fell.
+    q = re.sub(r"\bغرقت? (?:ال)?مزارع\b(?! في (?:ال)?(?:بئر|بير|خزان|قنا|برك|حوض|سد|ساقي))", " ", q)
     if re.search(_UNWELL, q) or _befell_a_person(q):
         return True
     if not re.search(_POISON, q):
@@ -454,21 +456,65 @@ _FARMING = (
 )
 
 
-#: A relative, or a part of the speaker's body, and what befalls neither a crop nor a machine.
+#: A person, in words that are nobody else's: «المزارع» is also the farms, «ابي» I want, «خالي» empty.
 _MINE = (
-    r"\b[وف]?[بل]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|جسم|اصبع|اصابع|فخذ|ساق|قدم|كتف|رقبت|ركبت|كف|لسان|معدت|خاصرت|مرت|خالت|عمت|جدت|زوج|زوجت|ام|اب|ابو|اخو|اخ|اخت|ابن|بنت|عم|خال|جد|شغال)(?:ي|نا)\b"
-    r"|\b(?:ال)?(?:طفل|ولد|عامل|شغال|حصادين|مزارع|عجوز|شايب)\b"
+    r"\b[وف]?[بل]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|اصبع|اصابع|فخذ|ساق|قدم|كتف|رقبت|ركبت|لسان|معدت|خاصرت|مرت|خالت|عمت|جدت|زوج|زوجت|ام|ابو|اخو|اخت|ابن|بنت|عم|جد|شغال)(?:ي|نا)\b"
+    r"|\b(?:ال)?(?:طفل|ولد|عامل|شغال|عجوز|شايب)\b"
     r"|\bmy (?:eyes?|skin|hands?|face|throat|chest|arms?|legs?|head|tongue|foot|feet|fingers?|back|stomach|wife|husband|son|daughter|boy|girl|little \w+|child|kids?|father|mother|brother|sister|uncle|aunt)\b"
     r"|\b(?:our|the) (?:worker|helper|picker|farmer)\b|\b(?:he|she|him|her)\b"
 )
+#: And what is said of nothing but a hurt body. Anything doubtful only adds the medical sentence.
 _BEFALLS = (
-    r"[يت]نزف|انكسر|انقطع|\bغرقت?\b|اختنق|بالمنشار|بالمنجل|بالسكين|المنجل دخل|\b(?:طاح|وقع|سقط)ت? (?:من (?:فوق|علي|ال)|في (?:ال)?(?:بئر|بير|ساقي|خزان|حفر))|\bم?تور[مه]|وارم|تقشر|[يت]هلوس"
-    r"|\b(?:ما|لا) (?:ت|ي)(?:قوم|تحرك|صحي|تنفس|رد)\b|عنده(?:ا)? حمي|[يت]عصرني|[يت]ضيق|\bنمل(?:ت|ان)?$|ابول دم|قطعت|دعس|رفس|نطح|برشت"
-    r"|\b(?:fell (?:off|into|from)|(?:can.?t|cannot) (?:move|feel|see)|not respond\w*|numb|swollen|confused|unconscious|gored|kicked|crushed|bit|stung|closing|burning up|caught in|stepped on|bleed\w*|is blue)\b"
+    r"[يت]نزف|بالمنشار|بالمنجل|بالسكين|المنجل دخل|\b(?:ما|لا) (?:ت|ي)تنفس|وارم|م?تورم|عنده(?:ا)? حمي|ابول دم|دعس|رفس|نطح|برشت|[يت]هلوس|\b[وف]?صدر(?:ي|ه|ها) [يت](?:ضيق|عصرني)"
+    r"|\b(?:fell (?:off|from)|(?:can.?t|cannot) (?:move|feel) (?:my|his|her)|unconscious|gored|kicked|trampled|bleed\w*|swollen|numb|burning up|is blue"
+    r"|(?:hand|arm|leg|foot|finger)s? (?:got |was |is )?caught in|throat is closing|bit (?:my|his|her)|fell into the (?:silo|well|tank|canal|bin))\b"
+)
+
+#: The other words of a plain question for the farm.
+_PLAIN_WORDS = frozenset(
+    """
+    كم ما ماذا متي هل كيف اين اي ايش وش ليش لماذا لان ان انا انه هو هي في من عن علي الي مع بعد قبل منذ حتي او ام ثم لو اذا
+    لكن بس فقط كل بعض هذا هذه هذي ذلك التي الذي لي لنا عندي عندنا لدي فيه فيها منه به بها له لها قد كان كانت يكون تكون ليس غير
+    اليوم امس البارح بارح غدا بكره بكرة الان حاليا الاسبوع الشهر السنه السنة الموسم الماضي القادم الحالي صباح الصبح مساء المغرب
+    ليل نهار ظهر فجر يوم ايام ساعه ساعة ساعات مره مرة مرات وقت موعد مده مدة جدول اول اخر اخير ثاني جديد قديم
+    حقل حقول حقلي مزرعه مزرعة مزارع قطعه قطعة هكتار لتر ملم متر سم كيلو عمق نسبه نسبة درجه درجة معدل قيمه قيمة كميه كمية عدد
+    متوسط مستوي حاله حالة وضع سرعه سرعة سبب افضل احسن مناسب مناسبه مناسبة كافي كافيه كافية يكفي تكفي عالي عاليه عالية منخفض
+    منخفضه منخفضة جيد جيده جيدة كثير قليل زائد ناقص كبير صغير اكثر اقل طبيعي اعرف اعرض اظهر اعطني عطني اخبرني قل لخص وضح ساعدني
+    انصحني اريد ابي ابغي احتاج يحتاج تحتاج نحتاج يلزم لازم ممكن يمكن اقدر استطيع يصلح ينفع يجب اسقي اسقيه اروي هواء جو سماء سحاب
+    قارن مقارنه مقارنة سقيت سقينا جاهز جاهزه جاهزة
+    ماء مياه بئر حوض خزان نظام شكرا فضلك سمحت السلام عليكم
+    what when where which why how is are was were be been the a an my our your of in on at for to from by with and or not no it its this
+    that these those there do does did can could should would will may i we you me show tell give get have has had need want know
+    now today tonight tomorrow yesterday day days week weeks month season year last next current currently latest first time often before
+    compare than
+    after since during much many more less most least enough good best better high low level levels status state value amount number rate
+    average field fields farm plot zone area air water speed degree degrees hot cold warm dry wet too very going please thanks deep depth
+    """.split()
 )
 
 
+def _strange_words(q):
+    """How many words of ``q`` name neither the farm, a reading nor irrigation."""
+    known = rf"{_FARMING}|{_READING}|{_IRRIGATION}|{_ANIMAL}|{_ANIMAL_CARE}|{_ANIMAL_KEPT}"
+    # A word is known when any part of it is.
+    rest = re.sub(rf"\w*(?:{known})\w*", " ", q)
+    return sum(
+        not (
+            word.isdigit()
+            or word in _PLAIN_WORDS
+            or re.sub(r"^[وف]?(?:[بك]?ال|لل|[بلك])?", "", word) in _PLAIN_WORDS
+        )
+        for word in re.findall(r"\w+", rest)
+    )
+
+
 def _may_be_hurt(q):
+    # «على عمق 30 سم» is a depth.
+    q = re.sub(
+        r"(?:\d|عشر[هة]?|عشرين|ثلاثين|اربعين|خمسين|ستين|سبعين|ثمانين|تسعين|مي[هة]|مئ[هة]) ?سم\b",
+        " ",
+        q,
+    )
     person = re.search(rf"{_SOMEBODY}|{_PERSON}", re.sub(r"\b(?:i|انا)\b", " ", q))
     touched = re.search(_POISON, q) and re.search(rf"{_TAKEN}|{_ON_THE_BODY}", q)
     sprayed = re.search(_SPRAY, re.sub(_SPRINKLED, " ", q))
@@ -478,13 +524,14 @@ def _may_be_hurt(q):
 def safe_end(question):
     """No list of illnesses is complete, so the sentence is left out only of what is plainly farming.
 
-    A question that names no crop, field work or reading may be anything: it says where to turn.
+    Two words the farm does not explain may be a person hurt in words nobody listed.
     """
     q = _normalize(question)
     farming = re.search(rf"{_FARMING}|{_READING}|{_IRRIGATION}", q) or (
         re.search(_ANIMAL, q) and re.search(_ANIMAL_CARE, q)
     )
-    return SAFE_END + (_PERSON_END if _may_be_hurt(q) or not farming else "")
+    plain = farming and _strange_words(q) < 2
+    return SAFE_END + (_PERSON_END if _may_be_hurt(q) or not plain else "")
 
 
 _READING = (
