@@ -37,6 +37,9 @@ _WEATHER_FIELDS = frozenset(
     }
 )
 
+# One error for each of thousands of values would answer a small request with megabytes.
+_MAX_ERRORS = 50
+
 
 class Et0WeatherInput(BaseModel):
     @model_validator(mode="before")
@@ -47,17 +50,18 @@ class Et0WeatherInput(BaseModel):
         # FastAPI, so reject with field locations and safe textual evidence.
         if isinstance(data, dict):
             errors = []
-
-            def inspect(value, location):
-                if isinstance(value, list):
-                    for index, item in enumerate(value):
-                        inspect(item, (*location, index))
-                elif isinstance(value, float) and not math.isfinite(value):
-                    errors.append({"type": "finite_number", "loc": location, "input": repr(value)})
-
             for name, value in data.items():
-                if name in _WEATHER_FIELDS and name in cls.model_fields:
-                    inspect(value, (name,))
+                if name not in _WEATHER_FIELDS or name not in cls.model_fields:
+                    continue
+                daily = isinstance(value, list)
+                for index, item in enumerate(value if daily else [value]):
+                    where = (name, index) if daily else (name,)
+                    if isinstance(item, list):
+                        # No weather field holds lists of lists. The rest is not read: a request
+                        # may nest thousands of levels.
+                        errors.append({"type": "float_type", "loc": where, "input": "list"})
+                    elif isinstance(item, float) and not math.isfinite(item):
+                        errors.append({"type": "finite_number", "loc": where, "input": repr(item)})
             if errors:
-                raise ValidationError.from_exception_data(cls.__name__, errors)
+                raise ValidationError.from_exception_data(cls.__name__, errors[:_MAX_ERRORS])
         return data

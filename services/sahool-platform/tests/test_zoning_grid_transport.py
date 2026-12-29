@@ -337,6 +337,7 @@ async def test_the_newest_grid_is_of_a_day_of_the_window(monkeypatch, anchor, ke
     timeline, warning = await ctx._optional_imagery_timeline("wheat", "tenant", 30)
     assert (timeline["since"], timeline["until"]) == ("2026-11-29", "2026-12-29")
     assert (timeline.get("ndvi_grid") == GRID) is kept
+    assert ("ndvi_grid_quality" in timeline) is kept  # it tells of that grid alone
     assert ("acquisition_outside_requested_window_or_unknown" in (warning or "")) is not kept
 
 
@@ -362,6 +363,7 @@ async def test_timeline_admits_only_valid_past_or_current_calendar_days(monkeypa
                 {"date": "2026-12-28T12:00:00Z"},
                 {"date": "2026-12-28garbage"},
                 {"date": "2026-12-28X12:00:00Z"},
+                {"date": "2026-12-28t12:00:00Z"},
                 {"date": "2026-12-28_12:00:00+00:00"},
                 {"date": "2026-12-28 12:00:00"},
                 {"date": "2026-12-28\u260312:00:00"},
@@ -385,4 +387,4 @@ async def test_timeline_admits_only_valid_past_or_current_calendar_days(monkeypa
     assert timeline["total_dates"] == timeline["unique_scene_dates"] == 3
     assert timeline["available"] is True
     assert timeline["until"] == "2026-12-29"
-    assert "ndvi: rows_without_a_past_acquisition_day:8" in warning
+    assert "ndvi: rows_without_a_past_acquisition_day:9" in warning

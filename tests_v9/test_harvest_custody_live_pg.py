@@ -409,6 +409,7 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
             "fields WHERE field_id = $1 FOR UPDATE",
             "fields WHERE field_id = $1 FOR NO KEY UPDATE",
             "seasons WHERE field_id = $1 FOR SHARE",
+            "seasons WHERE field_id = $1 FOR NO KEY UPDATE",
             f"harvest_lots WHERE field_id = $1 AND harvest_lot_id = '{lots[-1]}' FOR SHARE",
         ):
             holder = admin.transaction()
