@@ -282,7 +282,11 @@ async def _historical_rain_3d_mm(
             return None if forecast_fallback is None else round(forecast_fallback, 1)
         return round(total, 1)
     except Exception as exc:  # noqa: BLE001 — تعذّر التاريخيّ ⇒ fallback للتوقّع
-        if isinstance(exc, PermissionError) or getattr(exc, "status_code", None) in (401, 403):
+        if (
+            isinstance(exc, (PermissionError, MemoryError))
+            or getattr(exc, "status_code", None) in (401, 403)
+            or getattr(getattr(exc, "response", None), "status_code", None) in (401, 403)
+        ):
             raise
         logging.exception("historical 3-day rain fetch failed; using forecast fallback")
         return None if forecast_fallback is None else round(forecast_fallback, 1)

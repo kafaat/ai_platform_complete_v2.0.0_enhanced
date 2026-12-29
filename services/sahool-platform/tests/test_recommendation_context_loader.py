@@ -93,3 +93,96 @@ async def test_context_change_during_weather_stops_projection(monkeypatch):
         await fields.field_recommendations("field", user=object())
     assert error.value.status_code == 409
     projection.assert_not_awaited()
+
+
+@pytest.mark.parametrize("bad", [True, "6", float("inf"), float("nan"), -1, 10**310])
+@pytest.mark.asyncio
+async def test_invalid_et_preserves_disease_and_accepted_zero(monkeypatch, bad):
+    daily = AsyncMock(return_value=[SimpleNamespace(et0_mm=bad, precipitation_mm=0)] * 3)
+    weather(
+        monkeypatch,
+        daily,
+        AsyncMock(return_value=SimpleNamespace(temperature_c=0, humidity_pct=0)),
+        AsyncMock(return_value=0),
+    )
+    ctx = sample()
+    complete, unavailable = await loader.load_weather(ctx, 1, 1)
+    assert not complete and ctx.et0_mm is None and ctx.forecast_rain_mm == 0
+    result = evaluate_recommendations(ctx, unavailable=unavailable)
+    statuses = {e.id: e.status for e in result.engines}
+    assert statuses["irrigation"] == "missing_data" and statuses["disease"] == "ready"
+    assert result.partial and not ctx.rain_from_forecast
+
+
+@pytest.mark.asyncio
+async def test_bad_humidity_preserves_zero_et_and_other_engines(monkeypatch):
+    daily = AsyncMock(return_value=[SimpleNamespace(et0_mm=0, precipitation_mm=0)] * 3)
+    weather(
+        monkeypatch,
+        daily,
+        AsyncMock(return_value=SimpleNamespace(temperature_c=-2, humidity_pct=101)),
+        AsyncMock(return_value=0),
+    )
+    ctx = sample()
+    complete, unavailable = await loader.load_weather(ctx, 1, 1)
+    assert not complete and ctx.temp_c == -2 and ctx.humidity_pct is None
+    assert ctx.et0_mm == 0 and ctx.rain_mm_3d == 0
+    result = evaluate_recommendations(ctx, unavailable=unavailable)
+    statuses = {e.id: e.status for e in result.engines}
+    assert statuses["irrigation"] == "ready" and statuses["disease"] == "missing_data"
+
+
+@pytest.mark.asyncio
+async def test_forecast_replacement_is_visible_in_engine_and_advice(monkeypatch):
+    daily = AsyncMock(return_value=[SimpleNamespace(et0_mm=5, precipitation_mm=1)] * 3)
+    weather(
+        monkeypatch,
+        daily,
+        AsyncMock(return_value=SimpleNamespace(temperature_c=21, humidity_pct=90)),
+        AsyncMock(return_value=None),
+    )
+    ctx = sample()
+    complete, unavailable = await loader.load_weather(ctx, 1, 1)
+    assert not complete and ctx.rain_mm_3d == 3 and ctx.rain_from_forecast
+    result = evaluate_recommendations(
+        ctx, enabled_ids={"irrigation", "disease"}, unavailable=unavailable
+    )
+    assert result.partial
+    assert (
+        next(e for e in result.engines if e.id == "disease").reason_code == "forecast_rain_fallback"
+    )
+    assert (
+        "المطر المتوقع"
+        in next(r for r in result.recommendations if r.category == "disease").detail_ar
+    )
+
+
+@pytest.mark.parametrize("bad", [-1, True, float("nan"), float("inf"), {}, 10**310])
+def test_malformed_rain_does_not_count_as_a_complete_period(bad):
+    from api.weather_advice import complete_rain_total
+
+    assert complete_rain_total([1, bad, 0], expected_count=3) == (None, [1])
+
+
+@pytest.mark.asyncio
+async def test_history_transport_denial_cannot_be_replaced_with_forecast(monkeypatch):
+    import httpx
+
+    error = httpx.HTTPStatusError(
+        "denied",
+        request=httpx.Request("GET", "https://weather.invalid"),
+        response=httpx.Response(403),
+    )
+    monkeypatch.setattr(loader.weather, "historical_readings", AsyncMock(side_effect=error))
+    monkeypatch.setattr(
+        loader.weather,
+        "forecast_readings",
+        AsyncMock(return_value=[SimpleNamespace(et0_mm=5, precipitation_mm=1)] * 3),
+    )
+    monkeypatch.setattr(
+        loader.weather,
+        "current_reading",
+        AsyncMock(return_value=SimpleNamespace(temperature_c=21, humidity_pct=90)),
+    )
+    with pytest.raises(HTTPException, match="weather_authorization_failed"):
+        await loader.load_weather(sample(), 1, 1)

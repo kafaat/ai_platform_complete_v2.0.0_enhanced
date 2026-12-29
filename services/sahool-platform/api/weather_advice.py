@@ -17,6 +17,7 @@ api/weather_advice.py — منطق صرف (pure) لتوصية الريّ ومخ�
 from __future__ import annotations
 
 import json
+import math
 from uuid import NAMESPACE_URL, uuid5
 
 from core.crop_cards.loader import crop_diseases
@@ -92,6 +93,21 @@ ROOT_ZONE_SCHEDULE_MISSING_INPUTS = (
 #
 # **و`0.0` الصريح يبقى رصداً** — «لا مطر» قياسٌ مشروع. الناقصُ وحدَه هو `None`
 # أو فترةٌ غائبةٌ عن سلسلةٍ أقصر من المتوقَّع.
+def weather_number(value, *, minimum=None, maximum=None) -> float | None:
+    """Validate one owner-normalized reading, retaining explicit zero."""
+    if type(value) not in (float, int):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(number) or (minimum is not None and number < minimum):
+        return None
+    if maximum is not None and number > maximum:
+        return None
+    return number
+
+
 def complete_rain_total(
     readings: list[float | None], *, expected_count: int
 ) -> tuple[float | None, list[int]]:
@@ -103,14 +119,15 @@ def complete_rain_total(
     missing: list[int] = []
     values: list[float] = []
     for index in range(expected_count):
-        value = readings[index] if index < len(readings) else None
+        value = weather_number(readings[index], minimum=0) if index < len(readings) else None
         if value is None:
             missing.append(index)
         else:
             values.append(value)
     if missing:
         return None, missing
-    return sum(values), []
+    total = weather_number(sum(values), minimum=0)
+    return (total, []) if total is not None else (None, list(range(expected_count)))
 
 
 def precipitation_incomplete_detail(*, context: str, missing_intervals: list[int]) -> dict:

@@ -109,6 +109,7 @@ class RecommendationContext:
     # ECe حرجةٌ لا يُظهرها صنفُ السطح: من عمقٍ آخر أو تجاوزت عمرها (soil_lab.critical_ece).
     critical_ece: dict | None = None
     crop_vigor: float | None = None  # 0..1 (مرجعيّة فقط)
+    rain_from_forecast: bool = False
 
     def apply_operational_truths(self, field_state: dict) -> None:
         """Stage F: يملأ الحقول أعلاه من الحالة القانونيّة؛ الغياب ⇒ None."""
@@ -279,7 +280,12 @@ def _disease_rec(ctx: RecommendationContext) -> Recommendation | None:
         category="disease",
         priority=priority,
         title_ar=title,
-        detail_ar=risk["advice_ar"],
+        detail_ar=(
+            "تقدير مبني على المطر المتوقع لغياب سجل الأيام الثلاثة الماضية. "
+            if ctx.rain_from_forecast
+            else ""
+        )
+        + risk["advice_ar"],
         source="api.weather_advice.disease_risk (agro-met، نقيّ ومُختبَر)",
     )
 
@@ -501,7 +507,9 @@ class Evaluation:
     @property
     def partial(self) -> bool:
         return any(
-            e.status in {"missing_data", "failed", "unavailable", "blocked"} for e in self.engines
+            e.status in {"missing_data", "failed", "unavailable", "blocked"}
+            or e.reason_code == "forecast_rain_fallback"
+            for e in self.engines
         )
 
 
@@ -539,7 +547,12 @@ def evaluate_recommendations(
                     raise ValueError("invalid_engine_result")
                 recs.append(rec)
                 status = "ready"
-            results.append(EngineResult(engine.id, status))
+            fallback = engine.id == "disease" and ctx.rain_from_forecast and status == "ready"
+            results.append(
+                EngineResult(
+                    engine.id, status, reason_code="forecast_rain_fallback" if fallback else None
+                )
+            )
         except (PermissionError, MemoryError, RecursionError):
             raise
         except Exception as error:
