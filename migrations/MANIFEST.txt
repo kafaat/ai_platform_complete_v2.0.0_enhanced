@@ -1012,6 +1012,8 @@ v344_farm_ledger_commands.sql
 # v345: scoped owner commands.
 v345_erp_owner_commands.sql
 v346_device_owner_commands.sql
+v347_field_lifecycle_season_identity.sql
+v349_weather_overlay_evidence.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

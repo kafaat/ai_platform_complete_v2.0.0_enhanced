@@ -326,6 +326,8 @@
       "v344_farm_ledger_commands.sql",
       "v345_erp_owner_commands.sql",
       "v346_device_owner_commands.sql",
+      "v347_field_lifecycle_season_identity.sql",
+      "v349_weather_overlay_evidence.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9925,6 +9927,7 @@
       "v344_farm_ledger_commands.sql",
       "v345_erp_owner_commands.sql",
       "v346_device_owner_commands.sql",
+      "v347_field_lifecycle_season_identity.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9935,6 +9938,7 @@
       "v310_staging_ownership_sync.down.sql",
       "v320_corrective_findings_assets_as_built.down.sql",
       "v336_drone_quality_records.down.sql",
+      "v347_field_lifecycle_season_identity.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -9998,6 +10002,8 @@
       "v344_farm_ledger_commands.down.sql",
       "v345_erp_owner_commands.down.sql",
       "v346_device_owner_commands.down.sql",
+      "v347_field_lifecycle_season_identity.down.sql",
+      "v349_weather_overlay_evidence.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10334,6 +10340,8 @@
       "v344_farm_ledger_commands.sql",
       "v345_erp_owner_commands.sql",
       "v346_device_owner_commands.sql",
+      "v347_field_lifecycle_season_identity.sql",
+      "v349_weather_overlay_evidence.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10477,6 +10485,8 @@
       "v344_farm_ledger_commands.sql",
       "v345_erp_owner_commands.sql",
       "v346_device_owner_commands.sql",
+      "v347_field_lifecycle_season_identity.sql",
+      "v349_weather_overlay_evidence.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -10515,13 +10525,15 @@
       "v344_farm_ledger_commands.down.sql",
       "v345_erp_owner_commands.down.sql",
       "v346_device_owner_commands.down.sql",
+      "v347_field_lifecycle_season_identity.down.sql",
+      "v349_weather_overlay_evidence.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 326,
+    "manifest_entries": 328,
     "manifest_missing_count": 0,
     "policies": 264,
     "policy_declarations": 264,
@@ -10529,7 +10541,7 @@
     "rls_enabled": 252,
     "rls_forced": 235,
     "runtime_verified": false,
-    "sql_files": 387,
+    "sql_files": 391,
     "surviving_policies": 257,
     "tables": 383,
     "tenant_column_unknown": 0,
@@ -13529,8 +13541,8 @@
         "services/actuator-service/actuator_runtime.py"
       ],
       "code_writers": [
-        "services/actuator-service/actuator_runtime.py",
-        "services/actuator-service/test_actuator_safety_audit_20261101.py"
+        "services/actuator-service/test_actuator_safety_audit_20261101.py",
+        "services/sahool-platform/owner_commands/automation.py"
       ],
       "created_in": "v20_automation_tables.sql",
       "has_tenant_id": true,
@@ -13644,24 +13656,22 @@
     {
       "code_readers": [
         "services/raster-service/backfill_scan_worker.py",
-        "services/raster-service/cdse_backfill_recovery.py",
         "services/raster-service/db_persist.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
         "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
-        "services/raster-service/test_single_scene_concurrent_pg.py"
+        "services/raster-service/test_single_scene_concurrent_pg.py",
+        "services/sahool-platform/owner_commands/imagery.py"
       ],
       "code_writers": [
         "services/decision-service/tests/test_element84_inventory_pg16.py",
-        "services/raster-service/backfill_scan_worker.py",
-        "services/raster-service/cdse_backfill_recovery.py",
-        "services/raster-service/db_persist.py",
         "services/raster-service/test_backfill_admission_policy.py",
         "services/raster-service/test_backfill_incremental_retry_guard.py",
         "services/raster-service/test_backfill_processing_version_preflight.py",
         "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
-        "services/raster-service/test_single_scene_concurrent_pg.py"
+        "services/raster-service/test_single_scene_concurrent_pg.py",
+        "services/sahool-platform/owner_commands/imagery.py"
       ],
       "created_in": "v144_backfill_runs.sql",
       "has_tenant_id": true,
@@ -13695,19 +13705,18 @@
         "services/raster-service/test_bootstrap_admission.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
         "services/raster-service/test_cdse_shutdown_pg.py",
-        "services/raster-service/test_single_scene_concurrent_pg.py"
+        "services/raster-service/test_single_scene_concurrent_pg.py",
+        "services/sahool-platform/owner_commands/imagery.py"
       ],
       "code_writers": [
         "services/decision-service/tests/test_element84_inventory_pg16.py",
-        "services/raster-service/backfill_scan_worker.py",
-        "services/raster-service/cdse_backfill_recovery.py",
-        "services/raster-service/db_persist.py",
         "services/raster-service/test_backfill_admission_policy.py",
         "services/raster-service/test_bootstrap_admission.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
         "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
-        "services/raster-service/test_single_scene_concurrent_pg.py"
+        "services/raster-service/test_single_scene_concurrent_pg.py",
+        "services/sahool-platform/owner_commands/imagery.py"
       ],
       "created_in": "v144_backfill_runs.sql",
       "has_tenant_id": true,
@@ -14354,7 +14363,8 @@
         "services/sahool-platform/api/command_store.py",
         "services/sahool-platform/api/data_lineage.py",
         "services/sahool-platform/api/event_replay.py",
-        "services/sahool-platform/api/farm_scope.py"
+        "services/sahool-platform/api/farm_scope.py",
+        "services/sahool-platform/api/field_lifecycle.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/command_store.py"
@@ -14718,10 +14728,11 @@
     },
     {
       "code_readers": [
+        "services/agriai-engine/decision_commands.py",
         "services/sahool-platform/api/routers/decision_policies.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/decision_policies.py"
+        "services/agriai-engine/decision_commands.py"
       ],
       "created_in": "v69_decision_policies.sql",
       "has_tenant_id": true,
@@ -15039,7 +15050,7 @@
         "services/sahool-platform/api/routers/simple_farm_book.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/documents.py"
+        "services/rag-retrieval/document_commands.py"
       ],
       "created_in": "v29_documents.sql",
       "has_tenant_id": true,
@@ -16306,8 +16317,8 @@
         "services/sahool-platform/core/farm_operations_ledger.py"
       ],
       "code_writers": [
-        "services/raster-service/test_drone_quality_record_pg.py",
-        "services/sahool-platform/api/routers/farms.py"
+        "services/field-management-service/field_commands/fields.py",
+        "services/raster-service/test_drone_quality_record_pg.py"
       ],
       "created_in": "v19_farms.sql",
       "has_tenant_id": true,
@@ -16472,13 +16483,13 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/field_boundary_graph.py",
+        "services/field-management-service/field_commands/boundaries.py",
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/routers/boundaries.py",
         "services/sahool-platform/api/routers/market.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/boundaries.py",
+        "services/field-management-service/field_commands/boundaries.py",
         "services/scout-ingest-service/tests/test_evidence_ledgers_live.py"
       ],
       "created_in": "init_v8.sql",
@@ -16507,10 +16518,11 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/field_commands/boundaries.py",
         "services/sahool-platform/api/routers/boundaries.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/field_boundary_graph.py"
+        "services/field-management-service/field_commands/boundaries.py"
       ],
       "created_in": "v58_field_boundary_quality.sql",
       "has_tenant_id": true,
@@ -16573,7 +16585,7 @@
         "services/sahool-platform/api/routers/field_intelligence.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/field_intelligence.py"
+        "services/raster-service/evidence_commands.py"
       ],
       "created_in": "v148_field_evidence_snapshots.sql",
       "has_tenant_id": true,
@@ -16602,7 +16614,7 @@
     {
       "code_readers": [],
       "code_writers": [
-        "services/sahool-platform/api/phase_runtime_store.py"
+        "services/field-management-service/feature_candidates.py"
       ],
       "created_in": "v118_phase9_autonomous_farm_os.sql",
       "has_tenant_id": true,
@@ -16736,9 +16748,9 @@
         "services/sahool-platform/api/routers/seasons.py"
       ],
       "code_writers": [
+        "services/field-management-service/field_commands/boundaries.py",
         "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_single_scene_concurrent_pg.py",
-        "services/sahool-platform/api/spatial_sync.py",
         "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
         "services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py"
       ],
@@ -16769,7 +16781,7 @@
     {
       "code_readers": [],
       "code_writers": [
-        "services/raster-service/db_persist.py"
+        "services/field-management-service/owner_commands/geometry_versions.py"
       ],
       "created_in": "v105_enterprise_imagery_best_practices.sql",
       "has_tenant_id": true,
@@ -16857,6 +16869,7 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/field_commands/lifecycle.py",
         "services/sahool-platform/api/data_lineage.py",
         "services/sahool-platform/api/field_lifecycle.py",
         "services/sahool-platform/api/routers/devices.py",
@@ -16864,7 +16877,7 @@
         "services/sahool-platform/tests/test_platform_agri_full_lifecycle_forensic.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/field_lifecycle.py"
+        "services/field-management-service/field_commands/lifecycle.py"
       ],
       "created_in": "v10_command_store_lifecycle.sql",
       "has_tenant_id": true,
@@ -16896,7 +16909,7 @@
         "services/sahool-platform/api/field_lifecycle.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/field_lifecycle.py"
+        "services/field-management-service/field_commands/lifecycle.py"
       ],
       "created_in": "v10_command_store_lifecycle.sql",
       "has_tenant_id": false,
@@ -16963,7 +16976,7 @@
         "services/sahool-platform/tests/test_field_bootstrap_runtime.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/field_state_projection.py",
+        "services/field-management-service/field_commands/projection.py",
         "services/sahool-platform/storage/lite_store.py",
         "services/sahool-platform/tests/test_field_bootstrap_runtime.py"
       ],
@@ -17136,9 +17149,13 @@
     },
     {
       "code_readers": [
+        "services/weather-service/overlay_archive.py",
+        "services/weather-service/owner_commands/weather_signals.py",
         "services/weather-signal-engine/src/main.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/weather-service/overlay_archive.py"
+      ],
       "created_in": "v74_weather_intelligence.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -17166,6 +17183,9 @@
     {
       "code_readers": [
         "services/actuator-service/actuator_runtime.py",
+        "services/field-management-service/field_commands/editing.py",
+        "services/field-management-service/field_commands/fields.py",
+        "services/field-management-service/field_commands/lifecycle.py",
         "services/field-management-service/fm_farm_assets.py",
         "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_gateway.py",
@@ -17190,6 +17210,7 @@
         "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
+        "services/sahool-platform/api/field_lifecycle.py",
         "services/sahool-platform/api/field_models.py",
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/freshness_store.py",
@@ -17278,11 +17299,14 @@
         "services/scout-ingest-service/main.py",
         "services/scout-ingest-service/media_api.py",
         "services/scout-ingest-service/tests/test_season_live.py",
+        "services/weather-service/overlay_archive.py",
+        "services/weather-service/owner_commands/weather_signals.py",
         "services/weather-service/station_archive.py",
         "shared/agronomy/agronomic_settings.py"
       ],
       "code_writers": [
         "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
+        "services/field-management-service/field_commands/fields.py",
         "services/field-management-service/test_fm_task_authority_live_pg.py",
         "services/field-management-service/tests/test_field_management_pg_isolation_integration.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
@@ -17290,9 +17314,6 @@
         "services/raster-service/test_ndvi_batch_pg.py",
         "services/raster-service/test_raster_read_pool.py",
         "services/raster-service/test_single_scene_concurrent_pg.py",
-        "services/sahool-platform/api/field_context.py",
-        "services/sahool-platform/api/platform_runtime.py",
-        "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/tests/test_advisor_weather_history.py",
         "services/sahool-platform/tests/test_crop_georag_point_pg.py",
         "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
@@ -17330,10 +17351,10 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/routers/gis_cloud_native.py"
+        "services/field-management-service/field_commands/editing.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/gis_cloud_native.py"
+        "services/field-management-service/field_commands/editing.py"
       ],
       "created_in": "v114_cloud_native_gis_best_practices.sql",
       "has_tenant_id": true,
@@ -17361,10 +17382,10 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/routers/gis_cloud_native.py"
+        "services/field-management-service/field_commands/editing.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/gis_cloud_native.py"
+        "services/field-management-service/field_commands/editing.py"
       ],
       "created_in": "v114_cloud_native_gis_best_practices.sql",
       "has_tenant_id": true,
@@ -17965,7 +17986,7 @@
         "services/auth/routers/invitations.py"
       ],
       "code_writers": [
-        "services/auth/routers/invitations.py"
+        "services/sahool-platform/owner_commands/identity.py"
       ],
       "created_in": "v89_invitations.sql",
       "has_tenant_id": true,
@@ -20238,9 +20259,11 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/odoo-bridge/plugin_commands.py"
+      ],
       "code_writers": [
-        "services/sahool-platform/api/phase_runtime_workers.py"
+        "services/odoo-bridge/plugin_commands.py"
       ],
       "created_in": "v110_phase12_plugin_sandbox_runtime.sql",
       "has_tenant_id": true,
@@ -20383,7 +20406,7 @@
     {
       "code_readers": [],
       "code_writers": [
-        "services/auth/mfa_runtime.py"
+        "services/sahool-platform/owner_commands/identity.py"
       ],
       "created_in": "v128_mfa_hardening.sql",
       "has_tenant_id": true,
@@ -20411,12 +20434,10 @@
     },
     {
       "code_readers": [
-        "services/auth/mfa_runtime.py",
-        "services/auth/routers/mfa.py"
+        "services/sahool-platform/owner_commands/identity.py"
       ],
       "code_writers": [
-        "services/auth/mfa_runtime.py",
-        "services/auth/routers/mfa.py"
+        "services/sahool-platform/owner_commands/identity.py"
       ],
       "created_in": "v128_mfa_hardening.sql",
       "has_tenant_id": true,
@@ -20552,11 +20573,11 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/phase_runtime_store.py",
+        "services/agriai-engine/model_commands.py",
         "services/sahool-platform/api/phase_runtime_workers.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/phase_runtime_store.py"
+        "services/agriai-engine/model_commands.py"
       ],
       "created_in": "v108_phase10_feature_store_model_registry_runtime.sql",
       "has_tenant_id": true,
@@ -20585,7 +20606,7 @@
     {
       "code_readers": [],
       "code_writers": [
-        "services/sahool-platform/api/phase_runtime_store.py"
+        "services/agriai-engine/model_commands.py"
       ],
       "created_in": "v118_phase9_autonomous_farm_os.sql",
       "has_tenant_id": false,
@@ -20612,9 +20633,11 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/agriai-engine/model_commands.py"
+      ],
       "code_writers": [
-        "services/sahool-platform/api/phase_runtime_store.py"
+        "services/agriai-engine/model_commands.py"
       ],
       "created_in": "v108_phase10_feature_store_model_registry_runtime.sql",
       "has_tenant_id": true,
@@ -20645,8 +20668,7 @@
         "services/sahool-platform/api/phase_runtime_workers.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/phase_runtime_store.py",
-        "services/sahool-platform/api/phase_runtime_workers.py"
+        "services/agriai-engine/model_commands.py"
       ],
       "created_in": "v108_phase10_feature_store_model_registry_runtime.sql",
       "has_tenant_id": true,
@@ -21290,9 +21312,11 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/raster-service/evidence_commands.py"
+      ],
       "code_writers": [
-        "services/sahool-platform/api/phase_runtime_store.py"
+        "services/raster-service/evidence_commands.py"
       ],
       "created_in": "v108_phase10_feature_store_model_registry_runtime.sql",
       "has_tenant_id": true,
@@ -21805,8 +21829,7 @@
         "services/sahool-platform/api/routers/recommendations.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/recommendations.py",
-        "services/sahool-platform/api/routers/weather.py"
+        "services/agriai-engine/decision_commands.py"
       ],
       "created_in": "v77_recommendations.sql",
       "has_tenant_id": true,
@@ -22945,6 +22968,7 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/field_commands/lifecycle.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
@@ -24164,8 +24188,8 @@
         "services/raster-service/test_cdse_timeline_pg.py"
       ],
       "code_writers": [
-        "services/raster-service/db_persist.py",
-        "services/raster-service/test_cdse_timeline_pg.py"
+        "services/raster-service/test_cdse_timeline_pg.py",
+        "services/sahool-platform/owner_commands/imagery.py"
       ],
       "created_in": "v114_cloud_native_gis_best_practices.sql",
       "has_tenant_id": true,
@@ -24428,15 +24452,7 @@
         "services/scout-ingest-service/tests/test_media_live.py"
       ],
       "code_writers": [
-        "services/auth/main.py",
-        "services/auth/mfa_runtime.py",
-        "services/auth/routers/email_verify.py",
-        "services/auth/routers/invitations.py",
-        "services/auth/routers/mfa.py",
-        "services/auth/routers/password_reset.py",
-        "services/auth/routers/registration.py",
-        "services/auth/routers/tenants.py",
-        "services/auth/routers/users.py",
+        "services/sahool-platform/owner_commands/identity.py",
         "services/sahool-platform/storage/lite_store.py",
         "services/scout-ingest-service/tests/test_media_live.py"
       ],
@@ -24844,10 +24860,10 @@
         "services/sahool-platform/tests/test_field_bound_decision_playbook_w1_17.py",
         "services/sahool-platform/tests/test_weather_signal_confidence_reflects_evidence.py",
         "services/sahool-platform/tests/test_weather_signals.py",
-        "services/weather-signal-engine/src/main.py"
+        "services/weather-service/owner_commands/weather_signals.py"
       ],
       "code_writers": [
-        "services/weather-signal-engine/src/main.py"
+        "services/weather-service/owner_commands/weather_signals.py"
       ],
       "created_in": "v74_weather_intelligence.sql",
       "has_tenant_id": true,
@@ -24988,10 +25004,11 @@
     },
     {
       "code_readers": [
+        "services/odoo-bridge/workflow_commands.py",
         "services/sahool-platform/core/workflow_engine.py"
       ],
       "code_writers": [
-        "services/sahool-platform/core/workflow_engine.py"
+        "services/odoo-bridge/workflow_commands.py"
       ],
       "created_in": "v16_workflow_state.sql",
       "has_tenant_id": true,

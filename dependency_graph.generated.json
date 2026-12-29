@@ -1,5 +1,5 @@
 {
-  "edge_count": 1641,
+  "edge_count": 1642,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -852,6 +852,36 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/agriai-engine/decision_commands.py",
+      "from": "agriai-engine",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://decision_policies",
+      "to": "db://decision_policies",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/agriai-engine/model_commands.py",
+      "from": "agriai-engine",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://model_promotion_history_runtime",
+      "to": "db://model_promotion_history_runtime",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/agriai-engine/model_commands.py",
+      "from": "agriai-engine",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://model_rollback_history_runtime",
+      "to": "db://model_rollback_history_runtime",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/auth/routers/invitations.py",
       "from": "auth",
       "from_kind": "component",
@@ -859,26 +889,6 @@
       "relation": "READS",
       "resource": "db://invitations",
       "to": "db://invitations",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/mfa_runtime.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://mfa_recovery_codes",
-      "to": "db://mfa_recovery_codes",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/routers/mfa.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://mfa_recovery_codes",
-      "to": "db://mfa_recovery_codes",
       "to_kind": "resource"
     },
     {
@@ -1402,6 +1412,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/odoo-bridge/plugin_commands.py",
+      "from": "erp-bridge",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://marketplace_plugin_execution_runs",
+      "to": "db://marketplace_plugin_execution_runs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/odoo-bridge/erp_runtime.py",
       "from": "erp-bridge",
       "from_kind": "component",
@@ -1429,6 +1449,16 @@
       "relation": "READS",
       "resource": "db://odoo_sync_state",
       "to": "db://odoo_sync_state",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/odoo-bridge/workflow_commands.py",
+      "from": "erp-bridge",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://workflow_state",
+      "to": "db://workflow_state",
       "to_kind": "resource"
     },
     {
@@ -1552,6 +1582,36 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/field-management-service/field_commands/boundaries.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_boundaries",
+      "to": "db://field_boundaries",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/boundaries.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_boundary_graph",
+      "to": "db://field_boundary_graph",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/lifecycle.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_lifecycle",
+      "to": "db://field_lifecycle",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/field-management-service/fm_task_authority.py",
       "from": "field-management-service",
       "from_kind": "component",
@@ -1629,6 +1689,36 @@
       "relation": "READS",
       "resource": "db://field_tasks",
       "to": "db://field_tasks",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/editing.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/fields.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/lifecycle.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
       "to_kind": "resource"
     },
     {
@@ -1719,6 +1809,26 @@
       "relation": "READS",
       "resource": "db://fields",
       "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/editing.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://geometry_editing_sessions",
+      "to": "db://geometry_editing_sessions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/editing.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://geometry_locks",
+      "to": "db://geometry_locks",
       "to_kind": "resource"
     },
     {
@@ -1962,6 +2072,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/field-management-service/field_commands/lifecycle.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/field-management-service/fm_task_costs.py",
       "from": "field-management-service",
       "from_kind": "component",
@@ -2143,16 +2263,6 @@
     },
     {
       "evidence": "services/raster-service/backfill_scan_worker.py",
-      "from": "raster-service",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://backfill_run_items",
-      "to": "db://backfill_run_items",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/raster-service/cdse_backfill_recovery.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2439,6 +2549,16 @@
       "relation": "READS",
       "resource": "db://fields",
       "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/evidence_commands.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://point_in_time_snapshots_runtime",
+      "to": "db://point_in_time_snapshots_runtime",
       "to_kind": "resource"
     },
     {
@@ -3192,6 +3312,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/owner_commands/imagery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/owner_commands/imagery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/break_glass.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3543,6 +3683,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/farm_scope.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://commands",
+      "to": "db://commands",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/field_lifecycle.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4752,16 +4902,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/field_boundary_graph.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://field_boundaries",
-      "to": "db://field_boundaries",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/field_state_projection.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5253,6 +5393,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/field_context.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/field_lifecycle.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6099,26 +6249,6 @@
       "relation": "READS",
       "resource": "db://fields",
       "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/gis_cloud_native.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://geometry_editing_sessions",
-      "to": "db://geometry_editing_sessions",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/gis_cloud_native.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://geometry_locks",
-      "to": "db://geometry_locks",
       "to_kind": "resource"
     },
     {
@@ -7602,13 +7732,13 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
+      "evidence": "services/sahool-platform/owner_commands/identity.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "READS",
-      "resource": "db://model_promotion_history_runtime",
-      "to": "db://model_promotion_history_runtime",
+      "resource": "db://mfa_recovery_codes",
+      "to": "db://mfa_recovery_codes",
       "to_kind": "resource"
     },
     {
@@ -10562,6 +10692,46 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/weather-service/overlay_archive.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_weather_overlay",
+      "to": "db://field_weather_overlay",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/weather-service/owner_commands/weather_signals.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_weather_overlay",
+      "to": "db://field_weather_overlay",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/weather-service/overlay_archive.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/weather-service/owner_commands/weather_signals.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/weather-service/station_archive.py",
       "from": "weather-service",
       "from_kind": "component",
@@ -10592,13 +10762,13 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/weather-signal-engine/src/main.py",
-      "from": "weather-signal-engine",
+      "evidence": "services/weather-service/owner_commands/weather_signals.py",
+      "from": "weather-service",
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "READS",
-      "resource": "db://field_weather_overlay",
-      "to": "db://field_weather_overlay",
+      "resource": "db://weather_signals",
+      "to": "db://weather_signals",
       "to_kind": "resource"
     },
     {
@@ -10607,8 +10777,8 @@
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "READS",
-      "resource": "db://weather_signals",
-      "to": "db://weather_signals",
+      "resource": "db://field_weather_overlay",
+      "to": "db://field_weather_overlay",
       "to_kind": "resource"
     },
     {
@@ -11502,16 +11672,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py",
-      "from": "actuator-service",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://automation_rules",
-      "to": "db://automation_rules",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/actuator-service/test_actuator_safety_audit_20261101.py",
       "from": "actuator-service",
       "from_kind": "component",
@@ -11542,6 +11702,66 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/agriai-engine/decision_commands.py",
+      "from": "agriai-engine",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://decision_policies",
+      "to": "db://decision_policies",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/agriai-engine/model_commands.py",
+      "from": "agriai-engine",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://model_promotion_history_runtime",
+      "to": "db://model_promotion_history_runtime",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/agriai-engine/model_commands.py",
+      "from": "agriai-engine",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://model_registry_version",
+      "to": "db://model_registry_version",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/agriai-engine/model_commands.py",
+      "from": "agriai-engine",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://model_rollback_history_runtime",
+      "to": "db://model_rollback_history_runtime",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/agriai-engine/model_commands.py",
+      "from": "agriai-engine",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://model_serving_aliases_runtime",
+      "to": "db://model_serving_aliases_runtime",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/agriai-engine/decision_commands.py",
+      "from": "agriai-engine",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://recommendations",
+      "to": "db://recommendations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/auth/main.py",
       "from": "auth",
       "from_kind": "component",
@@ -11549,136 +11769,6 @@
       "relation": "WRITES",
       "resource": "db://auth_audit_log",
       "to": "db://auth_audit_log",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/routers/invitations.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://invitations",
-      "to": "db://invitations",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/mfa_runtime.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://mfa_audit_events",
-      "to": "db://mfa_audit_events",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/mfa_runtime.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://mfa_recovery_codes",
-      "to": "db://mfa_recovery_codes",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/routers/mfa.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://mfa_recovery_codes",
-      "to": "db://mfa_recovery_codes",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/main.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://users",
-      "to": "db://users",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/mfa_runtime.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://users",
-      "to": "db://users",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/routers/email_verify.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://users",
-      "to": "db://users",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/routers/invitations.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://users",
-      "to": "db://users",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/routers/mfa.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://users",
-      "to": "db://users",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/routers/password_reset.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://users",
-      "to": "db://users",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/routers/registration.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://users",
-      "to": "db://users",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/routers/tenants.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://users",
-      "to": "db://users",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/auth/routers/users.py",
-      "from": "auth",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://users",
-      "to": "db://users",
       "to_kind": "resource"
     },
     {
@@ -12122,6 +12212,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/odoo-bridge/plugin_commands.py",
+      "from": "erp-bridge",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://marketplace_plugin_execution_runs",
+      "to": "db://marketplace_plugin_execution_runs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/odoo-bridge/erp_runtime.py",
       "from": "erp-bridge",
       "from_kind": "component",
@@ -12139,6 +12239,16 @@
       "relation": "WRITES",
       "resource": "db://odoo_sync_state",
       "to": "db://odoo_sync_state",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/odoo-bridge/workflow_commands.py",
+      "from": "erp-bridge",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://workflow_state",
+      "to": "db://workflow_state",
       "to_kind": "resource"
     },
     {
@@ -12192,6 +12302,96 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/field-management-service/field_commands/fields.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://farms",
+      "to": "db://farms",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/boundaries.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_boundaries",
+      "to": "db://field_boundaries",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/boundaries.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_boundary_graph",
+      "to": "db://field_boundary_graph",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/feature_candidates.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_feature_store_candidate",
+      "to": "db://field_feature_store_candidate",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/boundaries.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_geometry_history",
+      "to": "db://field_geometry_history",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/owner_commands/geometry_versions.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_geometry_versions",
+      "to": "db://field_geometry_versions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/lifecycle.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_lifecycle",
+      "to": "db://field_lifecycle",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/lifecycle.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_lifecycle_transitions",
+      "to": "db://field_lifecycle_transitions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/projection.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_state",
+      "to": "db://field_state",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/field-management-service/fm_task_authority.py",
       "from": "field-management-service",
       "from_kind": "component",
@@ -12232,6 +12432,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/field-management-service/field_commands/fields.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/field-management-service/test_fm_task_authority_live_pg.py",
       "from": "field-management-service",
       "from_kind": "component",
@@ -12249,6 +12459,26 @@
       "relation": "WRITES",
       "resource": "db://fields",
       "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/editing.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://geometry_editing_sessions",
+      "to": "db://geometry_editing_sessions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/field_commands/editing.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://geometry_locks",
+      "to": "db://geometry_locks",
       "to_kind": "resource"
     },
     {
@@ -12412,33 +12642,13 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/raster-service/backfill_scan_worker.py",
-      "from": "raster-service",
+      "evidence": "services/rag-retrieval/document_commands.py",
+      "from": "rag-retrieval",
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "WRITES",
-      "resource": "db://backfill_run_items",
-      "to": "db://backfill_run_items",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/raster-service/cdse_backfill_recovery.py",
-      "from": "raster-service",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://backfill_run_items",
-      "to": "db://backfill_run_items",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/raster-service/db_persist.py",
-      "from": "raster-service",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://backfill_run_items",
-      "to": "db://backfill_run_items",
+      "resource": "db://documents",
+      "to": "db://documents",
       "to_kind": "resource"
     },
     {
@@ -12499,36 +12709,6 @@
       "relation": "WRITES",
       "resource": "db://backfill_run_items",
       "to": "db://backfill_run_items",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/raster-service/backfill_scan_worker.py",
-      "from": "raster-service",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://backfill_runs",
-      "to": "db://backfill_runs",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/raster-service/cdse_backfill_recovery.py",
-      "from": "raster-service",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://backfill_runs",
-      "to": "db://backfill_runs",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/raster-service/db_persist.py",
-      "from": "raster-service",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://backfill_runs",
-      "to": "db://backfill_runs",
       "to_kind": "resource"
     },
     {
@@ -12622,6 +12802,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/evidence_commands.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_evidence_snapshots",
+      "to": "db://field_evidence_snapshots",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_drone_quality_record_pg.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -12639,16 +12829,6 @@
       "relation": "WRITES",
       "resource": "db://field_geometry_history",
       "to": "db://field_geometry_history",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/raster-service/db_persist.py",
-      "from": "raster-service",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_geometry_versions",
-      "to": "db://field_geometry_versions",
       "to_kind": "resource"
     },
     {
@@ -12699,6 +12879,16 @@
       "relation": "WRITES",
       "resource": "db://fields",
       "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/evidence_commands.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://point_in_time_snapshots_runtime",
+      "to": "db://point_in_time_snapshots_runtime",
       "to_kind": "resource"
     },
     {
@@ -13032,16 +13222,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/raster-service/db_persist.py",
-      "from": "raster-service",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://stac_item_registry",
-      "to": "db://stac_item_registry",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/raster-service/test_cdse_timeline_pg.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -13242,6 +13422,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/owner_commands/automation.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://automation_rules",
+      "to": "db://automation_rules",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/phase_runtime_store.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13249,6 +13439,26 @@
       "relation": "WRITES",
       "resource": "db://autonomous_execution_plan",
       "to": "db://autonomous_execution_plan",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/owner_commands/imagery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/owner_commands/imagery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
       "to_kind": "resource"
     },
     {
@@ -13472,16 +13682,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/decision_policies.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://decision_policies",
-      "to": "db://decision_policies",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/decision_record.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13619,16 +13819,6 @@
       "relation": "WRITES",
       "resource": "db://dispatch_decisions",
       "to": "db://dispatch_decisions",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/documents.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://documents",
-      "to": "db://documents",
       "to_kind": "resource"
     },
     {
@@ -13802,16 +13992,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/farms.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://farms",
-      "to": "db://farms",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/phase_runtime_store.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13822,26 +14002,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/boundaries.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_boundaries",
-      "to": "db://field_boundaries",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/field_boundary_graph.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_boundary_graph",
-      "to": "db://field_boundary_graph",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/measurement_connectors.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13849,36 +14009,6 @@
       "relation": "WRITES",
       "resource": "db://field_connector_events",
       "to": "db://field_connector_events",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/field_intelligence.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_evidence_snapshots",
-      "to": "db://field_evidence_snapshots",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_feature_store_candidate",
-      "to": "db://field_feature_store_candidate",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/spatial_sync.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_geometry_history",
-      "to": "db://field_geometry_history",
       "to_kind": "resource"
     },
     {
@@ -13902,26 +14032,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/field_lifecycle.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_lifecycle",
-      "to": "db://field_lifecycle",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/field_lifecycle.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_lifecycle_transitions",
-      "to": "db://field_lifecycle_transitions",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/measurement_store.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13929,16 +14039,6 @@
       "relation": "WRITES",
       "resource": "db://field_measurement_events",
       "to": "db://field_measurement_events",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/field_state_projection.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_state",
-      "to": "db://field_state",
       "to_kind": "resource"
     },
     {
@@ -13959,36 +14059,6 @@
       "relation": "WRITES",
       "resource": "db://field_state",
       "to": "db://field_state",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/field_context.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://fields",
-      "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/platform_runtime.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://fields",
-      "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/fields.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://fields",
-      "to": "db://fields",
       "to_kind": "resource"
     },
     {
@@ -14059,26 +14129,6 @@
       "relation": "WRITES",
       "resource": "db://fields",
       "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/gis_cloud_native.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://geometry_editing_sessions",
-      "to": "db://geometry_editing_sessions",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/gis_cloud_native.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://geometry_locks",
-      "to": "db://geometry_locks",
       "to_kind": "resource"
     },
     {
@@ -14219,6 +14269,16 @@
       "relation": "WRITES",
       "resource": "db://inventory_items",
       "to": "db://inventory_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/owner_commands/identity.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://invitations",
+      "to": "db://invitations",
       "to_kind": "resource"
     },
     {
@@ -14562,16 +14622,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/phase_runtime_workers.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://marketplace_plugin_execution_runs",
-      "to": "db://marketplace_plugin_execution_runs",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/master_data.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -14582,53 +14632,23 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
+      "evidence": "services/sahool-platform/owner_commands/identity.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "WRITES",
-      "resource": "db://model_promotion_history_runtime",
-      "to": "db://model_promotion_history_runtime",
+      "resource": "db://mfa_audit_events",
+      "to": "db://mfa_audit_events",
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
+      "evidence": "services/sahool-platform/owner_commands/identity.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "WRITES",
-      "resource": "db://model_registry_version",
-      "to": "db://model_registry_version",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://model_rollback_history_runtime",
-      "to": "db://model_rollback_history_runtime",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://model_serving_aliases_runtime",
-      "to": "db://model_serving_aliases_runtime",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_workers.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://model_serving_aliases_runtime",
-      "to": "db://model_serving_aliases_runtime",
+      "resource": "db://mfa_recovery_codes",
+      "to": "db://mfa_recovery_codes",
       "to_kind": "resource"
     },
     {
@@ -14902,16 +14922,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://point_in_time_snapshots_runtime",
-      "to": "db://point_in_time_snapshots_runtime",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/prescriptions.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -15049,26 +15059,6 @@
       "relation": "WRITES",
       "resource": "db://recommendation_outcomes",
       "to": "db://recommendation_outcomes",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/recommendations.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://recommendations",
-      "to": "db://recommendations",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/weather.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://recommendations",
-      "to": "db://recommendations",
       "to_kind": "resource"
     },
     {
@@ -15262,6 +15252,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/owner_commands/imagery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://stac_item_registry",
+      "to": "db://stac_item_registry",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/trueup.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -15279,6 +15279,16 @@
       "relation": "WRITES",
       "resource": "db://user_specialty_events",
       "to": "db://user_specialty_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/owner_commands/identity.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://users",
+      "to": "db://users",
       "to_kind": "resource"
     },
     {
@@ -15369,16 +15379,6 @@
       "relation": "WRITES",
       "resource": "db://work_orders",
       "to": "db://work_orders",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/core/workflow_engine.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://workflow_state",
-      "to": "db://workflow_state",
       "to_kind": "resource"
     },
     {
@@ -16392,6 +16392,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/weather-service/overlay_archive.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_weather_overlay",
+      "to": "db://field_weather_overlay",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/weather-service/station_archive.py",
       "from": "weather-service",
       "from_kind": "component",
@@ -16402,8 +16412,8 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/weather-signal-engine/src/main.py",
-      "from": "weather-signal-engine",
+      "evidence": "services/weather-service/owner_commands/weather_signals.py",
+      "from": "weather-service",
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "WRITES",
@@ -16430,9 +16440,9 @@
     "CALLS": 69,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 985,
+    "READS": 1002,
     "ROUTES_TO": 88,
-    "WRITES": 492
+    "WRITES": 476
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -16447,8 +16457,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1480,
-      "resolved": 1477,
+      "observed": 1481,
+      "resolved": 1478,
       "unresolved_component_paths": 0
     }
   }
