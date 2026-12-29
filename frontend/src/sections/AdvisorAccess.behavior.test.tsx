@@ -315,3 +315,46 @@ describe('advisor workflow', () => {
     }
   });
 });
+
+describe('advisor field evidence selection', () => {
+  const imagery = {available: true, per_indicator: {
+    ndvi: {available: true, dates: ['2024-02-29', {date:'2024-02-29'}, '2024-02-31', '2099-01-01']},
+    ndre: {available: false, dates: ['2024-02-01']},
+  }};
+  const evidence = {schema: 'sahool.field_evidence.v1', causal_claim_permitted: false,
+    scope: 'field', evidence_id: 'field-view:abc', state_digest: 'owner',
+    edges: [{relation: 'has_observation', product: 'weather', source: 'owner', paths: ['/weather/rain_mm']}]};
+  const response = { tenant_id: 'A', field_id: 'field-A', answer_ar: 'جواب',
+    annotations: {field_evidence: evidence}, audit_event: {persisted:true} };
+
+  it('sends an explicit acquisition day only for the selected field and marks unverified measurements', async () => {
+    network(path => path.endsWith('/ai-context-pack')
+      ? { tenant_id: 'A',field_id: active.fieldId, imagery_timeline: imagery } : {});
+    const post = vi.spyOn(kongApi,'post').mockResolvedValue({data: response});
+    show(<ChatbotPage />);
+    const date = await screen.findByRole('combobox',{name:'تاريخ الصورة'});
+    expect(date).toHaveValue('');
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    fireEvent.change(date, {target:{value:'2024-02-29'}});
+    await act(async () => { sendQuestion(); });
+    expect(post.mock.calls[0][1]).toEqual({field_id:'field-A',selected_imagery_date:'2024-02-29',
+      question:'سؤال',language:'ar',final_k:5});
+    expect(await screen.findByText(/لم يتأكد وجود قياسات/)).toBeVisible();
+    expect(screen.queryByText(/مشاهدات مسجّلة للحقل/)).toBeNull();
+    active.fieldId = 'field-B';
+    fireEvent.change(screen.getByRole('textbox'), {target:{value:'حقل آخر'}});
+    await waitFor(() => expect(screen.getByRole('combobox',{name:'تاريخ الصورة'})).toHaveValue(''));
+    await act(async () => { sendQuestion(); });
+    expect(post.mock.calls[1][1]).not.toHaveProperty('selected_imagery_date');
+    expect(screen.queryByText(/مشاهدات مسجّلة للحقل/)).toBeNull();
+  });
+
+  it('shows only the non-causal product inventory of a logged undated answer for this field', async () => {
+    network();
+    vi.spyOn(kongApi,'post').mockResolvedValue({data: response});
+    show(<ChatbotPage />);
+    await act(async () => { sendQuestion(); });
+    expect(await screen.findByText(/مشاهدات مسجّلة للحقل.*الطقس/)).toBeVisible();
+    expect(screen.queryByText(/field-view:abc/)).toBeNull();
+  });
+});

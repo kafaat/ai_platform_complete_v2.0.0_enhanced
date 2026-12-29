@@ -12,7 +12,7 @@ const renderMarkdown = (s: string) =>
     .replace(/^•\s/gm, '<span class="text-emerald-500">•</span> ');
 // ═══════════════════════════════════════════════════════════════════
 // SAHOOL — ChatbotPage موصول بـ AI Agronomist Runtime الحقيقيّ (POST /api/ai-agronomist/chat)
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   Bot, Send, User, Loader2, Droplets, Bug,
   FlaskConical, ThumbsUp, ThumbsDown, Copy, Clock,
@@ -25,7 +25,7 @@ import { useSelectedField } from '../hooks/useSelectedField';
 import { kongApi } from '../services/api';
 import { describeAdvisorFailure } from '../lib/advisorError';
 import {
-  advisoryNotices, approvalsWithheldText, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
+  advisorSceneDays, recordedFieldProducts, advisoryNotices, approvalsWithheldText, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
   ragUnavailableText, sourceBadgeText, unverifiedReferenceCount, type AdvisorCitation, type AdvisorNotices,
 } from '@/lib/advisorEvidence';
 import { FieldBoundaryProposalPanel } from '../components/maphub/FieldBoundaryProposalPanel';
@@ -34,6 +34,7 @@ import { SoilSamplingPlannerPanel } from '../components/maphub/SoilSamplingPlann
 import { VraPrescriptionPanel } from '../components/maphub/VraPrescriptionPanel';
 
 interface FieldAiContextPack {
+  tenant_id?: string;
   field_id: string;
   days: number;
   ai_context_summary_ar?: string;
@@ -60,6 +61,9 @@ interface HarnessTransparency {
   pending_approvals?: HarnessApproval[];
 }
 interface AiChatResponse {
+  selected_imagery_date?: string | null;
+  selected_imagery_scene_verified?: boolean;
+  selected_imagery_measurements_available?: boolean;
   // The tools' results. `harness.tool_calls` describes the same calls without their data.
   tool_calls?: HarnessToolCall[];
   tenant_id?: string;
@@ -140,7 +144,7 @@ function reclamationNote(data: AiChatResponse, tenantId?: string, fieldId?: stri
 
 interface ChatTurn {
   id: number;
-  body: { question: string; field_id?: string; language: 'ar'; final_k: number; model?: string };
+  body: { question: string; field_id?: string; selected_imagery_date?: string; language: 'ar'; final_k: number; model?: string };
   replayKey?: string;
 }
 const MODEL_STORE_KEY = 'sahool.ai.model';
@@ -214,6 +218,9 @@ interface Msg {
   auditNotPersisted?: string | null;
   approvalsWithheld?: string | null;
   reclamationNote?: string;
+  sceneDay?: string;
+  datedEvidenceUnavailable?: boolean;
+  fieldProducts?: string[];
 }
 
 // ── BotMessage component ─────────────────────────────────────────
@@ -327,6 +334,12 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
               )}
               {msg.ragUnavailable && (
                 <p className="text-[10px] text-ops-warning" data-testid="ai-rag-unavailable">{msg.ragUnavailable}</p>
+              )}
+              {msg.datedEvidenceUnavailable && (
+                <p role="status" className="text-xs text-amber-800">لم يتأكد وجود قياسات للصورة في التاريخ المحدد.</p>
+              )}
+              {!!msg.fieldProducts?.length && (
+                <p className="text-xs text-sahool-muted">مشاهدات مسجّلة للحقل · {msg.fieldProducts.join('، ')}</p>
               )}
               {msg.auditNotPersisted && (
                 <p className="text-[10px] text-ops-warning" data-testid="ai-audit-not-persisted">{msg.auditNotPersisted}</p>
@@ -530,12 +543,20 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
   useEffect(() => () => inFlight.current?.abort(), []);
 
   const { fieldId: activeFieldId } = useSelectedField();
+  const [chosenDay, setChosenDay] = useState('');
+  const sceneDays = useMemo(() => (
+    tenantId && activeFieldId && aiContext?.field_id === activeFieldId && aiContext.tenant_id === tenantId
+      ? advisorSceneDays(aiContext.imagery_timeline, new Date().toISOString().slice(0, 10))
+      : []
+  ), [activeFieldId, tenantId, aiContext]);
+  const sceneDay = sceneDays.includes(chosenDay) ? chosenDay : '';
 
   // حزمة سياق الحقل للذكاء: سنتان من المشاهد/الطقس/الأحداث/المناطق عندما يتوفر حقل نشط.
   useEffect(() => {
     let alive = true;
+    setChosenDay('');
+    setAiContext(null);
     if (!activeFieldId) {
-      setAiContext(null);
       setAiContextError(null);
       setAiContextLoading(false);
       return () => { alive = false; };
@@ -700,6 +721,12 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
         auditNotPersisted: auditNotPersistedText(data.audit_event),
         approvalsWithheld: approvalsWithheldText(data.approvals_withheld),
         reclamationNote: reclamationNote(data, tenantId, turn.body.field_id),
+        fieldProducts: recordedFieldProducts(data, tenantId, turn.body.field_id, turn.body.selected_imagery_date),
+        datedEvidenceUnavailable: !!turn.body.selected_imagery_date && (
+          data.field_id !== turn.body.field_id || data.tenant_id !== tenantId ||
+          data.selected_imagery_date !== turn.body.selected_imagery_date ||
+          data.selected_imagery_scene_verified !== true || data.selected_imagery_measurements_available !== true
+        ),
         readinessWarnings: Array.isArray(data.ai_context_pack_readiness?.warnings)
           ? data.ai_context_pack_readiness?.warnings
           : [],
@@ -726,16 +753,18 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
       id, replayKey,
       body: {
         question: text, field_id: activeFieldId || undefined, language: 'ar', final_k: 5,
+        ...(sceneDay ? { selected_imagery_date: sceneDay } : {}),
         ...(requestedModel ? { model: requestedModel } : {}),
       },
     };
-    setMessages(current => [...current, { id: `u_${id}`, role: 'user', content: text, timestamp: new Date() }]);
+    setMessages(current => [...current, { id: `u_${id}`, role: 'user', content: text, sceneDay, timestamp: new Date() }]);
     setInput('');
     void runTurn(turn);
   }
 
   const clear = () => {
     if (inFlight.current) return;
+    setChosenDay('');
     setMessages([WELCOME]);
     setLatestId(null);
     setFailedTurn(null);
@@ -835,6 +864,15 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
               <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
                 مناطق/محاور: {aiContext.drawing_context?.total ?? 0}
               </span>
+              {sceneDays.length > 0 && (
+                <label className="flex items-center gap-2">
+                  تاريخ الصورة
+                  <select aria-label="تاريخ الصورة" disabled={loading} value={sceneDay} onChange={e => setChosenDay(e.target.value)}>
+                    <option value="">دون تحديد تاريخ</option>
+                    {sceneDays.map(day => <option key={day} value={day}>{day}</option>)}
+                  </select>
+                </label>
+              )}
               {aiContext.readiness?.imagery_history_absent && (
                 <span className="text-amber-600">لا مشاهد أقمار{typeof aiContext.readiness?.imagery_observed_window_days === 'number' ? ` خلال ${aiContext.readiness.imagery_observed_window_days} يوماً` : ''}؛ شغّل backfill.</span>
               )}
@@ -854,6 +892,7 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
                 <User className="w-4 h-4 text-blue-500" />
               </div>
               <div className="max-w-[75%] bg-emerald-600 text-white rounded-2xl rounded-tl-sm px-4 py-2.5 text-sm leading-relaxed">
+                {msg.sceneDay && <p className="text-xs">تاريخ الصورة · {msg.sceneDay}</p>}
                 {msg.content}
               </div>
             </div>
