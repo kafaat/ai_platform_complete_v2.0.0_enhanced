@@ -1,0 +1,19 @@
+# Optional overlay. Keep both mounted files outside the checkout, readable by the service UID.
+services:
+  sahool-platform:
+    environment:
+      SAHOOL_WATER_QUALITY_PROJECTIONS: ${SAHOOL_WATER_QUALITY_PROJECTIONS:-0}
+      SAHOOL_STRESS_APPROVALS_FILE: /run/secrets/stress_approvals
+    secrets:
+      - stress_approvals
+  sahool-realtime-session:
+    environment:
+      PLATFORM_API_URL: http://sahool-platform:8000
+      SAHOOL_DEVICE_PROVISIONING_FILE: /run/secrets/device_provisioning
+    secrets:
+      - device_provisioning
+secrets:
+  stress_approvals:
+    file: ${STRESS_APPROVALS_PATH:?provide a reviewed approvals file}
+  device_provisioning:
+    file: ${DEVICE_PROVISIONING_PATH:?provide a private provisioning file}

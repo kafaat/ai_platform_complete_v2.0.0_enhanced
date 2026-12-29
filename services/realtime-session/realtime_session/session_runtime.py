@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from .body_limit import BodyLimitMiddleware
 from .contracts import SessionError
 from .engine import SessionService
+from .provisioning import ProvisionRequest, provision
 
 
 class CreateSession(BaseModel):
@@ -165,6 +166,12 @@ def create_app(service: SessionService | None = None) -> FastAPI:
         if app.state.service is None:
             raise SessionError(503, "realtime_disabled")
         return app.state.service
+
+    @app.post("/api/v1/realtime/device-provisioning")
+    async def device_provisioning(
+        body: ProvisionRequest, origin: str | None = Header(None), token: str = Depends(bearer),
+    ):
+        return await provision(body, token, origin)
 
     @app.get("/healthz")
     async def health():

@@ -10,6 +10,7 @@ import {
   Cpu, Wifi, WifiOff, Plus, RefreshCw, Loader2, Activity,
   Droplets, CloudSun, Gauge, Camera, ToggleRight, HardDrive,
 } from 'lucide-react';
+import DeviceLeaseControl from '../components/DeviceLeaseControl';
 import { useDevices, useDeviceTelemetry, useRegisterDevice, useFieldSoilMoisture } from '../hooks/useApi';
 import { useAuthStore } from '../hooks/useAuth';
 import { canMutate } from '../lib/permissions';
@@ -408,6 +409,7 @@ export default function DevicesPage() {
                 </div>
                 {selected.field_id && (
                   <div className="mb-3">
+                    {mutateAllowed && <DeviceLeaseControl fieldId={selected.field_id} deviceId={selected.device_id} />}
                     <FieldSoilMoistureCard fieldId={selected.field_id} />
                   </div>
                 )}
