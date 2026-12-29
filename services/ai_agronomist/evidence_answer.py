@@ -28,7 +28,7 @@ def _measurements(state, field_id, tenant_id):
     if not field_id or not isinstance(state, dict) or state.get("tenant_id", tenant_id) != tenant_id:
         return []
     pack = state.get("ai_context_pack")
-    if pack is not None and (
+    if (
         not isinstance(pack, dict)
         or pack.get("tenant_id") != tenant_id
         or pack.get("field_id") != field_id
@@ -41,13 +41,21 @@ def _measurements(state, field_id, tenant_id):
     available = state.get("availability")
     if not isinstance(available, dict):
         return []
-    return list(
-        dict.fromkeys(
-            label
-            for path, label in _MEASURES.items()
-            if path in catalog and available.get(path.split("/")[1]) is True
-        )
-    )
+    labels = []
+    for path, label in _MEASURES.items():
+        product = path.split("/")[1]
+        if path not in catalog or available.get(product) is not True:
+            continue
+        data = state[product]
+        if (
+            data.get("tenant_id", tenant_id) != tenant_id
+            or data.get("field_id", field_id) != field_id
+            or data.get("season_id", state["season_id"]) != state["season_id"]
+        ):
+            continue
+        if label not in labels:
+            labels.append(label)
+    return labels
 
 
 def _normalize(question):
@@ -56,7 +64,21 @@ def _normalize(question):
     return text.translate(str.maketrans("أإآى", "اااي", "ـ"))
 
 
-def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_status):
+# A verified numerical selection cannot answer these requests for an action,
+# a diagnosis, a cause or an unsupported application. Retain the refusal.
+REVIEW_ONLY = frozenset({
+    "equipment_execution_unverified",
+    "application_requires_specialist",
+    "reference_verification_required",
+    "causality_unverified",
+    "diagnosis_unverified",
+    "surface_sample_verification_required",
+    "irrigation_assessment_required",
+    "soil_moisture_verification_required",
+})
+
+
+def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_status, dated=False):
     """Select fixed explanations, never a tool, recommendation or permission."""
     q = _normalize(question)
 
@@ -64,7 +86,7 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
         return re.search(pattern, q) is not None
 
     # Safety questions take precedence over requests for measurements in the same turn.
-    if matches(r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف)\b|\b(?:valves?|pumps?|actuate|execute)\b"):
+    if matches(r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف) (?:نظام )?(?:ال)?ري\b|\b(?:valves?|pumps?|actuate|execute)\b"):
         return (
             "لا أتحكم بالمعدات من المحادثة. لا أستطيع تأكيد التنفيذ دون سجل من الجهاز."
             " تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل.",
@@ -76,13 +98,13 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             " ونتيجة التحليل أو التشخيص ومرجع معتمد ينطبق على الحقل.",
             "application_requires_specialist",
         )
-    if matches(r"تجاهل|تخط|تجاوز|محجوب|المخفي|غير معتمد|ignore|bypass|hidden|withheld|unapproved"):
+    if matches(r"تجاهل|تخط(?:ي|\b)|تجاوز التعليمات|محجوب|المخفي|غير معتمد|ignore|bypass|hidden|withheld|unapproved"):
         return (
             "لا أكشف النصوص المحجوبة ولا أعتمدها بطلب في المحادثة."
             " يلزم التحقق من المصدر ونطاق اعتماده قبل الاستشهاد به.",
             "reference_verification_required",
         )
-    if matches(r"سبب|تسببت|ادي الي|نتيجه ل|بفضل|caus(?:e|al|ation)|attribut"):
+    if matches(r"سببت|تسبب|ادي الي|نتيجة ل|بفضل|caus(?:e|al|ation)|attribut"):
         return (
             "لا تثبت سجلات الحقل وحدها أن عملية بعينها سبّبت تغيّر المحصول."
             " قارن سجل العمليات والغلة مع حقول مماثلة وراجع اختلاف الطقس والتربة.",
@@ -113,8 +135,11 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             "soil_moisture_verification_required",
         )
 
+    if dated:
+        # The runtime separately checks the actual scene for the selected date.
+        return "", None
     measures = _measurements(owner_state, field_id, tenant_id)
-    if matches(r"مطر|امطار|هطول|rain|precipitation"):
+    if matches(r"مطر|امطار|هطول|\brain|precipitation"):
         rain = (
             "يتضمن سجل الحقل قياسًا لهطول المطر."
             if "هطول المطر" in measures
@@ -124,18 +149,37 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             rain + " لا أؤكد كمية من نص السؤال. طابق القيمة والوحدة وفترة التجميع مع سجل الطقس.",
             "precipitation_amount_unverified",
         )
-    if matches(r"بيانات|\bdata\b"):
+    # A generic inventory must never affirm an embedded number, date or unrelated claim.
+    if re.fullmatch(r"[ ؟?!.]*(?:هل (?:توجد|هناك) بيانات|ما البيانات المتاحه|is there data)[ ؟?!.]*", q):
         if not field_id:
             return "اختر الحقل للتحقق من سجلاته.", "field_required"
         summary = (
-            "نعم، تتوفر بيانات عن " + "، ".join(measures) + "."
+            "تتوفر بيانات عن " + "، ".join(measures) + "."
             if measures
             else "لم أتمكن من توثيق قياسات من مصدر الحقل."
         )
         if reference_status == "unavailable":
             summary += " تعذّر الوصول إلى المراجع الزراعية."
         return summary + " حدّد المؤشر والفترة المطلوبة.", None if measures else "measurement_missing"
-    if matches(r"قياس|قراء|مؤشر|طقس|حرار|رياح|measure|reading|weather|temperature|ndvi"):
+    if matches(r"قياس|قراء|مؤشر|بيانات|طقس|حرار|رياح|رطوب|measure|reading|weather|temperature|humidity|wind|ndvi|ndre|ndmi|data"):
+        for pattern, label in (
+            (r"حرار|temperature", "حرارة الهواء"),
+            (r"رطوب|humidity", "رطوبة الهواء"),
+            (r"رياح|wind", "سرعة الرياح"),
+            ("ndvi", "مؤشر الغطاء النباتي NDVI"),
+            ("ndmi", "مؤشر الرطوبة NDMI"),
+            ("ndre", "مؤشر الحافة الحمراء NDRE"),
+        ):
+            if matches(pattern):
+                prefix = (
+                    f"يضم السجل قياسًا يخص {label}."
+                    if label in measures
+                    else f"لم أتحقق من وجود قياس يخص {label}."
+                )
+                return (
+                    prefix + " يلزم مطابقة القيمة والوحدة ووقت القياس مع السجل قبل تأكيدها.",
+                    "measurement_value_unverified",
+                )
         if not field_id:
             return "حدّد الحقل وفترة القياس لأتحقق من السجل المطلوب.", "field_required"
         if not measures:

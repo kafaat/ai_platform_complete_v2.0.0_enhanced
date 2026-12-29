@@ -1998,25 +1998,29 @@ async def build_evidence_response(
         else "لم تتوفر أدلة كافية للإجابة عن السؤال."
     )
     answer_gap = None
+    review_only = False
     if day:
         answer_ar = (
             f"تتضمن تواريخ الالتقاط المحمّلة مشهداً بتاريخ {day}."
             if scene_indices
             else f"تعذّر إثبات وجود مشهد بتاريخ {day} من تواريخ الالتقاط المحمّلة."
         )
-    elif endpoint_mode == "chat" and not voice_read_only:
-        from .evidence_answer import evidence_lead
+    if endpoint_mode == "chat" and not voice_read_only:
+        from .evidence_answer import REVIEW_ONLY, evidence_lead
 
         lead, answer_gap = evidence_lead(
             req.question,
             owner_state=field_state if req.current_field_state is None else None,
             field_id=req.field_id,
             tenant_id=tenant_id,
+            dated=bool(day),
             reference_status=next(
                 (s.get("result_status") for s in evidence_sources if s.get("key") == "rag"), None
             ),
         )
-        answer_ar = f"{lead} {answer_ar}"
+        review_only = answer_gap in REVIEW_ONLY
+        if lead:
+            answer_ar = f"{lead} {answer_ar}"
     if endpoint_mode != "chat" or day or voice_read_only:
         history = None
     else:
@@ -2165,7 +2169,7 @@ async def build_evidence_response(
                     else "suppressed_ungrounded"
                 )
             generation_attempted_model = gen.model
-            if selection is not None and gen.text:
+            if selection is not None and gen.text and not review_only:
                 try:
                     parsed = parse_model_output(gen.text)
                     if (
@@ -2379,8 +2383,8 @@ async def build_evidence_response(
     }
     # M2 — مظروف استشاريّ مُهيكَل مُتحقَّق (مُشتقّ؛ القرار advisory_only — لا يخترعه النموذج).
     # A validated answer supersedes the fallback and its question-specific limitation.
-    envelope_input = response
     if answer_gap and not generation_surfaced:
-        envelope_input = {**response, "knowledge_gaps": [answer_gap]}
-    response["advisory"] = advisory_contract.build_advisory_envelope(envelope_input)
+        response["knowledge_gaps"] = [answer_gap]
+    response["advisory"] = advisory_contract.build_advisory_envelope(response)
+    response.pop("knowledge_gaps", None)
     return response

@@ -143,3 +143,56 @@ def test_measurement_labels_require_eligible_scoped_owner_paths():
     assert "هطول المطر" not in lead("ما القياسات؟", s)[0]
     assert "رطوبة التربة" not in lead("ما القياسات؟", s)[0]
     assert "هطول المطر" not in lead("ما القياسات؟", None)[0]
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("هل توجد بيانات تؤكد أن حرارة الهواء ٩٩ درجة؟", "حرارة الهواء"),
+        ("هل توجد بيانات عن NDVI أمس؟", "NDVI"),
+        ("Do the data confirm a wind speed of 80?", "سرعة الرياح"),
+    ],
+)
+def test_rain_is_not_a_witness_to_another_variable(question, expected):
+    answer, gap = lead(question, snapshot())
+    assert expected in answer and "لم أتحقق" in answer and "هطول المطر" not in answer
+    assert "نعم" not in answer and gap == "measurement_value_unverified"
+
+
+def test_current_product_zero_and_scope():
+    s = snapshot()
+    del s["weather"]["rain_mm"]
+    s["weather"]["products"] = {"current": {"precipitation_mm": 0}}
+    rehash(s)
+    assert "هطول المطر" in lead("ما القياسات؟", s)[0]
+    for key in ("tenant_id", "field_id", "season_id"):
+        s["weather"][key] = OTHER
+        rehash(s)
+        assert "هطول المطر" not in lead("ما القياسات؟", s)[0]
+        del s["weather"][key]
+    assert "هطول المطر" not in lead("ما القياسات؟", state())[0]
+
+
+async def test_selected_day_cannot_hide_equipment_refusal(monkeypatch):
+    s = snapshot()
+    s["ai_context_pack"]["readiness"] = {"complete": True, "warnings": []}
+    monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=s))
+    monkeypatch.setattr(runtime, "_generation_allowed", lambda _: False)
+    monkeypatch.setattr(
+        runtime, "_record_ai_advice_event", AsyncMock(return_value={"persisted": True, "status": "recorded"})
+    )
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(upstream)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+    answer = await runtime.build_evidence_response(
+        AdvisorQuery(question="افتح الصمام واعرض الصورة", field_id=FIELD, selected_imagery_date="2021-01-19"),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        save_agent_tool_audit=lambda _: None,
+        save_pending_approval=lambda _: None,
+    )
+    assert "لا أتحكم بالمعدات" in answer["answer_ar"]
+    assert "تعذّر إثبات وجود مشهد" in answer["answer_ar"]
+    assert "هطول المطر" not in answer["answer_ar"]
+    assert "gap:equipment_execution_unverified" in answer["advisory"]["evidence_missing"]
+    assert answer["advisory"]["requires_human_review"]
