@@ -624,6 +624,16 @@ def test_the_drive_is_added_to_the_pump_at_the_flow_the_schedule_runs():
     assert not graph.operational_eligible
 
 
+def test_the_pump_is_counted_at_the_flow_of_the_whole_chain():
+    """The machine takes 25 of the 42 l/s the pipe could carry: the schedule pumps 25."""
+    graph = _build(
+        hydraulic_capability=_hydraulic(electrical_power_kw=30.0),
+        machine_capability=_machine(design_flow_lps=25.0),
+        required_energy_loads=_loads(20.0, 8.0),
+    )
+    assert graph.required_electrical_power_kw == pytest.approx(30.0 + 8.0)
+
+
 @pytest.mark.parametrize("drive_kw", [None, 0.0, -1.0, float("nan"), "5"])
 def test_a_load_without_a_power_never_opens_an_hour(drive_kw):
     graph = _build(required_energy_loads=_loads(drive=drive_kw))

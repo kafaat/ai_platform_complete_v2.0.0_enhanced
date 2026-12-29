@@ -157,7 +157,8 @@ def _required_electrical_power_kw(
     """What the field draws while it irrigates: its pump and the certified loads that run beside it.
 
     The hydraulic product (at the flow it was asked for, and at the flow the schedule runs) and the
-    pump's certified load describe the same motor, so the largest of them counts once. A load without a usable power leaves the sum unknown.
+    pump's certified load describe the same motor, so the largest of them counts once. A load
+    without a usable power leaves the sum unknown.
     """
     pump_kw = max((kw for kw in hydraulic_powers_kw if kw is not None), default=None)
     beside_kw = 0.0
