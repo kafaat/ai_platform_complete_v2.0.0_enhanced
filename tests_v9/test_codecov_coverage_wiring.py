@@ -36,6 +36,14 @@ RASTER_EVIDENCE_UPLOAD = {
 
 
 LATE = "integration-certifications-late"
+_REPORTING_JOBS = (
+    "unit-tests-report",
+    "platform-unit-tests",
+    "decision-service-tests",
+    "decision-033-pg16-proof",
+    "integration-tests",
+    "integration-general",
+)
 
 
 def _upload(job):
@@ -156,7 +164,15 @@ def test_the_live_bootstrap_job_uploads_its_coverage():
     assert "--data-file=.coverage.m4-bootstrap-pg16" in runs[export].split()
     # Product lines only: a test file counted with them is always covered.
     assert "--omit=*/tests/*,*/test_*.py" in runs[export].split()
-    assert not any("continue-on-error" in steps[i] for i in (*proofs, export, guard))
+    # Nothing may skip the job or a step of it, or hide that one failed.
+    proving = [i for i, s in enumerate(steps) if s.get("name", "").startswith("Prove ")]
+    assert set(proofs) < set(proving) and len(proving) == 3
+    required = [(job["env"] | steps[i]["env"]).get("M4_REQUIRE_PG16") for i in proving]
+    assert [str(r) for r in required] == ["1"] * 3
+    assert not {"continue-on-error", "if"} & set(job)
+    for i in (*proving, export, guard):
+        assert not {"continue-on-error", "if"} & set(steps[i]), steps[i]["name"]
+        assert not set("|&;") & set(runs[i]), steps[i]["name"]  # as in `|| true`
     for path in (
         "services/sahool-platform/api/freshness_store.py",
         "services/raster-service/bootstrap_admission.py",
@@ -166,6 +182,28 @@ def test_the_live_bootstrap_job_uploads_its_coverage():
     assert steps[upload]["with"]["flags"] == "m4-bootstrap-pg16"
     assert steps[upload]["with"]["disable_search"] is True  # this report and no other
     assert steps[upload]["with"]["fail_ci_if_error"] is False
+
+
+def test_no_report_check_is_skipped_or_silenced():
+    """A check that does not run, or whose failure is hidden, lets a report without lines through.
+
+    It reads `if`, `continue-on-error` and shell operators; not every way a shell can hide one."""
+    found = set()
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
+            for step in job.get("steps", []):
+                run = step.get("run") or ""
+                if "codecov_coverage_guard.py" in run or "coverage xml" in run:
+                    found.add((path.name, name, "guard.py" in run))
+                    where = (path.name, name, step.get("name") or run)
+                    assert not {"continue-on-error", "if"} & (set(step) | set(job)), where
+                    assert not set("|&;") & set(run), where  # as in `|| true`
+    jobs = [("ci.yml", name) for name in (*_REPORTING_JOBS, LATE)]
+    jobs += [
+        ("m4-bootstrap-pg16.yml", "restricted-pg16"),
+        ("notification-rollout.yml", "notification-rollout"),
+    ]
+    assert found == {(*job, guard) for job in jobs for guard in (False, True)}
 
 
 def test_unit_reexport_is_validated_from_repo_root():

@@ -6,7 +6,7 @@
   "route_handlers": 1130,
   "call_edges": 171511,
   "registration_or_dynamic_import_edges": 1216,
-  "unresolved_decorator_edges": 3256,
+  "unresolved_decorator_edges": 3257,
   "dead_code_candidates": 706,
   "duplicate_function_groups": 70,
   "route_owners": 27,

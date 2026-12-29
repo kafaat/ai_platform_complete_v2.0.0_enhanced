@@ -10,6 +10,7 @@ import { useSelectedField } from '../hooks/useSelectedField';
 import { simulateFieldWaterTwin, asApiError } from '../services/api';
 import type { FieldWaterTwinInput, WaterTwinResult } from '../services/api';
 import { useLocation } from 'react-router';
+import { requiredNumber, typedNumber } from '../lib/typedNumber';
 
 export default function WaterTwinPage() {
   const location = useLocation();
@@ -21,7 +22,7 @@ export default function WaterTwinPage() {
   const [baselineIrr, setBaselineIrr] = useState('6');
   const [rain, setRain] = useState('0');
   const [etcOverride, setEtcOverride] = useState('');
-  const [initOverride, setInitOverride] = useState('0');
+  const [initOverride, setInitOverride] = useState('');
   const [kind, setKind] = useState<'delay' | 'scale'>('scale');
   const [delayDays, setDelayDays] = useState(3);
   const [scalePct, setScalePct] = useState(80);
@@ -41,27 +42,28 @@ export default function WaterTwinPage() {
     return () => { requestId.current += 1; };
   }, [contextKey]);
 
-  const numOr = (s: string, d: number): number => {
-    const n = Number(s);
-    return s.trim() === '' || isNaN(n) ? d : n;
-  };
-  const optNum = (s: string): number | null => (s.trim() === '' ? null : numOr(s, 0));
-
   const onSimulate = () => {
     if (!fieldId) return;
-    const horizonDays = Math.max(1, Math.min(60, Math.round(numOr(horizon, 7))));
-    const payload: FieldWaterTwinInput = {
-      taw_mm: numOr(taw, 100),
-      raw_mm: numOr(raw, 40),
-      horizon_days: horizonDays,
-      baseline_irrigation_mm: numOr(baselineIrr, 0),
-      daily_rain_mm: numOr(rain, 0),
-      daily_etc_mm: optNum(etcOverride),
-      initial_depletion_mm: optNum(initOverride) ?? 0,
-      scenario_kind: kind,
-      delay_days: kind === 'delay' ? delayDays : 0,
-      scale_factor: kind === 'scale' ? scalePct / 100 : 1,
-    };
+    let payload: FieldWaterTwinInput;
+    try {
+      payload = {
+        taw_mm: requiredNumber('TAW', taw),
+        raw_mm: requiredNumber('RAW', raw),
+        horizon_days: Math.max(1, Math.min(60, Math.round(requiredNumber('الأفق', horizon)))),
+        baseline_irrigation_mm: requiredNumber('ريّ يوميّ أساس', baselineIrr),
+        daily_rain_mm: requiredNumber('مطر يوميّ', rain),
+        // الفارغ ⇒ null: الخادم يأخذهما من الدفتر، أو يقول إنّه لا يعرفهما. الصفر يعني تربةً مشبعة.
+        daily_etc_mm: typedNumber('ETc يوميّ', etcOverride),
+        initial_depletion_mm: typedNumber('نضوب ابتدائيّ', initOverride),
+        scenario_kind: kind,
+        delay_days: kind === 'delay' ? delayDays : 0,
+        scale_factor: kind === 'scale' ? scalePct / 100 : 1,
+      };
+    } catch (e) {
+      setStoredResult(null);
+      setError((e as Error).message);
+      return;
+    }
     setLoading(true);
     setError(null);
     const activeRequest = ++requestId.current;
@@ -169,7 +171,7 @@ export default function WaterTwinPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg border p-3 flex items-start gap-2 text-sm"
+        <div role="alert" className="rounded-lg border p-3 flex items-start gap-2 text-sm"
           style={{ background: '#3f1d1d', borderColor: '#7f1d1d', color: '#fecaca' }}>
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{error}</span>
         </div>

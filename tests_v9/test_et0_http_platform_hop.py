@@ -440,6 +440,53 @@ async def test_raw_nonfinite_json_is_bff_422_before_weather_call(bff_app, hop, f
     json.dumps(response.json(), allow_nan=False)
 
 
+@pytest.mark.parametrize("value", [[[1.0]], "deep"], ids=["one level", "1500 levels"])
+@pytest.mark.parametrize(
+    "path,field",
+    [
+        ("/api/v1/water-balance", "t_min_c"),
+        ("/api/v1/irrigation-recommendation", "t_min_c"),
+        ("/api/v1/fields/field-1/irrigation-recommendation", "t_min_c"),
+        ("/v1/weather/agro/et0", "t_min_c"),
+        ("/v1/weather/agro/et0/series", "daily_t_min"),
+    ],
+)
+async def test_a_list_inside_a_weather_field_is_refused_at_any_depth(
+    bff_app, weather_app, hop, path, field, value
+):
+    # Read level by level, a deep value ended in a 500 (lab receipt 2231-v1).
+    nested = "[" * 1500 + "]" * 1500 if value == "deep" else json.dumps(value)
+    app = weather_app if path.startswith("/v1/") else bff_app
+    async with _HTTPX_CLIENT(
+        transport=httpx.ASGITransport(app=app), base_url="http://under.test"
+    ) as session:
+        response = await session.post(
+            path,
+            content=f'{{"crop": "wheat", "{field}": {nested}}}',
+            headers={"Content-Type": "application/json"},
+        )
+    assert response.status_code == 422, response.text[:200]
+    assert hop == []
+    (error,) = response.json()["detail"]
+    assert (error["type"], error["loc"]) == ("float_type", ["body", field, 0])
+
+
+@pytest.mark.parametrize("item", ["[]", "NaN"])
+async def test_a_long_list_of_refused_values_gets_a_short_answer(bff_app, hop, item):
+    async with _HTTPX_CLIENT(
+        transport=httpx.ASGITransport(app=bff_app), base_url="http://under.test"
+    ) as session:
+        response = await session.post(
+            "/api/v1/water-balance",
+            content=f'{{"crop": "wheat", "t_min_c": [{",".join([item] * 2000)}]}}',
+            headers={"Content-Type": "application/json"},
+        )
+    assert response.status_code == 422
+    assert hop == []
+    errors = response.json()["detail"]
+    assert [error["loc"][2] for error in errors] == list(range(50))
+
+
 @pytest.mark.parametrize(
     "model_name",
     ["WaterBalanceRequest", "IrrigationRecommendationRequest", "FieldIrrigationRequest"],
