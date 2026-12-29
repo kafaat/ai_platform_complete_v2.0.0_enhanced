@@ -299,7 +299,7 @@
   {
     "service": "auth",
     "file": "services/auth/main.py",
-    "line": 418,
+    "line": 415,
     "method": "GET",
     "path": "/runtime-identity",
     "handler": "runtime_identity",
@@ -9506,7 +9506,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/main.py",
-    "line": 224,
+    "line": 223,
     "method": "GET",
     "path": "/runtime-identity",
     "handler": "runtime_evidence_identity",

@@ -32,7 +32,7 @@ ai_agronomist,services/ai_agronomist/main.py,596,POST,/v1/explain,explain,versio
 ai_agronomist,services/ai_agronomist/main.py,616,POST,/v1/recommend,recommend,versioned
 ai_agronomist,services/ai_agronomist/scouting_drafts.py,308,POST,/internal/scouting-drafts/approval-requests,request_scouting_draft_approval,internal_s2s
 ai_agronomist,services/ai_agronomist/scouting_drafts.py,336,POST,/internal/scouting-drafts/approval-claims,claim_scouting_draft_approval,internal_s2s
-auth,services/auth/main.py,418,GET,/runtime-identity,runtime_identity,infra
+auth,services/auth/main.py,415,GET,/runtime-identity,runtime_identity,infra
 auth,services/auth/routers/email_verify.py,38,POST,/v1/auth/verify/request,verify_request,versioned
 auth,services/auth/routers/email_verify.py,72,POST,/v1/auth/verify/confirm,verify_confirm,versioned
 auth,services/auth/routers/email_verify.py,108,GET,/v1/auth/verify,verify,versioned
@@ -1055,7 +1055,7 @@ scout-ingest-service,services/scout-ingest-service/tissue_samples_api.py,288,POS
 scout-ingest-service,services/scout-ingest-service/tissue_samples_api.py,395,GET,/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/tissue-samples,list_tissue_samples,internal_s2s
 scout-ingest-service,services/scout-ingest-service/treatment_review_api.py,175,POST,/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events,post_treatment_event,internal_s2s
 scout-ingest-service,services/scout-ingest-service/treatment_review_api.py,280,GET,/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events,get_treatment_events,internal_s2s
-soil-service,services/soil-service/main.py,224,GET,/runtime-identity,runtime_evidence_identity,infra
+soil-service,services/soil-service/main.py,223,GET,/runtime-identity,runtime_evidence_identity,infra
 soil-service,services/soil-service/routers/canonical.py,33,POST,/v1/soil/observations,create_observation,versioned
 soil-service,services/soil-service/routers/canonical.py,89,GET,/v1/fields/{field_id}/soil/observations,observations,versioned
 soil-service,services/soil-service/routers/canonical.py,106,POST,/v1/fields/{field_id}/soil/profile/rebuild,rebuild_profile,versioned
