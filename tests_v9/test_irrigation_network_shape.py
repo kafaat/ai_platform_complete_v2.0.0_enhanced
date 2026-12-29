@@ -178,3 +178,43 @@ def test_pressure_screen_uses_nearest_pump(upstream_pressure, nearest_pressure, 
     assert ("pressure" in zone["unchecked"]) == (nearest_pressure is None)
     assert ("pressure" in zone["bottlenecks"]) == (expected == "infeasible")
     assert result["overall_feasible"] == (expected != "infeasible")
+
+@pytest.mark.parametrize(
+    ("missing", "capacity", "expected"),
+    [
+        (None, 1000, "feasible_unverified"),
+        (0, 1000, "feasible"),
+        (100, 1000, "feasible"),
+        (None, 200, "infeasible"),
+    ],
+)
+def test_shared_well_missing_demand_is_not_zero(missing, capacity, expected):
+    # Synthetic competing zones representing two pivots; not field measurements.
+    nodes = [
+        NetworkNode("w", "well", capacity_m3=capacity),
+        NetworkNode("a", "zone", demand_m3=300),
+        NetworkNode("b", "zone", demand_m3=missing),
+    ]
+    edges = [NetworkEdge("w", "a"), NetworkEdge("w", "b")]
+    result = check_network_feasibility(nodes, edges)
+    a, b = result["zones"]
+    assert a["status"] == expected
+    assert ("shared_demand:w" in a["unchecked"]) == (missing is None)
+    assert ("shared_demand:w" in b["unchecked"]) == (missing is None)
+    assert result["wells"][0]["load_m3"] == 300 + (missing or 0)
+    assert any("مجموع الطلبات المعروفة فقط" in w for w in result["warnings_ar"]) == (
+        missing is None
+    )
+
+
+def test_missing_demand_on_an_independent_well_does_not_change_other_well():
+    nodes = [
+        NetworkNode("w", "well", capacity_m3=1000),
+        NetworkNode("x", "well", capacity_m3=1000),
+        NetworkNode("a", "zone", demand_m3=300),
+        NetworkNode("b", "zone"),
+    ]
+    result = check_network_feasibility(nodes, [NetworkEdge("w", "a"), NetworkEdge("x", "b")])
+    assert result["zones"][0]["status"] == "feasible"
+    assert result["zones"][0]["unchecked"] == []
+    assert result["zones"][1]["status"] == "feasible_unverified"
