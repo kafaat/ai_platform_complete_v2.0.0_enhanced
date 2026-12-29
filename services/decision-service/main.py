@@ -375,16 +375,17 @@ DECISION_PROVENANCE_KEY = "decision_provenance"
 
 
 class DecisionRecordIn(KeepsUndeclaredKeys):
-    decision_id: str | None = None
-    field_id: str | None = None
-    decision_type: str = "recommendation"
-    region: str | None = None
+    # The lengths are those of the platform's ``decision_record``, which this service shares.
+    decision_id: str | None = Field(default=None, max_length=40)
+    field_id: str | None = Field(default=None, max_length=50)
+    decision_type: str = Field(default="recommendation", max_length=60)
+    region: str | None = Field(default=None, max_length=40)
     # Only "candidate" is reviewable; anything else that is not a plain decision (e.g. the
     # former "pending_approval" stage) could be stored but never reviewed — refused at the edge.
     stage: Literal["decision", "candidate"] = "decision"
     decision_value: dict[str, Any] = Field(default_factory=dict)
     confidence: float | None = None
-    created_by: str | None = None
+    created_by: str | None = Field(default=None, max_length=80)
     provenance: DecisionProvenanceIn | None = None
     # AC-1 context lineage: optional until enforcement is enabled, always validated when present.
     agronomic_context_snapshot_id: str | None = None
@@ -493,7 +494,7 @@ class LearningUpdateIn(BaseModel):
     action: str | None = None
     source_type: str | None = None
     source_id: str | None = None
-    field_id: str | None = None
+    field_id: str | None = Field(default=None, max_length=50)
     season_id: str | None = None
     recommendation_id: str | None = None
     decision_id: str | None = None

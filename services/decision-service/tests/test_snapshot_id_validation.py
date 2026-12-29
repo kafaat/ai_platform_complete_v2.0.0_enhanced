@@ -245,14 +245,20 @@ def test_what_the_platforms_tables_cannot_hold_is_refused_by_name(monkeypatch):
     r = client.post("/v1/learning/updates", json=body, headers=HEADERS)
     assert r.status_code == 422, f"{r.status_code} {r.text}"
     assert r.json()["detail"] == "learning_update_field_required: feature_set_id"
-    limits = dict(
-        outcome_id=40, decision_id=40, field_id=50, region=40, created_by=80, idempotency_key=80
-    )
-    for name, limit in limits.items():
-        fits = mod.OutcomeRecordIn(**{"decision_id": "dec_1", name: "x" * limit})
-        assert getattr(fits, name) == "x" * limit
-        with pytest.raises(ValueError, match=name):
-            mod.OutcomeRecordIn(**{"decision_id": "dec_1", name: "x" * (limit + 1)})
+    shared = dict(decision_id=40, field_id=50, region=40, created_by=80)
+    for model, needed, limits in (
+        (
+            mod.OutcomeRecordIn,
+            {"decision_id": "d"},
+            shared | dict(outcome_id=40, idempotency_key=80),
+        ),
+        (mod.DecisionRecordIn, {}, shared | dict(decision_type=60)),
+        (mod.LearningUpdateIn, {"model_id": "m"}, dict(field_id=50)),
+    ):
+        for name, limit in limits.items():
+            assert getattr(model(**needed | {name: "x" * limit}), name) == "x" * limit
+            with pytest.raises(ValueError, match=name):
+                model(**needed | {name: "x" * (limit + 1)})
 
 
 @pytest.mark.unit
