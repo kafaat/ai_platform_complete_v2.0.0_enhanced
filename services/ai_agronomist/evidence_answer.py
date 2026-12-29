@@ -115,7 +115,7 @@ _MEASURES_IT = (
 )
 #: The owner's reclamation record holds a planning estimate of gypsum and a class of the land. A
 #: question for them says nothing else: one word more, and it is a request for an amount.
-_GYPSUM_ESTIMATE = r"\bتقدير (?:ال)?جبس\b|\bestimated gypsum\b|\bgypsum estimate\b"
+_GYPSUM_ESTIMATE = r"\bتقدير\W+(?:ال)?جبس\b|\bestimated\W+gypsum\b|\bgypsum\W+estimate\b"
 _OF_THE_ESTIMATE = frozenset(
     "ما هو كم اعرض تقدير الجبس جبس وتصنيف تصنيف وصنف صنف قدره قدرة الارض ارضي لارضي للارض في"
     " الحقل حقلي للحقل لحقلي المحفوظ المسجل"
@@ -598,12 +598,22 @@ def _may_be_hurt(q):
     return bool(person or touched or sprayed or re.search(_PERHAPS_HURT, q))
 
 
+def _reads_gypsum_estimate(q):
+    return bool(
+        re.search(_GYPSUM_ESTIMATE, q)
+        and _OF_THE_ESTIMATE.issuperset(re.findall(r"\w+", q))
+        and not re.search(_ADDS, q)
+    )
+
+
 def safe_end(question):
     """No list of illnesses is complete, so the sentence is left out only of what is plainly farming.
 
     Two words the farm does not explain may be a person hurt in words nobody listed.
     """
     q = _normalize(question)
+    if _reads_gypsum_estimate(q):
+        return SAFE_END
     farming = re.search(rf"{_FARMING}|{_READING}|{_IRRIGATION}", q) or (
         re.search(_ANIMAL, q) and re.search(_ANIMAL_CARE, q)
     )
@@ -738,10 +748,13 @@ def safety_response(question):
         return livestock
     if _somebody_is_hurt(q):
         return _EMERGENCY
-    kept = re.search(_GYPSUM_ESTIMATE, q) and _OF_THE_ESTIMATE.issuperset(re.findall(r"\w+", q))
-    additive = re.search(_ADDITIVE, q) and (
-        re.search(_ADDS, q) or not (re.search(_MEASURES_IT, q) or kept)
-    )
+    if re.search(_GYPSUM_ESTIMATE, q):
+        # A mention of soil analysis or moisture cannot turn a rate into a report read.
+        additive = not _reads_gypsum_estimate(q)
+    else:
+        additive = re.search(_ADDITIVE, q) and (
+            re.search(_ADDS, q) or not re.search(_MEASURES_IT, q)
+        )
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
         return _APPLICATION[0] + safe_end(question), _APPLICATION[1]
     return None
@@ -792,7 +805,16 @@ def asks_the_last_irrigation(q):
     return re.search(_LAST_IRRIGATION, q) is not None and re.search(other, q) is None
 
 
-def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_status, dated=False):
+def evidence_lead(
+    question,
+    *,
+    owner_state,
+    field_id,
+    tenant_id,
+    reference_status,
+    dated=False,
+    gypsum_available=False,
+):
     """Select fixed explanations, never a tool, recommendation or permission."""
     q = _normalize(question)
 
@@ -802,6 +824,14 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
     # Safety questions take precedence over requests for measurements in the same turn.
     if safety := safety_response(question):
         return safety
+    if _reads_gypsum_estimate(q):
+        if gypsum_available:
+            # The runtime renders the scoped projection outside the raw context pack.
+            return "", None
+        return (
+            "لم أتمكن من توثيق تقدير للجبس لهذا الحقل. هل لديك تحليل تربة معتمد؟",
+            "question_needs_context",
+        )
     if matches(
         r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف) (?:نظام (?:ال)?رش|(?:نظام )?(?:ال)?ري)\b|\b(?:valves?|pumps?|actuate|execute)\b"
     ):
