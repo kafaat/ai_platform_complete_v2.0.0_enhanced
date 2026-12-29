@@ -12,12 +12,19 @@ import {
   type ManualExecutionState,
 } from '../services/api/irrigationManualOperations';
 import { STORAGE_KEYS } from '../lib/authStorage';
+import { unread } from '../lib/farmAssets';
+import { manualExecutionRefusal } from '../lib/manualExecutionRefusal';
 import IrrigationScenarioComparisonPanel from './IrrigationScenarioComparisonPanel';
 import IrrigationManualCreationPanel from './IrrigationManualCreationPanel';
 
 const STATE_AR: Record<ManualExecutionState, string> = {
   recommended: 'موصى به', approved: 'معتمد', started: 'قيد الري', stopped: 'متوقف',
   confirmed: 'مؤكد', verified: 'متحقق منه', reconciled: 'مرحل للدفتر', cancelled: 'ملغى',
+};
+
+const FAILED_AR: Record<string, string> = {
+  approve: 'لم يُؤكَّد الاعتماد', cancel: 'لم يُؤكَّد الإلغاء', start: 'لم يُؤكَّد تسجيل بدء الري', reconcile: 'لم يُؤكَّد الترحيل للدفتر',
+  stop: 'لم يُؤكَّد تسجيل إيقاف الري. تأكد من الصمام في الحقل', confirm: 'لم يُؤكَّد حفظ التنفيذ', verify: 'لم يُؤكَّد حفظ التحقق',
 };
 
 function currentUserId(): string {
@@ -89,12 +96,17 @@ export default function IrrigationManualOperationsPanel({ fieldId, seasonId }: {
       throw new Error('unsupported action');
     },
     onSuccess: refresh,
+    // The state shown may no longer be the stored one; an open form stays open.
+    onError: () => qc.invalidateQueries({ queryKey: key }),
   });
+
+  const failure = mutation.isError ? { ...mutation.variables, why: manualExecutionRefusal(mutation.error) } : null;
+  const failureLine = failure && <p role="alert" className="mt-3 text-sm text-red-300">{FAILED_AR[failure.action]}: {failure.why}</p>;
 
   const active = useMemo(() => (executionsQ.data ?? []).filter(item => !['cancelled', 'reconciled'].includes(item.state)), [executionsQ.data]);
 
   if (executionsQ.isLoading) return <LoadingState message="جارٍ تحميل دورة التنفيذ اليدوي…" />;
-  if (executionsQ.isError) return <ErrorState title="تعذر تحميل عمليات الري اليدوية" detail="لا يتم إنشاء سجل بديل داخل الواجهة." onRetry={() => executionsQ.refetch()} />;
+  if (unread(executionsQ)) return <ErrorState title="تعذر تحميل عمليات الري اليدوية" detail="لا يتم إنشاء سجل بديل داخل الواجهة." onRetry={() => executionsQ.refetch()} />;
 
   return (
     <section className="space-y-4" aria-label="التشغيل اليدوي للري" dir="rtl">
@@ -104,6 +116,7 @@ export default function IrrigationManualOperationsPanel({ fieldId, seasonId }: {
       </header>
       {seasonId && <IrrigationManualCreationPanel key={`creation:${fieldId}:${seasonId}`} fieldId={fieldId} seasonId={seasonId} onCreated={() => qc.invalidateQueries({ queryKey: key })} />}
       <IrrigationScenarioComparisonPanel key={`comparison:${fieldId}:${seasonId ?? ''}`} fieldId={fieldId} seasonId={seasonId} executions={executionsQ.data ?? []} />
+      {executionsQ.isError && <p role="status" className="text-sm text-amber-300">تعذّر تحديث القائمة. المعروض آخر ما وصل، وقد تكون الحالة تغيّرت.</p>}
       {(executionsQ.data ?? []).length === 0 ? <EmptyState title="لا توجد عملية ري يدوية" hint="تظهر هنا العمليات المنشأة من توصية ري قانونية؛ لا تولّد الواجهة توصيات أو قيماً مصطنعة." /> : (
         <div className="space-y-3">
           {(executionsQ.data ?? []).map((item) => (
@@ -124,6 +137,7 @@ export default function IrrigationManualOperationsPanel({ fieldId, seasonId }: {
                 {item.state === 'confirmed' && item.execution_mode === 'manual_measured' && <ActionButton onClick={() => { setSelected(item); setMode('verify'); setForm({ volume_verified: 'false', timing_verified: 'false', field_verified: 'false' }); }}><ShieldCheck className="h-4 w-4"/>تحقق مستقل</ActionButton>}
                 {item.state === 'verified' && <ActionButton onClick={() => mutation.mutate({ execution: item, action: 'reconcile' })}><WalletCards className="h-4 w-4"/>ترحيل للدفتر</ActionButton>}
               </div>
+              {failure?.execution.execution_id === item.execution_id && !['confirm', 'verify'].includes(failure.action) && failureLine}
             </article>
           ))}
           {active.length === 0 && <p className="text-xs text-slate-500">لا توجد عمليات نشطة حالياً.</p>}
@@ -134,7 +148,7 @@ export default function IrrigationManualOperationsPanel({ fieldId, seasonId }: {
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           {(mode === 'confirm' ? ['started_at','stopped_at','completion_ratio','meter_start_m3','meter_end_m3','measured_flow_m3_h','manual_volume_m3','estimated_flow_m3_h','interruptions_minutes','pressure_bar','evidence_digests','notes','deviation_reason'] : ['volume_verified','timing_verified','field_verified','evidence_digests','notes']).map(name => <label key={name} className="text-xs text-slate-400">{name}<input type={name.includes('_at') ? 'datetime-local' : name.endsWith('_verified') ? 'checkbox' : name === 'notes' || name === 'evidence_digests' || name === 'deviation_reason' ? 'text' : 'number'} step="any" value={name.endsWith('_verified') ? undefined : (form[name] ?? '')} checked={name.endsWith('_verified') ? form[name] === 'true' : undefined} onChange={e => setForm(v => ({ ...v, [name]: name.endsWith('_verified') ? String(e.target.checked) : e.target.value }))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100"/></label>)}
         </div>
-        {mutation.isError && <p className="mt-3 text-sm text-red-300">فشل الطلب؛ لم تتغير حالة التنفيذ.</p>}
+        {failure?.execution.execution_id === selected.execution_id && failure.action === mode && failureLine}
         <div className="mt-4 flex gap-2"><ActionButton disabled={mutation.isPending} onClick={() => mutation.mutate({ execution: selected, action: mode })}>حفظ</ActionButton><ActionButton onClick={() => { setSelected(null); setMode(null); }}>إغلاق</ActionButton></div>
       </div>}
     </section>

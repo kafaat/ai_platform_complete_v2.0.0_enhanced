@@ -158,7 +158,7 @@ else:
     ],
 )
 def test_the_service_answers_with_it(service):
-    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "PYTHONIOENCODING": "utf-8"}
     command = [sys.executable, "-c", _HANDLER, service]
     said = subprocess.run(
         command,

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -180,6 +181,8 @@ def test_ai_feature_row_is_descriptive_not_predictive():
         energy=[EnergyRecord("op1", EnergySource.SOLAR, kwh=12)],
     )
     assert ai_feature_row(small, area_ha=2)["kwh_per_m3"] == 24
+    part = replace(small, pumping_energy_kwh=small.energy_kwh / 2)  # the rest: a machine's
+    assert ai_feature_row(part, area_ha=2)["kwh_per_m3"] == 12
     assert row["provenance"] == {
         "source": "farm_operations_ledger",
         "prediction": False,
@@ -260,6 +263,28 @@ def test_partially_measured_water_sums_only_measured_records_and_declares_the_ga
     assert row["water_volume_m3"] == 60
     assert row["water_m3_per_ha"] is None
     assert row["kwh_per_m3"] is None
+
+
+def test_an_irrigation_nobody_wrote_water_for_is_unmeasured():
+    ops = [
+        OperationLedgerRecord(
+            record_id=name,
+            tenant_id="t1",
+            field_id="field1",
+            operation_date=date(2026, 1, 2),
+            operation_type=kind,
+        )
+        for name, kind in (
+            ("op1", OperationType.IRRIGATION),
+            ("op2", OperationType.IRRIGATION),
+            ("op3", OperationType.HARVEST),
+        )
+    ]
+    summary = summarize_operational_records(
+        ops, water=[WaterRecord("op1", "field1", "well1", None, 3, 60, "meter")]
+    )
+    assert (summary.water_records_total, summary.water_records_unmeasured) == (2, 1)
+    assert ai_feature_row(summary, area_ha=2)["water_m3_per_ha"] is None
 
 
 def test_no_water_records_at_all_is_unknown_and_trivially_complete():

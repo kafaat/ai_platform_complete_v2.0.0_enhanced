@@ -86,6 +86,14 @@ def test_complete_season_retains_water_and_energy_ratios():
     assert "energy_per_water_high" in {r.code for r in state.recommendations}
 
 
+def test_a_cold_store_does_not_make_the_pump_look_wasteful():
+    """300,000 kWh in the season, of which the pump took 100,000 for 200,000 m³."""
+    s = replace(_summary(price={"water": 40_000}), pumping_energy_kwh=100_000)
+    state = build_economic_state("synthetic-wheat-b-2027", s, area_ha=50)
+    assert state.energy_kwh_per_m3 == 0.5
+    assert "energy_per_water_high" not in {r.code for r in state.recommendations}
+
+
 def test_all_unmeasured_and_measured_zero_remain_distinct():
     s = _summary(price={"water": 0}, volume=None, measured=0, unmeasured=2)
     unknown = build_economic_state("synthetic-wheat-a-2028", s, area_ha=50)
