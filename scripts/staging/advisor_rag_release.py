@@ -1,0 +1,168 @@
+"""Restrict already-approved field references to measured pilot scopes.
+
+Runs on the trusted release host with the exact approval manifest shipped to the
+advisor. A reviewer controls the private input directory and publication. This
+tool cannot authenticate a human, approve sources, enable generation or deploy.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import sys
+import tempfile
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.runtime.advisor_retrieval_quality import measure  # noqa: E402
+from shared.ai import rag_rollout as gate  # noqa: E402
+from shared.ai import reference_approvals as reviews  # noqa: E402
+from shared.ai.structured_advisory import digest  # noqa: E402
+
+
+def prepare(judgments, observations, transport, approvals, window, now):
+    """Recompute eligibility and quality from private captures, never a green status flag alone."""
+    if not approvals:
+        raise ValueError("reviewed_approvals_required")
+    scope = judgments["scope"]
+    if set(scope) != set(gate.SCOPES) or any(v == "*" for v in scope.values()):
+        raise ValueError("explicit_scope_required")
+    measured = measure(judgments, observations, approvals, transport)
+    if (
+        measured["status"] != "MEASURED"
+        or not measured["transport_matched"]
+        or measured["citation_precision"] != 1
+        or not measured["supported_citations"]
+    ):
+        raise ValueError("field_measurement_missing")
+    when = transport["observed_at_unix"]
+    if (
+        type(when) is not int
+        or type(window) is not int
+        or not 1 <= window <= gate.MAX_SECONDS
+        or not when <= now < when + window
+        or transport["readiness"]["operational"] is not True
+    ):
+        raise ValueError("fresh_readiness_required")
+    profiles = {
+        check["evidence"]["profile_sha256"]
+        for result in transport["transport"]
+        for check in result["checks"]
+        if check["name"] == "rag_hybrid_query"
+    }
+    if len(profiles) != 1 or not all(map(gate.sha, profiles)):
+        raise ValueError("single_profile_required")
+    profile = profiles.pop()
+    accepted = set()
+    end = when + window
+    for capture in observations["queries"]:
+        if capture["search"]["profile_sha256"] != profile:
+            raise ValueError("profile_changed")
+        observed = {gate.excerpt_id(row) for row in capture["search"]["annotations"]}
+        for citation in capture["advisor"]["annotations"]["rag"]:
+            ref = gate.excerpt_id(citation)
+            if ref not in observed:
+                raise ValueError("citation_provenance_changed")
+            approval = approvals[citation["content_digest"], citation["source_revision"]]
+            expiry = datetime.fromisoformat(approval["valid_until"]).replace(tzinfo=UTC)
+            end = min(end, int(expiry.timestamp()) + 86400)
+            accepted.add(ref)
+    return digest(scope), {
+        "profile": profile,
+        "approvals": gate.approvals_id(approvals),
+        "capture": digest([judgments, observations, transport]),
+        "start": when,
+        "end": end,
+        "excerpts": sorted(accepted),
+    }
+
+
+def change(path, stage, prepared=None):
+    """Use one writer lock and atomic replace. Shadow doubles as emergency withdrawal."""
+    path = Path(path)
+    with path.with_suffix(path.suffix + ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        record = {"schema": gate.SCHEMA, "stage": "shadow", "entries": {}}
+        if path.is_symlink():
+            raise ValueError("regular_ledger_required")
+        if stage == "shadow" and path.exists():
+            gate.read(path)  # Do not replace an unrelated config or evidence file.
+        if stage != "shadow":
+            record = gate.read(path)
+            key, entry = prepared
+            if not entry["start"] <= time.time() < entry["end"]:
+                raise ValueError("expired_receipt")
+            if stage == "pilot":
+                if record["stage"] != "shadow":
+                    raise ValueError("shadow_required")
+            elif stage == "expanded":
+                if record["stage"] == "shadow" or key in record["entries"]:
+                    raise ValueError("independent_scope_required")
+                for existing in record["entries"].values():
+                    if (
+                        any(existing[k] != entry[k] for k in ("profile", "approvals"))
+                        or not existing["start"] <= time.time() < existing["end"]
+                    ):
+                        raise ValueError("pilot_stale_or_changed")
+            else:
+                raise ValueError("unknown_stage")
+            record["entries"][key] = entry
+            record["stage"] = stage
+        encoded = json.dumps(gate.validate(record), sort_keys=True).encode()
+        if len(encoded) > gate.MAX_BYTES:
+            raise ValueError("too_many_entries")
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            tmp.write(encoded)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp.name, path)
+        return {"stage": stage, "fields": len(record["entries"]), "sha256": gate.digest(record)}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=("shadow", "pilot", "expanded"))
+    parser.add_argument("--ledger", required=True, type=Path)
+    for name in ("judgments", "observations", "transport"):
+        parser.add_argument("--" + name, type=Path)
+    parser.add_argument("--window-hours", type=int, choices=range(1, 25), default=1)
+    args = parser.parse_args(argv)
+    try:
+        prepared = None
+        if args.stage != "shadow":
+            inputs = [
+                json.loads(path.read_bytes(), object_pairs_hook=gate.unique)
+                for path in (args.judgments, args.observations, args.transport)
+            ]
+            prepared = prepare(
+                *inputs, reviews.shipped_approvals(), args.window_hours * 3600, time.time()
+            )
+        result = change(args.ledger, args.stage, prepared)
+    except (
+        AttributeError,
+        KeyError,
+        IndexError,
+        TypeError,
+        OverflowError,
+        RecursionError,
+        OSError,
+        ValueError,
+    ):
+        print(
+            json.dumps(
+                {"status": "HOLD", "reason": "unverified_release_inputs_or_invalid_transition"}
+            )
+        )
+        return 3
+    print(json.dumps({"status": "WRITTEN", "authority_promotion": False, **result}, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

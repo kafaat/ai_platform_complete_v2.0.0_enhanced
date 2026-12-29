@@ -12,6 +12,7 @@ import inspect
 import json
 import re
 import subprocess
+import time
 import uuid
 from pathlib import Path
 
@@ -211,6 +212,7 @@ def main(argv=None):
                     raise Blocked("transport_not_proven")
         if target(host) != cid:
             raise Blocked("runtime_changed")
+        output["observed_at_unix"] = int(time.time())
         output["status"] = "PASS_TRANSPORT" if args.verify else "READINESS_ONLY"
     except Blocked as exc:
         output["reason"] = str(exc)

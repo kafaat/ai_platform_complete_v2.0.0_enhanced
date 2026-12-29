@@ -2278,11 +2278,22 @@ async def build_evidence_response(
 
     rag_available = rag_retrieval["available"] is True
     rag_payload = rag_resp.json() if rag_available else {"annotations": []}
-    # Keep unreviewed seed pointers auditable while excluding their claim text from generation.
-    usable, unreviewed = partition_generation_references(
-        rag_payload.get("annotations") or [],
-        jurisdiction=_owner_jurisdiction(field_state, req.field_id, tenant_id),
+    # Never send reference text outside the approved scope or an active operator pilot.
+    from shared.ai.rag_rollout import restrict
+
+    applicability = {
+        "jurisdiction": _owner_jurisdiction(field_state, req.field_id, tenant_id),
         **_generation_scope(req, retrieval_crop, retrieval_region),
+    }
+    usable, unreviewed = partition_generation_references(
+        rag_payload.get("annotations") or [], **applicability
+    )
+    usable, unreviewed = restrict(
+        usable,
+        unreviewed,
+        {"tenant_id": tenant_id, "field_id": req.field_id, **applicability},
+        rag_payload.get("profile_sha256"),
+        receipt=rag_retrieval,
     )
     rag_payload = {**rag_payload, "annotations": usable}
     annotations = {

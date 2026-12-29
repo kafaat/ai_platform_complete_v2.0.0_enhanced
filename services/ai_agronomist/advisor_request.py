@@ -15,6 +15,7 @@ from fastapi import Header, HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field, StrictBool, field_validator
 
+from shared.ai.rag_rollout import replay_allowed
 from shared.contracts.soil.reclamation_evidence import verified_reclamation
 from shared.security.gateway_deps import require_authenticated_user
 
@@ -323,6 +324,8 @@ async def run_advisor_request(
                 actor_headers=actor_headers,
                 reclamation_digest=block["evidence_digest"],
             )
+        if not replay_allowed(cached):
+            raise HTTPException(409, "advisor_reference_release_unavailable")
         return _without_specialist_records(cached)
     if token is None:
         raise HTTPException(503, "advisor_idempotency_store_unavailable")

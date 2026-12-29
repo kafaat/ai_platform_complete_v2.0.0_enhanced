@@ -571,4 +571,9 @@ def _search_blocking(req: SearchRequest, tenant_id: str) -> dict[str, Any]:
             # Warm-index admission is rechecked inside retrieve. Never expose upstream
             # URLs, response bodies or credentials, and never fall back to legacy.
             raise HTTPException(503, "rag_retrieval_unavailable") from exc
-    return {"annotations": [r.as_annotation() for r in rows]}
+    result = {"annotations": [r.as_annotation() for r in rows]}
+    if _profile is not None:
+        from shared.ai.structured_advisory import digest
+
+        result["profile_sha256"] = digest(_profile.manifest)
+    return result
