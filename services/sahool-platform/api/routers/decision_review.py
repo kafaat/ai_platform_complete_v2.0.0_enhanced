@@ -6,12 +6,21 @@ The platform enforces access and requires authoritative proof of each transition
 
 from __future__ import annotations
 
+from typing import Literal
+
 from core.authorization import Permission
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api import farm_scope
 from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
+from api.decision_execution_inputs import (
+    DispatchAuthorizationRequest,
+    ExecutionOutcomeVerificationRequest,
+    ExecutionPlanRequest,
+    LearningAttributionRequest,
+    project_execution_reviews,
+)
 from api.decision_service_client import list_review_queue as ds_list_review_queue
 from api.decision_service_client import require_authoritative_response, validate_review_queue
 from api.decision_service_client import review_decision as ds_review_decision
@@ -60,22 +69,30 @@ async def get_decision_review_queue(
     field_id: str | None = None,
     season_id: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.DECISION_APPROVE)),
+    workflow: Literal["authorization", "execution", "activation", "model_release"] | None = None,
 ):
     """WX-10.8 — authenticated BFF pass-through for the authoritative review queue."""
     if bool(field_id) != bool(season_id):
         raise HTTPException(status_code=422, detail="field_id and season_id required together")
     if limit < 1 or limit > 200:
         raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
+    if workflow in ("activation", "model_release"):
+        from api.activation_queue import read_activation_queue
+
+        if field_id is not None or season_id is not None:
+            raise HTTPException(422, "activation review has no field filter")
+        return await read_activation_queue(user, limit, workflow)
     try:
         result = await farm_scope.visible_queue(user, ds_list_review_queue)(
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             limit=limit,
             **({"field_id": field_id, "season_id": season_id} if field_id and season_id else {}),
+            **({"workflow": workflow} if workflow else {}),
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service unavailable — review queue not read")
     validate_review_queue(result, str(user.tenant_id), field_id, season_id)
-    return result
+    return project_execution_reviews(result, workflow, user)
 
 
 @router.get("/api/v1/decisions/{decision_id}/agronomic-evidence")
@@ -172,20 +189,6 @@ async def review_decision_candidate(
     }
 
 
-class ExecutionPlanRequest(KeepsUndeclaredKeys):
-    review_id: str
-    candidate_lineage_id: str
-    operation_type: str
-    planned_start: str | None = None
-    planned_end: str | None = None
-    target_zone_ids: list[str] = Field(default_factory=list)
-    required_resources: list[dict] = Field(default_factory=list)
-    constraints: dict = Field(default_factory=dict)
-    safety_conditions: dict = Field(default_factory=dict)
-    weather_window_reference: dict | None = None
-    idempotency_key: str
-
-
 @router.post("/api/v1/decisions/{decision_id}/execution-plan")
 async def create_decision_execution_plan(
     decision_id: str,
@@ -260,18 +263,6 @@ async def create_decision_execution_plan(
         "replay": bool(result.get("replay", False)),
         "created_at": result["created_at"],
     }
-
-
-class DispatchAuthorizationRequest(KeepsUndeclaredKeys):
-    decision_id: str
-    review_id: str
-    candidate_lineage_id: str
-    expected_plan_state: str = "planned"
-    policy_version: str
-    weather_snapshot_id: str
-    resource_snapshot_id: str
-    authorization_reason: str | None = None
-    idempotency_key: str
 
 
 @router.post("/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch")
@@ -373,18 +364,6 @@ async def create_authorized_execution_request(
     }
 
 
-class ExecutionOutcomeVerificationRequest(KeepsUndeclaredKeys):
-    execution_plan_id: str
-    dispatch_authorization_id: str
-    decision_id: str
-    receipt_id: str
-    verification_state: str
-    evidence_snapshot_id: str
-    actual: dict = {}
-    metrics: dict = {}
-    idempotency_key: str
-
-
 @router.post("/api/v1/execution-requests/{execution_request_id}/verify-outcome")
 async def verify_execution_outcome_boundary(
     execution_request_id: str,
@@ -417,6 +396,7 @@ async def verify_execution_outcome_boundary(
         receipt_id=req.receipt_id,
         verification_state=req.verification_state,
         evidence_snapshot_id=req.evidence_snapshot_id,
+        verified_by=user.user_id,
         required=("outcome_id", "verified_by", "verified_at"),
         proof_name="outcome",
     )
@@ -432,17 +412,6 @@ async def verify_execution_outcome_boundary(
         "replay": bool(result.get("replay", False)),
         "verified_at": result["verified_at"],
     }
-
-
-class LearningAttributionRequest(KeepsUndeclaredKeys):
-    model_id: str
-    feature_set_id: str | None = None
-    attribution_method: str = "verified_outcome"
-    label: str
-    weight: float = 1.0
-    evidence_snapshot_id: str
-    idempotency_key: str
-    metadata: dict = {}
 
 
 @router.post("/api/v1/outcomes/{outcome_id}/learning-attribution")
@@ -475,6 +444,7 @@ async def create_learning_attribution_boundary(
         weight=req.weight,
         evidence_snapshot_id=req.evidence_snapshot_id,
         learning_state="attributed",
+        attributed_by=user.user_id,
         required=(
             "learning_attribution_id",
             "attributed_by",

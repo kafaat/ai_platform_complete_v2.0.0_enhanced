@@ -701,9 +701,9 @@ async def test_model_lifecycle_writers_after_033(database, observed_writers, mon
     await seed_calibration_task(database.admin, TENANT, "ci-model-decision", "ci-model-execution")
     await database.admin.execute(
         "INSERT INTO outcome_record(outcome_id,tenant_id,decision_id,success,verification_state,"
-        "evidence_snapshot_id,execution_request_id) "
+        "evidence_snapshot_id,execution_request_id,actual) "
         "VALUES('ci-model-outcome',$1::uuid,'ci-model-decision',true,'verified_success',"
-        "'ci-evidence','ci-model-execution')",
+        "'ci-evidence','ci-model-execution',jsonb_build_object('completed',true))",
         TENANT,
     )
     await call(

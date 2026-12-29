@@ -919,6 +919,8 @@ async def review_queue(
     limit: int = Query(default=100, ge=1, le=200),
     field_id: str | None = None,
     season_id: str | None = None,
+    workflow: Literal["authorization", "execution", "activation", "model_release"] | None = None,
+    x_evaluated_by: str | None = Header(default=None),
 ) -> dict[str, Any]:
     """WX-10.8 — authoritative queue of pending decision candidates.
 
@@ -935,7 +937,25 @@ async def review_queue(
         value is not None and not value.strip() for value in (field_id, season_id)
     ):
         raise HTTPException(status_code=422, detail="field_id and season_id are required together")
-    if field_id is None:
+    if workflow in ("activation", "model_release"):
+        from activation_queue import list_activation_queue, list_model_releases
+
+        if field_id is not None or season_id is not None:
+            raise HTTPException(422, "activation review has no field filter")
+        if workflow == "model_release":
+            actor = (x_evaluated_by or "").strip()
+            if not actor:
+                raise HTTPException(400, "X-Evaluated-By is required")
+            items = await list_model_releases(tenant_id=tenant, actor=actor, limit=limit)
+        else:
+            items = await list_activation_queue(tenant_id=tenant, limit=limit)
+    elif workflow:
+        from execution_review_queue import list_execution_reviews
+
+        items = await list_execution_reviews(
+            tenant_id=tenant, limit=limit, workflow=workflow, field_id=field_id, season_id=season_id
+        )
+    elif field_id is None:
         items = await list_review_queue(tenant_id=tenant, limit=limit)
     else:
         items = await list_review_queue(
@@ -945,6 +965,7 @@ async def review_queue(
         "authoritative": True,
         "persisted": True,
         "tenant_id": tenant,
+        **({"workflow": workflow} if workflow else {}),
         "items": items,
         "count": len(items),
     }
@@ -1716,6 +1737,7 @@ class DispatchAuthorizationIn(KeepsUndeclaredKeys):
     decision_id: str
     review_id: str
     candidate_lineage_id: str
+    expected_plan_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     expected_plan_state: str = "planned"
     policy_version: str
     weather_snapshot_id: str

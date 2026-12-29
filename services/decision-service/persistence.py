@@ -3812,7 +3812,10 @@ async def authorize_dispatch(
                 """
                 SELECT p.execution_plan_id, p.decision_id, p.review_id,
                        p.candidate_lineage_id, p.status AS plan_state, p.planned_end,
-                       p.operation_type AS plan_operation_type,
+                       p.operation_type AS plan_operation_type, p.request_hash AS plan_digest,
+                       p.decision_value_digest AS plan_version, d.decision_value_digest AS current_version,
+                       d.candidate_lineage_id AS current_lineage, r.approved_decision_value_digest,
+                       r.policy_version AS review_policy,
                        d.review_state, r.new_state, r.reviewed_by,
                        to_jsonb(d) AS advice_source
                   FROM decision_execution_plans p
@@ -3822,7 +3825,7 @@ async def authorize_dispatch(
                     ON r.tenant_id=p.tenant_id AND r.decision_id=p.decision_id
                    AND r.review_id=p.review_id AND r.candidate_lineage_id=p.candidate_lineage_id
                  WHERE p.tenant_id=$1::uuid AND p.execution_plan_id=$2
-                 FOR UPDATE OF p
+                 FOR UPDATE OF p FOR SHARE OF d
                 """,
                 tenant_id,
                 execution_plan_id,
@@ -3839,6 +3842,30 @@ async def authorize_dispatch(
                 return {"status": "conflict", "reason": "review_id_mismatch"}
             if source["candidate_lineage_id"] != candidate_lineage_id:
                 return {"status": "conflict", "reason": "candidate_lineage_mismatch"}
+            # Plans are append-only. A new UI submission also binds the exact displayed
+            # digest and policy. Legacy calls still re-check every versioned approval.
+            expected = getattr(payload, "expected_plan_digest", None)
+            if expected is not None:
+                if (
+                    expected != source["plan_digest"]
+                    or payload.policy_version != source["review_policy"]
+                ):
+                    return {"status": "conflict", "reason": "plan_revision_mismatch"}
+                if not (payload.authorization_reason or "").strip():
+                    return {"status": "conflict", "reason": "authorization_reason_required"}
+            if (
+                expected is not None
+                or source.get("plan_version")
+                or source.get("approved_decision_value_digest")
+            ):
+                if not (
+                    source["plan_version"]
+                    and source["plan_version"]
+                    == source["current_version"]
+                    == source["approved_decision_value_digest"]
+                    and source["current_lineage"] == candidate_lineage_id
+                ):
+                    return {"status": "conflict", "reason": "decision_version_mismatch"}
             if _plan_expired(source.get("planned_end"), datetime.now(UTC)):
                 return {"status": "conflict", "reason": "plan_expired"}
             if refused := _stored_advice_refusal(
@@ -3848,7 +3875,9 @@ async def authorize_dispatch(
             ):
                 return refused
             # Separation of duties: the reviewer who approved the decision may not authorize it.
-            if separation_of_duties_violation(source.get("reviewed_by"), authorized_by):
+            if separation_of_duties_violation(source.get("reviewed_by"), authorized_by) or (
+                expected is not None and same_actor(source.get("reviewed_by"), authorized_by)
+            ):
                 return {"status": "forbidden", "reason": "separation_of_duties_violation"}
             # The authorization can still be used. A replay must prove the same actor and
             # recheck the approved advice, including the field only the platform can see.
@@ -5621,6 +5650,8 @@ async def _outcome_evidence_reference_error(
 async def verify_execution_outcome(
     *, tenant_id: str, execution_request_id: str, verified_by: str, payload: Any
 ) -> dict[str, Any]:
+    from execution_review_queue import has_observation, mismatched_scope
+
     request_hash = _execution_outcome_hash(
         execution_request_id=execution_request_id, payload=payload
     )
@@ -5638,14 +5669,17 @@ async def verify_execution_outcome(
             source = await conn.fetchrow(
                 """SELECT r.execution_request_id,r.execution_plan_id,r.dispatch_authorization_id,
                           r.decision_id,r.status,r.receipt_id,r.receipt_status,
-                          r.target_type,r.receipt_payload,
+                          r.target_type,r.receipt_payload,r.requested_by,d.field_id,
+                          COALESCE(d.season_id,d.decision_value->>'season_id') AS season_id,
                           a.receipt_id AS attempt_receipt_id,
                           a.receipt_status AS attempt_receipt_status
                      FROM decision_execution_requests r
+                     JOIN decision_record d
+                       ON d.tenant_id=r.tenant_id AND d.decision_id=r.decision_id
                      JOIN decision_execution_delivery_attempts a
                        ON a.tenant_id=r.tenant_id AND a.execution_request_id=r.execution_request_id
                     WHERE r.tenant_id=$1::uuid AND r.execution_request_id=$2
-                    FOR UPDATE OF r,a""",
+                    FOR UPDATE OF r,a FOR SHARE OF d""",
                 tenant_id,
                 execution_request_id,
             )
@@ -5685,8 +5719,16 @@ async def verify_execution_outcome(
                     "status": "conflict",
                     "reason": _equipment_receipt_evidence_gap(source.get("receipt_payload")),
                 }
+            if same_actor(source.get("requested_by"), verified_by):
+                return {"status": "conflict", "reason": "independent_verifier_required"}
+            if mismatched_scope(source, payload.actual):
+                return {"status": "conflict", "reason": "verification_scope_mismatch"}
             if prior:
+                if prior["verified_by"] != verified_by:
+                    return {"status": "conflict", "reason": "idempotency_key_actor_mismatch"}
                 return _authoritative_execution_outcome(prior, replay=True)
+            if not has_observation(payload.actual, payload.metrics):
+                return {"status": "conflict", "reason": "independent_observation_required"}
             # A vegetation-namespaced evidence id claims to be evidence this service holds: it
             # must resolve, for this tenant (RLS + explicit tenant filter), to a snapshot of the
             # decision's own field. Other evidence ids are held to the format at the HTTP edge.
@@ -5737,6 +5779,8 @@ async def verify_execution_outcome(
                     execution_request_id,
                 )
                 if concurrent and concurrent["request_hash"] == request_hash:
+                    if concurrent["verified_by"] != verified_by:
+                        return {"status": "conflict", "reason": "idempotency_key_actor_mismatch"}
                     return _authoritative_execution_outcome(concurrent, replay=True)
                 return {"status": "conflict", "reason": "execution_outcome_already_exists"}
             await emit_outbox_event(
@@ -5814,6 +5858,8 @@ async def create_learning_attribution(
     *, tenant_id: str, outcome_id: str, attributed_by: str, payload: Any
 ) -> dict[str, Any]:
     """WX-10.13: persist attribution lineage only; never fit or mutate a model."""
+    from execution_review_queue import has_observation, mismatched_scope
+
     request_hash = _learning_attribution_hash(outcome_id=outcome_id, payload=payload)
     conn = await _connect()
     try:
@@ -5828,9 +5874,10 @@ async def create_learning_attribution(
                 return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
             source = await conn.fetchrow(
                 """SELECT o.outcome_id,o.decision_id,o.execution_request_id,o.verification_state,
-                          o.evidence_snapshot_id,o.success,er.status AS execution_state,
+                          o.evidence_snapshot_id,o.success,o.actual,o.metrics,er.status AS execution_state,
                           er.receipt_id,er.receipt_status,er.target_type,
-                          d.field_id,d.season_id,d.crop_id,d.cultivar_id,
+                          d.field_id,d.season_id,d.decision_value->>'season_id' AS embedded_season,
+                          d.crop_id,d.cultivar_id,
                           d.agronomic_context_snapshot_id,d.vegetation_snapshot_id,
                           d.field_historical_context_snapshot_id,d.feature_manifest_id,d.feature_manifest_hash
                      FROM outcome_record o
@@ -5865,12 +5912,18 @@ async def create_learning_attribution(
                 )
             ):
                 return {"status": "conflict", "reason": "outcome_not_verified"}
+            if not has_observation(source["actual"], source["metrics"]):
+                return {"status": "conflict", "reason": "independent_observation_required"}
+            if mismatched_scope(source, payload.metadata):
+                return {"status": "conflict", "reason": "attribution_scope_mismatch"}
             if source["evidence_snapshot_id"] != payload.evidence_snapshot_id:
                 return {"status": "conflict", "reason": "evidence_snapshot_mismatch"}
             expected_label = "success" if source["success"] else "failure"
             if payload.label != expected_label:
                 return {"status": "conflict", "reason": "label_outcome_mismatch"}
             if prior:
+                if prior["attributed_by"] != attributed_by:
+                    return {"status": "conflict", "reason": "idempotency_key_actor_mismatch"}
                 return _authoritative_learning_attribution(prior, replay=True)
             attribution_id = (
                 "lat_"
@@ -5925,6 +5978,8 @@ async def create_learning_attribution(
                     payload.feature_set_id,
                 )
                 if concurrent and concurrent["request_hash"] == request_hash:
+                    if concurrent["attributed_by"] != attributed_by:
+                        return {"status": "conflict", "reason": "idempotency_key_actor_mismatch"}
                     return _authoritative_learning_attribution(concurrent, replay=True)
                 return {"status": "conflict", "reason": "learning_attribution_already_exists"}
             await emit_outbox_event(
@@ -6219,7 +6274,7 @@ async def create_model_evaluation_run(
                 payload.idempotency_key,
             )
             if prior:
-                if prior["request_hash"] != request_hash:
+                if prior["request_hash"] != request_hash or prior["evaluated_by"] != evaluated_by:
                     return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
                 return _authoritative_model_evaluation(prior, replay=True)
             rows = await conn.fetch(
@@ -6487,7 +6542,7 @@ async def create_model_promotion_decision(
                 payload.idempotency_key,
             )
             if prior:
-                if prior["request_hash"] != request_hash:
+                if prior["request_hash"] != request_hash or prior["decided_by"] != decided_by:
                     return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
                 return _authoritative_promotion_decision(prior, replay=True)
             evaluation = await conn.fetchrow(
@@ -6497,6 +6552,12 @@ async def create_model_promotion_decision(
             )
             if not evaluation:
                 return {"status": "not_found"}
+            expected_digest = payload.metadata.get("expected_candidate_digest")
+            if (
+                expected_digest is not None
+                and expected_digest != evaluation["candidate_artifact_digest"]
+            ):
+                return {"status": "conflict", "reason": "candidate_artifact_changed"}
             baseline = dict(_jsonish(evaluation["baseline_metrics"]) or {})
             candidate = dict(_jsonish(evaluation["candidate_metrics"]) or {})
             primary_base = _metric_number(baseline, payload.primary_metric)
@@ -6648,7 +6709,7 @@ async def create_model_activation_request(
                 payload.idempotency_key,
             )
             if prior:
-                if prior["request_hash"] != request_hash:
+                if prior["request_hash"] != request_hash or prior["requested_by"] != requested_by:
                     return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
                 return _authoritative_activation_request(prior, replay=True)
             promotion = await conn.fetchrow(
@@ -6659,6 +6720,12 @@ async def create_model_activation_request(
             )
             if not promotion:
                 return {"status": "not_found"}
+            expected_digest = payload.metadata.get("expected_candidate_digest")
+            if (
+                expected_digest is not None
+                and expected_digest != promotion["candidate_artifact_digest"]
+            ):
+                return {"status": "conflict", "reason": "candidate_artifact_changed"}
             if promotion["decision_state"] != "promotion_eligible":
                 return {"status": "conflict", "reason": "promotion_decision_not_eligible"}
             activation_request_id = (
@@ -6791,6 +6858,7 @@ async def review_model_activation_request(
                 if (
                     prior["request_hash"] != request_hash
                     or prior["activation_request_id"] != activation_request_id
+                    or prior["reviewed_by"] != reviewed_by
                 ):
                     return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
                 command = await conn.fetchrow(
@@ -6800,14 +6868,30 @@ async def review_model_activation_request(
                 )
                 return _authoritative_activation_review(prior, command, replay=True)
             request = await conn.fetchrow(
-                "SELECT * FROM decision_model_activation_requests WHERE tenant_id=$1::uuid AND activation_request_id=$2 FOR SHARE",
+                "SELECT * FROM decision_model_activation_requests WHERE tenant_id=$1::uuid AND activation_request_id=$2 FOR UPDATE",
                 tenant_id,
                 activation_request_id,
             )
             if not request:
                 return {"status": "not_found"}
-            # Separation of duties: the requester may not approve their own model activation.
-            if payload.review_decision == "approved" and separation_of_duties_violation(
+            expected_digest = payload.metadata.get("expected_candidate_digest")
+            if (
+                expected_digest is not None
+                and expected_digest != request["candidate_artifact_digest"]
+            ):
+                return {"status": "conflict", "reason": "candidate_artifact_changed"}
+            if (
+                expected_digest is not None
+                and payload.review_decision == "approved"
+                and expected_digest == str(payload.previous_artifact_digest).lower()
+            ):
+                return {"status": "conflict", "reason": "rollback_artifact_is_candidate"}
+            target = payload.metadata.get("expected_target_environment")
+            if target is not None and target != request["target_environment"]:
+                return {"status": "conflict", "reason": "activation_target_changed"}
+            # A digest-bound review always requires an independent owner, even in
+            # local environments where the global separation policy is disabled.
+            if (expected_digest is not None or separation_of_duties_required()) and same_actor(
                 request["requested_by"], reviewed_by
             ):
                 return {"status": "forbidden", "reason": "separation_of_duties_violation"}
@@ -6829,7 +6913,8 @@ async def review_model_activation_request(
                 (activation_review_id,tenant_id,activation_request_id,review_decision,review_reason,registry_alias,
                  previous_artifact_uri,previous_artifact_digest,agronomic_cohorts,agronomic_cohort_fingerprint,
                  reviewed_by,idempotency_key,request_hash,metadata)
-                VALUES($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14::jsonb) RETURNING *""",
+                VALUES($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14::jsonb)
+                ON CONFLICT DO NOTHING RETURNING *""",
                 review_id,
                 tenant_id,
                 activation_request_id,
@@ -6847,6 +6932,8 @@ async def review_model_activation_request(
                 request_hash,
                 _json(payload.metadata),
             )
+            if review is None:
+                return {"status": "conflict", "reason": "activation_review_conflict"}
             command = None
             if payload.review_decision == "approved":
                 command_id = (

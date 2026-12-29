@@ -25,7 +25,7 @@ from typing import Annotated
 
 from core.actuator_command import build_actuator_command
 from core.agronomic_decision import DomainSignal, reconcile_decision, to_urgency
-from core.authorization import Permission
+from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserSchema
 from core.cross_domain_optimization import optimize_irrigation
 from core.decision_dispatch import evaluate_dispatch
@@ -34,7 +34,7 @@ from core.dispatch_lifecycle import assert_transition
 from core.dispatch_notification import build_dispatch_notification, normalize_channel
 from core.execution_ledger_entry import build_ledger_entry, normalize_outcome
 from core.guardrails import check_guardrails
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, FiniteFloat, TypeAdapter, field_validator
 
 from api import farm_scope
@@ -440,7 +440,10 @@ async def execute_dispatch_endpoint(
 async def consume_dispatch_queue(
     channel: str | None = None,
     limit: int = Query(20, ge=1, le=100),
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
+    user: UserSchema = Depends(require_permission(Permission.DECISION_DISPATCH_AUTHORIZE)),
+    decision_id: str | None = None,
+    field_id: str | None = None,
+    request: Request = None,
 ) -> dict:
     """يستهلك طابور القرارات المُدرَجة (queued) ويترجمها إلى إخطارات بشريّة (الشريحة 3).
 
@@ -456,15 +459,30 @@ async def consume_dispatch_queue(
         raise HTTPException(
             status_code=404, detail="ميزة موزِّع القرار غير مُفعَّلة (اضبط SAHOOL_DECISION_DISPATCH)."
         )
+    # Operators claim only the exact notification they have inspected. Keep the existing
+    # non-browser worker contract. A stale or locked selection must never take the next row.
+    selected = decision_id is not None or field_id is not None
+    if selected or (request is not None and "origin" in request.headers):
+        if not decision_id or not field_id or channel != "mobile_task" or limit != 1:
+            raise HTTPException(422, "select one queued field decision for human handoff")
     chan = normalize_channel(channel)
     try:
         async with tenant_connection(user) as conn:
+            selection = (
+                "AND decision_id = $2 AND field_id = $3 AND state = 'ready' "
+                "AND approvals_collected >= required_approvals "
+                if selected
+                else ""
+            )
             rows = await conn.fetch(
                 "SELECT * FROM dispatch_decisions WHERE exec_status = 'queued' "
-                f"AND {ON_WRITABLE_DISPATCH} "
+                f"AND {ON_WRITABLE_DISPATCH} {selection}"
                 "ORDER BY created_at ASC LIMIT $1 FOR UPDATE SKIP LOCKED",
                 limit,
+                *((decision_id, field_id) if selected else ()),
             )
+            if selected and not rows:
+                raise HTTPException(409, "selected dispatch no longer available")
             for row in rows:  # locks each field and asks again
                 await farm_scope.refuse_ungranted_field(conn, user, row["field_id"])
             assert_platform_may_write_decision_sor("dispatch_decisions")
@@ -547,7 +565,11 @@ async def list_dispatch_queue(
             )
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("قراءة طابور التوزيع", e) from e
-    return {"queued": [_shape_dispatch_row(r) for r in rows], "count": len(rows)}
+    return {
+        "queued": [_shape_dispatch_row(r) for r in rows],
+        "count": len(rows),
+        "selective_handoff": has_permission(user, Permission.DECISION_DISPATCH_AUTHORIZE),
+    }
 
 
 def _shape_ledger_row(row) -> dict:

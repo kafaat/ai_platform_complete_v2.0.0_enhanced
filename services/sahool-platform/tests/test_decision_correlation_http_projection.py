@@ -204,7 +204,7 @@ def test_outcome_verification_requires_tenant_bound_owner_receipt(monkeypatch, t
         "execution_request_id": "exec_1",
         "outcome_id": "out_1",
         "success": True,
-        "verified_by": "original-operator",
+        "verified_by": USER.user_id,
         "verified_at": "2026-12-19T00:00:00Z",
         "replay": replay,
     }
@@ -230,6 +230,8 @@ def test_outcome_verification_requires_tenant_bound_owner_receipt(monkeypatch, t
         assert response.status_code == 200, response.text
         assert response.json()["outcome_id"] == "out_1"
         assert response.json()["replay"] is replay
+        result["verified_by"] = "other-user"
+        assert TestClient(app).post(url, json=payload).status_code == 503
     else:
         assert response.status_code == 503, response.text
         assert "out_1" not in response.text
@@ -259,7 +261,7 @@ def test_learning_attribution_requires_tenant_bound_owner_receipt(monkeypatch, t
         "execution_request_id": "exec1",
         "learning_attribution_id": "attr1",
         "learning_state": "attributed",
-        "attributed_by": "original-operator",
+        "attributed_by": USER.user_id,
         "attributed_at": "2026-12-19T00:00:00Z",
         "replay": replay,
     }
@@ -285,6 +287,8 @@ def test_learning_attribution_requires_tenant_bound_owner_receipt(monkeypatch, t
         assert response.status_code == 200, response.text
         assert response.json()["learning_attribution_id"] == "attr1"
         assert response.json()["replay"] is replay
+        result["attributed_by"] = "other-user"
+        assert TestClient(app).post(url, json=payload).status_code == 503
     else:
         assert response.status_code == 503, response.text
         assert "attr1" not in response.text

@@ -87,6 +87,7 @@ async def decision_get_json(
     *,
     tenant_id: str | None = None,
     authorization: str | None = None,
+    evaluated_by: str | None = None,
     params: dict[str, Any] | None = None,
     timeout_s: float = 20.0,
 ) -> dict[str, Any]:
@@ -99,7 +100,11 @@ async def decision_get_json(
             resp = await client.get(
                 url,
                 params=params or {},
-                headers=decision_service_headers(tenant_id=tenant_id, authorization=authorization),
+                headers=decision_service_headers(
+                    tenant_id=tenant_id,
+                    authorization=authorization,
+                    **({"evaluated_by": evaluated_by} if evaluated_by else {}),
+                ),
             )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"decision-service غير متاح: {exc}") from exc
@@ -694,13 +699,17 @@ async def list_review_queue(
     limit: int = 100,
     field_id: str | None = None,
     season_id: str | None = None,
+    workflow: str | None = None,
+    evaluated_by: str | None = None,
 ) -> dict[str, Any]:
     """WX-10.8 authoritative pending-candidate queue owned by decision-service."""
     return await decision_get_json(
         "/v1/decisions/review-queue",
         tenant_id=tenant_id,
+        **({"evaluated_by": evaluated_by} if evaluated_by else {}),
         params={
             "limit": limit,
+            **({"workflow": workflow} if workflow else {}),
             **({"field_id": field_id, "season_id": season_id} if field_id and season_id else {}),
         },
     )
