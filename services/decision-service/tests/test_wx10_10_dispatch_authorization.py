@@ -388,14 +388,15 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
     _run(case())
 
 
-@pytest.mark.parametrize("mode", ["expired", "short", "disabled", "invalid", "stop"])
+@pytest.mark.parametrize("mode", ["expired", "short", "disabled", "invalid", "stop",
+                                  "farm_first", "farm_request", "deployment_first"])
 def test_c05_attested_claim_cutoff(monkeypatch, mode):
     from datetime import UTC, datetime, timedelta
 
     from persistence import claim_execution_request, create_execution_request
     from shared.ai.advice_farm_age import farm_deadline
 
-    if mode == "disabled":
+    if mode in {"disabled", "farm_first", "farm_request"}:
         monkeypatch.delenv("ADVICE_FARM_CLAIM_POLICY", raising=False)
     else:
         monkeypatch.setenv("ADVICE_FARM_CLAIM_POLICY", "earliest-v1")
@@ -419,6 +420,8 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
         made = await create_execution_request(
             tenant_id=TENANT, dispatch_authorization_id=grant, requested_by="operator",
             payload=payload, field_unchanged="attested", farm_deadline=end,
+            farm_mode={"farm_first": "earliest-v1", "farm_request": "request-only-v1",
+                       "deployment_first": "request-only-v1"}.get(mode),
         )
         if mode == "invalid":
             assert made["reason"] == "invalid_advice_deadline"
@@ -428,7 +431,7 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
             tenant_id=TENANT, execution_request_id=request, adapter_id="isolated",
             adapter_kind="task", delivery_token=uuid4().hex,
         )
-        if mode in {"expired", "stop"}:
+        if mode in {"expired", "stop", "farm_first", "deployment_first"}:
             # An arbitrary command named CLOSE in a human task is not a proven safe stop.
             assert attempt == {"status": "conflict", "reason": "farm_advice_expired"}
             conn = await _connect()

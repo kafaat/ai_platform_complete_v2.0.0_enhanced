@@ -250,7 +250,7 @@ async def asked_advice_refusal(
     and what is being done, for the age the farm allows (ADR-0064). A setting that cannot be read
     raises: nobody may take it for unset. The settings are not even read for a stop, for which
     decision-service names no work, nor for what is over (``starting``): its start was asked."""
-    from shared.agronomy.agronomic_settings import advice_age_keys, read_settings
+    from shared.agronomy.agronomic_settings import ADVICE_CLAIM, advice_age_keys, read_settings
     from shared.ai.advice_farm_age import OPERATIONS_KEY, farm_age_refusal
 
     receipt_id, field_id = str(question["receipt_id"]), str(question["field_id"])
@@ -267,7 +267,10 @@ async def asked_advice_refusal(
     if not starting or question.get(OPERATIONS_KEY) == []:
         return None
     keys, broken = advice_age_keys(), set()
-    found = await read_settings(conn, tenant_id, field_id, keys.values(), broken=broken)
+    wanted = list(keys.values())
+    if attestation is not None:
+        wanted.append(ADVICE_CLAIM)
+    found = await read_settings(conn, tenant_id, field_id, wanted, broken=broken)
     limits = {kind: found[key] for kind, key in keys.items() if key in found}
     asked = question.get(OPERATIONS_KEY), row["occurred_at"]
     if refusal := farm_age_refusal(limits, *asked):
@@ -279,7 +282,13 @@ async def asked_advice_refusal(
     if attestation is not None:
         from shared.ai.advice_farm_age import FARM_DEADLINE_KEY, farm_deadline
 
+        if ADVICE_CLAIM in broken:
+            raise ValueError("unreadable farm claim policy")
         attestation[FARM_DEADLINE_KEY] = farm_deadline(limits, *asked)
+        if ADVICE_CLAIM in found:
+            attestation["advice_claim_mode"] = (
+                "earliest-v1" if found[ADVICE_CLAIM] == 1 else "request-only-v1"
+            )
     return None
 
 

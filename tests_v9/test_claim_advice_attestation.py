@@ -52,3 +52,28 @@ def test_c05_signed_age_and_command_are_bound_to_the_question(monkeypatch):
 
     monkeypatch.setattr(client, "decision_post_json", send)
     assert asyncio.run(client.create_execution_request("a", body, tenant_id=tenant))["ok"]
+
+
+def test_c05_farm_override_is_signed_and_invalid_choice_is_not_a_default(monkeypatch):
+    import pytest
+    from api import decision_service_client as client
+    from shared.agronomy import agronomic_settings as settings
+
+    key = settings.ADVICE_CLAIM
+    setting = settings.AGRONOMIC_SETTINGS[key]
+    with pytest.raises(settings.SettingRefused):
+        settings.checked_value(setting, {"value": 0.5, "decided_by": "owner"})
+    row = settings.checked_value(setting, {"value": 1, "decided_by": "owner"})
+    db = AsyncMock()
+    db.fetchrow.return_value = {"field_id": "f", "field_digest": "d", "occurred_at": datetime.now(UTC)}
+    monkeypatch.setattr(client, "advice_field_refusal", AsyncMock(return_value=None))
+
+    async def read(conn, tenant, field, keys, *, broken):
+        assert key in keys
+        return {key: row["value"]}
+
+    monkeypatch.setattr(settings, "read_settings", read)
+    signed = {}
+    question = {"field_id": "f", "receipt_id": "r", "operations": [{"operation_type": "irrigation"}]}
+    assert asyncio.run(client.asked_advice_refusal(db, question, "tenant", attestation=signed)) is None
+    assert signed == {"advice_claim_mode": "earliest-v1", "advice_farm_deadline": "unlimited"}

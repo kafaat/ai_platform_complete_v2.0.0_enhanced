@@ -1875,6 +1875,7 @@ async def execute_authorized_dispatch(
     result = await create_execution_request(
         tenant_id=tenant,
         farm_deadline=deadline,
+        farm_mode=request.query_params.get("advice_claim_mode") if deadline is not None else None,
         dispatch_authorization_id=dispatch_authorization_id,
         requested_by=requested_by,
         payload=payload,

@@ -29,6 +29,7 @@ class AgronomicSetting:
 
 SENSOR_DIFFERENCE = "soil_moisture_accepted_difference"
 NDVI_CHANGE = "ndvi_change_from"
+ADVICE_CLAIM = "advice.claim_earliest"
 ADVICE_AGE = "advice_max_age_hours."
 MINIMUM_EFFICIENCY = "minimum_application_efficiency_pct."
 
@@ -70,6 +71,15 @@ AGRONOMIC_SETTINGS: dict[str, AgronomicSetting] = {
             0.02,
             0.2,
             "خريطة التغيّر بين صورتين",
+        ),
+        AgronomicSetting(
+            ADVICE_CLAIM,
+            "claim",
+            "صلاحية النصيحة عند استلام الطلب",
+            "سياسة",
+            0,
+            1,
+            "للطلبات الجديدة. افتراضياً تُتّبع سياسة النشر. تبقى حدود الخطة والأمان سارية دائماً.",
         ),
         *(
             AgronomicSetting(
@@ -131,6 +141,8 @@ def checked_value(setting: AgronomicSetting, value: Mapping[str, Any] | None) ->
             "setting_shape_invalid", "أرسل القيمة وصاحبَ قرارها (value، decided_by) وحدهما."
         )
     number, decided_by = _number(value["value"]), value["decided_by"]
+    if setting.key == ADVICE_CLAIM and number not in (0, 1):
+        raise SettingRefused("invalid_claim_mode", "اختر سياسة احتساب صلاحية النصيحة عند الاستلام.")
     if number is None or not setting.minimum <= number <= setting.maximum:
         raise SettingRefused(
             "setting_out_of_range",

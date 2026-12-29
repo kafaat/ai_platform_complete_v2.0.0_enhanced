@@ -12,17 +12,19 @@ import {
   type AgronomicSetting, type SettingChange,
 } from '../../hooks/useAgronomicSettings';
 
+const CLAIM = 'advice.claim_earliest';
+const claimLabel = (n: number) => n === 1 ? 'أقرب انتهاء للدليل أو الطلب' : 'عمر الطلب بعد القبول';
 const GROUPS: { title: string; has: (key: string) => boolean }[] = [
   { title: 'المجسّات والصور', has: (key) => !key.includes('.') },
-  { title: 'عمر النصيحة قبل التنفيذ', has: (key) => key.startsWith('advice_max_age_hours.') },
+  { title: 'عمر النصيحة قبل التنفيذ', has: (key) => key === CLAIM || key.startsWith('advice_max_age_hours.') },
   { title: 'أقلّ كفاءة ريّ مقبولة لكلّ طريقة', has: (key) => key.startsWith('minimum_application_efficiency_pct.') },
 ];
 
 const input: React.CSSProperties = {
   background: T.card, border: `1px solid ${T.line}`, color: T.ink, outline: 'none',
 };
-const said = (value: SettingChange['previous']) => (
-  value.problem ? 'قيمة غير صالحة' : value.value == null ? 'غير محدد' : String(value.value));
+const said = (value: SettingChange['previous'], key: string) => (
+  value.problem ? 'قيمة غير صالحة' : value.value == null ? 'غير محدد' : key === CLAIM ? claimLabel(value.value) : String(value.value));
 
 function EditForm({ farmId, setting, onDone, onRefused }: {
   farmId: string; setting: AgronomicSetting; onDone: () => void; onRefused: (reason: string) => void;
@@ -41,9 +43,18 @@ function EditForm({ farmId, setting, onDone, onRefused }: {
   return (
     <div className="space-y-2 mt-2">
       <label className="block" style={{ fontSize: 12, color: T.muted }}>
+        {setting.key === CLAIM ? <>
+          سياسة الاستلام
+          <select value={number} onChange={e => setNumber(e.target.value)} style={input}
+            className="w-full px-3 py-2 rounded-lg text-sm">
+            <option value="">اختر سياسة</option>
+            {[1, 0].map(n => <option key={n} value={n}>{claimLabel(n)}</option>)}
+          </select>
+        </> : <>
         القيمة ({setting.unit_ar})، من {setting.minimum} إلى {setting.maximum}
         <input type="number" step="any" min={setting.minimum} max={setting.maximum} value={number}
           onChange={(e) => setNumber(e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm" style={input} />
+        </>}
       </label>
       <label className="block" style={{ fontSize: 12, color: T.muted }}>
         من قرّرها ومستنده
@@ -106,7 +117,7 @@ function FarmValues({ farmId }: { farmId: string }) {
                     ? <Pill tone="danger">قيمة مخزّنة غير صالحة</Pill>
                     : setting.value == null
                       ? <Pill tone="neutral">غير محدد</Pill>
-                      : <Pill tone="ok">{`${setting.value} ${setting.unit_ar}`}</Pill>}
+                      : <Pill tone="ok">{id === CLAIM ? claimLabel(setting.value) : `${setting.value} ${setting.unit_ar}`}</Pill>}
                 </div>
                 <p style={{ fontSize: 12, color: T.muted }}>يُستعمل في: {setting.used_by_ar}</p>
                 {setting.decided_by && <p style={{ fontSize: 12, color: T.muted }}>قرّرها: {setting.decided_by}</p>}
@@ -126,7 +137,7 @@ function FarmValues({ farmId }: { farmId: string }) {
           <ul aria-label="آخر التغييرات">
             {data.history.slice(0, 20).map((change, at) => (
               <li key={`${change.changed_at}-${at}`} className="py-2" style={{ fontSize: 12, color: T.ink, borderBottom: `1px solid ${T.line}` }}>
-                {names.get(change.key)?.label_ar ?? change.key}: من {said(change.previous)} إلى {said(change.new)}
+                {names.get(change.key)?.label_ar ?? change.key}: من {said(change.previous, change.key)} إلى {said(change.new, change.key)}
                 <span style={{ color: T.muted }}> — {when(change.changed_at)}، الحساب {change.changed_by ?? 'غير مسجّل'}</span>
               </li>
             ))}

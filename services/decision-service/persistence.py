@@ -4977,6 +4977,7 @@ async def create_execution_request(
     ledger_version: str | None = None,
     field_unchanged: str | None = None,
     farm_deadline: str | None = None,
+    farm_mode: str | None = None,
 ) -> dict[str, Any]:
     """``ledger_version``: the version the platform has just found unchanged, by its signed word.
     ``field_unchanged``: the advice receipt whose field it has just found unchanged."""
@@ -5096,7 +5097,9 @@ async def create_execution_request(
             if waits and field_unchanged and farm_deadline is not None:
                 from shared.ai.advice_farm_age import FARM_POLICY
 
-                policy = FARM_POLICY
+                if farm_mode not in (None, "earliest-v1", "request-only-v1"):
+                    return {"status": "conflict", "reason": "invalid_advice_mode"}
+                policy = farm_mode or FARM_POLICY
                 if farm_deadline != "unlimited":
                     try:
                         expiry = datetime.fromisoformat(farm_deadline)
@@ -5495,14 +5498,16 @@ async def claim_execution_request(
                 if refused and not prior:
                     return refused
                 run_over = run_over or (refused and refused["reason"])
-                if os.getenv("ADVICE_FARM_CLAIM_POLICY", "").strip() == "earliest-v1":
+                mode = request.get("advice_age_policy")
+                # A deployment minimum cannot be relaxed by a farm or the browser.
+                if mode == "earliest-v1" or os.getenv("ADVICE_FARM_CLAIM_POLICY", "").strip() == "earliest-v1":
                     from shared.ai.advice_audit_receipt import RECEIPT_KEY
                     from shared.ai.advice_farm_age import FARM_POLICY
 
                     source = _jsonish(plan["advice_source"])
                     value = source.get("decision_value")
                     cited = isinstance(value, dict) and value.get(RECEIPT_KEY) is not None
-                    if request.get("advice_age_policy") == FARM_POLICY:
+                    if mode in (FARM_POLICY, "earliest-v1", "request-only-v1"):
                         evidence_end = request.get("advice_valid_until")
                         if evidence_end is not None and evidence_end <= datetime.now(UTC):
                             run_over = run_over or "farm_advice_expired"

@@ -37,6 +37,19 @@ describe('agronomic settings (ADR-0064)', () => {
     get.mockReset(); put.mockReset().mockResolvedValue({ data: {} });
   });
 
+  it.each([1, 0])('C05 saves a named claim policy for this farm and version %s', async choice => {
+    const key = 'advice.claim_earliest';
+    farm([setting({ key, label_ar: 'صلاحية الاستلام', minimum: 0, maximum: 1, version: 7 })]);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'تعديل صلاحية الاستلام' }));
+    fireEvent.change(screen.getByLabelText(/سياسة الاستلام/), { target: { value: String(choice) } });
+    fireEvent.change(screen.getByLabelText(/^من قرّرها/), { target: { value: 'مالك المزرعة' } });
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/settings', {
+      ...sent({ value: choice, decided_by: 'مالك المزرعة' }, 7), key,
+    }));
+  });
+
   it('says unset for what nobody set, and shows who decided the rest', async () => {
     farm([setting(), age({ value: 12, decided_by: 'Dr A.' })]);
     show();
