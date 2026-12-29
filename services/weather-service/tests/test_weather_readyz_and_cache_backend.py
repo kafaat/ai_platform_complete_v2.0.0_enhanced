@@ -194,3 +194,128 @@ def test_expired_local_fallback_does_not_hide_another_workers_fresh_redis_value(
     monkeypatch.setattr(cache, "monotonic", lambda: cache.STALE_TTL_S + 1)
     assert cache.get("k") == ({"revision": 2}, "fresh", 4)
     assert "k" not in cache._CACHE
+
+
+def test_required_redis_readiness_checks_live_client_and_recovers(monkeypatch):
+    from unittest.mock import Mock
+
+    async def ok_probe():
+        return {"ok": True}
+
+    monkeypatch.setattr(main, "readiness_probe", ok_probe)
+    monkeypatch.setenv("WEATHER_REDIS_REQUIRED", "true")
+    client = Mock()
+    client.ping.side_effect = [True, RuntimeError("sensitive"), True]
+    client.setex.return_value = True
+    client.get.return_value = b"ok"
+    client.ttl.return_value = 15
+    monkeypatch.setattr(cache, "REDIS_URL", "redis://private")
+    monkeypatch.setattr(cache, "_REDIS_CLIENT", client)
+    monkeypatch.setattr(cache, "_REDIS_ERROR", None)
+    with TestClient(main.app) as api:
+        assert api.get("/readyz").json()["status"] == "ready"
+        body = api.get("/readyz").json()
+        assert body["status"] == "degraded"
+        assert body["cache"]["redis_error"] == "RuntimeError"
+        assert "sensitive" not in str(body)
+        assert api.get("/readyz").json()["status"] == "ready"
+        monkeypatch.setattr(cache, "REDIS_URL", None)
+        assert api.get("/readyz").json()["status"] == "degraded"
+
+
+def test_probe_recovers_after_failed_read_but_requires_working_redis_acl(monkeypatch):
+    from unittest.mock import Mock
+
+    client = Mock()
+    client.ping.return_value = True
+    client.get.return_value = b"ok"
+    client.ttl.return_value = 14
+    client.setex.side_effect = [PermissionError("redacted"), True, True]
+    monkeypatch.setattr(cache, "REDIS_URL", "redis://private")
+    monkeypatch.setattr(cache, "_REDIS_CLIENT", client)
+    monkeypatch.setattr(cache, "_REDIS_ERROR", "ConnectionError")
+    assert cache.probe()["redis_error"] == "PermissionError"
+    assert "redis_error" not in cache.probe()
+    assert "redis_error" not in cache.stats()
+
+
+def test_helm_readiness_rejects_ping_only_and_partial_acl_from_cold_start(monkeypatch):
+    from unittest.mock import Mock
+
+    async def ok_probe():
+        return {"ok": True}
+
+    monkeypatch.setattr(main, "readiness_probe", ok_probe)
+    monkeypatch.setenv("WEATHER_REDIS_REQUIRED", "1")
+    monkeypatch.setenv("WEATHER_READYZ_STRICT_HTTP", "1")
+    monkeypatch.setattr(cache, "REDIS_URL", "redis://private")
+    monkeypatch.setattr(cache, "_REDIS_ERROR", None)
+    client = Mock()
+    monkeypatch.setattr(cache, "_REDIS_CLIENT", client)
+    client.ping.return_value = True
+    client.get.return_value = b"ok"
+    client.ttl.return_value = 14
+    client.setex.side_effect = PermissionError("secret details")
+    with TestClient(main.app) as api:
+        denied = api.get("/readyz")
+        assert denied.status_code == 503
+        assert denied.json()["status"] == "degraded"
+        assert denied.json()["cache"]["redis_error"] == "PermissionError"
+        assert "secret details" not in denied.text
+        client.setex.side_effect = None
+        client.setex.return_value = True
+        client.get.side_effect = lambda key: b"ok" if ":fresh:" in key else None
+        assert api.get("/readyz").status_code == 503
+        client.get.side_effect = None
+        client.ttl.return_value = -1
+        assert api.get("/readyz").status_code == 503
+        client.ttl.return_value = 14
+        assert api.get("/readyz").status_code == 200
+        assert api.get("/healthz").status_code == 200
+
+
+def test_readyz_identifies_its_own_image_and_rejects_another_service(monkeypatch, tmp_path):
+    import json
+    from functools import partial
+
+    from shared import runtime_identity
+
+    async def probe():
+        return {"ok": True, "provider": "open-meteo", "time": "2026-07-09T12:00"}
+
+    monkeypatch.setattr(main, "readiness_probe", probe)
+    client = TestClient(main.app)
+    metadata = tmp_path / "build.json"
+    stamp = {"service": "weather-service", "git_sha": "a" * 40, "build_id": "qualification-12"}
+    metadata.write_text(json.dumps(stamp), encoding="utf-8")
+    load = runtime_identity.load_build_identity
+    monkeypatch.setattr(
+        runtime_identity, "load_build_identity", partial(load, metadata_path=metadata)
+    )
+    identity = client.get("/readyz").json()["runtime_identity"]
+    assert identity["metadata_source"] == "immutable-image-file"
+    assert {key: identity[key] for key in stamp} == stamp
+
+    foreign = tmp_path / "foreign.json"
+    foreign.write_text(json.dumps({**stamp, "service": "other"}), encoding="utf-8")
+    monkeypatch.setattr(
+        runtime_identity, "load_build_identity", partial(load, metadata_path=foreign)
+    )
+    assert client.get("/readyz").json()["runtime_identity"] is None
+
+
+def test_strict_http_keeps_serving_cached_weather_during_provider_outage(monkeypatch):
+    async def offline():
+        return {"ok": False, "provider": "open-meteo"}
+
+    monkeypatch.setenv("WEATHER_REDIS_REQUIRED", "1")
+    monkeypatch.setenv("WEATHER_READYZ_STRICT_HTTP", "1")
+    monkeypatch.setattr(main, "readiness_probe", offline)
+    import weather_runtime
+
+    monkeypatch.setattr(weather_runtime, "cache_probe", lambda: {"backend": "redis"})
+    with TestClient(main.app) as api:
+        response = api.get("/readyz")
+        assert response.status_code == 200
+        assert response.json()["status"] == "degraded"
+        assert response.json()["upstream_open_meteo"]["ok"] is False

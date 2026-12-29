@@ -3,7 +3,7 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `de0b61d8623790e29768f3c1621211bf3aedff4c194335f9cd7ac2df3946cc43`
+- fingerprint: `0c253350f9adeaab17dcc51fe251030b310d3ed5df7282643ff5b43c4750669b`
 - components: **37** (backend: 33)
 - route rows: **1213** → unique method/path: **1089**
 - capabilities (derived, uncurated): **860**
@@ -50,14 +50,14 @@
 | tts-service | service | media | sahool-tts-service | 0 | True |
 | vegetation-analysis-service | service | vegetation-interpretation | sahool-vegetation-analysis | 1 | True |
 | video-processor | service | media | sahool-video-processor | 0 | True |
-| weather-service | service | weather-truth | sahool-weather-service | 8 | True |
+| weather-service | service | weather-truth | sahool-weather-grid-import, sahool-weather-overlay-worker, sahool-weather-service | 8 | True |
 | weather-signal-engine | worker | weather-truth | sahool-weather-signal-engine | 0 | True |
 
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1645**
-- S2 relations: CALLS=69, CONSUMES=4, EMITS=3, READS=1003, ROUTES_TO=88, WRITES=478
+- ARCH-S2 dependency truth: `PASS` — edges **1654**
+- S2 relations: CALLS=69, CONSUMES=4, EMITS=3, READS=1010, ROUTES_TO=88, WRITES=480
 
 ## Governance gates (U3/U4)
 

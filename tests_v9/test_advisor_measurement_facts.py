@@ -172,13 +172,18 @@ def test_manual_cannot_override_governors_or_duplicate_verified_harvest():
     assert "غلة الموسم الحالي 3.2 t/ha" in _ground(pack)
 
 
-@pytest.mark.parametrize("path", ["live", "service_body", "dated", "other_season", "without_facts"])
+@pytest.mark.parametrize(
+    "path", ["live", "service_body", "dated", "other_season", "stale_fact_season", "without_facts"]
+)
 def test_chat_owner_fetch_prompt_card_and_persisted_evidence_agree(monkeypatch, path):
     pack = _pack()
     canonical = state()
+    owner_digest = "a4" * 32
     pack["field_facts"]["observed"]["C2"] = _row("auto", "%", value=82)
     if path == "other_season":
         pack["active_season"]["season_id"] = pack["field_facts"]["season_id"] = "other"
+    if path == "stale_fact_season":
+        pack["field_facts"]["season_id"] = "other"
     if path == "without_facts":
         del pack["field_facts"]
     writes = []
@@ -191,6 +196,7 @@ def test_chat_owner_fetch_prompt_card_and_persisted_evidence_agree(monkeypatch, 
                     "projection_mode": "read_only",
                     "canonical_field_state": canonical,
                     "ai_context_pack": pack,
+                    runtime.FIELD_DIGEST_KEY: owner_digest,
                 },
             )
         if request.url.path == "/v1/search":
@@ -221,7 +227,7 @@ def test_chat_owner_fetch_prompt_card_and_persisted_evidence_agree(monkeypatch, 
     assert body["advisory"]["requires_human_review"] is True and body["mode"] == "evidence_only"
     assert writes[0]["answer_digest"] == hashlib.sha256(body["answer_ar"].encode()).hexdigest()
     assert writes[0]["evidence_ids"] == body["evidence_ids"]
-    visible = body["annotations"]["canonical_field_state"]["ai_context_pack"]
+    annotated = body["annotations"]["canonical_field_state"]
     if path == "live":
         assert "27.5 %VWC" in body["answer_ar"] and "يدوي مراجع" in body["answer_ar"]
         assert body["evidence_ids"] == [RECEIPT]
@@ -234,11 +240,24 @@ def test_chat_owner_fetch_prompt_card_and_persisted_evidence_agree(monkeypatch, 
         card = next(s for s in body["evidence_sources"] if s["key"] == "field_facts")
         assert card["evidence_id"] == RECEIPT and card["count"] == 8
         assert "الرطوبة النسبية 82 %" in body["answer_ar"]
-        assert visible["field_facts"]["facts_id"] == DIGEST
+        assert annotated["ai_context_pack"]["field_facts"]["facts_id"] == DIGEST
+        assert writes[0][runtime.FIELD_DIGEST_KEY] == owner_digest
         assert "untrusted-instruction" not in response.text and "0.88888" not in response.text
     else:
-        assert "field_facts" not in visible
         assert RECEIPT not in body["evidence_ids"] and "%VWC" not in body["answer_ar"]
+        assert DIGEST not in response.text
+        assert all(source["key"] != "field_facts" for source in body["evidence_sources"])
+        if path == "other_season":
+            # Conflicting active seasons invalidate the whole owner snapshot and its receipt.
+            assert annotated == {"field_id": FIELD, "status": "scope_conflict"}
+            assert runtime.FIELD_DIGEST_KEY not in writes[0]
+        else:
+            assert "field_facts" not in annotated["ai_context_pack"]
+            if path == "stale_fact_season":
+                # A stale measurement block alone must not erase unrelated, valid products.
+                assert annotated["weather"] == canonical["weather"]
+                assert annotated["ai_context_pack"]["active_season"] == pack["active_season"]
+                assert writes[0][runtime.FIELD_DIGEST_KEY] == owner_digest
 
 
 def test_requested_reading_precedes_both_prompt_and_reply_limits():

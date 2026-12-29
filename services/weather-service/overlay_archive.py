@@ -174,24 +174,25 @@ async def ingest(conn, raw: bytes, signature: bytes, key: bytes, binding: dict) 
         issued, evidence, scores = verify(
             raw, signature, key, binding, await conn.fetchval("SELECT clock_timestamp()")
         )
-        if not await conn.fetchval(
-            """SELECT row_security_active('field_weather_overlay'::regclass)
+        version = await conn.fetchval(
+            """SELECT geometry_version FROM fields
+               WHERE tenant_id=$1::uuid AND field_id=$2 AND row_security_active('field_weather_overlay'::regclass)
                 AND row_security_active('fields'::regclass)
                 AND jsonb_typeof(geometry)='object'
                 AND geometry->>'type' IN ('Polygon','MultiPolygon')
-                AND encode(sha256(convert_to(geometry::text,'UTF8')),'hex')=$3
-               FROM fields WHERE tenant_id=$1::uuid AND field_id=$2""",
+                AND encode(sha256(convert_to(geometry::text,'UTF8')),'hex')=$3""",
             tenant,
             field,
             binding["geometry_sha256"],
-        ):
+        )
+        if version is None:
             raise ValueError("invalid_forecast_scope")
         result = await conn.execute(
             """INSERT INTO field_weather_overlay
                 (tenant_id,field_id,time,grid_cells_count,spray_suitability_score,
                  disease_risk_score,trafficability_score,heat_stress_hours,
-                 frost_risk_hours,forecast_evidence)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,CAST($10 AS jsonb))
+                 frost_risk_hours,forecast_evidence,field_geometry_version)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,CAST($10 AS jsonb),$11)
                ON CONFLICT (tenant_id,field_id,time) DO NOTHING""",
             tenant,
             field,
@@ -203,15 +204,17 @@ async def ingest(conn, raw: bytes, signature: bytes, key: bytes, binding: dict) 
             scores["heat_stress_hours"],
             scores["frost_risk_hours"],
             json.dumps(evidence),
+            version,
         )
         duplicate = result == "INSERT 0 0"
         if duplicate and not await conn.fetchval(
-            """SELECT forecast_evidence=CAST($4 AS jsonb) FROM field_weather_overlay
+            """SELECT forecast_evidence=CAST($4 AS jsonb) AND field_geometry_version=$5 FROM field_weather_overlay
                WHERE tenant_id=$1 AND field_id=$2 AND time=$3""",
             tenant,
             field,
             issued,
             json.dumps(evidence),
+            version,
         ):
             raise ValueError("conflicting_forecast_revision")
         return {

@@ -18099,6 +18099,8 @@
     },
     {
       "aliases": [
+        "sahool-weather-grid-import",
+        "sahool-weather-overlay-worker",
         "sahool-weather-service"
       ],
       "authority_kind": "system_of_record",
@@ -18119,6 +18121,8 @@
         "services": []
       },
       "deployment_units": [
+        "sahool-weather-grid-import",
+        "sahool-weather-overlay-worker",
         "sahool-weather-service"
       ],
       "domain": "weather-truth",
@@ -18137,9 +18141,11 @@
       "runtime": {
         "compose_reachable": true,
         "compose_services": [
+          "sahool-weather-grid-import",
+          "sahool-weather-overlay-worker",
           "sahool-weather-service"
         ],
-        "healthcheck": "CMD curl -f http://localhost:8000/healthz",
+        "healthcheck": "CMD python overlay_worker.py --health",
         "mount_status": "direct_routes",
         "published_ports": []
       },
@@ -18488,7 +18494,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "de0b61d8623790e29768f3c1621211bf3aedff4c194335f9cd7ac2df3946cc43",
+  "fingerprint": "0c253350f9adeaab17dcc51fe251030b310d3ed5df7282643ff5b43c4750669b",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18542,16 +18548,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1645,
+      "edge_count": 1654,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 69,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 1003,
+        "READS": 1010,
         "ROUTES_TO": 88,
-        "WRITES": 478
+        "WRITES": 480
       }
     },
     "u3_wiring_ownership": {

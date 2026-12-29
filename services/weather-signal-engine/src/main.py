@@ -1,7 +1,18 @@
-"""Derive field signals from independently measured and verified overlay channels.
+"""weather-signal-engine — يولّد إشارات الطقس آليّاً من تراكبات الحقول على جدول (P1).
 
-The scheduler keeps legacy v74 rows visible as unevaluable. Signed v349 products
-carry source cells, geometry and per-event denominators through each owner write.
+بدل البذر اليدويّ لـweather_signals: حلقة مجدولة تمرّ كلّ WEATHER_SIGNAL_INTERVAL_SEC،
+تجلب **أحدث تراكب** لكلّ (tenant_id, field_id) من field_weather_overlay خلال الساعة
+الأخيرة، تبني سجلّات الإشارات عبر **النواة النقيّة المُختبَرة** (build_signal_records)،
+ثمّ تكتبها في weather_signals. تحتفظ الإشارة بمعرّفها ووقت انتهاء صلاحيتها عند
+إعادة معالجة إصدار التوقع نفسه. يتولى قفل المعاملة تسلسل الكتابة لكل حقل.
+
+يفصل إعداد الإنتاج في Compose بين حساب القراءة وحساب الكتابة المقيّد بالمستأجر.
+يستخدم الإعداد القديم JOBS_DATABASE_URL للعمليتين عند غياب حساب الكتابة.
+
+تكتب أداة weather-service التراكبات عند توفّر تنبؤ شبكي كامل. تتحقق الدورة من
+حداثة التراكب ومقامات التقييم. تبقى صفوف ما قبل v339 غير قابلة للتقييم.
+لذلك تُعيد الدورةُ **حالةً مُسمّاة** (CycleReport) لا عدداً: لا بيانات · بيانات بائتة ·
+تراكب بلا أساس تقييم · عُولِج — وتُعلَن غيرُ «عُولِج» بتحذيرٍ يُسمّي سببها.
 """
 
 from __future__ import annotations
@@ -44,11 +55,13 @@ def _touch_worker_file(path: Path) -> None:
 _RECENT_OVERLAYS_SQL = (
     "SELECT DISTINCT ON (tenant_id, field_id) "
     "tenant_id, field_id, spray_suitability_score, disease_risk_score, "
-    "trafficability_score, heat_stress_hours, frost_risk_hours "
-    ", time, to_jsonb(o)->'forecast_evidence' AS forecast_evidence "
-    "FROM field_weather_overlay o "
-    "WHERE time > NOW() - INTERVAL '1 hour' "
-    "AND time <= NOW() ORDER BY tenant_id, field_id, time DESC"
+    "trafficability_score, heat_stress_hours, frost_risk_hours, "
+    "hours_evaluated, frost_evaluable_hours, heat_evaluable_hours, time, forecast_source, "
+    "forecast_evidence, field_geometry_version, time <= NOW() - INTERVAL '1 hour' AS cleanup_only "
+    "FROM field_weather_overlay "
+    "WHERE time <= NOW() AND time > NOW() - "
+    f"make_interval(hours => {max(1, SIGNAL_TTL_HOURS)}) "
+    "ORDER BY tenant_id, field_id, time DESC"
 )
 # يُستعلَم فقط حين لا تراكب طازجاً: يُفرِّق «لا صفّ قطّ» (لا منتِج) عن «منتِجٌ توقّف».
 _NEWEST_OVERLAY_SQL = "SELECT max(time) FROM field_weather_overlay"
@@ -132,13 +145,13 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
     — يُرى أوّلَ مرّة ولا يُغرِق السجلّ كلَّ خمس دقائق. والرسالةُ تُسمّي الحالة دائماً."""
     if report.state == STATE_PROCESSED:
         return logging.INFO, (
-            f"دورة الإشارات [{report.state}]: أُدرِجَت {report.signals} إشارة "
+            f"دورة الإشارات [{report.state}]: عُولجت {report.signals} إشارة "
             f"من {report.overlays} تراكب"
         )
     if report.state == STATE_NO_OVERLAY_DATA:
         msg = (
-            f"دورة الإشارات [{report.state}]: field_weather_overlay بلا أيّ صفّ — لم يصل تقرير "
-            f"موثّق ({GAP_ID}). لا إشارات طقس من هذا المصدر، وغيابُها ليس «لا خطر»."
+            f"دورة الإشارات [{report.state}]: field_weather_overlay بلا أيّ صفّ — افحص المنتج "
+            f"({GAP_ID}). لا إشارات طقس من هذا المصدر، وغيابُها ليس «لا خطر»."
         )
     elif report.state == STATE_STALE_OVERLAY_DATA:
         msg = (
@@ -147,21 +160,19 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
         )
     else:
         msg = (
-            f"دورة الإشارات [{report.state}]: {report.unevaluable} تراكباً طازجاً بلا ساعاتٍ "
-            f"مُقيَّمة (hours_evaluated غير متاح) — لا إشارة تُحسَب ({GAP_ID})."
+            f"دورة الإشارات [{report.state}]: تعذّر تقييم {report.unevaluable} تراكباً "
+            f"لغياب ساعات التقييم أو تغير الإصدار أو حدود الحقل ({GAP_ID})."
         )
     level = logging.WARNING if report.state != previous_state else logging.INFO
     return level, msg
 
 
-async def process_overlay(conn, overlay: dict) -> int:
-    """يبني إشارات حقل واحد من أحدث تراكبه ويكتبها حتميّاً (حذف-ثمّ-إدراج).
-
-    overlay يحمل أعمدة FieldWeatherScores (spray_suitability_score, disease_risk_score,
-    trafficability_score, heat_stress_hours, frost_risk_hours). يُرجِع عدد الإشارات
-    المُدرَجة. النواة النقيّة build_signal_records تتولّى منطق الإشارات (لا نُعيد بناءه)."""
+async def process_overlay(conn, overlay: dict, *, reader=None) -> int | None:
+    """Count evaluated signals. None marks an invalidated or superseded overlay."""
     field_id = overlay["field_id"]
     tenant_id = str(overlay["tenant_id"])
+    if not is_evaluable(overlay):
+        return 0
     inputs = dict(overlay)
     evidence = verified_evidence(inputs)
     if evidence is not None:
@@ -177,26 +188,58 @@ async def process_overlay(conn, overlay: dict) -> int:
         if inputs.get(key) is None:
             inputs[key] = neutral
     signals = build_signal_records(field_id, tenant_id, inputs)
-    if not inputs.get("hours_evaluated") or (not signals and evidence is None):
-        return 0
     return await weather_owner.replace(
         conn,
         tenant_id,
         field_id,
         signals,
         SIGNAL_TTL_HOURS,
-        issuance=inputs.get("time") if evidence is not None else None,
+        issuance=inputs.get("time"),
         evidence=evidence,
+        overlay=inputs,
+        reader=reader,
     )
 
 
-async def _write_scoped(writer_pool, overlay):
+async def _write_scoped(writer_pool, overlay, *, reader=None):
     """Use a separate transaction per field. A writer failure must never retry as jobs."""
     async with writer_pool.acquire() as writer, writer.transaction():
         await writer.execute(
             "SELECT set_config('app.current_tenant', $1, true)", str(overlay["tenant_id"])
         )
-        return await process_overlay(writer, overlay)
+        return await process_overlay(writer, overlay, reader=reader)
+
+
+async def _retire_old_boundary(reader, writer_pool, row):
+    """No new forecast. Retire only this field's obsolete signals, never produce any."""
+    tenant, field = str(row["tenant_id"]), row["field_id"]
+    async with reader.transaction():
+        await reader.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+        version = await reader.fetchval(
+            "SELECT geometry_version FROM fields WHERE tenant_id=$1 AND field_id=$2", tenant, field
+        )
+    if version is not None and version == row["field_geometry_version"]:
+        return
+
+    async def retire(conn):
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+            await weather_owner.replace(
+                conn,
+                tenant,
+                field,
+                [],
+                SIGNAL_TTL_HOURS,
+                issuance=None,
+                evidence=None,
+                cleanup_before=row["time"],
+            )
+
+    if writer_pool is None:
+        await retire(reader)
+    else:
+        async with writer_pool.acquire() as writer:
+            await retire(writer)
 
 
 async def run_cycle(pool, writer_pool=None) -> CycleReport:
@@ -218,17 +261,33 @@ async def run_cycle(pool, writer_pool=None) -> CycleReport:
     unevaluable = 0
     newest = None
     async with pool.acquire() as conn:
-        overlays = await conn.fetch(_RECENT_OVERLAYS_SQL)
+        rows = await conn.fetch(_RECENT_OVERLAYS_SQL)
+        overlays = []
+        for row in rows:
+            if not row.get("cleanup_only"):
+                overlays.append(row)
+                continue
+            if row["field_geometry_version"] is not None:
+                try:
+                    await _retire_old_boundary(conn, writer_pool, row)
+                except Exception as exc:
+                    failed += 1
+                    log.warning("Boundary cleanup failed: %s", type(exc).__name__)
         if not overlays:
             newest = await conn.fetchval(_NEWEST_OVERLAY_SQL)
         for ov in overlays:
             if not is_evaluable(ov):
                 unevaluable += 1
+                continue
             try:
                 if writer_pool is None:
-                    total += await process_overlay(conn, ov)
+                    count = await process_overlay(conn, ov, reader=conn)
                 else:
-                    total += await _write_scoped(writer_pool, ov)
+                    count = await _write_scoped(writer_pool, ov, reader=conn)
+                if count is None:
+                    unevaluable += 1
+                else:
+                    total += count
             except Exception as exc:  # noqa: BLE001 — صفٌّ واحدٌ لا يُسقِط الدفعة
                 failed += 1
                 log.warning(
@@ -253,8 +312,10 @@ async def run() -> None:
         log.error("JOBS_DATABASE_URL/DATABASE_URL غير مضبوط — المحرّك معطّل")
         return
     # RESTART-POLICY-BYPASSES-DEPENDS-ON-HEALTH-01: إعادة restart لا تنتظر Postgres.
+    # A DSN parameter must not weaken the TLS mode set by Compose.
+    tls = "verify-full" if os.getenv("PGSSLMODE") == "verify-full" else None
     pool = await retry_startup_connect(
-        asyncpg.create_pool, JOBS_DSN, statement_cache_size=0, min_size=1, max_size=4
+        asyncpg.create_pool, JOBS_DSN, statement_cache_size=0, min_size=1, max_size=4, ssl=tls
     )
     async with AsyncExitStack() as stack:
         stack.push_async_callback(pool.close)
@@ -268,7 +329,12 @@ async def run() -> None:
             if not writer_dsn.strip() or writer_dsn == JOBS_DSN:
                 raise ValueError("A distinct weather signal writer is required")
             writer_pool = await retry_startup_connect(
-                asyncpg.create_pool, writer_dsn, statement_cache_size=0, min_size=1, max_size=2
+                asyncpg.create_pool,
+                writer_dsn,
+                statement_cache_size=0,
+                min_size=1,
+                max_size=2,
+                ssl=tls,
             )
             stack.push_async_callback(writer_pool.close)
             await verify_role_split(pool, writer_pool)

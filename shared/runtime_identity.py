@@ -69,3 +69,11 @@ def http_build_identity(service: str, *, metadata_path: str | Path | None = None
             detail="immutable_build_identity_unavailable",
             headers={"Cache-Control": "no-store"},
         ) from None
+
+
+def optional_build_identity(service: str) -> dict[str, Any] | None:
+    """Expose the identity of this replica. A development process can be unstamped."""
+    try:
+        return load_build_identity(service)
+    except BuildIdentityError:
+        return None

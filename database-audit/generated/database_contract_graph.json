@@ -318,7 +318,7 @@
       "v336_drone_quality_records.sql",
       "v337_device_measurement_identity.sql",
       "v338_automation_rule_time_basis.sql",
-      "v339_field_measurement_events.sql",
+      "v339_weather_overlay_evidence.sql",
       "v340_field_connector_events.sql",
       "v341_station_pm_product.sql",
       "v342_ml_owner_commands.sql",
@@ -327,6 +327,7 @@
       "v345_erp_owner_commands.sql",
       "v346_device_owner_commands.sql",
       "v347_field_lifecycle_season_identity.sql",
+      "v348_field_measurement_events.sql",
       "v349_weather_overlay_evidence.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
@@ -2666,24 +2667,6 @@
       "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
-      "line": 45,
-      "name": "tenant_isolation",
-      "source": "v339_field_measurement_events.sql",
-      "table": "field_measurement_events"
-    },
-    {
-      "has_using": true,
-      "has_with_check": true,
-      "in_manifest_projection": true,
-      "line": 49,
-      "name": "measurement_scope",
-      "source": "v339_field_measurement_events.sql",
-      "table": "field_measurement_events"
-    },
-    {
-      "has_using": true,
-      "has_with_check": true,
-      "in_manifest_projection": true,
       "line": 38,
       "name": "tenant_isolation",
       "source": "v340_field_connector_events.sql",
@@ -2715,6 +2698,24 @@
       "name": "weather_publisher_cell",
       "source": "v343_weather_owner_commands.sql",
       "table": "weather_automation_cache"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 45,
+      "name": "tenant_isolation",
+      "source": "v348_field_measurement_events.sql",
+      "table": "field_measurement_events"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 49,
+      "name": "measurement_scope",
+      "source": "v348_field_measurement_events.sql",
+      "table": "field_measurement_events"
     }
   ],
   "policy_declarations": [
@@ -5044,24 +5045,6 @@
       "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
-      "line": 45,
-      "name": "tenant_isolation",
-      "source": "v339_field_measurement_events.sql",
-      "table": "field_measurement_events"
-    },
-    {
-      "has_using": true,
-      "has_with_check": true,
-      "in_manifest_projection": true,
-      "line": 49,
-      "name": "measurement_scope",
-      "source": "v339_field_measurement_events.sql",
-      "table": "field_measurement_events"
-    },
-    {
-      "has_using": true,
-      "has_with_check": true,
-      "in_manifest_projection": true,
       "line": 38,
       "name": "tenant_isolation",
       "source": "v340_field_connector_events.sql",
@@ -5093,6 +5076,24 @@
       "name": "weather_publisher_cell",
       "source": "v343_weather_owner_commands.sql",
       "table": "weather_automation_cache"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 45,
+      "name": "tenant_isolation",
+      "source": "v348_field_measurement_events.sql",
+      "table": "field_measurement_events"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 49,
+      "name": "measurement_scope",
+      "source": "v348_field_measurement_events.sql",
+      "table": "field_measurement_events"
     }
   ],
   "policy_history": [
@@ -9551,42 +9552,6 @@
     {
       "action": "drop",
       "in_manifest_projection": true,
-      "line": 44,
-      "name": "tenant_isolation",
-      "source": "v339_field_measurement_events.sql",
-      "table": "field_measurement_events"
-    },
-    {
-      "action": "create",
-      "has_using": true,
-      "has_with_check": true,
-      "in_manifest_projection": true,
-      "line": 45,
-      "name": "tenant_isolation",
-      "source": "v339_field_measurement_events.sql",
-      "table": "field_measurement_events"
-    },
-    {
-      "action": "drop",
-      "in_manifest_projection": true,
-      "line": 48,
-      "name": "measurement_scope",
-      "source": "v339_field_measurement_events.sql",
-      "table": "field_measurement_events"
-    },
-    {
-      "action": "create",
-      "has_using": true,
-      "has_with_check": true,
-      "in_manifest_projection": true,
-      "line": 49,
-      "name": "measurement_scope",
-      "source": "v339_field_measurement_events.sql",
-      "table": "field_measurement_events"
-    },
-    {
-      "action": "drop",
-      "in_manifest_projection": true,
       "line": 37,
       "name": "tenant_isolation",
       "source": "v340_field_connector_events.sql",
@@ -9655,6 +9620,42 @@
       "name": "weather_publisher_cell",
       "source": "v343_weather_owner_commands.sql",
       "table": "weather_automation_cache"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 44,
+      "name": "tenant_isolation",
+      "source": "v348_field_measurement_events.sql",
+      "table": "field_measurement_events"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 45,
+      "name": "tenant_isolation",
+      "source": "v348_field_measurement_events.sql",
+      "table": "field_measurement_events"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 48,
+      "name": "measurement_scope",
+      "source": "v348_field_measurement_events.sql",
+      "table": "field_measurement_events"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 49,
+      "name": "measurement_scope",
+      "source": "v348_field_measurement_events.sql",
+      "table": "field_measurement_events"
     },
     {
       "action": "drop",
@@ -9920,7 +9921,6 @@
       "v333_harvest_farm_snapshot.sql",
       "v334_as_applied_evidence_append_only.sql",
       "v336_drone_quality_records.sql",
-      "v339_field_measurement_events.sql",
       "v340_field_connector_events.sql",
       "v342_ml_owner_commands.sql",
       "v343_weather_owner_commands.sql",
@@ -9928,6 +9928,7 @@
       "v345_erp_owner_commands.sql",
       "v346_device_owner_commands.sql",
       "v347_field_lifecycle_season_identity.sql",
+      "v348_field_measurement_events.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9994,7 +9995,7 @@
       "v336_drone_quality_records.down.sql",
       "v337_device_measurement_identity.down.sql",
       "v338_automation_rule_time_basis.down.sql",
-      "v339_field_measurement_events.down.sql",
+      "v339_weather_overlay_evidence.down.sql",
       "v340_field_connector_events.down.sql",
       "v341_station_pm_product.down.sql",
       "v342_ml_owner_commands.down.sql",
@@ -10003,6 +10004,7 @@
       "v345_erp_owner_commands.down.sql",
       "v346_device_owner_commands.down.sql",
       "v347_field_lifecycle_season_identity.down.sql",
+      "v348_field_measurement_events.down.sql",
       "v349_weather_overlay_evidence.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
@@ -10332,7 +10334,7 @@
       "v336_drone_quality_records.sql",
       "v337_device_measurement_identity.sql",
       "v338_automation_rule_time_basis.sql",
-      "v339_field_measurement_events.sql",
+      "v339_weather_overlay_evidence.sql",
       "v340_field_connector_events.sql",
       "v341_station_pm_product.sql",
       "v342_ml_owner_commands.sql",
@@ -10341,6 +10343,7 @@
       "v345_erp_owner_commands.sql",
       "v346_device_owner_commands.sql",
       "v347_field_lifecycle_season_identity.sql",
+      "v348_field_measurement_events.sql",
       "v349_weather_overlay_evidence.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
@@ -10517,7 +10520,7 @@
       "v336_drone_quality_records.down.sql",
       "v337_device_measurement_identity.down.sql",
       "v338_automation_rule_time_basis.down.sql",
-      "v339_field_measurement_events.down.sql",
+      "v339_weather_overlay_evidence.down.sql",
       "v340_field_connector_events.down.sql",
       "v341_station_pm_product.down.sql",
       "v342_ml_owner_commands.down.sql",
@@ -10526,6 +10529,7 @@
       "v345_erp_owner_commands.down.sql",
       "v346_device_owner_commands.down.sql",
       "v347_field_lifecycle_season_identity.down.sql",
+      "v348_field_measurement_events.down.sql",
       "v349_weather_overlay_evidence.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
@@ -10533,7 +10537,7 @@
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 328,
+    "manifest_entries": 329,
     "manifest_missing_count": 0,
     "policies": 264,
     "policy_declarations": 264,
@@ -10541,7 +10545,7 @@
     "rls_enabled": 252,
     "rls_forced": 235,
     "runtime_verified": false,
-    "sql_files": 391,
+    "sql_files": 393,
     "surviving_policies": 257,
     "tables": 383,
     "tenant_column_unknown": 0,
@@ -11420,7 +11424,7 @@
       "in_manifest_projection": true,
       "line": 49,
       "name": "measurement_scope",
-      "source": "v339_field_measurement_events.sql",
+      "source": "v348_field_measurement_events.sql",
       "table": "field_measurement_events"
     },
     {
@@ -11429,7 +11433,7 @@
       "in_manifest_projection": true,
       "line": 45,
       "name": "tenant_isolation",
-      "source": "v339_field_measurement_events.sql",
+      "source": "v348_field_measurement_events.sql",
       "table": "field_measurement_events"
     },
     {
@@ -16943,11 +16947,11 @@
       "code_writers": [
         "services/sahool-platform/api/measurement_store.py"
       ],
-      "created_in": "v339_field_measurement_events.sql",
+      "created_in": "v348_field_measurement_events.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
       "has_tenant_id_at_initial_create": true,
-      "manifest_position": 316,
+      "manifest_position": 325,
       "policy_count": 2,
       "policy_declaration_count": 2,
       "rls_enabled": true,
@@ -16960,7 +16964,7 @@
           "has_tenant_id": true,
           "in_manifest_projection": true,
           "line": 6,
-          "source": "v339_field_measurement_events.sql"
+          "source": "v348_field_measurement_events.sql"
         }
       ],
       "tenant_id_add_declarations": [],
@@ -17151,11 +17155,13 @@
     {
       "code_readers": [
         "services/weather-service/overlay_archive.py",
+        "services/weather-service/overlay_writer.py",
         "services/weather-service/owner_commands/weather_signals.py",
         "services/weather-signal-engine/src/main.py"
       ],
       "code_writers": [
-        "services/weather-service/overlay_archive.py"
+        "services/weather-service/overlay_archive.py",
+        "services/weather-service/overlay_writer.py"
       ],
       "created_in": "v74_weather_intelligence.sql",
       "has_tenant_id": true,
@@ -17302,8 +17308,10 @@
         "services/scout-ingest-service/media_api.py",
         "services/scout-ingest-service/tests/test_season_live.py",
         "services/weather-service/overlay_archive.py",
+        "services/weather-service/overlay_writer.py",
         "services/weather-service/owner_commands/weather_signals.py",
         "services/weather-service/station_archive.py",
+        "services/weather-signal-engine/src/main.py",
         "shared/agronomy/agronomic_settings.py"
       ],
       "code_writers": [
@@ -24769,8 +24777,13 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
-      "code_writers": [],
+      "code_readers": [
+        "services/weather-service/grid_import.py",
+        "services/weather-service/overlay_writer.py"
+      ],
+      "code_writers": [
+        "services/weather-service/grid_import.py"
+      ],
       "created_in": "v74_weather_intelligence.sql",
       "has_tenant_id": false,
       "has_tenant_id_at_creation": false,
@@ -24796,7 +24809,10 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/weather-service/grid_import.py",
+        "services/weather-service/overlay_writer.py"
+      ],
       "code_writers": [],
       "created_in": "v74_weather_intelligence.sql",
       "has_tenant_id": false,

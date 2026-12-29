@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **8884**
-- Ambiguous artifacts queued: **345**
-- Unmapped artifacts queued: **4215**
+- Files scanned: **8898**
+- Ambiguous artifacts queued: **347**
+- Unmapped artifacts queued: **4220**
 
 ## Capability coverage
 
@@ -78,7 +78,7 @@
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |
 | SAT-009 | satellite | 12 | 52 | 0 | 21 | 2 | 1 | 32 | 6 |
-| SEC-001 | security | 19 | 20 | 100 | 77 | 0 | 0 | 100 | 5 |
+| SEC-001 | security | 19 | 20 | 100 | 79 | 0 | 0 | 100 | 5 |
 | SEC-002 | security | 4 | 5 | 0 | 18 | 0 | 0 | 9 | 4 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 7 | 9 | 22 | 20 | 5 | 5 | 17 | 7 |
@@ -92,7 +92,7 @@
 | SOIL-004 | soil | 3 | 6 | 7 | 1 | 0 | 0 | 0 | 4 |
 | SOIL-005 | soil | 8 | 0 | 0 | 9 | 0 | 0 | 5 | 3 |
 | WX-001 | weather | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
-| WX-002 | weather | 16 | 21 | 6 | 45 | 8 | 1 | 30 | 7 |
+| WX-002 | weather | 18 | 21 | 8 | 51 | 8 | 1 | 33 | 7 |
 | WX-003 | weather | 2 | 5 | 6 | 0 | 0 | 0 | 2 | 4 |
 | WX-004 | weather | 3 | 0 | 23 | 1 | 0 | 0 | 10 | 4 |
 | WX-005 | weather | 3 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |

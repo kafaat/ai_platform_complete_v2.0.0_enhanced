@@ -15215,7 +15215,8 @@
         "tests_v9/test_recommendation_yield_forecast_live_pg.py",
         "tests_v9/test_water_ledger_calibrated_sensor_live_pg.py",
         "tests_v9/test_water_ledger_partial_write_live_pg.py",
-        "tests_v9/test_water_ledger_random_history_live_pg.py"
+        "tests_v9/test_water_ledger_random_history_live_pg.py",
+        "tests_v9/test_weather_signal_writer_live_pg.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -15291,6 +15292,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_compose_rehearsal.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_etc_dual_canonical.py",
           "signal": "pytest.mark.unit"
         },
@@ -15361,8 +15367,18 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_weather_release_scenario.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_weather_service_real_contract_gate_routes.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_weather_signal_writer_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -15385,6 +15401,7 @@
         "services/weather-service/tests/test_raw_weather_processing.py",
         "tests_v9/test_canonical_water_state_mpc.py",
         "tests_v9/test_capabilities.py",
+        "tests_v9/test_compose_rehearsal.py",
         "tests_v9/test_etc_dual_canonical.py",
         "tests_v9/test_field_state_projection.py",
         "tests_v9/test_mcp_weather_archive_host.py",
@@ -15393,6 +15410,7 @@
         "tests_v9/test_recommendation_yield_forecast.py",
         "tests_v9/test_tool_contracts.py",
         "tests_v9/test_v13_refinements.py",
+        "tests_v9/test_weather_release_scenario.py",
         "tests_v9/test_weather_service_real_contract_gate_routes.py",
         "tests_v9/test_weather_solar_fields.py"
       ]

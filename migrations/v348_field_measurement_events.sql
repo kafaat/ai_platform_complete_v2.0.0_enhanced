@@ -1,4 +1,4 @@
--- v339. Platform field observations, separate from instrument data, lab certification
+-- v348. Platform field observations, separate from instrument data, lab certification
 -- and decision authorization. Requests, mode changes and reviews are append-only.
 BEGIN;
 SET LOCAL lock_timeout = '15s';

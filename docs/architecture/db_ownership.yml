@@ -636,7 +636,7 @@ tables:
     owner: sahool-platform
     writers: [sahool-platform]
     readers: []
-    source: "migrations/v339_field_measurement_events.sql"
+    source: "migrations/v348_field_measurement_events.sql"
   field_state:
     owner: field-management-service
     writers: [field-management-service]
@@ -806,7 +806,7 @@ tables:
     # field resolution, photo grants, the farm a valve rule's field stands on (ADR-0063) and the farm
     # whose settings hold for the field (ADR-0064, `shared/agronomy/agronomic_settings.py`)
     # raster-service: resolve field geometry and validate tenant and revision in raster processing
-    readers: [sahool-platform, scout-ingest-service, actuator-service, shared, weather-service, raster-service]
+    readers: [sahool-platform, scout-ingest-service, actuator-service, shared, weather-service, raster-service, weather-signal-engine]
     source: "migrations/v9_foundation.sql"
   geometry_editing_sessions:
     owner: field-management-service

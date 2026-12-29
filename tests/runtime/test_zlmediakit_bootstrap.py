@@ -80,6 +80,8 @@ def test_image_pin_in_gpu_env_and_production_preflight(tmp_path, ref, valid):
         env=dict(
             os.environ,
             ZLMEDIAKIT_IMAGE=ref,
+            OPEN_METEO_FORECAST_URL="https://weather.example.invalid/v1/forecast",
+            OPEN_METEO_ARCHIVE_URL="https://weather.example.invalid/v1/archive",
             SAHOOL_ENV="production",
             FIELD_SERVICE_TENANT_ASSERTION_KEY="x" * 32,
         ),

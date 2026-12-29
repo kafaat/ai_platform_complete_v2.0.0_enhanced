@@ -7,7 +7,7 @@ BEGIN
     IF to_regclass('public.field_measurement_events') IS NOT NULL THEN
         LOCK TABLE public.field_measurement_events IN ACCESS EXCLUSIVE MODE;
         IF EXISTS (SELECT 1 FROM public.field_measurement_events) THEN
-            RAISE EXCEPTION 'v339 rollback refused: field measurements exist';
+            RAISE EXCEPTION 'v348 rollback refused: field measurements exist';
         END IF;
     END IF;
 END $$;

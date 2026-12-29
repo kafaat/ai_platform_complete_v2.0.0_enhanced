@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1143,
+      "evidence_count": 1147,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -131,11 +131,13 @@
         "migrations/v334_as_applied_evidence_append_only.sql",
         "migrations/v336_drone_quality_records.sql",
         "migrations/v337_device_measurement_identity.down.sql",
-        "migrations/v339_field_measurement_events.sql",
+        "migrations/v339_weather_overlay_evidence.down.sql",
+        "migrations/v339_weather_overlay_evidence.sql",
         "migrations/v341_station_pm_product.down.sql",
         "migrations/v341_station_pm_product.sql",
         "migrations/v343_weather_owner_commands.down.sql",
         "migrations/v346_device_owner_commands.sql",
+        "migrations/v348_field_measurement_events.sql",
         "migrations/v349_weather_overlay_evidence.down.sql",
         "migrations/v349_weather_overlay_evidence.sql",
         "migrations/v78_decision_record.sql",
@@ -1079,9 +1081,11 @@
         "services/weather-service/canonical_daily_weather_series.py",
         "services/weather-service/canonical_weather_state.py",
         "services/weather-service/chill_accumulation.py",
+        "services/weather-service/grid_import.py",
         "services/weather-service/lodging_risk.py",
         "services/weather-service/main.py",
         "services/weather-service/overlay_archive.py",
+        "services/weather-service/overlay_writer.py",
         "services/weather-service/owner_commands/weather_signals.py",
         "services/weather-service/pollination_risk.py",
         "services/weather-service/raw_weather_processing.py",
@@ -2346,11 +2350,11 @@
         "migrations/v336_drone_quality_records.down.sql",
         "migrations/v336_drone_quality_records.sql",
         "migrations/v338_automation_rule_time_basis.sql",
-        "migrations/v339_field_measurement_events.down.sql",
-        "migrations/v339_field_measurement_events.sql",
         "migrations/v340_field_connector_events.down.sql",
         "migrations/v340_field_connector_events.sql",
         "migrations/v345_erp_owner_commands.sql",
+        "migrations/v348_field_measurement_events.down.sql",
+        "migrations/v348_field_measurement_events.sql",
         "migrations/v50_soil_lab_tests.sql",
         "migrations/v51_review_round2_fixes.sql",
         "migrations/v53_field_state_projection.sql",
@@ -3035,7 +3039,7 @@
         "migrations/v263_scout_photo_field_access_grants.sql",
         "migrations/v268_scout_photo_human_review.sql",
         "migrations/v295_inspection_maintenance_reference.sql",
-        "migrations/v339_field_measurement_events.sql",
+        "migrations/v348_field_measurement_events.sql",
         "services/actuator-service/actuator_runtime.py",
         "services/actuator-service/test_actuator_delivery_state_20261103.py",
         "services/ai_agronomist/advisor_request.py",
@@ -3714,7 +3718,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 578,
+      "evidence_count": 579,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -4283,6 +4287,7 @@
         "services/vegetation-analysis-service/test_verification_delivery.py",
         "services/vegetation-analysis-service/vegetation_runtime.py",
         "services/weather-service/canonical_weather_state.py",
+        "services/weather-service/overlay_writer.py",
         "services/weather-service/station_archive.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
         "services/weather-service/tests/test_hourly_etc_single_flight.py",
@@ -4429,7 +4434,7 @@
         "services/raster-service/test_geo_cold.py",
         "services/raster-service/test_ndvi_batch.py"
       ],
-      "source_evidence_count": 1143,
+      "source_evidence_count": 1147,
       "target_evidence_count": 722,
       "static_supported": true,
       "runtime_verified": false
@@ -5004,7 +5009,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 87,
-      "target_evidence_count": 578,
+      "target_evidence_count": 579,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -5014,5 +5019,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "0aba583ecc31ca82127483a7697bf4fb7880aec113e1c62dea3aeec88b630e31"
+  "content_sha256": "6c377ebac6bdf561e979cdf515e16eb4b756f6bffaba69b84502c631613fd9b1"
 }

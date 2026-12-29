@@ -595,3 +595,7 @@ END $$;
 SQL
 
 echo "✓ التهيئة اكتملت — الهجرات مُطبَّقة، ودورا ${APP_ROLE} (تطبيق) و${JOBS_ROLE} (مهامّ) جاهزان."
+
+if [ "${SAHOOL_REQUIRE_COMPLETE_SCHEMA:-0}" = 1 ]; then
+  bash "$(dirname "${BASH_SOURCE[0]}")/probe_schema_state.sh"
+fi

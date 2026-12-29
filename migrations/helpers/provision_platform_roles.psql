@@ -174,7 +174,7 @@ WHERE left(r.rolname, 11) = 'sahool_r27_'
        'sahool_farm_ledger_owner', 'sahool_erp_intake_owner', 'sahool_device_intake_owner')
 \gexec
 
--- v339/v340: the dedicated HTTP login can only append to the two RLS journals.
+-- v340/v348: the dedicated HTTP login can only append to the two RLS journals.
 -- Unit-test and upgrade databases may not yet have either of them.
 DO $journal$
 DECLARE

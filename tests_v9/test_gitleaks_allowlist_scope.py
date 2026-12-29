@@ -136,3 +136,23 @@ def test_pr_scan_reaches_content_the_pinned_action_skips(tmp_path, location):
     options = options.replace("${PR_BASE_SHA}", base).replace("${PR_HEAD_SHA}", head)
     patch = git("log", "-p", "-U0", *shlex.split(options))
     assert any(line.startswith("+") and marker in line for line in patch.splitlines())
+
+
+def test_compose_public_forecast_url_exception_is_one_literal_in_one_test():
+    rules = tomllib.loads(CONFIG.read_text(encoding="utf-8"))["rules"]
+    (entry,) = [
+        item
+        for rule in rules
+        if rule["id"] == "generic-api-key"
+        for item in rule["allowlists"]
+        if "Compose rehearsal" in item["description"]
+    ]
+    assert (entry["condition"], entry["regexTarget"]) == ("AND", "line")
+    (path,) = entry["paths"]
+    (literal,) = entry["regexes"]
+    filename = "tests_v9/test_compose_rehearsal.py"
+    assert re.search(path, filename) and not re.search(path, "other/" + filename)
+    lines = (ROOT / filename).read_text(encoding="utf-8").splitlines()
+    (line,) = [text for text in lines if re.search(literal, text)]
+    assert not re.search(literal, line.replace("/forecast", "/forecast?apikey=example"))
+    assert not re.search(literal, line + " extra")

@@ -342,7 +342,7 @@
     },
     "field_weather_overlay::weather-signal-engine": {
       "owner": "weather-service",
-      "purpose": "latest weather inputs and refresh watermark for the scheduled signal batch",
+      "purpose": "latest signed or projected weather inputs, boundary cleanup and refresh watermark for the scheduled signal batch",
       "queries": [
         [
           "services/weather-signal-engine/src/main.py",
@@ -352,7 +352,7 @@
         [
           "services/weather-signal-engine/src/main.py",
           "<module>",
-          "fed46b589eebd15538be425ebb571a9b0de88feffd89d599d298a37cddb8a47b"
+          "b727cc2cc87a9b80cd54df65cfacc69ff6f7b058cd177dd50d582032126b1023"
         ]
       ]
     },

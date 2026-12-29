@@ -3584,7 +3584,11 @@
     "kind": "database"
   },
   {
-    "path": "migrations/v339_field_measurement_events.down.sql",
+    "path": "migrations/v339_weather_overlay_evidence.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v339_weather_overlay_evidence.sql",
     "kind": "database"
   },
   {
@@ -3629,6 +3633,10 @@
   },
   {
     "path": "migrations/v346_device_owner_commands.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v348_field_measurement_events.down.sql",
     "kind": "database"
   },
   {
@@ -12044,6 +12052,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/weather-service/overlay_worker.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/weather-service/owner_commands/weather_signals.py",
     "kind": "backend"
   },
@@ -15264,6 +15276,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_production_release_inputs.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_productivity_grid_ground_coordinates.py",
     "kind": "tests"
   },
@@ -16685,6 +16701,10 @@
   },
   {
     "path": "tests_v9/test_weather_model_identity.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_weather_overlay_projection.py",
     "kind": "tests"
   },
   {

@@ -3,7 +3,7 @@
   "scope": "nginx-static-gateway-reachability",
   "runtime_verified": false,
   "production_certified": false,
-  "compose_name_count": 144,
+  "compose_name_count": 146,
   "config_count": 4,
   "upstream_count": 53,
   "proxied_location_count": 88,
@@ -1663,5 +1663,5 @@
     }
   ],
   "boundary": "Static Nginx and Compose evidence only. Service-level authentication and live route behavior require runtime probes.",
-  "content_sha256": "823bffe2018e8810b1a03ddc1ee51f7355673856aa01d144db675015b5802a77"
+  "content_sha256": "4bed9f708f09aea115641e60a1fce05b8d256be600eb1a4a52b6940a56076ecc"
 }

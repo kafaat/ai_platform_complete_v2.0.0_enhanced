@@ -392,6 +392,7 @@ httpx==0.28.1
 pydantic==2.13.4
 redis==5.3.1
 prometheus-client==0.20.0
+asyncpg>=0.30.0,<0.32.0
 
 # --- services/weather-signal-engine/requirements.txt ---
 asyncpg>=0.30.0,<0.32.0

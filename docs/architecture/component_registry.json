@@ -339,6 +339,8 @@
       "authority_kind": "system_of_record",
       "component_kind": "service",
       "deployment_units": [
+        "sahool-weather-grid-import",
+        "sahool-weather-overlay-worker",
         "sahool-weather-service"
       ],
       "domain": "weather-truth",

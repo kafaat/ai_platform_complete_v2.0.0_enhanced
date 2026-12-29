@@ -2333,7 +2333,7 @@ def test_without_v287_the_gateway_routes_work_as_with_the_switch_off(monkeypatch
                 # earnest, refuses while they hold a row, so only their policies are dropped here.
                 for table in V320_TABLES:
                     await unmigrated.execute(f"DROP POLICY IF EXISTS sc_farm_scope ON {table}")
-                # v339 and v340 also reference v287's visibility and write guards.
+                # v340 and v348 also reference v287's visibility and write guards.
                 # Detach just these dependencies in the rollback-only transaction.
                 await unmigrated.execute(
                     "DROP POLICY measurement_scope ON field_measurement_events;"

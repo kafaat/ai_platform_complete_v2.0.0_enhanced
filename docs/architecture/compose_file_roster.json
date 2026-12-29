@@ -117,7 +117,6 @@
     "docker-compose.test.yml": {
       "role": "test_stack",
       "consumers": [
-        ".github/workflows/production-certification-blockers.yml",
         "scripts/ci/run_weather_redis_integration.sh"
       ],
       "purpose": "خدماتُ اختبار التكامل (test-postgres/test-redis/test-nats/test-qdrant)."

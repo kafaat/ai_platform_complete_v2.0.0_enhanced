@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "629870e0868279007c03f41ab948c8390a1472be",
+  "measured_on": "4bd12065dc257ec5f3e94faa38188bb17438195f",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -156,7 +156,9 @@
       "task_cost_history::field-management-service",
       "tenant_ai_policies::sahool-platform",
       "weather_automation_cache::weather-service",
-      "weather_automation_locations::weather-service"
+      "weather_automation_locations::weather-service",
+      "weather_forecasts::weather-service",
+      "weather_grid::weather-service"
     ],
     "dynamic_table_sql_sites": {
       "scripts/migrations/report_not_valid_constraint_violations.py": 2,
@@ -581,6 +583,18 @@
           "sahool-platform"
         ],
         "table_name_value_sites": []
+      },
+      "weather_forecasts": {
+        "measured_readers": [
+          "weather-service"
+        ],
+        "table_name_value_sites": []
+      },
+      "weather_grid": {
+        "measured_readers": [
+          "weather-service"
+        ],
+        "table_name_value_sites": []
       }
     },
     "undeclared": {},
@@ -689,8 +703,6 @@
       "vri_prescription_zones",
       "vri_prescriptions",
       "weather_alerts",
-      "weather_forecasts",
-      "weather_grid",
       "webhook_deliveries",
       "webhook_subscriptions",
       "wofost_seasons",

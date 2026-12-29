@@ -1050,7 +1050,9 @@ async def _carry_out(w: World, key: str, by: str, checker: str, refused=()):
         "idempotency_key": f"v-{decision}",
     }
     path = f"/api/v1/execution-requests/{request}/verify-outcome"
-    outcome = (await step(by, "POST", path, names))["outcome_id"]
+    # Farm access never authorizes a requester to verify their own execution.
+    await w.refused(by, (409, "independent_verifier_required"), "POST", path, names)
+    outcome = (await step(checker, "POST", path, names))["outcome_id"]
     names = {
         "model_id": "m1",
         "label": "success",

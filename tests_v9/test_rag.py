@@ -18,11 +18,13 @@ class TestRAGAuth:
 
     @pytest.mark.integration
     async def test_query_with_valid_auth(self, http_client, auth_headers):
-        """RAG /query must accept valid JWT."""
+        """RAG /v1/query must accept valid JWT."""
         from conftest import service_urls
 
         resp = await http_client.post(
-            f"{service_urls['rag']}/query", json={"question": "ما هو NDVI؟"}, headers=auth_headers
+            f"{service_urls['rag'].rstrip('/')}/v1/query",
+            json={"question": "ما هو NDVI؟"},
+            headers=auth_headers,
         )
         assert resp.status_code in [200, 503]  # 503 if Ollama not available
 

@@ -1950,36 +1950,41 @@
         "services/sahool-platform/owner_commands/imagery.py::enqueue_scene"
       ]
     },
-    "op_c4e2ef0d422321e35e33932fc1139cf8acf71b9c53833642": {
+    "op_534a3cafca14eeaf0a673fc2a6753846f11e717d84d095c7": {
       "table": "weather_signals",
       "scope": "regular",
       "arguments": [
         "uuid",
         "text",
-        "text"
+        "text",
+        "uuid[]"
       ],
       "returns": [],
-      "sql": "DELETE FROM weather_signals\n                   WHERE tenant_id=$1 AND field_id=$2 AND payload->>'overlay_source'=$3\n                     AND valid_until>clock_timestamp()",
+      "sql": "DELETE FROM weather_signals\n                   WHERE tenant_id=$1 AND field_id=$2 AND payload->>'overlay_source'=$3\n                     AND valid_until>clock_timestamp() AND id <> ALL($4::uuid[])",
       "calls": [
         "services/weather-service/owner_commands/weather_signals.py::replace"
       ]
     },
-    "op_ee17995777827ff3f5eb842a6a3aa9538a40f0a88be02713": {
+    "op_f8dabd6ac7315352bf6d62c9d1cf789131132b010592f426": {
       "table": "weather_signals",
       "scope": "regular",
       "arguments": [
         "uuid",
         "text",
         "text[]",
+        "uuid[]",
+        "bool",
+        "timestamptz",
+        "text[]",
         "text"
       ],
       "returns": [],
-      "sql": "DELETE FROM weather_signals\n                   WHERE tenant_id=$1 AND field_id=$2 AND signal_type = ANY($3::text[])\n                     AND time > NOW() - INTERVAL '1 hour'\n                     AND payload->>'overlay_source' IS DISTINCT FROM $4",
+      "sql": "DELETE FROM weather_signals WHERE tenant_id = $1 AND field_id = $2\n                AND payload->>'producer' = 'weather-signal-engine'\n                AND valid_until > statement_timestamp() AND id <> ALL($4::uuid[])\n                AND NOT (signal_type = ANY($7::text[]) AND\n                (payload->>'field_geometry_version') IS NOT DISTINCT FROM $8::text)\n                AND ($5::boolean OR (payload->>'forecast_issued_at' IS NULL\n                AND signal_type = ANY($3::text[])))\n                AND ($6::timestamptz IS NULL OR (payload->>'forecast_issued_at')::timestamptz <= $6)",
       "calls": [
         "services/weather-service/owner_commands/weather_signals.py::replace"
       ]
     },
-    "op_aec50f192f6213266912b31241e6b132e341888adc07d8da": {
+    "op_0f9a5449a4073db48d15395ae2a1669b2b5c27d0106aa03a": {
       "table": "weather_signals",
       "scope": "regular",
       "arguments": [
@@ -1989,10 +1994,11 @@
         "float8",
         "timestamptz",
         "int4",
-        "jsonb"
+        "jsonb",
+        "uuid"
       ],
       "returns": [],
-      "sql": "INSERT INTO weather_signals\n                   (tenant_id,field_id,signal_type,confidence_score,time,valid_until,payload)\n                   VALUES ($1,$2,$3,$4,coalesce($5::timestamptz,now()),\n                          least(now()+make_interval(hours=>$6::int),\n                                $5::timestamptz+INTERVAL '1 hour'), CAST($7 AS jsonb))",
+      "sql": "INSERT INTO weather_signals\n                   (tenant_id,field_id,signal_type,confidence_score,time,valid_until,payload,id)\n                   VALUES ($1,$2,$3,$4,now(),\n                           coalesce($5::timestamptz,now())+make_interval(hours=>$6::int),\n                           CAST($7 AS jsonb),$8)\n                   ON CONFLICT (id) DO NOTHING",
       "calls": [
         "services/weather-service/owner_commands/weather_signals.py::replace"
       ]

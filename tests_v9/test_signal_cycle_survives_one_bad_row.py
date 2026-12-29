@@ -56,9 +56,9 @@ def _load_engine():
 
 engine = _load_engine()
 
-_GOOD_A = {"tenant_id": "t1", "field_id": "f-good-a"}
-_BAD = {"tenant_id": "t1", "field_id": "f-poison"}
-_GOOD_B = {"tenant_id": "t2", "field_id": "f-good-b"}
+_GOOD_A = {"tenant_id": "t1", "field_id": "f-good-a", "hours_evaluated": 24}
+_BAD = {"tenant_id": "t1", "field_id": "f-poison", "hours_evaluated": 24}
+_GOOD_B = {"tenant_id": "t2", "field_id": "f-good-b", "hours_evaluated": 24}
 
 
 class _Conn:
@@ -81,7 +81,7 @@ class _Pool:
 
 
 def _run_with(monkeypatch, processed: list) -> int:
-    async def fake_process(_conn, overlay):
+    async def fake_process(_conn, overlay, *, reader=None):
         processed.append(overlay["field_id"])
         if overlay["field_id"] == _BAD["field_id"]:
             raise ValueError("عمودٌ فاسدٌ في التراكب")
@@ -114,7 +114,7 @@ def test_the_offending_field_is_named_in_the_log(monkeypatch, caplog):
 def test_a_clean_batch_logs_no_failure_line(monkeypatch):
     """لا ابتلاعَ ولا ضجيج: صمتُ السجلّ يعني نجاحاً."""
 
-    async def all_good(_conn, _overlay):
+    async def all_good(_conn, _overlay, *, reader=None):
         return 1
 
     monkeypatch.setattr(engine, "process_overlay", all_good)
@@ -186,21 +186,25 @@ def test_old_rows_only_are_reported_as_stale_not_as_no_data():
 
 
 def test_fresh_rows_without_evaluated_hours_are_reported_not_evaluable(monkeypatch):
-    """الاستعلامُ لا يُعيد hours_evaluated (لا عمود في v74) ⇒ النواةُ لا تُولِّد شيئاً.
+    """NULL v339 columns must never reach scoring, locking or signal retirement."""
 
-    يُشغَّل المسارُ الحقيقيّ لـ``process_overlay`` مع نواةٍ تحاكي عقدها (لا ساعات
-    مُقيَّمة ⇒ لا إشارة)، فلا يُقرَأ الصفرُ الناتج «طقساً هادئاً»."""
-    seen: list[dict] = []
+    class Legacy:
+        async def fetch(self, _sql):
+            return [
+                {"tenant_id": "t1", "field_id": "f-old"},
+                _GOOD_A | {"hours_evaluated": None},
+                _GOOD_B | {"hours_evaluated": 0},
+            ]
 
-    def core_contract(_field, _tenant, overlay):
-        seen.append(overlay)
-        return [] if not overlay.get("hours_evaluated") else [{"signal_type": "x"}]
+    async def unexpected_write(*args, **kwargs):
+        pytest.fail("unevaluable row reached a writer")
 
-    monkeypatch.setattr(engine, "build_signal_records", core_contract)
-    report = asyncio.run(engine.run_cycle(_Pool()))
-    assert len(seen) == 3
-    assert report.state == engine.STATE_OVERLAY_NOT_EVALUABLE
-    assert report.unevaluable == 3 and report.signals == 0
+    monkeypatch.setattr(engine, "process_overlay", unexpected_write)
+    monkeypatch.setattr(engine, "_write_scoped", unexpected_write)
+    for writer_pool in (None, _Pool()):
+        report = asyncio.run(engine.run_cycle(_OnePool(Legacy()), writer_pool))
+        assert report.state == engine.STATE_OVERLAY_NOT_EVALUABLE
+        assert report.unevaluable == 3 and report.signals == 0 and report.failed == 0
 
 
 def test_the_empty_cycle_is_logged_as_a_named_warning_with_the_gap_id():

@@ -1,4 +1,4 @@
-"""v339. Exercise field measurements through both platform routes under real RLS.
+"""v348. Exercise field measurements through both platform routes under real RLS.
 
 All records, including journal entries, disappear with the outer transaction. Use
 TEST_DATABASE_URL pointing to a migrated PostgreSQL database with PostGIS.

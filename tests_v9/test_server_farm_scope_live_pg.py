@@ -979,3 +979,31 @@ def test_grant_revoked_during_weather_is_rechecked_even_without_the_rls_switch(m
         assert denied.value.status_code == 403 and live.farm_a not in actor.farm_ids_access
 
     _run(monkeypatch, None, case)
+
+
+def test_weather_mirror_sees_only_committed_tasks_and_cannot_undo_them(monkeypatch):
+    """A separate connection must see both writes before best-effort HTTP starts."""
+
+    async def create(_nth):
+        return None
+
+    _slow_owner(monkeypatch, create)
+    from api import decision_service_client
+
+    async def case(main, live):
+        async def check(send, _client, field):
+            seen = []
+
+            async def unavailable(payload, tenant_id):
+                seen.append((tenant_id, payload["field_id"], (await _written(live, field))[:2]))
+                raise RuntimeError("mirror unavailable")
+
+            monkeypatch.setattr(decision_service_client, "record_decision", unavailable)
+            first, replay = await send(), await send()
+            assert first.status_code == replay.status_code == 200
+            assert _one_task([first, replay])
+            assert seen == [(str(live.tenant), field, (1, 1))]
+
+        await _with_equal_requests(monkeypatch, main, live, 3, check)
+
+    _run(monkeypatch, "1", case)
