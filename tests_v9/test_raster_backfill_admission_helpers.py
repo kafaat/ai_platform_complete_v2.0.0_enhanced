@@ -227,3 +227,36 @@ def test_tile_version_without_an_authoritative_asset(
 
     monkeypatch.setattr(rfr, "tilejson_asset_version", asset_version)
     assert rfr.tile_response_version(layer, index, date, v, "fb", cache_path) == expected
+
+
+def test_keyed_cdse_never_falls_through_to_ephemeral_jobs(monkeypatch):
+    monkeypatch.setattr(cdse_recovery.store, "dsn", lambda: "")
+    monkeypatch.setattr(raster_security_context, "_ownership_source_expected", lambda _: False)
+    req = SimpleNamespace(admission_key="retry")
+    with pytest.raises(HTTPException) as exc:
+        _run(rba.durable_cdse_admission("t", "f", req, None))
+    assert exc.value.status_code == 503 and exc.value.detail == "cdse_recovery_store_unavailable"
+
+
+def test_bootstrap_only_admits_a_bounded_optical_submission(monkeypatch):
+    from datetime import date
+    from unittest.mock import AsyncMock
+
+    calls = _policy(monkeypatch)
+    check = AsyncMock()
+    monkeypatch.setattr(rba, "check_workers", check)
+    req = SimpleNamespace(bootstrap_key="key", from_date="2024-01-01", to_date="2025-12-31")
+    with pytest.raises(HTTPException) as exc:
+        _run(rba.admit_historical_backfill("t", inline_scan=False, req=req))
+    assert exc.value.status_code == 422 and calls["selection"] == 0
+    start = date.fromisoformat(req.from_date)
+    with pytest.raises(HTTPException) as exc:
+        _run(rba.admit_historical_backfill("t", inline_scan=True, req=req, window=(start, start)))
+    assert exc.value.status_code == 422
+    check.assert_not_awaited()
+    window = (start, date.fromisoformat(req.to_date))
+    result = _run(
+        rba.admit_historical_backfill("t", inline_scan=True, req=req, window=window, revision=7)
+    )
+    assert result == ("cdse", "stamp-1")
+    check.assert_awaited_once_with("t", req, "cdse", 7)

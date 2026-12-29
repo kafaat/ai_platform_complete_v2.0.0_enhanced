@@ -98,7 +98,13 @@ async def raster_post_json(
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"raster-service غير متاح: {exc}") from exc
     if resp.status_code >= 400:
-        raise HTTPException(status_code=resp.status_code, detail=_detail_from_response(resp))
+        # A quota refusal says when to ask again. Keep it for the caller that will retry.
+        retry_after = resp.headers.get("Retry-After")
+        raise HTTPException(
+            status_code=resp.status_code,
+            detail=_detail_from_response(resp),
+            headers={"Retry-After": retry_after} if retry_after else None,
+        )
     data = resp.json()
     return data if isinstance(data, dict) else {"value": data}
 

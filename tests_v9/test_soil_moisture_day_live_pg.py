@@ -234,6 +234,22 @@ async def test_another_tenant_and_a_day_to_come_get_nothing(monkeypatch):
         for day in (ahead.date(), date.max):
             answer = await field.day(day)
             assert (answer["samples"], answer["withheld"]) == ([], {})
+            assert (answer["accepted"], answer["truncated"]) == (0, False)
+
+
+async def test_a_day_that_is_not_over_ends_at_the_instant_it_is_asked_for(monkeypatch):
+    async with _Field(monkeypatch) as field:
+        from api.soil_telemetry import soil_moisture_day
+
+        early = await field.reading(at=NOON - timedelta(hours=1))
+        late = await field.reading(at=NOON + timedelta(hours=1))
+
+        async def shown(**asked):
+            day = await soil_moisture_day(field.admin, field.tenant, field.id, DAY, **asked)
+            return [s["observation_id"] for s in day["samples"]]
+
+        assert await shown(now=NOON) == [early]
+        assert await shown() == [early, late]
 
 
 async def test_without_a_day_the_route_answers_as_before(monkeypatch):

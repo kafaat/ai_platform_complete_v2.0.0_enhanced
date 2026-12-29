@@ -1,5 +1,5 @@
 {
-  "edge_count": 1595,
+  "edge_count": 1618,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2202,6 +2202,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_bootstrap_admission.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -2393,6 +2403,16 @@
     },
     {
       "evidence": "services/raster-service/backfill_scan_worker.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/bootstrap_admission.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2612,7 +2632,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/bootstrap_admission.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/cdse_recovery_store.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_bootstrap_admission.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4612,6 +4652,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/settings.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farms",
+      "to": "db://farms",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/simple_farm_book.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4693,6 +4743,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/imagery_automation.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_geometry_history",
+      "to": "db://field_geometry_history",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/onboarding.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4882,7 +4942,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/onboarding.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_state",
+      "to": "db://field_state",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/storage/lite_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_state",
+      "to": "db://field_state",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5972,6 +6052,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/freshness_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://historical_weather_daily",
+      "to": "db://historical_weather_daily",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/agronomic_replay.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5983,6 +6073,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/operational_truth.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://historical_weather_daily",
+      "to": "db://historical_weather_daily",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_advisor_weather_history.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -7593,6 +7693,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/spatial_sync.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://processing_jobs",
+      "to": "db://processing_jobs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -12032,6 +12142,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_bootstrap_admission.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -12089,6 +12209,16 @@
       "relation": "WRITES",
       "resource": "db://drone_quality_events",
       "to": "db://drone_quality_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://farms",
+      "to": "db://farms",
       "to_kind": "resource"
     },
     {
@@ -12213,6 +12343,16 @@
     },
     {
       "evidence": "services/raster-service/test_backfill_processing_version_preflight.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_bootstrap_admission.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -12362,6 +12502,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_bootstrap_admission.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_cdse_recovery.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -12469,6 +12619,16 @@
       "relation": "WRITES",
       "resource": "db://raster_registry",
       "to": "db://raster_registry",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_drone_quality_record_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://settings",
+      "to": "db://settings",
       "to_kind": "resource"
     },
     {
@@ -13432,6 +13592,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_geometry_history",
+      "to": "db://field_geometry_history",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13482,6 +13652,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_state",
+      "to": "db://field_state",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/event_replay.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13522,7 +13702,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_advisor_weather_history.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/tests/test_crop_georag_point_pg.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13639,6 +13839,16 @@
       "relation": "WRITES",
       "resource": "db://harvest_outcome_links",
       "to": "db://harvest_outcome_links",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/freshness_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://historical_weather_daily",
+      "to": "db://historical_weather_daily",
       "to_kind": "resource"
     },
     {
@@ -14522,6 +14732,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://processing_jobs",
+      "to": "db://processing_jobs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/tests/test_d1_raster_owner_write_commands.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -14923,6 +15143,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/weather_automation.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://weather_automation_locations",
+      "to": "db://weather_automation_locations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_advisor_weather_history.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -15970,9 +16200,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 940,
+    "READS": 951,
     "ROUTES_TO": 86,
-    "WRITES": 494
+    "WRITES": 506
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -15987,8 +16217,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1436,
-      "resolved": 1434,
+      "observed": 1461,
+      "resolved": 1457,
       "unresolved_component_paths": 0
     }
   }

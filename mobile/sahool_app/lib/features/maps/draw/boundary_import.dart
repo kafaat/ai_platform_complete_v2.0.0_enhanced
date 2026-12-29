@@ -6,6 +6,7 @@
 import 'dart:convert';
 
 import 'package:latlong2/latlong.dart';
+import 'package:xml/xml.dart';
 
 class ImportedBoundary {
   const ImportedBoundary(this.ring, this.notes);
@@ -139,27 +140,40 @@ ImportedBoundary parseGeoJsonBoundary(String text) {
   ]);
 }
 
-final _coordsTag = RegExp(
-  r'<(?:\w+:)?coordinates[^>]*>([\s\S]*?)</(?:\w+:)?coordinates>',
-);
-final _outerTag = RegExp(
-  r'<(?:\w+:)?outerBoundaryIs[^>]*>([\s\S]*?)</(?:\w+:)?outerBoundaryIs>',
-);
-final _innerTag = RegExp(r'<(?:\w+:)?innerBoundaryIs');
-
 ImportedBoundary parseKmlBoundary(String text) {
-  final outers = _outerTag.allMatches(text).toList();
-  if (outers.isEmpty) {
+  final XmlDocument document;
+  try {
+    document = XmlDocument.parse(text);
+  } on XmlException {
+    throw const BoundaryImportException('ملف KML غير صالح.');
+  }
+  Iterable<XmlElement> named(XmlNode from, String name) => from.descendants
+      .whereType<XmlElement>()
+      .where((element) => element.name.local == name);
+  final polygons = named(document, 'Polygon');
+  if (polygons.isEmpty) {
+    throw const BoundaryImportException('لا يوجد Polygon في KML.');
+  }
+  if (polygons.length != 1 ||
+      named(document, 'outerBoundaryIs').length != 1 ||
+      named(document, 'innerBoundaryIs').isNotEmpty ||
+      named(polygons.single, 'coordinates').length != 1 ||
+      named(polygons.single, 'outerBoundaryIs').length != 1) {
     throw const BoundaryImportException(
-      'لا يوجد Polygon (outerBoundaryIs) في KML.',
+      'يلزم حد KML واحد بلا ثقوب. لعدة أجزاء أو ثقوب $_fullImport',
     );
   }
-  final coordsMatch = _coordsTag.firstMatch(outers.first.group(1)!);
-  if (coordsMatch == null) {
+  final coordinates = named(
+    polygons.single.descendants.whereType<XmlElement>().firstWhere(
+      (element) => element.name.local == 'outerBoundaryIs',
+    ),
+    'coordinates',
+  );
+  if (coordinates.length != 1) {
     throw const BoundaryImportException('حدّ KML بلا إحداثيّات.');
   }
   final ring = <LatLng>[];
-  for (final tuple in coordsMatch.group(1)!.trim().split(RegExp(r'\s+'))) {
+  for (final tuple in coordinates.single.innerText.trim().split(RegExp(r'\s+'))) {
     if (tuple.isEmpty) continue;
     final parts = tuple.split(',');
     final lon = parts.isNotEmpty ? double.tryParse(parts[0]) : null;
@@ -174,15 +188,8 @@ ImportedBoundary parseKmlBoundary(String text) {
     }
     ring.add(LatLng(lat, lon));
   }
-  if (outers.length != 1 ||
-      _innerTag.hasMatch(text) ||
-      _coordsTag.allMatches(outers.single.group(1)!).length != 1) {
-    throw const BoundaryImportException(
-      'يلزم حد KML واحد بلا ثقوب. لعدة أجزاء أو ثقوب $_fullImport',
-    );
-  }
   return ImportedBoundary(ring, [
-    if (_coordsTag.allMatches(text).length > 1)
+    if (named(document, 'coordinates').length > 1)
       'أُهمِلت عناصر ليست مضلّعات (نقاط أو خطوط).',
   ]);
 }

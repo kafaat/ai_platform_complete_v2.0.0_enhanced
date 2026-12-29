@@ -258,3 +258,68 @@ def test_the_journal_command_saves_reopens_and_follows_up(case, tmp_path, monkey
         with pytest.raises(SystemExit):
             call(*names, journal=journal)
     assert "--" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value,below", [(0.19, True), (0.20, True), (0.30, False)])
+def test_uniform_field_reports_both_scales_without_a_health_claim(case, value, below):
+    b, s, _, _ = case
+    result = review(b, s.model_copy(update={"ndvi": value, "field_median": 0.19}))
+    assert result["below_reference"] is below and not result["below_field"]
+    scale = result["comparison_basis"]
+    assert scale["metric"] == "NDVI" and scale["unit"] == "1"
+    assert scale["ndvi"] == value and scale["reference_id"] == "ref"
+    assert scale["reference_floor"] == 0.30 and scale["field_median"] == 0.19
+    assert scale["minimum_drop"] == 0.30 and scale["boundary_revision"] == "r"
+    assert scale["calibration"] == "c" and scale["scene"] == "scene"
+    assert scale["diagnosis"] is None
+
+
+def test_after_comparison_is_evaluated_against_its_own_median(case):
+    b, s, photo, v = case
+    after = v.after.model_copy(update={"field_median": 0.9})
+    result = review(b, s, photo=photo, visit=v.model_copy(update={"after": after}))
+    assert result["follow_up_basis"]["field_median"] == 0.9
+    assert result["follow_up_basis"]["below_field"]
+    assert result["follow_up_basis"]["scene"] == "later"
+    assert result["comparison_basis"]["scene"] == "scene"
+
+
+def test_visit_refuses_unmanaged_transactions(case):
+    import sqlite3
+    from contextlib import closing
+
+    from scripts.ops.fv_scout_review import offline_visit
+
+    if not hasattr(sqlite3.Connection, "autocommit"):
+        pytest.skip("Python 3.12+")
+    b, s, image, v = case
+    with closing(sqlite3.connect(":memory:", autocommit=True)) as db:
+        with pytest.raises(ValueError, match="dedicated"):
+            offline_visit(db, b, s, capture=_capture(v), photo=image)
+        assert not db.in_transaction
+
+
+def test_private_journal_permissions(tmp_path):
+    from contextlib import closing
+
+    from scripts.ops.fv_scout_review import _private_journal
+
+    path = tmp_path / "journal.db"
+    tmp_path.chmod(0o755)
+    with pytest.raises(ValueError, match="private directory"):
+        _private_journal(path)
+    assert not path.exists()
+    tmp_path.chmod(0o700)
+    with closing(_private_journal(path)) as db:
+        assert db.execute("SELECT 1").fetchone() == (1,)
+    assert path.stat().st_mode & 0o077 == 0
+    path.chmod(0o644)
+    with pytest.raises(ValueError, match="private journal"):
+        _private_journal(path)
+    path.chmod(0o600)
+    with closing(_private_journal(path)) as db:
+        assert db.execute("SELECT 1").fetchone() == (1,)
+    alias = tmp_path / "alias"
+    alias.symlink_to(path)
+    with pytest.raises(ValueError, match="private journal"):
+        _private_journal(alias)

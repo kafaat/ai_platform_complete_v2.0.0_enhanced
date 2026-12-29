@@ -340,12 +340,10 @@ async def field_historical_backfill(
 
     start, end, months = _backfill_date_range(req)
 
-    # v5-F1/F2 · v6-F1/F2: المسار اللاتزامنيّ (خلف راية). أنشئ تشغيلة backfill وأعِد
-    # run_id فوراً بلا مسح STAC في مسار الطلب (يتفادى مهلة proxy 60s على النوافذ
-    # الطويلة). عامل الفحص يمسح ويجدول لاتزامنيّاً بمفتاح idempotency. dry_run يبقى
-    # متزامناً (معاينة). فشل الإنشاء (لا جدول) ⇒ تدهور لطيف للمسار المتزامن أدناه.
     inline_scan = not req.dry_run and not is_landsat_thermal
-    provider, stamp = await admit_historical_backfill(tenant_id, inline_scan=inline_scan)
+    provider, stamp = await admit_historical_backfill(
+        tenant_id, inline_scan=inline_scan, req=req, window=(start, end), revision=revision
+    )
     if _async_backfill_enabled() and not req.dry_run:
         import db_persist as _dbp
 
@@ -353,7 +351,7 @@ async def field_historical_backfill(
         run_id = await _dbp.insert_backfill_run(
             tenant_id=str(_async_tenant) if _async_tenant else None,
             field_id=field_id,
-            preset=req.preset.value,
+            preset=f"bootstrap:{req.bootstrap_key}" if req.bootstrap_key else req.preset.value,
             from_date=start.strftime("%Y-%m-%d"),
             to_date=end.strftime("%Y-%m-%d"),
             months=months,
@@ -1181,12 +1179,14 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
     if refusal is not None:
         return {"field_id": field_id, "index": req.index, **refusal}
 
-    from field_pair_review import compare_field_pair
+    from field_pair_review import change_from, compare_field_pair
 
+    req, source = await change_from(_REQ_TENANT.get(), field_id, req)
     # Keep the review lookup, the image reads and the pixel calculation off the event loop.
     pair_key, result = await run_raster_io(
         compare_field_pair, _REQ_TENANT.get(), field_id, req, grid_a, grid_b
     )
+    result["thresholds"]["slight_from"] = source
     if pair_key:
         result["comparison"]["pair_sha256"] = pair_key
     result.update(

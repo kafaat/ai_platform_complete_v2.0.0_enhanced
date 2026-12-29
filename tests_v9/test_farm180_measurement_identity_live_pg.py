@@ -236,6 +236,31 @@ async def test_device_to_soil_replay(monkeypatch):
 
         nothing = await told()
         assert len(nothing) == 5 and set(nothing.values()) == {False}
+        # The same key in another tenant's record, replaced there: the query asks for the tenant
+        # itself, as no row security stands behind it on these tables.
+        step = conn.transaction()
+        await step.start()
+        stranger = str(uuid.uuid4())
+        old, new = (correction(stranger, timed) for _ in range(2))
+        for observation in (old, new):
+            await persist_observation_in_transaction(conn, observation)
+        shared = await conn.execute(
+            "UPDATE soil_observations o SET idempotency_key = t.measurement_key"
+            " FROM device_telemetry t WHERE t.telemetry_id = $2 AND o.observation_id = $1",
+            old.observation_id,
+            timed["telemetry_id"],
+        )
+        assert shared == "UPDATE 1"
+        await conn.execute(
+            "INSERT INTO soil_observation_supersessions"
+            "(tenant_id, superseded_observation_id, replacement_observation_id)"
+            " VALUES ($1::uuid, $2, $3)",
+            stranger,
+            old.observation_id,
+            new.observation_id,
+        )
+        assert await told() == nothing
+        await step.rollback()
         for owner, reading, keyless in (
             (str(uuid.uuid4()), timed, False),
             (tenant, timed, False),

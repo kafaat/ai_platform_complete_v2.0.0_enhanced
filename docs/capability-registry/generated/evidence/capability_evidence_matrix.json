@@ -2063,10 +2063,8 @@
       },
       "integration_test_paths": [
         "tests_v9/test_actuator_open_duration_live_pg.py",
-        "tests_v9/test_alert_severity_rises_live_pg.py",
+        "tests_v9/test_agronomic_settings_live_pg.py",
         "tests_v9/test_api_writes_persist_live_pg.py",
-        "tests_v9/test_automatic_irrigation_reservation_live_pg.py",
-        "tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py",
         "tests_v9/test_corrective_findings_assets_live_pg.py",
         "tests_v9/test_decision_advice_receipt_live_pg.py",
         "tests_v9/test_farm180_irrigation_journey_live_pg.py",
@@ -2084,7 +2082,6 @@
         "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
         "tests_v9/test_farmland_waves_live_pg.py",
         "tests_v9/test_feasibility_stored_schedule_live_pg.py",
-        "tests_v9/test_harvest_custody_live_pg.py",
         "tests_v9/test_harvest_finance_live_pg.py",
         "tests_v9/test_harvest_guards_live_pg.py",
         "tests_v9/test_ledger_scope_tuple_consistency.py",
@@ -2193,6 +2190,16 @@
           "evidence_type": "unit",
           "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_drone_quality_record_pg.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_field_change_farm_threshold.py",
+          "signal": "filename:test_"
         },
         {
           "evidence_type": "unit",
@@ -2375,23 +2382,18 @@
           "signal": "pytest.mark.integration"
         },
         {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_agronomic_settings.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
           "evidence_type": "integration",
-          "path": "tests_v9/test_alert_severity_rises_live_pg.py",
+          "path": "tests_v9/test_agronomic_settings_live_pg.py",
           "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_api_writes_persist_live_pg.py",
-          "signal": "pytest.mark.integration"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_automatic_irrigation_reservation_live_pg.py",
-          "signal": "pytest.mark.integration"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py",
           "signal": "pytest.mark.integration"
         },
         {
@@ -2408,11 +2410,6 @@
           "evidence_type": "integration",
           "path": "tests_v9/test_decision_advice_receipt_live_pg.py",
           "signal": "pytest.mark.integration"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_export_season_runs_for_golden.py",
-          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "integration",
@@ -2473,6 +2470,11 @@
           "evidence_type": "integration",
           "path": "tests_v9/test_farm_book_settlement_guards_live_pg.py",
           "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_farm_clock.py",
+          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "integration",
@@ -2551,11 +2553,6 @@
         },
         {
           "evidence_type": "integration",
-          "path": "tests_v9/test_harvest_custody_live_pg.py",
-          "signal": "pytest.mark.integration"
-        },
-        {
-          "evidence_type": "integration",
           "path": "tests_v9/test_harvest_finance_live_pg.py",
           "signal": "pytest.mark.integration"
         },
@@ -2611,6 +2608,8 @@
         "mobile/sahool_app/test/features/more/more_screen_test.dart",
         "mobile/sahool_app/test/features/offline_sync/operation_store_unreadable_screens_test.dart",
         "services/actuator-service/test_actuator_safety_audit_20261101.py",
+        "services/raster-service/test_drone_quality_record_pg.py",
+        "services/raster-service/test_field_change_farm_threshold.py",
         "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
         "services/sahool-platform/tests/test_authorization.py",
         "services/sahool-platform/tests/test_canonical_schemas.py",
@@ -2646,13 +2645,14 @@
         "services/sahool-platform/tests/test_w6_farmland_recovery.py",
         "services/sahool-platform/tests/test_w6_farmland_reference.py",
         "shared/test_autonomous_farm_os_phase9.py",
+        "tests_v9/test_agronomic_settings.py",
         "tests_v9/test_calibration_candidate_product_wiring.py",
-        "tests_v9/test_export_season_runs_for_golden.py",
         "tests_v9/test_farm180_root_storage.py",
         "tests_v9/test_farm_access_backfill_diff.py",
         "tests_v9/test_farm_access_scope.py",
         "tests_v9/test_farm_book_corrections_and_categories.py",
         "tests_v9/test_farm_book_receipt_field.py",
+        "tests_v9/test_farm_clock.py",
         "tests_v9/test_farm_memory.py",
         "tests_v9/test_farm_water_ledger_projection.py",
         "tests_v9/test_farmland_drainage_decision_evidence.py",
@@ -15439,6 +15439,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "services/sahool-platform/tests/test_advisor_weather_history.py",
         "tests_v9/test_weather_replay_http_live_pg.py"
       ],
       "learning_linked": false,
@@ -15448,6 +15449,11 @@
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
       "test_evidence_attribution": [
+        {
+          "evidence_type": "integration",
+          "path": "services/sahool-platform/tests/test_advisor_weather_history.py",
+          "signal": "pytest.mark.integration"
+        },
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_weather_replay_http_live_pg.py",

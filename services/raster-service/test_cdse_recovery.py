@@ -9,6 +9,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import cdse_recovery as recovery
@@ -51,6 +52,29 @@ async def test_unserved_partition_rejects_before_writing(monkeypatch):
         await recovery.admit(str(uuid.uuid4()), "field", None, None)
     assert exc.value.status_code == 503
     assert exc.value.detail == "cdse_recovery_partition_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_a_served_tenant_is_refused_before_writing_while_no_worker_runs(monkeypatch):
+    """Lab receipt 2222-v1, R8: an accepted job would wait for a worker that is not there."""
+    tenant, asked = str(uuid.uuid4()), []
+
+    async def enqueue(*args):
+        asked.append(args)
+        return {"job_id": "j"}
+
+    monkeypatch.setenv("RASTER_CDSE_RECOVERY_TENANTS", tenant)
+    monkeypatch.setattr(recovery.store, "enqueue", enqueue)
+    monkeypatch.setitem(recovery._STATE, "worker_running", False)
+    with pytest.raises(HTTPException) as exc:
+        await recovery.admit(tenant, "field", None, None)
+    assert (exc.value.status_code, asked) == (503, [])
+    assert exc.value.detail == "cdse_recovery_partition_unavailable"
+    monkeypatch.setitem(recovery._STATE, "worker_running", True)
+    assert (await recovery.admit(tenant, "field", SimpleNamespace(indicators=["ndvi"]), None))[
+        "queued"
+    ]
+    assert len(asked) == 1
 
 
 _NO_TENANT = (

@@ -12,7 +12,8 @@
 // TileLayer.url (Leaflet هو من يستبدلها)، فلا نستخدم استبدال JS داخل
 // هذا الجزء — فقط نُمرّر index/date عبر استعلام مُرمَّز.
 // ═══════════════════════════════════════════════════════════════
-import { useEffect, useState, useRef } from 'react';
+import { LinkedMaps } from './maphub/linkedMaps';
+import { useContext, useEffect, useState, useRef } from 'react';
 import { MapContainer, TileLayer, Polygon, useMap, useMapEvents, Popup } from 'react-leaflet';
 import MeasureTools from './maphub/MeasureTools';
 import L from 'leaflet';
@@ -92,6 +93,8 @@ export function FitBounds({
   fieldId?: string;
 }) {
   const map = useMap();
+  const link = useContext(LinkedMaps);
+  useEffect(() => link?.(map), [link, map]);
   useEffect(() => {
     // حقل أُنشئ للتوّ ⇒ الإطار الافتراضيّ (تخطَّ المشهد المحفوظ مرّةً). غير ذلك:
     // أولويّة المشهد المحفوظ (zoom + مركز عند الإنشاء) ⇒ نطير إليه عند الفتح اللاحق.

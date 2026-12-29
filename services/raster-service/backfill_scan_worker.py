@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from typing import NamedTuple
 
 import asyncpg
+import bootstrap_admission
 import cdse_backfill_recovery as backfill_recovery
 import landsat_st
 import radiometry_containment
@@ -282,7 +283,7 @@ async def _run_partition(conn) -> int:
     async with conn.transaction():
         rows = await conn.fetch(
             """
-            SELECT id,tenant_id,field_id,from_date,to_date,indices,max_cloud_pct,status,
+            SELECT id,tenant_id,field_id,preset,from_date,to_date,indices,max_cloud_pct,status,
                    geometry_revision,clip_polygon_geojson,apply_cloud_mask,limit_per_month,
                    cdse_retry_due_at,cdse_retry_attempts,cdse_scene_plan,
                    (cdse_retry_started_at IS NOT NULL AND cdse_retry_started_at+make_interval(secs=>$2)<now()) AS retry_expired,
@@ -381,7 +382,7 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
 
     start = _as_dt(run["from_date"])
     end = _as_dt(run["to_date"])
-    windows = raster_date_geo.month_windows(start, end)
+    windows = bootstrap_admission.scan_windows(run) or raster_date_geo.month_windows(start, end)
 
     # ١. مسح STAC شهريّاً خارج مسار الطلب (يستفيد من single-flight في العميل).
     selected: list[dict] = []

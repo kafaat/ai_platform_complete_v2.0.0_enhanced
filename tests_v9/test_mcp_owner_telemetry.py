@@ -149,6 +149,7 @@ async def test_a_reading_the_soil_record_replaced_is_not_offered_as_the_current_
     assert await told(measurement_superseded=True) == ("superseded", None, 22, True)
     assert await told(measurement_superseded=False) == ("available", 22, None, False)
     assert await told() == ("available", 22, None, None)  # an older platform does not say
+    assert await told(measurement_superseded="no") == ("available", 22, None, None)
     assert await told(measurement_superseded=True, stale=True) == ("stale", None, 22, True)
 
 

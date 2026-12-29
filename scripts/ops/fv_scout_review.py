@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import stat
 from contextlib import closing
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -56,6 +57,28 @@ class Visit(BaseModel):
     after: Signal
 
 
+def _comparison_basis(signal: Signal) -> dict:
+    """Expose the actual scene and both references even when no task is opened."""
+    return {
+        "metric": "NDVI",
+        "unit": "1",
+        "scene": signal.scene,
+        "observed": signal.observed.isoformat(),
+        "season_id": signal.season_id,
+        "boundary_revision": signal.revision,
+        "calibration": signal.calibration,
+        "ndvi": signal.ndvi,
+        "reference_id": signal.reference_id,
+        "reference_floor": signal.reference_floor,
+        "field_median": signal.field_median,
+        "minimum_drop": signal.minimum_drop,
+        "below_reference": signal.ndvi < signal.reference_floor,
+        "below_field": Decimal(str(signal.field_median)) - Decimal(str(signal.ndvi))
+        >= Decimal(str(signal.minimum_drop)),
+        "diagnosis": None,
+    }
+
+
 def review(
     boundary: Boundary, before: Signal, *, visit: Visit | None = None, photo: bytes | None = None
 ):
@@ -70,11 +93,10 @@ def review(
     now = datetime.now(UTC)
     if before.observed > now:
         raise ValueError("future observation")
-    absolute = before.ndvi < before.reference_floor
-    relative = Decimal(str(before.field_median)) - Decimal(str(before.ndvi)) >= Decimal(
-        str(before.minimum_drop)
-    )
+    basis = _comparison_basis(before)
+    absolute, relative = basis["below_reference"], basis["below_field"]
     result = {
+        "comparison_basis": basis,
         "below_reference": absolute,
         "below_field": relative,
         "state": "no_trigger",
@@ -130,6 +152,7 @@ def review(
         recorded=visit.recorded.isoformat(),
         note=visit.note,
         after_scene=after.scene,
+        follow_up_basis=_comparison_basis(after),
         ndvi_change=after.ndvi - before.ndvi,
         relative_change=(after.ndvi - after.field_median) - (before.ndvi - before.field_median),
     )
@@ -207,7 +230,7 @@ def offline_visit(
             raise ValueError("changed attachment")
         return json.dumps(c.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
 
-    if db.in_transaction:
+    if db.in_transaction or getattr(db, "autocommit", None) is True:
         raise ValueError("dedicated connection required")
     if capture is not None:
         payload = validate(capture, photo)
@@ -253,6 +276,25 @@ def offline_visit(
         return result
 
 
+def _private_journal(path: Path):
+    parent = path.parent.stat()
+    if parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
+        raise ValueError("journal requires a private directory")
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        path.touch(mode=0o600, exist_ok=False)
+    else:
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or info.st_mode & 0o077
+            or info.st_nlink != 1
+        ):
+            raise ValueError("expected a private journal file")
+    return sqlite3.connect(path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--boundary", required=True, type=Path)
@@ -271,7 +313,7 @@ def main():
         if args.visit or bool(args.capture) != bool(args.photo):
             parser.error("journal requires --capture and --photo together, or neither")
         os.umask(0o077)
-        with closing(sqlite3.connect(args.journal)) as db:
+        with closing(_private_journal(args.journal)) as db:
             result = offline_visit(
                 db,
                 Boundary.model_validate_json(args.boundary.read_bytes()),

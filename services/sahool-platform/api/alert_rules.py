@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 
 from core.thresholds import (
@@ -367,6 +368,38 @@ def evaluate_field_alerts(
     return out
 
 
+def refused_threshold(policy: dict) -> str | None:
+    """The first entry of a policy about to be saved that its reader would ignore, or that no
+    reading could ever reach or always would. A number sent as text is read as that number."""
+    names = AlertThresholds.__dataclass_fields__
+    for name, value in policy.items():
+        if name not in names or isinstance(value, bool):
+            return str(name)[:80]
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return name
+        low, high = _THRESHOLD_LIMITS[name]
+        if not low <= number <= high:  # NaN fails too
+            return name
+    return None
+
+
+#: Physical limits only; the numbers themselves are the farm's.
+_THRESHOLD_LIMITS = {
+    "LOW_MOISTURE_SOIL_PCT": (0, 100),
+    "NDVI_DROP_WARN": (0.01, 1),
+    "NDVI_DROP_CRITICAL": (0.01, 1),
+    "LOW_MOISTURE_IRRIGATION_MM": (0, 1000),
+    "HEAVY_RAIN_MM": (0, 1000),
+    "HEAVY_RAIN_CRITICAL_MM": (0, 1000),
+    "HEAT_STRESS_TMAX_C": (-60, 70),
+    "HEAT_STRESS_CRITICAL_TMAX_C": (-60, 70),
+    "FROST_RISK_TMIN_C": (-60, 70),
+    "FROST_RISK_CRITICAL_TMIN_C": (-60, 70),
+}
+
+
 def thresholds_from_policy(policy: dict | None) -> AlertThresholds:
     """يبني AlertThresholds من قاموس تجاوزات (overrides) فوق الافتراضات.
 
@@ -389,9 +422,11 @@ def thresholds_from_policy(policy: dict | None) -> AlertThresholds:
         if isinstance(raw, bool):
             continue
         try:
-            overrides[name] = float(raw)
-        except (TypeError, ValueError):
+            number = float(raw)
+        except (TypeError, ValueError, OverflowError):
             continue
+        if math.isfinite(number):  # an infinite limit would silence its alert
+            overrides[name] = number
     if not overrides:
         return defaults
     return replace(defaults, **overrides)

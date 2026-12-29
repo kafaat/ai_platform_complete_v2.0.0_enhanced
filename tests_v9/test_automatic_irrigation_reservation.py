@@ -867,3 +867,55 @@ async def test_partial_zone_never_borrows_the_parent_field_area(zones):
 def test_a_task_that_only_says_stop_is_no_opening(task, applies):
     request = {"target_type": "task", "operation_type": "irrigation", "command_payload": task}
     assert mod.reservation_applies(request) is applies
+
+
+@pytest.mark.parametrize(
+    ("payload", "zones", "reserve"),
+    [
+        ({"zone_id": "المنطقة الشمالية"}, ["المنطقة الشمالية"], False),
+        ({"payload": {"field_id": " North block "}}, ["North block"], False),
+        ({"zone_id": "North block"}, ["South block"], True),
+        ({"zone_id": "North block"}, [], True),
+        ({"zone_id": "North block", "field_id": "unknown"}, ["North block"], True),
+        ({"zone_id": {"action": "open"}}, ["{'action': 'open'}"], True),
+        ({"zone_id": "North block", "payload": {"action": "open"}}, ["North block"], True),
+        ({"zone_id": "North block", "amount_mm": 1}, ["North block"], True),
+        ({"zone_id": "North block", "notes": "open afterwards"}, ["North block"], True),
+    ],
+)
+def test_only_the_owners_plan_can_identify_a_multiword_stop(payload, zones, reserve):
+    """Treat the full zone name as a place only when the owner supplied it for this plan."""
+    request = _request({"command": "close_valve", **payload}, target_type="task", decision_id="d1")
+    assert mod.reservation_applies(request)
+    assert mod.reservation_applies(request, plan_zones=zones) is reserve
+
+
+@pytest.mark.parametrize(
+    ("changed", "refusal"),
+    [
+        ({}, None),
+        ({"dispatch_authorization_id": "another"}, "execution_plan_id_mismatch"),
+        ({"decision_id": "another"}, "decision_id_mismatch"),
+    ],
+)
+async def test_a_stop_needs_no_water_but_names_its_own_plan(monkeypatch, changed, refusal):
+    """The zones that let a stop pass are those of the plan it belongs to, not of any plan."""
+    plan = {
+        "field_id": "f1",
+        "constraints": {},
+        "decided_at": "2026-01-01T00:00:00Z",
+        "decision_id": "d1",
+        "dispatch_authorization_id": "a1",
+        "execution_request": None,
+        "target_zone_ids": ["North block"],
+    }
+    state = AsyncMock(return_value=plan | changed)
+    monkeypatch.setattr(decision_service_client, "get_execution_plan_state", state)
+    stop = {"command": "close_valve", "zone_id": "North block"}
+    request = _request(stop, target_type="task", decision_id="d1")
+    held = mod._reserve_for_execute("a1", request, user=USER)
+    if refusal is None:
+        assert await held == []
+    else:
+        with pytest.raises(mod.AutomaticReservationRefused, match=refusal):
+            await held

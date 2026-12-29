@@ -675,7 +675,13 @@ async def test_a_projection_never_holds_the_season_while_the_field_is_being_dele
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "held", ["fields WHERE field_id=$1 FOR UPDATE", "seasons WHERE field_id=$1 FOR UPDATE"]
+    "held",
+    [
+        "fields WHERE field_id=$1 FOR UPDATE",
+        "seasons WHERE field_id=$1 FOR UPDATE",
+        # Who reads the season to act on it is not overtaken by a new stage either.
+        "seasons WHERE field_id=$1 FOR SHARE",
+    ],
 )
 async def test_a_projection_waits_a_short_time_and_is_asked_again(projection_db, held):
     """A lock held for long costs the worker no connection, and the request is not refused."""
@@ -793,14 +799,26 @@ async def test_a_request_across_midnight_reads_one_day(projection_db, monkeypatc
     owner = await _seed(admin)
     # Not the day of the test run: a second look at the real clock has to show.
     began = owner.as_of.date() - timedelta(days=9)
-    ticks = iter([datetime(began.year, began.month, began.day, 23, 59, 59, tzinfo=UTC)])
+    start = datetime(began.year, began.month, began.day, 23, 59, 59, tzinfo=UTC)
+    first = [start]
 
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
-            return next(ticks, datetime.combine(began + timedelta(days=1), datetime.min.time(), tz))
+            if first:
+                return first.pop()
+            return datetime.combine(began + timedelta(days=1), datetime.min.time(), tz)
 
-    asked, shaped = [], []
+    asked, shaped, seen_until = [], [], []
+    read_season, read_observations = phenology._active_season, phenology._wheat_observations
+
+    async def season_read(*args):
+        first.clear()  # midnight passes while the database answers
+        return await read_season(*args)
+
+    async def observations_read(*args):
+        seen_until.append(args[-1])
+        return await read_observations(*args)
 
     async def weather(**kwargs):
         asked.append((kwargs["as_of"], kwargs["today"]))
@@ -811,6 +829,8 @@ async def test_a_request_across_midnight_reads_one_day(projection_db, monkeypatc
 
     monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
     monkeypatch.setattr(phenology, "datetime", Clock)
+    monkeypatch.setattr(phenology, "_active_season", season_read)
+    monkeypatch.setattr(phenology, "_wheat_observations", observations_read)
     monkeypatch.setattr(phenology, "_shape_phenology", shape)
     monkeypatch.setattr(phenology, "_shape_stage_actions", shape)
     monkeypatch.setattr(field_season_projection, "gather_season_weather_inputs", weather)
@@ -819,5 +839,6 @@ async def test_a_request_across_midnight_reads_one_day(projection_db, monkeypatc
     out = await getattr(phenology, route)(owner.field, user)
 
     assert asked == [(began, began)]
+    assert seen_until == ([start] if route == "field_phenology" else [])
     assert shaped == [(owner.sowing_date, began)]
     assert out.get("as_of", began.isoformat()) == began.isoformat()

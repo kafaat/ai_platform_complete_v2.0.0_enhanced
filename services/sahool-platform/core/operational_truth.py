@@ -7,6 +7,9 @@ import json
 from decimal import Decimal
 from typing import Any
 
+# Reserved for the weather-service adapter. Only its scheduler writes this source.
+HISTORY_OWNER = "weather-service:advisor-history:v1"
+
 
 def content_digest(payload: dict[str, Any]) -> str:
     canonical = json.dumps(

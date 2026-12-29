@@ -386,3 +386,21 @@ def test_the_credentials_do_not_follow_a_redirect(grant, db):
         with pytest.raises(RuntimeError, match="302"):
             sync(db, client, grant, **WHO)
     assert asked == ["platform.climate.com"]
+
+
+def test_ambiguous_last_layer_preserves_inventory(db, grant):
+    run(db, grant, page(ITEM))
+    before = list(db.iterdump())
+    replies = iter([b'{"results":[]}', b'{"results":[]}', b'{"results":[{}],"results":[]}'])
+    with pytest.raises(ValueError, match="ambiguous"):
+        scan(db, grant, lambda req: httpx.Response(200, content=next(replies)))
+    assert list(db.iterdump()) == before
+    assert not db.in_transaction
+
+
+@pytest.mark.skipif(not hasattr(sqlite3.Connection, "autocommit"), reason="Python 3.12+")
+def test_sync_refuses_unmanaged_transactions(grant):
+    with closing(sqlite3.connect(":memory:", autocommit=True)) as db:
+        with pytest.raises(ValueError, match="dedicated"):
+            run(db, grant, page(ITEM))
+        assert not db.in_transaction

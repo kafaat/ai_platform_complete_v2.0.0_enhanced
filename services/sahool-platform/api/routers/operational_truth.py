@@ -11,7 +11,7 @@ from typing import Any
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from core.erp_projection_contract import verify_reconciliation_binding
-from core.operational_truth import content_digest, reconciliation_status
+from core.operational_truth import HISTORY_OWNER, content_digest, reconciliation_status
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -97,9 +97,10 @@ async def ingest_historical_weather(
     req: HistoricalWeatherIn,
     user: UserSchema = Depends(require_permission(Permission.ACTIVITY_EXECUTE)),
 ):
+    if req.source == HISTORY_OWNER:
+        raise HTTPException(status_code=403, detail="weather_owner_source_reserved")
     tenant_id = str(user.tenant_id)
-    digest_payload = req.model_dump(mode="json", exclude={"supersedes_record_id"})
-    digest = content_digest(digest_payload)
+    digest = content_digest(req.model_dump(mode="json", exclude={"supersedes_record_id"}))
     record_id = "hwd_" + uuid.uuid4().hex[:20]
     try:
         async with tenant_connection(user) as conn:
@@ -129,17 +130,16 @@ async def ingest_historical_weather(
                 )
                 if existing:
                     if existing["content_hash"] != digest:
-                        raise HTTPException(
-                            status_code=409, detail="source_record_payload_conflict"
-                        )
+                        raise HTTPException(409, "source_record_payload_conflict")
                     return {"record_id": existing["record_id"], "persisted": True, "replayed": True}
                 if req.supersedes_record_id:
                     superseded = await conn.fetchval(
                         """SELECT 1 FROM historical_weather_daily
-                           WHERE tenant_id=$1::uuid AND record_id=$2 AND field_id=$3""",
+                           WHERE tenant_id=$1::uuid AND record_id=$2 AND field_id=$3 AND source <> $4""",
                         tenant_id,
                         req.supersedes_record_id,
                         req.field_id,
+                        HISTORY_OWNER,
                     )
                     if superseded != 1:
                         raise HTTPException(status_code=404, detail="superseded_record_not_found")

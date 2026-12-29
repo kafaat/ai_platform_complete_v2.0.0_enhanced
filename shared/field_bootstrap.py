@@ -33,6 +33,9 @@ MAX_FAILURES = 5
 MAX_POLLS = 2048
 STAGE_DEADLINE = timedelta(days=7)
 HANDLER_TIMEOUT_SECONDS = 30.0
+POLL_SECONDS = 300
+MIN_WAIT_SECONDS = 60
+MAX_WAIT_SECONDS = 21600
 MAX_RECEIPT_BYTES = 16384
 TERMINAL = frozenset({"completed", "blocked", "superseded"})
 
@@ -43,6 +46,23 @@ class BootstrapError(ValueError):
 
 class LeaseLost(RuntimeError):
     """A worker must stop; it no longer has authority to checkpoint this job."""
+
+
+class OwnerBusy(RuntimeError):
+    """The owner answered that it cannot take the work now (quota, capacity, restart).
+
+    Nothing failed, so it spends no failure budget. The stage deadline still bounds it.
+    """
+
+    def __init__(self, reason: str = "owner_busy", *, retry_after: object = None):
+        super().__init__(reason)
+        try:
+            seconds = float(retry_after)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            seconds = POLL_SECONDS
+        if not math.isfinite(seconds):
+            seconds = POLL_SECONDS
+        self.wait_seconds = min(MAX_WAIT_SECONDS, max(MIN_WAIT_SECONDS, seconds))
 
 
 def _hash(value: object) -> str:
@@ -357,7 +377,10 @@ async def advance(
         )
         if stage["failures"] >= MAX_FAILURES or stage["polls"] >= MAX_POLLS or expired:
             reason = (
-                "stage_deadline_reached"
+                # The owner did answer: the receipt kept beside this names the missing dates.
+                "history_gaps_remain"
+                if expired and step in HISTORY and stage["status"] == "partial"
+                else "stage_deadline_reached"
                 if expired
                 else "retry_limit_reached"
                 if stage["failures"] >= MAX_FAILURES
@@ -390,12 +413,15 @@ async def advance(
             "step": step,
             "request_key": request_key(journal, step),
         }
+        busy_seconds = None
         try:
             receipt = await asyncio.wait_for(
                 handler(request, copy.deepcopy(stage["receipt"])), timeout
             )
         except LeaseLost:
             raise
+        except OwnerBusy as exc:
+            receipt, reason, busy_seconds = None, "owner_busy", exc.wait_seconds
         except Exception:
             receipt, reason = None, "owner_call_failed"
         else:
@@ -407,7 +433,10 @@ async def advance(
         # old-geometry answer as qualification for the new field revision.
         if await superseded():
             return journal
-        if receipt is None:
+        if busy_seconds is not None:
+            stage["polls"] += 1
+            stage.update(reason=reason, status="pending")
+        elif receipt is None:
             stage["failures"] += 1
             stage.update(
                 reason=reason, status="blocked" if stage["failures"] >= MAX_FAILURES else "pending"
@@ -419,8 +448,19 @@ async def advance(
             if receipt["status"] != "completed":
                 stage["polls"] += 1
         if stage["status"] in {"pending", "partial"}:
-            seconds = 300 if receipt is not None else min(21600, 60 * 2 ** (stage["failures"] - 1))
-            stage["next_attempt_at"] = _timestamp(clock() + timedelta(seconds=seconds))
+            later = clock()
+            if busy_seconds is not None:
+                seconds = busy_seconds
+            elif receipt is None:
+                seconds = min(MAX_WAIT_SECONDS, 60 * 2 ** (stage["failures"] - 1))
+            elif receipt["status"] == "partial":
+                # What is missing arrives in hours or days, or never. Wait a quarter of the time
+                # already spent, so a field that stays incomplete does not take every pass.
+                spent = (later - _time(stage["first_attempt_at"])).total_seconds()
+                seconds = min(MAX_WAIT_SECONDS, max(POLL_SECONDS, spent / 4))
+            else:
+                seconds = POLL_SECONDS
+            stage["next_attempt_at"] = _timestamp(later + timedelta(seconds=seconds))
         await store.checkpoint(job.job_id, job.token, journal)
 
     if await superseded():

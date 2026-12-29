@@ -3,6 +3,7 @@ import { render, cleanup } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import L from 'leaflet';
 import FieldIndicatorMap from './FieldIndicatorMap';
+import { LinkedMaps } from './maphub/linkedMaps';
 import ScoutingMap from './fieldhealth/ScoutingMap';
 import { fieldBoundary, boundaryBounds, type MapBoundary } from '../lib/fieldBoundary';
 import { cdseClipParams, fieldCdseTileUrl, fieldCdseThumbnailUrl } from '../services/api';
@@ -51,4 +52,17 @@ it('accepts Feature wrappers, normal rings, and rejects invalid geometry without
   expect(fieldBoundary({type:'Feature',geometry:field})).toEqual(fieldBoundary(field));
   expect(boundaryBounds([[10,40],[14,44],[11,43]])).toEqual([40,10,44,14]);
   expect(fieldBoundary({type:'Polygon',coordinates:[outer,[[1,2]]]})).toBeUndefined();
+});
+
+it('joins the comparison group and leaves when the indicator map unmounts', () => {
+  const leave = vi.fn();
+  const join = vi.fn(() => leave);
+  const view = render(
+    <LinkedMaps.Provider value={join}>
+      <FieldIndicatorMap fieldId="f" index="ndvi" date="2025-03-14" fieldPolygon={fieldBoundary(field)!} />
+    </LinkedMaps.Provider>
+  );
+  expect(join).toHaveBeenCalledWith(ui);
+  view.unmount();
+  expect(leave).toHaveBeenCalledOnce();
 });

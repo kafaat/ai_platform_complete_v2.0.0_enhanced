@@ -14,7 +14,7 @@ import re
 from datetime import date
 from pathlib import Path
 
-from raster_api_models import ChangeComparisonEvidence
+from raster_api_models import ChangeComparisonEvidence, FieldChangeRequest
 
 from shared.field_change_summary import image_identity
 
@@ -100,6 +100,34 @@ def _common_pixels(req, before, after):
     except Exception as exc:  # noqa: BLE001 — said as a refusal, never as the older figure
         logger.warning("field change: source pixels not read (%s)", type(exc).__name__)
         return None
+
+
+async def change_from(tenant, field, req) -> tuple[FieldChangeRequest, str]:
+    """The request with the smallest change the map classifies, and who set that: the request, the
+    farm (NDVI only, ADR-0064) or this service. A farm's value that cannot be read is said, not
+    taken for unset."""
+    if "slight_threshold" in req.model_fields_set:
+        return req, "request"
+    if req.index != "ndvi" or not tenant:
+        return req, "service_default"
+    from db_persist import _connect
+
+    from shared.agronomy.agronomic_settings import NDVI_CHANGE, read_settings
+
+    conn = await _connect()
+    if conn is None:
+        return req, "service_default_farm_value_unread"
+    try:
+        await conn.execute("SELECT set_config('app.current_tenant', $1, false)", str(tenant))
+        found = await read_settings(conn, str(tenant), field, [NDVI_CHANGE])
+    except Exception as exc:  # noqa: BLE001 — said in the answer, next to the map
+        logger.warning("field change: farm setting not read (%s)", type(exc).__name__)
+        return req, "service_default_farm_value_unread"
+    finally:
+        await conn.close()
+    if NDVI_CHANGE not in found:
+        return req, "service_default"
+    return req.model_copy(update={"slight_threshold": found[NDVI_CHANGE]}), "farm_setting"
 
 
 def compare_field_pair(tenant, field, req, before, after):

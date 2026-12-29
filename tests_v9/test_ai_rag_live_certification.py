@@ -196,6 +196,9 @@ def test_live_certification_binds_the_read_only_chain(
     assert result["audit_write_scope"] is None
     assert result["authority_promotion"] is False
     assert next(c for c in result["checks"] if c["name"] == "rag_ready")["status"] == expected
+    if expected == "PASS":
+        hit = next(c for c in result["checks"] if c["name"] == "rag_hybrid_query")
+        assert hit["evidence"]["annotations_sha256"] == m.advisory_digest([_hit("tenant-a")])
 
 
 def test_generation_requirement_is_evidence_required_not_fake_pass(monkeypatch):

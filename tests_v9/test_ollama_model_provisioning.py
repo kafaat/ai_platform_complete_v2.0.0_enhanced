@@ -458,7 +458,9 @@ def test_platform_and_advisor_share_local_generation_selector(monkeypatch):
     }
     assert code_defaults == {legacy_llm}
     monkeypatch.setenv("LOCAL_LLM_MODEL", "local-test:verified")
-    assert agronomist.resolve_generation().model == legacy_llm
+    # A model named outside the catalogue is refused by name, never swapped for the default.
+    assert agronomist.resolve_generation() is None
+    assert platform.resolve_ai_provider().available is False
     monkeypatch.setenv("AI_MODELS", "local-test:verified|Local test")
     assert agronomist.resolve_generation().model == "local-test:verified"
     assert platform.resolve_ai_provider().model == "local-test:verified"
