@@ -60,8 +60,9 @@ function Setup({data,def,save,option}: Props & {option: ConnectorOption}) {
     }
     save({action:'bind',profile:p});
   }
+  const deviceQuery = new URLSearchParams({field_id:data.field_id,season_id:data.season_id??'',measurement:def.code,types:option.types.join(',')});
   return <div className="space-y-2">
-    <p><Link className="text-emerald-200 underline" to="/ops/devices">تسجيل جهاز في الحقل</Link></p>
+    <p><Link className="text-emerald-200 underline" to={'/ops/devices?'+deviceQuery.toString()}>تسجيل جهاز في الحقل</Link></p>
     {!devices.length ? <p>لا يوجد جهاز متوافق مسجّل في هذا الحقل. يمكنك استخدام النموذج اليدوي.</p> :
     <form aria-label="تهيئة موصل القياس" className="space-y-3" onChange={()=>setError('')}
       onSubmit={e=>{e.preventDefault();submit(e.currentTarget);}}>
