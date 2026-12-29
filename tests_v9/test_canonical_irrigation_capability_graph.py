@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 import pytest
+from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
 from api.canonical_hydraulic_capability import PRODUCT_VERSION, build_canonical_hydraulic_capability
 from api.canonical_irrigation_capability_graph import (
     build_canonical_irrigation_capability_graph,
@@ -88,6 +89,7 @@ def _energy(**overrides):
         "status": "verified",
         "operational_eligible": True,
         "energy_system_id": "energy-1",
+        "product_version": ENERGY_VERSION,
         "hourly_envelopes": [
             {
                 "hour": "2026-07-13T10:00:00Z",
@@ -187,6 +189,24 @@ def test_graph_requires_requalified_hydraulics(version):
         in (constraints["blocking_reasons"])
     )
     assert "maximum_flow_lps" not in constraints
+
+
+@pytest.mark.parametrize("version", [None, "energy-microgrid-capability/1.0.0"])
+def test_energy_needs_joint_load_requalification(version):
+    old = _build(energy_capability=_energy(product_version=version))
+    assert not old.operational_eligible
+    assert "ENERGY::energy_capability_product_version_mismatch" in old.blocking_reasons
+    assert not old.hourly_operating_windows
+
+
+@pytest.mark.parametrize("key", ["energy_product_version", "energy_capability_digest"])
+def test_saved_graph_requires_energy_evidence(key):
+    saved = _build().to_dict()
+    saved["evidence"].pop(key, None)
+    constraints = irrigation_capability_graph_to_mpc_constraints(saved)
+    assert constraints["status"] == "blocked"
+    assert constraints["reason"] == "canonical_energy_capability_requalification_required"
+    assert "hourly_operating_windows" not in constraints
 
 
 def test_current_pipe_velocity_limit_reaches_graph_mpc():

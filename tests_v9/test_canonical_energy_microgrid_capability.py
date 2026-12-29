@@ -278,4 +278,28 @@ def test_permitted_loads_fit_joint_continuous_power(profiles, capacity, expected
     assert constraints["hourly_energy_envelopes"][0]["permitted_load_ids"] == expected
 
 
+def test_unqualified_measurement_cannot_lower_joint_power_or_reuse_old_envelope():
+    loads = _loads()
+    loads[0]["measured_kw"] = 20.0
+    out = build_canonical_energy_microgrid_capability(
+        tenant_id="t1",
+        project_id="p1",
+        system=_system(),
+        battery=None,
+        generator=None,
+        grid={
+            "available": True,
+            "contracted_kw": 50,
+            "starting_kva": 120,
+            "voltage_within_limits": True,
+            "frequency_within_limits": True,
+        },
+        loads=loads,
+        weather_hours=[_weather()[1]],
+    )
+    assert out.hourly_envelopes[0]["permitted_load_ids"] == ["main-pump"]
+    legacy = {**out.to_dict(), "product_version": "energy-microgrid-capability/1.0.0"}
+    assert energy_capability_to_mpc_constraints(legacy)["status"] == "blocked"
+
+
 pytestmark = pytest.mark.unit
