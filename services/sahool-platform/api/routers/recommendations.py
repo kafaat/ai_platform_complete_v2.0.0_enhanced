@@ -315,6 +315,12 @@ async def _issue_recommendation(user, req, idem, *, direct):
         if inputs is not None:
             content["requires_review"] = True
             content["snapshot_id"] = canonical_context["snapshot_id"]
+            content["evidence_status"] = {
+                "unavailable": canonical_context["limitations"],
+                "missing": validation.get("missing_supported", []),
+                "unsupported": canonical_context["unsupported_observables"],
+                "blocking": validation.get("blocking_observables", []),
+            }
         if persisted and season:
             content["season_id"] = season
             if enriched.get("delivered") and "yield_forecast" in (

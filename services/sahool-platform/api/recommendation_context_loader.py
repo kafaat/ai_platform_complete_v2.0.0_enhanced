@@ -21,12 +21,12 @@ from api.weather_advice import irrigation_rain_window
 # Keep season selection deterministic and consistent with field_material_digest.
 # Do not put raw boundaries or coordinates in the client-facing snapshot.
 _INPUTS = """
-SELECT f.field_id, f.farm_id, f.lat, f.lon, f.crop, f.area_ha,
+SELECT f.field_id, f.farm_id, f.lat, f.lon, f.crop, f.area_ha, f.irrigation_type,
        COALESCE(ST_AsEWKB(f.geom)::text, f.geometry::text) AS boundary,
-       s.season_id, s.crops, s.cultivar, s.sowing_date
+       s.season_id, s.crops, s.cultivar, s.sowing_date, s.irrigation_type AS season_irrigation_type
   FROM fields f
   LEFT JOIN LATERAL (
-      SELECT season_id, crops, cultivar, sowing_date FROM seasons
+      SELECT season_id, crops, cultivar, sowing_date, irrigation_type FROM seasons
       WHERE field_id=f.field_id AND tenant_id=f.tenant_id AND status='active'
       ORDER BY created_at DESC, season_id LIMIT 1
   ) s ON true
@@ -63,7 +63,7 @@ async def read_field_inputs(
     row = await conn.fetchrow(_INPUTS, str(user.tenant_id), field_id)
     if row is None:
         raise HTTPException(404, "field_not_found")
-    await require_server_farm_scope(conn, user)
+    await require_server_farm_scope(conn, user, refresh=True)
     if not allowed_on_stored_farm(user, permission, row["farm_id"]):
         raise HTTPException(403, "farm_access_denied")
     enabled = await _load_recommendation_policy(conn)

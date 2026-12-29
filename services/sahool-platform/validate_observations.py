@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 import yaml
-from core.observation_quality import FieldObservations
+from core.observation_quality import OBSERVATION_READERS, FieldObservations
 
 CORE = Path(__file__).parent / "core"
 MATRIX = CORE / "observation_matrix.yaml"
@@ -40,7 +40,7 @@ def load_fallback() -> dict:
 def available_observables(tenant_dir: Path | FieldObservations) -> set[str]:
     """File names cannot establish measured data, even in the offline CLI."""
     if isinstance(tenant_dir, FieldObservations):
-        return {code for code, _ in tenant_dir.evidence}
+        return {code for code, ref in tenant_dir.evidence if ref and code in OBSERVATION_READERS}
     return set()
 
 
@@ -77,6 +77,10 @@ def validate(tenant_dir: Path | FieldObservations) -> dict:
     return {
         "tenant": tenant_dir.name,
         "available_count": len(avail),
+        "unsupported_observables": sorted(
+            {o["id"] for o in matrix} - OBSERVATION_READERS.keys() - avail
+        ),
+        "missing_supported": sorted(OBSERVATION_READERS.keys() - avail),
         "A_present": f"{a_present}/{len(by_crit['A'])}",
         "missing_A": missing_A,
         "missing_B_count": len(missing_B),

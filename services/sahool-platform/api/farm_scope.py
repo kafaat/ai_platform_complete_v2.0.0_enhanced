@@ -131,7 +131,7 @@ async def load_farm_scope(conn, user) -> bool:
 FARM_SCOPE_UNAVAILABLE = "farm_scope_unavailable"
 
 
-async def require_server_farm_scope(conn, user) -> None:
+async def require_server_farm_scope(conn, user, *, refresh: bool = False) -> None:
     """Hydrate ``user``'s farm scope from the server for a reader that limits by farm, whatever
     ``SAHOOL_FARM_SCOPE_ENFORCE`` says (F180-N06, ADR-0053).
 
@@ -142,7 +142,8 @@ async def require_server_farm_scope(conn, user) -> None:
     (the grant read is under RLS). It does not set ``app.enforce_farm_scope``: the RLS switch
     stays with the operator flag.
     """
-    if user.farm_scope_loaded:
+    # A grant cached before an external call may since have been revoked.
+    if user.farm_scope_loaded and not refresh:
         return
     role = user.role.value if hasattr(user.role, "value") else str(user.role)
     if role == "owner":

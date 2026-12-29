@@ -645,7 +645,7 @@ async def _stored_engine_proposals(actor: UserSchema, field_id: str) -> dict:
         raise HTTPException(401, "field_actor_required")
     try:
         async with platform_runtime.tenant_connection(actor) as conn:
-            await require_server_farm_scope(conn, actor)
+            await require_server_farm_scope(conn, actor, refresh=True)
             farm = await conn.fetchval(
                 "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2",
                 str(tenant_id),

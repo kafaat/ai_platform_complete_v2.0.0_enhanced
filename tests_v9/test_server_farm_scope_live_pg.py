@@ -952,3 +952,30 @@ def test_agriai_requires_current_grant_and_exact_owner_field_binding(monkeypatch
             await check(agronomist, "a", live.farm_a, 404)
 
     _run(monkeypatch, flag, case)
+
+
+def test_grant_revoked_during_weather_is_rechecked_even_without_the_rls_switch(monkeypatch):
+    async def case(_main, live):
+        from api import recommendation_context_loader as loader
+        from api.routers import fields
+        from fastapi import HTTPException
+
+        field = f"n06-a-0-{live.tag}"
+        actor = _user(live.tenant, "manager", f"reader-{live.tag}")
+        await live.grant(actor.user_id, live.farm_a)
+
+        async def revoke(*args):
+            assert actor.farm_scope_loaded and live.farm_a in actor.farm_ids_access
+            await live.admin.execute(
+                "UPDATE farm_access_grants SET is_active=false WHERE tenant_id=$1::uuid AND user_id=$2",
+                live.tenant,
+                actor.user_id,
+            )
+            return False, frozenset()
+
+        monkeypatch.setattr(loader, "load_weather", revoke)
+        with pytest.raises(HTTPException) as denied:
+            await fields.field_recommendations(field, user=actor)
+        assert denied.value.status_code == 403 and live.farm_a not in actor.farm_ids_access
+
+    _run(monkeypatch, None, case)

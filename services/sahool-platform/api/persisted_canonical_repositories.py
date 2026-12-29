@@ -66,7 +66,7 @@ _json = decode_jsonb
 async def load_active_season_id(conn: Any, *, field_id: str) -> str | None:
     row = await conn.fetchrow(
         "SELECT season_id FROM seasons WHERE field_id=$1 AND status='active' "
-        "ORDER BY sowing_date DESC NULLS LAST LIMIT 1",
+        "ORDER BY created_at DESC, season_id LIMIT 1",
         field_id,
     )
     return str(row["season_id"]) if row else None
@@ -330,15 +330,19 @@ async def load_agronomic_context(conn: Any, *, field_id: str) -> dict[str, Any]:
     season_id = await load_active_season_id(conn, field_id=field_id)
     if not season_id:
         return {"season_id": None, "phenology": None, "salinity": None, "nutrients": None}
-    phenology = await load_phenology_state(conn, field_id=field_id, season_id=season_id)
-    salinity = await load_salinity_state(conn, field_id=field_id, season_id=season_id)
-    nutrients = await load_nutrient_ledger(conn, field_id=field_id, season_id=season_id)
-    return {
-        "season_id": season_id,
-        "phenology": phenology,
-        "salinity": salinity,
-        "nutrients": nutrients,
-    }
+    from api.optional_evidence import read_optional
+
+    limitations = []
+    context = {"season_id": season_id, "limitations": limitations}
+    for name, reader in (
+        ("phenology", load_phenology_state),
+        ("salinity", load_salinity_state),
+        ("nutrients", load_nutrient_ledger),
+    ):
+        context[name] = await read_optional(
+            conn, name, limitations, reader, field_id=field_id, season_id=season_id
+        )
+    return context
 
 
 def _inserted(status: str) -> bool:

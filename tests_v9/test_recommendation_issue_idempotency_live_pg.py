@@ -134,3 +134,85 @@ async def _exercise(monkeypatch, suffix):
             assert rid not in denied.text
             assert decide.call_count == 2
             assert await stored() == expected
+
+
+@pytest.mark.asyncio
+async def test_optional_owner_timeouts_keep_independent_inputs_and_denials_abort(monkeypatch):
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("needs a migrated TEST_DATABASE_URL")
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "services" / "sahool-platform")
+    )
+    import json
+
+    import asyncpg
+    from api import persisted_canonical_repositories as owners
+    from api import platform_runtime, recommendation_evidence
+    from api.api_models import RecommendationRequest
+    from api.routers import recommendations
+    from core.canonical_schemas import UserRole, UserSchema
+
+    from shared.ai.recommendation_runtime import flags
+
+    tenant = str(uuid4())
+    farm, field, season = uuid4().hex, uuid4().hex, uuid4().hex
+    user = UserSchema(str(uuid4()), tenant, UserRole.OWNER, "owner")
+    req = RecommendationRequest(
+        tenant_id=tenant,
+        farm_id=farm,
+        field_id=field,
+        crop="wheat",
+        validation={"quality_grade": "HIGH", "blocking_observables": []},
+    )
+
+    async def timeout(conn, *args, **kwargs):
+        await conn.execute("DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '57014'; END $$")
+
+    async def denied(conn, *args, **kwargs):
+        await conn.execute("DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '42501'; END $$")
+
+    monkeypatch.setattr(flags, "ENABLE_RUNTIME_PIPELINE_CONSUMER", False)
+    monkeypatch.setattr(owners, "load_nutrient_ledger", timeout)
+    monkeypatch.setattr(recommendation_evidence, "_current_salinity_proof", timeout)
+    async with rolled_back_connection() as conn:
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", conn)
+        await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+        await conn.execute(
+            "INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2::uuid,'test')", farm, tenant
+        )
+        await conn.execute(
+            """INSERT INTO fields(field_id,tenant_id,farm_id,name,area_ha,crop)
+               VALUES ($1,$2::uuid,$3,'test',2,'wheat')""",
+            field,
+            tenant,
+            farm,
+        )
+        await conn.execute(
+            """INSERT INTO seasons(season_id,tenant_id,field_id,crops,cultivar,sowing_date,status)
+               VALUES ($1,$2::uuid,$3,'["wheat"]','Saba',CURRENT_DATE-30,'active')""",
+            season,
+            tenant,
+            field,
+        )
+        reply = await recommendations.recommendations(req, user=user, idem=str(uuid4()))
+        data = json.loads(reply.body)
+        assert data["persisted"] and data["requires_review"]
+        assert data["recommendation"]["quality_grade"] == "BLOCKED"
+        state = data["evidence_status"]
+        assert state["unavailable"] == ["nutrients_unavailable", "water_quality_unavailable"]
+        assert "I3" in state["blocking"] and "G1" in state["unsupported"]
+        assert not {"O1", "O2", "O5"}.intersection(state["missing"])
+        snapshot = await conn.fetchval(
+            "SELECT provenance->'input_snapshot'->'canonical_agronomic_context' FROM recommendations WHERE rec_id=$1",
+            data["rec_id"],
+        )
+        if isinstance(snapshot, str):
+            snapshot = json.loads(snapshot)
+        assert snapshot["observations"]["O1"] == season
+        assert snapshot["snapshot_id"] == data["snapshot_id"]
+        assert snapshot["limitations"] == state["unavailable"]
+        monkeypatch.setattr(owners, "load_nutrient_ledger", denied)
+        key = str(uuid4())
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await recommendations.recommendations(req, user=user, idem=key)
+        assert not await conn.fetchval("SELECT 1 FROM commands WHERE command_id=$1::uuid", key)

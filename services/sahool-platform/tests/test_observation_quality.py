@@ -38,7 +38,17 @@ def sample(**kwargs):
 
 
 def test_files_cannot_raise_the_grade(tmp_path):
-    for name in ("weather.json", "soil.json", "observations.csv", "O1", "S3.csv"):
+    for name in (
+        "farm_map.yaml",
+        "well_specs.yaml",
+        "yield_history.csv",
+        "economics.yaml",
+        "weather.json",
+        "soil.json",
+        "observations.csv",
+        "O1",
+        "S3.csv",
+    ):
         (tmp_path / name).touch()
     assert gate.available_observables(tmp_path) == set()
     assert gate.validate(tmp_path)["quality_grade"] == "BLOCKED"
@@ -85,3 +95,23 @@ def test_zero_measurement_and_every_active_water_source_required():
 def test_wrong_scope_is_rejected(mismatch):
     with pytest.raises(ValueError, match="decision_scope_mismatch"):
         accepted(soil={"ec_dsm": sample(**{mismatch: "elsewhere"})})
+
+
+def test_every_matrix_code_has_an_explicit_disposition_including_unmapped_readers():
+    from core.observation_quality import OBSERVATION_READERS
+
+    data = accepted()
+    report = gate.validate(data)
+    measured = gate.available_observables(data)
+    missing = set(report["missing_supported"])
+    unsupported = set(report["unsupported_observables"])
+    assert missing | measured == OBSERVATION_READERS.keys()
+    assert not (missing & measured or unsupported & (missing | measured))
+    assert {row["id"] for row in gate.load_matrix()} == missing | measured | unsupported
+    assert "G1" in unsupported and "S3" in missing and "O5" in measured
+    assert not unsupported.intersection(gate.load_fallback()["no_fallback_allowed"])
+
+
+def test_missing_water_identity_never_overrides_an_explicit_conflict():
+    with pytest.raises(ValueError, match="scope_mismatch"):
+        accepted(water={"enforced": True, "source_verdicts": [{"tenant_id": "another"}]})

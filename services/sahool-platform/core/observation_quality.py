@@ -9,6 +9,17 @@ from datetime import date
 from core.canonical_field_state import DecisionScope
 from shared.soil_sampling_guidance import sample_currency_limitation
 
+# Matrix codes are assigned to readers, never to a user-supplied file or a UI control.
+OBSERVATION_READERS = {
+    "O1": "active_season.cultivar",
+    "O2": "active_season.sowing_date",
+    "O5": "field.area_ha",
+    "S3": "approved_soil.ec_dsm",
+    "S4": "approved_soil.ph",
+    "I3": "active_sources.water_ec_ds_m",
+    "L3": "recorded_sprays.phi",
+}
+
 
 @dataclass(frozen=True)
 class FieldObservations:
@@ -60,6 +71,10 @@ def field_observations(
             and (code != "S4" or row["value"] <= 14)
         ):
             refs[code] = str(row["result_id"])
+    if water:
+        scope.check(water)
+        for verdict in water.get("source_verdicts") or ():
+            scope.check(verdict)
     verdicts = (water or {}).get("source_verdicts")
     if (
         verdicts

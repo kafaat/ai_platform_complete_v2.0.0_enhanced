@@ -18,6 +18,7 @@ from api.agronomic_state_consumers import (
 from api.field_context import recorded_sprays
 from api.irrigation_runtime_orchestrator import _current_salinity_proof
 from api.lab_store import latest_approved_soil_analyte
+from api.optional_evidence import read_optional
 
 
 def crop_key(value):
@@ -30,6 +31,7 @@ async def read_evidence(conn, inputs, stored, crop, now: datetime):
         raise HTTPException(409, "field_context_changed")
     if scope.season_id and inputs.crop and crop_key(crop) != crop_key(inputs.crop):
         raise HTTPException(422, "crop_mismatch")
+    limitations = list(stored.get("limitations", ()))
     candidates = []
     for key, consume in (
         ("phenology", consume_phenology_state),
@@ -47,18 +49,30 @@ async def read_evidence(conn, inputs, stored, crop, now: datetime):
 
     soil = {}
     for analyte in ("ec_dsm", "ph"):
-        soil[analyte] = await latest_approved_soil_analyte(
+        soil[analyte] = await read_optional(
             conn,
+            analyte,
+            limitations,
+            latest_approved_soil_analyte,
             field_id=scope.field_id,
             tenant_id=scope.tenant_id,
             analyte=analyte,
             include_legacy=False,
         )
-    water = await _current_salinity_proof(
-        conn, field_id=scope.field_id, now=now, raise_on_read_error=True
+    water = await read_optional(
+        conn,
+        "water_quality",
+        limitations,
+        _current_salinity_proof,
+        field_id=scope.field_id,
+        now=now,
+        raise_on_read_error=True,
     )
     today = now.astimezone(UTC).date()
-    sprays = await recorded_sprays(conn, scope.field_id, today)
+    sprays = (
+        await read_optional(conn, "sprays", limitations, recorded_sprays, scope.field_id, today)
+        or []
+    )
     phi = evaluate_harvest_phi(today, sprays)
     phi_refs = ()
     if (
@@ -77,7 +91,10 @@ async def read_evidence(conn, inputs, stored, crop, now: datetime):
         water=water,
         phi_refs=phi_refs,
     )
+    validation = validate_observations.validate(observed)
     context = {
+        "limitations": limitations,
+        "unsupported_observables": validation.get("unsupported_observables", []),
         "season_id": scope.season_id,
         "candidates": candidates,
         "source_state_digests": sorted(item["source_state_digest"] for item in candidates),
@@ -89,7 +106,7 @@ async def read_evidence(conn, inputs, stored, crop, now: datetime):
         as_of_time=now.isoformat(),
         evidence_digests={"context": _digest(context)},
     )
-    return validate_observations.validate(observed), context
+    return validation, context
 
 
 async def prepare_guarded_assessment(conn, user, req, api_req, state, *, now):
