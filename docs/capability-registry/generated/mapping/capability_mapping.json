@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8773,
+    "files_scanned": 8789,
     "files_by_kind": {
-      "backend": 1384,
-      "database": 440,
+      "backend": 1385,
+      "database": 442,
       "governance": 92,
       "mobile": 435,
-      "other": 2443,
-      "tests": 3232,
+      "other": 2451,
+      "tests": 3237,
       "web": 747
     },
-    "unmapped_artifacts": 4141,
+    "unmapped_artifacts": 4146,
     "ambiguous_artifacts": 345,
     "files_by_reading": {
-      "python_functional": 4846,
-      "raw": 3927
+      "python_functional": 4858,
+      "raw": 3931
     },
-    "test_dependency_files": 2542,
-    "test_dependency_edges": 9103,
-    "test_dependency_bounded_files": 1435,
+    "test_dependency_files": 2547,
+    "test_dependency_edges": 9128,
+    "test_dependency_bounded_files": 1438,
     "test_dependency_unresolved_relations": 47
   },
   "capabilities": [
@@ -4146,6 +4146,14 @@
           ]
         },
         {
+          "path": "services/sahool-platform/api/nursery.py",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "services/sahool-platform/api/routers/auth.py",
           "score": 9,
           "signals": [
@@ -4248,51 +4256,51 @@
           "score": 19
         },
         {
-          "value": "/api/v1/farm-ledger/autowrite-preview @ services/sahool-platform/api/routers/farm_operations_ledger.py:743",
+          "value": "/api/v1/farm-ledger/autowrite-preview @ services/sahool-platform/api/routers/farm_operations_ledger.py:737",
           "score": 14
         },
         {
-          "value": "/api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:447",
+          "value": "/api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:480",
           "score": 14
         },
         {
-          "value": "/api/v1/farm-ledger/budgets/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:511",
+          "value": "/api/v1/farm-ledger/budgets/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:544",
           "score": 14
         },
         {
-          "value": "/api/v1/farm-ledger/economic-state/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:860",
+          "value": "/api/v1/farm-ledger/economic-state/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:854",
           "score": 14
         },
         {
-          "value": "/api/v1/farm-ledger/erp-projection/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:652",
+          "value": "/api/v1/farm-ledger/erp-projection/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:685",
           "score": 14
         },
         {
-          "value": "/api/v1/farm-ledger/inventory-projection/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:809",
+          "value": "/api/v1/farm-ledger/inventory-projection/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:803",
           "score": 14
         },
         {
-          "value": "/api/v1/farm-ledger/operations @ services/sahool-platform/api/routers/farm_operations_ledger.py:126",
+          "value": "/api/v1/farm-ledger/operations @ services/sahool-platform/api/routers/farm_operations_ledger.py:137",
           "score": 14
         },
         {
-          "value": "/api/v1/farm-ledger/operations @ services/sahool-platform/api/routers/farm_operations_ledger.py:271",
+          "value": "/api/v1/farm-ledger/operations @ services/sahool-platform/api/routers/farm_operations_ledger.py:291",
           "score": 14
         },
         {
-          "value": "/api/v1/farm-ledger/profitability/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:614",
+          "value": "/api/v1/farm-ledger/profitability/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:647",
           "score": 14
         },
         {
-          "value": "/api/v1/farm-ledger/revenues @ services/sahool-platform/api/routers/farm_operations_ledger.py:542",
+          "value": "/api/v1/farm-ledger/revenues @ services/sahool-platform/api/routers/farm_operations_ledger.py:575",
           "score": 14
         },
         {
-          "value": "/api/v1/farm-ledger/summary @ services/sahool-platform/api/routers/farm_operations_ledger.py:323",
+          "value": "/api/v1/farm-ledger/summary @ services/sahool-platform/api/routers/farm_operations_ledger.py:356",
           "score": 14
         },
         {
-          "value": "/api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:576",
+          "value": "/api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:609",
           "score": 14
         },
         {
@@ -4866,10 +4874,6 @@
           "score": 12
         },
         {
-          "value": "farm_asset_revisions @ migrations/v320_corrective_findings_assets_as_built.sql:86",
-          "score": 12
-        },
-        {
           "value": "farm_assets @ tests_v9/test_corrective_findings_assets_live_pg.py:1795",
           "score": 12
         },
@@ -4911,6 +4915,10 @@
         },
         {
           "value": "fields @ migrations/v30_fields_geometry.sql:9",
+          "score": 10
+        },
+        {
+          "value": "fields @ tests_v9/test_nursery_live_pg.py:28",
           "score": 10
         },
         {
@@ -6546,6 +6554,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_nursery_live_pg.py",
+          "score": 10,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "tests_v9/test_outcome_compatibility_live_pg.py",
           "score": 10,
           "signals": [
@@ -6579,14 +6595,6 @@
         },
         {
           "path": "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
-          "score": 9,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "services/sahool-platform/tests/test_advice_field_unchanged.py",
           "score": 9,
           "signals": [
             "content:farm",
@@ -6931,6 +6939,14 @@
           ]
         },
         {
+          "path": "docs/evidence/nursery-a9.json",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "docs/history/COMPETITIVE_ANALYSIS.md",
           "score": 9,
           "signals": [
@@ -7038,11 +7054,11 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 51,
-        "tests": 27
+        "database": 52,
+        "tests": 28
       },
       "evidence_counts": {
-        "backend": 50,
+        "backend": 51,
         "routes": 62,
         "database": 100,
         "events": 72,
@@ -7050,7 +7066,7 @@
         "mobile": 36,
         "tests": 100,
         "governance": 0,
-        "other_evidence": 55
+        "other_evidence": 56
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -10762,7 +10778,7 @@
           "score": 12
         },
         {
-          "value": "sowing-depth-field.v1 @ services/sahool-platform/api/seed_and_practices.py:355",
+          "value": "sowing-depth-field.v1 @ services/sahool-platform/api/seed_and_practices.py:370",
           "score": 12
         },
         {
@@ -30825,6 +30841,16 @@
           "score": 13
         },
         {
+          "path": "migrations/v351_nursery_events.sql",
+          "score": 13,
+          "signals": [
+            "content:rls",
+            "content:row level security",
+            "content:tenant isolation",
+            "content:Tenant RLS"
+          ]
+        },
+        {
           "value": "processing_jobs @ tests_v9/test_m4_bootstrap_pg16.py:57",
           "score": 13
         },
@@ -30862,10 +30888,6 @@
         },
         {
           "value": "commands @ tests_v9/test_d4d5_idempotency_irrigation_live_pg.py:112",
-          "score": 12
-        },
-        {
-          "value": "decision_outbox_events @ services/decision-service/migrations/033_tenant_boundary_hardening.sql:10",
           "score": 12
         }
       ],
@@ -32787,7 +32809,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 951,
+        "database": 955,
         "tests": 4
       },
       "evidence_counts": {
@@ -43027,6 +43049,10 @@
     },
     {
       "path": "migrations/v33_fields_extended.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v351_nursery_events.down.sql",
       "kind": "database"
     },
     {
@@ -54179,6 +54205,22 @@
     },
     {
       "path": "tests_v9/test_notification_ws_auth_ack.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_nursery_advice.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_nursery_economics.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_nursery_lifecycle.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_nursery_measurements.py",
       "kind": "tests"
     },
     {
@@ -78037,12 +78079,12 @@
         {
           "source": "services/sahool-platform/api/farm_ledger_amounts.py",
           "kind": "import",
-          "line": 158
+          "line": 194
         },
         {
           "source": "services/sahool-platform/core/farm_costing.py",
           "kind": "import",
-          "line": 1
+          "line": 2
         }
       ],
       "unresolved": []
@@ -110896,17 +110938,17 @@
         {
           "source": "services/sahool-platform/api/harvest_models.py",
           "kind": "import",
-          "line": 296
+          "line": 308
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 321
+          "line": 333
         },
         {
           "source": "services/sahool-platform/api/routers/harvest_traceability.py",
           "kind": "import",
-          "line": 322
+          "line": 334
         },
         {
           "source": "services/sahool-platform/core/engines/__init__.py",
@@ -117155,6 +117197,176 @@
           "source": "agents/notification/agent.py",
           "kind": "source_read",
           "line": 48
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_nursery_advice.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
+          "source": "services/ai_agronomist/evidence_answer.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
+          "source": "shared/nursery/__init__.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "shared/nursery/advice.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "shared/nursery/economics.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "tests_v9/test_nursery_economics.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "tests_v9/test_nursery_measurements.py",
+          "kind": "import",
+          "line": 13
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_nursery_economics.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/nursery/__init__.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "shared/nursery/economics.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_nursery_lifecycle.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/api_models.py",
+          "kind": "import",
+          "line": 186
+        },
+        {
+          "source": "services/sahool-platform/api/seed_and_practices.py",
+          "kind": "import",
+          "line": 187
+        },
+        {
+          "source": "shared/nursery/__init__.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "shared/nursery/economics.py",
+          "kind": "import",
+          "line": 414
+        },
+        {
+          "source": "shared/nursery/lifecycle.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "shared/nursery/measurements.py",
+          "kind": "import",
+          "line": 435
+        },
+        {
+          "source": "tests_v9/test_nursery_economics.py",
+          "kind": "import",
+          "line": 458
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_nursery_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 320
+        },
+        {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 320
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 321
+        },
+        {
+          "source": "services/sahool-platform/api/routers/farm_operations_ledger.py",
+          "kind": "import",
+          "line": 321
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 322
+        },
+        {
+          "source": "tests_v9/nursery_journey.py",
+          "kind": "import",
+          "line": 90
+        },
+        {
+          "source": "tests_v9/test_nursery_measurements.py",
+          "kind": "import",
+          "line": 144
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_nursery_measurements.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/nursery/__init__.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "shared/nursery/measurements.py",
+          "kind": "import",
+          "line": 13
         }
       ],
       "unresolved": []

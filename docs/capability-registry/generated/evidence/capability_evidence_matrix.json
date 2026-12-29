@@ -2100,6 +2100,7 @@
         "tests_v9/test_harvest_finance_live_pg.py",
         "tests_v9/test_harvest_guards_live_pg.py",
         "tests_v9/test_ledger_scope_tuple_consistency.py",
+        "tests_v9/test_nursery_live_pg.py",
         "tests_v9/test_outcome_compatibility_live_pg.py",
         "tests_v9/test_server_farm_scope_live_pg.py",
         "tests_v9/test_valve_flow_soak_records_live_pg.py",
@@ -2231,11 +2232,6 @@
           "evidence_type": "unit",
           "path": "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
           "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_advice_field_unchanged.py",
-          "signal": "filename:test_"
         },
         {
           "evidence_type": "unit",
@@ -2579,6 +2575,11 @@
         },
         {
           "evidence_type": "integration",
+          "path": "tests_v9/test_nursery_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
           "path": "tests_v9/test_outcome_compatibility_live_pg.py",
           "signal": "pytest.mark.integration"
         },
@@ -2628,7 +2629,6 @@
         "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_field_change_farm_threshold.py",
         "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
-        "services/sahool-platform/tests/test_advice_field_unchanged.py",
         "services/sahool-platform/tests/test_authorization.py",
         "services/sahool-platform/tests/test_district_baseline.py",
         "services/sahool-platform/tests/test_farm_closed_loop.py",

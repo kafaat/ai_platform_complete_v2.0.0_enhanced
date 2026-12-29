@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -868,10 +868,11 @@ class SalinityRequest(BaseModel):
     crop_threshold_ece: float | None = None  # عتبة تحمّل المحصول
 
 
-class SeedSourceRequest(BaseModel):
-    certified: bool
-    purity_pct: float | None = None
-    germination_pct: float | None = None
+class SeedSourceRequest(FiniteNumericInput):
+    model_config = ConfigDict(extra="forbid")
+    certified: bool = Field(strict=True)
+    purity_pct: FiniteNumber | None = Field(default=None, ge=0, le=100)
+    germination_pct: FiniteNumber | None = Field(default=None, ge=0, le=100)
 
 
 class FieldFitRequest(_CropFieldConditions):
@@ -1078,6 +1079,45 @@ class InputRecordIn(BaseModel):
     notes: str | None = None
 
     @field_validator("quantity", "estimated_cost")
+    @classmethod
+    def _positive(cls, v, info):
+        return _non_negative_or_none(v, info.field_name)
+
+
+class ResourceUseIn(BaseModel):
+    resource_type: str
+    quantity: float
+    unit: str
+    estimated_cost: float | None = None
+    inventory_item_id: str | None = None
+
+    @field_validator("quantity", "estimated_cost")
+    @classmethod
+    def _positive(cls, v, info):
+        return _non_negative_or_none(v, info.field_name)
+
+
+class OperationEventIn(BaseModel):
+    event_id: str | None = None
+    occurred_on: date
+    operation_type: str
+    season_id: str | None = None
+    farm_id: str | None = None
+    field_id: str | None = None
+    production_unit_id: str | None = None
+    execution_mode: str = "self"
+    cost_category: str | None = None
+    cost_amount: float | None = None
+    water_m3: float | None = None
+    energy_kwh: float | None = None
+    diesel_liters: float | None = None
+    equipment_hours: float | None = None
+    labor_hours: float | None = None
+    inputs: list[ResourceUseIn] = Field(default_factory=list)
+
+    @field_validator(
+        "cost_amount", "water_m3", "energy_kwh", "diesel_liters", "equipment_hours", "labor_hours"
+    )
     @classmethod
     def _positive(cls, v, info):
         return _non_negative_or_none(v, info.field_name)

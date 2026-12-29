@@ -107,7 +107,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 930 → 929 (farm scope, ADR-0053): the two list filters share one rule in api.farm_scope.
     # 929 → 925: seasonal economic projection moved to api.farm_ledger_amounts.SeasonIncome.
     # 925 → 906: the summary's answer moved to core.farm_operations_ledger.summary_payload.
-    "services/sahool-platform/api/routers/farm_operations_ledger.py": 906,
+    # 906 → 900 (NUR): preview request models move beside InputRecordIn in api.api_models.
+    "services/sahool-platform/api/routers/farm_operations_ledger.py": 900,
     # 920 → 917: shared authoritative-response validation lives with the decision client.
     # 917 → 912 (carrier of #1929): the dispatch-authorization proof, now bound to the caller's
     # tenant, uses that shared validation instead of an inline copy.

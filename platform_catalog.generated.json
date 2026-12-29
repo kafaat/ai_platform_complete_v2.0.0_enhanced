@@ -17533,6 +17533,7 @@
           "nl_gis_audit",
           "notification_delivery",
           "notification_preferences",
+          "nursery_events",
           "nutrient_evidence_observations",
           "observations",
           "offline_dataset_versions_runtime",
@@ -18504,7 +18505,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "2a5f4593ea331d5de4e88e0cfbee786ba7f441cdf48bd3bbb799985ce93ff197",
+  "fingerprint": "f6fe5d3149b3899785de74ec5c58ecc25e98945d090658a2a195c1ce40d9deee",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18558,16 +18559,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1676,
+      "edge_count": 1684,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 67,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 986,
+        "READS": 993,
         "ROUTES_TO": 86,
-        "WRITES": 530
+        "WRITES": 531
       }
     },
     "u3_wiring_ownership": {

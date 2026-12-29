@@ -3,7 +3,7 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `2a5f4593ea331d5de4e88e0cfbee786ba7f441cdf48bd3bbb799985ce93ff197`
+- fingerprint: `f6fe5d3149b3899785de74ec5c58ecc25e98945d090658a2a195c1ce40d9deee`
 - components: **37** (backend: 33)
 - route rows: **1214** → unique method/path: **1090**
 - capabilities (derived, uncurated): **861**
@@ -41,7 +41,7 @@
 | realtime-agent | worker | realtime-voice-experimental | sahool-realtime-agent | 0 | True |
 | realtime-session | service | realtime-control-plane-experimental | sahool-realtime-session | 0 | True |
 | remote-sensing-workspace-bff | bff | remote-sensing-workspace | sahool-remote-sensing-workspace-bff | 0 | True |
-| sahool-platform | service | platform-core | sahool-actuator-dispatch-worker, sahool-canonical-execution-learning-worker, sahool-irrigation-reservation-lifecycle-worker, sahool-model-registry-worker, sahool-phase-runtime-outbox-worker, sahool-plugin-runtime-worker, sahool-reservation-dispatch-relay-worker, sahool-water-ledger-worker | 202 | True |
+| sahool-platform | service | platform-core | sahool-actuator-dispatch-worker, sahool-canonical-execution-learning-worker, sahool-irrigation-reservation-lifecycle-worker, sahool-model-registry-worker, sahool-phase-runtime-outbox-worker, sahool-plugin-runtime-worker, sahool-reservation-dispatch-relay-worker, sahool-water-ledger-worker | 203 | True |
 | sam2-inference | service | fields-boundary | sahool-sam2-inference | 0 | True |
 | scout-ingest-service | service | ground-ingest | sahool-scout-ingest, sahool-scout-ingest-projection | 24 | True |
 | soil-service | service | soil | sahool-soil-service | 34 | True |
@@ -56,8 +56,8 @@
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1676**
-- S2 relations: CALLS=67, CONSUMES=4, EMITS=3, READS=986, ROUTES_TO=86, WRITES=530
+- ARCH-S2 dependency truth: `PASS` — edges **1684**
+- S2 relations: CALLS=67, CONSUMES=4, EMITS=3, READS=993, ROUTES_TO=86, WRITES=531
 
 ## Governance gates (U3/U4)
 

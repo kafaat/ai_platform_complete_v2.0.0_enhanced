@@ -27,6 +27,18 @@ from core.engines import harvest_traceability as ht  # noqa: E402
 LOT = "hl_0123456789abcdef"
 
 
+@pytest.mark.parametrize("event", ["storage", "transport", "harvest"])
+def test_logistics_never_release_failed_quality_hold(event):
+    status = ht.status_for_event("quality_check", "harvested", {"passed": False})
+    assert status == "rejected"
+    # A rejected load can be moved to quarantine. Custody does not certify it.
+    assert ht.transition_refusal(event, status) is None
+    status = ht.status_for_event(event, status)
+    assert status == "rejected"
+    assert ht.status_for_event("quality_check", status, {"passed": True}) == "rejected"
+    assert ht.transition_refusal("sales", status, quality_grade="A")
+
+
 def _readback(event: dict) -> dict:
     """ما تُعيده القراءة بعد القاعدة: TIMESTAMPTZ → UTC ISO، NUMERIC → float."""
     out = dict(event)

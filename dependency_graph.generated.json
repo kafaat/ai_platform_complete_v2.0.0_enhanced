@@ -1,5 +1,5 @@
 {
-  "edge_count": 1676,
+  "edge_count": 1684,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2872,6 +2872,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/nursery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://activities",
+      "to": "db://activities",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/fields.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4712,6 +4722,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/nursery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farms",
+      "to": "db://farms",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/farms.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5383,6 +5403,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/main.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/nursery.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6442,6 +6472,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/nursery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://inventory_batches",
+      "to": "db://inventory_batches",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/inventory.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -6459,6 +6499,16 @@
       "relation": "READS",
       "resource": "db://inventory_batches",
       "to": "db://inventory_batches",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/nursery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://inventory_items",
+      "to": "db://inventory_items",
       "to_kind": "resource"
     },
     {
@@ -7712,6 +7762,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/nursery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://nursery_events",
+      "to": "db://nursery_events",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/offline_pending_db.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8373,6 +8433,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/learning_feedback.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/nursery.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -15002,6 +15072,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/nursery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://nursery_events",
+      "to": "db://nursery_events",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -16780,9 +16860,9 @@
     "CALLS": 67,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 986,
+    "READS": 993,
     "ROUTES_TO": 86,
-    "WRITES": 530
+    "WRITES": 531
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -16797,8 +16877,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1520,
-      "resolved": 1516,
+      "observed": 1528,
+      "resolved": 1524,
       "unresolved_component_paths": 0
     }
   }

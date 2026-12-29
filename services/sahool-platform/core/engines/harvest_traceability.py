@@ -92,6 +92,9 @@ def status_for_event(
     فحص جودة راسب ⇒ «rejected» (إلّا على دفعة مُباعة: البيع لا يُعاد كتابته، والفحص
     يبقى دليلاً في السلسلة). فحص ناجح لا يُلغي رفضاً سابقاً.
     """
+    # Keep recording location changes, but never let them clear a quality hold.
+    if current_status == "rejected":
+        return current_status
     if event_type == "quality_check":
         if quality_check_failed(event_details) and current_status != "sold":
             return "rejected"

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from enum import Enum
+from math import isfinite
 from typing import Any
 
 
@@ -235,45 +237,61 @@ def compute_variances(
     return lines
 
 
+def _allocation_value(value: float | None, field_name: str) -> Decimal:
+    if type(value) not in (int, float) or not isfinite(value) or value < 0:
+        raise ValueError(f"invalid_allocation_{field_name}")
+    return Decimal(str(value))
+
+
 def allocate_indirect_costs(
     pools: Iterable[IndirectCostPool],
     bases: Iterable[ProductionUnitBasis],
 ) -> dict[str, dict[str, float]]:
+    """Allocate exactly one currency. No pool can disappear for lack of a basis."""
     basis_list = list(bases)
     result: dict[str, dict[str, float]] = {b.production_unit_id: {} for b in basis_list}
+    if len(result) != len(basis_list):
+        raise ValueError("duplicate_allocation_unit")
+    seen: set[str] = set()
+    currency = None
     for pool in pools:
-        amount = _non_negative(pool.amount, field_name="pool.amount") or 0.0
+        code = (pool.currency or "").strip().upper()
+        if not (len(code) == 3 and code.isascii() and code.isalpha()) or currency not in (
+            None,
+            code,
+        ):
+            raise ValueError("allocation_currency_mismatch")
+        currency = code
+        if pool.pool_id in seen:
+            raise ValueError("duplicate_allocation_pool")
+        seen.add(pool.pool_id)
+        amount = _allocation_value(pool.amount, "amount")
         if pool.allocation_method == AllocationMethod.MANUAL:
-            for unit_id, share in pool.manual_allocations.items():
-                result.setdefault(unit_id, {})[pool.category] = (
-                    result.setdefault(unit_id, {}).get(pool.category, 0.0) + share
-                )
-            continue
-        if pool.allocation_method == AllocationMethod.PER_HECTARE:
-            total_basis = sum((b.area_ha or 0.0) for b in basis_list)
-
-            def value(b: ProductionUnitBasis) -> float:
-                return b.area_ha or 0.0
-
-        elif pool.allocation_method == AllocationMethod.PER_OPERATION:
-            total_basis = sum(b.operation_count for b in basis_list)
-
-            def value(b: ProductionUnitBasis) -> float:
-                return float(b.operation_count)
-
+            shares = {k: _allocation_value(v, "share") for k, v in pool.manual_allocations.items()}
+            if shares.keys() - result.keys() or sum(shares.values()) != amount:
+                raise ValueError("manual_allocation_unbalanced")
         else:
-            total_basis = sum(b.direct_cost for b in basis_list)
-
-            def value(b: ProductionUnitBasis) -> float:
-                return b.direct_cost
-
-        if total_basis <= 0:
-            continue
-        for b in basis_list:
-            share = amount * (value(b) / total_basis)
-            result[b.production_unit_id][pool.category] = (
-                result[b.production_unit_id].get(pool.category, 0.0) + share
-            )
+            metric = {
+                AllocationMethod.PER_HECTARE: "area_ha",
+                AllocationMethod.PER_OPERATION: "operation_count",
+                AllocationMethod.PROPORTIONAL_DIRECT_COST: "direct_cost",
+            }.get(pool.allocation_method)
+            if not metric:
+                raise ValueError("unknown_allocation_method")
+            weights = {
+                b.production_unit_id: _allocation_value(getattr(b, metric), "basis")
+                for b in basis_list
+            }
+            total_basis = sum(weights.values())
+            if not total_basis:
+                raise ValueError("missing_allocation_basis")
+            shares = {key: amount * value / total_basis for key, value in weights.items()}
+        for unit_id, share in shares.items():
+            bucket = result[unit_id]
+            updated = bucket.get(pool.category, 0.0) + float(share)
+            if not isfinite(updated):
+                raise ValueError("allocation_total_out_of_range")
+            bucket[pool.category] = updated
     return result
 
 
