@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Decision SoR rollback preflight and operator plan.
 
-Rollback must return Sahool to `sahool-platform` as Source of Record first, then
-verify mirrored decision-service data without destructive deletes. This script prints
-an auditable plan and refuses live mode without explicit approval.
+Freeze the current writer, measure unsettled work and verify read parity before
+restoring a previous writer. No command in this tool mutates runtime state.
 
 WX-10.7 review layer: rollback freezes NEW review traffic (setting
 `DECISION_SERVICE_SOR_ENABLED=false` makes the review endpoint fail closed with 503 — a
@@ -16,6 +15,7 @@ already-written approvals/rejections remain as durable audit.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 from dataclasses import asdict, dataclass
@@ -41,9 +41,15 @@ def _truthy(value: str | None) -> bool:
 def _plan() -> list[RollbackStep]:
     return [
         RollbackStep(
-            1, "freeze decision-service promotion", "set DECISION_SERVICE_SOR_ENABLED=false"
+            1, "freeze new work",
+            "pause task relay, command consumers and new writes, preserve safe stops and receipts",
         ),
-        RollbackStep(2, "restore platform writer", "set SAHOOL_DECISION_WRITE_MODE=platform_sor"),
+        RollbackStep(
+            2, "reconcile before cutback",
+            "use --inspect-tenant for every tenant, reconcile outstanding work, then freeze "
+            "DECISION_SERVICE_SOR_ENABLED=false and verify read parity and schema compatibility "
+            "before restoring the previous writer. Halt on missing evidence",
+        ),
         RollbackStep(
             3,
             "restore platform DB write grants (same-DB topology only)",
@@ -53,8 +59,8 @@ def _plan() -> list[RollbackStep]:
         ),
         RollbackStep(
             4,
-            "disable strict service dependency",
-            "unset DECISION_SERVICE_PRODUCTION_CUTOVER_APPROVED",
+            "restore a single platform writer only after the decision writer has stopped",
+            "set SAHOOL_DECISION_WRITE_MODE=platform_sor and unset DECISION_SERVICE_PRODUCTION_CUTOVER_APPROVED",
         ),
         RollbackStep(
             5, "verify platform writes", "run platform decision_record integration smoke test"
@@ -82,9 +88,58 @@ def _plan() -> list[RollbackStep]:
     ]
 
 
+async def inspect_tenant(conn, tenant: str) -> dict[str, Any]:
+    """Read-only tenant slice. A clear queue is only one prerequisite for cutback."""
+    from uuid import UUID
+
+    async with conn.transaction(readonly=True, isolation="repeatable_read"):
+        tenant = str(UUID(tenant))
+        await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+        row = await conn.fetchrow(
+            """WITH outstanding AS (
+                   SELECT created_at FROM decision_outbox_events
+                    WHERE tenant_id=$1::uuid AND status='pending'
+               )
+               SELECT (SELECT count(*) FROM outstanding) AS pending_events,
+                 (SELECT max(greatest(0,extract(epoch FROM now()-created_at)))::bigint
+                  FROM outstanding) AS oldest_pending_seconds,
+                 (SELECT count(*) FROM decision_execution_requests
+                  WHERE tenant_id=$1::uuid AND status='queued') AS queued,
+                 (SELECT count(*) FROM decision_execution_requests
+                  WHERE tenant_id=$1::uuid AND status='delivering') AS delivering,
+                 (SELECT count(*) FROM decision_model_registry_activation_commands c
+                  WHERE c.tenant_id=$1::uuid AND NOT EXISTS (
+                   SELECT FROM decision_model_registry_activation_receipts a
+                   WHERE a.tenant_id=c.tenant_id AND a.activation_command_id=c.activation_command_id
+                 )) AS unsettled_activations,
+                 (SELECT count(*) FROM decision_model_registry_rollback_commands c
+                  WHERE c.tenant_id=$1::uuid AND NOT EXISTS (
+                   SELECT FROM decision_model_registry_rollback_receipts r
+                   WHERE r.tenant_id=c.tenant_id AND r.rollback_command_id=c.rollback_command_id
+                 )) AS unsettled_rollbacks""", tenant,
+        )
+        return {"counts": dict(row), "settled": not any(row.values()), "authorizes_cutover": False}
+
+
+async def _inspect(tenant):
+    import asyncpg
+
+    conn = await asyncpg.connect(os.environ["DATABASE_URL"], timeout=5, command_timeout=10)
+    try:
+        return await inspect_tenant(conn, tenant)
+    finally:
+        await conn.close()
+
+
 def run_rollback(args: argparse.Namespace) -> dict[str, Any]:
     env = os.environ.copy()
     plan = _plan()
+    if getattr(args, "inspect_tenant", None) is not None:
+        try:
+            snapshot = asyncio.run(_inspect(args.inspect_tenant))
+        except Exception:
+            return {"mode": "read-only", "ok": False, "error": "snapshot_unavailable"}
+        return {"mode": "read-only", "ok": snapshot["settled"], **snapshot}
     if not args.live:
         return {"mode": "dry-run", "ok": True, "plan": [asdict(step) for step in plan]}
     ok = _truthy(env.get(ROLLBACK_APPROVAL_ENV)) and _truthy(env.get(ROLLBACK_LIVE_ENV))
@@ -107,7 +162,9 @@ def run_rollback(args: argparse.Namespace) -> dict[str, Any]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Decision SoR rollback preflight")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--inspect-tenant", help="read-only outstanding-work snapshot from DATABASE_URL")
+    mode.add_argument(
         "--live",
         action="store_true",
         help="verify live rollback approvals; no destructive action is performed",
