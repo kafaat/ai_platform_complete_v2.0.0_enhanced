@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════
 // SAHOOL — LearningDashboardPage (لوحة رصد التعلّم / النَّسَب)
-// قراءة فقط: لقطة موحّدة لحلقة التعلّم — كم قراراً أُدِيم؟ كم نتيجة؟ ما نسبة
+// لوحة رصد مع نموذج مستقل لتسجيل التقييم وطلب التفعيل. لقطة موحّدة لحلقة التعلّم — كم قراراً أُدِيم؟ كم نتيجة؟ ما نسبة
 // النجاح؟ وما حالة جمع العيّنات ومراجعة الدليل لكلّ منطقة؟ تستهلك:
 //   GET /api/v1/decision/records (سرد القرارات المُدامة)
 //   GET /api/v1/calibration/{region}/evidence/persisted (دليل كلّ منطقة)
@@ -18,6 +18,7 @@ import {
   useDecisionRecords, usePersistedEvidence, useLearningSummary,
 } from '../hooks/useApi';
 import GovernedLearningPanel from './GovernedLearningPanel';
+import ModelReleasePanel from './ModelReleasePanel';
 import { ErrorState, LoadingState, EmptyState } from '../components/StateViews';
 import type { LearningOutcomeReconciliation, LearningSourceSuccess } from '../services/api';
 
@@ -320,6 +321,7 @@ export default function LearningDashboardPage() {
       </p>
 
       <GovernedLearningPanel />
+      <ModelReleasePanel />
 
       {isLoading && <LoadingState message="جارٍ جلب لقطة التعلّم…" />}
       {isError && (
