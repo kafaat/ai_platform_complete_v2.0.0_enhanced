@@ -1125,7 +1125,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "66365db6b97db5129d7c5d9610823cf4967bd4436e01d5aa3c772f84eaf0dca2"
+          "content": "3c2f6dd5f35959b3813a28644f9370d977fa0576183e93f735bcff37f9a21bcf"
+        }
+      ],
+      "name": "frontend/src/components/decision/RecommendationsLifecyclePanel.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6731fe41e3bbf3e3fac4cecbe6a1685bc61f0d86a5ba60428ace18fab287f331"
         }
       ],
       "name": "frontend/src/components/decision/RecommendationsLifecyclePanel.tsx",
@@ -6585,6 +6595,26 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "87a8db6a0e6b9287ec169bcd010a51566d065a2fb622723083810751ec7c8c33"
+        }
+      ],
+      "name": "frontend/src/lib/typedNumber.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2d664eac90b58f9f10c1aa8754bf3f5588f25d8b40c8bfbd4c71de32bba8df67"
+        }
+      ],
+      "name": "frontend/src/lib/typedNumber.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "6fcc37348a478a34b95497871b92eba60e95dbfd6b87cfe785498367ad719024"
         }
       ],
@@ -7375,7 +7405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4f9ae0acf5b52aaf2245fd74b38b36464881ca22e0f098fed085e80241de67ba"
+          "content": "9c57e4d4baf364644dcf9ed150fc7f2e872304149ddd14ded131a841ff5ae1fd"
         }
       ],
       "name": "frontend/src/sections/DocumentsPage.tsx",
@@ -7405,7 +7435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c95b20d6f8d48db43df232b9dbf37352a0b364123cca076ce4874db4ad6d3d22"
+          "content": "b996c3552445b16e45a07ea54a08355252e39389fa9dde014387f06465b2dd95"
         }
       ],
       "name": "frontend/src/sections/EtcDualPage.test.tsx",
@@ -7415,7 +7445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e7f331ca3e77baafa0c7353ce5b922a6bc5f82495b2aded44c78441c7ec530cb"
+          "content": "f0c2c288ed151beed05b4921b8d8bcf1af216bc9c2c4c1ca4ea4e5dde2e555a0"
         }
       ],
       "name": "frontend/src/sections/EtcDualPage.tsx",
@@ -7545,7 +7575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "84841780867293653d34b94f2aecf025bdfe4932d1849641c0dea4619ffbaaff"
+          "content": "1cb35fadc7585260f6164799031d3dad38b1941a5a424515fcc90d0c58e014fc"
         }
       ],
       "name": "frontend/src/sections/FieldIntelligencePage.tsx",
@@ -7985,7 +8015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ddf48f98f9c845b7d6313f3abdd05049d2ffacf404804fcd01ac86117c14b2ea"
+          "content": "c770157dcdd792ff2fac52701e576c36c3cc3351e3a7efbed89d9f06550b7b02"
         }
       ],
       "name": "frontend/src/sections/IrrigationEngineeringPage.tsx",
@@ -9035,7 +9065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "db511114ca458088f3a962ab4fc71f9b6b78b654137a8a548b76b21154305ec7"
+          "content": "d10f3df6d3b56082c2668b4fe2a6b3173be71335168f73f651b8cf773eded6b2"
         }
       ],
       "name": "frontend/src/sections/WaterTwinPage.tsx",
@@ -9319,6 +9349,16 @@
         }
       ],
       "name": "frontend/src/sections/seasonSimulationEntry.static.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8044616e7ef54e306a144b1ba0c8697e7ce13aa8ea170a2571d95952a78e65ad"
+        }
+      ],
+      "name": "frontend/src/sections/typedNumberPages.test.tsx",
       "type": "file"
     },
     {
@@ -39855,7 +39895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bcbc1dfe7d5cd1fbcd62c0e21493299a6def633979dd85b1a4b9c0433e2eeb5c"
+          "content": "34c11ce41b529539a1253da44cd2622461d829ae3179dea70866d8870007e07b"
         }
       ],
       "name": "services/sahool-platform/tests/test_fv_geo.py",
@@ -43605,7 +43645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "08337a358f291a19fb4d3d70c4f3afcc674b1d1ac63e9fa879ab04019c82ad04"
+          "content": "8b5ded155322c15f36674811bae988d54fbd31253caef57c0730db62b92d251d"
         }
       ],
       "name": "services/sahool-platform/tests/test_zoning_grid_transport.py",
@@ -49175,7 +49215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2266d30d193706773a17e09dda384307f0346abe06f753d7a699b8514e0732f2"
+          "content": "0773d945f188c0be67cac6d6c7ac2a7f3cd7d510cc1b5935532ef271db8a109b"
         }
       ],
       "name": "shared/weather_input_contract.py",
