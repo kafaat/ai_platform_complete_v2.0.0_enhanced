@@ -74,7 +74,7 @@ def test_memory_approval_revocation_hides_previously_visible_zero(tmp_path, monk
             actual = await reviewed_memory(conn, *args)
             assert actual["burden"] == 0 and actual["observations"] == 1
             assert actual["sources"] == ["test-reviewed"]
-            (tmp_path / "review.json").write_text("{}")
+            (tmp_path / "review.json").write_text("{}", encoding="utf-8")
             assert await reviewed_memory(conn, *args) is None
         assert await totals() == (1, 1, 1)
 

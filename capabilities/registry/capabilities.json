@@ -5511,7 +5511,8 @@
         "metrics": [],
         "traces": [],
         "receipts": [
-          "receipt:api:POST_/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt"
+          "receipt:api:POST_/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt",
+          "receipt:test:tests_v9/test_historical_dispatch_receipt_live_pg.py"
         ],
         "audit_events": []
       },

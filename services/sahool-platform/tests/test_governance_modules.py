@@ -473,6 +473,7 @@ def test_assess_fleet_healthy_when_all_active():
 def test_gis_database_failures_remain_503(monkeypatch, method, path, body):
     from contextlib import asynccontextmanager
 
+    from api import gis_workspace
     from api.main import UserSchema, get_current_user
     from api.routers import gis_cloud_native
     from fastapi import FastAPI
@@ -484,6 +485,7 @@ def test_gis_database_failures_remain_503(monkeypatch, method, path, body):
         yield  # pragma: no cover - marks this as an async context manager
 
     monkeypatch.setattr(gis_cloud_native, "tenant_connection", unavailable)
+    monkeypatch.setattr(gis_workspace, "tenant_connection", unavailable)
     app = FastAPI()
     app.include_router(gis_cloud_native.router)
     app.dependency_overrides[get_current_user] = lambda: UserSchema(

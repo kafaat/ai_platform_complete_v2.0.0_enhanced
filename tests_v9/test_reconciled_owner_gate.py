@@ -1,6 +1,7 @@
 """Only the overlap between the current field guard and draft #2116."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -43,8 +44,10 @@ def test_current_guard_and_r36_coexist(monkeypatch, material, dependency, expect
 
 def test_current_soil_limit_does_not_inherit_draft_general_window(monkeypatch):
     from shared.ai.advice_audit_receipt import _age_limit, _age_limits
-    from shared.ai.advice_farm_age import _farm_limit_seconds
+    from shared.ai.advice_farm_age import farm_age_end
 
     monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "r3.6")
     assert _age_limit(_age_limits(), {"operation_type": "soil_execution"}) == 48 * 3600
-    assert _farm_limit_seconds({"soil": 3}, [{"operation_type": "soil_execution"}]) == 3 * 3600
+    issued = datetime(2026, 1, 1, tzinfo=UTC)
+    end = farm_age_end({"soil": 3}, [{"operation_type": "soil_execution"}], issued)
+    assert end == issued + timedelta(hours=3)

@@ -14,7 +14,7 @@ def test_shadow_read_is_tenant_scoped_and_does_not_multiply_certificates():
         pytest.skip("requires PostgreSQL")
     query = (
         Path(__file__).resolve().parents[1] / "scripts/ops/compare_irrigation_history.sql"
-    ).read_text()
+    ).read_text(encoding="utf-8")
 
     async def case():
         import asyncpg

@@ -114,3 +114,15 @@ def test_settings_view_must_not_bypass_farm_or_scope_filters(query):
     result = TestClient(app).get(PATH + "?" + query)
     assert result.status_code == 422
     assert result.json()["detail"] == "invalid_settings_view"
+
+
+@pytest.mark.asyncio
+async def test_supervisor_without_an_observer_never_calls_back_into_the_agent(monkeypatch):
+    monkeypatch.delenv("SAHOOL_SUPERVISOR_READINESS_FEED", raising=False)
+
+    async def reject(_request):
+        pytest.fail("no observer was configured")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reject)) as client:
+        result = await health._probe(client, "supervisor-agent")
+    assert result == {"name": "supervisor-agent", "status": "unknown", "latency": None}

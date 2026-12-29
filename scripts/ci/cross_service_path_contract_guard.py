@@ -386,6 +386,8 @@ def _table_targets(tree: ast.Module, scope: ast.AST | None, url: ast.AST) -> set
         cell = entry.elts[index]
         if not isinstance(cell, ast.Constant) or not isinstance(cell.value, str):
             return set()
+        if not cell.value:  # No default service host for deployment-only observers.
+            continue
         match = _INTERNAL_HOST.match(cell.value)
         if not match:
             return set()

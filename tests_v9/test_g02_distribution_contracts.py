@@ -35,13 +35,13 @@ pytestmark = pytest.mark.unit
 )
 def test_other_image_executes_a_platform_module(tmp_path, service, module, symbol, command):
     """Prove the COPY destination and import without inheriting the checkout's sys.path."""
-    spec = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text())["services"][
+    spec = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))["services"][
         "sahool-" + service
     ]
     assert not spec.get("entrypoint") and not spec.get("command")
     build = spec["build"]
     assert build["context"] == "."
-    lines = (ROOT / build["dockerfile"]).read_text().splitlines()
+    lines = (ROOT / build["dockerfile"]).read_text(encoding="utf-8").splitlines()
     assert "WORKDIR /app" in lines
     (cmd,) = [json.loads(line[4:]) for line in lines if line.startswith("CMD ")]
     assert cmd[: len(command)] == command
@@ -66,7 +66,7 @@ def test_other_image_executes_a_platform_module(tmp_path, service, module, symbo
                 shutil.copyfile(ROOT / src / "main.py", target / "main.py")
             elif target == tmp_path / "main.py":
                 shutil.copyfile(ROOT / src, target)
-    entry = ast.parse((tmp_path / "main.py").read_text())
+    entry = ast.parse((tmp_path / "main.py").read_text(encoding="utf-8"))
     assert any(
         isinstance(n, ast.ImportFrom)
         and n.module == module
@@ -94,7 +94,9 @@ def test_workspace_read_contract_catches_duplicates_and_missing_query():
     from scripts.ci.field_workspace_production_closure_gate import check_workspace_reads
 
     path = "/api/v1/irrigation/schedules?field_id={field_id}"
-    source = (ROOT / "frontend/src/sections/fieldWorkspaceCompletionContract.ts").read_text()
+    source = (ROOT / "frontend/src/sections/fieldWorkspaceCompletionContract.ts").read_text(
+        encoding="utf-8"
+    )
     assert path in source
     for mutation in (
         source.replace(path, path.split("?")[0]),

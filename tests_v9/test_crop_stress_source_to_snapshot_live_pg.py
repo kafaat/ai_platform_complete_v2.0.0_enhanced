@@ -65,7 +65,7 @@ def _journey(monkeypatch, tmp_path, scenario):
                     "product_version",
                 )
             } | {"approval_id": "review-" + name}
-            path.write_text(json.dumps(approvals))
+            path.write_text(json.dumps(approvals), encoding="utf-8")
             return raw
 
         async def submit(raw):

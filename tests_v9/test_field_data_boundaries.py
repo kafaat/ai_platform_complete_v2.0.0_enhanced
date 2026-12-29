@@ -40,7 +40,7 @@ def test_freshness_dependency_and_field_reader_injection(monkeypatch):
     monkeypatch.syspath_prepend(str(PLATFORM))
     from core.field_intelligence_adapters import build_live_adapters
 
-    tree = ast.parse((PLATFORM / "api/freshness_store.py").read_text())
+    tree = ast.parse((PLATFORM / "api/freshness_store.py").read_text(encoding="utf-8"))
     assert not any(
         isinstance(n, ast.ImportFrom) and (n.module or "").startswith("api.routers")
         for n in ast.walk(tree)

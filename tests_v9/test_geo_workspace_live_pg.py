@@ -273,7 +273,9 @@ def test_real_platform_openapi_describes_scoped_web_operations():
     from api.main import app
 
     operations = json.loads(
-        (Path(__file__).parents[1] / "config/platform_http_operations.json").read_text()
+        (Path(__file__).parents[1] / "config/platform_http_operations.json").read_text(
+            encoding="utf-8"
+        )
     )
     paths = app.openapi()["paths"]
     found = {}

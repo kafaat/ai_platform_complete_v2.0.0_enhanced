@@ -29,8 +29,10 @@ PROBES = {
     "soil-service": ("soil-service", "SOIL_SERVICE_URL", "http://sahool-soil-service:8000"),
     "supervisor-agent": (
         "supervisor-agent",
-        "SUPERVISOR_AGENT_URL",
-        "http://sahool-supervisor-agent:8000",
+        # This agent calls the platform. Query only a separate, deployment-owned
+        # readiness observer, never the agent's business API as a dependency.
+        "SAHOOL_SUPERVISOR_READINESS_FEED",
+        "",
     ),
     "notification-agent": (
         "notification-agent",
@@ -64,6 +66,8 @@ def _verdict(response: httpx.Response, expected: str) -> str:
 async def _probe(client: httpx.AsyncClient, name: str) -> dict:
     owner, setting, _ = PROBES[name]
     base = os.getenv(setting, PROBES[name][2]).rstrip("/")
+    if not base:
+        return {"name": name, "status": "unknown", "latency": None}
     started = time.monotonic()
     try:
         response = await asyncio.wait_for(client.get(f"{base}/readyz"), timeout=3)

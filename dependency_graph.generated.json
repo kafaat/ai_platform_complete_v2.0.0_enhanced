@@ -1,5 +1,5 @@
 {
-  "edge_count": 1673,
+  "edge_count": 1669,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3202,16 +3202,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/tests/test_calibration_workbench_flow.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://calibration_audit",
-      "to": "db://calibration_audit",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3253,16 +3243,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/calibration.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://calibration_override",
-      "to": "db://calibration_override",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/tests/test_calibration_workbench_flow.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5973,16 +5953,6 @@
     },
     {
       "evidence": "services/sahool-platform/core/farm_operations_ledger.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://fields",
-      "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/tests/test_calibration_workbench_flow.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13382,16 +13352,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/tests/test_calibration_workbench_flow.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://calibration_audit",
-      "to": "db://calibration_audit",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/calibration.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -16750,9 +16710,9 @@
     "CALLS": 67,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 984,
+    "READS": 981,
     "ROUTES_TO": 86,
-    "WRITES": 529
+    "WRITES": 528
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -16767,8 +16727,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1517,
-      "resolved": 1513,
+      "observed": 1513,
+      "resolved": 1509,
       "unresolved_component_paths": 0
     }
   }

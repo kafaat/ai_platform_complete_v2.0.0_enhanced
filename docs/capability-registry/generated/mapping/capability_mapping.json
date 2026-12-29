@@ -32,7 +32,7 @@
       "raw": 3916
     },
     "test_dependency_files": 2527,
-    "test_dependency_edges": 9028,
+    "test_dependency_edges": 9029,
     "test_dependency_bounded_files": 1429,
     "test_dependency_unresolved_relations": 46
   },
@@ -66507,79 +66507,79 @@
         {
           "source": "services/decision-service/main.py",
           "kind": "import",
-          "line": 1565
+          "line": 1589
         },
         {
           "source": "services/decision-service/model_governance.py",
           "kind": "import",
-          "line": 889
+          "line": 908
         },
         {
           "source": "services/decision-service/persistence.py",
           "kind": "import",
-          "line": 98
+          "line": 30
         },
         {
           "source": "services/decision-service/task_relay.py",
           "kind": "import",
-          "line": 1448
+          "line": 1475
         },
         {
           "source": "shared/ai/advice_farm_age.py",
           "kind": "import",
-          "line": 507
+          "line": 526
         },
         {
           "source": "shared/security/__init__.py",
           "kind": "import",
-          "line": 1187
+          "line": 1214
         },
         {
           "source": "shared/security/claim_check.py",
           "kind": "import",
-          "line": 1187
+          "line": 1214
         },
         {
           "source": "shared/security/tenant_assertion_headers.py",
           "kind": "import",
-          "line": 1188
+          "line": 1215
         }
       ],
       "unresolved": [
         {
-          "line": 1012,
+          "line": 1037,
           "import": "api"
         },
         {
-          "line": 1013,
+          "line": 1038,
           "import": "api.routers.internal_service"
         },
         {
-          "line": 1227,
+          "line": 1254,
           "import": "api.irrigation_recommendation_policy"
         },
         {
-          "line": 1228,
+          "line": 1255,
           "import": "api.task_dispatch_evidence"
         },
         {
-          "line": 1229,
+          "line": 1256,
           "import": "api.water_ledger_compute"
         },
         {
-          "line": 1230,
+          "line": 1257,
           "import": "core.canonical_schemas"
         },
         {
-          "line": 1567,
+          "line": 1591,
           "import": "api"
         },
         {
-          "line": 1568,
+          "line": 1592,
           "import": "api.routers.decision_review"
         },
         {
-          "line": 1569,
+          "line": 1593,
           "import": "core.canonical_schemas"
         }
       ]
@@ -79455,29 +79455,39 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 476
+        },
+        {
           "source": "services/sahool-platform/api/fleet_health.py",
           "kind": "import",
           "line": 414
         },
         {
-          "source": "services/sahool-platform/api/main.py",
+          "source": "services/sahool-platform/api/gis_workspace.py",
           "kind": "import",
           "line": 476
         },
         {
-          "source": "services/sahool-platform/api/routers/__init__.py",
+          "source": "services/sahool-platform/api/main.py",
           "kind": "import",
           "line": 477
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 478
         },
         {
           "source": "services/sahool-platform/api/routers/devices.py",
           "kind": "import",
-          "line": 513
+          "line": 515
         },
         {
           "source": "services/sahool-platform/api/routers/gis_cloud_native.py",
           "kind": "import",
-          "line": 477
+          "line": 478
         },
         {
           "source": "services/sahool-platform/core/authorization.py",
@@ -98817,12 +98827,12 @@
         {
           "source": "services/decision-service/migration_runner.py",
           "kind": "loader",
-          "line": 101
+          "line": 104
         },
         {
           "source": "services/decision-service/migration_runner.py",
           "kind": "source_read",
-          "line": 102
+          "line": 105
         }
       ],
       "unresolved": []
@@ -103914,7 +103924,7 @@
         {
           "source": "scripts/ops/audit_dispatch_history.py",
           "kind": "source_read",
-          "line": 59
+          "line": 60
         },
         {
           "source": "services/sahool-platform/core/agri_tools/__init__.py",
@@ -103924,7 +103934,7 @@
         {
           "source": "services/sahool-platform/core/execution_ledger_entry.py",
           "kind": "import",
-          "line": 48
+          "line": 49
         }
       ],
       "unresolved": [
@@ -117982,7 +117992,7 @@
         {
           "source": "scripts/architecture/build_platform_catalog.py",
           "kind": "loader",
-          "line": 392
+          "line": 394
         },
         {
           "source": "scripts/architecture/build_platform_catalog.py",
@@ -121795,37 +121805,37 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 21
+          "line": 22
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 21
+          "line": 22
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "import",
-          "line": 21
+          "line": 22
         },
         {
           "source": "services/sahool-platform/api/lab_store.py",
           "kind": "import",
-          "line": 22
+          "line": 23
         },
         {
           "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
           "kind": "import",
-          "line": 22
+          "line": 23
         },
         {
           "source": "shared/ai/advice_audit_receipt.py",
           "kind": "import",
-          "line": 24
+          "line": 25
         },
         {
           "source": "shared/ai/advice_farm_age.py",
           "kind": "import",
-          "line": 46
+          "line": 47
         }
       ],
       "unresolved": []
@@ -123732,27 +123742,22 @@
         {
           "source": "services/sahool-platform/api/phase_runtime_store.py",
           "kind": "source_read",
-          "line": 63
-        },
-        {
-          "source": "services/sahool-platform/api/routers/decision_dispatch.py",
-          "kind": "source_read",
           "line": 62
         },
         {
           "source": "services/sahool-platform/api/routers/decision_record.py",
           "kind": "source_read",
-          "line": 57
+          "line": 56
         },
         {
           "source": "services/sahool-platform/api/routers/recommendations.py",
           "kind": "source_read",
-          "line": 56
+          "line": 55
         },
         {
           "source": "services/sahool-platform/api/routers/weather.py",
           "kind": "source_read",
-          "line": 60
+          "line": 59
         }
       ],
       "unresolved": []

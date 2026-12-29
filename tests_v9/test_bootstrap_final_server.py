@@ -15,10 +15,12 @@ def _run(tmp_path, mode):
         target = tmp_path / name
         target.parent.mkdir(exist_ok=True)
         shutil.copy(ROOT / "migrations" / name, target)
-    (tmp_path / "MANIFEST.txt").write_text("init.sql\nv206_rls_final_hardening.sql")
-    (tmp_path / "init.sql").write_text("SELECT 'first';")
+    (tmp_path / "MANIFEST.txt").write_text(
+        "init.sql\nv206_rls_final_hardening.sql", encoding="utf-8"
+    )
+    (tmp_path / "init.sql").write_text("SELECT 'first';", encoding="utf-8")
     if mode != "missing":
-        (tmp_path / "v206_rls_final_hardening.sql").write_text("SELECT 'last';")
+        (tmp_path / "v206_rls_final_hardening.sql").write_text("SELECT 'last';", encoding="utf-8")
     (tmp_path / "docker").write_text(
         r"""#!/bin/bash
 echo "$*" >> calls
@@ -36,9 +38,10 @@ elif [[ "$*" == *psql* ]]; then
     cat >> applied
     exit 12 # stop immediately at the first actual migration
 fi
-"""
+""",
+        encoding="utf-8",
     )
-    (tmp_path / "sleep").write_text("#!/bin/bash\nexit 0\n")
+    (tmp_path / "sleep").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
     for name in ("docker", "sleep"):
         (tmp_path / name).chmod(0o755)
     env = dict(
@@ -53,7 +56,7 @@ fi
         cwd=tmp_path,
         env=env,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=12,
         check=False,
     )
@@ -63,9 +66,9 @@ fi
 def test_final_tcp_and_sql_are_required_before_first_migration(tmp_path):
     result = _run(tmp_path, "delayed")
     assert result.returncode != 0  # the deliberate first migration interruption
-    assert (tmp_path / "attempts").read_text().splitlines() == ["probe", "probe"]
-    assert (tmp_path / "sql_attempts").read_text() == "sql\n"
-    assert (tmp_path / "applied").read_text() == "SELECT 'first';"
+    assert (tmp_path / "attempts").read_text(encoding="utf-8").splitlines() == ["probe", "probe"]
+    assert (tmp_path / "sql_attempts").read_text(encoding="utf-8") == "sql\n"
+    assert (tmp_path / "applied").read_text(encoding="utf-8") == "SELECT 'first';"
 
 
 @pytest.mark.parametrize("mode", ["timeout", "sql_failure", "wrong_result"])
@@ -73,7 +76,7 @@ def test_final_tcp_and_sql_are_required_before_first_migration(tmp_path):
 def test_no_migration_on_unready_server(tmp_path, mode):
     result = _run(tmp_path, mode)
     assert result.returncode != 0 and "TCP/SQL readiness timeout" in result.stderr
-    assert len((tmp_path / "attempts").read_text().splitlines()) == 30
+    assert len((tmp_path / "attempts").read_text(encoding="utf-8").splitlines()) == 30
     assert not (tmp_path / "applied").exists()
 
 
@@ -215,7 +218,9 @@ async def test_platform_upgrade_preserves_utc_rows_and_restricted_roles():
         assert await conn.fetchval(
             "SELECT 'automation_rules'::regclass = 'pg_temp.automation_rules'::regclass"
         )
-        await conn.execute((ROOT / "migrations/v338_automation_rule_time_basis.sql").read_text())
+        await conn.execute(
+            (ROOT / "migrations/v338_automation_rule_time_basis.sql").read_text(encoding="utf-8")
+        )
         await conn.execute(insert, "after")
         assert dict(await conn.fetch("SELECT name,time_basis FROM pg_temp.automation_rules")) == {
             "before": "utc",

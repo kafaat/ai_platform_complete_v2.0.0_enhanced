@@ -46,7 +46,7 @@ def test_c04_gate_is_invoked_and_failure_is_blocking(name, tmp_path):
     # Only execute the exact allowlisted command in an empty directory with a
     # recording interpreter. Never execute arbitrary PR shell code or re-run scans.
     interpreter = tmp_path / "python"
-    interpreter.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > called\nexit 37\n')
+    interpreter.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > called\nexit 37\n', encoding="utf-8")
     interpreter.chmod(0o700)
     result = subprocess.run(
         [
@@ -62,7 +62,7 @@ def test_c04_gate_is_invoked_and_failure_is_blocking(name, tmp_path):
         env={"PATH": os.fspath(tmp_path)},
         check=False,
     )
-    assert (tmp_path / "called").read_text().splitlines() == GATES[name].split()[1:]
+    assert (tmp_path / "called").read_text(encoding="utf-8").splitlines() == GATES[name].split()[1:]
     assert result.returncode == 37
 
 

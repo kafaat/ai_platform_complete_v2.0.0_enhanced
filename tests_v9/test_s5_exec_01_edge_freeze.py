@@ -19,16 +19,15 @@ SPEC.loader.exec_module(mod)
 
 def test_frozen_runtime_surface_and_legacy_receipt_are_stable():
     data = mod.build()
-    # The authority-bearing migration surface is unchanged even though end-state tests and
-    # destination-service witnesses have legitimately grown since the original freeze.
-    assert data["runtime_migration_surface_counts"] == {"total": 29, "reads": 23, "writes": 6}
+    # E03 retires only the dispatch writer. The runtime read set stays unchanged.
+    assert data["runtime_migration_surface_counts"] == {"total": 28, "reads": 23, "writes": 5}
     assert data["frozen_runtime_migration_surface_counts"] == {
-        "total": 29,
+        "total": 28,
         "reads": 23,
-        "writes": 6,
+        "writes": 5,
     }
     assert data["runtime_migration_surface_fingerprint_sha256"] == (
-        "1f66c7a63207809c51324ab299f73a342ee9bcc374d17574eaf5356a25a6b7ec"
+        "3c9d3d18b108f2a68d5eb6e0232ed59964d178052147acaf74162a7df3c75a03"
     )
     assert (
         data["runtime_migration_surface_fingerprint_sha256"]
@@ -59,7 +58,7 @@ def test_runtime_writer_cutover_set_is_exact():
             "services/sahool-platform/api/routers/decision_record.py",
             "services/sahool-platform/api/routers/weather.py",
         ],
-        "dispatch_decisions": ["services/sahool-platform/api/routers/decision_dispatch.py"],
+        "dispatch_decisions": [],
         "online_learning_updates": ["services/sahool-platform/api/phase_runtime_store.py"],
     }
 

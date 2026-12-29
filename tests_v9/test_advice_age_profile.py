@@ -82,7 +82,18 @@ class ReceiptProfileTest(TestCase):
         self.assertEqual(receipt._age_limits(), {})
         os.environ[AGE] = "soil=101,irrigation=79,other=555"
         limits = receipt._age_limits()
-        self.assertEqual(receipt._age_limit(limits, {"operation_type": "fertigation"}), 101)
+        # The current owner contract applies both limits to fertigation. A
+        # dedicated window can shorten them, never extend the stricter limit.
+        for config, expected in (
+            (limits, 79),
+            ({**limits, "soil": 63}, 63),
+            ({**limits, "fertigation": 120}, 79),
+            ({**limits, "fertigation": 60}, 60),
+        ):
+            with self.subTest(config=config):
+                self.assertEqual(
+                    receipt._age_limit(config, {"operation_type": "fertigation"}), expected
+                )
         self.assertEqual(
             receipt._age_limit(limits, {"decision_type": "weather_operation_plan"}), 555
         )

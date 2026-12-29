@@ -372,7 +372,9 @@ def test_u4_ui_waivers_governed() -> None:
     # 2026-11-23: قرار المالك جعل أربعة إعفاءات آليّة دائمةً صراحةً (permanent=true)، ثمّ مراجعةُ
     # كلّ بند في اليوم نفسه أضافت 13 بدليلٍ تصميميّ موثَّق في سبب كلٍّ منها ومالكٍ معلوم — العدد
     # مُثبَّت هنا فلا يتّسع العلَم بصمت إلى إعفاءات لم يُقرَّر دوامها.
-    assert len(permanent) == 17, sorted(permanent)
+    # The human execution flow now has a verified UI consumer and needs no waiver.
+    assert "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute" not in permanent
+    assert len(permanent) == 16, sorted(permanent)
     for s in source["waivers"]:
         if s.get("permanent") is True:
             assert s.get("owner"), f"إعفاء دائم بلا مالك: {s['endpoint']}"
