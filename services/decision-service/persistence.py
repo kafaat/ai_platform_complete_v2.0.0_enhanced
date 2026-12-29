@@ -2417,14 +2417,20 @@ async def field_evidence_counts(tenant_id: str, field_ids: list[str]) -> dict:
                    decisions AS (
                      SELECT field_id, count(*) AS decisions FROM decision_record
                      WHERE tenant_id = $1::uuid AND field_id = ANY($2) GROUP BY field_id
+                   ), owned AS ( -- two reads: a COALESCE over both would leave the field's index unused
+                     SELECT field_id, success, created_at, metrics FROM outcome_record
+                     WHERE tenant_id = $1::uuid AND field_id = ANY($2)
+                     UNION ALL
+                     SELECT d.field_id, o.success, o.created_at, o.metrics
+                     FROM outcome_record o JOIN decision_record d
+                       ON d.tenant_id = o.tenant_id AND d.decision_id = o.decision_id
+                     WHERE o.tenant_id = $1::uuid AND o.field_id IS NULL AND d.field_id = ANY($2)
                    ), outcomes AS (
-                     SELECT COALESCE(o.field_id, d.field_id) AS field_id, count(*) AS outcomes,
+                     SELECT o.field_id, count(*) AS outcomes,
                             count(*) FILTER (WHERE o.success IS TRUE) AS successes,
                             max(o.created_at) AS last_outcome_at
-                     FROM outcome_record o LEFT JOIN decision_record d
-                       ON d.tenant_id = o.tenant_id AND d.decision_id = o.decision_id
-                     WHERE o.tenant_id = $1::uuid AND COALESCE(o.field_id, d.field_id) = ANY($2)
-                       AND CASE WHEN o.metrics->>'n_evaluated' ~ '^[0-9]+([.][0-9]+)?$'
+                     FROM owned o
+                     WHERE CASE WHEN o.metrics->>'n_evaluated' ~ '^[0-9]+([.][0-9]+)?$'
                                 THEN (o.metrics->>'n_evaluated')::numeric ELSE 0 END > 0
                      GROUP BY 1
                    )

@@ -131,6 +131,7 @@ def test_measured_limits_replace_the_name_of_the_texture():
         {"root_depth_m": 0.0},
         {"root_depth_m": -1.0},
         {"root_depth_m": float("nan")},
+        {"root_depth_m": float("inf")},
     ],
 )
 def test_a_value_out_of_range_gets_no_decision(bad):

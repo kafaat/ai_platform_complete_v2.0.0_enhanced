@@ -4,6 +4,7 @@ on:
     paths:
       - 'services/realtime-agent/**'
       - 'services/realtime-session/**'
+      - 'shared/process_secrets.py'
       - 'services/ai_agronomist/**'
       - '.github/workflows/realtime-agent.yml'
   push:
@@ -11,6 +12,7 @@ on:
     paths:
       - 'services/realtime-agent/**'
       - 'services/realtime-session/**'
+      - 'shared/process_secrets.py'
       - 'services/ai_agronomist/**'
       - '.github/workflows/realtime-agent.yml'
 permissions:
