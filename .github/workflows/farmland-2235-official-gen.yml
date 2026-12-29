@@ -1,4 +1,4 @@
-name: Farmland 2235 stage verified generator output only
+name: Farmland 2235 final immutable release checksums
 on:
   push:
     branches: [ci/farmland-2235-official-gen-070e0845]
@@ -6,64 +6,19 @@ on:
 permissions:
   contents: read
 jobs:
-  stage:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/ci/farmland-2235-official-gen-070e0845' && github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced'
-    permissions:
-      contents: write
-      actions: read
+  verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      CANDIDATE: f12d5aa2d09e2adbc9568ca790526c4c1a113bf5
-      TARGET: qa/farmland-2235-generated-f12d5aa2d09e
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: f12d5aa2d09e2adbc9568ca790526c4c1a113bf5
+          ref: 39c887a8264ec61b341b4645e8c89e3cb8541da7
           fetch-depth: 1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: farmland-2235-native-official
-          run-id: 52522290328
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/official
-      - name: Validate single parent and generated paths before creating the isolated QA branch
-        shell: bash
+          persist-credentials: false
+      - name: Confirm staged release tree without write credentials
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          bundle="$RUNNER_TEMP/official/carrier.bundle"
-          echo "d889c7cff3fb28b710cf821b79aa3bd8180c609945c7b84e281eeacc24785737  $bundle" | sha256sum --check -
-          git bundle verify "$bundle"
-          git fetch --no-tags "$bundle" refs/heads/measured-2235
-          commit=$(git rev-parse FETCH_HEAD)
-          test "$commit" = "39c887a8264ec61b341b4645e8c89e3cb8541da7"
-          test "$(git show -s --format=%P "$commit")" = "$CANDIDATE"
-          git diff --no-renames --name-status "$CANDIDATE" "$commit" | tee "$RUNNER_TEMP/changes"
-          python - "$RUNNER_TEMP/changes" <<'PY'
-          import sys
-          from pathlib import Path
-          allowed = set("""SERVICE_REGISTRY.md
-          docs/capability-registry/generated/impact/impact_index_summary.json
-          docs/capability-registry/generated/management/management_manifest.json
-          docs/capability-registry/generated/mapping/capability_mapping.json
-          docs/capability-registry/generated/mapping/mapping_manifest.json
-          execution-audit/generated/.audit.sha256
-          execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
-          execution-audit/generated/dead_code_candidates.csv
-          execution-audit/generated/execution_audit_summary.json
-          execution-audit/generated/execution_dependency_audit.json
-          execution-audit/generated/router_reachability.json
-          governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
-          release/FILE_CHECKSUMS.sha256
-          release/SAHOOL_RELEASE_MANIFEST_20260626.json
-          release/SBOM_MINIMAL.json
-          service_inventory.csv
-          service_inventory.generated.json""".split())
-          changes = Path(sys.argv[1]).read_text().splitlines()
-          assert len(changes) == len(allowed) and all(row.split("\t")[0] == "M" and row.split("\t")[1] in allowed for row in changes)
-          PY
-          test -z "$(git diff --summary "$CANDIDATE" "$commit")"
-          if git ls-remote --exit-code origin "refs/heads/$TARGET"; then exit 1; else test "$?" = 2; fi
-          git push origin "$commit:refs/heads/$TARGET"
-          git rev-parse "$commit" "$commit^{tree}"
+          test "$(git rev-parse HEAD)" = "39c887a8264ec61b341b4645e8c89e3cb8541da7"
+          test "$(git rev-parse HEAD^{tree})" = "25ee016cbb7147a8b47a6b78bffb9b44ac11fd80"
+          python3 scripts/release/validate_release_package.py
+          test -z "$(git status --porcelain)"
