@@ -5914,7 +5914,11 @@ async def create_learning_attribution(
                 return {"status": "conflict", "reason": "outcome_not_verified"}
             if not has_observation(source["actual"], source["metrics"]):
                 return {"status": "conflict", "reason": "independent_observation_required"}
-            if mismatched_scope(source, payload.metadata):
+            # Check the stored observation as well as the current selection. If the field
+            # changed after verification, a fresh UI read must not relabel the old visit.
+            if mismatched_scope(source, _jsonish(source["actual"])) or mismatched_scope(
+                source, payload.metadata
+            ):
                 return {"status": "conflict", "reason": "attribution_scope_mismatch"}
             if source["evidence_snapshot_id"] != payload.evidence_snapshot_id:
                 return {"status": "conflict", "reason": "evidence_snapshot_mismatch"}

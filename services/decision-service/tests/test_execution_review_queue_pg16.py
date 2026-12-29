@@ -77,7 +77,7 @@ async def test_independent_observation_scope_and_outcome_are_required_for_learni
     assert not await rows(client, "execution", field_id="f-2", season_id="s1")
     scope = {k: item[k] for k in ("field_id", "season_id", "decision_id", "execution_request_id")}
     verify = "/v1/execution-requests/visit/verify-outcome"
-    actual = {"review_scope": scope, "observed_value": 0, "unit": "mm"}
+    actual = {"review_scope": scope, "observed_value": 0, "unit": "mm", "measurement": "water"}
     body = {
         **{
             k: item[k]
@@ -103,6 +103,9 @@ async def test_independent_observation_scope_and_outcome_are_required_for_learni
         await client.post(verify, json=body, headers={"X-Verified-By": "other"})
     ).status_code == 409
     (verified,) = await rows(client, "execution")
+    assert verified["observation"] == {"value": 0, "measurement": "water", "unit": "mm"}
+    assert verified["zone_count"] == 0 and verified["resource_count"] == 0
+    assert "actual" not in verified and "metrics" not in verified
     assert verified["success"] is False and verified["outcome_id"] == result.json()["outcome_id"]
     learn = f"/v1/outcomes/{verified['outcome_id']}/learning-attribution"
     payload = {

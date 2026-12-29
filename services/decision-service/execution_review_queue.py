@@ -28,7 +28,7 @@ def has_observation(actual: Any, metrics: Any) -> bool:
 
 def mismatched_scope(source, values: dict) -> bool:
     """The operator's selection cannot relabel an outcome from a different visit."""
-    if "review_scope" not in values:
+    if not isinstance(values, dict) or "review_scope" not in values:
         return False  # Earlier clients send no scope. Scope is always taken from the DB.
     # A legacy decision may carry a season in its value only. Compare to the same
     # read projection, but keep canonical lineage columns unchanged on INSERT.
@@ -56,6 +56,10 @@ async def list_execution_reviews(
                 """SELECT d.field_id, COALESCE(d.season_id, d.decision_value->>'season_id') AS season_id,
                           p.decision_id, p.review_id, p.candidate_lineage_id, p.execution_plan_id,
                           p.operation_type, p.planned_start, p.planned_end, p.request_hash AS plan_digest,
+                          CASE WHEN jsonb_typeof(p.target_zone_ids)='array' THEN
+                              jsonb_array_length(p.target_zone_ids) END AS zone_count,
+                          CASE WHEN jsonb_typeof(p.required_resources)='array' THEN
+                              jsonb_array_length(p.required_resources) END AS resource_count,
                           rv.reviewed_by, rv.policy_version, a.dispatch_authorization_id,
                           er.execution_request_id, er.target_type, er.status AS receipt_status,
                           er.requested_by, er.receipt_id, o.outcome_id, o.evidence_snapshot_id,
@@ -113,8 +117,19 @@ async def list_execution_reviews(
             for record in rows:
                 item = dict(record)
                 actual, metrics = item.pop("actual"), item.pop("metrics")
-                if item["outcome_id"] and not has_observation(actual, metrics):
-                    continue
+                if item["outcome_id"]:
+                    actual = persistence._jsonish(actual)
+                    if not has_observation(actual, metrics) or mismatched_scope(item, actual):
+                        continue
+                    if isinstance(actual, dict):
+                        value = actual.get("observed_value")
+                        key, unit = actual.get("measurement"), actual.get("unit")
+                        if (
+                            type(value) in (float, int)
+                            and abs(value) <= 2**53 - 1
+                            and all(isinstance(v, str) and 0 < len(v) <= 200 for v in (key, unit))
+                        ):
+                            item["observation"] = {"value": value, "measurement": key, "unit": unit}
                 item["planned_start"] = persistence._iso(item["planned_start"])
                 item["planned_end"] = persistence._iso(item["planned_end"])
                 result.append(item)

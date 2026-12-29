@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
+import { DispatchHandoff } from './ExecutionReviewPanel';
 import { GitBranch, ListOrdered, ScrollText, Shield, FlaskConical, Lock, Ruler } from 'lucide-react';
 import {
   useDispatchQueue, useDispatchDecisions, useDecisionLedger, useDecisionPolicies, useEvaluateDispatch, useMeasureOutcome,
@@ -104,7 +105,8 @@ function DecisionSession() {
               <ListOrdered className="w-4 h-4 text-sky-300" aria-hidden="true" /> طابور المُشغِّل
               <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {queueQ.isSuccess ? queueQ.data?.count ?? '—' : '—'} منتظِراً</span>
             </div>
-            <p className="text-[11px] mb-2" style={{ color: T.muted }}>الطابور للقراءة فقط. انتظار التوزيع لا يؤكد وصول الإشعار أو تنفيذ المهمة.</p>
+            <p className="text-[11px] mb-2" style={{ color: T.muted }}>عرض الطابور لا يغيّر حالته. انتظار التوزيع لا يؤكد وصول الإشعار أو تنفيذ المهمة.</p>
+            {queueQ.isSuccess && queueQ.data?.selective_handoff === true && <DispatchHandoff rows={queueQ.data.queued} refresh={() => { void queueQ.refetch(); void decisionsQ.refetch(); }} />}
             {queueQ.isError ? <ErrorState title="تعذّر تحميل طابور الأوامر" onRetry={() => { void queueQ.refetch(); }} /> : queueQ.isLoading ? (
               <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
             ) : (queueQ.data?.queued ?? []).length === 0 ? (

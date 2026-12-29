@@ -22,6 +22,7 @@ export interface DispatchDecision {
 }
 
 export interface DispatchQueueResponse {
+  selective_handoff?: boolean;
   queued: DispatchDecision[];
   count: number;
   disabled?: boolean;

@@ -15,6 +15,8 @@ import { httpStatusOf } from '../lib/decisionDeep';
 import { dispatchStateColor, dispatchStateLabel } from '../lib/decisionRuntime';
 import { T } from '../components/ds';
 import GovernedLearningPanel from './GovernedLearningPanel';
+import { ActivationReviewPanel } from './ModelReleasePanel';
+import { ExecutionReviewPanel } from './ExecutionReviewPanel';
 import DecisionEvidencePanel from '../components/approvals/DecisionEvidencePanel';
 
 /** كونسول الموافقات الموحَّد (آخر طبقة partial في سجلّ التغطية): طلبات أدوات وكيل
@@ -117,6 +119,8 @@ function ApprovalsConsole() {
 
 
       <GovernedLearningPanel review />
+      <ActivationReviewPanel />
+      {management && <ExecutionReviewPanel workflow="authorization" />}
 
       {/* WX-10.8 — authoritative decision candidates */}
       {management && <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
