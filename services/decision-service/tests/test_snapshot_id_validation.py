@@ -235,6 +235,27 @@ def test_learning_update_stores_a_well_formed_or_absent_evidence_id(monkeypatch,
 
 
 @pytest.mark.unit
+def test_what_the_platforms_tables_cannot_hold_is_refused_by_name(monkeypatch):
+    async def refused(**kwargs):
+        raise persistence.LearningUpdateIncomplete("feature_set_id")
+
+    monkeypatch.setattr(mod, "persist_learning_update", refused)
+    monkeypatch.setattr(mod, "sor_enabled", lambda: True)
+    body = {"model_id": "m", "decision_id": "dec_1"}
+    r = client.post("/v1/learning/updates", json=body, headers=HEADERS)
+    assert r.status_code == 422, f"{r.status_code} {r.text}"
+    assert r.json()["detail"] == "learning_update_field_required: feature_set_id"
+    limits = dict(
+        outcome_id=40, decision_id=40, field_id=50, region=40, created_by=80, idempotency_key=80
+    )
+    for name, limit in limits.items():
+        fits = mod.OutcomeRecordIn(**{"decision_id": "dec_1", name: "x" * limit})
+        assert getattr(fits, name) == "x" * limit
+        with pytest.raises(ValueError, match=name):
+            mod.OutcomeRecordIn(**{"decision_id": "dec_1", name: "x" * (limit + 1)})
+
+
+@pytest.mark.unit
 def test_learning_update_unresolved_veg_evidence_is_a_named_409(monkeypatch):
     async def refused(**kwargs):
         raise persistence.LearningUpdateEvidenceInvalid("unknown_evidence_snapshot")
@@ -582,12 +603,12 @@ def test_live_identical_replay_of_a_stored_outcome_is_not_re_judged():
 def _learning_payload(**over) -> SimpleNamespace:
     fields = dict(
         model_id="m-veg",
-        feature_set_id=None,
+        feature_set_id="fs",
         learning_rate=0.01,
         sample_count=0,
         label_summary={},
         drift_score=0.0,
-        action=None,
+        action="hold",
         source_type=None,
         source_id=None,
         field_id=None,
@@ -686,7 +707,7 @@ def test_live_learning_update_resend_of_a_stored_veg_id_is_not_re_judged():
         try:
             await c.execute(
                 "INSERT INTO online_learning_updates(update_id,tenant_id,model_id,decision_id,"
-                "evidence_snapshot_id) VALUES($1,$2::uuid,$3,$4,$5)",
+                "evidence_snapshot_id,feature_set_id,action) VALUES($1,$2::uuid,$3,$4,$5,'fs','hold')",
                 update_id,
                 TENANT_A,
                 payload.model_id,
@@ -708,6 +729,29 @@ def test_live_learning_update_resend_of_a_stored_veg_id_is_not_re_judged():
 
 @pytest.mark.integration
 @live
+def test_live_a_missing_required_field_is_named_or_stored():
+    """The platform's table holds these NOT NULL; the service's own table takes the row."""
+
+    async def required():
+        c = await _connect()
+        try:
+            return await c.fetchval(
+                "SELECT attnotnull FROM pg_attribute "
+                "WHERE attrelid='online_learning_updates'::regclass AND attname='feature_set_id'"
+            )
+        finally:
+            await c.close()
+
+    payload = _learning_payload(feature_set_id=None)
+    if _run(required()):
+        with pytest.raises(persistence.LearningUpdateIncomplete, match="feature_set_id"):
+            _learn(TENANT_A, payload)
+    else:
+        assert _learn(TENANT_A, payload)["write"] == "inserted"
+
+
+@pytest.mark.integration
+@live
 def test_live_mutating_resend_of_a_legacy_row_with_unresolved_evidence_is_409(monkeypatch):
     """Only a true replay is exempt: a resend that changes any mutable column (action, drift,
     source, or the agronomic review) must resolve its evidence, so a row stored before resolution
@@ -720,7 +764,8 @@ def test_live_mutating_resend_of_a_legacy_row_with_unresolved_evidence_is_409(mo
         try:
             await c.execute(
                 "INSERT INTO online_learning_updates(update_id,tenant_id,model_id,decision_id,"
-                "evidence_snapshot_id) VALUES($1,$2::uuid,'m-veg',$3,$4)",
+                "evidence_snapshot_id,feature_set_id,action) "
+                "VALUES($1,$2::uuid,'m-veg',$3,$4,'fs','hold')",
                 update_id,
                 TENANT_A,
                 decision_id,
@@ -751,6 +796,8 @@ def test_live_mutating_resend_of_a_legacy_row_with_unresolved_evidence_is_409(mo
     body = {
         "update_id": update_id,
         "model_id": "m-veg",
+        "feature_set_id": "fs",
+        "action": "hold",
         "decision_id": decision_id,
         "evidence_snapshot_id": sid,
     }
@@ -798,7 +845,7 @@ def test_live_replay_exemption_locks_the_row_until_the_write_decision():
         try:
             await c.execute(
                 "INSERT INTO online_learning_updates(update_id,tenant_id,model_id,decision_id,"
-                "evidence_snapshot_id) VALUES($1,$2::uuid,$3,$4,$5)",
+                "evidence_snapshot_id,feature_set_id,action) VALUES($1,$2::uuid,$3,$4,$5,'fs','hold')",
                 update_id,
                 TENANT_A,
                 payload.model_id,

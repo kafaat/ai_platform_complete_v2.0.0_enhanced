@@ -1556,6 +1556,10 @@ class LearningUpdateReviewInvalid(ValueError):
     """The supplied agronomic review breaks the stored review rules (v234 / service 039)."""
 
 
+class LearningUpdateIncomplete(ValueError):
+    """A field the platform's table holds NOT NULL is missing (this service's own allows it)."""
+
+
 class LearningUpdateReviewUnavailable(RuntimeError):
     """A review was supplied but this schema has no review columns yet (service migration 039)."""
 
@@ -1736,6 +1740,8 @@ async def persist_learning_update(
                 )
             except asyncpg.exceptions.CheckViolationError as exc:
                 raise (_review_violation(exc) or exc) from None
+            except asyncpg.exceptions.NotNullViolationError as exc:
+                raise LearningUpdateIncomplete(exc.column_name) from None
             if inserted is not None:
                 write = "inserted"
                 stored = inserted

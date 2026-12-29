@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'services/realtime-session/**'
+      - 'shared/__init__.py'
       - 'shared/process_secrets.py'
       - 'tests_v9/test_realtime_*.py'
       - '.github/workflows/realtime-session.yml'
@@ -11,6 +12,7 @@ on:
     branches: [main]
     paths:
       - 'services/realtime-session/**'
+      - 'shared/__init__.py'
       - 'shared/process_secrets.py'
       - 'tests_v9/test_realtime_*.py'
       - '.github/workflows/realtime-session.yml'

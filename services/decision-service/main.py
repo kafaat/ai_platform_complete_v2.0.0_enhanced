@@ -43,6 +43,7 @@ from outcome_reconcile import reconcile_outcomes
 from persistence import (
     SELF_APPROVAL_REASON_PREFIX,
     LearningUpdateConflict,
+    LearningUpdateIncomplete,
     LearningUpdateReviewInvalid,
     LearningUpdateReviewUnavailable,
     SnapshotIdConflict,
@@ -426,16 +427,17 @@ class DispatchDecisionIn(KeepsUndeclaredKeys):
 
 
 class OutcomeRecordIn(KeepsUndeclaredKeys, FiniteNumericInput):
-    outcome_id: str | None = None
-    decision_id: str
-    field_id: str | None = None
-    region: str | None = None
+    # The lengths are those of the platform's ``outcome_record``, which this service shares.
+    outcome_id: str | None = Field(default=None, max_length=40)
+    decision_id: str = Field(max_length=40)
+    field_id: str | None = Field(default=None, max_length=50)
+    region: str | None = Field(default=None, max_length=40)
     planned: dict[str, Any] = Field(default_factory=dict)
     actual: dict[str, Any] = Field(default_factory=dict)
     metrics: dict[str, Any] = Field(default_factory=dict)
     success: bool | None = None
-    created_by: str | None = None
-    idempotency_key: str | None = None
+    created_by: str | None = Field(default=None, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=80)
 
 
 class RecommendationOutcomeIn(KeepsUndeclaredKeys):
@@ -1427,6 +1429,10 @@ async def record_learning_update(
         except LearningUpdateReviewInvalid as exc:
             raise HTTPException(
                 status_code=422, detail=f"agronomic_review_invalid: {exc}"
+            ) from None
+        except LearningUpdateIncomplete as exc:
+            raise HTTPException(
+                status_code=422, detail=f"learning_update_field_required: {exc}"
             ) from None
         except LearningUpdateReviewUnavailable:
             raise HTTPException(

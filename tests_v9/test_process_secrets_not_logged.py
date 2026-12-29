@@ -382,7 +382,7 @@ def test_every_process_imports_what_masks_its_secrets():
         )
     ):
         name = entry.relative_to(ROOT).as_posix()
-        if not re.search(r"/(main|seed|agent|\w+_main|\w+_workers?|\w+_server)\.py$", name):
+        if not re.search(r"/(main|seed|agent|\w+_main|(\w+_)?workers?|\w+_server)\.py$", name):
             continue
         if entry.name.startswith("test_") or {"routers", "tests"} & set(entry.parts):
             continue

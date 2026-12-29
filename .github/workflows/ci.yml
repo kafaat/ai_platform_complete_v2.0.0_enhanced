@@ -3845,7 +3845,9 @@ jobs:
             tests/test_wx10_11_execution_request.py \
             tests/test_wx10_11b_execution_delivery_receipt.py \
             tests/test_wx10_12_execution_outcome.py \
-            tests/test_wx11_1_calibration_dataset.py
+            tests/test_wx11_1_calibration_dataset.py \
+            tests/test_s5_exec_01_outcome_record_idempotency.py \
+            tests/test_snapshot_id_validation.py
       - name: Enforce the dedicated-job contract and emit the measured summary
         # يستبدل عدّ `--collect-only | grep -c '::'`، وكان يقيس **الجمع** لا التنفيذ:
         # ملفٌّ يُجمَع ٣٠ اختباراً ثمّ يتخطّاها كلّها كان يمرّ. والعقد الآن يُفرَض من
