@@ -622,9 +622,11 @@ app.add_middleware(
 # تتبّع موزّع: معرّف ربط (Correlation-Id) لكلّ طلب — يُضبَط في السياق ويُعاد في
 # الاستجابة (انتشار عبر الخدمات/السجلّات). يستهلك core.correlation القائم.
 from api.correlation_middleware import CorrelationIdMiddleware  # noqa: E402
+from api.request_refusals import RequestValidationError, refused_request  # noqa: E402
 from shared.security.forwarded_client import rate_client_key  # noqa: E402 — DT-07
 
 app.add_middleware(CorrelationIdMiddleware)
+app.add_exception_handler(RequestValidationError, refused_request)
 
 
 # ─── حدّ المعدّل (Rate Limiting) ─────────────────────────────────
