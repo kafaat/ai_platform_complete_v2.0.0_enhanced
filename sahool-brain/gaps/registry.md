@@ -12882,6 +12882,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — مسجَّلة 2026-12-28 مع ADR-0064؛ تنتظر دمج المسودات التي تعدّل الملفّين نفسيهما.
 - **المصدر:** `frontend/src/components/fieldview/soil/SoilSection.tsx` (`conflicts[].accepted_difference`) و`frontend/src/sections/SatellitePage.tsx` (`thresholds.slight_from`).
 - **الأثر:** الخادم يذكره في الجواب ولا تراه الشاشة: خريطة رُسمت بحدّ المزرعة تبدو كخريطة الحدّ الافتراضيّ.
+- **تتمّة (2026-12-29):** أُصلح في `claude/farm-setting-shown-20261229`، وينتظر المراجعة والدمج. خريطةُ التغيّر تذكر أنّ أصغرَ تغيّرٍ محسوبٍ من إعداد المزرعة مع قيمته، أو أنّ قراءةَ الإعداد تعذّرت (`frontend/src/lib/fieldChangeAvailability.ts`). ولوحةُ التربة تذكر الفرقَ المقبول بجوار رطوبة العمق الذي اختلف حسّاساه. لا يظهر شيءٌ عند الحدّ الافتراضيّ. والمسارُ الصحيح للوحة `frontend/src/components/fieldview/scientific/SoilSection.tsx`.
 
 ## ADVICE-FARM-AGE-NOT-ASKED-AT-CLAIM-01 — حدّ المزرعة لعمر النصيحة لا يُسأل عنه ثانيةً عند استلام الجهاز للطلب
 

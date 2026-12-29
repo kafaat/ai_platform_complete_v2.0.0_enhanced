@@ -273,6 +273,17 @@ describe('رطوبة طبقات لقطة التربة', () => {
     expect(screen.queryByText(/للمراجعة فقط/)).toBeNull();
   });
 
+  it('says that the farm setting is why two sensors of one depth are not in dispute', async () => {
+    const apart = {property:'soil_moisture',depth_from_cm:0,depth_to_cm:10,simultaneous:false};
+    const {unmount} = mount({...snapshot,conflicts:[{...apart,accepted_difference:3}]});
+    expect(await screen.findByText(/ضمن الفرق المقبول في إعداد المزرعة \(3 نقطة مئوية\)/)).toBeTruthy();
+    expect(screen.queryAllByText(/إعداد المزرعة/)).toHaveLength(1);
+    unmount();
+    mount({...snapshot,conflicts:[apart]});
+    await screen.findByText(/رطوبة الطبقات · قراءات اللقطة/);
+    expect(screen.queryByText(/إعداد المزرعة/)).toBeNull();
+  });
+
   it('tells a refused reading from a missing one, and says when the device named no depth', async () => {
     mount({...snapshot,layers:[
       {...top,properties:{soil_moisture:{...measured,uncertainty:{depth_declared:false}}}},
