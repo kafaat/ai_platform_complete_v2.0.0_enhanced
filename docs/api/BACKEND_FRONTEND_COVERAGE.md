@@ -4,27 +4,31 @@
 > «مغطّى» = جذع المسار (قبل أوّل معامل) يظهر حرفيّاً في frontend/src أو mobile/lib.
 > التغطية النصّيّة استدلاليّة: وجود الجذع لا يعني شاشة كاملة، وغيابه لمسار داخليّ ليس نقصاً.
 
+> للتصنيفات حسب الطريقة يُحتسب web وحده، وتبقى pending وoperations خارج تغطية الواجهة.
 ## ملخّص حسب الجمهور
 
 | الجمهور | المسارات | مغطّى نصّيّاً |
 |---|---|---|
 | admin | 19 | 9 |
-| agronomist | 184 | 172 |
-| farmer | 222 | 179 |
-| internal | 427 | 140 |
-| manager | 55 | 51 |
+| agronomist | 216 | 209 |
+| farmer | 242 | 194 |
+| internal | 455 | 131 |
+| manager | 55 | 54 |
 
-العقد الملزِم (core): 469 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
+العقد الملزِم (core): 473 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
 
 ## الجدول الكامل
 
 | المسار | الجمهور | مغطّى |
 |---|---|---|
 | `/` | internal | — |
-| `/agents/propose` | internal | — |
-| `/ai-boundary/plan` | internal | ✅ |
-| `/api/chat` | internal | ✅ |
+| `/api/agent/health` | internal | — |
+| `/api/edge/{path:path}` | internal | ✅ |
+| `/api/field-forms/{path:path}` | internal | ✅ |
+| `/api/indicators/readyz` | internal | — |
 | `/api/raster/{path:path}` | internal | ✅ |
+| `/api/segmentation/{path:path}` | internal | ✅ |
+| `/api/soil/{path:path}` | internal | ✅ |
 | `/api/v1/admin/break-glass` | admin | — |
 | `/api/v1/admin/break-glass/{grant_id}` | admin | — |
 | `/api/v1/admin/break-glass/{token}/fields` | admin | — |
@@ -80,14 +84,14 @@
 | `/api/v1/calendars/today` | farmer | ✅ |
 | `/api/v1/calibration` | agronomist | ✅ |
 | `/api/v1/calibration/feedback` | agronomist | ✅ |
+| `/api/v1/calibration/fields/{field_id}/irrigation-raw` | agronomist | POST web |
 | `/api/v1/calibration/overrides/all` | agronomist | ✅ |
 | `/api/v1/calibration/{region}` | agronomist | ✅ |
-| `/api/v1/calibration/{region}/adapt` | agronomist | ✅ |
 | `/api/v1/calibration/{region}/adapt-from-evidence` | agronomist | ✅ |
 | `/api/v1/calibration/{region}/adapt-from-evidence/apply` | agronomist | ✅ |
 | `/api/v1/calibration/{region}/audit` | agronomist | ✅ |
-| `/api/v1/calibration/{region}/evidence` | agronomist | ✅ |
 | `/api/v1/calibration/{region}/evidence/persisted` | agronomist | ✅ |
+| `/api/v1/calibration/{region}/evidence/review` | agronomist | ✅ |
 | `/api/v1/calibration/{region}/override` | agronomist | ✅ |
 | `/api/v1/calibration/{region}/propose-values` | agronomist | ✅ |
 | `/api/v1/calibration/{region}/resolved` | agronomist | ✅ |
@@ -127,17 +131,17 @@
 | `/api/v1/crops/{crop_id}/operations-calendar` | agronomist | ✅ |
 | `/api/v1/cultural-calendar` | farmer | ✅ |
 | `/api/v1/data-readiness` | manager | ✅ |
-| `/api/v1/decision/dispatch/consume` | agronomist | — |
+| `/api/v1/decision/dispatch/consume` | agronomist | POST pending |
 | `/api/v1/decision/dispatch/decisions` | agronomist | ✅ |
 | `/api/v1/decision/dispatch/evaluate` | agronomist | ✅ |
-| `/api/v1/decision/dispatch/execute` | agronomist | ✅ |
+| `/api/v1/decision/dispatch/execute` | agronomist | POST pending |
 | `/api/v1/decision/dispatch/queue` | agronomist | ✅ |
 | `/api/v1/decision/economics` | agronomist | ✅ |
 | `/api/v1/decision/explain` | agronomist | ✅ |
 | `/api/v1/decision/for-location` | agronomist | ✅ |
 | `/api/v1/decision/impact` | agronomist | ✅ |
 | `/api/v1/decision/learning` | agronomist | ✅ |
-| `/api/v1/decision/ledger` | agronomist | ✅ |
+| `/api/v1/decision/ledger` | agronomist | POST pending |
 | `/api/v1/decision/policies` | agronomist | ✅ |
 | `/api/v1/decision/policies/resolve` | agronomist | ✅ |
 | `/api/v1/decision/record` | agronomist | ✅ |
@@ -147,14 +151,15 @@
 | `/api/v1/decision/{decision_id}/lineage` | agronomist | ✅ |
 | `/api/v1/decisions/review-queue` | agronomist | ✅ |
 | `/api/v1/decisions/{decision_id}/agronomic-evidence` | agronomist | ✅ |
-| `/api/v1/decisions/{decision_id}/execution-plan` | agronomist | ✅ |
+| `/api/v1/decisions/{decision_id}/execution-plan` | agronomist | POST web |
 | `/api/v1/decisions/{decision_id}/review` | agronomist | ✅ |
 | `/api/v1/devices` | manager | ✅ |
+| `/api/v1/devices/fleet-health` | manager | GET web |
 | `/api/v1/devices/twin` | manager | ✅ |
 | `/api/v1/devices/{device_id}/telemetry` | manager | ✅ |
 | `/api/v1/diagnose` | agronomist | ✅ |
 | `/api/v1/diagnose/symptoms` | agronomist | ✅ |
-| `/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute` | manager | — |
+| `/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute` | manager | POST web |
 | `/api/v1/districts` | farmer | ✅ |
 | `/api/v1/districts/{district_id}` | farmer | ✅ |
 | `/api/v1/districts/{district_id}/active-pests` | farmer | ✅ |
@@ -175,8 +180,8 @@
 | `/api/v1/evidence-graph/analytics` | agronomist | ✅ |
 | `/api/v1/evidence/corroborate` | agronomist | ✅ |
 | `/api/v1/evidence/map` | agronomist | ✅ |
-| `/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | manager | — |
-| `/api/v1/execution-requests/{execution_request_id}/verify-outcome` | manager | — |
+| `/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | manager | POST web |
+| `/api/v1/execution-requests/{execution_request_id}/verify-outcome` | manager | POST web |
 | `/api/v1/execution/feedback` | manager | ✅ |
 | `/api/v1/failures/check` | manager | ✅ |
 | `/api/v1/farm-book/balances` | farmer | ✅ |
@@ -240,7 +245,7 @@
 | `/api/v1/fields/{field_id}/imagery/process-date` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/imagery/refresh` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/imagery/timeline` | farmer | ✅ |
-| `/api/v1/fields/{field_id}/indicator-observations/{view}` | farmer | ✅ |
+| `/api/v1/fields/{field_id}/indicator-observations/{view}` | farmer | GET web |
 | `/api/v1/fields/{field_id}/input-traceability` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/irrigation-recommendation` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation` | farmer | ✅ |
@@ -260,6 +265,7 @@
 | `/api/v1/fields/{field_id}/season-workspace` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/seasons` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/seasons/{season_id}` | farmer | ✅ |
+| `/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/seasons/{season_id}/state` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/soil-lab-tests` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/soil-lab-tests/{test_id}` | farmer | ✅ |
@@ -299,6 +305,36 @@
 | `/api/v1/geo-locate/recommend` | farmer | ✅ |
 | `/api/v1/geo/reverse` | farmer | ✅ |
 | `/api/v1/gis/buffer` | agronomist | ✅ |
+| `/api/v1/gis/cloud-native/ai-boundary/plan` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/cog-registry` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/editing-sessions` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/editing-sessions/undo-redo` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/geoparquet/export` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/locks` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/locks/{field_id}` | agronomist | DELETE web |
+| `/api/v1/gis/cloud-native/management-zones/summary` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/mosaicjson` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/ogc` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/ogc/collections` | agronomist | ✅ |
+| `/api/v1/gis/cloud-native/ogc/collections/fields/items` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/ogc/conformance` | agronomist | ✅ |
+| `/api/v1/gis/cloud-native/phase6/boundaries/extract` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/phase6/digital-twin/snapshot` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/phase6/management-zones/generate` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/phase6/prescriptions/generate` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/phase6/profitability-map` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/phase6/yield-stability` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/scene-processing-plan` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/scene-ranking` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/stac` | agronomist | ✅ |
+| `/api/v1/gis/cloud-native/stac/collections` | agronomist | ✅ |
+| `/api/v1/gis/cloud-native/stac/collections/{collection_id}` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/stac/conformance` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/stac/queryables` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/stac/search` | agronomist | ✅ |
+| `/api/v1/gis/cloud-native/tile-cache-plan` | agronomist | ✅ |
 | `/api/v1/gis/split` | agronomist | ✅ |
 | `/api/v1/gis/union` | agronomist | ✅ |
 | `/api/v1/gis/validate` | agronomist | ✅ |
@@ -325,6 +361,18 @@
 | `/api/v1/irrigation-method/{method}` | farmer | ✅ |
 | `/api/v1/irrigation-plan` | farmer | ✅ |
 | `/api/v1/irrigation-recommendation` | farmer | ✅ |
+| `/api/v1/irrigation/engineering/calculate` | farmer | POST web |
+| `/api/v1/irrigation/engineering/commissioning/authorize` | farmer | POST web |
+| `/api/v1/irrigation/engineering/commissioning/certificates` | farmer | POST web |
+| `/api/v1/irrigation/engineering/commissioning/systems/{system_id}/current` | farmer | GET web |
+| `/api/v1/irrigation/engineering/interactive-calculate` | farmer | POST web |
+| `/api/v1/irrigation/engineering/manual-executions` | farmer | GET web, POST web |
+| `/api/v1/irrigation/engineering/manual-executions/{execution_id}/confirm` | farmer | POST web |
+| `/api/v1/irrigation/engineering/manual-executions/{execution_id}/reconcile` | farmer | POST web |
+| `/api/v1/irrigation/engineering/manual-executions/{execution_id}/transition` | farmer | POST web |
+| `/api/v1/irrigation/engineering/manual-executions/{execution_id}/verify` | farmer | POST web |
+| `/api/v1/irrigation/engineering/network-calculate` | farmer | POST web |
+| `/api/v1/irrigation/engineering/projects/{project_id}/capability-graph` | farmer | POST web |
 | `/api/v1/irrigation/executions/reconcile` | farmer | — |
 | `/api/v1/irrigation/moisture-decision` | farmer | ✅ |
 | `/api/v1/irrigation/mpc/capabilities` | farmer | ✅ |
@@ -337,6 +385,7 @@
 | `/api/v1/irrigation/valves` | farmer | ✅ |
 | `/api/v1/irrigation/valves/{valve_id}/state` | farmer | ✅ |
 | `/api/v1/irrigation/water-analysis` | farmer | ✅ |
+| `/api/v1/irrigation/water-sources/{source_id}/quality-samples` | farmer | POST web |
 | `/api/v1/lab/samples` | agronomist | ✅ |
 | `/api/v1/lab/samples/{sample_id}/transition` | agronomist | ✅ |
 | `/api/v1/lab/soil-results` | agronomist | ✅ |
@@ -344,14 +393,16 @@
 | `/api/v1/learning/activation-commands/{activation_command_id}/claim` | agronomist | — |
 | `/api/v1/learning/activation-commands/{activation_command_id}/receipt` | agronomist | — |
 | `/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command` | agronomist | — |
-| `/api/v1/learning/activation-requests` | agronomist | — |
-| `/api/v1/learning/activation-requests/{activation_request_id}/review` | agronomist | — |
+| `/api/v1/learning/activation-requests` | agronomist | POST web |
+| `/api/v1/learning/activation-requests/{activation_request_id}/review` | agronomist | POST web |
 | `/api/v1/learning/activation-status` | agronomist | ✅ |
-| `/api/v1/learning/calibration-dataset` | agronomist | — |
-| `/api/v1/learning/evaluation-runs` | agronomist | — |
+| `/api/v1/learning/calibration-dataset` | agronomist | GET web |
+| `/api/v1/learning/evaluation-runs` | agronomist | POST web |
 | `/api/v1/learning/external-prior-blend` | agronomist | ✅ |
+| `/api/v1/learning/governed-proposals` | agronomist | GET web |
+| `/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review` | agronomist | POST web |
 | `/api/v1/learning/prediction-calibration` | agronomist | ✅ |
-| `/api/v1/learning/promotion-decisions` | agronomist | — |
+| `/api/v1/learning/promotion-decisions` | agronomist | POST web |
 | `/api/v1/learning/summary` | agronomist | ✅ |
 | `/api/v1/lifecycle/validate-transition` | internal | — |
 | `/api/v1/lineage/link` | agronomist | ✅ |
@@ -377,7 +428,7 @@
 | `/api/v1/orchard/plan` | farmer | ✅ |
 | `/api/v1/outcome/measure` | agronomist | ✅ |
 | `/api/v1/outcome/record` | agronomist | ✅ |
-| `/api/v1/outcomes/{outcome_id}/learning-attribution` | agronomist | — |
+| `/api/v1/outcomes/{outcome_id}/learning-attribution` | agronomist | POST web |
 | `/api/v1/pest-escalation/run` | agronomist | ✅ |
 | `/api/v1/planting/check` | agronomist | ✅ |
 | `/api/v1/planting/crops` | agronomist | ✅ |
@@ -397,10 +448,13 @@
 | `/api/v1/rbac/permission-matrix` | manager | ✅ |
 | `/api/v1/rbac/preview-role-change` | manager | ✅ |
 | `/api/v1/rbac/who-can` | manager | ✅ |
+| `/api/v1/realtime/device-provisioning` | farmer | ✅ |
 | `/api/v1/realtime/hooks/livekit` | internal | — |
 | `/api/v1/realtime/internal/jobs/{session_id}` | internal | — |
 | `/api/v1/realtime/sessions` | farmer | ✅ |
 | `/api/v1/realtime/sessions/{session_id}` | farmer | ✅ |
+| `/api/v1/realtime/xiaozhi/leases` | farmer | — |
+| `/api/v1/realtime/xiaozhi/leases/{session_id}` | farmer | — |
 | `/api/v1/recommendations` | farmer | ✅ |
 | `/api/v1/recommendations/candidates` | farmer | ✅ |
 | `/api/v1/recommendations/capacity-profiles` | farmer | ✅ |
@@ -412,11 +466,8 @@
 | `/api/v1/regional-calendar` | farmer | ✅ |
 | `/api/v1/regional/bulletin` | internal | — |
 | `/api/v1/registry/cost-profiles` | internal | — |
-| `/api/v1/registry/data-quality-rules` | internal | — |
-| `/api/v1/registry/device-types` | internal | — |
 | `/api/v1/registry/events` | internal | — |
 | `/api/v1/registry/indices` | internal | — |
-| `/api/v1/registry/report-fields` | internal | — |
 | `/api/v1/registry/workflows` | internal | — |
 | `/api/v1/replay/reconstruct` | agronomist | ✅ |
 | `/api/v1/reports/build` | manager | ✅ |
@@ -429,7 +480,7 @@
 | `/api/v1/rotation/suggest` | agronomist | ✅ |
 | `/api/v1/salinity/assess` | agronomist | ✅ |
 | `/api/v1/sampling/strategy` | agronomist | ✅ |
-| `/api/v1/scenario/economics` | agronomist | — |
+| `/api/v1/scenario/economics` | agronomist | POST web |
 | `/api/v1/scenario/planting-date` | agronomist | ✅ |
 | `/api/v1/scenario/rainfall` | agronomist | ✅ |
 | `/api/v1/scenario/temperature` | agronomist | ✅ |
@@ -445,9 +496,9 @@
 | `/api/v1/seed/germination-rate` | agronomist | ✅ |
 | `/api/v1/seed/sowing-depth` | agronomist | ✅ |
 | `/api/v1/seed/storage-check` | agronomist | ✅ |
-| `/api/v1/settings` | manager | ✅ |
-| `/api/v1/sharing/generate-key` (retired; use `POST /api/v1/sharing/keys`) | manager | ❌ retired |
+| `/api/v1/settings` | manager | GET web |
 | `/api/v1/sharing/keys` | manager | ✅ |
+| `/api/v1/sharing/keys/{key_id}/revoke` | manager | ✅ |
 | `/api/v1/simulate/what-if` | agronomist | ✅ |
 | `/api/v1/soil-sampling/depth` | agronomist | ✅ |
 | `/api/v1/soil-sampling/protocol` | agronomist | ✅ |
@@ -482,16 +533,19 @@
 | `/api/v1/weather/env-doctor` | farmer | — |
 | `/api/v1/weather/field-weather-summary` | farmer | ✅ |
 | `/api/v1/weather/forecast` | farmer | ✅ |
+| `/api/v1/weather/health` | farmer | GET operations |
 | `/api/v1/weather/historical` | farmer | ✅ |
 | `/api/v1/weather/history/coverage` | internal | — |
 | `/api/v1/weather/history/records` | internal | — |
 | `/api/v1/weather/layers` | farmer | ✅ |
+| `/api/v1/weather/metrics.prom` | farmer | GET operations |
 | `/api/v1/weather/observability` | farmer | — |
 | `/api/v1/weather/operation-plan` | farmer | ✅ |
 | `/api/v1/weather/operation-tile-data/{z}/{x}/{y}` | farmer | ✅ |
 | `/api/v1/weather/operation-window` | farmer | ✅ |
 | `/api/v1/weather/probe` | farmer | ✅ |
 | `/api/v1/weather/rate-limit/backend` | farmer | — |
+| `/api/v1/weather/readyz` | farmer | GET operations |
 | `/api/v1/weather/recommendations/from-operation-plan` | farmer | ✅ |
 | `/api/v1/weather/runtime-contract` | farmer | — |
 | `/api/v1/weather/runtime-smoke-plan` | farmer | — |
@@ -506,39 +560,39 @@
 | `/api/v1/wofost/adaptation-guidance` | agronomist | ✅ |
 | `/api/v1/wofost/crop-types` | agronomist | ✅ |
 | `/api/v1/work-orders/from-recommendation` | manager | ✅ |
+| `/api/vegetation/readyz` | internal | — |
 | `/api/vegetation/v1/all_fields` | internal | — |
 | `/api/vegetation/v1/analyze` | internal | ✅ |
-| `/calculate` | internal | ✅ |
+| `/api/weather/readyz` | internal | — |
 | `/capabilities` | internal | ✅ |
-| `/champion-challenger` | internal | — |
-| `/cog-registry` | internal | — |
-| `/commissioning/authorize` | internal | — |
-| `/commissioning/certificates` | internal | — |
-| `/commissioning/systems/{system_id}/current` | internal | — |
-| `/connectors/descriptor` | internal | — |
-| `/consensus` | internal | — |
-| `/context` | internal | — |
 | `/contract` | internal | ✅ |
-| `/cycle` | internal | — |
-| `/dataset` | internal | — |
-| `/developer-portal/index` | internal | — |
-| `/drift` | internal | — |
-| `/editing-sessions` | internal | ✅ |
-| `/editing-sessions/undo-redo` | internal | ✅ |
-| `/events/from-plan` | internal | — |
-| `/events/replay` | internal | — |
-| `/experiments/assign` | internal | — |
-| `/experiments/evaluate` | internal | — |
-| `/experiments/shadow` | internal | — |
-| `/feature-schema` | internal | — |
-| `/feature-store/offline-dataset` | internal | — |
-| `/feature-store/online-materialization` | internal | — |
-| `/feature-store/point-in-time` | internal | — |
-| `/feature-store/register` | internal | — |
-| `/geoparquet/export` | internal | — |
+| `/events` | internal | — |
+| `/events/ack` | internal | — |
+| `/farm-book/entries/{entry_id}/task` | internal | ✅ |
+| `/farms/{farm_id}/assets` | internal | — |
+| `/farms/{farm_id}/assets/{asset_id}` | internal | — |
+| `/farms/{farm_id}/assets/{asset_id}/as-built` | internal | — |
+| `/farms/{farm_id}/assets/{asset_id}/revisions` | internal | — |
+| `/fields/{field_id}/corrective-findings` | internal | — |
+| `/fields/{field_id}/corrective-findings/{finding_id}` | internal | — |
+| `/fields/{field_id}/corrective-findings/{finding_id}/actions` | internal | — |
+| `/fields/{field_id}/inspection-assignees` | internal | — |
+| `/fields/{field_id}/pins/{pin_id}/inspection-task` | internal | — |
+| `/fields/{field_id}/tasks/{task_id}/handoff` | internal | — |
+| `/fields/{field_id}/tasks/{task_id}/handoff/accept` | internal | — |
+| `/fields/{field_id}/tasks/{task_id}/handoff/finding` | internal | — |
+| `/fields/{field_id}/tasks/{task_id}/handoff/reassign` | internal | — |
+| `/fields/{field_id}/tasks/{task_id}/verification-context` | internal | — |
+| `/fields/{field_id}/tasks/{task_id}/verification-links` | internal | — |
+| `/fields/{field_id}/verification-assessments/{assessment_id}` | internal | — |
+| `/fields/{field_id}/verification-deliveries/{delivery_id}` | internal | — |
+| `/fields/{field_id}/verification-deliveries/{delivery_id}/deliver` | internal | — |
+| `/fields/{field_id}/verification-links/{link_id}/assessments` | internal | — |
 | `/graphql` | internal | — |
-| `/graphql/schema` | internal | — |
-| `/interactive-calculate` | internal | ✅ |
+| `/healthz/ai-provider` | internal | — |
+| `/healthz/deps` | internal | — |
+| `/internal/anomalies/{anomaly_ref:path}/verification-context` | internal | — |
+| `/internal/anomalies/{anomaly_ref:path}/verification-results` | internal | — |
 | `/internal/events/ai-advice` | internal | — |
 | `/internal/field-forms/assignments` | internal | — |
 | `/internal/field-forms/definitions` | internal | — |
@@ -552,77 +606,43 @@
 | `/internal/fields/{field_id}/state` | internal | — |
 | `/internal/ingest/submissions/kobo` | internal | — |
 | `/internal/ingest/submissions/odk` | internal | — |
+| `/internal/market/sales-listings` | internal | — |
+| `/internal/notifications/delivery/attempts` | internal | — |
+| `/internal/scouting-drafts/approval-claims` | internal | — |
+| `/internal/scouting-drafts/approval-requests` | internal | — |
+| `/internal/scouting-media/admin/credential-events` | internal | — |
+| `/internal/scouting-media/admin/fields/{field_id}/grants` | internal | — |
+| `/internal/scouting-media/admin/fields/{field_id}/grants/{grant_id}/revoke` | internal | — |
+| `/internal/scouting-media/admin/fields/{field_id}/pins/{pin_id}/retention-events` | internal | — |
+| `/internal/scouting-media/admin/retention-policy-events` | internal | — |
+| `/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo` | internal | — |
+| `/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/context` | internal | — |
+| `/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/detection-link-events` | internal | — |
+| `/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/human-review-events` | internal | — |
+| `/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/lab-link-events` | internal | — |
+| `/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/retention` | internal | — |
+| `/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/season-link-events` | internal | — |
+| `/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/tissue-samples` | internal | — |
+| `/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/tissue-samples/{sample_id}/custody-events` | internal | — |
+| `/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events` | internal | — |
 | `/internal/scouting/external-observations` | internal | — |
-| `/internal/seasons` | internal | ✅ |
-| `/internal/seasons/{season_id}` | internal | ✅ |
-| `/internal/seasons/{season_id}/accept` | internal | ✅ |
-| `/internal/seasons/{season_id}/costs` | internal | ✅ |
-| `/internal/seasons/{season_id}/detail` | internal | ✅ |
-| `/internal/seasons/{season_id}/events` | internal | ✅ |
-| `/internal/seasons/{season_id}/harvest` | internal | ✅ |
-| `/internal/seasons/{season_id}/logbook` | internal | ✅ |
-| `/iot/dispatch/preview` | internal | — |
-| `/iot/dispatch/simulate` | internal | — |
-| `/iot/telemetry/verify` | internal | — |
-| `/locks` | internal | — |
-| `/locks/{field_id}` | internal | — |
-| `/management-zones/summary` | internal | ✅ |
-| `/manual-executions` | internal | ✅ |
-| `/manual-executions/{execution_id}/confirm` | internal | ✅ |
-| `/manual-executions/{execution_id}/reconcile` | internal | ✅ |
-| `/manual-executions/{execution_id}/transition` | internal | ✅ |
-| `/manual-executions/{execution_id}/verify` | internal | ✅ |
-| `/marketplace/apps` | internal | — |
-| `/marketplace/installations` | internal | — |
-| `/models/promote` | internal | — |
-| `/models/register` | internal | — |
-| `/models/serving/promote` | internal | — |
-| `/models/serving/rollback` | internal | — |
-| `/models/serving/{alias:path}` | internal | — |
-| `/mosaicjson` | internal | — |
-| `/network-calculate` | internal | ✅ |
-| `/ogc` | internal | — |
-| `/ogc/collections` | internal | ✅ |
-| `/ogc/collections/fields/items` | internal | — |
-| `/ogc/conformance` | internal | ✅ |
-| `/online-update` | internal | — |
-| `/operation-plan` | internal | ✅ |
-| `/phase6/boundaries/extract` | internal | ✅ |
-| `/phase6/digital-twin/snapshot` | internal | ✅ |
-| `/phase6/management-zones/generate` | internal | ✅ |
-| `/phase6/prescriptions/generate` | internal | ✅ |
-| `/phase6/profitability-map` | internal | ✅ |
-| `/phase6/yield-stability` | internal | ✅ |
-| `/plan` | internal | — |
-| `/plugins/runtime/event-envelope` | internal | — |
-| `/plugins/runtime/plan` | internal | — |
-| `/plugins/runtime/report` | internal | — |
-| `/plugins/runtime/validate-output` | internal | — |
-| `/plugins/sandbox-policy` | internal | — |
-| `/plugins/validate` | internal | — |
-| `/quality` | internal | — |
-| `/quota/check` | internal | — |
-| `/rasters/{raster_id}/tilejson.json` | internal | — |
-| `/rasters/{raster_id}/tiles/{z}/{x}/{y}.png` | internal | — |
-| `/retraining/plan` | internal | — |
-| `/runtime-identity` | internal | — |
-| `/runtime/authority-envelope` | internal | — |
-| `/runtime/event-envelope` | internal | — |
-| `/runtime/reputation/update` | internal | — |
-| `/runtime/resolve` | internal | — |
-| `/scenario` | internal | ✅ |
-| `/scene-processing-plan` | internal | ✅ |
-| `/scene-ranking` | internal | — |
-| `/sdk/manifest` | internal | — |
-| `/segment` | internal | — |
-| `/stac` | internal | — |
-| `/stac/collections` | internal | ✅ |
-| `/stac/collections/{collection_id}` | internal | ✅ |
-| `/stac/conformance` | internal | — |
-| `/stac/queryables` | internal | — |
-| `/stac/search` | internal | ✅ |
-| `/tile-cache-plan` | internal | ✅ |
-| `/usage` | internal | — |
+| `/internal/seasons` | internal | — |
+| `/internal/seasons/{season_id}` | internal | — |
+| `/internal/seasons/{season_id}/accept` | internal | — |
+| `/internal/seasons/{season_id}/costs` | internal | — |
+| `/internal/seasons/{season_id}/detail` | internal | — |
+| `/internal/seasons/{season_id}/events` | internal | — |
+| `/internal/seasons/{season_id}/harvest` | internal | — |
+| `/internal/seasons/{season_id}/logbook` | internal | — |
+| `/internal/v1/ndvi/current-batch` | internal | — |
+| `/internal/v1/observation-outbox` | internal | — |
+| `/internal/v1/observation-outbox/acknowledgements` | internal | — |
+| `/internal/v1/observation-outbox/requeue` | internal | — |
+| `/requests` | internal | — |
+| `/scouting` | internal | ✅ |
+| `/tasks` | internal | — |
+| `/tasks/{task_id}` | internal | — |
+| `/tasks/{task_id}/cost-trace` | internal | — |
 | `/v1/activation/evidence-receipts` | internal | — |
 | `/v1/activation/evidence-receipts/{evidence_id}/revoke` | internal | — |
 | `/v1/activation/irr_f01_reservation` | internal | — |
@@ -644,6 +664,7 @@
 | `/v1/agent/optimize` | internal | — |
 | `/v1/agent/query` | internal | — |
 | `/v1/agent/tools` | internal | — |
+| `/v1/agriai/{operation}` | internal | — |
 | `/v1/all_fields` | internal | ✅ |
 | `/v1/analytics/{tenant_id}` | internal | ✅ |
 | `/v1/analyze` | internal | ✅ |
@@ -680,12 +701,14 @@
 | `/v1/auth/verify/confirm` | farmer | — |
 | `/v1/auth/verify/request` | farmer | — |
 | `/v1/auth/verify/status` | farmer | — |
+| `/v1/automatic-runs/live` | internal | — |
 | `/v1/change/detect` | internal | — |
 | `/v1/chat` | internal | — |
 | `/v1/cog/registry/preview` | internal | — |
 | `/v1/cog/validate` | internal | — |
 | `/v1/command` | internal | ✅ |
 | `/v1/commands` | internal | ✅ |
+| `/v1/commands/{command_id}` | internal | ✅ |
 | `/v1/config` | internal | — |
 | `/v1/context-snapshots` | internal | — |
 | `/v1/context-snapshots/{snapshot_id}` | internal | — |
@@ -697,23 +720,43 @@
 | `/v1/decisions/{decision_id}/execution-plan` | internal | ✅ |
 | `/v1/decisions/{decision_id}/lineage` | internal | ✅ |
 | `/v1/decisions/{decision_id}/review` | internal | ✅ |
-| `/v1/dispatch-authorizations/{dispatch_authorization_id}/execute` | internal | — |
+| `/v1/dispatch-authorizations/{dispatch_authorization_id}/automatic-run/end` | internal | ✅ |
+| `/v1/dispatch-authorizations/{dispatch_authorization_id}/execute` | internal | ✅ |
 | `/v1/dispatch/decisions` | internal | — |
+| `/v1/ecosystem/connectors/descriptor` | internal | — |
+| `/v1/ecosystem/cycle` | internal | — |
+| `/v1/ecosystem/developer-portal/index` | internal | — |
+| `/v1/ecosystem/graphql/schema` | internal | — |
+| `/v1/ecosystem/marketplace/apps` | internal | — |
+| `/v1/ecosystem/marketplace/installations` | internal | — |
+| `/v1/ecosystem/plugins/runtime/event-envelope` | internal | — |
+| `/v1/ecosystem/plugins/runtime/plan` | internal | — |
+| `/v1/ecosystem/plugins/runtime/report` | internal | — |
+| `/v1/ecosystem/plugins/runtime/validate-output` | internal | — |
+| `/v1/ecosystem/plugins/sandbox-policy` | internal | — |
+| `/v1/ecosystem/plugins/validate` | internal | — |
+| `/v1/ecosystem/quota/check` | internal | — |
+| `/v1/ecosystem/sdk/manifest` | internal | — |
+| `/v1/ecosystem/usage` | internal | — |
+| `/v1/ecosystem/webhooks` | internal | — |
+| `/v1/ecosystem/webhooks/delivery-plan` | internal | — |
 | `/v1/edge/sync` | internal | — |
 | `/v1/edges` | internal | — |
 | `/v1/elevation/hillshade/{z}/{x}/{y}.png` | internal | ✅ |
 | `/v1/erp/provider` | internal | — |
 | `/v1/evaluate` | internal | — |
+| `/v1/evidence/field-counts` | internal | — |
 | `/v1/evidence/vegetation-snapshots` | internal | — |
-| `/v1/execution-plans/{execution_plan_id}` | internal | — |
-| `/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | internal | — |
-| `/v1/execution-requests` | internal | — |
+| `/v1/evidence/vegetation-snapshots/latest` | internal | — |
+| `/v1/execution-plans/{execution_plan_id}` | internal | ✅ |
+| `/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | internal | ✅ |
+| `/v1/execution-requests` | internal | ✅ |
 | `/v1/execution-requests/recovery` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/claim` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/observation-context` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/receipt` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/remote-sensing-outcome` | internal | — |
-| `/v1/execution-requests/{execution_request_id}/verify-outcome` | internal | — |
+| `/v1/execution-requests/{execution_request_id}/claim` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/observation-context` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/receipt` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/remote-sensing-outcome` | internal | ✅ |
+| `/v1/execution-requests/{execution_request_id}/verify-outcome` | internal | ✅ |
 | `/v1/explain` | internal | — |
 | `/v1/fields/analytics/geoparquet/export` | internal | — |
 | `/v1/fields/{field_id}/available-dates` | internal | ✅ |
@@ -724,6 +767,9 @@
 | `/v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png` | internal | ✅ |
 | `/v1/fields/{field_id}/change` | internal | ✅ |
 | `/v1/fields/{field_id}/contours.geojson` | internal | ✅ |
+| `/v1/fields/{field_id}/drone-quality-records` | internal | ✅ |
+| `/v1/fields/{field_id}/drone-quality-records/{record_id}/review` | internal | ✅ |
+| `/v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal` | internal | ✅ |
 | `/v1/fields/{field_id}/geometry/versions` | internal | ✅ |
 | `/v1/fields/{field_id}/imagery-ingestion-requests` | internal | ✅ |
 | `/v1/fields/{field_id}/imagery-ingestion-requests/{request_id}` | internal | ✅ |
@@ -764,6 +810,8 @@
 | `/v1/fields/{field_id}/soil/reclamation-economics` | internal | ✅ |
 | `/v1/fields/{field_id}/soil/salinity-assessment` | internal | ✅ |
 | `/v1/fields/{field_id}/soil/sampling-plan` | internal | ✅ |
+| `/v1/fields/{field_id}/soil/sampling-plan-copies` | internal | ✅ |
+| `/v1/fields/{field_id}/soil/sampling-plan-copies/{plan_id}/origin` | internal | ✅ |
 | `/v1/fields/{field_id}/soil/sampling-plans` | internal | ✅ |
 | `/v1/fields/{field_id}/soil/sampling-plans/current` | internal | ✅ |
 | `/v1/fields/{field_id}/soil/sampling-zones.geojson` | internal | ✅ |
@@ -779,6 +827,7 @@
 | `/v1/fields/{field_id}/timeseries` | internal | ✅ |
 | `/v1/fvc/compute` | internal | — |
 | `/v1/gis/admin-boundaries` | internal | — |
+| `/v1/idempotency/metrics` | internal | — |
 | `/v1/imagery/backfill/policy` | internal | ✅ |
 | `/v1/imagery/best` | internal | — |
 | `/v1/imagery/dem` | internal | — |
@@ -797,8 +846,8 @@
 | `/v1/indicators/catalog` | internal | ✅ |
 | `/v1/indicators/compute` | internal | — |
 | `/v1/indicators/ownership` | internal | — |
-| `/v1/indicators/registry` | internal | ✅ |
-| `/v1/indicators/registry/{name}` | internal | ✅ |
+| `/v1/indicators/registry` | internal | — |
+| `/v1/indicators/registry/{name}` | internal | — |
 | `/v1/indices` | internal | ✅ |
 | `/v1/inference/pest-detect` | internal | ✅ |
 | `/v1/inference/yield-estimate` | internal | — |
@@ -812,13 +861,13 @@
 | `/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command` | internal | — |
 | `/v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan` | internal | — |
 | `/v1/learning/activation-receipts/{activation_receipt_id}/verification` | internal | — |
-| `/v1/learning/activation-requests` | internal | — |
-| `/v1/learning/activation-requests/{activation_request_id}/review` | internal | — |
-| `/v1/learning/calibration-dataset` | internal | — |
-| `/v1/learning/evaluation-runs` | internal | — |
+| `/v1/learning/activation-requests` | internal | ✅ |
+| `/v1/learning/activation-requests/{activation_request_id}/review` | internal | ✅ |
+| `/v1/learning/calibration-dataset` | internal | ✅ |
+| `/v1/learning/evaluation-runs` | internal | ✅ |
 | `/v1/learning/models/{model_id}/active-state` | internal | — |
 | `/v1/learning/monitoring-snapshots` | internal | — |
-| `/v1/learning/promotion-decisions` | internal | — |
+| `/v1/learning/promotion-decisions` | internal | ✅ |
 | `/v1/learning/reconcile-evidence` | internal | — |
 | `/v1/learning/retraining-requests` | internal | — |
 | `/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt` | internal | — |
@@ -838,10 +887,42 @@
 | `/v1/nodes` | internal | — |
 | `/v1/offline/packs` | internal | — |
 | `/v1/offline/packs/{pack_name}` | internal | — |
+| `/v1/openings/unconfirmed-closes` | internal | — |
 | `/v1/outcomes/reconciled` | internal | — |
 | `/v1/outcomes/record` | internal | — |
-| `/v1/outcomes/{outcome_id}/learning-attribution` | internal | — |
-| `/v1/outcomes/{outcome_id}/remote-sensing-attribution` | internal | — |
+| `/v1/outcomes/{outcome_id}/learning-attribution` | internal | ✅ |
+| `/v1/outcomes/{outcome_id}/remote-sensing-attribution` | internal | ✅ |
+| `/v1/phase10/learning/cycle` | internal | — |
+| `/v1/phase10/learning/dataset` | internal | — |
+| `/v1/phase10/learning/feature-store/offline-dataset` | internal | — |
+| `/v1/phase10/learning/feature-store/online-materialization` | internal | — |
+| `/v1/phase10/learning/feature-store/point-in-time` | internal | — |
+| `/v1/phase10/learning/feature-store/register` | internal | — |
+| `/v1/phase10/learning/models/promote` | internal | — |
+| `/v1/phase10/learning/models/register` | internal | — |
+| `/v1/phase10/learning/models/serving/promote` | internal | — |
+| `/v1/phase10/learning/models/serving/rollback` | internal | — |
+| `/v1/phase10/learning/models/serving/{alias:path}` | internal | — |
+| `/v1/phase10/learning/scenario` | internal | — |
+| `/v1/phase11/federation/consensus` | internal | — |
+| `/v1/phase11/federation/context` | internal | — |
+| `/v1/phase11/federation/cycle` | internal | — |
+| `/v1/phase11/federation/operation-plan` | internal | — |
+| `/v1/phase11/federation/quality` | internal | — |
+| `/v1/phase11/federation/runtime/authority-envelope` | internal | — |
+| `/v1/phase11/federation/runtime/event-envelope` | internal | — |
+| `/v1/phase11/federation/runtime/resolve` | internal | — |
+| `/v1/phase9/autonomy/cycle` | internal | — |
+| `/v1/phase9/autonomy/events/from-plan` | internal | — |
+| `/v1/phase9/autonomy/events/replay` | internal | — |
+| `/v1/phase9/autonomy/experiments/assign` | internal | — |
+| `/v1/phase9/autonomy/iot/dispatch/preview` | internal | — |
+| `/v1/phase9/autonomy/iot/dispatch/simulate` | internal | — |
+| `/v1/phase9/autonomy/iot/telemetry/verify` | internal | — |
+| `/v1/phase9/autonomy/models/register` | internal | — |
+| `/v1/phase9/autonomy/plan` | internal | — |
+| `/v1/phase9/autonomy/verify` | internal | — |
+| `/v1/phase9/autonomy/verify-loop` | internal | — |
 | `/v1/plan` | internal | — |
 | `/v1/predict` | internal | — |
 | `/v1/prescription/export-preview` | internal | — |
@@ -854,6 +935,7 @@
 | `/v1/providers/status` | internal | — |
 | `/v1/query` | internal | — |
 | `/v1/raw/process` | internal | — |
+| `/v1/readyz/capabilities` | internal | — |
 | `/v1/recommend` | internal | ✅ |
 | `/v1/recommendation-outcomes` | internal | — |
 | `/v1/registry/cogs` | internal | — |
@@ -874,11 +956,13 @@
 | `/v1/soil/calibrations/{calibration_id}/evaluate` | internal | — |
 | `/v1/soil/cutover/readiness` | internal | — |
 | `/v1/soil/decode/modbus` | internal | — |
+| `/v1/soil/fields/{field_id}/sensor-calibrations` | internal | — |
+| `/v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve` | internal | — |
 | `/v1/soil/ingest` | internal | — |
 | `/v1/soil/irrigation-water/samples` | internal | — |
 | `/v1/soil/irrigation-water/sources/{source_id}/profile` | internal | — |
 | `/v1/soil/learning-datasets` | internal | — |
-| `/v1/soil/observations` | internal | — |
+| `/v1/soil/observations` | internal | ✅ |
 | `/v1/soil/production-certifications` | internal | — |
 | `/v1/soil/projection/status` | internal | — |
 | `/v1/soil/properties` | internal | ✅ |
@@ -918,11 +1002,9 @@
 | `/v1/tts/voices` | internal | — |
 | `/v1/upload/drone` | internal | — |
 | `/v1/upload/raster` | internal | — |
-| `/v1/validate` | internal | ✅ |
+| `/v1/validate` | internal | — |
 | `/v1/webhook/odoo` | internal | — |
 | `/v1/workflow/{workflow_id}` | internal | — |
 | `/v1/zones/classify` | internal | — |
-| `/verify` | internal | — |
-| `/verify-loop` | internal | — |
-| `/webhooks` | internal | — |
-| `/webhooks/delivery-plan` | internal | — |
+| `/xiaozhi/v1/` | internal | — |
+| `/{approval_id}/persist` | internal | — |

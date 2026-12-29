@@ -354,3 +354,56 @@ def test_an_unreadable_registry_is_not_recorded_as_a_failed_swap(
     failed = {"activation": "failed", "rollback": "rollback_failed"}[kind]
     sent = [p["payload"]["receipt_state"] for p in posts if p["path"].endswith("/receipt")]
     assert sent == [failed] * receipts
+
+
+@pytest.mark.parametrize("live", ["target", "previous", "unavailable", "never_claimed"])
+def test_withdrawn_release_never_swaps(mods, monkeypatch, live):
+    import io
+    import json
+
+    wk = mods.worker
+    receipts, reads, swaps = [], [], []
+
+    def post(path, payload, *args):
+        if path.endswith("/claim"):
+            reason = (
+                "owner_activation_policy_required"
+                if live == "never_claimed"
+                else "owner_activation_withdrawn_after_claim"
+            )
+            raise HTTPError(
+                "http://local",
+                409,
+                "withdrawn",
+                {},
+                io.BytesIO(json.dumps({"detail": reason}).encode()),
+            )
+        receipts.append(payload)
+        return {"accepted": True}
+
+    def get(*args):
+        reads.append(args)
+        if live == "unavailable":
+            raise OSError("offline")
+        return SimpleNamespace(
+            artifact_uri=ACTIVATION["candidate_artifact_uri"],
+            version="v2",
+            artifact_digest=ACTIVATION["candidate_artifact_digest"]
+            if live == "target"
+            else ACTIVATION["previous_artifact_digest"],
+        )
+
+    monkeypatch.setattr(wk, "_post", post)
+    monkeypatch.setattr(
+        wk,
+        "HttpRegistry",
+        lambda: SimpleNamespace(get=get, compare_and_swap=lambda **kwargs: swaps.append(kwargs)),
+    )
+    if live == "target":
+        wk.execute_activation(ACTIVATION, TENANT_A)
+        assert len(receipts) == 1 and receipts[0]["receipt_state"] == "activated"
+    else:
+        with pytest.raises(HTTPError if live == "never_claimed" else wk.RegistryStateUnknown):
+            wk.execute_activation(ACTIVATION, TENANT_A)
+        assert not receipts
+    assert not swaps and len(reads) == (0 if live == "never_claimed" else 1)

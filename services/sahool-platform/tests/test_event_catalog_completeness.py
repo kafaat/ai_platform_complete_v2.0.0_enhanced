@@ -45,6 +45,8 @@ _RELAYED_OUTBOXES: dict[str, tuple[str, str]] = {
 # event_publish_contracts.yaml («محجوز بلا ناشر، لا نختلق منتِجاً»). عند إضافة مُصدِر
 # لأحدها: انقله إلى _CATALOG بحقول حمولته من نداء الإصدار، فيفشل البند 2 هنا حتّى يُنقَل.
 _RESERVED_NO_PRODUCER: dict[str, str] = {
+    "DISPATCH_DECISION_RECORDED": "reserved, no producer: historical platform queue, writer retired",
+    "DISPATCH_EXECUTION_RECORDED": "reserved, no producer: historical execution ledger, writer retired",
     "LIFECYCLE_TRANSITIONED": (
         "reserved, no producer: مقروء فقط في event_replay/field_timeline/event_upcasting"
     ),

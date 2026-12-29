@@ -53,6 +53,31 @@ def _validate_png_header(content: bytes | bytearray) -> None:
         raise HTTPException(502, "cog_tile_backend_invalid_dimensions")
 
 
+def validate_cog_source(cog_url: str, *, registration: bool = False) -> None:
+    allowed = {
+        host.strip().lower()
+        for host in os.getenv("COG_TILE_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    }
+    if not allowed:
+        raise HTTPException(503, "cog_tile_backend_not_configured")
+    try:
+        source = urlsplit(cog_url)
+        source_ok = (
+            source.scheme == "https"
+            and source.hostname in allowed
+            and source.port in (None, 443)
+            and not source.username
+            and not source.password
+            and not source.fragment
+            and (not registration or not source.query)
+        )
+    except ValueError:
+        raise HTTPException(422, "invalid_cog_tile_url") from None
+    if not source_ok:
+        raise HTTPException(422, "cog_tile_source_not_allowed")
+
+
 async def fetch_registered_cog_tile(
     cog_url: str,
     z: int,
@@ -66,24 +91,11 @@ async def fetch_registered_cog_tile(
     """Fetch one PNG after the caller has resolved and authorized its COG record."""
     if not 0 <= z <= 22 or not (0 <= x < 2**z and 0 <= y < 2**z):
         raise HTTPException(422, "invalid_tile_coordinates")
-    allowed = {
-        host.strip().lower()
-        for host in os.getenv("COG_TILE_ALLOWED_HOSTS", "").split(",")
-        if host.strip()
-    }
-    if not base_url or not allowed:
+    if not base_url:
         raise HTTPException(503, "cog_tile_backend_not_configured")
+    validate_cog_source(cog_url)
     try:
-        source = urlsplit(cog_url)
         backend = urlsplit(base_url)
-        source_ok = (
-            source.scheme == "https"
-            and source.hostname in allowed
-            and source.port in (None, 443)
-            and not source.username
-            and not source.password
-            and not source.fragment
-        )
         backend_ok = (
             backend.scheme in {"http", "https"}
             and bool(backend.hostname)
@@ -94,8 +106,6 @@ async def fetch_registered_cog_tile(
         )
     except ValueError:
         raise HTTPException(422, "invalid_cog_tile_url") from None
-    if not source_ok:
-        raise HTTPException(422, "cog_tile_source_not_allowed")
     if not backend_ok:
         raise HTTPException(503, "cog_tile_backend_not_configured")
     params = {"url": cog_url}

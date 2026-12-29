@@ -14,6 +14,29 @@ class IrrigationApi {
   static final IrrigationApi instance = IrrigationApi();
   final ApiClient _client;
 
+  static const manualPath = '/api/v1/irrigation/engineering/manual-executions';
+
+  Future<Map<String, dynamic>> manualAccess(String field) async => asJsonMap(
+    await _client.get('/api/v1/fields/${Uri.encodeComponent(field)}',
+      query: {'view':'integrations'}),
+  );
+
+  Future<List<Map<String, dynamic>>> manualRecords(String field) async =>
+    asJsonList(await _client.get(manualPath, query: {'field_id': field}));
+
+  Future<Map<String, dynamic>> acknowledgeStopped(
+      String execution, Map<String,dynamic> payload, IdempotencyKey key) async {
+    final result = asJsonMap(await _client.post(
+      '$manualPath/${Uri.encodeComponent(execution)}/confirm',
+      data: payload, idempotencyKey: key,
+    ));
+    if (result['execution_id'] != execution ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(result['as_applied_digest']?.toString() ?? '')) {
+      throw const FormatException('لم يطابق الإيصال العملية');
+    }
+    return result;
+  }
+
   Future<List<Map<String, dynamic>>> listValves() async =>
       asJsonList(await _client.get('/api/v1/irrigation/valves'));
 

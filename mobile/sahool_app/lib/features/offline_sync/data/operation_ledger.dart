@@ -1023,7 +1023,7 @@ class CreateOperation {
   }
 
   static String? _resourceIdOf(Map<String, dynamic> result) {
-    for (final k in const ['field_id', 'season_id', 'schedule_id', 'id']) {
+    for (final k in const ['execution_id', 'field_id', 'season_id', 'schedule_id', 'id']) {
       final v = result[k];
       if (v != null && v.toString().isNotEmpty) return v.toString();
     }

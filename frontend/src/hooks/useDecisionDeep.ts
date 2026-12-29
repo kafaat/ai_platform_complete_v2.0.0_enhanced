@@ -15,8 +15,6 @@ import {
   type DecisionForLocationResult,
   type DecisionRecordInput,
   type DecisionRecordResult,
-  type DispatchExecuteInput,
-  type DispatchExecuteResult,
   type ForLocationParams,
   type PolicyResolveInput,
   type PolicyResolveResult,
@@ -119,21 +117,6 @@ export function useRecordDecision(): ReturnType<typeof useMutation<DecisionRecor
     onSuccess: () => {
       // سجلّ القرارات المُدامة (DecisionInsightPanel) يقرأ decision-records.
       qc.invalidateQueries({ queryKey: ['decision-records'] });
-    },
-  });
-}
-
-/** التنفيذ المحروس (POST /api/v1/decision/dispatch/execute): حواجز ← تقييم ←
- *  إدامة (تدقيق) + إدراج READY فقط في طابور المُشغِّل — لا إطلاق MQTT من هنا.
- *  BLOCKED/PENDING يُسجَّل not_executed ولا يُنفَّذ (حكم الخادم يُعرَض حرفيّاً).
- *  يُبطل كاش الطابور/القرارات ليعكس الإدراج فوراً. */
-export function useExecuteDispatch(): ReturnType<typeof useMutation<DispatchExecuteResult, Error, DispatchExecuteInput>> {
-  const qc = useQueryClient();
-  return useMutation<DispatchExecuteResult, Error, DispatchExecuteInput>({
-    mutationFn: (input) => kongApi.post('/api/v1/decision/dispatch/execute', input).then(r => r.data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['dispatch-queue'] });
-      qc.invalidateQueries({ queryKey: ['dispatch-decisions'] });
     },
   });
 }

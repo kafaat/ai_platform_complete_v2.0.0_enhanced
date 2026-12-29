@@ -56,12 +56,15 @@ class Et0WeatherInput(BaseModel):
                 daily = isinstance(value, list)
                 for index, item in enumerate(value if daily else [value]):
                     where = (name, index) if daily else (name,)
-                    if isinstance(item, list):
-                        # No weather field holds lists of lists. The rest is not read: a request
-                        # may nest thousands of levels.
-                        errors.append({"type": "float_type", "loc": where, "input": "list"})
+                    if isinstance(item, (list, dict)):
+                        # A measurement is never a container. Do not traverse or echo
+                        # nested JSON (it can contain non-finite numbers at any depth).
+                        kind = "list" if isinstance(item, list) else "object"
+                        errors.append({"type": "float_type", "loc": where, "input": kind})
                     elif isinstance(item, float) and not math.isfinite(item):
                         errors.append({"type": "finite_number", "loc": where, "input": repr(item)})
+                    if len(errors) == _MAX_ERRORS:
+                        raise ValidationError.from_exception_data(cls.__name__, errors)
             if errors:
-                raise ValidationError.from_exception_data(cls.__name__, errors[:_MAX_ERRORS])
+                raise ValidationError.from_exception_data(cls.__name__, errors)
         return data

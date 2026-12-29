@@ -125,6 +125,11 @@ def request_digest(effective_payload) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def evidence_request_id(producer: str, digest: str) -> str:
+    """Stable replay identity for a producer's evidence, independent of commands.command_id."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{producer}:{digest}"))
+
+
 def _explicit_defaults(model) -> list[str]:
     """الحقول المُرسَلة صراحةً بقيمةٍ تساوي افتراضيّها — وحدها لا يُفرّقها ``model_dump`` عن الغائبة."""
     fields = type(model).model_fields
@@ -204,6 +209,7 @@ async def _idempotent(
     payload,
     request_digest,
     present_replay: Callable[[Any], Awaitable[Any]] | None = None,
+    source=None,
 ):
     """منطق idempotency نقيّ (store مُحقَن ⇒ قابل للاختبار). يُرجِع نتيجة العمل (JSON).
 
@@ -237,7 +243,7 @@ async def _idempotent(
         actor_id,
         tenant_id,
         stored_payload,
-        source=CommandSource.MOBILE,
+        source=CommandSource.MOBILE if source is None else CommandSource(source),
         command_id=command_id,
     )
     if await store.insert(cmd):  # أُدرِج الآن ⇒ تنفيذ أوّل

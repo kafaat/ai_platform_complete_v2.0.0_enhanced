@@ -87,4 +87,11 @@ def test_raster_layer_contract_declares_backfill_availability_and_fallback() -> 
 def test_settings_page_no_longer_hardcodes_weather_service_as_down() -> None:
     text = _read(SETTINGS_PAGE)
     assert "weather-service (:8092)',  ok:false" not in text
-    assert "weather-service (:8092)" in text
+    hook = _read(FRONTEND / "hooks" / "useApi.ts")
+    api = _read(FRONTEND / "services" / "api" / "serviceHealth.ts")
+    assert "useAllServicesHealth()" in text
+    assert "svc.status === 'ok'" in text
+    assert "svc.status === 'unknown' || svc.status === 'forbidden'" in text
+    assert "queryFn: () => fetchServiceHealth()" in " ".join(hook.split())
+    assert "'weather-service'" in api
+    assert "kongApi.get('/api/v1/settings', { params: { view: 'service-health' }" in api

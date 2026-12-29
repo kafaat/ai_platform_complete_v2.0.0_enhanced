@@ -419,11 +419,15 @@ async def test_what_a_rejection_cites_is_not_there_for_a_later_approval(monkeypa
     assert (context["approval_status"], context["confirmed"]) == ("rejected", True)
     assert {k: context[k] for k in seen} == seen
     assert context["chemical_lineage_audit"]["boundary"] == "draft"
-    approved = await run(approval_status="approved", evidence_ref="sha256:1", **seen)
+    # Completed steps bind the original evidence. A different reference needs a new workflow.
+    with pytest.raises(HTTPException) as conflict:
+        await run(approval_status="approved", evidence_ref="sha256:1", **seen)
+    assert (conflict.value.status_code, conflict.value.detail) == (409, "workflow_input_conflict")
+    approved = await run(approval_status="approved", **seen)
     # The approval is of the real data: it reached the safety gate, which nothing answers here.
     assert approved["context"]["approval_status"] == "approved"
     assert approved["step_results"]["execute"]["blocked_by"] == "guardrails"
-    assert approved["context"]["evidence_ref"] == "sha256:1"
+    assert not approved["context"].get("evidence_ref")
     for out in (rejected, approved):
         assert not contract.advice_citation(out).cited
         assert out["execution"]["executed"] is not True

@@ -37,9 +37,9 @@
         "services/auth"
       ],
       "kind": "service",
-      "incoming": 0,
+      "incoming": 1,
       "outgoing": 0,
-      "orphan": true
+      "orphan": false
     },
     {
       "id": "decision-service",
@@ -211,7 +211,7 @@
         "services/indicators-service"
       ],
       "kind": "service",
-      "incoming": 6,
+      "incoming": 7,
       "outgoing": 3,
       "orphan": false
     },
@@ -261,8 +261,8 @@
         "services/sahool-platform"
       ],
       "kind": "service",
-      "incoming": 12,
-      "outgoing": 38,
+      "incoming": 13,
+      "outgoing": 42,
       "orphan": false
     },
     {
@@ -330,7 +330,7 @@
       ],
       "kind": "service",
       "incoming": 0,
-      "outgoing": 4,
+      "outgoing": 5,
       "orphan": false
     },
     {
@@ -1001,7 +1001,7 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 29,
+      "incoming": 30,
       "outgoing": 1,
       "orphan": false
     },
@@ -1051,7 +1051,7 @@
         "services/weather-service"
       ],
       "kind": "service",
-      "incoming": 5,
+      "incoming": 6,
       "outgoing": 1,
       "orphan": false
     },
@@ -1291,6 +1291,12 @@
     },
     {
       "source": "platform",
+      "target": "auth",
+      "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
+    },
+    {
+      "source": "platform",
       "target": "decision-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/decision_service_client.py"
@@ -1318,6 +1324,12 @@
       "target": "indicators-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/routers/indicators.py"
+    },
+    {
+      "source": "platform",
+      "target": "indicators-service",
+      "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1396,6 +1408,12 @@
       "target": "soil-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/routers/service_proxy.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1503,6 +1521,12 @@
       "source": "platform",
       "target": "weather-service",
       "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
+    },
+    {
+      "source": "platform",
+      "target": "weather-service",
+      "kind": "code-reference",
       "evidence": "services/sahool-platform/api/weather_service_client.py"
     },
     {
@@ -1534,6 +1558,12 @@
       "target": "production-preflight",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "realtime-session",
+      "target": "platform",
+      "kind": "code-reference",
+      "evidence": "services/realtime-session/realtime_session/provisioning.py"
     },
     {
       "source": "realtime-session",
@@ -2643,12 +2673,12 @@
   "cycles": [],
   "summary": {
     "nodes": 125,
-    "edges": 262,
-    "orphans": 8,
+    "edges": 267,
+    "orphans": 7,
     "cycles": 0,
-    "code_edges": 62,
+    "code_edges": 67,
     "contract_edges": 24,
     "compose_edges": 176
   },
-  "content_sha256": "1d96f1b48628323e62b28b55c4841582a7df3beba0853d0c2da1ce48acbde368"
+  "content_sha256": "d51ed291cc67d09cc1ffac66736cc0a26e05304306f99df79e18d4ad30bc146a"
 }

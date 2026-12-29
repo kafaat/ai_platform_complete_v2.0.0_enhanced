@@ -4082,6 +4082,23 @@
     },
     {
       "approval_required": false,
+      "capability_id": "realtime-session.realtime.device-provisioning",
+      "consumers": [],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /api/v1/realtime/device-provisioning"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
+      "owner": "realtime-session",
+      "producer": "realtime-session",
+      "required_context": [
+        "tenant"
+      ]
+    },
+    {
+      "approval_required": false,
       "capability_id": "realtime-session.realtime.hooks.livekit",
       "consumers": [],
       "curated": false,
@@ -10223,7 +10240,7 @@
       "entrypoints": [
         "POST /api/v1/irrigation/engineering/projects/{project_id}/capability-graph"
       ],
-      "idempotency_required": false,
+      "idempotency_required": true,
       "kind": "command",
       "owner": "sahool-platform",
       "producer": "sahool-platform",
@@ -18211,20 +18228,20 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 860,
+    "capabilities": 861,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 102,
-    "capabilities_idempotent": 84,
+    "capabilities_idempotent": 85,
     "capabilities_season_scoped": 10,
-    "capabilities_tenant_scoped": 482,
+    "capabilities_tenant_scoped": 483,
     "components": 37,
     "cross_service_duplicate_method_paths": 12,
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1213,
-    "ui_waivers": 55,
-    "unique_method_path": 1089
+    "route_rows": 1214,
+    "ui_waivers": 39,
+    "unique_method_path": 1090
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18487,7 +18504,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "ac28765a94b7e2963cc1b8b1fed9e10b78e576a30ab841b869e23a2188ffce3b",
+  "fingerprint": "2a5f4593ea331d5de4e88e0cfbee786ba7f441cdf48bd3bbb799985ce93ff197",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18541,16 +18558,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1629,
+      "edge_count": 1676,
       "failures": [],
       "passed": true,
       "relation_counts": {
-        "CALLS": 68,
+        "CALLS": 67,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 958,
+        "READS": 986,
         "ROUTES_TO": 86,
-        "WRITES": 510
+        "WRITES": 530
       }
     },
     "u3_wiring_ownership": {
@@ -18656,298 +18673,186 @@
       "waiver_id": "ui-waiver-013"
     },
     {
-      "endpoint": "/api/v1/decision/dispatch/consume",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "DISPATCH-CONSUME-UI",
-      "waiver_id": "ui-waiver-014"
-    },
-    {
-      "endpoint": "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
-      "expires_on": null,
-      "owner": "sahool-platform",
-      "tracking": "WX-10.11",
-      "waiver_id": "ui-waiver-015"
-    },
-    {
-      "endpoint": "/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "WX-10.11",
-      "waiver_id": "ui-waiver-016"
-    },
-    {
-      "endpoint": "/api/v1/execution-requests/{execution_request_id}/verify-outcome",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "WX-10.13",
-      "waiver_id": "ui-waiver-017"
-    },
-    {
-      "endpoint": "/api/v1/fields/{field_id}/indicator-observations/{view}",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "M4-INDICATOR-OBSERVATIONS-UI",
-      "waiver_id": "ui-waiver-018"
-    },
-    {
       "endpoint": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation",
       "expires_on": "2027-03-31",
       "owner": "sahool-platform",
       "tracking": "MPC-P2-UI",
-      "waiver_id": "ui-waiver-019"
+      "waiver_id": "ui-waiver-014"
     },
     {
       "endpoint": "/api/v1/fields/{field_id}/yield-map-records",
       "expires_on": "2027-03-31",
       "owner": "sahool-platform",
       "tracking": "PA-003-UI-DECISION",
-      "waiver_id": "ui-waiver-020"
+      "waiver_id": "ui-waiver-015"
     },
     {
       "endpoint": "/api/v1/fields/{field_id}/yield-maps/ingestions",
       "expires_on": "2027-03-31",
       "owner": "sahool-platform",
       "tracking": "PA-003-UI-DECISION",
-      "waiver_id": "ui-waiver-021"
+      "waiver_id": "ui-waiver-016"
     },
     {
       "endpoint": "/api/v1/irrigation/executions/reconcile",
       "expires_on": "2027-03-31",
       "owner": "sahool-platform",
       "tracking": "MPC-P2-UI",
-      "waiver_id": "ui-waiver-022"
+      "waiver_id": "ui-waiver-017"
     },
     {
       "endpoint": "/api/v1/irrigation/mpc/plan",
       "expires_on": "2027-03-31",
       "owner": "sahool-platform",
       "tracking": "MPC-P2-UI",
-      "waiver_id": "ui-waiver-023"
+      "waiver_id": "ui-waiver-018"
     },
     {
       "endpoint": "/api/v1/irrigation/mpc/simulate",
       "expires_on": "2027-03-31",
       "owner": "sahool-platform",
       "tracking": "MPC-P2-UI",
-      "waiver_id": "ui-waiver-024"
+      "waiver_id": "ui-waiver-019"
     },
     {
       "endpoint": "/api/v1/learning/activation-commands/{activation_command_id}/claim",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "WX-11.6",
-      "waiver_id": "ui-waiver-025"
+      "waiver_id": "ui-waiver-020"
     },
     {
       "endpoint": "/api/v1/learning/activation-commands/{activation_command_id}/receipt",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "WX-11.6",
-      "waiver_id": "ui-waiver-026"
+      "waiver_id": "ui-waiver-021"
     },
     {
       "endpoint": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "WX-11.6",
-      "waiver_id": "ui-waiver-027"
-    },
-    {
-      "endpoint": "/api/v1/learning/activation-requests",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "WX-11.5",
-      "waiver_id": "ui-waiver-028"
-    },
-    {
-      "endpoint": "/api/v1/learning/activation-requests/{activation_request_id}/review",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "WX-11.6",
-      "waiver_id": "ui-waiver-029"
-    },
-    {
-      "endpoint": "/api/v1/learning/calibration-dataset",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "WX-11.2",
-      "waiver_id": "ui-waiver-030"
-    },
-    {
-      "endpoint": "/api/v1/learning/evaluation-runs",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "WX-11.3",
-      "waiver_id": "ui-waiver-031"
-    },
-    {
-      "endpoint": "/api/v1/learning/promotion-decisions",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "WX-11.4",
-      "waiver_id": "ui-waiver-032"
+      "waiver_id": "ui-waiver-022"
     },
     {
       "endpoint": "/api/v1/notifications/delivery",
       "expires_on": "2027-03-31",
       "owner": "sahool-platform",
       "tracking": "NOTIFY-DELIVERY-CONSUMER",
-      "waiver_id": "ui-waiver-033"
+      "waiver_id": "ui-waiver-023"
     },
     {
       "endpoint": "/api/v1/notifications/ws",
       "expires_on": "2027-03-31",
       "owner": "sahool-platform",
       "tracking": "NOTIFICATIONS-WS-CONSUMER",
-      "waiver_id": "ui-waiver-034"
-    },
-    {
-      "endpoint": "/api/v1/outcomes/{outcome_id}/learning-attribution",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "WX-11",
-      "waiver_id": "ui-waiver-035"
+      "waiver_id": "ui-waiver-024"
     },
     {
       "endpoint": "/api/v1/weather/alerts/notify",
       "expires_on": "2027-03-31",
       "owner": "sahool-platform",
       "tracking": "NOTIFY-DELIVERY-CONSUMER",
-      "waiver_id": "ui-waiver-036"
+      "waiver_id": "ui-waiver-025"
     },
     {
       "endpoint": "/api/v1/weather/env-doctor",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-037"
+      "waiver_id": "ui-waiver-026"
     },
     {
       "endpoint": "/api/v1/weather/observability",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-038"
+      "waiver_id": "ui-waiver-027"
     },
     {
       "endpoint": "/api/v1/weather/rate-limit/backend",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-039"
+      "waiver_id": "ui-waiver-028"
     },
     {
       "endpoint": "/api/v1/weather/runtime-contract",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-040"
+      "waiver_id": "ui-waiver-029"
     },
     {
       "endpoint": "/api/v1/weather/runtime-smoke-plan",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-041"
+      "waiver_id": "ui-waiver-030"
     },
     {
       "endpoint": "/api/v1/weather/self-test",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-042"
+      "waiver_id": "ui-waiver-031"
     },
     {
       "endpoint": "/api/v1/weather/tile-cache/backend",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-043"
+      "waiver_id": "ui-waiver-032"
     },
     {
       "endpoint": "/api/v1/weather/tile-cache/prune",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-044"
+      "waiver_id": "ui-waiver-033"
     },
     {
       "endpoint": "/api/v1/weather/tile-cache/stats",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-045"
+      "waiver_id": "ui-waiver-034"
     },
     {
       "endpoint": "/api/v1/weather/wind-source-selftest",
       "expires_on": null,
       "owner": "sahool-platform",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-046"
+      "waiver_id": "ui-waiver-035"
     },
     {
       "endpoint": "/v1/auth/edge-sign",
       "expires_on": null,
       "owner": "auth",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-047"
+      "waiver_id": "ui-waiver-036"
     },
     {
       "endpoint": "/v1/auth/me",
       "expires_on": null,
       "owner": "auth",
       "tracking": "U4-WAIVER-REVIEW",
-      "waiver_id": "ui-waiver-048"
-    },
-    {
-      "endpoint": "/api/v1/scenario/economics",
-      "expires_on": "2027-03-30",
-      "owner": "sahool-platform",
-      "tracking": "ECON-SCENARIO-UI-01",
-      "waiver_id": "ui-waiver-049"
+      "waiver_id": "ui-waiver-037"
     },
     {
       "endpoint": "/api/v1/realtime/xiaozhi/leases",
       "expires_on": "2027-03-31",
       "owner": "realtime-session",
       "tracking": "XIAOZHI-DEVICE-LEASE-UI",
-      "waiver_id": "ui-waiver-050"
+      "waiver_id": "ui-waiver-038"
     },
     {
       "endpoint": "/api/v1/realtime/xiaozhi/leases/{session_id}",
       "expires_on": "2027-03-31",
       "owner": "realtime-session",
       "tracking": "XIAOZHI-DEVICE-LEASE-UI",
-      "waiver_id": "ui-waiver-051"
-    },
-    {
-      "endpoint": "/api/v1/learning/governed-proposals",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "G14-LEARNING-REVIEW-UI",
-      "waiver_id": "ui-waiver-052"
-    },
-    {
-      "endpoint": "/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "G14-LEARNING-REVIEW-UI",
-      "waiver_id": "ui-waiver-053"
-    },
-    {
-      "endpoint": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
-      "expires_on": "2027-01-31",
-      "owner": "sahool-platform",
-      "tracking": "CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01",
-      "waiver_id": "ui-waiver-054"
-    },
-    {
-      "endpoint": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
-      "expires_on": "2027-03-31",
-      "owner": "sahool-platform",
-      "tracking": "WAT-11-WATER-QUALITY-ENTRY-UI",
-      "waiver_id": "ui-waiver-055"
+      "waiver_id": "ui-waiver-039"
     }
   ]
 }

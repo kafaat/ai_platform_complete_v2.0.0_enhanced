@@ -343,7 +343,14 @@ class _AuthorizeConn:
             "execution_plan_id": "plan_1",
             "decision_id": "dec_1",
             "review_id": "rev_1",
+            "saved_review_id": "rev_1",
+            "review_action": "approve",
             "candidate_lineage_id": "lin_1",
+            "current_lineage": "lin_1",
+            "reviewed_lineage": "lin_1",
+            "plan_version": None,
+            "current_version": None,
+            "reviewed_version": None,
             "plan_state": "planned",
             "planned_end": planned_end,
             "review_state": "approved",
@@ -478,6 +485,46 @@ def test_fresh_request_on_a_live_plan_is_claimed(monkeypatch):
     result = _claim(monkeypatch, conn)
     assert result["status"] == "ok" and conn.claimed and conn.updated
     assert result["dispatch_authorization_id"] == "auth_1"
+
+
+@pytest.mark.parametrize("elapsed", [15, 60, 61])
+def test_the_final_close_read_consumes_the_advice_window(monkeypatch, elapsed):
+    import live_claim
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant
+
+    instant = Clock.fromtimestamp(NOW.timestamp(), UTC)
+    conn = _ClaimConn(requested_at=instant, planned_end=instant + timedelta(hours=1))
+    conn.request.update(
+        tenant_id=TENANT,
+        target_id="valve-7",
+        command_payload={"command": "open_valve", "payload": {"duration_sec": 30}},
+        advice_valid_until=instant + timedelta(seconds=60),
+    )
+    conn.plan["advice_source"] = {"field_id": "f1", "decision_value": {}}
+
+    async def close_read(sql, *_args):
+        nonlocal instant
+        assert "SELECT max(r.requested_at)" in sql
+        instant += timedelta(seconds=elapsed)
+        return None
+
+    async def allowed(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(persistence, "datetime", Clock)
+    monkeypatch.setattr(live_claim, "refusal", allowed)
+    conn.fetchval = close_read
+    answer = _claim(monkeypatch, conn)
+    if elapsed < 60:
+        assert answer["plan_window_remaining_s"] == 60 - elapsed
+        assert conn.claimed and conn.updated
+    else:
+        assert answer == {"status": "conflict", "reason": "advice_older_than_farm_limit"}
+        assert not conn.claimed and not conn.updated
 
 
 def test_request_older_than_the_max_age_is_not_claimed(monkeypatch):

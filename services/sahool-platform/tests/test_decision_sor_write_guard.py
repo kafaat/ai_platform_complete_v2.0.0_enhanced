@@ -9,6 +9,7 @@ contract is no longer orphaned.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -93,12 +94,11 @@ def test_sor_table_set_matches_decision_service_cutover_contract():
 # --- Wiring: every platform decision-SoR write must be preceded by the guard. ---
 # Paths are relative to services/sahool-platform. Counts are the number of guard
 # calls for that table that must appear in the file (slice 1: SoR-row creation in
-# the HTTP routers; slice 2: dispatch state UPDATEs + the online_learning_updates
+# the HTTP routers; slice 2: the online_learning_updates
 # worker write). decision_outbox_events is NOT platform-written (decision-service
 # owns its own outbox), so there is nothing to guard for it here.
 _GUARDED_SOR_WRITES = {
     "api/routers/decision_record.py": [("decision_record", 2), ("outcome_record", 1)],
-    "api/routers/decision_dispatch.py": [("dispatch_decisions", 3)],
     "api/routers/recommendations.py": [("recommendation_outcomes", 1)],
     "api/routers/weather.py": [("decision_record", 1)],
     "api/phase_runtime_store.py": [("online_learning_updates", 1)],
@@ -112,3 +112,14 @@ def test_platform_sor_writes_are_preceded_by_the_guard(relpath, expected):
     src = (_PLATFORM / relpath).read_text(encoding="utf-8")
     for table, count in expected:
         assert src.count(f'assert_platform_may_write_decision_sor("{table}")') >= count
+
+
+@pytest.mark.parametrize("table", ["dispatch_decisions", "execution_ledger"])
+def test_dispatch_history_is_read_only_in_every_platform_mode(table):
+    src = (ROUTERS / "decision_dispatch.py").read_text(encoding="utf-8")
+    assert re.search(rf"SELECT\s+.+?\s+FROM\s+{table}\b", src, re.IGNORECASE)
+    # The queue and its ledger cannot be written even before the ownership cutover.
+    writes = (
+        rf"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+(?:public\.)?{table}\b"
+    )
+    assert not re.search(writes, src, re.IGNORECASE)
