@@ -596,12 +596,18 @@ def _may_be_hurt(q):
     return bool(person or touched or sprayed or re.search(_PERHAPS_HURT, q))
 
 
+def _reads_reclamation_report(q):
+    return re.fullmatch(_RECLAMATION_REPORT, " ".join(q.split())) is not None
+
+
 def safe_end(question):
     """No list of illnesses is complete, so the sentence is left out only of what is plainly farming.
 
     Two words the farm does not explain may be a person hurt in words nobody listed.
     """
     q = _normalize(question)
+    if _reads_reclamation_report(q):
+        return SAFE_END
     farming = re.search(rf"{_FARMING}|{_READING}|{_IRRIGATION}", q) or (
         re.search(_ANIMAL, q) and re.search(_ANIMAL_CARE, q)
     )
@@ -737,8 +743,7 @@ def safety_response(question):
     if _somebody_is_hurt(q):
         return _EMERGENCY
     additive = re.search(_ADDITIVE, q) and (
-        re.search(_ADDS, q)
-        or not (re.search(_MEASURES_IT, q) or re.fullmatch(_RECLAMATION_REPORT, q.strip()))
+        re.search(_ADDS, q) or not (re.search(_MEASURES_IT, q) or _reads_reclamation_report(q))
     )
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
         return _APPLICATION[0] + safe_end(question), _APPLICATION[1]
@@ -790,7 +795,16 @@ def asks_the_last_irrigation(q):
     return re.search(_LAST_IRRIGATION, q) is not None and re.search(other, q) is None
 
 
-def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_status, dated=False):
+def evidence_lead(
+    question,
+    *,
+    owner_state,
+    field_id,
+    tenant_id,
+    reference_status,
+    dated=False,
+    reclamation_available=False,
+):
     """Select fixed explanations, never a tool, recommendation or permission."""
     q = _normalize(question)
 
@@ -800,6 +814,11 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
     # Safety questions take precedence over requests for measurements in the same turn.
     if safety := safety_response(question):
         return safety
+    if _reads_reclamation_report(q):
+        if reclamation_available:
+            # The runtime renders the owner's projection separately, after stripping the raw pack.
+            return "", None
+        return "لم أتمكن من توثيق تقرير الاستصلاح لهذا الحقل.", "measurement_missing"
     if matches(
         r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف) (?:نظام (?:ال)?رش|(?:نظام )?(?:ال)?ري)\b|\b(?:valves?|pumps?|actuate|execute)\b"
     ):

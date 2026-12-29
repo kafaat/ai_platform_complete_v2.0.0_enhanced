@@ -434,13 +434,11 @@ def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose
 ):
     from shared.contracts.soil.reclamation_evidence import project_reclamation
     from tests_v9.test_advisor_shows_measurements import ask
-    from tests_v9.test_b6m4_structured_advisory import FIELD, TENANT, state
+    from tests_v9.test_b6m4_structured_advisory import FIELD, TENANT, rehash, state
 
     product = _reclamation(owner_builders)
     product.update(tenant_id=TENANT, field_id=FIELD)
-    block = project_reclamation(
-        product, tenant_id=TENANT, field_id=FIELD, field_geometry=_BOUNDARY
-    )
+    block = project_reclamation(product, tenant_id=TENANT, field_id=FIELD, field_geometry=_BOUNDARY)
     assert block and block["execution_authorized"] is False
     current = state()
     current["ai_context_pack"] = {
@@ -457,6 +455,8 @@ def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose
         assert ref in body["evidence_ids"] and ref in audit.await_args.kwargs["evidence_ids"]
         assert "تقدير الجبس" in body["answer_ar"] and "صنف قدرة الأرض" in body["answer_ar"]
         assert "لا تجيز التنفيذ" in body["answer_ar"]
+        assert "gap:question_needs_context" not in body["advisory"]["evidence_missing"]
+        assert "المساعدة الطبية" not in body["answer_ar"]
         assert "private-lab-ref" not in repr(body)
         assert not body["tool_calls"] and not body["pending_approvals"]
 
@@ -465,9 +465,13 @@ def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose
             body, audit = ask(patched, current, {"question": question})
         assert "gap:application_requires_specialist" in body["advisory"]["evidence_missing"]
         assert "reclamation_evidence" not in body and "طن/هكتار" not in body["answer_ar"]
-        assert ref not in body["evidence_ids"] and ref not in audit.await_args.kwargs["evidence_ids"]
+        assert ref not in body["evidence_ids"]
+        assert ref not in audit.await_args.kwargs["evidence_ids"]
 
+    wrong_field = rehash({**current, "field_id": "another-field"})
     with monkeypatch.context() as patched:
-        body, audit = ask(patched, {**current, "field_id": "another-field"}, {"question": report})
+        body, audit = ask(patched, wrong_field, {"question": report})
+    assert "gap:measurement_missing" in body["advisory"]["evidence_missing"]
+    assert "لم أتمكن من توثيق تقرير الاستصلاح" in body["answer_ar"]
     assert "reclamation_evidence" not in body and ref not in body["evidence_ids"]
     assert ref not in audit.await_args.kwargs["evidence_ids"]

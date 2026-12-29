@@ -2031,6 +2031,7 @@ async def build_evidence_response(
             field_id=req.field_id,
             tenant_id=tenant_id,
             dated=bool(day),
+            reclamation_available=reclamation is not None,
             reference_status=next(
                 (s.get("result_status") for s in evidence_sources if s.get("key") == "rag"), None
             ),
