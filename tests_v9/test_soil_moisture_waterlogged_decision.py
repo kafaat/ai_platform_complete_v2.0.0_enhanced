@@ -78,6 +78,41 @@ def test_an_unknown_texture_gets_no_decision(soil_type):
         irrigation_amount_mm(0.15, soil_type)
 
 
+def test_every_texture_of_the_table_is_offered_with_its_own_row():
+    from core.engines.fao56 import _THETA_FC_WP_BY_TEXTURE
+
+    rows = {
+        key: (row["name_ar"], row["theta_fc"], row["theta_wp"], row["theta_s"])
+        for key, row in list_soil_types()["soil_types"].items()
+    }
+    assert rows == {
+        "sand": ("رمليّة", 0.10, 0.04, 0.33),
+        "loamy sand": ("رمليّة طميّة", 0.12, 0.05, 0.47),
+        "sandy loam": ("طميّة رمليّة", 0.18, 0.07, 0.47),
+        "loam": ("طميّة", 0.25, 0.10, 0.47),
+        "silt loam": ("طميّة غرينيّة", 0.28, 0.11, 0.47),
+        "silt": ("غرينيّة", 0.30, 0.12, 0.47),
+        "clay loam": ("طميّة طينيّة", 0.32, 0.16, 0.47),
+        "silty clay": ("طينيّة غرينيّة", 0.36, 0.21, 0.55),
+        "clay": ("طينيّة", 0.38, 0.24, 0.55),
+    }
+    for key in _THETA_FC_WP_BY_TEXTURE:
+        assert compute_rwc(0.2, key)["ok"] is True, key
+    assert compute_rwc(0.2, "mixed")["theta_fc"] == 0.25
+
+
+def test_a_borrowed_saturation_still_warns_above_a_measured_field_capacity():
+    """Every texture but three had the saturation of loam before it had a row of its own."""
+    for soil_type in set(_SOIL_DISPLAY) - {"sand", "loam", "clay"}:
+        assert compute_rwc(0.6, soil_type, theta_fc=0.40)["decision"] == "waterlogged", soil_type
+
+
+def test_the_ends_of_the_range_are_readings():
+    assert compute_rwc(0.0, "loam")["decision"] == "irrigate"
+    assert compute_rwc(1.0, "loam")["decision"] == "waterlogged"
+    assert compute_rwc(20.0, "loam")["ok"] is False
+
+
 def test_measured_limits_replace_the_name_of_the_texture():
     out = irrigation_guidance(0.15, "granite", theta_fc=0.30, theta_wp=0.10, root_depth_m=1.0)
     assert out["decision"] == "irrigate" and out["soil_type_ar"] is None

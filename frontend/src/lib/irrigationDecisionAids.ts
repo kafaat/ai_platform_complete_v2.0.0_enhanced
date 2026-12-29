@@ -82,7 +82,7 @@ export interface MoistureDecisionResponse {
   rwc_pct?: number;
   fc_ratio_pct?: number;
   fc_ratio_note_ar?: string;
-  soil_type_ar?: string;
+  soil_type_ar?: string | null;
   theta_fc?: number;
   theta_wp?: number;
   calibrated?: boolean;
