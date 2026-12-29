@@ -725,15 +725,18 @@ def planting_answer(
         lines.append(ordinary.text if ordinary else lead)
         sources = ordinary.sources if ordinary else ()
     lines.append("لاختيار المحصول، حدّد الحقل والموسم والمساحة وهدفك من الزراعة.")
+    surface = None
     if owner and current and not lines[1:]:
         # Same receipt, date, depth, scope and conflict checks as a question for the reading.
         surface = field_answer(
             "كم ملوحة التربة السطحية؟", "surface_sample_verification_required", **context
         )
-        if surface:
-            lines.append(surface.text)
-            sources = surface.sources
-        if sources and context["state"].get("season_id"):
+    if surface:
+        lines.append(surface.text)
+        sources = surface.sources
+        if not sources:
+            lines.append("يلزم تحليل سطحي معتمد بعمق وتاريخ واضحين.")
+        elif context["state"].get("season_id"):
             now = datetime.now(UTC)
             soil = context["state"]["soil"]
             measured = salinity_by_depth(_lab_ec_readings(soil["layers"], now), now.date())
@@ -745,11 +748,9 @@ def planting_answer(
                     verb = "يتجاوز" if value > limit else "ضمن"
                     lines.append(f"القياس {verb} حد إنبات {label} البالغ {limit:g} dS/m.")
                 lines.append("تحتاج الذرة الرفيعة إلى حد إنبات موثّق.")
-        elif not sources:
-            lines.append("يلزم تحليل سطحي معتمد بعمق وتاريخ واضحين.")
     elif not (ordinary or lead):
         # Nothing was looked up here, so nothing is said to be missing.
-        lines.append("لعرض قراءة ملوحة الحقل المسجّلة اسأل: كم ملوحة التربة السطحية؟")
+        lines.append("لعرض قراءة ملوحة الحقل المسجّلة اختر الحقل واسأل: كم ملوحة التربة السطحية؟")
     lines.append(
         "أحتاج ملوحة منطقة الجذور ECe ودرجة حموضة التربة ومناخ الموسم."
         " للريّ أحتاج تحليل الماء ECw وتصريف المصدر وساعات التشغيل للتحقق من كفاية الموسم والذروة."

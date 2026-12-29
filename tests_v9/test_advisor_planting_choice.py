@@ -235,3 +235,46 @@ def test_no_germination_screen_without_a_season(monkeypatch):
     state["season_id"] = None
     body, _ = ask(monkeypatch, state, {"question": QUESTIONS[0]})
     assert "حد إنبات" not in body["answer_ar"]
+
+
+@pytest.mark.parametrize(
+    "q,kept",
+    [
+        ("ماذا أزرع؟ كم غلة القمح؟", "لا أستطيع توثيق الغلة"),
+        ("ماذا أزرع وكم التكلفة؟", "لا أستطيع توثيق التكلفة"),
+        ("ما المحاصيل المناسبة لملوحة ماء البئر عندي؟", "لا تقيس ملوحة مياه الري"),
+        ("what should I plant with pH 8.5", "لا أتحقق من الحموضة"),
+        ("ماذا أزرع؟ متى آخر ري؟", "لم أتحقق من تاريخ آخر ري"),
+        ("ماذا أزرع وما آخر عملية زراعية في الحقل", "لم أتحقق من آخر عملية"),
+        ("اقترح محصول نموه سريع", "لا أستطيع توثيق مرحلة النمو"),
+    ],
+)
+def test_what_cannot_be_documented_is_still_said(monkeypatch, q, kept):
+    _at_fixture_time(monkeypatch)
+    body, _ = ask(monkeypatch, _current(4.8), {"question": q})
+    assert kept in body["answer_ar"] and "اختيار المحصول" in body["answer_ar"]
+
+
+def test_a_general_planting_question_carries_no_empty_request(monkeypatch):
+    _at_fixture_time(monkeypatch)
+    body, _ = ask(monkeypatch, _current(4.8), {"question": QUESTIONS[0]})
+    assert "حدّد ما تريد التحقق منه" not in body["answer_ar"]
+
+
+def test_a_state_sent_by_the_caller_is_never_shown_as_the_owners(monkeypatch):
+    _at_fixture_time(monkeypatch)
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "t" * 40)
+    body, _ = ask(
+        monkeypatch,
+        None,
+        {"question": QUESTIONS[0], "current_field_state": _current(4.8)},
+        headers={"X-Agent-Token": "t" * 40},
+    )
+    assert "اختيار المحصول" in body["answer_ar"] and "4.8" not in body["answer_ar"]
+    assert "field-reading:soil" not in body["evidence_ids"]
+
+
+def test_a_question_without_a_field_does_not_call_the_analysis_missing(monkeypatch):
+    _at_fixture_time(monkeypatch)
+    body, _ = ask(monkeypatch, None, {"question": QUESTIONS[0], "field_id": None})
+    assert "اختيار المحصول" in body["answer_ar"] and "يلزم تحليل سطحي" not in body["answer_ar"]

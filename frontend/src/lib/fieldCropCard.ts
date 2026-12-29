@@ -84,10 +84,10 @@ function norm(s: string | null | undefined): string {
     .replace(/^ال/, '');
 }
 
-/** يطابق تسمية محصول الحقل (عربيّ/إنجليزيّ/معرّف) مع فهرس البطاقات؛ null إن لم يُوجَد. */
 /** ما كان المنتقي يحفظه قبل «قمح»: الخادم يحلّه إلى البطاقة نفسها (wheat.yaml aliases). */
 const FORMER_PICKER_LABELS: Readonly<Record<string, string>> = { 'قمح صلب': 'wheat' };
 
+/** يطابق تسمية محصول الحقل (عربيّ/إنجليزيّ/معرّف) مع فهرس البطاقات؛ null إن لم يُوجَد. */
 export function matchCropId(cropLabel: string | null | undefined, crops: CropIndexEntry[] | null | undefined): string | null {
   const label = norm(cropLabel);
   if (!label || !Array.isArray(crops)) return null;

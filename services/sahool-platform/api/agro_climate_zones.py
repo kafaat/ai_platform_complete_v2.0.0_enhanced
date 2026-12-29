@@ -274,22 +274,8 @@ def identify_zone(location: str) -> dict:
     return identify_zone_v2(location)
 
 
-def _governorate_zone(location: str) -> str | None:
-    """Zone of a one-region governorate written beside its district: «الجوف، الحزم».
-
-    Only an explicit separator or the word «محافظة» names the governorate. A name inside
-    another one never does («مدينة إب»), and two governorates that disagree give nothing."""
-    names = [_place_name(part) for part in re.split(r"[،,/-]", location)]
-    names += [_place_name(p) for p in re.findall(r"محافظة\s+(\S+(?:\s\S+)?)", location)]
-    names += re.findall(r"محافظة\s+(\S+)", location)
-    if any(gov in names for gov in _MULTI_ZONE_GOVERNORATES):
-        return None
-    zones = {_LOCATION_TO_ZONE[name] for name in names if name in _LOCATION_TO_ZONE}
-    return zones.pop() if len(zones) == 1 else None
-
-
 def _single_zone(location: str) -> dict:
-    zone_key = _LOCATION_TO_ZONE.get(_place_name(location)) or _governorate_zone(location)
+    zone_key = _LOCATION_TO_ZONE.get(_place_name(location))
     if not zone_key:
         return {
             "supported": False,

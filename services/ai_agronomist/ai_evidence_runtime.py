@@ -2027,6 +2027,7 @@ async def build_evidence_response(
     if not safety and endpoint_mode == "chat" and not voice_read_only:
         from .evidence_answer import (
             _PERSON_END,
+            ASK_WHAT,
             REVIEW_ONLY,
             evidence_lead,
             permits_measurement_selection,
@@ -2072,12 +2073,11 @@ async def build_evidence_response(
                 harvest=_harvest_measure(ai_pack) if ai_pack else None,
             )
         if planting:
-            asked_value = answer_gap != "question_needs_context"
             planned = planting_answer(
                 req.question,
                 owner=req.current_field_state is None,
                 ordinary=focused,
-                lead=lead if asked_value else "",
+                lead="" if lead.startswith(ASK_WHAT) else lead,
                 state=field_state,
                 field_id=req.field_id,
                 tenant_id=tenant_id,

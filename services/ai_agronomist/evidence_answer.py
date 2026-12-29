@@ -621,6 +621,12 @@ def safe_end(question):
     return SAFE_END + (_PERSON_END if _may_be_hurt(q) or not plain else "")
 
 
+# Says nothing about the question, so another answer may stand in its place.
+ASK_WHAT = (
+    "حدّد ما تريد التحقق منه في الحقل والفترة المقصودة، مثل المطر أو رطوبة التربة أو نتائج الري."
+)
+
+
 def _not_understood(question, ask):
     """It may be a person hurt in words no list has, though it names a crop."""
     told = _PERSON_END in safe_end(question)
@@ -1034,7 +1040,4 @@ def evidence_lead(
             ),
             "has_results": ("راجع المقتطفات المتاحة وتحقق من انطباقها على المحصول والمنطقة.", None),
         }.get(reference_status, ("لا أستطيع توثيق مرجع لهذا السؤال.", "reference_unverified"))
-    return _not_understood(
-        question,
-        "حدّد ما تريد التحقق منه في الحقل والفترة المقصودة، مثل المطر أو رطوبة التربة أو نتائج الري.",
-    )
+    return _not_understood(question, ASK_WHAT)
