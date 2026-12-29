@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import date
+from typing import Literal
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
@@ -1093,6 +1094,7 @@ async def get_field_workspace(
     field_id: str,
     timeline_limit: int = 50,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    section: Literal["overview", "measurements"] = "overview",
 ):
     """مساحة عمل الحقل: ملخّص + طبقات قابلة للتبديل + خطّ زمنيّ (عرض صرف).
 
@@ -1103,30 +1105,15 @@ async def get_field_workspace(
     from core.engines.dem_enrichment import enrich_terrain
     from core.engines.field_workspace import assemble_workspace
 
-    events: list[dict] = []
+    from api.field_context import read_workspace_overview
+
     try:
+        if section == "measurements":
+            from api.measurement_store import read_measurement_workspace
+
+            return await read_measurement_workspace(field_id, user)
         async with tenant_connection(user) as conn:
-            field = await conn.fetchrow(
-                "SELECT field_id, name, crop, area_ha, soil_type, elevation_m, slope_pct, "
-                "aspect, water_ec, irrigation_type FROM fields WHERE field_id = $1",
-                field_id,
-            )
-            if field is None:
-                raise HTTPException(status_code=404, detail="الحقل غير موجود ضمن هذا المستأجِر")
-            rows = await conn.fetch(
-                """SELECT event_type, occurred_at FROM events
-                   WHERE entity_type = 'field' AND entity_id = $1
-                   ORDER BY occurred_at DESC LIMIT $2""",
-                field_id,
-                max(1, min(timeline_limit, 500)),
-            )
-            events = [
-                {
-                    "event_type": r["event_type"],
-                    "occurred_at": r["occurred_at"].isoformat() if r["occurred_at"] else "",
-                }
-                for r in rows
-            ]
+            field, events = await read_workspace_overview(conn, field_id, timeline_limit)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
@@ -2715,6 +2702,7 @@ async def field_recommendations(
 
     from api.field_state_projection import recompute_field_state
     from api.recommendation_context_loader import load_weather, read_field_inputs
+    from api.recommendation_evidence import apply_field_facts, context_for_field
     from api.recommendations_hub import evaluate_recommendations
 
     try:
@@ -2736,6 +2724,8 @@ async def field_recommendations(
                 raise HTTPException(409, "field_context_changed")
             field_state = (await recompute_field_state(conn, field_id))["state"]
             ctx.apply_operational_truths(field_state)
+            context = await context_for_field(conn, inputs, now=datetime.now(UTC))
+            facts = apply_field_facts(ctx, context)
             try:
                 batch = evaluate_recommendations(
                     ctx, enabled_ids=inputs.enabled_ids, unavailable=unavailable
@@ -2768,8 +2758,9 @@ async def field_recommendations(
         "season_id": inputs.scope.season_id,
         "snapshot_id": inputs.scope.snapshot_id(
             as_of_time=datetime.now(UTC).isoformat(),
-            evidence_digests={"inputs": _digest(asdict(ctx))},
+            evidence_digests={"inputs": _digest(asdict(ctx)), "facts": facts["facts_id"]},
         ),
+        "field_facts": facts,
         "engine_results": [e.to_dict() for e in batch.engines],
         "completeness": "partial" if batch.partial else "complete",
         "weather_available": weather_available,
@@ -2781,7 +2772,9 @@ async def field_recommendations(
             "confidence_level": field_state.get("confidence_level"),
             "reasons_ar": field_state.get("reasons_ar", []),
         },
-        "requires_review": field_state["execution_mode"] != "auto" or batch.partial,
+        "requires_review": field_state["execution_mode"] != "auto"
+        or batch.partial
+        or facts["observed"].get("C2", {}).get("source") == "manual",
         "recommendations": [r.to_dict() for r in recs],
     }
 

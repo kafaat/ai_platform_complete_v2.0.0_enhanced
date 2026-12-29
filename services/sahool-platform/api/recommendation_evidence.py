@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import validate_observations
 from core.canonical_field_state import DecisionScopeMismatch, _digest
 from core.engines.pesticide import evaluate_harvest_phi
-from core.observation_quality import field_observations
+from core.observation_quality import CONTEXT_ONLY, FieldObservations, field_observations
 from core.season_phenology import resolve_crop_id
 from fastapi import HTTPException
 
@@ -18,6 +18,7 @@ from api.agronomic_state_consumers import (
 from api.field_context import recorded_sprays
 from api.irrigation_runtime_orchestrator import _current_salinity_proof
 from api.lab_store import approved_soil_percentages, latest_approved_soil_analyte
+from api.measurement_facts import comparison_indicators, field_facts, read_measurements
 from api.optional_evidence import read_optional
 
 
@@ -42,6 +43,7 @@ def evidence_status(context, validation):
         "unsupported": context["unsupported_observables"],
         "blocking": validation.get("blocking_observables", []),
         "stage_source": context["stage_source"],
+        "field_facts": context["field_facts"],
     }
 
 
@@ -135,7 +137,27 @@ async def _read_evidence(conn, inputs, stored, crop, now, *, indicators, distric
         phi_refs=phi_refs,
         agronomist_stage_ref=stage_ref,
     )
+    readings = await read_measurements(conn, inputs, now, limitations)
+    refs = dict(observed.evidence)
+    refs.update({k: v["source_ref"] for k, v in readings.items() if v["status"] == "available"})
+    contextual = tuple(sorted(CONTEXT_ONLY.intersection(refs)))
+    for code in contextual:
+        del refs[code]
+    observed = FieldObservations(scope, tuple(sorted(refs.items())), contextual)
     validation = validate_observations.validate(observed)
+    facts = field_facts(
+        inputs, observed, readings, soil=soil, water=water, sprays=sprays, stage=stage
+    )
+    facts.update(
+        missing=validation["missing_supported"], blocking=validation["blocking_observables"]
+    )
+    # No manual observation grants execution authority or replaces a lab or PHI gate.
+    validation["facts_id"] = facts["facts_id"]
+    validation["field_id"] = scope.field_id
+    # Only the dedicated approved lab readers can supply laboratory evidence.
+    if {"S3", "S4"} <= refs.keys():
+        validation["lab_state"] = {"soil_ec": soil["ec_dsm"]["value"], "ph": soil["ph"]["value"]}
+    compared = comparison_indicators(indicators, facts)
     context = {
         "limitations": limitations,
         "unsupported_observables": validation.get("unsupported_observables", []),
@@ -144,8 +166,13 @@ async def _read_evidence(conn, inputs, stored, crop, now, *, indicators, distric
         "candidates": candidates,
         "source_state_digests": sorted(item["source_state_digest"] for item in candidates),
         "observations": dict(observed.evidence),
+        "field_facts": facts,
         "field_material": scope.material_digest,
         "engine_policy": scope.policy_digest,
+        "humidity_mode": readings["C2"].get("mode"),
+        "comparison_indicators": {
+            key: float(value) if value is not None else None for key, value in compared.items()
+        },
     }
     # Equivalent POSTs can compare their eligibility evidence without dispatching
     # another recommendation. Keep the exact reading time on the distinct receipt.
@@ -157,10 +184,6 @@ async def _read_evidence(conn, inputs, stored, crop, now, *, indicators, distric
             "day": today,
             "crop": crop,
             "district_id": district_id,
-            "indicators": {
-                key: float(value) if value is not None else None
-                for key, value in indicators.items()
-            },
             "context": context,
             "validation": validation,
         }
@@ -212,6 +235,7 @@ async def prepare_guarded_assessment(conn, user, req, api_req, state, *, now):
     )
     api_req.payload["validation"] = validation
     api_req.payload["growth_stage"] = confirmed_stage(context)
+    api_req.payload["current_indicators"] = context["comparison_indicators"]
     return assessment
 
 
@@ -224,3 +248,52 @@ def confirmed_stage(context):
         ),
         None,
     )
+
+
+async def context_for_field(conn, inputs, *, now):
+    """Read the exact same owner evidence for advisory and recommendation views."""
+    from api.persisted_canonical_repositories import load_agronomic_context
+
+    stored = await load_agronomic_context(conn, field_id=inputs.scope.field_id)
+    _, context = await read_evidence(
+        conn, inputs, stored, inputs.crop or "", now, indicators={}, district_id=None
+    )
+    return context
+
+
+def apply_field_facts(ctx, context):
+    """Only like-for-like units can replace an engine input. Do not treat VWC as PAW,
+    a daily minimum as instantaneous temperature or one day's rain as three days.
+    """
+    facts = context["field_facts"]
+    humidity = facts["observed"].get("C2")
+    if humidity:
+        ctx.humidity_pct = humidity["values"]["value"]
+    elif context["humidity_mode"] != "auto":
+        ctx.humidity_pct = None
+    stage = confirmed_stage(context)
+    if stage in {"initial", "development", "mid", "late"}:
+        ctx.stage = stage
+    return facts
+
+
+async def advisor_field_facts(conn, user, field_id, active_season, warnings, weather, imagery):
+    from api.recommendation_context_loader import read_field_inputs
+
+    inputs = await read_field_inputs(conn, user, field_id)
+    if inputs.scope.season_id != (active_season or {}).get("season_id"):
+        warnings.append("تعذّر مطابقة موسم القياسات مع موسم المستشار.")
+        return {}
+    context = await context_for_field(conn, inputs, now=datetime.now(UTC))
+    facts = context["field_facts"]
+    if context["limitations"]:
+        warnings.append("بعض مصادر القياسات غير متاحة، استُخدمت القراءات المؤهلة فقط.")
+    # No raw field notes, user identifiers, coordinates, prices or receipts in model input.
+    shown = {
+        k: v
+        for k, v in facts["observed"].items()
+        if k not in {"O1", "FK1", "R8b", "M1", "M2", "M3"}
+        and (weather or not k.startswith("C"))
+        and (imagery or not k.startswith("R"))
+    }
+    return {**facts, "observed": shown}

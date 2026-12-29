@@ -126,7 +126,8 @@ def _field_state_snapshot_from_inputs(
     return FieldStateSnapshot(
         irrigation_state=irrigation_state,
         weather_state=weather_state,
-        satellite_state=current_indicators or None,
+        # Historical comparison features are not authenticated imagery products.
+        satellite_state=None,
         lab_state=(validation or {}).get("lab_state"),
         confidence=confidence,
     )
@@ -140,7 +141,7 @@ def _evidence_from_inputs(
     return EvidenceSummary(
         has_lab=bool(validation.get("has_lab") or lab_state),
         has_weather=bool(irrigation is not None or validation.get("has_weather")),
-        has_satellite=bool(current_indicators),
+        has_satellite=False,
         has_rag=False,
         has_kg=False,
     )
@@ -249,6 +250,9 @@ def orchestrate_recommendation(
         weather_data_date=datetime.now().date().isoformat(),
         input_snapshot=current_indicators or {},
     )
+
+    if validation.get("facts_id"):
+        provenance["facts_id"] = validation["facts_id"]
 
     # 4. PONYTAIL GUARDRAIL GATE — optional runtime gate with legacy fallback.
     # The flag defaults OFF, so existing production paths remain stable until CI enables it.

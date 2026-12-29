@@ -298,6 +298,7 @@ async def _issue_recommendation(user, req, idem, *, direct):
                 indicators=numeric_indicators,
                 district_id=req.district_id,
             )
+            api_req.payload["current_indicators"] = canonical_context["comparison_indicators"]
         api_req.payload["validation"] = validation
         api_req.payload["growth_stage"] = confirmed_stage(canonical_context)
         resp = handle_recommendation_request(api_req)

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 from core.canonical_field_state import DecisionScope
+from core.measurement_catalog import DERIVED_CODES, MEASUREMENT_CODES, measurement_catalog
 from shared.agronomy.numeric_validation import NumericInputError, finite_number
 from shared.soil_sampling_guidance import sample_currency_limitation
 
@@ -22,7 +23,14 @@ OBSERVATION_READERS = {
     "I3": "active_sources.water_ec_ds_m",
     "I4": "active_sources.certified_lab_ph",
     "L3": "recorded_sprays.phi",
+    **{
+        code: "derived." + code if code in DERIVED_CODES else "field_measurements." + code
+        for code in sorted(MEASUREMENT_CODES)
+    },
 }
+
+
+CONTEXT_ONLY = frozenset(r["code"] for r in measurement_catalog() if r["usage"] != "field")
 
 
 @dataclass(frozen=True)
@@ -30,6 +38,7 @@ class FieldObservations:
     scope: DecisionScope
     # An observable is present only if accepted by its authoritative reader.
     evidence: tuple[tuple[str, str], ...]
+    context_only: tuple[str, ...] = ()
 
     @property
     def name(self) -> str:

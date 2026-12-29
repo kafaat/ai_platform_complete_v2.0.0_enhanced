@@ -22,15 +22,12 @@ import sys
 from pathlib import Path
 
 import yaml
-from core.observation_quality import OBSERVATION_READERS, FieldObservations
+from core.measurement_catalog import load_matrix
+from core.observation_quality import CONTEXT_ONLY, OBSERVATION_READERS, FieldObservations
 
 CORE = Path(__file__).parent / "core"
 MATRIX = CORE / "observation_matrix.yaml"
 FALLBACK = Path(__file__).parent / "fallback.yaml"
-
-
-def load_matrix() -> list[dict]:
-    return yaml.safe_load(open(MATRIX, encoding="utf-8"))["observables"]
 
 
 def load_fallback() -> dict:
@@ -40,7 +37,11 @@ def load_fallback() -> dict:
 def available_observables(tenant_dir: Path | FieldObservations) -> set[str]:
     """File names cannot establish measured data, even in the offline CLI."""
     if isinstance(tenant_dir, FieldObservations):
-        return {code for code, ref in tenant_dir.evidence if ref and code in OBSERVATION_READERS}
+        return {
+            code
+            for code, ref in tenant_dir.evidence
+            if ref and code in OBSERVATION_READERS and code not in CONTEXT_ONLY
+        }
     return set()
 
 
@@ -48,6 +49,11 @@ def validate(tenant_dir: Path | FieldObservations) -> dict:
     matrix = load_matrix()
     fb = load_fallback()
     avail = available_observables(tenant_dir)
+    contextual = (
+        CONTEXT_ONLY.intersection(tenant_dir.context_only)
+        if isinstance(tenant_dir, FieldObservations)
+        else set()
+    )
 
     by_crit = {"A": [], "B": [], "C": []}
     for o in matrix:
@@ -80,7 +86,8 @@ def validate(tenant_dir: Path | FieldObservations) -> dict:
         "unsupported_observables": sorted(
             {o["id"] for o in matrix} - OBSERVATION_READERS.keys() - avail
         ),
-        "missing_supported": sorted(OBSERVATION_READERS.keys() - avail),
+        "context_only": sorted(contextual),
+        "missing_supported": sorted(OBSERVATION_READERS.keys() - avail - contextual),
         "A_present": f"{a_present}/{len(by_crit['A'])}",
         "missing_A": missing_A,
         "missing_B_count": len(missing_B),

@@ -99,7 +99,7 @@ def test_wrong_scope_is_rejected(mismatch):
         accepted(soil={"ec_dsm": sample(**{mismatch: "elsewhere"})})
 
 
-def test_every_matrix_code_has_an_explicit_disposition_including_unmapped_readers():
+def test_every_matrix_code_has_a_reader_and_only_observed_values_count():
     from core.observation_quality import OBSERVATION_READERS
 
     data = accepted()
@@ -110,7 +110,8 @@ def test_every_matrix_code_has_an_explicit_disposition_including_unmapped_reader
     assert missing | measured == OBSERVATION_READERS.keys()
     assert not (missing & measured or unsupported & (missing | measured))
     assert {row["id"] for row in gate.load_matrix()} == missing | measured | unsupported
-    assert "G1" in unsupported and "S3" in missing and "O5" in measured
+    assert not unsupported and {"G1", "S3", "C7", "M3"} <= missing and "O5" in measured
+    assert len(OBSERVATION_READERS) == 62
     assert not unsupported.intersection(gate.load_fallback()["no_fallback_allowed"])
 
 

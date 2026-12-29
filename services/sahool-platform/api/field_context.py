@@ -1392,6 +1392,11 @@ def apply_final_context_budget(
         if size() > _CONTEXT_MAX_BYTES:
             payload.pop("reclamation_evidence")
 
+    # A noisy optional source must not evict the policy or make the whole pack unusable.
+    if size() > _CONTEXT_MAX_BYTES and payload.get("field_facts"):
+        payload["field_facts"] = {}
+        flag_trim()
+
     # A huge policy envelope or uncompressible provenance must fail closed.
     # Never return an oversized pack with an apparently successful budget claim.
     if size() > _CONTEXT_MAX_BYTES:
@@ -1575,3 +1580,29 @@ async def _optional_outcomes(field_id: str, tenant_id: str) -> tuple[dict[str, A
             )
         ],
     }, None
+
+
+async def read_workspace_overview(conn, field_id: str, timeline_limit: int):
+    """Read only the workspace overview, separately from optional measurement details."""
+    field = await conn.fetchrow(
+        "SELECT field_id, name, crop, area_ha, soil_type, elevation_m, slope_pct, "
+        "aspect, water_ec, irrigation_type FROM fields WHERE field_id = $1",
+        field_id,
+    )
+    if field is None:
+        raise HTTPException(status_code=404, detail="الحقل غير موجود ضمن هذا المستأجِر")
+    rows = await conn.fetch(
+        """SELECT event_type, occurred_at FROM events
+           WHERE entity_type = 'field' AND entity_id = $1
+           ORDER BY occurred_at DESC LIMIT $2""",
+        field_id,
+        max(1, min(timeline_limit, 500)),
+    )
+    events = [
+        {
+            "event_type": r["event_type"],
+            "occurred_at": r["occurred_at"].isoformat() if r["occurred_at"] else "",
+        }
+        for r in rows
+    ]
+    return field, events
