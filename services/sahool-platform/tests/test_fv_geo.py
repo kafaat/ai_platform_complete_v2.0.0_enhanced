@@ -368,6 +368,79 @@ def test_track_looks_at_the_ground_outside_a_turn(track):
     assert [row["status"] for row in rows] == ["retain"] * 4
 
 
+def _corner(before, after):
+    """East, then north at (500005, 1003), by the given steps."""
+    way = [(500005, 1003)]
+    for step in reversed(before):
+        way.insert(0, (way[0][0] - step, 1003))
+    for step in after:
+        way.append((500005, way[-1][1] + step))
+    return way
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "near"),
+    [
+        ([1] * 4, [1] * 4, slice(2, 6)),
+        ([1] * 3, [4, 4], slice(1, 4)),
+        ([4, 4], [1] * 3, slice(1, 4)),
+    ],
+    ids=["short steps", "longer after", "longer before"],
+)
+def test_track_finds_the_turn_whatever_the_steps(track, before, after, near):
+    """The ground of a turn begins and ends within the two steps that meet there, and an interval
+    that shares less than a metre of its way with it is in the turn all the same."""
+    from scripts.ops.fv_geo_track import preview_track
+
+    track["registry"][0]["field_ring"] = track["request"]["field_ring"] = box(499980, 980, 50)
+    track["registry"][1]["field_ring"] = box(500006.2, 1001.6, 0.2)
+    _track_of(track, _corner(before, after), width=4)
+    for sample in track["request"]["passes"][0]["samples"]:
+        sample["accuracy_m"] = 0.02
+    rows = preview_track(**track)["passes"]["p"]["intervals"]
+    expected = ["retain"] * len(rows)
+    expected[near] = ["ambiguous"] * len(expected[near])
+    assert [row["status"] for row in rows] == expected
+
+
+def test_track_looks_at_the_turns_after_an_interruption_too(track):
+    from scripts.ops.fv_geo_track import preview_track
+
+    track["registry"][0]["field_ring"] = track["request"]["field_ring"] = box(499980, 980, 50)
+    track["registry"][1]["field_ring"] = box(500006.2, 1001.6, 0.2)
+    way = [(499985, 1003), (499987, 1003), *_corner([2, 2], [2, 2])]
+    _track_of(track, way, width=4)
+    for i, sample in enumerate(track["request"]["passes"][0]["samples"]):
+        sample.update(accuracy_m=0.02, observed_at=f"2026-01-02T00:00:0{i + (2 if i > 1 else 0)}Z")
+    track["request"]["as_of"] = "2026-01-02T00:00:09Z"
+    track["request"]["max_gap_s"] = 1
+    rows = preview_track(**track)["passes"]["p"]["intervals"]
+    assert [row["status"] for row in rows] == [
+        "retain",
+        "gap_or_inaccurate",
+        "retain",
+        "ambiguous",
+        "ambiguous",
+        "retain",
+    ]
+
+
+@pytest.mark.parametrize("poor", [0, 2])
+def test_track_weighs_each_position_by_its_own_accuracy(track, poor):
+    """One position half a metre aside, and sure to a metre only, is no turn: the field behind the
+    boom there was not swept."""
+    from scripts.ops.fv_geo_track import preview_track
+
+    track["registry"][0]["field_ring"] = track["request"]["field_ring"] = box(499980, 980, 50)
+    track["registry"][1]["field_ring"] = box([500002, 0, 500000][poor], 1000.2, 0.2)
+    way = [(499999 + 2 * i, 1003 + (0.5 if i == poor else 0)) for i in range(7)]
+    _track_of(track, way, width=4)
+    for i, sample in enumerate(track["request"]["passes"][0]["samples"]):
+        sample["accuracy_m"] = 1 if i == poor else 0.02
+    rows = preview_track(**track)["passes"]["p"]["intervals"]
+    assert [row["status"] for row in rows] == ["retain"] * 6
+
+
 def test_track_takes_no_noise_for_a_turn(track):
     """Positions sure to half a metre that waver by twenty centimetres go straight on: the boom
     did not swing over the ground behind the first of them, where another field ends 1.3 m off."""

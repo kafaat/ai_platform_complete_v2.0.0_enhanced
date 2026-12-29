@@ -243,10 +243,11 @@ async def test_reprice_only_after_reversal_no_replay_can_revert_replacement(farm
     await farm.event(False)
     eid = await farm.event()
     first = receipt(eid)
-    assert (await farm.reconcile(sales=[first]))["economics"]["gross_margin"] == 900
+    sealed = await farm.reconcile(sales=[first])
+    assert sealed["economics"]["gross_margin"] == 900 and sealed["replayed"] is False
     reversal = dict(custody_event_id=eid, receipt_line="void-A", reason="wrong amount")
     reverted = await farm.reconcile(reversals=[reversal])
-    assert reverted["economics"]["available"] is False
+    assert reverted["economics"]["available"] is False and reverted["replayed"] is False
     assert (await farm.report())["profitability"] is None
     with pytest.raises(HTTPException, match="sale_posting_conflict"):
         await farm.reconcile(sales=[first])
@@ -254,7 +255,8 @@ async def test_reprice_only_after_reversal_no_replay_can_revert_replacement(farm
         **receipt(eid, "invoice-B", replaces_receipt_line="invoice-A"),
         "unit_price": "13",
     }
-    assert (await farm.reconcile(sales=[correction]))["economics"]["gross_margin"] == 1000
+    corrected = await farm.reconcile(sales=[correction])
+    assert corrected["economics"]["gross_margin"] == 1000 and corrected["replayed"] is False
     assert (await farm.reconcile(sales=[correction]))["replayed"]
     with pytest.raises(HTTPException) as stale:
         await farm.reconcile(reversals=[reversal])
@@ -266,6 +268,23 @@ async def test_reprice_only_after_reversal_no_replay_can_revert_replacement(farm
         eid,
     )
     assert list(map(tuple, rows)) == [("invoice-A", 0, 1200), ("invoice-B", 1300, None)]
+
+
+async def test_a_harvest_is_sealed_once_by_the_one_who_sealed_it(farm):
+    """Who asks again later is not named as the one who weighed, and the change is told once."""
+    await farm.event(False)
+    hr._emit_domain_event.reset_mock()
+    first = await farm.reconcile()
+    assert first["replayed"] is False
+    assert first["harvest_reconciled_by"] == str(farm.actor.user_id)
+    other = UserSchema(str(uuid4()), farm.actor.tenant_id, UserRole.OWNER, "other")
+    again = await farm.reconcile(user=other)
+    assert again["replayed"] is True
+    assert again["harvest_reconciled_by"] == str(farm.actor.user_id)
+    (told,) = hr._emit_domain_event.await_args_list
+    assert told.args[2:5] == ("SEASON_UPDATED", "season", farm.season)
+    assert told.args[5]["harvest_digest"] == first["harvest_digest"]
+    assert told.kwargs == {"critical": True}
 
 
 async def test_manual_match_requires_an_explicit_link_and_never_credits_twice(farm):

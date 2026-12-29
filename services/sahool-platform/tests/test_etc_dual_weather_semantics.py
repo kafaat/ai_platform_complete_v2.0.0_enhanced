@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
+from inspect import signature
 from types import SimpleNamespace
 
 import api.main  # noqa: F401 — initialise the router registry before individual routers
@@ -16,6 +17,7 @@ from api import weather_service_client
 from api.routers import etc_dual
 from api.routers.crop_twin import CropTwinComposeRequest
 from api.water_balance_models import WaterBalanceRequest
+from core.engines.fao56 import fractional_cover_from_ndvi
 from fastapi import HTTPException
 from pydantic import ValidationError
 
@@ -262,3 +264,10 @@ def test_the_ndvi_of_bare_and_of_full_ground_can_be_one(end):
         with pytest.raises(ValidationError):
             etc_dual.EtcDualRequest(**{end: value})
     assert getattr(etc_dual.EtcDualRequest(**{end: 0.3}), end) == 0.3
+
+
+def test_ground_nobody_described_is_bare_and_full_as_the_engine_has_it():
+    engine = signature(fractional_cover_from_ndvi).parameters
+    request = etc_dual.EtcDualRequest()
+    for end in ("ndvi_bare", "ndvi_full"):
+        assert getattr(request, end) == engine[end].default
