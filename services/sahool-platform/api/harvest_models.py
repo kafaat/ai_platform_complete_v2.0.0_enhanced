@@ -706,10 +706,17 @@ async def _harvest_records(conn, user, scope, *, lock):
     await require_server_farm_scope(conn, user)
     if lock:
         # The field before the season, as its deletion does; the query below locks the season first.
+        # Each is waited for only a short time: a waiter keeps a connection others need.
         await take_lock(
             conn,
             "SELECT 1 FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
             *scope[:2],
+        )
+        await take_lock(
+            conn,
+            "SELECT 1 FROM seasons WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3"
+            " FOR UPDATE",
+            *scope,
         )
     season = await conn.fetchrow(
         """SELECT s.season_id,s.field_id,s.crops,s.sowing_date,s.season_end,s.status,s.actual_yield_kg_ha,
@@ -729,8 +736,7 @@ async def _harvest_records(conn, user, scope, *, lock):
         allowed_on_server_farm(user, p, season["farm_id"]) for p in _PERMISSIONS
     ):
         raise HTTPException(403, "harvest_farm_not_authorized")
-    lots = await conn.fetch(
-        """SELECT l.harvest_lot_id,l.crop,l.harvest_date,l.quantity_kg,l.status,
+    lots_of_season = """SELECT l.harvest_lot_id,l.crop,l.harvest_date,l.quantity_kg,l.status,
                   l.season_id IS NULL AS unassigned
            FROM harvest_lots l
            WHERE l.tenant_id=$1::uuid AND l.field_id=$2 AND (
@@ -738,10 +744,10 @@ async def _harvest_records(conn, user, scope, *, lock):
                  SELECT 1 FROM seasons s WHERE s.tenant_id=l.tenant_id AND s.field_id=l.field_id
                    AND s.season_id=$3 AND harvest_in_season_window(s, l.harvest_date, l.crop)
                ))
-           ) ORDER BY l.harvest_lot_id LIMIT 1001"""
-        + (" FOR UPDATE" if lock else ""),
-        *scope,
-    )
+           ) ORDER BY l.harvest_lot_id LIMIT 1001""" + (" FOR UPDATE" if lock else "")
+    if lock:
+        await take_lock(conn, lots_of_season, *scope)
+    lots = await conn.fetch(lots_of_season, *scope)
     _check(len(lots) <= 1000, "harvest_lot_limit_exceeded")
     season = dict(season)
     rows = [dict(row) for row in lots]
