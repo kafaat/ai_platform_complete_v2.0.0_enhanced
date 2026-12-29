@@ -46,6 +46,8 @@ jobs:
           python scripts/ci/build_service_dependency_bundle.py
           python scripts/ci/db_writer_ownership_guard.py --generate
           python scripts/ci/tenant_guc_scope_guard.py --check
+          python scripts/ci/capability_linker.py --apply
+          python -c "import yaml;yaml.safe_load(open('.github/workflows/ci.yml'))"
           git diff --stat | tail -50
       - name: Run existing reproducible generators
         id: generate
@@ -107,6 +109,14 @@ jobs:
           python -m pytest -q -o addopts= tests_v9/test_agronomic_settings.py tests_v9/test_advice_age_profile.py tests_v9/test_live_tests_are_wired.py tests_v9/test_env_compose_drift_guard.py tests_v9/test_platform_catalog_gate.py tests_v9/test_text_encoding_locale.py tests_v9/test_bootstrap_final_server.py tests_v9/test_compare_irrigation_history.py tests_v9/test_coverage_gates_ci_wiring.py tests_v9/test_dynamic_field_entries.py tests_v9/test_g02_distribution_contracts.py tests_v9/test_service_feature_ui_contract_gate.py || rc=1
           python -m pytest -q -o addopts= tests/architecture/test_capability_compatibility_roundtrip_guard.py::test_shipped_projection_roundtrip_is_converged tests/architecture/test_capability_mapping_engine.py::test_mapping_has_no_drift tests/architecture/test_router_reachability_guard.py::test_generated_artifact_matches_repository || rc=1
           python -m pytest -q -rs -o addopts= tests_v9/test_canonical_execution_learning_root_closure.py tests_v9/test_lab_ci_certification_steps.py tests_v9/test_live_tests_are_wired.py || rc=1
+          python -m pytest -q -o addopts= tests_v9/test_production_release_inputs.py tests_v9/test_weather_overlay_projection.py tests_v9/test_signal_cycle_survives_one_bad_row.py services/weather-service/tests/test_weather_readyz_and_cache_backend.py || rc=1
+          python -m pytest -q -o addopts= tests/architecture/test_runtime_build_identity_attestation.py tests/architecture/test_compose_runtime_target_resolver.py tests/architecture/test_path3_runtime_readiness_closure.py tests_v9/test_env_compose_drift_guard.py tests_v9/test_compose_rehearsal.py || rc=1
+          python -m pytest -q -o addopts= services/edge-inference/tests/test_edge_capabilities_and_fail_closed.py || rc=1
+          python -m pytest -q -o addopts= services/sam2-inference/tests/test_sam2_inference_http_contract.py::test_readyz_identifies_its_own_image_and_rejects_another_service || rc=1
+          python -m pytest -q -rs -o addopts= tests_v9/test_docker_build_matrix_verifier_static.py tests_v9/test_gpu_bake_matches_compose_overlay.py || rc=1
+          python scripts/ci/capability_linker.py --check || rc=1
+          python scripts/ci/capability_projection_sync.py --check || rc=1
+          python scripts/ci/capability_shadow_reconciliation.py --check || rc=1
           exit "$rc"
   record:
     needs: regenerate
@@ -396,3 +406,101 @@ jobs:
           set -euo pipefail
           npx playwright test e2e/scientific-wheat.spec.ts --reporter=line --workers=1 --repeat-each=3 --retries=0 | tee "$RUNNER_TEMP/wheat.out"
           grep -E '3 passed' "$RUNNER_TEMP/wheat.out"
+      - name: Review combined MapLibre and Leaflet behavior, contracts and types
+        working-directory: frontend
+        if: always()
+        run: |
+          set -euo pipefail
+          npm run test -- --no-file-parallelism --maxWorkers=1 src/components/maphub/HubMapGL.test.tsx src/sections/MapHub src/components/fieldview/scientific
+          npm run typecheck
+          npm run lint
+  weather_checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Read-only checks on source without temporary workflow
+        run: |
+          git rm .github/workflows/isolated-qa-1229.yml
+          python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: Require real Buildx GPU definition resolution and invalid identity refusals
+        run: |
+          set -euo pipefail
+          docker buildx version
+          python -m pytest -v -rs -o addopts= tests_v9/test_gpu_bake_matches_compose_overlay.py --junitxml="$RUNNER_TEMP/bake.xml"
+          python -c "import sys,xml.etree.ElementTree as ET; cases=ET.parse(sys.argv[1]).findall('.//testcase');assert len(cases)>=20 and all(c.find('skipped') is None for c in cases)" "$RUNNER_TEMP/bake.xml"
+      - name: Test release, Redis verification, retry and forecast-hour contracts
+        if: always()
+        run: |
+          set -euo pipefail
+          python -m pytest -q -rs -o addopts= tests_v9/test_production_release_inputs.py tests_v9/test_c4m1_mobile_push.py tests_v9/test_gitleaks_allowlist_scope.py tests_v9/test_weather_overlay_projection.py tests_v9/test_signal_cycle_survives_one_bad_row.py tests_v9/test_weather_release_scenario.py
+          python -m pytest -q -rs -o addopts= services/weather-service/tests/test_weather_readyz_and_cache_backend.py services/weather-service/tests/test_routes_witnessed_through_the_request_path.py --cov=services --cov-append --cov-report=
+          python -m pytest -q -rs -o addopts= services/sam2-inference/tests --cov=services --cov-append --cov-report=
+      - name: Isolated PostGIS 16, Redis, restore and weather assertions
+        if: always()
+        run: bash scripts/qa/simulate_release.sh
+      - name: Isolated production PostGIS image and restore
+        if: always()
+        run: bash scripts/qa/simulate_release.sh --compose-db
+
+  split_writer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Read-only checks on source without temporary workflow
+        run: |
+          git rm .github/workflows/isolated-qa-1229.yml
+          python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: Disposable PostGIS
+        run: |
+          set -euo pipefail
+          docker run -d --name sahool-pg16 -e POSTGRES_DB=sahool -e POSTGRES_USER=sahool_user -e POSTGRES_PASSWORD=test_password -p 127.0.0.1:5435:5432 postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
+          for i in $(seq 1 45); do pg_isready -h 127.0.0.1 -p 5435 -U sahool_user && break; sleep 2; done
+      - name: Apply the canonical MANIFEST
+        id: live_pg_migrations
+        # `DEDICATED_PG_JOB: migrations mismatch → failure` — الشطر الأوّل منه.
+        # الحلقة تُطبِّق وتَعُدّ، ثمّ تُقارِن المُطبَّق بالمُعلَن. بلا العدّاد يستطيع
+        # `case` أو `grep` أن يُسقِط ملفّاً صامتاً فتعمل الأدلّة على مخطّط ناقص —
+        # وهو انحرافٌ يظهر لاحقاً كفشل ادّعاءٍ يُقرأ «الاختبار خاطئ».
+        env: {PGPASSWORD: test_password}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/apply_migration_manifest.sh \
+            --port 5435 --user sahool_user --db sahool \
+            || { echo "MIGRATION_MANIFEST_APPLY_FAILED" >live_pg_primary_cause.txt; exit 1; }
+      - name: Split writer under forced RLS, contention and old boundary cutoff
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_user:test_password@localhost:5435/sahool
+          WEATHER_SIGNAL_CERTIFICATION_REQUIRED: "1"
+        run: python -m pytest -q -rs -o addopts= tests_v9/test_weather_signal_writer_live_pg.py
+
+  targeted_mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Check both branches' behavioral mutation witnesses
+        run: |
+          set -euo pipefail
+          git rm .github/workflows/isolated-qa-1229.yml
+          git -c user.email=41898282+github-actions[bot]@users.noreply.github.com -c user.name=github-actions[bot] commit -qm "Ephemeral source checkout"
+          python -m pip install -q -r tests_v9/requirements-test.txt
+          for scope in scripts/ci/collect_runtime_evidence.py services/sahool-platform/api/routers/gis_cloud_native.py config/endpoint_ui_coverage_waivers.json; do
+            python scripts/ci/guard_mutation_guard.py --run --only "$scope"
+          done

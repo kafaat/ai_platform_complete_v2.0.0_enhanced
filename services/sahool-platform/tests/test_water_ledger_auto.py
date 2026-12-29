@@ -39,8 +39,8 @@ def test_daily_accumulation_matches_fao56_identity():
     assert entry["depletion_mm"] == round(expected, 2)
     assert entry["bootstrap"] is False
     assert entry["confidence"] == CONFIDENCE_AUTO
-    assert entry["notes"] == []
-    assert entry["decision"] == "auto:daily_balance"
+    assert entry["notes"] == ["daily_rain_using_monthly_scs"]
+    assert entry["decision"] == "auto:daily_rain_using_monthly_scs"
 
 
 def test_bootstrap_is_declared_with_lower_confidence():
@@ -192,6 +192,8 @@ def test_measured_rain_does_not_flag_assumption():
         irrigation_mm=0.0,
     )
     assert "precipitation_assumed_zero" not in entry["notes"]
+    assert entry["notes"] == []
+    assert entry["decision"] == "auto:daily_balance"
 
 
 def test_worker_distinguishes_missing_precip_from_measured_zero():

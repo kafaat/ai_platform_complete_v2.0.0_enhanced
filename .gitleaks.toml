@@ -262,3 +262,12 @@ condition = "AND"
 regexTarget = "match"
 paths = ['''^tests_v9/test_lexicographic_irrigation_mpc\.py$''']
 regexes = ['''^d\.idempotency_key == "mpcidem_3b36225818d7398e75c04503"$''']
+
+# The Compose refusal probe uses the public forecast URL with an explicit TLS port.
+# Match only this literal in its original test. A query string or added key changes the line.
+[[rules.allowlists]]
+description = "Public Open-Meteo forecast URL used by the Compose rehearsal (8a14a89c)"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^tests_v9/test_compose_rehearsal\.py$''']
+regexes = ['''^\s*"OPEN_METEO_FORECAST_URL=https://API\.open-meteo\.com:443/v1/forecast",\s*$''']

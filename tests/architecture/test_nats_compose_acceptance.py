@@ -22,6 +22,19 @@ spec.loader.exec_module(acceptance)
 
 
 class AcceptanceTests(unittest.TestCase):
+    def test_local_broker_probes_bypass_http_proxies(self):
+        import yaml
+
+        expected = "wget -Y off -qO- http://localhost:8222/healthz"
+        for file, service in (
+            ("docker-compose.v9.yml", "sahool-nats"),
+            ("docker-compose.evidence-lab.yml", "evidence-nats"),
+        ):
+            config = yaml.safe_load((HERE.parents[1] / file).read_text(encoding="utf-8"))
+            command = config["services"][service]["healthcheck"]["test"]
+            self.assertEqual(command[0], "CMD-SHELL")
+            self.assertTrue(command[1].startswith(expected))
+
     def test_optimized_python_fails_closed(self):
         process = subprocess.run(
             [sys.executable, "-O", str(HERE / "run_nats_compose_acceptance.py"), "--help"],

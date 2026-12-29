@@ -39,7 +39,20 @@ def main() -> None:
     ns = ap.parse_args()
     d = Path(ns.report_dir)
     d.mkdir(parents=True, exist_ok=True)
-    suites = {name: junit_summary(d / f"{name}.xml") for name in ("fresh", "upgrade")}
+    phases = ("fresh", "upgrade", "upgrade-head")
+    if ns.status == "passed":
+        if __package__:
+            from .required_cases import validate
+        else:
+            from required_cases import validate
+        if ns.exit_code != 0 or ns.stage != "complete":
+            ap.error("a successful irrigation report requires a completed gate")
+        for phase in phases:
+            try:
+                validate(d / f"{phase}.xml", phase)
+            except (OSError, ET.ParseError, ValueError) as exc:
+                ap.error(f"invalid {phase} evidence: {exc}")
+    suites = {name: junit_summary(d / f"{name}.xml") for name in phases}
     junit = {key: sum(result[key] for result in suites.values()) for key in suites["fresh"]}
     sqlstate = {}
     p = d / "failed-sql-state.json"
@@ -63,6 +76,7 @@ def main() -> None:
         "certification": {
             "fresh_install": "PASS" if ns.status == "passed" else "FAIL/NOT_RUN",
             "upgrade_v194_to_v195": "PASS" if ns.status == "passed" else "FAIL/NOT_RUN",
+            "upgrade_to_head": "PASS" if ns.status == "passed" else "FAIL/NOT_RUN",
             "mqtt_device_replay": "PASS" if ns.status == "passed" else "FAIL/NOT_RUN",
             "live_event_wiring": "NOT_CERTIFIED",
         },
@@ -90,6 +104,7 @@ def main() -> None:
         "- Fresh installation through the full manifest: "
         + evidence["certification"]["fresh_install"],
         "- Upgrade v194 → v195/v196: " + evidence["certification"]["upgrade_v194_to_v195"],
+        "- Upgrade through the full manifest: " + evidence["certification"]["upgrade_to_head"],
         "- Loopback MQTT and simulated device replay: "
         + evidence["certification"]["mqtt_device_replay"],
         "- Live emit_event/worker/actuator wiring: NOT CERTIFIED",
@@ -108,9 +123,9 @@ def main() -> None:
         "## Artifacts",
         "",
         "- `pytest-output.log`",
-        "- `fresh.xml`, `upgrade.xml`",
+        "- `fresh.xml`, `upgrade.xml`, `upgrade-head.xml`",
         "- `postgres.log`",
-        "- `migration-output.log`",
+        "- `migration-output.log`, `migration-stderr.log`",
         "- `schema-snapshot.sql`",
         "- `failed-sql-state.json`",
         "- `evidence.json`",

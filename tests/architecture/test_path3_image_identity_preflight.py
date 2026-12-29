@@ -124,7 +124,7 @@ def test_actual_publisher_manifest_is_accepted_without_dropping_images(tmp_path)
     images = mod.validate_manifest(published, SHA)
     assert images == value["images"]
     assert set(images) == {row["service"] for row in builder_matrix()}
-    assert len(images) == 11
+    assert len(images) == 16
     assert published_path.read_bytes() == original_bytes
 
 

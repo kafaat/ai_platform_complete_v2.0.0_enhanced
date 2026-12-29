@@ -23,6 +23,8 @@ SAHOOL is a multi-tenant agricultural decision, monitoring, and field-operations
 
 ## Quick Start (Local Development)
 
+To run the isolated Docker Compose weather and database scenario, see the [rehearsal and production configuration steps](docs/runbooks/PRODUCTION_ROLLOUT.md#docker-compose-rehearsal). The rehearsal creates temporary credentials and publishes no ports.
+
 ```bash
 # 1. Copy environment template and configure required secrets/URLs
 cp .env.example .env
@@ -30,13 +32,18 @@ cp .env.example .env
 # 2. Start core infrastructure and services via Docker Compose
 docker compose -f docker-compose.v9.yml up -d
 
-# 3. Optional disposable development database, separate from Compose.
-#    Supply a private INGEST_DB_PASSWORD in the shell. The script replaces PG_CONTAINER.
-#    Select an unused port and a dedicated name. Never point this at a database to keep.
-PG_CONTAINER=sahool-disposable-dev PGPORT=55432 bash migrations/bootstrap_postgres.sh
+# 3. Verify the in-stack migration job finished successfully.
+docker compose -f docker-compose.v9.yml logs sahool-migrate
 
 # 4. Run frontend dev server
 cd frontend && npm ci && npm run dev
+```
+
+For a separate disposable database, use an unused port and a dedicated container name.
+The bootstrap refuses to replace any existing container. It does not update the Compose database.
+
+```bash
+PG_CONTAINER=sahool-disposable-dev PGPORT=55432 bash migrations/bootstrap_postgres.sh
 ```
 
 The bootstrap needs Bash, Docker, a free loopback port and an exported `INGEST_DB_PASSWORD`.

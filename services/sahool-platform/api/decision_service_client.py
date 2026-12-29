@@ -9,6 +9,7 @@ P0 Decision / Outcome / Learning SoR Strangler:
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 from typing import Any
 
 from shared.security.decision_service_auth import (
@@ -19,6 +20,14 @@ from shared.security.decision_service_auth import (
 # NOTE: fastapi is imported lazily inside the functions that raise/catch HTTPException.
 
 DEFAULT_DECISION_SERVICE_URL = "http://sahool-decision-service:8160"
+
+
+@lru_cache(maxsize=1)
+def _decision_tls_context():
+    """Load the CA bundle once per process, without sharing cookies or tenant headers."""
+    import httpx
+
+    return httpx.create_ssl_context(trust_env=False)
 
 
 def decision_service_url() -> str:
@@ -95,7 +104,9 @@ async def decision_get_json(
 
     url = f"{decision_service_url()}/{path.lstrip('/')}"
     try:
-        async with httpx.AsyncClient(timeout=timeout_s, trust_env=False) as client:
+        async with httpx.AsyncClient(
+            timeout=timeout_s, trust_env=False, verify=_decision_tls_context()
+        ) as client:
             resp = await client.get(
                 url,
                 params=params or {},
@@ -175,7 +186,9 @@ async def decision_post_json(
 
     url = f"{decision_service_url()}/{path.lstrip('/')}"
     try:
-        async with httpx.AsyncClient(timeout=timeout_s, trust_env=False) as client:
+        async with httpx.AsyncClient(
+            timeout=timeout_s, trust_env=False, verify=_decision_tls_context()
+        ) as client:
             resp = await client.post(
                 url,
                 json=payload,
@@ -1231,3 +1244,17 @@ async def submit_irrigation_candidate(payload: dict, tenant_id: str | None) -> d
     طابور) يبقى في مسار decision_dispatch. تعذّر الخدمة ⇒ HTTPException.
     """
     return await record_decision(payload, tenant_id=tenant_id)
+
+
+async def mirror_committed_weather_decisions(tenant_id: str, payloads: list[dict]) -> None:
+    import logging
+
+    for payload in payloads:
+        try:
+            await record_decision(payload, tenant_id=tenant_id)
+        except Exception as exc:  # noqa: BLE001 — local decision and event committed together
+            logging.getLogger(__name__).warning(
+                "decision-service mirror failed for committed weather decision %s (%s)",
+                payload.get("decision_id", "unknown"),
+                type(exc).__name__,
+            )

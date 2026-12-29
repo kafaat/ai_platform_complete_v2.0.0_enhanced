@@ -13,7 +13,7 @@
 //   • Terra Draw + المُكيِّف: أصناف no-op (تُحمَّل ديناميكيّاً عند drawTools).
 // ═══════════════════════════════════════════════════════════════
 import { useState } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { FieldOption } from '../../lib/fields';
 import type { ScoutPin } from './HubMap';
@@ -158,6 +158,8 @@ const BASE_PROPS = {
   indicatorOpacity: 0.7,
 };
 
+afterEach(() => { vi.restoreAllMocks(); });
+
 beforeEach(() => {
   mockState.webglOk = true;
   markerInstances.length = 0;
@@ -170,15 +172,30 @@ beforeEach(() => {
 
 describe('HubMapGL — تظليل MapLibre GL (تغطية أسلاك/منطق)', () => {
   it.each([true, false])('MapLibre 6 constructor retains selection with WebGL2=%s', (available) => {
+    // FakeMap represents MapLibre's own context. A second canvas probe must never run.
+    const probe = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     mockState.webglOk = available;
     const select = vi.fn();
     function SelectedMap() {
       const [fallback, setFallback] = useState(false);
       const selectedId = BASE_PROPS.fields[1].id;
       return fallback ? <div>Leaflet {selectedId}</div> :
-        <HubMapGL {...BASE_PROPS} selectedId={selectedId} onSelect={select} onUnavailable={() => setFallback(true)} />;
+        <HubMapGL
+          {...BASE_PROPS}
+          selectedId={selectedId}
+          onSelect={select}
+          onUnavailable={() => setFallback(true)}
+          indicatorId="ndvi"
+          imageryDate="2026-05-07"
+          preferPersistedCog
+        />;
     }
     render(<SelectedMap />);
+    expect(probe).not.toHaveBeenCalled();
+    const indicator = mockState.sources.find((source) => source.id === 'sahool-indicator');
+    expect(indicator?.spec.tiles?.[0]).toEqual(
+      available ? expect.stringContaining('/v1/fields/f2/tiles/') : undefined,
+    );
     expect(mapInstances).toHaveLength(available ? 1 : 0);
     expect(Boolean(screen.queryByText('Leaflet f2'))).toBe(!available);
     expect(select).not.toHaveBeenCalled();

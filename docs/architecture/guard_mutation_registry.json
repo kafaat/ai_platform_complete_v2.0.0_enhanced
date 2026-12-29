@@ -2,42 +2,6 @@
   "$comment": "سجلّ طفرات الحرّاس — لكلّ حارس عطلٌ يُزرَع في مصدره واختبارٌ يجب أن يحمرّ عندها. الحارس الأخضر يقول شيئاً واحداً بيقين: لم يُطلِق؛ و«لم يجد عطلاً» و«لا يرى العطل أصلاً» لا يفرّق بينهما شيء آخر. يفرضه scripts/ci/guard_mutation_guard.py.",
   "adjudicated_on": "2026-08-02",
   "behavioural": {
-    "scripts/ci/capability_traceability_report.py": {
-      "$why_ar": "c3343288773429dc74c7a4c154fecf2b11151f10 added a blocking check for all three authoritative traceability reports; register its existing corrupt/missing and regenerate-then-check witness without broadening the guard inventory or debt ceiling.",
-      "mutations": [
-        {
-          "expect": "test_traceability_check_detects_each_artifact_without_repair",
-          "find": "        if changed:\n",
-          "replace": "        if False:  # mutated: stale or missing reports accepted\n",
-          "why": "Bypassing the drift rejection lets stale or missing traceability projections pass --check; all six artifact/damage cases must fail at the intended nonzero-result assertion."
-        }
-      ],
-      "test": "tests/architecture/test_capability_traceability.py"
-    },
-    "scripts/ci/export_explorer_routes.py": {
-      "$policy": "New R13 offline exporter checks source route declarations and exact inventories before creating a provenance-labeled CI artifact. It never claims live execution.",
-      "test": "tests_v9/test_explorer_route_export_contract.py",
-      "mutations": [
-        {
-          "expect": "test_missing_inventory_and_unbound_commit_fails",
-          "find": "    if not routes or not services:\n        raise ValueError(\"SOURCE_INVENTORY_MISSING_OR_EMPTY\")",
-          "replace": "    if False:\n        raise ValueError(\"SOURCE_INVENTORY_MISSING_OR_EMPTY\")",
-          "why": "An empty route inventory for a named service must not be accepted as a source-backed export; the named regression demands SOURCE_INVENTORY_MISSING_OR_EMPTY, not a later count mismatch."
-        }
-      ]
-    },
-    "scripts/ci/railway_staging_connection_preflight.py": {
-      "$policy": "Stage-1 source verifier: staging identity must reject a production environment before issuing a receipt.",
-      "test": "tests_v9/test_railway_staging_connection_preflight.py",
-      "mutations": [
-        {
-          "expect": "test_rejects_production_environment",
-          "find": "    if environment.get(\"id\") != STAGING_ID:\n        raise PreflightError(\"ENVIRONMENT_ID_MISMATCH\")",
-          "replace": "    if False:\n        raise PreflightError(\"ENVIRONMENT_ID_MISMATCH\")",
-          "why": "Removing the production-environment rejection must make the named negative test fail, without producing a staging verification receipt."
-        }
-      ]
-    },
     "$scope_ar": "المساران هنا هما بعينهما ما أذن به `GATE01-ADJ-2026-08-13-001` — يقيس التفويضُ ما مُنِح لأجله لا أكثر.",
     "$what_was_missing_ar": "أجنحةُ السلوك كانت **قائمةً** للتعويض وللمُصرِّح منذ إغلاق الدَّينين، والناقص أنّها لم تكن مُثبَتةً بالتكذيب: لا أحد زرع العطل وأثبت أنّها تحمرّ. فالجديد هنا تسجيلٌ وزرعٌ لا كتابةُ اختبارات من جديد — عدا الراوتر نفسه، فكان مقيساً بفحصٍ نصّيّ وحده (بإقرار وثيقته)، فأُضيف له جناحٌ سلوكيّ.",
     "$why_ar": "الحرّاس الساكنة تقيس **وقوع** استشارة مفتاح الطوارئ لا **أثرها**. وحدُّ ذلك مكتوبٌ حرفيّاً في `actuation_killswitch_coverage_guard.py` وفي `GATE01-ADJ-2026-08-13-001`: «يقيس وقوع الاستشارة لا أنّ نتيجتها تمنع الإرسال». وبينهما ثلاثة أعطال يمرّ عليها الحارس أخضر — تجاهلُ النتيجة، وضيقُ النطاق، والاستشارةُ بعد النشر. فهذا القسم يزرعها في منطق الإنتاج نفسه ويُلزِم اختبارَ سلوكٍ مُسمّى بالاحمرار. ومفاتيحه **مسارات مصادر** لا أسماء حرّاس.",
@@ -1036,6 +1000,18 @@
       ],
       "test": "tests/architecture/test_capability_shadow_reconciliation.py"
     },
+    "scripts/ci/capability_traceability_report.py": {
+      "$why_ar": "c3343288773429dc74c7a4c154fecf2b11151f10 added a blocking check for all three authoritative traceability reports; register its existing corrupt/missing and regenerate-then-check witness without broadening the guard inventory or debt ceiling.",
+      "mutations": [
+        {
+          "expect": "test_traceability_check_detects_each_artifact_without_repair",
+          "find": "        if changed:\n",
+          "replace": "        if False:  # mutated: stale or missing reports accepted\n",
+          "why": "Bypassing the drift rejection lets stale or missing traceability projections pass --check; all six artifact/damage cases must fail at the intended nonzero-result assertion."
+        }
+      ],
+      "test": "tests/architecture/test_capability_traceability.py"
+    },
     "scripts/ci/certify_artifact_contract.py": {
       "$why_ar": "أداةُ حكمٍ لا حارس بالاسم (لا تطابق `*_guard.py`) لكنّها تقرّر ما يُنزَّل ويُحكَم عليه في وظيفة الاعتماد — فطفراتُها هنا كي لا تعيش خارج القياس.",
       "mutations": [
@@ -1135,6 +1111,52 @@
         }
       ]
     },
+    "scripts/ci/collect_runtime_evidence.py": {
+      "$why_ar": "يجب أن يدل اعتماد الإصدار على قياس حيّ يطابق النماذج المعتمدة واتصال Redis المشفّر.",
+      "mutations": [
+        {
+          "expect": "test_model_evidence_requires_all_approved_weights",
+          "find": "    if pins != observed or not all(",
+          "replace": "    if not all(",
+          "test": "tests_v9/test_production_release_inputs.py",
+          "why": "A model with the right digest format but outside the approved set must fail certification."
+        },
+        {
+          "expect": "test_redis_evidence_rejects_incomplete_roundtrip",
+          "find": "        if len(cases) != 1 or any(c.tag in {\"skipped\", \"failure\", \"error\"} for c in cases[0]):",
+          "replace": "        if len(cases) != 1 or any(c.tag in {\"failure\", \"error\"} for c in cases[0]):",
+          "test": "tests_v9/test_production_release_inputs.py",
+          "why": "A skipped Redis round trip can exit with status zero without observing the cache."
+        },
+        {
+          "expect": "test_redis_evidence_rejects_plaintext",
+          "find": "    if urlsplit(dsn).scheme != \"rediss\":",
+          "replace": "    if not dsn:",
+          "test": "tests_v9/test_production_release_inputs.py",
+          "why": "The release workflow must refuse an unencrypted Redis test endpoint."
+        }
+      ]
+    },
+    "scripts/ci/deterministic_time.py": {
+      "$why_ar": "DOCS-ONLY-PR-RESTAMPED-INTO-REPORT-ONLY-BY-REGENERATION-01: ختمُ measured_on يتبع آخرَ قياسٍ غيّر الحمولة لا HEAD؛ نكوصُه يُعيد ختمَ ستّة ملفّات في كلّ --fix فيحجب الحارسُ صيانةَ الدماغ (أُعيد إنتاجه على #1118 و#1123).",
+      "mutations": [
+        {
+          "expect": "test_an_unchanged_payload_keeps_the_previous_stamp",
+          "find": "\n    return old\n",
+          "replace": "\n    return fresh  # mutated: لا حملَ للختم\n",
+          "test": "tests_v9/test_measured_on_carried_stamp.py",
+          "why": "إسقاطُ الحمل يُعيد ختمَ HEAD على حمولةٍ ثابتة — العطلُ الذي أُمسِك على #1118 و#1123."
+        },
+        {
+          "expect": "test_a_hand_edit_on_disk_to_a_carried_decision_takes_a_fresh_stamp",
+          "find": "            return fresh\n    return old\n",
+          "replace": "            pass\n    return old\n",
+          "test": "tests_v9/test_measured_on_carried_stamp.py",
+          "why": "إسقاطُ مرجع HEAD يُعيد المقارنةَ بالقرص وحده، فتعديلٌ يدويّ على proven_live يُطابِق نفسَه ويبقى الختمُ القديم (مراجعة Copilot على #1124)."
+        }
+      ],
+      "test": "tests_v9/test_measured_on_carried_stamp.py"
+    },
     "scripts/ci/emit_certification_evidence.py": {
       "$why_ar": "PRODUCTION-CERTIFICATION-VERDICT-IS-FORGEABLE-AND-UNREACHABLE-01: الباعثُ هو الحدُّ الوحيد بين «قياسٌ وقع» و«ملفٌّ كُتِب» في حزمة أدلّة الاعتماد كلِّها — يرث الأصلَ من البيئة ولا يقبله وسيطاً، ويرفض حقلاً أدنى فارغاً. وكان **بلا تكذيبٍ مسجَّل** رغم أنّ له جناحاً كاملاً: أي أنّ أحداً لم يزرع العطلَ ويُثبِت أنّ الجناح يحمرّ. سُجِّل حين أُضيفت له ثلاثيّةُ حجبٍ جديدة (وظيفةُ GUARDS)، لأنّ سياسةَ تجميد سطح الحجب توجب طفرةً سلوكيّةً قبل تفعيل أيّ زيادة.",
       "mutations": [
@@ -1165,6 +1187,18 @@
           "replace": "    for item in []:",
           "test": "tests_v9/test_certification_evidence_is_produced_not_assumed.py",
           "why": "المسحُ لا يمسح شيئاً ⇒ يبقى دليلٌ `verified` **مودَعٌ في الشجرة** فيقرؤه المُحكِّم بلا أن تُنتِجه وظيفة، أي أنّ كلّ سلسلة الإنتاج والعبور والتوقيع يُلتَفُّ عليها بالتزامٍ واحد"
+        }
+      ]
+    },
+    "scripts/ci/export_explorer_routes.py": {
+      "$policy": "New R13 offline exporter checks source route declarations and exact inventories before creating a provenance-labeled CI artifact. It never claims live execution.",
+      "test": "tests_v9/test_explorer_route_export_contract.py",
+      "mutations": [
+        {
+          "expect": "test_missing_inventory_and_unbound_commit_fails",
+          "find": "    if not routes or not services:\n        raise ValueError(\"SOURCE_INVENTORY_MISSING_OR_EMPTY\")",
+          "replace": "    if False:\n        raise ValueError(\"SOURCE_INVENTORY_MISSING_OR_EMPTY\")",
+          "why": "An empty route inventory for a named service must not be accepted as a source-backed export; the named regression demands SOURCE_INVENTORY_MISSING_OR_EMPTY, not a later count mismatch."
         }
       ]
     },
@@ -1244,6 +1278,34 @@
         }
       ],
       "test": "tests_v9/test_generated_write_targets.py"
+    },
+    "scripts/ci/path3_environment_preflight.py": {
+      "$counterexample": "PATH3-RUNTIME-PRODUCER-BINDINGS-INCOMPLETE-01: on main dca551603de623dfc78691ff6f0bc63705c06d75 the runtime-producer job of path3-runtime-verification.yml bound 5 of the 58 Compose variables that docker-compose.v9.yml requires. Running this preflight in static mode against main's workflow (sha256 284ed0b754596746…) and main's docker-compose.v9.yml returns PATH3_PREFLIGHT_BLOCKED required=58 missing_bindings=53 errors=59 (55 producer_binding_missing, namely the 53 missing Compose variables plus COMPOSE_PROJECT_NAME and SAHOOL_ENV that the workflow contract requires, + 4 retired_alias_present: JWT_SECRET_KEY, NATS_PASSWORD, NATS_USER, POSTGRES_PASSWORD), rc=2. Without the gate the stack would start with unset secrets and the run would fail late, or pass on legacy aliases.",
+      "$impact": "merge",
+      "$positive_witness": "test_complete_static_contract_passes_without_environment_values",
+      "mutations": [
+        {
+          "expect": "test_missing_canonical_binding_is_not_supplied_by_legacy_alias",
+          "find": "            error(\"producer_binding_missing\", name)",
+          "replace": "            pass  # mutated: a missing producer binding is silent",
+          "why": "A required Compose variable absent from the producer job must be reported, not supplied by a legacy alias."
+        }
+      ],
+      "test": "tests/architecture/test_path3_environment_preflight.py"
+    },
+    "scripts/ci/path3_evidence_bundle.py": {
+      "$counterexample": "Security commitment, before any incident: the trusted signer extracts a tar.gz produced on the self-hosted runtime host, so the archive is untrusted input crossing a trust boundary. Unchecked tar extraction allows path traversal, links and special files (the CVE-2007-4559 class) and lets a forged checksum list vouch for altered evidence. The lab measured 21 of 21 hostile bundles rejected with no write outside the destination (lab #402, receipt 1787-v1).",
+      "$impact": "release",
+      "$positive_witness": "test_valid_canonical_bundle_extracts_exact_bytes_without_archive_permissions",
+      "mutations": [
+        {
+          "expect": "test_checksum_records_must_equal_the_exact_evidence_set",
+          "find": "            raise BundleError(\"evidence_checksum_mismatch\")",
+          "replace": "            pass  # mutated: accept evidence whose digest differs from its checksum record",
+          "why": "Evidence bytes that do not match their checksum record must be rejected before the signer sees them."
+        }
+      ],
+      "test": "tests/architecture/test_path3_evidence_bundle.py"
     },
     "scripts/ci/pr_capability_impact_gate.py": {
       "$why_ar": "إيصال قرار أثر القدرات إلى ملف خرج قابل للتدقيق يتطلب بصمة البايتات نفسها التي حُلّل منها الإعلان، لا نصاً معاد البناء لاحقاً.",
@@ -1385,6 +1447,30 @@
         }
       ]
     },
+    "scripts/ci/railway_staging_backup_inventory.py": {
+      "$policy": "Opt-in staging backup inventory: a production-scoped project token must be rejected before any receipt.",
+      "test": "tests_v9/test_railway_staging_backup_inventory.py",
+      "mutations": [
+        {
+          "expect": "test_rejects_production_project_token_even_with_staging_status",
+          "find": "    if scope.get(\"environmentId\") != STAGING_ID:\n        raise InventoryError(\"PROJECT_TOKEN_ENVIRONMENT_MISMATCH\")",
+          "replace": "    if False:\n        raise InventoryError(\"PROJECT_TOKEN_ENVIRONMENT_MISMATCH\")",
+          "why": "Removing the project-token environment check must make the named negative test fail, without producing a staging inventory receipt."
+        }
+      ]
+    },
+    "scripts/ci/railway_staging_connection_preflight.py": {
+      "$policy": "Stage-1 source verifier: staging identity must reject a production environment before issuing a receipt.",
+      "test": "tests_v9/test_railway_staging_connection_preflight.py",
+      "mutations": [
+        {
+          "expect": "test_rejects_production_environment",
+          "find": "    if environment.get(\"id\") != STAGING_ID:\n        raise PreflightError(\"ENVIRONMENT_ID_MISMATCH\")",
+          "replace": "    if False:\n        raise PreflightError(\"ENVIRONMENT_ID_MISMATCH\")",
+          "why": "Removing the production-environment rejection must make the named negative test fail, without producing a staging verification receipt."
+        }
+      ]
+    },
     "scripts/ci/regenerate_all_generated.sh": {
       "$why_ar": "منسّق نقطة الثبات الوحيد — نكوصه إلى سلسلة جزئيّة يعيد صنف الجولات الثلاث الضائعة (خضرة عن سؤال ناقص).",
       "mutations": [
@@ -1448,6 +1534,48 @@
         }
       ],
       "test": "tests_v9/test_generated_write_targets.py"
+    },
+    "scripts/ci/run_livekit_acceptance.py": {
+      "$policy": "Real-SFU admission receipts must not substitute the initial JWT for the actual server-refreshed bearer.",
+      "test": "tests/architecture/test_livekit_acceptance.py",
+      "mutations": [
+        {
+          "expect": "test_requires_actual_refreshed_token_and_all_cases",
+          "find": "        if not report.get(\"actual_server_refresh_observed\"):\n            raise RuntimeError(\"actual_server_refresh_missing\")",
+          "replace": "        if False:\n            raise RuntimeError(\"actual_server_refresh_missing\")",
+          "why": "Removing the actual-refresh requirement must fail the named negative report test; its initial complete positive report must continue to pass. This measures receipt completeness, not live SFU execution."
+        }
+      ]
+    },
+    "scripts/ci/run_nats_compose_acceptance.py": {
+      "$policy": "NATS Compose acceptance must reject restarts, unhealthy state, wrong source identity, and acceptance of a wrong client password before publishing a scoped PASS receipt. Tests replace Docker transport, not the acceptance policy; the actual Compose job supplies live proof.",
+      "test": "tests_v9/test_nats_compose_policy.py",
+      "mutations": [
+        {
+          "expect": "test_restarted_broker_cannot_publish_pass",
+          "find": "        assert restarts == 0, \"Broker restarted\"",
+          "replace": "        assert True, \"Broker restarted\"",
+          "why": "A broker restart must never be converted into a successful Compose acceptance receipt."
+        },
+        {
+          "expect": "test_wrong_source_sha_cannot_publish_pass",
+          "find": "        assert actual == args.expected_sha, \"Source HEAD differs from requested SHA\"",
+          "replace": "        assert True, \"Source HEAD differs from requested SHA\"",
+          "why": "A test of a different source SHA cannot certify the requested commit."
+        },
+        {
+          "expect": "test_unhealthy_broker_cannot_publish_pass",
+          "find": "        assert state[\"Status\"] == \"running\" and state[\"Health\"][\"Status\"] == \"healthy\"",
+          "replace": "        assert True",
+          "why": "An unhealthy running broker must fail, not publish a fabricated healthy receipt."
+        },
+        {
+          "expect": "test_wrong_password_acceptance_cannot_publish_pass",
+          "find": "        assert not authenticate(port, ca, \"knownWrongDisposableCredential\")",
+          "replace": "        assert True",
+          "why": "If the broker accepts a wrong password, the negative authentication probe must stop acceptance."
+        }
+      ]
     },
     "scripts/ci/runtime_certification_gate.py": {
       "$gap_ar": "CAPABILITY-RUNTIME-PROMOTION-INVISIBLE-TO-EVIDENCE-01 — normalized runtime authority",
@@ -1553,6 +1681,17 @@
         }
       ],
       "test": "tests_v9/test_sot_provenance_guard.py"
+    },
+    "scripts/ci/vegetation_smoke.py": {
+      "mutations": [
+        {
+          "expect": "test_runtime_contract_rejects_whole_missing_router_and_wrong_http_method",
+          "find": "    if missing:\n",
+          "replace": "    if False:\n",
+          "why": "Disabling rejection of missing route/method pairs must fail the externally anchored inventory test; a missing whole router cannot silently pass acceptance."
+        }
+      ],
+      "test": "tests_v9/test_vegetation_smoke_contract.py"
     },
     "scripts/ci/verify_all_generated.py": {
       "$gap_ar": "CAPABILITY-RUNTIME-AUTHORITY-GENERATION-ORDER-01",
@@ -1750,6 +1889,30 @@
         }
       ],
       "test": "tests_v9/test_compensation_killswitch.py"
+    },
+    "services/actuator-service/command_delivery.py": {
+      "$why_ar": "v238: حالة تسليم أوامر المشغّلات — لا يصل الأمر إلى device_acked إلّا بإقرار جهازٍ موقَّع يسمّي معرّف الأمر، وينتهي بمهلة محدودة.",
+      "test": "services/actuator-service/test_actuator_delivery_state_20261103.py",
+      "mutations": [
+        {
+          "expect": "test_malformed_or_unsigned_acks_are_refused",
+          "find": "    if not isinstance(sig, str) or not sig.isascii() or not hmac.compare_digest(sig, expected):",
+          "replace": "    if False:  # mutated: an unsigned/forged ack is trusted",
+          "why": "Without the signature check any broker client can publish an ack and move a command to device_acked."
+        },
+        {
+          "expect": "test_illegal_transitions_are_refused",
+          "find": "    if required is None:\n        raise IllegalDeliveryTransition(f\"illegal_transition:{current}->{target}\")",
+          "replace": "    if required is None:\n        return target  # mutated: any edge is accepted",
+          "why": "A state machine that accepts every edge lets a late ack resurrect an expired command or a simulation claim a device ack."
+        },
+        {
+          "expect": "test_a_late_ack_does_not_ack_and_materialises_expiry",
+          "find": "    if effective_state(record, now) == EXPIRED and current in (QUEUED, PUBLISHED):",
+          "replace": "    if False:  # mutated: the deadline is ignored",
+          "why": "Bounded expiry is the only signal that a device never answered; ignoring it turns a lost command into a late success."
+        }
+      ]
     },
     "services/actuator-service/routers/commands.py": {
       "$gap_ar": "MANUAL-COMMAND-KILLSWITCH-SCOPE-BLIND-01 — المسار اليدويّ كان يستشير بلا حقل، فمفتاحٌ يوقف الحقل كلّه لا يحجبه، **والفارق غير مرئيّ في الاستجابة**.",
@@ -2586,6 +2749,24 @@
         }
       ]
     },
+    "services/sahool-platform/api/routers/irrigation_engineering.py": {
+      "$gap_ar": "IRRIGATION-MANUAL-EXECUTION-NOT-RECHECKED-AT-ACTION-01 · IRRIGATION-MANUAL-VERIFICATION-WITHOUT-SEPARATION-01 — بدءُ الريّ اليدويّ لا يُعيد قراءةَ الخطّة المعتمدة الحيّة، والتحقّقُ «المستقلّ» يجريه من أنشأ أو أكّد.",
+      "mutations": [
+        {
+          "expect": "test_start_fails_closed_and_writes_nothing",
+          "find": "            plan_recheck = await _live_plan_recheck(\n                row, str(user.tenant_id), conn=conn, target=target\n            )\n",
+          "replace": "            plan_recheck = None\n",
+          "why": "إسقاطُ إعادة التحقّق الحيّة عند البدء ⇒ يبدأ ريٌّ على خطّةٍ تغيّرت بصمتُها أو سُحب اعتمادُها أو تعذّر بلوغ decision-service — قرارُ المالك: الاعتمادُ هو التفويض ويُعاد التحقّق منه عند الفعل."
+        },
+        {
+          "expect": "test_the_confirmer_or_creator_cannot_verify",
+          "find": "            if str(user.user_id) in {str(row[\"created_by\"]), str(confirmer)}:",
+          "replace": "            if False:",
+          "why": "نزعُ فصل الواجبات ⇒ من أكّد القياس يتحقّق منه بنفسه، فيصير «التحقّق المستقلّ» توقيعاً ثانياً للشخص نفسه قبل دخول الماء الدفتر."
+        }
+      ],
+      "test": "tests_v9/test_irrigation_manual_slice_routes.py"
+    },
     "services/sahool-platform/api/routers/irrigation_mpc.py": {
       "$gap_ar": "SALINITY-GUARD-MEASURES-TEXT-NOT-TRAVERSAL-01 — حارسُ H5.1 يشترط سلاسلَ نصّ في `ROUTE_SRC`، و`ROUTE_SRC` هو الملفُّ كلُّه وفيه أكثرُ من نقطة إصدار. فما دام أيُّ مسارٍ يستدعي `evaluate_water_salinity_gate` يبقى الحارسُ أخضرَ ولو أصدرت النقاطُ الأخرى مرشّحاتٍ محكومة بلا فحصِ ملوحة. وهو الصنفُ الذي يصفه كتالوجُ الحرّاس: يمرّ على شجرةٍ سليمة، ولم يُقَس قطّ أنّه يحمرّ حين يوجد العطل.",
       "mutations": [
@@ -3206,6 +3387,17 @@
       ],
       "test": "tests_v9/test_weather_worker_health_probe.py"
     },
+    "shared/ai/rag_readiness.py": {
+      "mutations": [
+        {
+          "expect": "test_ready_is_an_operational_claim_not_an_authority_cutover",
+          "find": "        and payload.get(\"collection_vector_schema_parity\") is True\n",
+          "replace": "        and payload.get(\"collection_schema_parity\") is True\n",
+          "test": "tests_v9/test_rag_readiness_unified.py",
+          "why": "The shared operational policy must require vector-schema parity, never the deprecated wide label."
+        }
+      ]
+    },
     "shared/broker_url.py": {
       "$why_ar": "`OUTBOX-RELAY-MARKS-SENT-WITHOUT-JETSTREAM-ACK-01` — العطلُ في **عقد الناشر** لا في العامل: ناشرٌ بلا إقرارٍ يجعل `sent` تعني «سُلِّم إلى المقبس» لا «صار دائماً». وموضعُ العقد `shared/broker_url.py` اختارته بوّابتان: ميزانيّةُ أسطر `main.py`، وتجميدُ `api/event_bus.py` خلف GATE-01. وهذه الطفراتُ تُعيد العطلَ بصيغتيه.",
       "mutations": [
@@ -3346,44 +3538,6 @@
         }
       ]
     },
-    "scripts/ci/deterministic_time.py": {
-      "$why_ar": "DOCS-ONLY-PR-RESTAMPED-INTO-REPORT-ONLY-BY-REGENERATION-01: ختمُ measured_on يتبع آخرَ قياسٍ غيّر الحمولة لا HEAD؛ نكوصُه يُعيد ختمَ ستّة ملفّات في كلّ --fix فيحجب الحارسُ صيانةَ الدماغ (أُعيد إنتاجه على #1118 و#1123).",
-      "mutations": [
-        {
-          "expect": "test_an_unchanged_payload_keeps_the_previous_stamp",
-          "find": "\n    return old\n",
-          "replace": "\n    return fresh  # mutated: لا حملَ للختم\n",
-          "test": "tests_v9/test_measured_on_carried_stamp.py",
-          "why": "إسقاطُ الحمل يُعيد ختمَ HEAD على حمولةٍ ثابتة — العطلُ الذي أُمسِك على #1118 و#1123."
-        },
-        {
-          "expect": "test_a_hand_edit_on_disk_to_a_carried_decision_takes_a_fresh_stamp",
-          "find": "            return fresh\n    return old\n",
-          "replace": "            pass\n    return old\n",
-          "test": "tests_v9/test_measured_on_carried_stamp.py",
-          "why": "إسقاطُ مرجع HEAD يُعيد المقارنةَ بالقرص وحده، فتعديلٌ يدويّ على proven_live يُطابِق نفسَه ويبقى الختمُ القديم (مراجعة Copilot على #1124)."
-        }
-      ],
-      "test": "tests_v9/test_measured_on_carried_stamp.py"
-    },
-    "services/sahool-platform/api/routers/irrigation_engineering.py": {
-      "$gap_ar": "IRRIGATION-MANUAL-EXECUTION-NOT-RECHECKED-AT-ACTION-01 · IRRIGATION-MANUAL-VERIFICATION-WITHOUT-SEPARATION-01 — بدءُ الريّ اليدويّ لا يُعيد قراءةَ الخطّة المعتمدة الحيّة، والتحقّقُ «المستقلّ» يجريه من أنشأ أو أكّد.",
-      "mutations": [
-        {
-          "expect": "test_start_fails_closed_and_writes_nothing",
-          "find": "            plan_recheck = await _live_plan_recheck(\n                row, str(user.tenant_id), conn=conn, target=target\n            )\n",
-          "replace": "            plan_recheck = None\n",
-          "why": "إسقاطُ إعادة التحقّق الحيّة عند البدء ⇒ يبدأ ريٌّ على خطّةٍ تغيّرت بصمتُها أو سُحب اعتمادُها أو تعذّر بلوغ decision-service — قرارُ المالك: الاعتمادُ هو التفويض ويُعاد التحقّق منه عند الفعل."
-        },
-        {
-          "expect": "test_the_confirmer_or_creator_cannot_verify",
-          "find": "            if str(user.user_id) in {str(row[\"created_by\"]), str(confirmer)}:",
-          "replace": "            if False:",
-          "why": "نزعُ فصل الواجبات ⇒ من أكّد القياس يتحقّق منه بنفسه، فيصير «التحقّق المستقلّ» توقيعاً ثانياً للشخص نفسه قبل دخول الماء الدفتر."
-        }
-      ],
-      "test": "tests_v9/test_irrigation_manual_slice_routes.py"
-    },
     "shared/startup_retry.py": {
       "mutations": [
         {
@@ -3394,134 +3548,6 @@
           "why": "RESTART-POLICY-BYPASSES-DEPENDS-ON-HEALTH-01: الاستسلامُ على أوّل رفضٍ يُعيد كلَّ خدمةٍ مُصلَحة إلى الموت عند إعادةٍ بسياسة restart قبل جهوز Postgres."
         }
       ]
-    },
-    "scripts/ci/vegetation_smoke.py": {
-      "mutations": [
-        {
-          "expect": "test_runtime_contract_rejects_whole_missing_router_and_wrong_http_method",
-          "find": "    if missing:\n",
-          "replace": "    if False:\n",
-          "why": "Disabling rejection of missing route/method pairs must fail the externally anchored inventory test; a missing whole router cannot silently pass acceptance."
-        }
-      ],
-      "test": "tests_v9/test_vegetation_smoke_contract.py"
-    },
-    "scripts/ci/run_nats_compose_acceptance.py": {
-      "$policy": "NATS Compose acceptance must reject restarts, unhealthy state, wrong source identity, and acceptance of a wrong client password before publishing a scoped PASS receipt. Tests replace Docker transport, not the acceptance policy; the actual Compose job supplies live proof.",
-      "test": "tests_v9/test_nats_compose_policy.py",
-      "mutations": [
-        {
-          "expect": "test_restarted_broker_cannot_publish_pass",
-          "find": "        assert restarts == 0, \"Broker restarted\"",
-          "replace": "        assert True, \"Broker restarted\"",
-          "why": "A broker restart must never be converted into a successful Compose acceptance receipt."
-        },
-        {
-          "expect": "test_wrong_source_sha_cannot_publish_pass",
-          "find": "        assert actual == args.expected_sha, \"Source HEAD differs from requested SHA\"",
-          "replace": "        assert True, \"Source HEAD differs from requested SHA\"",
-          "why": "A test of a different source SHA cannot certify the requested commit."
-        },
-        {
-          "expect": "test_unhealthy_broker_cannot_publish_pass",
-          "find": "        assert state[\"Status\"] == \"running\" and state[\"Health\"][\"Status\"] == \"healthy\"",
-          "replace": "        assert True",
-          "why": "An unhealthy running broker must fail, not publish a fabricated healthy receipt."
-        },
-        {
-          "expect": "test_wrong_password_acceptance_cannot_publish_pass",
-          "find": "        assert not authenticate(port, ca, \"knownWrongDisposableCredential\")",
-          "replace": "        assert True",
-          "why": "If the broker accepts a wrong password, the negative authentication probe must stop acceptance."
-        }
-      ]
-    },
-    "scripts/ci/run_livekit_acceptance.py": {
-      "$policy": "Real-SFU admission receipts must not substitute the initial JWT for the actual server-refreshed bearer.",
-      "test": "tests/architecture/test_livekit_acceptance.py",
-      "mutations": [
-        {
-          "expect": "test_requires_actual_refreshed_token_and_all_cases",
-          "find": "        if not report.get(\"actual_server_refresh_observed\"):\n            raise RuntimeError(\"actual_server_refresh_missing\")",
-          "replace": "        if False:\n            raise RuntimeError(\"actual_server_refresh_missing\")",
-          "why": "Removing the actual-refresh requirement must fail the named negative report test; its initial complete positive report must continue to pass. This measures receipt completeness, not live SFU execution."
-        }
-      ]
-    },
-    "services/actuator-service/command_delivery.py": {
-      "$why_ar": "v238: حالة تسليم أوامر المشغّلات — لا يصل الأمر إلى device_acked إلّا بإقرار جهازٍ موقَّع يسمّي معرّف الأمر، وينتهي بمهلة محدودة.",
-      "test": "services/actuator-service/test_actuator_delivery_state_20261103.py",
-      "mutations": [
-        {
-          "expect": "test_malformed_or_unsigned_acks_are_refused",
-          "find": "    if not isinstance(sig, str) or not sig.isascii() or not hmac.compare_digest(sig, expected):",
-          "replace": "    if False:  # mutated: an unsigned/forged ack is trusted",
-          "why": "Without the signature check any broker client can publish an ack and move a command to device_acked."
-        },
-        {
-          "expect": "test_illegal_transitions_are_refused",
-          "find": "    if required is None:\n        raise IllegalDeliveryTransition(f\"illegal_transition:{current}->{target}\")",
-          "replace": "    if required is None:\n        return target  # mutated: any edge is accepted",
-          "why": "A state machine that accepts every edge lets a late ack resurrect an expired command or a simulation claim a device ack."
-        },
-        {
-          "expect": "test_a_late_ack_does_not_ack_and_materialises_expiry",
-          "find": "    if effective_state(record, now) == EXPIRED and current in (QUEUED, PUBLISHED):",
-          "replace": "    if False:  # mutated: the deadline is ignored",
-          "why": "Bounded expiry is the only signal that a device never answered; ignoring it turns a lost command into a late success."
-        }
-      ]
-    },
-    "scripts/ci/railway_staging_backup_inventory.py": {
-      "$policy": "Opt-in staging backup inventory: a production-scoped project token must be rejected before any receipt.",
-      "test": "tests_v9/test_railway_staging_backup_inventory.py",
-      "mutations": [
-        {
-          "expect": "test_rejects_production_project_token_even_with_staging_status",
-          "find": "    if scope.get(\"environmentId\") != STAGING_ID:\n        raise InventoryError(\"PROJECT_TOKEN_ENVIRONMENT_MISMATCH\")",
-          "replace": "    if False:\n        raise InventoryError(\"PROJECT_TOKEN_ENVIRONMENT_MISMATCH\")",
-          "why": "Removing the project-token environment check must make the named negative test fail, without producing a staging inventory receipt."
-        }
-      ]
-    },
-    "shared/ai/rag_readiness.py": {
-      "mutations": [
-        {
-          "expect": "test_ready_is_an_operational_claim_not_an_authority_cutover",
-          "find": "        and payload.get(\"collection_vector_schema_parity\") is True\n",
-          "replace": "        and payload.get(\"collection_schema_parity\") is True\n",
-          "test": "tests_v9/test_rag_readiness_unified.py",
-          "why": "The shared operational policy must require vector-schema parity, never the deprecated wide label."
-        }
-      ]
-    },
-    "scripts/ci/path3_environment_preflight.py": {
-      "$counterexample": "PATH3-RUNTIME-PRODUCER-BINDINGS-INCOMPLETE-01: on main dca551603de623dfc78691ff6f0bc63705c06d75 the runtime-producer job of path3-runtime-verification.yml bound 5 of the 58 Compose variables that docker-compose.v9.yml requires. Running this preflight in static mode against main's workflow (sha256 284ed0b754596746…) and main's docker-compose.v9.yml returns PATH3_PREFLIGHT_BLOCKED required=58 missing_bindings=53 errors=59 (55 producer_binding_missing, namely the 53 missing Compose variables plus COMPOSE_PROJECT_NAME and SAHOOL_ENV that the workflow contract requires, + 4 retired_alias_present: JWT_SECRET_KEY, NATS_PASSWORD, NATS_USER, POSTGRES_PASSWORD), rc=2. Without the gate the stack would start with unset secrets and the run would fail late, or pass on legacy aliases.",
-      "$impact": "merge",
-      "$positive_witness": "test_complete_static_contract_passes_without_environment_values",
-      "mutations": [
-        {
-          "expect": "test_missing_canonical_binding_is_not_supplied_by_legacy_alias",
-          "find": "            error(\"producer_binding_missing\", name)",
-          "replace": "            pass  # mutated: a missing producer binding is silent",
-          "why": "A required Compose variable absent from the producer job must be reported, not supplied by a legacy alias."
-        }
-      ],
-      "test": "tests/architecture/test_path3_environment_preflight.py"
-    },
-    "scripts/ci/path3_evidence_bundle.py": {
-      "$counterexample": "Security commitment, before any incident: the trusted signer extracts a tar.gz produced on the self-hosted runtime host, so the archive is untrusted input crossing a trust boundary. Unchecked tar extraction allows path traversal, links and special files (the CVE-2007-4559 class) and lets a forged checksum list vouch for altered evidence. The lab measured 21 of 21 hostile bundles rejected with no write outside the destination (lab #402, receipt 1787-v1).",
-      "$impact": "release",
-      "$positive_witness": "test_valid_canonical_bundle_extracts_exact_bytes_without_archive_permissions",
-      "mutations": [
-        {
-          "expect": "test_checksum_records_must_equal_the_exact_evidence_set",
-          "find": "            raise BundleError(\"evidence_checksum_mismatch\")",
-          "replace": "            pass  # mutated: accept evidence whose digest differs from its checksum record",
-          "why": "Evidence bytes that do not match their checksum record must be rejected before the signer sees them."
-        }
-      ],
-      "test": "tests/architecture/test_path3_evidence_bundle.py"
     }
   },
   "gap": "GUARDS-WITHOUT-A-PLANTED-DEFECT-01",

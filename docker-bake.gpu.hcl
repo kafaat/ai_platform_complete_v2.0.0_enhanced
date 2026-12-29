@@ -6,7 +6,9 @@
 # build two images. Compose also stops at the first missing one. Bake reads only this file, so
 # the GPU images build with no runtime secrets and no `.env`.
 #
-# Usage (repository root):
+# Usage (clean, tested checkout at the repository root):
+#   export TESTED_SHA="$(git rev-parse HEAD)"
+#   export SAHOOL_BUILD_ID="local-$TESTED_SHA"
 #   docker buildx bake -f docker-bake.gpu.hcl                       # both GPU images
 #   docker buildx bake -f docker-bake.gpu.hcl sahool-edge           # one image
 #   docker buildx bake -f docker-bake.gpu.hcl --print               # resolved definition, no build
@@ -21,6 +23,30 @@
 # Images are tagged `<COMPOSE_PROJECT_NAME>-<service>`, the name Compose gives a built service
 # that has no `image:`. Use the same COMPOSE_PROJECT_NAME for Compose (`-p` or the variable) and
 # `docker compose ... up --no-build` then runs these images instead of rebuilding them.
+
+variable "TESTED_SHA" {
+  default = ""
+  validation {
+    condition     = can(regex("^[0-9a-f]{40}$", TESTED_SHA))
+    error_message = "TESTED_SHA must identify the full tested Git commit (40 lowercase hex characters)."
+  }
+}
+
+variable "SAHOOL_BUILD_ID" {
+  default = ""
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", SAHOOL_BUILD_ID))
+    error_message = "SAHOOL_BUILD_ID must be a valid build identifier."
+  }
+}
+
+variable "GITHUB_REPOSITORY" {
+  default = ""
+}
+
+variable "GITHUB_REF" {
+  default = ""
+}
 
 variable "COMPOSE_PROJECT_NAME" {
   default = "sahool"
@@ -47,6 +73,10 @@ target "sahool-edge" {
   context    = "."
   dockerfile = "services/edge-inference/Dockerfile.arm64"
   args = {
+    SAHOOL_GIT_SHA    = TESTED_SHA
+    SAHOOL_BUILD_ID   = SAHOOL_BUILD_ID
+    SAHOOL_SOURCE_REPOSITORY = GITHUB_REPOSITORY != "" ? GITHUB_REPOSITORY : "local/unknown"
+    SAHOOL_SOURCE_REF = GITHUB_REF != "" ? GITHUB_REF : "local"
     PIP_INDEX_URL     = PIP_INDEX_URL != "" ? PIP_INDEX_URL : "https://mirrors.aliyun.com/pypi/simple/"
     DEBIAN_MIRROR     = DEBIAN_MIRROR != "" ? DEBIAN_MIRROR : ""
     EDGE_REQUIREMENTS = "requirements-gpu.txt"
@@ -59,6 +89,10 @@ target "sahool-sam2-inference" {
   context    = "."
   dockerfile = "services/sam2-inference/Dockerfile"
   args = {
+    SAHOOL_GIT_SHA    = TESTED_SHA
+    SAHOOL_BUILD_ID   = SAHOOL_BUILD_ID
+    SAHOOL_SOURCE_REPOSITORY = GITHUB_REPOSITORY != "" ? GITHUB_REPOSITORY : "local/unknown"
+    SAHOOL_SOURCE_REF = GITHUB_REF != "" ? GITHUB_REF : "local"
     PIP_INDEX_URL      = PIP_INDEX_URL != "" ? PIP_INDEX_URL : "https://mirrors.aliyun.com/pypi/simple/"
     DEBIAN_MIRROR      = DEBIAN_MIRROR != "" ? DEBIAN_MIRROR : ""
     PYTORCH_CUDA_IMAGE = PYTORCH_CUDA_IMAGE != "" ? PYTORCH_CUDA_IMAGE : "pytorch/pytorch:2.7.0-cuda12.8-cudnn9-runtime"

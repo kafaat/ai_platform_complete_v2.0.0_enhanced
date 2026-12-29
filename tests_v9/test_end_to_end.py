@@ -43,7 +43,12 @@ class TestEndToEndWorkflow:
         assert any("\u0600" <= c <= "\u06ff" for c in data["response_ar"])
 
     async def test_irrigation_decision_with_guardrails(
-        self, http_client: AsyncClient, mock_jwt_token: str, mock_field_data: dict
+        self,
+        http_client: AsyncClient,
+        mock_jwt_token: str,
+        mock_field_data: dict,
+        guardrails_case,
+        guardrails_test_headers,
     ):
         """TC-E2E-002: Farmer asks to irrigate — AI recommends + guardrails validate."""
         # Step 1: Get irrigation advice
@@ -63,34 +68,29 @@ class TestEndToEndWorkflow:
         advice = response.json()
         assert "response_ar" in advice
 
-        # Step 2: Guardrails validate the recommended action
-        # Extract recommended water amount from advice (simplified)
-        guardrails_payload = {
-            "action_type": "irrigation",
-            "action_data": {"water_m3": 50, "cost_usd": 25, "projected_revenue_increase_usd": 100},
-            "farm_context": {
-                "field_area_ha": mock_field_data["area_ha"],
-                "water_source": "groundwater",
-                "season_water_used_m3_ha": 500,
-                "annual_revenue_usd": 5000,
-                "capital_usd": 3000,
-            },
-            "user_id": "farmer-ali-001",
-            "tenant_id": mock_field_data["tenant_id"],
-        }
+        # Evaluate a synthetic action independently of the advice text.
         gr_response = await http_client.post(
             "http://localhost:8097/v1/validate",
-            json=guardrails_payload,
-            headers={"Authorization": f"Bearer {mock_jwt_token}"},
+            json=guardrails_case(
+                "irrigation",
+                {"water_m3": 50, "cost_usd": 25, "projected_revenue_increase_usd": 100},
+            ),
+            headers=guardrails_test_headers(),
         )
         assert gr_response.status_code == 200
         gr_data = gr_response.json()
+        assert gr_data["evaluation_only"] is True
 
         # Small irrigation should be safe
         assert gr_data["overall_risk"] in ["LOW", "MEDIUM"]
 
     async def test_pest_alert_workflow(
-        self, http_client: AsyncClient, mock_jwt_token: str, mock_field_data: dict
+        self,
+        http_client: AsyncClient,
+        mock_jwt_token: str,
+        mock_field_data: dict,
+        guardrails_case,
+        guardrails_test_headers,
     ):
         """TC-E2E-003: Farmer reports pest → AI identifies + guardrails check treatment."""
         # Step 1: Farmer describes pest symptoms
@@ -110,26 +110,24 @@ class TestEndToEndWorkflow:
         advice = response.json()
         assert "response_ar" in advice
 
-        # Step 2: If chemical treatment recommended, validate with guardrails
-        # (In real scenario, we'd parse the recommendation)
-        guardrails_payload = {
-            "action_type": "pesticide",
-            "action_data": {
-                "chemical": "mancozeb",  # Safe fungicide
-                "dosage_kg_ha": 2.0,
-                "crop": "wheat",
-            },
-            "farm_context": {"annual_revenue_usd": 5000, "capital_usd": 3000},
-            "user_id": "farmer-ali-001",
-            "tenant_id": mock_field_data["tenant_id"],
-        }
+        # Evaluate a synthetic action independently of the advice text.
         gr_response = await http_client.post(
             "http://localhost:8097/v1/validate",
-            json=guardrails_payload,
-            headers={"Authorization": f"Bearer {mock_jwt_token}"},
+            json=guardrails_case(
+                "pesticide",
+                {
+                    "chemical": "mancozeb",
+                    "dosage_kg_ha": 2.0,
+                    "crop": "wheat",
+                    "cost_usd": 25,
+                    "projected_revenue_increase_usd": 100,
+                },
+            ),
+            headers=guardrails_test_headers(),
         )
         assert gr_response.status_code == 200
         gr_data = gr_response.json()
+        assert gr_data["evaluation_only"] is True
         assert gr_data["allowed"] or gr_data["overall_risk"] in ["LOW", "MEDIUM"]
 
     async def test_optimization_workflow(
