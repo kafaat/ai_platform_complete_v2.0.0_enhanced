@@ -184,6 +184,30 @@ def test_the_live_bootstrap_job_uploads_its_coverage():
     assert steps[upload]["with"]["fail_ci_if_error"] is False
 
 
+def _require_coverage_guard_execution(run, where):
+    """The guard must run, not merely have its name in an echo or --help command."""
+    words = shlex.split(run)
+    assert words[:2] == ["python", "scripts/ci/codecov_coverage_guard.py"], where
+    options = words[2:]
+    assert len(options) % 2 == 0, where
+    allowed = {"--report", "--prefix", "--require-file", "--forbid-prefix"}
+    assert all(
+        name in allowed and not value.startswith("-")
+        for name, value in zip(options[::2], options[1::2], strict=True)
+    ), where
+    assert options[::2].count("--report") == 1 and "--prefix" in options[::2], where
+
+
+@pytest.mark.parametrize("prefix,extra", [("echo ", ""), ("", "--help "), ("", "-h ")])
+def test_guard_execution_refuses_echo_and_help(prefix, extra):
+    run = "python scripts/ci/codecov_coverage_guard.py --report coverage.xml --prefix services"
+    _require_coverage_guard_execution(run, "valid guard")
+    with pytest.raises(AssertionError):
+        _require_coverage_guard_execution(
+            prefix + run.replace("--report", extra + "--report"), "mutated guard"
+        )
+
+
 def test_no_report_check_is_skipped_or_silenced():
     """A check that does not run, or whose failure is hidden, lets a report without lines through.
 
@@ -198,6 +222,8 @@ def test_no_report_check_is_skipped_or_silenced():
                     where = (path.name, name, step.get("name") or run)
                     assert not {"continue-on-error", "if"} & (set(step) | set(job)), where
                     assert not set("|&;") & set(run), where  # as in `|| true`
+                    if "codecov_coverage_guard.py" in run:
+                        _require_coverage_guard_execution(run, where)
     jobs = [("ci.yml", name) for name in (*_REPORTING_JOBS, LATE)]
     jobs += [
         ("m4-bootstrap-pg16.yml", "restricted-pg16"),
