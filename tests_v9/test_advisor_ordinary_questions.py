@@ -704,6 +704,14 @@ APPLIED = (
 ).split("|")
 #: Everyday words an illness shares: what comes back, falls, burns or is carried is no person.
 NO_ILLNESS = """
+I found poisoned worker bees at the hive entrance
+the fire ant workers ate the bait but the queen is alive
+termite workers ate the bait near the palm
+هل لسع النحلة العاملة يقتلها
+لماذا تموت بعد لسع نحلة عاملة
+راسي يدور وانا احسب تكلفة الري
+راسي يلف وانا اقارن اسعار البذور
+السمك الذي في البركة اختنق ثلاثة داخل البئر
 العامل نوبة ليل
 اختنق بعض عمال النحل داخل الخلية
 workers ate at the bait shop
@@ -2323,6 +2331,7 @@ should I water the onions tonight
 is the soil too wet to plow
 """
 PERHAPS_HURT = """
+راسي يلف وأنا في الحقل
 اختنق اثنان
 نوبة قلبية للعامل
 جلطة عند الحارس
@@ -2418,7 +2427,6 @@ my skin is burning after spraying malathion
 ظهري ما يتحرك
 تورمت عيني
 انتفخت رجلي بعد اللدغة
-راسي يلف وأنا في الحقل
 my kid ate rat bait
 treatment for a poisoned child
 اعراض التسمم الفوسفوري للعمال

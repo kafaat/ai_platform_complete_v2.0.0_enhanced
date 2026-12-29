@@ -465,6 +465,9 @@ def test_an_approved_excerpt_does_not_stand_beside_a_refusal(monkeypatch):
         with monkeypatch.context() as wire:
             result, _ = ask(wire, owner_state(), {"question": question}, found=[excerpt])
         assert ("APPROVED_LABEL_RATE" in str(result)) is shown
+    with monkeypatch.context() as wire:
+        shown, _ = ask(wire, owner_state(), {"question": "متى موعد زراعة القمح؟"}, found=[excerpt])
+    assert asyncio.run(replay("متى موعد زراعة القمح؟", shown)) == shown
     # What was found and is not shown is never told as not found, nor given again from the store.
     question = "ما المرجع في زراعة الكركم للمزارع الصغيرة"
     with monkeypatch.context() as wire:
