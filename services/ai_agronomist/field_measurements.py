@@ -21,6 +21,7 @@ from shared.ai.structured_advisory import AdvisoryRejected, fact_catalog
 from shared.contracts.soil.moisture_policy import (
     DYNAMIC_PROPERTY_TTL_S,
     FRESH,
+    STALE,
     classify_freshness,
     reading_age_s,
 )
@@ -194,7 +195,7 @@ def _soil_reading(
     unit = units.get(item.get("unit"))
     if (
         type(value) not in (int, float)
-        or not isfinite(value)
+        or not all(map(isfinite, (value, *depth)))
         or not (at and source in _SOIL_SOURCES and unit)
         or item.get("evidence_class") != "measured"
         or item.get("verification_required") is not False
@@ -204,8 +205,9 @@ def _soil_reading(
     if name in _DYNAMIC:
         # The profile was accepted when it was composed, and is stored: its reading ages since.
         age = reading_age_s(datetime.fromisoformat(item["observed_at"]), now)
-        if classify_freshness(age, DYNAMIC_PROPERTY_TTL_S) != FRESH:
-            raise _Stale
+        freshness = classify_freshness(age, DYNAMIC_PROPERTY_TTL_S)
+        if freshness != FRESH:  # of a time to come, it is not old
+            raise _Stale if freshness == STALE else _Held
     if name == "ec" and not laboratory:
         label = "توصيل كهربائي لم يُقس في مختبر (ليس ECe)"
     if laboratory and at.endswith(" 00:00 UTC"):

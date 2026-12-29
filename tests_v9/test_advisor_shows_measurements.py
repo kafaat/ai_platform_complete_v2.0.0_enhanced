@@ -228,6 +228,7 @@ def test_the_voice_a_callers_own_state_and_no_field_get_no_readings(monkeypatch)
             body, _ = ask(again, current, more, headers)
         assert "24.2" not in body["answer_ar"], more
         assert "موثّق" not in body["answer_ar"], more
+        assert "قياسات الحقل" not in body["answer_ar"], more
 
 
 @pytest.mark.parametrize("quality", ["degraded", "estimated", None])
@@ -338,7 +339,10 @@ def test_one_broken_reading_does_not_hide_the_good_one():
     assert "ECe 6.4 dS/m" in shown and "عددها 1." in shown
 
 
-@pytest.mark.parametrize("name, unit", [("soil_moisture", "vwc_pct"), ("soil_temperature", "degC")])
+@pytest.mark.parametrize(
+    "name, unit",
+    [("soil_moisture", "vwc_pct"), ("soil_temperature", "degC"), ("pore_water_ec", "dS/m")],
+)
 @pytest.mark.parametrize(
     "at, told",
     [
@@ -346,7 +350,6 @@ def test_one_broken_reading_does_not_hide_the_good_one():
         ("2026-12-28T18:00:01Z", True),
         ("2026-12-28T17:59:00Z", False),
         ("2026-12-08T21:00:00Z", False),
-        ("2026-12-28T22:30:00Z", False),  # of a time to come
     ],
 )
 def test_a_reading_of_what_changes_within_hours_is_not_shown_when_it_is_old(name, unit, at, told):
@@ -406,6 +409,25 @@ def test_a_higher_laboratory_salinity_of_the_same_depth_is_told():
     ):
         shown = told(no)
         assert "أعلى نتيجة" not in shown and "توجد قراءة أخرى مختلفة" in shown
+
+
+def test_a_reading_of_a_time_to_come_is_held_and_not_called_old():
+    item = reading(22.5, "vwc_pct", "sensor", "2026-12-28T22:30:00Z")
+    shown = text(soil=soil((0, 30, {"soil_moisture": item})))
+    assert "22.5" not in shown and "مضى عليها" not in shown and "عددها 1." in shown
+
+
+def test_a_depth_without_an_end_is_held():
+    shown = text(soil=soil((0, float("inf"), {"ec": reading(6.4, "dS/m")})))
+    assert "6.4" not in shown and "inf" not in shown
+
+
+def test_a_sensors_midnight_keeps_its_hour():
+    item = reading(22.5, "vwc_pct", "sensor", "2026-12-29T00:00:00Z")
+    shown = text(
+        now=datetime(2026, 12, 29, 1, tzinfo=UTC), soil=soil((0, 30, {"soil_moisture": item}))
+    )
+    assert "2026-12-29 00:00 UTC" in shown
 
 
 def test_a_sample_known_by_its_day_has_no_hour():
