@@ -655,6 +655,19 @@ def triage_rows(
             owner_dir_in_tree=in_tree, writer=writer, owner_writes_table=owner_writes
         )
         text, decision = remedy(category, len(non_owner))
+        # ADR-0043: preserve the measured sites (including shared) and the ratchet.
+        # A SQL constant's location is not evidence of a second runtime service.
+        if (
+            key == "notification_delivery::shared"
+            and files == ["shared/notification_delivery_state.py"]
+            and owner == "sahool-platform"
+            and writers == ["sahool-platform", "shared"]
+        ):
+            text = (
+                "ADR-0043: نُسبت عبارات SQL إلى مجلّد shared. تستوردها منصة sahool-platform "
+                "للمطالبة والتقرير، ويستدعي وكيل الإشعارات واجهة المنصة. أبقِ موضع SQL في "
+                "القياس وراجع مستورديه قبل استنتاج وجود خدمة ثانية تكتب الجدول."
+            )
         rows[key] = {
             "table": table,
             "writer": writer,

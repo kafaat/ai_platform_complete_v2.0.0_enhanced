@@ -1,7 +1,7 @@
 {
  "$comment": "فرزُ مخالفات ملكيّة الكتابة: كلُّ صفٍّ مقيسٌ بمحرّك db_writer_ownership_guard نفسِه (write_sites + العقد + الأساس)، والصنفُ مشتقٌّ بقاعدةٍ صريحة (derive_category في الحارس) لا مختار، وعددُ الكُتّاب بُعدٌ مستقلٌّ عن الصنف. المصنوعةُ تصنّف ولا تحكم ولا تحلّ: status=triaged لكلّ صفّ. تُولَّد مع الأساس بـ--generate ويُقاس بياتُها صفّاً صفّاً في --check. 'owner_writes_table: false' تعني «لم يُرصد موضع» بحدّ الماسح (حرفيّاتُ SQL في بايثون؛ ملفّاتُ SQLite-only خارج النطاق وتُرى في excluded_write_sites) لا «لا يكتب». 'deployment_evidence' لقطةٌ مؤرَّخة من مراجعةٍ خارجيّة لا حالةٌ حيّة، وcutover_ready فيها false دائماً.",
  "baseline": "docs/architecture/db_writer_ownership_baseline.json",
- "measured_on": "883ad29e3e9ef8c5d2e8cf4c7ed609bf64010397",
+ "measured_on": "3ff4ec190d00435a91e0450b9861be72163ad7df",
  "category_vocabulary": [
   "owner-name-not-in-tree",
   "tooling-writer",
@@ -1653,7 +1653,7 @@
    "owner_writes_table": true,
    "writer_kind": "service-module",
    "category": "dual-writer",
-   "remedy": "رُصد المالكُ بين الكُتّاب ومعه 1 كاتبٌ غيرُه — تعارضُ كتابةٍ حقيقيّ. العلاج: توجيهُ كتابة غيرِ المالك عبر واجهةٍ يملكها المالك (نمطُ البند ٣) أو جسرٌ انتقاليٌّ موثَّق (`mirror` + `status: interim-bridge`) بسقفٍ نازل. وتشغيلُ الكاتب بدور مالك الجدول في PostgreSQL ليس حلّاً: ملكيّةُ الخدمة في العقد غيرُ ملكيّة الجدول وصلاحيّاتِ الدور وسياساتِ RLS.",
+   "remedy": "ADR-0043: نُسبت عبارات SQL إلى مجلّد shared. تستوردها منصة sahool-platform للمطالبة والتقرير، ويستدعي وكيل الإشعارات واجهة المنصة. أبقِ موضع SQL في القياس وراجع مستورديه قبل استنتاج وجود خدمة ثانية تكتب الجدول.",
    "decision_owner": "engineering",
    "status": "triaged",
    "deployment_evidence": {

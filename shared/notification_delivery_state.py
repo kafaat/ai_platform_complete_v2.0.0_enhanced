@@ -1,17 +1,10 @@
-"""The notification delivery state machine, in one place for every writer of the table.
+"""The notification delivery state machine for the platform's two write paths.
 
-``notification_delivery`` (v83) has two writers:
-
-- the platform receipt route ``POST /api/v1/notifications/delivery``
-  (``services/sahool-platform/api/routers/notifications.py``), an ``INSERT … ON CONFLICT …
-  DO UPDATE … WHERE``;
-- the notification agent's channel delivery (``agents/notification/agent.py``,
-  ``_deliver_channel``), an ``UPDATE`` after the provider call.
-
-Both build their guard from :func:`transition_guard_sql`, so PostgreSQL applies the same rule
-to both under the row lock. A refused transition writes nothing, whatever the caller checked
-in Python first (lab follow-up on #1468: the rule lived in one statement while a second writer
-updated the table directly).
+Since DW-01 (ADR-0043), the platform owns the public receipt and the internal
+attempt routes. The notification agent calls the latter over HTTP. It does
+not run the SQL declared here. Both paths use :func:`transition_guard_sql`
+so PostgreSQL applies the same transition rule under the row lock. A refused
+transition writes nothing, whatever the caller checked in Python first.
 
 The rule:
 
