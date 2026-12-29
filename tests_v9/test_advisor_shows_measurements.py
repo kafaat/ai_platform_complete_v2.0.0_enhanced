@@ -309,7 +309,9 @@ def test_soil_readings_carry_depth_day_and_source():
     "change",
     [
         {"evidence_class": "modelled", "selected_source": "soilgrids"},
+        {"evidence_class": "modelled"},
         {"verification_required": True},
+        {"verification_required": None},
         {"observed_at": None},
         {"observed_at": "2026-11-02T08:00:00"},
         {"unit": None},
