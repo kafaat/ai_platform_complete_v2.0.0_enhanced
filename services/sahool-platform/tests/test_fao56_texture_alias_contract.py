@@ -46,6 +46,23 @@ def _result(texture, **overrides):
         ("loamy-sand", "loamy sand"),
         ("clay_loam", "clay loam"),
         ("silty-clay", "silty clay"),
+        ("رمليّة", "sand"),
+        ("طميّة رمليّة", "sandy loam"),
+        ("رملية طمية", "loamy sand"),
+        ("طميّة غرينيّة", "silt loam"),
+        ("غرينية", "silt"),
+        ("طينيّة طميّة", "clay loam"),
+        ("طميّة طينيّة", "clay loam"),
+        ("طميّة-طينيّة", "clay loam"),
+        ("طمية_طينية", "clay loam"),
+        ("طمية  طينية", "clay loam"),
+        ("رمـلية", "sand"),
+        ("طمي-رملي", "sandy loam"),
+        ("طمي رملي", "sandy loam"),
+        ("طميي_رملي", "sandy loam"),
+        ("LOAMY", "loam"),
+        ("Sandy Loam", "sandy loam"),
+        ("طينية غرينية", "silty clay"),
     ],
 )
 def test_supported_aliases_have_identical_parameters_and_etc(alias, canonical):
@@ -59,7 +76,9 @@ def test_supported_aliases_have_identical_parameters_and_etc(alias, canonical):
     assert actual == expected
 
 
-@pytest.mark.parametrize("unknown", ["unknown_texture", "silty clay loam", "", "تربة مجهولة"])
+@pytest.mark.parametrize(
+    "unknown", ["unknown_texture", "silty clay loam", "طينيّة طميّة غرينيّة", "", "تربة مجهولة"]
+)
 def test_unknown_texture_keeps_loam_fallback_but_declares_it(unknown):
     assert canonical_texture(unknown) is None
     assert tew_rew_for_texture(unknown) == tew_rew_for_texture("loam")

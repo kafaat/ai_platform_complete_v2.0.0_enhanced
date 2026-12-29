@@ -61,12 +61,22 @@ _RECENT_OVERLAYS_SQL = (
 )
 # يُستعلَم فقط حين لا تراكب طازجاً: يُفرِّق «لا صفّ قطّ» (لا منتِج) عن «منتِجٌ توقّف».
 _NEWEST_OVERLAY_SQL = "SELECT max(time) FROM field_weather_overlay"
-# حتميّة: نحذف الإشارات السارية الحاليّة لهذا الحقل (نفس الأنواع المُولَّدة) قبل الإدراج.
-# Keep the exact same issue on replay, including its original publish time.
+# Check again after taking the per-field lock. A newer issue may have arrived
+# while this batch waited, including one that produces no signal at all.
+_LATEST_ISSUE_SQL = (
+    "SELECT time FROM field_weather_overlay "
+    "WHERE tenant_id = $1 AND field_id = $2 "
+    "AND time <= statement_timestamp() AND time > statement_timestamp() - INTERVAL '1 hour' "
+    "ORDER BY time DESC LIMIT 1"
+)
+# A dated overlay is a complete snapshot, including absent types. Only retire
+# this engine's own active rows. Undated legacy calls replace their own types.
 _DELETE_CURRENT_SQL = (
-    "DELETE FROM weather_signals "
-    "WHERE tenant_id = $1 AND field_id = $2 AND signal_type = ANY($3::text[]) "
-    "AND time > NOW() - INTERVAL '1 hour' AND id <> ALL($4::uuid[])"
+    "DELETE FROM weather_signals WHERE tenant_id = $1 AND field_id = $2 "
+    "AND payload->>'producer' = 'weather-signal-engine' "
+    "AND valid_until > statement_timestamp() AND id <> ALL($4::uuid[]) "
+    "AND ($5::boolean OR (payload->>'forecast_issued_at' IS NULL "
+    "AND signal_type = ANY($3::text[])))"
 )
 _INSERT_SIGNAL_SQL = (
     "INSERT INTO weather_signals (tenant_id, field_id, signal_type, confidence_score, "
@@ -161,13 +171,13 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
     return level, msg
 
 
-async def process_overlay(conn, overlay: dict) -> int:
+async def process_overlay(conn, overlay: dict, *, reader=None) -> int:
     """Count signals evaluated for this field, including unchanged replays."""
     field_id = overlay["field_id"]
     tenant_id = str(overlay["tenant_id"])
-    signals = build_signal_records(field_id, tenant_id, dict(overlay))
-    if not signals:
+    if not is_evaluable(overlay):
         return 0
+    signals = build_signal_records(field_id, tenant_id, dict(overlay))
     types = [s["signal_type"] for s in signals]
     # The hourly overlay is immutable. Using the issue (UTC), not the scheduler
     # clock, prevents a retry from refreshing or redispatching the same event.
@@ -198,8 +208,23 @@ async def process_overlay(conn, overlay: dict) -> int:
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
             json.dumps(["weather_signals", tenant_id, field_id]),
         )
-        await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, types, ids)
+        if issued is not None:
+            if reader is not None:
+                latest = await reader.fetchval(_LATEST_ISSUE_SQL, tenant_id, field_id)
+                if latest != issued:
+                    return 0
+            elif not await conn.fetchval(
+                "SELECT $1::timestamptz <= statement_timestamp() AND "
+                "$1 > statement_timestamp() - INTERVAL '1 hour'",
+                issued,
+            ):
+                return 0
+        await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, types, ids, issued is not None)
         for s, signal_id in zip(signals, ids, strict=True):
+            payload = {**s["payload"], "producer": "weather-signal-engine"}
+            if issued is not None:
+                payload["forecast_issued_at"] = issued.astimezone(UTC).isoformat()
+                payload["forecast_source"] = overlay.get("forecast_source")
             await conn.execute(
                 _INSERT_SIGNAL_SQL,
                 s["tenant_id"],
@@ -207,20 +232,20 @@ async def process_overlay(conn, overlay: dict) -> int:
                 s["signal_type"],
                 s["confidence_score"],
                 str(SIGNAL_TTL_HOURS),
-                json.dumps(s["payload"]),
+                json.dumps(payload),
                 issued,
                 signal_id,
             )
     return len(signals)
 
 
-async def _write_scoped(writer_pool, overlay):
+async def _write_scoped(writer_pool, overlay, *, reader=None):
     """Use a separate transaction per field. A writer failure must never retry as jobs."""
     async with writer_pool.acquire() as writer, writer.transaction():
         await writer.execute(
             "SELECT set_config('app.current_tenant', $1, true)", str(overlay["tenant_id"])
         )
-        return await process_overlay(writer, overlay)
+        return await process_overlay(writer, overlay, reader=reader)
 
 
 async def run_cycle(pool, writer_pool=None) -> CycleReport:
@@ -248,11 +273,12 @@ async def run_cycle(pool, writer_pool=None) -> CycleReport:
         for ov in overlays:
             if not is_evaluable(ov):
                 unevaluable += 1
+                continue
             try:
                 if writer_pool is None:
-                    total += await process_overlay(conn, ov)
+                    total += await process_overlay(conn, ov, reader=conn)
                 else:
-                    total += await _write_scoped(writer_pool, ov)
+                    total += await _write_scoped(writer_pool, ov, reader=conn)
             except Exception as exc:  # noqa: BLE001 — صفٌّ واحدٌ لا يُسقِط الدفعة
                 failed += 1
                 log.warning(

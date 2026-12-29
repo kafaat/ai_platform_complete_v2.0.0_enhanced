@@ -105,6 +105,13 @@ EXPOSE 8100
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8100/healthz').status==200 else 1)" || exit 1
 
+# The signed image build supplies both arguments. Local unstamped builds cannot certify.
+ARG SAHOOL_GIT_SHA
+ARG SAHOOL_BUILD_ID
+RUN rm -f /app/.sahool-build-metadata.json && \
+    if [ -n "$SAHOOL_GIT_SHA$SAHOOL_BUILD_ID" ]; then \
+      python -c "import json, os, pathlib; from shared.runtime_identity import load_build_identity; p=pathlib.Path('/app/.sahool-build-metadata.json'); p.write_text(json.dumps(dict(service='edge-inference', git_sha=os.environ['SAHOOL_GIT_SHA'], build_id=os.environ['SAHOOL_BUILD_ID']))); load_build_identity('edge-inference'); p.chmod(0o444)"; \
+    fi
 USER sahool
 RUN test -w /data/sync_queue && test -w /models
 CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8100"]

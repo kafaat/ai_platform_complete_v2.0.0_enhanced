@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -57,13 +58,17 @@ async def cycle(conn, plan):
 
 
 def healthy(state: dict, now: float, interval: int) -> bool:
+    # A recent heartbeat can belong to the previous hour, even with no failures.
+    current = datetime.fromtimestamp(now, UTC).replace(minute=0, second=0, microsecond=0)
     return (
         isinstance(state, dict)
+        and state.get("issued") == current.isoformat()
         and all(
             type(state.get(k)) is int and state[k] >= 0
             for k in ("failed", "inserted", "already_recorded")
         )
         and type(state.get("completed")) in (float, int)
+        and current.timestamp() <= state["completed"]
         and state["failed"] == 0
         and 0 <= now - state["completed"] <= 2 * interval + 30
         and state["inserted"] + state["already_recorded"] > 0
@@ -92,7 +97,7 @@ async def serve(run_once: bool, interval: int):
         staging.replace(STATUS)
         print(content, flush=True)
         if run_once:
-            return int(result["failed"] != 0)
+            return int(not healthy(result, time.time(), interval))
         await asyncio.sleep(interval)
 
 

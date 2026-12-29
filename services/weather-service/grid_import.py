@@ -150,11 +150,13 @@ async def ingest(conn, source, batch):
             return [tuple(row) for row in rows]
 
         stored = await existing()
-        if stored == records:
-            return 0
-        await conn.executemany(INSERT, [(source, issued, *row) for row in records])
-        if await existing() != records:
-            raise ValueError("conflicting forecast for this issue")
+        if stored != records:
+            await conn.executemany(INSERT, [(source, issued, *row) for row in records])
+            if await existing() != records:
+                raise ValueError("conflicting forecast for this issue")
+        finished = await conn.fetchval("SELECT clock_timestamp()")
+        if not issued <= finished < issued + timedelta(hours=1):
+            raise ValueError("forecast hour expired during import")
         return len(records) - len(stored)
 
 

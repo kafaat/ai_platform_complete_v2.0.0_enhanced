@@ -105,7 +105,7 @@ async def project(conn, tenant: UUID, field: str, source: str, issued: datetime)
     issued = issued.astimezone(UTC)
     async with conn.transaction():
         await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
-        now = await conn.fetchval("SELECT now()")
+        now = await conn.fetchval("SELECT clock_timestamp()")
         if (
             not now - timedelta(hours=1) < issued <= now
             or issued.minute
@@ -148,8 +148,12 @@ async def project(conn, tenant: UUID, field: str, source: str, issued: datetime)
             )
             if previous != source:
                 raise ValueError("different forecast source already recorded")
-            return "already_recorded"
-        return "inserted"
+        # Recheck after aggregation and any wait on the unique key. A stale
+        # insert must roll back, and a replay must not report a fresh result.
+        finished = await conn.fetchval("SELECT clock_timestamp()")
+        if not issued <= finished < issued + timedelta(hours=1):
+            raise ValueError("forecast hour expired during projection")
+        return "already_recorded" if inserted is None else "inserted"
 
 
 async def main():

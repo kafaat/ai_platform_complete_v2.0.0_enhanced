@@ -110,11 +110,17 @@ def test_assignments_are_explicit_and_unique(worker):
 
 def test_worker_freshness_and_malformed_status(worker):
     state = dict(inserted=0, already_recorded=1, failed=0, completed=100)
+    state["issued"] = "1970-01-01T00:00:00+00:00"
     assert worker.healthy(state, 101, 10)
+    assert worker.healthy(state | {"completed": 3599}, 3599.9, 300)
+    assert not worker.healthy(state | {"completed": 3599}, 3600, 300)
+    assert not worker.healthy(state | {"completed": 3601}, 3601, 300)
     for bad in (
         None,
         {},
         [],
+        state | {"issued": None},
+        state | {"issued": "1970-01-01T01:00:00+00:00"},
         state | {"completed": 200},
         state | {"completed": 1},
         state | {"completed": float("nan")},
@@ -142,3 +148,44 @@ def test_one_incomplete_field_does_not_abort_a_batch(worker, monkeypatch, caplog
     assert "private" not in caplog.text
     assert handler.await_count == 3
     handler.assert_awaited_with(db, *plan[2], now)
+
+
+@pytest.mark.parametrize("replay", [False, True])
+def test_projection_rejects_an_hour_boundary_inside_the_transaction(worker, replay):
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+    from unittest.mock import AsyncMock, MagicMock
+
+    issued = datetime(2026, 1, 1, tzinfo=UTC)
+    conn = MagicMock()
+    conn.execute = AsyncMock()
+    conn.fetch = AsyncMock(return_value=grid())
+    write = [None, "source"] if replay else [issued]
+    conn.fetchval = AsyncMock(side_effect=[issued, *write, issued + timedelta(hours=1)])
+    with pytest.raises(ValueError, match="expired during projection"):
+        asyncio.run(worker.project(conn, TENANT, "f", "source", issued))
+    assert conn.transaction.return_value.__aexit__.call_args.args[0] is ValueError
+
+
+@pytest.mark.parametrize("replay", [False, True])
+def test_grid_import_rolls_back_after_hour_boundary(worker, replay):
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+    from unittest.mock import AsyncMock, MagicMock
+
+    import grid_import
+
+    issued = datetime(2026, 1, 1, tzinfo=UTC)
+    locations = {"cell": (15.0, 45.0)}
+    records = [("cell", issued + timedelta(hours=h), 20, 50, 2, 0, 0, 0.1, 3) for h in range(24)]
+    registered = [dict(grid_id="cell", lat=15.0, lon=45.0, consistent=True)]
+    conn = MagicMock()
+    conn.execute = AsyncMock()
+    conn.executemany = AsyncMock()
+    conn.fetchval = AsyncMock(side_effect=[True, issued, issued + timedelta(hours=1)])
+    rows = [registered, records] if replay else [registered, [], records]
+    conn.fetch = AsyncMock(side_effect=rows)
+    with pytest.raises(ValueError, match="expired during import"):
+        asyncio.run(grid_import.ingest(conn, "source", (issued, locations, records)))
+    assert conn.transaction.return_value.__aexit__.call_args.args[0] is ValueError
+    assert conn.executemany.await_count == int(not replay)
