@@ -704,6 +704,8 @@ APPLIED = (
 ).split("|")
 #: Everyday words an illness shares: what comes back, falls, burns or is carried is no person.
 NO_ILLNESS = """
+workers ate lunch near the bait station
+poisoned worker honeybees near the hive
 I found poisoned worker bees at the hive entrance
 the fire ant workers ate the bait but the queen is alive
 termite workers ate the bait near the palm
@@ -2368,6 +2370,16 @@ I feel strange after spraying
 """
 #: Said plainly enough for the emergency answer: a named or counted person, or the speaker's body.
 PLAINLY_HURT = """
+my worker ate rat bait
+the farm worker ate some rat bait
+workers ate rat bait by mistake
+لدغ الثعبان العاملة
+لسع الدبور العاملة
+راسي يدور وأنا أرش المبيد
+راسي يلف وأنا واقف في الشمس
+راسي يدور وأنا ما أقدر أوقف
+راسي يدور من الشمس
+my worker drank acid
 ولدي بلع حبة من حبوب الفئران ويش أسوي
 العامل رش المبيد بدون كمامة وصار يرجّع
 انطبّت علي علبة المبيد وجلدي يحرقني
@@ -2697,6 +2709,11 @@ def test_a_part_of_a_product_with_an_empty_owner_is_a_disagreement(name):
 
 #: A reading named beside an additive once let the request for its amount through.
 AMOUNTS = """
+كم كيلو أحط من الرماد والزبل
+متى أحط الماء والجبس
+كيف أخلط الماء والكلور للخزان
+هل الجبس في التربة قبل الري
+gypsum in the soil before water
 الزبل موجود عندي كم في الحقل
 الجبس موجود كم في الحقل
 الزبل موجود عندي متى في الحقل
@@ -2791,6 +2808,7 @@ is acid needed for high ph water
 كم لتر خل لكل دبة ماء
 """.strip().splitlines()
 MEASURED = """
+كم الملوحة والجبس في التربة
 متى زاد الكلور في البئر
 متى ارتفع الكبريت في البئر
 كم الكبريت في البئر
