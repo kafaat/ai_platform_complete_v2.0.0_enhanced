@@ -769,7 +769,7 @@ async def test_hourly_energy_denial_survives_weather_join(monkeypatch, window_ki
                     "permitted_load_ids": permitted,
                 }
                 for hour, permitted in zip(hours, [["pump"], []], strict=True)
-            ]
+            ],
         },
         hydraulic_power_kw=40.0,
         solver_power_kw=40.0,
