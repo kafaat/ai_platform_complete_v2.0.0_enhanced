@@ -1,0 +1,127 @@
+name: Farmland 2237 reconciled native replay and official generation
+on:
+  push:
+    branches: [ci/farmland-2237-reconciled-4e875c37]
+    paths: ['.github/workflows/farmland-2237-native-official.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BASE: 4e875c37bdf7cc104ee63941b61f66739bb6945a
+      ORIGINAL_BASE: ada77941bcd120c23b16fa931a1baee44e0bbace
+      SOURCE: fecc60e9f127eac9fafdc44e0f82b7d2d9f8c205
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 4e875c37bdf7cc104ee63941b61f66739bb6945a
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            tests_v9/requirements-test.txt
+            services/sahool-platform/api/requirements.txt
+      - name: Install existing CI dependencies
+        run: pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
+      - name: Native RED and GREEN with exact source and tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+          src=services/sahool-platform/api/routers/water_twin.py
+          spec=tests_v9/test_water_twin_dynamic_taw.py
+          git diff --exit-code "$ORIGINAL_BASE" "$BASE" -- "$src" "$spec"
+          git restore --source="$SOURCE" -- "$spec"
+          set +e
+          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider "$spec" -k 'test_dynamic_taw_rejects_unknown_texture or test_dynamic_taw_labels_default_texture or test_dynamic_taw_normalizes_known_alias or test_explicit_taw_does_not_depend_on_texture' --junitxml="$RUNNER_TEMP/red.xml"
+          rc=$?
+          set -e
+          test "$rc" = 1
+          python - "$RUNNER_TEMP/red.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          assert len(cases) == 7
+          assert sum(c.find("failure") is not None for c in cases) == 5
+          assert all(c.find("error") is None and c.find("skipped") is None for c in cases)
+          print("Native RED: five failures and two controls")
+          PY
+          git restore --source="$SOURCE" -- "$src"
+          ruff format "$src" "$spec"
+          ruff check "$src" "$spec"
+          ruff format --check "$src" "$spec"
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          source = Path("services/sahool-platform/api/routers/water_twin.py")
+          target = Path("docs/architecture/platform_extraction_map.json")
+          old = target.read_text()
+          line, = [i for i, s in enumerate(source.read_text().splitlines(), 1) if s.startswith('@router.post("/api/v1/fields/{field_id}/water-twin")')]
+          anchor = ('      "file": "api/routers/water_twin.py",\n'
+                    '      "function": "field_water_twin",\n'
+                    '      "method": "POST",\n'
+                    '      "path": "/api/v1/fields/{field_id}/water-twin",\n'
+                    '      "line": 204,')
+          assert old.count(anchor) == 1
+          new = old.replace(anchor, anchor.replace('"line": 204', f'"line": {line}'))
+          json.loads(new)
+          target.write_text(new)
+          print("Owner unchanged; current route line", line)
+          PY
+          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider "$spec" --junitxml="$RUNNER_TEMP/green.xml"
+          python - "$RUNNER_TEMP/green.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          assert len(cases) >= 7
+          assert sum(c.attrib["name"].startswith("test_dynamic_taw_rejects_unknown_texture[") for c in cases) == 4
+          assert all(any(c.attrib["name"] == name for c in cases) for name in ("test_dynamic_taw_labels_default_texture", "test_dynamic_taw_normalizes_known_alias", "test_explicit_taw_does_not_depend_on_texture"))
+          assert all(all(c.find(tag) is None for tag in ("error", "skipped", "failure")) for c in cases)
+          print("Native GREEN:", len(cases))
+          PY
+          git diff --stat
+          git add -- "$src" "$spec" docs/architecture/platform_extraction_map.json
+          test "$(git diff --cached --name-only | wc -l)" = 3
+          git switch -c measured-2237
+          git -c user.name="Farmland isolated CI" -c user.email="ci@example.invalid" commit -m "fix(farmland): reconcile water twin texture provenance on pinned main"
+          git rev-parse HEAD HEAD^{tree} HEAD^ | tee "$RUNNER_TEMP/source-identity.txt"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          test -z "$(git status --porcelain)"
+      - name: Official generators and release gates on reconciled candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate=$(git rev-parse HEAD)
+          bash scripts/ci/regenerate_all_generated.sh
+          git diff --stat
+          git add -A
+          git diff --cached --name-status | tee "$RUNNER_TEMP/generated-paths.txt"
+          git diff --cached --exit-code -- services tests_v9 .github scripts migrations
+          git -c user.name="Farmland isolated CI" -c user.email="ci@example.invalid" commit -m "chore(farmland): official generated artifacts for 2237"
+          test "$(git rev-parse HEAD^)" = "$candidate"
+          python3 scripts/release/validate_release_package.py
+          test -z "$(git status --porcelain)"
+          git bundle create "$RUNNER_TEMP/carrier.bundle" refs/heads/measured-2237 "^$BASE"
+          git bundle verify "$RUNNER_TEMP/carrier.bundle"
+          git rev-parse HEAD HEAD^{tree} HEAD^ | tee "$RUNNER_TEMP/identity.txt"
+          sha256sum "$RUNNER_TEMP/carrier.bundle" | tee "$RUNNER_TEMP/bundle.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-2237-reconciled-native-official
+          path: |
+            ${{ runner.temp }}/red.xml
+            ${{ runner.temp }}/green.xml
+            ${{ runner.temp }}/source-identity.txt
+            ${{ runner.temp }}/generated-paths.txt
+            ${{ runner.temp }}/identity.txt
+            ${{ runner.temp }}/carrier.bundle
+            ${{ runner.temp }}/bundle.sha256
+          retention-days: 7
+          if-no-files-found: warn
