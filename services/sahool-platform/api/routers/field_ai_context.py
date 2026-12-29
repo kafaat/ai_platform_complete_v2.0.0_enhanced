@@ -355,6 +355,8 @@ def _acquired_on(item: Any) -> date | None:
     value = item.get("date") if isinstance(item, dict) else item
     if not isinstance(value, str):
         return None
+    if len(value) != 10 and value[10:11] != "T":  # fromisoformat takes any character there
+        return None
     try:
         day = datetime.fromisoformat(value).date()
     except ValueError:
