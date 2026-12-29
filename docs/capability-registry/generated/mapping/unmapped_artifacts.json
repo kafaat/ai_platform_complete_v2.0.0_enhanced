@@ -15096,6 +15096,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_refused_request_answer.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_remote_sensing_contracts_v1.py",
     "kind": "tests"
   },

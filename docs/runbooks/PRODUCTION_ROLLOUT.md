@@ -18,11 +18,15 @@ For the actual service images and production Compose overrides, run the followin
 
 ```bash
 python tests_v9/test_compose_rehearsal.py > /tmp/sahool-weather-rehearsal.json
+# To require an exact clean checkout, store all output outside the repository.
+python tests_v9/test_compose_rehearsal.py --expected-sha "$(git rev-parse HEAD)" > /tmp/sahool-commit-rehearsal.json
 # Optional alternative with a corporate CA bundle mounted only during pip installation
 python tests_v9/test_compose_rehearsal.py --build-ca /path/to/trust-bundle.pem
 ```
 
 This command selects nine services and jobs. It generates a project name, isolated volumes, synthetic credentials, local certificates and a temporary HTTPS provider. It checks the merged networks and ports, preflight rejection of an unsuitable public provider, schema application, two tenants, a partial forecast, complete hourly data, Redis loss and recovery, and a second run after recreating the workers. It removes its project on exit. A zero exit and a complete JSON report are both required. Its image labels and results are for simulation only. This exercise uses a TLS-only Redis override. The normal v9 cache URL uses Redis ACLs over the internal network. The test does not establish encrypted Redis transport for a deployment.
+
+The manual Production Readiness Report workflow runs the same two rehearsals in its own job and archives the synthetic JSON separately. The Compose run checks the embedded revision, service and build ID of all three application containers. It sends 120 local requests, with six client threads, to the simulated weather endpoint. It requires 96 correct observations and 24 validation refusals with HTTP 422. The latency percentiles cover only the valid requests. They measure this synthetic dataset and host. Establish service objectives separately with representative clients and production-like infrastructure.
 
 ## Docker Compose deployment sequence
 

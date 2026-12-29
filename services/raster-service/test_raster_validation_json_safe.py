@@ -134,3 +134,10 @@ def test_sar_moisture_event_ordinary_422_keeps_loc_msg_type(client):
         }
     ]
     assert detail[0]["msg"]
+
+
+def test_thousands_of_bad_values_are_answered_briefly(client):
+    body = _change_body(["x" * 200] * 6) | {"grid_before": [["x"] * 5000]}
+    answer = _post(client, "/v1/change/detect", body)
+    assert answer.status_code == 422 and len(answer.content) <= 64 * 1024
+    assert len(answer.json()["detail"]) == 50

@@ -25,5 +25,18 @@ COPY services/weather-signal-engine/src/ /app/
 COPY services/weather-signal-engine/worker_health_probe.py /app/worker_health_probe.py
 # مستخدم غير جذري (SEC-2 — محاذاةً لباقي الخدمات)
 RUN useradd -m sahool && chown -R sahool:sahool /app
+# Pin the scheduler to the same release as the producer. Read build arguments
+# from the environment so quotes cannot alter the Python program.
+ARG SAHOOL_GIT_SHA
+ARG SAHOOL_BUILD_ID
+ARG SAHOOL_SOURCE_REPOSITORY=""
+ARG SAHOOL_SOURCE_REF=""
+LABEL org.opencontainers.image.revision=$SAHOOL_GIT_SHA \
+      org.opencontainers.image.source=$SAHOOL_SOURCE_REPOSITORY \
+      org.opencontainers.image.ref.name=$SAHOOL_SOURCE_REF \
+      io.sahool.build-id=$SAHOOL_BUILD_ID \
+      io.sahool.service=weather-signal-engine
+RUN python -c 'import json,os,re; e=os.environ; sha=e["SAHOOL_GIT_SHA"]; bid=e["SAHOOL_BUILD_ID"]; valid=re.fullmatch("[0-9a-f]{40}",sha) and re.fullmatch("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}",bid); valid or exit("invalid build identity"); json.dump(dict(service="weather-signal-engine", git_sha=sha, build_id=bid, source_repository=e.get("SAHOOL_SOURCE_REPOSITORY",""), source_ref=e.get("SAHOOL_SOURCE_REF","")), open("/app/.sahool-build-metadata.json","w"), sort_keys=True)' \
+    && chmod 0444 /app/.sahool-build-metadata.json
 USER sahool
 CMD ["python", "main.py"]

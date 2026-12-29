@@ -61,6 +61,62 @@ def require(condition, description):
         raise RuntimeError(description)
 
 
+# Fixed local targets only. Exercise normal reads and the same validation path
+# used for bad coordinates, without sending traffic outside the test container.
+HTTP_SAMPLE = """
+import concurrent.futures, json, math, statistics, time, urllib.request, urllib.error
+
+def sample(i):
+    invalid = i % 5 == 0
+    lat = "NaN" if invalid else f"15.{i % 8}"
+    url = f"http://127.0.0.1:8000/v1/weather/current?lat={lat}&lon=44.3"
+    start = time.perf_counter()
+    try:
+        response = urllib.request.urlopen(url, timeout=8)
+    except urllib.error.HTTPError as exc:
+        response = exc
+    with response:
+        data = json.loads(response.read())
+        if invalid:
+            if response.status != 422 or not data.get("detail"):
+                raise RuntimeError("invalid coordinates were not refused")
+        elif response.status != 200 or data.get("temperature_c") != -4 or data.get("wind_speed_ms") != 2:
+            raise RuntimeError("inconsistent observation")
+        return response.status, (time.perf_counter()-start)*1000
+
+start = time.perf_counter()
+with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+    results = list(pool.map(sample, range(120)))
+elapsed = time.perf_counter()-start
+times = sorted(duration for code, duration in results if code == 200)
+print(json.dumps(dict(requests=len(results), concurrency=6, valid_200=len(times),
+    rejected_422=sum(code==422 for code,_ in results), elapsed_sec=round(elapsed,3),
+    valid_median_ms=round(statistics.median(times),2),
+    valid_p95_ms=round(times[math.ceil(0.95*len(times))-1],2))))
+"""
+
+
+def verify_source(expected):
+    if expected is None:
+        return
+    require(re.fullmatch("[0-9a-f]{40}", expected) is not None, "expected a full commit")
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+    require(git("rev-parse", "HEAD") == expected, "checkout does not match the requested commit")
+    require(not git("status", "--porcelain", "--untracked-files=normal"), "clean checkout required")
+
+
+def check_build(metadata, service, values):
+    require(
+        metadata.get("git_sha") == values["TESTED_SHA"]
+        and metadata.get("build_id") == values["SAHOOL_BUILD_ID"]
+        and metadata.get("service") == service,
+        "unexpected application build identity",
+    )
+
+
 def certificates(tmp: Path):
     def openssl(*args):
         subprocess.run(["openssl", *args], cwd=tmp, check=True, capture_output=True)
@@ -450,6 +506,11 @@ class Stack:
             forecast["temperature_c"] == -4 and forecast["wind_speed_ms"] == 2,
             "HTTP response normalization",
         )
+        sample = json.loads(self.run("exec", "-T", API, "python", "-c", HTTP_SAMPLE))
+        require(
+            sample["valid_200"] == 96 and sample["rejected_422"] == 24,
+            "unexpected HTTP sample counts",
+        )
         code = """import cache
 cache.set('probe',{'temperature':-4})
 if cache.stats()['backend']!='redis' or 'probe' in cache._CACHE:
@@ -515,6 +576,8 @@ if payload!={'temperature':-4} or state!='fresh' or age is None:
         require(self.sql(identity_sql) == original, "signal rewritten during replay")
         return {
             "scope": "isolated_docker_compose",
+            "http_sample": sample,
+            "image_metadata_matches": [API, ENGINE, OVERLAY],
             "unchanged_signal_id_expiry_and_row_version": True,
             "compose_healthcheck": ["passed", "failed", "passed"],
             "synthetic_only": True,
@@ -546,6 +609,15 @@ if payload!={'temperature':-4} or state!='fresh' or age is None:
         print("Schema and preflight passed. Testing worker roles and forecasts", file=sys.stderr)
         self.seed()
         self.start_services()
+        for name, service in (
+            (API, "weather-service"),
+            (ENGINE, "weather-signal-engine"),
+            (OVERLAY, "weather-service"),
+        ):
+            metadata = json.loads(
+                self.run("exec", "-T", name, "cat", "/app/.sahool-build-metadata.json")
+            )
+            check_build(metadata, service, self.values)
         self.eventually(
             lambda: self.projection_status()["failed"] == 1, "rejection of incomplete input"
         )
@@ -566,7 +638,9 @@ def main():
     parser.add_argument(
         "--build-ca", type=Path, help="PEM CA bundle for build-time package downloads"
     )
+    parser.add_argument("--expected-sha", help="Require a clean checkout at this exact Git commit")
     args = parser.parse_args()
+    verify_source(args.expected_sha)
     with tempfile.TemporaryDirectory(prefix="sahool-qa-") as directory:
         tmp = Path(directory)
         certificates(tmp)
@@ -574,6 +648,8 @@ def main():
         try:
             stack.run("build", API, ENGINE, OVERLAY, timeout=900)
             report = stack.scenario()
+            verify_source(args.expected_sha)
+            report["verified_checkout"] = args.expected_sha
         finally:
             # Only this random project's containers, local tags and temporary volumes.
             stack.run("down", "--volumes", "--rmi", "local", "--timeout", "8", timeout=240)
@@ -601,3 +677,24 @@ def test_compose_rehearsal_refuses_remote_daemon(tmp_path, monkeypatch):
     monkeypatch.setenv("DOCKER_HOST", "tcp://example.invalid:2376")
     with pytest.raises(RuntimeError, match="local Docker daemon"):
         Stack(tmp_path, None)
+
+
+@pytest.mark.parametrize("key", ["git_sha", "build_id", "service"])
+def test_identity_mismatch_fails_the_rehearsal(key):
+    values = {"TESTED_SHA": "a" * 40, "SAHOOL_BUILD_ID": "disposable"}
+    metadata = {"git_sha": "a" * 40, "build_id": "disposable", "service": "weather-service"}
+    check_build(metadata, "weather-service", values)
+    with pytest.raises(RuntimeError, match="identity"):
+        check_build(metadata | {key: "other"}, "weather-service", values)
+
+
+def test_expected_commit_requires_an_unchanged_checkout(monkeypatch):
+    revision = "b" * 40
+
+    def dirty(args, **kwargs):
+        return revision if "rev-parse" in args else " M example.txt"
+
+    monkeypatch.setattr(subprocess, "check_output", dirty)
+    for value in ("short", "c" * 40, revision):
+        with pytest.raises(RuntimeError):
+            verify_source(value)

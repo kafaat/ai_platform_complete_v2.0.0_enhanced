@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "93b0331fc1bbf2a01e115fd3f1acc63bdb2ec2a1ef62e5606e71618052a5978d",
+  "inventory_sha256": "e26c2095561b5d66089cffdd6a4d1bae29e507e3bc8b56cdfedcb80c44b11b9a",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "bde3d206b89a4ffc46079d228520b6c32483945f95a32e14ccef8b197d32771a"
+    "policy_sha256": "f5de74024d79b8cf094a770ec15f475c9ed9d0ebd9c4f5a330ea4c3e8f0392af"
   },
   "routes": [
     {
@@ -282,7 +282,7 @@
     {
       "classification": "domain",
       "function": "auth_me",
-      "line": 89,
+      "line": 90,
       "method": "GET",
       "path": "/api/v1/auth/me",
       "source": "api/routers/auth.py"
@@ -802,7 +802,7 @@
     {
       "classification": "domain",
       "function": "economics_break_even_endpoint",
-      "line": 465,
+      "line": 460,
       "method": "GET",
       "path": "/api/v1/economics/break-even",
       "source": "api/routers/economics.py"
@@ -810,7 +810,7 @@
     {
       "classification": "domain",
       "function": "economics_categories_endpoint",
-      "line": 333,
+      "line": 328,
       "method": "GET",
       "path": "/api/v1/economics/cost-categories",
       "source": "api/routers/economics.py"
@@ -2954,7 +2954,7 @@
     {
       "classification": "domain",
       "function": "login",
-      "line": 45,
+      "line": 46,
       "method": "POST",
       "path": "/api/v1/auth/login",
       "source": "api/routers/auth.py"
@@ -2962,7 +2962,7 @@
     {
       "classification": "domain",
       "function": "auth_logout",
-      "line": 108,
+      "line": 109,
       "method": "POST",
       "path": "/api/v1/auth/logout",
       "source": "api/routers/auth.py"
@@ -2970,7 +2970,7 @@
     {
       "classification": "domain",
       "function": "auth_signup",
-      "line": 140,
+      "line": 144,
       "method": "POST",
       "path": "/api/v1/auth/signup",
       "source": "api/routers/auth.py"
@@ -3290,7 +3290,7 @@
     {
       "classification": "domain",
       "function": "economics_feasibility_endpoint",
-      "line": 339,
+      "line": 334,
       "method": "POST",
       "path": "/api/v1/economics/feasibility",
       "source": "api/routers/economics.py"

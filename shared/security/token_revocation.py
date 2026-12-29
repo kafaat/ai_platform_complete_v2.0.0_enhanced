@@ -24,6 +24,9 @@ from typing import Any
 
 JTI_REVOKED_KEY = "sahool:jti:revoked:{jti}"
 TOKEN_FLOOR_KEY = "sahool:user:token_floor:{sub}"
+#: How long a token signed without an end stays blocked: longer than any signing key is kept. The
+#: writers are granted SETEX and not SET (``redis_acl_matrix.json``), so the block has a length.
+REVOKED_WITHOUT_END_SECONDS = 10 * 365 * 86400
 
 
 class RevocationUnavailable(RuntimeError):

@@ -172,7 +172,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "frontend/src/services/api.ts:577",
+      "evidence": "frontend/src/services/api.ts:582",
       "from": "frontend",
       "from_kind": "component",
       "protocol": "ui",
@@ -682,7 +682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:4979",
+      "evidence": "services/actuator-service/actuator_runtime.py:5034",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
