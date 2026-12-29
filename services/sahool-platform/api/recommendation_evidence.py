@@ -4,7 +4,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 
 import validate_observations
-from core.canonical_field_state import _digest
+from core.canonical_field_state import DecisionScopeMismatch, _digest
 from core.engines.pesticide import evaluate_harvest_phi
 from core.observation_quality import field_observations
 from core.season_phenology import resolve_crop_id
@@ -26,6 +26,26 @@ def crop_key(value):
 
 
 async def read_evidence(conn, inputs, stored, crop, now: datetime, *, indicators, district_id):
+    try:
+        return await _read_evidence(
+            conn, inputs, stored, crop, now, indicators=indicators, district_id=district_id
+        )
+    except DecisionScopeMismatch as exc:
+        raise HTTPException(409, "field_context_changed") from exc
+
+
+def evidence_status(context, validation):
+    """Common public projection. Keep owner record identifiers in provenance."""
+    return {
+        "unavailable": context["limitations"],
+        "missing": validation.get("missing_supported", []),
+        "unsupported": context["unsupported_observables"],
+        "blocking": validation.get("blocking_observables", []),
+        "stage_source": context["stage_source"],
+    }
+
+
+async def _read_evidence(conn, inputs, stored, crop, now, *, indicators, district_id):
     scope = inputs.scope
     if stored["season_id"] != scope.season_id:
         raise HTTPException(409, "field_context_changed")
@@ -91,6 +111,18 @@ async def read_evidence(conn, inputs, stored, crop, now: datetime, *, indicators
         and all(s.phi_days is not None and s.activity_id for s in sprays)
     ):
         phi_refs = tuple(str(s.activity_id) for s in sprays)
+    stage = stored.get("phenology")
+    stage_ref = stored.get("agronomist_stage_ref")
+    if not (
+        stage
+        and stage.status == "observed"
+        and stage.canonical_stage
+        and stage.canonical_stage == stage.observed_stage
+        and stage.sowing_date == inputs.sowing_date
+        and stage_ref in stage.observation_ids
+        and stage.as_of <= now
+    ):
+        stage_ref = None
     observed = field_observations(
         scope,
         as_of=today,
@@ -100,12 +132,14 @@ async def read_evidence(conn, inputs, stored, crop, now: datetime, *, indicators
         soil=soil,
         water=water,
         phi_refs=phi_refs,
+        agronomist_stage_ref=stage_ref,
     )
     validation = validate_observations.validate(observed)
     context = {
         "limitations": limitations,
         "unsupported_observables": validation.get("unsupported_observables", []),
         "season_id": scope.season_id,
+        "stage_source": stage.status if stage else None,
         "candidates": candidates,
         "source_state_digests": sorted(item["source_state_digest"] for item in candidates),
         "observations": dict(observed.evidence),

@@ -390,3 +390,15 @@ async def test_issued_observations_require_approved_whole_field_methods_and_one_
         third, refs = await issue()
         assert "soil_percentages_unavailable" in third["evidence_status"]["unavailable"]
         assert "S7" not in refs and "S3" in refs
+
+        async def wrong_field(*args, **kwargs):
+            return {"ph": {"field_id": "foreign-field", "available": False}}
+
+        from fastapi import HTTPException
+
+        monkeypatch.setattr(recommendation_evidence, "approved_soil_percentages", wrong_field)
+        key = str(uuid4())
+        with pytest.raises(HTTPException) as refusal:
+            await recommendations.recommendations(req, user=user, idem=key)
+        assert refusal.value.status_code == 409 and refusal.value.detail == "field_context_changed"
+        assert not await conn.fetchval("SELECT 1 FROM commands WHERE command_id=$1::uuid", key)

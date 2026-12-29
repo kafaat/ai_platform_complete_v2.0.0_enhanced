@@ -448,7 +448,18 @@ async def refuse_ungranted_recommendation_outcome(conn, user, req) -> None:
             req.recommendation_id,
         ):
             raise HTTPException(404, "recommendation not found")
-    await require_outcome_farm(conn, user, req.field_id)
+    # The requesting actor must be entitled to the original recommendation
+    # before the command store can answer even a key-conflict question.
+    issued_farm = None
+    if req.recommendation_id and not user.farm_access_all:
+        issued_farm = await conn.fetchval(
+            "SELECT farm_id FROM recommendations WHERE tenant_id=$1::uuid "
+            "AND rec_id=$2 AND field_id=$3",
+            str(user.tenant_id),
+            req.recommendation_id,
+            req.field_id,
+        )
+    await require_outcome_farm(conn, user, req.field_id, issued_farm)
 
 
 async def store_manual_source(conn, user, source_args: tuple) -> None:

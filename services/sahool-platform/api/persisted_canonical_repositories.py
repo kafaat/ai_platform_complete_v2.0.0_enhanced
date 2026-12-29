@@ -162,6 +162,16 @@ async def load_phenology_state(
     conn: Any, *, field_id: str, season_id: str, as_of: datetime | None = None
 ) -> CanonicalPhenologyState | None:
     """Return current owner-bound context, with no fallback to older stored projections."""
+    qualified = await _phenology_with_evidence(
+        conn, field_id=field_id, season_id=season_id, as_of=as_of
+    )
+    return qualified[0] if qualified else None
+
+
+async def _phenology_with_evidence(
+    conn: Any, *, field_id: str, season_id: str, as_of: datetime | None = None
+) -> tuple[CanonicalPhenologyState, str | None] | None:
+    """Read one immutable projection and its matching, current agronomist witness."""
     cutoff = as_of if as_of is not None else datetime.now(UTC)
     if cutoff.tzinfo is None or cutoff.utcoffset() is None:
         raise ValueError("phenology read cutoff must be timezone-aware")
@@ -172,6 +182,7 @@ async def load_phenology_state(
                s.sowing_date AS owner_sowing_date, s.season_end AS owner_season_end,
                s.status AS owner_status,
                observations.has_current_observation, observations.has_omitted_observation,
+               observations.agronomist_ref,
                EXISTS (
                    SELECT 1 FROM events e
                    WHERE e.tenant_id=p.tenant_id AND e.entity_type='field'
@@ -184,14 +195,19 @@ async def load_phenology_state(
         JOIN seasons s USING (tenant_id, field_id, season_id)
         JOIN fields f USING (tenant_id, field_id)
         CROSS JOIN LATERAL (
-            SELECT bool_or(p.observation_ids ? o.observation_id
-                           AND p.evidence_digests ? o.evidence_digest
-                           AND o.stage=p.observed_stage AND o.confidence >= $5
-                           AND o.observed_at >= $4
-                           AND (o.observed_at AT TIME ZONE 'UTC')::date >= p.sowing_date
-                   ) AS has_current_observation,
+            SELECT bool_or(proof.matches) AS has_current_observation,
+                   min(o.observation_id) FILTER (
+                       WHERE proof.matches AND o.source='agronomist'
+                   ) AS agronomist_ref,
                    bool_or(NOT (p.observation_ids ? o.observation_id)) AS has_omitted_observation
             FROM phenology_observations o
+            CROSS JOIN LATERAL (
+                SELECT p.observation_ids ? o.observation_id
+                       AND p.evidence_digests ? o.evidence_digest
+                       AND o.stage=p.observed_stage AND o.confidence >= $5
+                       AND o.observed_at >= $4
+                       AND (o.observed_at AT TIME ZONE 'UTC')::date >= p.sowing_date AS matches
+            ) proof
             WHERE o.tenant_id=p.tenant_id AND o.field_id=p.field_id
               AND o.season_id=p.season_id AND o.crop_id=p.crop_id
               AND o.cultivar_id IS NOT DISTINCT FROM p.cultivar_id
@@ -226,7 +242,7 @@ async def load_phenology_state(
         return None
     if row["status"] == "observed" and not row["has_current_observation"]:
         return None
-    return CanonicalPhenologyState(
+    state = CanonicalPhenologyState(
         tenant_id=str(row["tenant_id"]),
         field_id=row["field_id"],
         season_id=row["season_id"],
@@ -248,6 +264,9 @@ async def load_phenology_state(
         limitations=tuple(_json(row["limitations"], [])),
         state_digest=row["state_digest"],
     )
+
+    ref = row.get("agronomist_ref") if state.status == "observed" else None
+    return state, ref
 
 
 async def load_salinity_state(
@@ -334,8 +353,18 @@ async def load_agronomic_context(conn: Any, *, field_id: str) -> dict[str, Any]:
 
     limitations = []
     context = {"season_id": season_id, "limitations": limitations}
+    phenology = await read_optional(
+        conn,
+        "phenology",
+        limitations,
+        _phenology_with_evidence,
+        field_id=field_id,
+        season_id=season_id,
+    )
+    context["phenology"] = phenology[0] if phenology else None
+    if phenology and phenology[1]:
+        context["agronomist_stage_ref"] = phenology[1]
     for name, reader in (
-        ("phenology", load_phenology_state),
         ("salinity", load_salinity_state),
         ("nutrients", load_nutrient_ledger),
     ):

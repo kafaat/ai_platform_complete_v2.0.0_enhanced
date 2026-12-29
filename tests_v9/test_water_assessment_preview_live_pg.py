@@ -127,6 +127,18 @@ async def test_non_executing_water_preview_changes_with_the_measurement(monkeypa
                         "operational_allowed": False,
                     }
                     assert "rec_id" not in data
+                from api import recommendation_evidence
+
+                async def unrelated_source(*args, **kwargs):
+                    return {"field_id": "unrelated-field", "enforced": False}
+
+                with monkeypatch.context() as scoped:
+                    scoped.setattr(
+                        recommendation_evidence, "_current_salinity_proof", unrelated_source
+                    )
+                    refused = await client.post(path + suffix, json=body)
+                    assert refused.status_code == 409
+                    assert refused.json() == {"detail": "field_context_changed"}
                 for k, v in [
                     ("raw_mm", 33),
                     ("depletion_mm", True),

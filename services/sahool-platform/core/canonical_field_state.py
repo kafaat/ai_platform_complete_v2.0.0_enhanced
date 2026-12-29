@@ -225,6 +225,10 @@ def compose_canonical_field_state(
     )
 
 
+class DecisionScopeMismatch(ValueError):
+    """An owner declared facts about a different decision subject."""
+
+
 @dataclass(frozen=True)
 class DecisionScope:
     """Server-owned identity, separate from the persisted v1 state fingerprint.
@@ -260,4 +264,4 @@ class DecisionScope:
         """Reject conflicting declarations before any owner data gets relabelled."""
         for key in ("tenant_id", "farm_id", "field_id", "season_id"):
             if product.get(key) is not None and str(product[key]) != getattr(self, key):
-                raise ValueError("decision_scope_mismatch")
+                raise DecisionScopeMismatch("decision_scope_mismatch")

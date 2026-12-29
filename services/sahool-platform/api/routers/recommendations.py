@@ -176,9 +176,8 @@ from core.recommendation_bridge import (  # noqa: E402
 async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | None:
     """Flag OFF keeps the legacy path; flag ON must never bypass canonical authority.
 
-    The owner-composed state must qualify for proposals before invoking the guarded
-    pipeline. Only supported water assessments may return a read-only preview;
-    I/O or runtime failures are explicit 503 and never fall through to the legacy engine.
+    Only qualified water assessments may return a read-only preview. Owner
+    refusals after composition retain their HTTP status. No fallback on failure.
     """
     from shared.ai.recommendation_runtime.flags import ENABLE_RUNTIME_PIPELINE_CONSUMER
 
@@ -227,6 +226,12 @@ async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | No
         status_code, payload = _runtime_refusal_outcome()
         return JSONResponse(status_code=status_code, content=payload)
     except Exception as exc:  # noqa: BLE001 — fail closed when guarded runtime was requested
+        if (
+            canonical is not None
+            and isinstance(exc, HTTPException)
+            and exc.status_code in (403, 409, 422)
+        ):
+            raise
         logger.warning("guarded runtime pipeline failed; refusing legacy fallback", exc_info=True)
         status_code, payload = _runtime_failure_outcome(None if canonical else exc)
         return JSONResponse(status_code=status_code, content=payload)
@@ -260,7 +265,7 @@ async def _issue_recommendation(user, req, idem, *, direct):
     from api import platform_runtime
     from api.persisted_canonical_repositories import load_agronomic_context
     from api.recommendation_context_loader import read_field_inputs
-    from api.recommendation_evidence import confirmed_stage, read_evidence
+    from api.recommendation_evidence import confirmed_stage, evidence_status, read_evidence
 
     path = "/api/v1/recommendations" + ("" if direct else "/for-field")
     numeric_indicators = _numeric_indicator_map(req.current_indicators)
@@ -325,12 +330,7 @@ async def _issue_recommendation(user, req, idem, *, direct):
             content["requires_review"] = True
             content["snapshot_id"] = canonical_context["snapshot_id"]
             content["eligibility_id"] = canonical_context["eligibility_id"]
-            content["evidence_status"] = {
-                "unavailable": canonical_context["limitations"],
-                "missing": validation.get("missing_supported", []),
-                "unsupported": canonical_context["unsupported_observables"],
-                "blocking": validation.get("blocking_observables", []),
-            }
+            content["evidence_status"] = evidence_status(canonical_context, validation)
         if persisted and season:
             content["season_id"] = season
             if enriched.get("delivered") and "yield_forecast" in (

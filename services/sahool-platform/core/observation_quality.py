@@ -14,6 +14,7 @@ OBSERVATION_READERS = {
     "O1": "active_season.cultivar",
     "O2": "active_season.sowing_date",
     "O5": "field.area_ha",
+    "P1": "canonical_phenology.agronomist_observation",
     "S3": "approved_soil.ec_dsm",
     "S4": "approved_soil.ph",
     "S7": "approved_soil.organic_matter_pct",
@@ -99,6 +100,7 @@ def field_observations(
     soil: dict,
     water: dict | None,
     phi_refs: tuple[str, ...],
+    agronomist_stage_ref: str | None = None,
 ) -> FieldObservations:
     """Accept only owner-normalised units. Never infer varieties from crop names."""
     refs = {}
@@ -107,6 +109,8 @@ def field_observations(
             refs["O1"] = scope.season_id
         if isinstance(sowing_date, date) and sowing_date <= as_of:
             refs["O2"] = scope.season_id
+            if agronomist_stage_ref:
+                refs["P1"] = agronomist_stage_ref
     if nonnegative(area_ha) and area_ha > 0:
         refs["O5"] = scope.material_digest
     refs.update(_soil_observations(scope, soil, as_of))
