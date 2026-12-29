@@ -8,17 +8,20 @@
 //      الجودة» تُبنى خادميّاً ثمّ يُشغَّل المحرّك. عند نقص البيانات حالة محجوبة.
 // صدق في كلا القسمين: عند الخطأ/نقص البيانات حالة صادقة — لا سيناريو مفبرَك.
 // ════════════════════════════════════════════════════════════
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ClipboardList, Sparkles, ChevronDown, ChevronUp,
   Droplets, FlaskConical, Bug, Wheat, LayoutList,
 } from 'lucide-react';
-import { useFieldRecommendation, useFieldRecommendations } from '../hooks/useApi';
+import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
+import { RecommendationCoverage } from './RecommendationCoverage';
+import { RecommendationError } from '../services/api/fieldRecommendation';
+import { useFieldRecommendation, useFieldRecommendations, useSeasons } from '../hooks/useApi';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { ErrorState, LoadingState, EmptyState } from '../components/StateViews';
 import SpeakButton from '../components/SpeakButton';
 import type { FieldRecommendation, FieldRecommendationsResult } from '../services/api';
-import { CROP_LABELS } from '../lib/cropOptions';
+import { CROP_LABELS, CROP_OPTIONS, UNSPECIFIED_CROP_LABEL } from '../lib/cropOptions';
 
 // مفردات المحاصيل المشتركة (lib/cropOptions): كلّ خيار يُحلّ إلى بطاقة محصول، فلا خيار
 // يحجب نصيحة العناصر دائماً بـNUTRIENT_LEDGER_CROP_UNRESOLVED (كان «خضروات»).
@@ -94,7 +97,8 @@ function FieldStateBanner({ data }: { data: FieldRecommendationsResult }) {
 
 // ── القسم ١: عمود التوصيات الموحَّد ───────────────────────────
 export function UnifiedRecommendations({ fieldId }: { fieldId: string }) {
-  const q = useFieldRecommendations(fieldId || undefined);
+  const { season, loading, invalid } = useCurrentSeason(fieldId);
+  const q = useFieldRecommendations(loading || invalid || !fieldId ? undefined : fieldId, season?.season_id);
 
   if (!fieldId) {
     return (
@@ -104,25 +108,25 @@ export function UnifiedRecommendations({ fieldId }: { fieldId: string }) {
       />
     );
   }
-  if (q.isLoading) return <LoadingState message="جارٍ جمع توصيات الحقل…" />;
-  if (q.isError) {
+  if (loading || q.isLoading || q.isPlaceholderData) return <LoadingState message="جارٍ جمع توصيات الحقل…" />;
+  if (invalid || q.isError) {
     return (
       <ErrorState
         title="تعذّر جلب توصيات الحقل"
-        detail="قد يكون الطقس أو سياق الموسم غير متاح حاليّاً (لا بيانات وهميّة)."
+        detail={invalid ? 'تعذّر تحديد الموسم النشط لهذا الحقل.' : q.error instanceof RecommendationError ? q.error.message : 'تحقّق من الاتصال والصلاحيات.'}
         onRetry={() => q.refetch()}
       />
     );
   }
 
-  const data = q.data;
+  const data = q.data?.field_id === fieldId ? q.data : undefined;
   const recs = data?.recommendations ?? [];
   if (recs.length === 0) {
     return (
-      <EmptyState
-        title="لا توصيات متاحة"
-        hint="لم نتمكّن من توليد توصيات لهذا الحقل بعد — حدّد موقع الحقل وموسمه النشط."
-      />
+      <>
+        <EmptyState title="لا توصيات متاحة" hint="راجع بيانات الحقل وموسمه النشط." />
+        <RecommendationCoverage results={data?.engine_results} />
+      </>
     );
   }
 
@@ -134,13 +138,14 @@ export function UnifiedRecommendations({ fieldId }: { fieldId: string }) {
   return (
     <div className="space-y-3">
       {data && <FieldStateBanner data={data} />}
-      {data && !data.weather_available && (
+      <RecommendationCoverage results={data?.engine_results} />
+      {data && !data.weather_available && !data.engine_results?.length && (
         <p className="text-xs text-amber-300 bg-[#2a2310] rounded-lg px-3 py-2">
-          الطقس غير متاح حاليّاً — تُعرض توصيات التسميد/الحصاد فقط (لا ريّ/أمراض). لا بيانات وهميّة.
+          بعض بيانات الطقس غير متاحة. تظهر التوصيات المستندة إلى البيانات المتوفرة.
         </p>
       )}
       {sorted.map((rec, i) => (
-        <RecCard key={`${rec.category}-${i}`} rec={rec} />
+        <RecCard key={`${fieldId}-${season?.season_id}-${rec.category}-${i}`} rec={rec} />
       ))}
     </div>
   );
@@ -183,31 +188,15 @@ function RecCard({ rec }: { rec: FieldRecommendation }) {
 }
 
 export default function RecommendationPage() {
-  const [crop, setCrop] = useState(CROPS[0]);
-  const [farmId, setFarmId] = useState('');
-  const [growthStage, setGrowthStage] = useState('');
-  const [showBackend, setShowBackend] = useState(false);
-  const mut = useFieldRecommendation();
-
-  // قائمة الحقول والاختيار من FieldView المشترك؛ أي اختيار هنا يتبع باقي الشاشات.
-  const { options: fields, isLoading: fieldsLoading, isError: fieldsError, fieldId, setFieldId } = useSelectedField();
-
-  const submit = () => {
-    if (!fieldId.trim()) return;
-    mut.mutate({
-      field_id: fieldId.trim(),
-      farm_id: farmId.trim() || undefined,
-      crop,
-      growth_stage: growthStage.trim() || undefined,
-    });
-  };
-
-  const res = mut.data;
-  const rec = (res?.recommendation ?? {}) as Record<string, unknown>;
-  const grade = asText(rec.quality_grade || 'UNKNOWN').toUpperCase();
-  const gradeColor = GRADE_COLOR[grade] ?? '#6b7280';
-  const headline = asText(rec.headline) || (res && !res.delivered ? 'تعذّر إصدار توصية' : '');
-  const predicted = rec.predicted_yield_t_ha;
+  const identity = useAuthSessionQueryIdentity();
+  const selection = useSelectedField();
+  const { options: fields, isLoading: fieldsLoading, isError: fieldsError, fieldId, setFieldId } = selection;
+  const { season, loading, invalid } = useCurrentSeason(fieldId);
+  const crops = season?.crops ?? [];
+  const initialCrop = crops.length === 1
+    ? CROP_OPTIONS.find(c => c.id === crops[0] || c.label === crops[0])?.label ?? ''
+    : '';
+  const scope = JSON.stringify([identity, fieldId, selection.selectedAt, season?.season_id, crops, invalid, loading, fieldsError, fieldsLoading]);
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto" dir="rtl">
@@ -260,7 +249,63 @@ export default function RecommendationPage() {
       {/* فاصل */}
       <div className="border-t" style={{ borderColor: 'rgb(var(--sahool-border))' }} />
 
-      {/* ── القسم ٢: التوصية المتكاملة من المحرّك ── */}
+      {/* Discard the observer and its audio on every scope change, including A → B → A. */}
+      <EngineForm key={scope} selection={selection} initialCrop={initialCrop}
+        seasonId={season?.season_id} enabled={!!identity && !loading && !invalid} />
+    </div>
+  );
+}
+
+function useCurrentSeason(fieldId: string) {
+  const seasons = useSeasons(fieldId || undefined);
+  const active = (seasons.data ?? []).filter(s => s.status === 'active' && s.field_id === fieldId);
+  const loading = seasons.isLoading || seasons.isPlaceholderData;
+  const invalid = active.length > 1 || !!seasons.data?.some(s => s.field_id !== fieldId);
+  return { season: !invalid && !loading && !seasons.isError ? active[0] : undefined, loading, invalid };
+}
+
+function EngineForm({ selection, initialCrop, seasonId, enabled }: {
+  selection: ReturnType<typeof useSelectedField>;
+  initialCrop: string;
+  seasonId?: string;
+  enabled: boolean;
+}) {
+  const { options: fields, isLoading: fieldsLoading, isError: fieldsError, fieldId, setFieldId } = selection;
+  const [crop, setCrop] = useState(initialCrop);
+  const [farmId, setFarmId] = useState('');
+  const [growthStage, setGrowthStage] = useState('');
+  const [showBackend, setShowBackend] = useState(false);
+  const mut = useFieldRecommendation(seasonId);
+  const submitting = useRef(false);
+  const ready = enabled && !fieldsLoading && !fieldsError && !!fieldId.trim() && !!crop;
+  function edit(setValue: (value: string) => void, value: string) {
+    // reset detaches the mutation observer even if the old POST is still running.
+    mut.reset();
+    submitting.current = false;
+    setShowBackend(false);
+    setValue(value);
+  }
+
+  const submit = () => {
+    if (!ready || submitting.current) return;
+    submitting.current = true;
+    setShowBackend(false);
+    mut.mutate({
+      field_id: fieldId.trim(),
+      farm_id: farmId.trim() || undefined,
+      crop,
+      growth_stage: growthStage.trim() || undefined,
+    }, { onSettled: () => { submitting.current = false; } });
+  };
+
+  const res = ready ? mut.data : undefined;
+  const rec = (res?.recommendation ?? {}) as Record<string, unknown>;
+  const grade = asText(rec.quality_grade || 'UNKNOWN').toUpperCase();
+  const gradeColor = GRADE_COLOR[grade] ?? '#6b7280';
+  const headline = asText(rec.headline) || (res && !res.delivered ? 'تعذّر إصدار توصية' : '');
+  const predicted = rec.predicted_yield_t_ha;
+
+  return (
       <section className="space-y-3">
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-sahool-green-dark" />
@@ -271,13 +316,15 @@ export default function RecommendationPage() {
           البيانات تظهر حالة محجوبة تُبيّن ما يلزم قياسه — لا رقم وهمي.
         </p>
 
+        {!enabled && <p role="status" className="text-sm text-amber-300">يتطلب الطلب جلسة نشطة وتأكيد بيانات الموسم.</p>}
         {/* Form */}
         <div className="rounded-xl border p-4 space-y-3" style={{ background: 'rgb(var(--sahool-surface))', borderColor: 'rgb(var(--sahool-border))' }}>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="flex flex-col gap-1">
               <span className="text-xs text-sahool-muted">المحصول</span>
-              <select value={crop} onChange={e => setCrop(e.target.value)}
+              <select disabled={!enabled} value={crop} onChange={e => edit(setCrop, e.target.value)}
                 className="px-3 py-2 rounded-lg text-sm" style={{ background: 'rgb(var(--sahool-surface-2))', border: '1px solid rgb(var(--sahool-border))', color: 'rgb(var(--sahool-text))' }}>
+                <option value="">{UNSPECIFIED_CROP_LABEL}</option>
                 {CROPS.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
             </label>
@@ -292,17 +339,17 @@ export default function RecommendationPage() {
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-xs text-sahool-muted">مرحلة النموّ (اختياريّ)</span>
-              <input value={growthStage} onChange={e => setGrowthStage(e.target.value)} placeholder="tillering"
+              <input disabled={!enabled} value={growthStage} onChange={e => edit(setGrowthStage, e.target.value)} placeholder="tillering"
                 className="px-3 py-2 rounded-lg text-sm" style={{ background: 'rgb(var(--sahool-surface-2))', border: '1px solid rgb(var(--sahool-border))', color: 'rgb(var(--sahool-text))' }} />
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-xs text-sahool-muted">معرّف المزرعة (اختياريّ — للصلاحيّة المحدودة)</span>
-              <input value={farmId} onChange={e => setFarmId(e.target.value)} placeholder="farm_01"
+              <input disabled={!enabled} value={farmId} onChange={e => edit(setFarmId, e.target.value)} placeholder="farm_01"
                 className="px-3 py-2 rounded-lg text-sm" style={{ background: 'rgb(var(--sahool-surface-2))', border: '1px solid rgb(var(--sahool-border))', color: 'rgb(var(--sahool-text))' }} />
             </label>
           </div>
           <div className="flex justify-end">
-            <button onClick={submit} disabled={mut.isPending || !fieldId.trim()}
+            <button onClick={submit} disabled={mut.isPending || !ready}
               className="flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-60"
               style={{ background: '#16a34a' }}>
               <Sparkles className="w-4 h-4" />
@@ -311,7 +358,8 @@ export default function RecommendationPage() {
           </div>
         </div>
 
-        {mut.isError && <ErrorState title="تعذّر الاتّصال بمحرّك التوصية" onRetry={submit} />}
+        {ready && mut.isError && <ErrorState title={mut.error instanceof RecommendationError
+          ? mut.error.message : 'تعذّر تأكيد نتيجة الطلب. تحقّق من السجل قبل تكراره.'} />}
 
         {/* Result — FarmerView */}
         {res && (
@@ -331,6 +379,15 @@ export default function RecommendationPage() {
               <div className="text-xl font-bold text-slate-100 mb-2 leading-relaxed">
                 {headline || '—'}
               </div>
+              {res.delivered && (
+                <p role="status" className="text-sm text-amber-200 mb-2">
+                  {res.persisted === true && res.rec_id
+                    ? 'حُفظت التوصية في السجل.'
+                    : res.persisted === false
+                      ? 'صدرت التوصية ولم تُحفظ. لا يمكن متابعة تنفيذها.'
+                      : 'لم يتأكد حفظ التوصية. تحقّق من السجل قبل المتابعة.'}
+                </p>
+              )}
               {!res.delivered && res.reason_ar && (
                 <p className="text-sm text-amber-300 mb-2">{res.reason_ar}</p>
               )}
@@ -375,6 +432,5 @@ export default function RecommendationPage() {
           </div>
         )}
       </section>
-    </div>
   );
 }

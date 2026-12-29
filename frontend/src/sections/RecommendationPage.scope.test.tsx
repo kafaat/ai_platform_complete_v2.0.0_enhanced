@@ -1,0 +1,117 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { kongApi } from '../services/api';
+import { useAuthStore } from '../hooks/useAuth';
+import RecommendationPage from './RecommendationPage';
+
+const selection = vi.hoisted(() => ({
+  fieldId: 'A',
+  options: [{ id: 'A', name: 'الحقل الأول' }, { id: 'B', name: 'الحقل الثاني' }],
+}));
+vi.mock('../hooks/useSelectedField', () => ({ useSelectedField: () => selection }));
+
+function login(token: string) {
+  const user = { id: 17, email: 'farmer@example.test', role: 'owner', tenant_id: 'tenant' };
+  sessionStorage.setItem('sahool_access_token', token);
+  sessionStorage.setItem('sahool_tenant_id', user.tenant_id);
+  sessionStorage.setItem('sahool_user', JSON.stringify(user));
+  useAuthStore.setState({ user, tenantId: user.tenant_id, token, isAuthenticated: true, isDemoMode: false });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (e: Error) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+function setup(crops: string[] = ['tomato']) {
+  login('first');
+  const client = new QueryClient();
+  const season = (id: string, field_id: string) => [{field_id, season_id: id, crops, status: 'active'}];
+  vi.spyOn(kongApi, 'get').mockImplementation(async path => {
+    const id = path.split('/')[4];
+    return { data: path.endsWith('/seasons') ? season('one', id) : {field_id: id, recommendations: []} };
+  });
+  const post = vi.spyOn(kongApi, 'post');
+  const page = () => <QueryClientProvider client={client}><RecommendationPage /></QueryClientProvider>;
+  const { rerender } = render(page());
+  return {
+    post,
+    select: (id: string) => { selection.fieldId = id; rerender(page()); },
+    changeSeason: () => client.setQueriesData(
+      { predicate: q => q.queryKey[0] === 'seasons' }, season('two', 'A')),
+  };
+}
+const requestButton = () => screen.getByRole('button', {name: 'اطلب توصية'});
+async function submit() {
+  await waitFor(() => expect(requestButton()).toBeEnabled());
+  fireEvent.click(requestButton());
+}
+function answer(headline: string, persisted?: boolean) {
+  return { status: 200, data: { delivered: true, persisted, rec_id: 'rec', recommendation: {headline} } };
+}
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  selection.fieldId = 'A';
+  useAuthStore.setState(useAuthStore.getInitialState());
+  sessionStorage.clear();
+});
+
+describe('integrated recommendation display', () => {
+  it.each(['success', 'failure'])('ignores stale %s after field A → B → A', async outcome => {
+    const { select, post } = setup();
+    const first = deferred<ReturnType<typeof answer>>();
+    post.mockReturnValueOnce(first.promise).mockResolvedValueOnce(answer('التوصية الحالية', false));
+    await submit();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    select('B');
+    select('A');
+    await submit();
+    expect(await screen.findByText('التوصية الحالية')).toBeVisible();
+    expect(screen.getByText(/ولم تُحفظ/)).toBeVisible();
+    await act(async () => {
+      if (outcome === 'failure') first.reject(new Error('old failure'));
+      else first.resolve(answer('توصية سابقة'));
+    });
+    expect(screen.queryByText('توصية سابقة')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('التوصية الحالية')).toBeVisible();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenLastCalledWith('/api/v1/recommendations/for-field',
+      expect.objectContaining({crop:'طماطم',field_id:'A'}),
+      expect.objectContaining({expectedAuthScope: '["tenant","17"]'}));
+    select('B');
+    expect(screen.queryByText('التوصية الحالية')).toBeNull();
+    expect(screen.queryByRole('button', {name:'استماع'})).toBeNull();
+  });
+
+  it('requires explicit crop when the season has no single supported crop', async () => {
+    const { post } = setup(['vegetables']);
+    post.mockResolvedValueOnce(answer('توصية'));
+    expect(await screen.findByRole('option', {name:/اختر المحصول/})).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('combobox', {name:/المحصول/})).toBeEnabled());
+    expect(requestButton()).toBeDisabled();
+    fireEvent.change(screen.getByRole('combobox', {name:/المحصول/}), {target: {value:'شعير'}});
+    await submit();
+    expect(await screen.findByText(/لم يتأكد حفظ/)).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('tillering'), {target: {value:'mid'}});
+    expect(screen.queryByText('توصية')).toBeNull();
+  });
+
+  it('invalidates visible state on season change and a fresh login', async () => {
+    const { post, changeSeason } = setup();
+    post.mockResolvedValueOnce(answer('قديم', true)).mockResolvedValueOnce(answer('جديد', true));
+    await submit();
+    expect(await screen.findByText('قديم')).toBeInTheDocument();
+    expect(screen.getByText(/حُفظت التوصية/)).toBeInTheDocument();
+    act(() => { changeSeason(); });
+    await waitFor(() => expect(screen.queryByText('قديم')).toBeNull());
+    await submit();
+    expect(await screen.findByText('جديد')).toBeVisible();
+    act(() => login('second'));
+    expect(screen.queryByText('جديد')).toBeNull();
+  });
+});

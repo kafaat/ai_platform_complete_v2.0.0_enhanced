@@ -1,0 +1,126 @@
+import { kongApi } from './client';
+
+export interface FieldRecommendationInput {
+  field_id: string;
+  farm_id?: string;
+  crop: string;
+  current_indicators?: Record<string, unknown>;
+  growth_stage?: string;
+  district_id?: string;
+}
+export interface RecommendationResult {
+  delivered: boolean;
+  field_id?: string;
+  season_id?: string | null;
+  persisted?: boolean;
+  rec_id?: string;
+  // مخرجات المحرّك الحقيقيّ: {status, headline, quality_grade, confidence, ...}
+  recommendation?: Record<string, unknown>;
+  cross_reference_count?: number;
+  cross_reference_note_ar?: string;
+  model_versions_count?: number;
+  timestamp?: string;
+  reason_ar?: string; // عند delivered=false (محجوب/مرفوض)
+}
+
+export type RecommendationCategory = 'irrigation' | 'fertilizer' | 'disease' | 'yield';
+export type RecommendationPriority = 'high' | 'medium' | 'low';
+
+export interface FieldRecommendation {
+  category:  RecommendationCategory | string;
+  priority:  RecommendationPriority | string;
+  title_ar:  string;
+  detail_ar: string;
+  source:    string;
+  safety?:   boolean;   // توصية سلامة (تُبرَز) — تُرسلها الخلفيّة (recommendations_hub)
+}
+
+// حالة الحقل القانونيّة المُرفقة بالتوصيات (تُرسلها الخلفيّة أصلاً — Provenance UX).
+export interface RecFieldState {
+  validity?:         string;
+  execution_mode?:   string;
+  confidence_level?: string | null;  // high | medium | low | none — نصّ لا رقم
+  reasons_ar?:       string[];
+}
+
+export interface EngineResult {
+  id: string;
+  status: 'ready' | 'missing_data' | 'failed' | 'unavailable' | 'disabled' | 'not_applicable' | 'no_action' | 'blocked';
+  missing: string[];
+  reason_code?: string;
+}
+
+export interface FieldRecommendationsResult {
+  season_id?: string | null;
+  snapshot_id?: string;
+  engine_results?: EngineResult[];
+  completeness?: 'partial' | 'complete';
+  field_id:           string;
+  crop:               string | null;
+  stage:              string;
+  weather_available:  boolean;
+  recommendations:    FieldRecommendation[];
+  requires_review?:   boolean;        // execution_mode != auto ⇒ مراجعة بشريّة
+  field_state?:       RecFieldState;
+}
+
+interface RequestScope {
+  expectedAuthScope?: string;
+  seasonId?: string;
+}
+
+export class RecommendationError extends Error {}
+
+function assertScope(data: RecommendationResult | FieldRecommendationsResult, fieldId: string, seasonId?: string) {
+  if ((data.field_id !== undefined && data.field_id !== fieldId)
+    || (seasonId && data.season_id != null && data.season_id !== seasonId)) {
+    throw new RecommendationError('تغيّر الحقل أو الموسم. تحقّق من الاختيار وحدّث بيانات الحقل.');
+  }
+}
+
+export async function getFieldRecommendation(payload: FieldRecommendationInput, scope: RequestScope = {}): Promise<RecommendationResult> {
+  const { status, data } = await kongApi.post<RecommendationResult & { detail?: unknown }>(
+    '/api/v1/recommendations/for-field', payload,
+    {
+      expectedAuthScope: scope.expectedAuthScope,
+      validateStatus: s => [200, 403, 409, 422, 501, 503].includes(s),
+    },
+  );
+  // A server refusal (detail) must not become a purported agricultural result.
+  if (status === 403) throw new RecommendationError('لا تملك صلاحية طلب توصية لهذا الحقل.');
+  if (status === 409 && data?.detail === 'field_context_changed') {
+    throw new RecommendationError('تغيّر سياق الحقل. حدّث بيانات الموسم قبل طلب توصية جديدة.');
+  }
+  if (status === 409) throw new RecommendationError('تعذّر تأكيد الطلب بسبب تعارض. تحقّق من السجل.');
+  if (status === 422 && data?.detail === 'crop_mismatch') {
+    throw new RecommendationError('المحصول المختار لا يطابق الموسم النشط.');
+  }
+  if (status === 501) throw new RecommendationError('المحرّك غير متاح لهذا النوع من التوصيات.');
+  if (status === 503) throw new RecommendationError('تعذّرت خدمة التوصية مؤقتاً.');
+  if (status === 422 && (data?.detail !== undefined || data?.delivered !== false)) {
+    throw new RecommendationError(data?.detail === 'field_not_in_farm'
+      ? 'الحقل لا يتبع المزرعة المحددة.' : 'تحقّق من بيانات الحقل والموسم قبل طلب التوصية.');
+  }
+  if (typeof data?.delivered !== 'boolean') throw new RecommendationError('استجابة محرّك التوصية غير مكتملة.');
+  assertScope(data, payload.field_id, scope.seasonId);
+  return data;
+}
+
+export async function fetchFieldRecommendations(
+  fieldId: string, { seasonId, ...config }: RequestScope & {signal?: AbortSignal} = {},
+): Promise<FieldRecommendationsResult> {
+  const { data, status, headers } = await kongApi.get<FieldRecommendationsResult>(
+    `/api/v1/fields/${encodeURIComponent(fieldId)}/recommendations`,
+    { ...config, validateStatus: s => s === 200 || s === 503 },
+  );
+  if (status === 503) {
+    const reason = headers?.['x-recommendation-reason'];
+    if (reason === 'engines_disabled') throw new RecommendationError('محرّكات التوصية معطّلة في الإعدادات.');
+    if (reason === 'insufficient_inputs') throw new RecommendationError('بيانات الحقل غير كافية. راجع موقع الحقل والموسم والقياسات المتاحة.');
+    if (reason === 'engines_unavailable') throw new RecommendationError('محرّكات التوصية غير متاحة مؤقتاً.');
+    throw new RecommendationError('خدمة التوصية غير متاحة مؤقتاً.');
+  }
+  if (data?.field_id !== fieldId) throw new RecommendationError('تعذّر تأكيد هوية الحقل.');
+  assertScope(data, fieldId, seasonId);
+  return data;
+}

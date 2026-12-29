@@ -6,7 +6,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const econ = vi.hoisted(() => ({ mutate: vi.fn(), reset: vi.fn() }));
 vi.mock('../../hooks/useRecommendationsLifecycle', async original => ({
   ...(await original<typeof import('../../hooks/useRecommendationsLifecycle')>()),
-  useRecommendationEngines: () => ({ data: undefined }),
+  useRecommendationEngines: () => ({ data: { engines: [{
+    id: 'salinity_caution', category: 'irrigation', name_ar: 'تنبيه الملوحة',
+    required_inputs: [], any_input: ['salinity_class', 'critical_ece'],
+  }] } }),
   useCapacityProfiles: () => ({ data: undefined }),
   useGenerateCandidates: () => ({ mutate: vi.fn() }),
   useRecordRecommendationOutcome: () => ({ mutate: vi.fn() }),
@@ -48,4 +51,9 @@ it.each([[AREA, 'المساحة'], [INCOME, 'الدخل السنويّ']])('refu
   press();
   expect(econ.mutate).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('labels alternatives separately from mandatory inputs', () => {
+  render(<RecommendationsLifecyclePanel />);
+  expect(screen.getByText(/أحد المدخلات المطلوبة.*salinity_class أو critical_ece/)).toBeVisible();
 });

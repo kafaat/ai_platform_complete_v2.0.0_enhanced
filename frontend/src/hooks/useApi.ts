@@ -2446,14 +2446,16 @@ export function useDiseaseRisk(fieldId?: string): UseQueryResult<DiseaseRisk, Er
 // الاستعلام لتعرض الواجهة حالة صادقة. مُفعَّل فقط مع fieldId.
 export function useFieldRecommendations(
   fieldId?: string,
+  seasonId?: string,
 ): UseQueryResult<FieldRecommendationsResult, Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
   return useQuery<FieldRecommendationsResult, Error>({
-    queryKey: QK.fieldRecs(tid, fieldId ?? 'none'),
-    queryFn:  () => fetchFieldRecommendations(fieldId as string),
-    staleTime:10 * 60_000,
-    retry:    false,
-    enabled:  !!fieldId,
+    queryKey: [...QK.fieldRecs(scope?.identity[0] ?? 'default', fieldId ?? 'none'), scope?.identity, seasonId],
+    queryFn: scope && fieldId
+      ? ({ signal }) => fetchFieldRecommendations(fieldId, { signal, expectedAuthScope: scope.authScope, seasonId })
+      : skipToken,
+    staleTime: 10 * 60_000,
+    retry: false,
   });
 }
 
@@ -2856,9 +2858,14 @@ export function usePestEscalation() {
 }
 
 // توصية لحقل — المحرّك الحقيقيّ (validation يُبنى خادميّاً). لا سيناريو مفبرَك.
-export function useFieldRecommendation() {
+export function useFieldRecommendation(seasonId?: string) {
+  const scope = usePrecisionScope();
   return useMutation<RecommendationResult, Error, FieldRecommendationInput>({
-    mutationFn: (payload) => getFieldRecommendation(payload),
+    retry: false,
+    mutationFn: (payload) => {
+      if (!scope || scope.authScope !== getAuthScope()) throw new Error('session changed');
+      return getFieldRecommendation(payload, { expectedAuthScope: scope.authScope, seasonId });
+    },
   });
 }
 

@@ -18,6 +18,7 @@ export interface RecommendationEngine {
   name_ar: string;
   category: string; // irrigation|fertilizer|disease|yield (recommendations_hub.py)
   required_inputs: string[];
+  any_input?: string[];
   default_enabled: boolean;
 }
 

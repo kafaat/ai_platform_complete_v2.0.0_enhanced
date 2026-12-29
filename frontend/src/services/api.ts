@@ -1619,35 +1619,7 @@ export const fetchScoutPhotoContext = (fieldId: string, pinId: string): Promise<
     )
     .then(r => r.data);
 
-export interface FieldRecommendationInput {
-  field_id: string;
-  farm_id?: string;
-  crop: string;
-  current_indicators?: Record<string, unknown>;
-  growth_stage?: string;
-  district_id?: string;
-}
-export interface RecommendationResult {
-  delivered: boolean;
-  rec_id?: string;
-  // مخرجات المحرّك الحقيقيّ: {status, headline, quality_grade, confidence, ...}
-  recommendation?: Record<string, unknown>;
-  cross_reference_count?: number;
-  cross_reference_note_ar?: string;
-  model_versions_count?: number;
-  timestamp?: string;
-  reason_ar?: string; // عند delivered=false (محجوب/مرفوض)
-}
-// نقبل فقط الحالات المقصودة: 200 (مُسلَّمة) و422/403 (محجوب/مرفوض ⇒ reason_ar).
-// نترك 401 تُرفض ليعمل interceptor تسجيل الخروج، و400/500 تُعامَل كأخطاء فعليّة.
-export const getFieldRecommendation = (
-  payload: FieldRecommendationInput,
-): Promise<RecommendationResult> =>
-  kongApi
-    .post<RecommendationResult>('/api/v1/recommendations/for-field', payload, {
-      validateStatus: (s) => s === 200 || s === 422 || s === 403,
-    })
-    .then(r => r.data);
+export * from './api/fieldRecommendation';
 
 // TTS — تحويل نصّ عربيّ إلى صوت (صوت يمنيّ). يُرجِع MP3 كـBlob للتشغيل في المتصفّح.
 // قيمة للأمّيّين/ضعاف البصر: قراءة التوصيات/التنبيهات صوتيّاً.
@@ -2050,48 +2022,6 @@ export const fetchIrrigationAdvice = (fieldId: string): Promise<IrrigationAdvice
 
 export const fetchDiseaseRisk = (fieldId: string): Promise<DiseaseRisk> =>
   kongApi.get<DiseaseRisk>(`/api/v1/fields/${fieldId}/weather/disease-risk`).then(r => r.data);
-
-// ══════════════════════════════════════════════════════════════════
-// UNIFIED RECOMMENDATIONS — عمود التوصيات الموحَّد لكلّ حقل.
-// يجمع الخادم (api.recommendations_hub، نقيّ) الريّ + التسميد + الأمراض + الحصاد
-// في قائمة واحدة مفروزة بالأولويّة. تدهور رشيق: عند تعذّر الطقس يُرجع توصيات
-// التسميد/الحصاد فقط (weather_available=false) — لا بيانات وهميّة. عند الخطأ
-// (503 لا سياق كافٍ، 404 حقل، 403 RBAC) يُرفع ليعرض الـUI حالة صادقة.
-// ══════════════════════════════════════════════════════════════════
-export type RecommendationCategory = 'irrigation' | 'fertilizer' | 'disease' | 'yield';
-export type RecommendationPriority = 'high' | 'medium' | 'low';
-
-export interface FieldRecommendation {
-  category:  RecommendationCategory | string;
-  priority:  RecommendationPriority | string;
-  title_ar:  string;
-  detail_ar: string;
-  source:    string;
-  safety?:   boolean;   // توصية سلامة (تُبرَز) — تُرسلها الخلفيّة (recommendations_hub)
-}
-
-// حالة الحقل القانونيّة المُرفقة بالتوصيات (تُرسلها الخلفيّة أصلاً — Provenance UX).
-export interface RecFieldState {
-  validity?:         string;
-  execution_mode?:   string;
-  confidence_level?: string | null;  // high | medium | low | none — نصّ لا رقم
-  reasons_ar?:       string[];
-}
-
-export interface FieldRecommendationsResult {
-  field_id:           string;
-  crop:               string | null;
-  stage:              string;
-  weather_available:  boolean;
-  recommendations:    FieldRecommendation[];
-  requires_review?:   boolean;        // execution_mode != auto ⇒ مراجعة بشريّة
-  field_state?:       RecFieldState;
-}
-
-export const fetchFieldRecommendations = (fieldId: string): Promise<FieldRecommendationsResult> =>
-  kongApi
-    .get<FieldRecommendationsResult>(`/api/v1/fields/${fieldId}/recommendations`)
-    .then(r => r.data);
 
 // ══════════════════════════════════════════════════════════════════
 // ALERTS — التنبيهات الزراعيّة المُصنَّفة لكلّ مستأجِر (sahool-platform v36).
