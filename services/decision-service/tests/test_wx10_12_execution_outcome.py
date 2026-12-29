@@ -207,8 +207,8 @@ def test_an_outcome_belongs_to_the_field_of_its_decision():
         c = await _connect()
         try:
             await c.execute(
-                "INSERT INTO outcome_record(outcome_id,tenant_id,decision_id,metrics,success) "
-                "VALUES($1,$2::uuid,$3,$4::jsonb,false)",
+                "INSERT INTO outcome_record(outcome_id,tenant_id,decision_id,planned,actual,metrics,"
+                "success) VALUES($1,$2::uuid,$3,'{}'::jsonb,'{}'::jsonb,$4::jsonb,false)",
                 "out_" + uuid4().hex[:12],
                 tenant,
                 did,
