@@ -265,8 +265,10 @@ def test_an_image_that_hangs_is_not_waited_for_twice_while_others_come(store, mo
     write_image(store.path.with_name("slow.tif"), 0.1)
     store.slow["slow.tif"] = 1
     object_store._answered_at[object_store._settings()] = time.monotonic() + 60  # others come
+    object_store._silent_until["long ago"] = 0
     with pytest.raises(ConnectionError, match="did not answer$"):
         mean_of(object_store.open_to_decide(slow))
+    assert "long ago" not in object_store._silent_until
     asked = store.asked
     with pytest.raises(ConnectionError, match="a moment ago"):
         mean_of(object_store.open_to_decide(slow))
