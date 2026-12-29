@@ -12,28 +12,104 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: a51fc06003fe2140c71a255f093a4dd35ff64a7b
+          ref: 8ab78c89acaeb6b299726a8628132fa0ad755a0f
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: tests_v9/requirements-test.txt
       - run: python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: redis-server for live ACL and AOF recovery (Redis 8.4.10, 6379 empty)
+        run: |
+          set -euo pipefail
+          redis_image=redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+          redis_runtime=$(mktemp -d "$RUNNER_TEMP/unit-redis.XXXXXX")
+          redis_container=$(docker create --platform linux/amd64 --network none "$redis_image")
+          trap 'docker rm -v "$redis_container" >/dev/null' EXIT
+          mkdir -p "$redis_runtime/bin" "$redis_runtime/image/"{lib,usr-lib,usr-local-lib}
+          docker cp "$redis_container:/usr/local/bin/redis-server" "$redis_runtime/image/redis-server"
+          docker cp "$redis_container:/lib/." "$redis_runtime/image/lib"
+          docker cp "$redis_container:/usr/lib/." "$redis_runtime/image/usr-lib"
+          docker cp "$redis_container:/usr/local/lib/." "$redis_runtime/image/usr-local-lib"
+          cat > "$redis_runtime/bin/redis-server" <<'SH'
+          #!/bin/sh
+          set -eu
+          image=$(dirname "$0")/../image
+          exec "$image/lib/ld-musl-x86_64.so.1" --library-path "$image/lib:$image/usr-lib:$image/usr-local-lib" "$image/redis-server" "$@"
+          SH
+          chmod +x "$redis_runtime/bin/redis-server"
+          redis_version=$("$redis_runtime/bin/redis-server" --version)
+          printf '%s\n' "$redis_version"
+          if [[ "$redis_version" != "Redis server v=8.4.10 "* ]]; then
+            echo "::error::Unit Tests requires the pinned Redis 8.4.10 build"
+            exit 1
+          fi
+          python - <<'PY'
+          import socket
+
+          with socket.socket() as probe:
+              probe.bind(("127.0.0.1", 6379))
+          PY
+          printf '%s\n' "$redis_runtime/bin" >> "$GITHUB_PATH"
+      - name: Runbook suite 1
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/golden_advisor/test_advisor_golden_eval.py
+      - name: Runbook suite 2
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/test_advisor_*.py
+      - name: Runbook suite 3
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/test_advisory_*.py tests_v9/test_b6m4_*.py tests_v9/test_v25_advisory_publication.py tests_v9/test_reference_approval_manifest.py tests_v9/test_reviewed_field_references.py
+      - name: Runbook suite 4
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/test_ai_*.py services/ai_agronomist/test_*.py
+      - name: Runbook suite 5
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/test_rag_*.py tests_v9/test_ollama_model_provisioning.py tests_v9/test_guardrails_contract.py tests_v9/test_live_guardrails_adapter.py tests/runtime/test_v27_advisor_probe.py
+      - name: Runbook suite 6
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/test_adv_field_evidence.py tests_v9/test_readiness_software_repairs.py
       - name: Gate 
         run: |
           python scripts/runtime/advisor_reference_readiness.py || test "$?" = 2
       - name: Diff
         if: always()
         run: |
-          files="services/ai_agronomist/advisor_water.py tests_v9/test_advisor_water.py scripts/runtime/advisor_reference_readiness.py tests_v9/test_advisor_reference_readiness.py tests_v9/test_advisor_field_matrix.py services/ai_agronomist/field_measurements.py tests_v9/test_advisor_shows_measurements.py services/ai_agronomist/evidence_answer.py services/ai_agronomist/field_answer.py services/ai_agronomist/ai_evidence_runtime.py shared/contracts/soil/salinity_evidence.py services/sahool-platform/core/salinity_policy.py services/sahool-platform/core/thresholds.py services/sahool-platform/core/field_intelligence_adapters.py tests_v9/test_advisor_reading_boundaries.py"
+          files="services/ai_agronomist/advisor_water.py tests_v9/test_advisor_water.py scripts/runtime/advisor_reference_readiness.py tests_v9/test_advisor_reference_readiness.py tests_v9/test_advisor_field_matrix.py services/ai_agronomist/field_measurements.py tests_v9/test_advisor_shows_measurements.py services/ai_agronomist/evidence_answer.py services/ai_agronomist/field_answer.py services/ai_agronomist/ai_evidence_runtime.py shared/contracts/soil/salinity_evidence.py services/sahool-platform/core/salinity_policy.py services/sahool-platform/core/thresholds.py services/sahool-platform/core/field_intelligence_adapters.py tests_v9/test_advisor_reading_boundaries.py tests_v9/test_v25_advisory_publication.py"
           ruff check --fix $files || true
           ruff format $files
           git diff -U1
           git restore -- $files
-      - name: Targeted
-        if: always()
-        run: |
-          python -m pytest -q -rs --tb=short --maxfail=10 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers}.py tests_v9/test_v25_advisory_publication.py
-      - name: Salinity owner
+      - name: Additional platform salinity policy and adapter tests
         if: always()
         run: python -m pytest -q -rs --tb=short services/sahool-platform/tests/test_salinity*.py
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: 8ab78c89acaeb6b299726a8628132fa0ad755a0f
+      - run: |
+          cd frontend
+          npm ci --no-audit --no-fund
+          node_modules/.bin/vitest run src/lib/advisor src/sections/Advisor src/sections/Chatbot --maxWorkers=2
