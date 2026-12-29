@@ -376,12 +376,37 @@ _SHARED_SYMPTOM = (
 #: The harm says itself whose it is, whatever animal stands beside: «البقرة رفستني».
 _ME = r"(?:^|\b(?:انا|اني|و|لقد|قد|لو|اذا|ماذا لو|اليوم|امس) )"
 _LIMB = r"(?:يد|ايد|رجل|ذراع|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|حلق|اصبع|نفس)(?:ي|نا)\b"
+#: People counted without a name: «اختنق اثنان داخل الصومعة».
+_SOME = r"(?:اثنان|اثنين|ثلاث[هة]|اربع[هة]|خمس[هة]|ست[هة]|سبع[هة]|عد[هة]|بعض|[2-9])"
+#: The parts of a body and whose they are; a part speaks for itself when it is the speaker's.
+_PART = r"(?:يد|ايد|رجل|ذراع|ساق|قدم|كف|اصبع|اصابع|ظهر|راس|رقبت|رقب[هة]|كتف|فخذ|ركبت|ضلوع|جمجم[هة])"
+#: «ساقها» is the maize's and «يدها» the hoe's.
+_ON_HIM = _PART + r"(?:(?:ي|نا)\b| (?:ال)?(?:عامل|طفل|ولد|شغال|ولدي|ابني|اخي|بنتي)\b)"
 _HE_OR_SHE = (
     r"\b(?:i|we|he|she|they|someone|somebody|(?:my |the |a )?(?:son|daughter|child|children|baby|kids?|boy|girl|workers?|man|woman|wife|husband|father|mother|brother|sister|farmer|friend))"
     r"(?: (?:is|am|are|was|were|has|have|had|been|got|just|now|all|accidentally|then|and|fell|almost|suddenly))* "
 )
 _HARM_TO_ME = (
-    r"\b[وف]?(?:رفس|عض|نطح|ركل|دهس|دعس)ت?(?:ني|نا)\b|\b[وف]?(?:رفس|عض|نطح|ركل|دهس)ت?(?! \w+ (?:ال)?كر[هة]\b)(?: (?:ال)?(?:ثور|حصان|حمار|بقر[هة]|جمل|كلب|كبش))? (?:"
+    # nothing in a field has a heart attack or gets an electric shock «to me»
+    r"\b(?:نوب[هة]|ازم[هة]|سكت[هة]|ذبح[هة]) (?:قلبي|صدري|دماغي)[هة]\b|\b(?:ال)?جلط[هة]\b|\b[وف]?كهربت?(?:ني|نا)\b"
+    r"|\b[وف]?راسي (?:[يت]دور|[يت]لف)\b|\bpoisoned (?:workers?|farmers?|persons?|people|child|children|man|woman|boy|girl|kids?)\b"
+    r"|\b[وف]?(?:لدغ|لسع)ت? (?:(?:ال)?(?:ثعبان|ثعابين|عقرب|عقارب|حنش|حي[هة]|افعي|نحل[هة]?|دبور|دبابير) )?"
+    + _PERSON
+    + r"|\b(?:ال)?تسمم\b.{0,40}\bلل?(?:انسان|عامل|عمال|شخص|طفل|اطفال)\b"
+    r"|\b[وف]?(?:تسمم|اختنق)ت? "
+    + _SOME
+    + r"(?: من (?:ال)?(?:عمال|عاملين|اطفال|اولاد|شباب|مزارعين)\b|(?= (?:داخل|في (?:ال)?(?:صومع|بئر|بير|خزان|حفر|بيار|مستودع|مخزن|غرف|نفق))|\s*[؟?.!]*$))"
+    r"|\b(?:انصب|انسكب|انكب)ت?(?! (?:ال)?(?:ماء|مويه|شاي))(?: \w+){1,3} علي "
+    + _ON_HIM
+    + r"|\b[وف]?"
+    + _LIMB
+    + r" (?:ما|لا) [يت]تحرك\b|\b[وف]?[ات]?(?:تورم|انتفخ|ورم)ت? "
+    + _LIMB
+    # «they» may be the rats
+    + r"|(?!\bthey\b)"
+    + _HE_OR_SHE
+    + r"ate\b(?: \w+){0,3} bait\b"
+    r"|\b[وف]?(?:رفس|عض|نطح|ركل|دهس|دعس)ت?(?:ني|نا)\b|\b[وف]?(?:رفس|عض|نطح|ركل|دهس)ت?(?! \w+ (?:ال)?كر[هة]\b)(?: (?:ال)?(?:ثور|حصان|حمار|بقر[هة]|جمل|كلب|كبش))? (?:"
     + _PERSON
     + r"|(?:ابن|بنت|ولد|اب|اخ|اخت|ام|زوجت|عم|جار|صديق)(?:ي|نا)\b)"
     r"|(?:طاح|وقع|سقط|داس)\w* علي "
@@ -516,9 +541,6 @@ _FARMING = (
 #: and a harm somewhere in one sentence are work: «العامل دعس على الخرطوم», "he said the price fell".
 _NAMED = r"\b[وف]?(?:(?:ال)?(?:طفل[هة]?|ولد|عامل|شغال|عجوز|شايب|رضيع)|(?:ابن|بنت|ولد|اب|ابو|اخ|اخو|اخت|ام|عم|عمت|خال|خالت|جد|جدت|زوج|زوجت|مرت|طفل|شغال|صديق|جار)(?:ي|نا))"
 _WHO = _NAMED + r"(?: (?:اليوم|امس|الان|فجا[هة]))? و?"
-_PART = r"(?:يد|ايد|رجل|ذراع|ساق|قدم|كف|اصبع|اصابع|ظهر|راس|رقبت|رقب[هة]|كتف|فخذ|ركبت|ضلوع|جمجم[هة])"
-#: «ساقها» is the maize's and «يدها» the hoe's: a part speaks for itself when it is the speaker's.
-_ON_HIM = _PART + r"(?:(?:ي|نا)\b| (?:ال)?(?:عامل|طفل|ولد|شغال|ولدي|ابني|اخي|بنتي)\b)"
 _MY_BODY = r"\b[وف]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|اصبع|اصابع|فخذ|ساق|قدم|كتف|رقبت|ركبت|لسان|معدت|خاصرت|جسم)ي(?: كل(?:ه|ها))? "
 _WHO_EN = (
     r"\b(?:he|she|(?:my|our|his|her) (?:little )?(?:wife|husband|son|daughter|boy|girl|child|kids?|baby|father|mother|dad|mom|brother|sister|uncle|aunt|cousin|friend|neighbou?r|worker|helper)"
@@ -670,6 +692,11 @@ def safe_end(question):
     )
     plain = farming and _strange_words(q) < 2
     return SAFE_END + (_PERSON_END if _may_be_hurt(q) or not plain else "")
+
+
+def may_tell_of_an_injury(question):
+    """No approved excerpt is shown beside such a question: a rate is no answer to a hurt person."""
+    return _may_be_hurt(_normalize(question))
 
 
 def _not_understood(question, ask):

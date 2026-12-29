@@ -453,7 +453,14 @@ def test_an_approved_excerpt_does_not_stand_beside_a_refusal(monkeypatch):
         seed_claims, "partition_generation_references", lambda items, **_: (list(items), [])
     )
     excerpt = {"chunk_id": "label-1", "text": "APPROVED_LABEL_RATE", "score": 0.9}
-    for question, shown in (("كم رطوبة التربة؟", True), ("كم مبيد أحط؟", False)):
+    # The last two take the medical sentence without the emergency answer.
+    for question, shown in (
+        ("كم رطوبة التربة؟", True),
+        ("متى موعد زراعة القمح؟", True),
+        ("كم مبيد أحط؟", False),
+        ("جدي طايح في الحوض وما يرد علينا", False),
+        ("انكسرت رجله عند المضخة", False),
+    ):
         with monkeypatch.context() as wire:
             result, _ = ask(wire, owner_state(), {"question": question}, found=[excerpt])
         assert ("APPROVED_LABEL_RATE" in str(result)) is shown

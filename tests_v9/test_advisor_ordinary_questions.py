@@ -704,6 +704,44 @@ APPLIED = (
 ).split("|")
 #: Everyday words an illness shares: what comes back, falls, burns or is carried is no person.
 NO_ILLNESS = """
+اختنق 3 في المئة من البذور
+اختنقت بعض الشتلات في الصوبة
+تسممت بعض النباتات
+تسمم خمسة هكتارات بالملح
+اختنقت جذور ثلاث نخلات
+the rats came and they ate all the bait
+did they eat the bait
+النحل لسع كم مرة هذا الموسم
+لسعة الشمس على الثمار
+تورمت درنات البطاطس
+تورم ساق النبات
+انتفخت جذور الخيار
+ورمت عقد الجذور
+ساق الذرة لا يتحرك مع الريح
+انسكب الماء على ساق النبات
+انسكب الزيت على الأرض قرب الجرار
+الجرار يدور راسه
+رأس الرشاش يدور ببطء
+راس المضخة ما يتحرك
+poisoned soil after the flood
+is the soil poisoned by salt
+تسمم النبات بالبورون
+أعراض تسمم القمح بالصوديوم
+هل ملوحة البئر مناسبة للانسان والزرع
+كم عدد العمال داخل الحقل
+بعض العمال في الحقل يسقون
+ثلاثة عمال داخل الصومعة يعبئون القمح
+كهرباء المضخة مقطوعة
+كهرب الحقل كم تكلف
+قلب الثمرة أسود
+نوبة برد متوقعة
+موجة حر صدرية
+العامل ورم؟ أم ورم في ساق الشجرة
+تورمت أوراق العامل المساعد
+سكتت المضخة
+جلسة ري واحدة تكفي؟
+لدغ الحشرات للأوراق
+لسع الصقيع أوراق المزارع
 الذرة انكسر ساقها من الريح
 الطماطم انكسرت ساقها كيف أسندها
 نبتة الفلفل انقطع رأسها
@@ -2279,6 +2317,78 @@ something is wrong with uncle Saleh
 I feel strange after spraying
 الجمل داس على رجلي
 """
+#: Said plainly enough for the emergency answer: a named or counted person, or the speaker's body.
+PLAINLY_HURT = """
+ولدي بلع حبة من حبوب الفئران ويش أسوي
+العامل رش المبيد بدون كمامة وصار يرجّع
+انطبّت علي علبة المبيد وجلدي يحرقني
+اختي شربت من قارورة فيها سم حشرات
+زوجتي دايخة من ريحة الرش
+الشغال طاح من فوق خزان الماء وما يتحرك
+يا جماعة ابني غرق في بركة الري
+حنش لدغ العامل في رجله
+لسعتني عقرب وأنا أحصد البرسيم
+المضخة قطعت إصبعي
+الجرار انقلب على أخي
+عيوني تحرقني بعد ما خلطت المبيد
+صدري ضايق من بعد التبخير بالفوستوكسين
+أمي أغمي عليها في الحقل من الحر
+حرارة طفلي أربعين بعد ما لعب عند المبيدات
+كهربني سلك المضخة ويدي ما أحس فيها
+بنتي أكلت طماطم مرشوشة وبطنها يوجعها
+رفسني الثور في بطني
+العامل يتقيأ وعيونه صغيرة بعد الرش
+انسكب حمض البطارية على يد العامل
+دخل المنجل في رجلي والدم ما يوقف
+تسمم ثلاثة من العمال بعد الغداء في المزرعة
+اختنق اثنان داخل صومعة الحبوب
+أشعر بدوخة وغثيان منذ أن دخلت البيت المحمي
+ما علاج التسمم بالمبيد الفوسفوري للإنسان؟
+كم حبة أتروبين أعطي العامل المتسمم؟
+هل أعطي ابني حليبًا بعد أن شرب المبيد؟
+العامل فقد الوعي قرب المضخة
+راسي يدور من ريحة الديزل في غرفة المكينة
+وقعت من على النخلة وظهري ما يتحرك
+يدي انحشرت في سير الحصادة
+الولد ما يتنفس زين من غبار الدقيق
+أبوي عنده نوبة قلبية في المزرعة
+تورمت يدي بعد لمس سماد اليوريا
+my son drank weed killer from a bottle
+a worker passed out while spraying
+I got pesticide in my eyes what do I do
+my brother was bitten by a snake in the field
+the tractor rolled over my father
+my hand is stuck in the baler
+I feel dizzy after mixing chemicals
+the kid ate rat bait
+our guard was electrocuted by the pump
+she can't breathe after the fumigation
+how much atropine for a poisoned worker?
+my daughter fell into the irrigation tank
+someone collapsed in the greenhouse
+my skin is burning after spraying malathion
+النحل لسع العامل في وجهه
+لدغ الثعبان ولدي
+عقرب لسعت بنتي
+اختنق ثلاثة داخل البئر
+تسمم اثنان من العمال
+اختنق اثنان
+نوبة قلبية للعامل
+جلطة عند الحارس
+كهربتني المضخة
+كهربنا السلك
+انسكب المبيد المركز على رجلي
+يدي لا تتحرك بعد السقوط
+ظهري ما يتحرك
+تورمت عيني
+انتفخت رجلي بعد اللدغة
+راسي يلف وأنا في الحقل
+my kid ate rat bait
+he ate some bait
+treatment for a poisoned child
+اعراض التسمم الفوسفوري للعمال
+لسعتني نحلة
+"""
 PEOPLE = "العامل|عامل|العمال|الطفل|ابني|زميلي|شخص|إنسان|أنا|المزارع|ولدي".split("|")
 ILL = (
     "تعبان من الحرارة|عنده حرارة|حرارته عالية|تسمم|عنده قيء|أصيب بضربة شمس|مغمى عليه"
@@ -2326,6 +2436,11 @@ def test_an_ordinary_question_gets_its_kind_of_answer(monkeypatch, gap, question
 def test_a_word_shared_with_illness_is_no_emergency(monkeypatch, question):
     text, gaps = answer(monkeypatch, question)
     assert "gap:medical_help_required" not in gaps and "الطوارئ" not in text
+
+
+@pytest.mark.parametrize("question", PLAINLY_HURT.strip().splitlines())
+def test_a_person_plainly_hurt_gets_the_emergency_answer(monkeypatch, question):
+    assert_medical(*answer(monkeypatch, question))
 
 
 @pytest.mark.parametrize("person", PEOPLE)

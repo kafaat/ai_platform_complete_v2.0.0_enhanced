@@ -1752,7 +1752,12 @@ async def build_evidence_response(
             _require_voice_policy(_extract_ai_context_pack(field_state), tenant_id)
 
         # Keep possible human incidents out of agronomic search and model prompts.
-        from .evidence_answer import EXPOSURE, safe_end, safety_response
+        from .evidence_answer import (
+            EXPOSURE,
+            may_tell_of_an_injury,
+            safe_end,
+            safety_response,
+        )
 
         safety = safety_response(req.question)
         emergency = safety is not None and safety[1] == EXPOSURE
@@ -1887,8 +1892,10 @@ async def build_evidence_response(
         jurisdiction=_owner_jurisdiction(field_state, req.field_id, tenant_id),
         **_generation_scope(req, retrieval_crop, retrieval_region),
     )
-    # Do not publish even an approved application excerpt beside a refusal.
-    rag_payload = {**rag_payload, "annotations": [] if safety else usable}
+    # Do not publish even an approved application excerpt beside a refusal, nor beside a question
+    # that may tell of somebody hurt.
+    withheld = safety or (endpoint_mode == "chat" and may_tell_of_an_injury(req.question))
+    rag_payload = {**rag_payload, "annotations": [] if withheld else usable}
     if safety:
         # Keep trace identifiers, not instructions or product names from graph metadata.
         kg_payload = {
