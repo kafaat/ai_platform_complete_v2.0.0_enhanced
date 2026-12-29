@@ -150,12 +150,6 @@ def _soil_answer(product, topic, gap, now):
     if topic == "ec":
         candidate = salinity_by_depth(_lab_ec_readings(product["layers"], now), now.date())
         status = candidate["status"]
-        if candidate["critical"]:
-            return FieldAnswer(
-                "يحتاج سجل ملوحة التربة إلى مراجعة مختص بسبب قراءة حرجة لم تُحسم."
-                " لا تمثّل قراءة العمق ملوحة السطح. هل يمكنك توثيق عينة أحدث من الموضع والعمق نفسيهما؟",
-                gap,
-            )
         if status != "complete":
             return _missing(
                 topic, gap, {"old": "stale", "conflicting": "conflict"}.get(status, "missing")
@@ -359,21 +353,18 @@ def field_answer(
         or not _same_scope(pack, field_id, tenant_id, season)
     ):
         return None
-    if day and gap:
-        return None
+    topic = _topic(q, gap)
     # No confirmation of a supplied amount, alternative date or forecast by a current reading.
-    if not day and re.search(
+    supplied = re.search(
         r"\d|غدا|امس|توقع|البارح|الاسبوع|yesterday|tomorrow|forecast|last week", q
-    ):
-        return None
+    )
     if gap == "precipitation_amount_unverified" and re.search(
         r"اليوم|ليلة|البارح|يومي|today|daily|last night", q
     ):
         return None
-    topic = _topic(q, gap)
     try:
         facts = fact_catalog(state, field_id=field_id)
-        if gap == "question_needs_context" and not day:
+        if gap == "question_needs_context" and not day and not supplied:
             return _history(q, pack, evidence_ids, harvest, now, season)
         if not day and not topic:
             return None
@@ -384,6 +375,21 @@ def field_answer(
                 data, field_id, tenant_id, season
             ):
                 products[name] = data
+        # ADR-0062: a critical laboratory observation remains a review signal at
+        # any depth. It precedes ordinary conflicts, even when the owner cannot
+        # authorize a numerical claim. It never sets an irrigation quantity.
+        if topic in {"ec", "water", "inventory"} and products.get("soil"):
+            layers = products["soil"].get("layers") or []
+            candidate = salinity_by_depth(_lab_ec_readings(layers, now), now.date())
+            if candidate["critical"]:
+                return FieldAnswer(
+                    "يحتاج سجل ملوحة التربة إلى مراجعة مختص بسبب قراءة حرجة لم تُحسم."
+                    " لا تمثّل قراءة العمق ملوحة السطح ولا أحدّد كمية الري من هذه القراءة."
+                    " هل تتوفر عينة أحدث من الموضع والعمق نفسيهما؟",
+                    "surface_sample_verification_required",
+                )
+        if (day and gap) or (not day and supplied):
+            return None
         if topic == "water":
             water = products.get("water", {})
             if water.get("stale") or water.get("conflict"):
@@ -409,12 +415,6 @@ def field_answer(
                     if f"/spectral/indices/{ix}" in facts
                 ):
                     permitted.discard("spectral")
-            if not day and "soil" in permitted:
-                lab = _lab_ec_readings(products["soil"]["layers"], now)
-                if salinity_by_depth(lab, now.date())["critical"]:
-                    return _soil_answer(
-                        products["soil"], "ec", "surface_sample_verification_required", now
-                    )
             if "soil" in permitted and any(
                 c.get("simultaneous") is not False for c in products["soil"].get("conflicts") or ()
             ):

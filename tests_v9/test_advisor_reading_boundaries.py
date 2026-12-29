@@ -139,7 +139,9 @@ def test_untrusted_lab_score_does_not_prove_surface(monkeypatch, current, confid
     assert "6.4" not in _chat(monkeypatch, current, "ما ملوحة السطح؟")["answer_ar"]
 
 
-def test_a_deeper_critical_reading_requires_review(monkeypatch, current):
+@pytest.mark.parametrize("question", ["ما ملوحة السطح؟", "هل أروي اليوم؟", INVENTORY])
+@pytest.mark.parametrize("conflict", [True, False])
+def test_a_deeper_critical_reading_requires_review(monkeypatch, current, question, conflict):
     from tests_v9.test_advisor_shows_measurements import reading
 
     current["soil"]["layers"].append(
@@ -149,8 +151,13 @@ def test_a_deeper_critical_reading_requires_review(monkeypatch, current):
             "properties": {"ec": reading(9.2, "dS/m", at=current["as_of_time"])},
         }
     )
-    shown = _chat(monkeypatch, current, "ما ملوحة السطح؟")["answer_ar"]
-    assert "حرجة" in shown and "6.4" not in shown and "9.2" not in shown
+    if conflict:
+        current["soil"]["conflicts"] = [{"property": "ec", "simultaneous": True}]
+    response = _chat(monkeypatch, current, question)
+    shown = response["answer_ar"]
+    assert "حرجة" in shown and "مختص" in shown and shown.count("؟") == 1
+    assert all(value not in shown for value in ("6.4", "9.2", "14.5"))
+    assert response["advisory"]["requires_human_review"]
 
 
 @pytest.mark.parametrize(

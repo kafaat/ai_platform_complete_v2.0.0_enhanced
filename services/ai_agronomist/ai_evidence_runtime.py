@@ -2273,11 +2273,19 @@ async def build_evidence_response(
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
         **({"field_digest": field_digest} if field_digest else {}),
     )
+    if (
+        audit_event.get("entity_id", req.field_id or tenant_id) != (req.field_id or tenant_id)
+        or audit_event.get("tenant_id", tenant_id) != tenant_id
+    ):
+        audit_event = {
+            "status": "unconfirmed",
+            "persisted": False,
+            "reason": "owner_receipt_scope_mismatch",
+            "advisory_validation": {"status": "blocked"},
+        }
     reading_receipt = (
         audit_event.get("persisted") is True
         and not _receipt_refusal(audit_event, req.field_id)
-        and audit_event.get("entity_id", req.field_id) == req.field_id
-        and audit_event.get("tenant_id", tenant_id) == tenant_id
     )
     if focused and focused.sources:
         if reading_receipt:
