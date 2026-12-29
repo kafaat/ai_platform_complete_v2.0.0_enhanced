@@ -201,7 +201,6 @@
         "ANTHROPIC_BASE_URL",
         "ANTHROPIC_MODEL",
         "ENV",
-        "GUARDRAILS_URL",
         "KNOWLEDGE_GRAPH_URL",
         "LOCAL_LLM_MODEL",
         "OLLAMA_BASE_URL",
@@ -258,6 +257,7 @@
         ],
         "metrics": [],
         "routes": [
+          "services/ai_agronomist/field_answer.py",
           "services/ai_agronomist/field_measurements.py",
           "services/ai_agronomist/main.py",
           "services/ai_agronomist/scouting_drafts.py"

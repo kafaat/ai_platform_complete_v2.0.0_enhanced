@@ -353,6 +353,8 @@ def test_release_rechecks_observed_model_replicas():
 
 def test_production_compose_inspects_without_implicitly_applying():
     path = release.ROOT / "docker-compose.production.yml"
-    env = yaml.safe_load(path.read_text(encoding="utf-8"))["services"]["sahool-migrate"]["environment"]
+    env = yaml.safe_load(path.read_text(encoding="utf-8"))["services"]["sahool-migrate"][
+        "environment"
+    ]
     assert env["SAHOOL_MIGRATE_APPLY"] == "0"
     assert env["SAHOOL_REQUIRE_COMPLETE_SCHEMA"] == "1"

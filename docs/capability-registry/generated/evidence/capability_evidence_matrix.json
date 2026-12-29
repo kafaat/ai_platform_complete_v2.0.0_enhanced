@@ -10768,7 +10768,17 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_advisor_field_matrix.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_advisor_field_sync.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_advisor_ordinary_questions.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -10809,16 +10819,6 @@
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_etc_dual_router.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_evidence_contract_v62_3.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_field_ai_context_hardening_v49_5.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -10956,15 +10956,15 @@
         "services/vegetation-analysis-service/test_vegetation_production_contract.py",
         "services/vegetation-analysis-service/test_water_stress_availability.py",
         "tests/test_real_data.py",
+        "tests_v9/test_advisor_field_matrix.py",
         "tests_v9/test_advisor_field_sync.py",
+        "tests_v9/test_advisor_ordinary_questions.py",
         "tests_v9/test_agronomic_replay_shape.py",
         "tests_v9/test_confidence_failures.py",
         "tests_v9/test_cropwise_evidence_quality.py",
         "tests_v9/test_eo07_mapped_ndvi.py",
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_etc_dual_router.py",
-        "tests_v9/test_evidence_contract_v62_3.py",
-        "tests_v9/test_field_ai_context_hardening_v49_5.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
         "tests_v9/test_kc_from_ndvi.py",
         "tests_v9/test_kc_ndvi.py",
