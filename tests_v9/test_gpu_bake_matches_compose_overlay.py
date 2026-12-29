@@ -302,6 +302,7 @@ def test_bake_rejects_missing_or_invalid_build_identity(key, value):
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=60,
     )
     assert result.returncode != 0

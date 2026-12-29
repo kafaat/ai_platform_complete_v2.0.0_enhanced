@@ -32,7 +32,7 @@
       "raw": 3858
     },
     "test_dependency_files": 2512,
-    "test_dependency_edges": 8943,
+    "test_dependency_edges": 8944,
     "test_dependency_bounded_files": 1428,
     "test_dependency_unresolved_relations": 32
   },
@@ -103089,19 +103089,26 @@
       "test": "tests_v9/test_docker_build_matrix_verifier_static.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
-        "shared_test_helper"
+        "shared_test_helper",
+        "subprocess"
       ],
       "edges": [
         {
           "source": "scripts/ci/docker_build_matrix_verifier.py",
           "kind": "import",
-          "line": 9
+          "line": 11
         },
         {
           "source": "scripts/ci/docker_build_matrix_verifier.py",
           "kind": "source_read",
-          "line": 12
+          "line": 14
+        },
+        {
+          "source": "services/edge-inference/main.py",
+          "kind": "source_read",
+          "line": 160
         }
       ],
       "unresolved": []
@@ -117638,7 +117645,7 @@
         {
           "source": "scripts/ci/prepare_attested_runtime_images.py",
           "kind": "import",
-          "line": 193
+          "line": 205
         },
         {
           "source": "scripts/deploy/production_release.py",
