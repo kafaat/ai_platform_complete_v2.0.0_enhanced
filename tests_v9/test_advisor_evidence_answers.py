@@ -61,7 +61,9 @@ def upstream(req):
 
 async def test_ten_answers_address_the_question_and_bind_the_audit(monkeypatch):
     monkeypatch.delenv("ADVISOR_FIELD_EVIDENCE_ENABLED", raising=False)
-    monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(side_effect=lambda *a, **kw: snapshot()))
+    monkeypatch.setattr(
+        runtime, "_fetch_canonical_field_state", AsyncMock(side_effect=lambda *a, **kw: snapshot())
+    )
     monkeypatch.setattr(runtime, "_generation_allowed", lambda _: False)
     record = AsyncMock(return_value={"persisted": True, "status": "recorded"})
     monkeypatch.setattr(runtime, "_record_ai_advice_event", record)
@@ -180,13 +182,17 @@ async def test_selected_day_cannot_hide_equipment_refusal(monkeypatch):
     monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=s))
     monkeypatch.setattr(runtime, "_generation_allowed", lambda _: False)
     monkeypatch.setattr(
-        runtime, "_record_ai_advice_event", AsyncMock(return_value={"persisted": True, "status": "recorded"})
+        runtime,
+        "_record_ai_advice_event",
+        AsyncMock(return_value={"persisted": True, "status": "recorded"}),
     )
     client = httpx.AsyncClient
     transport = httpx.MockTransport(upstream)
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
     answer = await runtime.build_evidence_response(
-        AdvisorQuery(question="افتح الصمام واعرض الصورة", field_id=FIELD, selected_imagery_date="2021-01-19"),
+        AdvisorQuery(
+            question="افتح الصمام واعرض الصورة", field_id=FIELD, selected_imagery_date="2021-01-19"
+        ),
         endpoint_mode="chat",
         x_tenant_id=TENANT,
         save_agent_tool_audit=lambda _: None,
