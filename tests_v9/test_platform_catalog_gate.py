@@ -357,7 +357,8 @@ def test_u4_ui_waivers_governed() -> None:
     (مستوى بيانات خلفيّ/مكتبيّ بلا شاشة مستخدم نهائيّ)."""
     cat = _catalog()
     waivers = cat["ui_waiver_governance"]
-    assert len(waivers) == cat["counts"]["ui_waivers"] == 55
+    # Six backlog routes now have production clients and method-specific checks.
+    assert len(waivers) == cat["counts"]["ui_waivers"] == 49
     component_ids = {c["component_id"] for c in cat["components"]}
     from datetime import date
 

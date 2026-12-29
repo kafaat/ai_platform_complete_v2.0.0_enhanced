@@ -2,6 +2,10 @@
   "$comment": "عقد تغطية backend⇒واجهة. core_endpoints: مسارات جوهريّة يجب أن يبقى لها دليل نصّيّ في frontend/src أو mobile/lib (تحرسها scripts/ci/endpoint_ui_coverage_gate.py + tests_v9/test_endpoint_ui_coverage_gate.py). classifications: تصنيف جمهور بالبادئة (الأوّل يفوز) لمصفوفة docs/api/BACKEND_FRONTEND_COVERAGE.md — internal/admin لا تُطالَب بواجهة مستخدم عاديّ.",
   "classifications": [
     {
+      "prefix": "/api/v1/learning/governed-proposals",
+      "audience": "owner"
+    },
+    {
       "prefix": "/api/v1/admin/",
       "audience": "admin"
     },
@@ -2930,6 +2934,41 @@
       "endpoint": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation",
       "audience": "agronomist",
       "evidence": "/irrigation/mpc/hourly-recommendation"
+    },
+    {
+      "endpoint": "/api/v1/learning/governed-proposals",
+      "audience": "owner",
+      "evidence": "/api/v1/learning/governed-proposals",
+      "method": "GET",
+      "client_file": "frontend/src/services/api/governedLearning.ts",
+      "ui_roles": [
+        "owner"
+      ],
+      "permission": "DECISION_MODEL_ACTIVATION_APPROVE"
+    },
+    {
+      "endpoint": "/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review",
+      "audience": "owner",
+      "evidence": "/api/v1/learning/governed-proposals/${kind}/${encodeURIComponent(reference)}/review",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/governedLearning.ts",
+      "ui_roles": [
+        "owner"
+      ],
+      "permission": "DECISION_MODEL_ACTIVATION_APPROVE"
+    },
+    {
+      "endpoint": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
+      "audience": "agronomist",
+      "evidence": "/api/v1/calibration/fields/${encodeURIComponent(scope.field)}/irrigation-raw",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/irrigationCalibration.ts",
+      "ui_roles": [
+        "owner",
+        "manager",
+        "agronomist"
+      ],
+      "permission": "CALIBRATION_RUN"
     }
   ]
 }

@@ -45,7 +45,7 @@ HEALTH_TOKENS = ("health", "readyz", "livez", "metrics")
 FRONTEND_ROOTS = ("frontend/src", "mobile/sahool_app/lib")
 
 # الجماهير المواجِهة للمستخدم — يجب أن يكون كلّ مسار منها في العقد (بدليل) أو مُعفى صراحةً.
-USER_FACING_AUDIENCES = frozenset({"farmer", "agronomist", "manager", "admin"})
+USER_FACING_AUDIENCES = frozenset({"farmer", "agronomist", "manager", "admin", "owner"})
 
 # ملفّات «سرد-فقط» تُقصى من corpus الدليل: تسرد مسارات دون استدعائها فعلاً، فاعتبارها
 # دليل تغطية يُنتِج «تغطية وهميّة» (مسار مغطّى بلا شاشة). backendCoverageRegistry
@@ -290,7 +290,7 @@ def run_gate() -> int:
 def run_reverse_gate() -> int:
     """الاتّجاه العكسيّ (الجوهر): لا مسار مواجِه للمستخدم يفلت من العقد.
 
-    كلّ مسار backend مُصنَّف جمهوراً مواجِهاً (farmer/agronomist/manager/admin) يجب أن
+    كلّ مسار backend مُصنَّف جمهوراً مواجِهاً (farmer/agronomist/manager/admin/owner) يجب أن
     يكون إمّا (أ) في العقد الملزِم core_endpoints بدليل واجهة فعليّ، أو (ب) في سجلّ
     الإعفاءات waivers بسبب صريح. أيّ مسار جديد بلا أحدهما ⇒ فشل. هذا يمنع إضافة
     backend مواجِه بلا hook/شاشة/إعفاء — وعد العقد الحقيقيّ.
@@ -312,6 +312,8 @@ def run_reverse_gate() -> int:
         """
         if path not in core_entries:
             return False
+        if "client_file" in core_entries[path]:
+            return client_call(core_entries[path])
         if has_frontend_evidence(path, corpus):
             return True
         ds = core_entries[path].get("downstream_surface")
@@ -379,11 +381,14 @@ def write_report() -> None:
 
     rows: list[tuple[str, str, str]] = []
     audience_counts: dict[str, list[int]] = {}
+    bindings = {e["endpoint"]: e for e in cfg["core_endpoints"] if "client_file" in e}
     for path in sorted(routes):
         audience = classify(path, classifications)
         # دليل التغطية: المسار الحرفيّ أو جذعه قبل أوّل {param} موجود في نصّ الواجهة.
         stem = re.split(r"\{", path)[0].rstrip("/")
         covered = bool(stem) and len(stem) > len("/api/v1/") and stem in corpus
+        if path in bindings:
+            covered = client_call(bindings[path])
         rows.append((path, audience, "✅" if covered else "—"))
         agg = audience_counts.setdefault(audience, [0, 0])
         agg[0] += 1
@@ -407,6 +412,20 @@ def write_report() -> None:
     lines += [
         "",
         f"العقد الملزِم (core): {len(cfg['core_endpoints'])} endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.",
+        "",
+        "## استدعاءات تتحقق البوابة من طريقتها ومسارها داخل ملف العميل",
+        "",
+        "تُعرض صلاحيات الدور عندما يتحقق الاختبار من مطابقتها لمصفوفة الخادم. قد تتطلب العملية منحًا إضافية للمزرعة أو للاختصاص.",
+        "",
+        "| الطلب | الملف | الصلاحية | الأدوار |",
+        "|---|---|---|---|",
+    ]
+    for path, entry in sorted(bindings.items()):
+        roles = ", ".join(entry.get("ui_roles", [])) or "—"
+        lines.append(
+            f"| `{entry['method']} {path}` | `{entry['client_file']}` | {entry.get('permission', '—')} | {roles} |"
+        )
+    lines += [
         "",
         "## الجدول الكامل",
         "",

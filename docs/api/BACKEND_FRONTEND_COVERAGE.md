@@ -9,12 +9,26 @@
 | الجمهور | المسارات | مغطّى نصّيّاً |
 |---|---|---|
 | admin | 19 | 9 |
-| agronomist | 186 | 173 |
+| agronomist | 184 | 174 |
 | farmer | 226 | 180 |
 | internal | 484 | 129 |
 | manager | 54 | 50 |
+| owner | 2 | 2 |
 
-العقد الملزِم (core): 476 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
+العقد الملزِم (core): 479 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
+
+## استدعاءات تتحقق البوابة من طريقتها ومسارها داخل ملف العميل
+
+تُعرض صلاحيات الدور عندما يتحقق الاختبار من مطابقتها لمصفوفة الخادم. قد تتطلب العملية منحًا إضافية للمزرعة أو للاختصاص.
+
+| الطلب | الملف | الصلاحية | الأدوار |
+|---|---|---|---|
+| `POST /api/v1/calibration/fields/{field_id}/irrigation-raw` | `frontend/src/services/api/irrigationCalibration.ts` | CALIBRATION_RUN | owner, manager, agronomist |
+| `GET /api/v1/fields/{field_id}/indicator-observations/{view}` | `frontend/src/services/api/indicatorObservations.ts` | — | — |
+| `GET /api/v1/learning/calibration-dataset` | `frontend/src/services/api/calibrationSummary.ts` | — | — |
+| `GET /api/v1/learning/governed-proposals` | `frontend/src/services/api/governedLearning.ts` | DECISION_MODEL_ACTIVATION_APPROVE | owner |
+| `POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review` | `frontend/src/services/api/governedLearning.ts` | DECISION_MODEL_ACTIVATION_APPROVE | owner |
+| `POST /api/v1/scenario/economics` | `frontend/src/services/api/economicScenarios.ts` | — | — |
 
 ## الجدول الكامل
 
@@ -79,7 +93,7 @@
 | `/api/v1/calendars/today` | farmer | ✅ |
 | `/api/v1/calibration` | agronomist | ✅ |
 | `/api/v1/calibration/feedback` | agronomist | ✅ |
-| `/api/v1/calibration/fields/{field_id}/irrigation-raw` | agronomist | — |
+| `/api/v1/calibration/fields/{field_id}/irrigation-raw` | agronomist | ✅ |
 | `/api/v1/calibration/overrides/all` | agronomist | ✅ |
 | `/api/v1/calibration/{region}` | agronomist | ✅ |
 | `/api/v1/calibration/{region}/adapt-from-evidence` | agronomist | ✅ |
@@ -351,8 +365,8 @@
 | `/api/v1/learning/calibration-dataset` | agronomist | ✅ |
 | `/api/v1/learning/evaluation-runs` | agronomist | — |
 | `/api/v1/learning/external-prior-blend` | agronomist | ✅ |
-| `/api/v1/learning/governed-proposals` | agronomist | — |
-| `/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review` | agronomist | — |
+| `/api/v1/learning/governed-proposals` | owner | ✅ |
+| `/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review` | owner | ✅ |
 | `/api/v1/learning/prediction-calibration` | agronomist | ✅ |
 | `/api/v1/learning/promotion-decisions` | agronomist | — |
 | `/api/v1/learning/summary` | agronomist | ✅ |

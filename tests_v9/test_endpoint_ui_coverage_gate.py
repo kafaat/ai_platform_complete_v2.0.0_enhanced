@@ -96,7 +96,7 @@ def test_config_is_valid_and_nonempty() -> None:
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     assert cfg["core_endpoints"], "العقد فارغ — يجب أن يلزم مسارات جوهريّة"
     assert cfg["classifications"], "التصنيف فارغ"
-    audiences = {"farmer", "agronomist", "manager", "admin", "internal"}
+    audiences = {"farmer", "agronomist", "manager", "admin", "owner", "internal"}
     for entry in cfg["core_endpoints"]:
         assert entry["audience"] in audiences, entry
         assert entry["evidence"].startswith("/"), entry
@@ -428,3 +428,51 @@ def test_description_test_and_wrong_method_cannot_substitute_for_live_client(tmp
         assert not gate.client_call(entry)
     p.write_text("await kongApi.get<Result>(\n `/a/${id}/b`, {signal})")
     assert gate.client_call(entry)
+
+
+@pytest.mark.unit
+def test_governed_bindings_match_route_permission_and_effective_roles(monkeypatch):
+    import ast
+
+    monkeypatch.syspath_prepend(str(REPO / "services" / "sahool-platform"))
+    from core.authorization import Permission, UserRole, has_permission
+    from core.canonical_schemas import UserSchema
+
+    gate = _load_gate()
+    cfg = gate.load_config()
+    entries = {entry["endpoint"]: entry for entry in cfg["core_endpoints"]}
+    routes = gate.collect_backend_routes()
+    for path in (
+        "/api/v1/learning/governed-proposals",
+        "/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review",
+        "/api/v1/calibration/fields/{field_id}/irrigation-raw",
+    ):
+        entry = entries[path]
+        assert gate.client_call(entry)
+        assert gate.classify(path, cfg["classifications"]) in gate.USER_FACING_AUDIENCES
+        method = entry["method"].lower()
+        [file] = [pair.split("@")[1] for pair in routes[path] if pair.startswith(method + "@")]
+        [handler] = [
+            node
+            for node in ast.parse((REPO / file).read_text()).body
+            if isinstance(node, ast.AsyncFunctionDef)
+            and any(
+                isinstance(dec, ast.Call)
+                and getattr(dec.func, "attr", None) == method
+                and dec.args
+                and getattr(dec.args[0], "value", None) == path
+                for dec in node.decorator_list
+            )
+        ]
+        permission = entry["permission"]
+        assert f"Depends(require_permission(Permission.{permission}))" in [
+            ast.unparse(arg) for arg in handler.args.defaults
+        ]
+        assert set(entry["ui_roles"]) == {
+            role.value
+            for role in UserRole
+            if has_permission(
+                UserSchema(user_id="u", tenant_id="t", role=role, name_ar="user"),
+                Permission[permission],
+            )
+        }
