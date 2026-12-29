@@ -15,8 +15,6 @@ import {
   type DecisionForLocationResult,
   type DecisionRecordInput,
   type DecisionRecordResult,
-  type DispatchExecuteInput,
-  type DispatchExecuteResult,
   type ForLocationParams,
   type PolicyResolveInput,
   type PolicyResolveResult,
@@ -119,19 +117,6 @@ export function useRecordDecision(): ReturnType<typeof useMutation<DecisionRecor
     onSuccess: () => {
       // سجلّ القرارات المُدامة (DecisionInsightPanel) يقرأ decision-records.
       qc.invalidateQueries({ queryKey: ['decision-records'] });
-    },
-  });
-}
-
-/** يُستخدم لتسجيل التقييم المحجوب أو المنتظر فقط. لا إعادة آلية بعد انقطاع الرد. */
-export function useRecordDispatchAssessment(): ReturnType<typeof useMutation<DispatchExecuteResult, Error, DispatchExecuteInput>> {
-  const qc = useQueryClient();
-  return useMutation<DispatchExecuteResult, Error, DispatchExecuteInput>({
-    retry: false,
-    mutationFn: (input) => kongApi.post('/api/v1/decision/dispatch/execute', input).then(r => r.data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['dispatch-queue'] });
-      qc.invalidateQueries({ queryKey: ['dispatch-decisions'] });
     },
   });
 }

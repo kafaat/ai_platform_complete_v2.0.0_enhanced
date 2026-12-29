@@ -166,7 +166,9 @@ CONTRACTS: dict[str, dict[str, tuple[str, ...]]] = {
         "dispatch_decisions": (
             "if mode.strict_decision_service_required:",
             "legacy_dispatch_writer_retired_after_decision_sor_cutover",
-            'assert_platform_may_write_decision_sor("dispatch_decisions")',
+            "legacy_consumer_retired",
+            "legacy_ledger_retired",
+            "legacy_dispatch_retired",
         ),
     },
 }
@@ -206,6 +208,12 @@ def findings() -> list[str]:
             # البوّابة لم تعد تمنع ⇒ سقط العذر، فيُسمّى سقوطُه **ويُفرَض العقد** بعده.
             errors.append(f"GATE01_DEFERRAL_NO_LONGER_JUSTIFIED {table} {writer}")
         text = path.read_text(encoding="utf-8")
+        if table == "dispatch_decisions":
+            import re
+
+            if re.search(r"(?i)\b(?:insert\s+into|update|delete\s+from)\s+(?:public\.)?"
+                         r"(?:dispatch_decisions|execution_ledger)\b|for\s+update", text):
+                errors.append(f"RETIRED_DISPATCH_WRITER {writer}")
         for marker in CONTRACTS[writer][table]:
             if marker not in text:
                 errors.append(f"CUTOVER_MARKER_MISSING {table} {writer}: {marker}")

@@ -57,16 +57,17 @@ def test_outcome_record_write_path_is_authoritative_then_mirrors() -> None:
     assert "_mirror_outcome_to_service" in body
 
 
-def test_dispatch_execute_write_path_is_authoritative_then_mirrors() -> None:
+def test_retired_dispatch_execute_cannot_persist_or_mirror() -> None:
     body = _body(
         "api/routers/decision_dispatch.py",
         '@router.post("/api/v1/decision/dispatch/execute")',
         '\n\n@router.post("/api/v1/decision/dispatch/consume")',
     )
-    assert "tenant_connection" in body
-    assert "INSERT INTO dispatch_decisions" in body
-    assert "_emit_domain_event" in body
-    assert "_mirror_dispatch_to_service" in body
+    assert "status_code=410" in body
+    assert "tenant_connection" not in body
+    assert "INSERT INTO dispatch_decisions" not in body
+    assert "_emit_domain_event" not in body
+    assert "_mirror_dispatch_to_service" not in body
 
 
 def test_recommendation_outcomes_write_path_is_authoritative_then_mirrors() -> None:

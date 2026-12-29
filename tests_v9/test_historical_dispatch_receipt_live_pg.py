@@ -3,7 +3,6 @@ import asyncio
 import os
 from pathlib import Path
 import sys
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -12,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services/sahool-pl
 pytestmark = pytest.mark.integration
 
 
-def test_e03_claim_history_exactly_once_without_claiming_delivery(monkeypatch):
+def test_e03_retired_even_in_platform_mode_with_readable_history(monkeypatch):
     if not os.getenv("TEST_DATABASE_URL") or not os.getenv("TEST_DATABASE_ADMIN_URL"):
         pytest.skip("requires disposable PostgreSQL")
     import asyncpg
@@ -41,24 +40,17 @@ def test_e03_claim_history_exactly_once_without_claiming_delivery(monkeypatch):
                  VALUES ($1,$2,'old','irrigation','ready','low','queued')""",
                 str(uuid4()), tenant,
             )
-            with monkeypatch.context() as patch:
-                patch.setattr(router, "get_platform_decision_sor_mode",
-                              lambda: SimpleNamespace(platform_writes_required=False))
-                history = await router.list_dispatch_queue(limit=1, user=user)
-                assert history["legacy_writes_retired"] and history["count"] == 1
+            for call in (consume(), consume("unavailable"),
+                         router.execute_dispatch_endpoint(req=None, user=user),
+                         router.record_execution_outcome(req=None, user=user)):
                 with pytest.raises(HTTPException) as refusal:
-                    await consume()
-                assert refusal.value.status_code == 409
-            with pytest.raises(HTTPException) as unsupported:
-                await consume("unavailable")
-            assert unsupported.value.status_code == 422
-            first, second = await asyncio.gather(consume(), consume())
-            assert sorted([first["consumed"], second["consumed"]]) == [0, 1]
-            assert {first["delivery_status"], second["delivery_status"]} == {"empty", "prepared_only"}
-            assert not first["device_dispatched"] and not second["device_dispatched"]
-            notification, = first["notifications"] + second["notifications"]
-            assert notification["requires_human_action"] and notification["channel"] == "sms"
-            assert not (await router.list_dispatch_queue(limit=1, user=user))["count"]
+                    await call
+                assert refusal.value.status_code == 410
+            history = await router.list_dispatch_queue(limit=1, user=user)
+            assert history["legacy_writes_retired"] and history["count"] == 1
+            assert await admin.fetchval(
+                "SELECT exec_status FROM dispatch_decisions WHERE tenant_id=$1", tenant,
+            ) == "queued"
         finally:
             await admin.execute("DELETE FROM dispatch_decisions WHERE tenant_id=$1", tenant)
             await admin.close()

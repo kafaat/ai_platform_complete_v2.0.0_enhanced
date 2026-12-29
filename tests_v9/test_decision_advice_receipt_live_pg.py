@@ -1448,7 +1448,7 @@ def test_work_orders_store_only_verified_advice(monkeypatch):
     asyncio.run(run())
 
 
-def test_dispatch_execute_stores_only_verified_advice(monkeypatch):
+def test_dispatch_execute_never_stores_even_verified_advice(monkeypatch):
     async def run():
         async with _world(monkeypatch) as w:
             monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
@@ -1469,35 +1469,11 @@ def test_dispatch_execute_stores_only_verified_advice(monkeypatch):
                 )
                 return r.status_code, r.json(), count
 
-            assert (await dispatch(params={"advice_receipt_id": FAKE}))[::2] == (422, 0)
-            assert (await dispatch(advice_receipt_id=FAKE))[::2] == (422, 0)
-            for declared in ("recommendation_id", "action_type", "command", "device_id"):
-                refused = await dispatch(**{declared: f"ai_advice:{FAKE}"})
-                assert refused[::2] == (422, 0), (declared, refused)
-            for guardrail in ("risk_level", "deficit_salinity_risk"):
-                refused = await dispatch(**{guardrail: f"ai_advice:{FAKE}"})
-                assert refused[::2] == (422, 0), (guardrail, refused)
-            assert (await dispatch(params={"mm": 3}))[::2] == (200, 1)
-            status, body, count = await dispatch(params={"advice_receipt_id": receipt})
-            assert (status, count) == (200, 2), body
-            assert body["advice_audit_receipt"]["event_id"] == receipt
-            # The command is not stored, so the event and the mirrored command keep the citation.
-            event = json.loads(
-                await w.admin.fetchval(
-                    "SELECT payload::text FROM events WHERE tenant_id=$1::uuid"
-                    " AND entity_type='dispatch_decision' AND entity_id=$2",
-                    w.a,
-                    body["decision_id"],
-                )
-            )
-            command = w.mirrored[-1][1]["command"]
-            for kept in (event, command):
-                assert kept["advice_receipt_id"] == receipt
-                assert kept["advice_audit_receipt"] == body["advice_audit_receipt"]
-            # A persisted receipt named by the recommendation id is verified and kept too.
-            status, body, count = await dispatch(recommendation_id=f"ai_advice:{receipt}")
-            assert (status, count) == (200, 3), body
-            assert body["advice_audit_receipt"]["event_id"] == receipt
+            for reference in (FAKE, receipt):
+                for location in ("recommendation_id", "action_type", "command", "device_id"):
+                    assert (await dispatch(**{location: f"ai_advice:{reference}"}))[::2] == (410, 0)
+                assert (await dispatch(params={"advice_receipt_id": reference}))[::2] == (410, 0)
+                assert (await dispatch(advice_receipt_id=reference))[::2] == (410, 0)
 
     asyncio.run(run())
 

@@ -47,32 +47,15 @@ it('requires a plan for READY and forgets the result on field change', async () 
   expect(ctx.post).toHaveBeenCalledTimes(1);
 });
 
-it('records pending once, then displays the 409 without claiming delivery', async () => {
-  ctx.post.mockResolvedValueOnce({ data: { dry_run: true, state: 'pending_approval' } })
-    .mockRejectedValueOnce({ response: { status: 409, data: { detail: {
-      code: 'server_dispatch_authorization_required',
-      required_path: '/v1/dispatch-authorizations/{dispatch_authorization_id}/execute',
-    } } } });
+it.each(['pending_approval', 'blocked'])('E03 retired preview cannot post %s', async state => {
+  ctx.post.mockResolvedValueOnce({ data: { dry_run: true, state } });
   start();
-  await screen.findByText(/بانتظار موافقة/);
-  const save = screen.getByText('سجّل التقييم فقط');
-  fireEvent.click(save);
-  fireEvent.click(save);
-  await screen.findByText(/يلزم تفويض الخادم/);
-  expect(screen.queryByText(/أُدرج|سُجّل التقييم/)).toBeNull();
-  expect(ctx.post.mock.calls).toHaveLength(2);
-  expect(ctx.post.mock.calls[1]).toEqual(['/api/v1/decision/dispatch/execute', {
-    recommendation_id: 'rec', field_id: 'f1', action_type: 'irrigation',
-    risk_level: 'MEDIUM', has_governing_data: true,
-  }]);
-});
-
-it('invalidates the previous preview after editing its inputs', async () => {
-  ctx.post.mockResolvedValueOnce({ data: { dry_run: true, state: 'blocked' } });
-  start();
-  await screen.findByText('سجّل التقييم فقط');
-  fireEvent.change(screen.getByLabelText('درجة الخطر'), { target: { value: 'HIGH' } });
+  await screen.findByText(/أُوقف الطابور القديم/);
   expect(screen.queryByText('سجّل التقييم فقط')).toBeNull();
+  expect(ctx.post.mock.calls).toHaveLength(1);
+  expect(ctx.post.mock.calls[0][0]).toBe('/api/v1/decision/dispatch/evaluate');
+  fireEvent.change(screen.getByLabelText('درجة الخطر'), { target: { value: 'HIGH' } });
+  expect(screen.queryByText(/أُوقف الطابور القديم/)).toBeNull();
 });
 
 it('links the authorized workspace with the confirmed field season and no action payload', async () => {

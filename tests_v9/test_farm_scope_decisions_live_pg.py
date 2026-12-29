@@ -1729,6 +1729,21 @@ async def _dispatches(w: World, keys=("a", "b", "none", "gone"), status="queued"
     return ids
 
 
+async def _historical_outcome(w, decision, key):
+    # Historical fixtures must not rely on reenabling any retired producer.
+    await w.admin.execute(
+        "INSERT INTO execution_ledger (ledger_id, tenant_id, decision_id, field_id, "
+        "action_type, outcome, content_hash, detail) VALUES ($1,$2::uuid,$3,$4,'irrigate',"
+        "'executed',$5,$6::jsonb)", decision, w.tenant, decision, w.field.get(key), "1" * 64,
+        json.dumps({"applied_mm": 10, "recommended_mm": 12}),
+    )
+    await w.admin.execute(
+        "SELECT emit_event('dispatch.executed'::text, 'dispatch_decision'::text, "
+        "$1::text, $2::uuid, '{}'::jsonb, 'system'::text, 'x'::text, NULL::uuid, now())",
+        decision, w.tenant,
+    )
+
+
 def test_dispatch_decisions_and_their_ledger_follow_the_grants(monkeypatch):
     async def case(w):
         ids = await _dispatches(w)
@@ -1743,24 +1758,13 @@ def test_dispatch_decisions_and_their_ledger_follow_the_grants(monkeypatch):
             assert await seen("owner", path) == set(ids.values()), path
             assert await seen("a", path) == {ids["a"], ids["none"]}, path
             assert await seen("nobody", path) == {ids["none"]}, path
-        # Consumed: only what the caller may write, and the rest stays queued.
-        consume = "/api/v1/decision/dispatch/consume"
-        assert (await w.ok("nobody", "POST", consume))["consumed"] == 0
-        assert (await w.ok("a", "POST", consume))["consumed"] == 1
-        states = await w.admin.fetch(
-            "SELECT decision_id, exec_status FROM dispatch_decisions WHERE tenant_id = $1::uuid",
-            w.tenant,
-        )
-        assert {r["decision_id"] for r in states if r["exec_status"] == "dispatched"} == {ids["a"]}
-        assert (await w.ok("owner", "POST", consume))["consumed"] == 3
         ledger = "/api/v1/decision/ledger"
-        unknown = _code(await w.ask("a", "POST", ledger, _done("no-such-dispatch")))
-        assert unknown[0] == 404
-        for key in ("b", "gone"):
-            await w.refused("a", unknown, "POST", ledger, _done(ids[key]))
-        await w.refused("a", NO_FARM, "POST", ledger, _done(ids["none"]))
-        await w.ok("a", "POST", ledger, _done(ids["a"]))
-        await w.ok("owner", "POST", ledger, _done(ids["b"]))
+        for who in ("owner", "a", "nobody"):
+            assert _code(await w.ask(who, "POST", "/api/v1/decision/dispatch/consume"))[0] == 410
+            for decision in (*ids.values(), "unknown"):
+                assert _code(await w.ask(who, "POST", ledger, _done(decision)))[0] == 410
+        for key in ("a", "b"):
+            await _historical_outcome(w, ids[key], key)
         assert await seen("a", ledger) == {ids["a"]}
         assert await seen("owner", ledger) == {ids["a"], ids["b"]}
         assert await seen("nobody", ledger) == set()
@@ -1826,17 +1830,16 @@ def test_with_the_flag_off_dispatch_decisions_are_the_tenants(monkeypatch):
             page = await w.ok("nobody", "GET", path)
             (rows,) = [v for v in page.values() if isinstance(v, list)]
             assert {row["decision_id"] for row in rows} == set(ids.values())
-        page = await w.ok("nobody", "POST", "/api/v1/decision/dispatch/consume")
-        assert page["consumed"] == 4
-        for decision in ids.values():
-            await w.ok("nobody", "POST", "/api/v1/decision/ledger", _done(decision))
+        assert _code(await w.ask("nobody", "POST", "/api/v1/decision/dispatch/consume"))[0] == 410
+        for key, decision in ids.items():
+            await _historical_outcome(w, decision, key)
             page = await w.ok("a", "GET", f"/api/v1/events/dispatch_decision/{decision}")
             assert page["events"]
 
     _run(monkeypatch, None, case)
 
 
-def test_a_dispatch_is_requested_on_a_granted_field_only(monkeypatch):
+def test_legacy_dispatch_cannot_disclose_an_ungranted_field(monkeypatch):
     async def case(w):
         path = "/api/v1/decision/dispatch/execute"
 
@@ -1844,12 +1847,9 @@ def test_a_dispatch_is_requested_on_a_granted_field_only(monkeypatch):
             return {"recommendation_id": "r", "action_type": "irrigate", "risk_level": "HIGH",
                     "field_id": field}  # fmt: skip
 
-        await w.refused("a", NO_FIELD, "POST", path, body(w.field["b"]))
-        await w.refused("a", NO_FARM, "POST", path, body(w.field["none"]))
-        await w.refused("a", NO_FARM, "POST", path, body(None))
-        for who, key in (("a", "a"), ("owner", "b")):
-            answer = await w.ok(who, "POST", path, body(w.field[key]))
-            assert answer["audit"]["field_id"] == w.field[key], (who, answer)
+        for who in ("a", "owner"):
+            for key in ("a", "b", "none", "unknown"):
+                assert _code(await w.ask(who, "POST", path, body(w.field.get(key))))[0] == 410
 
     _run(monkeypatch, "on", case)
 
@@ -1918,8 +1918,7 @@ def test_no_summary_changes_with_what_happens_on_the_other_farm(monkeypatch, dec
             body["field_id"] = w.field["b"]
             await w.ok("owner", "POST", "/api/v1/outcome/record", body)
             named["dispatch"] = (await _dispatches(w, ("b",), "dispatched"))["b"]
-            done = _done(named["dispatch"]) | {"detail": {"applied_mm": 10, "recommended_mm": 12}}
-            await w.ok("owner", "POST", "/api/v1/decision/ledger", done)
+            await _historical_outcome(w, named["dispatch"], "b")
             named["run"] = await w.run("owner", "b")
             await w.admin.execute(
                 "SELECT emit_event('irrigation.execution.completed'::text,"
@@ -2217,16 +2216,8 @@ def test_a_field_that_moves_while_the_queue_is_read_keeps_its_dispatch(monkeypat
             await w.admin.execute(
                 "UPDATE fields SET farm_id = $2 WHERE field_id = $1", w.field["a"], w.farm["b"]
             )
-            taken = asyncio.create_task(w.ask("a", "POST", "/api/v1/decision/dispatch/consume"))
-            waits = (
-                "SELECT count(*) FROM pg_stat_activity"
-                " WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))"
-            )
-            async with asyncio.timeout(10):
-                while not await w.admin.fetchval(waits):
-                    assert not taken.done(), "the reader did not wait for the field"
-                    await asyncio.sleep(0.02)
-        assert _code(await taken) == NO_FIELD
+            async with asyncio.timeout(2):
+                assert _code(await w.ask("a", "POST", "/api/v1/decision/dispatch/consume"))[0] == 410
         state = "SELECT exec_status FROM dispatch_decisions WHERE decision_id = $1"
         assert await w.admin.fetchval(state, row) == "queued"
 

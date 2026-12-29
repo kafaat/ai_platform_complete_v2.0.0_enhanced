@@ -97,7 +97,7 @@ export default function DecisionRuntimePage() {
             )}
             <div className="mt-2 inline-flex items-center gap-1 text-[10px]" style={{ color: T.faint }}>
               <Lock className="w-3 h-3" aria-hidden="true" /> للقراءة فقط. إعداد الإشعار لا يثبت تسليمه ولا إرسال أمر لجهاز.
-              {queueQ.data?.legacy_writes_retired && ' أُوقفت الكتابة القديمة بعد انتقالها إلى خدمة القرار.'}
+              {queueQ.data?.legacy_writes_retired && ' توقّفت الكتابة والاستهلاك. هذه بيانات تاريخية فقط.'}
             </div>
           </section>
 

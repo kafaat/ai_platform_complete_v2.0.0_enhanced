@@ -1,7 +1,6 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { selectLifecycleMpcSeason } from '../../lib/energyLifecycleEvidence';
 import { useEvaluateDispatch, useSeasons } from '../../hooks/useApi';
-import { useRecordDispatchAssessment } from '../../hooks/useDecisionDeep';
 import { useSelectedField } from '../../hooks/useSelectedField';
 import { httpStatusOf } from '../../lib/decisionDeep';
 import { dispatchStateLabel } from '../../lib/decisionRuntime';
@@ -49,23 +48,17 @@ function Review({ fieldId }: { fieldId?: string }) {
   const [risk, setRisk] = useState('MEDIUM');
   const [governing, setGoverning] = useState(true);
   const preview = useEvaluateDispatch();
-  const record = useRecordDispatchAssessment();
-  const submitting = useRef(false);
-  const locked = preview.isPending || record.isPending;
+  const locked = preview.isPending;
   const audit = preview.data;
   const state = audit?.dry_run === true ? audit.state : undefined;
-  const canRecord = fieldId && (state === 'blocked' || state === 'pending_approval');
   const request = {
     recommendation_id: recId.trim(), field_id: fieldId, action_type: action,
     risk_level: risk, has_governing_data: governing,
   };
-  const result = record.data;
-  const error = record.error ?? preview.error;
+  const error = preview.error;
   const control = 'px-2 py-1 rounded-lg bg-slate-900 border border-slate-700';
   const reset = () => {
     preview.reset();
-    record.reset();
-    submitting.current = false;
   };
 
   return (
@@ -83,7 +76,7 @@ function Review({ fieldId }: { fieldId?: string }) {
         </select>
         <label><input type="checkbox" checked={governing} onChange={e => setGoverning(e.target.checked)} /> بيانات حاكمة متوفّرة</label>
         <button type="button" className="rounded-lg bg-emerald-800 px-3 py-1 disabled:opacity-50"
-          disabled={!request.recommendation_id || !record.isIdle}
+          disabled={!request.recommendation_id}
           onClick={() => { if (!locked) preview.mutate(request); }}>
           {preview.isPending ? 'جارٍ التقييم…' : 'عاين (بلا تنفيذ)'}
         </button>
@@ -96,18 +89,7 @@ function Review({ fieldId }: { fieldId?: string }) {
             {typeof audit.required_approvals === 'number' && <p>موافقات مطلوبة {audit.required_approvals}</p>}
             {!!audit.halt_breaches?.length && <p>خروق حاجبة {audit.halt_breaches.length}</p>}
             {state === 'ready' && <p>يلزم تفويض الخادم عبر خطة تنفيذ معتمدة.</p>}
-            {canRecord && record.isIdle && (
-              <button type="button" className={control} onClick={() => {
-                if (submitting.current) return;
-                submitting.current = true;
-                record.mutate(request);
-              }}>سجّل التقييم فقط</button>
-            )}
-            {!fieldId && <p>اختر الحقل قبل التسجيل.</p>}
-            {record.isPending && <p>جارٍ تسجيل التقييم…</p>}
-            {record.isSuccess && <p>{result?.status === 'not_executed' && result.decision_id
-              ? 'سُجّل التقييم دون تنفيذ برقم ' + result.decision_id
-              : 'لم يؤكّد الخادم تسجيل التقييم. راجع السجل.'}</p>}
+            <p>أُوقف الطابور القديم. للاطلاع على الطلبات المحفوظة راجع سجل الخطط.</p>
           </>
         )}
       </div>
