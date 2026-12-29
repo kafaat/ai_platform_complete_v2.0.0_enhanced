@@ -1167,3 +1167,101 @@ def test_e02_real_jetstream(monkeypatch, scenario):
             await client.close()
 
     _run(run())
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_ADMIN_URL"), reason="isolated service databases needed")
+def test_e01_e02_http_contract_from_plan_to_live_claim(monkeypatch):
+    """Only the browser identity and the reviewed fixture are injected. Service traffic uses HTTP."""
+    import socket
+
+    import httpx
+    import main as decisions
+    import uvicorn
+    from api import platform_runtime
+    from api.routers.decision_review import router
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import FastAPI
+
+    async def run():
+        token = uuid4().hex
+        for key in ("DECISION_SERVICE_AUTH_TOKEN", "DECISION_SERVICE_TOKEN"):
+            monkeypatch.setenv(key, token)
+        monkeypatch.setenv("DECISION_SERVICE_SOR_ENABLED", "true")
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        monkeypatch.setenv("DECISION_SERVICE_URL", url)
+        server = uvicorn.Server(uvicorn.Config(decisions.app, log_level="error", lifespan="off"))
+        serve = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            async with asyncio.timeout(5):
+                while not server.started:
+                    await asyncio.sleep(.01)
+            async with _live_platform(monkeypatch) as (admin, field, actors, _grant):
+                candidate, _gate = await _issue(monkeypatch, admin, field, actors, "http")
+                _, (_, did, review, lineage) = await _versioned_plan(
+                    field=field, reviewer=actors[0], issued=candidate,
+                )
+                bff = FastAPI()
+                bff.include_router(router)
+                bff.dependency_overrides[platform_runtime.get_current_user] = lambda: UserSchema(
+                    user_id=actors[1], tenant_id=TENANT, role=UserRole.MANAGER, name_ar="operator",
+                )
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=bff), base_url="http://platform"
+                ) as browser:
+                    async def post(path, **body):
+                        response = await browser.post("/api/v1/" + path, json=body)
+                        assert response.status_code == 200, (path, response.text)
+                        return response.json()
+
+                    async def history():
+                        response = await browser.get("/api/v1/decisions/review-queue", params={
+                            "field_id":field, "season_id":candidate["season_id"],
+                        })
+                        assert response.status_code == 200, response.text
+                        row, = response.json()["items"]
+                        assert row["review"]["decision_value_digest"] == row["decision_value_digest"]
+                        return row
+
+                    row = await history()
+                    refs = row["decision_value"]["dispatch_evidence"]
+                    target = row["decision_value"]["task_source"]["target_id"]
+                    await post(f"decisions/{did}/execution-plan",
+                               review_id=review, candidate_lineage_id=lineage, operation_type="irrigation",
+                               planned_end=refs["valid_until"], idempotency_key=uuid4().hex,
+                               required_resources=[{"target_id":target, "target_type":"task"}])
+                    plan = (await history())["plan_history"]
+                    pid = plan["execution_plan_id"]
+                    grant = await post(
+                        f"execution-plans/{pid}/authorize-dispatch", decision_id=did, review_id=review,
+                        candidate_lineage_id=lineage, expected_plan_digest=plan["plan_digest"],
+                        expected_plan_state="planned", idempotency_key=uuid4().hex,
+                        **{k:v for k,v in refs.items() if k != "valid_until"},
+                    )
+                    aid = grant["dispatch_authorization_id"]
+                    request = await post(
+                        f"dispatch-authorizations/{aid}/execute", decision_id=did, execution_plan_id=pid,
+                        dispatch_authorization_id=aid, target_type="task", target_id=target,
+                        operation_type="irrigation", command_payload={"field_id":field},
+                        idempotency_key=f"human:{aid}",
+                    )
+                    rid = request["execution_request_id"]
+                    assert request["state"] == "queued"
+                    async with httpx.AsyncClient(base_url=url, trust_env=False) as worker:
+                        response = await worker.post(
+                            f"/v1/execution-requests/{rid}/claim",
+                            headers={"X-Tenant-Id": TENANT, "Authorization": "Bearer " + token},
+                            json={"adapter_id":target,"adapter_kind":"task","delivery_token":uuid4().hex},
+                        )
+                        assert response.status_code == 200, response.text
+                        result = response.json()
+                    item, = (await history())["plan_history"]["authorization"]["requests"]
+                    assert item["delivery_attempt_id"] == result["delivery_attempt_id"]
+                    assert item["execution_request_id"] == rid and result["accepted"]
+        finally:
+            server.should_exit = True
+            await serve
+            sock.close()
+
+    _run(run())
