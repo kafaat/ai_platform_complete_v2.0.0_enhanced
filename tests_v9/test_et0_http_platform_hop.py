@@ -649,7 +649,9 @@ async def test_a_day_without_a_number_is_still_a_missing_day(weather_app):
 async def test_weather_rejects_nonfinite_computed_products(weather_app, route, payload):
     response = await _raw_post(weather_app, f"/v1/weather/agro/{route}", json.dumps(payload))
     assert response.status_code == 422, response.text[:200]
-    assert response.json()["detail"][0]["msg"] == "weather calculation exceeded finite numeric range"
+    assert (
+        response.json()["detail"][0]["msg"] == "weather calculation exceeded finite numeric range"
+    )
 
 
 async def test_gdd_implicit_dates_cannot_overflow_calendar(weather_app):

@@ -471,7 +471,7 @@
     "architecture_domain": "weather-truth",
     "component_kind": "service",
     "python_files": 58,
-    "python_loc": 9764,
+    "python_loc": 9799,
     "tests": 38,
     "routes": 29,
     "main": "services/weather-service/main.py",
