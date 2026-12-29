@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import WaterSourceQualityPanel from './WaterSourceQualityPanel';
 import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { getAuthScope } from '../lib/authStorage';
@@ -86,6 +87,8 @@ function SourceEditor({ field, scope }: { field: string; scope: string }) {
         {name(a.source_id)} · الحصة {a.mixing_ratio ?? 'غير محددة'} · منذ {new Date(a.valid_from).toLocaleString('ar')}
         {a.valid_to && <> حتى {new Date(a.valid_to).toLocaleString('ar')}</>}
       </p>)}
+      {!!view.assignments.length && <WaterSourceQualityPanel key={view.revision} view={view} scope={scope}
+        busy={busy} setBusy={setBusy} refresh={refresh} />}
       {view.can_manage && <fieldset disabled={busy} className="grid gap-3">
         <details>
           <summary>تسجيل مصدر للمزرعة</summary>

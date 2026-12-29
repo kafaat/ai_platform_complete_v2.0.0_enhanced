@@ -10,6 +10,16 @@ export interface FieldSources {
   can_sample: boolean;
   can_approve: boolean;
   scheduled_change: boolean;
+  salinity_blocker: string | null;
+  verdicts: {
+    water_source_id: string; water_quality_sample_id: string | null; sampled_at: string | null;
+    status: string; blocking_reasons: string[]; water_ec_ds_m: number | null;
+    maximum_allowed_ec_ds_m: number | null;
+  }[];
+  pending: {
+    source_id: string; sample_id: string; sampled_at: string; independent: boolean;
+    observed: Record<string, number>; risks: string[]; quality: string; laboratory: string; report_ref: string;
+  }[];
   sources: {
     source_id: string; name: string; source_type: string; selectable: boolean;
     maximum_allowed_ec_ds_m: number | null; lifecycle_state: string;
@@ -55,5 +65,27 @@ export async function writeFieldSources(field: string, scope: string, command: S
   if (data?.field_id !== field || !data.revision ||
       (command.source_action === 'register' ? !data.source_id || data.status !== 'registered'
         : data.status !== 'assigned' || !Array.isArray(data.source_ids))) throw new Error('invalid_source_receipt');
+  return data;
+}
+
+export type SourceSample =
+  | { approves_sample_id: string }
+  | { sampled_at: string; quality: string; ec_ds_m: string; laboratory?: string; report_ref?: string;
+      ph?: string; sar?: string; sodium_meq_l?: string; magnesium_meq_l?: string; calcium_meq_l?: string };
+
+export async function writeSourceSample(
+  view: FieldSources, sourceId: string, scope: string, payload: SourceSample, key: string,
+) {
+  const { data } = await kongApi.post(
+    `/api/v1/irrigation/water-sources/${encodeURIComponent(sourceId)}/quality-samples`, payload,
+    { params: { field_id: view.field_id, assignment_revision: view.revision },
+      expectedAuthScope: session(scope), headers: { 'Idempotency-Key': key } },
+  );
+  session(scope);
+  if (!data?.sample_id || data.water_source_id !== sourceId ||
+      typeof data.pending_second_approval !== 'boolean' || typeof data.decision_grade !== 'boolean' ||
+      ('approves_sample_id' in payload && data.approves_sample_id !== payload.approves_sample_id)) {
+    throw new Error('invalid_quality_receipt');
+  }
   return data;
 }

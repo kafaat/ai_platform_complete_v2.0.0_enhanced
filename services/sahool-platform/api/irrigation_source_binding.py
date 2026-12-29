@@ -1249,19 +1249,30 @@ async def field_source_view(conn, user, field_id: str):
     visible = {s["source_id"] for s in catalog}
     if any(r["source_id"] not in visible for r in rows):
         raise HTTPException(409, "source_scope_requires_review")
+    from api.irrigation_runtime_orchestrator import _current_salinity_proof, _salinity_blocker
+
+    active = [dict(r) for r in rows if r["valid_from"] <= now]
+    proof = await _current_salinity_proof(
+        conn, field_id=field_id, now=now, raise_on_read_error=True
+    )
+    can_approve = has_permission(user, Permission.IRRIGATION_MANAGE) and has_permission(
+        user, Permission.DECISION_APPROVE
+    )
     return {
         "field_id": field_id,
         "farm_id": farm,
         "revision": _mix_revision(tenant, field_id, farm, rows),
+        "salinity_blocker": _salinity_blocker(proof),
+        "verdicts": (proof or {}).get("source_verdicts", []),
+        "pending": await _pending_reviews(conn, user, active) if can_approve and active else [],
         "can_manage": has_permission(user, Permission.FIELD_EDIT)
         and has_permission(user, Permission.IRRIGATION_MANAGE),
         "can_sample": has_permission(user, Permission.IRRIGATION_MANAGE),
-        "can_approve": has_permission(user, Permission.IRRIGATION_MANAGE)
-        and has_permission(user, Permission.DECISION_APPROVE),
+        "can_approve": can_approve,
         "sources": [
             {**dict(s), "selectable": _selectable(s)} for s in catalog
         ],
-        "assignments": [dict(r) for r in rows if r["valid_from"] <= now],
+        "assignments": active,
         "scheduled_change": any(r["valid_from"] > now or r["valid_to"] is not None for r in rows),
     }
 
@@ -1337,3 +1348,76 @@ async def change_field_sources(conn, user, field_id, req, key):
         payload={"field_id": field_id, "farm_id": farm},
         request_digest=model_digest(req, [field_id, farm]),
     )
+
+
+async def _pending_reviews(conn, user, active):
+    """Use the writer's adjudication of corrections and rejections, without exposing actor ids."""
+    from api.canonical_well_capability import (
+        WQ_DECISION_GRADE_QUALITY_LIST, WQ_OBSERVATIONS, water_quality_approval_problem,
+        wq_judged_samples_ctes,
+    )
+
+    reviews = await conn.fetch(
+        f"""SELECT q.id, q.water_source_id, q.sampled_at, q.laboratory, q.evidence,
+                   to_jsonb(q) AS observations
+            FROM unnest($2::uuid[]) AS src(id)
+            CROSS JOIN LATERAL (
+                WITH {wq_judged_samples_ctes("$1::uuid", "src.id")}
+                SELECT id FROM judged WHERE awaiting
+            ) j
+            JOIN irrigation_water_quality_samples q ON q.tenant_id=$1::uuid AND q.id=j.id
+            ORDER BY q.sampled_at DESC, q.id""",
+        str(user.tenant_id), [r["source_id"] for r in active], WQ_DECISION_GRADE_QUALITY_LIST,
+    )
+    pending = []
+    for review in reviews:
+        evidence, data = review["evidence"], review["observations"]
+        if isinstance(evidence, str):
+            evidence = json.loads(evidence)
+        if isinstance(data, str):
+            data = json.loads(data)
+        pending.append({
+            "sample_id": str(review["id"]), "source_id": str(review["water_source_id"]),
+            "sampled_at": review["sampled_at"], "laboratory": review["laboratory"],
+            "report_ref": evidence.get("report_ref"), "quality": evidence.get("proposed_quality"),
+            "risks": evidence.get("risk_reasons", []),
+            "observed": {k: data[k] for k in WQ_OBSERVATIONS if data.get(k) is not None},
+            "independent": water_quality_approval_problem(evidence, str(user.user_id)) is None,
+        })
+    return pending
+
+
+async def require_sample_scope(conn, user, source_id, field_id, revision, key):
+    """Authorize before replay. Existing unassigned tenant projects keep their original API."""
+    from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+    from core.authorization import Permission
+
+    tenant = str(user.tenant_id)
+    farm = await _source_farm(conn, user, field_id, write=False) if field_id is not None else None
+    row = await conn.fetchrow(
+        """SELECT p.farm_id, p.field_id, p.lifecycle_state,
+                  p.evidence->>'kind' AS kind, COALESCE(s.evidence->>'status','active') AS status
+           FROM irrigation_water_sources s
+           JOIN irrigation_projects p ON p.id=s.project_id AND p.tenant_id=s.tenant_id
+           WHERE s.tenant_id=$1::uuid AND s.id=$2::uuid FOR SHARE OF s,p""", tenant, source_id,
+    )
+    if not row:
+        raise HTTPException(404, "water source not found")
+    if row["farm_id"]:
+        await require_server_farm_scope(conn, user)
+        if not allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, row["farm_id"]):
+            raise HTTPException(404, "water source not found")
+    if farm is None:
+        if revision is not None or row["kind"] == "source_registry":
+            raise HTTPException(422, "source_field_required")
+        return
+    if not key:
+        raise HTTPException(400, "source_idempotency_key_required")
+    if row["farm_id"] != farm or row["field_id"] not in (None, field_id) or not _selectable(row):
+        raise HTTPException(404, "water source not found")
+    now = await conn.fetchval("SELECT clock_timestamp()")
+    rows = await conn.fetch(_ASSIGNMENTS, tenant, field_id, now)
+    if revision != _mix_revision(tenant, field_id, farm, rows) or not any(
+        r["source_id"] == source_id and r["valid_from"] <= now for r in rows
+    ):
+        raise HTTPException(409, "source_assignment_changed")

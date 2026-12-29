@@ -1241,6 +1241,14 @@
       ],
       "consumer": "web"
     },
+    "POST /api/v1/irrigation/water-sources/{source_id}/quality-samples": {
+      "call_chain": [
+        "services/api/waterSources.ts",
+        "writeSourceSample",
+        "sections/WaterSourceQualityPanel.tsx"
+      ],
+      "consumer": "web"
+    },
     "POST /api/v1/irrigation/engineering/projects/{project_id}/capability-graph": {
       "consumer": "pending",
       "owner": "irrigation",

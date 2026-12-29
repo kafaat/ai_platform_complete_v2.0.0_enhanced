@@ -610,6 +610,8 @@ def irrigation_water_analysis(
 async def record_water_quality_sample(
     source_id: str,
     req: WaterQualitySampleRequest,
+    field_id: str | None = None,
+    assignment_revision: str | None = None,
     idem: str | None = Depends(_idem_key),
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
 ):
@@ -646,6 +648,10 @@ async def record_water_quality_sample(
     try:
         async with tenant_connection(user) as conn:
 
+            from api.irrigation_source_binding import require_sample_scope
+
+            await require_sample_scope(conn, user, source_id, field_id, assignment_revision, idem)
+
             async def _work():
                 if decides:
                     await require_current_specialty(conn, user, "water_quality")
@@ -677,7 +683,9 @@ async def record_water_quality_sample(
                     payload={"water_source_id": source_id},
                     # The source is part of the request: one key reused on another source is
                     # a 409 payload mismatch, never A's sample returned for B.
-                    request_digest=model_digest(req, source_id),
+                    request_digest=model_digest(
+                        req, [source_id, field_id, assignment_revision] if field_id else source_id
+                    ),
                 )
             return await _work()
     except HTTPException:
