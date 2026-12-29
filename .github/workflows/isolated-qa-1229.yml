@@ -19,7 +19,7 @@ jobs:
       - name: Replay the original and revised signal processors against a temporary table
         run: |
           set -euo pipefail
-          python -m pip install --only-binary=:all: asyncpg==0.30.0
+          python -m pip install --only-binary=:all: asyncpg==0.30.0 pydantic==2.13.4
           docker run -d --name test-only -e POSTGRES_DB=sahool -e POSTGRES_USER=sahool_user -e POSTGRES_PASSWORD=test_password -p 127.0.0.1:5435:5432 postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
           trap 'docker rm -f test-only' EXIT
           for i in $(seq 1 45); do pg_isready -h 127.0.0.1 -p 5435 -U sahool_user && break; sleep 2; done
