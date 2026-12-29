@@ -1984,7 +1984,7 @@ async def build_evidence_response(
     answer_gap = None
     focused = None
     eligible_indices = scene_indices
-    review_only = False
+    review_only, safe_end = False, ""
     if day:
         answer_ar = (
             f"تتضمن تواريخ الالتقاط المحمّلة مشهداً بتاريخ {day}."
@@ -1992,7 +1992,7 @@ async def build_evidence_response(
             else f"تعذّر إثبات وجود مشهد بتاريخ {day} من تواريخ الالتقاط المحمّلة."
         )
     if endpoint_mode == "chat" and not voice_read_only:
-        from .evidence_answer import REVIEW_ONLY, evidence_lead
+        from .evidence_answer import REVIEW_ONLY, SAFE_END, evidence_lead, names_a_person
 
         lead, answer_gap = evidence_lead(
             req.question,
@@ -2026,7 +2026,9 @@ async def build_evidence_response(
             answer_gap in REVIEW_ONLY
             or answer_gap == "question_needs_context"
             or (not day and focused is not None)
+            or names_a_person(req.question)
         )
+        safe_end = "" if answer_gap == "medical_help_required" else SAFE_END
         if focused:
             lead, answer_gap = focused.text, focused.gap
             if focused.sources:
@@ -2060,7 +2062,7 @@ async def build_evidence_response(
             answer_ar += " تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل."
     if reclamation and endpoint_mode == "chat":
         answer_ar += _reclamation_line(reclamation)
-    answer_ar += " أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز."
+    answer_ar += " أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز." + safe_end
 
     # توليد اختياريّ مؤرَّض فوق الأدلّة (مسار OpenRouter/سحابيّ) — خلف راية عامّة +
     # سياسة المستأجِر، بمفتاح من البيئة، مع سقوط آمن إلى جواب الأدلّة أعلاه عند أيّ
@@ -2300,6 +2302,7 @@ async def build_evidence_response(
             annotations.pop("canonical_field_state", None)
             answer_ar = (
                 "تعذّر تأكيد حفظ إيصال المشورة، فحجبت قراءات الحقل. أعد المحاولة بعد عودة الخدمة."
+                + safe_end
             )
             answer_gap = "measurement_value_unverified"
     if field_view and audit_event.get("persisted") is True:

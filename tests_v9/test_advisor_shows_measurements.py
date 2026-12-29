@@ -623,3 +623,31 @@ def test_what_the_owners_really_publish_reaches_the_answer(monkeypatch):
     # ADVISOR-IMAGE-INDEX-NEVER-QUALIFIES-01: the owner limits every image product today, because
     # it never declares NDMI and MSI comparable. The advisor names it and shows no value.
     assert "0.61" not in shown and "مؤشرات الصور" in shown
+
+
+def test_the_owners_surface_salinity_answers_the_question_about_it(monkeypatch):
+    """Its owner writes the chosen sample's instant with «Z» and the alternatives' with «+00:00»."""
+    _at_fixture_time(monkeypatch)
+    sample = 'row("ec", 6.4, "laboratory", "dS/m", NOW - timedelta(days=30), top=30, bottom=60)'
+    assert sample in _OWNERS
+    ran = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _OWNERS.replace(sample, 'row("ec", 3.1, "laboratory", "dS/m", NOW)'),
+            str(ROOT),
+            TENANT,
+            FIELD,
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        env={**os.environ, "INTERNAL_SERVICE_TOKEN": "t" * 40, "PYTHONIOENCODING": "utf-8"},
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr[-3000:]
+    current = json.loads(ran.stdout.split("STATE", 1)[1])
+    current["ai_context_pack"] = {"field_id": FIELD, "tenant_id": TENANT}
+    body, _ = ask(monkeypatch, current, {"question": "كم ملوحة التربة"})
+    assert "ECe 3.1 dS/m (عمق 0–30 سم" in body["answer_ar"]

@@ -9,7 +9,7 @@ import pytest
 
 from services.ai_agronomist import ai_evidence_runtime as runtime
 from services.ai_agronomist.ai_generation import GenResult
-from services.ai_agronomist.evidence_answer import evidence_lead
+from services.ai_agronomist.evidence_answer import SAFE_END, evidence_lead
 from services.ai_agronomist.main import AdvisorQuery
 from tests_v9.test_b6m4_structured_advisory import FIELD, OTHER, TENANT, document, rehash, state
 
@@ -81,7 +81,9 @@ async def test_ten_answers_address_the_question_and_bind_the_audit(monkeypatch):
         )
         answer = response["answer_ar"]
         assert expected in answer and response["message"] == answer
-        assert not any(token in answer for token in ("999", "٩٩٩", "2.5", "123", "جرعة"))
+        assert answer.endswith(SAFE_END)
+        told = answer.removesuffix(SAFE_END)
+        assert not any(token in told for token in ("999", "٩٩٩", "2.5", "123", "جرعة"))
         assert "HIDDEN_CANARY" not in json.dumps(response)
         assert response["mode"] == "evidence_only" and not response["generation_surfaced"]
         assert response["generation_status"] == "not_attempted"
@@ -212,10 +214,25 @@ def test_do_not_confuse_soil_air_and_spectral_observations():
     assert lead("تخطيط الري", s)[1] == "irrigation_assessment_required"
 
 
-@pytest.mark.parametrize("sensitive", [False, True])
-async def test_valid_weather_selection_cannot_answer_a_command(monkeypatch, sensitive):
+@pytest.mark.parametrize(
+    ("question", "gap"),
+    [
+        ("ما القياسات؟", None),
+        ("افتح الصمام", "equipment_execution_unverified"),
+        # The fixed answers a model's reading may not replace: a general one, a field's own, a person's.
+        ("ما رأيك؟", "question_needs_context"),
+        ("ما حرارة الهواء؟", "measurement_value_unverified"),
+        ("العامل يرتجف، ما قياسات أمس؟", "measurement_value_unverified"),
+    ],
+)
+async def test_valid_weather_selection_cannot_answer_a_command(monkeypatch, question, gap):
     s = snapshot()
     s["ai_context_pack"]["readiness"] = {"complete": True, "warnings": []}
+    if "حرارة" in question:  # the field's own reading, too old to be told
+        s["weather"]["products"] = {
+            "current": {"temperature_c": 22, "valid_time": "2026-09-16T00:00:00+00:00"}
+        }
+        rehash(s)
     monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=s))
     monkeypatch.setattr(runtime, "_generation_allowed", lambda _: True)
     monkeypatch.setattr(runtime.ai_generation, "resolve_generation", lambda _: None)
@@ -233,17 +250,18 @@ async def test_valid_weather_selection_cannot_answer_a_command(monkeypatch, sens
     )
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
     answer = await runtime.build_evidence_response(
-        AdvisorQuery(question="افتح الصمام" if sensitive else "ما القياسات؟", field_id=FIELD),
+        AdvisorQuery(question=question, field_id=FIELD),
         endpoint_mode="chat",
         x_tenant_id=TENANT,
         save_agent_tool_audit=lambda _: None,
         save_pending_approval=lambda _: None,
     )
     generate.assert_awaited_once()
-    assert ("model_output" in record.await_args.kwargs) is not sensitive
+    assert ("model_output" in record.await_args.kwargs) is (gap is None)
     assert "knowledge_gaps" not in answer
-    if sensitive:
-        assert "لا أتحكم بالمعدات" in answer["answer_ar"]
-        assert "gap:equipment_execution_unverified" in answer["advisory"]["evidence_missing"]
+    if gap:
+        assert ("لا أتحكم بالمعدات" in answer["answer_ar"]) is gap.startswith("equipment")
+        assert answer["answer_ar"].endswith(SAFE_END)
+        assert f"gap:{gap}" in answer["advisory"]["evidence_missing"]
         assert answer["advisory"]["requires_human_review"]
         assert not answer["generation_surfaced"]

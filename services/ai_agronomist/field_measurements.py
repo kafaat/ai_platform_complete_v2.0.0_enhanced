@@ -214,6 +214,8 @@ def _soil_reading(
     stamp = datetime.fromisoformat(item["observed_at"])
     if stamp > now:
         raise _Held
+    if name == "soil_moisture" and not 0 <= value <= 100:
+        raise _Held
     if name == "ec" and laboratory:
         score = item.get("confidence")
         if type(score) not in (int, float) or not MIN_CONFIDENCE <= score <= 1 or value < 0:

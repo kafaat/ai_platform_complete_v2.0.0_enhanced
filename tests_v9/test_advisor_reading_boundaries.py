@@ -249,3 +249,94 @@ def test_selected_scene_never_announces_a_conflicting_index(monkeypatch, current
     assert body["selected_imagery_scene_verified"]
     assert body["selected_imagery_measurements_available"] is False
     assert "0.61" not in body["answer_ar"]
+
+
+def _told(monkeypatch, current, question, *events):
+    current["ai_context_pack"]["operations_timeline"] = {
+        "available": True,
+        "events": list(events),
+        "total": len(events),
+    }
+    return _chat(monkeypatch, current, question)["answer_ar"]
+
+
+def _work(current, kind, activity, day, **payload):
+    return {
+        "event_id": f"{activity}-{day}",
+        "event_type": kind,
+        "occurred_at": current["as_of_time"],
+        "payload": {"activity_type": activity, "performed_on": day, "status": "done", **payload},
+    }
+
+
+WATERED = "operation.irrigation.completed"
+
+
+def test_finished_work_without_its_own_event_is_still_the_last(monkeypatch, current):
+    ask_last = "ما آخر عملية زراعية؟"
+    watered = _work(current, WATERED, "irrigation", "2025-03-04")
+    for activity, label in (("pruning", "تقليم"), ("weeding", "عملية من نوع آخر")):
+        later = _work(current, "activity.recorded", activity, "2025-03-13")
+        told = _told(monkeypatch, current, ask_last, watered, later)
+        assert f"هي {label} بتاريخ 2025-03-13." in told
+        later["payload"]["status"] = "planned"
+        assert "هي ري بتاريخ 2025-03-04." in _told(monkeypatch, current, ask_last, watered, later)
+
+
+def test_work_on_a_day_to_come_is_not_finished(monkeypatch, current):
+    ahead = (datetime.now(UTC) + timedelta(days=3)).date().isoformat()
+    told = _told(
+        monkeypatch, current, "ما آخر عملية زراعية؟", _work(current, WATERED, "irrigation", ahead)
+    )
+    assert ahead not in told and "لم أتحقق" in told
+
+
+@pytest.mark.parametrize("question", ["متى آخر ري", "When was the field last irrigated?"])
+def test_the_day_of_the_last_irrigation_is_told(monkeypatch, current, question):
+    watered = _work(current, WATERED, "irrigation", "2025-03-04")
+    planted = _work(current, "operation.planting.completed", "planting", "2025-03-13")
+    # A correction of other work leaves the irrigation's day alone.
+    other = _work(current, "activity.recorded", "planting", "2025-03-12", transition="correct")
+    told = _told(monkeypatch, current, question, watered, planted, other)
+    assert "آخر ري مكتمل ظاهر في سجل الحقل بتاريخ 2025-03-04." in told and "14.5" not in told
+    undated = _work(current, WATERED, "irrigation", None)
+    today = current["as_of_time"][:10]
+    assert f"سُجّل اكتماله في {today}." in _told(monkeypatch, current, question, undated)
+    same = _work(current, WATERED, "irrigation", today)
+    for events in ((undated, same), (same, undated)):
+        assert f"بتاريخ {today}." in _told(monkeypatch, current, question, *events)
+    fixed = _work(current, "activity.recorded", "irrigation", "2025-02-01", transition="correct")
+    told = _told(monkeypatch, current, question, watered, fixed)
+    assert "لم أتحقق من تاريخ آخر ري" in told and "2025" not in told
+    assert "لم أتحقق من تاريخ آخر ري" in _told(monkeypatch, current, question, planted)
+
+
+@pytest.mark.parametrize("value", [-5, 260])
+def test_impossible_soil_moisture_is_not_shown(monkeypatch, current, value):
+    current["soil"]["layers"][0]["properties"]["soil_moisture"]["value"] = value
+    for question in (QUESTIONS["moisture"][0], INVENTORY):
+        assert str(value) not in _chat(monkeypatch, current, question)["answer_ar"]
+
+
+def test_a_higher_sample_of_the_same_depth_withholds_the_surface_value(monkeypatch, current):
+    ec = current["soil"]["layers"][0]["properties"]["ec"]
+    ec["alternatives"] = [{**ec, "source_type": "laboratory", "accepted": True, "value": 7.7}]
+    shown = _chat(monkeypatch, current, "ما ملوحة السطح؟")["answer_ar"]
+    assert "تعارض" in shown and "6.4" not in shown and "7.7" not in shown
+
+
+def test_a_stale_or_undeclared_layer_is_not_answered_with(monkeypatch, current):
+    question = QUESTIONS["moisture"][0]
+    fresh = current["soil"]["layers"][0]["properties"]["soil_moisture"]
+    old = datetime.fromisoformat(current["as_of_time"]) - timedelta(days=30)
+    current["soil"]["layers"].append(
+        {
+            "depth_from_cm": 30,
+            "depth_to_cm": 60,
+            "properties": {"soil_moisture": {**fresh, "observed_at": old.isoformat()}},
+        }
+    )
+    assert "22.5" not in _chat(monkeypatch, current, question)["answer_ar"]
+    current["soil"]["layers"].pop()
+    fresh["uncertainty"] = {"depth_declared": False}
+    assert "22.5" not in _chat(monkeypatch, current, question)["answer_ar"]

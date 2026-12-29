@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from shared.ai.structured_advisory import AdvisoryRejected, fact_catalog
 from shared.contracts.soil.salinity_evidence import _lab_ec_readings, salinity_by_depth
 
 from . import field_measurements as readings
 from .advisor_water import water_evidence
-from .evidence_answer import _normalize
+from .evidence_answer import _LAST_IRRIGATION, _normalize
 from .field_evidence_view import _COMPLETED
 
 # These are display labels for the restricted completion taxonomy, never user notes.
@@ -21,7 +21,11 @@ _OPERATION_LABEL = {
     "harvest": "حصاد",
     "pesticide": "تطبيق مبيد",
     "fertilizer": "تسميد",
+    "pruning": "تقليم",
+    "scouting": "كشف ميداني",
+    "other": "عملية من نوع آخر",
 }
+_DONE_KIND = {"spraying": "pesticide", "fertilization": "fertilizer"}
 _TOPICS = {
     "irrigation_assessment_required": "water",
     "surface_sample_verification_required": "ec",
@@ -168,11 +172,14 @@ def _soil_answer(product, topic, gap, now):
             if (
                 depth != (surface["depth_from_cm"], surface["depth_to_cm"])
                 or item.get("selected_source") != "laboratory"
-                or item.get("value") != surface["value"]
                 or item.get("unit") != "dS/m"
-                or item.get("observed_at") != surface["sampled_at"]
             ):
                 continue
+            # One instant, though its owner writes «Z» here and «+00:00» there.
+            if item.get("value") != surface["value"] or readings._instant(
+                item.get("observed_at")
+            ) != readings._instant(surface["sampled_at"]):
+                return _missing(topic, gap, "conflict")  # another sample of this depth is higher
             item = {**item, "alternatives": []}
         if depth in rows:
             return _missing(topic, gap, "conflict")
@@ -268,7 +275,8 @@ def _history(q, pack, evidence_ids, harvest, now, season):
                 None,
                 ("last_verified_harvest",),
             )
-    if not re.search(r"عملية زراعية|اخر عملية|اخر شغل|\boperations?\b", q):
+    watering = re.search(_LAST_IRRIGATION, q) is not None
+    if not watering and not re.search(r"عملية زراعية|اخر عملية|اخر شغل|\boperations?\b", q):
         return None
     ops = pack.get("operations_timeline")
     if not isinstance(ops, dict) or ops.get("available") is not True:
@@ -287,10 +295,20 @@ def _history(q, pack, evidence_ids, harvest, now, season):
             return None
         payload = item.get("payload")
         payload = payload if isinstance(payload, dict) else {}
+        activity = payload.get("activity_type")
         if payload.get("transition") == "correct":
+            if watering and activity not in (None, "irrigation"):
+                continue
             return None  # The completion event keeps the day before the correction.
         kind = _COMPLETED.get(item.get("event_type"))
-        if not kind or not item.get("event_id"):
+        if (
+            not kind
+            and payload.get("status") == "done"
+            and str(item.get("event_type")).lower().replace("_", ".") == "activity.recorded"
+        ):
+            # Finished work without a completion event of its own, such as pruning.
+            kind = _DONE_KIND.get(activity, activity if activity in _OPERATION_LABEL else "other")
+        if not kind or not item.get("event_id") or (watering and kind != "irrigation"):
             continue
         when = datetime.fromisoformat(item["occurred_at"])
         if when > now:
@@ -298,11 +316,21 @@ def _history(q, pack, evidence_ids, harvest, now, season):
         # The day the work was done. When it was typed in is another day.
         performed = readings.acquisition_day(payload.get("performed_on"))
         day = performed or when.astimezone(UTC).date().isoformat()
-        completed.setdefault(day, {})[_OPERATION_LABEL[kind]] = bool(performed)
+        if day > (now + timedelta(hours=14)).date().isoformat():
+            return None  # A day no farm has reached is a mistake, not finished work.
+        labels = completed.setdefault(day, {})
+        labels[_OPERATION_LABEL[kind]] = labels.get(_OPERATION_LABEL[kind]) or bool(performed)
     if not completed:
         return None
     day = max(completed)
     labels = completed[day]
+    if watering:
+        dated = "بتاريخ" if all(labels.values()) else "سُجّل اكتماله في"
+        return FieldAnswer(
+            f"آخر ري مكتمل ظاهر في سجل الحقل {dated} {day}. لا يثبت هذا كمية المياه.",
+            None,
+            ("operations_timeline",),
+        )
     dated = "بتاريخ" if all(labels.values()) else "وسُجّل اكتمالها في"
     return FieldAnswer(
         f"آخر عملية مكتملة ظاهرة في سجل الحقل هي {' و'.join(sorted(labels))} {dated} {day}.",
