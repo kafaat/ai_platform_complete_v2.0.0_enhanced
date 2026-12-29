@@ -199,7 +199,7 @@
     },
     {
       "kind": "app",
-      "line": 166,
+      "line": 168,
       "module": "services.decision-service.main",
       "node_id": "services.decision-service.main:app",
       "route_count": 76,
@@ -2377,7 +2377,7 @@
     },
     {
       "kind": "router",
-      "line": 19,
+      "line": 20,
       "module": "services.soil-service.routers.readings",
       "node_id": "services.soil-service.routers.readings:router",
       "route_count": 2,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "3bc1ffccb05a4c74d798fee4f33d7322d53b46b5da1c9ebb431fdd3b7338b9b9",
+  "inventory_sha256": "e8490f5a9c08afac83b517475cf25190bd236f254292dfd435042271c02175be",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -5795,7 +5795,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 19,
+      "line": 20,
       "module": "services.soil-service.routers.readings",
       "node_id": "services.soil-service.routers.readings:router",
       "route_count": 2,

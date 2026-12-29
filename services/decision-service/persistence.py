@@ -29,6 +29,7 @@ from typing import Any
 from shared import automatic_irrigation_run as automatic_run
 from shared import water_ledger_version as ledger_versions
 from shared.agronomy.numeric_validation import validate_finite_result
+from shared.ai.advice_farm_age import FARM_AGE_REFUSED
 from shared.field_runtime_cohesion import derive_success, measure_outcome
 
 logger = logging.getLogger(__name__)
@@ -1556,6 +1557,10 @@ class LearningUpdateReviewInvalid(ValueError):
     """The supplied agronomic review breaks the stored review rules (v234 / service 039)."""
 
 
+class LearningUpdateIncomplete(ValueError):
+    """A field the platform's table holds NOT NULL is missing (this service's own allows it)."""
+
+
 class LearningUpdateReviewUnavailable(RuntimeError):
     """A review was supplied but this schema has no review columns yet (service migration 039)."""
 
@@ -1736,6 +1741,8 @@ async def persist_learning_update(
                 )
             except asyncpg.exceptions.CheckViolationError as exc:
                 raise (_review_violation(exc) or exc) from None
+            except asyncpg.exceptions.NotNullViolationError as exc:
+                raise LearningUpdateIncomplete(exc.column_name) from None
             if inserted is not None:
                 write = "inserted"
                 stored = inserted
@@ -2417,14 +2424,20 @@ async def field_evidence_counts(tenant_id: str, field_ids: list[str]) -> dict:
                    decisions AS (
                      SELECT field_id, count(*) AS decisions FROM decision_record
                      WHERE tenant_id = $1::uuid AND field_id = ANY($2) GROUP BY field_id
+                   ), owned AS ( -- two reads: a COALESCE over both would leave the field's index unused
+                     SELECT field_id, success, created_at, metrics FROM outcome_record
+                     WHERE tenant_id = $1::uuid AND field_id = ANY($2)
+                     UNION ALL
+                     SELECT d.field_id, o.success, o.created_at, o.metrics
+                     FROM outcome_record o JOIN decision_record d
+                       ON d.tenant_id = o.tenant_id AND d.decision_id = o.decision_id
+                     WHERE o.tenant_id = $1::uuid AND o.field_id IS NULL AND d.field_id = ANY($2)
                    ), outcomes AS (
-                     SELECT COALESCE(o.field_id, d.field_id) AS field_id, count(*) AS outcomes,
+                     SELECT o.field_id, count(*) AS outcomes,
                             count(*) FILTER (WHERE o.success IS TRUE) AS successes,
                             max(o.created_at) AS last_outcome_at
-                     FROM outcome_record o LEFT JOIN decision_record d
-                       ON d.tenant_id = o.tenant_id AND d.decision_id = o.decision_id
-                     WHERE o.tenant_id = $1::uuid AND COALESCE(o.field_id, d.field_id) = ANY($2)
-                       AND CASE WHEN o.metrics->>'n_evaluated' ~ '^[0-9]+([.][0-9]+)?$'
+                     FROM owned o
+                     WHERE CASE WHEN o.metrics->>'n_evaluated' ~ '^[0-9]+([.][0-9]+)?$'
                                 THEN (o.metrics->>'n_evaluated')::numeric ELSE 0 END > 0
                      GROUP BY 1
                    )
@@ -4852,9 +4865,12 @@ async def create_execution_request(
     payload: Any,
     ledger_version: str | None = None,
     field_unchanged: str | None = None,
+    advice_valid_until: datetime | None = None,
 ) -> dict[str, Any]:
     """``ledger_version``: the version the platform has just found unchanged, by its signed word.
-    ``field_unchanged``: the advice receipt whose field it has just found unchanged."""
+    ``field_unchanged``: the advice receipt whose field it has just found unchanged.
+    ``advice_valid_until``: the end of the time the farm lets that advice be acted on, for the
+    claim. Kept only with a request that waits for its advice: never with a stop."""
     request_hash = _execution_request_hash(
         dispatch_authorization_id=dispatch_authorization_id, payload=payload
     )
@@ -4985,12 +5001,16 @@ async def create_execution_request(
                     f"{tenant_id}:{dispatch_authorization_id}:{payload.idempotency_key}".encode()
                 ).hexdigest()[:20]
             )
+            # The column is named only when there is an end to keep: neither a CLOSE nor a farm
+            # without a limit waits for migration 042.
+            keeps = [advice_valid_until] if waits and advice_valid_until is not None else []
+            column, place = (",advice_valid_until", ",$14") if keeps else ("", "")
             row = await conn.fetchrow(
-                """INSERT INTO decision_execution_requests
+                f"""INSERT INTO decision_execution_requests
                    (execution_request_id,tenant_id,dispatch_authorization_id,execution_plan_id,
                     decision_id,target_type,target_id,operation_type,command_payload,status,
-                    idempotency_key,request_hash,requested_by,run_opening)
-                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12,$13)
+                    idempotency_key,request_hash,requested_by,run_opening{column})
+                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12,$13{place})
                    ON CONFLICT DO NOTHING RETURNING *""",
                 request_id,
                 tenant_id,
@@ -5005,6 +5025,7 @@ async def create_execution_request(
                 request_hash,
                 requested_by,
                 run_opening,
+                *keeps,
             )
             if row is None:
                 # The winning insert may have committed after the first replay lookup.
@@ -5064,6 +5085,10 @@ async def list_queued_execution_requests(
 
     CLOSE/stop commands come first (``closes_first``), then the oldest: under an engaged kill
     switch the openings stay queued, and a page full of them hid the CLOSE behind them.
+
+    A request whose advice is past the farm's limit is left out: its claim would be refused at every
+    poll. The end is read through the row's JSON, for this list, and the CLOSE in it, does not wait
+    for migration 042 either.
     """
     from shared.actuation_killswitch import SAFE_DIRECTION_COMMANDS, sql_is_safe_direction
 
@@ -5086,6 +5111,8 @@ async def list_queued_execution_requests(
                          AND a.receipt_id IS NULL
                      )
                      AND r.requested_at >= now() - $4::double precision * interval '1 second'
+                     AND COALESCE(
+                       (to_jsonb(r)->>'advice_valid_until')::timestamptz >= now(), true)
                      AND EXISTS (
                        SELECT 1 FROM decision_execution_plans p
                        WHERE p.tenant_id=r.tenant_id AND p.execution_plan_id=r.execution_plan_id
@@ -5351,6 +5378,10 @@ async def claim_execution_request(
                     target_type=request["target_type"],
                     layers=layers,
                 )
+                # The farm's own limit, as the platform found it when this was requested.
+                until = request.get("advice_valid_until")
+                if not refused and until is not None and now > until:
+                    refused = {"status": "conflict", "reason": FARM_AGE_REFUSED}
                 if refused and not prior:
                     return refused
                 run_over = run_over or (refused and refused["reason"])
