@@ -353,6 +353,15 @@ def run_pest_escalation(
     استدعاء ثانٍ بنفس workflow_id يُستأنف من execute → follow_up.
     التنفيذ يتطلّب أيضاً ``safety_gate_fn`` يسمح صراحةً (انظر build_pest_escalation_steps).
     """
+    from core.workflow_engine import WorkflowInputConflict
+
+    if (initial_context or {}).get("approval_status") not in (
+        None,
+        "pending",
+        "approved",
+        "rejected",
+    ):
+        raise WorkflowInputConflict(workflow_id)
     steps = build_pest_escalation_steps(
         detect_fn=detect_fn,
         execute_fn=execute_fn,
@@ -366,6 +375,17 @@ def run_pest_escalation(
         tenant_id=tenant_id,
         initial_context=initial_context,
         compensate_on_failure=compensate_on_failure,
+        immutable_inputs=(
+            "field_id",
+            "season_id",
+            "diagnosis_ref",
+            "evidence_ref",
+            "pest_type",
+            "severity",
+            "action_type",
+            "execution_ref",
+            "executed",
+        ),
     )
 
 

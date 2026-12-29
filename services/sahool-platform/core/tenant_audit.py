@@ -41,7 +41,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-_KINDS = ("tenant_scope", "permission", "auth")
+_KINDS = ("tenant_scope", "permission", "auth", "retired_dispatch")
 
 
 @dataclass
@@ -49,7 +49,7 @@ class DenialRecord:
     """سجلّ رفض واحد — مُعرّفات فقط (لا توكنات/أسرار)."""
 
     at: str  # ISO timestamp (UTC)
-    kind: str  # tenant_scope | permission | auth
+    kind: str  # tenant_scope | permission | auth | retired_dispatch
     user_id: str | None = None
     tenant_id: str | None = None
     resource: str | None = None

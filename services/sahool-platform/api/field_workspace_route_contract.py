@@ -19,12 +19,10 @@ FIELD_WORKSPACE_ROUTE_OWNERSHIP: dict[str, str] = {
     "GET /api/v1/fields/{field_id}/weather/irrigation-advice": "api.routers.field_workspace_weather",
     "GET /api/v1/fields/{field_id}/weather/disease-risk": "api.routers.field_workspace_weather",
     "GET /api/v1/irrigation/schedules?field_id={field_id}": "api.routers.irrigation",
-    # Still legacy-owned for now; UI-31+ can extract this once the event/timeline
-    # assembler is split out of routers/fields.py safely.
     "GET /api/v1/fields/{field_id}/unified-timeline": "api.routers.field_workspace_timeline",
 }
 
 FIELD_WORKSPACE_FIELDS_ROUTER_BUDGET = {
     "allowed_workspace_routes": [],
-    "reason": "Only unified timeline remains in routers/fields.py until timeline assembler extraction.",
+    "reason": "The dedicated workspace routers own all specialized field reads, including the timeline.",
 }

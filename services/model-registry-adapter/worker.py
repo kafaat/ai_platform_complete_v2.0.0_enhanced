@@ -124,25 +124,51 @@ def execute_activation(command: dict[str, Any], tenant_id: str) -> dict[str, Any
         raise RegistryError("REGISTRY_ADAPTER_ID is required")
     cid = command["activation_command_id"]
     token = delivery_token("activation", cid, tenant_id)
-    _post(
-        f"/v1/learning/activation-commands/{cid}/claim",
-        {"adapter_id": ADAPTER_ID, "delivery_token": token},
-        tenant_id,
-    )
+    recovery_only = False
+    try:
+        _post(
+            f"/v1/learning/activation-commands/{cid}/claim",
+            {"adapter_id": ADAPTER_ID, "delivery_token": token},
+            tenant_id,
+        )
+    except urllib.error.HTTPError as exc:
+        if exc.code != 409:
+            raise
+        try:
+            reason = json.loads(exc.read(4096)).get("detail")
+        except (ValueError, AttributeError):
+            raise exc from None
+        if reason != "owner_activation_withdrawn_after_claim":
+            raise
+        recovery_only = True
     registry = HttpRegistry()
     try:
-        state = _swap_or_confirm(
-            registry,
-            model_id=command["model_id"],
-            environment=command["target_environment"],
-            alias=command["registry_alias"],
-            expected_digest=command["previous_artifact_digest"],
-            artifact_uri=command["candidate_artifact_uri"],
-            artifact_digest=command["candidate_artifact_digest"],
-        )
+        if recovery_only:
+            # The owner withdrew after this same worker claimed. A pre-crash swap may stand.
+            # Observe only, and never turn an unknown outcome into a failed receipt.
+            state = registry.get(
+                command["model_id"], command["target_environment"], command["registry_alias"]
+            )
+            if (
+                state.artifact_digest.lower() != command["candidate_artifact_digest"].lower()
+                or state.artifact_uri != command["candidate_artifact_uri"]
+            ):
+                raise RegistryStateUnknown("withdrawn activation not confirmed")
+        else:
+            state = _swap_or_confirm(
+                registry,
+                model_id=command["model_id"],
+                environment=command["target_environment"],
+                alias=command["registry_alias"],
+                expected_digest=command["previous_artifact_digest"],
+                artifact_uri=command["candidate_artifact_uri"],
+                artifact_digest=command["candidate_artifact_digest"],
+            )
     except RegistryStateUnknown:
         raise
     except Exception as exc:
+        if recovery_only:
+            raise RegistryStateUnknown("withdrawn activation unreadable") from exc
         _post(
             f"/v1/learning/activation-commands/{cid}/receipt",
             {

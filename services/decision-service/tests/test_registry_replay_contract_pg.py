@@ -7,7 +7,9 @@ DATABASE_URL also enables the RLS checks; no query/response doubles are used.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -77,6 +79,53 @@ async def insert(conn, table, values):
     )
 
 
+@pytest.fixture(autouse=True)
+def owner_manifest(tmp_path, monkeypatch):
+    monkeypatch.setenv("DECISION_MODEL_RELEASES_FILE", str(tmp_path / "registry-owner.json"))
+
+
+def seed_owner(tenant, candidate, previous):
+    """Give exactly the prepared tenant and command an independently readable release."""
+    from model_governance import Release
+
+    release = Release(
+        owner_reference="registry-replay-test",
+        feature_set_id=None,
+        evaluation={
+            "dataset_fingerprint": "d" * 64,
+            "dataset_count": 1,
+            "evaluator_version": "fixture",
+            "baseline_metrics": {"accuracy": 0.5},
+            "candidate_metrics": {"accuracy": 0.8},
+            "candidate_artifact_uri": "memory://candidate",
+            "candidate_artifact_digest": candidate,
+            "artifact_format": "fixture",
+        },
+        holdout={
+            "tested_independent_fields": 2,
+            "tested_independent_seasons": 2,
+            "dataset_frozen_at": "2026-01-01T00:00:00Z",
+            "evaluation_completed_at": "2026-01-02T00:00:00Z",
+        },
+        policy={
+            "policy_version": "fixture",
+            "primary_metric": "accuracy",
+            "min_improvement": 0.1,
+            "max_regression": 0.0,
+            "lower_is_better": False,
+            "guardrail_metrics": [],
+        },
+        target_environment="staging",
+        registry_alias="local-test",
+        previous_artifact_uri="memory://previous",
+        previous_artifact_digest=previous,
+    )
+    catalog = Path(os.environ["DECISION_MODEL_RELEASES_FILE"])
+    catalog.write_text(json.dumps({tenant: {"registry-contract-fixture": release.model_dump()}}))
+    catalog.chmod(0o600)
+    return release
+
+
 async def prepare(case, *, claim_activation=True, claim_rollback=True):
     import persistence
     from main import (
@@ -91,6 +140,7 @@ async def prepare(case, *, claim_activation=True, claim_rollback=True):
         name: prefix + "_" + name for name in ("eval", "promotion", "request", "review", "command")
     }
     candidate, previous = "a" * 64, "b" * 64
+    release = seed_owner(tenant, candidate, previous)
     conn = await connect()
     try:
         async with conn.transaction():
@@ -112,8 +162,9 @@ async def prepare(case, *, claim_activation=True, claim_rollback=True):
                     "dataset_fingerprint": "d" * 64,
                     "dataset_count": 1,
                     "evaluator_version": "fixture",
-                    "baseline_metrics": "{}",
-                    "candidate_metrics": "{}",
+                    "baseline_metrics": json.dumps(release.evaluation.baseline_metrics),
+                    "candidate_metrics": json.dumps(release.evaluation.candidate_metrics),
+                    "metadata": json.dumps({"holdout": release.holdout}),
                     "artifact_format": "fixture",
                     "evaluated_by": "evaluator",
                 },
@@ -126,7 +177,12 @@ async def prepare(case, *, claim_activation=True, claim_rollback=True):
                     "promotion_decision_id": ids["promotion"],
                     "evaluation_run_id": ids["eval"],
                     "policy_version": "fixture",
-                    "policy_snapshot": "{}",
+                    "policy_snapshot": json.dumps(
+                        {
+                            **release.policy.model_dump(exclude={"policy_version"}),
+                            "release_fingerprint": release.fingerprint(),
+                        }
+                    ),
                     "metric_deltas": "{}",
                     "decision_state": "promotion_eligible",
                     "decision_reason": "fixture",
@@ -185,9 +241,10 @@ async def prepare(case, *, claim_activation=True, claim_rollback=True):
 
     actor, adapter, token = "registry-operator", "test-adapter", "fixture-delivery-proof"
     if claim_activation:
-        await persistence.claim_model_registry_activation_command(
+        claimed = await persistence.claim_model_registry_activation_command(
             tenant_id=tenant, command_id=ids["command"], adapter_id=adapter, delivery_token=token
         )
+        assert claimed["status"] == "ok", claimed
     activation = ModelRegistryActivationReceiptIn(
         adapter_id=adapter,
         delivery_token=token,

@@ -360,3 +360,25 @@ async def read_reclamation_context(user, field_id: str | None) -> tuple[dict, di
             return (geometry, block) if block else None
     except (TimeoutError, OSError, HTTPException, asyncpg.PostgresError, ValueError):
         return None
+
+
+async def hand_plans_to_soil_service(req, *, persisted: bool) -> dict | None:
+    """soil-service stores the plan copies (it owns them); the platform only forwards them.
+
+    A stored plan is what a later lab sample is accepted against, so it enters a governed record:
+    without the persisted advice event it is withheld (ADR-0055), and nothing was written.
+    Non-critical for the advice event. A plan that did not reach soil-service is not resolvable,
+    so a lab sample naming one of its points is refused later rather than stored unverified."""
+    if not (req.field_id and req.soil_sampling_plans):
+        return None
+    if not persisted:
+        return {"stored": 0, "withheld": "advice_receipt_not_persisted"}
+    try:
+        return await store_sampling_plan_copies(
+            tenant_id=req.tenant_id,
+            field_id=req.field_id,
+            plans=req.soil_sampling_plans,
+            source="ai_agronomist.plan_soil_sampling",
+        )
+    except SamplingPlanVerificationUnavailable as exc:
+        return {"stored": 0, "error": str(exc)[:200]}

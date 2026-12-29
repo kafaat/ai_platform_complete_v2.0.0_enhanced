@@ -13,7 +13,6 @@ import type { InspectionPlanReference } from '../lib/inspectionMaintenancePlan';
 import {
   tryReal,
   kongApi,
-  weatherApi,
   soilApi,
   indicatorsApi,
   vegetationApi,
@@ -110,6 +109,7 @@ export type {
 // FIELD OPERATING CONTRACTS — readiness/completeness/timeline/priority queue
 // ══════════════════════════════════════════════════════════════════
 export {
+  getFieldIntegrations,
   getFieldReadiness,
   getFieldDataCompleteness,
   getFieldUnifiedTimeline,
@@ -118,6 +118,7 @@ export {
 } from './api/fieldOperating';
 export type {
   CompletenessStatus,
+  FieldIntegrations,
   FieldReadinessItem,
   FieldReadinessResponse,
   FieldDataCompletenessResponse,
@@ -3497,24 +3498,6 @@ export const fetchSoilClosedLoop = (fieldId: string) =>
 
 export const fetchSoilProfileHistory = (fieldId: string) =>
   soilApi.get(`/v1/fields/${fieldId}/soil/profile/history`).then(r => r.data);
-
-// ══════════════════════════════════════════════════════════════════
-// PROBES — فحص صحة كل الخدمات
-// ══════════════════════════════════════════════════════════════════
-export const checkAllServices = async () => {
-  const checks = await Promise.allSettled([
-    indicatorsApi.get('/health').then(r => ({ name:'indicators', ...r.data })),
-    vegetationApi.get('/health').then(r => ({ name:'vegetation',  ...r.data })),
-    weatherApi.get('/health').then(r    => ({ name:'weather',     ...r.data })),
-    soilApi.get('/health').then(r       => ({ name:'soil',        ...r.data })),
-    kongApi.get('/').then(()            => ({ name:'kong',         status:'ok' })),
-  ]);
-  return checks.map((r, i) =>
-    r.status === 'fulfilled'
-      ? r.value
-      : { name:['indicators','vegetation','weather','soil','kong'][i], status:'unavailable' }
-  );
-};
 
 // ══════════════════════════════════════════════════════════════════
 // FLEET HEALTH — صحّة أسطول الأجهزة (كشف استباقي للأجهزة الصامتة، مرتّب بالخطورة).

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 import os
 import sys
@@ -40,7 +41,7 @@ from open_meteo import (
 )
 from operations import SUPPORTED_OPERATIONS, advice_ar, best_operation_frame, operation_suitability
 from pollination_risk import compute_pollination_risk
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from raw_weather_processing import RawWeatherProcessRequest, build_raw_weather_response
 from thermal_stress import compute_compound_thermal_stress
 from tiles import (
@@ -226,7 +227,6 @@ async def agro_hourly_etc(request: HourlyEtcRequest = Body(...)):
         "model": request.model,
     }
     import hashlib
-    import json
 
     cache_key = (
         "hourly-etc:"
@@ -922,6 +922,52 @@ class Et0SeriesRequest(Et0WeatherInput):
     # الفلكيّ في السجلّات المتفرّقة/متعدّدة السنوات (المحرّك يملك date→DOY).
     daily_dates: list[WritableText | None] | None = None
     valid_period: WritableMetadata | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def serializable_series_metadata(cls, data):
+        """Reject unsafe date inputs and metadata before they can be echoed.
+
+        ISO interpretation stays in et0_series_product. Ordinary string/type
+        validation stays with Pydantic, outside the numeric observation limit.
+        """
+        if not isinstance(data, dict):
+            return data
+        dates = data.get("daily_dates")
+        series = isinstance(dates, list)
+        for index, date in enumerate(dates if series else [dates]):
+            if isinstance(date, (dict, list)) or (
+                isinstance(date, float) and not math.isfinite(date)
+            ):
+                where = ("daily_dates", index) if series else ("daily_dates",)
+                raise ValidationError.from_exception_data(
+                    cls.__name__,
+                    [
+                        {
+                            "type": "string_type" if series else "list_type",
+                            "loc": where,
+                            "input": type(date).__name__,
+                        }
+                    ],
+                )
+        # This dict is part of the successful response too. A request-error
+        # handler cannot catch failures while serializing a successful product.
+        if data.get("valid_period") is not None:
+            try:
+                json.dumps(data["valid_period"], allow_nan=False, ensure_ascii=False).encode()
+            except (ValueError, TypeError, RecursionError):
+                raise ValidationError.from_exception_data(
+                    cls.__name__,
+                    [
+                        {
+                            "type": "value_error",
+                            "loc": ("valid_period",),
+                            "input": "metadata",
+                            "ctx": {"error": ValueError("valid_period must be JSON serializable")},
+                        }
+                    ],
+                ) from None
+        return data
 
 
 async def agro_et0_series(req: Et0SeriesRequest = Body(...)):

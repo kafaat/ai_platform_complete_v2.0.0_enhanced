@@ -285,6 +285,10 @@ async def consume_stress_review(conn, tenant, region, actor, gate, decision_id, 
 
 
 class IrrigationCalibrationRequest(BaseModel):
+    # Older integrations have no preview. The workbench binds its confirmation
+    # to both the scope displayed and the activation current at that time.
+    expected_scope: dict[str, str | None] | None = None
+    expected_version: str | None = None
     raw_fraction: float | None = Field(default=None, ge=0.30, le=0.70, allow_inf_nan=False)
     valid_until: datetime | None = None
     review_id: UUID | None = None
@@ -438,6 +442,14 @@ async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, n
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
         f"irrigation-calibration:{tenant_id}:{scope['field_id']}",
     )
+    if req.expected_scope is not None:
+        if req.expected_scope != scope:
+            raise HTTPException(409, detail="calibration_scope_changed")
+        active = await resolve_irrigation_calibration(conn, tenant_id, scope, now=now)
+        if req.expected_version != (active or {}).get("version"):
+            raise HTTPException(409, detail="calibration_activation_changed")
+        if req.action == "revoke" and active is None:
+            raise HTTPException(409, detail="calibration_activation_changed")
     if req.action == "activate":
         if req.valid_until is None or req.valid_until.utcoffset() is None or req.valid_until <= now:
             raise HTTPException(422, detail="calibration_validity_required")

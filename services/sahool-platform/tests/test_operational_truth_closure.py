@@ -1,7 +1,9 @@
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from core.operational_truth import content_digest, reconciliation_status
+from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -45,10 +47,20 @@ def test_operational_truth_router_has_idempotency_and_pit_contracts():
         "source_record_payload_conflict",
         "provider_event_payload_conflict",
         "as_known_at",
-        "at least one historical weather measurement is required",
         "as_known_at_must_include_timezone",
         "_assert_field_in_tenant",
         "season_not_found_for_field",
         "erp_projection_outbox_not_found",
     ):
         assert token in src
+
+
+def test_history_ingest_requires_an_actual_measurement_even_with_metadata():
+    from api.routers.operational_truth import HistoricalWeatherIn
+
+    payload = HistoricalWeatherIn.model_fields["payload"].annotation
+    with pytest.raises(
+        ValidationError, match="at least one historical weather measurement is required"
+    ):
+        payload(provider_metadata={"provider": "unknown"})
+    assert payload(precipitation_mm=0).precipitation_mm == 0

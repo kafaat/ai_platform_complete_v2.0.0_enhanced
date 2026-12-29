@@ -596,10 +596,20 @@ def tilejson_asset_version(layer: dict | None, date: str, v: str | None) -> tupl
 # Field time series.
 def _timeseries_point(real: dict, date: str) -> dict:
     """One ``/v1/fields/{id}/timeseries`` point from a real field grid (no invented values)."""
+    from raster_available_dates import utc_day
+
     product = real.get("indicator_product") or {}
     provenance = product.get("provenance") or {}
+    acquired = utc_day(
+        provenance.get("acquisition_datetime")
+        or provenance.get("capture_datetime")
+        or real.get("date")
+        or date
+    )
+    if acquired is None:
+        raise HTTPException(424, "invalid_raster_acquisition_date")
     return {
-        "datetime": str(real.get("date") or date)[:10],
+        "datetime": acquired,
         "mean": real["stats"]["mean"],
         # Measured quality (RS-4) and the grid's own scene lineage (vegetation's
         # /v1/ndvi/current needs it) — None = "not reported", never a fabricated value.
