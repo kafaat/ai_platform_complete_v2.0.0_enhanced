@@ -86,6 +86,7 @@ async def field_integrations(conn, user, field, season=None, device=None):
             "AND status NOT IN ('retired','disabled','revoked')", tenant, field, device,
         )
     )
+    can_confirm = links["manual"] and allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
     memory = None
     if links["stress"] and season:
         try:
@@ -94,5 +95,6 @@ async def field_integrations(conn, user, field, season=None, device=None):
         except (OSError, ValueError, AttributeError, TypeError):
             memory = None
     return JSONResponse({"tenant_id": tenant, "field_id": field, "farm_id": farm,
-                         "season_id": season, "device_id": device, "links": links, "memory": memory},
+                         "season_id": season, "device_id": device, "links": links, "memory": memory,
+                         "can_confirm_manual": can_confirm},
                         headers={"Cache-Control": "private, no-store"})

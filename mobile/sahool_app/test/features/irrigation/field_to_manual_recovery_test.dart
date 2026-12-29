@@ -13,7 +13,7 @@ void main() {
   late MemoryTokenStore tokens;
   late IrrigationApi api;
   late String farm;
-  late bool lost, enabled;
+  late bool lost, enabled, manage;
   final disk = <String, String>{};
   final keys = <String>[];
   OperationLedger reopen() =>
@@ -24,6 +24,7 @@ void main() {
     keys.clear();
     farm = 'farm1';
     enabled = true;
+    manage = true;
     lost = false;
     tokens = MemoryTokenStore(accessToken: jwtFor('owner'));
     api = IrrigationApi(
@@ -36,6 +37,7 @@ void main() {
               'farm_id': farm,
               'field_id': 'f',
               'links': {'manual': enabled},
+              'can_confirm_manual': manage,
             });
           }
           if (options.path == IrrigationApi.manualPath &&
@@ -135,4 +137,25 @@ void main() {
     expect(keys, hasLength(1));
     expect(find.textContaining('حُفظ الإقرار'), findsOneWidget);
   });
+  testWidgets(
+    'manual records remain visible after write permission is removed',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ManualAcknowledgements(api: api, ledger: reopen(), field: 'f'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('e1'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FilledButton), findsOneWidget);
+      manage = false;
+      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.pumpAndSettle();
+      expect(find.text('e1'), findsOneWidget);
+      expect(find.textContaining('للقراءة فقط'), findsOneWidget);
+      expect(find.byType(FilledButton), findsNothing);
+      expect(keys, isEmpty);
+    },
+  );
 }

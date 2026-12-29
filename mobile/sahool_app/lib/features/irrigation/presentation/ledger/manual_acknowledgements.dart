@@ -66,7 +66,19 @@ class _ManualList extends State<ManualAcknowledgements> {
           return ListView(
             children: [
               for (final row in rows)
-                _Acknowledgement(key: ObjectKey(row), access: access, row: row),
+                if (access.canConfirm)
+                  _Acknowledgement(
+                    key: ObjectKey(row),
+                    access: access,
+                    row: row,
+                  )
+                else
+                  ListTile(
+                    title: Text(row['execution_id'] as String),
+                    subtitle: Text(
+                      'للقراءة فقط · ${row["state"]} · ${row["as_applied_digest"] ?? ""}',
+                    ),
+                  ),
             ],
           );
         },

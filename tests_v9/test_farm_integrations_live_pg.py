@@ -65,3 +65,27 @@ def test_memory_approval_revocation_hides_previously_visible_zero(tmp_path, monk
             assert await reviewed_memory(conn, *args) is None
         assert await totals() == (1, 1, 1)
     _journey(monkeypatch, tmp_path, scenario)
+
+
+def test_mobile_manual_permission_follows_role_with_same_farm():
+    async def case(client, db, fields, actor):
+        from api.routers import fields as field_router, settings
+
+        app = client._transport.app
+        app.include_router(field_router.router)
+        app.include_router(settings.router)
+        field = fields[0]
+        farm = await db.fetchval("SELECT farm_id FROM fields WHERE field_id=$1", field)
+        save = await client.put("/api/v1/settings", json=dict(
+            scope="farm", farm_id=farm, key="links.manual", expected_version=0,
+            value=dict(value=1, decided_by="owner"),
+        ))
+        assert save.is_success
+        for role, allowed in (("manager", True), ("worker", False), ("viewer", False)):
+            actor[:] = [0, 1, role]
+            access = await client.get(f"/api/v1/fields/{field}?view=integrations")
+            assert access.status_code == 200
+            assert access.json()["links"]["manual"] is True
+            assert access.json()["can_confirm_manual"] is allowed
+
+    _run(case)

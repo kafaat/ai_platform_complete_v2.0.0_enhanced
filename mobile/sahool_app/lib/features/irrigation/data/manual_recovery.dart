@@ -5,12 +5,20 @@ import 'package:sahool_app/features/offline_sync/data/outbox_record.dart';
 
 /// User-initiated acknowledgements only. This never registers an automatic outbox operation.
 class ManualRecovery {
-  ManualRecovery(this.api, this.ledger, this.field, this.farm, this.owner);
+  ManualRecovery(
+    this.api,
+    this.ledger,
+    this.field,
+    this.farm,
+    this.owner,
+    this.canConfirm,
+  );
   final IrrigationApi api;
   final OperationLedger ledger;
   final String field;
   final String farm;
   final OutboxOwner owner;
+  final bool canConfirm;
 
   static Future<ManualRecovery> open(
     IrrigationApi api,
@@ -29,7 +37,14 @@ class ManualRecovery {
         result['links']?['manual'] != true) {
       throw StateError('الربط متوقف أو تغير نطاق الحساب');
     }
-    return ManualRecovery(api, ledger, field, farm, owner);
+    return ManualRecovery(
+      api,
+      ledger,
+      field,
+      farm,
+      owner,
+      result['can_confirm_manual'] == true,
+    );
   }
 
   bool get active => ledger.currentOwner() == owner;
@@ -47,7 +62,8 @@ class ManualRecovery {
   }
 
   CreateOperation operation(String execution) {
-    if (!active || execution.isEmpty) throw StateError('لا توجد عملية متاحة');
+    if (!active || !canConfirm || execution.isEmpty)
+      throw StateError('لا توجد عملية متاحة');
     return CreateOperation(
       ledger: ledger,
       kind: 'irrigation.manual.confirm',

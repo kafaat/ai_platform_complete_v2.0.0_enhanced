@@ -136,6 +136,7 @@ class FieldIntegrations(BaseModel):
     season_id: str | None
     device_id: str | None
     links: dict[str, bool]
+    can_confirm_manual: bool = False
     memory: dict | None
 
 
