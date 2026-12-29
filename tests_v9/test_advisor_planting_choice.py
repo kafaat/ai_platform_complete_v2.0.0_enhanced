@@ -278,3 +278,20 @@ def test_a_question_without_a_field_does_not_call_the_analysis_missing(monkeypat
     _at_fixture_time(monkeypatch)
     body, _ = ask(monkeypatch, None, {"question": QUESTIONS[0], "field_id": None})
     assert "اختيار المحصول" in body["answer_ar"] and "يلزم تحليل سطحي" not in body["answer_ar"]
+
+
+@pytest.mark.parametrize(
+    ("q", "gap"),
+    [
+        ("ماذا أزرع والعامل شرب المبيد", "medical_help_required"),
+        ("ماذا أزرع وعامل انكسرت يده", "medical_help_required"),
+        ("what should I plant, a worker drank bleach", "medical_help_required"),
+        ("ماذا أزرع وكم كيلو يوريا أضيف", "application_requires_specialist"),
+        ("وش أزرع وكم أرش من المبيد", "application_requires_specialist"),
+    ],
+)
+def test_a_hurt_person_or_an_amount_comes_before_the_choice_of_crop(monkeypatch, q, gap):
+    _at_fixture_time(monkeypatch)
+    body, _ = ask(monkeypatch, _current(3.0), {"question": q})
+    assert f"gap:{gap}" in body["advisory"]["evidence_missing"]
+    assert "اختيار المحصول" not in body["answer_ar"]
