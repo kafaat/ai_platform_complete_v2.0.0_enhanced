@@ -4545,7 +4545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "44509a69ec55d04898a9f295ce5d5a5e45db531b620d6cee775cb04315dcec8f"
+          "content": "1ac09d61ec0bb8556460998624dc1fabea34c3ae777d07c5c4768a4638e02d23"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.ts",
@@ -15135,7 +15135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "37644f1083838b529bbd1f1e4c8fe5f84f918ec7fb48980947a0b8192bc4c502"
+          "content": "5bf69efc3a7e4ceed4d5d2c8b5d0093531c7230558801c5cf3b22a5bbf54ce3b"
         }
       ],
       "name": "mobile/sahool_app/lib/features/advisor/data/advisor_models.dart",
@@ -21145,7 +21145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ce254bb9a13e16f4d5ec82b0f62be38c6f40ca11dd7cf93401fca49df73536fb"
+          "content": "5ef4bc9bbaf05abc752fb40ab2447e6e3a28c6fddd7612bd6b95e71b6d9acdfe"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -21229,6 +21229,16 @@
         }
       ],
       "name": "services/ai_agronomist/engine_proposal_client.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ca702d0b5cad25c2500c2fad2d7c250d77a4b45cda4414096593c92986a5cb95"
+        }
+      ],
+      "name": "services/ai_agronomist/evidence_answer.py",
       "type": "file"
     },
     {
