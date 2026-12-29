@@ -87,6 +87,18 @@ class PostExecutionBridge:
             "idempotency_key": headers["Idempotency-Key"],
         }
 
+    async def _platform_post(
+        self, path: str, payload: dict[str, Any], headers: dict[str, str], unavailable: str
+    ) -> httpx.Response:
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
+                return await client.post(
+                    f"{self.platform_url}{path}", json=payload, headers=headers
+                )
+        except (httpx.HTTPError, UnicodeEncodeError):
+            # Not chained: the library quotes the header it refused, and that is the user's token.
+            raise RuntimeError(unavailable) from None
+
     async def verify_outcome(
         self,
         *,
@@ -105,12 +117,12 @@ class PostExecutionBridge:
                 or self._idempotency(tenant_id, execution_request_id, "verify")
             ),
         }
-        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
-            response = await client.post(
-                f"{self.platform_url}/api/v1/execution-requests/{execution_request_id}/verify-outcome",
-                json=payload,
-                headers=headers,
-            )
+        response = await self._platform_post(
+            f"/api/v1/execution-requests/{execution_request_id}/verify-outcome",
+            payload,
+            headers,
+            "outcome_verification_unavailable",
+        )
         if response.status_code >= 400:
             raise RuntimeError(f"outcome_verification_rejected:{response.status_code}")
         return response.json()
@@ -133,12 +145,12 @@ class PostExecutionBridge:
                 or self._idempotency(tenant_id, outcome_id, "attribute")
             ),
         }
-        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
-            response = await client.post(
-                f"{self.platform_url}/api/v1/outcomes/{outcome_id}/learning-attribution",
-                json=payload,
-                headers=headers,
-            )
+        response = await self._platform_post(
+            f"/api/v1/outcomes/{outcome_id}/learning-attribution",
+            payload,
+            headers,
+            "learning_attribution_unavailable",
+        )
         if response.status_code >= 400:
             raise RuntimeError(f"learning_attribution_rejected:{response.status_code}")
         return response.json()

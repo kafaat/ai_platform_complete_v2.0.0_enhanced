@@ -616,7 +616,6 @@ async def resolve_field_layer(
     durable_day = utc_day(durable.get("acquisition_date"))
     durable_scope, algorithm = ndvi_revision.scope(durable), durable.get("algorithm_version")
     legacy = algorithm == ndvi_revision.LEGACY_NATIVE
-    made = {}
     for day, row in copies:
         newer = bool(not exact and day and day > durable_day)
         replaced = (
@@ -631,16 +630,7 @@ async def resolve_field_layer(
         )
         if newer or replaced:
             row["asset_status"] = "stale"
-        elif row.get("cog_url") == durable["cog_url"] and day == durable_day:
-            made.update({key: value for key, value in row.items() if value is not None})
-    # Whether it stands in for a newer image is said by this answer, not by an earlier one.
-    made.pop("successor_unreadable", None)
-    # Only the store knows the inspection of a drone image and the receipt of a native one.
-    if ndvi_revision.is_native_layer(durable) or drone_quality.is_drone({**made, **durable}):
-        return durable
-    # The same file: what only its maker recorded of it (its source), and over it what the store
-    # says. The day too: the images of one scene are compared by it, and only some have an hour here.
-    return {**made, **{key: value for key, value in durable.items() if value is not None}}
+    return durable
 
 
 async def rvi_from_sar_cog(
