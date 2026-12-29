@@ -1155,7 +1155,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 697,
+      "evidence_count": 698,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1312,6 +1312,7 @@
         "services/decision-service/tests/test_specialist_review_separation.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/decision-service/tests/test_wx10_11_execution_request.py",
+        "services/decision-service/tests/test_wx10_12_execution_outcome.py",
         "services/decision-service/tests/test_wx10_6_crop_candidate_downstream_e2e.py",
         "services/decision-service/tests/test_wx10_7_decision_review.py",
         "services/decision-service/tests/test_wx10_8_review_queue.py",
@@ -2178,7 +2179,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 574,
+      "evidence_count": 575,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2351,6 +2352,7 @@
         "services/decision-service/tests/test_tenant_boundary_migration_static.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/decision-service/tests/test_wx10_11_execution_request.py",
+        "services/decision-service/tests/test_wx10_12_execution_outcome.py",
         "services/decision-service/tests/test_wx10_13_learning_attribution.py",
         "services/decision-service/tests/test_wx10_6_crop_candidate_downstream_e2e.py",
         "services/decision-service/tests/test_wx10_7_decision_review.py",
@@ -4229,6 +4231,7 @@
         "services/decision-service/tests/test_snapshot_id_validation.py",
         "services/decision-service/tests/test_sod_single_operator_self_approval.py",
         "services/decision-service/tests/test_specialist_review_separation.py",
+        "services/decision-service/tests/test_wx10_12_execution_outcome.py",
         "services/decision-service/tests/test_wx10_6_crop_candidate_downstream_e2e.py",
         "services/decision-service/tests/test_wx10_7_decision_review.py",
         "services/decision-service/tests/test_wx10_9_execution_plan.py",
@@ -4267,11 +4270,10 @@
         "services/raster-service/test_validated_ndvi_series.py",
         "services/remote-sensing-workspace-bff/main.py",
         "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
-        "services/sahool-platform/api/agronomic_consistency.py",
-        "services/sahool-platform/api/agronomic_context_composer.py"
+        "services/sahool-platform/api/agronomic_consistency.py"
       ],
       "source_evidence_count": 1106,
-      "target_evidence_count": 697,
+      "target_evidence_count": 698,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4341,6 +4343,7 @@
         "services/decision-service/tests/test_specialist_review_separation.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/decision-service/tests/test_wx10_11_execution_request.py",
+        "services/decision-service/tests/test_wx10_12_execution_outcome.py",
         "services/decision-service/tests/test_wx10_6_crop_candidate_downstream_e2e.py",
         "services/decision-service/tests/test_wx10_7_decision_review.py",
         "services/decision-service/tests/test_wx10_8_review_queue.py",
@@ -4379,10 +4382,9 @@
         "services/sahool-platform/api/routers/decision_impact.py",
         "services/sahool-platform/api/routers/decision_record.py",
         "services/sahool-platform/api/routers/decision_review.py",
-        "services/sahool-platform/api/routers/evidence_map.py",
-        "services/sahool-platform/api/routers/execution_feedback.py"
+        "services/sahool-platform/api/routers/evidence_map.py"
       ],
-      "source_evidence_count": 697,
+      "source_evidence_count": 698,
       "target_evidence_count": 264,
       "static_supported": true,
       "runtime_verified": false
@@ -4436,6 +4438,7 @@
         "services/decision-service/tests/test_specialist_review_separation.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/decision-service/tests/test_wx10_11_execution_request.py",
+        "services/decision-service/tests/test_wx10_12_execution_outcome.py",
         "services/decision-service/tests/test_wx10_13_learning_attribution.py",
         "services/decision-service/tests/test_wx10_6_crop_candidate_downstream_e2e.py",
         "services/decision-service/tests/test_wx10_7_decision_review.py",
@@ -4491,11 +4494,10 @@
         "services/sahool-platform/tests/test_governed_bridge_ac1_lineage.py",
         "services/sahool-platform/tests/test_irrigation_ac1_binding.py",
         "services/sahool-platform/tests/test_irrigation_decision_evidence_chain.py",
-        "services/sahool-platform/tests/test_learning_source_lineage.py",
-        "services/sahool-platform/tests/test_manual_irrigation_source_boundary.py"
+        "services/sahool-platform/tests/test_learning_source_lineage.py"
       ],
       "source_evidence_count": 264,
-      "target_evidence_count": 574,
+      "target_evidence_count": 575,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4532,6 +4534,7 @@
         "services/decision-service/tests/test_snapshot_id_validation.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/decision-service/tests/test_wx10_11_execution_request.py",
+        "services/decision-service/tests/test_wx10_12_execution_outcome.py",
         "services/decision-service/tests/test_wx10_8_review_queue.py",
         "services/decision-service/tests/test_wx10_9_execution_plan.py",
         "services/sahool-platform/api/decision_service_client.py",
@@ -4557,7 +4560,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 574,
+      "source_evidence_count": 575,
       "target_evidence_count": 77,
       "static_supported": true,
       "runtime_verified": false
@@ -4834,5 +4837,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "5ffd64eeccd0af6c5bf6fabf523d8744fd3e9ec5d7cd070e766da40cb12f8983"
+  "content_sha256": "45c4716855af2b14a295a2d222aa5665abd5f0fe23b85c433d31fb437a507703"
 }
