@@ -1,0 +1,248 @@
+name: Farmland 2237 scoped ASGI and restricted PostgreSQL replay
+on:
+  push:
+    branches: [ci/farmland-2237-live-7a014b0f]
+    paths: ['.github/workflows/farmland-2237-live-replay.yml']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CANDIDATE: 7a014b0f984aa5db46eb1e96f7118cabbf5709cf
+      BASE: 4e875c37bdf7cc104ee63941b61f66739bb6945a
+      TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+      TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+      DIGITAL_TWIN_SEASON_CERTIFICATION_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 7a014b0f984aa5db46eb1e96f7118cabbf5709cf
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests_v9/requirements-test.txt
+      - name: Start Postgres+PostGIS and Redis, then provision the client from the image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          postgres_base_image=public.ecr.aws/docker/library/postgres@sha256:d4a8e1f88f475ee3e0137fa89d21ebc59f6c6ab16bf369ee92907607cc3455ae
+          postgis_image=sahool-postgis-15:ci
+          redis_image=public.ecr.aws/docker/library/redis@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+          scripts/ci/build_postgis_test_image.sh "$postgres_base_image" 15 "$postgis_image"
+          bash scripts/ci/pull_verified_ci_image.sh "$redis_image" "$RUNNER_TEMP/redis-id"
+          redis_image="$(cat "$RUNNER_TEMP/redis-id")"
+          # md5: the client derives a SCRAM key in Python on every connect (4096 rounds, ~25 ms), and
+          # this job connects thousands of times. fsync: nothing here outlives the server.
+          docker run -d --name sahool-pg \
+            -e POSTGRES_INITDB_ARGS=--auth-host=md5 -e POSTGRES_HOST_AUTH_METHOD=md5 \
+            -e POSTGRES_DB=sahool_test -e POSTGRES_USER=sahool_test \
+            -e POSTGRES_PASSWORD=test_password -p 5433:5432 --pull=never "$postgis_image" -c fsync=off
+          docker run -d --name sahool-redis -p 6380:6379 --pull=never "$redis_image"
+          # apt بلا مهلة افتراضيّة: مرآة متجمّدة علّقت runner ساعتين (مقيس 2026-08-17
+          # على وظيفة Integration Tests — السجلّ صمت بعد إنشاء الحاويتين مباشرةً،
+          # وحلقة الانتظار المسقوفة لم تبدأ). timeout يفشل سريعاً فيُعاد على runner سليم.
+          bash scripts/ci/provision_pg_client.sh sahool-pg
+          export PATH="${RUNNER_TEMP:-/tmp}/pg-client-shims:$PATH"
+          command -v pg_isready >/dev/null
+          for i in $(seq 1 30); do
+            pg_isready -h localhost -p 5433 -U sahool_test && break
+            echo "بانتظار Postgres ($i)"; sleep 2
+          done
+          pg_isready -h localhost -p 5433 -U sahool_test
+          for i in $(seq 1 30); do
+            docker exec sahool-redis redis-cli ping | grep -qx PONG && break
+            echo "بانتظار Redis ($i)"; sleep 2
+          done
+          docker exec sahool-redis redis-cli ping | grep -qx PONG
+      - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
+      - name: Install audited Edge transport for TTS egress acceptance
+        run: pip install 'edge-tts==7.2.8'
+      # تطبيق مخطّط الترحيلات على قاعدة الاختبار قبل اختبارات التكامل (RLS/DB)،
+      # وإلّا تفشل الاختبارات التي تُدرج في field_boundaries/ndvi_timeseries… (الجداول غير موجودة).
+      - name: Apply migrations to test DB
+        env:
+          PGPASSWORD: test_password
+        run: |
+          bash scripts/ci/apply_migration_manifest.sh \
+            --port 5433 --user sahool_test --db sahool_test
+      - name: Migrations must have created a schema (a silent no-op is a failure)
+        # MIGRATIONS-PASSED-WITHOUT-CREATING-ANYTHING-01 — الحلقة أعلاه تقرأ قائمتها
+        # من stdin، فأيّ أداةٍ تستنزف المجرى تُنهيها بعد أوّل ملفّ **بنجاح**. وقع
+        # مقيساً في 32283081538: الخطوة خضراء ثمّ 57 حالةً بـ`relation ... does not
+        # exist`. فالعدّ هنا يحوّل الصمت إلى فشلٍ يسمّي نفسه في موضعه.
+        env: {PGPASSWORD: test_password}
+        run: |
+          set -euo pipefail
+          declared=$(grep -cvE '^[[:space:]]*#|^[[:space:]]*$' migrations/MANIFEST.txt)
+          tables=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "select count(*) from information_schema.tables where table_schema='public'")
+          echo "هجرات مُعلَنة=$declared . جداول مُنشأة=$tables"
+          [ "$tables" -gt 0 ] || {
+            echo "::error::MIGRATIONS_APPLIED_NOTHING - الخطوة مرّت والمخطَّط فارغ"; exit 1; }
+
+      # ── IRR-F01 live certification ─────────────────────────────────────────────────
+      # The shared run (job integration-general) connects as the superuser sahool_test, so the live reservation
+      # gates SKIP there (RLS needs a real app role). These dedicated steps run them for real
+      # as a restricted NOSUPERUSER/NOBYPASSRLS role with IRR_F01_CERTIFICATION_REQUIRED=1, so
+      # any skip (DB down, missing migration, wrong role) becomes a HARD failure — no
+      # green-but-skipped certification. Dedicated steps keep app-role scoping out of the
+      # shared integration run, which other tests legitimately run as superuser.
+      - name: Create restricted application role for RLS certification
+        env:
+          PGPASSWORD: test_password
+        run: |
+          psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_app_test') THEN
+              CREATE ROLE sahool_app_test LOGIN PASSWORD 'app_test_password'
+                NOSUPERUSER NOBYPASSRLS NOINHERIT;
+            END IF;
+          END $$;
+          GRANT CONNECT ON DATABASE sahool_test TO sahool_app_test;
+          GRANT USAGE ON SCHEMA public TO sahool_app_test;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_app_test;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_app_test;
+          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT USAGE, SELECT ON SEQUENCES TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT EXECUTE ON FUNCTIONS TO sahool_app_test;
+          -- As production takes them back after its broad GRANT (migrations/apply_in_compose.sh).
+          REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.task_cost_history, public.farm_access_grants
+            FROM sahool_app_test;
+          REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM sahool_app_test;
+          SQL
+          role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
+          test "$role_flags" = "false:false" || { echo "::error::invalid RLS role flags: $role_flags"; exit 1; }
+          wider=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 -Atc \
+            "SELECT has_table_privilege(r, 'public.task_cost_history', w) \
+                 OR has_table_privilege(r, 'public.farm_access_grants', w) \
+                 OR has_function_privilege(r, 'public.record_field_task_cost()', 'EXECUTE') \
+               FROM (VALUES ('sahool_app_test', 'INSERT, UPDATE, DELETE, TRUNCATE')) AS v(r, w)")
+          test "$wider" = f || { echo "::error::sahool_app_test keeps rights that production revokes"; exit 1; }
+      - name: Pinned candidate identity and scoped HTTP negative control
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree} | tee "$RUNNER_TEMP/identity.txt"
+          cat > tests_v9/test_farmland_2237_scoped_http_replay.py <<'PYTEST'
+          """Scoped synthetic ASGI / PostgreSQL replay, not JWT or field acceptance."""
+          import pytest
+          import httpx
+          from fastapi import FastAPI
+          from test_digital_twin_season_live_pg import _run, _user
+          
+          pytestmark = pytest.mark.integration
+          
+          def test_unknown_texture_owner_http(monkeypatch):
+              async def case(live, _field_twin, water_twin):
+                  app = FastAPI()
+                  app.include_router(water_twin.router)
+                  route = next(r for r in app.routes if getattr(r, "path", "") == "/api/v1/fields/{field_id}/water-twin")
+                  auth = next(d.call for d in route.dependant.dependencies if d.name == "user")
+                  app.dependency_overrides[auth] = lambda: _user(live.tenant)
+                  async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as client:
+                      response = await client.post(f"/api/v1/fields/{live.field_id}/water-twin", json={"texture":"unknown-test-texture", "initial_depletion_mm": 1, "daily_etc_mm": 4, "horizon_days": 2})
+                      assert response.status_code == 422, f"UNKNOWN_TEXTURE_HTTP_STATUS={response.status_code}; {response.text[:400]}"
+                      assert "texture" in response.json()["detail"]
+              _run(monkeypatch, case)
+          
+          def test_owner_and_peer_http_preview_provenance(monkeypatch):
+              async def case(live, _field_twin, water_twin):
+                  app = FastAPI()
+                  app.include_router(water_twin.router)
+                  route = next(r for r in app.routes if getattr(r, "path", "") == "/api/v1/fields/{field_id}/water-twin")
+                  auth = next(d.call for d in route.dependant.dependencies if d.name == "user")
+                  app.dependency_overrides[auth] = lambda: _user(live.tenant)
+                  path = f"/api/v1/fields/{live.field_id}/water-twin"
+                  inputs = {"initial_depletion_mm": 1, "daily_etc_mm": 4, "horizon_days": 2}
+                  async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as client:
+                      default = await client.post(path, json=inputs)
+                      assert default.status_code == 200, default.text
+                      d = default.json()
+                      assert d["taw_source"] == "dynamic_zr"
+                      assert any("loam" in n for n in d["taw_notes"])
+                      assert d["season_context"]["season_id"] == live.season_id
+                      assert d["season_context"]["crop"] == "wheat"
+                      assert d["season_context"]["decision_authority"] == "none"
+                      assert d["preview_only"] is True
+                      for texture in ("sandy_loam", "sandy loam"):
+                          response = await client.post(path, json={**inputs, "texture": texture})
+                          assert response.status_code == 200, response.text
+                          out = response.json()
+                          assert out["taw_source"] == "dynamic_zr"
+                          assert out["preview_only"] is True
+                          if texture == "sandy_loam":
+                              first = out["taw_mm"]
+                          else:
+                              assert out["taw_mm"] == first
+                      explicit = await client.post(path, json={**inputs, "texture": "unknown-test-texture", "taw_mm": 120, "raw_mm": 60})
+                      assert explicit.status_code == 200, explicit.text
+                      assert explicit.json()["taw_source"] == "request"
+                      assert explicit.json()["taw_mm"] == 120
+                      assert explicit.json()["raw_mm"] == 60
+                      app.dependency_overrides[auth] = lambda: _user(live.other_tenant)
+                      for values in (inputs, {**inputs, "taw_mm": 120, "raw_mm": 60}, {**inputs, "texture": "unknown-test-texture"}):
+                          peer = await client.post(path, json=values)
+                          assert peer.status_code == 404, peer.text
+              _run(monkeypatch, case)
+          PYTEST
+          cp tests_v9/test_farmland_2237_scoped_http_replay.py "$RUNNER_TEMP/"
+          sha256sum "$RUNNER_TEMP/test_farmland_2237_scoped_http_replay.py"
+          src=services/sahool-platform/api/routers/water_twin.py
+          git restore --source="$BASE" -- "$src"
+          set +e
+          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider tests_v9/test_farmland_2237_scoped_http_replay.py -k test_unknown_texture_owner_http --junitxml="$RUNNER_TEMP/red.xml"
+          rc=$?
+          set -e
+          git restore --source="$CANDIDATE" -- "$src"
+          test "$rc" = 1
+          python - "$RUNNER_TEMP/red.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          assert len(cases) == 1
+          failure = cases[0].find("failure")
+          assert failure is not None
+          assert "UNKNOWN_TEXTURE_HTTP_STATUS=200" in (failure.text or "")
+          print("RED: owner request with unsupported texture incorrectly accepted")
+          PY
+      - name: GREEN on exact candidate, existing twin tests and restricted DB
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          git diff --exit-code
+          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider tests_v9/test_farmland_2237_scoped_http_replay.py tests_v9/test_digital_twin_season_live_pg.py --junitxml="$RUNNER_TEMP/green.xml"
+          python - "$RUNNER_TEMP/green.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          assert len(cases) == 5
+          assert all(all(c.find(tag) is None for tag in ("error", "skipped", "failure")) for c in cases)
+          print("GREEN:", len(cases), "no failures or skips")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-2237-scoped-live-replay
+          path: |
+            ${{ runner.temp }}/identity.txt
+            ${{ runner.temp }}/red.xml
+            ${{ runner.temp }}/green.xml
+            ${{ runner.temp }}/test_farmland_2237_scoped_http_replay.py
+          if-no-files-found: warn
+          retention-days: 7
