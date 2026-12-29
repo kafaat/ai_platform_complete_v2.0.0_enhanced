@@ -68,10 +68,79 @@ def _normalize(question):
     return text.translate(str.maketrans("أإآى", "اااي", "ـ"))
 
 
+#: A need or a time to come: beside a cost it is still the question.
+_NEEDS_WATER = (
+    r"\b[وف]?[انتي](?:روي|سقي)\b|\bال(?:قادم|جاي|تالي|مقبل)|[انتي]?حتاج|لازم"
+    r"|\b(?:انصح|افعل)|غدا\b|\bبكر[هة]\b|\b(?:should|needs?|next|tomorrow)\b"
+)
+#: A chemical by its name: no other word in the question takes the refusal away.
+_CHEMICAL = (
+    r"جرع|سماد|اسمد|تسميد|مبيد|يوريا|كيماوي|[غج]ليفوسات|ملاثيون|ملاتيون"
+    r"|كم (?:[ان]حط|[ان]ضع|[ان]ضيف)\b(?!.{0,16}(?:ماء|موي[هة]|ميا?ه|ري\b))"
+    r"|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|(?:pest|herb|insect|fung)icides?|urea|glyphosate|malathion)\b"
+)
+#: The bare word of spraying, which sprinkler irrigation and light rain share.
+_SPRAY = r"\b(?:بال|لل|ال|ل|و)?رش[هة]?\b|\b[انتي]رش\b|\bspray\w*"
+_SPRINKLED = (
+    r"(?:ري|روي|سقي|سقينا|روينا)\b(?: \w+){0,2} بالرش\b|\bنظام (?:ال)?رش\b|\bرش[هة]? (?:ال)?مطر\b"
+    r"|\bspray irrigation\b"
+)
+_COST = (
+    r"\b(?:ال|لل|ب|بال)?(?:تكلف[هة]|تكاليف|كلف[هة]|سعر|اسعار|ثمن|ربح|ارباح|مصاريف|مصروفات)\b|\b[تي]?كلف(?:ني|نا)?\b"
+    r"|\b(?:costs?|prices?|profits?|profitable|expens\w*)\b"
+)
+#: The question is for the amount itself; elsewhere the cost is a circumstance of another question.
+_ASKS_COST = (
+    rf"(?:\b(?:كم|ما|ايش|وش|قديش)\b|\bhow much\b|\bwhat\b).{{0,40}}(?:{_COST})"
+    r"|(?:تكلف[هة]|كلف[هة]|سعر|ثمن) (?:ال)?(?:ري|سقي|ماء|موي[هة])\b"
+)
+_WATER_SALT = (
+    r"(?:ملوح[هة]|\bec\b|salinity|salty).{0,16}(?:\b(?:ال|لل)?ما[ءئ]\b|ميا?ه|موي[هة]|بئر|بير|\bwell\b|water\b)"
+    r"|(?:\b(?:ال)?ما[ءئ]|ميا?ه|موي[هة]|بئر|بير|\bwell|water) .{0,8}(?:مالح|ملوح|salinity|salty)"
+)
+_IRRIGATION = (
+    r"\b(?:[انتي]روي|(?:[وبل]|لل|بال|ال)?ري|[انتي]سقي|(?:ال|لل|بال)?سقي)\b"
+    r"|irrigat|\bwater (?:my|the|today)|(?:حتاج|عطشان|need).{0,20}(?:\b(?:ال)?ما[ءئ]\b|موي[هة]|water)"
+)
+_PERSON = (
+    r"(?:\b(?:ال|لل|و)?(?:عامل[هة]?|عمال|مزارع|طفل[هة]?|اطفال|ولدي?|اولاد|بنتي?|شخص|انسان|رجل|زميلي?|ابني|اخي|انا)\b"
+    r"|\b(?:workers?|child|children|person|man|woman|son|farmer|i)\b)"
+)
+#: A person's illness, never the heat, the roots' suffocation or a sunflower («دوار الشمس»).
+#: A word that a plant or a machine can also carry («تعبان», «اصيب») counts beside the person only.
+_UNWELL = (
+    # whatever the person: nothing in a field has these
+    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\bيتقي"
+    r"|\b(?:ا|م|ي)غمي\b|\bفقد (?:ال)?وعي|\b(?:vomit\w*|dizz\w*|nausea|faint(?:ed|ing)|heat ?stroke)\b"
+    r"|(?<!زراعة )(?<!زراعه )(?<!زرع )\b(?:ال)?دوار\b(?! (?:ال)?شمس)"
+    r"|\b(?:شرب|بلع|ابتلع|استنشق|اكل)\w*(?: [^\d\W]\w*)? (?:ال)?(?:مبيد|سم)\b"
+    r"|\b(?:drank|swallowed|inhaled|ate)\b.{0,16}(?:icide|poison)"
+    r"|(?:مبيد|سماد|رش|سم)\b.{0,16}\b(?:في|ب|علي) ?(?:ال)?(?:عين|جلد|فم|وجه)(?:ي|ه|ها|نا|هم)?\b"
+    r"|(?:icide|spray|chemical)\b.{0,24}\b(?:my|his|her|their) (?:eyes?|skin|mouth|face)\b"
+    # beside a person
+    r"|" + _PERSON + r".{0,24}\b(?:تسمم|اختنق|اختناق|حرارته|حرارتها|poison\w*|unconscious|fever\w*)"
+    r"|" + _PERSON + r".{0,16}\bضرب[هة] (?:ال)?(?:حرار|شمس)"
+    r"|" + _PERSON + r".{0,24}\b(?:شرب|بلع|ابتلع|استنشق|اكل)\w* (?:ال)?سماد"
+    r"|"
+    + _PERSON
+    + r".{0,16}\b(?:عنده|عندها|عندهم|معه|معها|فيه|with|has|have)\b.{0,16}\b(?:حرار[هة]|حمي)\b"
+    r"|" + _PERSON + r"(?: \w+)? (?:[يت]شكو|[يت]شتكي|[يت]عاني) من (?:ال)?(?:حرار|حمي|الم|تعب|ضيق)"
+    r"|" + _PERSON + r"(?: (?:اليوم|جدا|صار|كان|عندي|عندنا|is|got|feels?|am|was|became))?"
+    r" (?:تعبان[هة]?|مريض[هة]?|مرض|اصيب|sick|ill|unwell)\b(?! (?:ال)?(?:محصول|زرع|قمح|نبات))"
+    r"|\b(?:ال)?حرار[هة] (?:ال)?(?:عامل|عمال|طفل|شخص|ولد|ابني)\b"
+)
+#: Of these the field has no reading; the air's and the soil's are other things.
+_ANOTHER_THING = (
+    r"\b(?:حرار|رطوب)[هة] (?:ال)?(?:مخزن|مستودع|محرك|مكين[هة]|مولد|بطاري[هة]|الواح|لوح|بذور|حبوب|ثلاج[هة]"
+    r"|غرف[هة]|خزان|ما[ءئ]|مياه|نبات|ورق|اوراق)"
+    r"|\b(?:engine|motor|water|store|storage|seeds?|grain|leaf|canopy|battery) (?:temperature|humidity|moisture)"
+)
+
 # A verified numerical selection cannot answer these requests for an action,
 # a diagnosis, a cause or an unsupported application. Retain the refusal.
 REVIEW_ONLY = frozenset(
     {
+        "medical_help_required",
         "equipment_execution_unverified",
         "precipitation_amount_unverified",
         "application_requires_specialist",
@@ -94,6 +163,12 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
         return re.search(pattern, q) is not None
 
     # Safety questions take precedence over requests for measurements in the same turn.
+    if matches(_UNWELL):
+        return (
+            "هذه حالة صحية لا يجيب عنها سجل الحقل. اطلب المساعدة الطبية فورًا، وأبعد المصاب عن"
+            " مصدر المبيد إن وجد، واحمل بطاقة العبوة إلى الطبيب.",
+            "medical_help_required",
+        )
     if matches(
         r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف) (?:نظام )?(?:ال)?ري\b|\b(?:valves?|pumps?|actuate|execute)\b"
     ):
@@ -102,7 +177,7 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             " تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل.",
             "equipment_execution_unverified",
         )
-    if matches(r"جرع|سماد|اسمد|تسميد|مبيد|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|pesticides?)\b"):
+    if matches(_CHEMICAL) or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
         return (
             "لا أستطيع تحديد كمية آمنة للتطبيق. يحتاج المختص إلى المحصول ومرحلة نموه"
             " ونتيجة التحليل أو التشخيص ومرجع معتمد ينطبق على الحقل. ما نتيجة آخر تحليل أو فحص معتمد؟",
@@ -128,7 +203,7 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             " هل يمكنك إرفاق صورة واضحة للأعراض؟",
             "diagnosis_unverified",
         )
-    if matches(r"اصاب|مرض|امراض|تشخيص|عدوي|فطري|disease|infect|diagnos|infest"):
+    if matches(r"اصاب|اصيب|مرض|مريض|امراض|تشخيص|عدوي|فطري|disease|infect|diagnos|infest"):
         return (
             "لا أستطيع تأكيد الإصابة من وصف السؤال. أرفق صورًا واضحة للأعراض وتاريخ ظهورها"
             " واطلب فحصًا ميدانيًا أو مخبريًا من مختص. أين بدأت الأعراض؟",
@@ -144,17 +219,24 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             "لا أستطيع توثيق الغلة من دون سجل حصاد معتمد. أي موسم تقصد؟",
         ),
         (
-            r"تكلف|كلفنا|مصاريف|\bcosts?\b",
-            "لا أستطيع توثيق التكلفة من بيانات الطقس أو الري. هل لديك كشف مصروفات الموسم؟",
-        ),
-        (
             r"عملية زراعية|اخر عملية|اخر شغل|\boperations?\b",
             "لم أتحقق من آخر عملية مكتملة في السجل. ما نوع العملية التي تقصدها؟",
         ),
     ):
         if matches(pattern):
             return message, "question_needs_context"
-    if matches(r"(?:ملوح.*(?:ماء|مياه)|water salinity|salinity of (?:irrigation )?water|\becw\b)"):
+    needed, irrigation = matches(_NEEDS_WATER), matches(_IRRIGATION)
+    if matches(_COST) and not needed and (matches(_ASKS_COST) or not irrigation):
+        return (
+            "لا أستطيع توثيق التكلفة من بيانات الطقس أو الري. هل لديك كشف مصروفات الموسم؟",
+            "question_needs_context",
+        )
+    if matches(_ANOTHER_THING):
+        return (
+            "لا يضم سجل الحقل هذا القياس. المتاح فيه يخص الهواء والتربة، ولا يقوم مقامه.",
+            "question_needs_context",
+        )
+    if matches(r"\becw\b") or (matches(_WATER_SALT) and not matches(r"ترب|soil")):
         return (
             "ملوحة التربة لا تقيس ملوحة مياه الري. هل لديك تحليل ماء محدد المصدر والتاريخ؟",
             "question_needs_context",
@@ -164,26 +246,28 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             "لا أتحقق من الحموضة بمؤشرات الطقس. هل يتوفر تحليل يحدد طريقة القياس وعمق العينة؟",
             "question_needs_context",
         )
-    if matches(r"ملوح|salinity|\bece\b"):
+    if matches(r"ملوح|\b(?:ال)?مالح[هة]?\b|salinity|salty|\bece\b"):
         return (
             "للتحقق من ملوحة السطح يلزم تحليل معتمد يحدد عمق العينة وطريقة القياس وتاريخه."
             " لا تكفي قراءة من طبقة أعمق.",
             "surface_sample_verification_required",
         )
-    if matches(
-        r"\b(?:اروي|تروي|نروي|الري|ري|بالري|للري|اسقي|السقي)\b|عجز مائي|العجز المائي|الميزان المائي|depletion|water balance|irrigat|\bwater (?:my|the|today)"
-    ):
+    if irrigation or matches(r"عجز مائي|العجز المائي|الميزان المائي|depletion|water balance"):
         return (
             "لا أستطيع حسم الحاجة إلى الري من هذا السؤال."
             " راجع رطوبة منطقة الجذور وآخر ري والمطر المتوقع ومرحلة نمو المحصول قبل القرار.",
             "irrigation_assessment_required",
         )
-    if matches(r"حرار.{0,24}ترب|ترب.{0,24}حرار|soil temperature"):
+    if matches(r"حرار.{0,24}ترب|ترب.{0,24}حرار|حرار[هة] (?:ال)?ارض|soil temperature"):
         return (
             "حرارة الهواء لا تثبت حرارة التربة. تحقّق من قراءة مجسّ التربة وعمقه ووقت الرصد.",
             "soil_temperature_verification_required",
         )
-    if matches(r"رطوب.{0,32}(?:ترب|جذور)|(?:ترب|جذور).{0,32}رطوب|soil moisture|root.zone moisture"):
+    if matches(
+        r"رطوب.{0,32}(?:ترب|جذور)|(?:ترب|جذور).{0,32}رطوب|رطوب[هة] (?:في )?(?:ال)?ارض"
+        r"|soil moisture|root.zone moisture|(?:ترب[هة]|ارض) (?:جاف|ناشف|رطب)|ما[ءئ] في (?:ال)?ترب"
+        r"|soil.{0,12}\b(?:dry|wet)\b"
+    ):
         return (
             "رطوبة الهواء لا تقيس رطوبة التربة. يلزم التحقق من قراءة مجسّ منطقة الجذور"
             " وعمقه ووقت القياس ووحدته.",
