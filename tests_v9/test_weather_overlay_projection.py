@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 from uuid import UUID
 
@@ -208,3 +209,16 @@ def test_worker_command_rejects_stale_health_and_missing_credentials(worker, mon
     monkeypatch.setenv("WEATHER_OVERLAY_DATABASE_URL", " ")
     with pytest.raises(ValueError, match="WEATHER_OVERLAY_DATABASE_URL"):
         worker.main()
+
+
+def test_the_role_may_update_exactly_the_columns_the_writer_recomputes():
+    """PostgreSQL asks for the right before any conflict: one missing column stops every write."""
+    writer = (ROOT / "services/weather-service/overlay_writer.py").read_text(encoding="utf-8")
+    roles = (ROOT / "scripts/deploy/weather_roles.psql").read_text(encoding="utf-8")
+    recomputed = re.findall(r"^\s*(\w+)=EXCLUDED\.\1\b", writer, re.M)
+    granted = re.search(
+        r"GRANT UPDATE \(([^)]*)\) ON public\.field_weather_overlay TO sahool_weather_overlay",
+        roles,
+    )
+    assert len(recomputed) > 20
+    assert sorted(re.findall(r"\w+", granted[1])) == sorted(recomputed)
