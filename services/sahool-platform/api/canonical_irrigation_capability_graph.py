@@ -152,14 +152,14 @@ def _controller_state(controller: dict[str, Any], machine_id: str) -> dict[str, 
 
 
 def _required_electrical_power_kw(
-    hydraulic_power_kw: float | None, loads: list[dict[str, Any]]
+    hydraulic_powers_kw: list[float | None], loads: list[dict[str, Any]]
 ) -> float | None:
-    """What the field draws while it irrigates: its pump and everything that runs beside it.
+    """What the field draws while it irrigates: its pump and the certified loads that run beside it.
 
-    The hydraulic product and the pump's certified load describe the same motor, so the larger of
-    the two counts once. A load without a usable power leaves the sum unknown.
+    The hydraulic product (at the flow it was asked for, and at the flow the schedule runs) and the
+    pump's certified load describe the same motor, so the largest of them counts once. A load without a usable power leaves the sum unknown.
     """
-    pump_kw = hydraulic_power_kw
+    pump_kw = max((kw for kw in hydraulic_powers_kw if kw is not None), default=None)
     beside_kw = 0.0
     for load in loads:
         kw = _number(load.get("continuous_kw"))
@@ -324,7 +324,12 @@ def build_canonical_irrigation_capability_graph(
     hydraulic_power_kw = _number(hydraulic.get("electrical_power_kw"))
     loads = list(required_energy_loads or [])
     required_loads = {str(load["load_id"]) for load in loads}
-    required_power_kw = _required_electrical_power_kw(hydraulic_power_kw, loads)
+    # The schedule pumps at the graph's maximum flow, not at the flow the product was asked for.
+    specific_energy = _number(hydraulic.get("specific_energy_kwh_m3"))
+    scheduled_power_kw = None if specific_energy is None else maximum_flow * specific_energy * 3.6
+    required_power_kw = _required_electrical_power_kw(
+        [hydraulic_power_kw, scheduled_power_kw], loads
+    )
     hourly_windows = _hourly_windows(
         energy=energy,
         required_power_kw=required_power_kw,

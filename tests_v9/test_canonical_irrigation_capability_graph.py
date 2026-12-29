@@ -597,7 +597,9 @@ def test_the_loads_of_one_field_share_the_hour(
     hydraulic_kw, pump_kw, drive_kw, limit_kw, required_kw, runs
 ):
     graph = _build(
-        hydraulic_capability=_hydraulic(electrical_power_kw=hydraulic_kw),
+        hydraulic_capability=_hydraulic(
+            electrical_power_kw=hydraulic_kw, specific_energy_kwh_m3=hydraulic_kw / (42 * 3.6)
+        ),
         energy_capability=_hour(limit_kw),
         required_energy_loads=_loads(pump_kw, drive_kw),
     )
@@ -609,6 +611,17 @@ def test_the_loads_of_one_field_share_the_hour(
     if runs:
         constraints = irrigation_capability_graph_to_mpc_constraints(graph)
         assert constraints["required_electrical_power_kw"] == required_kw
+
+
+def test_the_drive_is_added_to_the_pump_at_the_flow_the_schedule_runs():
+    """The product was asked for 20 l/s (20 kW); the schedule pumps 42 l/s, which draws 48.4 kW."""
+    graph = _build(
+        hydraulic_capability=_hydraulic(electrical_power_kw=20.0),
+        energy_capability=_hour(50.0),
+        required_energy_loads=_loads(25.0, 8.0),
+    )
+    assert graph.required_electrical_power_kw == pytest.approx(42 * 0.32 * 3.6 + 8)
+    assert not graph.operational_eligible
 
 
 @pytest.mark.parametrize("drive_kw", [None, 0.0, -1.0, float("nan"), "5"])
