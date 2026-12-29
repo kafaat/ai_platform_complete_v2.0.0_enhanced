@@ -1,5 +1,5 @@
 {
-  "baseline_python_module_count": 689,
+  "baseline_python_module_count": 697,
   "modules": [
     "api/__init__.py",
     "api/adaptive_calibration.py",
@@ -108,6 +108,7 @@
     "api/field_cameras.py",
     "api/field_context.py",
     "api/field_geometry_save_guard.py",
+    "api/field_integrations.py",
     "api/field_lifecycle.py",
     "api/field_models.py",
     "api/field_operational_state.py",
@@ -178,6 +179,7 @@
     "api/learning_summary.py",
     "api/lexicographic_irrigation_mpc.py",
     "api/lexicographic_mpc_bridge.py",
+    "api/live_claim.py",
     "api/machinery_export.py",
     "api/main.py",
     "api/manual_converter.py",
@@ -395,6 +397,7 @@
     "api/seasonal_risk.py",
     "api/seed_and_practices.py",
     "api/sensor_confidence.py",
+    "api/service_health.py",
     "api/service_token_auth.py",
     "api/setting_models.py",
     "api/sharing.py",
@@ -407,6 +410,7 @@
     "api/soil_water.py",
     "api/spatial_sync.py",
     "api/sync_delta.py",
+    "api/task_dispatch_evidence.py",
     "api/task_irrigation_observations.py",
     "api/temporal_arbitration.py",
     "api/temporal_coherence.py",
@@ -426,6 +430,7 @@
     "api/water_ledger_auto.py",
     "api/water_ledger_compute.py",
     "api/water_ledger_inputs.py",
+    "api/water_quality_projection.py",
     "api/water_twin.py",
     "api/water_twin_seed.py",
     "api/weather_advice.py",
@@ -495,6 +500,7 @@
     "core/daily_agronomist_full.py",
     "core/daily_ai_brief.py",
     "core/data_completeness.py",
+    "core/data_freshness.py",
     "core/data_inventory.py",
     "core/data_quality.py",
     "core/data_quality_guard.py",
@@ -578,6 +584,7 @@
     "core/historical_loader.py",
     "core/historical_onboarding.py",
     "core/historical_season_context.py",
+    "core/historical_weather_contract.py",
     "core/human_feedback_learning.py",
     "core/hybrid_rag_retrieval.py",
     "core/identity.py",
@@ -689,7 +696,8 @@
     "storage/lite_store.py",
     "tools_check_doc_consistency.py",
     "validate_observations.py",
-    "workers/canonical_execution_learning_worker.py"
+    "workers/canonical_execution_learning_worker.py",
+    "workers/crop_stress_import.py"
   ],
   "p3_4_note": "Deliberate one-file BFF facade for weather-service transport; prevents provider/runtime logic from spreading in sahool-platform.",
   "p4_note": "INTERIM bridge: sahool-platform is the temporary Source of Record for loop tables (authoritative DB write) and best-effort mirrors to decision-service via the one-file transport facade api/decision_service_client.py; decision-service is a non-authoritative mirror, not yet the system-of-record. See docs/architecture/DECISION_SERVICE_BOUNDARY_CONTRACT.md.",
@@ -738,5 +746,6 @@
   "freshness_store_note": "686->687: api/freshness_store.py is the paged PostgreSQL reader called by the freshness sweep registered by api.main. It uses the platform worker’s tenant-scoped connection to join fields with platform imagery and dated weather records and to read bounded soil evidence. It reuses api.soil_telemetry.pick_latest_soil_moisture for validation. Paging SQL stays with the database-owning platform while the existing worker retains scheduling and recovery; the reader provides no independent domain scoring or route. Owner decision 2026-11-28 (relayed via the hospital/S1 session, recorded in #1666): approved for exactly services/sahool-platform/api/farm_ledger_amounts.py, api/freshness_store.py and core/inventory_units.py and the count 688; it raises no other ceiling, and the platform route ceiling stays 623.",
   "inventory_units_note": "687->688: core/inventory_units.py owns the pure Decimal conversion used by the mounted platform inventory list route when reconciling lot quantities to an item unit. It accepts compatible metric mass or volume units and leaves a mixed total unknown when no conversion is defined. The inventory router retains tenant reads and response shaping. This read-side calculation neither changes lot records nor relaxes the exact-unit requirement on ledger deductions; it keeps that distinction separate from persistence, without a route or additional service. Owner decision 2026-11-28 (relayed via the hospital/S1 session, recorded in #1666): approved for exactly services/sahool-platform/api/farm_ledger_amounts.py, api/freshness_store.py and core/inventory_units.py and the count 688; it raises no other ceiling, and the platform route ceiling stays 623.",
   "arch02_runtime_and_perf09_lease_note": "688->690: api/platform_runtime.py (ARCH-02) holds the shared router dependencies that lived in api/main.py - pool access, tenant_connection, authentication and permission dependencies, domain-event emission and row/parse helpers - moved, not added, so that no router imports the bootstrap module; consumed by every router. api/connection_lease.py (PERF-09) is the tenant-connection lease used by the mounted irrigation MPC routes to return the pooled connection during upstream HTTP calls.",
-  "earthworks_consumer_move_note": "688->689: api/earthworks.py, the land-levelling engine, moves here from shared/precision_agriculture/earthworks.py together with its first production consumer, as its own placement contract required (tests_v9/test_earthworks_engine.py). #1817 (6622ad33) made api/farm_economics.py.estimate_earthworks_cost call it, and that function is reached from the mounted api/routers/economics.py; the engine is admitted on that reachability, not merely on having an importer. Pure Python, no I/O, recommendation/quote only: it books no cost and writes nothing. Owner decision 2026-12-13 (Farmland final carrier, 'Move engine beside user'). No new route."
+  "earthworks_consumer_move_note": "688->689: api/earthworks.py, the land-levelling engine, moves here from shared/precision_agriculture/earthworks.py together with its first production consumer, as its own placement contract required (tests_v9/test_earthworks_engine.py). #1817 (6622ad33) made api/farm_economics.py.estimate_earthworks_cost call it, and that function is reached from the mounted api/routers/economics.py; the engine is admitted on that reachability, not merely on having an importer. Pure Python, no I/O, recommendation/quote only: it books no cost and writes nothing. Owner decision 2026-12-13 (Farmland final carrier, 'Move engine beside user'). No new route.",
+  "field_integration_note": "689 to 697. Mounted routes consume service_health, water_quality_projection, field_integrations, task_dispatch_evidence, live_claim, data_freshness and historical_weather_contract. The operator entry scripts/ops/field_stress.py runs workers/crop_stress_import. No extra domain route. Historical audit reads exported rows only."
 }
