@@ -256,6 +256,19 @@ async def run_advisor_request(
     except Exception as exc:  # noqa: BLE001 — Redis could not confirm an exclusive durable claim
         raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
     if cached is not None:
+        # A retained answer may predate the safety policy. Never rewrite a signed receipt.
+        from .evidence_answer import safety_response
+
+        safety = safety_response(req.question)
+        if safety and (
+            cached.get("answer_ar") != safety[0]
+            or cached.get("message") != safety[0]
+            or cached.get("tool_calls")
+            or cached.get("pending_approvals")
+            or cached.get("generation_status") != "not_attempted"
+            or f"gap:{safety[1]}" not in (cached.get("advisory") or {}).get("evidence_missing", [])
+        ):
+            raise HTTPException(409, "advisor_response_not_retained")
         # Cached prose can contain the estimate. Refuse the entire answer when
         # the delegated actor can no longer read the identical owner snapshot.
         if "reclamation_evidence" in cached:

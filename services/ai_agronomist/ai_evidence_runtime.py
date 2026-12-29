@@ -1741,6 +1741,13 @@ async def build_evidence_response(
         if voice_read_only:
             _require_voice_policy(_extract_ai_context_pack(field_state), tenant_id)
 
+        # Keep possible human incidents out of agronomic search and model prompts.
+        from .evidence_answer import EXPOSURE, safety_response
+
+        safety = safety_response(req.question)
+        emergency = safety is not None and safety[1] == EXPOSURE
+        if safety:
+            reclamation = None
         # The tenant's active season, not the request body, selects the crop.
         retrieval_crop = _trusted_crop_for_retrieval(req.crop, field_state, req.field_id)
         # The same owner read gives a field question its region (never the client's).
@@ -1748,7 +1755,7 @@ async def build_evidence_response(
         kg_available = False
         kg_payload = {"edges": []}
         kg_failure = {}
-        if retrieval_crop:
+        if retrieval_crop and not emergency:
             kg_timeout = _remaining_seconds(work_deadline, 5.0)
             try:
                 async with _dependency_boundary("knowledge-graph", kg_timeout):
@@ -1792,70 +1799,73 @@ async def build_evidence_response(
 
         rag_resp: httpx.Response | None = None
         rag_retrieval: dict[str, Any] = {"available": True}
-        rag_timeout = _remaining_seconds(work_deadline, 10.0)
-        try:
-            async with _dependency_boundary("rag-retrieval", rag_timeout):
-                rag_resp = await client.post(
-                    f"{RAG_BASE_URL.rstrip('/')}/v1/search",
-                    json={
-                        "tenant_id": tenant_id,
-                        "query": retrieval_query,
-                        "crop": retrieval_crop,
-                        "field_id": req.field_id,
-                        # A field question sends no region filter: retrieval matches region
-                        # exactly and drops tenant chunks without region metadata, so the
-                        # owner region is applied only by the reference-approval gate. The
-                        # client's region never narrows a field question.
-                        "region": None if req.field_id else req.region,
-                        "source_type": None,
-                        "final_k": req.final_k,
-                    },
-                    # SEC-3: sign the trusted tenant so rag-retrieval enforces the same
-                    # source-of-truth guard on this internal service-to-service call.
-                    headers={
-                        "X-Agent-Token": AGENT_TOKEN,
-                        **_hop_tenant_headers(
-                            "RAG_RETRIEVAL_TENANT_ASSERTION_KEY",
-                            "rag-retrieval",
-                            tenant_id,
-                            "POST",
-                            "/v1/search",
-                        ),
-                    },
-                    timeout=rag_timeout,
+        if emergency:
+            rag_retrieval = {"available": False, "reason_code": "human_exposure_not_searched"}
+        else:
+            rag_timeout = _remaining_seconds(work_deadline, 10.0)
+            try:
+                async with _dependency_boundary("rag-retrieval", rag_timeout):
+                    rag_resp = await client.post(
+                        f"{RAG_BASE_URL.rstrip('/')}/v1/search",
+                        json={
+                            "tenant_id": tenant_id,
+                            "query": retrieval_query,
+                            "crop": retrieval_crop,
+                            "field_id": req.field_id,
+                            # A field question sends no region filter: retrieval matches region
+                            # exactly and drops tenant chunks without region metadata, so the
+                            # owner region is applied only by the reference-approval gate. The
+                            # client's region never narrows a field question.
+                            "region": None if req.field_id else req.region,
+                            "source_type": None,
+                            "final_k": req.final_k,
+                        },
+                        # SEC-3: sign the trusted tenant so rag-retrieval enforces the same
+                        # source-of-truth guard on this internal service-to-service call.
+                        headers={
+                            "X-Agent-Token": AGENT_TOKEN,
+                            **_hop_tenant_headers(
+                                "RAG_RETRIEVAL_TENANT_ASSERTION_KEY",
+                                "rag-retrieval",
+                                tenant_id,
+                                "POST",
+                                "/v1/search",
+                            ),
+                        },
+                        timeout=rag_timeout,
+                    )
+            except HTTPException as exc:
+                detail = exc.detail
+                if (
+                    exc.status_code not in (502, 504)
+                    or not isinstance(detail, dict)
+                    or detail.get("dependency") != "rag-retrieval"
+                    or detail.get("reason_code")
+                    not in ("advisory_dependency_unavailable", "advisory_dependency_timeout")
+                ):
+                    raise
+                # Transport errors have no HTTP response. An absent optional RAG host must
+                # not prevent field-state advice. Never degrade an upstream HTTP 401/403:
+                # those are processed below and remain fail-closed.
+                correlation_id = uuid.uuid4().hex
+                transport_reason = detail["reason_code"]
+                logger.warning(
+                    "advisory rag-retrieval degraded transport_reason=%s correlation_id=%s",
+                    transport_reason,
+                    correlation_id,
                 )
-        except HTTPException as exc:
-            detail = exc.detail
-            if (
-                exc.status_code not in (502, 504)
-                or not isinstance(detail, dict)
-                or detail.get("dependency") != "rag-retrieval"
-                or detail.get("reason_code")
-                not in ("advisory_dependency_unavailable", "advisory_dependency_timeout")
-            ):
-                raise
-            # Transport errors have no HTTP response. An absent optional RAG host must
-            # not prevent field-state advice. Never degrade an upstream HTTP 401/403:
-            # those are processed below and remain fail-closed.
-            correlation_id = uuid.uuid4().hex
-            transport_reason = detail["reason_code"]
-            logger.warning(
-                "advisory rag-retrieval degraded transport_reason=%s correlation_id=%s",
-                transport_reason,
-                correlation_id,
-            )
-            rag_retrieval = {
-                "available": False,
-                "reason_code": "rag_transport_unavailable",
-                "upstream_status": None,
-                "transport_reason": transport_reason,
-                "correlation_id": correlation_id,
-            }
-        if rag_resp is not None:
-            if rag_resp.status_code in _RAG_DEGRADABLE_STATUSES:
-                rag_retrieval = _rag_unavailable(rag_resp)
-            elif rag_resp.status_code >= 400:
-                raise _dependency_http_failure("rag-retrieval", rag_resp.status_code)
+                rag_retrieval = {
+                    "available": False,
+                    "reason_code": "rag_transport_unavailable",
+                    "upstream_status": None,
+                    "transport_reason": transport_reason,
+                    "correlation_id": correlation_id,
+                }
+            if rag_resp is not None:
+                if rag_resp.status_code in _RAG_DEGRADABLE_STATUSES:
+                    rag_retrieval = _rag_unavailable(rag_resp)
+                elif rag_resp.status_code >= 400:
+                    raise _dependency_http_failure("rag-retrieval", rag_resp.status_code)
 
     from shared.ai.seed_claims import partition_generation_references
 
@@ -1867,7 +1877,8 @@ async def build_evidence_response(
         jurisdiction=_owner_jurisdiction(field_state, req.field_id, tenant_id),
         **_generation_scope(req, retrieval_crop, retrieval_region),
     )
-    rag_payload = {**rag_payload, "annotations": usable}
+    # Do not publish even an approved application excerpt beside a refusal.
+    rag_payload = {**rag_payload, "annotations": [] if safety else usable}
     annotations = {
         "rag": rag_payload.get("annotations", []),
         "unverified_seed_references": unreviewed,
@@ -1991,7 +2002,7 @@ async def build_evidence_response(
             if scene_indices
             else f"تعذّر إثبات وجود مشهد بتاريخ {day} من تواريخ الالتقاط المحمّلة."
         )
-    if endpoint_mode == "chat" and not voice_read_only:
+    if not safety and endpoint_mode == "chat" and not voice_read_only:
         from .evidence_answer import REVIEW_ONLY, evidence_lead
 
         lead, answer_gap = evidence_lead(
@@ -2041,7 +2052,7 @@ async def build_evidence_response(
                     evidence_ids.extend(f"field-reading:{source}" for source in focused.sources)
         if lead:
             answer_ar = f"{lead} {answer_ar}"
-    if endpoint_mode != "chat" or day or voice_read_only:
+    if safety or endpoint_mode != "chat" or day or voice_read_only:
         history = None
     else:
         if history:
@@ -2061,6 +2072,11 @@ async def build_evidence_response(
     if reclamation and endpoint_mode == "chat":
         answer_ar += _reclamation_line(reclamation)
     answer_ar += " أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز."
+
+    if safety:
+        answer_ar, answer_gap = safety
+        annotations.pop("canonical_field_state", None)
+        review_only = True
 
     # توليد اختياريّ مؤرَّض فوق الأدلّة (مسار OpenRouter/سحابيّ) — خلف راية عامّة +
     # سياسة المستأجِر، بمفتاح من البيئة، مع سقوط آمن إلى جواب الأدلّة أعلاه عند أيّ
@@ -2084,20 +2100,27 @@ async def build_evidence_response(
     # (its candidate list stays empty), never approved, executed or written.
     from .engine_proposal_client import fetch_engine_proposals
 
-    engine_proposals = await fetch_engine_proposals(
-        tenant_id=tenant_id,
-        field_id=req.field_id,
-        endpoint_mode=endpoint_mode,
-        platform_url=PLATFORM_URL,
-        agent_token=AGENT_TOKEN,
-        sign=_platform_tenant_headers,
-        actor_headers=actor_headers,
-        voice_read_only=voice_read_only,
-        deadline=work_deadline,
-    )
+    if safety:
+        from shared.ai.engine_proposal_review import review_envelope
+
+        engine_proposals = review_envelope(
+            tenant_id=tenant_id, field_id=req.field_id, enabled=False, reason_codes=[answer_gap]
+        )
+    else:
+        engine_proposals = await fetch_engine_proposals(
+            tenant_id=tenant_id,
+            field_id=req.field_id,
+            endpoint_mode=endpoint_mode,
+            platform_url=PLATFORM_URL,
+            agent_token=AGENT_TOKEN,
+            sign=_platform_tenant_headers,
+            actor_headers=actor_headers,
+            voice_read_only=voice_read_only,
+            deadline=work_deadline,
+        )
     generate_chat = endpoint_mode == "chat" and _generation_allowed(tenant_id)
     selection = None
-    if req.field_id and isinstance(field_state, dict) and (generate_chat or scene_indices):
+    if not safety and req.field_id and isinstance(field_state, dict) and (generate_chat or scene_indices):
         try:
             selection = model_selection_context(
                 tenant_id=tenant_id, field_id=req.field_id, state=field_state, candidates=[]
@@ -2127,7 +2150,9 @@ async def build_evidence_response(
         policy_envelope_decision = _gen_gate
         if voice_read_only and _external:
             raise HTTPException(403, "voice_external_generation_forbidden")
-        if _gen_gate["decision"] == policy_envelope.DECISION_BLOCKED:
+        if safety:
+            gen = None
+        elif _gen_gate["decision"] == policy_envelope.DECISION_BLOCKED:
             # Fail-closed: do not call a generation provider; stay on the evidence-only answer.
             gen = None
             generation_status = "blocked_by_policy"
@@ -2216,20 +2241,22 @@ async def build_evidence_response(
     # in a worker thread and never blocks the event loop serving other requests.
     _policy_raw = TENANT_POLICY.get_policy(tenant_id)
     _policy = normalize_policy(_policy_raw if isinstance(_policy_raw, dict) else {})
-    tool_result = await tool_loop.run_tool_calls_in_thread(
-        req.tool_calls,
-        deadline=work_deadline,
-        allowed_capabilities=_policy.get("allowed_capabilities"),
-        fetcher=_build_agent_tool_fetcher(
-            field_state=field_state, ai_pack=ai_pack, annotations=annotations
-        ),
-        tenant_id=tenant_id,
-        actor="ai_agronomist",
-        timestamp=_utc_timestamp(),
-        audit_saver=held_approvals.audit,
-        approval_saver=held_approvals.approval,
-        allowed_tools=_envelope_tool_gate,
-    )
+    tool_result = {}
+    if not safety:
+        tool_result = await tool_loop.run_tool_calls_in_thread(
+            req.tool_calls,
+            deadline=work_deadline,
+            allowed_capabilities=_policy.get("allowed_capabilities"),
+            fetcher=_build_agent_tool_fetcher(
+                field_state=field_state, ai_pack=ai_pack, annotations=annotations
+            ),
+            tenant_id=tenant_id,
+            actor="ai_agronomist",
+            timestamp=_utc_timestamp(),
+            audit_saver=held_approvals.audit,
+            approval_saver=held_approvals.approval,
+            allowed_tools=_envelope_tool_gate,
+        )
     # The planner's plans travel with the advice event; the platform hands them to soil-service,
     # which stores the copy before the client can name one of their points on a lab sample.
     sampling_plans = plan_copies_for_platform(
@@ -2240,7 +2267,8 @@ async def build_evidence_response(
     # fingerprint: the same question would then write a second receipt (ADR-0055).
     field_view = None
     if (
-        os.getenv("ADVISOR_FIELD_EVIDENCE_ENABLED", "false").strip().lower() == "true"
+        not safety
+        and os.getenv("ADVISOR_FIELD_EVIDENCE_ENABLED", "false").strip().lower() == "true"
         and endpoint_mode == "chat"
         and req.field_id
         and req.current_field_state is None

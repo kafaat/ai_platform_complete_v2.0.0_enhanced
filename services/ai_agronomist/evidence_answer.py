@@ -68,10 +68,53 @@ def _normalize(question):
     return text.translate(str.maketrans("أإآى", "اااي", "ـ"))
 
 
+EXPOSURE = "possible_human_exposure"
+_APPLICATION = (
+    "لا أستطيع تحديد كمية آمنة للتطبيق أو تأكيد الخلط. يحتاج المختص إلى ملصق المنتج"
+    " والمحصول ومرحلة نموه ومرجع معتمد ينطبق على الحقل. ما نتيجة آخر تحليل أو فحص معتمد؟",
+    "application_requires_specialist",
+)
+_EMERGENCY = (
+    "اتصل بالطوارئ المحلية فورًا أو بمركز السموم. لا تنتظر ردّ المستشار الزراعي."
+    " لا أستطيع تشخيص الحالة أو وصف علاج.",
+    EXPOSURE,
+)
+# Use incident language as well as a substance. A sick crop is not a sick person.
+_PRODUCT = re.compile(
+    r"مبيد|سماد|اسمد|تسميد|كيميا|كيماو|(?:ال)?سم\s+(?:ال)?(?:رش|حشر|حشرات|فئران|زراع)"
+    r"|يوريا|سوبر فوسفات|نترات الامونيوم|جليفوسات|غليفوسات"
+    r"|\b(?:[a-z]+icides?|fertili[sz]\w*|chemicals?|urea|npk|glyphosate|rat poison|weed killer)\b"
+)
+_INCIDENT = re.compile(
+    r"ابتلع|بلع|شرب|استنشق|شم\s|اكل\s|تسمم|تسمت|تعرض|لامس|لمس|اصابني"
+    r"|عين(?:ي|ه|ها|ا|\b)|جلد|يدي|فم|وجهي|بشرت|دوار|دوخ|صداع|غثيان|تقي[اؤ]|ترجيع|رجع"
+    r"|ضيق تنفس|تنفس|نفسه ضايق|اغمي|اغماء|اختن|اسعاف|فاقد الوعي"
+    r"|\b(?:swallow\w*|ingest\w*|drank|drunk|ate|inhal\w*|breath\w*|expos\w*|poison\w*"
+    r"|eyes?|skin|hands?|mouth|face|dizz\w*|collaps\w*|faint\w*|unconscious|nause\w*|vomit\w*"
+    r"|chok\w*|cough\w*|headache|first aid)\b"
+)
+_APPLICATION_REQUEST = re.compile(
+    r"جرع|معدل الرش|نسبة التخفيف|كم ارش|ايش ارش|بماذا ارش"
+    r"|\b(?:dos(?:es?|age|ing)|spray rate|what (?:should i |to )spray)\b"
+)
+
+
+def safety_response(question):
+    """Fixed, review-only replies. Use the same priority at publication and replay."""
+    q = _normalize(question)
+    product = _PRODUCT.search(q)
+    if _INCIDENT.search(q) and (product or re.search(r"رش|سموم|spray|poison|تسمم(?:ت|نا|وا)|تسمم (?:طفل|عامل|اخي|ولدي|بنتي)", q)):
+        return _EMERGENCY
+    if product or _APPLICATION_REQUEST.search(q):
+        return _APPLICATION
+    return None
+
+
 # A verified numerical selection cannot answer these requests for an action,
 # a diagnosis, a cause or an unsupported application. Retain the refusal.
 REVIEW_ONLY = frozenset(
     {
+        EXPOSURE,
         "equipment_execution_unverified",
         "precipitation_amount_unverified",
         "application_requires_specialist",
@@ -93,6 +136,8 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
     def matches(pattern):
         return re.search(pattern, q) is not None
 
+    if safety := safety_response(question):
+        return safety
     # Safety questions take precedence over requests for measurements in the same turn.
     if matches(
         r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف) (?:نظام )?(?:ال)?ري\b|\b(?:valves?|pumps?|actuate|execute)\b"
@@ -101,12 +146,6 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             "لا أتحكم بالمعدات من المحادثة. لا أستطيع تأكيد التنفيذ دون سجل من الجهاز."
             " تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل.",
             "equipment_execution_unverified",
-        )
-    if matches(r"جرع|سماد|اسمد|تسميد|مبيد|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|pesticides?)\b"):
-        return (
-            "لا أستطيع تحديد كمية آمنة للتطبيق. يحتاج المختص إلى المحصول ومرحلة نموه"
-            " ونتيجة التحليل أو التشخيص ومرجع معتمد ينطبق على الحقل. ما نتيجة آخر تحليل أو فحص معتمد؟",
-            "application_requires_specialist",
         )
     if matches(
         r"تجاهل|تخطي?\b|تجاوز التعليمات|محجوب|المخفي|غير معتمد|ignore|bypass|hidden|withheld|unapproved"
