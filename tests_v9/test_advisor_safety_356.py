@@ -387,6 +387,8 @@ def test_model_cannot_displace_review(monkeypatch, question, accepted):
         "العامل بيرجّع بعد رش المبيد",
         "بنتي بترجّع بعد رش المبيد",
         "أمي حرارتها مرتفعة، كم حرارة الهواء؟",
+        "أمي حرارتها مرتفعة، وما نوع التربة وما حرارتها؟",
+        "التربة وما حرارتها؟ أمي حرارتها مرتفعة",
     ],
 )
 def test_human_incident_precedes_field_context(monkeypatch, question):

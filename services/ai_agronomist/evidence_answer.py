@@ -123,6 +123,12 @@ _SYMPTOM = re.compile(
     r"|\b(?:dizz\w*|collaps\w*|faint\w*|unconscious|nause\w*|vomit\w*|chok\w*|cough\w*"
     r"|headache|electrocut\w*|drown\w*|fever|heat stroke|(?:my|his|her) \w+ is infected)\b"
 )
+# Remove only the phrase bound to a non-human subject, never another
+# temperature report in the same question.
+_CROP_HEAT = re.compile(
+    r"\bو?(?:ال)?(?:ترب[ةه]|نبات|محصول|مياه|ماء|هواء|طقس)\s+"
+    r"(?:و?(?:ما|كم|كيف)\s+)?و?حرارت(?:ه|ها|هم)\b"
+)
 _BODY_HEAT = re.compile(
     r"حرارتي\b|حرار[ةه].{0,24}(?:طفل|ابني|ولدي|بنتي)"
     r"|\b(?:(?:my|his|her) temperature|i have a (?:high )?temperature)\b"
@@ -139,17 +145,7 @@ def safety_response(question):
         or re.search(r"(?:العامل|المزارع|الطفل|الولد|البنت|شخص) (?:اصيب ب|ب)?تسمم", q)
         or _BODY_HEAT.search(q)
         or re.search(r"\b(?:ابتلع|بلع|شرب)\w*\s+سم\b", q)
-        or (
-            re.search(r"حرارت(?:ه|ها|هم)\b", q)
-            and (
-                _PERSON.search(q)
-                or not re.search(
-                    r"(?:ترب[ةه]|نبات|محصول|مياه|ماء|هواء|طقس)\s+"
-                    r"(?:و?(?:ما|كم|كيف)\s+)?و?حرارت(?:ه|ها|هم)\b",
-                    q,
-                )
-            )
-        )
+        or re.search(r"حرارت(?:ه|ها|هم)\b", _CROP_HEAT.sub(" ", q))
         or (spray and _CONTACT.search(q))
         or ((spray or _PERSON.search(q)) and _SYMPTOM.search(q))
         or re.search(
