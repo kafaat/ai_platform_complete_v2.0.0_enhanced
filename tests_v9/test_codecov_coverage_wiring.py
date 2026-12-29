@@ -156,7 +156,15 @@ def test_the_live_bootstrap_job_uploads_its_coverage():
     assert "--data-file=.coverage.m4-bootstrap-pg16" in runs[export].split()
     # Product lines only: a test file counted with them is always covered.
     assert "--omit=*/tests/*,*/test_*.py" in runs[export].split()
-    assert not any("continue-on-error" in steps[i] for i in (*proofs, export, guard))
+    # Nothing may skip the job or a step of it, or hide that one failed.
+    proving = [i for i, s in enumerate(steps) if s.get("name", "").startswith("Prove ")]
+    assert set(proofs) < set(proving) and len(proving) == 3
+    required = [(job["env"] | steps[i]["env"]).get("M4_REQUIRE_PG16") for i in proving]
+    assert [str(r) for r in required] == ["1"] * 3
+    assert not {"continue-on-error", "if"} & set(job)
+    for i in (*proving, export, guard):
+        assert not {"continue-on-error", "if"} & set(steps[i]), steps[i]["name"]
+        assert not set("|&;") & set(runs[i]), steps[i]["name"]  # as in `|| true`
     for path in (
         "services/sahool-platform/api/freshness_store.py",
         "services/raster-service/bootstrap_admission.py",

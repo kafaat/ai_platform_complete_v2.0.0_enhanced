@@ -337,6 +337,7 @@ async def test_the_newest_grid_is_of_a_day_of_the_window(monkeypatch, anchor, ke
     timeline, warning = await ctx._optional_imagery_timeline("wheat", "tenant", 30)
     assert (timeline["since"], timeline["until"]) == ("2026-11-29", "2026-12-29")
     assert (timeline.get("ndvi_grid") == GRID) is kept
+    assert ("ndvi_grid_quality" in timeline) is kept  # it tells of that grid alone
     assert ("acquisition_outside_requested_window_or_unknown" in (warning or "")) is not kept
 
 

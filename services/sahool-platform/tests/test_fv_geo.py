@@ -403,26 +403,24 @@ def test_track_finds_the_turn_whatever_the_steps(track, before, after, near):
     assert [row["status"] for row in rows] == expected
 
 
-def test_track_looks_at_the_turns_after_an_interruption_too(track):
+@pytest.mark.parametrize("before", [False, True], ids=["turn after", "turn before"])
+def test_track_looks_at_the_turns_on_both_sides_of_an_interruption(track, before):
     from scripts.ops.fv_geo_track import preview_track
 
     track["registry"][0]["field_ring"] = track["request"]["field_ring"] = box(499980, 980, 50)
     track["registry"][1]["field_ring"] = box(500006.2, 1001.6, 0.2)
-    way = [(499985, 1003), (499987, 1003), *_corner([2, 2], [2, 2])]
+    turn, straight = _corner([2, 2], [2, 2]), [(499985, 1003), (499987, 1003)]
+    way, resumed = (turn + straight, 5) if before else (straight + turn, 2)
     _track_of(track, way, width=4)
     for i, sample in enumerate(track["request"]["passes"][0]["samples"]):
-        sample.update(accuracy_m=0.02, observed_at=f"2026-01-02T00:00:0{i + (2 if i > 1 else 0)}Z")
+        seconds = i + (2 if i >= resumed else 0)
+        sample.update(accuracy_m=0.02, observed_at=f"2026-01-02T00:00:0{seconds}Z")
     track["request"]["as_of"] = "2026-01-02T00:00:09Z"
     track["request"]["max_gap_s"] = 1
     rows = preview_track(**track)["passes"]["p"]["intervals"]
-    assert [row["status"] for row in rows] == [
-        "retain",
-        "gap_or_inaccurate",
-        "retain",
-        "ambiguous",
-        "ambiguous",
-        "retain",
-    ]
+    turned = ["retain", "ambiguous", "ambiguous", "retain"]
+    around = ["gap_or_inaccurate", "retain"] if before else ["retain", "gap_or_inaccurate"]
+    assert [row["status"] for row in rows] == (turned + around if before else around + turned)
 
 
 @pytest.mark.parametrize("poor", [0, 2])
@@ -439,6 +437,18 @@ def test_track_weighs_each_position_by_its_own_accuracy(track, poor):
         sample["accuracy_m"] = 1 if i == poor else 0.02
     rows = preview_track(**track)["passes"]["p"]["intervals"]
     assert [row["status"] for row in rows] == ["retain"] * 6
+
+
+def test_track_hides_no_turn_behind_a_poor_position_elsewhere(track):
+    from scripts.ops.fv_geo_track import preview_track
+
+    track["registry"][0]["field_ring"] = track["request"]["field_ring"] = box(499980, 980, 50)
+    track["registry"][1]["field_ring"] = box(500006.2, 1001.6, 0.2)
+    _track_of(track, _corner([2] * 4, [2, 2]), width=4)
+    for i, sample in enumerate(track["request"]["passes"][0]["samples"]):
+        sample["accuracy_m"] = 1 if i == 0 else 0.02
+    rows = preview_track(**track)["passes"]["p"]["intervals"]
+    assert [row["status"] for row in rows[2:]] == ["retain", "ambiguous", "ambiguous", "retain"]
 
 
 def test_track_takes_no_noise_for_a_turn(track):
