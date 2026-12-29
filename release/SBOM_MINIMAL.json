@@ -32915,7 +32915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2cda5fd36be2e33aaf3f5d861396d3099ed557b8fe8f938415e1b53efab41158"
+          "content": "2d8940598855d6e1e6ed685e48d3d7f3d2140d47ccd0ef74b5d8a0115845165a"
         }
       ],
       "name": "services/sahool-platform/api/routers/water_twin.py",

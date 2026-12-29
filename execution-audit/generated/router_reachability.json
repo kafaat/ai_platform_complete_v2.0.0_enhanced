@@ -2098,7 +2098,7 @@
     },
     {
       "kind": "router",
-      "line": 57,
+      "line": 62,
       "module": "services.sahool-platform.api.routers.water_twin",
       "node_id": "services.sahool-platform.api.routers.water_twin:router",
       "route_count": 1,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "332845ae9b74b78d031c829d7d07d478d5fcdf5ac7cd34c05507f74466d5f757",
+  "inventory_sha256": "4413d0f60b789ba1bfe2ddf6710c907e20f05cef3a697f5c560c086ebb400902",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -5555,7 +5555,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 57,
+      "line": 62,
       "module": "services.sahool-platform.api.routers.water_twin",
       "node_id": "services.sahool-platform.api.routers.water_twin:router",
       "route_count": 1,
