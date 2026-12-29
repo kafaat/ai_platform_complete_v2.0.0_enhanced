@@ -1417,10 +1417,37 @@ async def test_a_malformed_token_is_not_in_the_error_or_its_causes(
             "verify": lambda: _tell_the_platform(url, token, "verify"),
             "attribute": lambda: _tell_the_platform(url, token, "attribute"),
         }
-        with pytest.raises(RuntimeError, match="^[a-z_]+_unavailable$") as caught:
+        reason = {
+            "verify": "outcome_verification_unavailable",
+            "attribute": "learning_attribution_unavailable",
+            "imagery": "raster_follow_up_unavailable",
+        }.get(asked, "[a-z_]+_unavailable")
+        with pytest.raises(RuntimeError, match=f"^{reason}$") as caught:
             await calls[asked]()
     # The source lines of this test name the word too; the messages must not.
     shown = [
         str(e) + repr(e) for e in (caught.value, caught.value.__cause__) if e is not None
     ] + traceback.format_exception_only(caught.value)
     assert caught.value.__suppress_context__ and "canary" not in "".join(shown)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("what", "refused"),
+    [("verify", "outcome_verification_rejected"), ("attribute", "learning_attribution_rejected")],
+)
+async def test_an_outcome_the_platform_refuses_is_not_taken_for_recorded(
+    service_env, what, refused
+):
+    import asyncio
+
+    async def forbid(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+        await writer.drain()
+        writer.close()
+
+    async with await asyncio.start_server(forbid, "127.0.0.1", 0) as server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        with pytest.raises(RuntimeError, match=f"^{refused}:403$"):
+            await _tell_the_platform(url, "canary", what)
