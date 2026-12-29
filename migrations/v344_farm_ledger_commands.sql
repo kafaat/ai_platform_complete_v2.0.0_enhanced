@@ -42,6 +42,9 @@ GRANT SELECT ON public.farm_operation_ledger,public.farm_season_budget_lines,
     public.farm_revenue_records,public.farm_season_projects,public.farm_production_units,
     public.fields,public.farms,public.field_tasks,public.seasons,
     public.harvest_lots,public.custody_chain_events TO sahool_farm_ledger_owner;
+-- v287 sc_farm_visible checks the manager's grant under tenant RLS.
+GRANT SELECT(tenant_id,user_id,farm_id,is_active) ON public.farm_access_grants
+    TO sahool_farm_ledger_owner;
 GRANT SELECT(operation_id) ON public.farm_water_records,public.farm_energy_records,
     public.farm_equipment_records,public.farm_input_records,public.farm_labor_records
     TO sahool_farm_ledger_owner;

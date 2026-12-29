@@ -15,6 +15,8 @@ from uuid import uuid4
 import pytest
 from test_field_measurement_events_live_pg import scenario, workspace
 
+from tests_v9.platform_test_login import create_platform_test_login
+
 pytestmark = [pytest.mark.integration, pytest.mark.security]
 
 _SOIL = Path(__file__).resolve().parents[1] / "services" / "soil-service"
@@ -49,6 +51,23 @@ def _owner(monkeypatch, db, token):
         sys.modules.update(previous)
 
 
+@pytest.fixture
+def delegated_probe(monkeypatch):
+    """Keep seed data and both services inside the scenario's rollback transaction."""
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("needs migrated TEST_DATABASE_URL")
+    pytest.importorskip("asyncpg")
+    app_dsn, cleanup = asyncio.run(
+        create_platform_test_login(os.environ["TEST_DATABASE_URL"], soil_lookup=True)
+    )
+    try:
+        monkeypatch.setenv("TEST_DATABASE_URL", app_dsn)
+        yield
+    finally:
+        asyncio.run(cleanup())
+
+
+@pytest.mark.usefixtures("delegated_probe")
 def test_dual_channel_probe_to_owner_and_reviewed_workspace(monkeypatch):
     async def run():
         async with scenario(monkeypatch) as (client, db, actor, field, _):
@@ -58,6 +77,10 @@ def test_dual_channel_probe_to_owner_and_reviewed_workspace(monkeypatch):
             from api.routers import devices
             from fastapi import FastAPI
 
+            for table in ("iot_devices", "device_telemetry"):
+                assert not await db.fetchval(
+                    "SELECT has_any_column_privilege($1::text,'INSERT,UPDATE')", table
+                )
             platform = FastAPI()
             platform.include_router(devices.router)
             platform.dependency_overrides[platform_runtime.get_current_user] = lambda: actor

@@ -20,6 +20,8 @@ BEGIN
   public.farm_water_records, public.seasons,public.fields,public.farms,public.field_tasks,
         public.farm_production_units,public.farm_season_projects,public.harvest_lots,
         public.custody_chain_events FROM sahool_farm_ledger_owner;
+    REVOKE SELECT(tenant_id,user_id,farm_id,is_active) ON public.farm_access_grants
+        FROM sahool_farm_ledger_owner;
     REVOKE USAGE ON SCHEMA public FROM sahool_farm_ledger_owner;
 END $rollback$;
 COMMIT;
