@@ -552,14 +552,22 @@ async def resolve_field_layer(
     tenant_getter: Callable[[], str | None],
     logger: Any,
     object_store_module: Any,
+    required: bool = False,
 ) -> dict[str, Any] | None:
     """Resolve a field layer with strict-date semantics: the store decides, memory only holds.
 
     A copy in memory answers while the store still names its file: another worker may have withdrawn
     or replaced it since. A store that answers "none" is an answer, and every copy it no longer holds
     is withdrawn here too. While it cannot be asked, or its file is not on this host, what this
-    worker last knew is returned.
+    worker last knew is returned marked ``image_unconfirmed``: for looking at, never for a decision.
+
+    ``required``: the caller decides on the answer. Only the store gives it, and one that cannot be
+    asked raises ``ConnectionError``. Without a database, outside production, memory is the source.
     """
+    import db_persist
+    from raster_security_context import _ownership_source_expected
+
+    stored = _ownership_source_expected(db_persist)
     internal = normalize_index(index)
     tenant_id = tenant_getter()
     exact = bool(date and date != "latest")
@@ -589,22 +597,23 @@ async def resolve_field_layer(
             logger=logger,
             object_store_module=object_store_module,
             **({"confirm_absence": True} if native or (mem is not None and tenant_id) else {}),
+            **({"required": True} if required and stored else {}),
         )
     except ndvi_revision.NoReadyNativeAsset:
         for day, row in copies:
             if not exact or day == date:
                 row["asset_status"] = "stale"
         return None
-    if durable is None:
-        return mem
+    if durable is None or utc_day(durable.get("acquisition_date")) is None:
+        if not stored or mem is None:
+            return mem
+        return None if required else {**mem, "image_unconfirmed": True}
 
     # What this worker holds of the same product in another file was made before the file the store
     # names; a signed version beside a legacy one it names was rejected. Withdraw them, so a later
     # outage cannot bring them back. Another scene or geometry of that day proves nothing about them,
     # and the maker's copy of an image that is not native names no geometry: that one stays.
     durable_day = utc_day(durable.get("acquisition_date"))
-    if durable_day is None:
-        return mem
     durable_scope, algorithm = ndvi_revision.scope(durable), durable.get("algorithm_version")
     legacy = algorithm == ndvi_revision.LEGACY_NATIVE
     made = {}
@@ -649,7 +658,8 @@ async def rvi_from_sar_cog(
     The image is stored as ``rvi`` or as ``sar``. ``latest`` asks each for its own newest day, so
     the newer of the two answers: an older mean would pass for today's. The evidence is that of
     every other index (``raster_indices_evidence.assess_layer``), and says so when an image exists
-    and gives no mean. (None, None) without an image.
+    and gives no mean. (None, None) without an image. The mean feeds decisions, so a store that
+    cannot be asked raises ``ConnectionError``.
     """
     import raster_indices_evidence
 
@@ -664,6 +674,7 @@ async def rvi_from_sar_cog(
             tenant_getter=tenant_getter,
             logger=logger,
             object_store_module=object_store_module,
+            required=True,
         )
         if layer is not None:
             found.append((layer, raster_indices_evidence.assess_layer({**layer, "index": index})))
@@ -745,6 +756,8 @@ def field_change_refusal(
     sides = ((date_a, grid_a), (date_b, grid_b))
     quality_failed = [d for d, g in sides if eligible_observation_product(g) is None]
     reasons = ["change_grid_quality_gate_failed"] if quality_failed else []
+    if any(g.get("image_unreadable") for _, g in sides):
+        reasons.append("raster_image_unreadable")
     identities: list[ChangeGridIdentity] = []
     for _, g in sides:
         if g.get("grid_identity") is None:

@@ -48,7 +48,7 @@ SELECT DISTINCT ON (o.fid, a.acquisition_date)
     a.geometry_revision, a.field_geometry_hash, a.algorithm_version,
     a.satellite = 'drone_orthomosaic' AS drone_image,
     a.provenance ->> 'field_coverage' AS field_coverage,
-    CASE WHEN a.provenance #>> '{stats,cloud_mask_applied}' = 'true'
+    CASE WHEN a.provenance #> '{stats,cloud_mask_applied}' = 'true'::jsonb
          THEN a.qa_mask_version END AS qa_mask_version
 FROM owners o
 LEFT JOIN raster_assets a

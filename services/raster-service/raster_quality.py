@@ -83,6 +83,8 @@ def pixel_quality(layer: dict, value: float | None) -> dict:
         q["reason"] = "provider_known_but_pixel_qa_unavailable"
     if layer.get("successor_unreadable"):
         q["reason"] = "successor_unreadable"  # the value of the version that was replaced
+    elif layer.get("image_unconfirmed"):
+        q["reason"] = "image_unconfirmed"  # the store could not be asked whether it stands
     return q
 
 

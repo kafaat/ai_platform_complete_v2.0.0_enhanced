@@ -17,7 +17,9 @@ import object_store
 import stac_search as stac_search_helpers
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse, PlainTextResponse
-from layer_lookup import grid_from_cog, resolve_field_layer, rvi_from_sar_cog
+from field_series import UNREADABLE
+from layer_lookup import CogReadFailure, grid_from_cog, resolve_field_layer, rvi_from_sar_cog
+from raster_field_runtime import store_must_answer
 from raster_runtime_state import FIELD_LAYERS, JOBS, LAYERS
 from raster_security_context import REQ_TENANT, require_service_token
 from raster_settings import AGENT_TOKEN, EARTH_SEARCH_URL, UPLOAD_DIR
@@ -367,15 +369,16 @@ async def field_indices(
     for idx in requested:
         # rvi رادارية: تُحسب من COG ثنائي النطاق (VV/VH) لا band واحد
         if idx in radar_names:  # ``sar`` names the image: its first band is power, not an index
-            m, radar = await rvi_from_sar_cog(
-                field_id,
-                date,
-                layers=LAYERS,
-                field_layers=FIELD_LAYERS,
-                tenant_getter=REQ_TENANT.get,
-                logger=logger,
-                object_store_module=object_store,
-            )
+            with store_must_answer():
+                m, radar = await rvi_from_sar_cog(
+                    field_id,
+                    date,
+                    layers=LAYERS,
+                    field_layers=FIELD_LAYERS,
+                    tenant_getter=REQ_TENANT.get,
+                    logger=logger,
+                    object_store_module=object_store,
+                )
             if radar is not None:
                 out.setdefault("evidence", {})[idx] = radar
                 if not radar["sufficient"] and m is not None:
@@ -387,17 +390,26 @@ async def field_indices(
                 out["real_data"] = True
                 radar_observed_at = radar_observed_at or radar.get("observed_at")
             continue
-        layer = await resolve_field_layer(
-            field_id,
-            idx,
-            date,
-            layers=LAYERS,
-            field_layers=FIELD_LAYERS,
-            tenant_getter=REQ_TENANT.get,
-            logger=logger,
-            object_store_module=object_store,
-        )
-        real = grid_from_cog(layer, idx, date, 16, object_store) if layer is not None else None
+        with store_must_answer():
+            layer = await resolve_field_layer(
+                field_id,
+                idx,
+                date,
+                layers=LAYERS,
+                field_layers=FIELD_LAYERS,
+                tenant_getter=REQ_TENANT.get,
+                logger=logger,
+                object_store_module=object_store,
+                required=True,
+            )
+        try:
+            asked = layer and {**layer, "_report_cog_io_failure": True}
+            real = grid_from_cog(asked, idx, date, 16, object_store) if asked else None
+        except CogReadFailure:
+            real = None
+            seen = raster_indices_evidence.assess_layer(layer)
+            unread = {"sufficient": False, "reasons": [*seen["reasons"], UNREADABLE]}
+            out.setdefault("evidence", {})[idx] = seen | unread
         if real is None:
             out[idx] = None
             continue

@@ -87,9 +87,11 @@ from raster_field_runtime import (
     _tile_cache_key,
     _upload_dir,
     _write_tile_cache,
+    grid_to_decide,
     logger,
     object_store,
     read_resolved_grid,
+    read_to_decide,
     run_raster_io,
     tile_asset_revision,
     tile_response_version,
@@ -894,8 +896,7 @@ async def field_indicator_grid(
     out_index = _display_index(index)
     index = _normalize_index(index)
 
-    layer = await _resolve_field_layer(field_id, index, date)
-    if layer is not None:
+    if (layer := await _resolve_field_layer(field_id, index, date)) is not None:
         _, real = await read_resolved_grid(layer, field_id, out_index, date, grid, _grid_from_cog)
         if real is not None:
             return real
@@ -948,11 +949,11 @@ async def field_indicator_observation_bundle(
     processing_versions: set[str] = set()
     for public_name in requested:
         internal = _normalize_index(public_name)
-        layer = await _resolve_field_layer(field_id, internal, date)
+        layer = await _resolve_field_layer(field_id, internal, date, required=True)
         if layer is None:
             unavailable[public_name] = "product_unavailable"
             continue
-        layer, result = await read_resolved_grid(
+        layer, result = await read_to_decide(
             layer, field_id, _display_index(public_name), date, grid, _grid_from_cog
         )
         if (product := eligible_observation_product(result)) is None:
@@ -1082,7 +1083,7 @@ async def field_prescription(
     await _require_field_tenant(field_id)  # T10: التوكن يُثبت الخدمة لا المستأجر
     import management_zones as mz
 
-    layer = await _resolve_field_layer(field_id, req.index, req.date)
+    layer = await _resolve_field_layer(field_id, req.index, req.date, required=True)
     if layer is None:
         raise HTTPException(
             424,
@@ -1094,10 +1095,10 @@ async def field_prescription(
                 "date": req.date,
             },
         )
-    layer, grid_resp = await read_resolved_grid(
+    layer, grid_resp = await read_to_decide(
         layer, field_id, req.index, req.date, req.grid, _grid_from_cog
     )
-    if grid_resp is None:
+    if grid_resp is None or grid_resp.get("image_unreadable"):
         raise HTTPException(
             424,
             detail={
@@ -1156,8 +1157,8 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
     """
     _require_service_token(x_agent_token)  # توكن خدمة إلزاميّ (مطابقة الشقيقات — منع كشف الحقول)
     await _require_field_tenant(field_id)  # T10: التوكن يُثبت الخدمة لا المستأجر
-    grid_a = await _real_field_grid(field_id, req.index, req.date_a, req.grid)
-    grid_b = await _real_field_grid(field_id, req.index, req.date_b, req.grid)
+    grid_a = await grid_to_decide(field_id, req.index, req.date_a, req.grid)
+    grid_b = await grid_to_decide(field_id, req.index, req.date_b, req.grid)
 
     if grid_a is None or grid_b is None:
         missing = [d for d, g in ((req.date_a, grid_a), (req.date_b, grid_b)) if g is None]
@@ -1230,8 +1231,8 @@ async def field_timeseries(
     """
     import db_persist
 
-    durable = validated_ndvi and bool(db_persist.DATABASE_URL)
-    owner = {"owner_lookup": db_persist.field_owner_tenant} if durable else {}
+    durable = bool(db_persist.DATABASE_URL)
+    owner = {"owner_lookup": db_persist.field_owner_tenant} if durable and validated_ndvi else {}
     await _require_field_tenant(field_id, **owner)  # تفويض: ملكيّة الحقل
     out_index = _display_index(index)
     index = _normalize_index(index)
@@ -1240,12 +1241,11 @@ async def field_timeseries(
     # فريدة ومحدودة العدد (كلّ تاريخ قراءة شبكة COG) — تجاوز السقف 422 قبل أيّ قراءة.
     dates_list, window = requested_dates(dates), None
     if not dates_list:
-        cached = [_layers.get(lid) for lid in _field_layers.get(field_id, [])]
         seen = await field_series.archived_days(
             field_id,
             index,
             _REQ_TENANT.get(),
-            cached,
+            [_layers.get(lid) for lid in _field_layers.get(field_id, [])],
             db_persist.list_asset_dates,
             required=durable,
             **rhp.asked_days(since, before),
@@ -1256,8 +1256,10 @@ async def field_timeseries(
         field_id, index, dates_list, grid, latest, _real_field_grid, validated_ndvi, not dates
     )
     if not points:
-        proved = durable and await field_series.is_absent(field_id, index, window, since, before)
-        return rhp.no_series(field_id, out_index, dates_list, window, rejected, proved)
+        proved = "owner_lookup" in owner and await field_series.is_absent(
+            field_id, index, window, since, before
+        )
+        return rhp.no_series(field_id, out_index, dates_list, window, rejected, proved) | gaps
 
     import time_series as ts
 
@@ -1313,7 +1315,7 @@ async def field_tile(
             )
             key = _tile_cache_key(field_id, index, resolved_date, z, x, y, tenant, v=version)
             cache_path = key if cacheable else None  # remote, unrevisioned ⇒ no cache
-            headers = {**TENANT_PRIVATE_IMAGE_HEADERS, "X-Sahool-Tile-Date": resolved_date}
+            headers = TENANT_PRIVATE_IMAGE_HEADERS | field_series.tile_state(layer, resolved_date)
             headers["X-Sahool-Tile-Version"], no_cache = tile_response_version(
                 layer, index, date, v, version, cache_path
             )
@@ -1607,7 +1609,7 @@ async def field_tilejson(
         "bounds": bounds,
         "center": center,
         "source": "self-rendered",
-        "available": has_data,
+        **field_series.shown_state(has_data, layer),
         "resolved_date": resolved_date,
         "cache_version": resolved_version,
         "legend": __import__("tile_render").index_legend(index),
