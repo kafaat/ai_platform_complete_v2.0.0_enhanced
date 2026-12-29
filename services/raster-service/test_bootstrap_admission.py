@@ -46,6 +46,10 @@ async def test_bootstrap_refuses_unserved_partition_and_fallback(monkeypatch):
     ]:
         with pytest.raises(HTTPException):
             await admission.check_workers(selected, req, provider, revision)
+    monkeypatch.setitem(cdse_recovery._STATE, "worker_running", False)
+    with pytest.raises(HTTPException, match="cdse_recovery_partition_unavailable"):
+        await admission.check_workers(tenant, req, "cdse", 9)
+    monkeypatch.setitem(cdse_recovery._STATE, "worker_running", True)
     monkeypatch.setitem(observation_sweep._STATE, "running", False)
     with pytest.raises(HTTPException, match="observation_sweep_partition_unavailable"):
         await admission.check_workers(tenant, req, "cdse", 9)
@@ -144,6 +148,14 @@ async def test_pg_scoped_backfill_replay_coverage_and_quota(monkeypatch):
                 tenant, "fld_x", req.model_copy(update={"geometry_revision": 8}), gate
             )
         assert await admin.fetchval("SELECT count(*) FROM raster_batch_jobs") == 1
+        # Without the platform's key a finished job is no answer to a new request.
+        plain = ProcessCdseRequest(bbox=[44, 15, 45, 16], geometry_revision=7)
+        done = await store.enqueue(tenant, "fld_x", plain, gate)
+        assert await store.enqueue(tenant, "fld_x", plain, gate) == done
+        await admin.execute("UPDATE raster_batch_jobs SET status='completed',completed_at=now()")
+        again = await store.enqueue(tenant, "fld_x", plain, gate)
+        assert again["status"] == "pending" and again["job_id"] != done["job_id"]
+        await admin.execute("DELETE FROM raster_batch_jobs WHERE job_id<>$1", ack["job_id"])
 
         async def submit(key="a", revision=7):
             return await db.insert_backfill_run(
@@ -214,6 +226,7 @@ async def test_pg_scoped_backfill_replay_coverage_and_quota(monkeypatch):
                 await admin.execute("ROLLBACK")
         status = await db.get_backfill_run_status(first, tenant_id=tenant)
         assert status["coverage"]["complete"] and status["coverage"]["sample_count"] == 24
+        assert status["bootstrap_key"] == "a" * 64, "the platform refuses a run without its key"
         await admin.execute("UPDATE backfill_runs SET items_failed=1")
         status = await db.get_backfill_run_status(first, tenant_id=tenant)
         assert not status["coverage"]["complete"] and not status["coverage"]["gaps"]
