@@ -171,7 +171,8 @@ async def _claim_memberships(tenant, subjects):
             rows = await conn.fetch(
                 """SELECT id::text AS subject, role FROM users
                      WHERE tenant_id=$1::uuid AND active IS TRUE AND id=ANY($2::int[])""",
-                tenant, [int(s) for s in subjects],
+                tenant,
+                [int(s) for s in subjects],
             )
             return {r["subject"]: platform_runtime._normalize_role(r["role"]) for r in rows}
     finally:
@@ -201,8 +202,15 @@ async def _decision_claim_allowed(tenant, field, data):
     if snapshot is not None and data.get("stage") == "authorize":
         permissions = {k: v for k, v in permissions.items() if k != "requested_by"}
     subjects = {data.get(k) for k in permissions}
-    if any(not isinstance(s, str) or not s.isascii() or not s.isdigit() or len(s) > 10
-           or int(s) > 2147483647 or str(int(s)) != s for s in subjects):
+    if any(
+        not isinstance(s, str)
+        or not s.isascii()
+        or not s.isdigit()
+        or len(s) > 10
+        or int(s) > 2147483647
+        or str(int(s)) != s
+        for s in subjects
+    ):
         return False
     if data["reviewed_by"] == data["authorized_by"]:
         return False
@@ -219,7 +227,9 @@ async def _decision_claim_allowed(tenant, field, data):
             )
             if not row or (not row["farm_id"] and not user.farm_access_all):
                 return False
-            if not authorize(user, permission, resource_tenant_id=tenant, farm_id=row["farm_id"]).allowed:
+            if not authorize(
+                user, permission, resource_tenant_id=tenant, farm_id=row["farm_id"]
+            ).allowed:
                 return False
             if actor == "reviewed_by" and snapshot is not None:
                 season = snapshot["task_source"].get("season_id")
@@ -240,17 +250,24 @@ async def check_decision_claim(request: Request, tenant: str) -> dict:
 
     try:
         field = request.path_params["field_id"]
-        context, = request.headers.getlist(claim_check.HEADER)
-        assertion, = request.headers.getlist("x-tenant-assertion")
-        request_id, = request.headers.getlist("x-request-id")
-        if (list(request.query_params.multi_items()) != [("tenant_id", tenant)]
-                or request.headers.getlist("x-service-name") != [claim_check.SERVICE]
-                or request.headers.getlist("x-tenant-id") != [tenant]):
+        (context,) = request.headers.getlist(claim_check.HEADER)
+        (assertion,) = request.headers.getlist("x-tenant-assertion")
+        (request_id,) = request.headers.getlist("x-request-id")
+        if (
+            list(request.query_params.multi_items()) != [("tenant_id", tenant)]
+            or request.headers.getlist("x-service-name") != [claim_check.SERVICE]
+            or request.headers.getlist("x-tenant-id") != [tenant]
+        ):
             raise ValueError("wrong claim route")
         verify_tenant_assertion(
-            assertion, {"current": claim_check.key()}, claim_check.SERVICE, tenant,
-            expected_method=request.method, expected_path=claim_check.path_for(field, context),
-            expected_request_id=request_id, max_age_seconds=10,
+            assertion,
+            {"current": claim_check.key()},
+            claim_check.SERVICE,
+            tenant,
+            expected_method=request.method,
+            expected_path=claim_check.path_for(field, context),
+            expected_request_id=request_id,
+            max_age_seconds=10,
         )
         data = json.loads(context)
         if not isinstance(data, dict) or "specialty" not in data:

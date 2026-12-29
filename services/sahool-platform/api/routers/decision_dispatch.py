@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 import json as _json
-from core.tenant_audit import AUDIT
+import logging
 import os
 from typing import Annotated
 
@@ -17,6 +16,7 @@ from core.cross_domain_optimization import optimize_irrigation
 from core.decision_dispatch import DispatchDecision, evaluate_dispatch
 from core.execution_ledger_entry import normalize_outcome
 from core.guardrails import check_guardrails
+from core.tenant_audit import AUDIT
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, FiniteFloat, TypeAdapter, field_validator
 
