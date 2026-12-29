@@ -2,6 +2,7 @@
 // راجعة بمفتاح منع تكرار واحد لكلّ نيّة.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sahool_app/core/network/idempotency.dart';
+import 'package:sahool_app/features/advisor/data/advisor_models.dart';
 import 'package:sahool_app/features/advisor/data/pest_escalation_lineage.dart';
 import 'package:sahool_app/features/advisor/presentation/pest_escalation_cubit.dart';
 import 'package:sahool_app/features/advisor/presentation/recommendations_cubit.dart';
@@ -163,6 +164,69 @@ void main() {
       find.textContaining('متاحان للمالك والمدير والمهندس'),
       findsOneWidget,
     );
+  });
+
+  for (final (code, detail, text) in [
+    (409, 'field_context_changed', 'تغيّر سياق الحقل.'),
+    (422, 'crop_mismatch', 'المحصول المختار لا يطابق الموسم الحالي.'),
+  ]) {
+    testWidgets('POST conflict $detail preserves independent guidance', (
+      tester,
+    ) async {
+      final adapter = FakeAdapter(
+        (o) async => o.path.endsWith('/for-field')
+            ? FakeReply(code, {'detail': detail})
+            : const FakeReply(200, _columnBody),
+      );
+      await pumpRecs(tester, adapter);
+      await tester.ensureVisible(find.text('اطلب توصية'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('اطلب توصية'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(text), findsOneWidget);
+      expect(find.text('سمّد بالنيتروجين'), findsOneWidget);
+      expect(find.text('قبول'), findsNothing);
+      expect(adapter.to('/api/v1/recommendations/for-field'), hasLength(1));
+    });
+  }
+
+  testWidgets('POST review requirement prevents acceptance on a saved result', (
+    tester,
+  ) async {
+    final adapter = FakeAdapter(
+      (o) async => o.path.endsWith('/for-field')
+          ? const FakeReply(200, {
+              'delivered': true,
+              'persisted': true,
+              'rec_id': 'rec-r',
+              'requires_review': true,
+              'recommendation': {'headline': 'معاينة'},
+            })
+          : const FakeReply(200, _columnBody),
+    );
+    await pumpRecs(tester, adapter);
+    await tester.ensureVisible(find.text('اطلب توصية'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('اطلب توصية'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('رفض'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('مراجعة بشرية قبل قبولها'), findsOneWidget);
+    expect(find.text('قبول'), findsNothing);
+    expect(find.text('التفاصيل والشرح'), findsOneWidget);
+  });
+
+  test('stored review requirement survives a conflicting response flag', () {
+    for (final flag in [true, null, 'false']) {
+      final rec = EngineRecommendation.fromJson({
+        'delivered': true,
+        'rec_id': 'stored',
+        'requires_review': false,
+        'recommendation': {'requires_review': flag},
+      }, storedId: 'stored');
+      expect(rec.canFollowUp, isTrue);
+      expect(rec.canAccept, isFalse);
+    }
   });
 
   testWidgets('a blocked engine result shows its reason and no feedback', (

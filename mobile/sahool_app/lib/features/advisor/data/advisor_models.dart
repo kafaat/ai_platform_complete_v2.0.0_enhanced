@@ -813,6 +813,7 @@ class EngineRecommendation {
   const EngineRecommendation({
     required this.delivered,
     this.persisted,
+    this.requiresReview = false,
     this.recId,
     this.seasonId,
     this.reasonAr,
@@ -831,6 +832,7 @@ class EngineRecommendation {
 
   final bool delivered;
   final bool? persisted;
+  final bool requiresReview;
   bool get canFollowUp => delivered && persisted == true && recId != null;
   final String? recId;
   final String? seasonId;
@@ -854,7 +856,7 @@ class EngineRecommendation {
   final DateTime? issuedAt;
 
   /// التوصية المحجوبة تُعرض وتُرفض، ولا تُقبل للتنفيذ (الخادم يرفض قبولها أيضًا).
-  bool get canAccept => canFollowUp && status != 'blocked';
+  bool get canAccept => canFollowUp && !requiresReview && status != 'blocked';
 
   factory EngineRecommendation.fromJson(
     Map<String, dynamic> json, {
@@ -873,6 +875,12 @@ class EngineRecommendation {
     return EngineRecommendation(
       delivered: json['delivered'] as bool,
       recId: id,
+      // A review flag survives the transition from POST to a stored detail.
+      // A malformed flag does not grant permission to accept the result.
+      requiresReview: [json, rec].any(
+        (m) =>
+            m.containsKey('requires_review') && m['requires_review'] != false,
+      ),
       persisted: json['persisted'] is bool
           ? json['persisted'] as bool
           : storedId != null && !json.containsKey('persisted')

@@ -63,6 +63,11 @@ class EngineRecommendationCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (rec.requiresReview)
+            Text(
+              'تحتاج التوصية إلى مراجعة بشرية قبل قبولها.',
+              style: context.textStyles.bodyMedium?.copyWith(color: t.warning),
+            ),
           if (rec.delivered && !rec.canFollowUp)
             Text(
               rec.persisted == false
