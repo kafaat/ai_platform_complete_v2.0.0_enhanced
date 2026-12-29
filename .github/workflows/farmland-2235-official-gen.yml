@@ -10,12 +10,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      CANDIDATE: 070e084586f8b78c664b033496f620632b34628b
+      CANDIDATE: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
       BASE: ada77941bcd120c23b16fa931a1baee44e0bbace
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 070e084586f8b78c664b033496f620632b34628b
+          ref: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -35,26 +35,22 @@ jobs:
           test -z "$(git status --porcelain)"
           src=services/sahool-platform/api/canonical_energy_microgrid_capability.py
           spec=tests_v9/test_canonical_energy_microgrid_capability.py
-          git show "$BASE:$src" > "$src"
+          git restore --source="de678883e0e175f02b0c1f0033211a3cdf30a50c" -- services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py
           set +e
-          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider "$spec::test_permitted_loads_fit_joint_continuous_power" --junitxml="$RUNNER_TEMP/red.xml"
+          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider "$spec" tests_v9/test_canonical_irrigation_capability_graph.py -k 'test_unqualified_measurement or test_saved_graph_requires_energy_evidence or test_energy_needs_joint_load_requalification' --junitxml="$RUNNER_TEMP/red.xml"
           rc=$?
           set -e
-          git restore --source="$CANDIDATE" -- "$src"
+          git restore --source="$CANDIDATE" -- services/sahool-platform/api
           test "$rc" = 1
           python - "$RUNNER_TEMP/red.xml" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
           cases = ET.parse(sys.argv[1]).findall(".//testcase")
-          assert len(cases) == 4
-          failed = [c for c in cases if c.find("failure") is not None]
-          assert len(failed) == 2
-          assert all(c.attrib["name"].startswith("test_permitted_loads_fit_joint_continuous_power[") for c in cases)
-          assert not any(c.find("error") is not None or c.find("skipped") is not None for c in cases)
-          assert all('permitted_load_ids' in (c.find("failure").text or "") for c in failed)
-          print("Native RED reproduced: 2 FAIL and 2 PASS")
+          assert len(cases) == 5
+          assert all(c.find("failure") is not None and c.find("error") is None and c.find("skipped") is None for c in cases)
+          print("Native RED reproduced on the previous producer and graph:", len(cases))
           PY
-          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider "$spec" tests_v9/test_canonical_irrigation_capability_graph.py --junitxml="$RUNNER_TEMP/green.xml"
+          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider "$spec" tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_hourly_energy_aware_irrigation_mpc.py --junitxml="$RUNNER_TEMP/green.xml"
           python - "$RUNNER_TEMP/green.xml" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
@@ -72,13 +68,13 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
           test -z "$(git status --porcelain)"
-          ruff check services/sahool-platform/api/canonical_energy_microgrid_capability.py tests_v9/test_canonical_energy_microgrid_capability.py
-          ruff format --check services/sahool-platform/api/canonical_energy_microgrid_capability.py tests_v9/test_canonical_energy_microgrid_capability.py
+          ruff check services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/api/persisted_canonical_repositories.py tests_v9/test_canonical_energy_microgrid_capability.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py tests_v9/test_hourly_schedule_readers_live_pg.py services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py
+          ruff format --check --diff services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/api/persisted_canonical_repositories.py tests_v9/test_canonical_energy_microgrid_capability.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py tests_v9/test_hourly_schedule_readers_live_pg.py services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py
           bash scripts/ci/regenerate_all_generated.sh
           git diff --stat
           git add -A
           git diff --cached --name-status | tee "$RUNNER_TEMP/generated-paths.txt"
-          git diff --cached --exit-code -- services/sahool-platform/api/canonical_energy_microgrid_capability.py tests_v9/test_canonical_energy_microgrid_capability.py
+          git diff --cached --exit-code -- services tests_v9 .github scripts migrations
           git switch -c measured-2235
           git -c user.name="Farmland isolated CI" -c user.email="ci@example.invalid" commit -m "chore(farmland): official generated artifacts for 2235"
           test "$(git rev-parse HEAD^)" = "$CANDIDATE"
@@ -99,3 +95,53 @@ jobs:
             ${{ runner.temp }}/bundle.sha256
           retention-days: 7
           if-no-files-found: warn
+  stage:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/ci/farmland-2235-official-gen-070e0845' && github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CANDIDATE: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
+      TARGET: qa/farmland-2235-generated-10b38ce1edca
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 10b38ce1edcac3d7f9bf8331c396ba2d4c0bf4ea
+          fetch-depth: 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: farmland-2235-native-official
+          path: ${{ runner.temp }}/official
+      - name: Validate single parent and generated paths before creating the isolated QA branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          bundle="$RUNNER_TEMP/official/carrier.bundle"
+          git bundle verify "$bundle"
+          git fetch --no-tags "$bundle" refs/heads/measured-2235
+          commit=$(git rev-parse FETCH_HEAD)
+          test "$(git show -s --format=%P "$commit")" = "$CANDIDATE"
+          git diff --no-renames --name-status "$CANDIDATE" "$commit" | tee "$RUNNER_TEMP/changes"
+          python - "$RUNNER_TEMP/changes" <<'PY'
+          import sys
+          from pathlib import Path
+          allowed = set("""SERVICE_REGISTRY.md
+          execution-audit/generated/.audit.sha256
+          execution-audit/generated/dead_code_candidates.csv
+          execution-audit/generated/execution_dependency_audit.json
+          governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
+          release/FILE_CHECKSUMS.sha256
+          release/SAHOOL_RELEASE_MANIFEST_20260626.json
+          release/SBOM_MINIMAL.json
+          service_inventory.csv
+          service_inventory.generated.json""".split())
+          changes = Path(sys.argv[1]).read_text().splitlines()
+          assert changes and all(row.split("\t")[0] == "M" and row.split("\t")[1] in allowed for row in changes)
+          PY
+          test -z "$(git diff --summary "$CANDIDATE" "$commit")"
+          if git ls-remote --exit-code origin "refs/heads/$TARGET"; then exit 1; else test "$?" = 2; fi
+          git push origin "$commit:refs/heads/$TARGET"
+          git rev-parse "$commit" "$commit^{tree}"
