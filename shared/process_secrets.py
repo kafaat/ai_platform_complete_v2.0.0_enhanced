@@ -60,7 +60,7 @@ _URL_CREDENTIALS_RE = re.compile(
 # alone (redis: "Port could not be cast to integer value as '<piece>'"; asyncpg: "invalid literal
 # for int()"). No pattern knows such a piece, so the process masks the secrets it was given.
 _SECRET_NAME_RE = re.compile(
-    r"((?<!BY)PASS|PASSWORD|PASSWD|SECRET|TOKEN|(?<!PUBLIC)_KEYS?|CREDENTIALS_JSON)$"
+    r"((?<!BY)PASS|PASSWORD|PASSWD|SECRET|TOKEN|(?<!PUBLIC)_KEYS?|CREDENTIALS_JSON)(_PREVIOUS)?$"
 )
 _URL_BREAKERS_RE = re.compile(r"[/#?@:\[\]]")
 _known_secrets: re.Pattern[str] | None = None

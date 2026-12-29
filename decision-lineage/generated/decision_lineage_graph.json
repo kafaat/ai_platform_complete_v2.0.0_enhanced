@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1106,
+      "evidence_count": 1101,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -146,16 +146,13 @@
         "services/agriai-engine/tests/test_agronomic_context_contract.py",
         "services/ai_agronomist/advisor_metrics.py",
         "services/ai_agronomist/advisor_request.py",
-        "services/ai_agronomist/advisor_water.py",
         "services/ai_agronomist/advisory_contract.py",
         "services/ai_agronomist/ai_evidence_runtime.py",
         "services/ai_agronomist/ai_generation.py",
         "services/ai_agronomist/approval_receipts.py",
         "services/ai_agronomist/decision_contracts.py",
         "services/ai_agronomist/engine_proposal_client.py",
-        "services/ai_agronomist/evidence_answer.py",
         "services/ai_agronomist/evidence_contract.py",
-        "services/ai_agronomist/field_answer.py",
         "services/ai_agronomist/field_boundary_ai.py",
         "services/ai_agronomist/field_boundary_backends.py",
         "services/ai_agronomist/field_evidence_view.py",
@@ -676,7 +673,6 @@
         "services/sahool-platform/core/skills_registry.py",
         "services/sahool-platform/core/source_of_truth.py",
         "services/sahool-platform/core/spatial/field_bundle.py",
-        "services/sahool-platform/core/thresholds.py",
         "services/sahool-platform/core/time_series.py",
         "services/sahool-platform/core/wind_geometry.py",
         "services/sahool-platform/core/work_order_from_recommendation.py",
@@ -1108,7 +1104,6 @@
         "shared/contracts/soil/p6.py",
         "shared/contracts/soil/profile.py",
         "shared/contracts/soil/reclamation_evidence.py",
-        "shared/contracts/soil/salinity_evidence.py",
         "shared/contracts/soil/soil_observation.v1.schema.json",
         "shared/contracts/soil/soil_profile_snapshot.v1.schema.json",
         "shared/contracts/soil/use_policy.py",
@@ -1155,7 +1150,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 698,
+      "evidence_count": 696,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1232,9 +1227,7 @@
         "services/ai_agronomist/ai_evidence_runtime.py",
         "services/ai_agronomist/decision_contracts.py",
         "services/ai_agronomist/engine_proposal_client.py",
-        "services/ai_agronomist/evidence_answer.py",
         "services/ai_agronomist/feedback_repository.py",
-        "services/ai_agronomist/field_answer.py",
         "services/ai_agronomist/field_boundary_ai.py",
         "services/ai_agronomist/human_review_repository.py",
         "services/ai_agronomist/multi_tenant_runtime_validator.py",
@@ -2179,7 +2172,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 575,
+      "evidence_count": 572,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2286,14 +2279,11 @@
         "services/actuator-service/test_actuator_safety_audit_20261101.py",
         "services/actuator-service/test_cmd_signing_v2.py",
         "services/actuator-service/test_dispatch_bridge.py",
-        "services/ai_agronomist/advisor_request.py",
         "services/ai_agronomist/advisory_contract.py",
         "services/ai_agronomist/agent_stores.py",
         "services/ai_agronomist/ai_evidence_runtime.py",
         "services/ai_agronomist/approval_authz.py",
         "services/ai_agronomist/engine_proposal_client.py",
-        "services/ai_agronomist/evidence_answer.py",
-        "services/ai_agronomist/field_answer.py",
         "services/ai_agronomist/field_boundary_backends.py",
         "services/ai_agronomist/human_review_repository.py",
         "services/ai_agronomist/main.py",
@@ -2558,6 +2548,7 @@
         "services/sahool-platform/core/recommendation_replay.py",
         "services/sahool-platform/core/review_fork.py",
         "services/sahool-platform/core/salinity_capability.py",
+        "services/sahool-platform/core/salinity_policy.py",
         "services/sahool-platform/core/source_of_truth.py",
         "services/sahool-platform/core/yield_intelligence.py",
         "services/sahool-platform/core/yield_map_processing.py",
@@ -2757,7 +2748,6 @@
         "shared/contracts/soil/p3.py",
         "shared/contracts/soil/p4.py",
         "shared/contracts/soil/p5.py",
-        "shared/contracts/soil/salinity_evidence.py",
         "shared/farmland_gis/__init__.py",
         "shared/farmland_operations/plan.py",
         "shared/farmland_water/__init__.py",
@@ -3284,7 +3274,7 @@
       "kind": "lineage_stage",
       "stage": "request",
       "order": 7,
-      "evidence_count": 68,
+      "evidence_count": 69,
       "owners": [
         "actuator-service",
         "database",
@@ -3311,6 +3301,7 @@
         "services/decision-service/migrations/036_decision_chain_correlation.sql",
         "services/decision-service/migrations/037_force_rls_remaining_tenant_tables.sql",
         "services/decision-service/migrations/041_automatic_irrigation_runs.sql",
+        "services/decision-service/migrations/042_advice_valid_until.sql",
         "services/decision-service/observation_context.py",
         "services/decision-service/persistence.py",
         "services/decision-service/tests/decision_chain_fixture.py",
@@ -4193,8 +4184,6 @@
         "services/ai_agronomist/ai_evidence_runtime.py",
         "services/ai_agronomist/decision_contracts.py",
         "services/ai_agronomist/engine_proposal_client.py",
-        "services/ai_agronomist/evidence_answer.py",
-        "services/ai_agronomist/field_answer.py",
         "services/ai_agronomist/field_boundary_ai.py",
         "services/ai_agronomist/productivity_zones.py",
         "services/ai_agronomist/productivity_zones_clustering.py",
@@ -4270,10 +4259,12 @@
         "services/raster-service/test_validated_ndvi_series.py",
         "services/remote-sensing-workspace-bff/main.py",
         "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
-        "services/sahool-platform/api/agronomic_consistency.py"
+        "services/sahool-platform/api/agronomic_consistency.py",
+        "services/sahool-platform/api/agronomic_context_composer.py",
+        "services/sahool-platform/api/agronomic_state_consumers.py"
       ],
-      "source_evidence_count": 1106,
-      "target_evidence_count": 698,
+      "source_evidence_count": 1101,
+      "target_evidence_count": 696,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4384,7 +4375,7 @@
         "services/sahool-platform/api/routers/decision_review.py",
         "services/sahool-platform/api/routers/evidence_map.py"
       ],
-      "source_evidence_count": 698,
+      "source_evidence_count": 696,
       "target_evidence_count": 264,
       "static_supported": true,
       "runtime_verified": false
@@ -4480,6 +4471,7 @@
         "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/core/event_schema.py",
         "services/sahool-platform/core/learning_source_lineage.py",
+        "services/sahool-platform/core/salinity_policy.py",
         "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/decision-evidence-envelope.schema.json",
         "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/evidence-chain.schema.json",
         "services/sahool-platform/tests/test_advice_domain_write_guards.py",
@@ -4493,11 +4485,10 @@
         "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
         "services/sahool-platform/tests/test_governed_bridge_ac1_lineage.py",
         "services/sahool-platform/tests/test_irrigation_ac1_binding.py",
-        "services/sahool-platform/tests/test_irrigation_decision_evidence_chain.py",
-        "services/sahool-platform/tests/test_learning_source_lineage.py"
+        "services/sahool-platform/tests/test_irrigation_decision_evidence_chain.py"
       ],
       "source_evidence_count": 264,
-      "target_evidence_count": 575,
+      "target_evidence_count": 572,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4560,7 +4551,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 575,
+      "source_evidence_count": 572,
       "target_evidence_count": 77,
       "static_supported": true,
       "runtime_verified": false
@@ -4686,7 +4677,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 359,
-      "target_evidence_count": 68,
+      "target_evidence_count": 69,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4735,7 +4726,7 @@
         "services/vegetation-analysis-service/post_execution_bridge.py",
         "services/vegetation-analysis-service/routers/outcomes.py"
       ],
-      "source_evidence_count": 68,
+      "source_evidence_count": 69,
       "target_evidence_count": 77,
       "static_supported": true,
       "runtime_verified": false
@@ -4837,5 +4828,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "45c4716855af2b14a295a2d222aa5665abd5f0fe23b85c433d31fb437a507703"
+  "content_sha256": "6c42130c58855610662c5e95e5692f72371cfb851b518f6b9bccb410726a8a1f"
 }

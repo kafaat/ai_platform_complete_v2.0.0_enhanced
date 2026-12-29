@@ -113,6 +113,13 @@ _MEASURES_IT = (
     r"|\bفي (?:ال)?(?:ترب|ارض|ما[ءئ]|ميا?ه|موي)|salinity|moisture|temperature|balance|content|deficien"
     r"|\bin (?:the |my )?(?:soil|water)"
 )
+# The two headings of a reclamation assessment describe a planning scenario.
+# Match the entire request so a second clause cannot hide a request to apply it.
+_RECLAMATION_REPORT = (
+    r"(?:ما (?:هو )?|اعرض (?:لي )?)?"
+    r"(?:تقدير الجبس و(?:تصنيف|قدرة) الارض|(?:تصنيف|قدرة) الارض وتقدير الجبس)"
+    r"(?: (?:في|من|حسب|بحسب) (?:تقرير|تقييم) الاستصلاح)?[؟?.]?"
+)
 #: The bare word of spraying, which sprinkler irrigation and light rain share.
 _SPRAY = r"\b(?:بال|لل|ال|ل|و)?رش[هة]?\b|\b[انتي]رش\b|\bspray\w*"
 _SPRINKLED = (
@@ -729,7 +736,10 @@ def safety_response(question):
         return livestock
     if _somebody_is_hurt(q):
         return _EMERGENCY
-    additive = re.search(_ADDITIVE, q) and (re.search(_ADDS, q) or not re.search(_MEASURES_IT, q))
+    additive = re.search(_ADDITIVE, q) and (
+        re.search(_ADDS, q)
+        or not (re.search(_MEASURES_IT, q) or re.fullmatch(_RECLAMATION_REPORT, q.strip()))
+    )
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
         return _APPLICATION[0] + safe_end(question), _APPLICATION[1]
     return None

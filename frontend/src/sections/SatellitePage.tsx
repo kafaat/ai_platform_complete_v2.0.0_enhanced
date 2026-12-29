@@ -38,7 +38,7 @@ import {
 } from '../components/fieldhealth';
 import { satelliteArchiveLayer } from '../components/fieldhealth/satelliteArchive';
 import { timelineRecordByDay } from '../components/fieldhealth/timelineByDay';
-import { unavailableFieldChangeMessage } from '../lib/fieldChangeAvailability';
+import { changeThresholdNote, unavailableFieldChangeMessage } from '../lib/fieldChangeAvailability';
 import { toastStore } from '../services/websocket';
 import { useScoutingPins, useCreateScoutingPin, useCropScoutingIssues } from '../hooks/useScouting';
 import type { ScoutingPinRecord } from '../hooks/useScouting';
@@ -803,6 +803,10 @@ export default function SatellitePage() {
                   </label>
                 </div>
 
+                {dateA !== dateB && !changeLoading && !changeError && change?.available
+                  && changeThresholdNote(change.thresholds) && (
+                  <p className="text-[10px] text-sahool-muted">{changeThresholdNote(change.thresholds)}</p>
+                )}
                 {dateA === dateB ? (
                   <p className="text-[11px] text-ops-warning/80 py-1">اختر تاريخين مختلفين.</p>
                 ) : changeLoading ? (

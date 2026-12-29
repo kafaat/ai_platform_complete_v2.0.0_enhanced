@@ -2704,6 +2704,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/SatelliteChangeThreshold.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/SatellitePageFieldGeometryRefresh.static.test.ts",
     "kind": "tests"
   },
@@ -5272,10 +5276,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/ai_agronomist/advisor_water.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/ai_agronomist/advisory_contract.py",
     "kind": "backend"
   },
@@ -5313,10 +5313,6 @@
   },
   {
     "path": "services/ai_agronomist/feedback_repository.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/ai_agronomist/field_answer.py",
     "kind": "backend"
   },
   {
@@ -5629,10 +5625,6 @@
   },
   {
     "path": "services/decision-service/tests/test_advice_receipt_gate.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
     "kind": "tests"
   },
   {
@@ -9192,10 +9184,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_advice_field_unchanged.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_agri_fertilizer.py",
     "kind": "tests"
   },
@@ -12228,10 +12216,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_advisor_evidence_answers.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_advisor_generation_scope.py",
     "kind": "tests"
   },
@@ -12240,27 +12224,11 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_advisor_moisture_bounds.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_advisor_outcome_history.py",
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_advisor_owner_activities.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_advisor_rag_readiness_observation.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_advisor_reading_boundaries.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_advisor_reference_readiness.py",
     "kind": "tests"
   },
   {
@@ -12276,10 +12244,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_advisor_safety_356.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_advisor_shows_measurements.py",
     "kind": "tests"
   },
@@ -12289,10 +12253,6 @@
   },
   {
     "path": "tests_v9/test_advisor_tools_water_report_v67.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_advisor_water.py",
     "kind": "tests"
   },
   {

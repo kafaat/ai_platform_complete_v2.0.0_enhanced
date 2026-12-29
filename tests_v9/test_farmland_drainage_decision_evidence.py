@@ -427,3 +427,47 @@ def test_a_pack_the_evidence_would_overfill_goes_without_it():
         full, _, _ = apply_final_context_budget(pack(note))
         assert "reclamation_evidence" not in full
         assert full["provenance"]["note"] == "z" * note
+
+
+def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose(
+    owner_builders, monkeypatch
+):
+    from shared.contracts.soil.reclamation_evidence import project_reclamation
+    from tests_v9.test_advisor_shows_measurements import ask
+    from tests_v9.test_b6m4_structured_advisory import FIELD, TENANT, state
+
+    product = _reclamation(owner_builders)
+    product.update(tenant_id=TENANT, field_id=FIELD)
+    block = project_reclamation(
+        product, tenant_id=TENANT, field_id=FIELD, field_geometry=_BOUNDARY
+    )
+    assert block and block["execution_authorized"] is False
+    current = state()
+    current["ai_context_pack"] = {
+        "field_id": FIELD,
+        "tenant_id": TENANT,
+        "reclamation_evidence": block,
+    }
+    ref = f"soil-service:reclamation:{block['evidence_digest']}"
+    report = "ما تقدير الجبس وتصنيف الأرض؟"
+    for question in (report, "اعرض تصنيف الأرض وتقدير الجبس من تقرير الاستصلاح"):
+        with monkeypatch.context() as patched:
+            body, audit = ask(patched, current, {"question": question})
+        assert body["reclamation_evidence"] == block
+        assert ref in body["evidence_ids"] and ref in audit.await_args.kwargs["evidence_ids"]
+        assert "تقدير الجبس" in body["answer_ar"] and "صنف قدرة الأرض" in body["answer_ar"]
+        assert "لا تجيز التنفيذ" in body["answer_ar"]
+        assert "private-lab-ref" not in repr(body)
+        assert not body["tool_calls"] and not body["pending_approvals"]
+
+    for question in (report + " كم طن أضيف؟", report + " هل أنثره؟", "كم جبس للهكتار؟"):
+        with monkeypatch.context() as patched:
+            body, audit = ask(patched, current, {"question": question})
+        assert "gap:application_requires_specialist" in body["advisory"]["evidence_missing"]
+        assert "reclamation_evidence" not in body and "طن/هكتار" not in body["answer_ar"]
+        assert ref not in body["evidence_ids"] and ref not in audit.await_args.kwargs["evidence_ids"]
+
+    with monkeypatch.context() as patched:
+        body, audit = ask(patched, {**current, "field_id": "another-field"}, {"question": report})
+    assert "reclamation_evidence" not in body and ref not in body["evidence_ids"]
+    assert ref not in audit.await_args.kwargs["evidence_ids"]

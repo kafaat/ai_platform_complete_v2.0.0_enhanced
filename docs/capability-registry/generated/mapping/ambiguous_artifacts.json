@@ -3796,28 +3796,6 @@
     ]
   },
   {
-    "path": "services/ai_agronomist/evidence_answer.py",
-    "kind": "backend",
-    "candidates": [
-      {
-        "capability_id": "SAT-004",
-        "score": 8,
-        "signals": [
-          "content:NDMI",
-          "dedup:NDMI=ndmi"
-        ]
-      },
-      {
-        "capability_id": "SAT-003",
-        "score": 8,
-        "signals": [
-          "content:NDVI",
-          "dedup:NDVI=ndvi"
-        ]
-      }
-    ]
-  },
-  {
     "path": "services/ai_agronomist/main.py",
     "kind": "backend",
     "candidates": [
@@ -3985,6 +3963,28 @@
         "signals": [
           "content:Dispatch authorization",
           "dedup:Dispatch authorization=dispatch authorization"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 11,
+        "signals": [
+          "content:farm",
+          "content:farms"
         ]
       },
       {

@@ -277,3 +277,101 @@ def test_only_a_laboratory_ec_must_say_its_depth(service):
         answer = client.post("/v1/fields/review-field/soil/evidence", json=body)
         assert answer.status_code == 201, answer.text
     assert writes == [7.0, 7.0]
+
+
+# SOIL-OBSERVATION-POSTED-WITHOUT-DEPTH-UNMARKED-01
+_BAND = {"depth_from_cm": 10, "depth_to_cm": 20}
+_DEFAULT_BAND = {"depth_from_cm": 0, "depth_to_cm": 30}
+
+
+@pytest.mark.parametrize(
+    ("given", "claim", "stored_claim"),
+    [
+        ({}, {}, False),
+        ({"depth_from_cm": 0}, {}, False),
+        ({"depth_to_cm": 30}, {}, False),
+        # A claim the request itself does not bear out is not kept.
+        ({}, {"depth_declared": True, "note": "n"}, False),
+        # A named band is described by its caller alone.
+        (_BAND, {}, None),
+        (_BAND, {"depth_declared": True}, True),
+        (_BAND, {"depth_declared": False}, False),
+        # Named is named, though it is also the default.
+        (_DEFAULT_BAND, {}, None),
+    ],
+)
+def test_a_band_nobody_named_says_so_at_both_doors(
+    service, monkeypatch, given, claim, stored_claim
+):
+    import soil_store
+
+    main, _writes = service
+    stored: list[dict] = []
+
+    async def _capture(pool, observation):
+        stored.append(dict(observation.provenance))  # as written, not as changed afterwards
+        return True
+
+    monkeypatch.setattr(soil_store, "persist_observation", _capture)
+    client = TestClient(main.app, headers=_HEADERS)
+    direct = client.post(
+        "/v1/soil/observations", json={**_direct_body(21.0), **given, "provenance": claim}
+    )
+    batch = client.post(
+        "/v1/fields/review-field/soil/evidence",
+        json={
+            "source_type": "sensor",
+            "source_id": "dev_1",
+            "properties": {"soil_moisture": 21.0},
+            "provenance": claim,
+            **given,
+        },
+    )
+    assert (direct.status_code, batch.status_code) == (201, 201), (direct.text, batch.text)
+    assert [p.get("depth_declared") for p in stored] == [stored_claim] * 2
+    assert [p.get("note") for p in stored] == [claim.get("note")] * 2
+
+
+@pytest.mark.parametrize("path", ["/v1/soil/observations", "/v1/fields/review-field/soil/evidence"])
+def test_a_reading_accepted_before_the_mark_is_still_the_same_reading(service, monkeypatch, path):
+    import soil_store
+
+    main, _writes = service
+    rows: dict[str, dict] = {}
+
+    async def _persist(pool, observation):
+        if observation.idempotency_key in rows:
+            return False
+        row = observation.model_dump()
+        # Written before the mark existed.
+        provenance = {k: v for k, v in row["provenance"].items() if k != "depth_declared"}
+        rows[observation.idempotency_key] = {
+            **row,
+            "value_json": observation.value,
+            "source_type": observation.source_type.value,
+            "provenance": provenance,
+        }
+        return True
+
+    async def _load(pool, tenant_id, key):
+        return rows.get(key)
+
+    monkeypatch.setattr(soil_store, "persist_observation", _persist)
+    monkeypatch.setattr(soil_store, "load_observation_by_key", _load)
+    client = TestClient(main.app, headers=_HEADERS)
+    body = (
+        _direct_body(21.0)
+        if path.endswith("observations")
+        else {
+            "source_type": "sensor",
+            "source_id": "dev_1",
+            "observed_at": datetime(2026, 9, 6, 8, tzinfo=UTC).isoformat(),
+            "properties": {"soil_moisture": 21.0},
+        }
+    )
+    first, again = (client.post(path, json=body) for _ in range(2))
+    assert (first.status_code, again.status_code) == (201, 201), again.text
+    assert len(rows) == 1
+    told = again.json()
+    assert told.get("status") == "duplicate" or told.get("duplicates") == 1
+    assert "depth_declared" not in next(iter(rows.values()))["provenance"]

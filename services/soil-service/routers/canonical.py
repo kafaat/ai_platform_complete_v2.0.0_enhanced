@@ -19,13 +19,16 @@ def _tenant_required() -> str:
     return tenant_id
 
 
+_DEPTH_FIELDS = frozenset({"depth_from_cm", "depth_to_cm"})
+
+
 def _require_salinity_depth(source_type, names, given: set[str]) -> None:
     """The contract's default depth is 0-30 cm. A laboratory EC taken for the surface's because
     nobody said its depth would answer for a layer it was not taken from."""
     lab_ec = source_type == SoilObservationSource.LABORATORY and any(
         n == "ec" or n.startswith("ec_") for n in names
     )
-    if lab_ec and not {"depth_from_cm", "depth_to_cm"} <= given:
+    if lab_ec and not given >= _DEPTH_FIELDS:
         raise HTTPException(422, "laboratory_ec_depth_required")
 
 
@@ -54,6 +57,9 @@ async def create_observation(
             raise HTTPException(409, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+    observation.provenance = evidence_adapters.with_depth_claim(
+        observation.provenance, named=observation.model_fields_set >= _DEPTH_FIELDS
+    )
     try:
         inserted = await soil_store.persist_observation(main._pool, observation)
     except soil_store.SoilIngestConflict as exc:
@@ -205,7 +211,9 @@ async def ingest_typed_evidence(
             depth_to_cm=payload.depth_to_cm,
             approved=payload.approved,
             procedure_id=payload.procedure_id,
-            provenance=payload.provenance,
+            provenance=evidence_adapters.with_depth_claim(
+                payload.provenance, named=payload.model_fields_set >= _DEPTH_FIELDS
+            ),
             supersedes_observation_ids=payload.supersedes_observation_ids,
             supersession_reason=payload.supersession_reason,
             units=payload.units,
