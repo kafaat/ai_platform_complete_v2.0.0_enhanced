@@ -184,8 +184,10 @@ def test_the_live_bootstrap_job_uploads_its_coverage():
     assert steps[upload]["with"]["fail_ci_if_error"] is False
 
 
-def test_no_report_check_can_be_skipped_or_silenced():
-    """A check that does not run, or whose failure is hidden, lets a report without lines through."""
+def test_no_report_check_is_skipped_or_silenced():
+    """A check that does not run, or whose failure is hidden, lets a report without lines through.
+
+    It reads `if`, `continue-on-error` and shell operators; not every way a shell can hide one."""
     found = set()
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
@@ -193,7 +195,7 @@ def test_no_report_check_can_be_skipped_or_silenced():
                 run = step.get("run") or ""
                 if "codecov_coverage_guard.py" in run or "coverage xml" in run:
                     found.add((path.name, name, "guard.py" in run))
-                    where = (path.name, name, step["name"])
+                    where = (path.name, name, step.get("name") or run)
                     assert not {"continue-on-error", "if"} & (set(step) | set(job)), where
                     assert not set("|&;") & set(run), where  # as in `|| true`
     jobs = [("ci.yml", name) for name in (*_REPORTING_JOBS, LATE)]

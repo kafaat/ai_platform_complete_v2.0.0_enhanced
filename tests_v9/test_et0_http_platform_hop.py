@@ -471,6 +471,22 @@ async def test_a_list_inside_a_weather_field_is_refused_at_any_depth(
     assert (error["type"], error["loc"]) == ("float_type", ["body", field, 0])
 
 
+@pytest.mark.parametrize("item", ["[]", "NaN"])
+async def test_a_long_list_of_refused_values_gets_a_short_answer(bff_app, hop, item):
+    async with _HTTPX_CLIENT(
+        transport=httpx.ASGITransport(app=bff_app), base_url="http://under.test"
+    ) as session:
+        response = await session.post(
+            "/api/v1/irrigation-recommendation",
+            content=f'{{"crop": "wheat", "t_min_c": [{",".join([item] * 2000)}]}}',
+            headers={"Content-Type": "application/json"},
+        )
+    assert response.status_code == 422
+    assert hop == []
+    errors = response.json()["detail"]
+    assert [error["loc"][2] for error in errors] == list(range(50))
+
+
 @pytest.mark.parametrize(
     "model_name",
     ["WaterBalanceRequest", "IrrigationRecommendationRequest", "FieldIrrigationRequest"],
