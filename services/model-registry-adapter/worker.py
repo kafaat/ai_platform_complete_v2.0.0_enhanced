@@ -146,9 +146,13 @@ def execute_activation(command: dict[str, Any], tenant_id: str) -> dict[str, Any
         if recovery_only:
             # The owner withdrew after this same worker claimed. A pre-crash swap may stand.
             # Observe only, and never turn an unknown outcome into a failed receipt.
-            state = registry.get(command["model_id"], command["target_environment"], command["registry_alias"])
-            if (state.artifact_digest.lower() != command["candidate_artifact_digest"].lower()
-                    or state.artifact_uri != command["candidate_artifact_uri"]):
+            state = registry.get(
+                command["model_id"], command["target_environment"], command["registry_alias"]
+            )
+            if (
+                state.artifact_digest.lower() != command["candidate_artifact_digest"].lower()
+                or state.artifact_uri != command["candidate_artifact_uri"]
+            ):
                 raise RegistryStateUnknown("withdrawn activation not confirmed")
         else:
             state = _swap_or_confirm(

@@ -272,7 +272,8 @@ def import_graph(files: dict[str, Path]) -> dict[str, set[str]]:
                 calls = {ast.unparse(n.func) for n in ast.walk(fn) if isinstance(n, ast.Call)}
                 if {"pkgutil.iter_modules", "importlib.import_module"} <= calls:
                     edges[rel].update(
-                        name for name in files
+                        name
+                        for name in files
                         if re.fullmatch(r"core/agri_tools/tools/[^_/][^/]*\.py", name)
                     )
         for node in ast.walk(tree):

@@ -146,6 +146,7 @@ def test_check_measures_and_writes_nothing(tmp_path, monkeypatch, capsys):
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert "service_feature_ui_contract_gate.py --check\n" in ci
 
+
 def test_ui_route_witness_survives_a_full_page_of_test_matches(tmp_path):
     import json
 
@@ -156,28 +157,64 @@ def test_ui_route_witness_survives_a_full_page_of_test_matches(tmp_path):
     for name in ("frontend/src/client.ts", "frontend/src/other.ts", "mobile/lib/client.dart"):
         (tmp_path / name).write_text("get('/api/v1/fields')")
     manifest = tmp_path / "contracts.json"
-    manifest.write_text(json.dumps({"services": [{
-        "service": "sample", "source": ["frontend/src/client.ts"],
-        "evidence": [{"kind": "ui", "roots": ["frontend", "mobile"], "patterns": ["/api/v1/fields"]}],
-    }]}))
+    manifest.write_text(
+        json.dumps(
+            {
+                "services": [
+                    {
+                        "service": "sample",
+                        "source": ["frontend/src/client.ts"],
+                        "evidence": [
+                            {
+                                "kind": "ui",
+                                "roots": ["frontend", "mobile"],
+                                "patterns": ["/api/v1/fields"],
+                            }
+                        ],
+                    }
+                ]
+            }
+        )
+    )
     ok, result = run_gate(tmp_path, manifest)
     assert ok
     group = result["services"][0]["evidence"][0]
     assert len(group["matches"]) == 12 and group["match_count"] == 17
-    assert [m["path"] for m in group["ui_routes"]] == ["frontend/src/client.ts", "mobile/lib/client.dart"]
+    assert [m["path"] for m in group["ui_routes"]] == [
+        "frontend/src/client.ts",
+        "mobile/lib/client.dart",
+    ]
+
 
 def test_ui_route_excludes_imports_and_looks_past_comments(tmp_path):
     import json
 
     source = tmp_path / "mobile/lib/auth.dart"
     source.parent.mkdir(parents=True)
-    source.write_text("import 'package:features/auth/view.dart';\n"
-                      "// '/api/agent/'\n// '/auth/login'\nclient.post('/auth/login');")
+    source.write_text(
+        "import 'package:features/auth/view.dart';\n"
+        "// '/api/agent/'\n// '/auth/login'\nclient.post('/auth/login');"
+    )
     manifest = tmp_path / "contracts.json"
-    manifest.write_text(json.dumps({"services": [{
-        "service": "auth", "source": ["mobile/lib/auth.dart"],
-        "evidence": [{"kind": "ui", "roots": ["mobile"], "patterns": ["/auth/", "/api/agent/"]}],
-    }]}))
+    manifest.write_text(
+        json.dumps(
+            {
+                "services": [
+                    {
+                        "service": "auth",
+                        "source": ["mobile/lib/auth.dart"],
+                        "evidence": [
+                            {
+                                "kind": "ui",
+                                "roots": ["mobile"],
+                                "patterns": ["/auth/", "/api/agent/"],
+                            }
+                        ],
+                    }
+                ]
+            }
+        )
+    )
     _, result = run_gate(tmp_path, manifest)
     routes = result["services"][0]["evidence"][0]["ui_routes"]
     assert [(m["pattern"], m["line"]) for m in routes] == [("/auth/", 4)]

@@ -1,4 +1,5 @@
 """Only the two affected edges and their concrete clients."""
+
 from __future__ import annotations
 
 import ast
@@ -40,8 +41,10 @@ def test_freshness_dependency_and_field_reader_injection(monkeypatch):
     from core.field_intelligence_adapters import build_live_adapters
 
     tree = ast.parse((PLATFORM / "api/freshness_store.py").read_text())
-    assert not any(isinstance(n, ast.ImportFrom) and (n.module or "").startswith("api.routers")
-                   for n in ast.walk(tree))
+    assert not any(
+        isinstance(n, ast.ImportFrom) and (n.module or "").startswith("api.routers")
+        for n in ast.walk(tree)
+    )
     calls = []
 
     async def soil(**kwargs):

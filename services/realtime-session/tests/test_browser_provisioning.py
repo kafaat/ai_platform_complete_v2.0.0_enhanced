@@ -5,7 +5,6 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-
 from realtime_session import provisioning
 from realtime_session.session_runtime import create_app
 
@@ -16,11 +15,26 @@ PATH = "/api/v1/realtime/device-provisioning"
 def test_device_secret_is_delivered_only_to_the_bound_receiver(tmp_path, monkeypatch, reject):
     sid = uuid4().hex
     origin = "https://ui.example"
-    device = dict(field_id="field", device_id="sensor", client_id=str(uuid4()), tenant_id="t",
-                  farm_id="farm", mac="aa:00:01:02:03:04")
+    device = dict(
+        field_id="field",
+        device_id="sensor",
+        client_id=str(uuid4()),
+        tenant_id="t",
+        farm_id="farm",
+        mac="aa:00:01:02:03:04",
+    )
     config = tmp_path / "managed.json"
-    config.write_text(json.dumps(dict(origin=origin, devices=[device], management="https://secure.example",
-                                      receiver="https://receiver.example", receiver_bearer="delivery-only")))
+    config.write_text(
+        json.dumps(
+            dict(
+                origin=origin,
+                devices=[device],
+                management="https://secure.example",
+                receiver="https://receiver.example",
+                receiver_bearer="delivery-only",
+            )
+        )
+    )
     monkeypatch.setenv("SAHOOL_DEVICE_PROVISIONING_FILE", str(config))
     monkeypatch.setenv("PLATFORM_API_URL", "https://platform.example")
     monkeypatch.setenv("SAHOOL_REALTIME_ENABLED", "0")
@@ -31,32 +45,69 @@ def test_device_secret_is_delivered_only_to_the_bound_receiver(tmp_path, monkeyp
         if req.url.host == "receiver.example":
             assert req.headers["authorization"] == "Bearer delivery-only"
             assert json.loads(req.content)["websocket"]["token"] == "private-wire"
-            return httpx.Response(200, json=dict(accepted=not reject, session_id=sid, client_id=device["client_id"]))
+            return httpx.Response(
+                200, json=dict(accepted=not reject, session_id=sid, client_id=device["client_id"])
+            )
         assert req.headers["authorization"] == "Bearer caller"
         if req.url.path == "/api/v1/me":
-            return httpx.Response(200, json=dict(tenant_id="t", user_id="u", ai_policy_envelope={
-                "tenant_id": "t", "contract": "sahool.ai_policy_envelope", "contract_version": 2, "allowed_tools": [],
-            }))
+            return httpx.Response(
+                200,
+                json=dict(
+                    tenant_id="t",
+                    user_id="u",
+                    ai_policy_envelope={
+                        "tenant_id": "t",
+                        "contract": "sahool.ai_policy_envelope",
+                        "contract_version": 2,
+                        "allowed_tools": [],
+                    },
+                ),
+            )
         if req.url.host == "platform.example":
             return httpx.Response(200, json={**device, "links": {"leases": True}})
         assert "origin" not in req.headers and req.url.host == "secure.example"
         if req.method == "DELETE":
             return httpx.Response(200, json={})
-        return httpx.Response(201, json=dict(
-            device_id=device["mac"], client_id=device["client_id"], session_id=sid,
-            expires_at=time.time()+299, voice_read_only=True,
-            websocket=dict(url="wss://voice.example/xiaozhi/v1/", token="private-wire", version=1),
-        ))
+        return httpx.Response(
+            201,
+            json=dict(
+                device_id=device["mac"],
+                client_id=device["client_id"],
+                session_id=sid,
+                expires_at=time.time() + 299,
+                voice_read_only=True,
+                websocket=dict(
+                    url="wss://voice.example/xiaozhi/v1/", token="private-wire", version=1
+                ),
+            ),
+        )
 
     real = httpx.AsyncClient
-    monkeypatch.setattr(provisioning.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(respond), **kw))
+    monkeypatch.setattr(
+        provisioning.httpx,
+        "AsyncClient",
+        lambda **kw: real(transport=httpx.MockTransport(respond), **kw),
+    )
     headers = {"Origin": origin, "Authorization": "Bearer caller"}
-    body = dict(field_id="field", device_id="sensor", action="grant", consent=True, voice_consent=True)
+    body = dict(
+        field_id="field", device_id="sensor", action="grant", consent=True, voice_consent=True
+    )
     with TestClient(create_app()) as client:
-        assert client.post(PATH, json=body, headers={**headers, "Origin": "https://wrong.example"}).status_code == 403
+        assert (
+            client.post(
+                PATH, json=body, headers={**headers, "Origin": "https://wrong.example"}
+            ).status_code
+            == 403
+        )
         assert not calls
-        assert client.post(PATH, json={**body, "device_id": "other"}, headers=headers).status_code == 403
-        assert client.post(PATH, json={**body, "voice_consent": False}, headers=headers).status_code == 403
+        assert (
+            client.post(PATH, json={**body, "device_id": "other"}, headers=headers).status_code
+            == 403
+        )
+        assert (
+            client.post(PATH, json={**body, "voice_consent": False}, headers=headers).status_code
+            == 403
+        )
         assert not any(method != "GET" for method, _ in calls)
         response = client.post(PATH, json=body, headers=headers)
         assert response.headers["cache-control"] == "no-store"
@@ -64,8 +115,14 @@ def test_device_secret_is_delivered_only_to_the_bound_receiver(tmp_path, monkeyp
         if reject:
             assert response.status_code == 503
         else:
-            assert response.status_code == 200 and set(response.json()) == {"session_id", "status", "expires_at"}
-            assert client.post(PATH, headers=headers, json={**body, "action": "revoke", "session_id": sid}).json() == {"status": "closed"}
+            assert response.status_code == 200 and set(response.json()) == {
+                "session_id",
+                "status",
+                "expires_at",
+            }
+            assert client.post(
+                PATH, headers=headers, json={**body, "action": "revoke", "session_id": sid}
+            ).json() == {"status": "closed"}
         assert calls[-1] == ("DELETE", "/api/v1/realtime/xiaozhi/leases/" + sid)
 
 
@@ -79,10 +136,20 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
     from realtime_session.xiaozhi_leases import DeviceLeases
 
     monkeypatch.setenv("PLATFORM_API_URL", "https://platform.example")
-    binding = dict(field_id="field", device_id="sensor", client_id=str(uuid4()), tenant_id="t",
-                   farm_id="farm", mac="aa:00:01:02:03:04")
-    config = dict(management="https://gateway.example", devices=[binding],
-                  receiver="https://receiver.example", receiver_bearer="delivery")
+    binding = dict(
+        field_id="field",
+        device_id="sensor",
+        client_id=str(uuid4()),
+        tenant_id="t",
+        farm_id="farm",
+        mac="aa:00:01:02:03:04",
+    )
+    config = dict(
+        management="https://gateway.example",
+        devices=[binding],
+        receiver="https://receiver.example",
+        receiver_bearer="delivery",
+    )
     delivered = []
 
     async def send(req):
@@ -92,17 +159,34 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
             assert req.headers["authorization"] == "Bearer delivery"
             item = json.loads(req.content)
             delivered.append(item)
-            return httpx.Response(200, json={
-                "accepted": True, "session_id": item["session_id"], "client_id": item["client_id"],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "accepted": True,
+                    "session_id": item["session_id"],
+                    "client_id": item["client_id"],
+                },
+            )
         assert req.url.host == "platform.example"
         if req.url.path == "/api/v1/me":
             actor = "u" if req.headers["authorization"] == "Bearer caller" else "other"
-            return httpx.Response(200, json=dict(tenant_id="t", user_id=actor, ai_policy_envelope={
-                "tenant_id": "t", "contract": "sahool.ai_policy_envelope", "contract_version": 2,
-                "allowed_tools": [], "version": "v52", "policy_mode": "local_only",
-                "external_llm_allowed": False, "external_tts_allowed": False,
-            }))
+            return httpx.Response(
+                200,
+                json=dict(
+                    tenant_id="t",
+                    user_id=actor,
+                    ai_policy_envelope={
+                        "tenant_id": "t",
+                        "contract": "sahool.ai_policy_envelope",
+                        "contract_version": 2,
+                        "allowed_tools": [],
+                        "version": "v52",
+                        "policy_mode": "local_only",
+                        "external_llm_allowed": False,
+                        "external_tts_allowed": False,
+                    },
+                ),
+            )
         return httpx.Response(200, json={**binding, "links": {"leases": True}})
 
     gateway = None
@@ -115,10 +199,19 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
             app = create_gateway(leases=leases, providers=object(), recognizer=object())
             gateway = httpx.ASGITransport(app=app)
             try:
-                grant = provisioning.ProvisionRequest(action="grant", field_id="field",
-                    device_id="sensor", consent=True, voice_consent=True)
-                lookup = provisioning.ProvisionRequest(action="availability", field_id="field", device_id="sensor")
-                assert await provisioning.broker(client, config, lookup, "caller") == {"available": True}
+                grant = provisioning.ProvisionRequest(
+                    action="grant",
+                    field_id="field",
+                    device_id="sensor",
+                    consent=True,
+                    voice_consent=True,
+                )
+                lookup = provisioning.ProvisionRequest(
+                    action="availability", field_id="field", device_id="sensor"
+                )
+                assert await provisioning.broker(client, config, lookup, "caller") == {
+                    "available": True
+                }
                 assert not delivered
                 result = await provisioning.broker(client, config, grant, "caller")
                 assert set(result) == {"session_id", "expires_at", "status"}
@@ -128,15 +221,27 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
                 lease = await leases.claim(*args)
                 assert lease.session_id == result["session_id"]
                 assert await provisioning.broker(client, config, lookup, "caller") == result
-                assert await provisioning.broker(client, config, lookup, "other") == {"available": True}
+                assert await provisioning.broker(client, config, lookup, "other") == {
+                    "available": True
+                }
                 assert len(delivered) == 1
-                assert await leases.current_owned("caller", "other", lease.device_id, lease.client_id) == {"status": "inactive"}
-                assert await leases.current_owned("caller", "field", lease.device_id, str(uuid4())) == {"status": "inactive"}
+                assert await leases.current_owned(
+                    "caller", "other", lease.device_id, lease.client_id
+                ) == {"status": "inactive"}
+                assert await leases.current_owned(
+                    "caller", "field", lease.device_id, str(uuid4())
+                ) == {"status": "inactive"}
                 with pytest.raises(SessionError):
                     await leases.claim(*args)
-                revoke = grant.model_copy(update={"action": "revoke", "session_id": lease.session_id})
-                assert await provisioning.broker(client, config, revoke, "caller") == {"status": "closed"}
-                assert await provisioning.broker(client, config, lookup, "caller") == {"available": True}
+                revoke = grant.model_copy(
+                    update={"action": "revoke", "session_id": lease.session_id}
+                )
+                assert await provisioning.broker(client, config, revoke, "caller") == {
+                    "status": "closed"
+                }
+                assert await provisioning.broker(client, config, lookup, "caller") == {
+                    "available": True
+                }
                 with pytest.raises(SessionError):
                     await leases.fetch(lease)
             finally:

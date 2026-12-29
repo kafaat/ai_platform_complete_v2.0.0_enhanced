@@ -1,4 +1,5 @@
 """Broker device-only credentials from the dedicated TLS gateway to a pinned receiver."""
+
 import asyncio
 import json
 import os
@@ -30,8 +31,17 @@ class ProvisionRequest(BaseModel):
 
 def _origin(value):
     url = urlsplit(value)
-    if (url.scheme != "https" or not url.hostname or url.username or url.password
-            or url.query or url.fragment or url.path or "\\" in value or value != "https://" + url.netloc):
+    if (
+        url.scheme != "https"
+        or not url.hostname
+        or url.username
+        or url.password
+        or url.query
+        or url.fragment
+        or url.path
+        or "\\" in value
+        or value != "https://" + url.netloc
+    ):
         raise ValueError("invalid secure origin")
     return value
 
@@ -69,13 +79,21 @@ async def broker(client, config, request, token):
     await authority.authorize_field(token, principal, request.field_id)
     query = urlencode({"view": "integrations", "device_id": request.device_id})
     context = await authority._get(
-        "/api/v1/fields/" + quote(request.field_id, safe="") + "?" + query, token,
+        "/api/v1/fields/" + quote(request.field_id, safe="") + "?" + query,
+        token,
     )
-    if (context.get("tenant_id") != principal.tenant_id or context.get("field_id") != request.field_id
-            or context.get("device_id") != request.device_id or context.get("links", {}).get("leases") is not True):
+    if (
+        context.get("tenant_id") != principal.tenant_id
+        or context.get("field_id") != request.field_id
+        or context.get("device_id") != request.device_id
+        or context.get("links", {}).get("leases") is not True
+    ):
         raise SessionError(403, "device_lease_denied")
-    bindings = [d for d in config["devices"] if all(
-        d[k] == context[k] for k in ("tenant_id", "farm_id", "field_id", "device_id"))]
+    bindings = [
+        d
+        for d in config["devices"]
+        if all(d[k] == context[k] for k in ("tenant_id", "farm_id", "field_id", "device_id"))
+    ]
     if len(bindings) != 1:
         raise SessionError(404, "device_receiver_not_registered")
     binding = bindings[0]
@@ -86,49 +104,80 @@ async def broker(client, config, request, token):
     if request.action == "availability":
         # A previous tab may have gone away after grant delivery. Query only this
         # exact owner and registered binding, never the device connection secret.
-        response = await client.post(url, headers=auth, json={
-            "action": "status", "field_id": request.field_id, "device_id": mac, "client_id": cid,
-        })
+        response = await client.post(
+            url,
+            headers=auth,
+            json={
+                "action": "status",
+                "field_id": request.field_id,
+                "device_id": mac,
+                "client_id": cid,
+            },
+        )
         if response.status_code != 200:
             raise SessionError(503, "lease_status_unavailable")
         state = response.json()
         if state == {"status": "inactive"}:
             return {"available": True}
         expiry = state.get("expires_at")
-        if (state.get("status") != "active"
-                or not re.fullmatch("[0-9a-f]{32}", state.get("session_id") or "")
-                or not time.time() < expiry <= time.time() + 301):
+        if (
+            state.get("status") != "active"
+            or not re.fullmatch("[0-9a-f]{32}", state.get("session_id") or "")
+            or not time.time() < expiry <= time.time() + 301
+        ):
             raise SessionError(503, "lease_status_unavailable")
         return {"status": "active", "session_id": state["session_id"], "expires_at": expiry}
     if not request.consent or not request.voice_consent:
         raise SessionError(403, "explicit_device_consent_required")
-    issued = await client.post(url, headers=auth, json={
-        "field_id": request.field_id, "device_id": mac, "client_id": cid,
-        "consent": True, "voice_consent": True,
-    })
+    issued = await client.post(
+        url,
+        headers=auth,
+        json={
+            "field_id": request.field_id,
+            "device_id": mac,
+            "client_id": cid,
+            "consent": True,
+            "voice_consent": True,
+        },
+    )
     if issued.status_code != 201:
-        raise SessionError(issued.status_code if issued.status_code in (401, 403, 409, 429) else 503,
-                           "device_grant_refused")
+        raise SessionError(
+            issued.status_code if issued.status_code in (401, 403, 409, 429) else 503,
+            "device_grant_refused",
+        )
     data = issued.json()
     sid = data["session_id"]
     if not re.fullmatch("[0-9a-f]{32}", sid):
         raise SessionError(503, "invalid_device_grant")
     try:
         expiry = data["expires_at"]
-        if (data["device_id"] != mac or data["client_id"] != cid or data["voice_read_only"] is not True
-                or not time.time() < expiry <= time.time() + 301 or not data["websocket"]["token"]
-                or not data["websocket"]["url"].startswith("wss://")):
+        if (
+            data["device_id"] != mac
+            or data["client_id"] != cid
+            or data["voice_read_only"] is not True
+            or not time.time() < expiry <= time.time() + 301
+            or not data["websocket"]["token"]
+            or not data["websocket"]["url"].startswith("wss://")
+        ):
             raise ValueError("inconsistent lease")
         ws = data["websocket"]
         # No user bearer is forwarded to the provisioner. It must acknowledge this exact device.
         delivered = await client.post(
             config["receiver"] + "/v1/device-grants",
             headers={"Authorization": "Bearer " + config["receiver_bearer"]},
-            json={"session_id": sid, "expires_at": expiry, "device_id": mac, "client_id": cid,
-                  "websocket": {key: ws[key] for key in ("url", "token", "version")}},
+            json={
+                "session_id": sid,
+                "expires_at": expiry,
+                "device_id": mac,
+                "client_id": cid,
+                "websocket": {key: ws[key] for key in ("url", "token", "version")},
+            },
         )
-        if (delivered.status_code != 200 or delivered.json() != {
-                "accepted": True, "session_id": sid, "client_id": cid} or expiry <= time.time()):
+        if (
+            delivered.status_code != 200
+            or delivered.json() != {"accepted": True, "session_id": sid, "client_id": cid}
+            or expiry <= time.time()
+        ):
             raise SessionError(503, "device_delivery_unconfirmed")
     except (Exception, asyncio.CancelledError):
         await asyncio.shield(_close(client, url, auth, sid))

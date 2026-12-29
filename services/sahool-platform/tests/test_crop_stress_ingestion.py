@@ -1,7 +1,11 @@
 from uuid import UUID
 
 import pytest
-from api.crop_stress_ingestion import import_product, ingest_stress_product, normalize_stress_product
+from api.crop_stress_ingestion import (
+    import_product,
+    ingest_stress_product,
+    normalize_stress_product,
+)
 
 TENANT = UUID("11111111-1111-1111-1111-111111111111")
 
