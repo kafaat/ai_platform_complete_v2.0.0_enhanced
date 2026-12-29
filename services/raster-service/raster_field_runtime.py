@@ -312,7 +312,7 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
     if required:
         return await _read_or_predecessor({**layer, "_report_cog_io_failure": True}, *ask, required)
     try:
-        return await _read_or_predecessor(layer, *ask, required)
+        return await _read_or_predecessor({**layer, "_for_the_map": True}, *ask, required)
     except ConnectionError as lost:
         found, result = await _read_or_predecessor({**layer, **SHOWN}, *ask, required)
         if result is None:  # nothing to show, and nobody said that there is nothing
@@ -321,7 +321,7 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
 
 
 async def _read_or_predecessor(layer, field_id, index, date, grid, reader, required):
-    shown = SHOWN if layer.get("_only_shown") else {}
+    shown = {mark: layer[mark] for mark in ("_for_the_map", *SHOWN) if mark in layer}
     if not layer.get("signed_ndvi_verified"):
         return layer, _as_found(layer, await run_raster_io(reader, layer, index, date, grid))
     try:

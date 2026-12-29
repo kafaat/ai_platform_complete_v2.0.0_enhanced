@@ -21,7 +21,9 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 from contextlib import closing
+from types import SimpleNamespace
 
 from shared.storage.s3_endpoint_security import (
     EndpointPolicyError,
@@ -135,8 +137,8 @@ def open_image(path: str, **options):
 
 _ASK_ONCE = {
     "GDAL_HTTP_MAX_RETRY": "0",
-    "GDAL_HTTP_TIMEOUT": "5",
-    "GDAL_HTTP_CONNECTTIMEOUT": "5",
+    "GDAL_HTTP_TIMEOUT": "2",
+    "GDAL_HTTP_CONNECTTIMEOUT": "2",
 }
 
 
@@ -151,14 +153,15 @@ def open_remembered(path: str):
 
 
 @contextlib.contextmanager
-def open_to_decide(path: str, **options):
+def open_to_decide(path: str, *, within: float = 60, **options):
     """``rasterio.open`` over the bytes the store gives now, for an answer to decide on.
 
     Once GDAL has read an object it answers from memory, and asks nobody: an image deleted or
     replaced since, or behind a store that is down, would still be decided on. One request for the
     whole object leaves no memory in between and cannot mix two versions of it.
 
-    ``FileNotFoundError``: the store holds no such image. ``ConnectionError``: it did not say.
+    ``FileNotFoundError``: the store holds no such image. ``ConnectionError``: it did not say, or
+    the image did not arrive ``within`` so many seconds.
     """
     if not str(path).startswith("/vsis3/"):
         with open_image(path, **options) as src:
@@ -167,16 +170,31 @@ def open_to_decide(path: str, **options):
     import rasterio
 
     with tempfile.NamedTemporaryFile(suffix=".tif") as copy:
-        _fetch(path, copy)
+        _fetch(path, copy, within)
         with rasterio.open(copy.name, **options) as src:
             yield src
 
 
-def _fetch(path: str, copy) -> None:
+# A store that lets a request wait holds one of the few readers for as long: after one such wait the
+# next readers are told at once, and the store is asked again when this has passed.
+SILENT_FOR_S = 10
+_silent_until: dict[tuple, float] = {}
+
+
+def _fetch(path: str, copy, within: float) -> None:
     bucket, _, key = path[len("/vsis3/") :].partition("/")
+    until, settings = time.monotonic() + within, _settings()
+    if time.monotonic() < _silent_until.get(settings, 0):
+        raise ConnectionError("image store did not answer a moment ago")
+
+    def read(size):
+        if time.monotonic() > until:
+            raise TimeoutError
+        return body.read(size)
+
     try:
         with closing(_reader().get_object(Bucket=bucket, Key=key)["Body"]) as body:
-            shutil.copyfileobj(body, copy, 1024 * 1024)
+            shutil.copyfileobj(SimpleNamespace(read=read), copy, 64 * 1024)
         copy.flush()
     except Exception as exc:  # noqa: BLE001 - whatever stopped it, only "no such key" is an answer
         answer = getattr(exc, "response", None) or {}
@@ -185,6 +203,9 @@ def _fetch(path: str, copy) -> None:
         # The number tells a full disk here from a store that is down.
         said = type(exc).__name__, getattr(exc, "errno", None)
         logger.warning("image store did not answer: %s (errno %s)", *said)
+        if said[0] in ("ConnectTimeoutError", "ReadTimeoutError"):
+            _silent_until.clear()
+            _silent_until[settings] = time.monotonic() + SILENT_FOR_S
         raise ConnectionError("image store did not answer") from exc
 
 
@@ -207,10 +228,11 @@ def gdal_http_defaults() -> None:
     ):
         if bundle and os.path.isfile(bundle):
             os.environ.setdefault("GDAL_CURL_CA_BUNDLE", bundle)
-            os.environ.setdefault("AWS_CA_BUNDLE", bundle)  # boto reads the same store
             break
         if bundle:  # GDAL would refuse every connection
             logger.warning("%s names no file; GDAL does not use it", name)
+    if trusted := os.getenv("GDAL_CURL_CA_BUNDLE"):
+        os.environ.setdefault("AWS_CA_BUNDLE", trusted)  # boto reads the same store
     for key, value in GDAL_HTTP_DEFAULTS.items():
         os.environ.setdefault(key, value)
 
@@ -276,15 +298,19 @@ def upload_cog(local_path: str, key: str) -> str:
         raise ObjectStoreUploadError(f"S3 upload failed for s3://{S3_BUCKET}/{key}: {_e}") from _e
 
 
-# One request a decision waits for: a store that hangs is not waited for five times.
-READ_LIMITS = {"connect_timeout": 5, "read_timeout": 30, "retries": {"total_max_attempts": 2}}
+# A store that hangs is given up before the browser gives up on the map (15 s).
+READ_LIMITS = {"connect_timeout": 2, "read_timeout": 4, "retries": {"total_max_attempts": 2}}
 _readers: dict[tuple, object] = {}
 _reader_lock = threading.Lock()
 
 
+def _settings() -> tuple:
+    return S3_ENDPOINT, S3_USE_SSL, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION
+
+
 def _reader():
     """The client that reads images: kept, because making one costs more than reading an image."""
-    settings = (S3_ENDPOINT, S3_USE_SSL, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION)
+    settings = _settings()
     with _reader_lock:
         if settings not in _readers:
             _readers.clear()

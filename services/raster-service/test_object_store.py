@@ -5,6 +5,7 @@
 (٣) exists_locally يؤجّل s3:// (True) ويفحص file:// على القرص.
 """
 
+import contextlib
 import errno
 import hashlib
 import os
@@ -12,6 +13,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
@@ -66,6 +68,7 @@ def store(monkeypatch, tmp_path):
     path = tmp_path / os.path.basename(KEY)
     write_image(path, 0.5)
     seen = SimpleNamespace(status=200, asked=0, fails_after=None, cut=False, path=path)
+    seen.hangs = seen.drips = 0
 
     class Store(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -80,6 +83,7 @@ def store(monkeypatch, tmp_path):
 
         def do_GET(self):
             seen.asked += 1
+            time.sleep(seen.hangs)
             if seen.fails_after and seen.asked > seen.fails_after:
                 seen.status = 503
             asked = tmp_path / os.path.basename(self.path.partition("?")[0])
@@ -98,7 +102,12 @@ def store(monkeypatch, tmp_path):
                     body = b"<Error><Code>" + seen.gone + b"</Code></Error>"
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body[: len(body) // 2] if seen.cut else body)
+            if seen.drips:
+                for n in range(0, len(body), 64):
+                    self.wfile.write(body[n : n + 64])
+                    time.sleep(seen.drips)
+            else:
+                self.wfile.write(body[: len(body) // 2] if seen.cut else body)
             self.close_connection = True
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Store) as server:
@@ -177,6 +186,56 @@ def test_an_answer_cut_off_midway_is_no_image_and_is_not_remembered(store):
         mean_of(object_store.open_to_decide(store.uri))
     store.cut = False
     assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+
+
+def test_a_store_that_hangs_holds_one_reader_and_not_the_next(store, monkeypatch):
+    fast = {"connect_timeout": 1, "read_timeout": 0.2, "retries": {"total_max_attempts": 1}}
+    monkeypatch.setattr(object_store, "READ_LIMITS", fast)
+    monkeypatch.setattr(object_store, "SILENT_FOR_S", 1)
+    store.hangs = 1.5
+    for _ in range(3):
+        with pytest.raises(ConnectionError):
+            mean_of(object_store.open_to_decide(store.uri))
+    assert store.asked == 1
+    store.hangs = 0
+    time.sleep(1.1)
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+    store.status = 503  # an answer, and a quick one: the next reader asks again
+    for asked in (3, 4):
+        with pytest.raises(ConnectionError):
+            mean_of(object_store.open_to_decide(store.uri))
+        assert store.asked == asked
+
+
+def test_an_image_that_comes_too_slowly_is_given_up(store):
+    store.path.write_bytes(bytes(200_000))
+    store.drips = 0.001
+    begun = time.monotonic()
+    with pytest.raises(ConnectionError):
+        mean_of(object_store.open_to_decide(store.uri, within=0.2))
+    assert time.monotonic() - begun < 3
+
+
+def test_the_map_is_answered_before_the_browser_gives_up():
+    limits, last = object_store.READ_LIMITS, object_store._ASK_ONCE
+    once = limits["connect_timeout"] + limits["read_timeout"]
+    assert limits["retries"]["total_max_attempts"] * once <= 12
+    assert int(last["GDAL_HTTP_TIMEOUT"]) <= 2
+
+
+def test_what_is_remembered_is_looked_at_without_waiting(monkeypatch):
+    """TEST_ONLY"""
+    import rasterio
+
+    seen = []
+
+    def opened(path):
+        seen.append(rasterio.env.getenv().get("GDAL_HTTP_TIMEOUT"))
+        return contextlib.nullcontext("image")
+
+    monkeypatch.setattr(object_store, "open_image", opened)
+    with object_store.open_remembered("/vsis3/b/k.tif") as image:
+        assert (image, str(seen[0])) == ("image", "2")
 
 
 def test_one_client_reads_every_image_and_waits_for_a_short_time(store, monkeypatch):
@@ -280,7 +339,7 @@ def test_the_open_that_forgets_is_short_and_silent(monkeypatch):
     with pytest.raises(rasterio.errors.RasterioIOError, match="the caller's own"):
         object_store.open_image(path, OVERVIEW_LEVEL="NONE")
     assert tries[0] == (path, {"OVERVIEW_LEVEL": "NONE"}, None, [None] * 3)
-    assert tries[1:] == [(path, {}, path, ["0", "5", "5"])]
+    assert tries[1:] == [(path, {}, path, ["0", "2", "2"])]
 
 
 def test_a_file_that_is_no_image_is_opened_once(tmp_path, monkeypatch):
@@ -313,6 +372,9 @@ def test_operator_ca_precedence(monkeypatch, tmp_path, caplog):
     assert chosen(SSL_CERT_FILE=worker, CURL_CA_BUNDLE=curl) == curl
     assert os.environ["AWS_CA_BUNDLE"] == curl, "the client that reads to decide trusts it too"
     assert chosen(GDAL_CURL_CA_BUNDLE="explicit.pem", CURL_CA_BUNDLE=curl) == "explicit.pem"
+    assert os.environ["AWS_CA_BUNDLE"] == "explicit.pem"
+    assert chosen(AWS_CA_BUNDLE="own.pem", CURL_CA_BUNDLE=curl) == curl
+    assert os.environ["AWS_CA_BUNDLE"] == "own.pem"
     assert chosen() is chosen(CURL_CA_BUNDLE="", SSL_CERT_FILE="") is None and not caplog.records
     # A path that is no file would make GDAL refuse every connection.
     assert chosen(CURL_CA_BUNDLE=str(tmp_path), SSL_CERT_FILE=worker) == worker

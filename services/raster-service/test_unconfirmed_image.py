@@ -208,6 +208,38 @@ def test_the_version_before_a_signed_one_is_remembered_too(store, objects):  # n
     assert shown["indicator_product"]["quality_gate_passed"] is False
 
 
+def test_the_version_before_a_signed_one_is_read_from_the_store(store, objects):  # noqa: F811
+    store.uri = lambda path: f"s3://{objects.bucket}/f/{path.name}"
+    earlier = store(FIELD, DAY, 0.4, "legacy")
+    asyncio.run(images.healthy(FIELD, 0.4))
+    store(FIELD, DAY, 0.6, "gone", signed=True).unlink()
+    files._write(earlier, 0.5)
+    shown = asyncio.run(images.grid(FIELD))
+    assert shown["stats"]["mean"] == pytest.approx(0.5) and "image_unconfirmed" not in shown
+    assert shown["successor_unreadable"] is True
+
+
+def test_a_map_waits_for_an_image_for_a_shorter_time(store, objects, monkeypatch):  # noqa: F811
+    """Its browser gives up after 15 seconds; a decision waits for a large image."""
+    import layer_lookup
+
+    store.uri = lambda path: f"s3://{objects.bucket}/f/{path.name}"
+    waits, real = [], layer_lookup.open_to_decide
+
+    def opened(path, *, within):
+        waits.append(within)
+        return real(path, within=within)
+
+    monkeypatch.setattr(layer_lookup, "open_to_decide", opened)
+    store(FIELD, DAY, 0.4, "legacy")
+    store(FIELD, DAY, 0.6, "gone", signed=True).unlink()
+    asyncio.run(images.grid(FIELD))
+    assert waits == [10, 10]  # the image and the version before it
+    waits.clear()
+    asyncio.run(refusal(images.prescription(FIELD, DAY)))
+    assert waits and set(waits) == {60}
+
+
 def test_a_map_nothing_is_remembered_of_is_not_denied(store, objects):  # noqa: F811
     store.uri = lambda path: f"s3://{objects.bucket}/f/{path.name}"
     store(FIELD, DAY, 0.6, "never-read")

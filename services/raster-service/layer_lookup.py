@@ -251,7 +251,11 @@ def grid_from_cog(
     cog_url = layer["cog_url"]
     path = object_store_module.to_gdal_path(cog_url)
     try:
-        with (open_remembered if layer.get("_only_shown") else open_to_decide)(path) as src:
+        with (
+            open_remembered(path)
+            if layer.get("_only_shown")
+            else open_to_decide(path, within=10 if layer.get("_for_the_map") else 60)
+        ) as src:
             if normalize_index(index) == "sar" or (
                 normalize_index(index) == "rvi" and src.count > 1
             ):
