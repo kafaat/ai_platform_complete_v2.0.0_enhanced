@@ -11,6 +11,8 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
+from core.data_freshness import _freshness_score
+from core.historical_weather_contract import HistoricalWeatherIn, HistoricalWeatherPayload
 from core.operational_truth import HISTORY_OWNER as SOURCE
 from core.operational_truth import content_digest
 from fastapi import HTTPException
@@ -252,7 +254,6 @@ def _grid_provenance(view, point):
 
 def _day_rows(view, start, end, point, digest, tenant_id, field_id):
     """Only keep complete measurements. A partial owner series remains provisional."""
-    from api.routers.operational_truth import HistoricalWeatherIn, HistoricalWeatherPayload
 
     grid = _grid_provenance(view, point)
     coverage = view.get("coverage") or {}
@@ -548,7 +549,6 @@ async def archived_history(user, field_id, geometry, days):
 
 async def for_pack(user, field_id, geometry, days):
     from api.field_context import _source_provenance
-    from api.routers.field_ai_context import _freshness_score
 
     pack = await archived_history(user, field_id, geometry, days)
     if pack is None:

@@ -15,13 +15,10 @@ import math
 import os
 from datetime import UTC, datetime
 
-from api.evidence_policy import current_ndvi
-from api.raster_service_client import (
-    get_field_terrain_sync,
-    get_indices_sync,
-    get_provider_status_sync,
-)
+from functools import partial
+from typing import Callable
 
+from core.data_freshness import current_ndvi
 from core.salinity_policy import (
     MIN_CONFIDENCE,
     critical_beside,
@@ -92,14 +89,33 @@ def _get_json(
         return None
 
 
-def fetch_provider_status(*, agent_token: str | None = None) -> dict | None:
+# Compatibility for standalone callers. The platform injects clients at composition.
+def get_indices_sync(*args, **kwargs):
+    from api.raster_service_client import get_indices_sync as read
+
+    return read(*args, **kwargs)
+
+
+def get_provider_status_sync(**kwargs):
+    from api.raster_service_client import get_provider_status_sync as read
+
+    return read(**kwargs)
+
+
+def get_field_terrain_sync(*args, **kwargs):
+    from api.raster_service_client import get_field_terrain_sync as read
+
+    return read(*args, **kwargs)
+
+
+def fetch_provider_status(*, agent_token: str | None = None, reader: Callable | None = None) -> dict | None:
     """يجلب حالة مزوّدي الصور عبر raster facade — آمن الفشل.
 
     P2.3: لا يفتح هذا المحوّل عنوان raster-service أو توكنه مباشرة.
     raster متعذّر/بلا httpx ⇒ ``None`` (⇒ ``provider_status`` في البطاقة يبقى missing
     بسبب صريح، لا اختلاق). بيانات وصفيّة غير حسّاسة.
     """
-    return get_provider_status_sync(timeout_s=HTTP_TIMEOUT)
+    return (reader or get_provider_status_sync)(timeout_s=HTTP_TIMEOUT)
 
 
 def fetch_soil_baseline(req, *, agent_token: str | None = None) -> dict | None:
@@ -118,14 +134,14 @@ def fetch_soil_baseline(req, *, agent_token: str | None = None) -> dict | None:
     )
 
 
-def fetch_terrain_summary(req, *, tenant_id: str | None = None) -> dict | None:
+def fetch_terrain_summary(req, *, tenant_id: str | None = None, reader: Callable | None = None) -> dict | None:
     """يجلب مُلخّص تضاريس الحقل عبر raster facade — آمن الفشل.
 
     النقطة tenant-scoped عبر ``X-Tenant-Id`` (المستأجِر الموثوق من المنصّة، نمط SEC-3)؛
     raster يشتقّ مضلّع الحقل ذاتيّاً ويقصّ داخله. أيّ تعذّر (raster/DEM/هندسة) ⇒ ``None``
     (⇒ قسم ``terrain`` في البطاقة يبقى missing بصدق، لا اختلاق). لا يُمرَّر tenant من الجسم.
     """
-    return get_field_terrain_sync(req.field_id, tenant_id=tenant_id, timeout_s=HTTP_TIMEOUT)
+    return (reader or get_field_terrain_sync)(req.field_id, tenant_id=tenant_id, timeout_s=HTTP_TIMEOUT)
 
 
 def _post_json(
@@ -350,7 +366,7 @@ def soil_signal_from_profile(profile) -> dict | None:
     }
 
 
-def soil_adapter(req) -> dict | None:
+def soil_adapter(req, *, resolve_canonical_soil_state: Callable | None = None) -> dict | None:
     """يجلب EC من لقطة التربة المحكومة → {ec_dsm, sampled_at, ...}. None عند التعذّر.
 
     يقرأ عبر ``resolve_canonical_soil_state`` (``GET /v1/fields/{id}/soil/profile`` مع
@@ -362,10 +378,11 @@ def soil_adapter(req) -> dict | None:
     if not tenant_id or not field_id:
         return None
     # استيراد كسول: الوحدة تستورد httpx عند التحميل، وطبقة الوحدات الخفيفة بلا httpx.
-    try:
-        from api.canonical_soil_state import resolve_canonical_soil_state
-    except ImportError:
-        return None
+    if resolve_canonical_soil_state is None:
+        try:
+            from api.canonical_soil_state import resolve_canonical_soil_state
+        except ImportError:
+            return None
     profile = _run_coroutine_sync(
         resolve_canonical_soil_state(tenant_id=str(tenant_id), field_id=str(field_id))
     )
@@ -463,7 +480,7 @@ def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:
     return max(clouds, key=lambda row: row[0]) if clouds else None
 
 
-def sensing_adapter(req) -> dict | None:
+def sensing_adapter(req, *, reader: Callable | None = None) -> dict | None:
     """يجلب مؤشّرات الاستشعار → {ndvi, ndre, ...}. None عند التعذّر.
 
     W1-01: raster يحلّ طبقات الحقل بـ``X-Tenant-Id``؛ بلا مستأجِر ⇒ ``None`` بلا نداء.
@@ -471,7 +488,7 @@ def sensing_adapter(req) -> dict | None:
     tenant_id = getattr(req, "tenant_id", None)
     if req.lat is None or req.lon is None or not tenant_id:
         return None
-    data = get_indices_sync(
+    data = (reader or get_indices_sync)(
         req.field_id, tenant_id=str(tenant_id), lat=req.lat, lon=req.lon, timeout_s=HTTP_TIMEOUT
     )
     if not data:
@@ -831,7 +848,10 @@ def guardrails_adapter(decision: dict, state, *, authorization: str | None = Non
         return {"status": "error", "note": f"تعذّر التحقّق من الحَوكمة: {e}"}
 
 
-def build_live_adapters(authorization: str | None = None) -> dict:
+def build_live_adapters(
+    authorization: str | None = None, *,
+    soil_reader: Callable | None = None, indices_reader: Callable | None = None,
+) -> dict:
     """يُرجِع قاموس المحوّلات الحيّة لتمريرها لـrun_field_intelligence.
 
     authorization: رأس التفويض القادم من الطلب. يُمرَّر للمحوّلات المحميّة بـJWT
@@ -860,8 +880,8 @@ def build_live_adapters(authorization: str | None = None) -> dict:
 
     adapters: dict = {
         "weather_fn": weather_adapter,
-        "soil_fn": soil_adapter,
-        "sensing_fn": sensing_adapter,
+        "soil_fn": partial(soil_adapter, resolve_canonical_soil_state=soil_reader),
+        "sensing_fn": partial(sensing_adapter, reader=indices_reader),
         "memory_fn": memory_fn,
         "simulate_fn": simulate_fn,
         "forecast_fn": forecast_fn,

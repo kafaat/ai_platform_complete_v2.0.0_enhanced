@@ -17,9 +17,9 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
 from typing import Annotated
 
+from core.data_freshness import DEFAULT_MAX_NDVI_AGE_DAYS, current_ndvi as current_ndvi
 from pydantic import Field
 
 # أدوار الدليل (مجموعة مغلقة).
@@ -29,23 +29,10 @@ EVIDENCE_DECISION_BLOCKING = "decision_blocking"
 
 # عتبات جودة المشهد الافتراضيّة لاعتماد NDVI حاجباً (قابلة للضبط عند الاستدعاء).
 DEFAULT_MAX_CLOUD_PCT = 20.0
-DEFAULT_MAX_NDVI_AGE_DAYS = 14.0
 
 # An NDVI that a request brings along. The crop coefficient is cut to its two ends, so one that
 # cannot be (75 for 0.75, NaN) would set it to an end without a word, and the water with it.
 RequestNdvi = Annotated[float, Field(strict=True, ge=-1, le=1)]
-
-
-def current_ndvi(
-    mean: float | None, observed_on: date | None, today: date | None = None
-) -> float | None:
-    """The stored mean while it still speaks for the crop of today, else ``None``: an undated one
-    does not, nor one dated ahead (a day of clock difference apart). The age limit is that of the
-    stress alert (``platform_runtime._CURRENT_NDVI``). Images are dated in UTC, and so is today."""
-    if mean is None or observed_on is None:
-        return None
-    age = ((today or datetime.now(UTC).date()) - observed_on).days
-    return mean if -1 <= age <= DEFAULT_MAX_NDVI_AGE_DAYS else None
 
 
 def classify_ndvi_evidence(

@@ -328,7 +328,11 @@ async def _fetch_card_signals(
     try:
         from core.field_intelligence_adapters import fetch_provider_status
 
-        ps = provider_status_signal(await asyncio.to_thread(fetch_provider_status))
+        from api.raster_service_client import get_provider_status_sync
+
+        ps = provider_status_signal(
+            await asyncio.to_thread(fetch_provider_status, reader=get_provider_status_sync)
+        )
         if ps:
             signals["provider_status"] = ps
     except Exception as exc:  # noqa: BLE001 — تغذية اختياريّة.
@@ -342,10 +346,13 @@ async def _fetch_card_signals(
 
         from core.field_intelligence_adapters import fetch_terrain_summary
 
+        from api.raster_service_client import get_field_terrain_sync
+
         ts = terrain_signal(
             await asyncio.to_thread(
                 fetch_terrain_summary,
                 SimpleNamespace(field_id=field_id),
+                reader=get_field_terrain_sync,
                 tenant_id=user.tenant_id,
             )
         )
@@ -423,7 +430,13 @@ async def _compute_field_intelligence_response(
         _raise_if_cancelled(job_id)
 
     req = FieldRequest(field_id=field_id, lat=lat, lon=lon, crop=crop, tenant_id=user.tenant_id)
-    adapters = build_live_adapters(authorization=authorization)
+    from api.canonical_soil_state import resolve_canonical_soil_state
+    from api.raster_service_client import get_indices_sync
+
+    adapters = build_live_adapters(
+        authorization=authorization, soil_reader=resolve_canonical_soil_state,
+        indices_reader=get_indices_sync,
+    )
 
     # run_field_intelligence يستدعي محوّلات HTTP/AI/طقس/تربة وقد يطول؛ نشغّله في
     # thread منفصل كي لا يحبس event loop ولا يعلّق اتصالات أخرى في FastAPI.
