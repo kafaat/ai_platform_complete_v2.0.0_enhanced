@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
 import { RecommendationCoverage } from './RecommendationCoverage';
-import { RecommendationError } from '../services/api/fieldRecommendation';
+import { RecommendationConflict, RecommendationError } from '../services/api/fieldRecommendation';
+import { commandId } from '../lib/commandId';
 import { useFieldRecommendation, useFieldRecommendations, useSeasons } from '../hooks/useApi';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { ErrorState, LoadingState, EmptyState } from '../components/StateViews';
@@ -274,7 +275,6 @@ function EngineForm({ selection, initialCrop, seasonId, enabled }: {
   const { options: fields, isLoading: fieldsLoading, isError: fieldsError, fieldId, setFieldId } = selection;
   const [crop, setCrop] = useState(initialCrop);
   const [farmId, setFarmId] = useState('');
-  const [growthStage, setGrowthStage] = useState('');
   const [showBackend, setShowBackend] = useState(false);
   const mut = useFieldRecommendation(seasonId);
   const submitting = useRef(false);
@@ -287,15 +287,21 @@ function EngineForm({ selection, initialCrop, seasonId, enabled }: {
     setValue(value);
   }
 
+  // The observer already belongs to one session, field, season and unedited input.
+  // Its failed variables are the only attempt eligible for a deliberate retry.
+  const conflict = mut.error instanceof RecommendationConflict;
+  const retry = mut.isError && !conflict ? mut.variables : undefined;
   const submit = () => {
-    if (!ready || submitting.current) return;
+    if (!ready || submitting.current || conflict) return;
     submitting.current = true;
     setShowBackend(false);
-    mut.mutate({
-      field_id: fieldId.trim(),
-      farm_id: farmId.trim() || undefined,
-      crop,
-      growth_stage: growthStage.trim() || undefined,
+    mut.mutate(retry ?? {
+      idempotencyKey: commandId(),
+      payload: {
+        field_id: fieldId.trim(),
+        farm_id: farmId.trim() || undefined,
+        crop,
+      },
     }, { onSettled: () => { submitting.current = false; } });
   };
 
@@ -319,6 +325,7 @@ function EngineForm({ selection, initialCrop, seasonId, enabled }: {
         <p className="text-sm text-sahool-muted">
           يبني الخادم «شهادة الجودة» من ملاحظات حقلك ثمّ يشغّل محرّك التوصية. عند نقص
           البيانات تظهر حالة محجوبة تُبيّن ما يلزم قياسه — لا رقم وهمي.
+          تُؤخذ مرحلة النموّ من سجلات الحقل المؤكّدة للموسم النشط إن توفّرت.
         </p>
 
         {!enabled && <p role="status" className="text-sm text-amber-300">يتطلب الطلب جلسة نشطة وتأكيد بيانات الموسم.</p>}
@@ -343,22 +350,17 @@ function EngineForm({ selection, initialCrop, seasonId, enabled }: {
               </select>
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-xs text-sahool-muted">مرحلة النموّ (اختياريّ)</span>
-              <input disabled={!enabled} value={growthStage} onChange={e => edit(setGrowthStage, e.target.value)} placeholder="tillering"
-                className="px-3 py-2 rounded-lg text-sm" style={{ background: 'rgb(var(--sahool-surface-2))', border: '1px solid rgb(var(--sahool-border))', color: 'rgb(var(--sahool-text))' }} />
-            </label>
-            <label className="flex flex-col gap-1">
               <span className="text-xs text-sahool-muted">معرّف المزرعة (اختياريّ — للصلاحيّة المحدودة)</span>
               <input disabled={!enabled} value={farmId} onChange={e => edit(setFarmId, e.target.value)} placeholder="farm_01"
                 className="px-3 py-2 rounded-lg text-sm" style={{ background: 'rgb(var(--sahool-surface-2))', border: '1px solid rgb(var(--sahool-border))', color: 'rgb(var(--sahool-text))' }} />
             </label>
           </div>
           <div className="flex justify-end">
-            <button onClick={submit} disabled={mut.isPending || !ready}
+            <button onClick={submit} disabled={mut.isPending || !ready || conflict}
               className="flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-60"
               style={{ background: '#16a34a' }}>
               <Sparkles className="w-4 h-4" />
-              {mut.isPending ? 'جارٍ التوليد…' : 'اطلب توصية'}
+              {mut.isPending ? 'جارٍ التوليد…' : retry ? 'أعد المحاولة بنفس الطلب' : 'اطلب توصية'}
             </button>
           </div>
         </div>

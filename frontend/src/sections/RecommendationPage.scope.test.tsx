@@ -97,7 +97,10 @@ describe('integrated recommendation display', () => {
     fireEvent.change(screen.getByRole('combobox', {name:/المحصول/}), {target: {value:'شعير'}});
     await submit();
     expect(await screen.findByText(/لم يتأكد حفظ/)).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText('tillering'), {target: {value:'mid'}});
+    expect(screen.getByText(/مرحلة النموّ من سجلات الحقل/)).toBeVisible();
+    expect(screen.queryByPlaceholderText('tillering')).toBeNull();
+    expect(post.mock.calls[0][1]).not.toHaveProperty('growth_stage');
+    fireEvent.change(screen.getByPlaceholderText('farm_01'), {target: {value:'farm_b'}});
     expect(screen.queryByText('توصية')).toBeNull();
   });
 
@@ -145,4 +148,53 @@ it.each([
   expect(screen.queryByText('توصية قديمة')).toBeNull();
   expect(screen.queryByRole('button', {name:'استماع'})).toBeNull();
   expect(post).toHaveBeenCalledTimes(2);
+});
+
+const retryLabel = 'أعد المحاولة بنفس الطلب';
+
+it('replays only the original command on explicit retry and blocks silent re-keying on conflict', async () => {
+  const { post } = setup();
+  post.mockRejectedValueOnce(new Error('network lost'))
+    .mockResolvedValueOnce({ status: 503, data: {detail: 'recommendation_not_stored'} })
+    .mockResolvedValueOnce({ status: 409, data: {detail: {code:'idempotency_conflict',reason:'payload_mismatch'}} });
+  await submit();
+  const retry = () => screen.findByRole('button', {name: retryLabel});
+  expect(await retry()).toBeEnabled();
+  expect(post).toHaveBeenCalledTimes(1);
+  const [url, body, config] = post.mock.calls[0];
+  expect(config?.headers?.['Idempotency-Key']).toMatch(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i);
+  expect(body).not.toHaveProperty('idempotencyKey');
+  fireEvent.click(await retry());
+  expect(await screen.findByText(/تعذّر حفظ التوصية/)).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenLastCalledWith(url, body, expect.objectContaining({
+    headers: config?.headers, expectedAuthScope: '["tenant","17"]',
+  }));
+  fireEvent.click(await retry());
+  expect(await screen.findByText(/تعارض الطلب مع محاولة سابقة/)).toBeVisible();
+  expect(screen.queryByRole('button', {name: retryLabel})).toBeNull();
+  expect(requestButton()).toBeDisabled();
+  fireEvent.click(requestButton());
+  expect(post).toHaveBeenCalledTimes(3);
+  expect(post).toHaveBeenLastCalledWith(url, body, expect.objectContaining({
+    headers: config?.headers, expectedAuthScope: '["tenant","17"]',
+  }));
+});
+
+it.each(['input', 'field', 'season', 'session'])('expires the failed command after a change of %s', async change => {
+  const { post, select, changeSeason } = setup();
+  post.mockRejectedValueOnce(new Error('network lost')).mockResolvedValueOnce(answer('نتيجة الطلب الثاني', true));
+  await submit();
+  expect(await screen.findByRole('button', {name: retryLabel})).toBeVisible();
+  if (change === 'input') fireEvent.change(screen.getByPlaceholderText('farm_01'), {target:{value:'farm_b'}});
+  if (change === 'field') { select('B'); select('A'); }
+  if (change === 'season') act(() => { changeSeason(); });
+  if (change === 'session') act(() => { login('second'); });
+  await waitFor(() => expect(screen.queryByRole('button', {name: retryLabel})).toBeNull());
+  await submit();
+  expect(await screen.findByText('نتيجة الطلب الثاني')).toBeVisible();
+  const ids = post.mock.calls.map(([, ,config]) => config?.headers?.['Idempotency-Key']);
+  expect(ids).toHaveLength(2);
+  expect(ids[1]).toBeTruthy();
+  expect(ids[1]).not.toEqual(ids[0]);
 });

@@ -73,6 +73,7 @@ interface RequestScope {
 }
 
 export class RecommendationError extends Error {}
+export class RecommendationConflict extends RecommendationError {}
 
 function assertScope(data: RecommendationResult | FieldRecommendationsResult, fieldId: string, seasonId?: string) {
   if ((data.field_id !== undefined && data.field_id !== fieldId)
@@ -81,24 +82,28 @@ function assertScope(data: RecommendationResult | FieldRecommendationsResult, fi
   }
 }
 
-export async function getFieldRecommendation(payload: FieldRecommendationInput, scope: RequestScope = {}): Promise<RecommendationResult> {
+export async function getFieldRecommendation(payload: FieldRecommendationInput, scope: RequestScope & { idempotencyKey?: string } = {}): Promise<RecommendationResult> {
   const { status, data } = await kongApi.post<RecommendationResult & { detail?: unknown }>(
     '/api/v1/recommendations/for-field', payload,
     {
       expectedAuthScope: scope.expectedAuthScope,
+      headers: scope.idempotencyKey ? { 'Idempotency-Key': scope.idempotencyKey } : undefined,
       validateStatus: s => [200, 403, 409, 422, 501, 503].includes(s),
     },
   );
   // A server refusal (detail) must not become a purported agricultural result.
   if (status === 403) throw new RecommendationError('لا تملك صلاحية طلب توصية لهذا الحقل.');
   if (status === 409 && data?.detail === 'field_context_changed') {
-    throw new RecommendationError('تغيّر سياق الحقل. حدّث بيانات الموسم قبل طلب توصية جديدة.');
+    throw new RecommendationConflict('تغيّر سياق الحقل. حدّث بيانات الموسم قبل طلب توصية جديدة.');
   }
-  if (status === 409) throw new RecommendationError('تعذّر تأكيد الطلب بسبب تعارض. تحقّق من السجل.');
+  if (status === 409) throw new RecommendationConflict('تعارض الطلب مع محاولة سابقة. تحقّق من السجل قبل تغيير المدخلات.');
   if (status === 422 && data?.detail === 'crop_mismatch') {
     throw new RecommendationError('المحصول المختار لا يطابق الموسم النشط.');
   }
   if (status === 501) throw new RecommendationError('المحرّك غير متاح لهذا النوع من التوصيات.');
+  if (status === 503 && ['recommendation_store_required', 'recommendation_not_stored'].includes(String(data?.detail))) {
+    throw new RecommendationError('تعذّر حفظ التوصية في السجل. أعد المحاولة بالمفتاح نفسه.');
+  }
   if (status === 503) throw new RecommendationError('تعذّرت خدمة التوصية مؤقتاً.');
   if (status === 422 && (data?.detail !== undefined || data?.delivered !== false)) {
     throw new RecommendationError(data?.detail === 'field_not_in_farm'

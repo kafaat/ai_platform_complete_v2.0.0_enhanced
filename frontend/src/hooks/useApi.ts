@@ -2860,11 +2860,12 @@ export function usePestEscalation() {
 // توصية لحقل — المحرّك الحقيقيّ (validation يُبنى خادميّاً). لا سيناريو مفبرَك.
 export function useFieldRecommendation(seasonId?: string) {
   const scope = usePrecisionScope();
-  return useMutation<RecommendationResult, Error, FieldRecommendationInput>({
+  return useMutation<RecommendationResult, Error, { payload: FieldRecommendationInput; idempotencyKey: string }>({
     retry: false,
-    mutationFn: (payload) => {
+    networkMode: 'always', // never queue an offline POST to replay after the user changes field
+    mutationFn: ({ payload, idempotencyKey }) => {
       if (!scope || scope.authScope !== getAuthScope()) throw new Error('session changed');
-      return getFieldRecommendation(payload, { expectedAuthScope: scope.authScope, seasonId });
+      return getFieldRecommendation(payload, { expectedAuthScope: scope.authScope, seasonId, idempotencyKey });
     },
   });
 }
