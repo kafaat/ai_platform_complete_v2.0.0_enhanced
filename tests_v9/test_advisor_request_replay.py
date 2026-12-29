@@ -1432,3 +1432,28 @@ async def test_cached_soil_answer_requires_current_owner_evidence(advisor, monke
         assert "15.668" not in second.text and "reclamation_evidence" not in second.text
     # An altered block is refused before its digest is shown to the owner, who would accept it.
     assert len(audit) == 1 and checks == ([] if current == "altered" else [current])
+
+
+async def test_specialist_data_is_not_a_replayable_advisor_receipt(monkeypatch, advisor):
+    client, redis, audit, _ = advisor
+
+    async def reviewed(*args, save_agent_tool_audit, **kwargs):
+        save_agent_tool_audit({"field_id": FIELD})
+        return {
+            "field_id": FIELD,
+            "text": "field summary",
+            "engine_proposals": {
+                "enabled": True,
+                "verified_specialty": "irrigation",
+                "proposals": [{"source": "sensitive-schedule"}],
+            },
+        }
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", reviewed)
+    first = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert "sensitive-schedule" in first.text
+    assert "sensitive-schedule" not in str(redis.records)
+    replay = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert replay.json() == {"field_id": FIELD, "text": "field summary"}
+    assert len(audit) == 1
+    assert advisor_request._without_specialist_records(first.json()) == replay.json()

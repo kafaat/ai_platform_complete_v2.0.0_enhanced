@@ -90,6 +90,19 @@ def owner_writes(
     return {name: gated(saver) for name, saver in savers.items()} | {"before_owner_write": gate}
 
 
+def _without_specialist_records(response: dict[str, Any]) -> dict[str, Any]:
+    """Only a live grant check can authorize specialist data. Also scrub old Redis entries."""
+    review = response.get("engine_proposals")
+    if review is None or (
+        isinstance(review, dict)
+        and review.get("enabled") is False
+        and not review.get("proposals")
+        and not review.get("sources_checked")
+    ):
+        return response
+    return {k: v for k, v in response.items() if k != "engine_proposals"}
+
+
 def _has_unconfirmed_owner_receipt(result: dict[str, Any]) -> bool:
     if any(
         isinstance(call, dict) and call.get("reason") == APPROVAL_WRITE_UNCONFIRMED
@@ -274,7 +287,7 @@ async def run_advisor_request(
                 actor_headers=actor_headers,
                 reclamation_digest=block["evidence_digest"],
             )
-        return cached
+        return _without_specialist_records(cached)
     if token is None:
         raise HTTPException(503, "advisor_idempotency_store_unavailable")
 
@@ -296,7 +309,7 @@ async def run_advisor_request(
         raise
     try:
         result = jsonable_encoder(result)
-        await asyncio.to_thread(gate.complete, result)
+        await asyncio.to_thread(gate.complete, _without_specialist_records(result))
     except Exception as exc:  # noqa: BLE001 — an effect may hold without a confirmed response
         raise HTTPException(503, "advisor_idempotency_result_unconfirmed") from exc
     return result

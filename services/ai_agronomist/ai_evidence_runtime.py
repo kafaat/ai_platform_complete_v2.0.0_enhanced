@@ -2248,6 +2248,31 @@ async def build_evidence_response(
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
         **({"field_digest": field_digest} if field_digest else {}),
     )
+    # A scoped read is necessary but does not certify that the advice was recorded.
+    # Keep the field answer when the owner did not confirm a receipt. Withhold schedules.
+    if engine_proposals.get("proposals"):
+        from uuid import UUID
+
+        from shared.ai.engine_proposal_review import review_envelope
+
+        try:
+            receipt_id = UUID(str(audit_event.get("receipt_id")))
+        except ValueError:
+            receipt_id = None
+        if not (
+            receipt_id
+            and receipt_id.int != 0
+            and audit_event.get("persisted") is True
+            and audit_event.get("status") == "recorded"
+            and audit_event.get("entity_id") == req.field_id
+            and audit_event.get("event_type") == "ai.suggestion.generated"
+        ):
+            engine_proposals = review_envelope(
+                tenant_id=tenant_id,
+                field_id=req.field_id,
+                enabled=True,
+                reason_codes=["advice_receipt_unconfirmed"],
+            )
     if field_view and audit_event.get("persisted") is True:
         annotations["field_evidence"] = field_view
     validation = audit_event.get("advisory_validation")
