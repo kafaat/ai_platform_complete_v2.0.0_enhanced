@@ -8,8 +8,10 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import secrets
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib import error, parse, request
@@ -70,6 +72,8 @@ def _shape(info: dict) -> dict:
 
 def backup(client: Client, destination: Path) -> dict:
     destination.mkdir(parents=True, exist_ok=True)
+    if any(destination.iterdir()):
+        raise QdrantError("start each backup in an empty directory")
     payload, _ = client.call("GET", "/collections")
     names = sorted(row["name"] for row in payload.get("result", {}).get("collections", []))
     if not names:
@@ -87,7 +91,8 @@ def backup(client: Client, destination: Path) -> dict:
             raise QdrantError("Qdrant returned an unsafe snapshot filename")
         collection_ref = hashlib.sha256(name.encode()).hexdigest()[:16]
         output = destination / f"{collection_ref}--{clean_snapshot_name}"
-        output.write_bytes(content)
+        with output.open("xb") as stream:
+            stream.write(content)
         info, _ = client.call("GET", f"/collections/{safe_name}")
         rows.append(
             {
@@ -114,20 +119,46 @@ def backup(client: Client, destination: Path) -> dict:
 
 def verify(directory: Path) -> dict:
     manifest_path = directory / "manifest.json"
-    if not manifest_path.is_file():
+    if manifest_path.is_symlink() or not manifest_path.is_file():
         raise QdrantError("snapshot manifest missing")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    rows = manifest.get("snapshots") or []
-    if not rows:
+    if not isinstance(manifest, dict) or manifest.get("schema_version", 1) != 1:
+        raise QdrantError("unknown manifest format")
+    rows = manifest.get("snapshots")
+    if not isinstance(rows, list) or not rows:
         raise QdrantError("snapshot manifest is empty")
+    files, collections = set(), set()
     for row in rows:
-        name = Path(str(row.get("snapshot_file", ""))).name
-        if name != row.get("snapshot_file"):
+        if not isinstance(row, dict):
+            raise QdrantError("invalid snapshot entry")
+        name = row.get("snapshot_file")
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch(r"[a-zA-Z0-9_.-]+", name)
+            or name in (".", "..", "manifest.json")
+        ):
             raise QdrantError("unsafe snapshot filename in manifest")
         path = directory / name
-        if not path.is_file() or path.stat().st_size != int(row["size_bytes"]):
+        collection = row.get("collection")
+        if (
+            not isinstance(collection, str)
+            or not collection.strip()
+            or collection in collections
+            or name in files
+        ):
+            raise QdrantError("missing or duplicate collection or snapshot file")
+        files.add(name)
+        collections.add(collection)
+        size = row.get("size_bytes")
+        if (
+            type(size) is not int
+            or size <= 0
+            or path.is_symlink()
+            or not path.is_file()
+            or path.stat().st_size != size
+        ):
             raise QdrantError(f"snapshot size mismatch: {name}")
-        if sha256(path) != row["sha256"]:
+        if sha256(path) != row.get("sha256"):
             raise QdrantError(f"snapshot digest mismatch: {name}")
     return manifest
 
@@ -142,8 +173,19 @@ def _multipart(path: Path) -> tuple[bytes, str]:
     return head + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode(), boundary
 
 
-def restore_drill(client: Client, directory: Path, evidence_path: Path) -> dict:
+def restore_drill(
+    client: Client,
+    directory: Path,
+    evidence_path: Path,
+    *,
+    check_points: Callable[[Client, str], None] | None = None,
+) -> dict:
     manifest = verify(directory)
+    if any(
+        type(r.get("points_count")) is not int or r["points_count"] < 0
+        for r in manifest["snapshots"]
+    ):
+        raise QdrantError("restore requires a reference point count for each collection")
     evidence_rows = []
     for row in manifest["snapshots"]:
         source = row["collection"]
@@ -169,11 +211,13 @@ def restore_drill(client: Client, directory: Path, evidence_path: Path) -> dict:
             restored, _ = client.call("GET", f"/collections/{target_path}")
             restored_count = restored.get("result", {}).get("points_count")
             expected_count = row.get("points_count")
-            if expected_count is not None and restored_count != expected_count:
+            if type(restored_count) is not int or restored_count != expected_count:
                 raise QdrantError(f"restore count mismatch for {source}")
             # Manifests written before DATA-06 carry no shape; they are checked on count only.
             if row.get("shape") is not None and _shape(restored) != row["shape"]:
                 raise QdrantError(f"restore shape mismatch for {source}")
+            if check_points is not None:
+                check_points(client, target)
             evidence_rows.append(
                 {
                     "source_collection": source,

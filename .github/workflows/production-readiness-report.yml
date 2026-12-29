@@ -96,6 +96,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/synthetic"
           python tests_v9/test_compose_rehearsal.py --expected-sha "$GITHUB_SHA" > "$RUNNER_TEMP/synthetic/compose.json"
           bash scripts/qa/simulate_release.sh --compose-db > "$RUNNER_TEMP/synthetic/restore.json"
+          python -m scripts.qa.simulate_qdrant > "$RUNNER_TEMP/synthetic/vectors.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: synthetic-compose-${{ github.sha }}

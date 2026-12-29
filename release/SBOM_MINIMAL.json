@@ -145,7 +145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a0e7d9f423c74cd042cdb3831f1a63940d1967d11ea65cd5a5e8a5a893b9b736"
+          "content": "88b850536a59a5f1e03e8376b55b21c906e190dbe41e0057f41c4ce94eea91ea"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -6215,7 +6215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ad629a737bc506161615acc568374f207935d64cfd79d7e5eb53d45794616d24"
+          "content": "9471ac318f9609d502c0f6c345d93da48677db3aeb6c9576337a4838f2a9e92b"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -46399,6 +46399,16 @@
         }
       ],
       "name": "services/weather-service/gdd.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "912a65b5c71d7e11ed76046d3d538e025e3a4bd2ed182582edd82b40260a074c"
+        }
+      ],
+      "name": "services/weather-service/grid_import.py",
       "type": "file"
     },
     {

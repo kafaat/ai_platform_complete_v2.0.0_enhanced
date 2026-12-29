@@ -18092,6 +18092,7 @@
     },
     {
       "aliases": [
+        "sahool-weather-grid-import",
         "sahool-weather-overlay-worker",
         "sahool-weather-service"
       ],
@@ -18113,6 +18114,7 @@
         "services": []
       },
       "deployment_units": [
+        "sahool-weather-grid-import",
         "sahool-weather-overlay-worker",
         "sahool-weather-service"
       ],
@@ -18132,6 +18134,7 @@
       "runtime": {
         "compose_reachable": true,
         "compose_services": [
+          "sahool-weather-grid-import",
           "sahool-weather-overlay-worker",
           "sahool-weather-service"
         ],
@@ -18484,7 +18487,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "a7847999cf434d28a106ab85b4cd16f4c1b0205ead11374f0542321cc221ce02",
+  "fingerprint": "0355e3d1f5b9e98ca039117ddd133e9e50a809ddf288cc535520823b57722488",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18538,16 +18541,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1623,
+      "edge_count": 1626,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 955,
+        "READS": 957,
         "ROUTES_TO": 86,
-        "WRITES": 507
+        "WRITES": 508
       }
     },
     "u3_wiring_ownership": {

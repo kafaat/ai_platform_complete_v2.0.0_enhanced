@@ -24371,9 +24371,12 @@
     },
     {
       "code_readers": [
+        "services/weather-service/grid_import.py",
         "services/weather-service/overlay_writer.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/weather-service/grid_import.py"
+      ],
       "created_in": "v74_weather_intelligence.sql",
       "has_tenant_id": false,
       "has_tenant_id_at_creation": false,
@@ -24400,6 +24403,7 @@
     },
     {
       "code_readers": [
+        "services/weather-service/grid_import.py",
         "services/weather-service/overlay_writer.py"
       ],
       "code_writers": [],

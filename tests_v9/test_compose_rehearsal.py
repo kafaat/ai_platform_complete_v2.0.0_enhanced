@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ PG, REDIS = "sahool-postgres", "sahool-redis"
 API, ENGINE = "sahool-weather-service", "sahool-weather-signal-engine"
 MIGRATE = "sahool-migrate"
 OVERLAY = "sahool-weather-overlay-worker"
+IMPORTER = "sahool-weather-grid-import"
 PROVIDER = "fixture-provider"
 TENANT = "74929236-90e4-45e5-8ec4-c02486ed822a"
 OTHER = "efcce4b6-d5ad-4d48-9012-d83fd698c76b"
@@ -188,6 +190,36 @@ def certificates(tmp: Path):
     (tmp / PG / "ca/ca.pem").write_bytes((tmp / "ca/ca.pem").read_bytes())
 
 
+def sample_feed(issued="2026-10-30T18:00:00Z"):
+    return {
+        "source": "simulation",
+        "issued": issued,
+        "cells": [
+            {
+                "grid_id": name,
+                "lat": lat,
+                "lon": lon,
+                "hours": [
+                    {
+                        "time": (datetime.fromisoformat(issued) + timedelta(hours=h)).strftime(
+                            "%Y-%m-%dT%H:00:00Z"
+                        ),
+                        "temperature_2m_c": -5 if h < 6 else 12,
+                        "humidity_percent": 40,
+                        "wind_speed_10m_ms": 1,
+                        "precipitation_mm": 0.5,
+                        "precipitation_probability": 50,
+                        "et0_mm": 0.1,
+                        "delta_t_c": 1,
+                    }
+                    for h in range(24)
+                ],
+            }
+            for name, lat, lon in (("cell-1", 15.3, 44.3), ("cell-2", 15.6, 44.6))
+        ],
+    }
+
+
 def variables():
     # Satisfy required interpolations in inactive services with unique synthetic values.
     names = re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", BASE.read_text() + PROD.read_text())
@@ -207,8 +239,10 @@ def variables():
             [{"tenant": TENANT, "field": "demo-field", "source": "simulation"}]
         ),
         WEATHER_OVERLAY_INTERVAL_SEC="10",
+        WEATHER_GRID_SOURCE="simulation",
     )
     for var, role in (
+        ("WEATHER_GRID_DATABASE_URL", "grid"),
         ("WEATHER_OVERLAY_DATABASE_URL", "overlay"),
         ("WEATHER_SIGNAL_READER_DATABASE_URL", "reader"),
         ("WEATHER_SIGNAL_WRITER_DATABASE_URL", "writer"),
@@ -265,6 +299,7 @@ def override(tmp: Path, ca_bundle: Path | None):
         },
         ENGINE: {"volumes": [pg_ca]},
         OVERLAY: {"volumes": [pg_ca]},
+        IMPORTER: {"volumes": [pg_ca]},
     }
     cfg = {
         "services": services,
@@ -272,7 +307,7 @@ def override(tmp: Path, ca_bundle: Path | None):
     }
     if ca_bundle:
         cfg["secrets"] = {"pip_ca": {"file": str(ca_bundle.resolve(strict=True))}}
-        for name in (API, ENGINE, OVERLAY):
+        for name in (API, ENGINE, OVERLAY, IMPORTER):
             services[name]["build"] = {"secrets": ["pip_ca"]}
     return yaml.safe_dump(cfg, sort_keys=False).replace("ports: []", "ports: !reset []")
 
@@ -299,6 +334,8 @@ class Stack:
             str(tmp / "qa.yaml"),
             "--profile",
             "weather-overlay",
+            "--profile",
+            "weather-import",
         ]
         # Do not let a caller's .env or shell redirect jobs, mounts or credentials.
         self.env = {
@@ -370,6 +407,7 @@ class Stack:
             PG,
             REDIS,
             OVERLAY,
+            IMPORTER,
             PROVIDER,
             MIGRATE,
             "production-preflight",
@@ -399,13 +437,14 @@ class Stack:
         )
 
     def seed(self):
-        for role in ("overlay", "reader", "writer"):
+        for role in ("overlay", "reader", "writer", "grid"):
             password = self.values["QA_" + role.upper()]
             self.sql(
                 f"CREATE ROLE sahool_weather_{role} LOGIN NOINHERIT NOBYPASSRLS PASSWORD '{password}'"
             )
         provisioning = (ROOT / "scripts/deploy/weather_roles.psql").read_text()
         for _ in range(2):
+            self.sql((ROOT / "scripts/deploy/weather_grid.psql").read_text(encoding="utf-8"))
             self.sql(f"\\set weather_tenants {TENANT}\n" + provisioning)
         self.sql(f"""
             INSERT INTO fields(field_id,tenant_id,name,lat,lon,geometry)
@@ -413,21 +452,61 @@ class Stack:
                 ST_AsGeoJSON(ST_MakeEnvelope(44,15,45,16,4326))::jsonb
             FROM unnest(ARRAY['{TENANT}','{OTHER}']) t;
             INSERT INTO weather_grid VALUES ('cell-1','simulation',0.1,15.3,44.3,
-                ST_SetSRID(ST_Point(44.3,15.3),4326));
+                ST_SetSRID(ST_Point(44.3,15.3),4326)),
+                ('cell-2','simulation',0.1,15.6,44.6,ST_SetSRID(ST_Point(44.6,15.6),4326));
             INSERT INTO field_weather_overlay(tenant_id,field_id,time)
             VALUES ('{OTHER}','other-field',date_trunc('hour',now()));
             """)
-        self.forecast(0, 22)
-
-    def forecast(self, lo, hi):
-        self.sql(f"""
+        # An unfinished historical writer left 23 hours for only one of the two cells.
+        self.sql("""
             INSERT INTO weather_forecasts
             (time,grid_id,forecast_reference_time,source,temperature_2m_c,humidity_percent,
              wind_speed_10m_ms,precipitation_mm,precipitation_probability,et0_mm,delta_t_c)
             SELECT date_trunc('hour',now())+h*interval '1 hour','cell-1',date_trunc('hour',now()),
                 'simulation',CASE WHEN h<6 THEN -5 ELSE 12 END,40,1,0.5,50,0.1,1
-            FROM generate_series({lo},{hi}) h ON CONFLICT DO NOTHING;
+            FROM generate_series(0,22) h ON CONFLICT DO NOTHING;
             """)
+
+    def import_forecast(self):
+        meta = self.run(
+            "run", "--no-deps", "--rm", "-T", IMPORTER, "cat", "/app/.sahool-build-metadata.json"
+        )
+        check_build(json.loads(meta), "weather-service", self.values)
+        issued = self.sql("""SELECT to_char(date_trunc('hour',now() AT TIME ZONE 'UTC'),
+                            'YYYY-MM-DD"T"HH24:00:00"Z"')""")
+        feed = sample_feed(issued)
+
+        def submit(batch, fail=False, login=None):
+            env = ["-e", "WEATHER_GRID_DATABASE_URL=" + self.values[login]] if login else []
+            output = self.run(
+                "run", "--no-deps", "--rm", "-T", *env, IMPORTER, stdin=json.dumps(batch), fail=fail
+            )
+            if fail:
+                require("grid import rejected" in output, "unexpected import failure")
+                return
+            return json.loads(output)
+
+        count = "SELECT count(*) FROM weather_forecasts"
+        submit(feed, fail=True, login="WEATHER_OVERLAY_DATABASE_URL")
+        submit(feed | {"cells": feed["cells"][:1]}, fail=True)
+        feed["cells"][1]["hours"].pop()
+        submit(feed, fail=True)
+        feed = sample_feed(issued)
+        feed["cells"][0]["hours"][0]["humidity_percent"] = 45
+        submit(feed, fail=True)
+        require(self.sql(count) == "23", "conflicting forecast did not roll back")
+        feed = sample_feed(issued)
+        first = submit(feed)
+        require(first["inserted"] == 25 and first["observations"] == 48, "grid import count")
+        require(submit(feed)["inserted"] == 0 and self.sql(count) == "48", "grid replay")
+        return {
+            "inserted": 25,
+            "observations": 48,
+            "replayed_inserts": 0,
+            "conflict_rolled_back": True,
+            "unapproved_role_rejected": True,
+            "incomplete_grid_rejected": True,
+        }
 
     def start_services(self):
         self.run("up", "-d", "--no-build", "--no-deps", PROVIDER, API, ENGINE, OVERLAY)
@@ -480,7 +559,7 @@ class Stack:
             self.sql("SELECT count(*) FROM weather_signals") == "1", "signal leakage or duplicates"
         )
         require(
-            self.sql(f"""SELECT precipitation_sum_mm=12 AND grid_cells_count=1 AND
+            self.sql(f"""SELECT precipitation_sum_mm=12 AND grid_cells_count=2 AND
           frost_evaluable_hours=24 AND frost_risk_hours=6 FROM field_weather_overlay
           WHERE tenant_id='{TENANT}'""")
             == "t",
@@ -577,7 +656,7 @@ if payload!={'temperature':-4} or state!='fresh' or age is None:
         return {
             "scope": "isolated_docker_compose",
             "http_sample": sample,
-            "image_metadata_matches": [API, ENGINE, OVERLAY],
+            "image_metadata_matches": [API, ENGINE, OVERLAY, IMPORTER],
             "unchanged_signal_id_expiry_and_row_version": True,
             "compose_healthcheck": ["passed", "failed", "passed"],
             "synthetic_only": True,
@@ -586,7 +665,7 @@ if payload!={'temperature':-4} or state!='fresh' or age is None:
             "hours_evaluated": 24,
             "frost_hours": 6,
             "rain_mm": 12,
-            "compose_services": 9,
+            "compose_services": 10,
             "published_ports": 0,
             "postgres_tls_principals": 2,
             "tenant_isolation": "passed",
@@ -627,8 +706,9 @@ if payload!={'temperature':-4} or state!='fresh' or age is None:
             "incomplete forecast accepted",
         )
         print("Partial feed rejected. Testing full feed and recovery", file=sys.stderr)
-        self.forecast(0, 23)
+        imported = self.import_forecast()
         result = self.exercise()
+        result["grid_import"] = imported
         result.update(incomplete_forecast="rejected", migration_schema="passed")
         return result
 
@@ -646,7 +726,7 @@ def main():
         certificates(tmp)
         stack = Stack(tmp, args.build_ca)
         try:
-            stack.run("build", API, ENGINE, OVERLAY, timeout=900)
+            stack.run("build", API, ENGINE, OVERLAY, IMPORTER, timeout=900)
             report = stack.scenario()
             verify_source(args.expected_sha)
             report["verified_checkout"] = args.expected_sha
@@ -698,3 +778,93 @@ def test_expected_commit_requires_an_unchanged_checkout(monkeypatch):
     for value in ("short", "c" * 40, revision):
         with pytest.raises(RuntimeError):
             verify_source(value)
+
+
+@pytest.fixture
+def importer(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "services/weather-service"))
+    import grid_import
+
+    return grid_import
+
+
+def test_grid_import_contract(importer):
+    feed = sample_feed()
+    issued, points, rows = importer.parse_feed(json.dumps(feed).encode(), "simulation")
+    assert len(points) == 2 and len(rows) == 48
+    assert rows[23][1] - issued == timedelta(hours=23)
+    assert rows[24][1] == issued
+    assert rows[0][0] == "cell-1"
+    assert rows[0][2:] == (-5, 40, 1, 0.5, 50, 0.1, 1)
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("temperature_2m_c", True),
+        ("humidity_percent", 101),
+        ("wind_speed_10m_ms", -1),
+        ("precipitation_mm", "2"),
+        ("precipitation_probability", 101),
+        ("et0_mm", -1),
+        ("delta_t_c", float("inf")),
+        ("humidity_percent", None),
+        ("temperature_2m_c", float("nan")),
+        ("time", "2026-10-30T19:00:00Z"),
+        ("unrecognised", 1),
+    ],
+)
+def test_grid_invalid_observations(importer, key, value):
+    feed = sample_feed()
+    feed["cells"][0]["hours"][0][key] = value
+    with pytest.raises(ValueError):
+        importer.parse_feed(json.dumps(feed).encode(), "simulation")
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "coordinates",
+        "duplicate_id",
+        "duplicate_point",
+        "duplicate_key",
+        "missing_hour",
+        "missing_field",
+        "source",
+        "missing_zone",
+        "extra",
+        "empty",
+        "wrong_type",
+        "limit",
+    ],
+)
+def test_grid_rejects_partial_or_ambiguous_feeds(importer, fault):
+    feed = sample_feed()
+    cell = feed["cells"][1]
+    if fault == "coordinates":
+        cell["lon"] = -181
+    elif fault == "duplicate_id":
+        cell["grid_id"] = "cell-1"
+    elif fault == "duplicate_point":
+        cell.update(lat=15.3, lon=44.3)
+    elif fault == "missing_hour":
+        cell["hours"].pop()
+    elif fault == "missing_field":
+        del cell["hours"][0]["humidity_percent"]
+    elif fault == "source":
+        feed["source"] = "other"
+    elif fault == "missing_zone":
+        feed["issued"] = "2026-10-30T18:00:00"
+    elif fault == "extra":
+        feed["tenant"] = "unused"
+    elif fault == "empty":
+        feed["cells"] = []
+    elif fault == "wrong_type":
+        feed["cells"] = True
+    raw = json.dumps(feed).encode()
+    if fault == "limit":
+        raw += b" " * importer.MAX_BYTES
+    if fault == "duplicate_key":
+        raw = b'{"source":"simulation",' + raw[1:]
+    with pytest.raises(ValueError):
+        importer.parse_feed(raw, "simulation")

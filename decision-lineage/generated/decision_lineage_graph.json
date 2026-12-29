@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1103,
+      "evidence_count": 1104,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -1042,6 +1042,7 @@
         "services/weather-service/canonical_daily_weather_series.py",
         "services/weather-service/canonical_weather_state.py",
         "services/weather-service/chill_accumulation.py",
+        "services/weather-service/grid_import.py",
         "services/weather-service/lodging_risk.py",
         "services/weather-service/main.py",
         "services/weather-service/overlay_writer.py",
@@ -4264,7 +4265,7 @@
         "services/sahool-platform/api/agronomic_state_consumers.py",
         "services/sahool-platform/api/api_models.py"
       ],
-      "source_evidence_count": 1103,
+      "source_evidence_count": 1104,
       "target_evidence_count": 695,
       "static_supported": true,
       "runtime_verified": false
@@ -4828,5 +4829,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "2ccf35bd240249c2357d0f83453d4bdd1a5827b13176f1ad99ca65d05eeba589"
+  "content_sha256": "ea43b1ab4215e8f97aa7c3b733e5ca5e8c5ec94c0113f4e378491164c9c037d6"
 }

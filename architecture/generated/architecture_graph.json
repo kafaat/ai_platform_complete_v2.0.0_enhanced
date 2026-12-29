@@ -531,7 +531,7 @@
       "id": "sahool-migrate",
       "paths": [],
       "kind": "compose-service",
-      "incoming": 21,
+      "incoming": 22,
       "outgoing": 2,
       "orphan": false
     },
@@ -909,6 +909,14 @@
       "kind": "compose-service",
       "incoming": 0,
       "outgoing": 2,
+      "orphan": false
+    },
+    {
+      "id": "sahool-weather-grid-import",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -2410,6 +2418,12 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-weather-grid-import",
+      "target": "sahool-migrate",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.v9.yml"
+    },
+    {
       "source": "sahool-weather-mcp",
       "target": "production-preflight",
       "kind": "compose-depends-on",
@@ -2592,13 +2606,13 @@
   ],
   "cycles": [],
   "summary": {
-    "nodes": 124,
-    "edges": 255,
+    "nodes": 125,
+    "edges": 256,
     "orphans": 8,
     "cycles": 0,
     "code_edges": 61,
     "contract_edges": 19,
-    "compose_edges": 175
+    "compose_edges": 176
   },
-  "content_sha256": "119cb93372edd36b778dbb9fad213b7fe65386275bdf4df744a76ca573586949"
+  "content_sha256": "19939ad6298741aede698125fb04533c374bd2f5609bcb3b9b95d011ffeda40a"
 }

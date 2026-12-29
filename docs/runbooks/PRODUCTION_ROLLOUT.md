@@ -24,9 +24,15 @@ python tests_v9/test_compose_rehearsal.py --expected-sha "$(git rev-parse HEAD)"
 python tests_v9/test_compose_rehearsal.py --build-ca /path/to/trust-bundle.pem
 ```
 
-This command selects nine services and jobs. It generates a project name, isolated volumes, synthetic credentials, local certificates and a temporary HTTPS provider. It checks the merged networks and ports, preflight rejection of an unsuitable public provider, schema application, two tenants, a partial forecast, complete hourly data, Redis loss and recovery, and a second run after recreating the workers. It removes its project on exit. A zero exit and a complete JSON report are both required. Its image labels and results are for simulation only. This exercise uses a TLS-only Redis override. The normal v9 cache URL uses Redis ACLs over the internal network. The test does not establish encrypted Redis transport for a deployment.
+This command selects ten services and jobs. It generates a project name, isolated volumes, synthetic credentials, local certificates and a temporary HTTPS provider. It checks the merged networks and ports, preflight rejection of an unsuitable public provider, schema application, two tenants, a partial forecast, complete hourly data, Redis loss and recovery, and a second run after recreating the workers. It removes its project on exit. A zero exit and a complete JSON report are both required. Its image labels and results are for simulation only. This exercise uses a TLS-only Redis override. The normal v9 cache URL uses Redis ACLs over the internal network. The test does not establish encrypted Redis transport for a deployment.
 
-The manual Production Readiness Report workflow runs the same two rehearsals in its own job and archives the synthetic JSON separately. The Compose run checks the embedded revision, service and build ID of all three application containers. It sends 120 local requests, with six client threads, to the simulated weather endpoint. It requires 96 correct observations and 24 validation refusals with HTTP 422. The latency percentiles cover only the valid requests. They measure this synthetic dataset and host. Establish service objectives separately with representative clients and production-like infrastructure.
+The manual Production Readiness Report workflow runs the same rehearsals in its own job and archives the synthetic JSON separately. The Compose run checks the embedded revision, service and build ID of all four application containers. It sends 120 local requests, with six client threads, to the simulated weather endpoint. It requires 96 correct observations and 24 validation refusals with HTTP 422. The latency percentiles cover only the valid requests. They measure this synthetic dataset and host. Establish service objectives separately with representative clients and production-like infrastructure.
+
+## Vector recovery
+
+Run `python -m scripts.qa.simulate_qdrant` from the checkout root with Docker Compose and PyYAML installed. The simulator uses the pinned production Qdrant image, creates three synthetic vectors with crop payloads and an index, backs them up and removes the source. It restores from the retained bytes on a second empty instance with a different API key and verifies all points, schema and cleanup. Only random loopback ports are used. The reported duration covers the restore drill with checks and deletion, excluding container startup. Production recovery objectives require separate measurements with representative data.
+
+The Qdrant workflow runs synthetic recovery in public repositories. Its staging artifact jobs require a private repository because they retain snapshot data. In a protected environment restrict artifact access, use a fresh empty directory per backup, encrypt stored snapshots and run the independent restore before accepting the backup. Never publish field or staging data in a public workflow.
 
 ## Docker Compose deployment sequence
 
@@ -63,9 +69,31 @@ psql -X -v ON_ERROR_STOP=1 -v weather_tenants="$APPROVED_TENANT_UUIDS" -f script
 
 The Compose preflight does not establish runtime certification or perform the signed chart admission described below. Do not connect simulated inputs to real actuators.
 
+## Hourly grid import
+
+The optional `weather-import` profile is a one-shot job. Before the first import, use an administrative session to register the complete source in `public.weather_grid` in a single transaction. Each row needs a unique grid_id, a source name, a positive resolution_deg and matching WGS84 lat, lon and geom. Construct geom with `ST_SetSRID(ST_MakePoint(lon,lat),4326)`. Keep each source grid fixed and use a new source and new IDs for changes. Grid data is shared across tenants. Do not include tenant, field or personal information.
+
+Provision a separate fresh `sahool_weather_grid` login, without role memberships or privileged attributes. Use the protected libpq settings from step 3 and the same Compose array as above. Configure WEATHER_GRID_DATABASE_URL with this login using the verified TLS format above and set WEATHER_GRID_SOURCE to the approved source. Both settings belong in the external env file. The operator controls the source and scheduler. The login can read shared grids and insert observations across sources, so isolate its credentials from all provider clients.
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -f scripts/deploy/weather_grid.psql
+"${stack[@]}" --profile weather-import build sahool-weather-grid-import
+# After the successful migration and registration, run once per UTC issue.
+"${stack[@]}" --profile weather-import run --rm -T --no-deps sahool-weather-grid-import < "$APPROVED_GRID_JSON"
+```
+
+The job accepts one UTF-8 JSON object up to 8 MiB. It requires these fields.
+
+- `source` must match WEATHER_GRID_SOURCE. Source and grid_id start with an ASCII letter or digit, followed by up to 127 letters, digits, dots, hyphens, colons or underscores.
+- `issued` uses the current database UTC hour in `YYYY-MM-DDTHH:00:00Z` form.
+- `cells` is an array with every registered centre for the source, between 1 and 1,000 entries. Each contains `grid_id`, numeric `lat` and `lon`, and `hours` with exactly 24 entries starting at the issue hour.
+- Each hourly entry contains `time` in the same UTC format plus seven JSON numbers. Provide `temperature_2m_c`, `humidity_percent`, `wind_speed_10m_ms`, `precipitation_mm`, `precipitation_probability` in percent, `et0_mm` and `delta_t_c`. Convert provider data to these units upstream. Use hourly depths, never cumulative totals. The importer accepts only the control member.
+
+The JSON result reports cells, observations and inserted rows. Exact replays return zero inserted rows. A nonzero exit blocks publication of the batch. Inspect the protected source for omissions, changes or stale data before retrying. The Compose rehearsal uses `sample_feed` in `tests_v9/test_compose_rehearsal.py` as an executable format example. It tests two cells, an incomplete prior feed, conflict rollback and idempotent replay. Do not send synthetic files to a production database.
+
 ## Weather data
 
-Apply v339 before updating the signal reader. Old rows have unknown denominators and remain ineligible. A trusted grid importer must populate the v74 weather_grid and weather_forecasts tables. For each confirmed field and hourly source run the following from a checkout with asyncpg installed. Supply WEATHER_OVERLAY_DATABASE_URL through the job secret store. Use an ordinary restricted database role with access to its fields and inputs and permission to read and insert overlays. Do not use the jobs or owner role.
+Apply v339 before updating the signal reader. Old rows have unknown denominators and remain ineligible. Use the hourly job above or a trusted equivalent to populate the v74 weather_grid and weather_forecasts tables. For each confirmed field and hourly source run the following from a checkout with asyncpg installed. Supply WEATHER_OVERLAY_DATABASE_URL through the job secret store. Use an ordinary restricted database role with access to its fields and inputs and permission to read and insert overlays. Do not use the jobs or owner role.
 
 ```bash
 PYTHONPATH=services/sahool-platform:. python services/weather-service/overlay_writer.py \
@@ -74,7 +102,7 @@ PYTHONPATH=services/sahool-platform:. python services/weather-service/overlay_wr
 
 ISSUED_UTC must represent the current UTC hour with offset. The writer requires 24 consecutive lead times starting at the issue time, control member zero, complete hourly observations in metric units, and grid centres inside the field polygon. Each grid identifier must correspond to one location. Depth is averaged across the matching centres and summed over time. This assumes equally representative samples. The calculation does not establish areal coverage. Use only sources whose first lead time and units match this contract. The first batch for a field and hour wins. Handle corrections upstream before publication.
 
-Monitor exit codes, age of each field's last successful overlay, missing fields and no-data cycle reports. Do not interpret missing signals as safe conditions. The external importer, source licence and choice of scheduler are deployment inputs. Check device delivery separately. If push is enabled but FCM is unavailable, JetStream retries unfinished events up to the agent limit then uses the dead-letter channel. Intentionally disabled push remains record-only. Previously acknowledged receipts have no replay payload. Do not bulk-resend historical alerts.
+Monitor exit codes, age of each field's last successful overlay, missing fields and no-data cycle reports. Do not interpret missing signals as safe conditions. The provider adapter, source licence and choice of scheduler are deployment inputs. Check device delivery separately. If push is enabled but FCM is unavailable, JetStream retries unfinished events up to the agent limit then uses the dead-letter channel. Intentionally disabled push remains record-only. Previously acknowledged receipts have no replay payload. Do not bulk-resend historical alerts.
 
 ## Certification and Helm
 

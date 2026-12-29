@@ -1104,7 +1104,7 @@ services:
       start_period: 30s
   sahool-weather-overlay-worker:
     profiles: ["weather-overlay"]
-    build:
+    build: &weather-worker-build
       context: .
       dockerfile: services/weather-service/Dockerfile
       args:
@@ -1138,6 +1138,29 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+  sahool-weather-grid-import:
+    profiles: ["weather-import"]
+    build: *weather-worker-build
+    mem_limit: 384m
+    security_opt:
+    - no-new-privileges:true
+    restart: "no"
+    read_only: true
+    logging: *id001
+    command: ["python", "-B", "grid_import.py"]
+    environment:
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /etc/sahool/postgres-ca/ca.pem
+      WEATHER_GRID_DATABASE_URL: ${WEATHER_GRID_DATABASE_URL:-}
+      WEATHER_GRID_SOURCE: ${WEATHER_GRID_SOURCE:-}
+    depends_on:
+      sahool-migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./postgres/tls/ca:/etc/sahool/postgres-ca:ro
+    networks: [sahool-internal]
+    healthcheck:
+      disable: true
   sahool-weather-signal-engine:
     # MEM-LIMIT-ABSENT-01 (المراجعة البنيويّة 2026-09-13 §٤.١): كان بلا سقف ذاكرة — مُعايَرٌ على أقرانه في هذا الملفّ.
     mem_limit: 512m

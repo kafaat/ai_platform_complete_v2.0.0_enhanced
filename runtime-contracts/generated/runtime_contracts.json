@@ -3169,6 +3169,8 @@
         "WEATHER_CACHE_LOCAL_MAX_ENTRIES",
         "WEATHER_CACHE_STALE_TTL_S",
         "WEATHER_CACHE_TTL_S",
+        "WEATHER_GRID_DATABASE_URL",
+        "WEATHER_GRID_SOURCE",
         "WEATHER_OPEN_METEO_BREAKER_FAILURES",
         "WEATHER_OPEN_METEO_BREAKER_RESET_S",
         "WEATHER_OPEN_METEO_TIMEOUT_S",
@@ -3200,6 +3202,7 @@
       "evidence_paths": {
         "configuration": [
           "services/weather-service/cache.py",
+          "services/weather-service/grid_import.py",
           "services/weather-service/open_meteo.py",
           "services/weather-service/overlay_worker.py",
           "services/weather-service/overlay_writer.py",
