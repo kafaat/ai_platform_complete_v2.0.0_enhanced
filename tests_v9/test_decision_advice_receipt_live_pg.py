@@ -712,6 +712,17 @@ class _Field:
         corners = corners[start:] + corners[:start]
         await self.patch(geometry={"type": "Polygon", "coordinates": [[*corners, corners[0]]]})
 
+    async def unread_boundary(self, east):
+        """A boundary stored without its shape, as one that PostGIS could not read."""
+        ring = [[44.0, 15.0], [east, 15.0], [east, 15.01], [44.0, 15.0]]
+        async with self.w.admin.transaction():
+            await self.w.admin.execute("SET LOCAL session_replication_role = 'replica'")
+            await self.w.admin.execute(
+                "UPDATE fields SET geom = NULL, geometry = $2::jsonb WHERE field_id = $1",
+                self.w.field,
+                json.dumps({"type": "Polygon", "coordinates": [ring]}),
+            )
+
     async def carried_out(self, receipt, *, field=None, tenant=None, **said):
         """The answer decision-service gets when the decision is to be carried out."""
         from api import decision_service_client as client
@@ -780,6 +791,8 @@ def test_advice_about_a_field_that_changed_since_is_not_accepted(monkeypatch):
                     lambda: f.patch(irrigation_type="flood"),
                     lambda: f.boundary(44.02),
                     lambda: f.boundary(44.0201),  # eleven metres
+                    lambda: f.unread_boundary(44.03),
+                    lambda: f.unread_boundary(44.04),
                     lambda: f.edit(first, crops=["maize"]),
                     lambda: f.edit(first, crops=["maize", "beans"]),
                     lambda: f.edit(first, crops=["beans", "maize"]),  # the first one leads
