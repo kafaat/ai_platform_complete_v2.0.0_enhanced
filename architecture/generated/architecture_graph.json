@@ -28,7 +28,7 @@
       ],
       "kind": "service",
       "incoming": 1,
-      "outgoing": 9,
+      "outgoing": 7,
       "orphan": false
     },
     {
@@ -262,7 +262,7 @@
       ],
       "kind": "service",
       "incoming": 11,
-      "outgoing": 37,
+      "outgoing": 35,
       "orphan": false
     },
     {
@@ -921,7 +921,7 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 29,
+      "incoming": 25,
       "outgoing": 1,
       "orphan": false
     },
@@ -1033,19 +1033,7 @@
       "source": "ai-agronomist",
       "target": "soil-service",
       "kind": "shared-contract",
-      "evidence": "services/ai_agronomist/advisor_water.py"
-    },
-    {
-      "source": "ai-agronomist",
-      "target": "soil-service",
-      "kind": "shared-contract",
       "evidence": "services/ai_agronomist/ai_evidence_runtime.py"
-    },
-    {
-      "source": "ai-agronomist",
-      "target": "soil-service",
-      "kind": "shared-contract",
-      "evidence": "services/ai_agronomist/field_answer.py"
     },
     {
       "source": "ai-agronomist",
@@ -1394,18 +1382,6 @@
       "target": "soil-service",
       "kind": "shared-contract",
       "evidence": "services/sahool-platform/api/water_twin_seed.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "shared-contract",
-      "evidence": "services/sahool-platform/core/salinity_policy.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "shared-contract",
-      "evidence": "services/sahool-platform/core/thresholds.py"
     },
     {
       "source": "platform",
@@ -2353,12 +2329,12 @@
   "cycles": [],
   "summary": {
     "nodes": 115,
-    "edges": 227,
+    "edges": 223,
     "orphans": 8,
     "cycles": 0,
     "code_edges": 61,
-    "contract_edges": 24,
+    "contract_edges": 20,
     "compose_edges": 142
   },
-  "content_sha256": "2d3f10fc9d1568cddb1c9e2399c9652f7487dd3b1e02970a65265061a79d7382"
+  "content_sha256": "d195b0f05cb70a5ebd58f7993b8d5fd5d4a763c7f371a57564ce1a7f31a23d9b"
 }

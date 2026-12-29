@@ -15,7 +15,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 SCHEMA_VERSION = "canonical_energy_microgrid_capability.v1"
-PRODUCT_VERSION = "energy-microgrid-capability/1.0.0"
+PRODUCT_VERSION = "energy-microgrid-capability/1.1.0"
+ENERGY_REQUALIFICATION_REQUIRED = "canonical_energy_capability_requalification_required"
+ENERGY_VERSION_MISMATCH = "energy_capability_product_version_mismatch"
 
 
 def _digest(payload: Any) -> str:
@@ -126,6 +128,23 @@ def _load_start_kva(load: dict[str, Any]) -> float | None:
         "direct_on_line": 6.0,
     }.get(method, 6.0)
     return rated_kw * (multiplier or default_multiplier) / power_factor
+
+
+def energy_load_set_digest(loads: list[dict[str, Any]]) -> str:
+    """Bind the entire competing set, including the asset behind each load ID."""
+    return _digest(sorted(_digest(load) for load in loads))
+
+
+def energy_matches_loads(payload: dict[str, Any], loads: list[dict[str, Any]]) -> bool:
+    """Reject obsolete envelopes, changed profiles and edits to saved windows."""
+    evidence = payload.get("evidence")
+    return (
+        payload.get("product_version") == PRODUCT_VERSION
+        and isinstance(evidence, dict)
+        and evidence.get("load_set_digest") == energy_load_set_digest(loads)
+        and payload.get("capability_digest")
+        == _digest({k: v for k, v in payload.items() if k != "capability_digest"})
+    )
 
 
 def build_canonical_energy_microgrid_capability(
@@ -249,12 +268,14 @@ def build_canonical_energy_microgrid_capability(
         load_id = str(load.get("load_id") or load.get("id") or "")
         rated_kw = _num(load.get("rated_kw"))
         measured_kw = _num(load.get("measured_kw"))
-        continuous_kw = measured_kw if measured_kw is not None else rated_kw
+        # A reading without a freshness contract cannot reduce the certified demand.
+        continuous_kw = max(rated_kw or 0.0, measured_kw or 0.0)
         start_kva = _load_start_kva(load)
         if (
             not load_id
-            or continuous_kw is None
-            or continuous_kw <= 0
+            or rated_kw is None
+            or rated_kw <= 0
+            or (load.get("measured_kw") is not None and (measured_kw is None or measured_kw <= 0))
             or start_kva is None
             or start_kva <= 0
             or str(load.get("certification_status") or "") != "certified"
@@ -272,6 +293,13 @@ def build_canonical_energy_microgrid_capability(
                 "evidence_digest": load.get("evidence_digest"),
             }
         )
+
+    profiles = {
+        item["load_id"]: {"load_type": item["load_type"], "continuous_kw": item["continuous_kw"]}
+        for item in governed_loads
+    }
+    if len(profiles) != len(governed_loads):
+        blockers.append("DUPLICATE_LOAD_ID")
 
     if not weather_hours:
         blockers.append("HOURLY_SOLAR_FORECAST_REQUIRED")
@@ -302,8 +330,10 @@ def build_canonical_energy_microgrid_capability(
 
         permitted: list[str] = []
         blocked: list[dict[str, str]] = []
+        # The graph consumes the permitted set together, not as individual alternatives.
+        allocated_kw = 0.0
         for load in sorted(governed_loads, key=lambda item: (item["priority"], item["load_id"])):
-            if load["continuous_kw"] > maximum_continuous_kw + 1e-9:
+            if allocated_kw + load["continuous_kw"] > maximum_continuous_kw + 1e-9:
                 blocked.append(
                     {"load_id": load["load_id"], "reason": "CONTINUOUS_POWER_LIMIT_EXCEEDED"}
                 )
@@ -313,6 +343,7 @@ def build_canonical_energy_microgrid_capability(
                 )
             else:
                 permitted.append(load["load_id"])
+                allocated_kw += load["continuous_kw"]
 
         nonrenewable_kw = generator_kw + grid_kw
         renewable_fraction = (
@@ -349,6 +380,8 @@ def build_canonical_energy_microgrid_capability(
         "battery_digest": battery_evidence_digest,
         "generator_digest": generator_digest,
         "grid_digest": grid_digest,
+        "load_set_digest": energy_load_set_digest(loads),
+        "load_profiles": profiles,
         "load_profile_digests": sorted(
             digest for digest in (item.get("evidence_digest") for item in governed_loads) if digest
         ),
@@ -399,6 +432,8 @@ def energy_capability_to_mpc_constraints(
                 data.get("blocking_reasons") or [data.get("reason") or "unknown"]
             ),
         }
+    if data.get("product_version") != PRODUCT_VERSION:
+        return {"status": "blocked", "reason": ENERGY_REQUALIFICATION_REQUIRED}
     return {
         "status": "available",
         "energy_system_id": data["energy_system_id"],

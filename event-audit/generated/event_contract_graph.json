@@ -127,7 +127,7 @@
       "dynamic_expr": "topic",
       "file": "services/video-processor/main.py",
       "kind": "producer",
-      "line": 627,
+      "line": 641,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -274,7 +274,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "producer",
-          "line": 555,
+          "line": 557,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool.dlq.canonical_execution_learning"
@@ -311,7 +311,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "consumer",
-          "line": 167,
+          "line": 169,
           "queue": null,
           "resolution": "module_constant_loop",
           "subject": "sahool.events.agronomy.projection.requested"
@@ -330,7 +330,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "consumer",
-          "line": 167,
+          "line": 169,
           "queue": null,
           "resolution": "module_constant_loop",
           "subject": "sahool.events.irrigation.execution.completed"
@@ -349,7 +349,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "consumer",
-          "line": 167,
+          "line": 169,
           "queue": null,
           "resolution": "module_constant_loop",
           "subject": "sahool.events.season.closed"
@@ -402,7 +402,7 @@
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
     "dynamic_contracts": 20,
-    "files_scanned": 1425,
+    "files_scanned": 1427,
     "matched_subjects": 0,
     "producer_only_subjects": 3,
     "production_certified": false,

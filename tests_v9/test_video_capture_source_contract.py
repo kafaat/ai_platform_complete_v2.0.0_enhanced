@@ -1,5 +1,6 @@
 import asyncio
 import json
+import socket
 import sys
 from pathlib import Path
 
@@ -23,6 +24,13 @@ def main(monkeypatch):
     module = load_service_main(
         str(ROOT / "services/video-processor"), required_attrs=("process_stream_loop",)
     )
+    known = {"camera.invalid": "192.168.1.20"}
+    monkeypatch.setattr(
+        module.socket,
+        "getaddrinfo",
+        lambda host, *_a, **_k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (known[host], 0))],
+    )
+    module.known_addresses = known
     yield module
     for name in ("main", "router_registry", "routers", "routers.streams", "routers.health"):
         sys.modules.pop(name, None)
@@ -48,6 +56,60 @@ def test_capture_preserves_device_index(main, monkeypatch, usb, http, expected):
     monkeypatch.setattr(main, "STREAMS", {"test": state})
     asyncio.run(main.process_stream_loop("test"))
     assert seen == [expected]
+
+
+@pytest.mark.parametrize("name", ["http_url", "rtsp_url"])
+def test_a_camera_name_that_now_leads_inside_is_not_opened(main, monkeypatch, name):
+    """The address is asked again before each opening, not only when the stream is registered."""
+    seen = []
+
+    async def capture(source):
+        seen.append(source)
+        main.known_addresses["camera.invalid"] = "169.254.169.254"
+
+    async def no_wait(seconds):
+        return None
+
+    async def no_proxy(*_args):
+        return None
+
+    monkeypatch.setattr(main, "async_capture", capture)
+    monkeypatch.setattr(main, "_open_zlm_proxy", no_proxy)
+    monkeypatch.setattr(main.asyncio, "sleep", no_wait)
+    url = "rtsp://camera.invalid/live" if name == "rtsp_url" else "http://camera.invalid/live"
+    state = main.StreamState(main.StreamConfig(stream_id="test", **{name: url}))
+    monkeypatch.setattr(main, "STREAMS", {"test": state})
+    asyncio.run(main.process_stream_loop("test"))
+    assert seen == [url]
+    assert (state.status, state.error_count) == ("error", 11)
+
+
+def test_our_own_media_server_is_not_asked_about(main, monkeypatch):
+    """Its address is internal by design: only what a user typed is judged."""
+    seen = []
+
+    async def capture(source):
+        seen.append(source)
+        raise asyncio.CancelledError()
+
+    async def proxied(*_args):
+        return "key"
+
+    def judged(source):
+        raise AssertionError(source)
+
+    monkeypatch.setattr(main, "async_capture", capture)
+    monkeypatch.setattr(main, "_open_zlm_proxy", proxied)
+    monkeypatch.setattr(main, "ZLMEDIA_API_URL", "http://127.0.0.1:8080")
+    url = "rtsp://camera.invalid/live"
+    state = main.StreamState(main.StreamConfig(stream_id="test", rtsp_url=url))
+    monkeypatch.setattr(main, "_source_still_allowed", judged)
+    monkeypatch.setattr(
+        main.asyncio, "sleep", lambda _s: (_ for _ in ()).throw(asyncio.CancelledError())
+    )
+    monkeypatch.setattr(main, "STREAMS", {"test": state})
+    asyncio.run(main.process_stream_loop("test"))
+    assert seen == ["http://127.0.0.1:8080/live/test.live.flv"]
 
 
 @pytest.mark.parametrize(

@@ -17,6 +17,7 @@ RUN touch /app/core/__init__.py
 # إعادة محاولة الاتّصال الأوّل عند الإقلاع (RESTART-POLICY-BYPASSES-DEPENDS-ON-HEALTH-01):
 # وحدةٌ مكتبيّة قياسيّة فقط، فتُنسَخ وحدها لا shared/ كلّها.
 COPY shared/__init__.py /app/shared/__init__.py
+COPY shared/process_secrets.py /app/shared/process_secrets.py
 COPY shared/startup_retry.py /app/shared/startup_retry.py
 # thresholds.py imports the shared salinity constant (ADR-0062).
 COPY shared/contracts/soil/salinity_evidence.py /app/shared/contracts/soil/salinity_evidence.py

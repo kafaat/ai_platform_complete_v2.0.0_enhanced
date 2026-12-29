@@ -16,6 +16,13 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from api.canonical_energy_microgrid_capability import (
+    ENERGY_REQUALIFICATION_REQUIRED,
+    ENERGY_VERSION_MISMATCH,
+)
+from api.canonical_energy_microgrid_capability import (
+    PRODUCT_VERSION as ENERGY_PRODUCT_VERSION,
+)
 from api.canonical_hydraulic_capability import (
     HYDRAULIC_REQUALIFICATION_REQUIRED,
     HYDRAULIC_VERSION_MISMATCH,
@@ -150,23 +157,55 @@ def _controller_state(controller: dict[str, Any], machine_id: str) -> dict[str, 
     }
 
 
+def _joint_power(
+    profiles: Any, permitted: set[str], required: set[str]
+) -> tuple[float | None, float | None]:
+    """What every permitted load draws together, and this field's pump alone, as certified.
+
+    ``None`` when a load's certified power, or which one is this pump, is not known.
+    """
+    total_kw = 0.0
+    pumps: list[float] = []
+    for load_id in sorted(permitted):
+        profile = profiles.get(load_id) if isinstance(profiles, dict) else None
+        kw = _number(profile.get("continuous_kw")) if isinstance(profile, dict) else None
+        if kw is None or kw <= 0:
+            return None, None
+        if load_id in required and profile.get("load_type") == "main_pump":
+            pumps.append(kw)
+        total_kw += kw
+    return (total_kw, pumps[0]) if len(pumps) == 1 else (None, None)
+
+
 def _hourly_windows(
     *,
     energy: dict[str, Any],
     hydraulic_power_kw: float | None,
+    solver_power_kw: float,
     required_load_ids: set[str],
 ) -> list[dict[str, Any]]:
+    evidence = energy.get("evidence")
+    profiles = evidence.get("load_profiles") if isinstance(evidence, dict) else None
+    pump_demand_kw = max(hydraulic_power_kw or 0.0, solver_power_kw)
     windows: list[dict[str, Any]] = []
     for envelope in list(energy.get("hourly_envelopes") or []):
         permitted = set(str(item) for item in envelope.get("permitted_load_ids") or [])
         max_power = _number(envelope.get("maximum_continuous_load_kw")) or 0.0
         power_ok = hydraulic_power_kw is None or hydraulic_power_kw <= max_power + 1e-9
-        loads_ok = not required_load_ids or required_load_ids.issubset(permitted)
+        loads_ok = required_load_ids.issubset(permitted)
+        total_kw, certified_kw = _joint_power(profiles, permitted, required_load_ids)
+        joint_ok = total_kw is not None and total_kw <= max_power + 1e-9
+        # Another field on this source counts this pump at its certified power, for it does not know
+        # its demand. A pump that needs more than that is not opened, or both would overdraw it.
+        # The demand comes from products rounded at the sixth digit, so equal powers differ a little.
+        pump_ok = certified_kw is None or pump_demand_kw <= certified_kw + 1e-5
         windows.append(
             {
                 "hour": str(envelope.get("hour") or ""),
-                "operational": bool(power_ok and loads_ok),
+                "operational": bool(power_ok and loads_ok and pump_ok and joint_ok),
                 "permitted_load_ids": sorted(permitted),
+                "pump_demand_kw": round(pump_demand_kw, 6),
+                "certified_pump_kw": certified_kw,
                 "maximum_available_power_kw": round(max_power, 6),
                 "maximum_starting_kva": round(
                     _number(envelope.get("maximum_starting_kva")) or 0.0, 6
@@ -180,6 +219,12 @@ def _hourly_windows(
                     for code, failed in (
                         ("HYDRAULIC_POWER_EXCEEDS_ENERGY_WINDOW", not power_ok),
                         ("REQUIRED_ENERGY_LOAD_NOT_PERMITTED", not loads_ok),
+                        ("PUMP_DEMAND_EXCEEDS_CERTIFIED_LOAD", loads_ok and not pump_ok),
+                        ("CERTIFIED_LOAD_POWER_UNKNOWN", loads_ok and total_kw is None),
+                        (
+                            "JOINT_POWER_LIMIT_EXCEEDED",
+                            power_ok and loads_ok and total_kw is not None and not joint_ok,
+                        ),
                     )
                     if failed
                 ),
@@ -237,6 +282,9 @@ def build_canonical_irrigation_capability_graph(
     machine = scoped("machine", machine_capability)
     sprinkler = scoped("sprinkler", sprinkler_capability)
     energy = scoped("energy", energy_capability)
+    if energy and energy.get("product_version") != ENERGY_PRODUCT_VERSION:
+        source_errors["energy"] = [ENERGY_VERSION_MISMATCH]
+        energy = {}
 
     machine_id = str(machine.get("machine_id") or "")
     controller_input = scoped("controller", controller)
@@ -296,10 +344,14 @@ def build_canonical_irrigation_capability_graph(
         blockers.append("GRAPH_CAPACITY::NO_SAFE_EVENT_DEPTH")
 
     hydraulic_power_kw = _number(hydraulic.get("electrical_power_kw"))
+    # Use the same published flow and specific energy precision as the hourly solver.
+    specific_energy = _number(hydraulic.get("specific_energy_kwh_m3"))
+    solver_power_kw = round(maximum_flow, 6) * round(specific_energy or 0.0, 8) * 3.6
     required_loads = set(str(item) for item in required_energy_load_ids or [])
     hourly_windows = _hourly_windows(
         energy=energy,
         hydraulic_power_kw=hydraulic_power_kw,
+        solver_power_kw=solver_power_kw,
         required_load_ids=required_loads,
     )
     if not hourly_windows:
@@ -337,6 +389,7 @@ def build_canonical_irrigation_capability_graph(
         "machine_capability_digest": machine.get("capability_digest"),
         "sprinkler_capability_digest": sprinkler.get("capability_digest"),
         "energy_capability_digest": energy.get("capability_digest"),
+        "energy_product_version": energy.get("product_version"),
         "controller_capability_digest": controller_state.get("capability_digest"),
         "well_water_source_id": well.get("water_source_id"),
         "sprinkler_package_id": sprinkler.get("package_id"),
@@ -375,11 +428,7 @@ def build_canonical_irrigation_capability_graph(
             min(machine_depth, safe_event_depth) if machine_depth and safe_event_depth else 0.0, 6
         ),
         "runoff_safety_factor": round(_number(sprinkler.get("runoff_safety_factor")) or 0.0, 6),
-        "specific_energy_kwh_m3": (
-            None
-            if _number(hydraulic.get("specific_energy_kwh_m3")) is None
-            else round(float(hydraulic["specific_energy_kwh_m3"]), 8)
-        ),
+        "specific_energy_kwh_m3": None if specific_energy is None else round(specific_energy, 8),
         "minimum_rest_hours": round(_number(well.get("minimum_rest_hours")) or 0.0, 6),
         "required_energy_load_ids": sorted(required_loads),
         "hourly_operating_windows": hourly_windows,
@@ -396,7 +445,7 @@ def build_canonical_irrigation_capability_graph(
 
 
 def irrigation_capability_graph_blocker(graph: dict[str, Any]) -> str | None:
-    """Reject saved graphs without versioned proof of the hydraulic source."""
+    """Reject saved graphs without versioned hydraulic and joint energy evidence."""
     if graph.get("status") != "verified" or graph.get("operational_eligible") is not True:
         return "canonical_irrigation_capability_graph_not_operational"
     evidence = graph.get("evidence")
@@ -409,6 +458,13 @@ def irrigation_capability_graph_blocker(graph: dict[str, Any]) -> str | None:
         or len(digest) != 64
     ):
         return HYDRAULIC_REQUALIFICATION_REQUIRED
+    energy_digest = evidence.get("energy_capability_digest")
+    if (
+        evidence.get("energy_product_version") != ENERGY_PRODUCT_VERSION
+        or not isinstance(energy_digest, str)
+        or len(energy_digest) != 64
+    ):
+        return ENERGY_REQUALIFICATION_REQUIRED
     return None
 
 
@@ -419,13 +475,17 @@ def irrigation_capability_graph_to_mpc_constraints(
     data = graph.to_dict() if isinstance(graph, CanonicalIrrigationCapabilityGraph) else graph
     reason = irrigation_capability_graph_blocker(data)
     if reason:
+        mismatches = {
+            HYDRAULIC_REQUALIFICATION_REQUIRED: HYDRAULIC_VERSION_MISMATCH,
+            ENERGY_REQUALIFICATION_REQUIRED: ENERGY_VERSION_MISMATCH,
+        }
         return {
             "status": "blocked",
             "reason": reason,
             "weakest_link": data.get("weakest_link"),
             "blocking_reasons": (
-                [HYDRAULIC_VERSION_MISMATCH]
-                if reason == HYDRAULIC_REQUALIFICATION_REQUIRED
+                [mismatches[reason]]
+                if reason in mismatches
                 else list(data.get("blocking_reasons") or ["unknown"])
             ),
             "irrigation_capability_digest": data.get("capability_digest"),

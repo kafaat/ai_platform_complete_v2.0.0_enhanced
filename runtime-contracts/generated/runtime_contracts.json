@@ -258,7 +258,6 @@
         ],
         "metrics": [],
         "routes": [
-          "services/ai_agronomist/field_answer.py",
           "services/ai_agronomist/field_measurements.py",
           "services/ai_agronomist/main.py",
           "services/ai_agronomist/scouting_drafts.py"
