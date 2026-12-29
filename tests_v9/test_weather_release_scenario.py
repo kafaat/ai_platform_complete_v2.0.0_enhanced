@@ -158,12 +158,43 @@ async def run():
             await project(db, other, "edited-field", "simulation", t)
             both = await engine.run_cycle(jobs, app)
             require(both.signals == 2 and both.failed == 0, "second tenant active")
+            signal_query = "SELECT id,valid_until FROM weather_signals WHERE tenant_id=$1 AND field_id='edited-field'"
+            before = await admin.fetchrow(signal_query, other)
+            require(before is not None, "original boundary warning")
             await admin.execute(
                 "UPDATE fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.95,16,4326))"
                 "::jsonb WHERE tenant_id=$1 AND field_id='edited-field'",
                 other,
             )
-            await expect_rejected(other, t, "geometry changed", "edited-field")
+            # A stale snapshot cannot be used even when the same cells remain covered.
+            stale = await engine.run_cycle(jobs, app)
+            require(stale.failed == 0 and stale.unevaluable == 1, "boundary invalidation")
+            require(not await admin.fetch(signal_query, other), "obsolete warning retained")
+            for expected in ("inserted", "already_recorded"):
+                require(
+                    await project(db, other, "edited-field", "simulation", t) == expected,
+                    "same-hour reprojection",
+                )
+                fresh = await engine.run_cycle(jobs, app)
+                require(fresh.failed == 0 and fresh.signals == 2, "replacement signal")
+                current = await admin.fetch(signal_query, other)
+                require(
+                    len(current) == 1
+                    and current[0]["id"] != before["id"]
+                    and current[0]["valid_until"] == before["valid_until"],
+                    "revised boundary identity or expiry",
+                )
+                if expected == "inserted":
+                    replacement = current[0]["id"]
+                else:
+                    require(current[0]["id"] == replacement, "replacement replay")
+            # Moving beyond the measured grid must still remove the warning.
+            await admin.execute(
+                "UPDATE fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(46,15,47,16,4326))"
+                "::jsonb WHERE tenant_id=$1 AND field_id='edited-field'",
+                other,
+            )
+            await expect_rejected(other, t, "no eligible", "edited-field")
         stale = await engine.run_cycle(jobs, app)
         require(stale.failed == 0 and stale.unevaluable == 1, "boundary invalidation")
         remaining = await admin.fetch("SELECT id FROM weather_signals")
@@ -215,7 +246,8 @@ async def run():
         test_irrigation_durations()
         return {
             "delayed_boundary_cleanup": True,
-            "same_issue_changed_boundary_rejected": True,
+            "same_issue_changed_boundary_reprojected": True,
+            "uncovered_boundary_rejected": True,
             "active_after_six_issues_61min_apart": len(events),
             "hours": 24,
             "cells_in_field": 2,
