@@ -110,6 +110,7 @@ export type {
 // FIELD OPERATING CONTRACTS — readiness/completeness/timeline/priority queue
 // ══════════════════════════════════════════════════════════════════
 export {
+  getFieldIntegrations,
   getFieldReadiness,
   getFieldDataCompleteness,
   getFieldUnifiedTimeline,
@@ -118,6 +119,7 @@ export {
 } from './api/fieldOperating';
 export type {
   CompletenessStatus,
+  FieldIntegrations,
   FieldReadinessItem,
   FieldReadinessResponse,
   FieldDataCompletenessResponse,
