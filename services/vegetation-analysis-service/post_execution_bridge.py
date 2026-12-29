@@ -63,8 +63,9 @@ class PostExecutionBridge:
                     json=body,
                     headers=headers,
                 )
-        except httpx.HTTPError as exc:
-            raise RuntimeError("raster_follow_up_unavailable") from exc
+        except (httpx.HTTPError, UnicodeEncodeError):
+            # Not chained: the library quotes the header it refused, and that is the user's token.
+            raise RuntimeError("raster_follow_up_unavailable") from None
         if response.status_code >= 400:
             raise RuntimeError(f"raster_follow_up_rejected:{response.status_code}")
         try:

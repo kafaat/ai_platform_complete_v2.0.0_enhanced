@@ -129,8 +129,9 @@ class GroundVerificationBridge:
                     params=scope,
                     headers=self._headers(tenant_id, method="GET"),
                 )
-        except httpx.HTTPError as exc:
-            raise RuntimeError("task_service_unavailable") from exc
+        except (httpx.HTTPError, UnicodeEncodeError):
+            # Not chained: the library quotes the header it refused, and that may be the token.
+            raise RuntimeError("task_service_unavailable") from None
         if response.status_code != 200:
             raise RuntimeError(f"task_service_rejected:{response.status_code}")
         try:

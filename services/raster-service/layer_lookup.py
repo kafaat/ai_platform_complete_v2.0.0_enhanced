@@ -569,17 +569,14 @@ async def resolve_field_layer(
             return None
     mem = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
     native = ndvi_revision.is_native_layer(mem)
-
-    def copies():
-        for key in field_layers.get(field_id, []):
-            row = layers.get(key)
-            owner = row and row.get("tenant_id")
-            if (
-                row
-                and row.get("index") == internal
-                and (not owner or str(owner) == str(tenant_id or ""))
-            ):
-                yield utc_day(row.get("acquisition_date")), row
+    # Listed before the store is asked: what is published in the meantime its answer does not know.
+    copies = [
+        (utc_day(row.get("acquisition_date")), row)
+        for row in map(layers.get, field_layers.get(field_id, []))
+        if row
+        and row.get("index") == internal
+        and str(row.get("tenant_id") or tenant_id or "") == str(tenant_id or "")
+    ]
 
     try:
         durable = await rehydrate_field_layer_from_db(
@@ -594,7 +591,7 @@ async def resolve_field_layer(
             **({"confirm_absence": True} if native or (mem is not None and tenant_id) else {}),
         )
     except ndvi_revision.NoReadyNativeAsset:
-        for day, row in copies():
+        for day, row in copies:
             if not exact or day == date:
                 row["asset_status"] = "stale"
         return None
@@ -603,13 +600,15 @@ async def resolve_field_layer(
 
     # What this worker holds of the same product in another file was made before the file the store
     # names; a signed version beside a legacy one it names was rejected. Withdraw them, so a later
-    # outage cannot bring them back. Another scene or geometry of that day proves nothing about them.
+    # outage cannot bring them back. Another scene or geometry of that day proves nothing about them,
+    # and the maker's copy of an image that is not native names no geometry: that one stays.
     durable_day = utc_day(durable.get("acquisition_date"))
     if durable_day is None:
         return mem
     durable_scope, algorithm = ndvi_revision.scope(durable), durable.get("algorithm_version")
     legacy = algorithm == ndvi_revision.LEGACY_NATIVE
-    for day, row in copies():
+    made = {}
+    for day, row in copies:
         newer = bool(not exact and day and day > durable_day)
         replaced = (
             day == durable_day
@@ -623,19 +622,16 @@ async def resolve_field_layer(
         )
         if newer or replaced:
             row["asset_status"] = "stale"
+        elif row.get("cog_url") == durable["cog_url"] and day == durable_day:
+            made.update({key: value for key, value in row.items() if value is not None})
+    # Whether it stands in for a newer image is said by this answer, not by an earlier one.
+    made.pop("successor_unreadable", None)
     # Only the store knows the inspection of a drone image and the receipt of a native one.
-    if (
-        mem is None
-        or native
-        or drone_quality.is_drone(mem)
-        or mem.get("cog_url") != durable["cog_url"]
-        or utc_day(mem.get("acquisition_date")) != durable_day
-    ):
+    if ndvi_revision.is_native_layer(durable) or drone_quality.is_drone({**made, **durable}):
         return durable
-    # The same file: what the store says of it, and what only its maker recorded (its source, the
-    # hour of its capture). The maker's own copy names no geometry revision.
-    stored = {key: value for key, value in durable.items() if value is not None}
-    return {**mem, **stored, "acquisition_date": mem["acquisition_date"]}
+    # The same file: what only its maker recorded of it (its source), and over it what the store
+    # says. The day too: the images of one scene are compared by it, and only some have an hour here.
+    return {**made, **{key: value for key, value in durable.items() if value is not None}}
 
 
 async def rvi_from_sar_cog(

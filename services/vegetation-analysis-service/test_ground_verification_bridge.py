@@ -1365,9 +1365,28 @@ def test_no_change_is_not_an_increase(percent, signals):
     assert len(found) == signals, found
 
 
+def _ask_for_imagery(url, token):
+    from post_execution_bridge import PostExecutionBridge
+
+    bridge = PostExecutionBridge()
+    bridge.raster_url = url
+    return bridge.schedule_follow_up(
+        field_id="F",
+        season_id="S",
+        execution_request_id="E",
+        authorization=token,
+        tenant_id=TENANT,
+        days_after=5,
+        indicators=["ndvi"],
+    )
+
+
 @pytest.mark.asyncio
+@pytest.mark.parametrize("asked", ["create", "find", "imagery"])
 @pytest.mark.parametrize("token", ["canary\n", "canary ", "canary-é"])
-async def test_a_malformed_token_is_not_in_the_error_or_its_causes(monkeypatch, service_env, token):
+async def test_a_malformed_token_is_not_in_the_error_or_its_causes(
+    monkeypatch, service_env, token, asked
+):
     """The caller's log may print the whole chain, and the HTTP library quotes a refused header."""
     import asyncio
     import traceback
@@ -1376,10 +1395,16 @@ async def test_a_malformed_token_is_not_in_the_error_or_its_causes(monkeypatch, 
     server = await asyncio.start_server(lambda reader, writer: writer.close(), "127.0.0.1", 0)
     async with server:
         url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        with pytest.raises(RuntimeError, match="task_service_unavailable") as caught:
-            await GroundVerificationBridge(url).create_scouting_task(
+        bridge = GroundVerificationBridge(url)
+        calls = {
+            "create": lambda: bridge.create_scouting_task(
                 anomaly=ANOMALY, tenant_id=TENANT, idempotency_key="a" * 64
-            )
+            ),
+            "find": lambda: bridge.find_scouting_task(anomaly=ANOMALY, tenant_id=TENANT),
+            "imagery": lambda: _ask_for_imagery(url, token),
+        }
+        with pytest.raises(RuntimeError, match="(task_service|raster_follow_up)_unavail") as caught:
+            await calls[asked]()
     # The source lines of this test name the word too; the messages must not.
     shown = [
         str(e) + repr(e) for e in (caught.value, caught.value.__cause__) if e is not None
