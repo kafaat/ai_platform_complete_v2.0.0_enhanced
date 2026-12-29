@@ -458,10 +458,10 @@ sahool-platform,services/sahool-platform/api/routers/analytics.py,64,GET,/api/v1
 sahool-platform,services/sahool-platform/api/routers/aromatic_crops.py,25,GET,/api/v1/aromatic-crops/list,aromatic_crops_list_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/astronomical_timing.py,27,GET,/api/v1/astronomical-timing/stars,astronomical_stars,versioned
 sahool-platform,services/sahool-platform/api/routers/astronomical_timing.py,33,POST,/api/v1/astronomical-timing/cross-check,astronomical_cross_check,versioned
-sahool-platform,services/sahool-platform/api/routers/auth.py,46,POST,/api/v1/auth/login,login,versioned
-sahool-platform,services/sahool-platform/api/routers/auth.py,90,GET,/api/v1/auth/me,auth_me,versioned
-sahool-platform,services/sahool-platform/api/routers/auth.py,109,POST,/api/v1/auth/logout,auth_logout,versioned
-sahool-platform,services/sahool-platform/api/routers/auth.py,141,POST,/api/v1/auth/signup,auth_signup,versioned
+sahool-platform,services/sahool-platform/api/routers/auth.py,47,POST,/api/v1/auth/login,login,versioned
+sahool-platform,services/sahool-platform/api/routers/auth.py,91,GET,/api/v1/auth/me,auth_me,versioned
+sahool-platform,services/sahool-platform/api/routers/auth.py,110,POST,/api/v1/auth/logout,auth_logout,versioned
+sahool-platform,services/sahool-platform/api/routers/auth.py,145,POST,/api/v1/auth/signup,auth_signup,versioned
 sahool-platform,services/sahool-platform/api/routers/automation.py,71,GET,/api/v1/automation/scheduler-status,scheduler_status_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/automation.py,86,GET,/api/v1/automation/runs,automation_runs_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/automation.py,105,POST,/api/v1/automation/weather/register,weather_register_endpoint,versioned

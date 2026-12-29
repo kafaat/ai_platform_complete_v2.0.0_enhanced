@@ -4133,7 +4133,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/auth.py",
-    "line": 46,
+    "line": 47,
     "method": "POST",
     "path": "/api/v1/auth/login",
     "handler": "login",
@@ -4142,7 +4142,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/auth.py",
-    "line": 90,
+    "line": 91,
     "method": "GET",
     "path": "/api/v1/auth/me",
     "handler": "auth_me",
@@ -4151,7 +4151,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/auth.py",
-    "line": 109,
+    "line": 110,
     "method": "POST",
     "path": "/api/v1/auth/logout",
     "handler": "auth_logout",
@@ -4160,7 +4160,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/auth.py",
-    "line": 141,
+    "line": 145,
     "method": "POST",
     "path": "/api/v1/auth/signup",
     "handler": "auth_signup",

@@ -12,7 +12,7 @@ from __future__ import annotations
 from pydantic import StrictFloat, StrictInt, field_validator
 
 from api.evidence_policy import RequestNdvi
-from shared.agronomy.numeric_validation import FiniteNumber, FiniteNumericInput
+from shared.agronomy.numeric_validation import FiniteInteger, FiniteNumber, FiniteNumericInput
 from shared.weather_input_contract import Et0WeatherInput
 
 
@@ -26,7 +26,7 @@ class WaterBalanceRequest(FiniteNumericInput, Et0WeatherInput):
     rain_mm: FiniteNumber | None = None
     ndvi: RequestNdvi | None = None  # إن توفّر ⇒ Kc ديناميكيّ من الغطاء (وإلّا ثابت بالمرحلة)
     forecast_rain_mm: FiniteNumber | None = None  # مطر متوقّع خلال النافذة ⇒ تأجيل (لا خصم كمّيّة)
-    forecast_window_days: int = 3
+    forecast_window_days: FiniteInteger = 3
     forecast_confidence: FiniteNumber = 1.0  # احتماليّة التنبّؤ [0,1] — تُضرب في المطر المتوقّع
     forecast_infiltration: FiniteNumber = 0.7  # عامل ترشّح المطر للجذور [0,1]
     # Keep the caller's type boundary: bool/string must not become a numeric
@@ -46,7 +46,7 @@ class WaterBalanceRequest(FiniteNumericInput, Et0WeatherInput):
     # تلقائيّاً (ECe/ECw حديثة <365 يوم + ثقة ≥0.8، أو ECe>2/ECw>1.5/محصول حسّاس).
     soil_ece: FiniteNumber | None = None  # ملوحة مستخلَص عجينة الإشباع (dS/m) — من تحليل تربة مخبريّ
     water_ecw: FiniteNumber | None = None  # توصيل كهربائيّ لمياه الريّ (dS/m) — من تحليل ماء مخبريّ
-    analysis_age_days: int | None = None  # عمر أحدث تحليل (يوم) — الحداثة شرط للتفعيل
+    analysis_age_days: FiniteInteger | None = None  # عمر أحدث تحليل (يوم) — الحداثة شرط للتفعيل
     analysis_confidence: FiniteNumber | None = None  # ثقة التحليل [0,1] — ≥0.8 شرط للتفعيل
     crop_sensitive: bool = False  # محصول حسّاس جدّاً للملوحة (حمضيّات/عنب/فستق)
     saline_region: bool = False  # حقل في منطقة معروفة بالملوحة (للتنبيه عند البيانات القديمة)

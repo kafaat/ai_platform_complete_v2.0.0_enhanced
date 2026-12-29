@@ -204,6 +204,19 @@ async def test_a_refusal_that_names_its_reason_keeps_it(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_refusal_of_this_process_names_its_reason_too(monkeypatch):
+    """The weather archive refuses with a text of its own, not with another service's body."""
+    from api import freshness_store
+    from fastapi import HTTPException
+
+    slow = AsyncMock(side_effect=HTTPException(504, "weather_history_pass_timeout"))
+    monkeypatch.setattr(freshness_store, "sync_weather_history", slow)
+    asked = {**_imagery_request(), "step": "weather_history"}
+    with pytest.raises(OwnerBusy, match="^weather_history_pass_timeout$"):
+        await runtime.Owners(None).handle(asked, None)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("status", [409, 422, 500])
 async def test_a_raster_refusal_that_will_not_pass_still_counts(monkeypatch, status):
     from fastapi import HTTPException

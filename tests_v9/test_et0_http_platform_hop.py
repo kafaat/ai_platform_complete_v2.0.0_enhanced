@@ -625,6 +625,8 @@ async def _raw_post(app, path, raw):
         "water_ecw",
         "analysis_confidence",
         "irrigation_efficiency",
+        "analysis_age_days",
+        "forecast_window_days",
     ],
 )
 async def test_a_number_that_is_none_is_refused_in_every_field_of_the_balance(

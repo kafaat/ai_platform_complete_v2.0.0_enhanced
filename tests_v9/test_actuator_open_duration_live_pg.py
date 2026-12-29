@@ -1067,8 +1067,16 @@ async def test_a_close_this_service_refused_was_not_due(runtime, world):
     assert got.may_publish, got
     await _admin("DELETE FROM device_commands_log WHERE command_id = $1", got.command_id)
     # One from before the delivery states that did leave it, or may have, was due.
-    await runtime.log_command(None, device, "close_valve", {}, "sent", tenant)
-    assert (await _try_open(runtime, tenant, device)).reason == "earlier_close_unconfirmed"
+    for status in ("sent", "failed"):
+        await runtime.log_command(None, device, "close_valve", {}, status, tenant)
+        got = await _try_open(runtime, tenant, device)
+        assert got.reason == "earlier_close_unconfirmed", status
+        await _admin(
+            "DELETE FROM device_commands_log WHERE tenant_id = $1::uuid AND status = $2"
+            " AND delivery_state IS NULL",
+            tenant,
+            status,
+        )
     assert await _state(tenant, opened) == "device_acked"
 
 

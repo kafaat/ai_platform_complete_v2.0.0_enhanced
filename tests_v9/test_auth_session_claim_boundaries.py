@@ -363,7 +363,8 @@ def test_a_token_without_an_end_is_blocked_by_logout(auth_session, monkeypatch, 
     monkeypatch.setenv("SAHOOL_ACCESS_TOKEN_CLAIM_POLICY", "observe")
 
     class Store(dict):
-        async def set(self, key, value):
+        async def setex(self, key, seconds, value):
+            assert seconds >= 365 * 86400
             self[key] = value
 
         async def exists(self, key):
