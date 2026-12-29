@@ -12,6 +12,7 @@ import { ErrorState } from '../components/StateViews';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { useAuthQueryIdentity } from '../hooks/useAuth';
 import type { FieldOption } from '../lib/fields';
+import { typedNumber } from '../lib/typedNumber';
 
 function asText(v: unknown): string {
   if (v == null) return '';
@@ -102,18 +103,21 @@ function FieldAnalysis({ fieldId, activeField }: { fieldId: string | null; activ
   const jobQ = useFieldIntelligenceJob(jobId);
   const cancelMut = useCancelFieldIntelligenceJob();
 
-  // رقم محدود صالح أو undefined — لئلّا نُرسل NaN كـquery param (يسبب 422).
-  const toNum = (s: string): number | undefined => {
-    const n = Number(s);
-    return s.trim() && Number.isFinite(n) ? n : undefined;
-  };
+  const [unreadable, setUnreadable] = useState<string | null>(null);
 
   const submit = () => {
     if (!fieldId) return;
+    let place: { lat?: number; lon?: number };
+    try {
+      place = { lat: typedNumber('lat', lat) ?? undefined, lon: typedNumber('lon', lon) ?? undefined };
+    } catch (e) {
+      setUnreadable((e as Error).message);
+      return;
+    }
+    setUnreadable(null);
     startMut.mutate({
       field_id: fieldId,
-      lat: toNum(lat),
-      lon: toNum(lon),
+      ...place,
       crop: crop.trim() || undefined,
     }, {
       onSuccess: (job) => setJobId(job.job_id),
@@ -165,6 +169,7 @@ function FieldAnalysis({ fieldId, activeField }: { fieldId: string | null; activ
         </div>
       </div>
 
+      {unreadable && <ErrorState title="لم يبدأ التحليل" detail={unreadable} />}
       {(startMut.isError || jobQ.isError || job?.status === 'failed') && <ErrorState title="تعذّر تحليل الحقل" onRetry={submit} />}
 
       {job && job.status !== 'completed' && (
