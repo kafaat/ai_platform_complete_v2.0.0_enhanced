@@ -124,6 +124,7 @@ from shared.ai.advice_audit_receipt import (
     check_decision_receipt,
     refuse_unbound_advice,
 )
+from shared.ai.advice_farm_age import VALID_UNTIL_KEY
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
 from shared.refused_request import refused_request
@@ -1827,6 +1828,20 @@ def _vouched(request: Request, tenant_id: str, name: str, check: str) -> str | N
     return version
 
 
+def _advice_valid_until(request: Request, tenant_id: str) -> datetime | None:
+    """The end the platform signed of the time the farm lets its advice be acted on."""
+    said = _vouched(request, tenant_id, VALID_UNTIL_KEY, "advice_field_check")
+    if said is None:
+        return None
+    try:
+        until = datetime.fromisoformat(said)
+    except ValueError:
+        until = None
+    if until is None or until.tzinfo is None:  # signed, and no moment: not taken for "no limit"
+        raise HTTPException(status_code=403, detail="advice_field_check_invalid")
+    return until
+
+
 @app.post("/v1/dispatch-authorizations/{dispatch_authorization_id}/execute")
 async def execute_authorized_dispatch(
     request: Request,
@@ -1871,6 +1886,7 @@ async def execute_authorized_dispatch(
         payload=payload,
         ledger_version=_vouched(request, tenant, ledger_versions.KEY, "water_ledger_check"),
         field_unchanged=_vouched(request, tenant, FIELD_UNCHANGED_KEY, "advice_field_check"),
+        advice_valid_until=_advice_valid_until(request, tenant),
     )
     if result.get("status") == "ok":
         return {"accepted": True, "tenant_id": tenant, **result}

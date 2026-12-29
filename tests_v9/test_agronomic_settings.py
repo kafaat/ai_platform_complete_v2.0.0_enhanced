@@ -228,6 +228,18 @@ def test_a_limit_for_one_kind_says_nothing_about_another():
     assert not _too_old({"irrigation": 6}, -1, SOIL)
 
 
+def test_the_end_of_the_age_is_the_moment_after_which_it_is_refused():
+    limits, now = {"irrigation": 6, "soil": 12}, datetime.now(UTC)
+    for hours, operations in ((6, [IRRIGATION]), (12, [SOIL]), (6, [SOIL, IRRIGATION]), (6, None)):
+        for given in (now - timedelta(hours=hours, minutes=1), now - timedelta(hours=hours - 1)):
+            end = advice_farm_age.farm_age_end(limits, operations, given)
+            assert end == given + timedelta(hours=hours)
+            refused = advice_farm_age.farm_age_refusal(limits, operations, given)
+            assert (refused is not None) is (now > end)
+    for unlimited in ({}, {"soil": 12}):
+        assert advice_farm_age.farm_age_end(unlimited, [IRRIGATION], now) is None
+
+
 def test_the_limit_is_said_as_a_person_wrote_it():
     given = datetime.now(UTC) - timedelta(hours=9)
     said = advice_farm_age.farm_age_refusal({"irrigation": 4 / 3}, [IRRIGATION], given)

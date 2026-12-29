@@ -730,7 +730,8 @@ class _Field:
 
         question = {"receipt_id": receipt, "field_id": field or self.w.field, **said}
         try:
-            return await client._require_unchanged_field(question, tenant or self.w.a)
+            self.until = await client._require_unchanged_field(question, tenant or self.w.a)
+            return None
         except HTTPException as refused:
             return refused.status_code, refused.detail
 
@@ -1105,7 +1106,12 @@ def test_advice_older_than_the_farm_allows_is_not_carried_out(monkeypatch):
             assert not await refused(old, irrigation), "unset, and another farm's limit"
             await allow("irrigation", 24)
             assert await refused(old, irrigation) and not await refused(fresh, irrigation)
+            given = await w.admin.fetchval(
+                "SELECT occurred_at FROM events WHERE event_id = $1::uuid", fresh
+            )
+            assert f.until == given + timedelta(hours=24), "for the claim, by the farm's limit"
             assert not await refused(old, soil), "nothing was set for the soil"
+            assert f.until is None
             await nothing_else_waits()
             assert await refused(old, {}), "an older decision-service does not name the work"
             await allow("soil", 48)

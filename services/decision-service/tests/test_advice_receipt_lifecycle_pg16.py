@@ -77,6 +77,7 @@ class World:
         self.told = {}  # what a person's task names as a command
         self.zones = []
         self.advice = None  # the receipt after which the platform finds the field unchanged
+        self.farm_until = None  # until when the farm lets it be acted on, by the platform's word
         body = {
             "decision_id": f"dec_{tag}",
             "stage": "candidate",
@@ -190,6 +191,7 @@ class World:
                     **target,
                 ),
                 field_unchanged=self.advice,
+                advice_valid_until=self.farm_until,
             )
             self.request = out.get("execution_request_id")
         else:
@@ -648,6 +650,94 @@ async def test_what_was_already_claimed_is_answered_with_no_time_left(world):
     again = await world.step("claim")
     assert again["status"] == "ok" and again["plan_window_remaining_s"] == 0.0, again
     assert again["delivery_attempt_id"] == first["delivery_attempt_id"]
+
+
+FARM_AGE = {"status": "conflict", "reason": "advice_older_than_farm_limit"}
+
+
+async def _requested_just_before_the_end(world):
+    """The farm's limit is met when the execution is requested, and is over when this returns."""
+    await world.until("request")
+    world.farm_until = datetime.now(UTC) + timedelta(seconds=0.2)
+    assert (out := await world.step("request"))["status"] == "ok", out
+    while datetime.now(UTC) <= world.farm_until:
+        await asyncio.sleep(0.05)
+
+
+@pytest.mark.parametrize("valve", [None, "open_valve"])
+async def test_advice_older_than_the_farm_allows_is_not_claimed(world, valve):
+    await world.start(valve=valve)
+    await _requested_just_before_the_end(world)
+    before = await world.rows()
+    # Nor is it offered again at every poll, where a page of such requests would hide newer ones.
+    feed = await persistence.list_queued_execution_requests(tenant_id=TENANT)
+    assert feed["items"] == []
+    assert await world.step("claim") == FARM_AGE
+    assert await world.rows() == before
+
+
+async def test_a_claim_within_the_farms_limit_is_answered(world):
+    await world.start(valve="open_valve")
+    world.farm_until = datetime.now(UTC) + timedelta(minutes=5)
+    await world.until("claim")
+    assert (await world.step("claim"))["status"] == "ok"
+
+
+async def test_a_claim_repeated_after_the_farms_limit_has_no_time_left(world):
+    await world.start(valve="open_valve")
+    await world.until("request")
+    world.farm_until = datetime.now(UTC) + timedelta(seconds=1)
+    assert (await world.step("request"))["status"] == "ok"
+    assert (first := await world.step("claim"))["status"] == "ok", first
+    while datetime.now(UTC) <= world.farm_until:
+        await asyncio.sleep(0.05)
+    again = await world.step("claim")
+    assert (again["status"], again["plan_window_remaining_s"]) == ("ok", 0.0)
+    assert again["delivery_attempt_id"] == first["delivery_attempt_id"]
+
+
+@pytest.mark.parametrize("stop", [{"valve": "close"}, {"task": "stop_irrigation"}])
+async def test_the_farms_limit_is_not_kept_with_a_stop(world, stop):
+    await world.start(**stop)
+    await _requested_just_before_the_end(world)
+    kept = await world.admin.fetchval(
+        "SELECT advice_valid_until FROM decision_execution_requests"
+        " WHERE execution_request_id = $1",
+        world.request,
+    )
+    assert kept is None
+    assert (await world.step("claim"))["status"] == "ok"
+
+
+@pytest.mark.parametrize("stop", [{"valve": "close"}, {"task": "stop_irrigation"}])
+async def test_a_stop_does_not_wait_for_the_migration(world, stop):
+    """This version of the service started before 042 was applied."""
+    await world.start(**stop)
+    await world.admin.execute(
+        "DROP TRIGGER trg_decision_execution_requests_advice_end_immutable"
+        " ON decision_execution_requests"
+    )
+    await world.admin.execute(
+        "ALTER TABLE decision_execution_requests DROP COLUMN advice_valid_until"
+    )
+    await _requested_just_before_the_end(world)
+    feed = await persistence.list_queued_execution_requests(tenant_id=TENANT)
+    assert [item["execution_request_id"] for item in feed["items"]] == [world.request]
+    assert (await world.step("claim"))["status"] == "ok"
+
+
+async def test_the_end_kept_with_a_request_is_never_moved(world):
+    await world.start(valve="open_valve")
+    world.farm_until = datetime.now(UTC) + timedelta(minutes=5)
+    await world.until("claim")
+    for later in (None, world.farm_until + timedelta(days=1)):
+        with pytest.raises(Exception, match="advice_valid_until is immutable"):
+            await world.admin.execute(
+                "UPDATE decision_execution_requests SET advice_valid_until = $2"
+                " WHERE execution_request_id = $1",
+                world.request,
+                later,
+            )
 
 
 @pytest.mark.parametrize(
