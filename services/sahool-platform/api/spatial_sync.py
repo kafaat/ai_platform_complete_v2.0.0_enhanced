@@ -10,6 +10,8 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from api.field_owner import boundaries
+
 logger = logging.getLogger("sahool.spatial_sync")
 
 #: نوعُ المهمّة في ``processing_jobs`` (مملوكٌ للمنصّة) الذي يحمل نيّةَ إبطال كاش الراستر.
@@ -47,20 +49,15 @@ async def save_field_geometry_revision(
     schema probes have reported as applied. The error now propagates and the caller's
     ``except`` maps it to 503 with nothing half-applied.
     """
-    rev = await conn.fetchval(
-        """
-        INSERT INTO field_geometry_history
-            (tenant_id, field_id, geometry, changed_by, reason, source, metadata)
-        VALUES ($1::uuid, $2, $3::jsonb, $4, $5, $6, $7::jsonb)
-        RETURNING revision
-        """,
-        tenant_id,
-        field_id,
-        json.dumps(geometry),
-        changed_by,
-        reason,
-        source,
-        json.dumps(metadata or {}),
+    rev = await boundaries.append_revision(
+        conn,
+        tenant_id=tenant_id,
+        field_id=field_id,
+        geometry=geometry,
+        changed_by=changed_by,
+        reason=reason,
+        source=source,
+        metadata=metadata,
     )
     if os.getenv("FIELD_IMAGERY_RECOVERY_ENABLED", "").strip().lower() == "true":
         await record_cdse_admission(conn, tenant_id, field_id, int(rev), geometry)

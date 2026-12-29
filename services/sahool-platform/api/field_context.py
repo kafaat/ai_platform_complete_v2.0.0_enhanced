@@ -32,6 +32,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from api.field_owner import fields as field_commands
+
 # مراحل النموّ التقريبيّة بالأيّام منذ البذار (FAO-56 — initial/dev/mid/late).
 # ⚠ تقدير عامّ يحتاج معايرة لكلّ محصول؛ يُستخدم فقط لاختيار Kc حين توفّر sowing_date.
 _STAGE_DAY_BOUNDS = ((30, "initial"), (60, "development"), (120, "mid"))
@@ -809,7 +811,7 @@ async def delete_field_row(conn, field_id: str, action_ar: str) -> None:
     """
     await assert_no_ledger_season_history(conn, field_id, action_ar)
     try:
-        await conn.execute("DELETE FROM fields WHERE field_id = $1", field_id)
+        await field_commands.delete_field(conn, field_id)
     except Exception as exc:  # noqa: BLE001 — re-raised unless this DELETE hit a protected reference
         conflict = protected_reference_conflict(exc, action_ar)
         if conflict is None:

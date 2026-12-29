@@ -91,6 +91,7 @@ from api.field_models import (
     read_field_list,
     reject_future_performed_on,
 )
+from api.field_owner import fields as field_commands
 
 # رموز صارت يتيمة في api.main بعد نقل المعالِجات — تُستورَد هنا من وحداتها الحقيقيّة
 # مباشرةً (نفس الرموز التي كان main يستوردها) لإزالة تحذيرات F401 من main بعد النقل.
@@ -116,7 +117,6 @@ from api.platform_runtime import (
     _ACTIVITY_TYPES,
     _activity_event_type,
     _assert_field_in_tenant,
-    _build_versioned_update,
     _build_walk_plan,
     _clamp_list_window,
     _db_unavailable,
@@ -205,36 +205,29 @@ async def _insert_field_within_tx(
     يدويّ) — المستدعي يملك معاملة tenant_connection. extra_event_meta يُدمَج في
     حمولة FIELD_CREATED (مثلاً merged_from / split_from) للتدقيق.
     """
-    # json is imported once at module scope (line anchor preserved)
-
-    await conn.execute(
-        """INSERT INTO fields
-            (field_id, tenant_id, farm_id, name, crop, soil_type, manager,
-             area_ha, lat, lon, gov, geometry,
-             field_code, description, water_source, irrigation_type, ownership_type,
-             country, region)
-           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb,
-             $13, $14, $15, $16, $17, $18, $19)""",
-        field_id,
-        str(user.tenant_id),
-        farm_id,
-        name,
-        crop,
-        soil_type,
-        manager,
-        area_ha,
-        lat,
-        lon,
-        gov or region,  # المحافظة المكتشفة؛ خارج اليمن ⇒ NULL (لا تلفيق «البيضاء»)
-        json.dumps(geometry),
-        field_code,
-        description,
-        water_source,
-        irrigation_type,
-        ownership_type,
-        country,
-        region,
+    await field_commands.create_field(
+        conn,
+        field_id=field_id,
+        tenant_id=str(user.tenant_id),
+        farm_id=farm_id,
+        name=name,
+        crop=crop,
+        soil_type=soil_type,
+        manager=manager,
+        area_ha=area_ha,
+        lat=lat,
+        lon=lon,
+        gov=gov,
+        geometry=geometry,
+        field_code=field_code,
+        description=description,
+        water_source=water_source,
+        irrigation_type=irrigation_type,
+        ownership_type=ownership_type,
+        country=country,
+        region=region,
     )
+
     # نيّاتُ الإنشاء الثلاث تُثبَّت مع الحقل في معاملته (العقد في الوحدة).
     from api.onboarding import register_field_creation_intents
 
@@ -1262,11 +1255,10 @@ async def update_field(
                     )
                     values.extend([new_geometry_area_ha, new_geometry_lat, new_geometry_lon])
                 # رفع row_version دائماً + حارس تزامن تفاؤليّ إن مرّر base_version (v61).
-                sql, exec_values = _build_versioned_update(
-                    set_clause, values, field_id, req.base_version
-                )
                 merged_from_version = None
-                upd = await conn.execute(sql, *exec_values)
+                upd = await field_commands.patch(
+                    conn, field_id, set_clause, values, req.base_version
+                )
                 # تعارض تزامن تفاؤليّ: الحقل موجود (تأكّدنا) لكن UPDATE أصاب 0 صفّ ⇒
                 # row_version لا يطابق base_version ⇒ عُدِّل من جلسة أخرى بين قراءة العميل
                 # وكتابته. نرفض 409 (لا فقد صامت) قبل إصدار أيّ حدث — المعاملة تتراجع.
@@ -1314,10 +1306,7 @@ async def update_field(
                                 "your_base_version": req.base_version,
                             },
                         )
-                    merge_sql, merge_vals = _build_versioned_update(
-                        set_clause, values, field_id, None
-                    )
-                    await conn.execute(merge_sql, *merge_vals)
+                    await field_commands.patch(conn, field_id, set_clause, values, None)
                     merged_from_version = server_py["row_version"]
                 row = await conn.fetchrow(
                     f"SELECT {_FIELD_DETAIL_SELECT} FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
@@ -1528,22 +1517,14 @@ async def revert_field_geometry(
             await _lock_and_reject_field_overlap(
                 conn, str(user.tenant_id), guarded.geometry, field_id
             )
-            await conn.execute(
-                """
-                UPDATE fields
-                SET geometry = $1::jsonb,
-                    area_ha = $2,
-                    lat = $3,
-                    lon = $4,
-                    row_version = row_version + 1
-                WHERE field_id = $5 AND tenant_id = $6::uuid
-                """,
-                json.dumps(guarded.geometry),
-                round(guarded.area_ha, 2),
-                guarded.centroid[0],
-                guarded.centroid[1],
-                field_id,
-                str(user.tenant_id),
+            await field_commands.replace_geometry(
+                conn,
+                field_id=field_id,
+                tenant_id=str(user.tenant_id),
+                geometry=guarded.geometry,
+                area_ha=round(guarded.area_ha, 2),
+                lat=guarded.centroid[0],
+                lon=guarded.centroid[1],
             )
             row = await conn.fetchrow(
                 f"SELECT {_FIELD_DETAIL_SELECT} FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",

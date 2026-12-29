@@ -7,7 +7,6 @@ adapter over the durable tables from migrations v96/v97.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from typing import Any
@@ -19,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from api.api_models import SowingDepthZonesRequest, ZonesRouteRequest
 from api.farm_scope import ON_VISIBLE_RASTER, person_uuid, refuse_ungranted_field
+from api.field_owner import editing
 from api.platform_runtime import UserSchema, _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import register_cog_asset
 from api.seed_and_practices import sowing_depth_spatial_advisory
@@ -37,7 +37,6 @@ from shared.gis.phase5_runtime import (
     OGC_CONFORMANCE,
     STAC_CONFORMANCE,
     ai_boundary_extraction_plan,
-    apply_undo_redo,
     build_scene_processing_plan,
     filter_records_for_stac,
     management_zone_summary,
@@ -370,53 +369,18 @@ async def editing_session_undo_redo(
     try:
         async with tenant_connection(user) as conn:
             await refuse_ungranted_field(conn, user, req.field_id)
-            row = await conn.fetchrow(
-                """
-                SELECT undo_stack, redo_stack, viewport, enabled_layers, active_tool
-                  FROM geometry_editing_sessions
-                 WHERE tenant_id=$1::uuid AND field_id=$2 AND user_id=$3::uuid
-                """,
-                str(user.tenant_id),
-                req.field_id,
-                person_uuid(user.tenant_id, user.user_id),
+            if req.action == "push" and req.event is None:
+                raise HTTPException(status_code=422, detail="editing_event_required")
+            return await editing.apply_action(
+                conn,
+                tenant_id=str(user.tenant_id),
+                field_id=req.field_id,
+                user_id=person_uuid(user.tenant_id, user.user_id),
+                action=req.action,
+                event=req.event,
             )
-            current = (
-                dict(row)
-                if row
-                else {
-                    "undo_stack": [],
-                    "redo_stack": [],
-                    "viewport": {},
-                    "enabled_layers": [],
-                    "active_tool": None,
-                }
-            )
-            updated = apply_undo_redo(current, action=req.action, event=req.event)
-            saved = await conn.fetchrow(
-                """
-                INSERT INTO geometry_editing_sessions
-                    (tenant_id, field_id, user_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at)
-                VALUES ($1::uuid, $2, $3::uuid, $4::jsonb, $5::jsonb, $6, $7::jsonb, $8::jsonb, now())
-                ON CONFLICT (tenant_id, field_id, user_id)
-                DO UPDATE SET undo_stack = EXCLUDED.undo_stack,
-                              redo_stack = EXCLUDED.redo_stack,
-                              updated_at = now()
-                RETURNING field_id, undo_stack, redo_stack, updated_at
-                """,
-                str(user.tenant_id),
-                req.field_id,
-                person_uuid(user.tenant_id, user.user_id),
-                json.dumps(updated.get("viewport") or {}),
-                json.dumps(updated.get("enabled_layers") or []),
-                updated.get("active_tool"),
-                json.dumps(updated["undo_stack"]),
-                json.dumps(updated["redo_stack"]),
-            )
-        return {
-            **dict(saved),
-            "can_undo": bool(updated["undo_stack"]),
-            "can_redo": bool(updated["redo_stack"]),
-        }
+    except editing.UnavailableField as exc:
+        raise HTTPException(status_code=404, detail="field_not_found") from exc
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -592,30 +556,15 @@ async def upsert_editing_session(
     try:
         async with tenant_connection(user) as conn:
             await refuse_ungranted_field(conn, user, req.field_id)
-            row = await conn.fetchrow(
-                """
-                INSERT INTO geometry_editing_sessions
-                    (tenant_id, field_id, user_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at)
-                VALUES ($1::uuid, $2, $3::uuid, $4::jsonb, $5::jsonb, $6, $7::jsonb, $8::jsonb, now())
-                ON CONFLICT (tenant_id, field_id, user_id)
-                DO UPDATE SET viewport = EXCLUDED.viewport,
-                              enabled_layers = EXCLUDED.enabled_layers,
-                              active_tool = EXCLUDED.active_tool,
-                              undo_stack = EXCLUDED.undo_stack,
-                              redo_stack = EXCLUDED.redo_stack,
-                              updated_at = now()
-                RETURNING id, field_id, viewport, enabled_layers, active_tool, updated_at
-                """,
-                str(user.tenant_id),
-                req.field_id,
-                person_uuid(user.tenant_id, user.user_id),
-                json.dumps(req.viewport),
-                json.dumps(req.enabled_layers),
-                req.active_tool,
-                json.dumps(req.undo_stack),
-                json.dumps(req.redo_stack),
+            row = await editing.save(
+                conn,
+                tenant_id=str(user.tenant_id),
+                user_id=person_uuid(user.tenant_id, user.user_id),
+                **req.model_dump(),
             )
         return dict(row)
+    except editing.UnavailableField as exc:
+        raise HTTPException(status_code=404, detail="field_not_found") from exc
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -630,29 +579,19 @@ async def acquire_geometry_lock(
     try:
         async with tenant_connection(user) as conn:
             await refuse_ungranted_field(conn, user, req.field_id)
-            row = await conn.fetchrow(
-                """
-                INSERT INTO geometry_locks (tenant_id, field_id, locked_by, locked_at, expires_at, reason)
-                VALUES ($1::uuid, $2, $3::uuid, now(), now() + ($4::int || ' seconds')::interval, $5)
-                ON CONFLICT (tenant_id, field_id) DO UPDATE
-                    SET locked_by = EXCLUDED.locked_by,
-                        locked_at = now(),
-                        expires_at = EXCLUDED.expires_at,
-                        reason = EXCLUDED.reason
-                  WHERE geometry_locks.expires_at < now() OR geometry_locks.locked_by = EXCLUDED.locked_by
-                RETURNING field_id, locked_by, locked_at, expires_at, reason
-                """,
-                str(user.tenant_id),
-                req.field_id,
-                person_uuid(user.tenant_id, user.user_id),
-                req.ttl_seconds,
-                req.reason,
+            row = await editing.lock(
+                conn,
+                tenant_id=str(user.tenant_id),
+                user_id=person_uuid(user.tenant_id, user.user_id),
+                **req.model_dump(),
             )
         if row is None:
             raise HTTPException(
                 status_code=409, detail="Geometry is locked by another active editor"
             )
         return {"locked": True, **dict(row)}
+    except editing.UnavailableField as exc:
+        raise HTTPException(status_code=404, detail="field_not_found") from exc
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -666,13 +605,15 @@ async def release_geometry_lock(
 ):
     try:
         async with tenant_connection(user) as conn:
-            deleted = await conn.fetchval(
-                "DELETE FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 AND locked_by=$3::uuid RETURNING 1",
-                str(user.tenant_id),
-                field_id,
-                person_uuid(user.tenant_id, user.user_id),
+            deleted = await editing.unlock(
+                conn,
+                tenant_id=str(user.tenant_id),
+                user_id=person_uuid(user.tenant_id, user.user_id),
+                field_id=field_id,
             )
         return {"released": bool(deleted)}
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise _db_unavailable("تحرير قفل الهندسة", exc) from exc
 

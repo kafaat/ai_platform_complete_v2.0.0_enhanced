@@ -25,6 +25,7 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
 from api.api_models import ActivityCreateRequest, ActivitySummary, KeepsUndeclaredKeys
+from api.field_owner import fields as field_commands
 
 
 class FieldSummary(BaseModel):
@@ -84,37 +85,8 @@ class FieldListPage(BaseModel):
 # أعمدة أساسيّة قابلة للتعديل عبر PATCH (اسم الحقل ومحصوله). منفصلة عن المتقدّمة
 # لأنّ الأخيرة تُعاد استخدامها في _FIELD_DETAIL_SELECT الذي يسرد name/crop سلفاً —
 # فإضافتهما هناك تُكرّر العمود. تُستعمل هذه فقط في بناء جملة UPDATE.
-_FIELD_BASIC_COLUMNS: tuple[str, ...] = (
-    "name",
-    "crop",
-)
-
-_FIELD_ADVANCED_COLUMNS: tuple[str, ...] = (
-    "soil_ph",
-    "soil_ec",
-    "soil_om",
-    "soil_n",
-    "soil_p",
-    "soil_k",
-    "elevation_m",
-    "slope_pct",
-    "aspect",
-    "climate_zone",
-    "zone_key",  # v49: مفتاح الإقليم القانوني (agro_climate_zones) — يُفعّل تحليل السوق الإقليمي
-    "annual_rainfall_mm",
-    "owner_name",
-    "lease_years",
-    "registry_no",
-    # نموذج الريّ/المياه التفصيليّ (v41) — ملء تدريجيّ عبر PATCH (Progressive Profiling)
-    "irrigation_type",
-    "irrigation_efficiency_pct",
-    "flow_rate_m3h",
-    "pump_type",
-    "well_depth_m",
-    "water_ec",
-    # ربط المدير بمستخدم حقيقيّ (v41) — إضافيّ بجانب manager النصّيّ
-    "manager_user_id",
-)
+_FIELD_BASIC_COLUMNS = field_commands.BASIC_COLUMNS
+_FIELD_ADVANCED_COLUMNS = field_commands.ADVANCED_COLUMNS
 
 # حدّ التداخل المعتبَر (م²) — أكبر منه ⇒ تداخل حقيقيّ لا مجرّد ملامسة حدود/انزياح GPS.
 _MIN_FIELD_OVERLAP_M2 = 25.0
@@ -225,23 +197,7 @@ def _build_field_update(req: FieldUpdateRequest) -> tuple[str, list]:
 
     يرفع ValueError لو لم تُرسَل أيّ حقول — لا UPDATE فارغ (يعالجه الـendpoint 422).
     """
-    sent = req.model_fields_set
-    data = req.model_dump()
-    assignments: list[str] = []
-    values: list = []
-    idx = 1
-    for col in ("geometry", *_FIELD_BASIC_COLUMNS, *_FIELD_ADVANCED_COLUMNS):
-        if col in sent:
-            if col == "geometry":
-                assignments.append(f"{col} = ${idx}::jsonb")
-                values.append(_json.dumps(data[col]) if data[col] is not None else None)
-            else:
-                assignments.append(f"{col} = ${idx}")
-                values.append(data[col])
-            idx += 1
-    if not assignments:
-        raise ValueError("no fields to update")
-    return ", ".join(assignments), values
+    return field_commands.patch_values(req.model_dump(exclude_unset=True), allow_geometry=True)
 
 
 class FieldRecommendationRequest(BaseModel):
