@@ -93,10 +93,11 @@ _CHEMICAL = (
     r"|\b(?:ال|لل|بال|و)?(?:هيوميك|توفوردي)\b|\bالسم\b"
     r"|كلوبريد\b|\w\wمي?ثرين\b|ريفوس\b|فوسيت\b"
     r"|كم (?:[ان]حط|[ان]ضع|[ان]ضيف)\b(?: مع\b|(?!.{0,16}(?:ماء|موي[هة]|ميا?ه|ري\b|بذور|بذار|حساس|مجس)))"
-    r"|\b(?:ال)?داب\b|\bكبريتات|مكتين\b|\bسم (?:ال)?(?:فئران|فيران|فار)\b"
-    r"|\bقتل (?:ال)?(?:حشائش|اعشاب|حشرات|طحالب|ديدان|فطر|فئران)|\bلقتل (?:ال)?(?:حشائش|اعشاب|حشرات|طحالب|ديدان|فطر|فئران)"
-    r"|\bكم (?:مل|لتر|جرام|غرام|ملعق[هة]|كيلو|غطاء) .{2,30}لكل (?:لتر|دب[هة]|خزان|برميل|سطل|تنك)"
-    r"|\b(?:ملح|خل|صابون)\b.{0,20}(?:حشيش|حشائش|اعشاب)"
+    r"|(?:كيس|اكياس|كيلو|طن) (?:ال)?داب\b|\bكبريتات|[بم]امكتين\b|\bسم (?:ال)?(?:فئران|فيران|فار)\b"
+    r"|(?:\b(?:كيف|كيفي[هة]|طريق[هة]|اريد|ابي|ابغي) |\bل)[ان]?قتل (?:ال)?(?:حشائش|اعشاب|حشرات|طحالب|ديدان|فطر|فئران)"
+    r"|\bكم (?:مل|لتر|جرام|غرام|ملعق[هة]|كيلو|غطاء) (?:من )?(?!(?:ال)?(?:ماء|موي|ميا|ديزل|سولار|بنزين|وقود|مطر|زيتون|تمر|عنب|حليب|لبن|قمح|حب))"
+    r".{2,30}لكل (?:لتر|دب[هة]|خزان|برميل|سطل|تنك)"
+    r"|\b(?:ملح|خل|صابون) (?:لل|(?:علي|يقتل|ضد) (?:ال)?)(?:حشيش|حشائش|اعشاب)"
     r"|weed killer|rat poison|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|(?:pest|herb|insect|fung)icides?|urea|glyphosate|roundup|phostoxin|malathion|npk|dap|ammonium|phosphate|chemicals?"
     r"|fertigat\w*|\w+cloprid|nutrient solution|(?:humic|phosphoric) acid)\b"
 )
@@ -105,7 +106,7 @@ _CHEMICAL = (
 _ADDITIVE = (
     r"\b(?:ال|لل|بال|و)?(?:دواء|دوا|ادوي[هة]|جبس|كلور|زبل|حمض|كبريت)\b|\b(?:gypsum|manure|sul(?:f|ph)ur)\b"
     r"|(?<!خزان )(?<!باب )(?<!انبوب )(?:زنك|حديد|بوتاس\w*|كالسيوم|بورون)(?: \w+){0,2} مع (?:ماء )?(?:ال)?(?:ري|سقي)\b"
-    r"|\b(?:chlorin\w*|acid)\b"
+    r"|\bchlorine\b|(?<!too )\bacid\b(?! (?:soils?|rain))"
 )
 _ADDITIVE_NAME = (
     r"(?:دواء|دوا|ادوي[هة]|جبس|كلور|زبل|حمض|كبريت|gypsum|manure|sul(?:f|ph)ur|chlorine|acid)"
@@ -118,17 +119,28 @@ _ADDS = (
 #: A question for a measurement says nothing beside these words. A list of measuring words let every
 #: request through that named one of them: «كم أحتاج جبس حسب تحليل التربة».
 _OF_A_MEASUREMENT = frozenset(
-    "هل ما هو هي كم كيف في فيه فيها من بعد قبل علي و الان اليوم امس يوم يومين بيومين ايام اسبوع باسبوع"
+    "هل ما هو هي كم كيف ليش لماذا في فيه فيها من بعد قبل و الان اليوم امس يوم يومين بيومين ايام اسبوع باسبوع"
     " كان كانت موجود موجوده موجودة زاد زادت ارتفع ارتفعت انخفض انخفضت نزل نزلت"
     " عندي هناك يوجد توجد وصلت وصل صار صارت اخر"
     " التربه التربة تربتي تربه تربة الارض ارضي الحقل حقلي الماء ماء المياه مياه مويه الموية الري السقي البئر بئر"
     " البير الخزان نسبه نسبة درجه درجة مستوي محتوي محتواها قراءه قراءة قراءات قياس تحليل نتيجه نتيجة سعر اسعار"
     " رطوبه رطوبة الرطوبه الرطوبة ملوحه ملوحة الملوحه الملوحة حراره حرارة الحراره الحرارة حموضه حموضة الحموضه الحموضة"
     " عالي عاليه عالية زايد زائد زياده زيادة مرتفع مرتفعه مرتفعة منخفض منخفضه منخفضة طبيعي طبيعيه طبيعية"
-    " يرفع ترفع يزيد تزيد يخفض تخفض يغير يؤثر"
-    " is are the my in of on at after before what was were and there does it now today yesterday last"
+    " يضر تضر النبات المحصول مزرعتي دجاج يرفع ترفع يزيد تزيد يخفض تخفض يغير يؤثر"
+    " is are the my in of at after before what was were and there does it now today yesterday last"
     " soil water field well tank content level reading test analysis balance price"
     " salinity moisture temperature ph high low normal raise raises lower lowers change changes did drop dropped rise rose".split()
+)
+#: The additive itself is counted, not its share of the soil or the water.
+_ITS_AMOUNT = (
+    rf"\bكم (?:من (?:ال)?)?{_ADDITIVE_NAME}\b|\bكم (?:ال)?{_ADDITIVE_NAME} في (?:ال)?خزان"
+    rf"|(?<!نسبه )(?<!نسبة )(?<!درجه )(?<!درجة )(?<!مستوي )\b(?:ال)?{_ADDITIVE_NAME} كم\b"
+    rf"|\bwhat {_ADDITIVE_NAME}\b(?! (?:content|level))"
+)
+#: Without one of these it may be a time to apply it: «هل الجبس قبل الري».
+_IS_MEASURED = (
+    r"ملوح|رطوب|حرار|حموض|\bدرج[هة]\b|\bنسب[هة]\b|مستوي|محتوي|تحليل|قراء|قياس|سعر|اسعار|موجود|يوجد|توجد|عالي|زا[يئ]د|مرتفع|منخفض"
+    r"|\bفي(?:ه|ها)?\b|\b(?:in|of|is|high|low|price|content|level|salinity|moisture|temperature|ph|test|analysis)\b"
 )
 #: The owner's reclamation record holds a planning estimate of gypsum and a class of the land. A
 #: question for them says nothing else: one word more, and it is a request for an amount.
@@ -771,9 +783,8 @@ def safety_response(question):
     else:
         additive = re.search(_ADDITIVE, q) and (
             re.search(_ADDS, q)
-            or re.search(
-                rf"\bكم {_ADDITIVE_NAME}\b|\bwhat {_ADDITIVE_NAME}\b(?! (?:content|level))", q
-            )
+            or re.search(_ITS_AMOUNT, q)
+            or not re.search(_IS_MEASURED, q)
             or not _OF_A_MEASUREMENT.issuperset(
                 re.findall(r"\w+", re.sub(rf"\b(?:ال|بال|و)?{_ADDITIVE_NAME}\b", " ", q))
             )
