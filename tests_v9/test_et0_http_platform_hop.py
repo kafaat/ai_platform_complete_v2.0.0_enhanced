@@ -477,7 +477,7 @@ async def test_a_long_list_of_refused_values_gets_a_short_answer(bff_app, hop, i
         transport=httpx.ASGITransport(app=bff_app), base_url="http://under.test"
     ) as session:
         response = await session.post(
-            "/api/v1/irrigation-recommendation",
+            "/api/v1/water-balance",
             content=f'{{"crop": "wheat", "t_min_c": [{",".join([item] * 2000)}]}}',
             headers={"Content-Type": "application/json"},
         )
