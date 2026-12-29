@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 0e83871fb47fcbfa8a854ad44c68f9850af5e88f
+          ref: a51fc06003fe2140c71a255f093a4dd35ff64a7b
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -25,7 +25,7 @@ jobs:
       - name: Diff
         if: always()
         run: |
-          files="services/ai_agronomist/advisor_water.py tests_v9/test_advisor_water.py scripts/runtime/advisor_reference_readiness.py tests_v9/test_advisor_reference_readiness.py tests_v9/test_advisor_field_matrix.py services/ai_agronomist/field_measurements.py tests_v9/test_advisor_shows_measurements.py services/ai_agronomist/evidence_answer.py services/ai_agronomist/field_answer.py services/ai_agronomist/ai_evidence_runtime.py"
+          files="services/ai_agronomist/advisor_water.py tests_v9/test_advisor_water.py scripts/runtime/advisor_reference_readiness.py tests_v9/test_advisor_reference_readiness.py tests_v9/test_advisor_field_matrix.py services/ai_agronomist/field_measurements.py tests_v9/test_advisor_shows_measurements.py services/ai_agronomist/evidence_answer.py services/ai_agronomist/field_answer.py services/ai_agronomist/ai_evidence_runtime.py shared/contracts/soil/salinity_evidence.py services/sahool-platform/core/salinity_policy.py services/sahool-platform/core/thresholds.py services/sahool-platform/core/field_intelligence_adapters.py tests_v9/test_advisor_reading_boundaries.py"
           ruff check --fix $files || true
           ruff format $files
           git diff -U1
@@ -33,4 +33,7 @@ jobs:
       - name: Targeted
         if: always()
         run: |
-          python -m pytest -q -rs --tb=short --maxfail=8 tests_v9/test_advisor_{field_matrix,water,shows_measurements,reference_readiness,evidence_answers}.py
+          python -m pytest -q -rs --tb=short --maxfail=10 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers}.py tests_v9/test_v25_advisory_publication.py
+      - name: Salinity owner
+        if: always()
+        run: python -m pytest -q -rs --tb=short services/sahool-platform/tests/test_salinity*.py
