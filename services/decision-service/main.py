@@ -37,6 +37,7 @@ import satellite_cdse_activation_gate
 from agronomic_context.contracts import ContextComposeIn  # noqa: E402
 from cutover import readiness_from_env, sor_capability_signal
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from outcome_reconcile import reconcile_outcomes
 from persistence import (
@@ -125,6 +126,7 @@ from shared.ai.advice_audit_receipt import (
 )
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
+from shared.refused_request import refused_request
 from shared.runtime_identity import load_build_identity
 from shared.security.gateway_deps import (
     APPROVER_TOKEN_HEADER,
@@ -169,6 +171,7 @@ app = FastAPI(
     redoc_url=None if _is_production() else "/redoc",
     openapi_url=None if _is_production() else "/openapi.json",
 )
+app.add_exception_handler(RequestValidationError, refused_request)
 
 # Critical: do not trust identity headers (X-Tenant-Id / X-*-By) on the raw internal port.
 # When DECISION_SERVICE_AUTH_TOKEN is configured, every non-probe request must present the shared

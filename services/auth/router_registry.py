@@ -14,6 +14,9 @@ import os
 import pkgutil
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+
+from shared.refused_request import refused_request
 
 logger = logging.getLogger("auth")
 
@@ -54,6 +57,7 @@ def register_routers(app, *, required: frozenset[str] | None = None) -> list[str
 
     آمن: غياب الحزمة أو تعذّر استيراد وحدة لا يُسقِط التطبيق (يُسجَّل ويُتخطّى).
     """
+    app.add_exception_handler(RequestValidationError, refused_request)
     registered: list[str] = []
     # ARCH-01: liveness survives a broken router, readiness does not. /readyz reads this
     # mapping (module name -> exception class name, never the message) and answers 503.

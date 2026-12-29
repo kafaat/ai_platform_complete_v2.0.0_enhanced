@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from datetime import date
 
 from core.canonical_field_state import DecisionScope
+from shared.agronomy.numeric_validation import NumericInputError, finite_number
 from shared.soil_sampling_guidance import sample_currency_limitation
 
 # Matrix codes are assigned to readers, never to a user-supplied file or a UI control.
@@ -35,13 +35,23 @@ class FieldObservations:
         return self.scope.tenant_id
 
 
-def nonnegative(value) -> bool:
+def measurement(value, *, minimum=None, maximum=None) -> float | None:
+    """An optional owner reading must already be numeric. Preserve explicit zeros."""
     if type(value) not in (float, int):
-        return False
+        return None
     try:
-        return math.isfinite(value) and value >= 0
-    except OverflowError:
-        return False
+        number = finite_number(value, "measurement")
+    except NumericInputError:
+        return None
+    if minimum is not None and number < minimum:
+        return None
+    if maximum is not None and number > maximum:
+        return None
+    return number
+
+
+def nonnegative(value) -> bool:
+    return measurement(value, minimum=0) is not None
 
 
 def _soil_observations(scope, soil, as_of):

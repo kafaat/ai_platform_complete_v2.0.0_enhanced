@@ -509,7 +509,10 @@ async def test_a_newer_opening_of_another_replica_is_the_only_one_ended(
     tenant, _field, device = world
     await open_by("manual", 1)
     await _until(lambda: _acked(tenant, "open"))
-    await asyncio.sleep(1.1)  # over: the next OPEN is let through
+    await asyncio.sleep(
+        1.1
+    )  # over; nobody confirmed its end, so the next OPEN needs a person's word
+    await harness._said_closed(service, tenant, device)
     newer = await _open_row(await replica(), tenant, device, 1, "published")
     assert len(service._openings) == 1
     running(service)
@@ -1003,14 +1006,17 @@ async def test_a_process_that_has_not_looked_yet_reports_no_number(
 async def test_a_newer_opening_does_not_clear_the_alarm_its_confirmed_close_does(
     service, world, answers
 ):
-    """Pulses: each ends less than a minute before the next. Only a CLOSE is an answer."""
+    """Pulses: each ends less than a minute before the next. Only an acknowledged CLOSE is an answer
+    here; a person's word lets the next one start and leaves the alarm on."""
     tenant, _field, device = world
     first = await _open_row(service, tenant, device, 60, "published")
     await harness._age(tenant, first, 200)
     for ago in (130, 70, 0):  # ended 70 s ago, ended 10 s ago, running
+        seen = await harness._said_closed(service, tenant, device)
         pulse = await _open_row(
             service, tenant, device, 60, "device_acked" if answers else "published"
         )
+        await harness._age(tenant, seen, ago)
         await harness._age(tenant, pulse, ago)
         await service._find_unconfirmed(tenant)
         assert _gauge(service, "unconfirmed_closes") == 1

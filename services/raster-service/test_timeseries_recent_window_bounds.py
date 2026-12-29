@@ -241,7 +241,11 @@ def test_the_cap_stays_below_what_the_archive_list_returns(configured, cap):
     out = subprocess.run(
         [sys.executable, "-c", "import raster_http_policy as p; print(p.TIMESERIES_MAX_DATES)"],
         cwd=Path(__file__).parent,
-        env={**os.environ, "RASTER_TIMESERIES_MAX_DATES": configured},
+        env={
+            **os.environ,
+            "RASTER_TIMESERIES_MAX_DATES": configured,
+            "PYTHONPATH": os.pathsep.join(filter(None, sys.path)),  # ``shared`` is beside services/
+        },
         capture_output=True,
         encoding="utf-8",
         check=True,

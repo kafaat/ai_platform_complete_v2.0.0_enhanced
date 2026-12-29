@@ -23,6 +23,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.exceptions import RequestValidationError
 
 _SERVICE_DIR = Path(__file__).resolve().parent
 if str(_SERVICE_DIR) not in sys.path:
@@ -38,6 +39,7 @@ from observation_timeline import (  # noqa: E402
     source_label,
 )
 
+from shared.refused_request import refused_request  # noqa: E402
 from shared.security.trusted_tenant import service_token_ok  # noqa: E402
 
 VERSION = os.getenv("SERVICE_VERSION", "9.1.0-contract-boundary")
@@ -96,6 +98,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="SAHOOL Indicators Contract Service", version=VERSION, lifespan=_lifespan)
+app.add_exception_handler(RequestValidationError, refused_request)
 
 
 def _manifest() -> dict:

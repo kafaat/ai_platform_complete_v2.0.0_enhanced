@@ -12,9 +12,12 @@ from typing import Any
 
 import raster_security_context
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from router_registry import register_routers
+
+from shared.refused_request import refused_request
 
 
 def create_raster_app(
@@ -26,6 +29,7 @@ def create_raster_app(
 ) -> FastAPI:
     """Build and fully wire the raster-service FastAPI app."""
     app = FastAPI(title=title, version=version, lifespan=lifespan)
+    app.add_exception_handler(RequestValidationError, refused_request)
 
     @app.middleware("http")
     async def tenant_context_middleware(request, call_next):

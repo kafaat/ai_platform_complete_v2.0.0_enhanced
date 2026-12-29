@@ -9,6 +9,7 @@ from datetime import date
 
 from core.authorization import Permission
 from core.canonical_field_state import DecisionScope, _digest
+from core.observation_quality import measurement
 from fastapi import HTTPException
 
 from api import weather_service_client as weather
@@ -16,7 +17,7 @@ from api.farm_scope import allowed_on_stored_farm, require_server_farm_scope
 from api.field_context import _historical_rain_3d_mm, _load_recommendation_policy, _season_stage
 from api.persisted_canonical_repositories import decode_jsonb
 from api.recommendations_hub import RecommendationContext
-from api.weather_advice import irrigation_rain_window, weather_number
+from api.weather_advice import irrigation_rain_window
 
 # Keep season selection deterministic and consistent with field_material_digest.
 # Do not put raw boundaries or coordinates in the client-facing snapshot.
@@ -108,8 +109,8 @@ async def load_weather(
     ctx: RecommendationContext, lat: float | None, lon: float | None, *, timeout: float = 8.0
 ) -> tuple[bool, frozenset[str]]:
     """Read each independent source once. A failed current reading cannot erase ET0."""
-    lat = weather_number(lat, minimum=-90, maximum=90)
-    lon = weather_number(lon, minimum=-180, maximum=180)
+    lat = measurement(lat, minimum=-90, maximum=90)
+    lon = measurement(lon, minimum=-180, maximum=180)
     if lat is None or lon is None:
         return False, frozenset()
 
@@ -120,13 +121,13 @@ async def load_weather(
         recent, expected, _ = irrigation_rain_window(
             [getattr(d, "precipitation_mm", None) for d in days[:3]]
         )
-        return weather_number(getattr(days[0], "et0_mm", None), minimum=0), recent, expected
+        return measurement(getattr(days[0], "et0_mm", None), minimum=0), recent, expected
 
     async def current():
         reading = await weather.current_reading(lat, lon)
         return (
-            weather_number(getattr(reading, "temperature_c", None)),
-            weather_number(getattr(reading, "humidity_pct", None), minimum=0, maximum=100),
+            measurement(getattr(reading, "temperature_c", None)),
+            measurement(getattr(reading, "humidity_pct", None), minimum=0, maximum=100),
         )
 
     deadline = asyncio.get_running_loop().time() + timeout
@@ -156,7 +157,7 @@ async def load_weather(
     else:
         unavailable.update(("temp_c", "humidity_pct"))
     # Preserve the established forecast fallback for an incomplete archive.
-    rain = weather_number(rain, minimum=0)
+    rain = measurement(rain, minimum=0)
     ctx.rain_from_forecast = rain is None and ctx.forecast_rain_mm is not None
     ctx.rain_mm_3d = rain if rain is not None else ctx.forecast_rain_mm
     if ctx.rain_mm_3d is None and daily is None:

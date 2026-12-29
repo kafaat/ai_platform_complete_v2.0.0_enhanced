@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -13,6 +12,7 @@ import validate_observations
 from core.api_adapter import ApiRequest, handle_recommendation_request
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
+from core.observation_quality import measurement
 from core.outcome_reconciler import (
     authoritative_outcome_label_refusal,
     recommendation_outcome_write_action,
@@ -74,15 +74,7 @@ def _numeric_indicator_map(raw: dict | None) -> dict:
     """
     values = dict(raw or {})
     offenders = sorted(
-        key
-        for key, value in values.items()
-        if value is not None
-        and (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or (isinstance(value, int) and value.bit_length() > 1023)
-            or not math.isfinite(value)
-        )
+        key for key, value in values.items() if value is not None and measurement(value) is None
     )
     if offenders:
         raise HTTPException(
