@@ -75,12 +75,14 @@ _LATEST_ISSUE_SQL = (
 )
 # A dated overlay is a complete snapshot, including absent types. Only retire
 # this engine's own active rows. Undated legacy calls replace their own types.
+# Late boundary cleanup passes an issue cutoff so it cannot erase a newer forecast.
 _DELETE_CURRENT_SQL = (
     "DELETE FROM weather_signals WHERE tenant_id = $1 AND field_id = $2 "
     "AND payload->>'producer' = 'weather-signal-engine' "
     "AND valid_until > statement_timestamp() AND id <> ALL($4::uuid[]) "
     "AND ($5::boolean OR (payload->>'forecast_issued_at' IS NULL "
-    "AND signal_type = ANY($3::text[])))"
+    "AND signal_type = ANY($3::text[]))) "
+    "AND ($6::timestamptz IS NULL OR (payload->>'forecast_issued_at')::timestamptz <= $6)"
 )
 _INSERT_SIGNAL_SQL = (
     "INSERT INTO weather_signals (tenant_id, field_id, signal_type, confidence_score, "
@@ -225,7 +227,7 @@ async def process_overlay(conn, overlay: dict, *, reader=None) -> int | None:
                     return None
                 if latest["same_boundary"] is not True:
                     # Do not keep live signals for an old or deleted boundary.
-                    await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, [], [], True)
+                    await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, [], [], True, None)
                     return None
             elif not await conn.fetchval(
                 "SELECT $1::timestamptz <= statement_timestamp() AND "
@@ -233,7 +235,9 @@ async def process_overlay(conn, overlay: dict, *, reader=None) -> int | None:
                 issued,
             ):
                 return 0
-        await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, types, ids, issued is not None)
+        await conn.execute(
+            _DELETE_CURRENT_SQL, tenant_id, field_id, types, ids, issued is not None, None
+        )
         for s, signal_id in zip(signals, ids, strict=True):
             payload = {**s["payload"], "producer": "weather-signal-engine"}
             if issued is not None:
@@ -280,15 +284,7 @@ async def _retire_old_boundary(reader, writer_pool, row):
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                 json.dumps(["weather_signals", tenant, field]),
             )
-            await conn.execute(
-                "DELETE FROM weather_signals WHERE tenant_id=$1 AND field_id=$2 "
-                "AND payload->>'producer'='weather-signal-engine' "
-                "AND valid_until>statement_timestamp() "
-                "AND (payload->>'forecast_issued_at')::timestamptz <= $3",
-                tenant,
-                field,
-                row["time"],
-            )
+            await conn.execute(_DELETE_CURRENT_SQL, tenant, field, [], [], True, row["time"])
 
     if writer_pool is None:
         await retire(reader)
