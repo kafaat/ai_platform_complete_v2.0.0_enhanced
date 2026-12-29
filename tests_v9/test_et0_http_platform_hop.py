@@ -630,6 +630,58 @@ async def test_a_day_without_a_number_is_still_a_missing_day(weather_app):
 
 
 @pytest.mark.parametrize(
+    "route,payload",
+    [
+        ("gdd", {"daily_t_min": [1e308], "daily_t_max": [1e308], "base_c": 8}),
+        ("gdd", {"daily_t_min": [8e307] * 3, "daily_t_max": [8e307] * 3, "base_c": 8}),
+        ("canonical-state", {"t_min_c": -1e308, "t_max_c": 1e308}),
+        ("state-report", {"t_min_c": -1e308, "t_max_c": 1e308}),
+        (
+            "canonical-state",
+            {"gdd_daily_t_min": [1e308], "gdd_daily_t_max": [1e308], "gdd_base_c": 8},
+        ),
+        (
+            "state-report",
+            {"gdd_daily_t_min": [1e308], "gdd_daily_t_max": [1e308], "gdd_base_c": 8},
+        ),
+    ],
+)
+async def test_weather_rejects_nonfinite_computed_products(weather_app, route, payload):
+    response = await _raw_post(weather_app, f"/v1/weather/agro/{route}", json.dumps(payload))
+    assert response.status_code == 422, response.text[:200]
+    assert (
+        response.json()["detail"][0]["msg"] == "weather calculation exceeded finite numeric range"
+    )
+
+
+async def test_gdd_implicit_dates_cannot_overflow_calendar(weather_app):
+    payload = {"daily_t_min": [10, 10], "daily_t_max": [20, 20], "base_c": 8}
+    response = await _raw_post(
+        weather_app,
+        "/v1/weather/agro/gdd",
+        json.dumps({**payload, "start_date": "9999-12-31"}),
+    )
+    assert response.status_code == 422, response.text[:200]
+    assert response.json()["detail"][0]["loc"] == ["body", "start_date"]
+    # The last representable date itself remains valid; only expansion past it is refused.
+    response = await _raw_post(
+        weather_app,
+        "/v1/weather/agro/gdd",
+        json.dumps({**_DAYS, "start_date": "9999-12-31"}),
+    )
+    assert response.status_code == 200, response.text[:200]
+    assert response.json()["daily_gdd"] == [7.0]
+    # Explicit dates do not use the legacy implicit date expansion.
+    response = await _raw_post(
+        weather_app,
+        "/v1/weather/agro/gdd",
+        json.dumps({**payload, "daily_dates": ["9999-12-30", "9999-12-31"]}),
+    )
+    assert response.status_code == 200, response.text[:200]
+    assert response.json()["daily_gdd"] == [7.0, 7.0]
+
+
+@pytest.mark.parametrize(
     "model_name",
     ["WaterBalanceRequest", "IrrigationRecommendationRequest", "FieldIrrigationRequest"],
 )
