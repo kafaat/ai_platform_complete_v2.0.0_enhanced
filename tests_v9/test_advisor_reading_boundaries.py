@@ -82,7 +82,9 @@ def test_foreign_nested_record_is_not_a_witness(monkeypatch, current, intent, pa
         record = record[key]
     record["tenant_id"] = OTHER
     for prompt in (question, INVENTORY):
-        assert value not in _chat(monkeypatch, current, prompt)["answer_ar"]
+        response = _chat(monkeypatch, current, prompt)
+        assert value not in response["answer_ar"]
+        assert OTHER not in json.dumps(response["annotations"])
 
 
 @pytest.mark.parametrize(
@@ -130,6 +132,7 @@ def test_unconfirmed_receipt_cannot_publish_readings_or_snapshot(monkeypatch, cu
     assert not body["annotations"].get("reading_sources")
     assert "24.2" not in json.dumps(body["annotations"])
 
+
 @pytest.mark.parametrize("confidence", [None, False, 0.7999, 1.5])
 def test_untrusted_lab_score_does_not_prove_surface(monkeypatch, current, confidence):
     current["soil"]["layers"][0]["properties"]["ec"]["confidence"] = confidence
@@ -139,18 +142,27 @@ def test_untrusted_lab_score_does_not_prove_surface(monkeypatch, current, confid
 def test_a_deeper_critical_reading_requires_review(monkeypatch, current):
     from tests_v9.test_advisor_shows_measurements import reading
 
-    current["soil"]["layers"].append({
-        "depth_from_cm": 30, "depth_to_cm": 60,
-        "properties": {"ec": reading(9.2, "dS/m", at=current["as_of_time"])},
-    })
+    current["soil"]["layers"].append(
+        {
+            "depth_from_cm": 30,
+            "depth_to_cm": 60,
+            "properties": {"ec": reading(9.2, "dS/m", at=current["as_of_time"])},
+        }
+    )
     shown = _chat(monkeypatch, current, "ما ملوحة السطح؟")["answer_ar"]
     assert "حرجة" in shown and "6.4" not in shown and "9.2" not in shown
 
 
-@pytest.mark.parametrize("question", [
-    "ما ملوحة مياه الري؟", "What is the water salinity?", "كم هطول اليوم؟",
-    "ما قراءة الحموضة؟", "How much rain today?",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "ما ملوحة مياه الري؟",
+        "What is the water salinity?",
+        "كم هطول اليوم؟",
+        "ما قراءة الحموضة؟",
+        "How much rain today?",
+    ],
+)
 def test_a_different_quantity_cannot_answer(monkeypatch, current, question):
     shown = _chat(monkeypatch, current, question)["answer_ar"]
     assert "6.4" not in shown and "24.2" not in shown and "0 مم" not in shown and "؟" in shown

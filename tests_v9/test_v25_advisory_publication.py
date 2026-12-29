@@ -206,7 +206,12 @@ async def test_selected_scene_only_publishes_owner_measurements_for_that_day(
 
     async def record(**kwargs):
         recorded_ids.extend(kwargs["evidence_ids"])
-        receipt = {"status": "recorded", "persisted": True}
+        receipt = {
+            "status": "recorded",
+            "persisted": True,
+            "receipt_id": "beef5325-5f2d-4632-8538-09214dd05db2",
+            "entity_id": FIELD,
+        }
         if "model_output" in kwargs:
             receipt["advisory_validation"] = await module._preview_advice_facts(
                 object(), SimpleNamespace(**kwargs)

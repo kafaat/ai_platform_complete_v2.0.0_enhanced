@@ -18,7 +18,6 @@ from math import isfinite
 from typing import Any
 
 from shared.ai.structured_advisory import AdvisoryRejected, fact_catalog
-from shared.contracts.soil.salinity_evidence import MIN_CONFIDENCE, is_current_salinity_date
 from shared.contracts.soil.moisture_policy import (
     DYNAMIC_PROPERTY_TTL_S,
     FRESH,
@@ -26,6 +25,7 @@ from shared.contracts.soil.moisture_policy import (
     classify_freshness,
     reading_age_s,
 )
+from shared.contracts.soil.salinity_evidence import MIN_CONFIDENCE, is_current_salinity_date
 
 _PRODUCTS = {
     "weather": "الطقس",
@@ -298,7 +298,11 @@ def measurements_ar(
         vouched &= permitted
     spectral = state.get("spectral") if "spectral" in vouched else None
     if day:
-        days = {ix: day for ix in _INDICES if ix in scene_indices and spectral and index_day(spectral, ix) == day}
+        days = {
+            ix: day
+            for ix in _INDICES
+            if ix in scene_indices and spectral and index_day(spectral, ix) == day
+        }
         return _spectral(spectral or {}, facts, days)[0] or " لا يتوفر مؤشر مؤهّل بهذا التاريخ."
     told: dict[str, tuple[str, str]] = {}
     for name in vouched & {"weather", "soil", "spectral"}:

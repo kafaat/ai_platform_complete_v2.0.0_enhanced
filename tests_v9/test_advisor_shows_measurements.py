@@ -93,7 +93,9 @@ def owner_state(**products):
     current = state()
     for name in ("weather", "water", "soil", "spectral"):
         current[name] = products.get(name)
-    current["availability"] = {key: current[key] is not None for key in ("weather", "soil", "water", "spectral")}
+    current["availability"] = {
+        key: current[key] is not None for key in ("weather", "soil", "water", "spectral")
+    }
     current["ai_context_pack"] = {"field_id": FIELD, "tenant_id": TENANT}
     return rehash(current)
 
@@ -121,9 +123,15 @@ def ask(monkeypatch, current, body=None, headers=None, receipt=None):
         httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(transport), **kw)
     )
     monkeypatch.setenv("AI_GENERATION_ENABLED", "false")
-    audit = AsyncMock(return_value=receipt if receipt is not None else {
-        "status": "recorded", "persisted": True, "receipt_id": "bc37779f-a57f-4ae1-a811-26912a4b639b",
-    })
+    audit = AsyncMock(
+        return_value=receipt
+        if receipt is not None
+        else {
+            "status": "recorded",
+            "persisted": True,
+            "receipt_id": "bc37779f-a57f-4ae1-a811-26912a4b639b",
+        }
+    )
     monkeypatch.setattr(runtime, "_record_ai_advice_event", audit)
     monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=current))
     answer = TestClient(main.app).post(
@@ -504,7 +512,8 @@ def test_the_same_snapshot_gives_the_same_words_and_is_not_changed():
     )
     before = copy.deepcopy(current)
     first = measurements_ar(current, field_id=FIELD, now=NOW)
-    assert first == measurements_ar(copy.deepcopy(current), field_id=FIELD) and current == before
+    assert first == measurements_ar(copy.deepcopy(current), field_id=FIELD, now=NOW)
+    assert current == before
 
 
 @pytest.mark.parametrize(
@@ -557,7 +566,7 @@ def row(prop, value, source, unit=None, at=NOW, quality="accepted", top=0, botto
         "depth_from_cm": top, "depth_to_cm": bottom, "observed_at": at, "received_at": at,
         "source_type": source, "source_id": "s", "quality_status": quality, "confidence": 0.8,
     }
-snapshot = compose_snapshot(tenant_id=tenant, field_id=field, observations=[
+snapshot = compose_snapshot(tenant_id=tenant, field_id=field, now=NOW, observations=[
     row("soil_moisture", 22.5, "sensor", "vwc_pct"),
     row("ec", 6.4, "laboratory", "dS/m", NOW - timedelta(days=30), top=30, bottom=60),
     row("ph", 7.9, "laboratory", "pH"),

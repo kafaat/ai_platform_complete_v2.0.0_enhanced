@@ -55,8 +55,12 @@ class FieldAnswer:
 
 def _missing(topic, gap, reason="missing"):
     label = _LABEL[topic]
-    prompt = _ASK.get(topic, "هل تتوفر صورة أحدث موثقة التاريخ؟" if topic in readings._INDICES
-                      else "هل لديك قراءة حديثة محددة الوقت والمصدر؟")
+    prompt = _ASK.get(
+        topic,
+        "هل تتوفر صورة أحدث موثقة التاريخ؟"
+        if topic in readings._INDICES
+        else "هل لديك قراءة حديثة محددة الوقت والمصدر؟",
+    )
     detail = {
         "conflict": f"يوجد تعارض في بيانات {label}، فحجبت القيمة.",
         "stale": f"سجل {label} قديم، فلا أستعمله للحالة الراهنة.",
@@ -85,20 +89,37 @@ def _scoped_tree(value, field_id, tenant_id, season):
     return True
 
 
+def product_scope_matches(state, field_id, tenant_id):
+    return all(
+        _scoped_tree(state.get(key), field_id, tenant_id, state.get("season_id"))
+        for key in ("soil", "weather", "spectral", "water")
+    )
+
+
 def dated_indices(question, state, indices, field_id, tenant_id):
     """A date constrains the observation. It never requests unrelated measurements."""
     q = _normalize(question)
-    if re.search(r"حرار|رياح|هطول|مطر|طقس|رطوبة (?:ال)?(?:هواء|ترب)|temperature|weather|humidity|rain|wind|soil moisture", q):
+    if re.search(
+        r"حرار|رياح|هطول|مطر|طقس|رطوبة (?:ال)?(?:هواء|ترب)|temperature|weather|humidity|rain|wind|soil moisture",
+        q,
+    ):
         return set()
     requested = {ix for ix in readings._INDICES if ix in q}
     image = state.get("spectral")
-    if (not isinstance(image, dict) or not _scoped_tree(image, field_id, tenant_id, state.get("season_id"))
-        or (state.get("availability") or {}).get("spectral") is not True or _status(image)):
+    if (
+        not isinstance(image, dict)
+        or not _scoped_tree(image, field_id, tenant_id, state.get("season_id"))
+        or (state.get("availability") or {}).get("spectral") is not True
+        or _status(image)
+    ):
         return set()
     now = datetime.now(UTC)
     try:
-        return {ix for ix in indices if ix in (requested or readings._INDICES)
-                and _valid_index(image, ix, now)}
+        return {
+            ix
+            for ix in indices
+            if ix in (requested or readings._INDICES) and _valid_index(image, ix, now)
+        }
     except readings._MISSHAPEN:
         return set()
 
@@ -111,7 +132,9 @@ def _status(product):
         return "missing"
     if product.get("conflict") or any("conflict" in str(item) for item in limits):
         return "conflict"
-    if product.get("stale") or any("stale" in str(item) or "not_fresh" in str(item) for item in limits):
+    if product.get("stale") or any(
+        "stale" in str(item) or "not_fresh" in str(item) for item in limits
+    ):
         return "stale"
     if limits or product.get("operational_eligible") is False:
         return "missing"
@@ -119,8 +142,10 @@ def _status(product):
 
 
 def _soil_answer(product, topic, gap, now):
-    if any(c.get("property") == topic and c.get("simultaneous") is not False
-           for c in product.get("conflicts") or ()):
+    if any(
+        c.get("property") == topic and c.get("simultaneous") is not False
+        for c in product.get("conflicts") or ()
+    ):
         return _missing(topic, gap, "conflict")
     if topic == "ec":
         candidate = salinity_by_depth(_lab_ec_readings(product["layers"], now), now.date())
@@ -129,9 +154,12 @@ def _soil_answer(product, topic, gap, now):
             return FieldAnswer(
                 "يحتاج سجل ملوحة التربة إلى مراجعة مختص بسبب قراءة حرجة لم تُحسم."
                 " لا تمثّل قراءة العمق ملوحة السطح. هل يمكنك توثيق عينة أحدث من الموضع والعمق نفسيهما؟",
-                gap)
+                gap,
+            )
         if status != "complete":
-            return _missing(topic, gap, {"old":"stale","conflicting":"conflict"}.get(status,"missing"))
+            return _missing(
+                topic, gap, {"old": "stale", "conflicting": "conflict"}.get(status, "missing")
+            )
         surface = candidate["surface"]
         if not surface.get("sampled_at"):
             return _missing(topic, gap)
@@ -143,10 +171,13 @@ def _soil_answer(product, topic, gap, now):
         if not item or (item.get("uncertainty") or {}).get("depth_declared") is False:
             continue
         if topic == "ec":
-            if (depth != (surface["depth_from_cm"], surface["depth_to_cm"])
+            if (
+                depth != (surface["depth_from_cm"], surface["depth_to_cm"])
                 or item.get("selected_source") != "laboratory"
-                or item.get("value") != surface["value"] or item.get("unit") != "dS/m"
-                or item.get("observed_at") != surface["sampled_at"]):
+                or item.get("value") != surface["value"]
+                or item.get("unit") != "dS/m"
+                or item.get("observed_at") != surface["sampled_at"]
+            ):
                 continue
             item = {**item, "alternatives": []}
         if depth in rows:
@@ -163,7 +194,9 @@ def _soil_answer(product, topic, gap, now):
         return _missing(topic, gap, "stale" if stale else "missing")
     if len(rows) > readings._MAX_SOIL or stale:
         return _missing(topic, gap, "stale" if stale else "missing")
-    return FieldAnswer("سجل التربة. " + "، ".join(rows[d] for d in sorted(rows)) + ".", None, ("soil",))
+    return FieldAnswer(
+        "سجل التربة. " + "، ".join(rows[d] for d in sorted(rows)) + ".", None, ("soil",)
+    )
 
 
 def _valid_index(product, ix, now):
@@ -176,9 +209,12 @@ def _valid_index(product, ix, now):
         return False
     if record is None:
         return ix == "ndvi"
-    return (record.get("quality_status", product.get("quality_status")) in {"verified", "validated"}
-            and type(record.get("value", value)) in (float, int)
-            and record.get("value", value) == value and not _status(record))
+    return (
+        record.get("quality_status", product.get("quality_status")) in {"verified", "validated"}
+        and type(record.get("value", value)) in (float, int)
+        and record.get("value", value) == value
+        and not _status(record)
+    )
 
 
 def _weather_answer(product, facts, topic, gap, now):
@@ -203,8 +239,9 @@ def _weather_answer(product, facts, topic, gap, now):
         topic in {"wind_speed_ms", "precipitation_mm"} and value < 0
     ):
         return _missing(topic, gap, "conflict")
-    return FieldAnswer(f"{label} {readings._number(value)} {unit} بحسب خدمة الطقس ({at}).",
-                       None, ("weather",))
+    return FieldAnswer(
+        f"{label} {readings._number(value)} {unit} بحسب خدمة الطقس ({at}).", None, ("weather",)
+    )
 
 
 def _history(q, pack, evidence_ids, harvest, now, season):
@@ -215,24 +252,40 @@ def _history(q, pack, evidence_ids, harvest, now, season):
         asks_wheat = re.search(r"قمح|\bالبر\b|wheat", q)
         explicit_last = re.search(r"اخر حصاد|last harvest", q)
         # Match only known crop names or an unqualified request for the last sealed harvest.
-        generic = re.fullmatch(r"[ ؟?.]*(?:ما غلة اخر حصاد|what was the last harvest yield)[ ؟?.]*", q)
-        if ((asks_wheat or generic)
+        generic = re.fullmatch(
+            r"[ ؟?.]*(?:ما غلة اخر حصاد|what was the last harvest yield)[ ؟?.]*", q
+        )
+        if (
+            (asks_wheat or generic)
             and not re.search(r"ذرة|maize|corn|tomato|طماطم|شعير|barley|rice|الارز", q)
             and day <= now.date().isoformat()
-            and _same_scope(item, field_id, pack["tenant_id"], item.get("season_id") if explicit_last else season)
+            and _same_scope(
+                item,
+                field_id,
+                pack["tenant_id"],
+                item.get("season_id") if explicit_last else season,
+            )
             and (not asks_wheat or item.get("crop") in ("wheat", "قمح", "القمح"))
-            and f"field-memory:{field_id}:harvest:{fingerprint}" in evidence_ids):
+            and f"field-memory:{field_id}:harvest:{fingerprint}" in evidence_ids
+        ):
             return FieldAnswer(
                 f"الغلة المسجّلة في آخر حصاد موثّق بتاريخ {day} هي {amount} كغ/هكتار."
-                " لا تثبت هذه القراءة إنتاجية الموسم الجاري.", None, ("last_verified_harvest",))
+                " لا تثبت هذه القراءة إنتاجية الموسم الجاري.",
+                None,
+                ("last_verified_harvest",),
+            )
     if not re.search(r"عملية زراعية|اخر عملية|اخر شغل|\boperations?\b", q):
         return None
     ops = pack.get("operations_timeline")
     if not isinstance(ops, dict) or ops.get("available") is not True:
         return None
     events, total = ops.get("events"), ops.get("total")
-    if (type(total) is not int or not isinstance(events, list) or not 0 < len(events) <= total
-        or f"field-memory:{field_id}:events:{total}" not in evidence_ids):
+    if (
+        type(total) is not int
+        or not isinstance(events, list)
+        or not 0 < len(events) <= total
+        or f"field-memory:{field_id}:events:{total}" not in evidence_ids
+    ):
         return None
     completed = {}
     for item in events[:300]:
@@ -249,8 +302,11 @@ def _history(q, pack, evidence_ids, harvest, now, season):
         return None
     stamp = max(completed)
     label = _OPERATION_LABEL[completed[stamp]]
-    return FieldAnswer(f"آخر عملية مكتملة ظاهرة في سجل الحقل هي {label}"
-                       f" ({readings._instant(stamp.isoformat())}).", None, ("operations_timeline",))
+    return FieldAnswer(
+        f"آخر عملية مكتملة ظاهرة في سجل الحقل هي {label} ({readings._instant(stamp.isoformat())}).",
+        None,
+        ("operations_timeline",),
+    )
 
 
 def _topic(q, gap):
@@ -263,8 +319,11 @@ def _topic(q, gap):
     for ix in readings._INDICES:
         if ix in q:
             return ix
-    for pattern, key in (("حرار|temperature", "temperature_c"), ("رطوب|humidity", "humidity_pct"),
-                         ("رياح|wind", "wind_speed_ms")):
+    for pattern, key in (
+        ("حرار|temperature", "temperature_c"),
+        ("رطوب|humidity", "humidity_pct"),
+        ("رياح|wind", "wind_speed_ms"),
+    ):
         if re.search(pattern, q):
             return key
     if re.search(r"قياس|قراء|measure|reading|طقس|weather", q):
@@ -272,8 +331,19 @@ def _topic(q, gap):
     return None
 
 
-def field_answer(question, gap, *, state, field_id, tenant_id, day, scene_indices,
-                 evidence_ids, harvest, now=None):
+def field_answer(
+    question,
+    gap,
+    *,
+    state,
+    field_id,
+    tenant_id,
+    day,
+    scene_indices,
+    evidence_ids,
+    harvest,
+    now=None,
+):
     """Call for fresh owner reads only. A refusal must survive any selected date."""
     if not field_id or not isinstance(state, dict):
         return None
@@ -281,17 +351,24 @@ def field_answer(question, gap, *, state, field_id, tenant_id, day, scene_indice
     q = _normalize(question)
     pack = state.get("ai_context_pack")
     season = state.get("season_id")
-    if (not isinstance(pack, dict) or pack.get("field_id") != field_id
+    if (
+        not isinstance(pack, dict)
+        or pack.get("field_id") != field_id
         or pack.get("tenant_id") != tenant_id
         or not _same_scope(state, field_id, tenant_id, season)
-        or not _same_scope(pack, field_id, tenant_id, season)):
+        or not _same_scope(pack, field_id, tenant_id, season)
+    ):
         return None
     if day and gap:
         return None
     # No confirmation of a supplied amount, alternative date or forecast by a current reading.
-    if not day and re.search(r"\d|غدا|امس|توقع|البارح|الاسبوع|yesterday|tomorrow|forecast|last week", q):
+    if not day and re.search(
+        r"\d|غدا|امس|توقع|البارح|الاسبوع|yesterday|tomorrow|forecast|last week", q
+    ):
         return None
-    if gap == "precipitation_amount_unverified" and re.search(r"اليوم|ليلة|البارح|يومي|today|daily|last night", q):
+    if gap == "precipitation_amount_unverified" and re.search(
+        r"اليوم|ليلة|البارح|يومي|today|daily|last night", q
+    ):
         return None
     topic = _topic(q, gap)
     try:
@@ -303,23 +380,34 @@ def field_answer(question, gap, *, state, field_id, tenant_id, day, scene_indice
         products = {}
         for name in ("weather", "soil", "water", "spectral"):
             data = state.get(name)
-            if (state["availability"].get(name) is True
-                and _scoped_tree(data, field_id, tenant_id, season)):
+            if state["availability"].get(name) is True and _scoped_tree(
+                data, field_id, tenant_id, season
+            ):
                 products[name] = data
         if topic == "water":
             water = products.get("water", {})
             if water.get("stale") or water.get("conflict"):
-                text = "بيان الميزان المائي قديم." if water.get("stale") else "يوجد تعارض في الميزان المائي."
+                text = (
+                    "بيان الميزان المائي قديم."
+                    if water.get("stale")
+                    else "يوجد تعارض في الميزان المائي."
+                )
                 return FieldAnswer(text + " هل لديك قراءة أحدث من عداد التدفق؟", gap)
             text, status = water_evidence(state if water else {}, facts, now)
             return FieldAnswer(text, gap, ("water",) if status == "verified" else ())
-        permitted = {key for key, product in products.items()
-                     if not _status(product) and any(p.startswith(f"/{key}/") for p in facts)}
+        permitted = {
+            key
+            for key, product in products.items()
+            if not _status(product) and any(p.startswith(f"/{key}/") for p in facts)
+        }
         if day or topic == "inventory":
             if "spectral" in permitted:
                 image = products["spectral"]
-                if any(not _valid_index(image, ix, now) for ix in readings._INDICES
-                       if f"/spectral/indices/{ix}" in facts):
+                if any(
+                    not _valid_index(image, ix, now)
+                    for ix in readings._INDICES
+                    if f"/spectral/indices/{ix}" in facts
+                ):
                     permitted.discard("spectral")
             if "soil" in permitted and any(
                 c.get("simultaneous") is not False for c in products["soil"].get("conflicts") or ()
@@ -328,23 +416,43 @@ def field_answer(question, gap, *, state, field_id, tenant_id, day, scene_indice
             if "weather" in permitted:
                 current = products["weather"].get("products", {}).get("current", {})
                 keys = [k for k in readings._WEATHER if current.get(k) is not None]
-                if not keys or not all(_weather_answer(products["weather"], facts, k, gap, now).sources for k in keys):
+                if not keys or not all(
+                    _weather_answer(products["weather"], facts, k, gap, now).sources for k in keys
+                ):
                     permitted.discard("weather")
             permitted.discard("water")
             if day:
                 permitted &= {"spectral"}
             if not permitted and not day:
-                if any(data.get("products") or data.get("layers") or data.get("indices") for data in products.values()):
-                    return FieldAnswer("لم أجد قياسًا صالحًا ومؤرخًا للعرض. هل لديك سجل أحدث من المصدر؟", "measurement_missing")
+                if any(
+                    data.get("products") or data.get("layers") or data.get("indices")
+                    for data in products.values()
+                ):
+                    return FieldAnswer(
+                        "لم أجد قياسًا صالحًا ومؤرخًا للعرض. هل لديك سجل أحدث من المصدر؟",
+                        "measurement_missing",
+                    )
                 return None
-            answer = readings.measurements_ar(state, field_id=field_id, permitted=permitted,
-                                              day=day, scene_indices=scene_indices, now=now)
-            if day and not any(readings.index_day(products.get("spectral", {}), ix) == day
-                               and f"/spectral/indices/{ix}" in facts for ix in scene_indices):
+            answer = readings.measurements_ar(
+                state,
+                field_id=field_id,
+                permitted=permitted,
+                day=day,
+                scene_indices=scene_indices,
+                now=now,
+            )
+            if day and not any(
+                readings.index_day(products.get("spectral", {}), ix) == day
+                and f"/spectral/indices/{ix}" in facts
+                for ix in scene_indices
+            ):
                 permitted.clear()
             return FieldAnswer(answer.strip(), None, tuple(sorted(permitted)))
-        name = "soil" if topic in readings._SOIL else (
-            "spectral" if topic in readings._INDICES else "weather")
+        name = (
+            "soil"
+            if topic in readings._SOIL
+            else ("spectral" if topic in readings._INDICES else "weather")
+        )
         product = products.get(name)
         if reason := _status(product):
             return _missing(topic, gap, reason)
@@ -364,6 +472,9 @@ def field_answer(question, gap, *, state, field_id, tenant_id, day, scene_indice
         at = readings.index_day(product, topic)
         return FieldAnswer(
             f"متوسط الحقل {topic.upper()} {readings._number(fact['value'])} دون وحدة"
-            f" بحسب صورة الحقل بتاريخ {at}. لا يثبت المؤشر وحده سبب التغيّر.", None, ("spectral",))
+            f" بحسب صورة الحقل بتاريخ {at}. لا يثبت المؤشر وحده سبب التغيّر.",
+            None,
+            ("spectral",),
+        )
     except (AdvisoryRejected, *readings._MISSHAPEN):
         return None

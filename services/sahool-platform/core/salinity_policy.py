@@ -33,14 +33,21 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.thresholds import SALINITY_CRITICAL_ECE
-
 from shared.contracts.soil.salinity_evidence import (
     MAX_AGE_DAYS,
     MIN_CONFIDENCE,
-    SURFACE_BOTTOM_CM as SURFACE_BOTTOM_CM,
     _interval,
+)
+from shared.contracts.soil.salinity_evidence import (
+    SURFACE_BOTTOM_CM as SURFACE_BOTTOM_CM,
+)
+from shared.contracts.soil.salinity_evidence import (
     is_current_salinity_date as is_current_salinity_date,
+)
+from shared.contracts.soil.salinity_evidence import (
     is_surface_reading as is_surface_reading,
+)
+from shared.contracts.soil.salinity_evidence import (
     salinity_by_depth as salinity_by_depth,
 )
 
@@ -50,6 +57,8 @@ from shared.contracts.soil.salinity_evidence import (
 ECE_STRONG = 2.0
 # ECw القويّة: ملوحة ماء الريّ المؤثّرة (إرشاديّة عامّة). dS/m.
 ECW_STRONG = 1.5
+
+
 def root_zone_ece(layers: list[dict], root_depth_cm: float) -> dict[str, Any]:
     """The depth-weighted mean of the current ``layers`` over the rooting depth: ``ece``, None
     while a part of that depth is not measured, and ``covered_share`` of it. Where two samples

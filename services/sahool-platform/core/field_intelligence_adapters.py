@@ -22,13 +22,12 @@ from api.raster_service_client import (
     get_provider_status_sync,
 )
 
-from shared.contracts.soil.salinity_evidence import _instant, _is_number, _lab_ec_readings
-
 from core.salinity_policy import (
     critical_beside,
     ece_label,
     salinity_by_depth,
 )
+from shared.contracts.soil.salinity_evidence import _instant, _is_number, _lab_ec_readings
 
 # عناوين الخدمات الداخليّة (قابلة للضبط من البيئة — افتراضات compose)
 WEATHER_URL = os.getenv("WEATHER_SERVICE_URL", "http://sahool-weather-service:8000")

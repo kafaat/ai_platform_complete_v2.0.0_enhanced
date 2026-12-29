@@ -1701,6 +1701,13 @@ async def build_evidence_response(
                 },
             )
 
+        if req.field_id and req.current_field_state is None and isinstance(field_state, dict):
+            from .field_answer import product_scope_matches
+
+            if not product_scope_matches(field_state, req.field_id, tenant_id):
+                # Discard the whole snapshot before annotations, prompts and tools.
+                field_state = {"field_id": req.field_id, "status": "scope_conflict"}
+
         # What the platform read the field as, for the receipt of this advice: from its own answer
         # only, and no evidence, so no tool, prompt or annotation gets it.
         field_digest = None
@@ -2000,15 +2007,25 @@ async def build_evidence_response(
         from .field_answer import dated_indices, field_answer
 
         if day and scene_indices:
-            eligible_indices = dated_indices(req.question, field_state, scene_indices, req.field_id, tenant_id)
+            eligible_indices = dated_indices(
+                req.question, field_state, scene_indices, req.field_id, tenant_id
+            )
         if req.current_field_state is None:
             focused = field_answer(
-                req.question, answer_gap, state=field_state, field_id=req.field_id,
-                tenant_id=tenant_id, day=day, scene_indices=eligible_indices,
-                evidence_ids=evidence_ids, harvest=_harvest_measure(ai_pack) if ai_pack else None,
+                req.question,
+                answer_gap,
+                state=field_state,
+                field_id=req.field_id,
+                tenant_id=tenant_id,
+                day=day,
+                scene_indices=eligible_indices,
+                evidence_ids=evidence_ids,
+                harvest=_harvest_measure(ai_pack) if ai_pack else None,
             )
-        review_only = answer_gap in REVIEW_ONLY or answer_gap == "question_needs_context" or (
-            not day and focused is not None
+        review_only = (
+            answer_gap in REVIEW_ONLY
+            or answer_gap == "question_needs_context"
+            or (not day and focused is not None)
         )
         if focused:
             lead, answer_gap = focused.text, focused.gap
@@ -2256,19 +2273,27 @@ async def build_evidence_response(
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
         **({"field_digest": field_digest} if field_digest else {}),
     )
+    reading_receipt = (
+        audit_event.get("persisted") is True
+        and not _receipt_refusal(audit_event, req.field_id)
+        and audit_event.get("entity_id", req.field_id) == req.field_id
+        and audit_event.get("tenant_id", tenant_id) == tenant_id
+    )
     if focused and focused.sources:
-        if (audit_event.get("persisted") is True
-            and not _receipt_refusal(audit_event, req.field_id)
-            and audit_event.get("entity_id", req.field_id) == req.field_id
-            and audit_event.get("tenant_id", tenant_id) == tenant_id):
+        if reading_receipt:
             annotations["reading_sources"] = [
-                {"source": key, "product_digest": field_state["evidence_digests"].get(key)
-                    or advisory_digest(ai_pack[key])}
+                {
+                    "source": key,
+                    "product_digest": field_state["evidence_digests"].get(key)
+                    or advisory_digest(ai_pack[key]),
+                }
                 for key in focused.sources
             ]
         else:
             annotations.pop("canonical_field_state", None)
-            answer_ar = "تعذّر تأكيد حفظ إيصال المشورة، فحجبت قراءات الحقل. أعد المحاولة بعد عودة الخدمة."
+            answer_ar = (
+                "تعذّر تأكيد حفظ إيصال المشورة، فحجبت قراءات الحقل. أعد المحاولة بعد عودة الخدمة."
+            )
             answer_gap = "measurement_value_unverified"
     if field_view and audit_event.get("persisted") is True:
         annotations["field_evidence"] = field_view
@@ -2276,6 +2301,7 @@ async def build_evidence_response(
     if model_output is not None and isinstance(validation, dict):
         if (
             audit_event.get("persisted") is True
+            and (not focused or reading_receipt)
             and validation.get("status") == "verified"
             and validation.get("schema_version") == ADVISORY_SCHEMA
             and validation.get("model_output_digest") == advisory_digest(model_output)
