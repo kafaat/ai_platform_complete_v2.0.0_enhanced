@@ -45,7 +45,8 @@ COPY services/sahool-platform/core/thresholds.py services/sahool-platform/core/w
 RUN touch /app/core/__init__.py
 COPY shared/ /app/shared/
 COPY services/weather-service/ /app/
-RUN useradd -m sahool && chown -R sahool:sahool /app
+RUN useradd -m sahool && chown root:root /app /app/.sahool-build-metadata.json && \
+    chmod 0444 /app/.sahool-build-metadata.json
 USER sahool
 EXPOSE 8000
 HEALTHCHECK --interval=20s --timeout=5s --retries=3 CMD curl -sf http://localhost:8000/healthz || exit 1

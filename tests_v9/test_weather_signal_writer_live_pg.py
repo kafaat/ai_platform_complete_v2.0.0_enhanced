@@ -171,6 +171,7 @@ class Live:
         await self.admin.execute(
             f'GRANT SELECT, INSERT, DELETE ON weather_signals TO "{self.writer}";'
             f'GRANT SELECT ON weather_signals, field_weather_overlay TO "{self.reader}";'
+            f'GRANT SELECT(tenant_id,field_id,geometry_version) ON fields TO "{self.reader}";'
             f'GRANT SELECT ON weather_signals, field_weather_overlay TO "{self.member}";'
             f'GRANT "{self.writer}" TO "{self.member}";'
             f'GRANT INSERT, DELETE ON weather_signals TO "{self.group}";'
@@ -608,7 +609,16 @@ def test_new_issue_retires_missing_types_and_quiet_issue_cannot_be_undone():
     async def scenario():
         async with Live() as live:
             pool = await live.writer_pool()
+            reader = await asyncpg.connect(live.dsn[live.reader], statement_cache_size=0)
             try:
+                version = await live.admin.fetchval(
+                    "INSERT INTO fields(field_id,tenant_id,name,lat,lon,geometry) "
+                    "VALUES($1,$2,'test',15.5,44.5,"
+                    "ST_AsGeoJSON(ST_MakeEnvelope(44,15,45,16,4326))::jsonb) "
+                    "RETURNING geometry_version",
+                    live.field,
+                    live.tenant,
+                )
                 first = await live.admin.fetchval("SELECT now() - interval '5 minutes'")
                 second = await live.admin.fetchval("SELECT now() - interval '3 minutes'")
                 third = await live.admin.fetchval("SELECT now() - interval '1 minute'")
@@ -622,13 +632,15 @@ def test_new_issue_retires_missing_types_and_quiet_issue_cannot_be_undone():
 
                 async def publish(record):
                     await live.admin.execute(
-                        "INSERT INTO field_weather_overlay(tenant_id,field_id,time,forecast_source)"
-                        " VALUES ($1,$2,$3,'grid')",
+                        "INSERT INTO field_weather_overlay "
+                        "(tenant_id,field_id,time,forecast_source,field_geometry_version)"
+                        " VALUES ($1,$2,$3,'grid',$4)",
                         live.tenant,
                         live.field,
                         record["time"],
+                        version,
                     )
-                    return await live.engine._write_scoped(pool, record, reader=live.admin)
+                    return await live.engine._write_scoped(pool, record, reader=reader)
 
                 assert await publish(original) == len(live.signal_types())
                 # A row over an hour old can still have most of its validity remaining.
@@ -650,12 +662,19 @@ def test_new_issue_retires_missing_types_and_quiet_issue_cannot_be_undone():
                 assert await publish(quiet) == 0
                 assert await live.counts() == {"disease_risk_high": 1}
                 for obsolete in (original, reduced):
-                    assert await live.engine._write_scoped(pool, obsolete, reader=live.admin) == 0
+                    retired = await live.engine._write_scoped(pool, obsolete, reader=reader)
+                    assert retired is None
                 assert await live.counts() == {"disease_risk_high": 1}
             finally:
+                await reader.close()
                 await pool.close()
                 await live.admin.execute(
                     "DELETE FROM field_weather_overlay WHERE tenant_id=$1 AND field_id=$2",
+                    live.tenant,
+                    live.field,
+                )
+                await live.admin.execute(
+                    "DELETE FROM fields WHERE tenant_id=$1 AND field_id=$2",
                     live.tenant,
                     live.field,
                 )

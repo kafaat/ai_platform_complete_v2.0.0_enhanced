@@ -118,6 +118,7 @@ def redis_fields() -> dict:
         cache["backend"] != "redis"
         or cache.get("redis_error")
         or cache["redis_configured"] is not True
+        or cache.get("roundtrip_verified") is not True
     ):
         raise ValueError("weather cache is not ready")
     return {

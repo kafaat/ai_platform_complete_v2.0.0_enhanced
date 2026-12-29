@@ -54,9 +54,11 @@ _RECENT_OVERLAYS_SQL = (
     "SELECT DISTINCT ON (tenant_id, field_id) "
     "tenant_id, field_id, spray_suitability_score, disease_risk_score, "
     "trafficability_score, heat_stress_hours, frost_risk_hours, "
-    "hours_evaluated, frost_evaluable_hours, heat_evaluable_hours, time, forecast_source "
+    "hours_evaluated, frost_evaluable_hours, heat_evaluable_hours, time, forecast_source, "
+    "field_geometry_version, time <= NOW() - INTERVAL '1 hour' AS cleanup_only "
     "FROM field_weather_overlay "
-    "WHERE time <= NOW() AND time > NOW() - INTERVAL '1 hour' "
+    "WHERE time <= NOW() AND time > NOW() - "
+    f"make_interval(hours => {max(1, SIGNAL_TTL_HOURS)}) "
     "ORDER BY tenant_id, field_id, time DESC"
 )
 # يُستعلَم فقط حين لا تراكب طازجاً: يُفرِّق «لا صفّ قطّ» (لا منتِج) عن «منتِجٌ توقّف».
@@ -64,10 +66,12 @@ _NEWEST_OVERLAY_SQL = "SELECT max(time) FROM field_weather_overlay"
 # Check again after taking the per-field lock. A newer issue may have arrived
 # while this batch waited, including one that produces no signal at all.
 _LATEST_ISSUE_SQL = (
-    "SELECT time FROM field_weather_overlay "
-    "WHERE tenant_id = $1 AND field_id = $2 "
-    "AND time <= statement_timestamp() AND time > statement_timestamp() - INTERVAL '1 hour' "
-    "ORDER BY time DESC LIMIT 1"
+    "SELECT o.time, o.field_geometry_version = f.geometry_version AS same_boundary "
+    "FROM field_weather_overlay o LEFT JOIN fields f "
+    "ON f.tenant_id=o.tenant_id AND f.field_id=o.field_id "
+    "WHERE o.tenant_id = $1 AND o.field_id = $2 "
+    "AND o.time <= statement_timestamp() AND o.time > statement_timestamp() - INTERVAL '1 hour' "
+    "ORDER BY o.time DESC LIMIT 1"
 )
 # A dated overlay is a complete snapshot, including absent types. Only retire
 # this engine's own active rows. Undated legacy calls replace their own types.
@@ -164,15 +168,15 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
         )
     else:
         msg = (
-            f"دورة الإشارات [{report.state}]: {report.unevaluable} تراكباً طازجاً بلا ساعاتٍ "
-            f"مُقيَّمة (hours_evaluated) — لا إشارة تُحسَب ({GAP_ID})."
+            f"دورة الإشارات [{report.state}]: تعذّر تقييم {report.unevaluable} تراكباً "
+            f"لغياب ساعات التقييم أو تغير الإصدار أو حدود الحقل ({GAP_ID})."
         )
     level = logging.WARNING if report.state != previous_state else logging.INFO
     return level, msg
 
 
-async def process_overlay(conn, overlay: dict, *, reader=None) -> int:
-    """Count signals evaluated for this field, including unchanged replays."""
+async def process_overlay(conn, overlay: dict, *, reader=None) -> int | None:
+    """Count evaluated signals. None marks an invalidated or superseded overlay."""
     field_id = overlay["field_id"]
     tenant_id = str(overlay["tenant_id"])
     if not is_evaluable(overlay):
@@ -210,9 +214,19 @@ async def process_overlay(conn, overlay: dict, *, reader=None) -> int:
         )
         if issued is not None:
             if reader is not None:
-                latest = await reader.fetchval(_LATEST_ISSUE_SQL, tenant_id, field_id)
-                if latest != issued:
-                    return 0
+                # Fields retain their normal tenant policy. This is a separate
+                # restricted reader in split mode, a savepoint in legacy mode.
+                async with reader.transaction():
+                    await reader.execute(
+                        "SELECT set_config('app.current_tenant', $1, true)", tenant_id
+                    )
+                    latest = await reader.fetchrow(_LATEST_ISSUE_SQL, tenant_id, field_id)
+                if not latest or latest["time"] != issued:
+                    return None
+                if latest["same_boundary"] is not True:
+                    # Do not keep live signals for an old or deleted boundary.
+                    await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, [], [], True)
+                    return None
             elif not await conn.fetchval(
                 "SELECT $1::timestamptz <= statement_timestamp() AND "
                 "$1 > statement_timestamp() - INTERVAL '1 hour'",
@@ -248,6 +262,38 @@ async def _write_scoped(writer_pool, overlay, *, reader=None):
         return await process_overlay(writer, overlay, reader=reader)
 
 
+async def _retire_old_boundary(reader, writer_pool, row):
+    """No new forecast. Retire only this field's obsolete signals, never produce any."""
+    tenant, field = str(row["tenant_id"]), row["field_id"]
+    async with reader.transaction():
+        await reader.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+        version = await reader.fetchval(
+            "SELECT geometry_version FROM fields WHERE tenant_id=$1 AND field_id=$2", tenant, field
+        )
+    if version is not None and version == row["field_geometry_version"]:
+        return
+
+    async def retire(conn):
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                json.dumps(["weather_signals", tenant, field]),
+            )
+            await conn.execute(
+                "DELETE FROM weather_signals WHERE tenant_id=$1 AND field_id=$2 "
+                "AND payload->>'producer'='weather-signal-engine' "
+                "AND valid_until>statement_timestamp() "
+                "AND (payload->>'forecast_issued_at')::timestamptz <= $3",
+                tenant,field,row["time"]
+            )
+    if writer_pool is None:
+        await retire(reader)
+    else:
+        async with writer_pool.acquire() as writer:
+            await retire(writer)
+
+
 async def run_cycle(pool, writer_pool=None) -> CycleReport:
     """دورة واحدة: يجلب أحدث التراكبات الطازجة ويولّد إشاراتها. يُرجِع حالتها المُسمّاة.
 
@@ -267,7 +313,18 @@ async def run_cycle(pool, writer_pool=None) -> CycleReport:
     unevaluable = 0
     newest = None
     async with pool.acquire() as conn:
-        overlays = await conn.fetch(_RECENT_OVERLAYS_SQL)
+        rows = await conn.fetch(_RECENT_OVERLAYS_SQL)
+        overlays = []
+        for row in rows:
+            if not row.get("cleanup_only"):
+                overlays.append(row)
+                continue
+            if row["field_geometry_version"] is not None:
+                try:
+                    await _retire_old_boundary(conn, writer_pool, row)
+                except Exception as exc:
+                    failed += 1
+                    log.warning("Boundary cleanup failed: %s", type(exc).__name__)
         if not overlays:
             newest = await conn.fetchval(_NEWEST_OVERLAY_SQL)
         for ov in overlays:
@@ -276,9 +333,13 @@ async def run_cycle(pool, writer_pool=None) -> CycleReport:
                 continue
             try:
                 if writer_pool is None:
-                    total += await process_overlay(conn, ov, reader=conn)
+                    count = await process_overlay(conn, ov, reader=conn)
                 else:
-                    total += await _write_scoped(writer_pool, ov, reader=conn)
+                    count = await _write_scoped(writer_pool, ov, reader=conn)
+                if count is None:
+                    unevaluable += 1
+                else:
+                    total += count
             except Exception as exc:  # noqa: BLE001 — صفٌّ واحدٌ لا يُسقِط الدفعة
                 failed += 1
                 log.warning(

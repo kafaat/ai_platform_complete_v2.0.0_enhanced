@@ -84,9 +84,9 @@ async def run():
         await seed(0, 22)
         async with app.acquire() as db:
 
-            async def expect_rejected(who, stamp, reason):
+            async def expect_rejected(who, stamp, reason, field="demo-field"):
                 try:
-                    await project(db, who, "demo-field", "simulation", stamp)
+                    await project(db, who, field, "simulation", stamp)
                 except ValueError as exc:
                     require(reason in str(exc), reason)
                     return
@@ -118,6 +118,21 @@ async def run():
         for _ in range(2):
             result = await engine.run_cycle(jobs, app)
             require(result.failed == 0 and result.signals == 1, "signal engine")
+        # Six active emissions one hour and a minute apart must converge to one.
+        # Seed five earlier issue IDs before replaying the fresh issue under RLS.
+        await admin.execute(
+            """INSERT INTO weather_signals
+               (tenant_id,field_id,signal_type,confidence_score,time,valid_until,payload,id)
+               SELECT tenant_id,field_id,signal_type,confidence_score,
+                      time-n*interval '61 minutes',valid_until-n*interval '61 minutes',
+                      payload || jsonb_build_object('forecast_issued_at',
+                        (payload->>'forecast_issued_at')::timestamptz-n*interval '61 minutes'),
+                      gen_random_uuid()
+               FROM weather_signals CROSS JOIN generate_series(1,5) AS series(n)"""
+        )
+        require(await admin.fetchval("SELECT count(*) FROM weather_signals WHERE valid_until>now()")==6,"six active rows")
+        cycle = await engine.run_cycle(jobs, app)
+        require(cycle.failed == 0 and cycle.signals == 1, "61 minute replay")
         events = await admin.fetch("SELECT * FROM weather_signals")
         require(
             len(events) == 1
@@ -127,8 +142,32 @@ async def run():
         )
         confidence = events[0]["confidence_score"]
         require(0 < confidence < 0.25, "confidence must reflect exposure")
+        # A boundary edit that leaves the same grid centres covered must still
+        # invalidate the issued overlay and retire its previously active signal.
+        await admin.execute(
+            "INSERT INTO fields(field_id,tenant_id,name,lat,lon,geometry) "
+            "VALUES ('edited-field',$1,'Editable',15.5,44.5,"
+            "ST_AsGeoJSON(ST_MakeEnvelope(44,15,45,16,4326))::jsonb)",
+            other,
+        )
+        async with app.acquire() as db:
+            await project(db, other, "edited-field", "simulation", t)
+            both = await engine.run_cycle(jobs, app)
+            require(both.signals == 2 and both.failed == 0, "second tenant active")
+            await admin.execute(
+                "UPDATE fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.95,16,4326))"
+                "::jsonb WHERE tenant_id=$1 AND field_id='edited-field'",
+                other,
+            )
+            await expect_rejected(other, t, "geometry changed", "edited-field")
+        stale = await engine.run_cycle(jobs, app)
+        require(stale.failed == 0 and stale.unevaluable == 1, "boundary invalidation")
+        remaining = await admin.fetch("SELECT id FROM weather_signals")
+        require(len(remaining) == 1 and remaining[0]["id"] == events[0]["id"], "stale signal")
         test_irrigation_durations()
         return {
+            "same_issue_changed_boundary_rejected": True,
+            "active_after_six_issues_61min_apart": len(events),
             "hours": 24,
             "cells_in_field": 2,
             "cells_excluded": 1,

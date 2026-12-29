@@ -44,7 +44,10 @@ END $$;
 GRANT USAGE ON SCHEMA public TO sahool_weather_reader,sahool_weather_writer,sahool_weather_overlay;
 GRANT SELECT ON public.field_weather_overlay TO sahool_weather_reader;
 GRANT SELECT, INSERT, DELETE ON public.weather_signals TO sahool_weather_writer;
-GRANT SELECT (tenant_id, field_id, geom) ON public.fields TO sahool_weather_overlay;
+-- The scheduler validates the version in a tenant-local transaction. The
+-- geometry itself remains visible only to the scoped projection worker.
+GRANT SELECT (tenant_id, field_id, geometry_version) ON public.fields TO sahool_weather_reader;
+GRANT SELECT (tenant_id, field_id, geom, geometry_version) ON public.fields TO sahool_weather_overlay;
 GRANT SELECT ON public.weather_grid, public.weather_forecasts TO sahool_weather_overlay;
 GRANT SELECT, INSERT ON public.field_weather_overlay TO sahool_weather_overlay;
 COMMIT;

@@ -4385,6 +4385,26 @@ jobs:
             echo "Android NDK $ndk_version is missing or incomplete." >&2
             exit 1
           fi
+      - name: Verify the Android 33 platform used by geocoding before Gradle
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?Android SDK is required}"
+          platform="$sdk/platforms/android-33"
+          ready() {
+            test -s "$platform/android.jar" && jar tf "$platform/android.jar" >/dev/null &&
+              grep -Eq '^AndroidVersion.ApiLevel[[:space:]]*=[[:space:]]*33[[:space:]]*
+        run: flutter build apk --debug --no-pub
+        working-directory: mobile/sahool_app
+ "$platform/source.properties"
+          }
+          for delay in 0 10 30; do
+            if ready; then break; fi
+            sleep "$delay"
+            if ! "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" --install "platforms;android-33"; then
+              echo "SDK Platform 33 installation failed. Verifying the local package before retrying." >&2
+            fi
+          done
+          ready
       - name: Build Android debug app from the committed native project
         run: flutter build apk --debug --no-pub
         working-directory: mobile/sahool_app

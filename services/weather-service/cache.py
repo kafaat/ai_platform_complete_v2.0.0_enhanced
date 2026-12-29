@@ -208,6 +208,7 @@ def probe() -> dict[str, Any]:
         # Never echo the connection string or server message to the readiness endpoint.
         result["redis_error"] = type(exc).__name__
         return result
+    result["roundtrip_verified"] = True
     result.pop("redis_error", None)
     _REDIS_ERROR = None
     return result

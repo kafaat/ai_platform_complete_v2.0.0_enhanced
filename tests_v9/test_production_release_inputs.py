@@ -228,7 +228,7 @@ def test_every_compose_startup_path_waits_for_preflight():
 @pytest.fixture
 def redis_report(monkeypatch):
     monkeypatch.setenv("WEATHER_REDIS_INTEGRATION_URL", "rediss://cache.invalid/0")
-    cache = {"backend": "redis", "redis_configured": True}
+    cache = {"backend": "redis", "redis_configured": True, "roundtrip_verified": True}
     monkeypatch.setattr(
         observe, "ready", lambda service, variable: {"cache": cache, "runtime_identity": identity(service)}
     )
@@ -275,7 +275,7 @@ def test_redis_evidence_rejects_incomplete_roundtrip(redis_report, tag):
 
 
 @pytest.mark.parametrize(
-    "change", [{"backend": "memory"}, {"redis_configured": False}, {"redis_error": True}]
+    "change", [{"backend": "memory"}, {"redis_configured": False}, {"redis_error": True}, {"roundtrip_verified": False}]
 )
 def test_redis_evidence_rejects_degraded_cache(redis_report, change):
     redis_report().update(change)
@@ -337,3 +337,10 @@ def test_release_rechecks_observed_model_replicas():
     del values["edge-inference"]
     with pytest.raises(ValueError, match="incomplete"):
         release.check_record(name, row, SHA)
+
+
+def test_production_compose_inspects_without_implicitly_applying():
+    path = release.ROOT / "docker-compose.production.yml"
+    env = yaml.safe_load(path.read_text())["services"]["sahool-migrate"]["environment"]
+    assert env["SAHOOL_MIGRATE_APPLY"] == "0"
+    assert env["SAHOOL_REQUIRE_COMPLETE_SCHEMA"] == "1"
