@@ -5,7 +5,8 @@ docker-compose.v9.gpu.yml --profile gpu build` interpolates every `${VAR:?}` of 
 before building, so a developer needed ~57 runtime secrets to build two images. The bake file is
 the build-only path. It is a second copy of the build definitions, so this test pins it to the
 overlay: same targets, context, dockerfile, args and `${VAR:-default}` defaults. A change to one
-without the other fails here.
+without the other fails here. A `${VAR:?}` argument (the commit and build id) has no default in
+Compose; Bake passes it empty and the Dockerfile's identity step refuses it.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,6 +30,7 @@ BASE = ROOT / "docker-compose.v9.yml"
 OVERLAY = ROOT / "docker-compose.v9.gpu.yml"
 
 _COMPOSE_DEFAULT = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*):-([^${}]*)\}$")
+_COMPOSE_REQUIRED = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*):\?[^${}]*\}$")
 _BAKE_DEFAULT = re.compile(
     r'^([A-Za-z_][A-Za-z0-9_]*)\s*!=\s*""\s*\?\s*\1\s*:\s*"([^"$]*)"$'
 )  # VAR != "" ? VAR : "default"   (the bake form of Compose's ${VAR:-default})
@@ -100,6 +103,9 @@ def compose_gpu_builds(base: dict, overlay: dict) -> dict[str, dict]:
         merged.update({k: v for k, v in over.items() if k != "args"})
         args = {}
         for key, raw in merged_args.items():
+            if required := _COMPOSE_REQUIRED.match(str(raw)):
+                args[key] = (required.group(1), "")
+                continue
             m = _COMPOSE_DEFAULT.match(str(raw))
             assert m or "$" not in str(raw), f"{name}.{key}: only ${{VAR:-default}} is mirrored"
             args[key] = (m.group(1), m.group(2)) if m else str(raw)
@@ -151,12 +157,13 @@ def test_the_overlay_still_builds_the_two_gpu_images():
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ('EDGE_REQUIREMENTS = "requirements-gpu.txt"', 'EDGE_REQUIREMENTS = "requirements.txt"'),
+        ('= "requirements-gpu.txt"', '= "requirements.txt"'),
         (
             'dockerfile = "services/sam2-inference/Dockerfile"',
             'dockerfile = "services/sam2-inference/Dockerfile.cpu"',
         ),
         ("cuda12.8-cudnn9-runtime", "cuda12.4-cudnn9-runtime"),
+        ('= TESTED_SHA != "" ? TESTED_SHA : ""', '= "local"'),
         ('"https://mirrors.aliyun.com/pypi/simple/"', '"https://pypi.org/simple"'),
         ('targets = ["sahool-edge", "sahool-sam2-inference"]', 'targets = ["sahool-edge"]'),
     ],
@@ -185,12 +192,37 @@ def test_the_bake_file_needs_no_runtime_secret():
     assert names == {
         "COMPOSE_PROJECT_NAME",
         "DEBIAN_MIRROR",
+        "GITHUB_REF",
+        "GITHUB_REPOSITORY",
         "PIP_INDEX_URL",
         "PYTORCH_CUDA_IMAGE",
+        "SAHOOL_BUILD_ID",
+        "TESTED_SHA",
     }, f"bake variables are build settings only, got {sorted(names)}"
     for name in names:
         block = re.search(rf'variable\s+"{name}"\s*\{{([^}}]*)\}}', text)
         assert block and "default" in block.group(1), f"{name} must have a default"
+
+
+@pytest.mark.parametrize("name", ["sahool-edge", "sahool-sam2-inference"])
+def test_an_image_built_without_its_commit_is_refused(name):
+    """Bake passes an empty commit when TESTED_SHA is unset: the image must not record it."""
+    target = parse_bake(BAKE.read_text(encoding="utf-8"))[name]
+    assert target["args"]["SAHOOL_GIT_SHA"] == ("TESTED_SHA", "")
+    dockerfile = (ROOT / target["dockerfile"]).read_text(encoding="utf-8")
+    step = re.search(r"RUN python - <<'PYID'\n(.*?)\nPYID", dockerfile, re.S)
+    assert step, f"{target['dockerfile']} no longer records its identity"
+    for sha in ("", "a" * 12):
+        env = {"PATH": os.environ["PATH"], "SAHOOL_GIT_SHA": sha, "SAHOOL_BUILD_ID": "local-1"}
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", step.group(1)],
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+        )
+        assert result.returncode and "40-character" in result.stderr, (sha, result.stderr)
 
 
 def _buildx_available() -> bool:
@@ -214,6 +246,7 @@ def _buildx_available() -> bool:
         {"PIP_INDEX_URL": "", "PYTORCH_CUDA_IMAGE": "", "DEBIAN_MIRROR": ""},
         {"PIP_INDEX_URL": "https://m/simple"},
         {"DEBIAN_MIRROR": "https://mirrors.aliyun.com"},
+        {"TESTED_SHA": "a" * 40, "SAHOOL_BUILD_ID": "local-1", "GITHUB_REF": "refs/heads/x"},
     ],
 )
 def test_bake_resolves_args_like_compose_interpolates_them(overrides, tmp_path):
@@ -221,7 +254,17 @@ def test_bake_resolves_args_like_compose_interpolates_them(overrides, tmp_path):
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in {"PIP_INDEX_URL", "PYTORCH_CUDA_IMAGE", "COMPOSE_PROJECT_NAME", "DEBIAN_MIRROR"}
+        if k
+        not in {
+            "PIP_INDEX_URL",
+            "PYTORCH_CUDA_IMAGE",
+            "COMPOSE_PROJECT_NAME",
+            "DEBIAN_MIRROR",
+            "TESTED_SHA",
+            "SAHOOL_BUILD_ID",
+            "GITHUB_REPOSITORY",
+            "GITHUB_REF",
+        }
     }
     env.update(overrides)
     env.setdefault("DOCKER_CONFIG", str(tmp_path))

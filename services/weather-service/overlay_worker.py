@@ -45,7 +45,13 @@ async def cycle(conn, plan):
     issued = await conn.fetchval(
         "SELECT date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'"
     )
-    result = {"issued": issued.isoformat(), "inserted": 0, "already_recorded": 0, "failed": 0}
+    result = {
+        "issued": issued.isoformat(),
+        "inserted": 0,
+        "replaced": 0,
+        "already_recorded": 0,
+        "failed": 0,
+    }
     for index, (tenant, field, source) in enumerate(plan):
         try:
             outcome = await project(conn, tenant, field, source, issued)
@@ -65,13 +71,13 @@ def healthy(state: dict, now: float, interval: int) -> bool:
         and state.get("issued") == current.isoformat()
         and all(
             type(state.get(k)) is int and state[k] >= 0
-            for k in ("failed", "inserted", "already_recorded")
+            for k in ("failed", "inserted", "replaced", "already_recorded")
         )
         and type(state.get("completed")) in (float, int)
         and current.timestamp() <= state["completed"]
         and state["failed"] == 0
         and 0 <= now - state["completed"] <= 2 * interval + 30
-        and state["inserted"] + state["already_recorded"] > 0
+        and state["inserted"] + state["replaced"] + state["already_recorded"] > 0
     )
 
 

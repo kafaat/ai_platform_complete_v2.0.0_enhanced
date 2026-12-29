@@ -50,4 +50,11 @@ GRANT SELECT (tenant_id, field_id, geometry_version) ON public.fields TO sahool_
 GRANT SELECT (tenant_id, field_id, geom, geometry_version) ON public.fields TO sahool_weather_overlay;
 GRANT SELECT ON public.weather_grid, public.weather_forecasts TO sahool_weather_overlay;
 GRANT SELECT, INSERT ON public.field_weather_overlay TO sahool_weather_overlay;
+-- A changed boundary recomputes the row of its hour. Never its tenant, field, hour or source.
+GRANT UPDATE (temperature_min_c, temperature_max_c, temperature_avg_c, humidity_avg_percent,
+    wind_speed_avg_ms, precipitation_sum_mm, precipitation_probability, et0_sum_mm, delta_t_avg_c,
+    spray_suitability_score, disease_risk_score, heat_stress_hours, frost_risk_hours,
+    trafficability_score, grid_cells_count, hours_evaluated, frost_evaluable_hours,
+    heat_evaluable_hours, field_geometry_version)
+    ON public.field_weather_overlay TO sahool_weather_overlay;
 COMMIT;

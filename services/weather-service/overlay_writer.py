@@ -43,8 +43,24 @@ INSERT INTO field_weather_overlay (
  disease_risk_score, heat_stress_hours, frost_risk_hours, trafficability_score,
  grid_cells_count, hours_evaluated, frost_evaluable_hours, heat_evaluable_hours, field_geometry_version)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
-ON CONFLICT (tenant_id,field_id,time) DO NOTHING
-RETURNING time
+-- A row of another boundary describes another area, and its frost warning ends with it: compute
+-- this issue again for the boundary the field has now. project() rolls back when that has moved on.
+ON CONFLICT (tenant_id,field_id,time) DO UPDATE SET
+ (temperature_min_c, temperature_max_c, temperature_avg_c, humidity_avg_percent,
+  wind_speed_avg_ms, precipitation_sum_mm, precipitation_probability, et0_sum_mm,
+  delta_t_avg_c, spray_suitability_score, disease_risk_score, heat_stress_hours,
+  frost_risk_hours, trafficability_score, grid_cells_count, hours_evaluated,
+  frost_evaluable_hours, heat_evaluable_hours, field_geometry_version)
+ = ROW (EXCLUDED.temperature_min_c, EXCLUDED.temperature_max_c, EXCLUDED.temperature_avg_c,
+  EXCLUDED.humidity_avg_percent, EXCLUDED.wind_speed_avg_ms, EXCLUDED.precipitation_sum_mm,
+  EXCLUDED.precipitation_probability, EXCLUDED.et0_sum_mm, EXCLUDED.delta_t_avg_c,
+  EXCLUDED.spray_suitability_score, EXCLUDED.disease_risk_score, EXCLUDED.heat_stress_hours,
+  EXCLUDED.frost_risk_hours, EXCLUDED.trafficability_score, EXCLUDED.grid_cells_count,
+  EXCLUDED.hours_evaluated, EXCLUDED.frost_evaluable_hours, EXCLUDED.heat_evaluable_hours,
+  EXCLUDED.field_geometry_version)
+WHERE field_weather_overlay.forecast_source = EXCLUDED.forecast_source
+  AND field_weather_overlay.field_geometry_version IS DISTINCT FROM EXCLUDED.field_geometry_version
+RETURNING CASE WHEN xmax = 0 THEN 'inserted' ELSE 'replaced' END
 """
 
 
@@ -129,7 +145,7 @@ async def project(conn, tenant: UUID, field: str, source: str, issued: datetime)
         record = aggregate(tenant, field, rows)
         # Bind the version read in the very same snapshot as the grid membership.
         version = rows[0]["geometry_version"]
-        inserted = await conn.fetchval(
+        outcome = await conn.fetchval(
             WRITE,
             tenant,
             field,
@@ -155,7 +171,7 @@ async def project(conn, tenant: UUID, field: str, source: str, issued: datetime)
             record["heat_evaluable_hours"],
             version,
         )
-        if inserted is None:
+        if outcome is None:
             previous = await conn.fetchrow(
                 "SELECT forecast_source, field_geometry_version FROM field_weather_overlay "
                 "WHERE tenant_id=$1 AND field_id=$2 AND time=$3",
@@ -175,7 +191,7 @@ async def project(conn, tenant: UUID, field: str, source: str, issued: datetime)
         # insert must roll back, and a replay must not report a fresh result.
         finished = await conn.fetchval("SELECT clock_timestamp()")
         verify_finish(issued, finished)
-        return "already_recorded" if inserted is None else "inserted"
+        return outcome or "already_recorded"
 
 
 async def main():

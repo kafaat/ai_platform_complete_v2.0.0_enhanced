@@ -161,8 +161,10 @@ async def readyz():
         "cache": cache,
         "circuit_breaker": circuit_breaker_state(),
     }
-    # A Kubernetes httpGet probe checks the HTTP status, not the JSON body.
-    if status != "ready" and os.getenv("WEATHER_READYZ_STRICT_HTTP") == "1":
+    # A Kubernetes httpGet probe checks the HTTP status, not the JSON body. Only the replica's own
+    # missing cache takes it out: Open-Meteo is down for every replica at once, and the answers
+    # already cached still serve then.
+    if required and not available and os.getenv("WEATHER_READYZ_STRICT_HTTP") == "1":
         from fastapi.responses import JSONResponse
 
         return JSONResponse(content=body, status_code=503)

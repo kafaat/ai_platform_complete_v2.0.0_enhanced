@@ -239,6 +239,31 @@ def test_probe_recovers_after_failed_read_but_requires_working_redis_acl(monkeyp
     assert "redis_error" not in cache.stats()
 
 
+def test_helm_readiness_keeps_a_replica_that_can_serve_while_open_meteo_is_down(monkeypatch):
+    """Open-Meteo fails for every replica at once. A 503 then leaves no replica to serve the
+    forecasts already cached. The body still says degraded."""
+    from unittest.mock import Mock
+
+    async def down():
+        return {"ok": False, "error": "timeout"}
+
+    monkeypatch.setattr(main, "readiness_probe", down)
+    monkeypatch.setenv("WEATHER_REDIS_REQUIRED", "1")
+    monkeypatch.setenv("WEATHER_READYZ_STRICT_HTTP", "1")
+    client = Mock()
+    client.ping.return_value = client.setex.return_value = True
+    client.get.return_value = b"ok"
+    client.ttl.return_value = 14
+    monkeypatch.setattr(cache, "REDIS_URL", "redis://private")
+    monkeypatch.setattr(cache, "_REDIS_CLIENT", client)
+    monkeypatch.setattr(cache, "_REDIS_ERROR", None)
+    with TestClient(main.app) as api:
+        served = api.get("/readyz")
+        assert (served.status_code, served.json()["status"]) == (200, "degraded")
+        client.setex.side_effect = ConnectionError("gone")
+        assert api.get("/readyz").status_code == 503
+
+
 def test_helm_readiness_rejects_ping_only_and_partial_acl_from_cold_start(monkeypatch):
     from unittest.mock import Mock
 

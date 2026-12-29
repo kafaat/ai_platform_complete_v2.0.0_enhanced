@@ -65,12 +65,15 @@ docker info --format '{{.OSType}}'
 ولا سرّاً. هدفاه `sahool-edge` (`services/edge-inference/Dockerfile.arm64` مع
 `EDGE_REQUIREMENTS=requirements-gpu.txt`) و`sahool-sam2-inference`
 (`services/sam2-inference/Dockerfile` مع `PYTORCH_CUDA_IMAGE`)، بالوسائط والقيم الافتراضيّة
-نفسها في `docker-compose.v9.gpu.yml`. ويفشل
+نفسها في `docker-compose.v9.gpu.yml`. وتسجّل كلّ صورة الالتزام الذي بُنيت منه، فيلزم ضبط
+`TESTED_SHA` (٤٠ خانة) و`SAHOOL_BUILD_ID` قبل البناء، وإلّا رفضه Dockerfile. ويفشل
 `tests_v9/test_gpu_bake_matches_compose_overlay.py` إن افترق الملفّان.
 
 ```powershell
 # PowerShell، من جذر المستودع
 $env:COMPOSE_PROJECT_NAME = 'sahool'   # الاسم نفسه الذي ستشغّل به Compose
+$env:TESTED_SHA = git rev-parse HEAD
+$env:SAHOOL_BUILD_ID = "local-$($env:TESTED_SHA.Substring(0,12))"
 docker buildx bake -f docker-bake.gpu.hcl --print   # التعريف المحلول، بلا بناء
 docker buildx bake -f docker-bake.gpu.hcl            # الصورتان
 docker buildx bake -f docker-bake.gpu.hcl sahool-sam2-inference
@@ -80,7 +83,8 @@ $env:PIP_INDEX_URL = 'https://pypi.org/simple'; docker buildx bake -f docker-bak
 
 ```bash
 # bash، من جذر المستودع
-export COMPOSE_PROJECT_NAME=sahool
+export COMPOSE_PROJECT_NAME=sahool TESTED_SHA="$(git rev-parse HEAD)"
+export SAHOOL_BUILD_ID="local-${TESTED_SHA:0:12}"
 docker buildx bake -f docker-bake.gpu.hcl --print
 docker buildx bake -f docker-bake.gpu.hcl
 PIP_INDEX_URL=https://pypi.org/simple docker buildx bake -f docker-bake.gpu.hcl sahool-edge

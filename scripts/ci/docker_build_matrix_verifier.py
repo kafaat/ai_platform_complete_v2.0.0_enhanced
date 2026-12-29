@@ -286,6 +286,22 @@ def get_image_metadata(service: str) -> tuple[float | None, str | None, int | No
     return size_mb, size_raw, layers
 
 
+def identity_build_args(dockerfile: Path) -> list[str]:
+    """The commit and build id, for a Dockerfile that records them and refuses to build without."""
+    if not re.search(r"^ARG SAHOOL_GIT_SHA\b", dockerfile.read_text(encoding="utf-8"), re.M):
+        return []
+    rc, sha, _ = run_command(["git", "rev-parse", "HEAD"])
+    if rc != 0:
+        return []
+    sha = sha.strip()
+    return [
+        "--build-arg",
+        f"SAHOOL_GIT_SHA={sha}",
+        "--build-arg",
+        f"SAHOOL_BUILD_ID=matrix-{sha[:12]}",
+    ]
+
+
 def build_service(service: str) -> BuildResult:
     dockerfile = dockerfile_for(service)
     if dockerfile is None or not dockerfile.exists():
@@ -301,7 +317,16 @@ def build_service(service: str) -> BuildResult:
         )
     start = time.time()
     rc, _, stderr = run_command(
-        ["docker", "build", "-f", str(dockerfile.relative_to(ROOT)), "-t", image_ref(service), "."],
+        [
+            "docker",
+            "build",
+            *identity_build_args(dockerfile),
+            "-f",
+            str(dockerfile.relative_to(ROOT)),
+            "-t",
+            image_ref(service),
+            ".",
+        ],
         timeout=900,
     )
     elapsed = time.time() - start
