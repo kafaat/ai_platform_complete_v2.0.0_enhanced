@@ -10,12 +10,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      CANDIDATE: 00d2989cee364f012cbbfe8e7a248517732cc8ac
+      CANDIDATE: b88cf25a096a6eac91bef5c8506f1de2d96d147e
       BASE: ada77941bcd120c23b16fa931a1baee44e0bbace
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 00d2989cee364f012cbbfe8e7a248517732cc8ac
+          ref: b88cf25a096a6eac91bef5c8506f1de2d96d147e
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -85,6 +85,20 @@ jobs:
           test -z "$(git status --porcelain)"
           ruff check services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/api/persisted_canonical_repositories.py tests_v9/test_canonical_energy_microgrid_capability.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py tests_v9/test_hourly_schedule_readers_live_pg.py services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py tests_v9/test_canonical_knowledge_to_hourly_mpc_runtime.py
           ruff format --check --diff services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/api/persisted_canonical_repositories.py tests_v9/test_canonical_energy_microgrid_capability.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py tests_v9/test_hourly_schedule_readers_live_pg.py services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py tests_v9/test_canonical_knowledge_to_hourly_mpc_runtime.py
+          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py --junitxml="$RUNNER_TEMP/perf.xml"
+          (
+            cd services/sahool-platform
+            PYTHONPATH=. python -m pytest -q -p no:cacheprovider tests/test_irrigation_runtime_orchestrator.py tests/test_irrigation_runtime_gate_expiry.py tests/test_irrigation_runtime_hour_identity.py --junitxml="$RUNNER_TEMP/runtime.xml"
+          )
+          python - "$RUNNER_TEMP/runtime.xml" "$RUNNER_TEMP/perf.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = [c for path in sys.argv[1:] for c in ET.parse(path).findall(".//testcase")]
+          assert sum(c.attrib["name"].startswith("test_hourly_energy_denial_survives_weather_join[") for c in cases) == 4
+          assert all(all(c.find(tag) is None for tag in ("error", "skipped", "failure")) for c in cases)
+          print("Runtime and connection lease checks:", len(cases))
+          PY
+          test -z "$(git status --porcelain)"
           bash scripts/ci/regenerate_all_generated.sh
           git diff --stat
           git add -A
@@ -105,6 +119,8 @@ jobs:
             ${{ runner.temp }}/red.xml
             ${{ runner.temp }}/red-joint.xml
             ${{ runner.temp }}/green.xml
+            ${{ runner.temp }}/runtime.xml
+            ${{ runner.temp }}/perf.xml
             ${{ runner.temp }}/generated-paths.txt
             ${{ runner.temp }}/identity.txt
             ${{ runner.temp }}/carrier.bundle
@@ -119,12 +135,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      CANDIDATE: 00d2989cee364f012cbbfe8e7a248517732cc8ac
-      TARGET: qa/farmland-2235-generated-00d2989cee36
+      CANDIDATE: b88cf25a096a6eac91bef5c8506f1de2d96d147e
+      TARGET: qa/farmland-2235-generated-b88cf25a096a
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 00d2989cee364f012cbbfe8e7a248517732cc8ac
+          ref: b88cf25a096a6eac91bef5c8506f1de2d96d147e
           fetch-depth: 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
