@@ -32,7 +32,7 @@
       "raw": 3924
     },
     "test_dependency_files": 2537,
-    "test_dependency_edges": 9075,
+    "test_dependency_edges": 9076,
     "test_dependency_bounded_files": 1436,
     "test_dependency_unresolved_relations": 46
   },
@@ -82865,6 +82865,11 @@
           "line": 21
         },
         {
+          "source": "services/sahool-platform/api/idempotency.py",
+          "kind": "import",
+          "line": 282
+        },
+        {
           "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
           "kind": "import",
           "line": 19
@@ -119431,7 +119436,7 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 145
+          "line": 148
         },
         {
           "source": "services/sahool-platform/api/event_bus.py",
@@ -119441,12 +119446,12 @@
         {
           "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
           "kind": "import",
-          "line": 145
+          "line": 148
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 59
+          "line": 62
         },
         {
           "source": "tests_v9/test_water_source_assignment_journey_live_pg.py",
