@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from unittest.mock import AsyncMock
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -10,7 +13,7 @@ import main
 import pytest
 import pytest_asyncio
 from decision_chain_fixture import seed_calibration_task
-from test_advice_receipt_lifecycle_pg16 import MAX_AGE, TENANT, VERIFY
+from test_advice_receipt_lifecycle_pg16 import MAX_AGE, SIGN, TENANT, VERIFY
 from test_advice_receipt_lifecycle_pg16 import world as world
 from test_migration_033_pg16 import database as database
 
@@ -200,10 +203,8 @@ async def test_a_receipt_from_a_different_visit_cannot_label_the_same_decision(w
     assert await world.admin.fetchval("SELECT count(*) FROM decision_learning_attributions") == 0
 
 
-async def test_a_completed_field_visit_needs_its_own_receipt_and_matching_evidence(world, client):
-    """Seed a terminal task in isolation. An advice id alone cannot verify a visit."""
-    await world.start(value={"partial": True, "missing_inputs": ["soil"]})
-    await world.until("request")
+async def _seed_completed_visit(world):
+    """Only fixture rows. No task is sent for execution."""
     await world.admin.execute(
         """INSERT INTO decision_execution_requests
             (tenant_id,execution_request_id,dispatch_authorization_id,execution_plan_id,decision_id,
@@ -223,6 +224,13 @@ async def test_a_completed_field_visit_needs_its_own_receipt_and_matching_eviden
            VALUES($1::uuid,'attempt','visit','test','task','h','visit-receipt','accepted',now())""",
         TENANT,
     )
+
+
+async def test_a_completed_field_visit_needs_its_own_receipt_and_matching_evidence(world, client):
+    """Seed a terminal task in isolation. An advice id alone cannot verify a visit."""
+    await world.start(value={"partial": True, "missing_inputs": ["soil"]})
+    await world.until("request")
+    await _seed_completed_visit(world)
     # It is now too late to authorize new work. A completed task can still be documented.
     world.env.setenv(MAX_AGE, "60")
     path = "/v1/execution-requests/visit/verify-outcome"
@@ -262,3 +270,172 @@ async def test_a_completed_field_visit_needs_its_own_receipt_and_matching_eviden
     assert (await client.post(learn, json=feedback)).json()["replay"] is True
     assert await world.admin.fetchval("SELECT count(*) FROM outcome_record") == 1
     assert await world.admin.fetchval("SELECT count(*) FROM decision_learning_attributions") == 1
+
+
+@pytest.mark.skipif(
+    urlsplit(os.getenv("TEST_DATABASE_URL", "")).hostname not in {"localhost", "127.0.0.1", "::1"},
+    reason="requires a second disposable, migrated platform database on loopback",
+)
+async def test_platform_and_decision_service_recheck_advice_across_databases(world, monkeypatch):
+    """Real signed HTTP through both ASGI apps. Only the network transport is replaced."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "sahool-platform"))
+    from api import decision_service_client, platform_runtime
+    from api.event_bus import EventBus, EventType
+    from api.persisted_canonical_repositories import field_material_digest
+    from api.routers import decision_review
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import FastAPI
+
+    from tests_v9.live_connection import rolled_back_connection
+
+    monkeypatch.setenv("DECISION_SERVICE_URL", "http://decision.invalid")
+    monkeypatch.setenv("DECISION_SERVICE_TOKEN", KEY)
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", KEY)
+    monkeypatch.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "true")
+    monkeypatch.setattr(main, "sor_enabled", lambda: True)
+    monkeypatch.setenv(SIGN, world.owner.private_bytes_raw().hex())
+    jwt_key = "isolated-test-jwt-key-" + uuid4().hex
+    monkeypatch.setenv("JWT_SECRET", jwt_key)
+    monkeypatch.setattr(platform_runtime, "JWT_SECRET", jwt_key)
+    monkeypatch.setattr(platform_runtime, "JWT_VERIFY_KEY", jwt_key)
+    service = httpx.ASGITransport(app=main.app)
+    checks = []
+
+    async def in_process(_transport, request):
+        assert request.url.host == "decision.invalid"
+        assert not request.url.path.endswith("/execute")
+        if request.url.path.endswith("/authorize-dispatch"):
+            checks.append(request.url.params.get(advice.FIELD_UNCHANGED_KEY))
+        return await service.handle_async_request(request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", in_process)
+    app = FastAPI()
+    app.include_router(decision_review.router)
+    field, lineage = uuid4().hex, uuid4().hex
+    async with (
+        rolled_back_connection() as conn,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://platform"
+        ) as bff,
+    ):
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", conn)
+        await conn.execute("SELECT set_config('app.current_tenant',$1,true)", TENANT)
+        await conn.execute(
+            "INSERT INTO fields(field_id,tenant_id,name,crop) VALUES($1,$2::uuid,'visit','wheat')",
+            field,
+            TENANT,
+        )
+        receipt = await EventBus(conn, conn=conn).emit(
+            event_type=EventType.AI_SUGGESTION,
+            tenant_id=TENANT,
+            entity_type="field",
+            entity_id=field,
+            actor_id=advice.ADVICE_EVENT_ACTOR,
+            payload={
+                "runtime": advice.ADVICE_RUNTIME,
+                "field_id": field,
+                "partial": True,
+                "field_material_digest": await field_material_digest(
+                    conn, tenant_id=TENANT, field_id=field
+                ),
+                "advisory_validation": {"status": "verified"},
+            },
+        )
+        stored = await decision_service_client.record_decision(
+            {
+                "decision_id": "dec_" + uuid4().hex,
+                "decision_type": "inspection",
+                "stage": "candidate",
+                "field_id": field,
+                "created_by": "originator",
+                "decision_value": {
+                    "candidate_lineage_id": lineage,
+                    "advice_receipt_id": receipt.event_id,
+                    "partial": True,
+                    "missing_inputs": ["soil"],
+                },
+            },
+            tenant_id=TENANT,
+        )
+        assert stored["authoritative"] and stored["persisted"]
+        world.decision = stored["decision_id"]
+
+        async def post(path, payload, actor="operator", status=200):
+            user = UserSchema(actor, TENANT, UserRole.OWNER, "owner")
+            response = await bff.post(
+                "/api/v1/" + path,
+                json=payload,
+                headers={"Authorization": f"Bearer {platform_runtime.create_token(user)}"},
+            )
+            assert response.status_code == status, (path, response.text)
+            return response.json()
+
+        base = f"decisions/{world.decision}"
+        review = await post(
+            base + "/review",
+            {
+                "action": "approve",
+                "reason": "field visit only",
+                "candidate_lineage_id": lineage,
+                "decision_value_digest": stored["decision_value_digest"],
+                "idempotency_key": "review",
+                "policy_version": "v1",
+            },
+            actor="reviewer",
+        )
+        linked = {"review_id": review["review_id"], "candidate_lineage_id": lineage}
+        plan = await post(
+            base + "/execution-plan",
+            {**linked, "operation_type": "inspection", "idempotency_key": "plan"},
+        )
+        world.plan = plan["execution_plan_id"]
+        authorize = f"execution-plans/{world.plan}/authorize-dispatch"
+        body = {
+            **linked,
+            "decision_id": world.decision,
+            "policy_version": "v1",
+            "weather_snapshot_id": "wx-1",
+            "resource_snapshot_id": "r-1",
+            "idempotency_key": "authorize",
+        }
+        initial = await post(authorize, body)
+        world.authorization = initial["dispatch_authorization_id"]
+        assert initial["replay"] is False
+        replay = await post(authorize, body)
+        assert replay["replay"] and replay["dispatch_authorization_id"] == world.authorization
+        await conn.execute("UPDATE fields SET crop='barley' WHERE field_id=$1", field)
+        stale = await post(authorize, body, status=409)
+        assert stale["detail"]["reason"] == advice.FIELD_CHANGED
+        assert checks == [None, receipt.event_id, None, receipt.event_id, None]
+        assert len((await world.rows())["decision_dispatch_authorizations"]) == 1
+        assert not (await world.rows())["decision_execution_requests"]
+
+        # Document a visit that was already complete. The changed field blocks a new
+        # authorization and cannot stand in for the visit's independent evidence.
+        await _seed_completed_visit(world)
+        outcome = await post(
+            "execution-requests/visit/verify-outcome",
+            {
+                "decision_id": world.decision,
+                "execution_plan_id": world.plan,
+                "dispatch_authorization_id": world.authorization,
+                "receipt_id": "visit-receipt",
+                "evidence_snapshot_id": "ev-visit",
+                "verification_state": "verified_success",
+                "actual": {"visited": True},
+                "idempotency_key": "verify",
+            },
+            actor="verifier",
+        )
+        assert outcome["success"] is True
+        result = await post(
+            f"outcomes/{outcome['outcome_id']}/learning-attribution",
+            {
+                "model_id": "model",
+                "evidence_snapshot_id": "ev-visit",
+                "label": "success",
+                "idempotency_key": "attribute",
+            },
+            actor="analyst",
+        )
+        assert result["decision_id"] == world.decision and result["execution_request_id"] == "visit"
