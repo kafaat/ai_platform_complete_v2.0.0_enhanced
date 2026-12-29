@@ -187,11 +187,10 @@ medium,sahool-platform,function,clear_processed,services/sahool-platform/api/off
 medium,sahool-platform,class,SyncContractIssue,services/sahool-platform/api/offline_sync_contracts.py,30,0,review_before_delete,False,False,False
 medium,sahool-platform,function,validate_sync_batch,services/sahool-platform/api/offline_sync_contracts.py,119,0,review_before_delete,False,False,False
 medium,sahool-platform,function,fetch_synced_operations,services/sahool-platform/api/offline_sync_db.py,196,0,review_before_delete,False,False,False
-medium,sahool-platform,function,validate_response,services/sahool-platform/api/onboarding.py,244,0,review_before_delete,False,False,False
-medium,sahool-platform,function,run_field_bootstrap_once,services/sahool-platform/api/onboarding.py,490,0,review_before_delete,False,False,False
+medium,sahool-platform,function,validate_response,services/sahool-platform/api/onboarding.py,250,0,review_before_delete,False,False,False
 medium,sahool-platform,function,historical_replay_view,services/sahool-platform/api/outcome_measurement.py,391,0,review_before_delete,False,False,False
 medium,sahool-platform,function,prescription_to_csv,services/sahool-platform/api/prescriptions.py,385,0,review_before_delete,False,False,False
-medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,978,0,review_before_delete,False,False,False
+medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,984,0,review_before_delete,False,False,False
 medium,sahool-platform,function,record_canonical_context,services/sahool-platform/api/recommendations_hub.py,558,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_to_pdf_bytes,services/sahool-platform/api/reports.py,290,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_imagery_available_dates,services/sahool-platform/api/routers/fields.py,745,0,review_before_delete,False,False,False
@@ -409,10 +408,10 @@ medium,sahool-platform,class,TestCatalogShape,services/sahool-platform/tests/tes
 medium,sahool-platform,class,TestActivitiesGrounded,services/sahool-platform/tests/test_field_type_catalog.py,41,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestLookups,services/sahool-platform/tests/test_field_type_catalog.py,58,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestGapsV91,services/sahool-platform/tests/test_gaps_v91.py,18,0,review_before_delete,False,False,False
-medium,sahool-platform,class,TestBaseAndThresholds,services/sahool-platform/tests/test_gdd_phenology.py,21,0,review_before_delete,False,False,False
-medium,sahool-platform,class,TestStageFromGdd,services/sahool-platform/tests/test_gdd_phenology.py,41,0,review_before_delete,False,False,False
-medium,sahool-platform,class,TestPhenologyProgress,services/sahool-platform/tests/test_gdd_phenology.py,54,0,review_before_delete,False,False,False
-medium,sahool-platform,class,TestProjectNextCriticalWindow,services/sahool-platform/tests/test_gdd_phenology.py,94,0,review_before_delete,False,False,False
+medium,sahool-platform,class,TestBaseAndThresholds,services/sahool-platform/tests/test_gdd_phenology.py,24,0,review_before_delete,False,False,False
+medium,sahool-platform,class,TestStageFromGdd,services/sahool-platform/tests/test_gdd_phenology.py,44,0,review_before_delete,False,False,False
+medium,sahool-platform,class,TestPhenologyProgress,services/sahool-platform/tests/test_gdd_phenology.py,57,0,review_before_delete,False,False,False
+medium,sahool-platform,class,TestProjectNextCriticalWindow,services/sahool-platform/tests/test_gdd_phenology.py,97,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestHaltConditions,services/sahool-platform/tests/test_guardrails.py,7,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestWarnConditions,services/sahool-platform/tests/test_guardrails.py,43,0,review_before_delete,False,False,False
 medium,sahool-platform,class,TestPassThrough,services/sahool-platform/tests/test_guardrails.py,64,0,review_before_delete,False,False,False
@@ -658,7 +657,6 @@ medium,shared,function,review_resource,shared/farmland_water/review.py,269,0,rev
 medium,shared,function,export_ml_quality_candidate,shared/feature_store/ml_quality_bridge.py,113,0,review_before_delete,False,False,False
 medium,shared,function,build_feature_lineage_manifest,shared/feature_store/runtime.py,556,0,review_before_delete,False,False,False
 medium,shared,function,strict_shadow_snapshot,shared/feature_store/strict_shadow.py,39,0,review_before_delete,False,False,False
-medium,shared,function,new_journal,shared/field_bootstrap.py,80,0,review_before_delete,False,False,False
 medium,shared,function,transform_to_map_projection,shared/gis/crs_service.py,164,0,review_before_delete,False,False,False
 medium,shared,class,HttpDiagnosisResolver,shared/governance/chemical_lineage.py,128,0,review_before_delete,False,False,False
 medium,shared,function,init_redis,shared/helpers.py,49,0,review_before_delete,False,False,False

@@ -72,7 +72,7 @@ SOIL-004,pH EC SOM nutrients,soil,soil-service,1,1,7,0,0,4,67,"ui,mobile"
 SOIL-005,Soil water properties,soil,soil-service,1,0,3,0,0,1,50,"api,ui,mobile"
 WX-001,Current weather,weather,weather-service,1,2,0,0,0,0,50,"test,ui,mobile"
 WX-002,Weather forecast,weather,weather-service,1,2,2,1,0,0,83,mobile
-WX-003,Weather history,weather,weather-service,1,4,0,0,0,1,50,"test,ui,mobile"
+WX-003,Weather history,weather,weather-service,1,4,1,0,0,2,67,"ui,mobile"
 WX-004,ET0,weather,weather-service,1,2,9,0,0,3,67,"ui,mobile"
 WX-005,VPD,weather,weather-service,1,1,2,0,0,2,67,"ui,mobile"
 WX-006,GDD,weather,weather-service,1,2,11,0,0,5,67,"ui,mobile"

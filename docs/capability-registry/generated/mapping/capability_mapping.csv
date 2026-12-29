@@ -11,7 +11,7 @@ DEC-009,decision,Model calibration,True,1,0,0,2,0,0,0,0,0
 DEC-010,decision,Model lifecycle and activation,True,5,4,95,60,14,0,0,10,0
 FM-001,farm_management,Tenant and organization management,True,6,17,2,50,12,1,0,51,0
 FM-002,farm_management,Farm registry,True,7,50,62,100,72,31,36,100,0
-FM-003,farm_management,Field registry and boundaries,True,7,15,56,5,57,3,2,20,1
+FM-003,farm_management,Field registry and boundaries,True,7,16,56,5,57,3,2,20,1
 FM-004,farm_management,Season lifecycle,True,7,36,82,82,51,20,21,83,0
 FM-005,farm_management,Crop and cultivar catalog,True,5,15,0,0,18,5,1,9,0
 FM-006,farm_management,Farm economics,True,4,1,0,0,2,3,0,2,0
@@ -45,10 +45,10 @@ OPS-007,operations,Maintenance,True,7,2,4,29,2,7,1,5,0
 OPS-008,operations,Workforce and worker identity,True,2,1,7,0,0,0,0,0,0
 PA-001,precision,Management zones,True,6,9,35,8,4,2,0,13,0
 PA-002,precision,Variable rate prescription,True,1,2,0,0,0,0,0,0,0
-PA-003,precision,Yield map ingestion,True,5,4,4,13,1,0,0,5,0
+PA-003,precision,Yield map ingestion,True,5,4,4,14,1,0,0,5,0
 PA-004,precision,As-applied data,True,4,1,0,42,2,0,0,3,0
 PA-005,precision,Machine telemetry,True,1,1,0,0,0,0,0,0,0
-SAT-001,satellite,Satellite scene search,True,6,50,100,20,31,6,0,76,0
+SAT-001,satellite,Satellite scene search,True,6,51,100,20,34,6,0,76,0
 SAT-002,satellite,True color imagery,True,4,0,1,0,1,1,0,4,0
 SAT-003,satellite,NDVI,True,7,67,50,7,100,39,5,100,0
 SAT-004,satellite,NDMI,True,6,9,4,5,10,3,0,12,0
@@ -72,7 +72,7 @@ SOIL-004,soil,pH EC SOM nutrients,True,4,3,6,7,1,0,0,0,0
 SOIL-005,soil,Soil water properties,True,3,8,0,0,9,0,0,5,0
 WX-001,weather,Current weather,True,1,0,0,0,0,0,0,1,0
 WX-002,weather,Weather forecast,True,7,15,21,6,45,8,1,29,0
-WX-003,weather,Weather history,True,4,2,6,4,0,0,0,1,0
+WX-003,weather,Weather history,True,4,3,6,6,0,0,0,2,0
 WX-004,weather,ET0,True,4,3,0,23,1,0,0,10,0
 WX-005,weather,VPD,True,3,3,0,0,1,0,0,3,0
 WX-006,weather,GDD,True,4,6,1,0,1,0,0,11,0

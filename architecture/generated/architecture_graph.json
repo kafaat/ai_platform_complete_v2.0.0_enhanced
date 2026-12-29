@@ -372,7 +372,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 4,
+      "outgoing": 5,
       "orphan": false
     },
     {
@@ -616,10 +616,18 @@
       "orphan": false
     },
     {
+      "id": "sahool-ollama-generation",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 1,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
       "id": "sahool-ollama-models",
       "paths": [],
       "kind": "compose-service",
-      "incoming": 3,
+      "incoming": 4,
       "outgoing": 1,
       "orphan": false
     },
@@ -1521,6 +1529,12 @@
     },
     {
       "source": "sahool-ai-agronomist",
+      "target": "sahool-ollama-generation",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.advisor-local.yml"
+    },
+    {
+      "source": "sahool-ai-agronomist",
       "target": "sahool-rag-retrieval",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.yml"
@@ -1896,6 +1910,12 @@
       "target": "sahool-postgres",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-ollama-generation",
+      "target": "sahool-ollama-models",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.advisor-local.yml"
     },
     {
       "source": "sahool-ollama-models",
@@ -2302,13 +2322,13 @@
   ],
   "cycles": [],
   "summary": {
-    "nodes": 114,
-    "edges": 220,
+    "nodes": 115,
+    "edges": 222,
     "orphans": 8,
     "cycles": 0,
     "code_edges": 61,
     "contract_edges": 19,
-    "compose_edges": 140
+    "compose_edges": 142
   },
-  "content_sha256": "307cbbb52e4545bfa158ed56efdef3990530c3d0a6b32fbe01a2637bab9d9df9"
+  "content_sha256": "9e9b4b4190ade5c56cb71ca753c316b6610e96ecfcc67cd68d26a08dab2d9dc4"
 }
