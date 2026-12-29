@@ -5,8 +5,31 @@ import { useSeasons } from '../../hooks/useApi';
 import { useSelectedField } from '../../hooks/useSelectedField';
 import { getAuthScope } from '../../lib/authStorage';
 import {
-  loadIrrigationCandidates, nonempty, sha256, validatedReview, type IrrigationWorkflowCandidate,
+  loadIrrigationCandidates, nonempty, sha256, validatedReview, type IrrigationWorkflowCandidate, type DeliveryRecord,
 } from '../../services/api/decisionPlanHistory';
+
+function DeliveryHistory({ requests, grant }: { requests?: DeliveryRecord[]; grant: string }) {
+  if (!Array.isArray(requests) || requests.some(x => !nonempty(x?.execution_request_id) ||
+      x.dispatch_authorization_id !== grant)) return <p>حالة الطلب غير متاحة.</p>;
+  if (!requests.length) return <p>لا طلبات محفوظة لهذا التفويض.</p>;
+  return <ol>{requests.map(r => {
+    const receipt = nonempty(r.delivery_attempt_id) && nonempty(r.receipt_id) &&
+      ['accepted', 'failed'].includes(r.request_state);
+    const verified = receipt && nonempty(r.verified_outcome_id) && (r.verification_state === 'verified_failure' ||
+      (r.request_state === 'accepted' && r.verification_state === 'verified_success'));
+    return <li key={r.execution_request_id} className="mt-2 border-t py-2">
+      <p>طلب محفوظ {r.execution_request_id} · {r.request_state}
+        {r.run_opening != null && <> · الفتحة {r.run_opening}</>}</p>
+      <p>{r.delivery_attempt_id ? 'محاولة التسليم ' + r.delivery_attempt_id : 'لا محاولة تسليم مسجّلة'}</p>
+      <p>{receipt ? 'إيصال مطابق ' + r.receipt_id : 'لم يثبت إيصال مطابق'}</p>
+      {verified ? <>
+        <p>نتيجة متحقّقة {r.verified_outcome_id} · {r.verification_state === 'verified_success' ? 'نجاح' : 'فشل'}</p>
+        {Array.isArray(r.attributions) && r.attributions.map(a => nonempty(a?.learning_attribution_id) && nonempty(a.model_id)
+          ? <p key={a.learning_attribution_id}>إسناد التعلّم {a.learning_attribution_id} · النموذج {a.model_id}</p> : null)}
+      </> : <p>لا نتيجة متحقّقة. قبول التسليم لا يثبت التنفيذ.</p>}
+    </li>;
+  })}</ol>;
+}
 
 export function PlanRecord({ candidate }: { candidate: IrrigationWorkflowCandidate }) {
   const plan = candidate.plan_history;
@@ -30,6 +53,7 @@ export function PlanRecord({ candidate }: { candidate: IrrigationWorkflowCandida
       matches && grant ? <>
         <p>تفويض مسجّل {grant.dispatch_authorization_id} · {new Date(grant.authorized_at).toLocaleString('ar')}</p>
         <p>السياسة {grant.policy_version} · لقطة الطقس {grant.weather_snapshot_id} · لقطة الموارد {grant.resource_snapshot_id}</p>
+        <DeliveryHistory requests={grant.requests} grant={grant.dispatch_authorization_id} />
       </> : <p>تعذّر إثبات ارتباط التفويض بالخطة.</p>}
     <p>يعرض السجل ما حُفظ وقت القراءة. التفويض وحده لا يثبت صلاحية التشغيل الآن أو إنشاء طلب تنفيذ.</p>
   </section>;

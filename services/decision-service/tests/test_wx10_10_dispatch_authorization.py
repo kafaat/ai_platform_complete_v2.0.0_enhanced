@@ -323,3 +323,64 @@ def test_e01_invalid_evidence_is_not_an_active_authorization(change, reason):
         else:
             assert item["plan_history"] is None
     _run(case())
+
+
+@pytest.mark.parametrize("proof", ["accepted_only", "wrong_receipt", "verified_task", "equipment"])
+def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof):
+    from persistence import list_review_queue
+
+    async def case():
+        field, chain = await _versioned_plan()
+        plan, decision, _, _ = chain
+        grant = (await _authorize(*chain))["dispatch_authorization_id"]
+        request, attempt, receipt, outcome, attribution = [uuid4().hex for _ in range(5)]
+        kind = "equipment" if proof == "equipment" else "task"
+        conn = await _connect()
+        try:
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", TENANT)
+                await conn.execute(
+                    """INSERT INTO decision_execution_requests
+                      (execution_request_id,tenant_id,dispatch_authorization_id,execution_plan_id,decision_id,
+                       target_type,target_id,operation_type,status,idempotency_key,request_hash,requested_by,
+                       receipt_id,receipt_status,received_at)
+                      VALUES ($1,$2::uuid,$3,$4,$5,$6,'test','irrigation','accepted',$1,'hash','user',
+                              $7,'accepted',now())""", request, TENANT, grant, plan, decision, kind, receipt,
+                )
+                await conn.execute(
+                    """INSERT INTO decision_execution_delivery_attempts
+                      (delivery_attempt_id,tenant_id,execution_request_id,adapter_id,adapter_kind,
+                       delivery_token_hash,receipt_id,receipt_status,received_at)
+                      VALUES ($1,$2::uuid,$3,'test',$4,'private',$5,'accepted',now())""",
+                    attempt, TENANT, request, kind, "different" if proof == "wrong_receipt" else receipt,
+                )
+                if proof != "accepted_only":
+                    await conn.execute(
+                        """INSERT INTO outcome_record
+                          (outcome_id,tenant_id,decision_id,execution_request_id,execution_plan_id,
+                           dispatch_authorization_id,receipt_id,verification_state,evidence_snapshot_id,
+                           verified_by,verified_at,success)
+                          VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,'verified_success','evidence','u',now(),true)""",
+                        outcome, TENANT, decision, request, plan, grant, receipt,
+                    )
+                if proof == "verified_task":
+                    await conn.execute(
+                        """INSERT INTO decision_learning_attributions
+                         (learning_attribution_id,tenant_id,outcome_id,decision_id,execution_request_id,field_id,
+                          model_id,label,evidence_snapshot_id,idempotency_key,request_hash,attributed_by)
+                         VALUES ($1,$2::uuid,$3,$4,$5,$6,'model','success','evidence',$1,'h','u')""",
+                        attribution, TENANT, outcome, decision, request, field,
+                    )
+        finally:
+            await conn.close()
+        item, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
+        row, = item["plan_history"]["authorization"]["requests"]
+        assert row["execution_request_id"] == request and row["delivery_attempt_id"] == attempt
+        assert row["receipt_id"] == (None if proof == "wrong_receipt" else receipt)
+        assert "private" not in json.dumps(row)
+        if proof == "verified_task":
+            assert row["verified_outcome_id"] == outcome and row["verification_state"] == "verified_success"
+            assert row["attributions"] == [{"learning_attribution_id": attribution, "model_id": "model"}]
+        else:
+            assert not row["verified_outcome_id"] and not row["attributions"]
+    _run(case())

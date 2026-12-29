@@ -2288,7 +2288,8 @@ async def list_review_queue(
                                'policy_version', a.policy_version,
                                'weather_snapshot_id', a.weather_snapshot_id,
                                'resource_snapshot_id', a.resource_snapshot_id,
-                               'authorized_at', a.authorized_at, 'state', a.status
+                               'authorized_at', a.authorized_at, 'state', a.status,
+                               'requests', COALESCE(history.requests, '[]'::jsonb)
                              )
                            END AS saved_authorization
                       FROM decision_record d
@@ -2310,6 +2311,53 @@ async def list_review_queue(
                        AND a.decision_id=p.decision_id AND a.review_id=p.review_id
                        AND a.candidate_lineage_id=p.candidate_lineage_id
                        AND a.expected_plan_state=p.status AND a.status='authorized'
+                      LEFT JOIN LATERAL (
+                        -- Follow the persisted chain only. One sealed run can have multiple
+                        -- openings. Never expose device payloads, keys or delivery credentials.
+                        SELECT jsonb_agg(jsonb_build_object(
+                          'execution_request_id', x.execution_request_id,
+                          'dispatch_authorization_id', x.dispatch_authorization_id,
+                          'request_state', x.status, 'run_opening', x.run_opening,
+                          'delivery_attempt_id', t.delivery_attempt_id,
+                          'receipt_id', CASE WHEN t.receipt_id=x.receipt_id AND
+                            t.receipt_status=x.receipt_status AND x.receipt_status=x.status
+                            THEN x.receipt_id END,
+                          'verified_outcome_id', o.outcome_id,
+                          'verification_state', o.verification_state,
+                          'attributions', COALESCE((
+                            SELECT jsonb_agg(jsonb_build_object(
+                              'learning_attribution_id', l.learning_attribution_id, 'model_id', l.model_id)
+                              ORDER BY l.attributed_at, l.learning_attribution_id)
+                            FROM decision_learning_attributions l
+                            WHERE l.tenant_id=o.tenant_id AND l.outcome_id=o.outcome_id
+                              AND l.execution_request_id=x.execution_request_id
+                              AND l.decision_id=d.decision_id AND l.field_id=d.field_id
+                              AND l.season_id IS NOT DISTINCT FROM d.season_id
+                              AND l.evidence_snapshot_id=o.evidence_snapshot_id
+                              AND l.label=CASE WHEN o.success THEN 'success' ELSE 'failure' END
+                              AND l.learning_state='attributed'
+                          ), '[]'::jsonb)
+                        ) ORDER BY x.requested_at, x.execution_request_id) AS requests
+                        FROM decision_execution_requests x
+                        LEFT JOIN decision_execution_delivery_attempts t
+                          ON t.tenant_id=x.tenant_id AND t.execution_request_id=x.execution_request_id
+                         AND t.adapter_kind=x.target_type
+                        LEFT JOIN outcome_record o
+                          ON o.tenant_id=x.tenant_id AND o.execution_request_id=x.execution_request_id
+                         AND o.decision_id=x.decision_id AND o.execution_plan_id=x.execution_plan_id
+                         AND o.dispatch_authorization_id=x.dispatch_authorization_id
+                         AND (o.field_id IS NULL OR o.field_id=d.field_id)
+                         AND o.receipt_id=x.receipt_id AND t.receipt_id=x.receipt_id
+                         AND t.receipt_status=x.receipt_status AND x.receipt_status=x.status
+                         AND x.status IN ('accepted','failed') AND o.verified_at IS NOT NULL
+                         AND o.evidence_snapshot_id IS NOT NULL AND (
+                           (o.verification_state='verified_failure' AND o.success IS FALSE) OR
+                           (o.verification_state='verified_success' AND o.success IS TRUE
+                             AND x.status='accepted' AND x.target_type='task'))
+                        WHERE x.tenant_id=a.tenant_id AND x.execution_plan_id=a.execution_plan_id
+                          AND x.decision_id=a.decision_id
+                          AND x.dispatch_authorization_id=a.dispatch_authorization_id
+                      ) history ON true
                      WHERE d.tenant_id=$1::uuid AND d.field_id=$3
                        AND COALESCE(d.season_id, d.decision_value->>'season_id')=$4
                        AND (d.season_id IS NULL OR d.decision_value->>'season_id' IS NULL

@@ -2,12 +2,20 @@ import { kongApi } from './client';
 import { getAuthScope } from '../../lib/authStorage';
 import type { DecisionReviewCandidate } from '../../lib/approvalsConsole';
 
+export interface DeliveryRecord {
+  execution_request_id: string; dispatch_authorization_id: string; request_state: string;
+  run_opening: number | null; delivery_attempt_id: string | null; receipt_id: string | null;
+  verified_outcome_id: string | null; verification_state: string | null;
+  attributions: { learning_attribution_id: string; model_id: string }[];
+}
+
 interface PlanHistory {
   decision_id: string; candidate_lineage_id: string; decision_value_digest: string; review_id: string;
   execution_plan_id: string; operation_type: string; plan_state: string; plan_digest: string;
   planned_end: string | null; expired: boolean;
   authorization: {
     dispatch_authorization_id: string; execution_plan_id: string; authorized_at: string;
+    requests?: DeliveryRecord[];
     state: string; policy_version: string; weather_snapshot_id: string; resource_snapshot_id: string;
   } | null;
 }

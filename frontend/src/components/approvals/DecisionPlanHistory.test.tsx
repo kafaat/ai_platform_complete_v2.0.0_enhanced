@@ -60,3 +60,19 @@ it('E01 mismatched review, authorization and expired window are distinct', () =>
   expect(screen.getByText(/تعذّر إثبات ارتباط/)).toBeTruthy();
   expect(screen.queryByText(/grant1/)).toBeNull();
 });
+
+it('E02 requires a matching receipt and verified outcome before displaying attribution', () => {
+  const request = { execution_request_id: 'req', dispatch_authorization_id: 'grant1', request_state: 'accepted',
+    delivery_attempt_id: 'attempt', receipt_id: null, run_opening: null, verified_outcome_id: 'out',
+    verification_state: 'verified_success', attributions: [{ learning_attribution_id: 'attr', model_id: 'model' }] };
+  const renderHistory = (receipt_id: string | null) => <PlanRecord candidate={{ ...item,
+    plan_history: { ...plan, authorization: { ...grant, requests: [{ ...request, receipt_id }] } } }} />;
+  const { rerender } = render(renderHistory(null));
+  expect(screen.getByText(/قبول التسليم لا يثبت التنفيذ/)).toBeTruthy();
+  expect(screen.queryByText(/إسناد التعلّم/)).toBeNull();
+  rerender(renderHistory('receipt'));
+  expect(screen.getByText(/إيصال مطابق receipt/)).toBeTruthy();
+  expect(screen.getByText(/نتيجة متحقّقة out/)).toBeTruthy();
+  expect(screen.getByText(/إسناد التعلّم attr/)).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+});
