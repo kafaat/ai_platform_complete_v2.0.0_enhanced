@@ -4,8 +4,8 @@ Importing ``shared`` installs it (``shared/__init__.py``), before a service can 
 client library quotes a piece of a broken connection URL in its error, and the service logs that.
 
 What does not pass here: ``print``, ``traceback.print_exc`` (also that of a worker process which
-``multiprocessing`` started), a secret that came with a request, and one shorter than 8 characters
-outside a URL. Only the standard library: some images copy this file alone.
+``multiprocessing`` started), a secret that came with a request or on the command line, and one
+shorter than 8 characters outside a URL. Only the standard library: some images copy this file alone.
 """
 
 from __future__ import annotations
@@ -48,18 +48,20 @@ _SECRET_PARAM_RE = re.compile(
 
 # The credentials of a connection URL, wherever it is written: a token alone (``://token@``), or
 # ``user:password@`` up to the last ``@``, for a password may hold ``/`` or ``@``. ``host:8080/``
-# is an address, and the next server of a list starts its own URL. Bounded, and it starts at
-# ``://``: a long text without spaces must not make a log line slow.
+# is an address, and what follows the next ``://`` is another URL. Bounded, and it starts at
+# ``://``: neither a long text without spaces nor one of ``://`` alone makes a log line slow.
 _USER = r"[^\s\"'<>/?#@:]{0,200}"
 _URL_CREDENTIALS_RE = re.compile(
     rf"(://)(?:{_USER}@|(?!{_USER}:\d{{1,5}}[/?#])"
-    rf"{_USER}:(?:(?!,[a-z+]{{2,20}}://)[^\s\"'<>]){{0,800}}@)"
+    rf"{_USER}:(?:(?!://)[^\s\"'<>]){{0,800}}@)"
 )
 
 # A password holding ``/`` ``#`` or ``?`` breaks the URL, and the libraries then quote a piece of it
 # alone (redis: "Port could not be cast to integer value as '<piece>'"; asyncpg: "invalid literal
 # for int()"). No pattern knows such a piece, so the process masks the secrets it was given.
-_SECRET_NAME_RE = re.compile(r"(PASS|PASSWORD|PASSWD|SECRET|TOKEN|(?<!PUBLIC)_KEY)$")
+_SECRET_NAME_RE = re.compile(
+    r"((?<!BY)PASS|PASSWORD|PASSWD|SECRET|TOKEN|(?<!PUBLIC)_KEYS?|CREDENTIALS_JSON)$"
+)
 _URL_BREAKERS_RE = re.compile(r"[/#?@:\[\]]")
 _known_secrets: re.Pattern[str] | None = None
 

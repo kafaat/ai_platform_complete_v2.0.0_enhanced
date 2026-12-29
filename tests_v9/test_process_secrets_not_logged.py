@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -105,6 +106,12 @@ def test_a_library_error_never_quotes_a_piece_of_the_password(how, breaker):
         ({"DATABASE_URL": "postgresql://app:p%40ssword1@db/x"}, "p@ssword1", "app"),
         ({"NATS_TOKEN": "abcdefgh1"}, "abcdefgh1", "abcdefgh"),
         ({"JWT_PUBLIC_KEY": "published-key"}, None, "published-key"),
+        ({"JWT_PUBLIC_KEYS": "published-key"}, None, "published-key"),
+        ({"SMTP_PASS": "long-enough"}, "long-enough", "enough"),
+        ({"MFA_SECRET_DECRYPTION_KEYS": "k1:long-enough"}, "k1:long-enough", "k1"),
+        ({"FCM_CREDENTIALS_JSON": "{long: enough}"}, "{long: enough}", "long"),
+        ({"TENANT_BYPASS": "disabled"}, None, "disabled"),
+        ({"BROKER_URL": "nats://token-alone@broker:4222"}, "token-alone", "broker"),
         ({"SITE_URL": "https://example.test/a@b"}, None, "example.test"),
         ({"REDIS_URL": "redis://:dev@cache:6379/0"}, None, "dev device"),  # too short to mask
         ({"NATS_TOKEN": "dev"}, None, "dev device"),
@@ -145,9 +152,9 @@ def test_a_url_loses_its_credentials_and_keeps_its_address(line, masked):
 def test_a_long_text_without_spaces_costs_little():
     """200 kB of base64 took about 18 s when each letter could start a URL."""
     begun = time.monotonic()
-    for text in ("aB3" * 66_000, "a://" * 20_000):
+    for text in ("aB3" * 66_000, "a://" * 20_000, "://:" * 50_000, "a://b:" * 33_000):
         assert process_secrets.redact_secrets(text) == text
-    assert time.monotonic() - begun < 5
+    assert time.monotonic() - begun < 1  # 0.1 s here; ``://:`` alone took 1.1 s
 
 
 def test_a_span_leaves_without_the_secrets_of_its_request(monkeypatch):
@@ -243,6 +250,54 @@ def test_what_a_service_logs_while_it_is_imported_is_masked(folder, code):
     ended, out = _run(code, PYTHONPATH=path, REDIS_URL=BROKEN, SAHOOL_ENV="test")
     assert "***" in out, (ended, out)
     assert HEAD not in out and TAIL not in out, out
+
+
+@pytest.mark.parametrize(
+    ("tool", "said"),
+    [
+        ("migration_runner.py", ["--check"]),
+        ("backfill.py", ["--verify-review"]),
+        ("platform_sor_revoke.py", ["--check"]),
+        ("decision_sor_role_certify.py", []),
+    ],
+)
+def test_a_tool_of_the_deployment_masks_a_broken_address(tool, said):
+    """Started by path, as the deployment script and CI do: nothing puts the root on its path."""
+    url = f"postgresql://owner:{HEAD}/{TAIL}@127.0.0.1:1/db"
+    names = [
+        "DATABASE_URL",
+        "DECISION_DATABASE_URL",
+        "DECISION_SOR_ADMIN_DATABASE_URL",
+        "DECISION_SOR_AUDIT_DATABASE_URL",
+        "DECISION_SOR_SERVICE_URL",
+    ]
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    ended = subprocess.run(
+        [sys.executable, str(ROOT / "services" / "decision-service" / tool), *said],
+        env={**env, **dict.fromkeys(names, url), "DECISION_SOR_PLATFORM_ROLE": "sahool_app"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    out = ended.stdout + ended.stderr
+    assert ended.returncode != 0 and "***" in out, out
+    assert HEAD not in out and TAIL not in out, out
+
+
+def test_the_mcp_image_masks_too(tmp_path):
+    """It lays its own ``shared`` over the root's, whose ``__init__`` is then gone."""
+    for source in ("shared", "services/mcp_servers/shared"):
+        shutil.copytree(
+            ROOT / source,
+            tmp_path / "shared",
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+    code = "import logging, os, shared; logging.error(os.environ['REDIS_URL'])"
+    ended, out = _run(code, PYTHONPATH=str(tmp_path), REDIS_URL=BROKEN)
+    assert ended == 0 and "redis://***@127.0.0.1" in out, out
 
 
 def test_a_stack_and_a_secret_that_holds_another_are_masked_whole(monkeypatch):
