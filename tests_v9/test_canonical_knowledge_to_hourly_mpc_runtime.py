@@ -148,7 +148,7 @@ def _graph(sprinkler):
             "energy_system_id": "energy-1",
             "product_version": ENERGY_VERSION,
             "evidence": {
-                "load_profiles": {"pump": {"load_type": "main_pump", "continuous_kw": 48.0}}
+                "load_profiles": {"pump": {"load_type": "main_pump", "continuous_kw": 50.0}}
             },
             "hourly_envelopes": [
                 {

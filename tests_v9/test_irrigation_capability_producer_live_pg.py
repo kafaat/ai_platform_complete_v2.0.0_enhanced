@@ -138,7 +138,7 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
             "rated_kw,starting_kva,priority,certification_status,evidence_digest) "
             "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'certified',$9)",
             [
-                (pump_load, tenant, energy, pump, "main_pump", 48, 60, 1, "a" * 64),
+                (pump_load, tenant, energy, pump, "main_pump", 50, 60, 1, "a" * 64),
                 (machine_load, tenant, energy, machine, "pivot_drive", 8, 10, 2, "b" * 64),
             ],
         )

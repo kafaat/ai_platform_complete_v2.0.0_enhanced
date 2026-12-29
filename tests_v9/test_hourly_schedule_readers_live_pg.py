@@ -189,7 +189,7 @@ async def _well_chain(farm, field, first_hour) -> None:
             energy_system_id=energy,
             asset_id=asset,
             load_type=load_type,
-            rated_kw=48 if load_type == "main_pump" else 8,
+            rated_kw=50 if load_type == "main_pump" else 8,
             starting_kva=60 if load_type == "main_pump" else 10,
             priority=1 if load_type == "main_pump" else 2,
             evidence_digest=load.hex * 2,
