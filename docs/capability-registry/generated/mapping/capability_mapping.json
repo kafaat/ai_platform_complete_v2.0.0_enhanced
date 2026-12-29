@@ -499,7 +499,7 @@
           "score": 8
         },
         {
-          "value": "decision_execution_requests @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:721",
+          "value": "decision_execution_requests @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:719",
           "score": 8
         },
         {
@@ -507,15 +507,15 @@
           "score": 8
         },
         {
-          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:753",
+          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:765",
           "score": 8
         },
         {
-          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:760",
+          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:772",
           "score": 8
         },
         {
-          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:767",
+          "value": "decision_record @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:779",
           "score": 8
         },
         {
@@ -4704,7 +4704,7 @@
           "score": 11
         },
         {
-          "value": "decision_execution_requests @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:721",
+          "value": "decision_execution_requests @ services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py:719",
           "score": 11
         },
         {
