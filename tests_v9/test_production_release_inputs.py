@@ -392,7 +392,10 @@ def test_the_weather_health_check_asks_for_redis_not_for_open_meteo(
     compose = yaml.safe_load(
         (release.ROOT / "docker-compose.production.yml").read_text(encoding="utf-8")
     )
-    command = compose["services"]["sahool-weather-service"]["healthcheck"]["test"]
+    weather = compose["services"]["sahool-weather-service"]
+    # Without it /readyz never asks Redis, and a dead one would look healthy.
+    assert weather["environment"]["WEATHER_REDIS_REQUIRED"] == "1"
+    command = weather["healthcheck"]["test"]
     assert command[:3] == ["CMD", "python", "-c"]
     cache = {"backend": backend} | ({"redis_error": error} if error else {})
 
