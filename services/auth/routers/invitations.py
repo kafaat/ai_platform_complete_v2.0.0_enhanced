@@ -22,6 +22,8 @@ from client_address import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from routers.users import _validate_team_actor
 
+from shared.owner_calls import owner_db
+
 identity = import_module("services.sahool-platform.owner_commands.identity")
 
 
@@ -152,7 +154,7 @@ async def accept_invitation(
 
     # Atomic acceptance: reading, inserting and consuming share a row-locked transaction.
     async with main._acquire() as conn, conn.transaction():
-        inv = await conn.fetchrow(
+        inv = await owner_db(conn).fetchrow(
             """
             SELECT id, token, email, tenant_id, role, status, expires_at
             FROM invitations

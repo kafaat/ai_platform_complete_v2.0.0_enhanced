@@ -16,6 +16,8 @@ from importlib import import_module
 
 import mfa_crypto
 
+from shared.owner_calls import owner_db
+
 identity = import_module("services.sahool-platform.owner_commands.identity")
 
 
@@ -87,7 +89,7 @@ async def _store_recovery_codes(user_id: int, tenant_id: object | None, codes: l
     if not _main()._pool:
         return
     async with _main()._acquire() as conn, conn.transaction():
-        locked = await conn.fetchval(
+        locked = await owner_db(conn).fetchval(
             "SELECT id FROM users WHERE id=$1 AND tenant_id IS NOT DISTINCT FROM $2::uuid "
             "AND active AND mfa_enabled FOR UPDATE",
             user_id,

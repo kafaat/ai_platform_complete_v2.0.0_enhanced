@@ -27,6 +27,7 @@ from fastapi import HTTPException
 from api.api_models import OutcomeRecordRequest
 from api.event_bus import EventSource
 from api.farm_scope import on_visible_field
+from shared.owner_calls import owner_db
 
 # عتبة نسبة النجاح التي تحت‌ها تُقترَح مراجعة المعايرة. ⚠ تقديريّة.
 _LOW_SUCCESS_THRESHOLD = 0.6
@@ -1265,7 +1266,7 @@ async def require_outcome_farm(conn, user, field_id, issued_farm=None, *, readin
     from api.farm_scope import allowed_on_stored_farm, require_server_farm_scope
 
     await require_server_farm_scope(conn, user)
-    field = await conn.fetchrow(
+    field = await owner_db(conn).fetchrow(
         "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
         str(user.tenant_id),
         field_id,

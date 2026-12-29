@@ -32,6 +32,8 @@ import main
 from client_address import client_ip
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
+from shared.owner_calls import owner_db
+
 identity = import_module("services.sahool-platform.owner_commands.identity")
 
 
@@ -107,7 +109,7 @@ async def change_role(
             raise HTTPException(403, "يتطلّب هذا الإجراء رمز MFA حديثاً (step-up)")
     async with main._acquire() as conn, conn.transaction():
         tenant_id = await _validate_team_actor(conn, admin)
-        target = await conn.fetchrow(
+        target = await owner_db(conn).fetchrow(
             "SELECT role FROM users WHERE id=$1 AND tenant_id=$2::uuid FOR UPDATE",
             user_id,
             tenant_id,
@@ -163,7 +165,7 @@ async def deactivate_user(
             raise HTTPException(403, "يتطلّب هذا الإجراء رمز MFA حديثاً (step-up)")
     async with main._acquire() as conn, conn.transaction():
         tenant_id = await _validate_team_actor(conn, admin)
-        target = await conn.fetchrow(
+        target = await owner_db(conn).fetchrow(
             "SELECT role, active FROM users WHERE id=$1 AND tenant_id=$2::uuid FOR UPDATE",
             user_id,
             tenant_id,

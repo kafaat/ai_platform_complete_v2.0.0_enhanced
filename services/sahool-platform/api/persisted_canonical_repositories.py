@@ -41,6 +41,7 @@ from api.canonical_salinity_state import CanonicalSalinityState
 from api.field_season_projection import first_season_crop
 from api.lab_store import _advisor_soil_rows
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
+from shared.owner_calls import owner_db
 
 logger = logging.getLogger(__name__)
 
@@ -924,7 +925,7 @@ async def _resolve_irrigation_capability_graph(
 ):
     """Resolve the current owner-bound graph without publishing or writing it."""
     now = datetime.now(UTC)
-    owner = await conn.fetchrow(
+    owner = await owner_db(conn).fetchrow(
         """
         SELECT p.field_id, p.season_id, w.id AS well_id, ws.id AS water_source_id
         FROM irrigation_projects p

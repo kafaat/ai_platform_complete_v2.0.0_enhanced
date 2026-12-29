@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from shared.owner_calls import owner_db
+
 if TYPE_CHECKING:
     from asyncpg import Connection
 
@@ -17,7 +19,7 @@ async def append_version(
     valid_from: str | None,
     reason: str | None,
 ) -> str | None:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """
         INSERT INTO field_geometry_versions (field_id, tenant_id, geometry, valid_from, reason)
         VALUES (

@@ -6,6 +6,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
+from shared.owner_calls import owner_db
+
 if TYPE_CHECKING:
     import asyncpg
 
@@ -15,7 +17,7 @@ async def get_or_create(
 ):
     # field_lifecycle predates the varchar field and season keys. No FK on
     # either: a tenant-scoped lookup is necessary even when RLS is forced.
-    if not await conn.fetchval(
+    if not await owner_db(conn).fetchval(
         """
         SELECT 1 FROM fields f WHERE f.field_id=$1 AND f.tenant_id=$2::uuid
           AND sc_field_writable(f.field_id)
@@ -30,7 +32,7 @@ async def get_or_create(
     ):
         return None
     # Both the v10 composite key and the v62 partial index are protected.
-    inserted = await conn.fetchrow(
+    inserted = await owner_db(conn).fetchrow(
         """
         INSERT INTO field_lifecycle (lifecycle_id,field_id,tenant_id,season_id,current_stage)
         VALUES ($1,$2,$3::uuid,$4::text,'CREATED')
@@ -65,7 +67,7 @@ async def record_transition(
     occurred_at: datetime | None,
 ):
     """Use the database timestamp and transition ID in both the event and receipt."""
-    return await conn.fetchrow(
+    return await owner_db(conn).fetchrow(
         """
         INSERT INTO field_lifecycle_transitions
             (transition_id, lifecycle_id, to_stage, changed_by, command_id, reason, occurred_at)

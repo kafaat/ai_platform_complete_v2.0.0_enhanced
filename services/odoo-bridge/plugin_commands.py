@@ -1,8 +1,11 @@
 """ERP plugin claims. Only a confirmed non-delivery is safe to retry."""
 
 
+from shared.owner_calls import owner_db
+
+
 async def reclaim_expired(conn) -> None:
-    await conn.execute(
+    await owner_db(conn).execute(
         """UPDATE marketplace_plugin_execution_runs
            SET claim_token=NULL, claimed_by=NULL, lease_until=NULL
            WHERE claim_token IS NOT NULL AND lease_until < now()"""
@@ -10,7 +13,7 @@ async def reclaim_expired(conn) -> None:
 
 
 async def claim_batch(conn, worker: str, lease: int, size: int, refused: list) -> list:
-    return await conn.fetch(
+    return await owner_db(conn).fetch(
         """WITH claimed AS (
             SELECT id FROM marketplace_plugin_execution_runs
             WHERE status IN ('planned','pending') AND claim_token IS NULL
@@ -29,7 +32,7 @@ async def claim_batch(conn, worker: str, lease: int, size: int, refused: list) -
 
 
 async def finalize_claim(conn, row, status: str) -> bool:
-    result = await conn.execute(
+    result = await owner_db(conn).execute(
         """UPDATE marketplace_plugin_execution_runs
            SET status=$1, claim_token=NULL, claimed_by=NULL, lease_until=NULL
            WHERE id=$2 AND tenant_id=$3 AND claim_token=$4""",
@@ -43,7 +46,7 @@ async def finalize_claim(conn, row, status: str) -> bool:
 
 async def release_unsent(conn, row, issued_status: str) -> None:
     """A concurrent cancellation or new claim wins over broker retry."""
-    await conn.execute(
+    await owner_db(conn).execute(
         """UPDATE marketplace_plugin_execution_runs SET status=$1
            WHERE id=$2 AND status=$3 AND claim_token IS NULL AND tenant_id=$4""",
         row["status"],

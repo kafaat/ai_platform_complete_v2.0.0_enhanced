@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from shared.owner_calls import owner_db
+
 if TYPE_CHECKING:
     import asyncpg
 
@@ -23,7 +25,7 @@ async def persist(
     # the stored version still matches; a stale writer then affects no row ("INSERT 0 0").
     version_guard = "" if expected_version is None else "\n        WHERE field_state.version = $14"
     version_args = () if expected_version is None else (expected_version,)
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         INSERT INTO field_state
             (field_id, tenant_id, validity, execution_mode, confidence_level,

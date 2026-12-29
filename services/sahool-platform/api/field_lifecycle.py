@@ -27,6 +27,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from api.field_owner import lifecycle as commands
+from shared.owner_calls import owner_db
 
 if TYPE_CHECKING:
     import asyncpg
@@ -152,7 +153,7 @@ class FieldLifecycleEngine:
         if occurred_at is not None and occurred_at.utcoffset() is None:
             raise LifecycleError("timezone required")
         async with self._scope(tenant_id) as (conn, tenant):
-            lc_row = await conn.fetchrow(
+            lc_row = await owner_db(conn).fetchrow(
                 """SELECT l.current_stage,l.tenant_id FROM field_lifecycle l
                    JOIN fields f ON f.tenant_id = l.tenant_id AND f.field_id=l.field_id
                    WHERE l.lifecycle_id=$1 AND l.tenant_id=$2::uuid

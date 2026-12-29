@@ -4,6 +4,8 @@ import json
 from datetime import datetime
 from typing import Any
 
+from shared.owner_calls import owner_db
+
 
 async def create_policy(
     conn,
@@ -17,7 +19,7 @@ async def create_policy(
     priority: int,
     enabled: bool,
 ):
-    await conn.execute(
+    await owner_db(conn).execute(
         """INSERT INTO decision_policies
             (policy_id, tenant_id, name, scope, effect, priority, enabled, created_by)
            VALUES ($1,$2::uuid,$3,$4::jsonb,$5::jsonb,$6,$7,$8)""",
@@ -58,7 +60,7 @@ async def issue(
     transaction_time: bool = False,
 ) -> None:
     """Weather plans use DB transaction time. Missing engine stamps remain unknown."""
-    await conn.execute(
+    await owner_db(conn).execute(
         """INSERT INTO recommendations
             (rec_id, tenant_id, farm_id, field_id, crop, delivered,
              reason_ar, recommendation, cross_reference, provenance, issued_at)

@@ -6,6 +6,8 @@ from datetime import date
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from shared.owner_calls import owner_db
+
 if TYPE_CHECKING:
     from asyncpg import Connection
 
@@ -13,7 +15,7 @@ if TYPE_CHECKING:
 async def record_trigger(
     conn: Connection, rule_id: UUID | str, tenant_id: UUID | str, day: date
 ) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE automation_rules
             SET last_triggered = NOW(),

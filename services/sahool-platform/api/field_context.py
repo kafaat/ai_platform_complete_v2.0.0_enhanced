@@ -33,6 +33,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from api.field_owner import fields as field_commands
+from shared.owner_calls import owner_db
 
 # مراحل النموّ التقريبيّة بالأيّام منذ البذار (FAO-56 — initial/dev/mid/late).
 # ⚠ تقدير عامّ يحتاج معايرة لكلّ محصول؛ يُستخدم فقط لاختيار Kc حين توفّر sowing_date.
@@ -703,7 +704,7 @@ async def refuse_if_fields_have_harvest_lots(conn, field_ids: list[str], action_
     # Lock the fields first (sorted, so concurrent callers take locks in one order): creating a
     # lot takes a KEY SHARE lock on its field through the FK, so no lot can be committed between
     # this count and the DELETE that follows in the caller's transaction.
-    await conn.execute(
+    await owner_db(conn).execute(
         "SELECT 1 FROM fields WHERE field_id = ANY($1::text[]) ORDER BY field_id FOR UPDATE", ids
     )
     held = await conn.fetchval(
@@ -771,7 +772,7 @@ async def assert_no_ledger_season_history(conn, field_id: str, action_ar: str) -
     an advisory lock per season shared by ledger writes and exclusive for the deletion, and
     their refusal reaches the caller as the 409 of ``protected_reference_conflict``.
     """
-    await conn.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", field_id)
+    await owner_db(conn).execute("SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", field_id)
     season_ids = [
         r["season_id"]
         for r in await conn.fetch(

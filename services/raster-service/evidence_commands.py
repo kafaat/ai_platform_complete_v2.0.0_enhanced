@@ -5,13 +5,15 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from shared.owner_calls import owner_db
+
 
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
 async def capture_graph(conn, *, tenant: str, field_id: str, graph: dict) -> int:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         "INSERT INTO field_evidence_snapshots "
         "(tenant_id, field_id, analysis_id, recommendation_hash, confidence_score, "
         "evidence_graph, evidence_sources, knowledge_gaps) "
@@ -39,7 +41,7 @@ async def capture_features(
         int(snapshot.get("excluded_count", 0)),
         _json(snapshot.get("rows", [])),
     )
-    inserted = await conn.execute(
+    inserted = await owner_db(conn).execute(
         """INSERT INTO point_in_time_snapshots_runtime
            (tenant_id,snapshot_id,feature_set_id,as_of,row_count,excluded_count,rows)
            VALUES ($1,$2,$3,$4::timestamptz,$5,$6,$7::jsonb)

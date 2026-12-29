@@ -46,6 +46,8 @@ import stac_search as stac_search_helpers
 from cdse_recovery_tasks import RecoveryStopped, checkpoint, finish_claim
 from worker_heartbeat import HeartbeatState  # نبضة قدرة-واعية (V21 §2.2 / CT-06)
 
+from shared.owner_calls import owner_db
+
 imagery = import_module("services.sahool-platform.owner_commands.imagery")
 
 
@@ -285,7 +287,7 @@ async def run_once(pool: asyncpg.Pool) -> int:
 
 async def _run_partition(conn) -> int:
     async with conn.transaction():
-        rows = await conn.fetch(
+        rows = await owner_db(conn).fetch(
             """
             SELECT id,tenant_id,field_id,preset,from_date,to_date,indices,max_cloud_pct,status,
                    geometry_revision,clip_polygon_geojson,apply_cloud_mask,limit_per_month,

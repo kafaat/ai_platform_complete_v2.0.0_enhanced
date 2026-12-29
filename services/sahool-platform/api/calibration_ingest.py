@@ -47,6 +47,7 @@ from shared.agronomy.numeric_validation import (
     finite_number,
     json_safe_numeric_evidence,
 )
+from shared.owner_calls import owner_db
 
 # الحقل → (الحدّ الأدنى، الحدّ الأعلى، هل الأدنى مفتوح، هل الأعلى مفتوح).
 # مفتوح = استبعاد الحدّ (strict)؛ مغلق = شموله.
@@ -469,7 +470,7 @@ async def guarded_irrigation_calibration(conn, user, field_id, guard):
     tenant_id = str(user.tenant_id)
     async with short_lock_waits(conn):
         await _lock_irrigation_calibration(conn, tenant_id, field_id)
-        field = await conn.fetchrow(
+        field = await owner_db(conn).fetchrow(
             "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
             tenant_id,
             field_id,

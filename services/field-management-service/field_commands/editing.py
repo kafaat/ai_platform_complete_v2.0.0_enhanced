@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from shared.owner_calls import owner_db
+
 if TYPE_CHECKING:
     import asyncpg
 
@@ -17,7 +19,7 @@ async def _require_field(conn: asyncpg.Connection, tenant_id: str, field_id: str
     # v114 does not enforce a foreign key on sessions or locks.
     if not conn.is_in_transaction():
         raise RuntimeError("editing_requires_transaction")
-    if not await conn.fetchval(
+    if not await owner_db(conn).fetchval(
         """
         SELECT 1 FROM fields WHERE field_id=$1 AND tenant_id=$2::uuid
           AND sc_field_writable(field_id) FOR SHARE
@@ -50,7 +52,7 @@ async def apply_action(
     await _require_field(conn, tenant_id, field_id)
     # Serialize even two concurrent first pushes. A plain SELECT FOR UPDATE
     # cannot protect a row which has not been created yet.
-    await conn.execute(
+    await owner_db(conn).execute(
         """
         INSERT INTO geometry_editing_sessions
             (tenant_id, field_id, user_id, viewport, enabled_layers, undo_stack, redo_stack)
@@ -61,7 +63,7 @@ async def apply_action(
         field_id,
         user_id,
     )
-    row = await conn.fetchrow(
+    row = await owner_db(conn).fetchrow(
         """
         SELECT undo_stack,redo_stack FROM geometry_editing_sessions
         WHERE tenant_id=$1::uuid AND field_id=$2 AND user_id=$3::uuid FOR UPDATE
@@ -77,7 +79,7 @@ async def apply_action(
     ):
         raise ValueError("invalid_stored_editing_history")
     updated = apply_undo_redo(current, action=action, event=event)
-    saved = await conn.fetchrow(
+    saved = await owner_db(conn).fetchrow(
         """
         UPDATE geometry_editing_sessions
            SET undo_stack=$4::jsonb,redo_stack=$5::jsonb,updated_at=clock_timestamp()
@@ -110,7 +112,7 @@ async def save(
     redo_stack: list[dict],
 ):
     await _require_field(conn, tenant_id, field_id)
-    row = await conn.fetchrow(
+    row = await owner_db(conn).fetchrow(
         """
                 INSERT INTO geometry_editing_sessions
                     (tenant_id, field_id, user_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at)
@@ -148,7 +150,7 @@ async def lock(
     if not 60 <= ttl_seconds <= 7200:
         raise ValueError("invalid_lock_ttl")
     await _require_field(conn, tenant_id, field_id)
-    return await conn.fetchrow(
+    return await owner_db(conn).fetchrow(
         """
                 INSERT INTO geometry_locks (tenant_id, field_id, locked_by, locked_at, expires_at, reason)
                 VALUES ($1::uuid, $2, $3::uuid, now(), now() + ($4::int || ' seconds')::interval, $5)
@@ -175,7 +177,7 @@ async def unlock(
     field_id: str,
     user_id: str,
 ):
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """DELETE FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 AND locked_by=$3::uuid
               AND EXISTS (SELECT FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 AND sc_field_writable(field_id))
             RETURNING 1""",

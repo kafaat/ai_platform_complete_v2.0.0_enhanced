@@ -22,6 +22,7 @@ import asyncpg
 
 from shared.broker_url import broker_unavailable, is_event_subject, valid_puback_sequence
 from shared.nats_stream_contract import STREAM_NAME
+from shared.owner_calls import owner_db
 from shared.runtime_worker_contracts import (
     RUNTIME_EVENT_ENVELOPE_COLUMNS,
     build_actuator_worker_action,
@@ -661,7 +662,7 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                         f"model-serving-alias:{row['tenant_id']}:{row['alias']}",
                     )
-                    current = await conn.fetchval(
+                    current = await owner_db(conn).fetchval(
                         "SELECT promotion_id FROM model_serving_aliases_runtime "
                         "WHERE tenant_id = $1 AND alias = $2 FOR UPDATE",
                         row["tenant_id"],

@@ -522,4 +522,40 @@ ALTER ROLE sahool_platform_jobs LOGIN PASSWORD :'platform_jobs_pw';
 ALTER ROLE sahool_platform_jobs NOLOGIN;
 \endif
 
+-- Sticky v7 cutover. Broad provisioning at startup must never undo the owner ACL.
+-- The private schema is created in the same transaction as all reviewed calls.
+DO $owner_calls$
+BEGIN
+  IF to_regnamespace('sahool_owner_calls') IS NOT NULL THEN
+    IF NOT EXISTS (SELECT FROM pg_namespace WHERE nspname='sahool_owner_calls'
+                   AND nspowner=current_user::regrole) THEN
+      RAISE EXCEPTION 'untrusted owner call namespace';
+    END IF;
+    REVOKE INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES ON
+       public.decision_policies,
+       public.documents,
+       public.farms,
+       public.field_boundaries,
+       public.field_boundary_graph,
+       public.field_evidence_snapshots,
+       public.field_feature_store_candidate,
+       public.field_geometry_history,
+       public.field_lifecycle,
+       public.field_lifecycle_transitions,
+       public.field_state,
+       public.fields,
+       public.geometry_editing_sessions,
+       public.geometry_locks,
+       public.marketplace_plugin_execution_runs,
+       public.model_promotion_history_runtime,
+       public.model_registry_version,
+       public.model_rollback_history_runtime,
+       public.model_serving_aliases_runtime,
+       public.point_in_time_snapshots_runtime,
+       public.recommendations,
+       public.workflow_state
+    FROM sahool_platform, sahool_platform_jobs;
+  END IF;
+END
+$owner_calls$;
 COMMIT;

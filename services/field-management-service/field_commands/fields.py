@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from shared.owner_calls import owner_db, required
+
 if TYPE_CHECKING:
     import asyncpg
 
@@ -99,6 +101,18 @@ async def patch(
     conn: asyncpg.Connection, field_id: str, set_clause: str, values: list, base_version: int | None
 ) -> str:
     stmt, params = versioned_update(set_clause, values, field_id, base_version)
+    if required():
+        # versioned_update validated the key order, geometry coupling and placeholders.
+        # Keeping the two shapes separate prevents firing geometry triggers for a name edit.
+        data = dict(
+            zip((s.partition(" = ")[0] for s in set_clause.split(", ")), values, strict=True)
+        )
+        if data.get("geometry") is not None:
+            data["geometry"] = json.loads(data["geometry"])
+        op = "patch_geometry" if "geometry" in data else "patch_attributes"
+        return await owner_db(conn).execute(
+            op, json.dumps(data, default=str, allow_nan=False), field_id, base_version
+        )
     return await conn.execute(stmt, *params)
 
 
@@ -120,7 +134,7 @@ async def create_farm(
     description: str | None = None,
     activity_type: str | None = None,
 ) -> None:
-    await conn.execute(
+    await owner_db(conn).execute(
         """INSERT INTO farms
             (farm_id, tenant_id, name, location, area_ha, centroid_lat, centroid_lon,
              country, region, timezone, units, currency, description, activity_type)
@@ -165,7 +179,7 @@ async def create_field(
     country: str | None = None,
     region: str | None = None,
 ) -> None:
-    await conn.execute(
+    await owner_db(conn).execute(
         """INSERT INTO fields
             (field_id, tenant_id, farm_id, name, crop, soil_type, manager,
              area_ha, lat, lon, gov, geometry,
@@ -205,7 +219,7 @@ async def replace_geometry(
     lat: float,
     lon: float,
 ) -> None:
-    await conn.execute(
+    await owner_db(conn).execute(
         """
         UPDATE fields
         SET geometry = $1::jsonb,
@@ -225,4 +239,4 @@ async def replace_geometry(
 
 
 async def delete_field(conn: asyncpg.Connection, field_id: str) -> None:
-    await conn.execute("DELETE FROM fields WHERE field_id = $1", field_id)
+    await owner_db(conn).execute("DELETE FROM fields WHERE field_id = $1", field_id)

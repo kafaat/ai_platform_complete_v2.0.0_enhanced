@@ -170,17 +170,29 @@ async def assess(conn, writer, expected_role, *, producers_only=False):
             routine: bool(await conn.fetchval(_ROUTINE, "public." + routine, owner, CALLER, mode))
             for routine, owner in sorted(set(delegated.values()))
         }
+        contracted = False
+        if hosted and await conn.fetchval(
+            "SELECT to_regnamespace('sahool_owner_calls') IS NOT NULL"
+        ):
+            if __package__:
+                from .writer_cutover import LOGINS, check
+            else:
+                from writer_cutover import LOGINS, check
+            if LOGINS.get(writer) == expected_role:
+                contracted = (await check(conn, writer))["status"] == "PASS"
         reports = []
         for row in await conn.fetch(_TABLES, sorted(targets), mode):
             table = row["name"]
             blockers = []
             if table in active:
                 blockers.append("source_writer_unresolved")
-            if table in hosted:
+            if table in hosted and not contracted:
                 blockers.append("in_process_owner_requires_runtime_cutover")
             if not row["present"]:
                 blockers.append("missing_table")
-            if not row["rls"]:
+            # v118 model IDs are global. Allow only the fixed registry operation,
+            # and only after the full routine ACL and source check has passed.
+            if not row["rls"] and not (contracted and table == "model_registry_version"):
                 blockers.append("rls_inactive")
             if row["direct_write"]:
                 blockers.append("direct_dml_or_elevated_role")

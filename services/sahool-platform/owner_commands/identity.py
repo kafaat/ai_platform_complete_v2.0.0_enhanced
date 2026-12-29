@@ -9,12 +9,14 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from shared.owner_calls import owner_db
+
 if TYPE_CHECKING:
     from asyncpg import Connection, Record
 
 
 async def ensure_admin(conn: Connection, password_hash: str) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         INSERT INTO users (email, password_hash, full_name, role, tenant_id)
         VALUES ('admin@sahool.ye', $1, 'مدير النظام', 'admin', gen_random_uuid())
@@ -34,7 +36,7 @@ async def append_audit(
     ip_hash: str | None,
     request_id: str | None,
 ) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         INSERT INTO mfa_audit_events (user_id, actor_user_id, tenant_id, event, outcome, ip_hash, request_id)
           VALUES ($1,$2,$3,$4,$5,$6,$7)
@@ -50,7 +52,7 @@ async def append_audit(
 
 
 async def remove_recovery_codes(conn: Connection, user_id: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         DELETE FROM mfa_recovery_codes WHERE user_id=$1
         """,
@@ -66,7 +68,7 @@ async def rotate_codes(
         raise ValueError("invalid_recovery_generation")
     await remove_recovery_codes(conn, user_id)
     for code_hash in hashes:
-        await conn.execute(
+        await owner_db(conn).execute(
             """
             INSERT INTO mfa_recovery_codes (user_id, tenant_id, code_hash)
             VALUES ($1,$2,$3)
@@ -78,7 +80,7 @@ async def rotate_codes(
 
 
 async def consume_recovery_code(conn: Connection, user_id: int, code_hash: str) -> int | None:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """
         UPDATE mfa_recovery_codes SET used_at=NOW()
           WHERE user_id=$1 AND code_hash=$2 AND used_at IS NULL
@@ -92,7 +94,7 @@ async def consume_recovery_code(conn: Connection, user_id: int, code_hash: str) 
 async def increment_failure(
     conn: Connection, user_id: int, threshold: int, minutes: int
 ) -> bool | None:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """
         UPDATE users SET mfa_failed_attempts = mfa_failed_attempts + 1,
           mfa_locked_until = CASE     WHEN mfa_failed_attempts + 1 >= $2     THEN NOW() + make_interval(mins => $3) ELSE mfa_locked_until END
@@ -106,7 +108,7 @@ async def increment_failure(
 
 
 async def verified_and_migrated(conn: Connection, encrypted: str, user_id: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE users SET mfa_failed_attempts=0,
           mfa_locked_until=NULL, mfa_last_verified_at=NOW(),
@@ -119,7 +121,7 @@ async def verified_and_migrated(conn: Connection, encrypted: str, user_id: int) 
 
 
 async def verified(conn: Connection, user_id: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE users SET mfa_failed_attempts=0, mfa_locked_until=NULL, mfa_last_verified_at=NOW() WHERE id=$1
         """,
@@ -128,7 +130,7 @@ async def verified(conn: Connection, user_id: int) -> str:
 
 
 async def consume_step(conn: Connection, step: int, user_id: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE users SET mfa_last_totp_step=$1
           WHERE id=$2
@@ -140,7 +142,7 @@ async def consume_step(conn: Connection, step: int, user_id: int) -> str:
 
 
 async def verify_email(conn: Connection, user_id: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE users SET verified_email=TRUE, updated_at=NOW() WHERE id=$1
         """,
@@ -157,7 +159,7 @@ async def invite(
     inviter_id: int,
     expires_at: datetime,
 ) -> Record | None:
-    return await conn.fetchrow(
+    return await owner_db(conn).fetchrow(
         """
         INSERT INTO invitations
             (token, email, tenant_id, role, invited_by, status, expires_at)
@@ -181,7 +183,7 @@ async def create_invited_user(
     role: str,
     tenant_id: UUID | str,
 ) -> Record | None:
-    return await conn.fetchrow(
+    return await owner_db(conn).fetchrow(
         """
         INSERT INTO users (email, password_hash, full_name, role, tenant_id)
         VALUES ($1, $2, $3, $4, $5)
@@ -196,7 +198,7 @@ async def create_invited_user(
 
 
 async def accept_invitation(conn: Connection, now: datetime, invitation_id: int) -> int | None:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """
         UPDATE invitations SET status='accepted', accepted_at=$1 WHERE id=$2 AND status='pending' RETURNING id
         """,
@@ -208,7 +210,7 @@ async def accept_invitation(conn: Connection, now: datetime, invitation_id: int)
 async def revoke_invitation(
     conn: Connection, invitation_id: int, tenant_id: UUID | str
 ) -> Record | None:
-    return await conn.fetchrow(
+    return await owner_db(conn).fetchrow(
         """
         UPDATE invitations SET status='revoked'
         WHERE id=$1 AND tenant_id=$2 AND status='pending'
@@ -228,7 +230,7 @@ async def begin_enrollment(
     proof_role: str | None,
     proof_tenant: UUID | str | None,
 ) -> Record | None:
-    return await conn.fetchrow(
+    return await owner_db(conn).fetchrow(
         """
         UPDATE users SET encrypted_mfa_secret=$1, mfa_secret=NULL, mfa_enabled=FALSE, updated_at=NOW()
           WHERE id=$2 AND active=TRUE AND mfa_enabled=FALSE
@@ -255,7 +257,7 @@ async def activate_legacy(
     proof_role: str | None,
     proof_tenant: UUID | str | None,
 ) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE users SET mfa_enabled=TRUE,
           mfa_enabled_at=NOW(), mfa_failed_attempts=0,
@@ -285,7 +287,7 @@ async def activate(
     proof_role: str | None,
     proof_tenant: UUID | str | None,
 ) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE users SET mfa_enabled=TRUE,
           mfa_enabled_at=NOW(), mfa_failed_attempts=0,
@@ -307,7 +309,7 @@ async def activate(
 async def disable_mfa(
     conn: Connection, user_id: int, expected_encrypted: str | None, expected_legacy: str | None
 ) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE users SET mfa_enabled=FALSE, mfa_secret=NULL,
           encrypted_mfa_secret=NULL, mfa_failed_attempts=0,
@@ -323,7 +325,7 @@ async def disable_mfa(
 
 
 async def set_password(conn: Connection, password_hash: str, user_id: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE users SET password_hash=$1, updated_at=NOW() WHERE id=$2
         """,
@@ -335,7 +337,7 @@ async def set_password(conn: Connection, password_hash: str, user_id: int) -> st
 async def register_founder(
     conn: Connection, email: str, password_hash: str, full_name: str
 ) -> Record | None:
-    return await conn.fetchrow(
+    return await owner_db(conn).fetchrow(
         """
         INSERT INTO users (email, password_hash, full_name, role)
         VALUES ($1, $2, $3, 'owner')
@@ -350,7 +352,7 @@ async def register_founder(
 async def change_role(
     conn: Connection, role: str, user_id: int, tenant_id: UUID | str
 ) -> Record | None:
-    return await conn.fetchrow(
+    return await owner_db(conn).fetchrow(
         """
         UPDATE users SET role=$1
           WHERE id=$2 AND tenant_id=$3::uuid
@@ -364,7 +366,7 @@ async def change_role(
 
 
 async def deactivate(conn: Connection, user_id: int, tenant_id: UUID | str) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE users SET active=FALSE
           WHERE id=$1 AND tenant_id=$2::uuid

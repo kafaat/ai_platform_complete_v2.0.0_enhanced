@@ -8,12 +8,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from shared.owner_calls import owner_db
+
 if TYPE_CHECKING:
     from asyncpg import Connection
 
 
 async def start_search(conn: Connection, run_id: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_runs SET status='searching',cdse_retry_due_at=now(),updated_at=now() WHERE id=$1
         """,
@@ -22,7 +24,7 @@ async def start_search(conn: Connection, run_id: int) -> str:
 
 
 async def finish_search(conn: Connection, run_id: int, months: int, selected: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_runs SET status='queued', months_scanned=$2, scenes_selected=$3, updated_at=now()
           WHERE id=$1
@@ -34,7 +36,7 @@ async def finish_search(conn: Connection, run_id: int, months: int, selected: in
 
 
 async def start_processing(conn: Connection, run_id: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_runs SET status='processing', updated_at=now() WHERE id=$1
         """,
@@ -45,7 +47,7 @@ async def start_processing(conn: Connection, run_id: int) -> str:
 async def migrate_item_key(
     conn: Connection, tenant_id: UUID | str, legacy_key: str, key: str
 ) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_run_items SET idempotency_key=$3
           WHERE tenant_id=$1::uuid AND idempotency_key=$2
@@ -70,7 +72,7 @@ async def enqueue_item(
     status: str,
     provider: str,
 ) -> int | None:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """
         INSERT INTO backfill_run_items (
             run_id, tenant_id, field_id, scene_id, index_name, acquisition_date,
@@ -92,7 +94,7 @@ async def enqueue_item(
 
 
 async def skip_ready_item(conn: Connection, tenant_id: UUID | str, key: str, run_id: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_run_items SET status='skipped',processed_at=now(),error=NULL
           WHERE tenant_id=$1::uuid AND idempotency_key=$2 AND run_id=$3
@@ -107,7 +109,7 @@ async def skip_ready_item(conn: Connection, tenant_id: UUID | str, key: str, run
 async def retry_item(
     conn: Connection, run_id: int, tenant_id: UUID | str, key: str, protected_error: str
 ) -> int | None:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """
         UPDATE backfill_run_items
            SET run_id=$1, status='queued', job_id=NULL, error=NULL,
@@ -125,7 +127,7 @@ async def retry_item(
 
 
 async def start_item(conn: Connection, item_id: int, job_id: str) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_run_items SET status='processing', job_id=$2 WHERE id=$1
         """,
@@ -135,7 +137,7 @@ async def start_item(conn: Connection, item_id: int, job_id: str) -> str:
 
 
 async def finish_item(conn: Connection, item_id: int, status: str, error: str | None) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_run_items SET status=$2, processed_at=now(), error=$3 WHERE id=$1
         """,
@@ -154,7 +156,7 @@ async def finish_scan(
     failed: int,
     skipped: int,
 ) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_runs SET status=$2, error=NULL, cdse_retry_due_at=NULL, jobs_scheduled=$3, items_persisted=$4, items_failed=$5, items_skipped=$6, updated_at=now()
           WHERE id=$1
@@ -169,7 +171,7 @@ async def finish_scan(
 
 
 async def skip_scene(conn: Connection, item_id: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_run_items SET status='skipped', processed_at=now(), error=NULL WHERE id=$1
         """,
@@ -178,7 +180,7 @@ async def skip_scene(conn: Connection, item_id: int) -> str:
 
 
 async def fail_scene(conn: Connection, item_id: int, error: str) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_run_items SET status='failed', processed_at=now(), error=$2 WHERE id=$1
         """,
@@ -197,7 +199,7 @@ async def finish_scene(
     skipped: int,
     selected: int,
 ) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_runs SET status=$2, error=NULL, cdse_retry_due_at=NULL, jobs_scheduled=$3, items_persisted=$4, items_failed=$5, items_skipped=$6, scenes_selected=$7, months_scanned=1, updated_at=now()
           WHERE id=$1
@@ -213,7 +215,7 @@ async def finish_scene(
 
 
 async def save_plan(conn: Connection, run_id: int, plan: str) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_runs SET cdse_scene_plan=$2::jsonb WHERE id=$1
         """,
@@ -223,7 +225,7 @@ async def save_plan(conn: Connection, run_id: int, plan: str) -> str:
 
 
 async def fail_pending_items(conn: Connection, run_id: int, reason: str) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_run_items SET status='failed', processed_at=now(), error=$2
           WHERE run_id=$1
@@ -235,7 +237,7 @@ async def fail_pending_items(conn: Connection, run_id: int, reason: str) -> str:
 
 
 async def fail_run(conn: Connection, run_id: int, reason: str) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_runs SET status='failed', error=$2, cdse_retry_due_at=NULL, updated_at=now(),
                 jobs_scheduled=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND job_id IS NOT NULL),
@@ -256,7 +258,7 @@ async def defer_run(
     max_age: float,
     pending_plan: str | None,
 ) -> int | None:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """
         UPDATE backfill_runs SET status='retry_wait', error=$2,
                     cdse_retry_started_at=COALESCE(cdse_retry_started_at,now()), cdse_retry_attempts=cdse_retry_attempts+1,
@@ -274,7 +276,7 @@ async def defer_run(
 
 
 async def reset_items(conn: Connection, run_id: int, reason: str) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         UPDATE backfill_run_items SET status='queued', error=$2 WHERE run_id=$1 AND status='processing'
         """,
@@ -295,7 +297,7 @@ async def record_scene(
     assets: str,
     raw_item: str,
 ) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         INSERT INTO stac_item_registry (
             tenant_id, scene_id, collection, captured_at, bbox,
@@ -344,7 +346,7 @@ async def plan_backfill(
     run_kind: str,
     plan: str | None,
 ) -> int | None:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """
         INSERT INTO backfill_runs (
             tenant_id, field_id, preset, from_date, to_date, months, indices,
@@ -386,7 +388,7 @@ async def plan_single_scene(
     mask: bool,
     plan: str | None,
 ) -> int | None:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """
         INSERT INTO backfill_runs (
             tenant_id, field_id, preset, from_date, to_date, months, indices,
@@ -414,7 +416,7 @@ async def plan_single_scene(
 async def reclaim_scene(
     conn: Connection, run_id: int, tenant_id: UUID | str, key: str, protected_error: str
 ) -> int | None:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """
         UPDATE backfill_run_items SET run_id=$1, status='queued', job_id=NULL, error=NULL, processed_at=NULL
           WHERE tenant_id=$2::uuid AND idempotency_key=$3
@@ -429,7 +431,7 @@ async def reclaim_scene(
 
 
 async def drop_empty_plan(conn: Connection, run_id: int) -> str:
-    return await conn.execute(
+    return await owner_db(conn).execute(
         """
         DELETE FROM backfill_runs
           WHERE id=$1 AND run_kind='single_scene'
@@ -451,7 +453,7 @@ async def enqueue_scene(
     provider: str,
     key: str,
 ) -> int | None:
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         """
         INSERT INTO backfill_run_items (
             run_id, tenant_id, field_id, scene_id, index_name, acquisition_date,

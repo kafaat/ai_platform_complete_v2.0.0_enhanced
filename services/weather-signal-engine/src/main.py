@@ -259,7 +259,11 @@ async def run() -> None:
     async with AsyncExitStack() as stack:
         stack.push_async_callback(pool.close)
         writer_pool = None
+        from shared.owner_calls import required
+
         writer_dsn = os.getenv("WEATHER_SIGNAL_WRITER_DATABASE_URL")
+        if required() and not writer_dsn:
+            raise RuntimeError("strict weather writer requires a dedicated connection")
         if writer_dsn is not None:
             if not writer_dsn.strip() or writer_dsn == JOBS_DSN:
                 raise ValueError("A distinct weather signal writer is required")
@@ -310,14 +314,34 @@ async def verify_role_split(reader, writer):
                         AND (g.rolsuper OR g.rolbypassrls)) AS bypass
         FROM pg_roles WHERE rolname=current_user
     """
+    from shared.owner_calls import required
+
     source, target = await reader.fetchrow(query), await writer.fetchrow(query)
+    can_replace = target["can_replace"]
+    if required():
+        # Strict writers have zero table DML. The executor has only the three
+        # reviewed procedures, while the source account must not inherit them.
+        calls = """SELECT count(*) FROM pg_proc p
+            JOIN pg_namespace n ON n.oid=p.pronamespace
+            JOIN pg_roles r ON r.oid=p.proowner
+            WHERE n.nspname='sahool_owner_calls' AND p.prosecdef AND NOT r.rolcanlogin
+              AND NOT r.rolbypassrls AND NOT r.rolsuper
+              AND r.rolname='s7_weather_signal_engine_weather_service'
+              AND EXISTS (SELECT FROM pg_roles a WHERE pg_has_role(current_user,a.oid,'MEMBER')
+                          AND has_function_privilege(a.oid,p.oid,'EXECUTE'))"""
+        can_replace = (
+            not target["can_mutate"]
+            and target["principal"] == "sahool_weather_signal_api"
+            and await writer.fetchval(calls) == 3
+            and await reader.fetchval(calls) == 0
+        )
     if (
         source["principal"] == target["principal"]
         or target["principal"] in source["memberships"]
         or source["destination"] != target["destination"]
         or source["can_mutate"]
         or source["bypass"]
-        or not target["can_replace"]
+        or not can_replace
         or target["bypass"]
     ):
         raise RuntimeError("Weather signal reader/writer separation failed")

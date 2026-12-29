@@ -98,8 +98,12 @@ async def short_lock_waits(conn) -> AsyncIterator[None]:
 async def take_lock(conn, sql: str, *args) -> None:
     """Run the locking statement ``sql`` under :func:`short_lock_waits`. Other statements keep
     their own limit."""
+    from shared.owner_calls import owner_db
+
     async with short_lock_waits(conn):
-        await conn.execute(sql, *args)
+        # PostgreSQL requires UPDATE privileges for row locks, including FOR KEY SHARE.
+        executor = owner_db(conn) if "FROM fields " in sql else conn
+        await executor.execute(sql, *args)
 
 
 def retention_days() -> int:

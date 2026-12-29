@@ -4,6 +4,8 @@ import json
 from typing import Any
 from uuid import UUID
 
+from shared.owner_calls import owner_db
+
 
 def _json(value: Any) -> str:
     return json.dumps(value if value is not None else {}, ensure_ascii=False, default=str)
@@ -11,7 +13,7 @@ def _json(value: Any) -> str:
 
 async def register(conn, model: dict) -> None:
     """v118 catalog keys globally identify one model, not one per tenant."""
-    result = await conn.execute(
+    result = await owner_db(conn).execute(
         """
         INSERT INTO model_registry_version
             (model_id, name, task, version, status, metrics, training_feature_sets)
@@ -38,7 +40,7 @@ async def stage_alias(
     conn, tenant: UUID, alias: str, model_id: str, previous_id: str | None, promotion_id: str
 ) -> None:
     """An exact resend cannot erase an external acknowledgement."""
-    await conn.execute(
+    await owner_db(conn).execute(
         """INSERT INTO model_serving_aliases_runtime AS a
             (tenant_id, alias, model_id, previous_model_id, promotion_id, status)
             VALUES ($1,$2,$3,$4,$5,'pending_external_ack')
@@ -59,7 +61,7 @@ async def request_promotion(conn, tenant: UUID, serving: dict) -> None:
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
         f"model-serving-alias:{tenant}:{serving['alias']}",
     )
-    inserted_promotion = await conn.fetchval(
+    inserted_promotion = await owner_db(conn).fetchval(
         """
         INSERT INTO model_promotion_history_runtime
             (tenant_id, promotion_id, alias, decision, target_model_id, previous_model_id, challenger_model_id, metric_delta, reasons, rollback_target_model_id)
@@ -119,7 +121,7 @@ async def request_promotion(conn, tenant: UUID, serving: dict) -> None:
         # status='pending', v288). Left pending, this replay row would be claimed as
         # newer than the promotion the alias points to, republished, and the alias
         # reset to pending_external_ack (Devin on #1772). Close it as the replay it is.
-        await conn.execute(
+        await owner_db(conn).execute(
             """
             UPDATE model_promotion_history_runtime
                SET status = 'skipped', status_reason = $3
@@ -152,7 +154,7 @@ async def request_promotion(conn, tenant: UUID, serving: dict) -> None:
 
 
 async def plan_rollback(conn, tenant: UUID, rollback: dict) -> None:
-    result = await conn.execute(
+    result = await owner_db(conn).execute(
         """
         INSERT INTO model_rollback_history_runtime
             (tenant_id, rollback_id, alias, from_model_id, to_model_id, reason, status)
@@ -183,7 +185,7 @@ async def plan_rollback(conn, tenant: UUID, rollback: dict) -> None:
 class Promotions:
     @staticmethod
     async def reclaim_expired(conn) -> None:
-        await conn.execute(
+        await owner_db(conn).execute(
             """UPDATE model_promotion_history_runtime
                SET claim_token=NULL, claimed_by=NULL, lease_until=NULL
                WHERE claim_token IS NOT NULL AND lease_until < now()"""
@@ -191,7 +193,7 @@ class Promotions:
 
     @staticmethod
     async def claim_batch(conn, worker: str, lease: int, size: int) -> list:
-        return await conn.fetch(
+        return await owner_db(conn).fetch(
             """WITH claimed AS (
                 SELECT id FROM model_promotion_history_runtime
                 WHERE status='pending' AND claim_token IS NULL
@@ -209,7 +211,7 @@ class Promotions:
 
     @staticmethod
     async def finalize_claim(conn, row, status: str, reason: str | None) -> bool:
-        result = await conn.execute(
+        result = await owner_db(conn).execute(
             """UPDATE model_promotion_history_runtime
                SET status=$1,status_reason=$5, claim_token=NULL, claimed_by=NULL, lease_until=NULL
                WHERE id=$2 AND tenant_id=$3 AND claim_token=$4""",
@@ -225,7 +227,7 @@ class Promotions:
 class Rollbacks:
     @staticmethod
     async def reclaim_expired(conn) -> None:
-        await conn.execute(
+        await owner_db(conn).execute(
             """UPDATE model_rollback_history_runtime
                SET claim_token=NULL, claimed_by=NULL, lease_until=NULL
                WHERE claim_token IS NOT NULL AND lease_until < now()"""
@@ -233,7 +235,7 @@ class Rollbacks:
 
     @staticmethod
     async def claim_batch(conn, worker: str, lease: int, size: int) -> list:
-        return await conn.fetch(
+        return await owner_db(conn).fetch(
             """WITH claimed AS (
                 SELECT id FROM model_rollback_history_runtime
                 WHERE status IN ('planned','pending') AND claim_token IS NULL
@@ -251,7 +253,7 @@ class Rollbacks:
 
     @staticmethod
     async def finalize_claim(conn, row, status: str) -> bool:
-        result = await conn.execute(
+        result = await owner_db(conn).execute(
             """UPDATE model_rollback_history_runtime
                SET status=$1, claim_token=NULL, claimed_by=NULL, lease_until=NULL
                WHERE id=$2 AND tenant_id=$3 AND claim_token=$4""",

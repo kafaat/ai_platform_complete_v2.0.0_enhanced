@@ -6,6 +6,8 @@ import json
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from shared.owner_calls import owner_db
+
 if TYPE_CHECKING:
     from asyncpg import Connection
 
@@ -61,7 +63,7 @@ async def replace(
             )
             if not latest or latest["time"] != issuance or not latest["same_source"]:
                 return 0
-            await conn.execute(
+            await owner_db(conn).execute(
                 """DELETE FROM weather_signals
                    WHERE tenant_id=$1 AND field_id=$2 AND payload->>'overlay_source'=$3
                      AND valid_until>clock_timestamp()""",
@@ -74,7 +76,7 @@ async def replace(
         else:
             # Compatibility for explicitly evaluated in-process records. Unknown
             # persisted legacy rows are never converted into evaluated records.
-            await conn.execute(
+            await owner_db(conn).execute(
                 """DELETE FROM weather_signals
                    WHERE tenant_id=$1 AND field_id=$2 AND signal_type = ANY($3::text[])
                      AND time > NOW() - INTERVAL '1 hour'
@@ -88,7 +90,7 @@ async def replace(
             payload = dict(record["payload"])
             if evidence is not None:
                 payload.update(overlay_source=SCHEMA, forecast=evidence)
-            await conn.execute(
+            await owner_db(conn).execute(
                 """INSERT INTO weather_signals
                    (tenant_id,field_id,signal_type,confidence_score,time,valid_until,payload)
                    VALUES ($1,$2,$3,$4,coalesce($5::timestamptz,now()),

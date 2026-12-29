@@ -2,6 +2,8 @@
 
 from typing import Any
 
+from shared.owner_calls import owner_db
+
 
 class WorkflowLeasedError(RuntimeError):
     """يُرفَع حين يكون workflow محجوزاً بعقد حيّ (single-writer lease) لعامل آخر.
@@ -71,7 +73,7 @@ def _state_insert_args(state: dict) -> tuple:
 
 
 async def _take_lease(conn, workflow_id: str, worker: str, seconds: int) -> None:
-    await conn.execute(
+    await owner_db(conn).execute(
         "UPDATE workflow_state SET lease_owner=$2, "
         "lease_expires_at=NOW()+make_interval(secs=>$3::float8) "
         "WHERE workflow_id=$1",
@@ -89,13 +91,13 @@ async def save(conn, state: dict, worker: str, seconds: int) -> None:
         await conn.execute(
             "SELECT set_config('app.current_tenant', $1, true)", str(state["tenant_id"])
         )
-        written = await conn.execute(_WORKFLOW_UPSERT_SQL, *_state_insert_args(state), worker)
+        written = await owner_db(conn).execute(_WORKFLOW_UPSERT_SQL, *_state_insert_args(state), worker)
         if written == "INSERT 0 0":
             raise WorkflowLeasedError(state["workflow_id"])
         if state["status"] == "running":
             await _take_lease(conn, state["workflow_id"], worker, seconds)
         else:
-            await conn.execute(
+            await owner_db(conn).execute(
                 "UPDATE workflow_state SET lease_owner=NULL, lease_expires_at=NULL WHERE workflow_id=$1",
                 state["workflow_id"],
             )
@@ -105,7 +107,7 @@ async def claim(conn, workflow_id: str, tenant: str | None, worker: str, seconds
     """Refuse a locked row; an unlocked terminal row does not need a lease."""
     async with conn.transaction():
         await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant or ""))
-        row = await conn.fetchrow(
+        row = await owner_db(conn).fetchrow(
             "SELECT *, (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL "
             "AND lease_expires_at > NOW()) AS lease_live "
             "FROM workflow_state WHERE workflow_id=$1 FOR UPDATE SKIP LOCKED",

@@ -30,6 +30,8 @@ import json
 import logging
 from typing import TYPE_CHECKING
 
+from shared.owner_calls import owner_db
+
 if TYPE_CHECKING:
     import asyncpg
 
@@ -108,7 +110,7 @@ async def rebuild_graph_for_tenant(conn: asyncpg.Connection, tenant_id: str) -> 
     صريح على نوع UUID في طبقة بايثون، مرآةً لبقيّة الوحدات).
     """
     try:
-        result = await conn.execute(adjacency_sql(), tenant_id)
+        result = await owner_db(conn).execute(adjacency_sql(), tenant_id)
     except Exception:  # noqa: BLE001 — نسجّل ثمّ نعيد الرفع (لا نُخفي عطل PostGIS)
         logger.exception(
             "field_boundary_graph: فشل بناء الشبكة للمستأجر %s (PostGIS متاح؟)",
@@ -143,7 +145,7 @@ def _parse_affected_rows(command_tag: str | None) -> int:
 
 
 async def review(conn: asyncpg.Connection, field_id: str, review_status: str):
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         "UPDATE field_boundaries SET review_status = $1 WHERE field_id = $2 RETURNING field_id",
         review_status,
         field_id,
@@ -157,7 +159,7 @@ async def score(
     source_type: str | None,
     new_review_status: str | None,
 ):
-    return await conn.fetchval(
+    return await owner_db(conn).fetchval(
         "UPDATE field_boundaries SET "
         "confidence_score = $1, "
         "source_type = COALESCE($2, source_type), "
@@ -171,7 +173,7 @@ async def score(
 
 
 async def clean(conn: asyncpg.Connection, field_id: str, tolerance_m: float):
-    return await conn.fetchrow(
+    return await owner_db(conn).fetchrow(
         "UPDATE field_boundaries "
         "SET geom = sahool_clean_boundary_geom(geom, $2) "
         "WHERE field_id = $1 AND geom IS NOT NULL "
@@ -193,7 +195,7 @@ async def append_revision(
     source: str,
     metadata: dict | None = None,
 ) -> int:
-    rev = await conn.fetchval(
+    rev = await owner_db(conn).fetchval(
         """
         INSERT INTO field_geometry_history
             (tenant_id, field_id, geometry, changed_by, reason, source, metadata)

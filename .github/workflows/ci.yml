@@ -272,6 +272,10 @@ jobs:
         run: python scripts/ci/db_writer_ownership_guard.py --check
       - name: reviewed reader paths and dynamic SQL bindings
         run: python -m scripts.ci.review_database_usage
+      - name: typed writer routine bindings and caller packages
+        run: |
+          python -m scripts.ci.owner_call_contract
+          python scripts/ci/embedded_writer_sources.py
       # `A-RATCHET-CLEARED-BY-DELETING-WHAT-IT-MEASURES-01`: الراتشِتُ أعلاه يُخفَّض —
       # بنصّ أساسه — «بنقل الكتابة إلى مالكها **أو بتصحيح العقد**». والثاني بابٌ
       # مفتوح: إضافةُ الخدمة المخالِفة إلى `writers` تُنزِل العدّادَ بلا نقلِ سطر.

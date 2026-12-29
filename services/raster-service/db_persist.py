@@ -20,6 +20,8 @@ from datetime import date as _date
 from datetime import datetime as _datetime
 from importlib import import_module
 
+from shared.owner_calls import owner_db
+
 imagery = import_module("services.sahool-platform.owner_commands.imagery")
 geometry_versions = import_module(
     "services.field-management-service.owner_commands.geometry_versions"
@@ -1044,7 +1046,7 @@ async def enqueue_single_scene_process(
                     "reused_existing_job": True,
                 }
             # ٢. عنصر قائم بنفس المفتاح؟ إعادة استعمال حيّ (queued/processing) أو جاهز (persisted).
-            existing = await conn.fetchrow(
+            existing = await owner_db(conn).fetchrow(
                 "SELECT id, run_id, status, error FROM backfill_run_items "
                 "WHERE tenant_id=$1::uuid AND idempotency_key=$2 FOR UPDATE",
                 str(tenant_id),

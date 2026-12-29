@@ -29,6 +29,7 @@ from api.measurement_sources import effective_mode, optional_source
 from api.platform_runtime import _db_unavailable, tenant_connection
 from api.recommendation_context_loader import read_field_inputs
 from api.weather_advice import _refuse_point_outside_field
+from shared.owner_calls import owner_db
 
 
 class _Command(BaseModel):
@@ -366,7 +367,7 @@ async def record_measurement(conn, user, req):
             "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
             f"measurements:{tenant}:{req.field_id}",
         )
-        await conn.execute(
+        await owner_db(conn).execute(
             "SELECT 1 FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
             tenant,
             req.field_id,
