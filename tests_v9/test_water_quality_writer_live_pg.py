@@ -2845,3 +2845,236 @@ def test_source_shared_across_farms_requires_all_grants_on_record_and_replay(mon
         )
 
     _run(case)
+
+
+async def _review_setup(admin, act, seed):
+    tenant = str(uuid.uuid4())
+    source, field = await seed(tenant)
+    farm = uuid.uuid4().hex
+    await admin.execute(
+        "INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2::uuid,'A')", farm, tenant
+    )
+    await admin.execute(
+        "INSERT INTO fields(field_id,tenant_id,farm_id,name,area_ha) "
+        "VALUES($1,$2::uuid,$3,'North',1)",
+        field,
+        tenant,
+        farm,
+    )
+    actor = act(tenant, role="manager")
+    await admin.execute(
+        "INSERT INTO farm_access_grants(tenant_id,user_id,farm_id,is_active,granted_by)"
+        " VALUES ($1::uuid,$2,$3,true,'fixture')",
+        tenant,
+        actor,
+        farm,
+    )
+    return tenant, actor, source, field, farm
+
+
+async def _options(client, field):
+    response = await client.get(f"/api/v1/fields/{field}/water-ledger?view=sources")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _reviewed(options, reading="4.2"):
+    [source] = options["sources"]
+    return {
+        "field_id": options["field_id"],
+        "expected_scope_digest": source["scope_digest"],
+        "ec_unit": "dS/m",
+        "above_limit": Decimal(reading) > Decimal(source["maximum_allowed_ec_ds_m"]),
+        "sample": {
+            "sampled_at": (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+            "quality": "measured",
+            "ec_ds_m": reading,
+        },
+    }
+
+
+def test_reviewed_source_preserves_zero_blocks_above_limit_and_replays_once(monkeypatch):
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+
+    async def case(client, admin, act, seed, read):
+        tenant, actor, source, field, farm = await _review_setup(admin, act, seed)
+        other, _ = await seed(tenant)
+        options = await _options(client, field)
+        assert options["actor_id"] == actor and options["tenant_id"] == tenant
+        [choice] = options["sources"]
+        assert choice["water_source_id"] == source
+        assert choice["affected_fields"] == [{"field_id": field, "farm_id": farm, "name": "North"}]
+        zero = _reviewed(options, "0")
+        result = await _post(client, source, zero, str(uuid.uuid4()))
+        assert result.status_code == 201, result.text
+        assert result.json()["above_limit"] is False
+        assert result.json()["decision_grade"] is False
+        assert (
+            await admin.fetchval(
+                "SELECT ec_ds_m FROM irrigation_water_quality_samples WHERE id=$1::uuid",
+                result.json()["sample_id"],
+            )
+            == 0
+        )
+        body, key = _reviewed(options), str(uuid.uuid4())
+        assert (await _post(client, other, body, key)).status_code == 409
+        assert (await _post(client, source, dict(body, above_limit=False), key)).status_code == 409
+        accepted = await _post(client, source, body, key)
+        assert accepted.status_code == 201, accepted.text
+        out = accepted.json()
+        assert out["above_limit"] is True and out["scope_digest"] == choice["scope_digest"]
+        assert out["decision_grade"] is False and out["field_id"] == field
+        assert (await _post(client, source, body, key)).json() == out
+        [binding] = await read(tenant, field)
+        assert binding["water_quality"] is None
+        assert binding["unvalidated_hazard_present"] is True
+        assert (
+            await admin.fetchval(
+                "SELECT count(*) FROM irrigation_water_quality_samples WHERE tenant_id=$1::uuid",
+                tenant,
+            )
+            == 2
+        )
+        await admin.execute(
+            "UPDATE farm_access_grants SET is_active=false WHERE tenant_id=$1::uuid", tenant
+        )
+        assert (await _post(client, source, body, key)).status_code == 403
+
+    _run(case)
+
+
+@pytest.mark.parametrize("enforce", ["0", "1"])
+def test_reviewed_source_shared_farms_and_changed_target_fail_closed(monkeypatch, enforce):
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", enforce)
+
+    async def case(client, admin, act, seed, read):
+        tenant, actor, source, field, _ = await _review_setup(admin, act, seed)
+        original = await _options(client, field)
+        body = _reviewed(original)
+        farm, shared = uuid.uuid4().hex, uuid.uuid4().hex
+        await admin.execute(
+            "INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2::uuid,'B')", farm, tenant
+        )
+        await admin.execute(
+            "INSERT INTO fields(field_id,tenant_id,farm_id,name,area_ha) "
+            "VALUES($1,$2::uuid,$3,'South',2)",
+            shared,
+            tenant,
+            farm,
+        )
+        await admin.execute(
+            "INSERT INTO field_irrigation_source_assignments "
+            "(tenant_id,field_id,water_source_id,status,priority,valid_from) "
+            "VALUES($1::uuid,$2,$3::uuid,'active',1,now())",
+            tenant,
+            shared,
+            source,
+        )
+        assert (await _options(client, field))["sources"] == []
+        key = str(uuid.uuid4())
+        assert (await _post(client, source, body, key)).status_code == 403
+        await admin.execute(
+            "INSERT INTO farm_access_grants(tenant_id,user_id,farm_id,is_active,granted_by)"
+            " VALUES ($1::uuid,$2,$3,true,'fixture')",
+            tenant,
+            actor,
+            farm,
+        )
+        assert (await _post(client, source, body, key)).status_code == 409
+        reviewed = await _options(client, field)
+        assert {r["name"] for r in reviewed["sources"][0]["affected_fields"]} == {"North", "South"}
+        current = _reviewed(reviewed)
+        await admin.execute(
+            "UPDATE irrigation_water_sources SET maximum_allowed_ec_ds_m=5 WHERE id=$1::uuid",
+            source,
+        )
+        assert (await _post(client, source, current, key)).status_code == 409
+        final = _reviewed(await _options(client, field))
+        await admin.execute(
+            "UPDATE field_irrigation_source_assignments SET valid_to=now() WHERE field_id=$1", field
+        )
+        assert (await _options(client, field))["sources"] == []
+        assert (await _post(client, source, final, key)).status_code == 409
+        assert not await admin.fetchval(
+            "SELECT count(*) FROM irrigation_water_quality_samples WHERE tenant_id=$1::uuid", tenant
+        )
+
+    _run(case)
+
+
+def test_reviewed_source_requires_permission_identity_units_and_measurement_only():
+    async def case(client, admin, act, seed, read):
+        tenant, actor, source, field, _ = await _review_setup(admin, act, seed)
+        route = f"/api/v1/fields/{field}/water-ledger?view=sources"
+        assert (await client.get(route + "&from=2026-01-01")).status_code == 422
+        body, key = _reviewed(await _options(client, field)), str(uuid.uuid4())
+        assert (await _post(client, source, body)).status_code == 422
+        assert (await _post(client, source, dict(body, ec_unit="μS/cm"), key)).status_code == 422
+        certified = dict(body["sample"], quality="certified", laboratory="A", report_ref="R")
+        assert (await _post(client, source, dict(body, sample=certified), key)).status_code == 422
+        act(tenant, role="owner")
+        assert (await _post(client, source, body, key)).status_code == 409
+        act(tenant, role="worker", user_id=actor)
+        assert (await client.get(route)).status_code == 403
+        assert (await _post(client, source, body, key)).status_code == 403
+        act(str(uuid.uuid4()), role="owner")
+        assert (await client.get(route)).status_code == 404
+        assert (await _post(client, source, body, key)).status_code == 409
+        assert not await admin.fetchval(
+            "SELECT count(*) FROM irrigation_water_quality_samples WHERE tenant_id=$1::uuid", tenant
+        )
+
+    _run(case)
+
+
+def test_reviewed_source_rolls_back_when_grant_is_revoked_during_record(monkeypatch):
+    """The second scope check is in the same transaction as the sample and command."""
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "0")
+
+    async def case(client, admin, act, seed, read):
+        from api.routers import irrigation
+
+        tenant, _, source, field, _ = await _review_setup(admin, act, seed)
+        body = _reviewed(await _options(client, field))
+        key = str(uuid.uuid4())
+        original = irrigation.record_water_quality
+
+        async def revoke_during_insert(*args, **kwargs):
+            result = await original(*args, **kwargs)
+            await admin.execute(
+                "UPDATE farm_access_grants SET is_active=false WHERE tenant_id=$1::uuid", tenant
+            )
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(irrigation, "record_water_quality", revoke_during_insert)
+            assert (await _post(client, source, body, key)).status_code == 403
+        assert not await admin.fetchval(
+            "SELECT count(*) FROM irrigation_water_quality_samples WHERE tenant_id=$1::uuid", tenant
+        )
+        await admin.execute(
+            "UPDATE farm_access_grants SET is_active=true WHERE tenant_id=$1::uuid", tenant
+        )
+        assert (await _post(client, source, body, key)).status_code == 201
+
+    _run(case)
+
+
+def test_legacy_source_under_scope_keeps_its_digest_and_checks_new_project_field(monkeypatch):
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+
+    async def case(client, admin, act, seed, read):
+        tenant, _, source, field, _ = await _review_setup(admin, act, seed)
+        body = _reviewed(await _options(client, field))["sample"]
+        key = str(uuid.uuid4())
+        result = await _post(client, source, body, key)
+        assert result.status_code == 201, result.text
+        assert "scope_digest" not in result.json()
+        assert (await _post(client, source, body, key)).json() == result.json()
+        await admin.execute(
+            "UPDATE irrigation_projects SET field_id='missing' WHERE tenant_id=$1::uuid", tenant
+        )
+        assert (await _post(client, source, body, key)).status_code == 403
+        assert (await _options(client, field))["sources"] == []
+
+    _run(case)

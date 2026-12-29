@@ -62,6 +62,7 @@ from api.soil_moisture_advisor import (
     list_soil_types,
 )
 from api.water_ledger_auto import run_closed_sql
+from api.water_quality_review import ReviewedWaterMeasurement, require_reviewed_source
 
 router = APIRouter()
 
@@ -614,7 +615,7 @@ def irrigation_water_analysis(
 @router.post("/api/v1/irrigation/water-sources/{source_id}/quality-samples", status_code=201)
 async def record_water_quality_sample(
     source_id: str,
-    req: WaterQualitySampleRequest,
+    req: WaterQualitySampleRequest | ReviewedWaterMeasurement,
     idem: str | None = Depends(_idem_key),
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
 ):
@@ -633,6 +634,11 @@ async def record_water_quality_sample(
         source_id = str(uuid.UUID(source_id))
     except ValueError:
         raise HTTPException(status_code=404, detail="water source not found") from None
+    review = req if isinstance(req, ReviewedWaterMeasurement) else None
+    if review:
+        req = review.sample
+        if not idem or req.quality != "measured" or req.approves_sample_id or req.rejects_sample_id:
+            raise HTTPException(422, "water_source_keyed_measurement_required")
     decides = (
         req.quality in WQ_DECISION_GRADE_QUALITIES
         or req.approves_sample_id is not None
@@ -652,7 +658,10 @@ async def record_water_quality_sample(
         async with tenant_connection(user) as conn:
 
             async def check_access(result=None):
-                await require_water_source_access(conn, user, source_id)
+                if review:
+                    await require_reviewed_source(conn, user, source_id, review)
+                else:
+                    await require_water_source_access(conn, user, source_id)
                 if decides:
                     await require_current_specialty(conn, user, "water_quality")
                 return result
@@ -660,7 +669,7 @@ async def record_water_quality_sample(
             async def _work():
                 await check_access()
                 try:
-                    return await record_water_quality(
+                    result = await record_water_quality(
                         conn,
                         req,
                         tenant_id=str(user.tenant_id),
@@ -669,6 +678,16 @@ async def record_water_quality_sample(
                         actor_id=str(user.user_id),
                         now=now,
                     )
+                    if review:
+                        # Insertion may have waited on the database. A changed target rolls
+                        # back the sample and its command together.
+                        await check_access()
+                        result.update(
+                            field_id=review.field_id,
+                            scope_digest=review.expected_scope_digest,
+                            above_limit=review.above_limit,
+                        )
+                    return result
                 except WaterQualityRefused as refused:
                     if refused.status == 404 and refused.error == "water source not found":
                         raise HTTPException(status_code=404, detail=refused.error) from None
@@ -687,7 +706,7 @@ async def record_water_quality_sample(
                     payload={"water_source_id": source_id},
                     # The source is part of the request: one key reused on another source is
                     # a 409 payload mismatch, never A's sample returned for B.
-                    request_digest=model_digest(req, source_id),
+                    request_digest=model_digest(review or req, source_id),
                     present_replay=check_access,
                 )
             return await _work()

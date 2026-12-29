@@ -159,44 +159,67 @@ async def require_server_farm_scope(conn, user, *, refresh: bool = False) -> Non
     user.farm_scope_loaded = True
 
 
-async def require_water_source_access(conn, user, source_id: str) -> None:
-    """Water quality affects every field served by a source, including preventive stops.
+async def water_source_scopes(conn, user, *, source_id: str | None, field_id: str | None):
+    """Read all fields affected by a source, even those outside the selected field's farm.
 
-    A source may serve several farms. Under scoped access a hidden or unresolved
-    field cannot be dropped from the decision by an inner join. Use database time
-    and current grants even when replaying an already stored command.
+    A field selector requires a *current assignment*. A project field alone cannot stand in
+    for a binding. Keep the left join to fields so a hidden field denies the entire source.
+    The list and the write/replay boundary resolve exactly the same scope in database time.
     """
-    if not enforcement_requested():
-        return
     rows = await conn.fetch(
-        """WITH project AS (
-               SELECT p.farm_id, p.field_id
+        """WITH active AS (
+               SELECT water_source_id, field_id FROM field_irrigation_source_assignments
+               WHERE tenant_id=$1::uuid AND ($2::uuid IS NULL OR water_source_id=$2::uuid)
+                 AND status='active' AND valid_from<=statement_timestamp()
+                 AND (valid_to IS NULL OR valid_to>statement_timestamp())
+           ), project AS (
+               SELECT s.id, s.name, s.source_type, s.maximum_allowed_ec_ds_m,
+                      p.id AS project_id, p.farm_id, p.field_id
                FROM irrigation_water_sources s
                JOIN irrigation_projects p ON p.id=s.project_id AND p.tenant_id=s.tenant_id
-               WHERE s.tenant_id=$1::uuid AND s.id=$2::uuid
+               WHERE s.tenant_id=$1::uuid AND ($2::uuid IS NULL OR s.id=$2::uuid)
+                 AND ($3::text IS NULL OR s.id IN (
+                     SELECT water_source_id FROM active WHERE field_id=$3))
            ), targets AS (
-               SELECT field_id FROM project WHERE field_id IS NOT NULL
+               SELECT id, field_id FROM project WHERE field_id IS NOT NULL
                UNION
-               SELECT field_id FROM field_irrigation_source_assignments
-               WHERE tenant_id=$1::uuid AND water_source_id=$2::uuid AND status='active'
-                 AND valid_from<=statement_timestamp()
-                 AND (valid_to IS NULL OR valid_to>statement_timestamp())
+               SELECT a.water_source_id, a.field_id
+               FROM active a JOIN project p ON p.id=a.water_source_id
            )
-           SELECT p.farm_id AS project_farm, t.field_id, f.farm_id AS field_farm
-           FROM project p LEFT JOIN targets t ON TRUE
-           LEFT JOIN fields f ON f.tenant_id=$1::uuid AND f.field_id=t.field_id""",
+           SELECT p.id, p.name, p.source_type, p.maximum_allowed_ec_ds_m,
+                  p.project_id, p.farm_id AS project_farm, t.field_id,
+                  f.farm_id AS field_farm, f.name AS field_name
+           FROM project p LEFT JOIN targets t ON t.id=p.id
+           LEFT JOIN fields f ON f.tenant_id=$1::uuid AND f.field_id=t.field_id
+           ORDER BY p.name, p.id, t.field_id""",
         str(user.tenant_id),
         source_id,
+        field_id,
     )
-    if not rows:
-        raise HTTPException(404, "water source not found")
     await require_server_farm_scope(conn, user, refresh=True)
+    groups: dict[str, list] = {}
+    for row in rows:
+        groups.setdefault(str(row["id"]), []).append(row)
+    return groups
+
+
+def water_source_accessible(user, rows) -> bool:
     if user.farm_access_all:
-        return
+        return True
     farms = {row["field_farm"] for row in rows if row["field_id"] is not None}
     if rows[0]["project_farm"]:
         farms.add(rows[0]["project_farm"])
-    if not farms or None in farms or not farms.issubset(user.farm_ids_access):
+    return bool(farms) and None not in farms and farms.issubset(user.farm_ids_access)
+
+
+async def require_water_source_access(conn, user, source_id: str) -> None:
+    """Under scoped access a legacy command also needs all affected farms on replay."""
+    if not enforcement_requested():
+        return
+    scopes = await water_source_scopes(conn, user, source_id=source_id, field_id=None)
+    if source_id not in scopes:
+        raise HTTPException(404, "water source not found")
+    if not water_source_accessible(user, scopes[source_id]):
         raise HTTPException(403, "water_source_farm_access_denied")
 
 

@@ -26,8 +26,9 @@
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
-from core.authorization import Permission
+from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import Field
@@ -56,6 +57,7 @@ from api.water_ledger_compute import (
     takes_new_day,
 )
 from api.water_ledger_inputs import BOOKED_WATER_OF_DAY_SQL
+from api.water_quality_review import list_measurement_sources
 
 logger = logging.getLogger(__name__)
 
@@ -249,6 +251,7 @@ async def list_water_ledger(
     date_from: str | None = Query(None, alias="from", description="من تاريخ (YYYY-MM-DD)"),
     date_to: str | None = Query(None, alias="to", description="إلى تاريخ (YYYY-MM-DD)"),
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    view: Literal["ledger", "sources"] = "ledger",
 ):
     """دفتر مياه الحقل اليوميّ (مرتَّب بالتاريخ تصاعديّاً) — معزول بالمستأجِر (RLS).
 
@@ -257,6 +260,20 @@ async def list_water_ledger(
     مفعّلة (``DATABASE_URL``) ⇒ قائمة فارغة + سبب (لا قيود مخترَعة)؛ تعذّر القاعدة
     أثناء التنفيذ ⇒ 503 موثَّق؛ تاريخ غير صالح ⇒ 422.
     """
+    # Current source bindings are not historical entries; do not mix the two views.
+    if view == "sources":
+        if not has_permission(user, Permission.IRRIGATION_MANAGE):
+            raise HTTPException(403, "water_source_management_required")
+        if date_from is not None or date_to is not None:
+            raise HTTPException(422, "water_sources_current_only")
+        try:
+            async with tenant_connection(user, read_only=True) as conn:
+                await _assert_field_in_tenant(conn, field_id)
+                return await list_measurement_sources(conn, user, field_id)
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise _db_unavailable("قراءة مصادر مياه الحقل", exc) from exc
     try:
         d_from = parse_ledger_date(date_from) if date_from else None
         d_to = parse_ledger_date(date_to) if date_to else None
