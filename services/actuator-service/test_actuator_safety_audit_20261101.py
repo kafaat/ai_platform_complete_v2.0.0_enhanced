@@ -697,6 +697,29 @@ def test_the_cooldown_of_a_rule_holds_back_an_opening_only(wired, monkeypatch):
             assert bool(trace.mqtt) is sent, (closing, ago)
 
 
+@pytest.mark.parametrize(
+    ("utc", "ago", "cooldown", "opens"),
+    [
+        # Berlin's clock goes from 01:59:30 to 03:00:30 in one minute, ...
+        ("2027-03-28T01:00:30", 60, 61, False),
+        ("2027-03-28T01:00:30", 60, 60, True),
+        # ... and from 02:10 to 03:00, fifty minutes later by the wall, in an hour and fifty.
+        ("2027-10-31T02:00:00", 6600, 6600, True),
+        ("2027-10-31T02:00:00", 6600, 6601, False),
+        # The farm's midnight ends the day's count, not the cooldown.
+        ("2027-06-01T22:00:00", 60, 61, False),
+    ],
+)
+def test_the_cooldown_counts_the_seconds_that_passed(wired, monkeypatch, utc, ago, cooldown, opens):
+    """Case of the draft 2219: elapsed time, whatever the farm's wall clock says."""
+    act, db, trace = wired
+    last = datetime.fromisoformat(utc).replace(tzinfo=UTC) - timedelta(seconds=ago)
+    rule = _hours("00:00", "23:59:59.999999") | {"cooldown_sec": cooldown, "last_triggered": last}
+    _clocked(act, db, monkeypatch, utc, rule, "Europe/Berlin")
+    asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+    assert bool(trace.mqtt) is opens
+
+
 def test_a_missing_zone_is_told_while_the_rule_is_cooling_down_too(wired, monkeypatch):
     act, db, trace = wired
     now = datetime(2026, 12, 28, 12, tzinfo=UTC)
