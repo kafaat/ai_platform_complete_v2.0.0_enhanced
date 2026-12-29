@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { RefreshCw } from 'lucide-react';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import { commandId } from '../lib/commandId';
@@ -150,7 +150,8 @@ function Editor({context, data, selected, select, refresh}: {
 function Workspace({fieldId, seasonId, context}: Props & {context: InspectionScope}) {
   const [revision, setRevision] = useState(0);
   const [message, setMessage] = useState('');
-  const [selected, select] = useState('');
+  const [params] = useSearchParams();
+  const [selected, select] = useState(() => params.get('measurement') ?? '');
   const query = useQuery({
     queryKey: ['field-measurements', context.session, fieldId, seasonId, revision],
     queryFn: ({signal}) => loadMeasurements(context, fieldId, signal),

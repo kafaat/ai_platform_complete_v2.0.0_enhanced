@@ -53,7 +53,25 @@ export interface EngineResult {
   reason_code?: string;
 }
 
+export interface FieldFacts {
+  schema: 'field_facts.v1';
+  facts_id: string;
+  field_id: string;
+  season_id: string | null;
+  observed: Record<string, {
+    source: 'owner' | 'auto' | 'derived' | 'manual';
+    values: Record<string, unknown>;
+    unit: string;
+    observed_at: string | null;
+  }>;
+  withheld: Record<string, string>;
+  context_only: string[];
+  missing: string[];
+  blocking: string[];
+}
+
 export interface FieldRecommendationsResult {
+  field_facts?: FieldFacts;
   season_id?: string | null;
   snapshot_id?: string;
   engine_results?: EngineResult[];
@@ -67,6 +85,24 @@ export interface FieldRecommendationsResult {
   field_state?:       RecFieldState;
 }
 
+// Optional evidence must be scoped independently. Invalid metadata cannot cancel
+// otherwise usable recommendations or become a zero count in the summary.
+export function scopedFieldFacts(data: FieldRecommendationsResult, fieldId: string, seasonId: string) {
+  const facts = data.field_facts;
+  const code = (v: unknown) => typeof v === 'string' && /^[A-Z]{1,2}[1-9][0-9]?[ab]?$/.test(v);
+  if (!fieldId || !seasonId || data.field_id !== fieldId || data.season_id !== seasonId ||
+      facts?.schema !== 'field_facts.v1' || facts.field_id !== fieldId || facts.season_id !== seasonId ||
+      typeof facts.facts_id !== 'string' || !/^[a-f0-9]{64}$/.test(facts.facts_id) ||
+      ![facts.missing, facts.blocking, facts.context_only].every(a =>
+        Array.isArray(a) && a.every(code) && new Set(a).size === a.length) ||
+      !facts.blocking.every(c => facts.missing.includes(c)) ||
+      !facts.observed || typeof facts.observed !== 'object' || Array.isArray(facts.observed) ||
+      !Object.entries(facts.observed).every(([c, row]) => code(c) && !facts.missing.includes(c) &&
+        ['owner', 'auto', 'manual', 'derived'].includes(row?.source) && row.values &&
+        typeof row.values === 'object' && !Array.isArray(row.values) && typeof row.unit === 'string')) return;
+  return facts;
+}
+
 interface RequestScope {
   expectedAuthScope?: string;
   seasonId?: string;
@@ -74,6 +110,7 @@ interface RequestScope {
 
 export class RecommendationError extends Error {}
 export class RecommendationConflict extends RecommendationError {}
+export class RecommendationInputsMissing extends RecommendationError {}
 
 function assertScope(data: RecommendationResult | FieldRecommendationsResult, fieldId: string, seasonId?: string) {
   if ((data.field_id !== undefined && data.field_id !== fieldId)
@@ -124,7 +161,7 @@ export async function fetchFieldRecommendations(
   if (status === 503) {
     const reason = headers?.['x-recommendation-reason'];
     if (reason === 'engines_disabled') throw new RecommendationError('محرّكات التوصية معطّلة في الإعدادات.');
-    if (reason === 'insufficient_inputs') throw new RecommendationError('بيانات الحقل غير كافية. راجع موقع الحقل والموسم والقياسات المتاحة.');
+    if (reason === 'insufficient_inputs') throw new RecommendationInputsMissing('بيانات الحقل غير كافية. راجع موقع الحقل والموسم والقياسات المتاحة.');
     if (reason === 'engines_unavailable') throw new RecommendationError('محرّكات التوصية غير متاحة مؤقتاً.');
     throw new RecommendationError('خدمة التوصية غير متاحة مؤقتاً.');
   }

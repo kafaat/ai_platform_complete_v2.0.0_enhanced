@@ -9,13 +9,15 @@
 // صدق في كلا القسمين: عند الخطأ/نقص البيانات حالة صادقة — لا سيناريو مفبرَك.
 // ════════════════════════════════════════════════════════════
 import { useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { getAuthScope } from '../lib/authStorage';
 import {
   ClipboardList, Sparkles, ChevronDown, ChevronUp,
   Droplets, FlaskConical, Bug, Wheat, LayoutList,
 } from 'lucide-react';
 import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
 import { RecommendationCoverage } from './RecommendationCoverage';
-import { RecommendationConflict, RecommendationError } from '../services/api/fieldRecommendation';
+import { RecommendationConflict, RecommendationError, RecommendationInputsMissing, scopedFieldFacts } from '../services/api/fieldRecommendation';
 import { commandId } from '../lib/commandId';
 import { useFieldRecommendation, useFieldRecommendations, useSeasons } from '../hooks/useApi';
 import { useSelectedField } from '../hooks/useSelectedField';
@@ -97,6 +99,51 @@ function FieldStateBanner({ data }: { data: FieldRecommendationsResult }) {
   );
 }
 
+const ownerInputs: Record<string, string> = {
+  O1: 'صنف المحصول من سجل الموسم', O2: 'تاريخ الزراعة من سجل الموسم', O5: 'مساحة الحقل من بياناته',
+  P1: 'مرحلة النمو من رصد المهندس', S3: 'ملوحة التربة من التحليل المعتمد', S4: 'حموضة التربة من التحليل المعتمد',
+  S7: 'المادة العضوية من تحليل التربة', S8: 'نسيج التربة من التحليل المعتمد',
+  I3: 'ملوحة مياه الري من سجل المصادر', I4: 'حموضة مياه الري من فحص المختبر', L3: 'فترة أمان المبيد من سجل الرش',
+};
+
+function FactSummary({data, fieldId, seasonId, serviceError}: {
+  data?: FieldRecommendationsResult; fieldId: string; seasonId?: string; serviceError?: boolean;
+}) {
+  const identity = useAuthSessionQueryIdentity();
+  if (!identity || !seasonId || !fieldId || getAuthScope() !== JSON.stringify([identity[0],String(identity[1])])) return null;
+  const url = `/fields/${encodeURIComponent(fieldId)}/workspace?tab=measurements&season_id=${encodeURIComponent(seasonId)}`;
+  if (serviceError) return <Link to={url} className="text-sm text-sahool-green-dark underline">مراجعة قياسات الموسم النشط</Link>;
+  if (!data?.field_facts) return null;
+  const facts = scopedFieldFacts(data, fieldId, seasonId);
+  if (!facts) return <p role="status">تعذّر التحقّق من ملخص قياسات هذا الحقل والموسم.</p>;
+  const totals = {owner: 0, auto: 0, manual: 0, derived: 0};
+  for (const [code, reading] of Object.entries(facts.observed)) {
+    if (!facts.context_only.includes(code)) totals[reading.source]++;
+  }
+  const needsHumidity = facts.missing.includes('C2') && data.engine_results?.some(engine =>
+    engine.id === 'disease' && Array.isArray(engine.missing) && engine.missing.includes('humidity_pct'));
+  const records = facts.missing.filter(code => ownerInputs[code] && !facts.blocking.includes(code));
+  const label = (code: string) => `${ownerInputs[code] ?? 'مدخل مطلوب'} (${code})`;
+  return (
+    <section aria-label="مصادر بيانات التوصية" className="space-y-2 rounded-xl border border-sahool-border bg-sahool-surface p-3 text-sm text-sahool-text">
+      <h4 className="font-semibold">مصادر بيانات التوصية</h4>
+      <p>سجلات متخصصة {totals.owner} · آلية {totals.auto} · يدوية معتمدة {totals.manual} · محسوبة {totals.derived}</p>
+      <p>مدخلات ناقصة {facts.missing.length} · للسياق فقط {facts.context_only.length}</p>
+      {facts.blocking.length > 0 && <p className="text-ops-warning">
+        متطلبات لم تُستوفَ للقرارات المرتبطة بها · {facts.blocking.map(label).join('، ')}
+      </p>}
+      {facts.missing.length > 0 && <p>تستمر المحرّكات التي تتوفر مدخلاتها. تُستكمل بيانات الحقل والموسم والفحوص والرش من سجلاتها المتخصصة.</p>}
+      {records.length > 0 && <details>
+        <summary className="cursor-pointer">بيانات أخرى تحتاج استكمالاً في سجلاتها ({records.length})</summary>
+        <p>{records.map(label).join('، ')}</p>
+      </details>}
+      <Link to={url + (needsHumidity ? '&measurement=C2' : '')} className="inline-block text-sahool-green-dark underline">
+        {needsHumidity ? 'ضبط قياس الرطوبة النسبية (C2) لمحرّك الأمراض' : 'فتح القياسات الزراعية وإعداد مصادرها'}
+      </Link>
+    </section>
+  );
+}
+
 // ── القسم ١: عمود التوصيات الموحَّد ───────────────────────────
 export function UnifiedRecommendations({ fieldId }: { fieldId: string }) {
   const { season, loading, invalid } = useCurrentSeason(fieldId);
@@ -113,19 +160,25 @@ export function UnifiedRecommendations({ fieldId }: { fieldId: string }) {
   if (loading || q.isLoading || q.isPlaceholderData) return <LoadingState message="جارٍ جمع توصيات الحقل…" />;
   if (invalid || q.isError) {
     return (
-      <ErrorState
-        title="تعذّر جلب توصيات الحقل"
-        detail={invalid ? 'تعذّر تحديد الموسم النشط لهذا الحقل.' : q.error instanceof RecommendationError ? q.error.message : 'تحقّق من الاتصال والصلاحيات.'}
-        onRetry={() => q.refetch()}
-      />
+      <>
+        <ErrorState
+          title="تعذّر جلب توصيات الحقل"
+          detail={invalid ? 'تعذّر تحديد الموسم النشط لهذا الحقل.' : q.error instanceof RecommendationError ? q.error.message : 'تحقّق من الاتصال والصلاحيات.'}
+          onRetry={() => q.refetch()}
+        />
+        {!invalid && q.error instanceof RecommendationInputsMissing &&
+          <FactSummary fieldId={fieldId} seasonId={season?.season_id} serviceError/>}
+      </>
     );
   }
 
   const data = q.data?.field_id === fieldId ? q.data : undefined;
+  const summary = <FactSummary data={data} fieldId={fieldId} seasonId={season?.season_id}/>;
   const recs = data?.recommendations ?? [];
   if (recs.length === 0) {
     return (
       <>
+        {summary}
         <EmptyState title="لا توصيات متاحة" hint="راجع بيانات الحقل وموسمه النشط." />
         <RecommendationCoverage results={data?.engine_results} />
       </>
@@ -140,6 +193,7 @@ export function UnifiedRecommendations({ fieldId }: { fieldId: string }) {
   return (
     <div className="space-y-3">
       {data && <FieldStateBanner data={data} />}
+      {summary}
       <RecommendationCoverage results={data?.engine_results} />
       {data && !data.weather_available && !data.engine_results?.length && (
         <p className="text-xs text-amber-300 bg-[#2a2310] rounded-lg px-3 py-2">
