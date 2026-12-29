@@ -49,3 +49,23 @@ def load_build_identity(
         "source_ref": str(raw.get("source_ref") or ""),
         "metadata_source": "immutable-image-file",
     }
+
+
+def http_build_identity(service: str, *, metadata_path: str | Path | None = None) -> dict[str, Any]:
+    """Fail closed without exposing the filesystem path to HTTP callers.
+
+    The loader remains usable by command-line attestations without importing FastAPI.
+    An invalid image cannot acquire an identity through a mutable environment variable.
+    """
+    try:
+        if metadata_path is not None:
+            return load_build_identity(service, metadata_path)
+        return load_build_identity(service)
+    except BuildIdentityError:
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=503,
+            detail="immutable_build_identity_unavailable",
+            headers={"Cache-Control": "no-store"},
+        ) from None

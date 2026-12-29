@@ -127,7 +127,7 @@ from shared.ai.advice_audit_receipt import (
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
 from shared.refused_request import refused_request
-from shared.runtime_identity import load_build_identity
+from shared.runtime_identity import http_build_identity as load_build_identity
 from shared.security.gateway_deps import (
     APPROVER_TOKEN_HEADER,
     signed_identity,
