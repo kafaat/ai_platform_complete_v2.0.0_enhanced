@@ -161,7 +161,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m pytest -q -rs -o addopts= tests_v9/test_production_release_inputs.py tests_v9/test_c4m1_mobile_push.py tests_v9/test_gitleaks_allowlist_scope.py tests_v9/test_weather_overlay_projection.py tests_v9/test_signal_cycle_survives_one_bad_row.py tests_v9/test_weather_release_scenario.py
-          python -m pytest -q -rs -o addopts= services/weather-service/tests/test_weather_readyz_and_cache_backend.py --cov=services --cov-append --cov-report=
+          python -m pytest -q -rs -o addopts= services/weather-service/tests/test_weather_readyz_and_cache_backend.py services/weather-service/tests/test_routes_witnessed_through_the_request_path.py --cov=services --cov-append --cov-report=
           python -m pytest -q -rs -o addopts= services/sam2-inference/tests --cov=services --cov-append --cov-report=
       - name: Isolated PostGIS 16, Redis, restore and weather assertions
         if: always()
