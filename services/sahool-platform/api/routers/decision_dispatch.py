@@ -456,7 +456,12 @@ async def consume_dispatch_queue(
         raise HTTPException(
             status_code=404, detail="ميزة موزِّع القرار غير مُفعَّلة (اضبط SAHOOL_DECISION_DISPATCH)."
         )
+    if not get_platform_decision_sor_mode().platform_writes_required:
+        # Do not claim even a single legacy row once decision-service owns writes.
+        raise HTTPException(409, detail={"code": "legacy_dispatch_consumer_retired_after_cutover"})
     chan = normalize_channel(channel)
+    if channel is not None and chan != channel.strip().lower():
+        raise HTTPException(422, detail={"code": "unsupported_human_notification_channel"})
     try:
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
@@ -485,6 +490,8 @@ async def consume_dispatch_queue(
         "consumed": len(notifications),
         "channel": chan,
         "consumed_by": str(user.user_id),
+        "delivery_status": "prepared_only" if notifications else "empty",
+        "device_dispatched": False,
         "notifications": notifications,
     }
 
@@ -529,10 +536,7 @@ async def list_dispatch_queue(
     limit: int = Query(50, ge=1, le=200),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
 ) -> dict:
-    """طابور أوامر المُشغِّل المنتظِرة (exec_status=queued، الأقدم أوّلاً) للمستأجِر.
-
-    ما ينتظر استهلاك actuator-service. قراءة فقط، معزول بـRLS، خلف العلم.
-    """
+    """قراءة للمراجعة التاريخية لصفوف queued ضمن نطاق المستخدم، دون تسليم قناة أو إرسال جهاز."""
     if not _dispatch_enabled():
         raise HTTPException(
             status_code=404, detail="ميزة موزِّع القرار غير مُفعَّلة (اضبط SAHOOL_DECISION_DISPATCH)."
@@ -547,7 +551,12 @@ async def list_dispatch_queue(
             )
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("قراءة طابور التوزيع", e) from e
-    return {"queued": [_shape_dispatch_row(r) for r in rows], "count": len(rows)}
+    return {
+        "queued": [_shape_dispatch_row(r) for r in rows],
+        "count": len(rows),
+        "queue_kind": "legacy_human_notifications",
+        "legacy_writes_retired": not get_platform_decision_sor_mode().platform_writes_required,
+    }
 
 
 def _shape_ledger_row(row) -> dict:
