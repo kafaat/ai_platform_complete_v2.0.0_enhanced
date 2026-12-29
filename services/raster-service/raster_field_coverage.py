@@ -2,6 +2,8 @@
 
 import logging
 
+from object_store import open_image
+
 logger = logging.getLogger("raster-service")
 
 MAX_NATIVE_PIXELS = 16777216
@@ -152,7 +154,6 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
     then. A scene that states another revision, or none, is excluded with its reason.
     """
     import numpy as np
-    import rasterio
     from raster_settings import RASTER_MAX_READ_BAND_PIXELS
     from rasterio.features import geometry_mask, geometry_window
     from rasterio.warp import Resampling, reproject, transform_geom
@@ -195,7 +196,7 @@ def align_scenes_to_field_grid(scenes, geometry=None, revision=None):
             out[i]["excluded_reason"] = "source_asset_unknown"
             continue
         try:
-            with rasterio.open(sc["path"]) as src:
+            with open_image(sc["path"]) as src:
                 if src.crs is None:
                     out[i]["excluded_reason"] = "scene_crs_unknown"
                     continue
@@ -318,14 +319,13 @@ def common_pixel_grids(path_a, path_b, rows, cols, *, bounds=None):
     Blocking I/O belongs on the raster worker.
     """
     import numpy as np
-    import rasterio
 
     if rows < 1 or cols < 1:
         raise ValueError("positive grid dimensions required")
     totals = np.zeros((4, rows, cols), dtype="float64")
     with (
-        rasterio.open(path_a, OVERVIEW_LEVEL="NONE") as a,
-        rasterio.open(path_b, OVERVIEW_LEVEL="NONE") as b,
+        open_image(path_a, OVERVIEW_LEVEL="NONE") as a,
+        open_image(path_b, OVERVIEW_LEVEL="NONE") as b,
     ):
         across = list(_axis_tiles(a.width, b.width, cols))
         for ay, by, cy, dy in _axis_tiles(a.height, b.height, rows):

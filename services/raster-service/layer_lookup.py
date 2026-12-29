@@ -17,6 +17,7 @@ from typing import Any
 
 import drone_quality
 import ndvi_revision
+from object_store import open_image
 from raster_available_dates import utc_day, utc_instant
 
 GRID_INDEX_ALIASES = {
@@ -230,7 +231,6 @@ def grid_from_cog(
     try:
         import indicator_grid as ig
         import numpy as np
-        import rasterio
         from affine import Affine
         from rasterio.enums import Resampling
         from rasterio.warp import transform_bounds
@@ -250,7 +250,7 @@ def grid_from_cog(
     cog_url = layer["cog_url"]
     path = object_store_module.to_gdal_path(cog_url)
     try:
-        with rasterio.open(path) as src:
+        with open_image(path) as src:
             if normalize_index(index) == "sar" or (
                 normalize_index(index) == "rvi" and src.count > 1
             ):
@@ -692,10 +692,9 @@ async def rvi_from_sar_cog(
 def _rvi_mean(field_id: str, path: str, logger: Any) -> float | None:
     try:
         import numpy as np
-        import rasterio
         from sar_rvi import read_rvi
 
-        with rasterio.open(path) as src:
+        with open_image(path) as src:
             rvi = read_rvi(src)
     except Exception:  # noqa: BLE001
         return None

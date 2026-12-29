@@ -148,7 +148,6 @@ def _read_summary(layer, index, day, grid):
     """Cache only local, self-contained products after ownership and row selection."""
     import indicator_grid
     import layer_lookup
-    import rasterio
     from raster_security_context import REQ_TENANT
     from rasterio.enums import ColorInterp
 
@@ -162,7 +161,7 @@ def _read_summary(layer, index, day, grid):
             if key in _summaries:
                 _summaries.move_to_end(key)
                 return dict(_summaries[key])
-    with rasterio.open(object_store.to_gdal_path(uri)) as src:
+    with object_store.open_image(object_store.to_gdal_path(uri)) as src:
         if src.crs is None:
             raise OSError("asset without georeferencing")
         if any(b != ColorInterp.alpha for b in src.colorinterp[1:]):

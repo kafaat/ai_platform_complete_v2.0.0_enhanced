@@ -398,9 +398,8 @@ async def run_raster_io(func, /, *args, **kwargs):
 
 def _read_index_pixel(path: str, lon: float, lat: float) -> float | None:
     """Open ``path`` and sample the index pixel (blocking; call via ``run_raster_io``)."""
-    import rasterio
 
-    with rasterio.open(path) as src:
+    with object_store.open_image(path) as src:
         return _sample_index_pixel(src, lon, lat)
 
 
