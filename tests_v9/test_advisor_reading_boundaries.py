@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from services.ai_agronomist.evidence_answer import SAFE_END
+from services.ai_agronomist.evidence_answer import safe_end
 from services.ai_agronomist.field_answer import field_answer
 from tests_v9.test_advisor_field_matrix import QUESTIONS, READINGS, _snapshot
 from tests_v9.test_advisor_shows_measurements import ask, imagery
@@ -129,7 +129,7 @@ def test_unconfirmed_receipt_cannot_publish_readings_or_snapshot(monkeypatch, cu
     question = QUESTIONS["weather"][0]
     assert "24.2" in _chat(monkeypatch, current, question)["answer_ar"]
     body = _chat(monkeypatch, current, question, receipt=receipt)
-    assert body["answer_ar"].endswith(SAFE_END)
+    assert body["answer_ar"].endswith(safe_end(question))
     assert "24.2" not in body["answer_ar"]
     assert not body["annotations"].get("canonical_field_state")
     assert not body["annotations"].get("reading_sources")

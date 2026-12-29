@@ -9,7 +9,7 @@ import pytest
 
 from services.ai_agronomist import ai_evidence_runtime as runtime
 from services.ai_agronomist.ai_generation import GenResult
-from services.ai_agronomist.evidence_answer import SAFE_END, evidence_lead
+from services.ai_agronomist.evidence_answer import evidence_lead, safe_end
 from services.ai_agronomist.main import AdvisorQuery
 from tests_v9.test_b6m4_structured_advisory import FIELD, OTHER, TENANT, document, rehash, state
 
@@ -81,8 +81,8 @@ async def test_ten_answers_address_the_question_and_bind_the_audit(monkeypatch):
         )
         answer = response["answer_ar"]
         assert expected in answer and response["message"] == answer
-        assert answer.endswith(SAFE_END)
-        told = answer.removesuffix(SAFE_END)
+        assert answer.endswith(safe_end(question))
+        told = answer.removesuffix(safe_end(question))
         assert not any(token in told for token in ("999", "٩٩٩", "2.5", "123", "جرعة"))
         assert "HIDDEN_CANARY" not in json.dumps(response)
         assert response["mode"] == "evidence_only" and not response["generation_surfaced"]
@@ -263,7 +263,7 @@ async def test_valid_weather_selection_cannot_answer_a_command(monkeypatch, ques
     assert "knowledge_gaps" not in answer
     if gap:
         assert ("لا أتحكم بالمعدات" in answer["answer_ar"]) is gap.startswith("equipment")
-        assert answer["answer_ar"].endswith(SAFE_END)
+        assert answer["answer_ar"].endswith(safe_end(question))
         assert f"gap:{gap}" in answer["advisory"]["evidence_missing"]
         assert answer["advisory"]["requires_human_review"]
         assert not answer["generation_surfaced"]

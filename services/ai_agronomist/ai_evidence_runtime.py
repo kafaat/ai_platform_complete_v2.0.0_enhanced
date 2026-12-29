@@ -1752,7 +1752,7 @@ async def build_evidence_response(
             _require_voice_policy(_extract_ai_context_pack(field_state), tenant_id)
 
         # Keep possible human incidents out of agronomic search and model prompts.
-        from .evidence_answer import EXPOSURE, SAFE_END, safety_response
+        from .evidence_answer import EXPOSURE, safe_end, safety_response
 
         safety = safety_response(req.question)
         emergency = safety is not None and safety[1] == EXPOSURE
@@ -2103,7 +2103,7 @@ async def build_evidence_response(
 
     if endpoint_mode == "chat" and not safety and not voice_read_only:
         # Bind the boundary to the answer sent for audit, including dated and focused answers.
-        answer_ar += SAFE_END
+        answer_ar += safe_end(req.question)
 
     # توليد اختياريّ مؤرَّض فوق الأدلّة (مسار OpenRouter/سحابيّ) — خلف راية عامّة +
     # سياسة المستأجِر، بمفتاح من البيئة، مع سقوط آمن إلى جواب الأدلّة أعلاه عند أيّ
@@ -2363,7 +2363,7 @@ async def build_evidence_response(
             )
             answer_gap = "measurement_value_unverified"
         if not reading_receipt and endpoint_mode == "chat":
-            answer_ar += SAFE_END
+            answer_ar += safe_end(req.question)
     if field_view and audit_event.get("persisted") is True:
         annotations["field_evidence"] = field_view
     validation = audit_event.get("advisory_validation")

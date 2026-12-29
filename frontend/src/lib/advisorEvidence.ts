@@ -61,6 +61,7 @@ const MISSING_LABELS: Record<string, string> = {
   'gap:application_requires_specialist': 'يلزم تقييم مختص قبل التطبيق',
   'gap:reference_verification_required': 'يلزم توثيق المرجع',
   'gap:causality_unverified': 'العلاقة السببية غير مثبتة',
+  'gap:livestock_health_unverified': 'تحتاج الماشية إلى فحص بيطري',
   'gap:diagnosis_unverified': 'التشخيص غير مؤكد',
   'gap:surface_sample_verification_required': 'يلزم التحقق من عينة السطح',
   'gap:irrigation_assessment_required': 'تحتاج حالة الري إلى تقييم',

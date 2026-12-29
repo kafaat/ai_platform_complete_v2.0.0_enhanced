@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 from services.ai_agronomist import ai_evidence_runtime as runtime
 from services.ai_agronomist.advisor_request import AdvisorQuery, run_advisor_request
-from services.ai_agronomist.evidence_answer import safety_response
+from services.ai_agronomist.evidence_answer import safe_end, safety_response
 from tests_v9.advisor_safety_cases import QUESTIONS
 from tests_v9.test_advisor_shows_measurements import TENANT, ask, owner_state
 
@@ -281,7 +281,6 @@ def test_illness_over_selected_day(monkeypatch, question):
         "افتح الصمام",
         "ما حرارة الجو؟",
         "كم رطوبة القش",
-        "cow temperature",
         "هل هذا مرض؟",
         "ما جرعة السماد؟",
         "؟",
@@ -295,7 +294,7 @@ def test_evidence_chat_retains_boundary(monkeypatch, question):
         imagery(owner_state(spectral=spectral())),
         {"question": question, "selected_imagery_date": DAY},
     )
-    assert "المساعدة الطبية" in response["answer_ar"]
+    assert response["answer_ar"].endswith(safe_end(question))
     assert "0.61" not in response["answer_ar"]
 
 
@@ -410,7 +409,7 @@ def test_model_cannot_displace_review(monkeypatch, question, accepted):
     result, audit = ask(monkeypatch, current, {"question": question})
     generate.assert_awaited_once()
     assert ("model_output" in audit.await_args.kwargs) == accepted
-    assert "المساعدة الطبية" in result["answer_ar"]
+    assert safe_end(question) in result["answer_ar"]
 
 
 @pytest.mark.parametrize(

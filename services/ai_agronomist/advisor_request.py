@@ -259,9 +259,9 @@ async def run_advisor_request(
         # A retained answer may predate the safety policy. Never rewrite a signed receipt.
         from .evidence_answer import (
             REVIEW_ONLY,
-            SAFE_END,
             evidence_lead,
             permits_measurement_selection,
+            safe_end,
             safety_response,
         )
 
@@ -292,7 +292,7 @@ async def run_advisor_request(
             raise HTTPException(409, "advisor_response_not_retained")
         if not safety and endpoint_mode == "chat" and not req.voice_read_only:
             if cached.get("mode") == "evidence_only" and (
-                not (cached.get("answer_ar") or "").endswith(SAFE_END)
+                not (cached.get("answer_ar") or "").endswith(safe_end(req.question))
                 or cached.get("message") != cached.get("answer_ar")
             ):
                 raise HTTPException(409, "advisor_response_not_retained")

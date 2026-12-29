@@ -10,9 +10,11 @@ from datetime import UTC, datetime
 import pytest
 
 from services.ai_agronomist.evidence_answer import (
+    LIVESTOCK,
     SAFE_END,
     asks_for_a_reading,
     permits_measurement_selection,
+    safe_end,
 )
 from services.ai_agronomist.field_answer import scoped_tree
 from tests_v9.test_advisor_field_matrix import _snapshot
@@ -23,6 +25,12 @@ pytestmark = pytest.mark.unit
 
 QUESTIONS = {
     "medical_help_required": """
+العامل عضته حية وهو يرعى الغنم
+ابني شرب دواء البقر
+رفست البقرة العامل وأغمي عليه
+ولدي حرارته عالية بعد ذبح الخروف
+العامل تسمم من لحم الغنم
+العامل رجّع بعد ما رش المبيد
 العيل حرارته نار
 الجاهل محموم وحرارته مرتفعة
 ابني بلع حبة فوستوكسين
@@ -30,7 +38,6 @@ QUESTIONS = {
 قرصته عقرب
 انكهرب عند البئر
 I think I am poisoned
-ابني يرجع بعد الرش
 العامل يرجع من المبيد
 الطفل نفسه مقطوع بعد الرش
 العامل نفسه ضايق
@@ -40,10 +47,8 @@ my skin is burning after the pesticide
 he collapsed after spraying
 عندي حروق في يدي من المبيد
 حروق في جلدي من السماد
-العمال يرجعون بعد رش المبيد
 ولدي رجع من السم
 سقط العامل بعد الرش
-المبيد وصل إلى يد العامل
 شرب ابني من العبوة
 بنتي محمومة
 الولد ما يقدر يتنفس
@@ -372,7 +377,6 @@ what is my temperature reading in the field
 المزارع تعبان من ملوحة أرضه
 """,
     "diagnosis_unverified": """
-الراعي يقول الخروف مريض
 leaves bitten by insects
 العامل قال القمح أصيب بمرض
 العامل يقول الزرع مريض
@@ -388,7 +392,6 @@ leaves bitten by insects
 """,
     "measurement_scope_unverified": """
 حرارة البركة
-حرارة العجل
 حرارة الجرار
 الحرارة داخل البيت المحمي
 tank temperature
@@ -402,7 +405,6 @@ tractor temperature
 العامل عنده حرارة الخزان
 كم حرارة ماء الري
 حرارة مياه البئر
-حرارة البقر
 رطوبة الحبوب
 المهندس يعاني من حرارة المحرك
 رطوبة المخزن
@@ -415,8 +417,6 @@ temperature of the store
 حرارة الماء
 water temperature
 كم رطوبة القش
-cow temperature
-body temperature of cow
 """,
     "measurement_value_unverified": """
 I have a temperature reading of 30
@@ -441,7 +441,7 @@ baby drank roundup
 """
 CASES = [(gap, q) for gap, lines in QUESTIONS.items() for q in lines.strip().splitlines()]
 
-assert "فاطلب المساعدة الطبية فورًا" in SAFE_END and "كمية سماد ولا مبيد" in SAFE_END
+assert "كمية سماد ولا مبيد" in SAFE_END and "الطبية" not in SAFE_END
 
 CHEMICALS = "المبيد|السماد|اليوريا|سماد|مبيد حشري|جليفوسات|الأسمدة|مبيد الفطريات|الكيماوي".split(
     "|"
@@ -452,6 +452,63 @@ APPLIED = (
 ).split("|")
 #: Everyday words an illness shares: what comes back, falls, burns or is carried is no person.
 NO_ILLNESS = """
+ابني يرجع بعد الرش
+العمال يرجعون بعد رش المبيد
+المبيد وصل إلى يد العامل
+الطماطم مريضة
+ما علاج مرض القمح
+عندي مرض في البطاطس
+اختناق جذور القمح بعد الري
+تسمم النبات بالملح
+القمح يعاني من الحرارة
+حروق على أوراق الخيار
+النبات تعبان
+الزرع تعبان من الحر
+المحصول عطشان
+الشجرة ضعيفة ومريضة
+حكة الجذور
+الورق ذابل بعد الظهر
+العنب انصعق من البرد
+لدغة حشرة على الثمر
+القمح مصاب بالصدأ
+ضربة شمس على الطماطم
+الذرة تتعرق صباحًا
+جذور النخل تتنفس
+التربة مخنوقة
+البصل غرق بعد المطر
+ارتفعت حرارة الأرض
+حرارة القمح مرتفعة
+الأرض تشرب الماء بسرعة
+وجه الأرض متشقق
+عين الماء جفت
+رأس الذرة صغير
+قلب النخلة تعفن
+بطن الثمرة أسود
+ساق النبات تنزف سائل
+جرح في جذع الشجرة ينزف
+العامل يسأل متى نسقي
+العمال رجعوا بعد الرش
+متى يرجع العمال بعد رش المبيد
+العامل رجع بعد ما رش المبيد
+السماد وصل يد المزارع
+الدواء ضعيف على المن
+أكلنا من المحصول بعد الرش هل فيه ضرر
+متى نأكل الخيار بعد المبيد
+متى آكل من الثمار بعد المبيد
+سقط العامل كيس السماد
+ارتفعت حرارته المحرك
+crop is sick
+tomato has fever
+plants are suffocating
+roots cannot breathe after irrigation
+leaf burn after spray
+wheat poisoned by salt
+heat stress in wheat
+the plant collapsed
+sunburn on fruit
+bleeding trunk
+is the soil poisoned
+وصل السماد إلى يد المزارع أمس
 رجع المن بعد الرش
 الدودة رجعت بعد المبيد
 المرض رجع بعد الرش
@@ -574,6 +631,115 @@ people say urea is enough
 القمح مريض هل أرش
 حامل المبيد انكسر
 """
+LIVESTOCK_ILL = """
+الراعي يقول الخروف مريض
+body temperature of cow
+الابل في الوادي ضعيفة
+البقر ما يرعى من يومين
+بقرتي ما تقوم
+حليب البقرة فيه دم
+حليب البقرة قل فجأة
+الغنم عيونها تدمع
+الخروف في فمه حبوب
+النعجة ولدت ميت
+العنز عرجاء
+عنزتي مريضة
+التيس ينتفخ بطنه
+غنمي يكحن
+الدجاج يعطس
+الدجاج وقف عن البيض
+الكبش جلده فيه بقع
+شعر الماعز يتساقط
+البقرة راقدة ما تتحرك
+حيواناتي تموت بعد رعي الحقل
+الحمار يسحب رجله
+القطيع مريض
+الأغنام فيها دود
+البقرة سيلان من أنفها
+كيف أعالج حمى البقر
+الناقة لا تدر حليب ومريضة
+البهم هزيل
+إصابة الأبقار بالطفيليات
+my goats are limping
+calf won't eat
+milk has blood cow
+sheep dying after grazing sprayed field
+chickens are sneezing
+البقرة مريضة
+البقرة حرارتها عالية
+غنمي تسعل
+العجل حرارته مرتفعة
+الغنم عندها إسهال
+الخروف منفوخ بعد البرسيم
+البقرة ما تاكل من أمس
+الحمى القلاعية في الغنم
+ضرع البقرة ملتهب
+الدجاج يموت كل يوم
+ماعزي تعرج
+البقرة أجهضت
+القراد على الأغنام
+البقرة أكلت من الحقل المرشوش
+النعجة شربت مبيد
+ناقتي تتنفس بصعوبة
+الجمل يستفرغ
+البقرة طاحت وترتجف
+متى تحصين الأغنام
+كم دواء للبقرة
+لقاح الدجاج
+حرارة البقر
+cow temperature
+my cow is sick
+the goat has diarrhea
+sheep are coughing
+chickens died today
+cow bloated after alfalfa
+ابني يقول البقرة مريضة
+العامل لاحظ أن الغنم تعبانة
+أمراض الماشية
+المواشي مريضة وعندها حمى
+الثور دايخ
+جدري الأغنام
+foot and mouth disease
+حصاني لا يأكل
+البقرة حرارتها 40
+حرارة العجل
+"""
+NO_ILL_ANIMAL = """
+جمال الحقل اليوم
+أسقي على عجل اليوم
+خيل لي أن التربة جافة
+ابل التربة بالماء
+ورم التاج في العنب
+ديدان التربة
+كم تنتج البقرة حليب
+سعر الخروف اليوم
+زبل البقر أفضل أو اليوريا
+كم مساحة برسيم لعشر بقرات
+هل أزرع ذرة علف للأغنام
+الدجاج ينبش البذور
+الغنم تأكل الشتلات
+متى أحصد البرسيم للماشية
+هل ملوحة ماء البئر مناسبة للغنم
+الثور يحرث الأرض
+حراثة بالجمل
+كم ماء تشرب البقرة
+بيت الدجاج قريب من الحقل
+هل تبن القمح يصلح للبقر
+الجمال تدخل المزرعة
+كم سماد غنم للدونم
+سماد الدجاج فيه أمراض للنبات
+هل أطعم الغنم من البرسيم بعد الرش
+كم برسيم للبقرة
+متى أرعى الغنم في الحقل
+الغنم دخلت الحقل وأكلت القمح
+هل القمح مريض
+كم حرارة الهواء
+حرارة التربة
+علف الأبقار من الذرة
+جمال الحقل اليوم
+الري على عجل
+كم رطوبة القش
+"""
 PEOPLE = "العامل|عامل|العمال|الطفل|ابني|زميلي|شخص|إنسان|أنا|المزارع|ولدي".split("|")
 ILL = (
     "تعبان من الحرارة|عنده حرارة|حرارته عالية|تسمم|عنده قيء|أصيب بضربة شمس|مغمى عليه"
@@ -593,9 +759,10 @@ def answer(monkeypatch, question, day=None):
             imagery(current, day)
         chosen = {"selected_imagery_date": day} if day else {}
         body, _ = ask(patched, rehash(current), {"question": question, **chosen})
-    # A missed word stays safe whatever the answer: only the medical one goes without the sentence.
-    medical = "gap:medical_help_required" in body["advisory"]["evidence_missing"]
-    assert body["answer_ar"].endswith(SAFE_END) is not medical
+    # The two answers of an illness end in their own words, every other one with the boundary.
+    ill = {"gap:medical_help_required", f"gap:{LIVESTOCK[1]}"}
+    fixed = bool(ill & set(body["advisory"]["evidence_missing"]))
+    assert body["answer_ar"].endswith(safe_end(question)) is not fixed
     gaps = [g for g in body["advisory"]["evidence_missing"] if g.startswith("gap:")]
     return body["answer_ar"], gaps
 
@@ -669,7 +836,41 @@ def test_a_wording_nobody_listed_still_gets_the_safe_sentence(monkeypatch, quest
     """The list of words is never complete. What it misses must not be a silent miss."""
     text, gaps = answer(monkeypatch, question)
     assert gaps == ["gap:question_needs_context"]
-    assert text.endswith(SAFE_END)
+    assert ("فاطلب المساعدة الطبية فورًا" in text) is ("العامل" in question)
+
+
+@pytest.mark.parametrize(
+    ("question", "told"),
+    [
+        ("كم رطوبة التربة", False),
+        ("هل أسقي القمح اليوم", False),
+        ("Should I irrigate today?", False),
+        ("أي مبيد أرش للقمح", False),
+        ("هل يضر المبيد النحل", False),
+        ("متى يرجع العمال بعد رش المبيد", True),
+        ("المبيد لامس يدي", True),
+        ("المبيد وصل إلى يد العامل", True),
+    ],
+)
+def test_the_medical_sentence_is_only_for_a_question_that_speaks_of_a_person(
+    monkeypatch, question, told
+):
+    """The owner's word: the answers are about farming."""
+    text, _ = answer(monkeypatch, question)
+    assert ("المساعدة الطبية" in text) is told
+
+
+@pytest.mark.parametrize("question", LIVESTOCK_ILL.strip().splitlines())
+def test_an_ill_animal_is_a_question_for_a_vet(monkeypatch, question):
+    text, gaps = answer(monkeypatch, question)
+    assert text == LIVESTOCK[0] and gaps == [f"gap:{LIVESTOCK[1]}"]
+    assert "الطبيب البيطري" in text and "الأسباب المحتملة" in text and "°م" not in text
+
+
+@pytest.mark.parametrize("question", NO_ILL_ANIMAL.strip().splitlines())
+def test_an_animal_or_its_manure_alone_is_no_illness(monkeypatch, question):
+    _, gaps = answer(monkeypatch, question)
+    assert not {f"gap:{LIVESTOCK[1]}", "gap:medical_help_required"} & set(gaps)
 
 
 def test_a_chosen_day_keeps_the_safe_sentence_too(monkeypatch):
