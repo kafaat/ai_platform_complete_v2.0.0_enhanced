@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  transport:
+  mobile:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -13,100 +13,81 @@ jobs:
         with:
           persist-credentials: false
           ref: e676b2c08bbf84d17cc3fccaee814b652baffdbb
-      - name: Pinned v27 lab with disposable model and index volumes
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          flutter-version: "3.38.9"
+          channel: stable
+          cache: true
+      - name: Advisor model and widget tests
+        working-directory: mobile/sahool_app
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib/features/advisor
+          flutter test test/features/advisor --reporter expanded
+  adversarial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: e676b2c08bbf84d17cc3fccaee814b652baffdbb
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests_v9/requirements-test.txt
+      - run: python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: Prove the tests reject independent planted faults
         run: |
           set -euo pipefail
-          export D="$(mktemp -d)"
-          export RAG_REINDEX_QDRANT_API_KEY=$(openssl rand -hex 32)
-          export QDRANT_API_KEY=$RAG_REINDEX_QDRANT_API_KEY QDRANT__SERVICE__API_KEY=$RAG_REINDEX_QDRANT_API_KEY
-          export SAHOOL_AGENT_TOKEN=$(openssl rand -hex 32) RAG_RETRIEVAL_TENANT_ASSERTION_KEY=$(openssl rand -hex 32)
-          export RAG_REINDEX_QDRANT_URL=http://127.0.0.1:6333 RAG_REINDEX_OLLAMA_URL=http://127.0.0.1:11434
-          export PYTHONPATH=$PWD:$PWD/services/sahool-platform:$PWD/services/rag-retrieval
-          cat > "$D/lab.yml" <<'YAML'
-          services:
-            sahool-ollama:
-              image: ollama/ollama:0.32.5@sha256:4dea9fb511947e24a84237bb636b0203abcb2ff0d3fbc7b4ff865deb91362131
-              ports: ['127.0.0.1:11434:11434']
-            sahool-redis-state:
-              image: redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
-              command: ['redis-server','--appendonly','yes']
-            sahool-qdrant:
-              image: qdrant/qdrant:v1.17.1
-              environment: [QDRANT__SERVICE__API_KEY]
-              ports: ['127.0.0.1:6333:6333']
-            sahool-rag-retrieval:
-              build: {context: ., dockerfile: services/rag-retrieval/Dockerfile}
-              environment:
-                - SAHOOL_AGENT_TOKEN
-                - RAG_RETRIEVAL_TENANT_ASSERTION_KEY
-                - RAG_RETRIEVAL_TENANT_ASSERTION_REDIS_URL=redis://sahool-redis-state:6379/8
-                - QDRANT_API_KEY
-                - QDRANT_COLLECTION=sahool_rag_reindex_a9
-                - EMBEDDING_MODEL=nomic-embed-text:latest
-                - LOCAL_LLM_MODEL=llama3.2:3b
-                - RAG_REINDEX_PROFILE_MANIFEST=/tmp/profile.json
-              volumes: ['${D}/profile.json:/tmp/profile.json:ro']
-            sahool-knowledge-graph:
-              build: {context: ., dockerfile: services/knowledge-graph/Dockerfile}
-              environment: [SAHOOL_AGENT_TOKEN]
-            sahool-guardrails-engine:
-              build:
-                context: .
-                dockerfile: services/guardrails-engine/Dockerfile
-                args: {SAHOOL_GIT_SHA: 'e676b2c08bbf84d17cc3fccaee814b652baffdbb', SAHOOL_BUILD_ID: 'advisor-r4-test'}
-              environment: [SAHOOL_AGENT_TOKEN]
-            sahool-ai-agronomist:
-              build: {context: ., dockerfile: services/ai_agronomist/Dockerfile}
-              environment:
-                - SAHOOL_AGENT_TOKEN
-                - RAG_RETRIEVAL_TENANT_ASSERTION_KEY
-                - AI_GENERATION_ENABLED=false
-                - SAHOOL_ENV=development
-                - SAHOOL_AGENT_STORE_BACKEND=memory
-              ports: ['127.0.0.1:18088:8000']
-          YAML
-          lab_compose() { docker compose -p v27 --project-directory "$GITHUB_WORKSPACE" -f "$D/lab.yml" "$@"; }
-          trap 'lab_compose down -v' EXIT
-          lab_compose up -d sahool-qdrant sahool-ollama sahool-redis-state
-          lab_compose build > "$D/build.log" 2>&1 &
-          build_pid=$!
-          for i in {1..30}; do if curl -sf http://127.0.0.1:11434/api/version; then break; fi; sleep 2; done
-          for model in nomic-embed-text:latest llama3.2:3b; do
-            curl -sSf --max-time 500 http://127.0.0.1:11434/api/pull -d "{\"model\":\"$model\",\"stream\":false}" -o "$D/pull.json" || { echo "model pull unavailable"; exit 1; }
-            grep -q 'success' "$D/pull.json"
-          done
           python - <<'PY'
-          import json,os,subprocess,sys,pathlib
-          from runtime_transport import ReindexOllamaProvider,ReindexQdrantClient
-          from core.rag.production_qdrant import KnowledgeChunk,CollectionProbeStatus
-          from retrieval_profile import NOMIC_DIGEST,NOMIC_PROFILE
-          p=pathlib.Path(os.environ['D'])
-          source='advisor_lab_src'
-          model='nomic-embed-text:latest'
-          tenant='11111111-1111-4111-8111-111111111111'
-          e=ReindexOllamaProvider(os.environ['RAG_REINDEX_OLLAMA_URL'],model,timeout_s=60)
-          assert e.model_digest()==NOMIC_DIGEST
-          q=ReindexQdrantClient(os.environ['RAG_REINDEX_QDRANT_URL'],source,api_key=os.environ['QDRANT_API_KEY'])
-          assert q.probe_collection() is CollectionProbeStatus.NOT_FOUND
-          c=KnowledgeChunk('lab:1',tenant,'رطوبة التربة قمح soil moisture wheat lab fixture','internal_document','lab-doc',0,1,dict(evidence_level='reference',field_id='F1',crop='wheat'))
-          q.ensure_collection(vector_size=768)
-          q.upsert([c],[e.embed(c.text)])
-          def run(mode,name,**extra):
-              spec=p/(name+'.spec')
-              out=p/(name+'.json')
-              spec.write_text(json.dumps(dict(source_collection=source,**extra)))
-              subprocess.run([sys.executable,'services/qdrant-seed/reindex.py',mode,'--spec',str(spec),'--output',str(out)],check=True)
-              return json.loads(out.read_text())
-          i=run('--inspect','inv')
-          assert i['readable_point_count']==1 and i['tenants']=={tenant:1}
-          run('--prepare-shadow','profile',model=model,target_collection='sahool_rag_reindex_a9',revision='lab-v1',model_digest=NOMIC_DIGEST,expected_source_payload_digest=i['payload_digest'],retrieval_profile=NOMIC_PROFILE,document_prefix='search_document: ')
+          from pathlib import Path
+          import os,subprocess,sys,tempfile
+          import xml.etree.ElementTree as ET
+          root=Path("services/ai_agronomist")
+          rt=root/"ai_evidence_runtime.py"
+          mod=root/"evidence_answer.py"
+          tests="tests_v9/test_advisor_evidence_answers.py"
+          for source in ["frontend/src/lib/advisorEvidence.ts","mobile/sahool_app/lib/features/advisor/data/advisor_models.dart"]:
+              for k,v in {"equipment_execution_unverified":"لم يتأكد تنفيذ أمر الجهاز","application_requires_specialist":"يلزم تقييم مختص قبل التطبيق","reference_verification_required":"يلزم توثيق المرجع","causality_unverified":"العلاقة السببية غير مثبتة","diagnosis_unverified":"التشخيص غير مؤكد","surface_sample_verification_required":"يلزم التحقق من عينة السطح","irrigation_assessment_required":"تحتاج حالة الري إلى تقييم","soil_moisture_verification_required":"يلزم توثيق رطوبة التربة","soil_temperature_verification_required":"يلزم توثيق حرارة التربة","precipitation_amount_unverified":"كمية المطر غير مؤكدة","field_required":"يلزم تحديد الحقل","measurement_missing":"لم يتوفر قياس موثّق","measurement_value_unverified":"قيمة القياس غير مؤكدة","references_unavailable":"تعذّر الوصول إلى المراجع","reference_held":"المرجع قيد المراجعة","reference_missing":"لا يوجد مرجع مطابق","reference_unverified":"المرجع غير موثّق","question_needs_context":"يلزم تحديد المطلوب والفترة"}.items():
+                  assert "'gap:"+k+"':" in Path(source).read_text() and v in Path(source).read_text()
+          print("18 Arabic review notices present in both clients")
+          mutants=[
+           ("generic",rt,'answer_ar = f"{lead} {answer_ar}"','answer_ar = answer_ar'),
+           ("echo",rt,'answer_ar = f"{lead} {answer_ar}"','answer_ar = f"{lead} {req.question} {answer_ar}"'),
+           ("wrong_scope",mod,'or pack.get("tenant_id") != tenant_id','or False'),
+           ("foreign_product",mod,'data.get("tenant_id", tenant_id) != tenant_id','False'),
+           ("miss_current",mod,'/weather/products/current/precipitation_mm','/weather/products/current/no_such_key'),
+           ("hide_refusal_on_date",rt,'if lead:','if lead and not day:'),
+           ("wrong_fact_instead_of_refusal",rt,'if selection is not None and gen.text and not review_only:', 'if selection is not None and gen.text:'),
+           ("no_gap",rt,'if answer_gap and not generation_surfaced:', 'if False:'),
+           ("alter_digest",rt,'answer_digest=hashlib.sha256(answer_ar.encode()).hexdigest()', 'answer_digest=hashlib.sha256(b"").hexdigest()'),
+           ("confuse_ndmi",mod,'("ndmi", "مؤشر الرطوبة NDMI")','("ndmi", "رطوبة الهواء")'),
+          ]
+          def run(name):
+              with tempfile.TemporaryDirectory() as d:
+                  xml=Path(d)/"j.xml"
+                  r=subprocess.run([sys.executable,"-B","-m","pytest","-q","--tb=short",tests,f"--junitxml={xml}"],capture_output=True,text=True)
+                  if r.returncode not in (0,1) or not xml.exists():
+                      print(r.stdout[-1500:]); raise ValueError(name)
+                  doc=ET.parse(xml)
+                  assert not doc.findall(".//error") and not doc.findall(".//skipped")
+                  failed=[n.get("name") for n in doc.findall(".//testcase") if n.find("failure") is not None]
+                  print(name, r.returncode,len(doc.findall(".//testcase")),failed)
+                  return r.returncode==1 and bool(failed)
+          assert not run("control")
+          for name,path,old,new in mutants:
+              original=path.read_text()
+              assert original.count(old)==1,(name,original.count(old))
+              try:
+                  edited=original.replace(old,new)
+                  compile(edited,str(path),"exec")
+                  path.write_text(edited)
+                  assert run(name),name
+              finally:
+                  path.write_text(original)
+          assert not run("restored")
+          print("Detected all",len(mutants),"faults")
           PY
-          chmod 0444 "$D/profile.json"
-          wait "$build_pid" || { tail -60 "$D/build.log"; exit 1; }
-          lab_compose up -d --no-build
-          docker inspect --format '{{.Name}} {{.Image}}' $(lab_compose ps -q)
-          for i in {1..40}; do if curl -sf --max-time 12 http://127.0.0.1:18088/readyz > "$D/ready"; then break; fi; sleep 2; done
-          curl -sS http://127.0.0.1:18088/readyz
-          curl -sf http://127.0.0.1:18088/healthz/ai-provider | python -c "import json,sys; p=json.load(sys.stdin); print({k:p.get(k) for k in ('generation_enabled','model','provider')}); assert p['generation_enabled'] is False"
-          python scripts/runtime/v27_advisor_probe.py
-          python scripts/runtime/v27_advisor_probe.py --verify --tenant-id 11111111-1111-4111-8111-111111111111 --field-id F1 --crop wheat --query 'رطوبة التربة' --query 'soil moisture'
+          git diff --exit-code
