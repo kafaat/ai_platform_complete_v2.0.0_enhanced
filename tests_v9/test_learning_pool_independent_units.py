@@ -153,6 +153,29 @@ def test_pool_rows_without_season_are_not_attributed_to_the_closing_season():
     assert kept == [] and rejected == {"missing_season": 1}
 
 
+def test_a_crop_name_is_resolved_once_however_many_rows_carry_it(monkeypatch):
+    """Resolving a name reads the crop's card, and the pass holds the tenant's learning lock: a
+    read for every row let a settlement of another field wait for seconds."""
+    from core import season_phenology
+
+    read, resolve = [], season_phenology.resolve_crop_id
+    monkeypatch.setattr(
+        season_phenology, "resolve_crop_id", lambda name: read.append(name) or resolve(name)
+    )
+    names = ("wheat", "قمح", "sorghum", None)
+    rows = [
+        {**_pool_unit(f"farm-{n}", "ssn-0", f"fld-{n}")[0], "crop": name}
+        for n in range(2, 27)
+        for name in names
+    ]
+    kept, rejected = comparable_pool_rows(
+        rows, tenant_id=TENANT, crop_id="wheat", field_id="fld-1", season_id="ssn-1"
+    )
+    assert [row["crop"] for row in kept] == ["wheat", "قمح"] * 25
+    assert rejected == {"crop_mismatch": 50}
+    assert sorted(read) == sorted(["wheat", "قمح", "sorghum", ""])
+
+
 def test_digest_changes_when_the_pool_changes_but_not_when_it_is_reordered():
     a = _pool_unit("farm-2", "ssn-0", "fld-2") + _pool_unit("farm-3", "ssn-0", "fld-3")
     b = _pool_unit("farm-2", "ssn-0", "fld-2") + _pool_unit("farm-4", "ssn-0", "fld-4")
