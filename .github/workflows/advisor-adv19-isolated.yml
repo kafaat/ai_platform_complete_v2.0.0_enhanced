@@ -5,7 +5,10 @@ on:
 permissions:
   contents: read
 jobs:
-  compatibility:
+  receipts:
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -43,25 +46,130 @@ jobs:
           cache: pip
           cache-dependency-path: tests_v9/requirements-test.txt
       - run: python -m pip install -q -r tests_v9/requirements-test.txt
-      - name: Advisor, exact reported command and moisture
+      - name: Start Postgres+PostGIS and Redis, then provision the client from the image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          python -m pytest -q -rs --tb=short --maxfail=10 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers}.py tests_v9/test_v25_advisory_publication.py
-          TZ=Asia/Aden python -m pytest -q -rs --tb=short tests_v9/test_advisor_shows_measurements.py::test_what_the_owners_really_publish_reaches_the_answer
-      - name: Weather contract with the platform and budget checks
+          postgres_base_image=public.ecr.aws/docker/library/postgres@sha256:d4a8e1f88f475ee3e0137fa89d21ebc59f6c6ab16bf369ee92907607cc3455ae
+          postgis_image=sahool-postgis-15:ci
+          redis_image=public.ecr.aws/docker/library/redis@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+          scripts/ci/build_postgis_test_image.sh "$postgres_base_image" 15 "$postgis_image"
+          bash scripts/ci/pull_verified_ci_image.sh "$redis_image" "$RUNNER_TEMP/redis-id"
+          redis_image="$(cat "$RUNNER_TEMP/redis-id")"
+          # md5: the client derives a SCRAM key in Python on every connect (4096 rounds, ~25 ms), and
+          # this job connects thousands of times. fsync: nothing here outlives the server.
+          docker run -d --name sahool-pg \
+            -e POSTGRES_INITDB_ARGS=--auth-host=md5 -e POSTGRES_HOST_AUTH_METHOD=md5 \
+            -e POSTGRES_DB=sahool_test -e POSTGRES_USER=sahool_test \
+            -e POSTGRES_PASSWORD=test_password -p 127.0.0.1:5433:5432 --pull=never "$postgis_image" -c fsync=off
+          docker run -d --name sahool-redis -p 127.0.0.1:6380:6379 --pull=never "$redis_image"
+          # apt بلا مهلة افتراضيّة: مرآة متجمّدة علّقت runner ساعتين (مقيس 2026-08-17
+          # على وظيفة Integration Tests — السجلّ صمت بعد إنشاء الحاويتين مباشرةً،
+          # وحلقة الانتظار المسقوفة لم تبدأ). timeout يفشل سريعاً فيُعاد على runner سليم.
+          bash scripts/ci/provision_pg_client.sh sahool-pg
+          export PATH="${RUNNER_TEMP:-/tmp}/pg-client-shims:$PATH"
+          command -v pg_isready >/dev/null
+          for i in $(seq 1 30); do
+            pg_isready -h localhost -p 5433 -U sahool_test && break
+            echo "بانتظار Postgres ($i)"; sleep 2
+          done
+          pg_isready -h localhost -p 5433 -U sahool_test
+          for i in $(seq 1 30); do
+            docker exec sahool-redis redis-cli ping | grep -qx PONG && break
+            echo "بانتظار Redis ($i)"; sleep 2
+          done
+          docker exec sahool-redis redis-cli ping | grep -qx PONG
+      - name: Apply migrations to test DB
+        env:
+          PGPASSWORD: test_password
+        run: |
+          bash scripts/ci/apply_migration_manifest.sh \
+            --port 5433 --user sahool_test --db sahool_test
+      - name: Migrations must have created a schema (a silent no-op is a failure)
+        # MIGRATIONS-PASSED-WITHOUT-CREATING-ANYTHING-01 — الحلقة أعلاه تقرأ قائمتها
+        # من stdin، فأيّ أداةٍ تستنزف المجرى تُنهيها بعد أوّل ملفّ **بنجاح**. وقع
+        # مقيساً في 32283081538: الخطوة خضراء ثمّ 57 حالةً بـ`relation ... does not
+        # exist`. فالعدّ هنا يحوّل الصمت إلى فشلٍ يسمّي نفسه في موضعه.
+        env: {PGPASSWORD: test_password}
         run: |
           set -euo pipefail
-          python -m pytest -q -rs --tb=short tests_v9/test_et0_http_platform_hop.py
-          python -m pytest -q -rs --tb=short tests_v9/test_advisor_request_budget.py tests_v9/test_advisor_outcome_history.py
-      - name: Verify the field acceptance still stays on hold
+          declared=$(grep -cvE '^[[:space:]]*#|^[[:space:]]*$' migrations/MANIFEST.txt)
+          tables=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "select count(*) from information_schema.tables where table_schema='public'")
+          echo "هجرات مُعلَنة=$declared . جداول مُنشأة=$tables"
+          [ "$tables" -gt 0 ] || {
+            echo "::error::MIGRATIONS_APPLIED_NOTHING - الخطوة مرّت والمخطَّط فارغ"; exit 1; }
+
+      # ── IRR-F01 live certification ─────────────────────────────────────────────────
+      # The shared run (job integration-general) connects as the superuser sahool_test, so the live reservation
+      # gates SKIP there (RLS needs a real app role). These dedicated steps run them for real
+      # as a restricted NOSUPERUSER/NOBYPASSRLS role with IRR_F01_CERTIFICATION_REQUIRED=1, so
+      # any skip (DB down, missing migration, wrong role) becomes a HARD failure — no
+      - name: Create restricted application role for RLS certification
+        env:
+          PGPASSWORD: test_password
+        run: |
+          psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_app_test') THEN
+              CREATE ROLE sahool_app_test LOGIN PASSWORD 'app_test_password'
+                NOSUPERUSER NOBYPASSRLS NOINHERIT;
+            END IF;
+          END $$;
+          GRANT CONNECT ON DATABASE sahool_test TO sahool_app_test;
+          GRANT USAGE ON SCHEMA public TO sahool_app_test;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_app_test;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_app_test;
+          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT USAGE, SELECT ON SEQUENCES TO sahool_app_test;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT EXECUTE ON FUNCTIONS TO sahool_app_test;
+          -- As production takes them back after its broad GRANT (migrations/apply_in_compose.sh).
+          REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.task_cost_history, public.farm_access_grants
+            FROM sahool_app_test;
+          REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM sahool_app_test;
+          SQL
+          role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
+          test "$role_flags" = "false:false" || { echo "::error::invalid RLS role flags: $role_flags"; exit 1; }
+          wider=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 -Atc \
+            "SELECT has_table_privilege(r, 'public.task_cost_history', w) \
+                 OR has_table_privilege(r, 'public.farm_access_grants', w) \
+                 OR has_function_privilege(r, 'public.record_field_task_cost()', 'EXECUTE') \
+               FROM (VALUES ('sahool_app_test', 'INSERT, UPDATE, DELETE, TRUNCATE')) AS v(r, w)")
+          test "$wider" = f || { echo "::error::sahool_app_test keeps rights that production revokes"; exit 1; }
+      - name: Verify decision receipts on isolated PostgreSQL
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          DECISION_ADVICE_RECEIPT_CERTIFICATION_REQUIRED: "1"
+        run: python -m pytest -q -m integration -rs --tb=short tests_v9/test_decision_advice_receipt_live_pg.py
+      - name: Real weather database cases
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          DECISION_ADVICE_RECEIPT_CERTIFICATION_REQUIRED: "1"
+        run: python -m pytest -q -rs --tb=short tests_v9/test_advisor_weather_recovery.py
+      - name: Live Uvicorn offline smoke
         run: |
           set -euo pipefail
-          status=0
-          python scripts/runtime/advisor_reference_readiness.py > "$RUNNER_TEMP/readiness.json" || status=$?
-          test "$status" = 2
-          python - "$RUNNER_TEMP/readiness.json" <<'PY'
-          import json,sys
-          result=json.load(open(sys.argv[1]))
-          assert result["status"]=="BLOCKED_INPUT" and result["approval_records"]==0 and result["awaiting_sign_off"]==26
-          print("PASS review hold confirmed")
-          PY
+          env RAG_BASE_URL=http://127.0.0.1:9 KNOWLEDGE_GRAPH_URL=http://127.0.0.1:9 \
+            GUARDRAILS_URL=http://127.0.0.1:9 PLATFORM_URL=http://127.0.0.1:9 \
+            OLLAMA_BASE_URL=http://127.0.0.1:9 AI_GENERATION_ENABLED=false \
+            SAHOOL_AGENT_STORE_BACKEND=memory \
+            python -m uvicorn services.ai_agronomist.main:app --host 127.0.0.1 --port 18080 &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          for i in {1..30}; do
+            if curl -sf http://127.0.0.1:18080/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          sed -n '/<!-- smoke:start -->/,/<!-- smoke:end -->/p' docs/runbooks/ADVISOR_TEST_RUNBOOK.md | sed '1,2d;$d' | sed '$d' > "$RUNNER_TEMP/smoke.sh"
+          bash "$RUNNER_TEMP/smoke.sh" | tee "$RUNNER_TEMP/smoke.log"
+          grep -qx 'STAGE 3 PASS' "$RUNNER_TEMP/smoke.log"
+          test "$(grep -c '^PASS ' "$RUNNER_TEMP/smoke.log")" = 15
