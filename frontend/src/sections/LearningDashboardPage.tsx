@@ -17,6 +17,7 @@ import {
 import {
   useDecisionRecords, usePersistedEvidence, useLearningSummary,
 } from '../hooks/useApi';
+import GovernedLearningPanel from './GovernedLearningPanel';
 import { ErrorState, LoadingState, EmptyState } from '../components/StateViews';
 import type { LearningOutcomeReconciliation, LearningSourceSuccess } from '../services/api';
 
@@ -317,6 +318,8 @@ export default function LearningDashboardPage() {
         تعرّف على القرارات والنتائج المسجّلة، واكتمال جمع العيّنات وحالة مراجعتها في كلّ منطقة.
         اكتمال العيّنة يختلف عن الاعتماد الزراعي والمعايرة؛ عدد السجلات وحده لا يثبت فعالية الممارسة.
       </p>
+
+      <GovernedLearningPanel />
 
       {isLoading && <LoadingState message="جارٍ جلب لقطة التعلّم…" />}
       {isError && (
