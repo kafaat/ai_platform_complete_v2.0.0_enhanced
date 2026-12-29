@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 11c3086f1e5ba1c4ee9aedc5f3fac5c35abb7f71
+          ref: a6f6d081d76c5e0d8b638a89b986219287091cb4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -109,7 +109,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 11c3086f1e5ba1c4ee9aedc5f3fac5c35abb7f71
+          ref: a6f6d081d76c5e0d8b638a89b986219287091cb4
           fetch-depth: 2
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -131,7 +131,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 11c3086f1e5ba1c4ee9aedc5f3fac5c35abb7f71
+          ref: a6f6d081d76c5e0d8b638a89b986219287091cb4
       - run: |
           cd frontend
           npm ci --no-audit --no-fund
@@ -146,7 +146,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 11c3086f1e5ba1c4ee9aedc5f3fac5c35abb7f71
+          ref: a6f6d081d76c5e0d8b638a89b986219287091cb4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -326,7 +326,7 @@ jobs:
               build:
                 context: .
                 dockerfile: services/guardrails-engine/Dockerfile
-                args: {SAHOOL_GIT_SHA: '11c3086f1e5ba1c4ee9aedc5f3fac5c35abb7f71', SAHOOL_BUILD_ID: 'advisor-r4-test'}
+                args: {SAHOOL_GIT_SHA: 'a6f6d081d76c5e0d8b638a89b986219287091cb4', SAHOOL_BUILD_ID: 'advisor-r4-test'}
               environment: [SAHOOL_AGENT_TOKEN]
             sahool-ai-agronomist:
               build: {context: ., dockerfile: services/ai_agronomist/Dockerfile}
@@ -724,7 +724,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 11c3086f1e5ba1c4ee9aedc5f3fac5c35abb7f71
+          ref: a6f6d081d76c5e0d8b638a89b986219287091cb4
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
         with:
           flutter-version: "3.38.9"
@@ -743,7 +743,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 11c3086f1e5ba1c4ee9aedc5f3fac5c35abb7f71
+          ref: a6f6d081d76c5e0d8b638a89b986219287091cb4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
