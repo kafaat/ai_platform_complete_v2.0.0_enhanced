@@ -80,6 +80,37 @@ async def refused_for_decisions(field):
     assert (await means(field))["ndvi"] is None
 
 
+async def unanswered(field):
+    """The store is down: what this worker remembers of the field is shown, and decides nothing."""
+    asks = [lambda: prescription(field, DAY), lambda: prescription(field, "latest")]
+    asks += [lambda: change(field, OLDER, DAY), lambda: change(field, DAY, OLDER)]
+    asks += [lambda: bundle(field), lambda: means(field)]
+    asks += [lambda: series(field), lambda: series(field, dates=DAY)]
+    asks += [lambda: series(field, latest=1, validated_ndvi=True)]
+    for ask in asks:
+        with pytest.raises(HTTPException) as exc:
+            await ask()
+        assert (exc.value.status_code, exc.value.detail) == (503, "raster_lookup_failed")
+    shown = await grid(field)
+    assert shown["image_unconfirmed"] is True and shown["real_data"] is True
+    assert shown["indicator_product"]["quality_gate_passed"] is False
+    assert (await pixel(field))["quality_reason"] in ("successor_unreadable", "image_unconfirmed")
+    return shown
+
+
+async def out_of_reach(field, monkeypatch):
+    """No server listens where the store is asked; the owner is still known to this worker."""
+    with monkeypatch.context() as cut:
+        cut.setattr(fields, "_require_field_tenant", _known)
+        cut.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+        await unanswered(field)
+    assert "image_unconfirmed" not in await grid(field)
+
+
+async def _known(*args, **kw):
+    pass
+
+
 async def check(field, neighbour, how):
     """``field``: DAY spoiled beside its healthy predecessor, OLDER and OLDEST healthy."""
     with pytest.raises(HTTPException) as exc:
@@ -236,8 +267,7 @@ def test_the_replaced_version_is_shown_and_never_decided_on(store, how, earlier)
         await check("replaced-f", "replaced-g", how)
         # The layer stays in memory for the time the store is down; what it is stays with it. TEST_ONLY
         store.down.append(True)
-        await refused_for_decisions("replaced-f")
-        assert (await grid("replaced-f"))["successor_unreadable"] is True
+        assert (await unanswered("replaced-f"))["successor_unreadable"] is True
         store.down.clear()
         files._write(newest, 0.7)
         await healthy("replaced-f", 0.7)
@@ -260,15 +290,17 @@ def test_the_worker_that_made_both_versions_knows_it_too(store):
             runtime._field_layers.setdefault(field, []).append(f"replaced-job-{name}")
         spoil(newest, "missing")
         await refused_for_decisions(field)
-        store.down.append(True)
-        await refused_for_decisions(field)
         assert (await grid(field))["successor_unreadable"] is True
+        store.down.append(True)
+        assert (await unanswered(field))["successor_unreadable"] is True
         # The newer version is withdrawn: the earlier one is the day's own again, in memory too. TEST_ONLY
         store.down.clear()
         store.withdraw(field, DAY)
         assert (await prescription(field, DAY))["real_data"] is True
         store.down.append(True)
-        assert (await prescription(field, DAY))["real_data"] is True
+        assert "successor_unreadable" not in await unanswered(field)
+        store.down.clear()
+        assert "image_unconfirmed" not in await grid(field), "the mark is of one answer"
 
     asyncio.run(run())
 
@@ -310,5 +342,6 @@ def test_the_mark_alone_refuses_a_product():
         "indicator_product": product,
     }
     assert raster_indicator_product.eligible_observation_product(answer) == product
-    answer["successor_unreadable"] = True
-    assert raster_indicator_product.eligible_observation_product(answer) is None
+    for mark in ("successor_unreadable", "image_unconfirmed"):
+        marked = answer | {mark: True}
+        assert raster_indicator_product.eligible_observation_product(marked) is None

@@ -182,6 +182,11 @@ def test_current_and_batch_recheck_catalog_ownership_and_asset_state(tmp_path, m
             await insert("asked", 0.7, age=0, cloud=100, mask="sentinel2_scl/1", applied=False)
             await compare("clean", 0.5, age=1)
             await conn.execute("DELETE FROM raster_assets WHERE scene_id='asked'")
+            # The word true is no receipt that a mask was applied, nor is a one.
+            for word in ("true", "TRUE", 1):
+                await insert("word", 0.7, age=0, cloud=1, mask="sentinel2_scl/1", applied=word)
+                await compare("clean", 0.5, age=1)
+                await conn.execute("DELETE FROM raster_assets WHERE scene_id='word'")
             # Nothing says whether there was cloud; then a scene that covers half of the field.
             await insert("silent", 0.7, age=0, cloud=None)
             await compare("clean", 0.5, age=1)
@@ -488,6 +493,18 @@ def test_the_catalogue_keeps_a_replaced_version_out_of_every_decision(tmp_path, 
             await add(neighbour, replaced.DAY, 0.25, "own")
             newest = await add(field, replaced.DAY, 0.6, "newest", signed=True)
             await replaced.healthy(field, 0.6)
+            for applied, mean in (("true", 0.4), (True, 0.6)):  # the word is no receipt
+                changed = await conn.execute(
+                    "UPDATE raster_assets SET provenance = "
+                    "jsonb_set(provenance, '{stats,cloud_mask_applied}', $2::jsonb) "
+                    "WHERE field_id=$1 AND cog_uri=$3",
+                    field,
+                    json.dumps(applied),
+                    newest.as_uri(),
+                )
+                assert changed == "UPDATE 1"
+                await replaced.healthy(field, mean)
+            await replaced.out_of_reach(field, monkeypatch)
             replaced.spoil(newest, how)
             await replaced.check(field, neighbour, how)
             files._write(newest, 0.7)

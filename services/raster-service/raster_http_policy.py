@@ -139,7 +139,7 @@ def no_series(
         "real_data": False,
         "points": [],
         "requested_dates": dates,
-        "absence_confirmed": confirmed,
+        "absence_confirmed": bool(confirmed),
         "imagery_outside_window": bool(window and window["archived_dates"]) and not dates,
         # None of the newest days could be read: the older slice may still hold the answer.
         **({"window": window} if window is not None else {}),

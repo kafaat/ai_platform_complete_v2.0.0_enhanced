@@ -64,7 +64,7 @@ def compare(tmp_path, monkeypatch):
         return layer_lookup.grid_from_cog(layers[date], index, date, grid, object_store)
 
     monkeypatch.setattr(fields, "_require_service_token", lambda token: None)
-    monkeypatch.setattr(fields, "_real_field_grid", read)
+    monkeypatch.setattr(fields, "grid_to_decide", read)
 
     async def run(grid=16, index="ndvi"):
         request = FieldChangeRequest(index=index, date_a=A, date_b=B, grid=grid)
@@ -130,7 +130,7 @@ async def test_a_pair_without_clouds_keeps_the_shown_values(compare):
     compare.save(A, a)
     compare.save(B, b)
     out = await compare(grid=16)
-    shown = [await fields._real_field_grid("f", "ndvi", day, 16) for day in (A, B)]
+    shown = [await fields.grid_to_decide("f", "ndvi", day, 16) for day in (A, B)]
     expected = np.array(shown[1]["grid"]) - np.array(shown[0]["grid"])
     assert np.allclose(np.array(out["delta_grid"], dtype=float), expected, atol=1.1e-4)
 
@@ -251,7 +251,7 @@ async def test_a_grid_that_does_not_name_its_image_gives_no_change(compare, monk
     crop, _ = field_of_two_crops(20)
     compare.save(A, crop)
     compare.save(B, crop - 0.3)
-    read = fields._real_field_grid
+    read = fields.grid_to_decide
 
     async def unnamed(field_id, index, date, grid):
         found = await read(field_id, index, date, grid)
@@ -259,7 +259,7 @@ async def test_a_grid_that_does_not_name_its_image_gives_no_change(compare, monk
             found["indicator_product"]["provenance"]["source_uri"] = None
         return found
 
-    monkeypatch.setattr(fields, "_real_field_grid", unnamed)
+    monkeypatch.setattr(fields, "grid_to_decide", unnamed)
     out = await compare(grid=2)
     assert out["reason_codes"] == ["change_source_pixels_unavailable"]
 

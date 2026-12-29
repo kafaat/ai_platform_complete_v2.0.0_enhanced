@@ -104,7 +104,7 @@ def _install(monkeypatch, grid_a: dict | None, grid_b: dict | None) -> None:
             }
         return real
 
-    monkeypatch.setattr(fields, "_real_field_grid", fake_grid)
+    monkeypatch.setattr(fields, "grid_to_decide", fake_grid)
 
 
 def _req() -> FieldChangeRequest:
@@ -310,7 +310,7 @@ async def test_real_cogs_misregistered_by_origin_are_not_assessable(tmp_path, mo
         return layer_lookup.grid_from_cog(layers[date], index, date, grid, store)
 
     monkeypatch.setattr(fields, "_require_service_token", lambda token: None)
-    monkeypatch.setattr(fields, "_real_field_grid", real_grid)
+    monkeypatch.setattr(fields, "grid_to_decide", real_grid)
     aligned = await fields.field_change("fld_1", _req(), x_agent_token="ok")
     assert aligned["status"] == "assessed" and aligned["degraded_pct"] == 100.0
 

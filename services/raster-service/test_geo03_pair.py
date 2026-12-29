@@ -53,7 +53,7 @@ def pair(tmp_path, monkeypatch):
         grids[day]["indicator_product"]["provenance"]["source_uri"] = path.as_uri()
         return grids[day]
 
-    monkeypatch.setattr(fields, "_real_field_grid", read)
+    monkeypatch.setattr(fields, "grid_to_decide", read)
     app = FastAPI()
     app.include_router(fields.router)
     review = dict(

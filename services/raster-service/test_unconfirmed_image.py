@@ -1,0 +1,151 @@
+"""An image the store could not be asked about is shown as unconfirmed, and one that cannot be read
+is named: neither leads to a decision, and neither passes for a day without an image."""
+
+import asyncio
+
+import db_persist
+import pytest
+import raster_field_runtime as runtime
+import test_cache_qualification as files
+import test_replaced_image as images
+from fastapi import HTTPException
+from routers import fields, observability
+from test_replaced_image import (  # noqa: F401 - fixtures
+    DAY,
+    OLDER,
+    UNREADABLE,
+    service,
+    spoil,
+    store,
+)
+
+pytestmark = pytest.mark.unit
+FIELD = "replaced-unconfirmed"  # the prefix that the ``service`` fixture clears after the test
+LOST = (503, "raster_lookup_failed")
+
+
+async def refusal(answer):
+    with pytest.raises(HTTPException) as exc:
+        await answer
+    return exc.value.status_code, exc.value.detail
+
+
+async def tile(version=None):
+    box = {"z": 14, "x": 10205, "y": 7553}
+    return await fields.field_tile(FIELD, **box, index="ndvi", date=DAY, v=version)
+
+
+async def tilejson():
+    return await fields.field_tilejson(FIELD, index="ndvi", date=DAY, v=None)
+
+
+def test_a_map_of_an_unconfirmed_image_says_so_and_is_not_kept(store):  # noqa: F811
+    async def run():
+        store(FIELD, DAY, 0.4, "own")
+        version = (await tilejson())["cache_version"]
+        sure = await tile(version)
+        assert "X-Sahool-Tile-Unconfirmed" not in sure.headers
+        assert "image_unconfirmed" not in await tilejson()
+        store.down.append(True)
+        shown = await tile(version)
+        assert shown.headers["X-Sahool-Tile-Date"] == DAY
+        assert shown.headers["X-Sahool-Tile-Unconfirmed"] == "1"
+        assert shown.headers["Cache-Control"] == "private, no-cache"
+        assert shown.body == sure.body, "the same picture as before"
+        assert (await tilejson())["image_unconfirmed"] is True
+        store.down.clear()
+        assert "X-Sahool-Tile-Unconfirmed" not in (await tile(version)).headers
+
+    asyncio.run(run())
+
+
+def test_a_worker_that_never_saw_the_image_does_not_deny_it(store):  # noqa: F811
+    """Nothing in memory: "no image" would send the caller to order one that is there."""
+
+    async def run():
+        store(FIELD, DAY, 0.4, "own")
+        store.down.append(True)
+        await_all = [images.prescription(FIELD, DAY), images.change(FIELD, OLDER, DAY)]
+        await_all += [images.bundle(FIELD), images.means(FIELD), images.series(FIELD)]
+        assert [await refusal(answer) for answer in await_all] == [LOST] * 5
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("how", ["corrupt", "missing"])
+def test_an_image_without_a_predecessor_that_cannot_be_read_is_named(store, how):  # noqa: F811
+    async def run():
+        store(FIELD, OLDER, 0.3, "older")
+        spoil(store(FIELD, DAY, 0.4, "own"), how)
+        code, detail = await refusal(images.prescription(FIELD, DAY))
+        assert (code, detail["code"]) == (424, "RASTER_GRID_READ_FAILED")
+        answer = await images.change(FIELD, OLDER, DAY)
+        assert (answer["status"], answer["available"]) == ("not_assessable", False)
+        assert UNREADABLE in answer["reason_codes"]
+        assert (await images.bundle(FIELD))["unavailable"] == {"ndvi": UNREADABLE}
+        answer = await images.means(FIELD)
+        assert (answer["ndvi"], answer["real_data"]) == (None, False)
+        assert UNREADABLE in answer["evidence_insufficient_reasons"]
+        assert "withheld_values" not in answer
+        # The chart keeps its other days and names this one; a current reading is refused.
+        shown = await images.series(FIELD)
+        assert [p["datetime"] for p in shown["points"]] == [OLDER]
+        assert shown["unreadable_dates"] == [DAY]
+        alone = await images.series(FIELD, dates=DAY)
+        assert (alone["available"], alone["unreadable_dates"]) == (False, [DAY])
+        assert alone["absence_confirmed"] is False
+        current = images.series(FIELD, latest=1, validated_ndvi=True)
+        assert await refusal(current) == (503, UNREADABLE)
+
+    asyncio.run(run())
+
+
+def test_without_a_database_memory_is_the_source(service, monkeypatch, tmp_path):  # noqa: F811
+    """A development host: its images are its own, and nothing about them is in doubt."""
+
+    async def allow(*args, **kw):
+        pass
+
+    async def run():
+        files._write(tmp_path / "own.tif", 0.4)
+        runtime._layers["replaced-own"] = dict(
+            field_id=FIELD,
+            tenant_id=images.TENANT,
+            index="ndvi",
+            cog_url=(tmp_path / "own.tif").as_uri(),
+            acquisition_date=DAY,
+            scene_id="S2A_x",
+            asset_status="ready",
+            valid_pixel_ratio=0.9,
+            field_coverage={"valid_pixel_ratio": 1.0},
+            cloud_pct=0.0,
+        )
+        runtime._field_layers[FIELD] = ["replaced-own"]
+        assert "image_unconfirmed" not in await images.grid(FIELD)
+        assert (await images.prescription(FIELD, DAY))["real_data"] is True
+        assert (await images.means(FIELD))["ndvi"] is not None
+        assert (await images.bundle(FIELD))["complete"] is True
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "")
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("seen", [True, False])
+def test_a_radar_image_the_store_cannot_confirm_gives_no_figure(store, monkeypatch, seen):  # noqa: F811
+    async def ask():
+        return await observability.field_indices(
+            FIELD, date="latest", indices="rvi", cloud_cover=None, x_agent_token="service"
+        )
+
+    async def run():
+        if seen:  # this worker read it before, and it may have been withdrawn since
+            image = dict(field_id=FIELD, index="sar", cog_url="file:///sar.tif")
+            image |= dict(acquisition_date=DAY, tenant_id=images.TENANT, asset_status="ready")
+            runtime._layers["replaced-sar"] = image
+            runtime._field_layers[FIELD] = ["replaced-sar"]
+        assert (await ask())["rvi"] is None
+        store.down.append(True)
+        assert await refusal(ask()) == LOST
+
+    asyncio.run(run())

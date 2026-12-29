@@ -283,7 +283,7 @@ def test_warm_date_discovery_does_not_hide_another_workers_latest(monkeypatch):
 
     dates = []
 
-    async def grid(field, index, day, size):
+    async def grid(field, index, day, size, *, required):
         dates.append(day)
         return {
             "field_id": field,

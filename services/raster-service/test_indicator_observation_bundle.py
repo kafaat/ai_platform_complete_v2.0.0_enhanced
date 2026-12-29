@@ -21,7 +21,7 @@ async def test_bundle_reports_consistent_single_scene(monkeypatch, valid_ratio):
     async def allow_field(field_id: str, **kwargs):
         return None
 
-    async def resolve(field_id: str, index: str, date: str):
+    async def resolve(field_id: str, index: str, date: str, *, required):
         return {"field_id": field_id, "scene_id": "scene-1", "acquisition_date": "2026-07-10"}
 
     def grid(layer, index, date, size):
@@ -66,7 +66,7 @@ async def test_bundle_leaves_out_an_image_whose_cloud_no_mask_took_out(monkeypat
     async def allow_field(field_id: str, **kwargs):
         return None
 
-    async def resolve(field_id: str, index: str, date: str):
+    async def resolve(field_id: str, index: str, date: str, *, required):
         return {"field_id": field_id, "scene_id": "scene-1", "acquisition_date": "2026-07-10"}
 
     def grid(layer, index, date, size):
@@ -104,7 +104,7 @@ async def test_bundle_marks_mixed_scenes(monkeypatch):
     async def allow_field(field_id: str, **kwargs):
         return None
 
-    async def resolve(field_id: str, index: str, date: str):
+    async def resolve(field_id: str, index: str, date: str, *, required):
         scene = "scene-a" if index == "ndvi" else "scene-b"
         return {"field_id": field_id, "scene_id": scene, "acquisition_date": "2026-07-10"}
 
