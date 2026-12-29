@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -94,11 +95,15 @@ def owner_state(**products):
     return rehash(current)
 
 
-def text(day=None, **products):
-    return measurements_ar(owner_state(**products), field_id=FIELD, day=day)
+NOW = datetime(2026, 12, 28, 22, tzinfo=UTC)
+LIVE = "2026-12-28T21:00:00Z"  # an hour before NOW
 
 
-def ask(monkeypatch, current, body=None):
+def text(day=None, now=NOW, **products):
+    return measurements_ar(owner_state(**products), field_id=FIELD, day=day, now=now)
+
+
+def ask(monkeypatch, current, body=None, headers=None):
     """The whole chat path; only the wire to other services is canned."""
 
     def transport(request):
@@ -119,7 +124,7 @@ def ask(monkeypatch, current, body=None):
     answer = TestClient(main.app).post(
         "/v1/chat",
         json={"field_id": FIELD, "question": "ما آخر قياسات الحقل؟", **(body or {})},
-        headers={"X-Tenant-Id": TENANT},
+        headers={"X-Tenant-Id": TENANT, **(headers or {})},
     )
     assert answer.status_code == 200, answer.text
     return answer.json(), audit
@@ -204,6 +209,25 @@ def test_a_product_its_owner_limits_is_named_without_its_numbers():
     assert "غير متوفر: التربة." in shown
 
 
+def test_the_voice_a_callers_own_state_and_no_field_get_no_readings(monkeypatch):
+    """Only the owner's snapshot is shown, and only where the answer is read."""
+    current = owner_state(weather=weather())
+    with monkeypatch.context() as first:
+        body, _ = ask(first, current)
+    assert "24.2" in body["answer_ar"]
+    said = json.loads(json.dumps(current))
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "t" * 40)
+    for more, headers in (
+        ({"voice_read_only": True}, {}),
+        ({"current_field_state": said}, {"X-Agent-Token": "t" * 40}),
+        ({"field_id": None}, {}),
+    ):
+        with monkeypatch.context() as again:
+            body, _ = ask(again, current, more, headers)
+        assert "24.2" not in body["answer_ar"], more
+        assert "موثّق" not in body["answer_ar"], more
+
+
 @pytest.mark.parametrize("quality", ["degraded", "estimated", None])
 def test_an_unvalidated_product_shows_no_number(quality):
     product = weather()
@@ -252,21 +276,23 @@ def test_an_aware_observation_time_is_enough():
 @pytest.mark.parametrize("bad", [None, True, "24.2", float("inf")])
 def test_only_a_finite_number_is_a_reading(bad):
     shown = text(weather=weather(temperature_c=bad))
-    assert "الحرارة" not in shown and "الرطوبة النسبية 55 %" in shown
+    assert "الحرارة 24" not in shown and "الرطوبة النسبية 55 %" in shown
+    assert "لا قيمة صالحة من الطقس لـ: الحرارة." in shown
 
 
 def test_an_index_without_its_own_day_is_withheld():
     product = spectral(ndvi=0.61, ndre=0.33)
     del product["index_provenance"]["ndre"]["acquisition_date"]
     shown = text(spectral=product)
-    assert "NDVI 0.61" in shown and "0.33" not in shown and "NDRE" not in shown
+    assert "NDVI 0.61" in shown and "0.33" not in shown
+    assert "مؤشرات بلا تاريخ التقاط لم تُعرض: NDRE." in shown
 
 
 def test_soil_readings_carry_depth_day_and_source():
     shown = text(
         soil=soil(
             (30, 60, {"ec": reading(6.4, "dS/m")}),
-            (0, 30, {"soil_moisture": reading(22.5, "vwc_pct", "sensor", "2026-12-28T21:00:00Z")}),
+            (0, 30, {"soil_moisture": reading(22.5, "vwc_pct", "sensor", LIVE)}),
         )
     )
     assert "رطوبة التربة 22.5 % حجميًا (عمق 0–30 سم، 2026-12-28 21:00 UTC، حسّاس)" in shown
@@ -288,11 +314,106 @@ def test_soil_readings_carry_depth_day_and_source():
         {"unit": "furlong"},
         {"selected_source": "smartphone"},
         {"value": "6.4"},
+        {"value": True},
+        {"value": float("inf")},
+        {"value": float("nan")},
+        {"value": 10**400},
+        {"uncertainty": "unknown"},
+        {"alternatives": "6.4"},
     ],
 )
 def test_a_soil_value_that_is_not_a_proved_reading_is_withheld(change):
     shown = text(soil=soil((0, 30, {"ec": {**reading(6.4, "dS/m"), **change}})))
-    assert "6.4" not in shown and "التربة" in shown
+    assert "6.4" not in shown and "لا يتوفر للحقل قياس موثّق" in shown
+    assert "التربة: قراءات تربة لم تُعرض لأن جودتها لم تُقبل" in shown and "عددها 1." in shown
+
+
+def test_one_broken_reading_does_not_hide_the_good_one():
+    item = {"ec": reading(6.4, "dS/m"), "bulk_ec": "a sentence"}
+    shown = text(soil=soil((0, 30, item)))
+    assert "ECe 6.4 dS/m" in shown and "عددها 1." in shown
+
+
+@pytest.mark.parametrize("name, unit", [("soil_moisture", "vwc_pct"), ("soil_temperature", "degC")])
+@pytest.mark.parametrize(
+    "at, told",
+    [
+        (LIVE, True),
+        ("2026-12-28T18:00:01Z", True),
+        ("2026-12-28T17:59:00Z", False),
+        ("2026-12-08T21:00:00Z", False),
+        ("2026-12-28T22:30:00Z", False),  # of a time to come
+    ],
+)
+def test_a_reading_of_what_changes_within_hours_is_not_shown_when_it_is_old(name, unit, at, told):
+    """The stored profile was accepted when it was composed; a dead sensor's last word ages in it."""
+    shown = text(soil=soil((0, 30, {name: reading(22.5, unit, "sensor", at)})))
+    assert ("22.5" in shown) is told
+    assert ("مضى عليها أكثر من 4 ساعات فلم تُعرض، عددها 1." in shown) is not told
+    # What a laboratory measured in the ground stands for longer.
+    assert "ECe 6.4" in text(soil=soil((0, 30, {"ec": reading(6.4, "dS/m")})))
+
+
+@pytest.mark.parametrize(
+    "name, unit, source, words",
+    [
+        ("soil_moisture", "available_pct", "sensor", "رطوبة التربة 22.5 % من الماء المتاح ("),
+        ("soil_moisture", "m3/m3", "sensor", "رطوبة التربة 22.5 م³/م³ ("),
+        ("soil_temperature", "degC", "sensor", "حرارة التربة 22.5 °م ("),
+        ("bulk_ec", "dS/m", "sensor", "الظاهري للتربة (ليس ECe) 22.5 dS/m ("),
+        ("pore_water_ec", "dS/m", "sensor", "توصيل ماء المسام (ليس ECe) 22.5 dS/m ("),
+        ("ec", "dS/m", "field", "لم يُقس في مختبر (ليس ECe) 22.5 dS/m ("),
+        ("ec", "dS/m", "sensor", "لم يُقس في مختبر (ليس ECe) 22.5 dS/m ("),
+    ],
+)
+def test_each_soil_reading_has_its_own_name_and_unit(name, unit, source, words):
+    shown = text(soil=soil((0, 30, {name: reading(22.5, unit, source, LIVE)})))
+    assert words in shown
+    assert {"sensor": "حسّاس)", "field": "قياس حقلي)"}[source] in shown
+    assert "المشبعة ECe" not in shown
+
+
+def test_a_higher_laboratory_salinity_of_the_same_depth_is_told():
+    """The latest sample is selected; another zone's may be the one that harms the crop."""
+
+    def other(value, accepted=True, source="laboratory", at="2026-10-05T00:00:00Z", unit="dS/m"):
+        return {
+            "value": value,
+            "accepted": accepted,
+            "source_type": source,
+            "observed_at": at,
+            "unit": unit,
+        }
+
+    def told(*others):
+        layer = (0, 30, {"ec": reading(1.2, "dS/m", alternatives=[other(1.2), *others])})
+        conflict = {"property": "ec", "depth_from_cm": 0, "depth_to_cm": 30}
+        return text(soil=soil(layer, conflicts=[conflict]))
+
+    assert "وأعلى نتيجة مختبر مقبولة لهذا العمق 17 dS/m بتاريخ 2026-10-05" in told(
+        other(6), other(17), other(3)
+    )
+    for no in (
+        other(17, accepted=False),
+        other(17, source="field"),
+        other(17, at=None),
+        other(17, unit="mS/cm"),
+        other(0.4),
+    ):
+        shown = told(no)
+        assert "أعلى نتيجة" not in shown and "توجد قراءة أخرى مختلفة" in shown
+
+
+def test_a_sample_known_by_its_day_has_no_hour():
+    item = reading(6.4, "dS/m", at="2026-11-02T00:00:00+00:00")
+    shown = text(soil=soil((0, 30, {"ec": item})))
+    assert "سم، 2026-11-02، مختبر)" in shown and "00:00" not in shown
+
+
+def test_a_soil_test_without_a_shown_property_gives_its_own_reason():
+    shown = text(soil=soil((0, 30, {"ph": reading(7.9, "pH")})))
+    assert shown.startswith(" لا يتوفر للحقل قياس موثّق. التربة: خصائص تربة لا يثبت الملف قبول")
+    assert "الحموضة" in shown and "7.9" not in shown and "قيّد استعمالها" not in shown
 
 
 def test_a_property_the_profile_does_not_vouch_for_is_named_without_its_value():
@@ -303,16 +424,16 @@ def test_a_property_the_profile_does_not_vouch_for_is_named_without_its_value():
         )
     )
     assert "ECe 2.1" in shown and "7.9" not in shown
-    assert "خصائص تربة أخرى لا يثبت الملف قبول جودتها، فلم تُعرض: الحموضة، خصائص أخرى." in shown
+    assert "خصائص تربة لا يثبت الملف قبول جودتها، فلم تُعرض: الحموضة، خصائص أخرى." in shown
 
 
 def test_a_moisture_percentage_without_a_basis_says_so():
-    shown = text(soil=soil((0, 30, {"soil_moisture": reading(22.5, "%", "sensor")})))
+    shown = text(soil=soil((0, 30, {"soil_moisture": reading(22.5, "%", "sensor", LIVE)})))
     assert "22.5 % (أساس النسبة غير معلن)" in shown
 
 
 def test_a_standing_disagreement_and_an_assumed_depth_are_told():
-    layer = (0, 30, {"soil_moisture": reading(22.5, "vwc_pct", "sensor")})
+    layer = (0, 30, {"soil_moisture": reading(22.5, "vwc_pct", "sensor", LIVE)})
     layer[2]["soil_moisture"]["uncertainty"] = {"depth_declared": False}
     conflict = {"property": "soil_moisture", "depth_from_cm": 0, "depth_to_cm": 30}
     told = "توجد قراءة أخرى مختلفة"
@@ -325,11 +446,12 @@ def test_a_standing_disagreement_and_an_assumed_depth_are_told():
 
 def test_many_soil_readings_are_cut_with_a_count():
     layers = [
-        (d, d + 1, {"soil_temperature": reading(d + 0.5, "degC", "sensor")}) for d in range(15)
+        (d, d + 1, {"soil_temperature": reading(d + 0.5, "degC", "sensor", LIVE)})
+        for d in range(15)
     ]
     shown = text(soil=soil(*layers))
     assert shown.count("حرارة التربة") == 12
-    assert "ولم تُعرض 3 قراءات تربة أخرى" in shown
+    assert "لم تُعرض لكثرتها، عددها 3." in shown
 
 
 def test_the_same_snapshot_gives_the_same_words_and_is_not_changed():
@@ -337,15 +459,23 @@ def test_the_same_snapshot_gives_the_same_words_and_is_not_changed():
         weather=weather(), spectral=spectral(), soil=soil((0, 30, {"ec": reading(2, "dS/m")}))
     )
     before = copy.deepcopy(current)
-    first = measurements_ar(current, field_id=FIELD)
+    first = measurements_ar(current, field_id=FIELD, now=NOW)
     assert first == measurements_ar(copy.deepcopy(current), field_id=FIELD) and current == before
 
 
 @pytest.mark.parametrize(
-    "value, words", [(0.7312345, "0.7312"), (0.0, "0"), (1010.3, "1010.3"), (0.00002, "0.00002")]
+    "value, words",
+    [
+        (0.7312345, "0.7312"),
+        (0.0, "0"),
+        (1010.3, "1010.3"),
+        (0.00002, "0.00002"),
+        (1e308, "1e+308"),
+        (5e-324, "4.94e-324"),
+    ],
 )
 def test_a_number_is_the_owners_to_four_decimals_and_never_a_false_zero(value, words):
-    assert f"الهطول {words} مم" in text(weather=weather(precipitation_mm=value))
+    assert f"في اليوم كله {words} مم" in text(weather=weather(precipitation_mm=value))
 
 
 _OWNERS = r"""
@@ -430,7 +560,7 @@ def test_what_the_owners_really_publish_reaches_the_answer(monkeypatch):
     body, _ = ask(monkeypatch, current)
     shown = body["answer_ar"]
     assert "(2026-12-29 00:15 UTC): الحرارة 24.2 °م، الرطوبة النسبية 55 %" in shown
-    assert "سرعة الريح 2.5 م/ث، الهطول 0 مم" in shown
+    assert "سرعة الريح 2.5 م/ث، الهطول في آخر فترة رصد قصيرة" in shown
     assert "رطوبة التربة 22.5 % حجميًا (عمق 0–30 سم" in shown
     assert "ECe 6.4 dS/m (عمق 30–60 سم" in shown
     assert "الحموضة" in shown and "7.9" not in shown

@@ -14,9 +14,16 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
+from math import isfinite
 from typing import Any
 
 from shared.ai.structured_advisory import AdvisoryRejected, fact_catalog
+from shared.contracts.soil.moisture_policy import (
+    DYNAMIC_PROPERTY_TTL_S,
+    FRESH,
+    classify_freshness,
+    reading_age_s,
+)
 
 _PRODUCTS = {
     "weather": "الطقس",
@@ -28,12 +35,14 @@ _WEATHER = {
     "temperature_c": ("الحرارة", "°م"),
     "humidity_pct": ("الرطوبة النسبية", "%"),
     "wind_speed_ms": ("سرعة الريح", "م/ث"),
-    "precipitation_mm": ("الهطول", "مم"),
+    # The provider's own short interval before that time. It says nothing of the night or the day.
+    "precipitation_mm": ("الهطول في آخر فترة رصد قصيرة لا في اليوم كله", "مم"),
 }
 _INDICES = ("ndvi", "ndre", "ndmi", "msi")
 _EC_UNITS = {"dS/m": "dS/m"}
-#: The soil properties whose acceptance the profile proves by itself: a dynamic one that is stale
-#: or not accepted is named in the gate's reasons, an EC that is not accepted carries
+#: The soil properties whose acceptance the profile proves by itself: a dynamic one that was stale
+#: or not accepted when the profile was composed is named in the gate's reasons (its age is asked
+#: again below, the stored profile being served as it is), an EC that is not accepted carries
 #: ``verification_required`` (soil-service, profile_composer._MARKED_EC). Another accepted
 #: property can pass the gate for any other one, so the rest are named without their values.
 _SOIL = {
@@ -61,7 +70,19 @@ _SOIL_UNPROVED = {
     "texture": "القوام",
 }
 _SOIL_SOURCES = {"laboratory": "مختبر", "sensor": "حسّاس", "field": "قياس حقلي"}
+#: soil-service, profile_composer._DYNAMIC_PROPERTIES: they change within hours.
+_DYNAMIC = {"soil_moisture", "soil_temperature", "pore_water_ec"}
 _MAX_SOIL = 12
+#: What a snapshot of another shape than its owner publishes raises when it is read.
+_MISSHAPEN = (AttributeError, KeyError, TypeError, ValueError, OverflowError)
+
+
+class _Held(Exception):
+    """Not a proved reading."""
+
+
+class _Stale(Exception):
+    """A proved reading of what changes within hours, taken too long ago."""
 
 
 def acquisition_day(value: Any) -> str | None:
@@ -102,88 +123,152 @@ def _instant(value: Any) -> str | None:
 def _number(value: float) -> str:
     """The owner's number to four decimals; a smaller one is never written as zero."""
     short = round(value, 4)
+    if abs(value) >= 1e6 or (value and abs(value) < 1e-6):
+        return f"{value:.3g}"  # no reading of a field: not hundreds of digits either
     if not short and value:
         return format(Decimal(f"{value:.3g}"), "f")
     return str(int(short)) if short == int(short) else str(short)
 
 
-def _weather(product: Mapping[str, Any], facts: Mapping[str, dict]) -> str:
+# Each of the three below returns its readings, and what it leaves out by name.
+def _weather(product: Mapping[str, Any], facts: Mapping[str, dict]) -> tuple[str, str]:
     current = product["products"]["current"]
     at = _instant(current.get("valid_time")) or _instant(current.get("observed_at"))
-    shown = [
-        f"{name} {_number(fact['value'])} {unit}"
-        for key, (name, unit) in _WEATHER.items()
-        if (fact := facts.get(f"/weather/products/current/{key}"))
-    ]
+    shown, gone = [], []
+    for key, (name, unit) in _WEATHER.items():
+        if fact := facts.get(f"/weather/products/current/{key}"):
+            shown.append(f"{name} {_number(fact['value'])} {unit}")
+        else:
+            gone.append(name)
     if not at or not shown:
-        return ""
-    return f" الطقس من خدمة الطقس لا من محطة في الحقل ({at}): {'، '.join(shown)}."
+        return "", ""
+    text = f" الطقس من خدمة الطقس لا من محطة في الحقل ({at}): {'، '.join(shown)}."
+    return text, f" لا قيمة صالحة من الطقس لـ: {'، '.join(gone)}." if gone else ""
 
 
-def _spectral(product: Mapping[str, Any], facts: Mapping[str, dict], days: Mapping) -> str:
+def _spectral(
+    product: Mapping[str, Any], facts: Mapping[str, dict], days: Mapping
+) -> tuple[str, str]:
+    known = [ix for ix in _INDICES if f"/spectral/indices/{ix}" in facts]
     shown = [
-        f"{index.upper()} {_number(facts[path]['value'])} (تاريخ الالتقاط {days[index]})"
-        for index in _INDICES
-        if days.get(index) and (path := f"/spectral/indices/{index}") in facts
+        f"{ix.upper()} {_number(facts[f'/spectral/indices/{ix}']['value'])}"
+        f" (تاريخ الالتقاط {days[ix]})"
+        for ix in known
+        if days.get(ix)
     ]
-    return f" متوسط الحقل من مؤشرات الصور: {'، '.join(shown)}." if shown else ""
+    if not shown:
+        return "", ""
+    undated = "، ".join(ix.upper() for ix in known if not days.get(ix))
+    note = f" مؤشرات بلا تاريخ التقاط لم تُعرض: {undated}." if undated else ""
+    return f" متوسط الحقل من مؤشرات الصور: {'، '.join(shown)}.", note
 
 
-def _soil_reading(name: str, item: Mapping[str, Any], depth: tuple, conflicts: Any) -> str | None:
+def _highest_laboratory(item: Mapping[str, Any]) -> str:
+    """A higher accepted laboratory ECe that the selected one stands before. The owner lists every
+    one of the layer: of another zone or day, it is not told by "another differs"."""
+    higher = [
+        one
+        for one in item.get("alternatives") or ()
+        if one.get("source_type") == "laboratory"
+        and one.get("accepted") is True
+        and one.get("unit") in _EC_UNITS
+        and type(one.get("value")) in (int, float)
+        and isfinite(one["value"])
+        and one["value"] > item["value"]
+        and _instant(one.get("observed_at"))
+    ]
+    if not higher:
+        return ""
+    top = max(higher, key=lambda one: one["value"])
+    day = _instant(top["observed_at"])[:10]
+    return f"، وأعلى نتيجة مختبر مقبولة لهذا العمق {_number(top['value'])} dS/m بتاريخ {day}"
+
+
+def _soil_reading(
+    name: str, item: Mapping[str, Any], depth: tuple, conflicts: Any, now: datetime
+) -> str:
+    """The reading in words. ``_Held`` when it is not proved, ``_Stale`` when it was and is old."""
     label, units = _SOIL[name]
     value, at = item.get("value"), _instant(item.get("observed_at"))
-    source = _SOIL_SOURCES.get(item.get("selected_source"))
+    source = item.get("selected_source")
     unit = units.get(item.get("unit"))
     if (
         type(value) not in (int, float)
-        or not (at and source and unit)
+        or not isfinite(value)
+        or not (at and source in _SOIL_SOURCES and unit)
         or item.get("evidence_class") != "measured"
         or item.get("verification_required") is not False
     ):
-        return None
+        raise _Held
+    laboratory = source == "laboratory"
+    if name in _DYNAMIC:
+        # The profile was accepted when it was composed, and is stored: its reading ages since.
+        age = reading_age_s(datetime.fromisoformat(item["observed_at"]), now)
+        if classify_freshness(age, DYNAMIC_PROPERTY_TTL_S) != FRESH:
+            raise _Stale
+    if name == "ec" and not laboratory:
+        label = "توصيل كهربائي لم يُقس في مختبر (ليس ECe)"
+    if laboratory and at.endswith(" 00:00 UTC"):
+        at = at[:10]  # a sample known by its day alone
     place = f"عمق {_number(depth[0])}–{_number(depth[1])} سم"
     if (item.get("uncertainty") or {}).get("depth_declared") is False:
         place += " مفترض"  # the device named no depth
-    disputed = any(
+    note = _highest_laboratory(item) if name == "ec" and laboratory else ""
+    if not note and any(
         isinstance(one, dict)
         and one.get("property") == name
         and (one.get("depth_from_cm"), one.get("depth_to_cm")) == depth
         and one.get("simultaneous") is not False
         for one in conflicts or ()
-    )
-    note = "، توجد قراءة أخرى مختلفة" if disputed else ""
-    return f"{label} {_number(value)} {unit} ({place}، {at}، {source}{note})"
+    ):
+        note = "، توجد قراءة أخرى مختلفة"
+    return f"{label} {_number(value)} {unit} ({place}، {at}، {_SOIL_SOURCES[source]}{note})"
 
 
-def _soil(product: Mapping[str, Any]) -> str:
+def _soil(product: Mapping[str, Any], now: datetime) -> tuple[str, str]:
     shown, unproved = [], set()
-    withheld = 0
+    held = stale = 0
     layers = sorted(product["layers"], key=lambda one: (one["depth_from_cm"], one["depth_to_cm"]))
     for layer in layers:
         depth = (layer["depth_from_cm"], layer["depth_to_cm"])
         for name in sorted(layer["properties"]):
             if name not in _SOIL:
                 unproved.add(_SOIL_UNPROVED.get(name, "خصائص أخرى"))
-            elif told := _soil_reading(
-                name, layer["properties"][name], depth, product.get("conflicts")
-            ):
-                shown.append(told)
-            else:
-                withheld += 1
-    if not shown:
-        return ""
-    withheld += len(shown[_MAX_SOIL:])
-    text = f" التربة: {'، '.join(shown[:_MAX_SOIL])}."
-    if withheld:
-        text += f" ولم تُعرض {withheld} قراءات تربة أخرى."
+                continue
+            try:
+                item = layer["properties"][name]
+                shown.append(_soil_reading(name, item, depth, product.get("conflicts"), now))
+            except _Stale:
+                stale += 1
+            except (_Held, *_MISSHAPEN):
+                held += 1
+    more = len(shown[_MAX_SOIL:])
+    text = f" التربة: {'، '.join(shown[:_MAX_SOIL])}." if shown else ""
+    note = f" وللتربة قراءات أخرى لم تُعرض لكثرتها، عددها {more}." if more else ""
+    if stale:
+        hours = DYNAMIC_PROPERTY_TTL_S // 3600
+        note += (
+            f" قراءات تربة تتغير خلال ساعات ومضى عليها أكثر من {hours} ساعات فلم تُعرض،"
+            f" عددها {stale}."
+        )
+    if held:
+        note += (
+            " قراءات تربة لم تُعرض لأن جودتها لم تُقبل أو لأنها بلا وحدة معروفة أو وقت أو مصدر"
+            f" قياس، عددها {held}."
+        )
     if unproved:
         names = sorted(unproved - {"خصائص أخرى"}) + sorted(unproved & {"خصائص أخرى"})
-        text += f" خصائص تربة أخرى لا يثبت الملف قبول جودتها، فلم تُعرض: {'، '.join(names)}."
-    return text
+        note += f" خصائص تربة لا يثبت الملف قبول جودتها، فلم تُعرض: {'، '.join(names)}."
+    return text, note if shown or not note else f" التربة:{note}"
 
 
 def measurements_ar(
-    state: Any, *, field_id: str, day: str | None = None, scene_indices: Iterable[str] = ()
+    state: Any,
+    *,
+    field_id: str,
+    day: str | None = None,
+    scene_indices: Iterable[str] = (),
+    now: datetime | None = None,
 ) -> str:
     """Sentences to append to an evidence answer. ``state`` is the owner's own snapshot only.
 
@@ -197,30 +282,31 @@ def measurements_ar(
     spectral = state.get("spectral") if "spectral" in vouched else None
     if day:
         days = {ix: day for ix in scene_indices if spectral and index_day(spectral, ix) == day}
-        return _spectral(spectral or {}, facts, days) or " لا يتوفر مؤشر مؤهّل بهذا التاريخ."
-    told = {}
+        return _spectral(spectral or {}, facts, days)[0] or " لا يتوفر مؤشر مؤهّل بهذا التاريخ."
+    told: dict[str, tuple[str, str]] = {}
     for name in vouched & {"weather", "soil", "spectral"}:
         try:
             if name == "weather":
                 told[name] = _weather(state[name], facts)
             elif name == "soil":
-                told[name] = _soil(state[name])
+                told[name] = _soil(state[name], now or datetime.now(UTC))
             else:
                 days = {index: index_day(spectral, index) for index in _INDICES}
                 told[name] = _spectral(spectral, facts, days)
-        except (AttributeError, KeyError, TypeError):
+        except _MISSHAPEN:
             continue  # not the shape its owner publishes: named below, without a value
-    answer = "".join(told.get(name, "") for name in _PRODUCTS) or " لا يتوفر للحقل قياس موثّق."
+    answer = "" if any(shown for shown, _ in told.values()) else " لا يتوفر للحقل قياس موثّق."
+    answer += "".join("".join(told[name]) for name in _PRODUCTS if name in told)
     held = [
         label
         for name, label in _PRODUCTS.items()
-        if isinstance(state.get(name), dict) and not told.get(name)
+        if isinstance(state.get(name), dict) and not any(told.get(name, ()))
     ]
     absent = [label for name, label in _PRODUCTS.items() if not isinstance(state.get(name), dict)]
     if held:
         answer += (
-            f" بيانات موجودة لم تُعرض قيمها، لأن مالكها قيّد استعمالها أو لم يذكر وحدتها أو وقتها:"
-            f" {'، '.join(held)}."
+            " بيانات موجودة لم تُعرض قيمها، لأن مالكها قيّد استعمالها، أو لم يثبت قبولها، أو لم"
+            f" يذكر وحدتها أو وقتها، أو لا قراءة مقيسة فيها: {'، '.join(held)}."
         )
     if absent:
         answer += f" غير متوفر: {'، '.join(absent)}."
