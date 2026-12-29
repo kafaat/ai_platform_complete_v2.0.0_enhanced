@@ -38,6 +38,8 @@ import asyncpg
 import tile_cache_maint  # وحدة خفيفة (بلا FastAPI): إبطال/إخلاء كاش البلاطات
 from worker_heartbeat import HeartbeatState  # نبضة قدرة-واعية (V21 §2.2 / CT-06)
 
+import shared  # noqa: F401  masks the secrets of this process in its log
+
 logger = logging.getLogger("raster-service.cache_invalidation_worker")
 
 WORKER_POLL_SECONDS = float(os.getenv("WORKER_POLL_SECONDS", "5"))
