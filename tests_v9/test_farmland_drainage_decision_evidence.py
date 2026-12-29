@@ -448,7 +448,7 @@ def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose
     }
     ref = f"soil-service:reclamation:{block['evidence_digest']}"
     report = "ما تقدير الجبس وتصنيف الأرض؟"
-    for question in (report, "اعرض تصنيف الأرض وتقدير الجبس من تقرير الاستصلاح"):
+    for question in (report, "كم تقدير الجبس للحقل", "what is the estimated gypsum need"):
         with monkeypatch.context() as patched:
             body, audit = ask(patched, current, {"question": question})
         assert body["reclamation_evidence"] == block
@@ -460,7 +460,13 @@ def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose
         assert "private-lab-ref" not in repr(body)
         assert not body["tool_calls"] and not body["pending_approvals"]
 
-    for question in (report + " كم طن أضيف؟", report + " هل أنثره؟", "كم جبس للهكتار؟"):
+    for question in (
+        report + " كم طن أضيف؟",
+        report + " هل أنثره؟",
+        "كم جبس للهكتار؟",
+        "تقدير الجبس وأنثره بعد تحليل التربة",
+        "estimated gypsum per acre based on soil moisture",
+    ):
         with monkeypatch.context() as patched:
             body, audit = ask(patched, current, {"question": question})
         assert "gap:application_requires_specialist" in body["advisory"]["evidence_missing"]
@@ -471,7 +477,7 @@ def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose
     wrong_field = rehash({**current, "field_id": "another-field"})
     with monkeypatch.context() as patched:
         body, audit = ask(patched, wrong_field, {"question": report})
-    assert "gap:measurement_missing" in body["advisory"]["evidence_missing"]
-    assert "لم أتمكن من توثيق تقرير الاستصلاح" in body["answer_ar"]
+    assert "gap:question_needs_context" in body["advisory"]["evidence_missing"]
+    assert "لم أتمكن من توثيق تقدير للجبس" in body["answer_ar"]
     assert "reclamation_evidence" not in body and ref not in body["evidence_ids"]
     assert ref not in audit.await_args.kwargs["evidence_ids"]

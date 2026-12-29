@@ -437,7 +437,9 @@ async def test_the_owners_reclamation_reaches_both_decision_routes_and_chat(
     live_pack = await field_ai_context.field_ai_context_pack(FIELD, days=730, user=user)
     assert len(live_pack.model_dump_json().encode()) <= 36000
     assert live_pack.reclamation_evidence == block
-    stable = rehash({**state(), "field_id": FIELD})
+    # The owner's state is of the field asked: another field's is discarded whole.
+    stable = state() | {"field_id": FIELD}
+    rehash(stable)
     stable["ai_context_pack"] = live_pack.model_dump(mode="json")
     monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=stable))
     monkeypatch.setenv("AI_GENERATION_ENABLED", "false")

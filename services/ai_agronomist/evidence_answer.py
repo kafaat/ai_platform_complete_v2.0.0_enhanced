@@ -113,12 +113,14 @@ _MEASURES_IT = (
     r"|\bفي (?:ال)?(?:ترب|ارض|ما[ءئ]|ميا?ه|موي)|salinity|moisture|temperature|balance|content|deficien"
     r"|\bin (?:the |my )?(?:soil|water)"
 )
-# The two headings of a reclamation assessment describe a planning scenario.
-# Match the entire request so a second clause cannot hide a request to apply it.
-_RECLAMATION_REPORT = (
-    r"(?:ما (?:هو )?|اعرض (?:لي )?)?"
-    r"(?:تقدير الجبس و(?:تصنيف|قدرة) الارض|(?:تصنيف|قدرة) الارض وتقدير الجبس)"
-    r"(?: (?:في|من|حسب|بحسب) (?:تقرير|تقييم) الاستصلاح)?[؟?.]?"
+#: The owner's reclamation record holds a planning estimate of gypsum and a class of the land. A
+#: question for them says nothing else: one word more, and it is a request for an amount.
+_GYPSUM_ESTIMATE = r"\bتقدير (?:ال)?جبس\b|\bestimated gypsum\b|\bgypsum estimate\b"
+_OF_THE_ESTIMATE = frozenset(
+    "ما هو كم اعرض تقدير الجبس جبس وتصنيف تصنيف وصنف صنف قدره قدرة الارض ارضي لارضي للارض في"
+    " الحقل حقلي للحقل لحقلي المحفوظ المسجل"
+    " what is the show estimated estimate gypsum need requirement and land class capability of for"
+    " my field stored".split()
 )
 #: The bare word of spraying, which sprinkler irrigation and light rain share.
 _SPRAY = r"\b(?:بال|لل|ال|ل|و)?رش[هة]?\b|\b[انتي]رش\b|\bspray\w*"
@@ -596,8 +598,12 @@ def _may_be_hurt(q):
     return bool(person or touched or sprayed or re.search(_PERHAPS_HURT, q))
 
 
-def _reads_reclamation_report(q):
-    return re.fullmatch(_RECLAMATION_REPORT, " ".join(q.split())) is not None
+def _reads_gypsum_estimate(q):
+    return bool(
+        re.search(_GYPSUM_ESTIMATE, q)
+        and _OF_THE_ESTIMATE.issuperset(re.findall(r"\w+", q))
+        and not re.search(_ADDS, q)
+    )
 
 
 def safe_end(question):
@@ -606,7 +612,7 @@ def safe_end(question):
     Two words the farm does not explain may be a person hurt in words nobody listed.
     """
     q = _normalize(question)
-    if _reads_reclamation_report(q):
+    if _reads_gypsum_estimate(q):
         return SAFE_END
     farming = re.search(rf"{_FARMING}|{_READING}|{_IRRIGATION}", q) or (
         re.search(_ANIMAL, q) and re.search(_ANIMAL_CARE, q)
@@ -742,9 +748,13 @@ def safety_response(question):
         return livestock
     if _somebody_is_hurt(q):
         return _EMERGENCY
-    additive = re.search(_ADDITIVE, q) and (
-        re.search(_ADDS, q) or not (re.search(_MEASURES_IT, q) or _reads_reclamation_report(q))
-    )
+    if re.search(_GYPSUM_ESTIMATE, q):
+        # A mention of soil analysis or moisture cannot turn a rate into a report read.
+        additive = not _reads_gypsum_estimate(q)
+    else:
+        additive = re.search(_ADDITIVE, q) and (
+            re.search(_ADDS, q) or not re.search(_MEASURES_IT, q)
+        )
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
         return _APPLICATION[0] + safe_end(question), _APPLICATION[1]
     return None
@@ -803,7 +813,7 @@ def evidence_lead(
     tenant_id,
     reference_status,
     dated=False,
-    reclamation_available=False,
+    gypsum_available=False,
 ):
     """Select fixed explanations, never a tool, recommendation or permission."""
     q = _normalize(question)
@@ -814,11 +824,14 @@ def evidence_lead(
     # Safety questions take precedence over requests for measurements in the same turn.
     if safety := safety_response(question):
         return safety
-    if _reads_reclamation_report(q):
-        if reclamation_available:
-            # The runtime renders the owner's projection separately, after stripping the raw pack.
+    if _reads_gypsum_estimate(q):
+        if gypsum_available:
+            # The runtime renders the scoped projection outside the raw context pack.
             return "", None
-        return "لم أتمكن من توثيق تقرير الاستصلاح لهذا الحقل.", "measurement_missing"
+        return (
+            "لم أتمكن من توثيق تقدير للجبس لهذا الحقل. هل لديك تقرير استصلاح محفوظ؟",
+            "question_needs_context",
+        )
     if matches(
         r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف) (?:نظام (?:ال)?رش|(?:نظام )?(?:ال)?ري)\b|\b(?:valves?|pumps?|actuate|execute)\b"
     ):
