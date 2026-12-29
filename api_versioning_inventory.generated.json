@@ -344,7 +344,7 @@
   {
     "service": "auth",
     "file": "services/auth/routers/invitations.py",
-    "line": 50,
+    "line": 52,
     "method": "POST",
     "path": "/v1/auth/invitations",
     "handler": "create_invitation",
@@ -353,7 +353,7 @@
   {
     "service": "auth",
     "file": "services/auth/routers/invitations.py",
-    "line": 107,
+    "line": 109,
     "method": "GET",
     "path": "/v1/auth/invitations",
     "handler": "list_invitations",
@@ -362,7 +362,7 @@
   {
     "service": "auth",
     "file": "services/auth/routers/invitations.py",
-    "line": 141,
+    "line": 143,
     "method": "POST",
     "path": "/v1/auth/invitations/accept",
     "handler": "accept_invitation",
@@ -371,7 +371,7 @@
   {
     "service": "auth",
     "file": "services/auth/routers/invitations.py",
-    "line": 222,
+    "line": 224,
     "method": "DELETE",
     "path": "/v1/auth/invitations/{invitation_id}",
     "handler": "revoke_invitation",
@@ -533,7 +533,7 @@
   {
     "service": "auth",
     "file": "services/auth/routers/users.py",
-    "line": 74,
+    "line": 76,
     "method": "GET",
     "path": "/v1/auth/users",
     "handler": "list_users",
@@ -542,7 +542,7 @@
   {
     "service": "auth",
     "file": "services/auth/routers/users.py",
-    "line": 86,
+    "line": 88,
     "method": "PATCH",
     "path": "/v1/auth/users/{user_id}/role",
     "handler": "change_role",
@@ -551,7 +551,7 @@
   {
     "service": "auth",
     "file": "services/auth/routers/users.py",
-    "line": 146,
+    "line": 148,
     "method": "PATCH",
     "path": "/v1/auth/users/{user_id}/deactivate",
     "handler": "deactivate_user",
@@ -4889,7 +4889,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_confidence.py",
-    "line": 91,
+    "line": 97,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/decision-confidence",
     "handler": "decision_confidence_endpoint",
@@ -5915,7 +5915,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 500,
+    "line": 499,
     "method": "GET",
     "path": "/api/v1/fields",
     "handler": "list_fields",

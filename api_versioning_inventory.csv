@@ -37,10 +37,10 @@ auth,services/auth/routers/email_verify.py,42,POST,/v1/auth/verify/request,verif
 auth,services/auth/routers/email_verify.py,76,POST,/v1/auth/verify/confirm,verify_confirm,versioned
 auth,services/auth/routers/email_verify.py,112,GET,/v1/auth/verify,verify,versioned
 auth,services/auth/routers/email_verify.py,128,GET,/v1/auth/verify/status,verify_status,versioned
-auth,services/auth/routers/invitations.py,50,POST,/v1/auth/invitations,create_invitation,versioned
-auth,services/auth/routers/invitations.py,107,GET,/v1/auth/invitations,list_invitations,versioned
-auth,services/auth/routers/invitations.py,141,POST,/v1/auth/invitations/accept,accept_invitation,versioned
-auth,services/auth/routers/invitations.py,222,DELETE,/v1/auth/invitations/{invitation_id},revoke_invitation,versioned
+auth,services/auth/routers/invitations.py,52,POST,/v1/auth/invitations,create_invitation,versioned
+auth,services/auth/routers/invitations.py,109,GET,/v1/auth/invitations,list_invitations,versioned
+auth,services/auth/routers/invitations.py,143,POST,/v1/auth/invitations/accept,accept_invitation,versioned
+auth,services/auth/routers/invitations.py,224,DELETE,/v1/auth/invitations/{invitation_id},revoke_invitation,versioned
 auth,services/auth/routers/mfa.py,67,POST,/v1/auth/mfa/setup,mfa_setup,versioned
 auth,services/auth/routers/mfa.py,139,POST,/v1/auth/mfa/activate,mfa_activate,versioned
 auth,services/auth/routers/mfa.py,229,POST,/v1/auth/mfa/disable,mfa_disable,versioned
@@ -58,9 +58,9 @@ auth,services/auth/routers/session.py,193,POST,/v1/auth/refresh,refresh_token,ve
 auth,services/auth/routers/session.py,250,POST,/v1/auth/logout,logout,versioned
 auth,services/auth/routers/session.py,316,GET,/v1/auth/me,me,versioned
 auth,services/auth/routers/tenants.py,67,POST,/v1/auth/tenants,provision_tenant,versioned
-auth,services/auth/routers/users.py,74,GET,/v1/auth/users,list_users,versioned
-auth,services/auth/routers/users.py,86,PATCH,/v1/auth/users/{user_id}/role,change_role,versioned
-auth,services/auth/routers/users.py,146,PATCH,/v1/auth/users/{user_id}/deactivate,deactivate_user,versioned
+auth,services/auth/routers/users.py,76,GET,/v1/auth/users,list_users,versioned
+auth,services/auth/routers/users.py,88,PATCH,/v1/auth/users/{user_id}/role,change_role,versioned
+auth,services/auth/routers/users.py,148,PATCH,/v1/auth/users/{user_id}/deactivate,deactivate_user,versioned
 decision-service,services/decision-service/main.py,616,GET,/runtime-identity,runtime_identity,infra
 decision-service,services/decision-service/main.py,622,GET,/healthz,healthz,infra
 decision-service,services/decision-service/main.py,627,GET,/readyz,readyz,infra
@@ -542,7 +542,7 @@ sahool-platform,services/sahool-platform/api/routers/cultural_calendar.py,24,GET
 sahool-platform,services/sahool-platform/api/routers/data_readiness.py,28,POST,/api/v1/data-readiness,data_readiness,versioned
 sahool-platform,services/sahool-platform/api/routers/decision.py,32,GET,/api/v1/decision/for-location,decision_for_location_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/decision.py,50,GET,/api/v1/decision/explain,decision_explain_endpoint,versioned
-sahool-platform,services/sahool-platform/api/routers/decision_confidence.py,91,GET,/api/v1/fields/{field_id}/decision-confidence,decision_confidence_endpoint,versioned
+sahool-platform,services/sahool-platform/api/routers/decision_confidence.py,97,GET,/api/v1/fields/{field_id}/decision-confidence,decision_confidence_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/decision_dispatch.py,155,POST,/api/v1/decision/unified,unified_decision_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/decision_dispatch.py,229,POST,/api/v1/decision/dispatch/evaluate,evaluate_dispatch_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/decision_dispatch.py,278,POST,/api/v1/decision/dispatch/execute,execute_dispatch_endpoint,versioned
@@ -656,7 +656,7 @@ sahool-platform,services/sahool-platform/api/routers/field_workspace_weather.py,
 sahool-platform,services/sahool-platform/api/routers/field_workspace_weather.py,282,GET,/api/v1/fields/{field_id}/weather/operation-windows,field_weather_operation_windows,versioned
 sahool-platform,services/sahool-platform/api/routers/field_workspace_weather.py,409,GET,/api/v1/fields/{field_id}/weather/irrigation-advice,field_irrigation_advice_facade,versioned
 sahool-platform,services/sahool-platform/api/routers/field_workspace_weather.py,484,GET,/api/v1/fields/{field_id}/weather/disease-risk,field_disease_risk_facade,versioned
-sahool-platform,services/sahool-platform/api/routers/fields.py,500,GET,/api/v1/fields,list_fields,versioned
+sahool-platform,services/sahool-platform/api/routers/fields.py,499,GET,/api/v1/fields,list_fields,versioned
 sahool-platform,services/sahool-platform/api/routers/fields.py,518,POST,/api/v1/fields,create_field,versioned
 sahool-platform,services/sahool-platform/api/routers/fields.py,543,POST,/api/v1/fields/import,import_field,versioned
 sahool-platform,services/sahool-platform/api/routers/fields.py,608,POST,/api/v1/fields/{field_id}/imagery/process-date,field_imagery_process_date_proxy,versioned

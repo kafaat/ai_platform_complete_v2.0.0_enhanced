@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "e0730b3a18e9333298dffc3f02af59d2cabfb686",
+  "measured_on": "629870e0868279007c03f41ab948c8390a1472be",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -161,13 +161,13 @@
     "dynamic_table_sql_sites": {
       "scripts/migrations/report_not_valid_constraint_violations.py": 2,
       "scripts/release/production_readiness_orchestrator.py": 1,
+      "scripts/staging/writer_cutover.py": 1,
       "services/decision-service/activation_gate_core.py": 12,
       "services/decision-service/backfill.py": 2,
       "services/decision-service/migration_runner.py": 2,
       "services/decision-service/persistence.py": 1,
       "services/sahool-platform/api/field_context.py": 1,
       "services/sahool-platform/api/phase_runtime_workers.py": 4,
-      "services/sahool-platform/api/routers/decision_confidence.py": 1,
       "services/soil-service/conftest.py": 1,
       "services/soil-service/p1_store.py": 1,
       "services/soil-service/p2_store.py": 2,
@@ -583,145 +583,7 @@
         "table_name_value_sites": []
       }
     },
-    "undeclared": {
-      "actuation_killswitch::shared": [
-        "shared/actuation_killswitch.py"
-      ],
-      "automation_rules::actuator-service": [
-        "services/actuator-service/actuator_runtime.py"
-      ],
-      "backfill_run_items::raster-service": [
-        "services/raster-service/backfill_scan_worker.py",
-        "services/raster-service/db_persist.py"
-      ],
-      "backfill_run_items::scripts": [
-        "scripts/diagnostics/element84_legacy_inventory.py"
-      ],
-      "backfill_runs::raster-service": [
-        "services/raster-service/backfill_scan_worker.py",
-        "services/raster-service/db_persist.py"
-      ],
-      "backfill_runs::scripts": [
-        "scripts/diagnose_backfill_stuck.py",
-        "scripts/diagnostics/element84_legacy_inventory.py"
-      ],
-      "canonical_projection_requests::scripts": [
-        "scripts/e2e/canonical_projection_jetstream_roundtrip.py"
-      ],
-      "canonical_salinity_states::scripts": [
-        "scripts/e2e/canonical_projection_jetstream_roundtrip.py"
-      ],
-      "decision_model_activation_requests::scripts": [
-        "scripts/staging/c12_live_activation_receipt.py"
-      ],
-      "decision_model_activation_reviews::scripts": [
-        "scripts/staging/c12_live_activation_receipt.py"
-      ],
-      "decision_model_monitoring_snapshots::scripts": [
-        "scripts/staging/c12_live_activation_receipt.py"
-      ],
-      "decision_model_post_activation_verifications::scripts": [
-        "scripts/staging/c12_live_activation_receipt.py"
-      ],
-      "decision_model_promotion_decisions::scripts": [
-        "scripts/staging/c12_live_activation_receipt.py"
-      ],
-      "decision_model_registry_activation_claims::scripts": [
-        "scripts/staging/c12_live_activation_receipt.py"
-      ],
-      "decision_model_registry_activation_commands::scripts": [
-        "scripts/staging/c12_live_activation_receipt.py"
-      ],
-      "decision_model_registry_activation_receipts::scripts": [
-        "scripts/staging/c12_live_activation_receipt.py"
-      ],
-      "decision_model_rollout_plans::scripts": [
-        "scripts/staging/c12_live_activation_receipt.py"
-      ],
-      "decision_model_rollout_receipts::scripts": [
-        "scripts/staging/c12_live_activation_receipt.py"
-      ],
-      "distributed_raster_jobs::scripts": [
-        "scripts/diagnostics/element84_legacy_inventory.py"
-      ],
-      "event_outbox::scripts": [
-        "scripts/e2e/canonical_projection_jetstream_roundtrip.py"
-      ],
-      "events::scripts": [
-        "scripts/e2e/canonical_projection_jetstream_roundtrip.py"
-      ],
-      "field_geometry_history::raster-service": [
-        "services/raster-service/db_persist.py",
-        "services/raster-service/drone_quality.py",
-        "services/raster-service/follow_up_runtime.py",
-        "services/raster-service/routers/drone_quality_records.py"
-      ],
-      "field_weather_overlay::weather-signal-engine": [
-        "services/weather-signal-engine/src/main.py"
-      ],
-      "fields::raster-service": [
-        "services/raster-service/db_persist.py",
-        "services/raster-service/drone_quality.py",
-        "services/raster-service/follow_up_runtime.py",
-        "services/raster-service/routers/follow_up.py"
-      ],
-      "fields::scripts": [
-        "scripts/ci/backfill_ui_sync_gate.py"
-      ],
-      "inventory_batches::mcp_servers": [
-        "services/mcp_servers/market_db_authz.py"
-      ],
-      "invitations::auth": [
-        "services/auth/routers/invitations.py"
-      ],
-      "market_sales_listings::mcp_servers": [
-        "services/mcp_servers/market_server.py"
-      ],
-      "notification_preferences::agents": [
-        "agents/notification/agent.py"
-      ],
-      "raster_assets::scripts": [
-        "scripts/diagnostics/element84_legacy_inventory.py"
-      ],
-      "raster_batch_jobs::scripts": [
-        "scripts/diagnostics/element84_legacy_inventory.py"
-      ],
-      "raster_registry::scripts": [
-        "scripts/diagnostics/element84_legacy_inventory.py"
-      ],
-      "season_crop::sahool-platform": [
-        "services/sahool-platform/api/routers/seasons.py"
-      ],
-      "season_events::sahool-platform": [
-        "services/sahool-platform/api/routers/agronomic_replay.py",
-        "services/sahool-platform/api/routers/seasons.py"
-      ],
-      "season_harvest::sahool-platform": [
-        "services/sahool-platform/api/routers/agronomic_replay.py",
-        "services/sahool-platform/api/routers/seasons.py"
-      ],
-      "season_records::sahool-platform": [
-        "services/sahool-platform/api/routers/agronomic_replay.py",
-        "services/sahool-platform/api/routers/seasons.py"
-      ],
-      "soil_profile_projection_jobs::scripts": [
-        "scripts/soil/run_production_certification.py"
-      ],
-      "stac_item_registry::raster-service": [
-        "services/raster-service/db_persist.py"
-      ],
-      "users::auth": [
-        "services/auth/main.py",
-        "services/auth/mfa_enrollment.py",
-        "services/auth/mfa_runtime.py",
-        "services/auth/routers/email_verify.py",
-        "services/auth/routers/mfa.py",
-        "services/auth/routers/password_reset.py",
-        "services/auth/routers/registration.py",
-        "services/auth/routers/session.py",
-        "services/auth/routers/users.py"
-      ]
-    },
+    "undeclared": {},
     "unreferenced": [
       "activity_log",
       "agent_queries",

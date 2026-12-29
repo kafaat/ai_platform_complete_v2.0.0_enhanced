@@ -1,5 +1,5 @@
 {
-  "edge_count": 1642,
+  "edge_count": 1645,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3822,6 +3822,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/decision_confidence.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://decision_record",
+      "to": "db://decision_record",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/decision_explain.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5443,6 +5453,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/harvest_models.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/idempotency.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -7873,6 +7893,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/calibration.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://outcome_record",
+      "to": "db://outcome_record",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/decision_confidence.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -16440,7 +16470,7 @@
     "CALLS": 69,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 1002,
+    "READS": 1005,
     "ROUTES_TO": 88,
     "WRITES": 476
   },
@@ -16457,8 +16487,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1481,
-      "resolved": 1478,
+      "observed": 1484,
+      "resolved": 1481,
       "unresolved_component_paths": 0
     }
   }

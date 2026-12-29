@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "d1bfd16faf34636efddd8bdb8f4f4638ab7b609e6ec39d89f8e00618fd33c2b7",
+  "inventory_sha256": "53e07529d34ca3f4a060681f317852f8826e826ff144a29597d87faad7a0d0f4",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "c1ef2229bb3007d1580ae1cb882388233194c721b7063dfbca3d2dbf63cf63ef"
+    "policy_sha256": "f7942075e2ff915aa5f8259e8df77615807cafe1e775f96c12be4020db8c292f"
   },
   "routes": [
     {
@@ -1034,7 +1034,7 @@
     {
       "classification": "domain",
       "function": "list_fields",
-      "line": 499,
+      "line": 498,
       "method": "GET",
       "path": "/api/v1/fields",
       "source": "api/routers/fields.py"
@@ -1106,7 +1106,7 @@
     {
       "classification": "domain",
       "function": "decision_confidence_endpoint",
-      "line": 90,
+      "line": 96,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/decision-confidence",
       "source": "api/routers/decision_confidence.py"
