@@ -249,26 +249,37 @@ async def asked_advice_refusal(
     and what is being done, for the age the farm allows (ADR-0064). A setting that cannot be read
     raises: nobody may take it for unset. The settings are not even read for a stop, for which
     decision-service names no work, nor for what is over (``starting``): its start was asked."""
+    from datetime import datetime
+
+    from api.routers.internal_service import verify_advice_receipt
     from shared.agronomy.agronomic_settings import advice_age_keys, read_settings
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
     from shared.ai.advice_farm_age import OPERATIONS_KEY, farm_age_refusal
 
     receipt_id, field_id = str(question["receipt_id"]), str(question["field_id"])
-    row = await conn.fetchrow(ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
-    if row is None:
-        return "receipt_not_persisted"
-    if row["field_id"] != field_id:
-        return "field_mismatch"
-    refusal = await advice_field_refusal(
-        conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
-    )
-    if refusal:
-        return refusal
     if not starting or question.get(OPERATIONS_KEY) == []:
-        return None
+        # Signing a new stamp checks the owner's clock. A stop or a record of completed
+        # work verifies the existing field binding without requiring a fresh stamp.
+        row = await conn.fetchrow(ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
+        if row is None:
+            return "receipt_not_persisted"
+        if row["field_id"] != field_id:
+            return "field_mismatch"
+        return await advice_field_refusal(
+            conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
+        )
+    try:
+        stamp = await verify_advice_receipt(
+            conn, tenant_id=tenant_id, field_id=field_id, receipt_id=receipt_id
+        )
+    except AdviceReceiptRefused as exc:
+        if exc.status_code >= 500:
+            raise
+        return exc.reason
     keys, broken = advice_age_keys(), set()
     found = await read_settings(conn, tenant_id, field_id, keys.values(), broken=broken)
     limits = {kind: found[key] for kind, key in keys.items() if key in found}
-    asked = question.get(OPERATIONS_KEY), row["occurred_at"]
+    asked = question.get(OPERATIONS_KEY), datetime.fromisoformat(stamp["occurred_at"])
     if refusal := farm_age_refusal(limits, *asked):
         return refusal
     # A stored value that is no value stops the work it is for, and no other: under a limit that
@@ -841,9 +852,10 @@ async def authorize_dispatch(
     authorized_by: str | None = None,
 ) -> dict[str, Any]:
     """WX-10.10 thin transport; decision-service owns authorization persistence."""
-    return await decision_post_json(
+    return await _post_with_advice_check(
         f"/v1/execution-plans/{execution_plan_id}/authorize-dispatch",
         payload,
+        words={},
         tenant_id=tenant_id,
         authorized_by=authorized_by,
     )
@@ -872,16 +884,49 @@ async def create_execution_request(
     For a decision that cites advice the owner asks whether the field is still the one the advice
     was about. It is answered here, for every caller, and asked again with the answer.
     """
+    from shared import water_ledger_version as ledger_versions
+
+    return await _post_with_advice_check(
+        f"/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
+        payload,
+        words={} if ledger_version is None else {ledger_versions.KEY: ledger_version},
+        tenant_id=tenant_id,
+        requested_by=requested_by,
+    )
+
+
+async def _post_with_advice_check(
+    path: str,
+    payload: dict[str, Any],
+    *,
+    words: dict[str, str],
+    tenant_id: str | None,
+    **actor: str | None,
+) -> dict[str, Any]:
+    """Only the platform can bind a fresh field check to this tenant and request path."""
+    from urllib.parse import urlencode
+
     from fastapi import HTTPException
 
     from shared import water_ledger_version as ledger_versions
     from shared.ai import advice_audit_receipt as advice
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
-    known = {} if ledger_version is None else {ledger_versions.KEY: ledger_version}
-
-    async def ask(**words: str) -> dict[str, Any]:
-        return await _post_execution_request(
-            dispatch_authorization_id, payload, {**known, **words}, tenant_id, requested_by
+    async def ask(**answer: str) -> dict[str, Any]:
+        params = {**words, **answer}
+        if not params:
+            return await decision_post_json(path, payload, tenant_id=tenant_id, **actor)
+        signed_path = f"{path}?{urlencode(params)}"
+        assertion = tenant_assertion_headers(
+            key=os.getenv("DECISION_SERVICE_TOKEN", "").strip(),
+            key_id="current",
+            service=ledger_versions.SERVICE,
+            tenant_id=str(tenant_id),
+            method="POST",
+            path=signed_path,
+        )
+        return await decision_post_json(
+            signed_path, payload, tenant_id=tenant_id, assertion=assertion, **actor
         )
 
     try:
@@ -892,42 +937,10 @@ async def create_execution_request(
         unchecked = isinstance(question, dict) and question.get("reason") == advice.FIELD_UNCHECKED
         if exc.status_code != 409 or not unchecked:
             raise
-    if not can_sign_ledger_version():
+    if not tenant_id or not can_sign_ledger_version():
         raise HTTPException(503, advice.CHECK_UNAVAILABLE)
     await _require_unchanged_field(question, str(tenant_id))
     return await ask(**{advice.FIELD_UNCHANGED_KEY: str(question["receipt_id"])})
-
-
-async def _post_execution_request(
-    dispatch_authorization_id: str,
-    payload: dict[str, Any],
-    words: dict[str, str],
-    tenant_id: str | None,
-    requested_by: str | None,
-) -> dict[str, Any]:
-    """``words`` are what the platform vouches for; they go in the query and are signed with it."""
-    from urllib.parse import urlencode
-
-    from shared import water_ledger_version as ledger_versions
-    from shared.security.tenant_assertion_headers import tenant_assertion_headers
-
-    path = f"/v1/dispatch-authorizations/{dispatch_authorization_id}/execute"
-    if not words:
-        return await decision_post_json(
-            path, payload, tenant_id=tenant_id, requested_by=requested_by
-        )
-    path = f"{path}?{urlencode(words)}"
-    assertion = tenant_assertion_headers(
-        key=os.getenv("DECISION_SERVICE_TOKEN", "").strip(),
-        key_id="current",
-        service=ledger_versions.SERVICE,
-        tenant_id=str(tenant_id),
-        method="POST",
-        path=path,
-    )
-    return await decision_post_json(
-        path, payload, tenant_id=tenant_id, requested_by=requested_by, assertion=assertion
-    )
 
 
 async def list_live_automatic_runs(*, tenant_id: str) -> list[dict[str, Any]]:

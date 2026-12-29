@@ -1,13 +1,7 @@
-"""api/routers/decision_review.py — WX-10.7 reviewer/policy action on a decision candidate.
+"""WX-10.7 authenticated decision review, dispatch authorization and outcome verification.
 
-# DECISION-PATH: reviewer/policy transition of a pending_approval candidate to a terminal
-# approved|rejected Decision Record. The AUTHORITATIVE state machine, append-only audit, and
-# transaction are OWNED BY decision-service — this route is a thin, authenticated BFF proxy: it
-# enforces *who* may review, forwards, and fails closed unless the service proves the transition.
-# It never mutates the decision itself, and never dispatches / creates tasks / executes equipment.
-
-Ownership split (WX-10.6): Crop Intelligence interprets; decision-service owns the decision, its
-approval and the review audit. Reopen/correction is a future increment with its own contract.
+# DECISION-PATH: decision-service owns the state machine, audit and transactions.
+The platform enforces access and requires authoritative proof of each transition.
 """
 
 from __future__ import annotations
@@ -160,9 +154,7 @@ async def review_decision_candidate(
         and result.get("decision_value_digest") == req.decision_value_digest
     )
     if not proven:
-        raise HTTPException(
-            503, "decision-service did not confirm an authoritative review — fail-closed"
-        )
+        raise HTTPException(503, "decision-service did not confirm an authoritative review")
     return {
         "authoritative": True,
         "persisted": True,
@@ -225,14 +217,10 @@ async def create_decision_execution_plan(
         and bool(result.get("created_at"))
     )
     if not proven:
-        raise HTTPException(
-            status_code=503, detail="decision-service did not prove an authoritative execution plan"
-        )
+        raise HTTPException(503, "decision-service did not confirm an authoritative plan")
     plan_digest = str(result.get("plan_digest") or "")
     if len(plan_digest) != 64:
-        raise HTTPException(
-            status_code=503, detail="decision-service omitted authoritative plan digest"
-        )
+        raise HTTPException(503, "decision-service omitted authoritative plan digest")
 
     # IRR-X1.5: only an authoritative approved irrigation execution plan may become
     # a manual execution source. The free-form browser payload never becomes execution truth.
@@ -274,7 +262,7 @@ async def create_decision_execution_plan(
     }
 
 
-class DispatchAuthorizationRequest(BaseModel):
+class DispatchAuthorizationRequest(KeepsUndeclaredKeys):
     decision_id: str
     review_id: str
     candidate_lineage_id: str
@@ -295,6 +283,7 @@ async def authorize_execution_plan_dispatch(
     """WX-10.10 thin BFF. Persists authorization only; never dispatches or creates tasks."""
     from api.decision_service_client import authorize_dispatch as ds_authorize_dispatch
 
+    await refuse_unbound_advice(req)
     try:
         result = await farm_scope.granted(user, ds_authorize_dispatch, decision_id=req.decision_id)(
             execution_plan_id,
@@ -314,6 +303,7 @@ async def authorize_execution_plan_dispatch(
         review_id=req.review_id,
         candidate_lineage_id=req.candidate_lineage_id,
         authorization_state="authorized",
+        authorized_by=user.user_id,
         policy_version=req.policy_version,
         weather_snapshot_id=req.weather_snapshot_id,
         resource_snapshot_id=req.resource_snapshot_id,
@@ -430,6 +420,8 @@ async def verify_execution_outcome_boundary(
         required=("outcome_id", "verified_by", "verified_at"),
         proof_name="outcome",
     )
+    if result.get("success") is not (req.verification_state == "verified_success"):
+        raise HTTPException(503, "decision-service returned an inconsistent outcome")
     return {
         "outcome_id": result["outcome_id"],
         "execution_request_id": execution_request_id,
@@ -442,7 +434,7 @@ async def verify_execution_outcome_boundary(
     }
 
 
-class LearningAttributionRequest(BaseModel):
+class LearningAttributionRequest(KeepsUndeclaredKeys):
     model_id: str
     feature_set_id: str | None = None
     attribution_method: str = "verified_outcome"
@@ -462,6 +454,7 @@ async def create_learning_attribution_boundary(
     """WX-10.13 thin BFF; attribution only, never a model mutation."""
     from api.decision_service_client import create_learning_attribution as ds_create_attribution
 
+    await refuse_unbound_advice(req)
     try:
         result = await farm_scope.granted(user, ds_create_attribution, outcome_id=outcome_id)(
             outcome_id,
@@ -479,9 +472,16 @@ async def create_learning_attribution_boundary(
         feature_set_id=req.feature_set_id,
         attribution_method=req.attribution_method,
         label=req.label,
+        weight=req.weight,
         evidence_snapshot_id=req.evidence_snapshot_id,
         learning_state="attributed",
-        required=("learning_attribution_id", "attributed_by", "attributed_at"),
+        required=(
+            "learning_attribution_id",
+            "attributed_by",
+            "attributed_at",
+            "decision_id",
+            "execution_request_id",
+        ),
         proof_name="learning attribution",
     )
     return {

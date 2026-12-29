@@ -3778,6 +3778,7 @@ async def authorize_dispatch(
     idempotency_key: str,
     authorized_by: str,
     payload: Any,
+    field_unchanged: str | None = None,
 ) -> dict[str, Any]:
     """WX-10.10: persist one authorization for a still-valid planned execution plan.
 
@@ -3804,10 +3805,8 @@ async def authorize_dispatch(
                 tenant_id,
                 idempotency_key,
             )
-            if prior:
-                if prior["request_hash"] != request_hash:
-                    return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
-                return _authoritative_dispatch_authorization(prior, replay=True)
+            if prior and prior["request_hash"] != request_hash:
+                return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
 
             source = await conn.fetchrow(
                 """
@@ -3821,6 +3820,7 @@ async def authorize_dispatch(
                     ON d.tenant_id=p.tenant_id AND d.decision_id=p.decision_id
                   JOIN decision_reviews r
                     ON r.tenant_id=p.tenant_id AND r.decision_id=p.decision_id
+                   AND r.review_id=p.review_id AND r.candidate_lineage_id=p.candidate_lineage_id
                  WHERE p.tenant_id=$1::uuid AND p.execution_plan_id=$2
                  FOR UPDATE OF p
                 """,
@@ -3850,6 +3850,18 @@ async def authorize_dispatch(
             # Separation of duties: the reviewer who approved the decision may not authorize it.
             if separation_of_duties_violation(source.get("reviewed_by"), authorized_by):
                 return {"status": "forbidden", "reason": "separation_of_duties_violation"}
+            # The authorization can still be used. A replay must prove the same actor and
+            # recheck the approved advice, including the field only the platform can see.
+            if prior and prior["authorized_by"] != authorized_by:
+                return {"status": "conflict", "reason": "idempotency_key_actor_mismatch"}
+            if question := _advice_field_question(
+                source["advice_source"],
+                plan_operation=source["plan_operation_type"],
+                vouched=field_unchanged,
+            ):
+                return question
+            if prior:
+                return _authoritative_dispatch_authorization(prior, replay=True)
 
             authorization_id = (
                 "dauth_"
@@ -3896,6 +3908,8 @@ async def authorize_dispatch(
                     and concurrent["idempotency_key"] == idempotency_key
                     and concurrent["request_hash"] == request_hash
                 ):
+                    if concurrent["authorized_by"] != authorized_by:
+                        return {"status": "conflict", "reason": "idempotency_key_actor_mismatch"}
                     return _authoritative_dispatch_authorization(concurrent, replay=True)
                 return {"status": "conflict", "reason": "dispatch_authorization_already_exists"}
 
@@ -5810,33 +5824,54 @@ async def create_learning_attribution(
                 tenant_id,
                 payload.idempotency_key,
             )
-            if prior:
-                if prior["request_hash"] != request_hash:
-                    return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
-                return _authoritative_learning_attribution(prior, replay=True)
+            if prior and prior["request_hash"] != request_hash:
+                return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
             source = await conn.fetchrow(
                 """SELECT o.outcome_id,o.decision_id,o.execution_request_id,o.verification_state,
-                          o.evidence_snapshot_id,o.success,
+                          o.evidence_snapshot_id,o.success,er.status AS execution_state,
+                          er.receipt_id,er.receipt_status,er.target_type,
                           d.field_id,d.season_id,d.crop_id,d.cultivar_id,
                           d.agronomic_context_snapshot_id,d.vegetation_snapshot_id,
                           d.field_historical_context_snapshot_id,d.feature_manifest_id,d.feature_manifest_hash
                      FROM outcome_record o
                      JOIN decision_record d
                        ON d.tenant_id=o.tenant_id AND d.decision_id=o.decision_id
+                     JOIN decision_execution_requests er
+                       ON er.tenant_id=o.tenant_id AND er.execution_request_id=o.execution_request_id
+                      AND er.decision_id=o.decision_id
+                      AND (o.receipt_id IS NULL OR o.receipt_id=er.receipt_id)
+                      AND (o.execution_plan_id IS NULL OR o.execution_plan_id=er.execution_plan_id)
+                      AND (o.dispatch_authorization_id IS NULL
+                           OR o.dispatch_authorization_id=er.dispatch_authorization_id)
                     WHERE o.tenant_id=$1::uuid AND o.outcome_id=$2
-                    FOR SHARE OF o,d""",
+                    FOR SHARE OF o,d,er""",
                 tenant_id,
                 outcome_id,
             )
             if not source:
                 return {"status": "not_found"}
-            if source["verification_state"] not in {"verified_success", "verified_failure"}:
+            # A recorded verdict must describe terminal work. Broker acceptance cannot
+            # attest physical success, even on old rows that predate outcome validation.
+            if (
+                source["verification_state"] not in {"verified_success", "verified_failure"}
+                or source["success"] is not (source["verification_state"] == "verified_success")
+                or not source["evidence_snapshot_id"]
+                or source["execution_state"] not in {"accepted", "failed"}
+                or not source["receipt_id"]
+                or source["receipt_status"] != source["execution_state"]
+                or (
+                    source["success"]
+                    and (source["target_type"] != "task" or source["execution_state"] != "accepted")
+                )
+            ):
                 return {"status": "conflict", "reason": "outcome_not_verified"}
             if source["evidence_snapshot_id"] != payload.evidence_snapshot_id:
                 return {"status": "conflict", "reason": "evidence_snapshot_mismatch"}
             expected_label = "success" if source["success"] else "failure"
             if payload.label != expected_label:
                 return {"status": "conflict", "reason": "label_outcome_mismatch"}
+            if prior:
+                return _authoritative_learning_attribution(prior, replay=True)
             attribution_id = (
                 "lat_"
                 + hashlib.sha256(
