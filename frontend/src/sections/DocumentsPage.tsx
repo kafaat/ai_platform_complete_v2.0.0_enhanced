@@ -16,6 +16,7 @@ import { canManage } from '../lib/permissions';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import type { DocumentCategory, DocumentCreateInput, DocumentRecord } from '../services/api';
 import { asApiError } from '../services/api';
+import { typedNumber } from '../lib/typedNumber';
 import { toastStore } from '../services/websocket';
 import { Button } from '../components/ds/atoms';
 import { Input, Select } from '../components/ds/forms';
@@ -83,6 +84,7 @@ function RegisterForm({ onClose }: { onClose: () => void }) {
   const [storageRef, setStorageRef] = useState('');
   const [contentType, setContentType] = useState('');
   const [sizeBytes, setSizeBytes] = useState('');
+  const [unreadable, setUnreadable] = useState<string | null>(null);
   const [fieldId, setFieldId] = useState('');
   const { options: fieldOptions, isLoading: fieldsLoading, isError: fieldsError, fieldId: activeFieldId } = useSelectedField();
   useEffect(() => {
@@ -93,12 +95,20 @@ function RegisterForm({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     if (!title.trim()) return;
     if (fieldId.length > 50) return;
+    let size: number | null;
+    try {
+      size = typedNumber('الحجم', sizeBytes);
+    } catch (err) {
+      setUnreadable((err as Error).message);
+      return;
+    }
+    setUnreadable(null);
     const payload: DocumentCreateInput = {
       category,
       title: title.trim(),
       ...(storageRef.trim()  ? { storage_ref:  storageRef.trim() } : {}),
       ...(contentType.trim() ? { content_type: contentType.trim() } : {}),
-      ...(sizeBytes.trim() && !Number.isNaN(Number(sizeBytes)) ? { size_bytes: Number(sizeBytes) } : {}),
+      ...(size !== null ? { size_bytes: size } : {}),
       ...(fieldId.trim()     ? { field_id: fieldId.trim() } : {}),
     };
     try {
@@ -183,6 +193,7 @@ function RegisterForm({ onClose }: { onClose: () => void }) {
         </label>
       </div>
 
+      {unreadable && <p role="alert" className="text-xs" style={{ color: T.danger }}>{unreadable}</p>}
       <div className="flex items-center gap-2 justify-end pt-1">
         <button
           type="button"
