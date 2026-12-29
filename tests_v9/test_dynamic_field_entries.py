@@ -59,7 +59,7 @@ def test_read_only_archive_flags_incomplete_and_changed_rows(monkeypatch):
         [sys.executable, str(root / "scripts/ops/audit_dispatch_history.py")],
         input="".join(json.dumps(r) + "\n" for r in lines),
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
         timeout=10,
     )
     assert result.returncode == 1 and not result.stderr

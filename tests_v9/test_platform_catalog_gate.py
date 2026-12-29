@@ -369,10 +369,32 @@ def test_u4_ui_waivers_governed() -> None:
         (ROOT / "config/endpoint_ui_coverage_waivers.json").read_text(encoding="utf-8")
     )
     permanent = {s["endpoint"] for s in source["waivers"] if s.get("permanent") is True}
-    # 2026-11-23: قرار المالك جعل أربعة إعفاءات آليّة دائمةً صراحةً (permanent=true)، ثمّ مراجعةُ
-    # كلّ بند في اليوم نفسه أضافت 13 بدليلٍ تصميميّ موثَّق في سبب كلٍّ منها ومالكٍ معلوم — العدد
-    # مُثبَّت هنا فلا يتّسع العلَم بصمت إلى إعفاءات لم يُقرَّر دوامها.
-    assert len(permanent) == 17, sorted(permanent)
+    # خرج مسار طلب المهمة من إعفاءات 2026-11-23 بعد ربطه بشاشة الموافقات.
+    # نثبت هوية كل إعفاء متبقٍّ حتى لا يحل مسار جديد محل مسار آخر بصمت.
+    assert permanent == {
+        "/api/v1/auth/me",
+        "/api/v1/learning/activation-commands/{activation_command_id}/claim",
+        "/api/v1/learning/activation-commands/{activation_command_id}/receipt",
+        "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command",
+        "/api/v1/weather/env-doctor",
+        "/api/v1/weather/observability",
+        "/api/v1/weather/rate-limit/backend",
+        "/api/v1/weather/runtime-contract",
+        "/api/v1/weather/runtime-smoke-plan",
+        "/api/v1/weather/self-test",
+        "/api/v1/weather/tile-cache/backend",
+        "/api/v1/weather/tile-cache/prune",
+        "/api/v1/weather/tile-cache/stats",
+        "/api/v1/weather/wind-source-selftest",
+        "/v1/auth/edge-sign",
+        "/v1/auth/me",
+    }
+    execute = "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute"
+    assert execute not in {s["endpoint"] for s in source["waivers"]}
+    operations = json.loads(
+        (ROOT / "config/platform_http_operations.json").read_text(encoding="utf-8")
+    )
+    assert operations["review"][f"POST {execute}"]["consumer"] == "web"
     for s in source["waivers"]:
         if s.get("permanent") is True:
             assert s.get("owner"), f"إعفاء دائم بلا مالك: {s['endpoint']}"

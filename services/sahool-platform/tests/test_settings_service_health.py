@@ -1,7 +1,7 @@
 """The aggregate may publish status but never the payload of an operator probe."""
 
-import sys
 from pathlib import Path
+import sys
 
 import httpx
 import pytest
@@ -70,9 +70,7 @@ def test_only_per_card_verdicts_cross_the_boundary(monkeypatch):
             return httpx.Response(200, content=b"{", headers={"Content-Type": "application/json"})
         if name == "auth-service":
             return httpx.Response(401)
-        return httpx.Response(
-            200, json={"service": owners[name], "status": "ready", "redis": "private"}
-        )
+        return httpx.Response(200, json={"service": owners[name], "status": "ready", "redis": "private"})
 
     monkeypatch.setattr(httpx.AsyncClient, "get", probe)
     result = TestClient(app).get(VIEW)
@@ -101,14 +99,10 @@ def test_only_per_card_verdicts_cross_the_boundary(monkeypatch):
 
 def test_service_view_reuses_settings_without_an_additional_mount():
     from api.main import app
-
     from scripts.ci import endpoint_ui_coverage_gate as gate
 
-    selected = [
-        route
-        for route in app.routes
-        if getattr(route, "path", None) == PATH and "GET" in route.methods
-    ]
+    selected = [route for route in app.routes if getattr(route, "path", None) == PATH
+                and "GET" in route.methods]
     assert not any(getattr(route, "path", None) == PATH + "/service-health" for route in app.routes)
     assert "view" in {p.name for p in selected[0].dependant.query_params}
     actual = gate.mounted_http(selected)
@@ -117,9 +111,7 @@ def test_service_view_reuses_settings_without_an_additional_mount():
     assert review["GET " + PATH]["consumer"] == "web"
 
 
-@pytest.mark.parametrize(
-    "query", ["view=other", "view=service-health&farm_id=x", "scope=x&view=service-health"]
-)
+@pytest.mark.parametrize("query", ["view=other", "view=service-health&farm_id=x", "scope=x&view=service-health"])
 def test_settings_view_must_not_bypass_farm_or_scope_filters(query):
     app = FastAPI()
     app.include_router(settings.router)

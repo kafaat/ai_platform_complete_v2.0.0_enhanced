@@ -88,6 +88,8 @@ jobs:
           ruff check . || rc=1
           ruff format --check . || rc=1
           python scripts/ci/guard_mutation_guard.py || rc=1
+          python scripts/ci/compose_env_contract_gate.py || rc=1
+          python scripts/ci/env_compose_drift_guard.py --check || rc=1
           for gate in runtime_verification_harness runtime_evidence_ingestion runtime_certification_gate capability_registry_guard capability_runtime_evidence capability_evidence_maturity_engine; do
             python "scripts/ci/$gate.py" --check || rc=1
           done
@@ -100,7 +102,8 @@ jobs:
           python scripts/ci/static_governance_closure.py --check || rc=1
           python scripts/ci/s5_exec_01_writer_cutover_guard.py || rc=1
           python -m pytest -q -o addopts= tests_v9/test_s5_exec_01_edge_freeze.py tests_v9/test_s5_exec_01_writer_cutover_guard.py tests_v9/test_connectivity_tile_transport.py tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests/architecture/test_router_size_ratchet.py services/sahool-platform/tests/test_human_task_evidence.py || rc=1
-          python -m pytest -q -o addopts= tests_v9/test_inventory_edge_classification.py::test_the_live_tree_proves_a_service_edge_from_a_python_call_site || rc=1
+          python -m pytest -q -o addopts= tests_v9/test_inventory_edge_classification.py::test_the_live_tree_proves_a_service_edge_from_a_python_call_site tests_v9/test_inventory_edge_classification.py::test_same_route_requires_independent_evidence_for_each_consumer tests_v9/test_resolve_inventory_edges.py || rc=1
+          python -m pytest -q -o addopts= tests_v9/test_agronomic_settings.py tests_v9/test_advice_age_profile.py tests_v9/test_live_tests_are_wired.py tests_v9/test_env_compose_drift_guard.py tests_v9/test_platform_catalog_gate.py tests_v9/test_text_encoding_locale.py tests_v9/test_bootstrap_final_server.py tests_v9/test_compare_irrigation_history.py tests_v9/test_coverage_gates_ci_wiring.py tests_v9/test_dynamic_field_entries.py tests_v9/test_g02_distribution_contracts.py tests_v9/test_service_feature_ui_contract_gate.py || rc=1
           exit "$rc"
   record:
     needs: regenerate
@@ -234,6 +237,25 @@ jobs:
             grant usage, select on all sequences in schema public to sahool_app;
             grant execute on function public.sahool_field_owner_tenant(text) to sahool_app;
           "
+      - name: Water source assignment, retired dispatch history and authorized readback
+        env:
+          PGPASSWORD: test_password
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_user:test_password@localhost:5435/sahool
+          TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/sahool
+          PYTHONPATH: .:services/sahool-platform
+        run: |
+          set -euo pipefail
+          python -m pytest -q -rs -o addopts= tests_v9/test_water_source_assignment_journey_live_pg.py tests_v9/test_historical_dispatch_receipt_live_pg.py tests_v9/test_learning_review_readback_live_pg.py --junitxml="$RUNNER_TEMP/real.xml"
+          python -c "import sys,xml.etree.ElementTree as ET; cases=ET.parse(sys.argv[1]).findall('.//testcase');assert cases and all(c.find('skipped') is None for c in cases)" "$RUNNER_TEMP/real.xml"
+      - name: Advice gate for material, dependency and expiry changes
+        if: always()
+        env:
+          PGPASSWORD: test_password
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_user:test_password@localhost:5435/sahool
+          TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/sahool
+          DECISION_ADVICE_RECEIPT_CERTIFICATION_REQUIRED: "1"
+          PYTHONPATH: .:services/sahool-platform
+        run: python -m pytest -q -rs -o addopts= tests_v9/test_decision_advice_receipt_live_pg.py
       - name: Install pinned nats-server for the W3-01 outbox proof
         run: |
           set -euo pipefail

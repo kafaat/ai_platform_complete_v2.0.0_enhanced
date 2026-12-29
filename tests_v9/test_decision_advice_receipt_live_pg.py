@@ -1756,10 +1756,10 @@ def test_receipt_dependency_changes_require_new_advice(monkeypatch):
             previous = (await w.advise())["receipt_id"]
             monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "r3.6")
 
-            async def renewed(previous):
+            async def renewed(previous, expected="receipt_dependencies_changed"):
                 status, body, stored = await w.record({"advice_receipt_id": previous})
                 assert (status, stored) == (422, None), body
-                assert "receipt_dependencies_changed" in str(body), body
+                assert body["detail"]["reason"] == expected, body
                 current = (await w.advise())["receipt_id"]
                 assert current and current != previous
                 assert (await w.advise())["receipt_id"] == current
@@ -1772,7 +1772,9 @@ def test_receipt_dependency_changes_require_new_advice(monkeypatch):
                 "UPDATE fields SET crop='wheat', row_version=row_version+1 WHERE field_id=$1",
                 w.field,
             )
-            previous = await renewed(previous)
+            # Material crop and active season changes have precedence over
+            # the narrower dependency receipt rejection.
+            previous = await renewed(previous, CHANGED)
             try:
                 await w.admin.execute(
                     "INSERT INTO seasons (season_id, tenant_id, field_id, crops, sowing_date, status)"
@@ -1781,7 +1783,7 @@ def test_receipt_dependency_changes_require_new_advice(monkeypatch):
                     w.a,
                     w.field,
                 )
-                previous = await renewed(previous)
+                previous = await renewed(previous, CHANGED)
                 await w.admin.execute(
                     "INSERT INTO soil_lab_tests (test_id, tenant_id, field_id, status, sampled_on, result)"
                     """ VALUES ($1, $2::uuid, $3, 'published', CURRENT_DATE, '{"ph":7.4}'::jsonb)""",

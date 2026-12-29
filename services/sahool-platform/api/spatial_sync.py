@@ -584,19 +584,15 @@ async def export_field(conn, user, field, workspace_field):
     row = await conn.fetchrow(
         """SELECT field_id, farm_id, name, crop, area_ha, ST_AsGeoJSON(geom)::json AS geometry
              FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE""",
-        str(user.tenant_id),
-        field,
+        str(user.tenant_id), field,
     )
     if row is None:
         raise HTTPException(404, "field unavailable")
     if row["farm_id"] is None:
         # A legacy field has no farm whose grant or opt-in could authorize the
         # workspace. Only a tenant-wide owner may use the original direct API.
-        if (
-            workspace_field is not None
-            or not user.farm_access_all
-            or not gis_allowed(user, None, "gis_export")
-        ):
+        if (workspace_field is not None or not user.farm_access_all
+                or not gis_allowed(user, None, "gis_export")):
             raise HTTPException(404, "field unavailable")
     else:
         await require_gis_link(conn, user, field, "gis_export")
@@ -617,10 +613,8 @@ def download_geometry(payload):
         return Response(
             Path(result["path"]).read_bytes(),
             media_type="application/x-ndjson" if fallback else "application/vnd.apache.parquet",
-            headers={
-                "Cache-Control": "private, no-store",
-                "Content-Disposition": f'attachment; filename="field.{suffix}"',
-            },
+            headers={"Cache-Control": "private, no-store",
+                     "Content-Disposition": f'attachment; filename="field.{suffix}"'},
         )
 
 

@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "00a0bb5850effef84bac2f9f8d886d7779560826",
+  "measured_on": "0be2030f61dddd820c3508e2aaade69747e01896",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "3b9c8fadce81ca243d93e0586db3bba590d2da578a5e4ead48a5216ef7bbaacb",
+  "measurement_input_digest": "aa3c0a1b483f3038d1e3b068730e1e7e0f2cd19d85c220dda7b1d7963baa6992",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "d9dd14e250120dc365f441c8d8088e2487806406886045b7d4915b0c6cb18f60",
+  "measurement_basis_digest": "1542646c991e085de9b4fdfc7b114b30046ccecc4644ccc16cb21930068153ab",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -76,7 +76,7 @@
     },
     {
       "path": "services/decision-service/persistence.py",
-      "sha256": "67303dbb0a73c6f1ce609dbd137780ddcca8ab61350c55b11e187beb61cd8ab5"
+      "sha256": "7ee75c6e647027f1a655f0a371b9cf614956cc267f5870a755cdf55d3dbc0c69"
     },
     {
       "path": "services/decision-service/rollback.py",
@@ -144,7 +144,7 @@
     },
     {
       "path": "services/raster-service/db_persist.py",
-      "sha256": "c16819573cb81d29bd8c581031fe959dce3f20ac0dbec2f97af96f7b157c19fb"
+      "sha256": "3ded433f9d6791e9937f7d3d16fc86202673c9de627f2f5d9f33be92621d0f0e"
     },
     {
       "path": "services/raster-service/field_pair_review.py",
@@ -204,7 +204,7 @@
     },
     {
       "path": "services/sahool-platform/api/farm_scope.py",
-      "sha256": "51307801aa915d87d47be20e21185b4d2b2d65637e85ed21e66d2887f249ef8b"
+      "sha256": "dc9a320349f3f65a9edef81c86f823b4d2eea25d4f6eba4f0e49fd48cf092502"
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",
@@ -217,6 +217,10 @@
     {
       "path": "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
       "sha256": "88126087c8a612e23992aa2c099eb923f957debfacbd72583a2dd4bfc54b9f67"
+    },
+    {
+      "path": "services/sahool-platform/api/live_claim.py",
+      "sha256": "a84580531cea15498a9b9e5642734e278edc6d620a5604b0ed623032405799b0"
     },
     {
       "path": "services/sahool-platform/api/phase_runtime_store.py",
@@ -239,12 +243,8 @@
       "sha256": "27dc015ca61c76e26cffb0efad597f985fa48d34deaf9b78dff93467e651c5d8"
     },
     {
-      "path": "services/sahool-platform/api/service_token_auth.py",
-      "sha256": "ec869a4e878dbc0df2cd279a7adcaedf3c78dfd95c601e46f15da821804e4901"
-    },
-    {
       "path": "services/sahool-platform/core/tenant_audit.py",
-      "sha256": "3e1a62b6e04d0042ada87267ac14ea1288354b611044c748f9bcc30fbb29f2ec"
+      "sha256": "10bb04cc15733d4dbd3333ba0c8e66378b5f4377f2a18904f223577f29fbfd16"
     },
     {
       "path": "services/sahool-platform/core/workflow_engine.py",
@@ -252,7 +252,7 @@
     },
     {
       "path": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
-      "sha256": "f5a33a6b1bd23c336fd3b1d4258a7e9f174db1ea3082fd539a2006992678326e"
+      "sha256": "4d3dfd72aea771ca287bdd553da3ffe092e561f6f242bcae476b175494b6aeca"
     },
     {
       "path": "services/scout-ingest-service/field_forms_api.py",
@@ -340,7 +340,7 @@
     "services/sahool-platform/api/phase_runtime_store.py:101",
     "services/sahool-platform/api/phase_runtime_workers.py:63",
     "services/sahool-platform/api/phase_runtime_workers.py:64",
-    "services/sahool-platform/workers/canonical_execution_learning_worker.py:209",
+    "services/sahool-platform/workers/canonical_execution_learning_worker.py:208",
     "services/soil-service/p1_store.py:11",
     "services/soil-service/p2_store.py:32",
     "services/soil-service/p3_store.py:27",

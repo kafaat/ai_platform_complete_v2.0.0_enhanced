@@ -19,6 +19,8 @@ C6/H6 في تقرير الفجوات). **القيم محفوظة كما كانت
 
 from __future__ import annotations
 
+from shared.contracts.soil.salinity_evidence import SALINITY_CRITICAL_ECE as SALINITY_CRITICAL_ECE
+
 # ════════════════════════════════════════════════════════════
 # الإجهاد الحراريّ (مقاييس مختلفة — موثّقة بصراحة، لا تُدمَج)
 # ════════════════════════════════════════════════════════════
@@ -48,7 +50,7 @@ FROST_CRITICAL_C = 0.0
 # ملوحة التربة ECe (dS/m): 4–8 متوسّطة، >8 حرجة (FAO salinity classes). شائعة في
 # ترب اليمن المرويّة بمياه مالحة/جوفيّة بتهامة والمناطق الجافّة.
 SALINITY_MODERATE_ECE = 4.0
-SALINITY_CRITICAL_ECE = 8.0
+# SALINITY_CRITICAL_ECE is shared with the read-only advisor under ADR-0062.
 
 # pH التربة: ≥7.8 قلويّة تحدّ توفّر المغذّيات (P/Fe/Zn) — شائعة في ترب اليمن الجيريّة.
 HIGH_PH_THRESHOLD = 7.8

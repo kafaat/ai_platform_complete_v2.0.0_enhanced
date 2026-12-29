@@ -857,9 +857,11 @@ def resolve(
         entrypoints = edge.get("entrypoints") or []
         for entrypoint in dict.fromkeys(entrypoints):
             parts = entrypoint.split(None, 1)
+            # A browser call proves only the frontend consumer. Leave other
+            # callers of the same route for their own evidence in classify().
             chains = (
                 index.get((edge["from"], parts[0].upper(), normalise(parts[1])), [])
-                if len(parts) == 2
+                if len(parts) == 2 and edge.get("to", "frontend") == "frontend"
                 else []
             )
             if not chains:

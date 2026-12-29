@@ -1020,25 +1020,20 @@ async def current_task_evidence(conn, tenant, field, season):
         return None
     day = ledger_today()
     row = await conn.fetchrow(_CURRENT_TASK_EVIDENCE_SQL, tenant, field, season, day)
-    if (
-        not row
-        or not row["weather_snapshot_id"].strip()
-        or not re.fullmatch("[0-9a-f]{64}", row["executability_digest"])
+    if not row or not row["weather_snapshot_id"].strip() or not re.fullmatch(
+        "[0-9a-f]{64}", row["executability_digest"]
     ):
         return None
     end = min(ledger_day_start(day + timedelta(days=1)), row["valid_until"])
     return {
         "dispatch_evidence": {
-            "policy_version": policy,
-            "weather_snapshot_id": row["weather_snapshot_id"],
+            "policy_version": policy, "weather_snapshot_id": row["weather_snapshot_id"],
             "resource_snapshot_id": row["executability_digest"],
             "valid_until": end.astimezone(UTC).isoformat(),
         },
         "task_source": {
             "water_source_revision": task_source_revision(proof),
-            "target_id": target,
-            "season_id": season,
-            "ledger_id": str(row["ledger_id"]),
+            "target_id": target, "season_id": season, "ledger_id": str(row["ledger_id"]),
             "ledger_revision": row["updated_at"].astimezone(UTC).isoformat(),
             "maximum_safe_depth_mm_event": float(row["maximum_safe_depth_mm_event"]),
         },
@@ -1064,12 +1059,8 @@ async def bind_task_evidence(user, candidate, policy, ledger):
     ):
         return
     rec, evidence = candidate["recommendation"], candidate["provenance"]
-    if (
-        rec["should_irrigate"] is not True
-        or rec["forecast_hold"]
-        or candidate["requires_expert_review"]
-        or evidence["applied_water_status"] != "recorded"
-    ):
+    if (rec["should_irrigate"] is not True or rec["forecast_hold"] or
+            candidate["requires_expert_review"] or evidence["applied_water_status"] != "recorded"):
         return
     async with platform_runtime.tenant_connection(user, read_only=True) as conn:
         snapshot = await current_task_evidence(
@@ -1095,10 +1086,7 @@ def attach_task_evidence(candidate, policy, ledger, snapshot):
         return
     refs = snapshot["dispatch_evidence"]
     depth = rec.get("application", {}).get("gross_refill_mm")
-    if (
-        policy == refs["policy_version"]
-        and evidence["et0"] == refs["weather_snapshot_id"]
-        and type(depth) in (float, int)
-        and 0 < depth <= snapshot["task_source"]["maximum_safe_depth_mm_event"]
-    ):
+    if (policy == refs["policy_version"] and evidence["et0"] == refs["weather_snapshot_id"]
+            and type(depth) in (float, int)
+            and 0 < depth <= snapshot["task_source"]["maximum_safe_depth_mm_event"]):
         candidate.update(snapshot)
