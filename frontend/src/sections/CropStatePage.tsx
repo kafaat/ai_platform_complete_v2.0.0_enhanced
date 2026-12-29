@@ -11,6 +11,7 @@ import { useCropDecision, useFields } from '../hooks/useApi';
 import { useSelectedField } from '../hooks/useSelectedField';
 import type { CropDecisionInput, CropDecisionForecastDay } from '../services/api';
 import { ErrorState } from '../components/StateViews';
+import { ndviRefusal } from '../lib/ndviRefusal';
 
 // الحقل الخام كما يصل من useFields — نقرأ منه فقط ما نعبّئ به النموذج بصدق.
 interface PrefillField {
@@ -162,7 +163,7 @@ export default function CropStatePage() {
         </div>
       </div>
 
-      {mut.isError && <ErrorState title="تعذّر تقييم حالة المحصول" onRetry={onCompute} />}
+      {mut.isError && <ErrorState title="تعذّر تقييم حالة المحصول" detail={ndviRefusal(mut.error)} onRetry={onCompute} />}
 
       {res && (
         <div className="space-y-4">

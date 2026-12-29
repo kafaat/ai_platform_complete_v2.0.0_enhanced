@@ -10,6 +10,7 @@ import { Droplets, Calculator, Info, AlertTriangle, Satellite } from 'lucide-rea
 import { useSelectedField } from '../hooks/useSelectedField';
 import { computeFieldEtcDual, asApiError } from '../services/api';
 import type { EtcDualInput, EtcDualResult } from '../services/api';
+import { ndviRefusal } from '../lib/ndviRefusal';
 import { useLocation } from 'react-router';
 
 export default function EtcDualPage() {
@@ -78,7 +79,7 @@ export default function EtcDualPage() {
       .catch(e => {
         if (!isCurrent()) return;
         const detail = asApiError(e)?.response?.data?.detail;
-        setError(typeof detail === 'string' ? detail : 'تعذّر حساب ETc المزدوج.');
+        setError(typeof detail === 'string' ? detail : ndviRefusal(e) ?? 'تعذّر حساب ETc المزدوج.');
         setResult(null);
       })
       .finally(() => { if (isCurrent()) setLoading(false); });

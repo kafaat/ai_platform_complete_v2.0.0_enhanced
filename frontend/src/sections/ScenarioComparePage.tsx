@@ -9,6 +9,7 @@ import { GitCompare, AlertTriangle, TrendingUp } from 'lucide-react';
 import { computeProfitAwareDecision } from '../services/api';
 import type { ProfitAwareDecisionInput, ProfitAwareDecisionResult, CropDecisionForecastDay } from '../services/api';
 import { ErrorState } from '../components/StateViews';
+import { ndviRefusal } from '../lib/ndviRefusal';
 
 const POLICIES: { key: string; label: string }[] = [
   { key: 'water_saving',   label: 'توفير الماء' },
@@ -42,6 +43,7 @@ export default function ScenarioComparePage() {
   const [rows, setRows] = useState<{ policy: string; res: ProfitAwareDecisionResult }[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(false);
+  const [reason, setReason] = useState<string>();
 
   const numOr = (s: string, d: number): number => {
     const n = Number(s);
@@ -70,7 +72,7 @@ export default function ScenarioComparePage() {
     };
     Promise.all(POLICIES.map(p => computeProfitAwareDecision({ ...base, policy: p.key })))
       .then(rs => setRows(POLICIES.map((p, i) => ({ policy: p.key, res: rs[i] }))))
-      .catch(() => { setRows(null); setErr(true); })
+      .catch(e => { setRows(null); setErr(true); setReason(ndviRefusal(e)); })
       .finally(() => setLoading(false));
   };
 
@@ -139,7 +141,7 @@ export default function ScenarioComparePage() {
         </div>
       </div>
 
-      {err && <ErrorState title="تعذّرت المقارنة" onRetry={onCompare} />}
+      {err && <ErrorState title="تعذّرت المقارنة" detail={reason} onRetry={onCompare} />}
 
       {rows && (
         <div className="rounded-xl border overflow-hidden" style={{ background: 'rgb(var(--sahool-surface))', borderColor: 'rgb(var(--sahool-border))' }}>

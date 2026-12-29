@@ -248,7 +248,7 @@ async def test_a_typed_ndvi_does_not_take_the_day_of_the_stored_image(
 )
 def test_a_typed_ndvi_that_cannot_be_is_refused_before_it_sets_the_water(ask):
     """Kc is cut to its two ends: 75 typed for 0.75 asked for the water of a full canopy."""
-    for value in (75, 1.001, -1.001, float("nan"), float("inf"), True, "0.5"):
+    for value in (75, 1.0001, -1.0001, float("nan"), float("inf"), True, "0.5"):
         with pytest.raises(ValidationError) as refused:
             ask(ndvi=value)
         assert [error["loc"] for error in refused.value.errors()] == [("ndvi",)]
