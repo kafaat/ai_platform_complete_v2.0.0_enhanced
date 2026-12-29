@@ -94,7 +94,9 @@ def test_workspace_read_contract_catches_duplicates_and_missing_query():
     from scripts.ci.field_workspace_production_closure_gate import check_workspace_reads
 
     path = "/api/v1/irrigation/schedules?field_id={field_id}"
-    source = (ROOT / "frontend/src/sections/fieldWorkspaceCompletionContract.ts").read_text(encoding="utf-8")
+    source = (ROOT / "frontend/src/sections/fieldWorkspaceCompletionContract.ts").read_text(
+        encoding="utf-8"
+    )
     assert path in source
     for mutation in (
         source.replace(path, path.split("?")[0]),

@@ -520,7 +520,9 @@ def test_registry_preview_and_owner_command_agree_on_resolution(resolution):
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(not os.getenv("RASTER_TEST_DATABASE_URL"), reason="isolated PostgreSQL required")
+@pytest.mark.skipif(
+    not os.getenv("RASTER_TEST_DATABASE_URL"), reason="isolated PostgreSQL required"
+)
 def test_manual_cog_replay_preserves_the_original_scene_in_postgres(owner_api, monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
@@ -531,7 +533,9 @@ def test_manual_cog_replay_preserves_the_original_scene_in_postgres(owner_api, m
         db = await asyncpg.connect(os.environ["RASTER_TEST_DATABASE_URL"])
         try:
             # Exercise the owner SQL against an isolated copy of the real v114 schema.
-            await db.execute("CREATE TEMP TABLE raster_registry (LIKE public.raster_registry INCLUDING ALL)")
+            await db.execute(
+                "CREATE TEMP TABLE raster_registry (LIKE public.raster_registry INCLUDING ALL)"
+            )
             await db.execute("SET search_path = pg_temp")
 
             # Keep the temporary table alive through the three owner calls.
@@ -543,8 +547,15 @@ def test_manual_cog_replay_preserves_the_original_scene_in_postgres(owner_api, m
             before = await db.fetchrow("SELECT * FROM pg_temp.raster_registry")
             with pytest.raises(HTTPException) as conflict:
                 await rw.register_cog_entry(
-                    _cog(scene_id=None, cloud_pct=None, resolution_m=None, quality_score=70,
-                         bbox=None, bands={}, metadata={}),
+                    _cog(
+                        scene_id=None,
+                        cloud_pct=None,
+                        resolution_m=None,
+                        quality_score=70,
+                        bbox=None,
+                        bands={},
+                        metadata={},
+                    ),
                     "svc-token",
                 )
             assert conflict.value.status_code == 409
