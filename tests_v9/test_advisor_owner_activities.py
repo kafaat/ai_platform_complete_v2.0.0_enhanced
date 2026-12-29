@@ -212,7 +212,7 @@ def test_surface_must_equal_the_accepted_lab_value(monkeypatch):
 
 def test_work_saved_without_a_season_does_not_hide_the_field(monkeypatch):
     """The owner publishes ``season_id: null`` for it (``activity_event_payload``)."""
-    late = _event("p", "pruning", "2026-12-24", season_id=None)
+    late = _event("p", "pruning", "2026-12-24", season_id=None, field_id=None, tenant_id=None)
     for question, day in ((LAST, "2026-12-24"), ("متى آخر ري؟", "2026-12-21")):
         with monkeypatch.context() as wire:
             answer, _ = _chat(wire, [_irrigation(), late], question)
@@ -228,6 +228,15 @@ def test_older_work_of_the_last_season_does_not_hide_this_one(monkeypatch, extra
             with monkeypatch.context() as wire:
                 answer, _ = _chat(wire, events, question)
             assert "2026-12-21" in answer and "2026-03-02" not in answer
+
+
+@pytest.mark.parametrize("days", [("2026-12-23", "2026-03-02"), ("2026-03-02", "2026-12-21")])
+def test_later_work_of_another_season_stops_the_answer(monkeypatch, days):
+    others = [_event(f"o{day}", "irrigation", day, season_id="previous") for day in days]
+    for events in ([_irrigation(), *others], others):
+        with monkeypatch.context() as wire:
+            answer, ids = _chat(wire, events, "متى آخر ري؟")
+        assert "2026-" not in answer and "field-reading:operations_timeline" not in ids
 
 
 def test_planned_work_is_not_completed(monkeypatch):

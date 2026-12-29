@@ -108,12 +108,12 @@ def text(day=None, now=NOW, **products):
     return measurements_ar(owner_state(**products), field_id=FIELD, day=day, now=now)
 
 
-def ask(monkeypatch, current, body=None, headers=None, receipt=None):
+def ask(monkeypatch, current, body=None, headers=None, receipt=None, found=()):
     """The whole chat path; only the wire to other services is canned."""
 
     def transport(request):
         if request.url.path == "/v1/search":
-            return httpx.Response(200, json={"annotations": []})
+            return httpx.Response(200, json={"annotations": list(found)})
         if request.url.path == "/v1/edges":
             return httpx.Response(200, json={"edges": []})
         raise AssertionError(request.url.path)

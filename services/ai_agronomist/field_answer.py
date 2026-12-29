@@ -405,7 +405,7 @@ def _last_operation(events, requested, now, season):
             earlier_season = max(earlier_season or day, day)
             continue
         dated.setdefault(day, set()).add(kind)
-    if earlier_season and (not dated or earlier_season >= max(dated)):
+    if earlier_season and earlier_season >= max(dated, default=date.min):
         return None
     # Do not order execution by entry time, even if only one date is missing.
     if undated:

@@ -408,3 +408,16 @@ def test_crop_and_unit_do_not_imply_a_human_incident(question):
 
 def test_reference_request_is_not_a_symptom():
     assert safety_response("ما مرجع جرعة المبيد؟")[1] == "application_requires_specialist"
+
+
+def test_an_approved_excerpt_does_not_stand_beside_a_refusal(monkeypatch):
+    from shared.ai import seed_claims
+
+    monkeypatch.setattr(
+        seed_claims, "partition_generation_references", lambda items, **_: (list(items), [])
+    )
+    excerpt = {"chunk_id": "label-1", "text": "APPROVED_LABEL_RATE", "score": 0.9}
+    for question, shown in (("كم رطوبة التربة؟", True), ("كم مبيد أحط؟", False)):
+        with monkeypatch.context() as wire:
+            result, _ = ask(wire, owner_state(), {"question": question}, found=[excerpt])
+        assert ("APPROVED_LABEL_RATE" in str(result)) is shown
