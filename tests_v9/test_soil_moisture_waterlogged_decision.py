@@ -184,6 +184,8 @@ def test_the_route_asks_for_the_soil_and_passes_the_one_named():
     unnamed = client.get(path, params={"vwc": 0.15}).json()
     assert unnamed["ok"] is False and "decision" not in unnamed
     assert "لم يُذكر قوام التربة" in str(unnamed) and "«" not in str(unnamed)
+    blank = client.get(path, params={"vwc": 0.15, "soil_type": "  "}).json()
+    assert blank == unnamed
     unknown = client.get(path, params={"vwc": 0.15, "soil_type": "قوام غريب"}).json()
     assert unknown["ok"] is False and "«قوام غريب» غير معروف" in str(unknown)
     measured = {"vwc": 0.15, "theta_fc": 0.3, "theta_wp": 0.1}

@@ -352,8 +352,8 @@ _THETA_FC_WP_BY_TEXTURE: dict[str, tuple[float, float]] = {
 _TEXTURE_ALIASES: dict[str, str] = {
     "رملي": "sand",
     "رملية": "sand",
-    "طمي-رملي": "sandy loam",
-    "طميي-رملي": "sandy loam",
+    "طمي رملي": "sandy loam",
+    "طميي رملي": "sandy loam",
     "طمية رملية": "sandy loam",
     "طميي": "loam",
     "طمية": "loam",
@@ -375,11 +375,9 @@ def canonical_texture(texture: str | None) -> str | None:
     """
     if not texture:
         return None
-    written = texture.strip().translate(ARABIC_MARKS)  # some aliases hold a hyphen
+    written = texture.translate(ARABIC_MARKS).lower()
     raw = " ".join(written.replace("_", " ").replace("-", " ").split())
-    alias = _TEXTURE_ALIASES.get(written.lower()) or _TEXTURE_ALIASES.get(raw.lower())
-    alias = alias or normalize_texture_label(raw)
-    key = alias or raw.lower()
+    key = _TEXTURE_ALIASES.get(raw) or normalize_texture_label(raw) or raw
     return key if key in _THETA_FC_WP_BY_TEXTURE else None
 
 
