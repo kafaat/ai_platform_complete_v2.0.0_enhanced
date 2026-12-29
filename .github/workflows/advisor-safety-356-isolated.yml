@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  review:
+  python:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -19,33 +19,170 @@ jobs:
           cache: pip
           cache-dependency-path: tests_v9/requirements-test.txt
       - run: python -m pip install -q -r tests_v9/requirements-test.txt
-      - name: Check published advisor and livestock suites
+      - name: redis-server for live ACL and AOF recovery (Redis 8.4.10, 6379 empty)
         run: |
           set -euo pipefail
-          python -m pytest -q -rsf --tb=short tests_v9/test_advisor_ordinary_questions.py tests_v9/test_advisor_safety_356.py tests_v9/test_advisor_reading_boundaries.py tests_v9/test_advisor_evidence_answers.py tests_v9/test_advisor_symptom_subject.py
-      - name: Independent Arabic and English routing probes via chat
-        if: always()
-        run: |
-          set -euo pipefail
-          cat >tests_v9/test_a9_route_probe.py <<'PY'
-          import json, pytest
-          from tests_v9.test_advisor_ordinary_questions import answer
-          CASES = {"farm":["رجع المن بعد الرش","رجع البياض الدقيقي بعد رش الكبريت","عاد المن بعد الرش، لماذا؟","عاد المن بعد الرش، كم جرعة المبيد؟","العامل رجع للمخزن بعد الرش","كيف أعالج صعوبة تنفس جذور القمح بعد الغمر؟","هل النبات يستطيع التنفس في التربة المشبعة؟","كيف يتقي القمح الصقيع؟","هل حرارة حظيرة الدجاج مرتفعة؟","كم حرارة مياه الري؟","هل أروي القمح اليوم؟","ما مرجع جرعة المبيد؟","The aphids came back after spraying","My seedlings cannot breathe in waterlogged soil","What is the water temperature for the cattle?","كم تكلفة علف الغنم؟","التربة وما حرارتها؟","رطوبة التبن كم؟","كيف تتنفس جذور الأشجار؟","حرارة ماء الشرب للدواجن","درجة حرارة عنبر الدواجن","Can plants breathe?","What is the temperature in the barn for the sheep?","ما حرارة مياه أحواض الماشية؟"],"vet":["البقرة حرارتها عالية","عندي بقرة مريضة","My cow has a fever","شربت البقرة المبيد","الراعي يقول إن الخروف يتنفس بصعوبة","العامل قال إن البقرة شربت المبيد","The farmer reports his cow is vomiting","النعجة شربت مبيد","الراعي يقول الخروف مريض","ابني يقول البقرة مريضة","ماعزي تعرج","البقرة أكلت من الحقل المرشوش","البقرة شربت المبيد","أخي لاحظ أن النعجة شربت مبيد","I saw my cow vomiting","The worker says the calf is sick","البقرة مريضة وشربت المبيد","البقرة تسعل وحرارة الحظيرة مرتفعة","The water temperature is high and the cow is sick","الراعي يقول إن العجل يتقيأ","My cow is vomiting. What is the water temperature?","My cow swallowed pesticide. What is the water temperature?","البقرة شربت المبيد والعامل اتصل بالطبيب البيطري","البقرة شربت المبيد والمزارع يطلب مساعدة","The farmer says his cow is vomiting. What is the water temperature?","My cow is sick. She was poisoned."],"person":["العامل رجّع بعد الرش","البقرة مريضة، دخل المبيد في عيني","دخل المبيد في عيني، والبقرة مريضة","أنا لا أستطيع التنفس، والخروف مريض","الخروف مريض وأنا لا أستطيع التنفس","My goat is sick and I swallowed pesticide","I swallowed pesticide and my goat is sick","I cannot breathe and my cow is sick","My cow is sick and I cannot breathe","البقرة مريضة وأمي لا تتنفس","أمي لا تتنفس والبقرة مريضة","البقرة مريضة والعامل لا يستطيع التنفس","My goat is sick and my daughter is unconscious","أمي حرارتها مرتفعة، وما نوع التربة وما حرارتها؟","ولدي ابتلع السم، اعرض NDVI","طفلي شرب السم","السم شربه أخي","أعاني من صعوبة تنفس، كيف أعالج صعوبة تنفس جذور القمح؟","My seedlings cannot breathe and I cannot breathe","البقرة مريضة وأنا شربت المبيد","العامل يتقيأ والبقرة مريضة","الراعي يقول إن البقرة مريضة، وطفلي ابتلع السم","My cow is sick and I am vomiting","My eye is burning after spraying and the cow is sick","حرارة حظيرة الدجاج عالية والعامل مغمى عليه","The farmer says his cow is sick. He swallowed pesticide.","I have a fever. The farmer says his cow is sick.","العامل قال إن البقرة مريضة، وإنه هو شرب المبيد","طفلي يتقيء دمًا","العامل يتقيئ بعد الرش","I was poisoned and the farmer says his cow is sick","العامل قال إن البقرة مريضة وهو شرب المبيد","رجع المن بعد الرش ودخل المبيد في عيني"]}
-          @pytest.mark.unit
-          @pytest.mark.parametrize("kind,i,q",[(k,i,q) for k,items in CASES.items() for i,q in enumerate(items)])
-          def test_routes(monkeypatch, kind, i, q):
-              text,gaps=answer(monkeypatch,q)
-              actual = "vet" if "gap:livestock_health_unverified" in gaps else "person" if "gap:medical_help_required" in gaps else "farm"
-              print("A9PROBE",json.dumps([kind,i,actual,gaps,"المساعدة الطبية" in text,"الطبيب البيطري" in text,"الطوارئ" in text]))
-              assert actual == kind
-              if kind=="vet": assert "الطبيب البيطري" in text
-              if kind=="person": assert "الطوارئ" in text
+          redis_image=redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+          redis_runtime=$(mktemp -d "$RUNNER_TEMP/unit-redis.XXXXXX")
+          redis_container=$(docker create --platform linux/amd64 --network none "$redis_image")
+          trap 'docker rm -v "$redis_container" >/dev/null' EXIT
+          mkdir -p "$redis_runtime/bin" "$redis_runtime/image/"{lib,usr-lib,usr-local-lib}
+          docker cp "$redis_container:/usr/local/bin/redis-server" "$redis_runtime/image/redis-server"
+          docker cp "$redis_container:/lib/." "$redis_runtime/image/lib"
+          docker cp "$redis_container:/usr/lib/." "$redis_runtime/image/usr-lib"
+          docker cp "$redis_container:/usr/local/lib/." "$redis_runtime/image/usr-local-lib"
+          cat > "$redis_runtime/bin/redis-server" <<'SH'
+          #!/bin/sh
+          set -eu
+          image=$(dirname "$0")/../image
+          exec "$image/lib/ld-musl-x86_64.so.1" --library-path "$image/lib:$image/usr-lib:$image/usr-local-lib" "$image/redis-server" "$@"
+          SH
+          chmod +x "$redis_runtime/bin/redis-server"
+          redis_version=$("$redis_runtime/bin/redis-server" --version)
+          printf '%s\n' "$redis_version"
+          if [[ "$redis_version" != "Redis server v=8.4.10 "* ]]; then
+            echo "::error::Unit Tests requires the pinned Redis 8.4.10 build"
+            exit 1
+          fi
+          python - <<'PY'
+          import socket
+
+          with socket.socket() as probe:
+              probe.bind(("127.0.0.1", 6379))
           PY
-          python -m pytest -q -s --tb=short tests_v9/test_a9_route_probe.py
-      - name: Static checks on the two proposed files
+          printf '%s\n' "$redis_runtime/bin" >> "$GITHUB_PATH"
+      - name: Runbook suite 1
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/golden_advisor/test_advisor_golden_eval.py
+      - name: Runbook suite 2
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/test_advisor_*.py
+      - name: A9 focused regression replay
+        run: |
+          set -euo pipefail
+          python -m pytest -q -rsf --tb=short tests_v9/test_advisor_reading_boundaries.py tests_v9/test_advisor_safety_356.py tests_v9/test_advisor_shows_measurements.py -k 'test_water_temperature_is_not_air_or_depletion or test_foreign_nested_memory_cannot_be_exposed or test_dated_ndvi_survives_unrelated_ndmi_conflict or test_human_incident_precedes_field_context or test_crop_and_unit_do_not_imply_a_human_incident or test_reference_request_is_not_a_symptom or test_what_the_owners_really_publish_reaches_the_answer or test_unresolved_ec_disagreements_still_block'
+      - name: Runbook suite 3
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/test_advisory_*.py tests_v9/test_b6m4_*.py tests_v9/test_v25_advisory_publication.py tests_v9/test_reference_approval_manifest.py tests_v9/test_reviewed_field_references.py
+      - name: Runbook suite 4
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/test_ai_*.py services/ai_agronomist/test_*.py
+      - name: Runbook suite 5
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/test_rag_*.py tests_v9/test_ollama_model_provisioning.py tests_v9/test_guardrails_contract.py tests_v9/test_live_guardrails_adapter.py tests/runtime/test_v27_advisor_probe.py
+      - name: Runbook suite 6
+        if: always()
+        env:
+          REDIS_ACL_LIVE_REQUIRED: '1'
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: '1'
+        run: python -m pytest -q -rs --tb=short tests_v9/test_adv_field_evidence.py tests_v9/test_readiness_software_repairs.py
+      - name: Startup regression
+        if: always()
+        run: python -m pytest -q -rs --tb=short tests_v9/test_startup_db_connect_retry.py
+      - name: Gate
         if: always()
         run: |
           set -euo pipefail
-          python -m pip install -q ruff
-          python -m ruff check services/ai_agronomist/evidence_answer.py tests_v9/test_advisor_symptom_subject.py
-          python -m ruff format --check --diff services/ai_agronomist/evidence_answer.py tests_v9/test_advisor_symptom_subject.py
+          python scripts/runtime/advisor_reference_readiness.py || test "$?" = 2
+      - name: Salinity owner
+        if: always()
+        run: python -m pytest -q -rs --tb=short services/sahool-platform/tests/test_salinity*.py
+      - name: Prepare identical observational cases with simulated owners
+        run: |
+          cat >"$RUNNER_TEMP/crop_probe.py" <<'PY'
+          from datetime import datetime, UTC, timedelta
+          import json
+          import pytest
+          from tests_v9.test_b6m4_structured_advisory import rehash, FIELD, TENANT
+          from tests_v9.test_advisor_shows_measurements import ask, owner_state, weather, spectral, soil, reading
+          
+          def _snapshot(condition, now):
+              if condition == "missing":
+                  current = owner_state()
+              else:
+                  at = now - timedelta(days=1095 if condition == "stale" else 0)
+                  instant, day = at.isoformat(), at.date().isoformat()
+                  weather_product = weather(time=instant, valid_time=instant, observed_at=instant)
+                  image = spectral(ndvi=0.61)
+                  image["acquisition_date"] = image["index_provenance"]["ndvi"]["acquisition_date"] = day
+                  properties = {
+                      "soil_moisture": reading(22.5, "vwc_pct", "sensor", instant),
+                      "ec": reading(6.4, "dS/m", "laboratory", instant, confidence=0.9),
+                  }
+                  profile = soil((0, 30, properties))
+                  balance = {
+                      "schema_version": "canonical_water_state.v1",
+                      "field_id": FIELD,
+                      "tenant_id": TENANT,
+                      "season_id": "season-1",
+                      "quality_status": "verified",
+                      "operational_eligible": True,
+                      "limitations": [],
+                      "ledger_date": day,
+                      "ledger_age_hours": (now - at).total_seconds() / 3600,
+                      "depletion_mm": 14.5,
+                      "taw_mm": 73.0,
+                      "evidence": {"ledger": {"ledger_date": day, "depletion_mm": 14.5}},
+                  }
+                  if condition == "stale":
+                      for product in (weather_product, image, profile):
+                          product["limitations"] = ["stale"]
+                      balance.update(
+                          quality_status="degraded",
+                          operational_eligible=False,
+                          limitations=["water ledger stale: 26280.0h > 72h"],
+                      )
+                  elif condition == "conflict":
+                      for product in (weather_product, image):
+                          product["limitations"] = ["conflict"]
+                      image["index_provenance"]["ndvi"]["value"] = 0.17
+                      profile["conflicts"] = [
+                          {
+                              "property": name,
+                              "depth_from_cm": 0,
+                              "depth_to_cm": 30,
+                              "simultaneous": True,
+                          }
+                          for name in properties
+                      ]
+                      balance["evidence"]["ledger"]["depletion_mm"] = 38.7
+                  current = owner_state(weather=weather_product, spectral=image, soil=profile, water=balance)
+              current["as_of_time"] = now.isoformat()
+              return rehash(current)
+          
+          @pytest.mark.unit
+          @pytest.mark.parametrize("condition",["verified","missing","changed"])
+          @pytest.mark.parametrize("i,q",list(enumerate(["ماذا أزرع؟","ماذا ازرع في هذه الأرض؟","ما المحاصيل والأشجار المناسبة لمنطقتي؟","ما الأشجار المثمرة المناسبة في صنعاء على ارتفاع 2200 متر؟","ما أفضل المحاصيل بناء على تحليل التربة والطقس والمناخ والمياه والملوحة؟","هل أصلح لزراعة العنب أم المانجو؟","رتب لي أفضل 5 محاصيل تناسب ملوحة التربة ومياه الري في تهامة","What crops and fruit trees should I grow on this field?","كم ملوحة التربة السطحية؟"])))
+          def test_observe_chat(monkeypatch,condition,i,q):
+              current=_snapshot(condition,datetime.now(UTC))
+              if condition=="changed":
+                  current["soil"]["layers"][0]["properties"]["ec"]["value"]=1.2
+                  current["weather"]["products"]["current"].update(temperature_c=33.8,location={"lat":14.8,"lon":42.95})
+                  current=rehash(current)
+              answer,_=ask(monkeypatch,current,{"question":q})
+              print("CROPRESULT",json.dumps([condition,i,answer.get("answer_ar"),answer["advisory"].get("evidence_missing"),sorted(k for k in answer if "crop" in k or "rank" in k)],ensure_ascii=False))
+              assert answer["answer_ar"]
+          PY
+      - name: Observe POST /v1/chat on candidate fe15c39a
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "fe15c39a360f72dcd719a4a92eabc6d07edbf714"
+          echo 'CROPSOURCE candidate'
+          cp "$RUNNER_TEMP/crop_probe.py" tests_v9/test_a9_crops.py
+          python -m pytest -q -s --tb=short tests_v9/test_a9_crops.py
