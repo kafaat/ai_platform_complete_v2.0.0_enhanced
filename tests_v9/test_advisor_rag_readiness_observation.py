@@ -30,18 +30,21 @@ _PROOF = {
 _PRIVATE = "synthetic-private-diagnostic"
 
 
-async def _readiness(monkeypatch, rag, *, kg_status=200):
+async def _readiness(monkeypatch, rag, *, kg_status=200, platform=(200, {"status": "ready"})):
     real_client = httpx.AsyncClient
     monkeypatch.setattr(main, "RAG_BASE_URL", "http://rag")
     monkeypatch.setattr(main, "KNOWLEDGE_GRAPH_URL", "http://kg")
-    monkeypatch.setattr(main, "GUARDRAILS_URL", "http://guardrails")
+    monkeypatch.setattr(main, "PLATFORM_URL", "http://platform")
 
     def owner_response(request):
         assert request.url.path == "/readyz"
         if request.url.host == "rag":
             return rag
+        if request.url.host == "platform":
+            return httpx.Response(platform[0], json=platform[1])
+        assert request.url.host == "kg", "a service that no answer needs is not asked"
         return httpx.Response(
-            kg_status if request.url.host == "kg" else 200,
+            kg_status,
             json={"status": "ready", "detail": _PRIVATE},
         )
 
@@ -70,7 +73,7 @@ async def test_readyz_reports_only_safe_owner_measurements(monkeypatch):
     assert response.json() == {
         "status": "ready",
         "service": "ai-agronomist",
-        "dependencies": {"rag": True, "knowledge_graph": True, "guardrails": True},
+        "dependencies": {"rag": True, "knowledge_graph": True, "platform": True},
         "generation_startup": startup,
         "details": {
             "rag": {
@@ -80,7 +83,7 @@ async def test_readyz_reports_only_safe_owner_measurements(monkeypatch):
                 "reason": None,
             },
             "knowledge_graph": {"status": "ready"},
-            "guardrails": {"status": "ready"},
+            "platform": {"status": "ready"},
         },
     }
     assert _PRIVATE not in response.text
@@ -149,13 +152,31 @@ async def test_unready_dependency_details_are_sanitized(monkeypatch, parity):
     assert response.status_code == 503
     detail = response.json()["detail"]
     assert detail["status"] == "not_ready"
-    assert detail["dependencies"] == {"rag": parity, "knowledge_graph": False, "guardrails": True}
+    assert detail["dependencies"] == {"rag": parity, "knowledge_graph": False, "platform": True}
     assert detail["details"]["rag"] == {
         "status": "ready" if parity else "not_ready",
         "embedding_space_identity": {"basis": "dimension_only"},
         "reason": "operational_proof_missing",
     }
     assert detail["details"]["knowledge_graph"] == {"status": "unavailable"}
+    assert _PRIVATE not in response.text
+
+
+@pytest.mark.parametrize(
+    "platform",
+    [
+        (503, {"status": "not ready", "db": "down", "detail": _PRIVATE}),
+        (200, {"status": "not ready", "detail": _PRIVATE}),
+    ],
+)
+async def test_the_advisor_is_not_ready_without_the_owner_of_the_fields(monkeypatch, platform):
+    """Every question about a field asks the platform first."""
+    response = await _readiness(monkeypatch, httpx.Response(200, json=_PROOF), platform=platform)
+
+    assert response.status_code == 503
+    detail = response.json()["detail"]
+    assert detail["dependencies"] == {"rag": True, "knowledge_graph": True, "platform": False}
+    assert detail["details"]["platform"] == {"status": "unavailable"}
     assert _PRIVATE not in response.text
 
 
