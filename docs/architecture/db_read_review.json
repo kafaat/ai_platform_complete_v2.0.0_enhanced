@@ -1,0 +1,1563 @@
+{
+  "base": "6b093ef",
+  "grants": false,
+  "reads": {
+    "actuation_killswitch::shared": {
+      "owner": "sahool-platform",
+      "purpose": "evaluate the tenant, field and valve stop policy before dispatch",
+      "queries": [
+        [
+          "shared/actuation_killswitch.py",
+          "is_actuation_halted",
+          "6d3a05886796354120670887a745dde0fe7f2c65b12b3d9652368524343a036d"
+        ],
+        [
+          "shared/actuation_killswitch.py",
+          "is_actuation_halted",
+          "cdf4cb2d8a01a91e0ac7198ac20b848218a6c24ff505569aaec3421ebcaa6628"
+        ]
+      ]
+    },
+    "automation_rules::actuator-service": {
+      "owner": "sahool-platform",
+      "purpose": "load trigger thresholds and action device before evaluating active rules",
+      "queries": [
+        [
+          "services/actuator-service/actuator_runtime.py",
+          "evaluate_rules",
+          "5c9c657e045a2259e0b20cc6a68439d7f03e155a0f26364dc5a1396331ad2554"
+        ]
+      ]
+    },
+    "backfill_run_items::raster-service": {
+      "owner": "sahool-platform",
+      "purpose": "backfill scan, status and idempotent scene scheduling",
+      "queries": [
+        [
+          "services/raster-service/backfill_scan_worker.py",
+          "_process_run",
+          "62e611a7f5e1f27a7189f89e1a6d24e38fa89d40d9f107e8cd801afaed6c0f0f"
+        ],
+        [
+          "services/raster-service/backfill_scan_worker.py",
+          "_process_run",
+          "ce862a277e8c3dad5c29b0c49f944f34b65370fdf2fa6a06c674a3d71279329f"
+        ],
+        [
+          "services/raster-service/backfill_scan_worker.py",
+          "_process_single_scene_run",
+          "62e611a7f5e1f27a7189f89e1a6d24e38fa89d40d9f107e8cd801afaed6c0f0f"
+        ],
+        [
+          "services/raster-service/backfill_scan_worker.py",
+          "_process_single_scene_run",
+          "87399606a59d4ceef7e6335ad2352a88f4a178ed6336e2c6612b46134f8dc216"
+        ],
+        [
+          "services/raster-service/db_persist.py",
+          "enqueue_single_scene_process",
+          "4c63dab79f60dce5f39f5c114849da1001382fddc3b73fc38f7982c00e09b5b3"
+        ],
+        [
+          "services/raster-service/db_persist.py",
+          "enqueue_single_scene_process",
+          "f8f324cdf6f373ccc8624fa558aac5293bba7000818fe1be1885a12c38563273"
+        ],
+        [
+          "services/raster-service/db_persist.py",
+          "get_backfill_run_status",
+          "40eaabcd15c378f62e67cfbdb66d7e8edc0ec8db95dbe72fc73f60bcd580cbfd"
+        ],
+        [
+          "services/raster-service/db_persist.py",
+          "get_backfill_run_status",
+          "e0e7d66cc077e0979635e81d1e528fbe71a9c921d5b0d7646febefeb2ea95bd9"
+        ]
+      ]
+    },
+    "backfill_run_items::scripts": {
+      "owner": "sahool-platform",
+      "purpose": "legacy image inventory and backfill diagnostics",
+      "queries": [
+        [
+          "scripts/diagnostics/element84_legacy_inventory.py",
+          "<module>",
+          "7c3c72acc4e4d5a7a57f037b2ebfcb63ed7b134c5ecf186066989ef6eacd886e"
+        ]
+      ]
+    },
+    "backfill_runs::raster-service": {
+      "owner": "sahool-platform",
+      "purpose": "backfill scan, status and idempotent scene scheduling",
+      "queries": [
+        [
+          "services/raster-service/backfill_scan_worker.py",
+          "_run_partition",
+          "8722555afab24988f068a021351c712e7dd3a47e2637495d1ca5e0fc0184b33d"
+        ],
+        [
+          "services/raster-service/db_persist.py",
+          "_submit_backfill_run",
+          "cdc6fc26fd760aa3603afa361936d224a3282a6894cf16aa24fb1ad880ac7b38"
+        ],
+        [
+          "services/raster-service/db_persist.py",
+          "get_backfill_run_status",
+          "6258ff2ff6739a111759e5b2f39c42a51f1f80416519eff7a29e6e5444a3c089"
+        ]
+      ]
+    },
+    "backfill_runs::scripts": {
+      "owner": "sahool-platform",
+      "purpose": "legacy image inventory and backfill diagnostics",
+      "queries": [
+        [
+          "scripts/diagnose_backfill_stuck.py",
+          "<module>",
+          "34e526e5a1efa0032eee8d6fca6dcf21428223c1762209d5d2f8177e0179a19e"
+        ],
+        [
+          "scripts/diagnose_backfill_stuck.py",
+          "_main",
+          "2fca5fe3951b7f02faf65cd516fe6f8c724645560c0686a15c79ead2bc74106d"
+        ],
+        [
+          "scripts/diagnose_backfill_stuck.py",
+          "_main",
+          "4e373bc0e859f6531b8538853d931e77ae827aacda483185c3f7b685707223b2"
+        ],
+        [
+          "scripts/diagnose_backfill_stuck.py",
+          "_main",
+          "ba1e22b9ca482d4ab7482e496968d6281e6f214fe8f7969483b4334c817b09cc"
+        ],
+        [
+          "scripts/diagnostics/element84_legacy_inventory.py",
+          "<module>",
+          "7c3c72acc4e4d5a7a57f037b2ebfcb63ed7b134c5ecf186066989ef6eacd886e"
+        ],
+        [
+          "scripts/diagnostics/element84_legacy_inventory.py",
+          "<module>",
+          "aced7d647169afccb3bb1bea1b23516dcc1fb9ce986f9757c5121cf77bb54514"
+        ]
+      ]
+    },
+    "canonical_projection_requests::scripts": {
+      "owner": "sahool-platform",
+      "purpose": "isolated JetStream round-trip assertion",
+      "queries": [
+        [
+          "scripts/e2e/canonical_projection_jetstream_roundtrip.py",
+          "_wait_processed",
+          "e65d29a0fd775cdb2ec3905d8193d28bc7cc34d73203c070b3f6cc6203697a0b"
+        ]
+      ]
+    },
+    "canonical_salinity_states::scripts": {
+      "owner": "sahool-platform",
+      "purpose": "isolated JetStream round-trip assertion",
+      "queries": [
+        [
+          "scripts/e2e/canonical_projection_jetstream_roundtrip.py",
+          "main",
+          "73eda684da92382bc6412ccacbc546ccd1d950333c1e9c0cc1d6bbdfa13dc1b8"
+        ]
+      ]
+    },
+    "decision_model_activation_requests::scripts": {
+      "owner": "decision-service",
+      "purpose": "C12 staging receipt, bound to a single tenant activation chain",
+      "queries": [
+        [
+          "scripts/staging/c12_live_activation_receipt.py",
+          "_sql",
+          "6a5da475be3ce0d0f3b1c584144e0b65fdfb30491ec6032e9823a18261a33f90"
+        ]
+      ]
+    },
+    "decision_model_activation_reviews::scripts": {
+      "owner": "decision-service",
+      "purpose": "C12 staging receipt, bound to a single tenant activation chain",
+      "queries": [
+        [
+          "scripts/staging/c12_live_activation_receipt.py",
+          "_sql",
+          "6a5da475be3ce0d0f3b1c584144e0b65fdfb30491ec6032e9823a18261a33f90"
+        ]
+      ]
+    },
+    "decision_model_monitoring_snapshots::scripts": {
+      "owner": "decision-service",
+      "purpose": "C12 staging receipt, bound to a single tenant activation chain",
+      "queries": [
+        [
+          "scripts/staging/c12_live_activation_receipt.py",
+          "_sql",
+          "6a5da475be3ce0d0f3b1c584144e0b65fdfb30491ec6032e9823a18261a33f90"
+        ]
+      ]
+    },
+    "decision_model_post_activation_verifications::scripts": {
+      "owner": "decision-service",
+      "purpose": "C12 staging receipt, bound to a single tenant activation chain",
+      "queries": [
+        [
+          "scripts/staging/c12_live_activation_receipt.py",
+          "_sql",
+          "6a5da475be3ce0d0f3b1c584144e0b65fdfb30491ec6032e9823a18261a33f90"
+        ]
+      ]
+    },
+    "decision_model_promotion_decisions::scripts": {
+      "owner": "decision-service",
+      "purpose": "C12 staging receipt, bound to a single tenant activation chain",
+      "queries": [
+        [
+          "scripts/staging/c12_live_activation_receipt.py",
+          "_sql",
+          "6a5da475be3ce0d0f3b1c584144e0b65fdfb30491ec6032e9823a18261a33f90"
+        ]
+      ]
+    },
+    "decision_model_registry_activation_claims::scripts": {
+      "owner": "decision-service",
+      "purpose": "C12 staging receipt, bound to a single tenant activation chain",
+      "queries": [
+        [
+          "scripts/staging/c12_live_activation_receipt.py",
+          "_sql",
+          "6a5da475be3ce0d0f3b1c584144e0b65fdfb30491ec6032e9823a18261a33f90"
+        ]
+      ]
+    },
+    "decision_model_registry_activation_commands::scripts": {
+      "owner": "decision-service",
+      "purpose": "C12 staging receipt, bound to a single tenant activation chain",
+      "queries": [
+        [
+          "scripts/staging/c12_live_activation_receipt.py",
+          "_sql",
+          "6a5da475be3ce0d0f3b1c584144e0b65fdfb30491ec6032e9823a18261a33f90"
+        ]
+      ]
+    },
+    "decision_model_registry_activation_receipts::scripts": {
+      "owner": "decision-service",
+      "purpose": "C12 staging receipt, bound to a single tenant activation chain",
+      "queries": [
+        [
+          "scripts/staging/c12_live_activation_receipt.py",
+          "_sql",
+          "6a5da475be3ce0d0f3b1c584144e0b65fdfb30491ec6032e9823a18261a33f90"
+        ]
+      ]
+    },
+    "decision_model_rollout_plans::scripts": {
+      "owner": "decision-service",
+      "purpose": "C12 staging receipt, bound to a single tenant activation chain",
+      "queries": [
+        [
+          "scripts/staging/c12_live_activation_receipt.py",
+          "_sql",
+          "6a5da475be3ce0d0f3b1c584144e0b65fdfb30491ec6032e9823a18261a33f90"
+        ]
+      ]
+    },
+    "decision_model_rollout_receipts::scripts": {
+      "owner": "decision-service",
+      "purpose": "C12 staging receipt, bound to a single tenant activation chain",
+      "queries": [
+        [
+          "scripts/staging/c12_live_activation_receipt.py",
+          "_sql",
+          "6a5da475be3ce0d0f3b1c584144e0b65fdfb30491ec6032e9823a18261a33f90"
+        ]
+      ]
+    },
+    "distributed_raster_jobs::scripts": {
+      "owner": "raster-service",
+      "purpose": "legacy image inventory and backfill diagnostics",
+      "queries": [
+        [
+          "scripts/diagnostics/element84_legacy_inventory.py",
+          "<module>",
+          "63f6422c43f5c938a0c3835e82c2700e67b4a93ddb6f8cefa41a742010b4669c"
+        ]
+      ]
+    },
+    "event_outbox::scripts": {
+      "owner": "sahool-platform",
+      "purpose": "isolated JetStream round-trip assertion",
+      "queries": [
+        [
+          "scripts/e2e/canonical_projection_jetstream_roundtrip.py",
+          "main",
+          "a5831f8a36aede1b34f47b85ffb3c3a8cd280ea0d1abef2f7dcab765089bd38c"
+        ],
+        [
+          "scripts/e2e/canonical_projection_jetstream_roundtrip.py",
+          "main",
+          "a5831f8a36aede1b34f47b85ffb3c3a8cd280ea0d1abef2f7dcab765089bd38c"
+        ]
+      ]
+    },
+    "events::scripts": {
+      "owner": "sahool-platform",
+      "purpose": "isolated JetStream round-trip assertion",
+      "queries": [
+        [
+          "scripts/e2e/canonical_projection_jetstream_roundtrip.py",
+          "main",
+          "9bf3ccb7ac2e5d7aa507f63af952357835a50579b205465953a0280afeb7506d"
+        ]
+      ]
+    },
+    "field_geometry_history::raster-service": {
+      "owner": "field-management-service",
+      "purpose": "select the matching geometry revision for a raster or drone asset",
+      "queries": [
+        [
+          "services/raster-service/db_persist.py",
+          "fetch_field_geometry_with_revision",
+          "f90ac32585755c8bec8673d6b61b2037dc6b322f2920f896ece2ef6c46fb7515"
+        ],
+        [
+          "services/raster-service/drone_quality.py",
+          "<module>",
+          "81d08bf56ee69621562a55933b81b68509d3724386d4a142b52e5d7736e0a0ff"
+        ],
+        [
+          "services/raster-service/follow_up_runtime.py",
+          "geometry_snapshot",
+          "aaad16c0225ed86d3f67b2d03fa2852afd96f08c520b8b5739f7833cbed9890a"
+        ],
+        [
+          "services/raster-service/routers/drone_quality_records.py",
+          "<module>",
+          "1ff149b7c715bde5f3baf1cec94de030f795ea3edb500191ef7dae0c583d94e4"
+        ]
+      ]
+    },
+    "field_weather_overlay::weather-signal-engine": {
+      "owner": "weather-service",
+      "purpose": "latest weather inputs and refresh watermark for the scheduled signal batch",
+      "queries": [
+        [
+          "services/weather-signal-engine/src/main.py",
+          "<module>",
+          "724643e2f3532e74a0e549af4bab6beb4dfaa7167d02235da2f5c4ff44580c1f"
+        ],
+        [
+          "services/weather-signal-engine/src/main.py",
+          "<module>",
+          "fed46b589eebd15538be425ebb571a9b0de88feffd89d599d298a37cddb8a47b"
+        ]
+      ]
+    },
+    "fields::raster-service": {
+      "owner": "field-management-service",
+      "purpose": "resolve field geometry and validate tenant and revision in raster processing",
+      "queries": [
+        [
+          "services/raster-service/db_persist.py",
+          "fetch_field_analytics_for_export",
+          "2c2dd34bc84b73a96182dde077373c3f7cf135c6fb6aa91e51927bb55f178e03"
+        ],
+        [
+          "services/raster-service/db_persist.py",
+          "fetch_field_analytics_for_export",
+          "bbe39886204868ae2bafe053a8f51d460bea918c3b35d1eeacc9d603ea603f20"
+        ],
+        [
+          "services/raster-service/db_persist.py",
+          "fetch_field_geometry",
+          "624e5832ed82f2ca29f45dcc48308530129317f0e18fbe7a6264217123253ec2"
+        ],
+        [
+          "services/raster-service/db_persist.py",
+          "fetch_field_geometry_with_revision",
+          "f90ac32585755c8bec8673d6b61b2037dc6b322f2920f896ece2ef6c46fb7515"
+        ],
+        [
+          "services/raster-service/drone_quality.py",
+          "<module>",
+          "81d08bf56ee69621562a55933b81b68509d3724386d4a142b52e5d7736e0a0ff"
+        ],
+        [
+          "services/raster-service/follow_up_runtime.py",
+          "geometry_snapshot",
+          "aaad16c0225ed86d3f67b2d03fa2852afd96f08c520b8b5739f7833cbed9890a"
+        ],
+        [
+          "services/raster-service/follow_up_runtime.py",
+          "process",
+          "519f253c5fa641414384aeedca793e50a65cc46a76224661e0a9c89a16655d87"
+        ],
+        [
+          "services/raster-service/routers/follow_up.py",
+          "owner_lookup",
+          "d4ca2b560e5819b588b452eb42501b717c50822f6d87d2465264c20af74c9dcb"
+        ]
+      ]
+    },
+    "fields::scripts": {
+      "owner": "field-management-service",
+      "purpose": "CI guard validated a source-code substring only. No database reader.",
+      "queries": [],
+      "prior_check": [
+        [
+          "scripts/ci/backfill_ui_sync_gate.py",
+          "main",
+          "c118c04ebdb1876f930c0267a9f7dd9af0b4d61028e988f9dbcae47a025b40c4"
+        ]
+      ]
+    },
+    "inventory_batches::mcp_servers": {
+      "owner": "sahool-platform",
+      "purpose": "batch visibility proof under tenant RLS before sale",
+      "queries": [
+        [
+          "services/mcp_servers/market_db_authz.py",
+          "batch_visible_under_tenant",
+          "83834791b4f0eb52578ddca9e082558c5fb468cedbdc675c68f8e995d07b91f5"
+        ]
+      ]
+    },
+    "invitations::auth": {
+      "owner": "sahool-platform",
+      "purpose": "check expiry, state and recipient before acceptance or tenant listing",
+      "queries": [
+        [
+          "services/auth/routers/invitations.py",
+          "accept_invitation",
+          "86566b98a9651e0c8e260dd4416a4d6501b6495ac06534d8d87c2963d683ecd1"
+        ],
+        [
+          "services/auth/routers/invitations.py",
+          "list_invitations",
+          "7c2a360ab37ad848061337ac53636762f92f126dcdbd60ee1931a9d5220ab944"
+        ]
+      ]
+    },
+    "market_sales_listings::mcp_servers": {
+      "owner": "sahool-platform",
+      "purpose": "catalogue search and tenant dashboard aggregate",
+      "queries": [
+        [
+          "services/mcp_servers/market_server.py",
+          "tool_analytics_dashboard",
+          "35218ac4120408538656fe616af009791f075b65f117f489b3a94892fd45e8c7"
+        ],
+        [
+          "services/mcp_servers/market_server.py",
+          "tool_search_sales",
+          "494e576d60fc39a523b660adf24dde0d79cc1626aaf3f19015d557f7e7296ee1"
+        ]
+      ]
+    },
+    "notification_preferences::agents": {
+      "owner": "sahool-platform",
+      "purpose": "resolve delivery preferences per user under the selected tenant",
+      "queries": [
+        [
+          "agents/notification/agent.py",
+          "_fetch_tenant_pref_rows",
+          "491dbc6deeabbb6b5bbf8c86072e7e2501e73f1ac74169f7b6a6ec05ecd86077"
+        ],
+        [
+          "agents/notification/agent.py",
+          "get_prefs",
+          "6224f87c0a988cd35efd3316b38eb8572e30379f178e954ffedf05af72805ead"
+        ]
+      ]
+    },
+    "raster_assets::scripts": {
+      "owner": "raster-service",
+      "purpose": "legacy image inventory and backfill diagnostics",
+      "queries": [
+        [
+          "scripts/diagnostics/element84_legacy_inventory.py",
+          "<module>",
+          "a4622e0dd848f63c80674ca26e0a9866b8945ba0e718145f1e8fe54d78d7b892"
+        ]
+      ]
+    },
+    "raster_batch_jobs::scripts": {
+      "owner": "raster-service",
+      "purpose": "legacy image inventory and backfill diagnostics",
+      "queries": [
+        [
+          "scripts/diagnostics/element84_legacy_inventory.py",
+          "<module>",
+          "45afa93a5b0f8e8bdb1c945bbb234e507fd224853e41bbee97bc25e5341f4bf6"
+        ]
+      ]
+    },
+    "raster_registry::scripts": {
+      "owner": "raster-service",
+      "purpose": "legacy image inventory and backfill diagnostics",
+      "queries": [
+        [
+          "scripts/diagnostics/element84_legacy_inventory.py",
+          "<module>",
+          "0067807d28ed20989efb299865eb55c08e9e33a5613d584fd2c289e225659c90"
+        ]
+      ]
+    },
+    "season_crop::sahool-platform": {
+      "owner": "scout-ingest-service",
+      "purpose": "linked historical season inputs and replay under field scope",
+      "queries": [
+        [
+          "services/sahool-platform/api/routers/seasons.py",
+          "_load_linked_historical_inputs",
+          "31975266ea6f0cf03f70119e38af24a089bc954082215b2c5f73327b5e27c5fc"
+        ],
+        [
+          "services/sahool-platform/api/routers/seasons.py",
+          "_load_linked_historical_inputs",
+          "d6db0a6f19525fa514d1bb3468984cd7649d87571f68cfa7c6fb6c0558ab30bf"
+        ]
+      ]
+    },
+    "season_events::sahool-platform": {
+      "owner": "scout-ingest-service",
+      "purpose": "linked historical season inputs and replay under field scope",
+      "queries": [
+        [
+          "services/sahool-platform/api/routers/agronomic_replay.py",
+          "agronomic_replay_endpoint",
+          "21d39499cff046387f5fd17df2ce83f63e7147d3b032c25dc270830a1cee02fd"
+        ],
+        [
+          "services/sahool-platform/api/routers/seasons.py",
+          "_load_linked_historical_inputs",
+          "83e3db4a6042d4afabd256f837dad8496737db3fea59e9490163305e0d81a5c2"
+        ]
+      ]
+    },
+    "season_harvest::sahool-platform": {
+      "owner": "scout-ingest-service",
+      "purpose": "linked historical season inputs and replay under field scope",
+      "queries": [
+        [
+          "services/sahool-platform/api/routers/agronomic_replay.py",
+          "agronomic_replay_endpoint",
+          "e9d60495a96cadf86ba8ddcb0cf905901d7874b7758b61d6f411afcf2a03eb1b"
+        ],
+        [
+          "services/sahool-platform/api/routers/seasons.py",
+          "_load_linked_historical_inputs",
+          "1a41472dc8086d54186cbda9117ad55a6356365df894cc1b0b0a254b8c0e0151"
+        ]
+      ]
+    },
+    "season_records::sahool-platform": {
+      "owner": "scout-ingest-service",
+      "purpose": "linked historical season inputs and replay under field scope",
+      "queries": [
+        [
+          "services/sahool-platform/api/routers/agronomic_replay.py",
+          "agronomic_replay_endpoint",
+          "21d39499cff046387f5fd17df2ce83f63e7147d3b032c25dc270830a1cee02fd"
+        ],
+        [
+          "services/sahool-platform/api/routers/agronomic_replay.py",
+          "agronomic_replay_endpoint",
+          "e9d60495a96cadf86ba8ddcb0cf905901d7874b7758b61d6f411afcf2a03eb1b"
+        ],
+        [
+          "services/sahool-platform/api/routers/seasons.py",
+          "_load_linked_historical_inputs",
+          "b6c388d868c70967473e97f54b543ebf85c7855e7cc83b6606ad8c7a13265d51"
+        ],
+        [
+          "services/sahool-platform/api/routers/seasons.py",
+          "_load_linked_historical_inputs",
+          "d6db0a6f19525fa514d1bb3468984cd7649d87571f68cfa7c6fb6c0558ab30bf"
+        ]
+      ]
+    },
+    "soil_profile_projection_jobs::scripts": {
+      "owner": "soil-service",
+      "purpose": "certification queue counts only",
+      "queries": [
+        [
+          "scripts/soil/run_production_certification.py",
+          "db_probes",
+          "edaf75a402109fadd969d1a3346eec65861eea168e7e3f7768b17a904863ab46"
+        ]
+      ]
+    },
+    "stac_item_registry::raster-service": {
+      "owner": "sahool-platform",
+      "purpose": "match STAC acquisition dates against available field imagery",
+      "queries": [
+        [
+          "services/raster-service/db_persist.py",
+          "list_available_asset_dates",
+          "883707938c9048577cd3d682931855a98c06d25c30f5d158a1f4510156189827"
+        ]
+      ]
+    },
+    "users::auth": {
+      "owner": "sahool-platform",
+      "purpose": "authentication, MFA, sessions, invitation acceptance and scoped user administration",
+      "queries": [
+        [
+          "services/auth/main.py",
+          "audit_log",
+          "ac45ac34d8b75ac91712a96c957efff0a7e5c43ac3058d0b9edeaa745b576894"
+        ],
+        [
+          "services/auth/mfa_enrollment.py",
+          "<module>",
+          "6068434c0fbdde6e67753ff94d457610b37e2188c26abebf132b46550fe33aef"
+        ],
+        [
+          "services/auth/mfa_enrollment.py",
+          "_account",
+          "1a5439da0924f31d8229219cfa927a6d7a233229c8d23089acb5fa024cced901"
+        ],
+        [
+          "services/auth/mfa_runtime.py",
+          "_store_recovery_codes",
+          "15c8625aaac648cb931fbc6ac28e5bd839312177a4d68a113021f2445cc471a8"
+        ],
+        [
+          "services/auth/mfa_runtime.py",
+          "_verify_caller_mfa",
+          "f8ed691adcd7c00fbc48b63a371b93f69358cfb19c8a0beb8cd835776eecb832"
+        ],
+        [
+          "services/auth/routers/email_verify.py",
+          "verify_status",
+          "b3f6ef698cbbd5ecf422df4a3982b2f8fba8b500faf1b056df5092a020aea276"
+        ],
+        [
+          "services/auth/routers/mfa.py",
+          "_load_mfa_row",
+          "890df527b900d30f8983a436b778186b4f15e57942fa9196597df324d989b20a"
+        ],
+        [
+          "services/auth/routers/mfa.py",
+          "mfa_setup",
+          "0191c53e8f4315401c0a7942cde6bb295a3abcd544742abe36db136bd9dfc482"
+        ],
+        [
+          "services/auth/routers/password_reset.py",
+          "_lookup_user_id",
+          "32c2bd37c08f5168282da819802dd10135f0975ab98d22728fcdee48c77ed06c"
+        ],
+        [
+          "services/auth/routers/registration.py",
+          "change_password",
+          "0159dddc186a1b7be239e90e56a214f099e7aeb3dd5937b78ac56f9c73b872a5"
+        ],
+        [
+          "services/auth/routers/session.py",
+          "_load_login_row",
+          "c1ff12036fffa86fd89fc94bd29cf0d4bc4587643fd7b197adaa034585cdc743"
+        ],
+        [
+          "services/auth/routers/session.py",
+          "refresh_token",
+          "4d19ae8a832a56957f27cda8a78eb7bc8d1203923c13f643982bcc4904bbb913"
+        ],
+        [
+          "services/auth/routers/users.py",
+          "_validate_team_actor",
+          "2bfe4f3454577c7814ea06280c9dd8b18ce8a6698ed7b7c0288db05e0b4d6a37"
+        ],
+        [
+          "services/auth/routers/users.py",
+          "change_role",
+          "5464d57cd612f7dece0f348ddf3e0c13b7a3295905b456763c4b4d4be0152f78"
+        ],
+        [
+          "services/auth/routers/users.py",
+          "deactivate_user",
+          "1ed2fe165153ca72151110c21156812a8a53d222709aea835f0194c8cec83ad9"
+        ],
+        [
+          "services/auth/routers/users.py",
+          "list_users",
+          "3849c05406c2d985a5943fe952390ec2bc11ef4cb8df6c77902da3fb6156a3fa"
+        ]
+      ]
+    }
+  },
+  "dynamic": [
+    {
+      "id": 1,
+      "file": "scripts/migrations/report_not_valid_constraint_violations.py",
+      "function": "violation_sql",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "f00b6a24a00c746d4ed77cd081874d24eccb42e0e03394a6d27f3bd467504f38",
+      "line": 50,
+      "status": "diagnostic",
+      "targets": [
+        "irrigation_water_profiles",
+        "irrigation_water_samples",
+        "recommendation_feedback",
+        "recommendation_reviews",
+        "review_decisions",
+        "soil_analog_products",
+        "soil_bare_composites",
+        "soil_drainage_assessments",
+        "soil_execution_records",
+        "soil_field_validations",
+        "soil_hydraulic_profiles",
+        "soil_learning_attributions",
+        "soil_learning_datasets",
+        "soil_outcome_records",
+        "soil_production_certifications",
+        "soil_reclamation_assessments",
+        "soil_reclamation_economics",
+        "soil_regional_calibrations",
+        "soil_salinity_products",
+        "soil_sampling_plans",
+        "soil_spatial_products",
+        "soil_terrain_products",
+        "soil_texture_products",
+        "soil_verification_records",
+        "soil_visual_observations",
+        "field_state",
+        "recommendation_outcomes",
+        "soil_lab_tests"
+      ],
+      "boundary": "مراجعة قيود ثابتة تشمل قائمة v237. أداة تشخيص متعدّدة المستأجرين بحساب مخصص"
+    },
+    {
+      "id": 2,
+      "file": "scripts/migrations/report_not_valid_constraint_violations.py",
+      "function": "gather_results",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "90ecfce067a14353ef4782db19736552551c615a17505ef3762d61161eb2833a",
+      "line": 221,
+      "status": "diagnostic",
+      "targets": [
+        "irrigation_water_profiles",
+        "irrigation_water_samples",
+        "recommendation_feedback",
+        "recommendation_reviews",
+        "review_decisions",
+        "soil_analog_products",
+        "soil_bare_composites",
+        "soil_drainage_assessments",
+        "soil_execution_records",
+        "soil_field_validations",
+        "soil_hydraulic_profiles",
+        "soil_learning_attributions",
+        "soil_learning_datasets",
+        "soil_outcome_records",
+        "soil_production_certifications",
+        "soil_reclamation_assessments",
+        "soil_reclamation_economics",
+        "soil_regional_calibrations",
+        "soil_salinity_products",
+        "soil_sampling_plans",
+        "soil_spatial_products",
+        "soil_terrain_products",
+        "soil_texture_products",
+        "soil_verification_records",
+        "soil_visual_observations",
+        "field_state",
+        "recommendation_outcomes",
+        "soil_lab_tests"
+      ],
+      "boundary": "مراجعة قيود ثابتة تشمل قائمة v237. أداة تشخيص متعدّدة المستأجرين بحساب مخصص"
+    },
+    {
+      "id": 3,
+      "file": "scripts/release/production_readiness_orchestrator.py",
+      "function": "database_probes",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "d6e9d3a2038c9ed952439ffb5756eec47ec62aa5813c4206f2d0cc173e965b14",
+      "line": 865,
+      "status": "configured",
+      "targets": [
+        "<migration_table>"
+      ],
+      "boundary": "اسم جدول الترحيلات من إعداد المشغّل. يتحقق من صيغة معرّف واحد ويحتاج اعتماد اسم البيئة"
+    },
+    {
+      "id": 4,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "_ensure_row",
+      "slot": 0,
+      "verb": "INTO",
+      "sha256": "6e16abe146a57662ae942b9e50cf89ae95667d5c99ecc9c22fa71eea3ed8e98b",
+      "line": 300,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation",
+        "satellite_cdse_activation"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 5,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "_log",
+      "slot": 0,
+      "verb": "INTO",
+      "sha256": "ba64f636e6d93885319862fa89da275d783b7ff40acfbd33f8eb1264f210fd61",
+      "line": 319,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation_events",
+        "satellite_cdse_activation_events"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 6,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "begin_evaluation",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "2d1c077a4349e92ddb8d287325526e3d0ed8776496fd4643604ebd2fcb65eae8",
+      "line": 344,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation",
+        "satellite_cdse_activation"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 7,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "begin_evaluation",
+      "slot": 0,
+      "verb": "UPDATE",
+      "sha256": "4a7cec59cca289b11cf7bada75e1dc8879ab0a3e094cd61aa1233f6d8214fc7d",
+      "line": 354,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation",
+        "satellite_cdse_activation"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 8,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "complete_evaluation",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "2d1c077a4349e92ddb8d287325526e3d0ed8776496fd4643604ebd2fcb65eae8",
+      "line": 414,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation",
+        "satellite_cdse_activation"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 9,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "complete_evaluation",
+      "slot": 0,
+      "verb": "UPDATE",
+      "sha256": "7549993a7ebd6b79881c5284b7c5145d6a3a971bae710212957bfb0b5c9f3748",
+      "line": 423,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation",
+        "satellite_cdse_activation"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 10,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "revoke",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "2d1c077a4349e92ddb8d287325526e3d0ed8776496fd4643604ebd2fcb65eae8",
+      "line": 464,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation",
+        "satellite_cdse_activation"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 11,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "revoke",
+      "slot": 0,
+      "verb": "UPDATE",
+      "sha256": "dbbb3e4ce5226d3426ae152db5edd255b824d08464deffacd49b54cdea597bae",
+      "line": 476,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation",
+        "satellite_cdse_activation"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 12,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "reset",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "2d1c077a4349e92ddb8d287325526e3d0ed8776496fd4643604ebd2fcb65eae8",
+      "line": 507,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation",
+        "satellite_cdse_activation"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 13,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "reset",
+      "slot": 0,
+      "verb": "UPDATE",
+      "sha256": "54e76eccf36580e6761f5d4bc1b70aa00954eead274db966fc438d1d6a9240f5",
+      "line": 515,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation",
+        "satellite_cdse_activation"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 14,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "recover_stale_evaluations",
+      "slot": 0,
+      "verb": "UPDATE",
+      "sha256": "ecc13031e49a358b2cbe80b2122a4cbc198ddf1d2ec6b7b3e746120ddd8589ea",
+      "line": 551,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation",
+        "satellite_cdse_activation"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 15,
+      "file": "services/decision-service/activation_gate_core.py",
+      "function": "current",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "974d47ceccc17525791c351cbd7bb57d13523169d7276892ac0c4bcd4b8ed572",
+      "line": 600,
+      "status": "service",
+      "targets": [
+        "irr_f01_reservation_activation",
+        "satellite_cdse_activation"
+      ],
+      "boundary": "تحقق GateConfig من هوية كل بوابة وتطابق جدول الحالة بسجل أحداثها"
+    },
+    {
+      "id": 16,
+      "file": "services/decision-service/backfill.py",
+      "function": "_table_count",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "384cef5e67bd266e5d21fe15670ac3c38fc3775b495aaa2a0cbbf8f12b31801d",
+      "line": 52,
+      "status": "diagnostic",
+      "targets": [
+        "decision_record",
+        "dispatch_decisions",
+        "outcome_record",
+        "recommendation_outcomes",
+        "online_learning_updates"
+      ],
+      "boundary": "جرد المطابقة بين قاعدتين من TABLES ومفاتيح _LOGICAL_IDS. يلزم فصل أدوار الفحص"
+    },
+    {
+      "id": 17,
+      "file": "services/decision-service/backfill.py",
+      "function": "_verification_rows",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "523b7e1b4598b8dd2d5f9859e292e58de2afd8174ce43f527d13b5b9bc64d944",
+      "line": 83,
+      "status": "diagnostic",
+      "targets": [
+        "decision_record",
+        "dispatch_decisions",
+        "outcome_record",
+        "recommendation_outcomes",
+        "online_learning_updates"
+      ],
+      "boundary": "جرد المطابقة بين قاعدتين من TABLES ومفاتيح _LOGICAL_IDS. يلزم فصل أدوار الفحص"
+    },
+    {
+      "id": 18,
+      "file": "services/decision-service/migration_runner.py",
+      "function": "applied_versions",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "a8b09cbdd317c3edef97c39c59aed99df2bf9ff5ff21ee8ab0927fc62c4327fc",
+      "line": 110,
+      "status": "migration",
+      "targets": [
+        "decision_service_schema_migrations"
+      ],
+      "boundary": "دفتر ترحيلات خاص بخدمة القرار. يقرأ النسخ ويسجل التحقق في قاعدة الخدمة"
+    },
+    {
+      "id": 19,
+      "file": "services/decision-service/migration_runner.py",
+      "function": "apply_migrations",
+      "slot": 0,
+      "verb": "INTO",
+      "sha256": "8ab50209d24b3a05893a0c3f16d6d0aef6faeaa05fc4a8c822a225c204bba7ed",
+      "line": 158,
+      "status": "migration",
+      "targets": [
+        "decision_service_schema_migrations"
+      ],
+      "boundary": "دفتر ترحيلات خاص بخدمة القرار. يقرأ النسخ ويسجل التحقق في قاعدة الخدمة"
+    },
+    {
+      "id": 20,
+      "file": "services/decision-service/persistence.py",
+      "function": "_canonical_snapshot_id",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "5141cc8fdab9a26529428046193e3146cf0e7fa013bc87e47b502e336818caa2",
+      "line": 9007,
+      "status": "service",
+      "targets": [
+        "decision_vegetation_snapshots"
+      ],
+      "boundary": "استدعاء داخلي ثابت بعمود snapshot_hash وشرط المستأجر"
+    },
+    {
+      "id": 21,
+      "file": "services/sahool-platform/api/field_context.py",
+      "function": "assert_no_ledger_season_history",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "0df18e9d71281dc4249a761b7cb7d4ea6efdf5439080d96b8066dfadde724911",
+      "line": 791,
+      "status": "service",
+      "targets": [
+        "farm_operation_ledger",
+        "farm_season_budget_lines",
+        "farm_revenue_records",
+        "farm_indirect_cost_pools",
+        "farm_ledger_inventory_projections",
+        "farm_ledger_erp_projection_outbox",
+        "farm_ledger_economic_snapshots"
+      ],
+      "boundary": "شرط منع حذف موسم له سجل مالي من قائمة LEDGER_SEASON_TABLES قبل الكتابة"
+    },
+    {
+      "id": 22,
+      "file": "services/sahool-platform/api/phase_runtime_workers.py",
+      "function": "claim_batch",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "b6d5ee642f000100676f7d9d1326853cd9fa2d9bc5ee086d4aa92f0adde5c4e7",
+      "line": 129,
+      "status": "service",
+      "targets": [
+        "runtime_event_outbox",
+        "marketplace_plugin_runtime_events",
+        "iot_command_dispatch"
+      ],
+      "boundary": "حصر الجداول في _platform_queue. العامل يملك معاملة المطالبة ويطابق رمز الاستلام عند الإنهاء"
+    },
+    {
+      "id": 23,
+      "file": "services/sahool-platform/api/phase_runtime_workers.py",
+      "function": "claim_batch",
+      "slot": 1,
+      "verb": "UPDATE",
+      "sha256": "b6d5ee642f000100676f7d9d1326853cd9fa2d9bc5ee086d4aa92f0adde5c4e7",
+      "line": 129,
+      "status": "service",
+      "targets": [
+        "runtime_event_outbox",
+        "marketplace_plugin_runtime_events",
+        "iot_command_dispatch"
+      ],
+      "boundary": "حصر الجداول في _platform_queue. العامل يملك معاملة المطالبة ويطابق رمز الاستلام عند الإنهاء"
+    },
+    {
+      "id": 24,
+      "file": "services/sahool-platform/api/phase_runtime_workers.py",
+      "function": "finalize_claim",
+      "slot": 0,
+      "verb": "UPDATE",
+      "sha256": "8d4e43d69ff7c935307510683c4a17fa306600993996553a82cd37dc2707d2c4",
+      "line": 166,
+      "status": "service",
+      "targets": [
+        "runtime_event_outbox",
+        "marketplace_plugin_runtime_events",
+        "iot_command_dispatch"
+      ],
+      "boundary": "حصر الجداول في _platform_queue. العامل يملك معاملة المطالبة ويطابق رمز الاستلام عند الإنهاء"
+    },
+    {
+      "id": 25,
+      "file": "services/sahool-platform/api/phase_runtime_workers.py",
+      "function": "reclaim_expired",
+      "slot": 0,
+      "verb": "UPDATE",
+      "sha256": "06848ab07923f2bdf04749718f0e1a7b775b9d801eb9f0dc5661cf6bc44393a1",
+      "line": 187,
+      "status": "service",
+      "targets": [
+        "runtime_event_outbox",
+        "marketplace_plugin_runtime_events",
+        "iot_command_dispatch"
+      ],
+      "boundary": "حصر الجداول في _platform_queue. العامل يملك معاملة المطالبة ويطابق رمز الاستلام عند الإنهاء"
+    },
+    {
+      "id": 26,
+      "file": "services/sahool-platform/api/routers/decision_confidence.py",
+      "function": "_scalar",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "ef0deca8a3b87dab5037462c5bc51c009ed82e7ebbfe905c8cab72c84b758443",
+      "line": 182,
+      "status": "replaced",
+      "targets": [
+        "decision_record",
+        "outcome_record"
+      ],
+      "boundary": "استُبدلت باستعلامين ثابتين مع شرط القياس المقيم وعزل غياب المخطط بنقطة حفظ"
+    },
+    {
+      "id": 27,
+      "file": "services/soil-service/conftest.py",
+      "function": "soil_db",
+      "slot": 0,
+      "verb": "DELETE",
+      "sha256": "4f48e398233ced9b746730d1c4184d79fbcd316b6b0e44a238a2044e05296d8e",
+      "line": 62,
+      "status": "fixture",
+      "targets": [
+        "soil_learning_attributions",
+        "soil_outcome_records",
+        "soil_verification_records",
+        "soil_execution_records",
+        "irrigation_water_profiles",
+        "irrigation_water_samples",
+        "soil_profile_projection_jobs",
+        "soil_profile_current",
+        "soil_profile_snapshots",
+        "soil_observations",
+        "soil_spatial_products"
+      ],
+      "boundary": "تنظيف مستأجري الاختبار بجدول من قائمة ثابتة في قاعدة اختبار فقط"
+    },
+    {
+      "id": 28,
+      "file": "services/soil-service/p1_store.py",
+      "function": "get_latest",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "b1c8695372875059d77f7e3e136ff0d561add7063f8c2781bb5a0d5ef46acb73",
+      "line": 465,
+      "status": "service",
+      "targets": [
+        "soil_sampling_plans",
+        "soil_hydraulic_profiles"
+      ],
+      "boundary": "قائمة مسموحة لأزواج الجدول والحقل في get_latest مع التحقق من المستأجر"
+    },
+    {
+      "id": 29,
+      "file": "services/soil-service/p2_store.py",
+      "function": "save_product",
+      "slot": 0,
+      "verb": "INTO",
+      "sha256": "184f5d95866048231b3966c46d37354cb3d61615749af82de975cc45e8a13a3c",
+      "line": 71,
+      "status": "service",
+      "targets": [
+        "soil_bare_composites",
+        "soil_salinity_products",
+        "soil_terrain_products",
+        "soil_texture_products"
+      ],
+      "boundary": "الجدول والمفتاح مرتبطان بخريطة _PRODUCT_IDS ونطاق مستأجر ومعرّف حقل"
+    },
+    {
+      "id": 30,
+      "file": "services/soil-service/p2_store.py",
+      "function": "get_latest",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "a129978433ac8a603e976ee5007c80bbb807452493d6158ebd63b5ad8f227d52",
+      "line": 104,
+      "status": "service",
+      "targets": [
+        "soil_bare_composites",
+        "soil_salinity_products",
+        "soil_terrain_products",
+        "soil_texture_products"
+      ],
+      "boundary": "الجدول والمفتاح مرتبطان بخريطة _PRODUCT_IDS ونطاق مستأجر ومعرّف حقل"
+    },
+    {
+      "id": 31,
+      "file": "services/soil-service/p3_store.py",
+      "function": "save",
+      "slot": 0,
+      "verb": "INTO",
+      "sha256": "889be8b2c8b43d20cd8f36a4358f7bcfec9feb4d030685bdf1743c16713376a7",
+      "line": 51,
+      "status": "service",
+      "targets": [
+        "soil_analog_products",
+        "soil_drainage_assessments",
+        "soil_reclamation_assessments",
+        "soil_reclamation_economics",
+        "soil_visual_observations"
+      ],
+      "boundary": "الجدول والمفتاح من _ALLOWED مع فحص المستأجر والحقل"
+    },
+    {
+      "id": 32,
+      "file": "services/soil-service/p3_store.py",
+      "function": "latest",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "82a7f0ea9ae4d19bfd1490bb541010bd7e62d51596a12021d939dc9af1cda508",
+      "line": 75,
+      "status": "service",
+      "targets": [
+        "soil_analog_products",
+        "soil_drainage_assessments",
+        "soil_reclamation_assessments",
+        "soil_reclamation_economics",
+        "soil_visual_observations"
+      ],
+      "boundary": "الجدول والمفتاح من _ALLOWED مع فحص المستأجر والحقل"
+    },
+    {
+      "id": 33,
+      "file": "services/soil-service/p4_store.py",
+      "function": "save",
+      "slot": 0,
+      "verb": "INTO",
+      "sha256": "f1ece65e3526c22e795d568175d5815dabc5df208d9e6b9a529932f1151113bd",
+      "line": 63,
+      "status": "service",
+      "targets": [
+        "soil_regional_calibrations",
+        "soil_production_certifications",
+        "soil_learning_datasets",
+        "soil_runtime_certification_runs"
+      ],
+      "boundary": "حصر أسماء جدول وعمود P4. قراءة الحقل محصورة بسجلات المتابعة الأربعة مع شرط المستأجر"
+    },
+    {
+      "id": 34,
+      "file": "services/soil-service/p4_store.py",
+      "function": "insert_p4_evidence",
+      "slot": 0,
+      "verb": "INTO",
+      "sha256": "847bd436fb8262d77283679316982a17e598a7c47d2b3bade5e3f00ecddae5c1",
+      "line": 182,
+      "status": "service",
+      "targets": [
+        "soil_execution_records",
+        "soil_verification_records",
+        "soil_outcome_records"
+      ],
+      "boundary": "حصر أسماء جدول وعمود P4. قراءة الحقل محصورة بسجلات المتابعة الأربعة مع شرط المستأجر"
+    },
+    {
+      "id": 35,
+      "file": "services/soil-service/p4_store.py",
+      "function": "insert_p4_evidence",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "aaf2e52ecbed9ba801310922c377faca73188b3e6675d98a4678385d958a9fb0",
+      "line": 190,
+      "status": "service",
+      "targets": [
+        "soil_execution_records",
+        "soil_verification_records",
+        "soil_outcome_records"
+      ],
+      "boundary": "حصر أسماء جدول وعمود P4. قراءة الحقل محصورة بسجلات المتابعة الأربعة مع شرط المستأجر"
+    },
+    {
+      "id": 36,
+      "file": "services/soil-service/p4_store.py",
+      "function": "get",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "b9a9332a679cae8cdcfbb8631edd311e6d2bd66c9314290ff3aca268447877da",
+      "line": 245,
+      "old_digest": "90b6403e74ecf6d81235991f047fc7b4cb756f2fc8f5eefaa11b27759a80d014",
+      "status": "service",
+      "targets": [
+        "soil_regional_calibrations",
+        "soil_production_certifications",
+        "soil_learning_datasets",
+        "soil_runtime_certification_runs",
+        "soil_execution_records",
+        "soil_verification_records",
+        "soil_outcome_records"
+      ],
+      "boundary": "حصر أسماء جدول وعمود P4. قراءة الحقل محصورة بسجلات المتابعة الأربعة مع شرط المستأجر"
+    },
+    {
+      "id": 37,
+      "file": "services/soil-service/p4_store.py",
+      "function": "list_field",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "421200e3854bceeacb4002a36bf38c5570612d81e21f34f716e819c7bc4e25b8",
+      "line": 630,
+      "old_digest": "c323383e319a50dd45fa70cb429991c995fcb731426e078a0281385c90c31e38",
+      "status": "service",
+      "targets": [
+        "soil_execution_records",
+        "soil_verification_records",
+        "soil_outcome_records",
+        "soil_learning_attributions"
+      ],
+      "boundary": "حصر أسماء جدول وعمود P4. قراءة الحقل محصورة بسجلات المتابعة الأربعة مع شرط المستأجر"
+    },
+    {
+      "id": 38,
+      "file": "shared/dependency_readiness.py",
+      "function": "database_ready",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "af069a51c62a649a72a9a1905fefba4dcd6ea9ef268ad6649c223111ead0ddf7",
+      "line": 42,
+      "status": "readiness",
+      "targets": [
+        "fields",
+        "field_task_event_outbox",
+        "raster_assets"
+      ],
+      "boundary": "قائمة جداول الجاهزية والتحقق من الأعمدة. صفر صفوف في معاملة قراءة فقط"
+    },
+    {
+      "id": 39,
+      "file": "tests_v9/platform_test_login.py",
+      "function": "create_platform_test_login",
+      "slot": 0,
+      "verb": "REVOKE",
+      "sha256": "25fecf2207de6bf4d6348714d9b5eb1e83476ca7e83f8a0009c2a80e77478a35",
+      "line": 68,
+      "status": "role",
+      "targets": [
+        "<role>"
+      ],
+      "boundary": "الموضع FROM يمثل دور اختبار تسحب منه منح. الجداول الفعلية من مجموعة ثابتة. لا وصول لصفوف"
+    },
+    {
+      "id": 40,
+      "file": "tools/eo_acceptance/spatial.py",
+      "function": "run",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "c3ab8e6cbe110d5983caa26cb073c1f23e1babd5b18b1057eca1f61c9690497a",
+      "line": 35,
+      "status": "fixture",
+      "targets": [
+        "eo_fields",
+        "eo_parts"
+      ],
+      "boundary": "مقارنة جغرافية على جدولين مؤقتين من بيانات اختبار بنطاق المستأجر"
+    },
+    {
+      "id": 41,
+      "file": "tools/sahool_qa/sahool_qa/sources/postgis.py",
+      "function": "introspect",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "6f328b748b2c84e603ea90ec4c08cb18af852761fcdc9d8b2053545ed05173fa",
+      "line": 241,
+      "status": "configured",
+      "targets": [
+        "field_indicators"
+      ],
+      "boundary": "أسماء افتراضية من ملف QA قابلة للتخصيص مع qident. راجع خريطة البيئة ونطاق المستأجر قبل التشغيل"
+    },
+    {
+      "id": 42,
+      "file": "tools/sahool_qa/sahool_qa/sources/postgis.py",
+      "function": "load",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "9dcc7204e10a25f30fa55707748d2249c558aa19802a71be3e2221c675eedf84",
+      "line": 319,
+      "status": "configured",
+      "targets": [
+        "field_boundaries"
+      ],
+      "boundary": "أسماء افتراضية من ملف QA قابلة للتخصيص مع qident. راجع خريطة البيئة ونطاق المستأجر قبل التشغيل"
+    },
+    {
+      "id": 43,
+      "file": "tools/sahool_qa/sahool_qa/sources/postgis.py",
+      "function": "load",
+      "slot": 0,
+      "verb": "FROM",
+      "sha256": "e3aab449f56f817a84d33c12274fc195c296d00f3eee1855f7ed6b1a516d3f52",
+      "line": 356,
+      "status": "configured",
+      "targets": [
+        "soil_readings",
+        "field_indicators"
+      ],
+      "boundary": "أسماء افتراضية من ملف QA قابلة للتخصيص مع qident. راجع خريطة البيئة ونطاق المستأجر قبل التشغيل"
+    }
+  ],
+  "tables": [
+    "activity_log",
+    "agent_queries",
+    "agent_reputation_scores",
+    "agent_tool_audit",
+    "autonomous_event_store",
+    "autonomous_recommendations",
+    "boundary_extraction_jobs",
+    "calibration_evidence",
+    "command_verification_loop",
+    "connector_registry",
+    "crop_stages",
+    "decision_eligibility_assessments",
+    "digital_twin_scenarios",
+    "drone_missions",
+    "equipment_telemetry_frames",
+    "experiment_evaluations",
+    "external_ingest_sources",
+    "farm_business_units",
+    "farm_digital_twin_snapshots",
+    "farm_indirect_cost_pools",
+    "farm_ledger_economic_snapshots",
+    "farm_ledger_inventory_projections",
+    "farmer_knowledge",
+    "feature_lineage_registry",
+    "feature_set_specs",
+    "feature_set_versions_runtime",
+    "federated_policy_experiments",
+    "field_indicators",
+    "gis_collaboration_events",
+    "gis_collaboration_sessions",
+    "global_gis_release_gate",
+    "global_gis_topology",
+    "guardrails_log",
+    "hourly_energy_envelopes",
+    "irr_f01_reservation_activation",
+    "irr_f01_reservation_activation_events",
+    "irrigation_battery_systems",
+    "irrigation_capability_graph_edges",
+    "irrigation_capability_graph_nodes",
+    "irrigation_commissioning_certifications",
+    "irrigation_commissioning_evidence",
+    "irrigation_configs",
+    "irrigation_controller_command_requests",
+    "irrigation_controller_handshakes",
+    "irrigation_engineering_calculations",
+    "irrigation_execution_authorizations_v2",
+    "irrigation_generators",
+    "irrigation_grid_connections",
+    "irrigation_hybrid_inverters",
+    "irrigation_machine_spans",
+    "irrigation_mainlines",
+    "irrigation_production_certifications",
+    "irrigation_pump_curve_points",
+    "irrigation_pv_arrays",
+    "irrigation_sprinkler_zones",
+    "irrigation_well_measurements",
+    "irrigation_well_pumping_tests",
+    "knowledge_snippets",
+    "lab_requests",
+    "learning_drift_reports",
+    "management_zone_sets",
+    "market_analytics_snapshots",
+    "marketplace_apps",
+    "marketplace_installations",
+    "marketplace_plugin_output_validations",
+    "marketplace_plugin_quota_ledger",
+    "mobile_sync_clients",
+    "mobile_sync_conflicts",
+    "model_experiment_assignment",
+    "model_lifecycle_decisions",
+    "ndvi_timeseries",
+    "observations",
+    "ogc_conformance_runs",
+    "plugin_permission_audit",
+    "prescription_maps",
+    "raster_snapshots",
+    "recommendation_feedback",
+    "recommendation_reviews",
+    "retraining_jobs",
+    "review_decisions",
+    "satellite_cdse_activation",
+    "satellite_cdse_activation_events",
+    "scenario_runs",
+    "soil_analog_products",
+    "soil_bare_composites",
+    "soil_drainage_assessments",
+    "soil_production_certifications",
+    "soil_reclamation_assessments",
+    "soil_reclamation_economics",
+    "soil_runtime_certification_evidence",
+    "soil_runtime_certification_runs",
+    "soil_salinity_products",
+    "soil_terrain_products",
+    "soil_texture_products",
+    "soil_visual_observations",
+    "training_datasets",
+    "usage_metering_records",
+    "user_consent",
+    "variety_trials",
+    "vri_as_applied_variances",
+    "vri_machine_translation_artifacts",
+    "vri_prescription_zones",
+    "vri_prescriptions",
+    "weather_alerts",
+    "weather_forecasts",
+    "weather_grid",
+    "webhook_deliveries",
+    "webhook_subscriptions",
+    "wofost_seasons",
+    "workflow_states",
+    "workflow_transitions",
+    "yield_records",
+    "yield_stability_maps",
+    "zonal_stats"
+  ],
+  "additional": [
+    {
+      "id": 44,
+      "file": "scripts/staging/writer_cutover.py",
+      "function": "install",
+      "slot": 0,
+      "verb": "REVOKE",
+      "sha256": "2a2fde97cd0a6afe0c16938fb4abb6bd3dd78b7e0678e05ccc2c4cf583a82b43",
+      "line": 198,
+      "status": "role",
+      "targets": [
+        "<login>"
+      ],
+      "boundary": "موضع جديد في V7 لسحب المنح من دور التشغيل. الموضع FROM يحدّد الدور، وأسماء الجداول من عقد أوامر المالك المثبّت"
+    }
+  ]
+}
