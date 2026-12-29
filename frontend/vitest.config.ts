@@ -10,10 +10,10 @@ export default defineConfig({
     // نفس alias الخاصّ بـvite.config.ts: نُبقي ظِلّ leaflet-draw فعّالاً في الاختبار
     // أيضاً (إن استورده اختبار transitively) فلا يتعارض حلّ الوحدات بين البناء والاختبار.
     alias: [
-      { find: '@', replacement: path.resolve(__dirname, './src') },
+      { find: '@', replacement: path.resolve(import.meta.dirname, './src') },
       {
         find: /^leaflet-draw$/,
-        replacement: path.resolve(__dirname, './src/lib/leaflet-draw-shim.ts'),
+        replacement: path.resolve(import.meta.dirname, './src/lib/leaflet-draw-shim.ts'),
       },
     ],
   },

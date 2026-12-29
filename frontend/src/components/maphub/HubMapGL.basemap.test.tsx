@@ -8,7 +8,7 @@
 // فإن أزال المكوّن المصدر قبل طبقته التابعة سقط تبديل الأساس (رمي داخل الأثر)
 // وبقيت طبقات الحقول محذوفة. هذا تظليل منطق لا خريطة WebGL حقيقيّة.
 // ═══════════════════════════════════════════════════════════════
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render } from '@testing-library/react';
 import type { FieldOption } from '../../lib/fields';
 
@@ -84,7 +84,6 @@ vi.mock('maplibre-gl', () => {
     NavigationControl: class {},
     LngLatBounds: class {},
     setWorkerUrl: vi.fn(),
-    supported: () => true,
   };
   return { __esModule: true, default: api, ...api };
 });
@@ -110,7 +109,12 @@ const PROPS = {
   indicatorId: null as string | null, indicatorOpacity: 0.7,
 };
 
-beforeEach(() => { mockState.maps.length = 0; mockState.errors.length = 0; });
+beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as WebGLRenderingContext);
+  mockState.maps.length = 0;
+  mockState.errors.length = 0;
+});
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('UI-G1: تبديل الأساس يُزيل الطبقة التابعة قبل مصدرها', () => {
   it('يستبدل مصدر الأساس بلا خطأ، ويُبقي الأساس أسفل الطبقات، ويُعيد طبقات الحقول', () => {

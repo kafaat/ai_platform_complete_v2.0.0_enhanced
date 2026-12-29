@@ -232,17 +232,22 @@ class TestReadiness:
 
 class TestGuardrailsEndpoints:
     @pytest.mark.integration
-    async def test_validate_endpoint(self, http_client, auth_headers):
+    async def test_validate_endpoint(
+        self, http_client, auth_headers, guardrails_case, guardrails_test_headers
+    ):
         from conftest import service_urls
 
-        resp = await http_client.post(
-            f"{service_urls['guardrails']}/v1/validate",
-            json={"action": "irrigate", "field_id": "field_01", "amount_mm": 25},
-            headers=auth_headers,
+        url = f"{service_urls['guardrails']}/v1/validate"
+        payload = guardrails_case(
+            "irrigation", {"water_m3": 10, "cost_usd": 25, "projected_revenue_increase_usd": 100}
         )
-        assert resp.status_code in [200, 201]
+        denied = await http_client.post(url, json=payload, headers=auth_headers)
+        assert denied.status_code == 401
+        resp = await http_client.post(url, json=payload, headers=guardrails_test_headers())
+        assert resp.status_code == 200
         data = resp.json()
-        assert "risk" in data or "overall_risk" in data
+        assert data["evaluation_only"] is True
+        assert data["overall_risk"] in {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
 
 
 class TestUnknownIsNotZero:

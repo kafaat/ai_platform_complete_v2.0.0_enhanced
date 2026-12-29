@@ -1504,6 +1504,7 @@ async function readyToSave(what: string) {
 }
 
 it.each(['a zone', 'a pivot'])('keeps %s for its owner when the session has expired before the save', async what => {
+  const errors = vi.spyOn(console, 'error');
   // The real client finds the expiry, on the first request of the save, and signs the person out.
   const token = (seconds: number) => ['h', btoa(JSON.stringify({ exp: Date.now() / 1000 + seconds })), 's'].join('.');
   const get = vi.mocked(kongApi.get).getMockImplementation()!;
@@ -1534,6 +1535,7 @@ it.each(['a zone', 'a pivot'])('keeps %s for its owner when the session has expi
       kind: what === 'a zone' ? 'management-zone' : 'pivot', properties: { fieldId: A.field_id } });
     expect(getAuthScope()).toBeNull();
     expect(sent.filter(request => request.startsWith('post'))).toEqual([]);
+    expect(errors.mock.calls.flat().join(' ')).not.toContain('skipToken');
   } finally {
     window.removeEventListener('sahool:auth:unauthorized', leave);
   }
@@ -1658,6 +1660,7 @@ it('stops saying a zone is tied to a season that the save found closed', async (
 });
 
 it('reads the sowing depth of the season the seasons list names, and of no other field', async () => {
+  const errors = vi.spyOn(console, 'error');
   answers[pathOf(A.field_id, 'seasons')] = async () => [season(A, 'now')];
   answers[pathOf(B.field_id, 'seasons')] = async () => [season(B, 'next', 'planned')];
   const asked: string[] = [];
@@ -1682,4 +1685,5 @@ it('reads the sowing depth of the season the seasons list names, and of no other
   expect(await screen.findByText(/تعذّر قراءة الأدلة الحقلية/)).toBeInTheDocument();
   await switchTo(B);
   await waitFor(() => expect(read()).toBeDisabled());
+  expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
 });

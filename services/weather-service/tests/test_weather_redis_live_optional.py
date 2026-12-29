@@ -24,24 +24,25 @@ def test_weather_cache_live_redis_roundtrip(monkeypatch):
     monkeypatch.setattr(cache, "_REDIS_CLIENT", None)
     monkeypatch.setattr(cache, "_REDIS_ERROR", None)
 
+    # The production weather principal has GET/SETEX/TTL but no MGET or DEL.
+    # Unique probe keys expire quickly without granting extra cache permissions.
+    monkeypatch.setattr(cache, "TTL_S", 20)
+    monkeypatch.setattr(cache, "STALE_TTL_S", 40)
     import redis
 
     key = "live-redis-roundtrip-" + uuid4().hex
     payload = {"source": "integration", "temperature_c": 31.2}
     keys = [cache._fresh_key(key), cache._stale_key(key)]
     with redis.Redis.from_url(cache.REDIS_URL) as observer:
-        try:
-            cache.set(key, payload)
-            assert [json.loads(raw) for raw in observer.mget(keys)] == [{"value": payload}] * 2
-            for redis_key, ttl in zip(keys, (cache.TTL_S, cache.STALE_TTL_S), strict=True):
-                assert 0 < observer.ttl(redis_key) <= int(ttl)
-            assert key not in cache._CACHE
-            value, state, age = cache.get(key)
-            assert value == payload
-            assert state == "fresh"
-            assert isinstance(age, int) and 0 <= age <= int(cache.TTL_S)
-            stats = cache.stats()
-            assert stats["backend"] == "redis"
-            assert "redis_error" not in stats
-        finally:
-            observer.delete(*keys)
+        cache.set(key, payload)
+        assert [json.loads(observer.get(k)) for k in keys] == [{"value": payload}] * 2
+        for redis_key, ttl in zip(keys, (cache.TTL_S, cache.STALE_TTL_S), strict=True):
+            assert 0 < observer.ttl(redis_key) <= int(ttl)
+        assert key not in cache._CACHE
+        value, state, age = cache.get(key)
+        assert value == payload
+        assert state == "fresh"
+        assert isinstance(age, int) and 0 <= age <= int(cache.TTL_S)
+        stats = cache.stats()
+        assert stats["backend"] == "redis"
+        assert "redis_error" not in stats

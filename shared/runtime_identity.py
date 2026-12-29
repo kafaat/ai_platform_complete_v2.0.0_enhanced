@@ -49,3 +49,11 @@ def load_build_identity(
         "source_ref": str(raw.get("source_ref") or ""),
         "metadata_source": "immutable-image-file",
     }
+
+
+def optional_build_identity(service: str) -> dict[str, Any] | None:
+    """Expose the identity of this replica. A development process can be unstamped."""
+    try:
+        return load_build_identity(service)
+    except BuildIdentityError:
+        return None

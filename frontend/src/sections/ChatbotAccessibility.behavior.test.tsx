@@ -48,10 +48,16 @@ describe('Advisor chat is usable with assistive technology (ADV-14)', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ما حالة الري؟' } });
     fireEvent.submit(view.container.querySelector('form')!);
     expect(await screen.findByRole('status')).toHaveTextContent('يفكّر المستشار');
-    await act(async () => { answer({ data: { answer_ar: 'إجابة للاختبار' } }); });
-    await screen.findByText('إجابة للاختبار');
-    await act(async () => {});
-    expectEveryButtonNamed();
+    // Run the reply's typewriter interval without depending on CI scheduler latency.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await act(async () => { answer({ data: { answer_ar: 'إجابة للاختبار' } }); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByText('إجابة للاختبار')).toBeInTheDocument();
+      expectEveryButtonNamed();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('distinguishes withheld approvals from pending and never retries a settled answer automatically', async () => {

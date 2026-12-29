@@ -318,6 +318,7 @@
       "v336_drone_quality_records.sql",
       "v337_device_measurement_identity.sql",
       "v338_automation_rule_time_basis.sql",
+      "v339_weather_overlay_evidence.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9743,6 +9744,7 @@
       "v336_drone_quality_records.down.sql",
       "v337_device_measurement_identity.down.sql",
       "v338_automation_rule_time_basis.down.sql",
+      "v339_weather_overlay_evidence.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10071,6 +10073,7 @@
       "v336_drone_quality_records.sql",
       "v337_device_measurement_identity.sql",
       "v338_automation_rule_time_basis.sql",
+      "v339_weather_overlay_evidence.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10239,13 +10242,14 @@
       "v336_drone_quality_records.down.sql",
       "v337_device_measurement_identity.down.sql",
       "v338_automation_rule_time_basis.down.sql",
+      "v339_weather_overlay_evidence.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 318,
+    "manifest_entries": 319,
     "manifest_missing_count": 0,
     "policies": 258,
     "policy_declarations": 258,
@@ -10253,7 +10257,7 @@
     "rls_enabled": 250,
     "rls_forced": 233,
     "runtime_verified": false,
-    "sql_files": 371,
+    "sql_files": 373,
     "surviving_policies": 251,
     "tables": 381,
     "tenant_column_unknown": 0,
@@ -16762,9 +16766,12 @@
     },
     {
       "code_readers": [
+        "services/weather-service/overlay_writer.py",
         "services/weather-signal-engine/src/main.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/weather-service/overlay_writer.py"
+      ],
       "created_in": "v74_weather_intelligence.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -16900,6 +16907,8 @@
         "services/scout-ingest-service/main.py",
         "services/scout-ingest-service/media_api.py",
         "services/scout-ingest-service/tests/test_season_live.py",
+        "services/weather-service/overlay_writer.py",
+        "services/weather-signal-engine/src/main.py",
         "shared/agronomy/agronomic_settings.py"
       ],
       "code_writers": [
@@ -24364,8 +24373,13 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
-      "code_writers": [],
+      "code_readers": [
+        "services/weather-service/grid_import.py",
+        "services/weather-service/overlay_writer.py"
+      ],
+      "code_writers": [
+        "services/weather-service/grid_import.py"
+      ],
       "created_in": "v74_weather_intelligence.sql",
       "has_tenant_id": false,
       "has_tenant_id_at_creation": false,
@@ -24391,7 +24405,10 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/weather-service/grid_import.py",
+        "services/weather-service/overlay_writer.py"
+      ],
       "code_writers": [],
       "created_in": "v74_weather_intelligence.sql",
       "has_tenant_id": false,

@@ -244,7 +244,7 @@ export function AlertSystemPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <select
-              value={activeFieldId}
+              value={activeFieldId ?? ''}
               onChange={e => { setActiveFieldId(e.target.value || null); setEvalNote(''); }}
               className="flex-1 min-w-[180px] rounded-lg px-3 py-2 text-sm text-sahool-text bg-sahool-surface border border-sahool-border"
             >

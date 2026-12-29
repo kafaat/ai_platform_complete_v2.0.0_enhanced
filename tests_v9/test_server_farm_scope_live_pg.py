@@ -821,3 +821,31 @@ def test_agriai_requires_current_grant_and_exact_owner_field_binding(monkeypatch
             await check(agronomist, "a", live.farm_a, 404)
 
     _run(monkeypatch, flag, case)
+
+
+def test_weather_mirror_sees_only_committed_tasks_and_cannot_undo_them(monkeypatch):
+    """A separate connection must see both writes before best-effort HTTP starts."""
+
+    async def create(_nth):
+        return None
+
+    _slow_owner(monkeypatch, create)
+    from api import decision_service_client
+
+    async def case(main, live):
+        async def check(send, _client, field):
+            seen = []
+
+            async def unavailable(payload, tenant_id):
+                seen.append((tenant_id, payload["field_id"], (await _written(live, field))[:2]))
+                raise RuntimeError("mirror unavailable")
+
+            monkeypatch.setattr(decision_service_client, "record_decision", unavailable)
+            first, replay = await send(), await send()
+            assert first.status_code == replay.status_code == 200
+            assert _one_task([first, replay])
+            assert seen == [(str(live.tenant), field, (1, 1))]
+
+        await _with_equal_requests(monkeypatch, main, live, 3, check)
+
+    _run(monkeypatch, "1", case)

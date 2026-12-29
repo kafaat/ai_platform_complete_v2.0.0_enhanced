@@ -590,6 +590,8 @@ async def metrics():
 
 @app.get("/readyz")
 async def readyz(response: Response):
+    from shared.runtime_identity import optional_build_identity
+
     payload = await run_in_threadpool(capabilities_payload)
     any_model_active = payload["active_capability_count"] > 0
     all_models_active = payload["all_required_models_active"] is True
@@ -611,6 +613,7 @@ async def readyz(response: Response):
         "status": status,
         "version": "9.1.0",
         "service": "edge-inference",
+        "runtime_identity": optional_build_identity("edge-inference"),
         "model_policy": model_policy,
         **payload,
     }

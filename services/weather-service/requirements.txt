@@ -6,3 +6,4 @@ pydantic==2.13.4  # نماذج raw_weather_processing (RawWeatherProcessRequest)
 redis==5.3.1
 # نقطة /metrics: الهدف مُعلَن في prometheus/prometheus.yml منذ البداية وكانت النقطة غائبة.
 prometheus-client==0.20.0
+asyncpg>=0.30.0,<0.32.0

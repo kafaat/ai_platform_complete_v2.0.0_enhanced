@@ -157,8 +157,15 @@ describe('advisor workflow', () => {
     const retry = await screen.findByRole('button', { name: 'أعد محاولة السؤال' });
 
     health = {};
-    fireEvent.click(retry);
-    await screen.findByText(/إعادة الطلب غير متاحة على الخادم الحالي/);
+    // Run the typewriter to completion without depending on real-time scheduling.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await act(async () => { fireEvent.click(retry); });
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(screen.getByText(/إعادة الطلب غير متاحة على الخادم الحالي/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
     expect(post).toHaveBeenCalledTimes(1);
 
     health = replaySupport;

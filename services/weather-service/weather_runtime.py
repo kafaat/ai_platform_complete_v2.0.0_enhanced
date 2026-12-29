@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import math
+import os
 import sys
 from dataclasses import dataclass, field
 from typing import Annotated, Literal
 
 from cache import get as cache_get
+from cache import probe as cache_probe
 from cache import set as cache_set
 from cache import stats as cache_stats
 from canonical_daily_weather_series import build_canonical_daily_series, gdd_view
@@ -142,18 +144,31 @@ async def _upstream_readiness() -> dict:
 
 
 async def readyz():
+    from shared.runtime_identity import optional_build_identity
+
     upstream = await _upstream_readiness()
-    cache = cache_stats()
-    status = "ready" if upstream.get("ok") else "degraded"
-    return {
+    required = os.getenv("WEATHER_REDIS_REQUIRED", "").lower() in {"1", "true", "yes"}
+    cache = await asyncio.to_thread(cache_probe if required else cache_stats)
+    available = cache["backend"] == "redis" and not cache.get("redis_error")
+    status = "ready" if upstream.get("ok") and (not required or available) else "degraded"
+    body = {
         "status": status,
         "service": "weather-service",
         "mode": "runtime",
         "implemented_runtime": True,
+        "runtime_identity": optional_build_identity("weather-service"),
         "upstream_open_meteo": upstream,
         "cache": cache,
         "circuit_breaker": circuit_breaker_state(),
     }
+    # A Kubernetes httpGet probe checks the HTTP status, not the JSON body.
+    # An upstream outage is shared by all replicas. Keep serving cached
+    # responses unless this replica has lost its required Redis backend.
+    if required and not available and os.getenv("WEATHER_READYZ_STRICT_HTTP") == "1":
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(content=body, status_code=503)
+    return body
 
 
 def root():

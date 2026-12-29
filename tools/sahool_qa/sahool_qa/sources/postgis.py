@@ -140,6 +140,9 @@ class Db:
             with self._conn.cursor(row_factory=dict_row) as cur:
                 cur.execute(sql, params)
                 return list(cur.fetchall())
+        except psycopg.errors.ReadOnlySqlTransaction as exc:
+            # Keep the read-only contract consistent with the psql driver.
+            raise RuntimeError("statement rejected by read-only transaction") from exc
         finally:
             self._conn.rollback()
 

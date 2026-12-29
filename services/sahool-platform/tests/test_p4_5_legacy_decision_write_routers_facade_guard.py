@@ -17,7 +17,10 @@ false during the bridge, with the honest interim dual-path invariant.
 
 from __future__ import annotations
 
+import ast
+import asyncio
 from pathlib import Path
+from unittest.mock import AsyncMock, call
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -89,7 +92,7 @@ def test_mirror_failure_can_never_raise_into_the_request_path() -> None:
     assert "try:" in helper
     assert "except Exception" in helper
     assert "logger.warning" in helper
-    # Dispatch / recommendations / phase-runtime / weather mirror at their own call sites,
+    # Dispatch / recommendations / phase-runtime mirror at their own call sites,
     # each wrapped in try/except so a mirror failure is logged, never raised.  Anchor on the
     # awaited CALL (not the import) and use a generous window around it.
     for rel, needle in [
@@ -99,7 +102,6 @@ def test_mirror_failure_can_never_raise_into_the_request_path() -> None:
         # occurrence is the pre-cutover mirror and alone must remain fail-soft.
         ("api/routers/recommendations.py", "await _mirror_recommendation_outcome_to_service("),
         ("api/phase_runtime_store.py", "await _mirror_learning_update_to_service("),
-        ("api/routers/weather.py", "await _mirror_decision_to_service("),
     ]:
         text = (ROOT / rel).read_text(encoding="utf-8")
         idx = (
@@ -108,12 +110,45 @@ def test_mirror_failure_can_never_raise_into_the_request_path() -> None:
             in {
                 "api/routers/recommendations.py",
                 "api/phase_runtime_store.py",
-                "api/routers/weather.py",
             }
             else text.index(needle)
         )
         window = text[max(0, idx - 1400) : idx + 1400]
         assert "try:" in window and "except Exception" in window, rel
+
+
+def test_weather_mirror_runs_after_commit_and_isolates_each_failure(monkeypatch, caplog):
+    from api import decision_service_client as client
+
+    # The authoritative cutover call inside the transaction must still propagate errors.
+    # Only the queued, post-commit relay is best effort.
+    tree = ast.parse((ROOT / "api/routers/weather.py").read_text(encoding="utf-8"))
+    route = next(
+        fn
+        for fn in tree.body
+        if isinstance(fn, ast.AsyncFunctionDef)
+        and fn.name == "weather_create_task_from_operation_plan"
+    )
+    (transaction,) = [node for node in ast.walk(route) if isinstance(node, ast.AsyncWith)]
+    (relay,) = [
+        node
+        for node in ast.walk(route)
+        if isinstance(node, ast.Await)
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Name)
+        and node.value.func.id == "mirror_committed_weather_decisions"
+    ]
+    assert relay.lineno > transaction.end_lineno
+    assert ast.unparse(relay.value.args[1]) == "after_commit"
+
+    payloads = [{"decision_id": "first"}, {}, {"decision_id": "last"}]
+    send = AsyncMock(side_effect=[TimeoutError("sensitive detail"), ValueError(), {}])
+    monkeypatch.setattr(client, "record_decision", send)
+    asyncio.run(client.mirror_committed_weather_decisions("tenant-1", payloads))
+    assert send.await_args_list == [call(p, tenant_id="tenant-1") for p in payloads]
+    assert "first (TimeoutError)" in caplog.text
+    assert "unknown (ValueError)" in caplog.text
+    assert "sensitive detail" not in caplog.text
 
 
 def test_recommendation_cutover_service_failure_is_not_swallowed() -> None:
@@ -152,3 +187,35 @@ def test_decision_service_client_exposes_mirror_facade_functions(monkeypatch) ->
     assert headers["X-Tenant-Id"] == "tenant-1"
     assert headers["X-Recorded-By"] == "user-1"
     assert "X-Agent-Token" not in headers
+
+
+def test_decision_http_clients_reuse_only_the_verified_tls_context(monkeypatch):
+    import ssl
+
+    import httpx
+    from api import decision_service_client as client
+
+    clients = []
+    requests = []
+    original = httpx.AsyncClient
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True}, headers={"Set-Cookie": "session=a; Path=/"})
+
+    def make_client(**options):
+        clients.append(options)
+        return original(transport=httpx.MockTransport(respond), **options)
+
+    monkeypatch.setenv("DECISION_SERVICE_URL", "https://decision.invalid")
+    monkeypatch.setattr(httpx, "AsyncClient", make_client)
+    monkeypatch.setattr(client, "decision_service_auth_headers", lambda: {})
+    asyncio.run(client.decision_get_json("/read", tenant_id="a"))
+    asyncio.run(client.decision_post_json("/write", {}, tenant_id="b"))
+
+    assert len(clients) == 2 and all(c["trust_env"] is False for c in clients)
+    context = clients[0]["verify"]
+    assert context is clients[1]["verify"]
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    assert [r.headers["X-Tenant-Id"] for r in requests] == ["a", "b"]
+    assert "cookie" not in requests[1].headers

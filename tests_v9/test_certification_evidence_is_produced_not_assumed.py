@@ -282,7 +282,11 @@ def test_declaring_no_honest_producer_while_emitting_is_rejected(
         encoding="utf-8",
     )
     contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
-    contract["producers"]["P-CERT-3"]["workflow"] = str(workflow_copy)
+    contract["producers"]["P-CERT-3"] = {
+        "workflow": str(workflow_copy),
+        "state": "no_honest_producer",
+        "reason": ["Synthetic missing producer used to verify the negative path."],
+    }
     mutated = tmp_path / "contract.json"
     mutated.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
 
@@ -367,32 +371,15 @@ def test_a_declared_producer_that_no_longer_exists_is_rejected(tmp_path: Path) -
 
 @pytest.mark.unit
 def test_an_empty_reason_is_rejected(tmp_path: Path) -> None:
-    """إعلانُ غيابٍ بلا سببٍ صمتٌ بصيغةٍ أخرى — وهو ما بُني العقدُ لمنعه.
-
-    **والهدفُ يُشتقّ ولا يُسمّى.** كان مثبَّتاً على `GUARDS`، فلمّا بُني مُنتِجُه
-    وانتقل إلى `produced` صار تعديلُ `reason` عليه بلا أثر — ومرّ الاختبارُ وهو لا
-    يقيس شيئاً… لولا أنّ `check()` أعادت `0` فاحمرّ. أي أنّ **نجاحَ عملٍ صحيح كسر
-    اختباراً يفترض بقاءَ الشجرة كما كانت**، وهو صنفٌ مقيسٌ في هذا المستودع مرّتين
-    (لقطةٌ عدديّةٌ بائتة · حارسٌ يمنع علاجَ حارسٍ آخر).
-
-    فيُختار أوّلُ إعلانِ غيابٍ قائم، ويُشترَط وجودُ واحدٍ صراحةً: يومَ يصير لكلّ
-    حاجبٍ مُنتِجٌ صادق يجب أن **يقول** هذا الاختبار إنّه لم يعد له ما يقيس، لا أن
-    يخضرّ على فراغ.
-    """
+    """Keep testing the missing-producer branch even when every job has a producer."""
     contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
-    target = next(
-        (
-            blocker
-            for blocker, entry in contract["producers"].items()
-            if entry.get("state") == "no_honest_producer"
-        ),
-        None,
-    )
-    assert target is not None, (
-        "لا إعلانَ غيابٍ في العقد — فلا `reason` يُفرَّغ. إن صار لكلّ حاجبٍ مُنتِجٌ "
-        "صادق فهذه الحالةُ بلا موضوع، وحذفُها قرارٌ يُتَّخذ لا يُتخطّى بخضرةٍ فارغة."
-    )
-    contract["producers"][target]["reason"] = []
+    dummy = tmp_path / "no-emitter.yml"
+    dummy.write_text("name: missing-producer\n", encoding="utf-8")
+    contract["producers"]["P-CERT-4"] = {
+        "state": "no_honest_producer",
+        "workflow": str(dummy),
+        "reason": [],
+    }
     mutated = tmp_path / "contract.json"
     mutated.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
 

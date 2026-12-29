@@ -199,3 +199,29 @@ def test_model_sessions_select_cuda_for_rtx_and_keep_cpu_cache_separate(
         ["CPUExecutionProvider"],
         ["CUDAExecutionProvider", "CPUExecutionProvider"],
     ]
+
+
+def test_readyz_identifies_its_own_image_and_rejects_another_service(monkeypatch, tmp_path):
+    import json
+    from functools import partial
+
+    from shared import runtime_identity
+
+    client = TestClient(_load_edge(monkeypatch).app)
+    metadata = tmp_path / "build.json"
+    stamp = {"service": "edge-inference", "git_sha": "a" * 40, "build_id": "qualification-12"}
+    metadata.write_text(json.dumps(stamp), encoding="utf-8")
+    load = runtime_identity.load_build_identity
+    monkeypatch.setattr(
+        runtime_identity, "load_build_identity", partial(load, metadata_path=metadata)
+    )
+    identity = client.get("/readyz").json()["runtime_identity"]
+    assert identity["metadata_source"] == "immutable-image-file"
+    assert {key: identity[key] for key in stamp} == stamp
+
+    foreign = tmp_path / "foreign.json"
+    foreign.write_text(json.dumps({**stamp, "service": "other"}), encoding="utf-8")
+    monkeypatch.setattr(
+        runtime_identity, "load_build_identity", partial(load, metadata_path=foreign)
+    )
+    assert client.get("/readyz").json()["runtime_identity"] is None

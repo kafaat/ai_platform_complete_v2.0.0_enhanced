@@ -31,7 +31,7 @@ def test_offline_snapshot_verification_detects_tamper(tmp_path: Path):
             }
         ],
     }
-    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert verify(tmp_path)["snapshots"][0]["collection"] == "c"
     snapshot.write_bytes(b"tampered------")
     with pytest.raises(QdrantError, match="digest mismatch"):
@@ -51,7 +51,8 @@ def test_manifest_rejects_path_traversal(tmp_path: Path):
                     }
                 ]
             }
-        )
+        ),
+        encoding="utf-8",
     )
     with pytest.raises(QdrantError, match="unsafe snapshot filename"):
         verify(tmp_path)
@@ -88,7 +89,8 @@ def _drill_fixture(tmp_path: Path, collection: str = "production_vectors"):
                     }
                 ],
             }
-        )
+        ),
+        encoding="utf-8",
     )
     return tmp_path
 
@@ -142,3 +144,64 @@ def test_the_drill_workflow_preserves_the_snapshot_bytes_and_restores_from_them_
     commands = " ".join(str(s.get("run", "")) for s in independent["steps"])
     assert "verify --directory preserved" in commands
     assert "restore-drill --directory preserved" in commands and "localhost:6333" in commands
+
+
+@pytest.mark.parametrize(
+    "fault", ["symlink", "manifest_link", "empty", "duplicate", "bad_count", "bad_size", "header"]
+)
+def test_malformed_input_stops_before_upload(tmp_path, fault):
+    directory = _drill_fixture(tmp_path)
+    control = directory / "manifest.json"
+    manifest = json.loads(control.read_text(encoding="utf-8"))
+    row = manifest["snapshots"][0]
+    path = directory / row["snapshot_file"]
+    if fault in ("symlink", "manifest_link"):
+        member = control if fault == "manifest_link" else path
+        original = member.rename(directory / "elsewhere")
+        member.symlink_to(original)
+    else:
+        if fault == "empty":
+            path.write_bytes(b"")
+            row.update(size_bytes=0, sha256=hashlib.sha256(b"").hexdigest())
+        elif fault == "duplicate":
+            manifest["snapshots"].append(row)
+        elif fault == "bad_count":
+            row["points_count"] = True
+        elif fault == "bad_size":
+            row["size_bytes"] = "15"
+        elif fault == "header":
+            row["snapshot_file"] = 'bad"\nfile'
+            path.rename(directory / row["snapshot_file"])
+        control.write_text(json.dumps(manifest), encoding="utf-8")
+    client = _RecordingClient(7)
+    with pytest.raises(QdrantError):
+        restore_drill(client, directory, tmp_path / "result.json")
+    assert not client.calls
+    assert not (directory / "result.json").exists()
+
+
+def test_bad_point_content_still_cleans_up(tmp_path):
+    client = _RecordingClient(7)
+
+    def mismatch(client, target):
+        raise QdrantError("content differs")
+
+    with pytest.raises(QdrantError, match="content"):
+        restore_drill(
+            client, _drill_fixture(tmp_path), tmp_path / "result.json", check_points=mismatch
+        )
+    assert client.calls[-1][0] == "DELETE"
+    assert not (tmp_path / "result.json").exists()
+
+
+def test_workflow_keeps_staging_data_out_of_public_artifacts():
+    import yaml
+
+    workflow = (
+        Path(__file__).resolve().parents[1] / ".github/workflows/qdrant-backup-restore-drill.yml"
+    )
+    jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+    assert jobs["qdrant-restore-drill"]["if"] == "github.event.repository.private == true"
+    assert "secrets." not in str(jobs["synthetic-restore"])
+    assert "simulate_qdrant" in str(jobs["synthetic-restore"])
+    assert "qdrant-backup" not in str(jobs["synthetic-restore"])

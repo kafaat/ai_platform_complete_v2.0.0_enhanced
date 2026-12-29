@@ -483,6 +483,7 @@ def test_idempotent_replay_returns_same_envelope(client):
     r2 = client.post("/internal/field-forms/submissions", headers=hdrs, json=body)
     assert r1.status_code == 201 and r2.status_code == 201
     assert r2.json()["idempotent"] is True
+    assert r1.json()["practice_projection"] == r2.json()["practice_projection"] == "not_projected"
     assert r2.json()["envelope_id"] == r1.json()["envelope_id"]
 
 

@@ -1,8 +1,17 @@
+# Require a successful preflight before starting any independent root in v9.
+# Downstream services inherit the requirement via their existing dependencies.
+x-production-gate: &production-gate
+  production-preflight:
+    condition: service_completed_successfully
+
 services:
   production-preflight:
-    image: busybox:1.37.0
+    image: busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
     restart: "no"
     environment:
+      OPEN_METEO_FORECAST_URL: ${OPEN_METEO_FORECAST_URL:-}
+      OPEN_METEO_ARCHIVE_URL: ${OPEN_METEO_ARCHIVE_URL:-}
+      OPEN_METEO_API_KEY: ${OPEN_METEO_API_KEY:-}
       SAHOOL_ENV: ${SAHOOL_ENV:?SAHOOL_ENV required}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD required}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD required}
@@ -39,13 +48,38 @@ services:
         echo ZLMEDIAKIT_IMAGE-must-use-nonzero-sha256 >&2
         exit 1
       fi
+      for url in "$$OPEN_METEO_FORECAST_URL" "$$OPEN_METEO_ARCHIVE_URL"; do
+        if ! printf '%s\n' "$$url" | awk '
+          NR == 1 && /^https:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?\/[^[:space:]?#]*$$/ {
+            split($$0, parts, "/")
+            host = tolower(parts[3])
+            if (sub(/:[0-9]+$$/, "", host)) {
+              split(parts[3], authority, ":")
+              if (authority[2]+0 < 1 || authority[2]+0 > 65535) exit 1
+            }
+            if (host ~ /(^[.-]|[.-]$$|\.\.|\.-|-\.)/) exit 1
+            if (host ~ /(^|\.)open-meteo\.com$$/) {
+              if (host !~ /^customer-[a-z0-9][a-z0-9-]*\.open-meteo\.com$$/ ||
+                  ENVIRON["OPEN_METEO_API_KEY"] !~ /[^[:space:]]/) exit 1
+            }
+            valid = 1
+          }
+          END { exit !(NR == 1 && valid) }
+        '; then
+          echo "commercial or self-hosted weather endpoint required" >&2
+          exit 1
+        fi
+      done
       echo production-preflight-ok
 
   # W2-02 (routes-3/decision-9): AC-1 is always required in production; the composer is pinned
   # on here (not left to an env default) and the platform refuses to boot without it.
   sahool-platform:
+    depends_on:
+      production-preflight: {condition: service_completed_successfully}
     environment:
       AGRONOMIC_CONTEXT_COMPOSE_ENABLED: "true"
+      OPEN_METEO_COMMERCIAL_MODE: "true"
   sahool-field-management:
     depends_on:
       production-preflight: {condition: service_completed_successfully}
@@ -64,8 +98,127 @@ services:
   # attributed and synced. Without it the edge still answers (sync_status not_synced_identity),
   # but production refuses to start that way.
   sahool-edge:
+    depends_on: *production-gate
     environment:
       EDGE_DEVICE_ID: ${EDGE_DEVICE_ID:?EDGE_DEVICE_ID required in production (one per edge device)}
 
 # Canonical production command:
 # docker compose -f docker-compose.v9.yml -f docker-compose.production.yml up -d
+  sahool-alertmanager:
+    depends_on: *production-gate
+    image: prom/alertmanager:v0.27.0@sha256:e13b6ed5cb929eeaee733479dce55e10eb3bc2e9c4586c705a4e8da41e5eacf5
+  sahool-fastbee:
+    depends_on: *production-gate
+    image: eclipse-mosquitto:2.0.22@sha256:81a6193ae693942a3231cd3ac52875b02b7e3a19da671b2fb4b55cc874c5b279
+  sahool-grafana:
+    depends_on: *production-gate
+    image: grafana/grafana:10.4.5@sha256:c2f484c66179ddd2acae789ecaf8f283359a5ebc597e28253c794a229eb2d3f6
+  sahool-jaeger:
+    image: jaegertracing/all-in-one:1.62.0@sha256:836e9b69c88afbedf7683ea7162e179de63b1f981662e83f5ebb68badadc710f
+  sahool-jaeger-storage-init:
+    depends_on: *production-gate
+    image: jaegertracing/all-in-one:1.62.0@sha256:836e9b69c88afbedf7683ea7162e179de63b1f981662e83f5ebb68badadc710f
+  sahool-migrate:
+    depends_on:
+      production-preflight: {condition: service_completed_successfully}
+    environment:
+      # Routine production boots inspect the complete schema in a read-only session.
+      SAHOOL_MIGRATE_APPLY: "0"
+      SAHOOL_REQUIRE_COMPLETE_SCHEMA: "1"
+    image: postgis/postgis:15-3.4@sha256:3f4a5d48e0be9580ed70ed618cd039ce57bbb2dd113053d3836e28513f1f87cd
+  sahool-nats-tls-init:
+    depends_on: *production-gate
+    image: python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254
+  sahool-nginx:
+    image: nginx:1.27.5-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+  sahool-nginx-tls-init:
+    depends_on: *production-gate
+    image: python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254
+  sahool-ollama-models:
+    image: python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254
+  sahool-postgres:
+    image: postgis/postgis:15-3.4@sha256:3f4a5d48e0be9580ed70ed618cd039ce57bbb2dd113053d3836e28513f1f87cd
+  sahool-postgres-tls-init:
+    depends_on: *production-gate
+    image: python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254
+  sahool-prometheus:
+    depends_on: *production-gate
+    image: prom/prometheus:v2.53.0@sha256:075b1ba2c4ebb04bc3a6ab86c06ec8d8099f8fda1c96ef6d104d9bb1def1d8bc
+  sahool-qdrant:
+    depends_on: *production-gate
+    image: qdrant/qdrant:v1.17.1@sha256:94728574965d17c6485dd361aa3c0818b325b9016dac5ea6afec7b4b2700865f
+  sahool-titiler:
+    depends_on: *production-gate
+    # Retain the v9 read-only tile account when pinning the production image.
+    environment:
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://sahool-minio:9000}
+      AWS_ACCESS_KEY_ID: ${TITILER_S3_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${TITILER_S3_SECRET_KEY:-}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+    volumes:
+      - raster-data:/data/rasters:ro
+    image: ghcr.io/developmentseed/titiler:0.18.6@sha256:ab05b8d0b18155f3d43570a200c3205617419d5276593377ce48f96810aa8992
+  sahool-weather-service:
+    depends_on:
+      production-preflight: {condition: service_completed_successfully}
+    environment:
+      WEATHER_REDIS_REQUIRED: "1"
+      OPEN_METEO_COMMERCIAL_MODE: "true"
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - |
+        import json, sys, urllib.request
+        with urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=7) as response:
+            sys.exit(json.load(response).get("status") != "ready")
+      timeout: 9s
+  sahool-wofost-mcp:
+    depends_on:
+      production-preflight: {condition: service_completed_successfully}
+    environment:
+      OPEN_METEO_COMMERCIAL_MODE: "true"
+  sahool-weather-mcp:
+    depends_on:
+      production-preflight: {condition: service_completed_successfully}
+    environment:
+      OPEN_METEO_COMMERCIAL_MODE: "true"
+  raster-tiler-service:
+    depends_on: *production-gate
+  sahool-decision-service:
+    depends_on: *production-gate
+  sahool-field-segmentation:
+    depends_on: *production-gate
+  sahool-frontend:
+    depends_on: *production-gate
+  sahool-minio:
+    depends_on: *production-gate
+  sahool-nginx-exporter:
+    depends_on: *production-gate
+  sahool-ollama:
+    depends_on: *production-gate
+  sahool-otel-collector:
+    depends_on: *production-gate
+  sahool-realtime-agent:
+    depends_on: *production-gate
+  sahool-realtime-session:
+    depends_on: *production-gate
+  sahool-redis:
+    depends_on: *production-gate
+  sahool-redis-state:
+    depends_on: *production-gate
+  sahool-sam2-inference:
+    depends_on: *production-gate
+  sahool-sentinel-hub-mcp:
+    depends_on: *production-gate
+  sahool-vllm-jais:
+    depends_on: *production-gate
+  sahool-zlmediakit-config:
+    depends_on: *production-gate
+  # Keep the two restricted principals separate. Neither needs the jobs credential.
+  sahool-weather-signal-engine:
+    environment:
+      JOBS_DATABASE_URL: ${WEATHER_SIGNAL_READER_DATABASE_URL:?WEATHER_SIGNAL_READER_DATABASE_URL required}
+      DATABASE_URL: ${WEATHER_SIGNAL_READER_DATABASE_URL:?WEATHER_SIGNAL_READER_DATABASE_URL required}
+      WEATHER_SIGNAL_WRITER_DATABASE_URL: ${WEATHER_SIGNAL_WRITER_DATABASE_URL:?WEATHER_SIGNAL_WRITER_DATABASE_URL required}
