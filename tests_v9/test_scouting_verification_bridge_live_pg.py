@@ -526,7 +526,8 @@ def test_real_owner_context_review_outbox_delivery_and_replay(monkeypatch, tmp_p
                     "SELECT 1 FROM scouting_verification_links WHERE anomaly_task_id=$1 FOR UPDATE",
                     live.task_a,
                 )
-                assert await receipt("reviewer") == ("unknown", "evidence_being_written")
+                said = await asyncio.wait_for(receipt("reviewer"), 10)
+                assert said == ("unknown", "evidence_being_written")
             # Whether this person may read it at all cannot be left unknown: they are asked to retry.
             async with live.admin.transaction():
                 await live.admin.execute(
