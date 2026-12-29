@@ -1,4 +1,4 @@
-// الوثائق: حالات صادقة (تحميل/فارغ/403/503)، تسجيل لأدوار الإدارة فقط، خطأ
+// الوثائق: حالات صادقة (تحميل/فارغ/403/503)، تسجيل للمالك والمدير والمهندس الزراعي، خطأ
 // التحقّق داخل الورقة (كان SnackBar يُرسم تحتها فلا يُرى)، ومفتاح idempotency
 // ثابت لنفس الورقة عبر إعادة المحاولة.
 import 'package:flutter/material.dart';
@@ -49,6 +49,11 @@ void main() {
     await tester.pumpAndSettle();
     return adapter;
   }
+
+  testWidgets('صلاحية المهندس الزراعي لإضافة سجل', (tester) async {
+    await pump(tester, (_) async => const FakeReply(200, []), role: 'agronomist');
+    expect(find.text('تسجيل وثيقة'), findsOneWidget);
+  });
 
   testWidgets('قائمة الوثائق بعناوينها وفئاتها', (tester) async {
     await pump(tester, (_) async => const FakeReply(200, [_doc]));

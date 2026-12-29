@@ -1,7 +1,7 @@
 // SAHOOL — features/master_data/presentation/master_data_screen.dart
 // البيانات المرجعيّة: كتالوج (محصول/تربة/سماد/مبيد/صنف بذور/نوع معدّة/أخرى) عبر
-// /api/v1/master-data. القراءة لمن يصل الشاشة، والإضافة لأدوار الإدارة
-// (canManage — تطابق MasterDataPage في الويب)؛ الخادم يفرض RBAC ويردّ 409 عند
+// /api/v1/master-data. يمكن للمالك والمدير والمهندس الزراعي إضافة عنصر
+// وفق صلاحية master_data:manage. يردّ الخادم برمز 409 عند
 // تكرار (المستأجِر، الفئة، الرمز). لا بيانات مُلفَّقة.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -50,7 +50,7 @@ class MasterDataScreen extends StatelessWidget {
       create: (_) => MasterDataCubit(mdApi)..load(),
       child: _MasterDataView(
         api: mdApi,
-        canWrite: canManage(role ?? currentRole()),
+        canWrite: canAddMasterData(role ?? currentRole()),
       ),
     );
   }

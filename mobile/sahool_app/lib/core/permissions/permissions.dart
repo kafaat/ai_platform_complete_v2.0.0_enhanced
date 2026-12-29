@@ -24,11 +24,26 @@ AppRole normalizeRole(String? role) =>
 /// صلاحيّة التعديل (إضافة/تسجيل/تغيير حالة…). viewer قراءة فقط؛ غيره يعدّل في نطاقه.
 bool canMutate(String? role) => normalizeRole(role) != AppRole.viewer;
 
-/// الإدارة الحسّاسة (بيانات مرجعيّة/وثائق): owner/manager فقط — يطابق canManage في الواجهة.
+/// إدارة الأجهزة والمخزون ونحوها للمالك والمدير.
 bool canManage(String? role) {
   final r = normalizeRole(role);
   return r == AppRole.owner || r == AppRole.manager;
 }
+
+/// يقرأ كل زر ومساره المباشر مجموعة الأدوار نفسها.
+/// إنشاء الحقل يختلف عن تسجيل ملاحظة أو نشاط في حقل موجود.
+const fieldCreationRoles = {AppRole.owner, AppRole.manager};
+const documentRegistrationRoles = {...fieldCreationRoles, AppRole.agronomist};
+const masterDataEntryRoles = {...fieldCreationRoles, AppRole.agronomist};
+
+bool canCreateField(String? role) =>
+    fieldCreationRoles.contains(normalizeRole(role));
+
+bool canRegisterDocument(String? role) =>
+    documentRegistrationRoles.contains(normalizeRole(role));
+
+bool canAddMasterData(String? role) =>
+    masterDataEntryRoles.contains(normalizeRole(role));
 
 /// الدور الحاليّ من الجلسة (مصدر واحد للحقيقة).
 String? currentRole() => AuthService.instance.userRole;
