@@ -1785,6 +1785,29 @@
     ]
   },
   {
+    "path": "docs/runbooks/PRODUCTION_ROLLOUT.md",
+    "kind": "other",
+    "candidates": [
+      {
+        "capability_id": "WX-002",
+        "score": 9,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      }
+    ]
+  },
+  {
     "path": "docs/runbooks/RAILWAY_DEPENDENCY_RECOVERY.md",
     "kind": "other",
     "candidates": [
@@ -8508,6 +8531,30 @@
         "signals": [
           "content:farm",
           "content:farms"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_weather_signal_writer_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 13,
+        "signals": [
+          "content:rls",
+          "content:row level security",
+          "content:tenant isolation"
+        ]
+      },
+      {
+        "capability_id": "WX-002",
+        "score": 12,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
         ]
       }
     ]

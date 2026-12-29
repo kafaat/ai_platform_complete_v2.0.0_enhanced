@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1117,
+      "evidence_count": 1122,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -37,7 +37,8 @@
         "soil-service",
         "supervisor-agent",
         "vegetation-analysis-service",
-        "weather-service"
+        "weather-service",
+        "weather-signal-engine"
       ],
       "primary_owner": "sahool-platform",
       "repository_evidence": [
@@ -129,6 +130,8 @@
         "migrations/v334_as_applied_evidence_append_only.sql",
         "migrations/v336_drone_quality_records.sql",
         "migrations/v337_device_measurement_identity.down.sql",
+        "migrations/v339_weather_overlay_evidence.down.sql",
+        "migrations/v339_weather_overlay_evidence.sql",
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
@@ -1053,8 +1056,10 @@
         "services/weather-service/canonical_daily_weather_series.py",
         "services/weather-service/canonical_weather_state.py",
         "services/weather-service/chill_accumulation.py",
+        "services/weather-service/grid_import.py",
         "services/weather-service/lodging_risk.py",
         "services/weather-service/main.py",
+        "services/weather-service/overlay_writer.py",
         "services/weather-service/pollination_risk.py",
         "services/weather-service/raw_weather_processing.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
@@ -1067,6 +1072,7 @@
         "services/weather-service/tests/test_thermal_stress.py",
         "services/weather-service/thermal_stress.py",
         "services/weather-service/weather_runtime.py",
+        "services/weather-signal-engine/src/main.py",
         "shared/agronomy/agronomic_settings.py",
         "shared/agronomy/numeric_validation.py",
         "shared/agronomy/reviewed_stress.py",
@@ -3641,7 +3647,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 563,
+      "evidence_count": 564,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -4198,6 +4204,7 @@
         "services/vegetation-analysis-service/test_verification_delivery.py",
         "services/vegetation-analysis-service/vegetation_runtime.py",
         "services/weather-service/canonical_weather_state.py",
+        "services/weather-service/overlay_writer.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
         "services/weather-service/tests/test_hourly_etc_single_flight.py",
         "services/weather-service/weather_runtime.py",
@@ -4341,7 +4348,7 @@
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_replaced_image.py"
       ],
-      "source_evidence_count": 1117,
+      "source_evidence_count": 1122,
       "target_evidence_count": 705,
       "static_supported": true,
       "runtime_verified": false
@@ -4912,7 +4919,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 85,
-      "target_evidence_count": 563,
+      "target_evidence_count": 564,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4922,5 +4929,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "b418396ff9d222aaba1612202c924dedf8e30e21954e98e5c8ce358d89d9ad34"
+  "content_sha256": "7f5c02f09714d48b7081dee0689070e60315e5558ad6c3dc1a4e48e2556fe4cd"
 }
