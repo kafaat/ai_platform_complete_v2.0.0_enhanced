@@ -372,7 +372,9 @@ def test_production_compose_inspects_without_implicitly_applying():
     assert env["SAHOOL_REQUIRE_COMPLETE_SCHEMA"] == "1"
 
 
-@pytest.mark.parametrize("mismatch", ["run", "attempt", "repository", "sbom", "missing", "predicate"])
+@pytest.mark.parametrize(
+    "mismatch", ["run", "attempt", "repository", "sbom", "missing", "predicate"]
+)
 def test_same_source_cannot_substitute_a_different_weather_build(monkeypatch, mismatch):
     values = release.release_values(spec(), SHA)
     weather = "oci://" + values["workloads"]["sahool-weather-service"]["image"]
@@ -390,7 +392,13 @@ def test_same_source_cannot_substitute_a_different_weather_build(monkeypatch, mi
             if mismatch == "missing":
                 rows = []
             if mismatch == "predicate":
-                rows = [{"verificationResult": {"statement": {"predicate": {"runInvocationURI": WEATHER_INVOCATION}}}}]
+                rows = [
+                    {
+                        "verificationResult": {
+                            "statement": {"predicate": {"runInvocationURI": WEATHER_INVOCATION}}
+                        }
+                    }
+                ]
         return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(rows))
 
     monkeypatch.setattr(subprocess, "run", checked)
@@ -398,7 +406,9 @@ def test_same_source_cannot_substitute_a_different_weather_build(monkeypatch, mi
         release.verify_images(values, SHA, WEATHER_BUILD)
 
 
-@pytest.mark.parametrize("build", ["local-1", "gha-image-12345-0-weather-service", "gha-image-12345-2-sam2-inference"])
+@pytest.mark.parametrize(
+    "build", ["local-1", "gha-image-12345-0-weather-service", "gha-image-12345-2-sam2-inference"]
+)
 def test_weather_build_requires_the_image_workflow(build):
     with pytest.raises(ValueError, match="weather build"):
         release.verify_images(release.release_values(spec(), SHA), SHA, build)
@@ -409,12 +419,20 @@ def test_build_id_comes_from_the_signed_weather_record(monkeypatch, tmp_path):
     with tarfile.open(pack, "w:gz") as archive:
         records = {b["required_file"] for b in release.evidence.BLOCKERS}
         for name in sorted(records | {release.evidence.MANIFEST.name}):
-            row = dict(status="verified", commit=SHA, repository=release.REPO,
-                       workflow="Production Certification Blockers")
+            row = dict(
+                status="verified",
+                commit=SHA,
+                repository=release.REPO,
+                workflow="Production Certification Blockers",
+            )
             if name == "redis_live_test_summary.json":
-                row["runtime_identities"] = {"weather-service": identity("weather-service") | {"build_id": WEATHER_BUILD}}
+                row["runtime_identities"] = {
+                    "weather-service": identity("weather-service") | {"build_id": WEATHER_BUILD}
+                }
             if name == "model_provisioning_summary.json":
-                row["runtime_identities"] = {k: identity(k) for k in ("edge-inference", "sam2-inference")}
+                row["runtime_identities"] = {
+                    k: identity(k) for k in ("edge-inference", "sam2-inference")
+                }
             data = json.dumps(row).encode()
             info = tarfile.TarInfo("evidence/" + name)
             info.size = len(data)
