@@ -169,7 +169,7 @@ function FieldAnalysis({ fieldId, activeField }: { fieldId: string | null; activ
         </div>
       </div>
 
-      {unreadable && <ErrorState title="لم يبدأ التحليل" detail={unreadable} />}
+      {unreadable && <ErrorState title="لم يبدأ تحليل جديد" detail={unreadable} />}
       {(startMut.isError || jobQ.isError || job?.status === 'failed') && <ErrorState title="تعذّر تحليل الحقل" onRetry={submit} />}
 
       {job && job.status !== 'completed' && (

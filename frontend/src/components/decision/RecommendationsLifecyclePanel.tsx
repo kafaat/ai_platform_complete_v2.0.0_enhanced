@@ -11,6 +11,7 @@ import {
   validateCandidateDrafts, validateOutcomeDraft,
   type CandidateDraft,
 } from '../../lib/recommendationsLifecycle';
+import { typedNumber } from '../../lib/typedNumber';
 import { T } from '../ds';
 
 // أنماط مدخلات موحّدة — نفس لغة DecisionInsightPanel (حدود شعريّة + سطح داكن).
@@ -54,6 +55,7 @@ export default function RecommendationsLifecyclePanel() {
   // مدخلات التكييف الاقتصاديّ — اختياريّة (غيابها ⇒ استدلال حذر على الخادم).
   const [areaHa, setAreaHa] = useState('');
   const [revenueUsd, setRevenueUsd] = useState('');
+  const [econErr, setEconErr] = useState<string | null>(null);
 
   // مسوّدة تسجيل النتيجة — التحقّق مرآة قواعد الخادم قبل الإرسال (422 مبكّر صادق).
   const [outDraft, setOutDraft] = useState(emptyOutcomeDraft());
@@ -73,13 +75,17 @@ export default function RecommendationsLifecyclePanel() {
     const err = validateCandidateDrafts(drafts);
     setDraftErr(err);
     if (err) return;
-    const a = Number(areaHa.trim());
-    const r = Number(revenueUsd.trim());
-    econM.mutate({
-      cropOptions: buildCandidateBodies(drafts) as unknown as Record<string, unknown>[],
-      areaHa: areaHa.trim() !== '' && Number.isFinite(a) ? a : null,
-      annualRevenueUsd: revenueUsd.trim() !== '' && Number.isFinite(r) ? r : null,
-    });
+    let farm: { areaHa: number | null; annualRevenueUsd: number | null };
+    try {
+      // بلا الاثنين يُستنتَج «حيازة صغيرة»: رقمٌ لم يُقرأ لا يُعامَل كخانةٍ تُركت فارغة.
+      farm = { areaHa: typedNumber('المساحة', areaHa), annualRevenueUsd: typedNumber('الدخل السنويّ', revenueUsd) };
+    } catch (e) {
+      econM.reset();
+      setEconErr((e as Error).message);
+      return;
+    }
+    setEconErr(null);
+    econM.mutate({ cropOptions: buildCandidateBodies(drafts) as unknown as Record<string, unknown>[], ...farm });
   };
 
   const runOutcome = () => {
@@ -285,6 +291,7 @@ export default function RecommendationsLifecyclePanel() {
               {econM.isPending ? 'جارٍ التكييف…' : 'كيّف الخيارات'}
             </button>
           </div>
+          {econErr && <div className="text-[11px]" role="alert" style={{ color: '#fdba74' }}>{econErr}</div>}
           {econM.isError && (
             <div className="text-[11px]" role="status" style={{ color: '#fdba74' }}>
               {isRecommendationsDisabled(econM.error)

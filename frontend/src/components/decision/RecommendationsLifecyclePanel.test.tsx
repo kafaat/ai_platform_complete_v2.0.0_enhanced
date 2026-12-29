@@ -1,0 +1,51 @@
+// Without area and income the server takes the farm for a small holding, so text it could not
+// read must not look like a box left empty.
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+const econ = vi.hoisted(() => ({ mutate: vi.fn(), reset: vi.fn() }));
+vi.mock('../../hooks/useRecommendationsLifecycle', async original => ({
+  ...(await original<typeof import('../../hooks/useRecommendationsLifecycle')>()),
+  useRecommendationEngines: () => ({ data: undefined }),
+  useCapacityProfiles: () => ({ data: undefined }),
+  useGenerateCandidates: () => ({ mutate: vi.fn() }),
+  useRecordRecommendationOutcome: () => ({ mutate: vi.fn() }),
+  useEconomicAdaptation: () => econ,
+}));
+vi.mock('../../lib/recommendationsLifecycle', async original => ({
+  ...(await original<typeof import('../../lib/recommendationsLifecycle')>()),
+  validateCandidateDrafts: () => null,
+}));
+
+import RecommendationsLifecyclePanel from './RecommendationsLifecyclePanel';
+
+const AREA = /المساحة \(هكتار\)/;
+const INCOME = /الدخل السنويّ/;
+const type = (box: RegExp, text: string) =>
+  fireEvent.change(screen.getByPlaceholderText(box), { target: { value: text } });
+const press = () => fireEvent.click(screen.getByRole('button', { name: 'كيّف الخيارات' }));
+
+beforeEach(() => { econ.mutate.mockReset(); econ.reset.mockReset(); });
+afterEach(cleanup);
+
+it.each([['50', '٥٠٠', 50, 500], ['', '', null, null], ['٥٠', ' ', 50, null]])(
+  'sends what was typed: %j and %j', (area, income, areaHa, annualRevenueUsd) => {
+    render(<RecommendationsLifecyclePanel />);
+    type(AREA, area); type(INCOME, income);
+    press();
+    expect(econ.mutate).toHaveBeenCalledWith(expect.objectContaining({ areaHa, annualRevenueUsd }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+it.each([[AREA, 'المساحة'], [INCOME, 'الدخل السنويّ']])('refuses text it cannot read: %s', (box, name) => {
+  render(<RecommendationsLifecyclePanel />);
+  type(box, '50x');
+  press();
+  expect(econ.mutate).not.toHaveBeenCalled();
+  expect(econ.reset).toHaveBeenCalled(); // the earlier answer was for other numbers
+  expect(screen.getByRole('alert').textContent).toBe(`${name}: «50x» ليس رقمًا مقروءًا.`);
+  type(box, '50');
+  press();
+  expect(econ.mutate).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('alert')).toBeNull();
+});

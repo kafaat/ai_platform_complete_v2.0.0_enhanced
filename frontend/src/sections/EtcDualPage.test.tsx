@@ -33,6 +33,17 @@ it.each([[true, 1], [false, 0], [undefined, 0]])(
     expect(screen.queryAllByText(/تلزم مراجعة بشريّة/)).toHaveLength(told);
   });
 
+it('takes the earlier answer off the screen when a box holds no number', async () => {
+  vi.mocked(computeFieldEtcDual).mockResolvedValue(answer());
+  render(<MemoryRouter><EtcDualPage /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'احسب' }));
+  await screen.findByText('default_ece_unknown_last_ece_too_old');
+  fireEvent.change(screen.getByLabelText(/رياح/), { target: { value: '12x' } });
+  fireEvent.click(screen.getByRole('button', { name: 'احسب' }));
+  expect(screen.getByRole('alert').textContent).toContain('«12x»');
+  expect(screen.queryByText('default_ece_unknown_last_ece_too_old')).toBeNull();
+});
+
 it.each([[['body', 'ndvi'], 'قيمة NDVI تكون بين 1- و1. اكتبها كسرًا، مثل 0.75.'], [['body', 'fw'], 'تعذّر حساب ETc المزدوج.']])(
   'says why the server refused %s', async (loc, told) => {
     vi.mocked(computeFieldEtcDual).mockRejectedValue({ response: { status: 422, data: { detail: [{ loc }] } } });

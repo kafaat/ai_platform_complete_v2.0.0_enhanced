@@ -58,7 +58,7 @@ describe('the water twin starts from the ledger unless a person says otherwise',
     });
 });
 
-type Case = { page: ComponentType; before?: () => void; label: RegExp; field: string; button: RegExp; whole?: boolean };
+type Case = { page: ComponentType; before?: () => void; label: RegExp; field: string; button: RegExp; whole?: boolean; empty?: number | null };
 const engineering = () => {
   type(/معرّف الحقل/, 'f1'); type(/معرّف النظام/, 's1'); type(/اسم/, 'n');
   type(/المساحة المرويّة/, '10'); type(/العمق الصافي/, '20');
@@ -77,8 +77,8 @@ const cases: [string, Case][] = [
   ['twin horizon', { page: WaterTwinPage, label: /^الأفق/, field: 'horizon_days', button: /حاكِ/, whole: true }],
   ['twin irrigation', { page: WaterTwinPage, label: /^ريّ يوميّ/, field: 'baseline_irrigation_mm', button: /حاكِ/ }],
   ['twin rain', { page: WaterTwinPage, label: /^مطر يوميّ/, field: 'daily_rain_mm', button: /حاكِ/ }],
-  ['twin ETc', { page: WaterTwinPage, label: /^ETc يوميّ/, field: 'daily_etc_mm', button: /حاكِ/ }],
-  ['twin depletion', { page: WaterTwinPage, label: /^نضوب/, field: 'initial_depletion_mm', button: /حاكِ/ }],
+  ['twin ETc', { page: WaterTwinPage, label: /^ETc يوميّ/, field: 'daily_etc_mm', button: /حاكِ/, empty: null }],
+  ['twin depletion', { page: WaterTwinPage, label: /^نضوب/, field: 'initial_depletion_mm', button: /حاكِ/, empty: null }],
   ['etc max', { page: EtcDualPage, label: /عظمى/, field: 'temp_max_c', button: /^احسب/ }],
   ['etc min', { page: EtcDualPage, label: /صغرى/, field: 'temp_min_c', button: /^احسب/ }],
   ['etc humidity', { page: EtcDualPage, label: /رطوبة/, field: 'humidity_pct', button: /^احسب/ }],
@@ -87,18 +87,18 @@ const cases: [string, Case][] = [
   ['etc latitude', { page: EtcDualPage, label: /خط العرض/, field: 'latitude_deg', button: /^احسب/ }],
   ['etc elevation', { page: EtcDualPage, label: /الارتفاع/, field: 'elevation_m', button: /^احسب/ }],
   ['etc day', { page: EtcDualPage, label: /يوم السنة/, field: 'day_of_year', button: /^احسب/, whole: true }],
-  ['etc NDVI', { page: EtcDualPage, label: /NDVI/, field: 'ndvi', button: /^احسب/ }],
-  ['etc age', { page: EtcDualPage, label: /العمر/, field: 'days_after_planting', button: /^احسب/, whole: true }],
-  ['engineering rain', { page: IrrigationEngineeringPage, before: engineering, label: /المطر الفعّال/, field: 'effectiveRainMm', button: /احسب|حساب/ }],
+  ['etc NDVI', { page: EtcDualPage, label: /NDVI/, field: 'ndvi', button: /^احسب/, empty: null }],
+  ['etc age', { page: EtcDualPage, label: /العمر/, field: 'days_after_planting', button: /^احسب/, whole: true, empty: null }],
+  ['engineering rain', { page: IrrigationEngineeringPage, before: engineering, label: /المطر الفعّال/, field: 'effectiveRainMm', button: /احسب|حساب/, empty: 0 }],
   ['engineering area', { page: IrrigationEngineeringPage, before: engineering, label: /المساحة المرويّة/, field: 'irrigatedAreaHa', button: /احسب|حساب/ }],
   ['engineering depth', { page: IrrigationEngineeringPage, before: engineering, label: /العمق الصافي/, field: 'netDepthMm', button: /احسب|حساب/ }],
   ['pivot length', { page: IrrigationEngineeringPage, before: pivot, label: /طول الذراع/, field: 'lengthM', button: /احسب|حساب/ }],
-  ['document size', { page: DocumentsPage, before: document_, label: /الحجم/, field: 'size_bytes', button: /حفظ|تسجيل/, whole: true }],
-  ['analysis latitude', { page: FieldIntelligencePage, label: /^lat/, field: 'lat', button: /حلّل|تحليل|شغّل|ابدأ/ }],
-  ['analysis longitude', { page: FieldIntelligencePage, label: /^lon/, field: 'lon', button: /حلّل|تحليل|شغّل|ابدأ/ }],
+  ['document size', { page: DocumentsPage, before: document_, label: /الحجم/, field: 'size_bytes', button: /حفظ|تسجيل/, whole: true, empty: undefined }],
+  ['analysis latitude', { page: FieldIntelligencePage, label: /^lat/, field: 'lat', button: /حلّل|تحليل|شغّل|ابدأ/, empty: undefined }],
+  ['analysis longitude', { page: FieldIntelligencePage, label: /^lon/, field: 'lon', button: /حلّل|تحليل|شغّل|ابدأ/, empty: undefined }],
 ];
 
-describe.each(cases)('%s', (_name, { page, before, label, field, button, whole }) => {
+describe.each(cases)('%s', (_name, { page, before, label, field, button, whole, ...rest }) => {
   it('reads digits as an Arabic keyboard types them', () => {
     open(page); before?.();
     type(label, whole ? '١٢' : '١٫٥');
@@ -112,10 +112,28 @@ describe.each(cases)('%s', (_name, { page, before, label, field, button, whole }
     type(label, '12x');
     press(button);
     expect(sent.body).not.toHaveBeenCalled();
-    expect(within(screen.getByRole('alert')).getByText(/«12x» ليس رقمًا مقروءًا/)).toBeTruthy();
+    const told = within(screen.getByRole('alert')).getByText(/«12x» ليس رقمًا مقروءًا/);
+    expect(told.textContent).toMatch(label);
     type(label, '12');
     press(button);
     expect(sent.body.mock.calls[0][0][field]).toBe(12);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  // Nobody typed a number: an optional box says so, and a needed one is asked for.
+  it('is never filled when it is emptied', () => {
+    open(page); before?.();
+    type(label, '7');
+    type(label, ' ');
+    press(button);
+    if ('empty' in rest) {
+      expect(sent.body.mock.calls).toHaveLength(1);
+      expect(sent.body.mock.calls[0][0][field]).toBe(rest.empty);
+      return;
+    }
+    expect(sent.body).not.toHaveBeenCalled();
+    if (page === IrrigationEngineeringPage) return; // its button waits for these boxes
+    expect(within(screen.getByRole('alert')).getByText(/اكتب رقمًا/).textContent?.trim()).toMatch(label);
   });
 });
 
@@ -129,11 +147,17 @@ it.each([['area', /المساحة المرويّة/], ['depth', /العمق ال
     expect(screen.getByRole('alert').textContent).toContain('أكبر من صفر');
   });
 
-it.each([['twin', WaterTwinPage, /^مطر يوميّ/, /حاكِ/], ['etc', EtcDualPage, /عظمى/, /^احسب/]] as const)(
-  'does not fill an emptied box with a number nobody typed: %s', (_name, page, label, button) => {
-    open(page);
-    type(label, ' ');
-    press(button);
-    expect(sent.body).not.toHaveBeenCalled();
-    expect(within(screen.getByRole('alert')).getByText(/اكتب رقمًا/)).toBeTruthy();
-  });
+it.each(['300', '٠', '12x'])('leaves out an arm length of another kind of system: %s', text => {
+  open(IrrigationEngineeringPage); pivot();
+  type(/طول الذراع/, text);
+  fireEvent.change(screen.getByLabelText(/نوع النظام/), { target: { value: 'drip' } });
+  press(/احسب|حساب/);
+  expect(sent.body.mock.calls[0][0].lengthM).toBeNull();
+});
+
+it('keeps the simulated days within what the server accepts', () => {
+  open(WaterTwinPage);
+  type(/^الأفق/, '٩٠');
+  press(/حاكِ/);
+  expect(sent.body.mock.calls[0][0].horizon_days).toBe(60);
+});
