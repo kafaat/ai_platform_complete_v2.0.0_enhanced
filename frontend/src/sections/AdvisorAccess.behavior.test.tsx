@@ -349,6 +349,37 @@ describe('advisor field evidence selection', () => {
     expect(screen.queryByText(/مشاهدات مسجّلة للحقل/)).toBeNull();
   });
 
+  it('corrects an ambiguous follow-up with a fresh key and consumes each selected date once', async () => {
+    network(path => path === healthPath ? replaySupport : path.endsWith('/ai-context-pack')
+      ? {tenant_id: 'A', field_id: active.fieldId, imagery_timeline: imagery} : {});
+    const post = vi.spyOn(kongApi,'post').mockResolvedValue({data: response})
+      .mockResolvedValueOnce({data: response})
+      .mockRejectedValueOnce({response: {status: 422, data: {detail: {code: 'imagery_date_required', message_ar: 'untrusted'}}}});
+    show(<ChatbotPage />);
+    await screen.findByText(/المستشار متّصل/);
+    const day = await screen.findByRole('combobox', {name:'تاريخ الصورة'});
+    fireEvent.change(day, {target:{value:'2024-02-29'}});
+    await act(async () => { sendQuestion('ماذا ترى؟'); });
+    expect(day).toHaveValue('');
+    const question = 'وماذا عن الثانية؟';
+    await act(async () => { sendQuestion(question); });
+    expect(post.mock.calls[1][1]).not.toHaveProperty('selected_imagery_date');
+    expect(await screen.findByText(/حدّد تاريخ الصورة المقصودة/)).toBeVisible();
+    expect(screen.queryByText('untrusted')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'أعد محاولة السؤال' })).toBeNull();
+    expect(screen.getByRole('textbox')).toHaveValue(question);
+    const send = screen.getByRole('button', {name:'إرسال السؤال'});
+    expect(send).toBeDisabled();
+    fireEvent.change(day, {target:{value:'2024-02-29'}});
+    expect(post).toHaveBeenCalledTimes(2);
+    await act(async () => { fireEvent.click(send); });
+    expect(post.mock.calls[2][1]).toMatchObject({question, field_id:'field-A', selected_imagery_date:'2024-02-29'});
+    const keys = post.mock.calls.map(call => call[2]?.headers?.['Idempotency-Key']);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys.every(key => typeof key === 'string')).toBe(true);
+    expect(day).toHaveValue('');
+  });
+
   it('shows only the non-causal product inventory of a logged undated answer for this field', async () => {
     network();
     vi.spyOn(kongApi,'post').mockResolvedValue({data: response});

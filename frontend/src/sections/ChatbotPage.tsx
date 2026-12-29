@@ -565,6 +565,9 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
 
   const { fieldId: activeFieldId } = useSelectedField();
   const [chosenDay, setChosenDay] = useState('');
+  const [clarification, setClarification] = useState<ChatTurn['body'] | null>(null);
+  const needsDate = clarification?.field_id === activeFieldId ? clarification?.question : undefined;
+  const draft = needsDate ?? input;
   const sceneDays = useMemo(() => (
     tenantId && activeFieldId && aiContext?.field_id === activeFieldId && aiContext.tenant_id === tenantId
       ? advisorSceneDays(aiContext.imagery_timeline, new Date().toISOString().slice(0, 10))
@@ -576,6 +579,7 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
   useEffect(() => {
     let alive = true;
     setChosenDay('');
+    setClarification(null);
     setAiContext(null);
     if (!activeFieldId) {
       setAiContextError(null);
@@ -757,6 +761,9 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
     } catch (err) {
       if (signal.aborted) return;
       const failure = describeAdvisorFailure(err);
+      if (failure.status === 422 && failure.reasonCode === 'imagery_date_required') {
+        setClarification(turn.body);
+      }
       if (turn.replayKey && ['network', 'timeout', 'unavailable', 'unconfirmed'].includes(failure.kind)) {
         setFailedTurn(turn);
       }
@@ -767,7 +774,7 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
   }, [expectedAuthScope, tenantId]);
 
   function send(text: string) {
-    if (!text.trim() || inFlight.current) return;
+    if (!text.trim() || inFlight.current || (needsDate === text && !sceneDay)) return;
     const id = ++turnSequence.current;
     const replayKey = requestReplaySupported && expectedAuthScope
       ? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
@@ -782,12 +789,15 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
     };
     setMessages(current => [...current, { id: `u_${id}`, role: 'user', content: text, sceneDay, timestamp: new Date() }]);
     setInput('');
+    setChosenDay('');
+    setClarification(null);
     void runTurn(turn);
   }
 
   const clear = () => {
     if (inFlight.current) return;
     setChosenDay('');
+    setClarification(null);
     setMessages([WELCOME]);
     setLatestId(null);
     setFailedTurn(null);
@@ -972,16 +982,17 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
 
       {/* Input */}
       <div className="border-t border-slate-100 p-3 bg-white">
-        <form onSubmit={e => { e.preventDefault(); send(input); }}
+        <form onSubmit={e => { e.preventDefault(); send(draft); }}
           className="flex items-center gap-2">
           <div className="flex-1 relative">
-            <input ref={inputRef} type="text" value={input} onChange={e => setInput(e.target.value)}
+            <input ref={inputRef} type="text" value={draft}
+              onChange={e => { setClarification(null); setInput(e.target.value); }}
               aria-label="سؤال للمستشار الزراعي"
               placeholder="اسأل عن NDVI، الري، الآفات، التسميد، WOFOST..."
               className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all pr-4"
               disabled={loading} />
           </div>
-          <button type="submit" aria-label="إرسال السؤال" disabled={loading || !input.trim()}
+          <button type="submit" aria-label="إرسال السؤال" disabled={loading || !draft.trim() || (!!needsDate && !sceneDay)}
             className="w-11 h-11 flex items-center justify-center bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 disabled:opacity-40 transition-colors shadow-md shrink-0">
             {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
           </button>

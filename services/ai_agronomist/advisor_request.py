@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
+import unicodedata
 from collections.abc import Awaitable, Callable
 from datetime import date
 from threading import Event, Lock
@@ -64,6 +66,29 @@ class AdvisorQuery(BaseModel):
         if value is not None and date.fromisoformat(value).isoformat() != value:
             raise ValueError("selected_imagery_date must be YYYY-MM-DD")
         return value
+
+
+# There is no authenticated prior-turn reference in this contract. Match explicit
+# image references or a standalone ambiguous follow-up, never generic ordinal words
+# in a question about a named subject (a second irrigation, a second dose, etc.).
+_IMAGE_REFERENCE = re.compile(
+    r"(?:[وبفل]?ال(?:صورة|لقطة) (?:السابقة|الثانية|الاخرى|الأخرى|التالية)"
+    r"|[وبفل]?المشهد (?:السابق|الثاني|الآخر|التالي)"
+    r"|(?:previous|second|other|next) (?:image|scene|photo))\b"
+)
+_SHORT_FOLLOWUP = re.compile(
+    r"(?:و?(?:ماذا عن |ما حال )?الثانية|و(?:السابقة|الأخرى|الاخرى)"
+    r"|(?:what|how) about the (?:second|other|previous) one)"
+)
+
+
+def _needs_imagery_day(req: AdvisorQuery) -> bool:
+    if not req.field_id or req.selected_imagery_date:
+        return False
+    words = unicodedata.normalize("NFKC", req.question).casefold()
+    words = re.sub(r"[\u0640\u064b-\u065f\u0670]", "", words)
+    text = " ".join(re.findall(r"\w+", words))
+    return bool(_SHORT_FOLLOWUP.fullmatch(text) or _IMAGE_REFERENCE.search(text))
 
 
 class OwnerWriteGate(Protocol):
@@ -226,6 +251,17 @@ async def run_advisor_request(
     store: RedisAdvisorRequestStore | None,
     run_advisor: Callable[[OwnerWriteGate | None], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
+    if _needs_imagery_day(req):
+        validate_advisor_request_scope(req, x_tenant_id, x_agent_token)
+        if replay_keys is not None:
+            require_authenticated_user(gateway_user_id)
+        raise HTTPException(
+            422,
+            detail={
+                "code": "imagery_date_required",
+                "message_ar": "حدّد تاريخ الصورة المقصودة ثم أعد السؤال.",
+            },
+        )
     if replay_keys is None:
         return await run_advisor(_UnkeyedGate())
 
