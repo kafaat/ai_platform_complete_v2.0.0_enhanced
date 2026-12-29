@@ -66,7 +66,10 @@ def test_verified_depletion_is_an_estimate_with_owner_date_and_unit(value):
         ({"taw_mm": 10}, "conflict"),
         ({"taw_mm": True}, "missing"),
         ({"evidence": {"ledger": {"ledger_date": DAY, "depletion_mm": 12}}}, "conflict"),
-        ({"evidence": {"ledger": {"ledger_date": "2026-09-15", "depletion_mm": 14.52}}}, "conflict"),
+        (
+            {"evidence": {"ledger": {"ledger_date": "2026-09-15", "depletion_mm": 14.52}}},
+            "conflict",
+        ),
         ({"quality_status": "degraded"}, "missing"),
         ({"operational_eligible": False}, "missing"),
         ({"tenant_id": OTHER}, "missing"),

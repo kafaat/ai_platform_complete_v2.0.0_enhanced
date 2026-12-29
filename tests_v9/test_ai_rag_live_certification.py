@@ -421,6 +421,7 @@ def published_facts(monkeypatch):
         return {
             "persisted": True,
             "status": "recorded",
+            "receipt_id": "beef5325-5f2d-4632-8538-09214dd05db2",
             "advisory_validation": {
                 "status": "verified",
                 "model_output_digest": digest(kwargs["model_output"]),

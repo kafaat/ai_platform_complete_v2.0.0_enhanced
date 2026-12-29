@@ -73,6 +73,7 @@ def _normalize(question):
 REVIEW_ONLY = frozenset(
     {
         "equipment_execution_unverified",
+        "precipitation_amount_unverified",
         "application_requires_specialist",
         "reference_verification_required",
         "causality_unverified",
@@ -134,13 +135,35 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             "diagnosis_unverified",
         )
     for pattern, message in (
-        (r"نمو|growth stage|phenolog|bbch", "لا أستطيع توثيق مرحلة النمو من عمر الزراعة وحده. ما آخر مرحلة رصدتها في الحقل؟"),
-        (r"غلة|غله|انتاجية|انتاجيه|\byield\b", "لا أستطيع توثيق الغلة من دون سجل حصاد معتمد. أي موسم تقصد؟"),
-        (r"تكلف|كلفنا|مصاريف|\bcosts?\b", "لا أستطيع توثيق التكلفة من بيانات الطقس أو الري. هل لديك كشف مصروفات الموسم؟"),
-        (r"عملية زراعية|اخر عملية|اخر شغل|\boperations?\b", "لم أتحقق من آخر عملية مكتملة في السجل. ما نوع العملية التي تقصدها؟"),
+        (
+            r"نمو|growth stage|phenolog|bbch",
+            "لا أستطيع توثيق مرحلة النمو من عمر الزراعة وحده. ما آخر مرحلة رصدتها في الحقل؟",
+        ),
+        (
+            r"غلة|غله|انتاجية|انتاجيه|\byield\b",
+            "لا أستطيع توثيق الغلة من دون سجل حصاد معتمد. أي موسم تقصد؟",
+        ),
+        (
+            r"تكلف|كلفنا|مصاريف|\bcosts?\b",
+            "لا أستطيع توثيق التكلفة من بيانات الطقس أو الري. هل لديك كشف مصروفات الموسم؟",
+        ),
+        (
+            r"عملية زراعية|اخر عملية|اخر شغل|\boperations?\b",
+            "لم أتحقق من آخر عملية مكتملة في السجل. ما نوع العملية التي تقصدها؟",
+        ),
     ):
         if matches(pattern):
             return message, "question_needs_context"
+    if matches(r"(?:ملوح.*(?:ماء|مياه)|water salinity|salinity of (?:irrigation )?water|\becw\b)"):
+        return (
+            "ملوحة التربة لا تقيس ملوحة مياه الري. هل لديك تحليل ماء محدد المصدر والتاريخ؟",
+            "question_needs_context",
+        )
+    if matches(r"حموض|\bph\b"):
+        return (
+            "لا أتحقق من الحموضة بمؤشرات الطقس. هل يتوفر تحليل يحدد طريقة القياس وعمق العينة؟",
+            "question_needs_context",
+        )
     if matches(r"ملوح|salinity|\bece\b"):
         return (
             "للتحقق من ملوحة السطح يلزم تحليل معتمد يحدد عمق العينة وطريقة القياس وتاريخه."
@@ -148,7 +171,7 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             "surface_sample_verification_required",
         )
     if matches(
-        r"\b(?:اروي|تروي|نروي|الري|ري|بالري|للري|اسقي|السقي)\b|irrigat|\bwater (?:my|the|today)"
+        r"\b(?:اروي|تروي|نروي|الري|ري|بالري|للري|اسقي|السقي)\b|عجز مائي|العجز المائي|الميزان المائي|depletion|water balance|irrigat|\bwater (?:my|the|today)"
     ):
         return (
             "لا أستطيع حسم الحاجة إلى الري من هذا السؤال."
@@ -172,6 +195,11 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
         return "", None
     measures = _measurements(owner_state, field_id, tenant_id)
     if matches(r"مطر|امطار|هطول|\brain|precipitation"):
+        if matches(r"اليوم|ليلة|البارح|يومي|today|daily|last night"):
+            return (
+                "رصد المطر لفترة قصيرة لا يثبت مجموع اليوم. هل لديك سجل هطول يومي مكتمل؟",
+                "precipitation_amount_unverified",
+            )
         rain = (
             "يتضمن سجل الحقل قياسًا لهطول المطر."
             if "هطول المطر" in measures

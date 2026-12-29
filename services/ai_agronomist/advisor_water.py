@@ -11,7 +11,9 @@ from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
 _PATH = "/water/depletion_mm"
 _CAUTION = " لا أستطيع حسم الحاجة إلى الري. الخطة أو أمر التشغيل لا يثبتان كمية الري الفعلية."
 _MISSING = (
-    "لا يتوفر سجل مؤهل للميزان المائي لهذا الحقل." + _CAUTION + " ما آخر كمية ري سجّلها عدّاد التدفق؟",
+    "لا يتوفر سجل مؤهل للميزان المائي لهذا الحقل."
+    + _CAUTION
+    + " ما آخر كمية ري سجّلها عدّاد التدفق؟",
     "missing",
 )
 _CONFLICT = (
