@@ -241,14 +241,14 @@ def _read_client():
         S3_ACCESS_KEY,
         S3_SECRET_KEY,
         # GDAL_CURL_CA_BUNDLE can be a default set by importing Rasterio.
-        os.getenv("AWS_CA_BUNDLE")
-        or os.getenv("CURL_CA_BUNDLE")
-        or os.getenv("SSL_CERT_FILE")
-        or os.getenv("GDAL_CURL_CA_BUNDLE")
+        os.getenv("AWS_CA_BUNDLE", "")
+        or os.getenv("CURL_CA_BUNDLE", "")
+        or os.getenv("SSL_CERT_FILE", "")
+        or os.getenv("GDAL_CURL_CA_BUNDLE", "")
         or None,
-        os.environ["GDAL_HTTP_CONNECTTIMEOUT"],
-        os.environ["GDAL_HTTP_TIMEOUT"],
-        os.environ["GDAL_HTTP_MAX_RETRY"],
+        os.getenv("GDAL_HTTP_CONNECTTIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_CONNECTTIMEOUT"]),
+        os.getenv("GDAL_HTTP_TIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_TIMEOUT"]),
+        os.getenv("GDAL_HTTP_MAX_RETRY", GDAL_HTTP_DEFAULTS["GDAL_HTTP_MAX_RETRY"]),
     )
 
 

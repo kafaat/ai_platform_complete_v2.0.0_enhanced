@@ -1389,18 +1389,23 @@ def test_bytes_replaced_after_the_verdict_never_go_out_as_inspected(farm, monkey
     ids=["withdrawn", "boundary changed"],
 )
 def test_a_change_during_the_read_holds_from_the_next_read(farm, monkeypatch, change, then):
-    """The answer is that of a read just before the change (ADR-0061); no later one repeats it."""
+    """The inspection is read per ADR-0061. A changed image identity also cancels this read."""
     farm.accepted_image()
 
     def passed():
         answer = farm.client.get(
             f"/v1/fields/{farm.field}/indicator-grid", headers=farm.service, params={"date": DAY}
         )
+        if answer.status_code == 503:
+            assert answer.json()["detail"] == "raster_lookup_failed"
+            assert "no-store" in answer.headers["Cache-Control"]
+            return None
         return answer.json()["indicator_product"]["quality_gate_passed"]
 
     with monkeypatch.context() as during:
         _between_verdict_and_pixels(during, lambda: farm.sql(change, farm.field, user="inspector"))
-        assert passed() is True
+        expected = None if then == "drone_quality_record_of_another_image" else True
+        assert passed() is expected
     assert passed() is False
     _reason(farm, then)
 

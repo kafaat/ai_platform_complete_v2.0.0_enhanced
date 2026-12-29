@@ -21,7 +21,6 @@ import raster_security_context
 from anyio import to_thread
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query
 from fastapi.responses import Response
-from layer_lookup import checked_answer
 from radiometry_containment import single_scene_detail as _radiometry_single_scene_detail
 from raster_available_dates import create_date_accumulator, select_available_dates, timeline_cutoff
 from raster_backfill_admission import (
@@ -88,6 +87,7 @@ from raster_field_runtime import (
     _tile_cache_key,
     _upload_dir,
     _write_tile_cache,
+    checked_answer,
     logger,
     object_store,
     read_resolved_grid,

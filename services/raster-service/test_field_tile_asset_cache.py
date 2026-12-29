@@ -90,4 +90,4 @@ def test_mutable_remote_source_without_revision_reopens_each_time(tiles, monkeyp
     assert get(**params).content == b"before upload"
     response = get(**params)
     assert response.content == b"after upload"
-    assert "no-cache" in response.headers["Cache-Control"]
+    assert "no-store" in response.headers["Cache-Control"]

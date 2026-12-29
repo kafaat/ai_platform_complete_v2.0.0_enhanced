@@ -12,7 +12,6 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Callable
 from contextvars import ContextVar
-from functools import wraps
 from math import isfinite
 from threading import Lock
 from typing import Any
@@ -657,29 +656,7 @@ async def resolve_field_layer(
     return durable
 
 
-_pending_reads: ContextVar[list | None] = ContextVar("raster_pending_reads", default=None)
-
-
-def checked_answer(endpoint):
-    """Confirm the whole answer together, including images read before the slowest day."""
-
-    @wraps(endpoint)
-    async def checked(*args, **kwargs):
-        import db_persist
-        from raster_field_runtime import store_must_answer
-
-        pending = []
-        scope = _pending_reads.set(pending)
-        try:
-            with store_must_answer():
-                answer = await endpoint(*args, **kwargs)
-                if pending:
-                    await db_persist.confirm_asset_versions(pending)
-                return answer
-        finally:
-            _pending_reads.reset(scope)
-
-    return checked
+pending_reads: ContextVar[list | None] = ContextVar("rasterpending_reads", default=None)
 
 
 async def confirm_after_read(layer, requested):
@@ -693,7 +670,7 @@ async def confirm_after_read(layer, requested):
     if not db_persist.DATABASE_URL or layer.get("successor_unreadable"):
         return
     if layer.get("_catalogue_version"):
-        pending = _pending_reads.get()
+        pending = pending_reads.get()
         if pending is None:
             await db_persist.confirm_asset_versions([(layer, requested)])
         else:

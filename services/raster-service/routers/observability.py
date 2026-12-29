@@ -19,12 +19,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse, PlainTextResponse
 from layer_lookup import (
     CogReadFailure,
-    checked_answer,
     grid_from_cog,
     resolve_field_layer,
     rvi_from_sar_cog,
 )
-from raster_field_runtime import run_raster_io, store_must_answer
+from raster_field_runtime import checked_answer, run_raster_io, store_must_answer
 from raster_runtime_state import FIELD_LAYERS, JOBS, LAYERS
 from raster_security_context import REQ_TENANT, require_service_token
 from raster_settings import AGENT_TOKEN, EARTH_SEARCH_URL, UPLOAD_DIR
@@ -480,7 +479,8 @@ async def field_indices(
     if out.get("unavailable"):
         out["evidence_sufficient"] = False
         out["evidence_insufficient_reasons"] = sorted(
-            set(out["evidence_insufficient_reasons"]) | set(out["unavailable"].values())
+            set(out["evidence_insufficient_reasons"])
+            | {reason for idx, reason in out["unavailable"].items() if idx not in evidence}
         )
     if evidence and not out["real_data"]:
         out["note"] = "evidence_insufficient: no approved value, see the reasons"

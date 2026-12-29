@@ -13,6 +13,7 @@ import os
 import sys
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import wraps
 
 import layer_lookup
 import object_store
@@ -230,6 +231,27 @@ def _grid_from_cog(layer: dict, index: str, date: str, grid: int) -> dict | None
     return layer_lookup.grid_from_cog(
         layer, index, date, grid, object_store, cache_tenant=_REQ_TENANT.get()
     )
+
+
+def checked_answer(endpoint):
+    """Confirm the whole answer together, including images read before the slowest day."""
+
+    @wraps(endpoint)
+    async def checked(*args, **kwargs):
+        import db_persist
+
+        pending = []
+        scope = layer_lookup.pending_reads.set(pending)
+        try:
+            with store_must_answer():
+                answer = await endpoint(*args, **kwargs)
+                if pending:
+                    await db_persist.confirm_asset_versions(pending)
+                return answer
+        finally:
+            layer_lookup.pending_reads.reset(scope)
+
+    return checked
 
 
 @contextmanager

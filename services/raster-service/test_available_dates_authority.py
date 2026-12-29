@@ -20,9 +20,8 @@ PATH = "/v1/fields/F/available-dates?index=ndvi"
 def catalog(monkeypatch):
     s = SimpleNamespace(
         owner=AsyncMock(),
-        db=AsyncMock(),
+        listing=AsyncMock(return_value=[]),
         provider=AsyncMock(return_value={"items": []}),
-        stored=AsyncMock(),
     )
     cached = {
         "field_id": "F",
@@ -40,8 +39,7 @@ def catalog(monkeypatch):
     monkeypatch.setattr(fields, "_month_windows", lambda start, end: [(start, end)])
     monkeypatch.setattr(fields, "_stac_search", s.provider)
     monkeypatch.setattr(db_persist, "DATABASE_URL", "configured")
-    monkeypatch.setattr(db_persist, "_connect", s.stored)
-    s.stored.return_value = s.db
+    monkeypatch.setattr(db_persist, "list_available_asset_dates", s.listing)
     monkeypatch.setattr(
         db_persist,
         "fetch_field_geometry",
@@ -58,15 +56,25 @@ def catalog(monkeypatch):
         yield s
 
 
-@pytest.mark.parametrize("failure", ["connect", "query", "production_without_database"])
+def _assert_required_listing(catalog):
+    catalog.listing.assert_awaited_once_with(
+        "F", tenant_id=TENANT, indices=["ndvi"], limit=100, required=True
+    )
+
+
+@pytest.mark.parametrize(
+    "failure", ["connect", "query", "production_without_database", "no_result"]
+)
 def test_warm_cache_cannot_answer_a_failed_listing(catalog, monkeypatch, caplog, failure):
-    if failure == "query":
-        catalog.db.fetch.side_effect = RuntimeError("private-canary")
+    if failure == "production_without_database":
+        monkeypatch.setenv("SAHOOL_ENV", "production")
+        monkeypatch.setattr(db_persist, "DATABASE_URL", "")
+    if failure == "no_result":
+        catalog.listing.return_value = None
+    elif failure == "query":
+        catalog.listing.side_effect = RuntimeError("private-canary")
     else:
-        catalog.stored.return_value = None
-        if failure == "production_without_database":
-            monkeypatch.setenv("SAHOOL_ENV", "production")
-            monkeypatch.setattr(db_persist, "DATABASE_URL", "")
+        catalog.listing.side_effect = ConnectionError("raster_store_unavailable")
     response = catalog.client.get(PATH + "&include_provider=true")
     assert response.status_code == 503
     assert response.json() == {"detail": "raster_lookup_failed"}
@@ -74,26 +82,23 @@ def test_warm_cache_cannot_answer_a_failed_listing(catalog, monkeypatch, caplog,
     assert "private-canary" not in caplog.text
     catalog.provider.assert_not_awaited()
     catalog.owner.assert_awaited_once_with("F", hide_existence=True)
-    if failure == "query":
-        catalog.db.close.assert_awaited_once()
+    _assert_required_listing(catalog)
 
 
 @pytest.mark.parametrize("replacement", [True, False])
 def test_withdrawn_date_stays_withdrawn_or_shows_only_its_replacement(catalog, replacement):
     new = {"date": DAY, "scene_id": "current", "index_name": "ndvi", "has_cog": True}
-    catalog.db.fetch.return_value = [new] if replacement else []
+    catalog.listing.return_value = [new] if replacement else []
     response = catalog.client.get(PATH)
     assert response.status_code == 200
     rows = response.json()["dates"]
     assert [(row["scene_id"], row["contributors"]) for row in rows] == (
         [("current", 1)] if replacement else []
     )
-    assert catalog.db.fetch.await_args.args[1:] == ("F", TENANT, ["ndvi"], 100)
-    catalog.db.close.assert_awaited_once()
+    _assert_required_listing(catalog)
 
 
 def test_provider_does_not_restore_a_withdrawn_product(catalog):
-    catalog.db.fetch.return_value = []
     catalog.provider.return_value = {"items": [{"datetime": DAY, "item_id": "provider"}]}
     response = catalog.client.get(PATH + "&include_provider=true")
     assert response.status_code == 200
@@ -103,7 +108,7 @@ def test_provider_does_not_restore_a_withdrawn_product(catalog):
 
 
 def test_provider_outage_keeps_confirmed_product_but_never_quotes_failure(catalog, caplog):
-    catalog.db.fetch.return_value = [
+    catalog.listing.return_value = [
         {"date": DAY, "scene_id": "current", "index_name": "ndvi", "has_cog": True}
     ]
     catalog.provider.side_effect = RuntimeError("private-canary")
@@ -115,12 +120,16 @@ def test_provider_outage_keeps_confirmed_product_but_never_quotes_failure(catalo
     assert row["scene_id"] == "current" and row["has_cog"] is True
 
 
-def test_explicitly_local_development_keeps_the_local_layer(catalog, monkeypatch):
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_explicitly_local_development_keeps_the_local_layer(catalog, monkeypatch, unavailable):
     for name in raster_security_context._PRODUCTION_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(db_persist, "DATABASE_URL", "")
-    catalog.stored.return_value = None
+    if unavailable:
+        catalog.listing.side_effect = ConnectionError("raster_store_unavailable")
     response = catalog.client.get(PATH)
     assert response.status_code == 200
     (row,) = response.json()["dates"]
     assert row["scene_id"] == "withdrawn" and row["ready_indices"] == ["ndvi"]
+    catalog.listing.assert_awaited_once()
+    assert catalog.listing.await_args.kwargs.get("required", False) is False

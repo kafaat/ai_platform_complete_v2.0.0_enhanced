@@ -466,4 +466,10 @@ def test_a_revision_cannot_bypass_s3_availability(monkeypatch, service):
     monkeypatch.setattr(fields, "_require_field_tenant", owned)
     monkeypatch.setattr(fields, "_read_tile_cache", lambda *_: pytest.fail("stale PNG"))
     monkeypatch.setattr(tile_render, "open_image", unavailable)
-    asyncio.run(refusal(tile("replaced-s3"), 503, "raster_lookup_failed"))
+    with pytest.raises(HTTPException) as unavailable:
+        asyncio.run(tile("replaced-s3"))
+    assert (unavailable.value.status_code, unavailable.value.detail) == (
+        503,
+        "raster_lookup_failed",
+    )
+    assert "no-store" in unavailable.value.headers["Cache-Control"]
