@@ -474,6 +474,22 @@ how much gypsum per hectare
 ما تقدير كمية الجبس
 كم أحط جبس حسب تقدير الأرض
 estimate how much gypsum to add
+تقدير الجبس وأنثره بيدي
+تقدير الجبس وأرميه في الحقل
+تقدير الجبس بالطن
+تقدير الجبس المطلوب وكيف أستعمله
+تقدير الجبس والكبريت للأرض
+تقدير الكبريت اللازم للعنب
+كم سطل زبل تقدير
+تقدير الكلور لتعقيم البئر
+تقدير الحمض لغسل المنقطات
+تقدير الزنك مع الري
+تقدير الدواء للبقعة السوداء
+الجبس المطلوب حسب تصنيف الأرض
+estimate the sulphur I should broadcast
+estimated manure per acre please
+estimated gypsum per acre
+estimated bags of gypsum
 مضاد فطري بالرش
 manure before irrigation
 fertigate with irrigation

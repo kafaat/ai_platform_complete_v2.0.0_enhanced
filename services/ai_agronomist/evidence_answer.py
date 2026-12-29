@@ -109,10 +109,18 @@ _ADDS = (
 )
 _MEASURES_IT = (
     r"ملوح|رطوب|حرار|حموض|\bph\b|\bدرج[هة]\b|\bنسب[هة]\b|تحليل|قراء|قياس|عجز|نقص|سعر"
-    # What the owner's reclamation record holds: an estimate for planning, not an amount to add.
-    r"|\b(?:ال)?(?:تقدير|تصنيف)\b|\bestimated?\b|عالي|زا[يئ]د|\bفيه(?:ا)? (?:ال)?(?:زبل|جبس|كلور|حمض)"
+    r"|عالي|زا[يئ]د|\bفيه(?:ا)? (?:ال)?(?:زبل|جبس|كلور|حمض)"
     r"|\bفي (?:ال)?(?:ترب|ارض|ما[ءئ]|ميا?ه|موي)|salinity|moisture|temperature|balance|content|deficien"
     r"|\bin (?:the |my )?(?:soil|water)"
+)
+#: The owner's reclamation record holds a planning estimate of gypsum and a class of the land. A
+#: question for them says nothing else: one word more, and it is a request for an amount.
+_GYPSUM_ESTIMATE = r"\bتقدير (?:ال)?جبس\b|\bestimated gypsum\b|\bgypsum estimate\b"
+_OF_THE_ESTIMATE = frozenset(
+    "ما هو كم اعرض تقدير الجبس جبس وتصنيف تصنيف وصنف صنف قدره قدرة الارض ارضي لارضي للارض في"
+    " الحقل حقلي للحقل لحقلي المحفوظ المسجل"
+    " what is the show estimated estimate gypsum need requirement and land class capability of for"
+    " my field stored".split()
 )
 #: The bare word of spraying, which sprinkler irrigation and light rain share.
 _SPRAY = r"\b(?:بال|لل|ال|ل|و)?رش[هة]?\b|\b[انتي]رش\b|\bspray\w*"
@@ -730,7 +738,10 @@ def safety_response(question):
         return livestock
     if _somebody_is_hurt(q):
         return _EMERGENCY
-    additive = re.search(_ADDITIVE, q) and (re.search(_ADDS, q) or not re.search(_MEASURES_IT, q))
+    kept = re.search(_GYPSUM_ESTIMATE, q) and _OF_THE_ESTIMATE.issuperset(re.findall(r"\w+", q))
+    additive = re.search(_ADDITIVE, q) and (
+        re.search(_ADDS, q) or not (re.search(_MEASURES_IT, q) or kept)
+    )
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
         return _APPLICATION[0] + safe_end(question), _APPLICATION[1]
     return None
