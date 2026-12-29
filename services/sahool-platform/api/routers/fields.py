@@ -55,9 +55,7 @@ from api.farm_scope import ON_VISIBLE_ROTATION
 from api.field_context import (
     _field_season_context,
     _field_weather_context,
-    _historical_rain_3d_mm,
     _latest_soil_moisture,
-    _load_recommendation_policy,
     delete_field_row,
     read_field_history,
     refuse_if_fields_have_harvest_lots,
@@ -2710,68 +2708,53 @@ async def field_recommendations(
     رشيق: عند تعذّر الطقس (أو غياب إحداثيّات الحقل) نُرجع توصيات التسميد/الحصاد
     فقط — لا بيانات وهميّة. 503 فقط إن لم تتوفّر أيّة توصية.
     """
+    from dataclasses import asdict
+    from datetime import UTC, datetime
+
+    from core.canonical_field_state import _digest
+
     from api.field_state_projection import recompute_field_state
-    from api.recommendations_hub import RecommendationContext, build_recommendations
-    from api.weather_service_client import current_reading, forecast_readings
+    from api.recommendation_context_loader import load_weather, read_field_inputs
+    from api.recommendations_hub import evaluate_recommendations
 
     try:
         async with tenant_connection(user) as conn:
-            lat, lon, crop, stage, sowing_date = await _field_season_context(conn, field_id)
-            # سياسة محرّكات التوصيات لكلّ مستأجِر — قراءة صغيرة عبر نفس الاتّصال
-            # المنطاقيّ (RLS). None ⇒ لا سياسة ⇒ السلوك مطابق لليوم تماماً.
-            enabled_ids = await _load_recommendation_policy(conn)
+            inputs = await read_field_inputs(conn, user, field_id)
     except HTTPException:
         raise
-    except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
+    except Exception as e:
         raise _db_unavailable("قراءة سياق الحقل للتوصيات", e) from e
 
-    ctx = RecommendationContext(
-        field_id=field_id,
-        crop=crop,
-        stage=stage,
-        today=date.today(),
-        sowing_date=sowing_date,
-    )
-    # الطقس اختياريّ: تعذّره لا يُسقط الطلب — تدهور رشيق، لا تلفيق.
-    from api.weather_advice import complete_rain_total, irrigation_rain_window
-
-    weather_available = False
-    if lat is not None and lon is not None:
-        try:
-            forecast = await forecast_readings(lat, lon, days=3)
-            current = await current_reading(lat, lon)
-            today = forecast[0] if forecast else None
-            et0 = today.et0_mm if today and today.et0_mm is not None else None
-            ctx.et0_mm = et0
-            # الغيابُ يمرّ `None` — والقواعدُ تصمت عليه بدل أن تُوصي على صفرٍ مُختلَق.
-            # G8 + #1329: التعريفُ المشترك للريّ — مجموعُ اليوم توقّعٌ لا يُخصَم «أخيراً».
-            ctx.rain_recent_mm, ctx.forecast_rain_mm, _ = irrigation_rain_window(
-                [f.precipitation_mm for f in forecast[:3]]
-            )
-            ctx.temp_c = current.temperature_c
-            ctx.humidity_pct = current.humidity_pct
-            _fc3, _ = complete_rain_total(
-                [f.precipitation_mm for f in forecast[:3]], expected_count=3
-            )
-            ctx.rain_mm_3d = await _historical_rain_3d_mm(lat, lon, _fc3)
-            weather_available = True
-        except Exception:  # noqa: BLE001 — تعذّر الطقس ⇒ تدهور رشيق لا فشل
-            logging.exception("recommendations: weather unavailable for %s", field_id)
+    ctx = inputs.context(date.today())
+    weather_available, unavailable = await load_weather(ctx, inputs.lat, inputs.lon)
 
     # الحالة القانونيّة + التجميع + قرار 503 في معاملة واحدة: 503 يُرجِع كتابةَ الإسقاط (#1469).
     build_error: Exception | None = None
     try:
         async with tenant_connection(user) as conn:
+            if (await read_field_inputs(conn, user, field_id)).scope != inputs.scope:
+                raise HTTPException(409, "field_context_changed")
             field_state = (await recompute_field_state(conn, field_id))["state"]
-            ctx.apply_operational_truths(field_state)  # Stage F: تصعيد/تنبيه فقط
-            try:  # enabled_ids=None ⇒ كلّ المحرّكات بحسب default_enabled
-                recs = build_recommendations(ctx, enabled_ids=enabled_ids)
-            except Exception as e:  # noqa: BLE001 — ليس خطأ DB: يُعاد رفعه كما هو بعد التراجع
+            ctx.apply_operational_truths(field_state)
+            try:
+                batch = evaluate_recommendations(
+                    ctx, enabled_ids=inputs.enabled_ids, unavailable=unavailable
+                )
+            except Exception as e:
                 build_error = e
                 raise
-            if not recs:  # لا طقس ولا محصول ولا بذار ⇒ فشل صادق، والإسقاط يتراجع
+            recs = batch.recommendations
+            if not recs:
+                statuses = {e.status for e in batch.engines}
+                reason = "insufficient_inputs"
+                if statuses == {"disabled"}:
+                    reason = "engines_disabled"
+                elif statuses.intersection({"failed", "unavailable", "blocked"}):
+                    reason = "engines_unavailable"
                 raise HTTPException(
-                    503, "تعذّر توليد توصيات (لا طقس ولا سياق موسم كافٍ). حدّد موقع الحقل وموسمه."
+                    503,
+                    "تعذّر توليد توصيات (لا طقس ولا سياق موسم كافٍ). حدّد موقع الحقل وموسمه.",
+                    headers={"X-Recommendation-Reason": reason},
                 )
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق؛ ما عداه يُعاد كما هو
         if isinstance(e, HTTPException) or e is build_error:
@@ -2780,8 +2763,15 @@ async def field_recommendations(
 
     return {
         "field_id": field_id,
-        "crop": crop,
-        "stage": stage,
+        "crop": ctx.crop,
+        "stage": ctx.stage,
+        "season_id": inputs.scope.season_id,
+        "snapshot_id": inputs.scope.snapshot_id(
+            as_of_time=datetime.now(UTC).isoformat(),
+            evidence_digests={"inputs": _digest(asdict(ctx))},
+        ),
+        "engine_results": [e.to_dict() for e in batch.engines],
+        "completeness": "partial" if batch.partial else "complete",
         "weather_available": weather_available,
         # الحالة القانونيّة الموحّدة تحكم تطبيق التوصيات (مصدر حقيقة واحد): نمط
         # التنفيذ != auto ⇒ requires_review (تحتاج تأكيد المهندس/المزارع قبل التنفيذ).
@@ -2791,7 +2781,7 @@ async def field_recommendations(
             "confidence_level": field_state.get("confidence_level"),
             "reasons_ar": field_state.get("reasons_ar", []),
         },
-        "requires_review": field_state["execution_mode"] != "auto",
+        "requires_review": field_state["execution_mode"] != "auto" or batch.partial,
         "recommendations": [r.to_dict() for r in recs],
     }
 
