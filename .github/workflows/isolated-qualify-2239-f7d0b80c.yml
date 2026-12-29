@@ -1,0 +1,128 @@
+name: Isolated qualification PR 2239 f7d0b80c
+on:
+  push:
+    branches:
+      - codex/qualify-2239-f7d0b80c-runner
+permissions:
+  contents: read
+concurrency:
+  group: qualify-2239-f7d0b80c
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: f7d0b80cc8e48820f42ea62f84a993ebdb6b6edc
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install existing CI dependencies
+        run: |
+          python -m pip install -r tests_v9/requirements-test.txt pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
+      - name: Fix formatting with pinned Ruff and verify source
+        run: |
+          test "$(git rev-parse HEAD)" = "f7d0b80cc8e48820f42ea62f84a993ebdb6b6edc"
+          ruff format tests_v9/test_et0_http_platform_hop.py
+          ruff format --check .
+          ruff check .
+      - name: Focused HTTP regressions on candidate
+        run: python -m pytest -q -rs --tb=short tests_v9/test_et0_http_platform_hop.py --junitxml="$RUNNER_TEMP/green.xml"
+      - name: Baseline RED witness using identical focused tests
+        run: |
+          path=services/weather-service/weather_runtime.py
+          git show 7048a33740fa4922650cd54912741e3481df9cec:$path > "$path"
+          trap 'git restore --source=HEAD --worktree -- services/weather-service/weather_runtime.py' EXIT
+          if python -m pytest -q --tb=short tests_v9/test_et0_http_platform_hop.py -k 'nonfinite_computed_products or implicit_dates_cannot_overflow_calendar' --junitxml="$RUNNER_TEMP/red.xml"; then
+            echo "Baseline unexpectedly passed every new regression" >&2
+            exit 1
+          else
+            rc=$?
+            test "$rc" -eq 1
+          fi
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          root = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "red.xml")).getroot()
+          cases = root.findall(".//testcase")
+          failures = sum(case.find("failure") is not None for case in cases)
+          errors = sum(case.find("error") is not None for case in cases)
+          print("Baseline focused:", len(cases), "failed:", failures, "errors:", errors)
+          assert len(cases) == 7 and failures > 0 and errors == 0
+          PY
+      - name: Official generator and fixed point verification
+        run: |
+          git diff --exit-code HEAD -- services/weather-service/weather_runtime.py
+          python scripts/ci/verify_all_generated.py --fix
+          python scripts/release/validate_release_package.py
+      - name: Capture only verified tracked changes
+        run: |
+          test "$(git rev-parse HEAD)" = "f7d0b80cc8e48820f42ea62f84a993ebdb6b6edc"
+          test -z "$(git ls-files --others --exclude-standard)"
+          git add -u
+          python - <<'PY'
+          import subprocess
+          exact = ["SERVICE_REGISTRY.md","service_inventory.csv","service_inventory.generated.json","route_inventory.generated.json","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","tests_v9/test_et0_http_platform_hop.py"]
+          prefixes = ["docs/capability-registry/generated/","docs/architecture/generated/","event-audit/generated/","execution-audit/generated/","governance/generated/","governance/path2-generated/"]
+          data = subprocess.check_output(["git", "diff", "--cached", "--name-status", "-z"]).decode().split("\0")
+          entries = data[:-1] if data[-1] == "" else data
+          assert entries and len(entries) % 2 == 0, entries
+          for status, path in zip(entries[::2], entries[1::2]):
+              assert status == "M", (status, path)
+              assert path in exact or path.startswith(tuple(prefixes)), path
+              print(status, path)
+          PY
+          git diff --cached --check
+          git diff --cached --binary > "$RUNNER_TEMP/verified.patch"
+          sha256sum "$RUNNER_TEMP/verified.patch"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-2239-f7d0b80c
+          path: |
+            ${{ runner.temp }}/verified.patch
+            ${{ runner.temp }}/green.xml
+            ${{ runner.temp }}/red.xml
+          if-no-files-found: error
+          retention-days: 7
+  publish-isolated-output:
+    needs: qualify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: f7d0b80cc8e48820f42ea62f84a993ebdb6b6edc
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verified-2239-f7d0b80c
+          path: ${{ runner.temp }}/qualified-2239
+      - name: Verify lease and transfer only generated files and formatted test
+        run: |
+          test "$GITHUB_REF" = "refs/heads/codex/qualify-2239-f7d0b80c-runner"
+          test "$(git rev-parse HEAD)" = "f7d0b80cc8e48820f42ea62f84a993ebdb6b6edc"
+          test "$(git ls-remote --heads origin refs/heads/codex/qualify-2239-f7d0b80c-output | cut -f1)" = "f7d0b80cc8e48820f42ea62f84a993ebdb6b6edc"
+          git apply --index "$RUNNER_TEMP/qualified-2239/verified.patch"
+          python - <<'PY'
+          import subprocess
+          exact = ["SERVICE_REGISTRY.md","service_inventory.csv","service_inventory.generated.json","route_inventory.generated.json","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","tests_v9/test_et0_http_platform_hop.py"]
+          prefixes = ["docs/capability-registry/generated/","docs/architecture/generated/","event-audit/generated/","execution-audit/generated/","governance/generated/","governance/path2-generated/"]
+          data = subprocess.check_output(["git", "diff", "--cached", "--name-status", "-z"]).decode().split("\0")
+          entries = data[:-1] if data[-1] == "" else data
+          assert entries and len(entries) % 2 == 0, entries
+          for status, path in zip(entries[::2], entries[1::2]):
+              assert status == "M", (status, path)
+              assert path in exact or path.startswith(tuple(prefixes)), path
+              print(status, path)
+          PY
+          git diff --cached --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(weather): regenerate verified artifacts and format regression tests"
+          git push origin HEAD:refs/heads/codex/qualify-2239-f7d0b80c-output
+          git rev-parse HEAD
