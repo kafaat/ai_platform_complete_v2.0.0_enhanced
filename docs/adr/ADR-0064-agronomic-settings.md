@@ -73,7 +73,8 @@ rows of `settings` and without a migration, and its screen chose the farm. The b
   (`operations: []`), and no setting is then read. The plan's own zone names are taken as they are,
   in one word or several, here and where water is reserved.
 - An old decision-service does not say what is being done; the shortest age that is set then holds,
-  for a person's stop under a plan to irrigate as well. Deploy decision-service before a farm sets an age.
+  for a person's stop under a plan to irrigate as well. Deploy decision-service before a farm sets an age,
+  and apply its migration 042 before that version: without it a request that has an end is refused.
 - **A run that is over is not measured again.** The age is asked when a manual run is made, approved and
   started. At confirm only the field and the deployment's own limit are asked, and recorded.
 - The refusal of an age names the farm's limit in hours.

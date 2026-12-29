@@ -669,6 +669,9 @@ async def test_advice_older_than_the_farm_allows_is_not_claimed(world, valve):
     await world.start(valve=valve)
     await _requested_just_before_the_end(world)
     before = await world.rows()
+    # Nor is it offered again at every poll, where a page of such requests would hide newer ones.
+    feed = await persistence.list_queued_execution_requests(tenant_id=TENANT)
+    assert feed["items"] == []
     assert await world.step("claim") == FARM_AGE
     assert await world.rows() == before
 
@@ -703,6 +706,23 @@ async def test_the_farms_limit_is_not_kept_with_a_stop(world, stop):
         world.request,
     )
     assert kept is None
+    assert (await world.step("claim"))["status"] == "ok"
+
+
+@pytest.mark.parametrize("stop", [{"valve": "close"}, {"task": "stop_irrigation"}])
+async def test_a_stop_does_not_wait_for_the_migration(world, stop):
+    """This version of the service started before 042 was applied."""
+    await world.start(**stop)
+    await world.admin.execute(
+        "DROP TRIGGER trg_decision_execution_requests_advice_end_immutable"
+        " ON decision_execution_requests"
+    )
+    await world.admin.execute(
+        "ALTER TABLE decision_execution_requests DROP COLUMN advice_valid_until"
+    )
+    await _requested_just_before_the_end(world)
+    feed = await persistence.list_queued_execution_requests(tenant_id=TENANT)
+    assert [item["execution_request_id"] for item in feed["items"]] == [world.request]
     assert (await world.step("claim"))["status"] == "ok"
 
 

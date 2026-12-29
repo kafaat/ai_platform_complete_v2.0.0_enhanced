@@ -4984,12 +4984,16 @@ async def create_execution_request(
                     f"{tenant_id}:{dispatch_authorization_id}:{payload.idempotency_key}".encode()
                 ).hexdigest()[:20]
             )
+            # The column is named only when there is an end to keep: neither a CLOSE nor a farm
+            # without a limit waits for migration 042.
+            keeps = [advice_valid_until] if waits and advice_valid_until is not None else []
+            column, place = (",advice_valid_until", ",$14") if keeps else ("", "")
             row = await conn.fetchrow(
-                """INSERT INTO decision_execution_requests
+                f"""INSERT INTO decision_execution_requests
                    (execution_request_id,tenant_id,dispatch_authorization_id,execution_plan_id,
                     decision_id,target_type,target_id,operation_type,command_payload,status,
-                    idempotency_key,request_hash,requested_by,run_opening,advice_valid_until)
-                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12,$13,$14)
+                    idempotency_key,request_hash,requested_by,run_opening{column})
+                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12,$13{place})
                    ON CONFLICT DO NOTHING RETURNING *""",
                 request_id,
                 tenant_id,
@@ -5004,7 +5008,7 @@ async def create_execution_request(
                 request_hash,
                 requested_by,
                 run_opening,
-                advice_valid_until if waits else None,
+                *keeps,
             )
             if row is None:
                 # The winning insert may have committed after the first replay lookup.
@@ -5064,6 +5068,10 @@ async def list_queued_execution_requests(
 
     CLOSE/stop commands come first (``closes_first``), then the oldest: under an engaged kill
     switch the openings stay queued, and a page full of them hid the CLOSE behind them.
+
+    A request whose advice is past the farm's limit is left out: its claim would be refused at every
+    poll. The end is read through the row's JSON, for this list, and the CLOSE in it, does not wait
+    for migration 042 either.
     """
     from shared.actuation_killswitch import SAFE_DIRECTION_COMMANDS, sql_is_safe_direction
 
@@ -5086,6 +5094,8 @@ async def list_queued_execution_requests(
                          AND a.receipt_id IS NULL
                      )
                      AND r.requested_at >= now() - $4::double precision * interval '1 second'
+                     AND COALESCE(
+                       (to_jsonb(r)->>'advice_valid_until')::timestamptz >= now(), true)
                      AND EXISTS (
                        SELECT 1 FROM decision_execution_plans p
                        WHERE p.tenant_id=r.tenant_id AND p.execution_plan_id=r.execution_plan_id
