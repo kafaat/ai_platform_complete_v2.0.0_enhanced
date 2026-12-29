@@ -1788,7 +1788,15 @@ def test_enforced_specialties_decide_who_certifies_approves_and_rejects(monkeypa
         plain = {"sampled_at": (now - timedelta(days=3)).isoformat(), "ec_ds_m": "1"}
         assert (await _post(client, source, plain)).status_code == 201
         await grant(first, "water_quality")
-        hazard = await _post(client, source, _certified(now - timedelta(days=1), "4.5"))
+        key = str(uuid.uuid4())
+        decision = _certified(now - timedelta(days=1), "4.5")
+        hazard = await _post(client, source, decision, key)
+        await grant(first, "water_quality", "revoke")
+        assert (await _post(client, source, decision, key)).status_code == 403
+        await grant(first, "water_quality")
+        assert (await _post(client, source, decision, key)).json()["sample_id"] == hazard.json()[
+            "sample_id"
+        ]
         assert hazard.status_code == 201 and hazard.json()["pending_second_approval"] is True
 
         second = act(tenant)
@@ -2773,5 +2781,67 @@ def test_the_state_query_matches_the_rules_on_random_histories(run):
                     assert state["newest_hazard"] == expected["newest"], (run, number, minutes)
         finally:
             await conn.close()
+
+    _run(case)
+
+
+def test_source_shared_across_farms_requires_all_grants_on_record_and_replay(monkeypatch):
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        actor = act(tenant)
+        key = str(uuid.uuid4())
+        body = {"sampled_at": (datetime.now(UTC) - timedelta(days=1)).isoformat(), "ec_ds_m": "2.2"}
+        farms = [uuid.uuid4().hex for _ in range(2)]
+        for farm in farms:
+            await admin.execute(
+                "INSERT INTO farms(farm_id,tenant_id,name) VALUES ($1,$2::uuid,'test')",
+                farm,
+                tenant,
+            )
+        await admin.execute(
+            "INSERT INTO fields(field_id,tenant_id,farm_id,name,area_ha) VALUES($1,$2::uuid,$3,'test',1)",
+            field,
+            tenant,
+            farms[0],
+        )
+        await admin.execute(
+            "UPDATE irrigation_projects SET farm_id=$1 WHERE tenant_id=$2::uuid", farms[1], tenant
+        )
+
+        async def grant(who, farm):
+            await admin.execute(
+                "INSERT INTO farm_access_grants(tenant_id,user_id,farm_id,is_active,granted_by) VALUES($1::uuid,$2,$3,true,'test')",
+                tenant,
+                who,
+                farm,
+            )
+
+        await grant(actor, farms[1])
+        assert (await _post(client, source, body, key)).status_code == 403
+        await grant(actor, farms[0])
+        accepted = await _post(client, source, body, key)
+        assert accepted.status_code == 201, accepted.text
+        act(tenant, role="owner")
+        assert (await _post(client, source, body, key)).status_code == 409
+        act(tenant, user_id=actor)
+        assert (await _post(client, source, body, key)).json()["sample_id"] == accepted.json()[
+            "sample_id"
+        ]
+        await admin.execute(
+            "UPDATE farm_access_grants SET is_active=false WHERE tenant_id=$1::uuid AND farm_id=$2",
+            tenant,
+            farms[1],
+        )
+        assert (await _post(client, source, body, key)).status_code == 403
+        assert (
+            await admin.fetchval(
+                "SELECT count(*) FROM irrigation_water_quality_samples WHERE water_source_id=$1::uuid",
+                source,
+            )
+            == 1
+        )
 
     _run(case)

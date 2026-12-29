@@ -159,6 +159,47 @@ async def require_server_farm_scope(conn, user, *, refresh: bool = False) -> Non
     user.farm_scope_loaded = True
 
 
+async def require_water_source_access(conn, user, source_id: str) -> None:
+    """Water quality affects every field served by a source, including preventive stops.
+
+    A source may serve several farms. Under scoped access a hidden or unresolved
+    field cannot be dropped from the decision by an inner join. Use database time
+    and current grants even when replaying an already stored command.
+    """
+    if not enforcement_requested():
+        return
+    rows = await conn.fetch(
+        """WITH project AS (
+               SELECT p.farm_id, p.field_id
+               FROM irrigation_water_sources s
+               JOIN irrigation_projects p ON p.id=s.project_id AND p.tenant_id=s.tenant_id
+               WHERE s.tenant_id=$1::uuid AND s.id=$2::uuid
+           ), targets AS (
+               SELECT field_id FROM project WHERE field_id IS NOT NULL
+               UNION
+               SELECT field_id FROM field_irrigation_source_assignments
+               WHERE tenant_id=$1::uuid AND water_source_id=$2::uuid AND status='active'
+                 AND valid_from<=statement_timestamp()
+                 AND (valid_to IS NULL OR valid_to>statement_timestamp())
+           )
+           SELECT p.farm_id AS project_farm, t.field_id, f.farm_id AS field_farm
+           FROM project p LEFT JOIN targets t ON TRUE
+           LEFT JOIN fields f ON f.tenant_id=$1::uuid AND f.field_id=t.field_id""",
+        str(user.tenant_id),
+        source_id,
+    )
+    if not rows:
+        raise HTTPException(404, "water source not found")
+    await require_server_farm_scope(conn, user, refresh=True)
+    if user.farm_access_all:
+        return
+    farms = {row["field_farm"] for row in rows if row["field_id"] is not None}
+    if rows[0]["project_farm"]:
+        farms.add(rows[0]["project_farm"])
+    if not farms or None in farms or not farms.issubset(user.farm_ids_access):
+        raise HTTPException(403, "water_source_farm_access_denied")
+
+
 async def refuse_unwritable_field(conn, user, field_id: str) -> None:
     """403 when ``user``'s farm scope does not let it write a row of ``field_id``.
 

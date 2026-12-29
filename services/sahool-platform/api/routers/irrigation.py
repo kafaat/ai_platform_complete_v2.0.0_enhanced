@@ -30,7 +30,12 @@ from api.canonical_well_capability import (
     water_quality_sample_problem,
 )
 from api.command_store import CommandStore
-from api.farm_scope import on_visible_field, refuse_ungranted_field, refuse_ungranted_row
+from api.farm_scope import (
+    on_visible_field,
+    refuse_ungranted_field,
+    refuse_ungranted_row,
+    require_water_source_access,
+)
 from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.irrigation_commissioning_runtime import newest_commissioning_records
 from api.irrigation_models import (
@@ -646,9 +651,14 @@ async def record_water_quality_sample(
     try:
         async with tenant_connection(user) as conn:
 
-            async def _work():
+            async def check_access(result=None):
+                await require_water_source_access(conn, user, source_id)
                 if decides:
                     await require_current_specialty(conn, user, "water_quality")
+                return result
+
+            async def _work():
+                await check_access()
                 try:
                     return await record_water_quality(
                         conn,
@@ -678,6 +688,7 @@ async def record_water_quality_sample(
                     # The source is part of the request: one key reused on another source is
                     # a 409 payload mismatch, never A's sample returned for B.
                     request_digest=model_digest(req, source_id),
+                    present_replay=check_access,
                 )
             return await _work()
     except HTTPException:
