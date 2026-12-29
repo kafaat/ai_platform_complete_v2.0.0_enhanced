@@ -211,6 +211,36 @@ def test_operation_requires_completed_event_and_does_not_echo_notes(monkeypatch,
     assert "لم أتحقق" in _chat(monkeypatch, current, q)["answer_ar"]
 
 
+def test_the_last_operation_is_told_by_the_day_it_was_done(monkeypatch, current):
+    def event(kind, day, **payload):
+        return {
+            "event_id": f"{kind}-{day}",
+            "event_type": f"operation.{kind}.completed",
+            "occurred_at": current["as_of_time"],
+            "payload": {"performed_on": day, **payload},
+        }
+
+    def told(*events):
+        current["ai_context_pack"]["operations_timeline"] = {
+            "available": True,
+            "events": list(events),
+            "total": len(events),
+        }
+        return _chat(monkeypatch, current, "ما آخر عملية زراعية؟")["answer_ar"]
+
+    watered = event("irrigation", "2025-03-04")
+    # Typed in last, done first.
+    assert "هي ري بتاريخ 2025-03-04." in told(event("planting", "2025-01-02"), watered)
+    assert "هي ري وزراعة بتاريخ 2025-03-04." in told(event("planting", "2025-03-04"), watered)
+    undated = event("irrigation", None)
+    assert f"هي ري وسُجّل اكتمالها في {current['as_of_time'][:10]}." in told(undated)
+    # A correction moves the day, and the completion event still carries the old one.
+    corrected = event("irrigation", "2025-02-01", transition="correct")
+    corrected["event_type"] = "activity.recorded"
+    answer = told(watered, corrected)
+    assert "لم أتحقق" in answer and "2025-03-04" not in answer
+
+
 def test_selected_scene_never_announces_a_conflicting_index(monkeypatch, current):
     day = current["as_of_time"][:10]
     imagery(current, day)

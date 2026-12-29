@@ -285,19 +285,27 @@ def _history(q, pack, evidence_ids, harvest, now, season):
     for item in events[:300]:
         if not _same_scope(item, field_id, pack["tenant_id"], season):
             return None
+        payload = item.get("payload")
+        payload = payload if isinstance(payload, dict) else {}
+        if payload.get("transition") == "correct":
+            return None  # The completion event keeps the day before the correction.
         kind = _COMPLETED.get(item.get("event_type"))
         if not kind or not item.get("event_id"):
             continue
         when = datetime.fromisoformat(item["occurred_at"])
-        if when > now or (when in completed and completed[when] != kind):
+        if when > now:
             return None
-        completed[when] = kind
+        # The day the work was done. When it was typed in is another day.
+        performed = readings.acquisition_day(payload.get("performed_on"))
+        day = performed or when.astimezone(UTC).date().isoformat()
+        completed.setdefault(day, {})[_OPERATION_LABEL[kind]] = bool(performed)
     if not completed:
         return None
-    stamp = max(completed)
-    label = _OPERATION_LABEL[completed[stamp]]
+    day = max(completed)
+    labels = completed[day]
+    dated = "بتاريخ" if all(labels.values()) else "وسُجّل اكتمالها في"
     return FieldAnswer(
-        f"آخر عملية مكتملة ظاهرة في سجل الحقل هي {label} ({readings._instant(stamp.isoformat())}).",
+        f"آخر عملية مكتملة ظاهرة في سجل الحقل هي {' و'.join(sorted(labels))} {dated} {day}.",
         None,
         ("operations_timeline",),
     )
