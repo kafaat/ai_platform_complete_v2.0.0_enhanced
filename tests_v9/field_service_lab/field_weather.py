@@ -12,6 +12,8 @@ def provider(request):
     n = int(args.get("forecast_days", 3))
     if "end_date" in args:
         n = (date.fromisoformat(args["end_date"]) - start).days + 1
+    if not 1 <= n <= 366:
+        return httpx.Response(400, json={"reason": "lab supports 1 to 366 days"})
     dates = [str(start + timedelta(days=i)) for i in range(n)]
     data = {
         "timezone": "UTC",
@@ -53,6 +55,24 @@ def provider(request):
     return httpx.Response(200, json=data)
 
 
+def synthetic_transport():
+    """Replace only the outgoing httpx transport, leaving ASGI or TCP ingress intact."""
+
+    async def mock_send(client, request, **kwargs):
+        target = request.url
+        allowed = {
+            ("api.open-meteo.com", "/v1/forecast"),
+            ("archive-api.open-meteo.com", "/v1/archive"),
+        }
+        if request.method != "GET" or (target.host, target.path) not in allowed:
+            raise httpx.ConnectError("non-weather request blocked by lab", request=request)
+        response = provider(request)
+        response.request = request
+        return response
+
+    return patch.object(httpx.AsyncHTTPTransport, "handle_async_request", mock_send)
+
+
 async def weather(lab):
     coords = {"lat": 15.0, "lon": 44.0}
     full = {
@@ -92,12 +112,7 @@ async def weather(lab):
         "raw_weather_process": coords,
     }
 
-    async def mock_send(client, request, **kwargs):
-        response = provider(request)
-        response.request = request
-        return response
-
-    with patch.object(httpx.AsyncHTTPTransport, "handle_async_request", mock_send):
+    with synthetic_transport():
         for name, row in lab.rows.items():
             if name == "runtime_evidence_identity":
                 from shared.runtime_identity import BUILD_METADATA_PATH
