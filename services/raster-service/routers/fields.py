@@ -340,8 +340,6 @@ async def field_historical_backfill(
 
     start, end, months = _backfill_date_range(req)
 
-    # Preview stays synchronous. Qualify CDSE and bootstrap before starting a scan.
-    # Bootstrap keys are valid only on real optical submissions, never previews.
     inline_scan = not req.dry_run and not is_landsat_thermal
     provider, stamp = await admit_historical_backfill(
         tenant_id, inline_scan=inline_scan, req=req, window=(start, end), revision=revision
@@ -1183,8 +1181,7 @@ async def field_change(field_id: str, req: FieldChangeRequest, x_agent_token: st
 
     from field_pair_review import change_from, compare_field_pair
 
-    slight, source = await change_from(_REQ_TENANT.get(), field_id, req)
-    req = req.model_copy(update={"slight_threshold": slight})
+    req, source = await change_from(_REQ_TENANT.get(), field_id, req)
     # Keep the review lookup, the image reads and the pixel calculation off the event loop.
     pair_key, result = await run_raster_io(
         compare_field_pair, _REQ_TENANT.get(), field_id, req, grid_a, grid_b

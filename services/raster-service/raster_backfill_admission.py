@@ -74,6 +74,8 @@ async def admit_historical_backfill(
 
     A CDSE selection is refused with 503 before any run or network call when the tenant is not
     served (static policy) or the scan worker cannot take it (``scan_policy.blocked``).
+    A preview stays synchronous and asks for none of this. A bootstrap key stands only on a real
+    optical submission, never on a preview.
     """
     bootstrap = req is not None and req.bootstrap_key
     if bootstrap and not inline_scan:

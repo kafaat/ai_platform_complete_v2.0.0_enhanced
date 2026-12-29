@@ -36,7 +36,8 @@ def test_field_route_preserves_kernel_assessment_status():
     start = source.index("async def field_change(")
     end = source.index("    return result", start)
     section = source[start:end]
-    worker = section.split("from field_pair_review import ", 1)[1].split()[0]
+    worker = section.split("await run_raster_io(", 1)[1].split(",", 1)[0].strip()
+    assert worker in section.split("from field_pair_review import ", 1)[1].splitlines()[0]
     assert f"{worker}, _REQ_TENANT.get(), field_id, req, grid_a, grid_b" in section
     helper = (ROOT / "services/raster-service/field_pair_review.py").read_text(encoding="utf-8")
     comparison = helper.split(f"def {worker}(", 1)[1].split("\ndef ", 1)[0]

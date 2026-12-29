@@ -33,4 +33,4 @@ def test_the_farms_value_is_looked_up_for_ndvi_alone_and_said_when_unread(
         model_fields_set={"index", *asked.get("said", ())},
     )
     found = asyncio.run(field_pair_review.change_from(asked.get("tenant", "t-1"), "f-1", request))
-    assert found == (0.1, source)
+    assert found == (request, source) and request.slight_threshold == 0.1
