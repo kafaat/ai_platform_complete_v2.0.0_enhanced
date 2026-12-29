@@ -203,17 +203,32 @@ def test_an_outcome_belongs_to_the_field_of_its_decision():
         finally:
             await c.close()
 
-    async def an_old_row(did):
+    async def an_old_row(did, field_id=None):
         c = await _connect()
         try:
             await c.execute(
-                "INSERT INTO outcome_record(outcome_id,tenant_id,decision_id,planned,actual,metrics,"
-                "success) VALUES($1,$2::uuid,$3,'{}'::jsonb,'{}'::jsonb,$4::jsonb,false)",
+                "INSERT INTO outcome_record(outcome_id,tenant_id,decision_id,metrics,success,field_id,"
+                "planned,actual) VALUES($1,$2::uuid,$3,$4::jsonb,false,$5,'{}'::jsonb,'{}'::jsonb)",
                 "out_" + uuid4().hex[:12],
                 tenant,
                 did,
                 '{"n_evaluated": 2}',
+                field_id,
             )
+        finally:
+            await c.close()
+
+    async def a_foreign_decision():
+        c, did = await _connect(), "dec_" + uuid4().hex
+        try:
+            await c.execute(
+                "INSERT INTO decision_record(decision_id,tenant_id,field_id,region,decision_type,"
+                "stage,decision_value) VALUES($1,$2::uuid,'another','taiz','candidate','candidate',"
+                "'{}'::jsonb)",
+                did,
+                str(uuid4()),
+            )
+            return did
         finally:
             await c.close()
 
@@ -231,9 +246,13 @@ def test_an_outcome_belongs_to_the_field_of_its_decision():
     )
     outcome = _run(
         verify_execution_outcome(
-            tenant_id=tenant, execution_request_id=seeded.rid, verified_by="u", payload=payload
+            tenant_id=tenant,
+            execution_request_id=seeded.rid,
+            verified_by="reviewer",
+            payload=payload,
         )
     )
+    assert outcome["status"] == "ok", outcome
     assert _run(stored(outcome["outcome_id"])) == (field, "ibb")
     counts = _run(field_evidence_counts(tenant, [field, "another"]))
     assert (counts[field]["outcomes"], counts[field]["successes"]) == (1, 1)
@@ -244,3 +263,16 @@ def test_an_outcome_belongs_to_the_field_of_its_decision():
     assert counts["another"]["outcomes"] == 0
     outcomes = _run(read_learning_inputs(tenant_id=tenant))["outcomes"]
     assert [(o["field_id"], o["region"]) for o in outcomes] == [(field, "ibb")] * 2
+
+    # What an outcome says of its own field stands above its decision, and it needs no decision.
+    _run(an_old_row(seeded.did, "another"))
+    _run(an_old_row("dec_gone", "another"))
+    _run(an_old_row("dec_gone"))
+    _run(an_old_row(_run(a_foreign_decision())))  # another tenant's decision names nothing here
+    counts = _run(field_evidence_counts(tenant, [field, "another"]))
+    assert (counts[field]["outcomes"], counts["another"]["outcomes"]) == (2, 2)
+    outcomes = _run(read_learning_inputs(tenant_id=tenant))["outcomes"]
+    told = sorted((o["field_id"] or "", o["region"] or "") for o in outcomes)
+    assert told == sorted(
+        [(field, "ibb")] * 2 + [("another", "ibb"), ("another", ""), ("", ""), ("", "")]
+    )

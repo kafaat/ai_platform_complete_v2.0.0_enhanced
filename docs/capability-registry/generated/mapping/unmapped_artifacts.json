@@ -2704,6 +2704,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/SatelliteChangeThreshold.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/SatellitePageFieldGeometryRefresh.static.test.ts",
     "kind": "tests"
   },
@@ -5621,10 +5625,6 @@
   },
   {
     "path": "services/decision-service/tests/test_advice_receipt_gate.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
     "kind": "tests"
   },
   {
@@ -9181,10 +9181,6 @@
   },
   {
     "path": "services/sahool-platform/tests/test_advice_domain_write_guards.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/sahool-platform/tests/test_advice_field_unchanged.py",
     "kind": "tests"
   },
   {

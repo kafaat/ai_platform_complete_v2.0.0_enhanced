@@ -3976,6 +3976,28 @@
     ]
   },
   {
+    "path": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 11,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
     "kind": "tests",
     "candidates": [

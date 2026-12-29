@@ -3274,7 +3274,7 @@
       "kind": "lineage_stage",
       "stage": "request",
       "order": 7,
-      "evidence_count": 68,
+      "evidence_count": 69,
       "owners": [
         "actuator-service",
         "database",
@@ -3301,6 +3301,7 @@
         "services/decision-service/migrations/036_decision_chain_correlation.sql",
         "services/decision-service/migrations/037_force_rls_remaining_tenant_tables.sql",
         "services/decision-service/migrations/041_automatic_irrigation_runs.sql",
+        "services/decision-service/migrations/042_advice_valid_until.sql",
         "services/decision-service/observation_context.py",
         "services/decision-service/persistence.py",
         "services/decision-service/tests/decision_chain_fixture.py",
@@ -4676,7 +4677,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 359,
-      "target_evidence_count": 68,
+      "target_evidence_count": 69,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4725,7 +4726,7 @@
         "services/vegetation-analysis-service/post_execution_bridge.py",
         "services/vegetation-analysis-service/routers/outcomes.py"
       ],
-      "source_evidence_count": 68,
+      "source_evidence_count": 69,
       "target_evidence_count": 77,
       "static_supported": true,
       "runtime_verified": false
@@ -4827,5 +4828,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "b2c297d33252aae42784fb6ffcbf391acdd6d72b5418a40f95fdbaebac0e8188"
+  "content_sha256": "6c42130c58855610662c5e95e5692f72371cfb851b518f6b9bccb410726a8a1f"
 }

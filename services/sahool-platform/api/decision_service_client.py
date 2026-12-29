@@ -9,6 +9,7 @@ P0 Decision / Outcome / Learning SoR Strangler:
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from typing import Any
 
 from shared.security.decision_service_auth import (
@@ -254,12 +255,17 @@ async def asked_advice_refusal(
     and what is being done, for the age the farm allows (ADR-0064). A setting that cannot be read
     raises: nobody may take it for unset. The settings are not even read for a stop, for which
     decision-service names no work, nor for what is over (``starting``): its start was asked."""
-    from datetime import datetime
+    return (await _asked_advice(conn, question, tenant_id, starting=starting))[0]
 
+
+async def _asked_advice(
+    conn: Any, question: dict[str, Any], tenant_id: str, *, starting: bool
+) -> tuple[str | None, datetime | None]:
+    """``asked_advice_refusal``, and until when the farm's own limit lets the advice be acted on."""
     from api.routers.internal_service import verify_advice_receipt
     from shared.agronomy.agronomic_settings import advice_age_keys, read_settings
     from shared.ai.advice_audit_receipt import AdviceReceiptRefused
-    from shared.ai.advice_farm_age import OPERATIONS_KEY, farm_age_refusal
+    from shared.ai.advice_farm_age import OPERATIONS_KEY, farm_age_end, farm_age_refusal
 
     receipt_id, field_id = str(question["receipt_id"]), str(question["field_id"])
     if not starting or question.get(OPERATIONS_KEY) == []:
@@ -267,12 +273,13 @@ async def asked_advice_refusal(
         # work verifies the existing field binding without requiring a fresh stamp.
         row = await conn.fetchrow(ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
         if row is None:
-            return "receipt_not_persisted"
+            return "receipt_not_persisted", None
         if row["field_id"] != field_id:
-            return "field_mismatch"
-        return await advice_field_refusal(
+            return "field_mismatch", None
+        refusal = await advice_field_refusal(
             conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
         )
+        return refusal, None
     try:
         stamp = await verify_advice_receipt(
             conn, tenant_id=tenant_id, field_id=field_id, receipt_id=receipt_id
@@ -280,18 +287,18 @@ async def asked_advice_refusal(
     except AdviceReceiptRefused as exc:
         if exc.status_code >= 500:
             raise
-        return exc.reason
+        return exc.reason, None
     keys, broken = advice_age_keys(), set()
     found = await read_settings(conn, tenant_id, field_id, keys.values(), broken=broken)
     limits = {kind: found[key] for kind, key in keys.items() if key in found}
     asked = question.get(OPERATIONS_KEY), datetime.fromisoformat(stamp["occurred_at"])
     if refusal := farm_age_refusal(limits, *asked):
-        return refusal
+        return refusal, None
     # A stored value that is no value stops the work it is for, and no other: under a limit that
     # no advice meets, is this work refused?
     if farm_age_refusal({kind: -1 for kind, key in keys.items() if key in broken}, *asked):
         raise ValueError("the farm's age of advice for this work is not a value")
-    return None
+    return None, farm_age_end(limits, *asked)
 
 
 def advice_refusal_detail(reason: str) -> dict[str, str]:
@@ -309,9 +316,11 @@ def advice_refusal_detail(reason: str) -> dict[str, str]:
     return detail
 
 
-async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> None:
+async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> datetime | None:
     """Answer decision-service: 409 when the advice no longer describes its field or is older than
-    the farm allows, 503 when that cannot be read. Never "unchanged" for want of an answer."""
+    the farm allows, 503 when that cannot be read. Never "unchanged" for want of an answer.
+
+    Returns until when the farm lets the advice be acted on; ``None`` when it set no limit."""
     from fastapi import HTTPException
 
     from api import platform_runtime
@@ -320,11 +329,12 @@ async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> 
 
     try:
         async with platform_runtime.tenant_connection(advice_gate_reader(tenant_id)) as conn:
-            refusal = await asked_advice_refusal(conn, question, tenant_id)
+            refusal, until = await _asked_advice(conn, question, tenant_id, starting=True)
     except Exception as exc:  # noqa: BLE001 -- whatever went wrong, the field was not compared
         raise HTTPException(503, CHECK_UNAVAILABLE) from exc
     if refusal:
         raise HTTPException(409, advice_refusal_detail(refusal))
+    return until
 
 
 async def bind_advice_payload(
@@ -891,7 +901,8 @@ async def create_execution_request(
     signed with the path, so it holds for this authorization, tenant and minute only.
 
     For a decision that cites advice the owner asks whether the field is still the one the advice
-    was about. It is answered here, for every caller, and asked again with the answer.
+    was about. It is answered here, for every caller, and asked again with the answer. A farm that
+    set how old advice may be has the end of that time sent with it, for the adapter's claim.
     """
     from shared import water_ledger_version as ledger_versions
 
@@ -919,6 +930,7 @@ async def _post_with_advice_check(
 
     from shared import water_ledger_version as ledger_versions
     from shared.ai import advice_audit_receipt as advice
+    from shared.ai.advice_farm_age import VALID_UNTIL_KEY
     from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
     async def ask(**answer: str) -> dict[str, Any]:
@@ -948,8 +960,11 @@ async def _post_with_advice_check(
             raise
     if not tenant_id or not can_sign_ledger_version():
         raise HTTPException(503, advice.CHECK_UNAVAILABLE)
-    await _require_unchanged_field(question, str(tenant_id))
-    return await ask(**{advice.FIELD_UNCHANGED_KEY: str(question["receipt_id"])})
+    until = await _require_unchanged_field(question, str(tenant_id))
+    answer = {advice.FIELD_UNCHANGED_KEY: str(question["receipt_id"])}
+    if until is not None:
+        answer[VALID_UNTIL_KEY] = until.isoformat()
+    return await ask(**answer)
 
 
 async def list_live_automatic_runs(*, tenant_id: str) -> list[dict[str, Any]]:

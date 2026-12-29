@@ -566,7 +566,7 @@ def irrigation_soil_types_endpoint():
 @router.get("/api/v1/irrigation/moisture-decision")
 def irrigation_moisture_decision_endpoint(
     vwc: float,
-    soil_type: str = "loam",
+    soil_type: str | None = None,
     crop: str | None = None,
     growth_stage: str | None = None,
     theta_fc: float | None = None,

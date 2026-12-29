@@ -155,6 +155,19 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
             await db.execute(f"SET LOCAL ROLE {role}")
             await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
             energy_payload = await _synthetic_solar_grid(db, tenant, project, energy, first_hour, 2)
+            # What was read stays as read until this publication ends.
+            other = await asyncpg.connect(
+                _DSN, server_settings={"search_path": f"{schema}, public", "lock_timeout": "300ms"}
+            )
+            try:
+                for change in (
+                    "UPDATE irrigation_energy_loads SET rated_kw=rated_kw",
+                    "UPDATE irrigation_energy_systems SET name=name",
+                ):
+                    with pytest.raises(asyncpg.LockNotAvailableError):
+                        await other.execute(change)
+            finally:
+                await other.close()
             with pytest.raises(CapabilityInputsUnavailable):
                 await _synthetic_solar_grid(db, tenant, wrong_project, energy, first_hour, 2)
             await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(foreign_tenant))
@@ -361,6 +374,8 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
                     await publish_irrigation_capability_graph(
                         db, tenant_id=str(tenant), project_id=project, **assets
                     )
+            with pytest.raises(CapabilityInputsUnavailable):  # a load without its evidence
+                await _synthetic_solar_grid(db, tenant, project, energy, first_hour, 2)
             await db.execute(
                 "UPDATE irrigation_energy_loads SET rated_kw=8, evidence_digest=$1 WHERE id=$2",
                 "b" * 64,
