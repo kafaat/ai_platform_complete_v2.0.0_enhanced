@@ -1304,22 +1304,6 @@ async def _persist_weather_decision_record(
     return decision_id
 
 
-async def _mirror_committed_weather_decisions(tenant_id: str, payloads: list[dict]) -> None:
-    import logging
-
-    from api.decision_service_client import record_decision
-
-    for payload in payloads:
-        try:
-            await record_decision(payload, tenant_id=tenant_id)
-        except Exception as exc:  # noqa: BLE001 — local decision and event committed together
-            logging.getLogger(__name__).warning(
-                "decision-service mirror failed for committed weather decision %s (%s)",
-                payload["decision_id"],
-                type(exc).__name__,
-            )
-
-
 def _recommendation_payload_from_plan(field_id: str, plan: dict, crop: str | None = None) -> dict:
     top = plan.get("top_recommendation") or {}
     op = top.get("operation") or "weather"
@@ -2626,6 +2610,7 @@ async def weather_create_task_from_operation_plan(
     draft |= {"assigned_to": req.assigned_to, "estimated_cost_usd": req.estimated_cost_usd}
 
     try:
+        from api.decision_service_client import mirror_committed_weather_decisions
         from api.farm_scope import refuse_unwritable_field
         from api.platform_runtime import _db_unavailable, _row_to_task, tenant_connection
 
@@ -2654,7 +2639,7 @@ async def weather_create_task_from_operation_plan(
         raise
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("إنشاء مهمة من خطة الطقس", e) from e
-    await _mirror_committed_weather_decisions(str(user.tenant_id), after_commit)
+    await mirror_committed_weather_decisions(str(user.tenant_id), after_commit)
     # After the transaction on purpose: no lock or connection is held during the relay.
     await relay_after_owner_write(str(user.tenant_id))
     _record_weather_observation(
@@ -2712,6 +2697,7 @@ async def weather_recommendation_from_operation_plan(
     try:
         import json as _json
 
+        from api.decision_service_client import mirror_committed_weather_decisions
         from api.farm_scope import refuse_unwritable_field
         from api.platform_runtime import _db_unavailable, _emit_domain_event, tenant_connection
 
@@ -2764,7 +2750,7 @@ async def weather_recommendation_from_operation_plan(
         from api.platform_runtime import _db_unavailable
 
         raise _db_unavailable("حفظ توصية من خطة الطقس", e) from e
-    await _mirror_committed_weather_decisions(str(user.tenant_id), after_commit)
+    await mirror_committed_weather_decisions(str(user.tenant_id), after_commit)
     _record_weather_observation("recommendation-from-operation-plan", cache_state="saved")
     return {
         "saved": True,

@@ -35,7 +35,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "69f9bade12d9050478dbb6ddc57363559c011a7d8e673874e04b3d2fedae6dcc"
+          "content": "b4dffb545f67b24a3065a7f4e54fae12d2c7da4b4e6c83684f73f5cd6f04ba56"
         }
       ],
       "name": "docker-compose.evidence-lab.yml",
@@ -145,7 +145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "88b850536a59a5f1e03e8376b55b21c906e190dbe41e0057f41c4ce94eea91ea"
+          "content": "acf13f902dcba25ac4853b77962561db9d6d3a8bd85ba847d743721db0237d26"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -29875,7 +29875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e19489c4a63c97bcb3e2e3e9bbab815aa99670cec16aaa44359c2da1468c9ec0"
+          "content": "79afb102c70f4d5c24e25e81882eda600e663f3523926305e5faa32e62e0345c"
         }
       ],
       "name": "services/sahool-platform/api/decision_service_client.py",
@@ -32945,7 +32945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "33810c8bcbe33efa6dc08ed69d092be5697fe01d3547f13bc66c61dfb910286a"
+          "content": "04e7378708e376436a06283be2ab2c65e675f948701ad2ecaec93119024d1fe5"
         }
       ],
       "name": "services/sahool-platform/api/routers/weather.py",
@@ -46945,7 +46945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "79ac6ffc89259eed33693a9a726b323f18bba49ac278cd463b460fed06a60f04"
+          "content": "e3b0831b35a0a488f8c37808a7d36758ea3cda52d2445b529fcbd4ec83f84e97"
         }
       ],
       "name": "services/weather-signal-engine/Dockerfile",

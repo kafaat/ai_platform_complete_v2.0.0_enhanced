@@ -1180,3 +1180,17 @@ async def submit_irrigation_candidate(payload: dict, tenant_id: str | None) -> d
     طابور) يبقى في مسار decision_dispatch. تعذّر الخدمة ⇒ HTTPException.
     """
     return await record_decision(payload, tenant_id=tenant_id)
+
+
+async def mirror_committed_weather_decisions(tenant_id: str, payloads: list[dict]) -> None:
+    import logging
+
+    for payload in payloads:
+        try:
+            await record_decision(payload, tenant_id=tenant_id)
+        except Exception as exc:  # noqa: BLE001 — local decision and event committed together
+            logging.getLogger(__name__).warning(
+                "decision-service mirror failed for committed weather decision %s (%s)",
+                payload["decision_id"],
+                type(exc).__name__,
+            )
