@@ -424,6 +424,25 @@ async def test_worker_records_malformed_phenology_claim_as_terminal_failure(proj
 
 
 @pytest.mark.asyncio
+async def test_a_refused_nutrient_claim_says_its_problems_again_when_it_comes_again(projection_db):
+    admin, pool = projection_db
+    envelope = await _queue(admin, await _seed(admin), {"as_of": "no time"}, [])
+    await admin.execute(
+        "UPDATE canonical_projection_requests SET projection_type='nutrient' WHERE request_id=$1",
+        UUID(envelope["payload"]["request_id"]),
+    )
+    problems = ["MALFORMED_NUTRIENT_PAYLOAD"]
+    for _ in range(2):
+        result = await handle_envelope(pool, envelope)
+        assert result == {"status": "rejected", "inserted": False, "problems": problems}
+        request = await _request(admin, envelope)
+        assert (request["status"], request["error_code"]) == (
+            "failed",
+            "INCONSISTENT_NUTRIENT_LEDGER",
+        )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("retained_count", [0, 1])
 async def test_worker_cannot_omit_existing_evidence_to_clear_conflict(
     projection_db, retained_count

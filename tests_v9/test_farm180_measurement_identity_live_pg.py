@@ -179,7 +179,7 @@ async def test_device_to_soil_replay(monkeypatch):
         await conn.execute("DELETE FROM device_telemetry WHERE measurement_key LIKE 'dup_%'")
         rows = await devices.list_telemetry("probe", 100, user)
         assert len(rows) == 4
-        assert {r["depth_from_cm"] for r in rows} == {0, 20}
+        assert {(r["depth_from_cm"], r["depth_to_cm"]) for r in rows} == {(0, 20), (20, 40)}
         assert rows[-1]["recorded_at"] == old.isoformat()
         assert rows[0]["recorded_at"] == recent.isoformat()
         assert all(r["received_at"] and r["recorded_at_declared"] for r in rows)

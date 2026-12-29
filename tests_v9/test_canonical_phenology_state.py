@@ -72,6 +72,11 @@ def test_low_confidence_observation_does_not_override_prediction():
     assert "LOW_CONFIDENCE_OBSERVATION:o1" in state.limitations
 
 
+@pytest.mark.parametrize(("confidence", "status"), [(0.70, "observed"), (0.69, "predicted")])
+def test_an_observation_counts_from_a_confidence_of_seven_tenths(confidence, status):
+    assert base(observations=[obs(confidence=confidence)]).status == status
+
+
 def test_stale_observation_does_not_override_prediction():
     state = base(observations=[obs(days_ago=30)])
     assert state.status == "predicted"
