@@ -76,13 +76,51 @@ ENV GDAL_HTTP_TIMEOUT=30 \
 
 # مستخدم غير جذر (تصلّب) — يكتب فقط لـ/app؛ /models تُركَّب للقراءة فقط.
 RUN useradd -m sahool && chown -R sahool:sahool /app && chown root:root /app
-# The signed image build supplies both arguments. Local unstamped builds cannot certify.
+# Stamp from validated build inputs only. Never interpolate caller data into Python.
 ARG SAHOOL_GIT_SHA
 ARG SAHOOL_BUILD_ID
-RUN rm -f /app/.sahool-build-metadata.json && \
-    if [ -n "$SAHOOL_GIT_SHA$SAHOOL_BUILD_ID" ]; then \
-      python -c "import json, os, pathlib; from shared.runtime_identity import load_build_identity; p=pathlib.Path('/app/.sahool-build-metadata.json'); p.write_text(json.dumps(dict(service='sam2-inference', git_sha=os.environ['SAHOOL_GIT_SHA'], build_id=os.environ['SAHOOL_BUILD_ID']))); load_build_identity('sam2-inference'); p.chmod(0o444)"; \
-    fi
+ARG SAHOOL_SOURCE_REPOSITORY=""
+ARG SAHOOL_SOURCE_REF=""
+ARG RAILWAY_GIT_COMMIT_SHA=""
+ARG RAILWAY_DEPLOYMENT_ID=""
+LABEL org.opencontainers.image.revision=$SAHOOL_GIT_SHA \
+      org.opencontainers.image.source=$SAHOOL_SOURCE_REPOSITORY \
+      org.opencontainers.image.ref.name=$SAHOOL_SOURCE_REF \
+      io.sahool.build-id=$SAHOOL_BUILD_ID \
+      io.sahool.service=sam2-inference
+RUN python - <<'PYID'
+import json
+import os
+import re
+from pathlib import Path
+
+trigger = os.getenv("RAILWAY_GIT_COMMIT_SHA", "")
+sha = os.getenv("SAHOOL_GIT_SHA") or trigger
+if not re.fullmatch(r"[0-9a-f]{40}", sha):
+    raise SystemExit("SAHOOL_GIT_SHA must be a full 40-character lowercase hex SHA")
+if trigger and not re.fullmatch(r"[0-9a-f]{40}", trigger):
+    raise SystemExit("invalid RAILWAY_GIT_COMMIT_SHA")
+if trigger and sha != trigger:
+    raise SystemExit(f"SAHOOL_GIT_SHA {sha} contradicts the commit the platform built {trigger}")
+build_id = os.getenv("SAHOOL_BUILD_ID")
+deployment = os.getenv("RAILWAY_DEPLOYMENT_ID")
+if not build_id and (deployment or trigger):
+    build_id = "railway-" + (deployment or trigger[:12])
+if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", build_id or ""):
+    raise SystemExit("invalid SAHOOL_BUILD_ID")
+metadata = {
+    "service": "sam2-inference",
+    "git_sha": sha,
+    "build_id": build_id,
+    "source_repository": os.getenv("SAHOOL_SOURCE_REPOSITORY", ""),
+    "source_ref": os.getenv("SAHOOL_SOURCE_REF", ""),
+}
+path = Path("/app/.sahool-build-metadata.json")
+path.unlink(missing_ok=True)
+with path.open("x", encoding="utf-8") as handle:
+    json.dump(metadata, handle, sort_keys=True)
+PYID
+RUN chmod 0444 /app/.sahool-build-metadata.json
 USER sahool
 
 # توثيق: تُركَّب أوزان SAM2 على /models (volume sam2-models:ro). مثال:

@@ -30,6 +30,7 @@ from .advisor_request import (
 from .agent_stores import build_advisor_request_store, build_approval_store, build_audit_store
 from .ai_evidence_runtime import (
     FIELD_ID_PATTERN,  # noqa: F401 — compatibility export for callers of main
+    PLATFORM_URL,
     _ai_context_memory_lines,  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
     _build_agent_tool_fetcher,  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
     _confidence_from_payloads,  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
@@ -74,7 +75,6 @@ from .approval_receipts import verify_approval_receipt
 VERSION = "2026.2-e2e-runtime"
 RAG_BASE_URL = os.getenv("RAG_BASE_URL", "http://sahool-rag-retrieval:8000")
 KNOWLEDGE_GRAPH_URL = os.getenv("KNOWLEDGE_GRAPH_URL", "http://sahool-knowledge-graph:8000")
-GUARDRAILS_URL = os.getenv("GUARDRAILS_URL", "http://sahool-guardrails-engine:8000")
 
 # جدولُ إعادة فحص التوليد بعد فشل الإقلاع. يُقرَأ ويُتحقَّق منه في `ai_generation`
 # (منتهٍ · غيرُ سالب · وإلّا الافتراض) كي لا يُعيد `inf` الإيصالَ العالقَ نفسَه.
@@ -484,15 +484,15 @@ async def _replay_aof_ready() -> bool | None:
 @app.get("/readyz")
 async def readyz() -> dict[str, Any]:
     async with httpx.AsyncClient() as client:
-        (rag_owner_ok, rag), (kg_ok, _), (guard_ok, _), replay_aof_ok = await asyncio.gather(
+        (rag_owner_ok, rag), (kg_ok, _), (platform_ok, _), replay_aof_ok = await asyncio.gather(
             _get_json(client, f"{RAG_BASE_URL.rstrip('/')}/readyz"),
             _get_json(client, f"{KNOWLEDGE_GRAPH_URL.rstrip('/')}/readyz"),
-            _get_json(client, f"{GUARDRAILS_URL.rstrip('/')}/readyz"),
+            _get_json(client, f"{PLATFORM_URL.rstrip('/')}/readyz"),
             _replay_aof_ready(),
         )
     # Operational readiness is measured separately from authority cutover.
     rag_ok = rag_owner_ok and rag_operational_ready(rag)
-    deps = {"rag": rag_ok, "knowledge_graph": kg_ok, "guardrails": guard_ok}
+    deps = {"rag": rag_ok, "knowledge_graph": kg_ok, "platform": platform_ok}
     if replay_aof_ok is not None:
         deps["request_replay_aof"] = replay_aof_ok
     details = {name: {"status": "ready" if ok else "unavailable"} for name, ok in deps.items()}

@@ -643,6 +643,19 @@ def test_new_issue_retires_missing_types_and_quiet_issue_cannot_be_undone():
                     return await live.engine._write_scoped(pool, record, reader=reader)
 
                 assert await publish(original) == len(live.signal_types())
+                # Delayed cleanup must not erase a newer issue after waiting for the lock.
+                obsolete_boundary = original | {"field_geometry_version": version - 1}
+                earlier = await live.admin.fetchval("SELECT now() - interval '2 hours'")
+                await live.engine._retire_old_boundary(
+                    reader, pool, obsolete_boundary | {"time": earlier}
+                )
+                assert await live.counts() == dict.fromkeys(live.signal_types(), 1)
+                # The cutoff is inclusive for the obsolete issue itself.
+                await live.engine._retire_old_boundary(reader, pool, obsolete_boundary)
+                assert await live.counts() == {}
+                assert await live.engine._write_scoped(pool, original, reader=reader) == len(
+                    live.signal_types()
+                )
                 # A row over an hour old can still have most of its validity remaining.
                 await live.admin.execute(
                     "UPDATE weather_signals SET time=now()-interval '2 hours' "

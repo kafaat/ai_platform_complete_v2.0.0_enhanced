@@ -272,7 +272,7 @@ def _advisor_ready(result: HTTPResult, identity: Any) -> bool:
         and doc.get("service") == "ai-agronomist"
         and doc.get("status") == "ready"
         and isinstance(deps, dict)
-        and {"rag", "knowledge_graph", "guardrails"} <= deps.keys()
+        and {"rag", "knowledge_graph", "platform"} <= deps.keys()
         and all(value is True for value in deps.values())
         and isinstance(rag, dict)
         and rag.get("status") == "ready"

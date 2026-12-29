@@ -134,7 +134,7 @@ def test_observe_requires_same_current_profile(case, monkeypatch, capsys):
     ai = {
         "service": "ai-agronomist",
         "status": "ready",
-        "dependencies": {"rag": True, "knowledge_graph": True, "guardrails": True},
+        "dependencies": {"rag": True, "knowledge_graph": True, "platform": True},
         "details": {"rag": observed},
     }
     if case == "wrong_revision":

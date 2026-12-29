@@ -70,6 +70,7 @@ def reading(value, unit, source="laboratory", at="2026-11-02T08:00:00Z", **more)
         "selected_source": source,
         "observed_at": at,
         "verification_required": False,
+        "confidence": 0.9,
         "uncertainty": {},
         **more,
     }
@@ -92,6 +93,10 @@ def owner_state(**products):
     current = state()
     for name in ("weather", "water", "soil", "spectral"):
         current[name] = products.get(name)
+    current["availability"] = {
+        key: current[key] is not None for key in ("weather", "soil", "water", "spectral")
+    }
+    current["ai_context_pack"] = {"field_id": FIELD, "tenant_id": TENANT}
     return rehash(current)
 
 
@@ -103,12 +108,12 @@ def text(day=None, now=NOW, **products):
     return measurements_ar(owner_state(**products), field_id=FIELD, day=day, now=now)
 
 
-def ask(monkeypatch, current, body=None, headers=None):
+def ask(monkeypatch, current, body=None, headers=None, receipt=None, found=()):
     """The whole chat path; only the wire to other services is canned."""
 
     def transport(request):
         if request.url.path == "/v1/search":
-            return httpx.Response(200, json={"annotations": []})
+            return httpx.Response(200, json={"annotations": list(found)})
         if request.url.path == "/v1/edges":
             return httpx.Response(200, json={"edges": []})
         raise AssertionError(request.url.path)
@@ -118,7 +123,15 @@ def ask(monkeypatch, current, body=None, headers=None):
         httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(transport), **kw)
     )
     monkeypatch.setenv("AI_GENERATION_ENABLED", "false")
-    audit = AsyncMock(return_value={"status": "recorded", "persisted": True})
+    audit = AsyncMock(
+        return_value=receipt
+        if receipt is not None
+        else {
+            "status": "recorded",
+            "persisted": True,
+            "receipt_id": "bc37779f-a57f-4ae1-a811-26912a4b639b",
+        }
+    )
     monkeypatch.setattr(runtime, "_record_ai_advice_event", audit)
     monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=current))
     answer = TestClient(main.app).post(
@@ -143,7 +156,19 @@ def imagery(current, day=DAY):
     return current
 
 
+def _at_fixture_time(monkeypatch):
+    from services.ai_agronomist import field_answer
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 29, 0, 30, tzinfo=UTC)
+
+    monkeypatch.setattr(field_answer, "datetime", Clock)
+
+
 def test_the_answer_carries_the_verified_values_and_the_receipt_covers_them(monkeypatch):
+    _at_fixture_time(monkeypatch)
     body, audit = ask(monkeypatch, owner_state(weather=weather(), spectral=spectral()))
     shown = body["answer_ar"]
     assert "الحرارة 24.2 °م" in shown and "الرطوبة النسبية 55 %" in shown
@@ -211,6 +236,7 @@ def test_a_product_its_owner_limits_is_named_without_its_numbers():
 
 def test_the_voice_a_callers_own_state_and_no_field_get_no_readings(monkeypatch):
     """Only the owner's snapshot is shown, and only where the answer is read."""
+    _at_fixture_time(monkeypatch)
     current = owner_state(weather=weather())
     with monkeypatch.context() as first:
         body, _ = ask(first, current)
@@ -365,7 +391,7 @@ def test_a_reading_of_what_changes_within_hours_is_not_shown_when_it_is_old(name
     "name, unit, source, words",
     [
         ("soil_moisture", "available_pct", "sensor", "رطوبة التربة 22.5 % من الماء المتاح ("),
-        ("soil_moisture", "m3/m3", "sensor", "رطوبة التربة 22.5 م³/م³ ("),
+        ("soil_moisture", "m3/m3", "sensor", "رطوبة التربة 0.225 م³/م³ ("),
         ("soil_temperature", "degC", "sensor", "حرارة التربة 22.5 °م ("),
         ("bulk_ec", "dS/m", "sensor", "الظاهري للتربة (ليس ECe) 22.5 dS/m ("),
         ("pore_water_ec", "dS/m", "sensor", "توصيل ماء المسام (ليس ECe) 22.5 dS/m ("),
@@ -374,7 +400,8 @@ def test_a_reading_of_what_changes_within_hours_is_not_shown_when_it_is_old(name
     ],
 )
 def test_each_soil_reading_has_its_own_name_and_unit(name, unit, source, words):
-    shown = text(soil=soil((0, 30, {name: reading(22.5, unit, source, LIVE)})))
+    value = 0.225 if unit == "m3/m3" else 22.5
+    shown = text(soil=soil((0, 30, {name: reading(value, unit, source, LIVE)})))
     assert words in shown
     assert {"sensor": "حسّاس)", "field": "قياس حقلي)"}[source] in shown
     assert "المشبعة ECe" not in shown
@@ -387,6 +414,7 @@ def test_a_higher_laboratory_salinity_of_the_same_depth_is_told():
         return {
             "value": value,
             "accepted": accepted,
+            "confidence": 0.9,
             "source_type": source,
             "observed_at": at,
             "unit": unit,
@@ -486,7 +514,8 @@ def test_the_same_snapshot_gives_the_same_words_and_is_not_changed():
     )
     before = copy.deepcopy(current)
     first = measurements_ar(current, field_id=FIELD, now=NOW)
-    assert first == measurements_ar(copy.deepcopy(current), field_id=FIELD) and current == before
+    assert first == measurements_ar(copy.deepcopy(current), field_id=FIELD, now=NOW)
+    assert current == before
 
 
 @pytest.mark.parametrize(
@@ -519,7 +548,7 @@ from api import canonical_soil_state, raster_service_client, weather_service_cli
 from api.canonical_spectral_state import resolve_canonical_spectral_state
 from core.canonical_field_state import compose_canonical_field_state
 
-NOW = datetime.now(UTC)
+NOW = datetime(2026, 12, 29, 0, 30, tzinfo=UTC)
 payload = {
     "utc_offset_seconds": 10800, "timezone": "Asia/Aden",
     "current": {
@@ -539,9 +568,13 @@ def row(prop, value, source, unit=None, at=NOW, quality="accepted", top=0, botto
         "depth_from_cm": top, "depth_to_cm": bottom, "observed_at": at, "received_at": at,
         "source_type": source, "source_id": "s", "quality_status": quality, "confidence": 0.8,
     }
-snapshot = compose_snapshot(tenant_id=tenant, field_id=field, observations=[
+snapshot = compose_snapshot(tenant_id=tenant, field_id=field, now=NOW, observations=[
     row("soil_moisture", 22.5, "sensor", "vwc_pct"),
     row("ec", 6.4, "laboratory", "dS/m", NOW - timedelta(days=30), top=30, bottom=60),
+    *([
+        row("ec", 3.2, "laboratory", "dS/m", NOW - timedelta(days=15)) | {"observation_id": "ec-old", "source_id": "old"},
+        row("ec", 4.1, "laboratory", "dS/m", NOW - timedelta(days=2)) | {"observation_id": "ec-new", "source_id": "new"},
+    ] if "history" in sys.argv[4:] else []),
     row("ph", 7.9, "laboratory", "pH"),
     row("field_capacity", 0.31, "laboratory"), row("wilting_point", 0.14, "laboratory"),
     row("rootable_depth", 60, "field"),
@@ -572,8 +605,9 @@ print("STATE" + json.dumps(asyncio.run(go()), default=str))
 
 def test_what_the_owners_really_publish_reaches_the_answer(monkeypatch):
     """The services' own code makes the snapshot; the names and shapes above are not enough."""
+    _at_fixture_time(monkeypatch)
     ran = subprocess.run(  # its own process: the services share module names
-        [sys.executable, "-c", _OWNERS, str(ROOT), TENANT, FIELD],
+        [sys.executable, "-c", _OWNERS, str(ROOT), TENANT, FIELD, "history"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -583,13 +617,48 @@ def test_what_the_owners_really_publish_reaches_the_answer(monkeypatch):
     )
     assert ran.returncode == 0, ran.stderr[-3000:]
     current = json.loads(ran.stdout.split("STATE", 1)[1])
-    body, _ = ask(monkeypatch, current)
+    current["ai_context_pack"] = {"field_id": FIELD, "tenant_id": TENANT}
+    with monkeypatch.context() as wire:
+        body, _ = ask(wire, current)
     shown = body["answer_ar"]
     assert "(2026-12-29 00:15 UTC): الحرارة 24.2 °م، الرطوبة النسبية 55 %" in shown
     assert "سرعة الريح 2.5 م/ث، الهطول في آخر فترة رصد قصيرة" in shown
     assert "رطوبة التربة 22.5 % حجميًا (عمق 0–30 سم" in shown
     assert "ECe 6.4 dS/m (عمق 30–60 سم" in shown
+    assert "ECe 4.1 dS/m (عمق 0–30 سم" in shown
+    assert any(c["property"] == "ec" for c in current["soil"]["conflicts"])
+    with monkeypatch.context() as wire:
+        latest, _ = ask(wire, current, {"question": "ما ملوحة السطح؟"})
+    assert "ECe 4.1 dS/m" in latest["answer_ar"] and "3.2" not in latest["answer_ar"]
     assert "الحموضة" in shown and "7.9" not in shown
     # ADVISOR-IMAGE-INDEX-NEVER-QUALIFIES-01: the owner limits every image product today, because
     # it never declares NDMI and MSI comparable. The advisor names it and shows no value.
     assert "0.61" not in shown and "مؤشرات الصور" in shown
+
+
+def test_the_owners_surface_salinity_answers_the_question_about_it(monkeypatch):
+    """Its owner writes the chosen sample's instant with «Z» and the alternatives' with «+00:00»."""
+    _at_fixture_time(monkeypatch)
+    sample = 'row("ec", 6.4, "laboratory", "dS/m", NOW - timedelta(days=30), top=30, bottom=60)'
+    assert sample in _OWNERS
+    ran = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _OWNERS.replace(sample, 'row("ec", 3.1, "laboratory", "dS/m", NOW)'),
+            str(ROOT),
+            TENANT,
+            FIELD,
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        env={**os.environ, "INTERNAL_SERVICE_TOKEN": "t" * 40, "PYTHONIOENCODING": "utf-8"},
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr[-3000:]
+    current = json.loads(ran.stdout.split("STATE", 1)[1])
+    current["ai_context_pack"] = {"field_id": FIELD, "tenant_id": TENANT}
+    body, _ = ask(monkeypatch, current, {"question": "كم ملوحة التربة"})
+    assert "ECe 3.1 dS/m (عمق 0–30 سم" in body["answer_ar"]
