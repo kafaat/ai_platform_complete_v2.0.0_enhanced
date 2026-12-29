@@ -125,6 +125,11 @@ def request_digest(effective_payload) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def projection_request_id(producer: str, digest: str) -> str:
+    """Stable replay key for canonical_projection_requests.request_id only."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{producer}:{digest}"))
+
+
 def _explicit_defaults(model) -> list[str]:
     """الحقول المُرسَلة صراحةً بقيمةٍ تساوي افتراضيّها — وحدها لا يُفرّقها ``model_dump`` عن الغائبة."""
     fields = type(model).model_fields

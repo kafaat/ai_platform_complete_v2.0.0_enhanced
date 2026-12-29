@@ -1,4 +1,4 @@
-name: Isolated validation 2243 database replay
+name: Isolated validation 2243
 on:
   push:
     branches: ['codex/qualify-2243-1229-0be2030']
@@ -8,6 +8,192 @@ concurrency:
   group: isolated-current-2243
   cancel-in-progress: true
 jobs:
+  regenerate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Prepare the exact source without the temporary workflow
+        run: |
+          set -euo pipefail
+          git rm .github/workflows/isolated-qa-1229.yml
+          git -c user.email=41898282+github-actions[bot]@users.noreply.github.com -c user.name=github-actions[bot] commit -qm "Ephemeral source checkout"
+          python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: Generate gate inputs
+        run: |
+          set -euo pipefail
+          ruff check --fix . || echo "Remaining lint findings will be tested independently"
+          ruff format .
+          python - <<'PY'
+          import json,sys
+          from scripts.ci.platform_route_ownership_guard import collect_surface,MAP_PATH,load_map
+          doc=load_map()
+          live={(r.file,r.function,r.method,r.path):r.line for r in collect_surface()}
+          rows=doc["routes"]
+          if len(rows)!=len(live): raise RuntimeError("Ownership set changed")
+          for r in rows:
+              r["line"]=live[(r["file"],r["function"],r["method"],r["path"])]
+          MAP_PATH.write_text(json.dumps(doc,ensure_ascii=False,indent=2)+"\n")
+          PY
+          python scripts/ci/platform_route_ownership_guard.py --write-generated
+          python scripts/ci/tenant_guc_scope_guard.py --generate
+          python scripts/ci/build_service_dependency_bundle.py
+          python scripts/ci/db_writer_ownership_guard.py --generate
+          python scripts/ci/tenant_guc_scope_guard.py --check
+          git diff --stat | tail -50
+      - name: Run existing reproducible generators
+        id: generate
+        run: |
+          set -euo pipefail
+          python -u - <<'PY'
+          import sys
+          sys.path.insert(0,"scripts/ci")
+          import verify_all_generated as sweep
+          steps=sweep.discover()
+          print("Discovered",len(steps))
+          # Refresh the probe plan before consuming its hash. Repeat after all
+          # inventories have settled, then validate the resulting evidence.
+          sweep.regenerate(steps)
+          import subprocess
+          for script in ("runtime_contract_generator","runtime_verification_harness","runtime_evidence_ingestion","compose_runtime_target_resolver","runtime_certification_gate","static_governance_closure","integration_runtime_governance_closure","path3_runtime_readiness_closure"):
+              subprocess.run([sys.executable, "scripts/ci/"+script+".py", "--generate"],check=True)
+          sweep.regenerate(steps)
+          PY
+          python scripts/release/validate_release_package.py
+      - name: Isolate generated differences
+        if: always() && steps.generate.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          git diff --stat HEAD
+          git diff --binary HEAD > "$RUNNER_TEMP/derived.patch"
+          sha256sum "$RUNNER_TEMP/derived.patch"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.generate.outcome != 'skipped'
+        with:
+          name: isolated-2243
+          path: ${{ runner.temp }}/derived.patch
+          if-no-files-found: error
+          retention-days: 2
+      - name: Audit generated and test contracts
+        if: always() && steps.generate.outcome != 'skipped'
+        run: |
+          set -uo pipefail
+          rc=0
+          ruff check . || rc=1
+          ruff format --check . || rc=1
+          python scripts/ci/guard_mutation_guard.py || rc=1
+          python scripts/ci/cross_service_path_contract_guard.py || rc=1
+          python scripts/ci/compose_env_contract_gate.py || rc=1
+          python scripts/ci/env_compose_drift_guard.py --check || rc=1
+          for gate in runtime_verification_harness runtime_evidence_ingestion runtime_certification_gate capability_registry_guard capability_runtime_evidence capability_evidence_maturity_engine; do
+            python "scripts/ci/$gate.py" --check || rc=1
+          done
+          python scripts/ci/db_writer_ownership_guard.py --check || rc=1
+          python scripts/ci/bidi_control_char_guard.py || rc=1
+          python scripts/ci/platform_module_reachability_guard.py --check || rc=1
+          python scripts/ci/fake_connection_debt_guard.py --check || rc=1
+          python scripts/ci/db_writer_ownership_guard.py --check || rc=1
+          python scripts/ci/test_marker_coverage_guard.py --check || rc=1
+          python scripts/ci/static_governance_closure.py --check || rc=1
+          python scripts/ci/s5_exec_01_writer_cutover_guard.py || rc=1
+          python -m pytest -q -o addopts= tests_v9/test_s5_exec_01_edge_freeze.py tests_v9/test_s5_exec_01_writer_cutover_guard.py tests_v9/test_connectivity_tile_transport.py tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests/architecture/test_router_size_ratchet.py services/sahool-platform/tests/test_human_task_evidence.py || rc=1
+          python -m pytest -q -o addopts= tests_v9/test_inventory_edge_classification.py::test_the_live_tree_proves_a_service_edge_from_a_python_call_site tests_v9/test_inventory_edge_classification.py::test_a_browser_call_cannot_certify_a_service_consumer_of_the_same_operation tests_v9/test_inventory_edge_classification.py::test_same_route_requires_independent_evidence_for_each_consumer tests_v9/test_resolve_inventory_edges.py || rc=1
+          python -m pytest -q -o addopts= tests_v9/test_agronomic_settings.py tests_v9/test_advice_age_profile.py tests_v9/test_live_tests_are_wired.py tests_v9/test_env_compose_drift_guard.py tests_v9/test_platform_catalog_gate.py tests_v9/test_text_encoding_locale.py tests_v9/test_bootstrap_final_server.py tests_v9/test_compare_irrigation_history.py tests_v9/test_coverage_gates_ci_wiring.py tests_v9/test_dynamic_field_entries.py tests_v9/test_g02_distribution_contracts.py tests_v9/test_service_feature_ui_contract_gate.py || rc=1
+          python -m pytest -q -o addopts= tests/architecture/test_capability_compatibility_roundtrip_guard.py::test_shipped_projection_roundtrip_is_converged tests/architecture/test_capability_mapping_engine.py::test_mapping_has_no_drift tests/architecture/test_router_reachability_guard.py::test_generated_artifact_matches_repository || rc=1
+          exit "$rc"
+  record:
+    needs: regenerate
+    if: always() && !cancelled() && github.ref == 'refs/heads/codex/qualify-2243-1229-0be2030'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: isolated-2243
+          path: ${{ runner.temp }}/derived
+      - name: Record derived files on this qualification branch only
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/qualify-2243-1229-0be2030
+          patch="$RUNNER_TEMP/derived/derived.patch"
+          sha256sum "$patch"
+          test -s "$patch" || exit 0
+          git apply --index --whitespace=nowarn "$patch"
+          python -I - <<'PY'
+          import subprocess
+          for line in subprocess.check_output(["git","diff","--cached","--raw","-z"]).split(b"\0")[:-1]:
+              if line.startswith(b":"):
+                  assert line.startswith((b":100644 100644 ",b":100755 100755 ")) and line.endswith(b" M"),line
+              else:
+                  assert not line.startswith((b".github/",b".git/")) and line.endswith((b".json",b".md",b".csv",b".ts",b".sha256",b".py",b".txt",b".yaml",b".yml",b".toml",b".sql",b".html",b".lock",b".svg",b".jsonl",b".tsx",b".sh",b".rst",b".mmd",b".tsv",b".js")),line
+          PY
+          git diff --cached --stat
+          git -c user.email=41898282+github-actions[bot]@users.noreply.github.com -c user.name=github-actions[bot] commit -qm "Capture isolated generated output for independent inspection"
+          git push origin HEAD:refs/heads/codex/qualify-2243-1229-0be2030
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Read-only checks on source without temporary workflow
+        run: |
+          git rm .github/workflows/isolated-qa-1229.yml
+          python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: Probe receipt, owner tasks, approval and routing contracts
+        run: |
+          set -euo pipefail
+          python scripts/ops/field_stress.py --help
+          python -m pytest -q -rs -o addopts= tests_v9/test_field_data_boundaries.py tests/architecture/test_platform_core_does_not_import_api.py tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests_v9/test_dispatch_events.py tests_v9/test_helm_network_policy_egress.py
+      - name: Real private gateway without device or provider
+        if: always()
+        run: |
+          python -m venv "$RUNNER_TEMP/voice"
+          "$RUNNER_TEMP/voice/bin/python" -m pip install -q -r services/realtime-session/requirements.txt "pytest>=8.2" "pytest-asyncio>=0.23"
+          "$RUNNER_TEMP/voice/bin/python" -m pytest -q -rs -o addopts= tests_v9/test_realtime_session_*.py tests_v9/test_realtime_voice_jobs.py tests_v9/test_realtime_webhooks.py services/realtime-session/tests/
+      - name: Platform tests
+        if: always()
+        working-directory: services/sahool-platform
+        env:
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/services/sahool-platform
+        run: |
+          if ! command -v nginx; then export SAHOOL_TEST_NGINX_DOCKER=1; fi
+          python -m pytest -q -rs -o addopts= tests/test_persisted_canonical_writers.py tests/test_governance_modules.py::test_gis_database_failures_remain_503 tests/test_d1_raster_owner_write_commands.py tests/test_s5_exec_01_dispatch_cutover.py tests/test_advice_field_unchanged.py tests/test_settings_service_health.py tests/test_service_health_gateways.py tests/test_crop_stress_ingestion.py tests/test_crop_stress_memory_service.py tests/test_spatial_sync_geometry_revision_contract.py tests/test_human_task_evidence.py tests/test_operational_truth_closure.py tests/test_decision_dispatch_endpoint.py tests/test_advice_domain_write_guards.py tests/test_decision_sor_write_guard.py tests/test_p4_5_legacy_decision_write_routers_facade_guard.py tests/test_p4_7_decision_direct_db_final_sweep.py tests/test_event_catalog_completeness.py tests/test_ui17_ui19_workspace_data_panels_guard.py tests/test_ui20_field_workspace_backend_facade_guard.py tests/test_ui4_field_operating_contract_guard.py tests/test_ui8_ui10_maphub_operating_surface_guard.py
+      - name: Isolated three-opening run and expiry against PG16
+        if: always()
+        env:
+          DECISION_033_TEST_DATABASE_URL: postgresql://decision033_admin:disposable_test_only@127.0.0.1:5436/decision033_test
+          DECISION_033_REQUIRE_PG16: "1"
+          DECISION_MODEL_LIFECYCLE_ENABLED: "true"
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          if bash scripts/ci/pull_verified_ci_image.sh "public.ecr.aws/docker/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d" "$RUNNER_TEMP/pg16-id"; then
+            image="$(cat "$RUNNER_TEMP/pg16-id")"
+          else
+            image=postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
+          fi
+          echo "Isolated PG image $image"
+          docker run -d --name decision-033-pg16 -e POSTGRES_DB=decision033_test -e POSTGRES_USER=decision033_admin -e POSTGRES_PASSWORD=disposable_test_only -p 127.0.0.1:5436:5432 "$image"
+          for i in $(seq 1 30); do docker exec decision-033-pg16 pg_isready -U decision033_admin -d decision033_test && break; sleep 2; done
+          cd services/decision-service
+          python -m pytest -q -rs -o addopts= tests/test_migration_033_pg16.py tests/test_automatic_irrigation_runner_pg16.py tests/test_advice_receipt_lifecycle_pg16.py tests/test_wx10_8_review_queue.py tests/test_execution_request_plan_binding.py tests/test_outbox_backlog_truthfulness.py
   platform:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -136,6 +322,12 @@ jobs:
           broker=$!
           trap 'kill "$broker"' EXIT
           export TEST_NATS_URL=nats://127.0.0.1:4222
+          (
+            cd "$GITHUB_WORKSPACE"
+            export PYTHONPATH=.:services/sahool-platform
+            python -m pytest -v -rs -o addopts= tests_v9/test_projection_from_business_command_live_pg.py --junitxml="$RUNNER_TEMP/projections.xml"
+            python -c "import sys,xml.etree.ElementTree as ET; cases=ET.parse(sys.argv[1]).findall('.//testcase');assert len(cases)==3 and all(c.find('skipped') is None for c in cases)" "$RUNNER_TEMP/projections.xml"
+          )
           pytest -q -rs -p no:cacheprovider -o addopts= \
             tests/test_loop_tables_and_ws_guard.py \
             tests/test_rollback_pending_work.py \

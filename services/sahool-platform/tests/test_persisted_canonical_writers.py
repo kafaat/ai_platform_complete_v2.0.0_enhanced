@@ -276,6 +276,18 @@ def test_the_outbox_intent_never_synthesizes_a_command_id():
     )
 
 
+def test_water_projection_request_id_preserves_existing_replay_keys():
+    from uuid import NAMESPACE_URL, uuid5
+
+    from api.idempotency import projection_request_id
+
+    producer, digest = "water_quality_sample.record.v1", "c" * 64
+    expected = str(uuid5(NAMESPACE_URL, f"{producer}:{digest}"))
+    assert projection_request_id(producer, digest) == expected
+    assert projection_request_id(producer, "a" * 64) != expected
+    assert projection_request_id("other", digest) != expected
+
+
 def test_projection_idempotency_rests_on_deterministic_dedup_inputs():
     """Retry safety comes from ``dedup_key``, so its inputs must be state-derived.
 

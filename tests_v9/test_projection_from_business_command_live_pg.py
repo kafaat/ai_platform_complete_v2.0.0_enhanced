@@ -44,6 +44,9 @@ async def _read(db, projection):
         "WHERE e.event_id=$1 AND o.status='pending'",
         projection["event_id"],
     )
+    # A projection replay key belongs in the payload. It has no originating
+    # commands row, so the immutable event must never reference it as a command.
+    assert row["command_id"] is None
     envelope = outbox_envelope(row)
     assert envelope["payload"] == {"request_id": projection["request_id"]}
     return row["nats_subject"], envelope

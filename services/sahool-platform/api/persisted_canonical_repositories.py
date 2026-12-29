@@ -14,7 +14,7 @@ import os
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 from core.season_phenology import resolve_crop_id
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -716,7 +716,7 @@ _WATER_QUALITY_PRODUCER = "water_quality_sample.record.v1"
 
 
 def _water_quality_claim(source):
-    from api.idempotency import request_digest
+    from api.idempotency import projection_request_id, request_digest
 
     scope = {key: source[key] for key in ("tenant_id", "field_id", "season_id")}
     water = source["water_quality"]
@@ -749,7 +749,7 @@ def _water_quality_claim(source):
         payload=source,
     )
     return (
-        str(uuid5(NAMESPACE_URL, f"{_WATER_QUALITY_PRODUCER}:{digest}")),
+        projection_request_id(_WATER_QUALITY_PRODUCER, digest),
         asdict(state),
         [evidence],
     )
