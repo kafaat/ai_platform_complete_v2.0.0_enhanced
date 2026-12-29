@@ -29,6 +29,7 @@ def grid():
         dict(
             location=bytes([cell]),
             cell_key=f"grid{cell}",
+            geometry_version=1,
             hour=hour,
             temp_avg=15,
             humidity=70,
@@ -110,11 +111,17 @@ def test_assignments_are_explicit_and_unique(worker):
 
 def test_worker_freshness_and_malformed_status(worker):
     state = dict(inserted=0, already_recorded=1, failed=0, completed=100)
+    state["issued"] = "1970-01-01T00:00:00+00:00"
     assert worker.healthy(state, 101, 10)
+    assert worker.healthy(state | {"completed": 3599}, 3599.9, 300)
+    assert not worker.healthy(state | {"completed": 3599}, 3600, 300)
+    assert not worker.healthy(state | {"completed": 3601}, 3601, 300)
     for bad in (
         None,
         {},
         [],
+        state | {"issued": None},
+        state | {"issued": "1970-01-01T01:00:00+00:00"},
         state | {"completed": 200},
         state | {"completed": 1},
         state | {"completed": float("nan")},
@@ -142,3 +149,29 @@ def test_one_incomplete_field_does_not_abort_a_batch(worker, monkeypatch, caplog
     assert "private" not in caplog.text
     assert handler.await_count == 3
     handler.assert_awaited_with(db, *plan[2], now)
+
+
+@pytest.mark.parametrize("module", ["grid_import", "overlay_writer"])
+def test_finish_requires_the_original_forecast_hour(worker, module):
+    import importlib
+    from datetime import UTC, datetime, timedelta
+
+    verify = importlib.import_module(module).verify_finish
+    issued = datetime(2026, 1, 1, tzinfo=UTC)
+    verify(issued, issued)
+    verify(issued, issued + timedelta(minutes=59))
+    for finished in (issued - timedelta(seconds=1), issued + timedelta(hours=1)):
+        with pytest.raises(ValueError, match="expired during"):
+            verify(issued, finished)
+
+
+@pytest.mark.parametrize("recorded_version", [None, 2])
+def test_same_issue_replay_requires_same_field_geometry(worker, recorded_version):
+    import overlay_writer
+
+    previous = {"forecast_source": "source", "field_geometry_version": recorded_version}
+    with pytest.raises(ValueError, match="geometry changed"):
+        overlay_writer.verify_replay(previous, "source", 1)
+    with pytest.raises(ValueError, match="different forecast"):
+        overlay_writer.verify_replay(previous, "other", 1)
+    overlay_writer.verify_replay(previous | {"field_geometry_version": 1}, "source", 1)

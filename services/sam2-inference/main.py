@@ -138,10 +138,13 @@ async def legacy_health():
 
 @app.get("/readyz")
 async def readyz():
+    from shared.runtime_identity import optional_build_identity
+
     loaded = rt._PREDICTOR is not None
     body = {
         "status": "ready" if loaded else "degraded",
         "service": "sam2-inference",
+        "runtime_identity": optional_build_identity("sam2-inference"),
         "implemented_runtime": loaded,
         "model_loaded": loaded,
         "load_error_present": bool(rt._MODEL_LOAD_ERROR),

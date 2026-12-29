@@ -171,6 +171,7 @@ class Live:
         await self.admin.execute(
             f'GRANT SELECT, INSERT, DELETE ON weather_signals TO "{self.writer}";'
             f'GRANT SELECT ON weather_signals, field_weather_overlay TO "{self.reader}";'
+            f'GRANT SELECT(tenant_id,field_id,geometry_version) ON fields TO "{self.reader}";'
             f'GRANT SELECT ON weather_signals, field_weather_overlay TO "{self.member}";'
             f'GRANT "{self.writer}" TO "{self.member}";'
             f'GRANT INSERT, DELETE ON weather_signals TO "{self.group}";'
@@ -598,5 +599,84 @@ def test_same_issue_preserves_row_version_and_forecast_horizon():
                 assert {row["id"] for row in rows}.isdisjoint(row["id"] for row in changed)
             finally:
                 await pool.close()
+
+    asyncio.run(scenario())
+
+
+def test_new_issue_retires_missing_types_and_quiet_issue_cannot_be_undone():
+    """Simulate a delayed scheduler using the real split writer and a separate reader."""
+
+    async def scenario():
+        async with Live() as live:
+            pool = await live.writer_pool()
+            reader = await asyncpg.connect(live.dsn[live.reader], statement_cache_size=0)
+            try:
+                version = await live.admin.fetchval(
+                    "INSERT INTO fields(field_id,tenant_id,name,lat,lon,geometry) "
+                    "VALUES($1,$2,'test',15.5,44.5,"
+                    "ST_AsGeoJSON(ST_MakeEnvelope(44,15,45,16,4326))::jsonb) "
+                    "RETURNING geometry_version",
+                    live.field,
+                    live.tenant,
+                )
+                first = await live.admin.fetchval("SELECT now() - interval '5 minutes'")
+                second = await live.admin.fetchval("SELECT now() - interval '3 minutes'")
+                third = await live.admin.fetchval("SELECT now() - interval '1 minute'")
+                original = live.overlay() | {"time": first, "forecast_source": "grid"}
+                reduced = original | {"time": second, "spray_suitability_score": 0.0}
+                quiet = reduced | {
+                    "time": third,
+                    "disease_risk_score": 0.0,
+                    "trafficability_score": 100.0,
+                }
+
+                async def publish(record):
+                    await live.admin.execute(
+                        "INSERT INTO field_weather_overlay "
+                        "(tenant_id,field_id,time,forecast_source,field_geometry_version)"
+                        " VALUES ($1,$2,$3,'grid',$4)",
+                        live.tenant,
+                        live.field,
+                        record["time"],
+                        version,
+                    )
+                    return await live.engine._write_scoped(pool, record, reader=reader)
+
+                assert await publish(original) == len(live.signal_types())
+                # A row over an hour old can still have most of its validity remaining.
+                await live.admin.execute(
+                    "UPDATE weather_signals SET time=now()-interval '2 hours' "
+                    "WHERE tenant_id=$1 AND field_id=$2",
+                    live.tenant,
+                    live.field,
+                )
+                assert await publish(reduced) == len(live.signal_types()) - 1
+                assert "spray_window_open" not in await live.counts()
+                # Matching type and scope alone do not prove ownership.
+                await live.admin.execute(
+                    "INSERT INTO weather_signals(tenant_id,field_id,signal_type,time,valid_until)"
+                    " VALUES ($1,$2,'disease_risk_high',now(),now()+interval '1 hour')",
+                    live.tenant,
+                    live.field,
+                )
+                assert await publish(quiet) == 0
+                assert await live.counts() == {"disease_risk_high": 1}
+                for obsolete in (original, reduced):
+                    retired = await live.engine._write_scoped(pool, obsolete, reader=reader)
+                    assert retired is None
+                assert await live.counts() == {"disease_risk_high": 1}
+            finally:
+                await reader.close()
+                await pool.close()
+                await live.admin.execute(
+                    "DELETE FROM field_weather_overlay WHERE tenant_id=$1 AND field_id=$2",
+                    live.tenant,
+                    live.field,
+                )
+                await live.admin.execute(
+                    "DELETE FROM fields WHERE tenant_id=$1 AND field_id=$2",
+                    live.tenant,
+                    live.field,
+                )
 
     asyncio.run(scenario())

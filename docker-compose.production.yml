@@ -122,6 +122,8 @@ services:
     depends_on:
       production-preflight: {condition: service_completed_successfully}
     environment:
+      # Routine production boots inspect the complete schema in a read-only session.
+      SAHOOL_MIGRATE_APPLY: "0"
       SAHOOL_REQUIRE_COMPLETE_SCHEMA: "1"
     image: postgis/postgis:15-3.4@sha256:3f4a5d48e0be9580ed70ed618cd039ce57bbb2dd113053d3836e28513f1f87cd
   sahool-nats-tls-init:

@@ -228,8 +228,12 @@ def test_every_compose_startup_path_waits_for_preflight():
 @pytest.fixture
 def redis_report(monkeypatch):
     monkeypatch.setenv("WEATHER_REDIS_INTEGRATION_URL", "rediss://cache.invalid/0")
-    cache = {"backend": "redis", "redis_configured": True}
-    monkeypatch.setattr(observe, "ready", lambda service, variable: {"cache": cache})
+    cache = {"backend": "redis", "redis_configured": True, "roundtrip_verified": True}
+    monkeypatch.setattr(
+        observe,
+        "ready",
+        lambda service, variable: {"cache": cache, "runtime_identity": identity(service)},
+    )
 
     def install(status="", name="test_weather_cache_live_redis_roundtrip"):
         def run(cmd, **kwargs):
@@ -273,7 +277,13 @@ def test_redis_evidence_rejects_incomplete_roundtrip(redis_report, tag):
 
 
 @pytest.mark.parametrize(
-    "change", [{"backend": "memory"}, {"redis_configured": False}, {"redis_error": True}]
+    "change",
+    [
+        {"backend": "memory"},
+        {"redis_configured": False},
+        {"redis_error": True},
+        {"roundtrip_verified": False},
+    ],
 )
 def test_redis_evidence_rejects_degraded_cache(redis_report, change):
     redis_report().update(change)
@@ -300,3 +310,49 @@ def test_redis_evidence_rejects_unrelated_passing_test(redis_report):
     redis_report(name="test_different_case")
     with pytest.raises(ValueError, match="identity"):
         observe.redis_fields()
+
+
+def identity(service):
+    return dict(
+        service=service, git_sha=SHA, build_id="gha-1", metadata_source="immutable-image-file"
+    )
+
+
+@pytest.mark.parametrize("service", ["weather-service", "sam2-inference", "edge-inference"])
+def test_observer_binds_this_replica_to_this_commit(monkeypatch, service):
+    monkeypatch.setenv("GITHUB_SHA", SHA)
+    monkeypatch.setenv("SERVICE_URL", "https://example.invalid/readyz")
+    data = {"status": "ready", "service": service}
+    monkeypatch.setattr(
+        observe.httpx,
+        "get",
+        lambda *a, **k: observe.httpx.Response(
+            200, json=data, request=observe.httpx.Request("GET", a[0])
+        ),
+    )
+    for invalid in (None, identity(service) | {"git_sha": "de" * 20}, identity("other")):
+        data["runtime_identity"] = invalid
+        with pytest.raises(ValueError, match="runtime identity"):
+            observe.ready(service, "SERVICE_URL")
+    data["runtime_identity"] = identity(service)
+    assert observe.ready(service, "SERVICE_URL")["runtime_identity"] == identity(service)
+
+
+def test_release_rechecks_observed_model_replicas():
+    name = "model_provisioning_summary.json"
+    values = {s: identity(s) for s in ("edge-inference", "sam2-inference")}
+    row = {"commit": SHA, "runtime_identities": values}
+    release.check_record(name, row, SHA)
+    values["edge-inference"]["git_sha"] = "de" * 20
+    with pytest.raises(ValueError, match="runtime identity"):
+        release.check_record(name, row, SHA)
+    del values["edge-inference"]
+    with pytest.raises(ValueError, match="incomplete"):
+        release.check_record(name, row, SHA)
+
+
+def test_production_compose_inspects_without_implicitly_applying():
+    path = release.ROOT / "docker-compose.production.yml"
+    env = yaml.safe_load(path.read_text())["services"]["sahool-migrate"]["environment"]
+    assert env["SAHOOL_MIGRATE_APPLY"] == "0"
+    assert env["SAHOOL_REQUIRE_COMPLETE_SCHEMA"] == "1"

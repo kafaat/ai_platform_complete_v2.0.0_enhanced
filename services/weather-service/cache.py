@@ -4,6 +4,7 @@ import json
 import os
 from time import monotonic
 from typing import Any
+from uuid import uuid4
 
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 TTL_S = float(os.getenv("WEATHER_CACHE_TTL_S", "600"))
@@ -179,26 +180,35 @@ def stats() -> dict[str, Any]:
 
 
 def probe() -> dict[str, Any]:
-    """Verify the current connection, including a client reused after an outage."""
+    """Exercise both cache namespaces even on first boot and after ACL changes."""
     global _REDIS_ERROR
     result = stats()
     client = _REDIS_CLIENT
-    if result["backend"] == "redis" and client is not None:
-        try:
-            if client.ping() is not True:
-                result["redis_error"] = "PingFailed"
-            elif result.get("redis_error"):
-                # A previous read/write failed. Confirm actual ACL permissions before
-                # recovering, without touching either half of any fallback cache entry.
-                key = _fresh_key("__readyz__")
-                if (
-                    client.setex(key, 15, b"ok")
-                    and client.get(key) == b"ok"
-                    and client.ttl(key) > 0
-                ):
-                    result.pop("redis_error", None)
-                    _REDIS_ERROR = None
-        except Exception as exc:
-            # Do not expose the DSN or server error in a public health response.
-            result["redis_error"] = type(exc).__name__
+    if result["backend"] != "redis":
+        return result
+    if client is None:
+        result["redis_error"] = "ClientUnavailable"
+        return result
+    try:
+        if client.ping() is not True:
+            result["redis_error"] = "PingFailed"
+            return result
+        # Probe keys have their own short expiry. No DEL permission or application
+        # cache state is needed, and concurrent workers cannot read each other's probe.
+        token = "__readyz__:" + uuid4().hex
+        for key in (_fresh_key(token), _stale_key(token)):
+            if not (
+                client.setex(key, 15, b"ok")
+                and client.get(key) == b"ok"
+                and 0 < client.ttl(key) <= 15
+            ):
+                result["redis_error"] = "RoundTripFailed"
+                return result
+    except Exception as exc:
+        # Never echo the connection string or server message to the readiness endpoint.
+        result["redis_error"] = type(exc).__name__
+        return result
+    result["roundtrip_verified"] = True
+    result.pop("redis_error", None)
+    _REDIS_ERROR = None
     return result

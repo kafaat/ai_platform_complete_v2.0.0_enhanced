@@ -533,10 +533,12 @@ async def dispatch(data: dict):
     tenant_id = data.get("tenant_id")
     if not isinstance(tenant_id, str) or not tenant_id.strip():
         raise InvalidNotification("notification_tenant_required")
-    if user_id:
-        await manager.send_to_user(str(user_id), data)
-    else:
-        await manager.broadcast_tenant(tenant_id, data)
+    # WebSocket delivery is best effort. JetStream retries the durable channels only.
+    if not data.pop("_stream_redelivery", False):
+        if user_id:
+            await manager.send_to_user(str(user_id), data)
+        else:
+            await manager.broadcast_tenant(tenant_id, data)
 
     if user_id:
         prefs = await get_prefs(str(user_id), tenant_id)
@@ -689,6 +691,7 @@ async def handle_msg(msg):
             raise InvalidNotification("notification_object_required")
         metadata = msg.metadata
         data["_delivery_id"] = f"{metadata.stream}:{metadata.sequence.stream}"
+        data["_stream_redelivery"] = getattr(metadata, "num_delivered", 1) > 1
         await dispatch(data)
     except (InvalidNotification, UnicodeError, json.JSONDecodeError) as exc:
         try:

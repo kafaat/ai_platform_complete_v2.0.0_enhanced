@@ -144,20 +144,29 @@ async def _upstream_readiness() -> dict:
 
 
 async def readyz():
+    from shared.runtime_identity import optional_build_identity
+
     upstream = await _upstream_readiness()
     required = os.getenv("WEATHER_REDIS_REQUIRED", "").lower() in {"1", "true", "yes"}
     cache = await asyncio.to_thread(cache_probe if required else cache_stats)
     available = cache["backend"] == "redis" and not cache.get("redis_error")
     status = "ready" if upstream.get("ok") and (not required or available) else "degraded"
-    return {
+    body = {
         "status": status,
         "service": "weather-service",
         "mode": "runtime",
         "implemented_runtime": True,
+        "runtime_identity": optional_build_identity("weather-service"),
         "upstream_open_meteo": upstream,
         "cache": cache,
         "circuit_breaker": circuit_breaker_state(),
     }
+    # A Kubernetes httpGet probe checks the HTTP status, not the JSON body.
+    if status != "ready" and os.getenv("WEATHER_READYZ_STRICT_HTTP") == "1":
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(content=body, status_code=503)
+    return body
 
 
 def root():

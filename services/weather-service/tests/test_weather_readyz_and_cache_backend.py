@@ -206,6 +206,9 @@ def test_required_redis_readiness_checks_live_client_and_recovers(monkeypatch):
     monkeypatch.setenv("WEATHER_REDIS_REQUIRED", "true")
     client = Mock()
     client.ping.side_effect = [True, RuntimeError("sensitive"), True]
+    client.setex.return_value = True
+    client.get.return_value = b"ok"
+    client.ttl.return_value = 15
     monkeypatch.setattr(cache, "REDIS_URL", "redis://private")
     monkeypatch.setattr(cache, "_REDIS_CLIENT", client)
     monkeypatch.setattr(cache, "_REDIS_ERROR", None)
@@ -227,10 +230,45 @@ def test_probe_recovers_after_failed_read_but_requires_working_redis_acl(monkeyp
     client.ping.return_value = True
     client.get.return_value = b"ok"
     client.ttl.return_value = 14
-    client.setex.side_effect = [PermissionError("redacted"), True]
+    client.setex.side_effect = [PermissionError("redacted"), True, True]
     monkeypatch.setattr(cache, "REDIS_URL", "redis://private")
     monkeypatch.setattr(cache, "_REDIS_CLIENT", client)
     monkeypatch.setattr(cache, "_REDIS_ERROR", "ConnectionError")
     assert cache.probe()["redis_error"] == "PermissionError"
     assert "redis_error" not in cache.probe()
     assert "redis_error" not in cache.stats()
+
+
+def test_helm_readiness_rejects_ping_only_and_partial_acl_from_cold_start(monkeypatch):
+    from unittest.mock import Mock
+
+    async def ok_probe():
+        return {"ok": True}
+
+    monkeypatch.setattr(main, "readiness_probe", ok_probe)
+    monkeypatch.setenv("WEATHER_REDIS_REQUIRED", "1")
+    monkeypatch.setenv("WEATHER_READYZ_STRICT_HTTP", "1")
+    monkeypatch.setattr(cache, "REDIS_URL", "redis://private")
+    monkeypatch.setattr(cache, "_REDIS_ERROR", None)
+    client = Mock()
+    monkeypatch.setattr(cache, "_REDIS_CLIENT", client)
+    client.ping.return_value = True
+    client.get.return_value = b"ok"
+    client.ttl.return_value = 14
+    client.setex.side_effect = PermissionError("secret details")
+    with TestClient(main.app) as api:
+        denied = api.get("/readyz")
+        assert denied.status_code == 503
+        assert denied.json()["status"] == "degraded"
+        assert denied.json()["cache"]["redis_error"] == "PermissionError"
+        assert "secret details" not in denied.text
+        client.setex.side_effect = None
+        client.setex.return_value = True
+        client.get.side_effect = lambda key: b"ok" if ":fresh:" in key else None
+        assert api.get("/readyz").status_code == 503
+        client.get.side_effect = None
+        client.ttl.return_value = -1
+        assert api.get("/readyz").status_code == 503
+        client.ttl.return_value = 14
+        assert api.get("/readyz").status_code == 200
+        assert api.get("/healthz").status_code == 200

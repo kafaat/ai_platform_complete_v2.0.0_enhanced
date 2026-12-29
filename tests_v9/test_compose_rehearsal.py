@@ -277,7 +277,7 @@ def override(tmp: Path, ca_bundle: Path | None):
     services = {
         "sahool-postgres-tls-init": {"volumes": [f"{tmp}/{PG}:/etc/service-tls"]},
         PG: {"ports": [], "volumes": [f"{tmp}/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro"]},
-        MIGRATE: {"volumes": [pg_ca]},
+        MIGRATE: {"volumes": [pg_ca], "environment": {"SAHOOL_MIGRATE_APPLY": "1"}},
         REDIS: {
             "volumes": [ca, f"{tmp}/{REDIS}/server:/tls:ro"],
             "command": redis_command,

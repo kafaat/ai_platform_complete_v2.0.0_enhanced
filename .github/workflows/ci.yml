@@ -1157,7 +1157,7 @@ jobs:
       # RASTER-SERVICE-TESTS-UNWIRED-TO-CI-01). torch/sam2 (CUDA) يُستبدَلان داخل الاختبار؛
       # fastapi · numpy · rasterio · shapely من `tests_v9/requirements-test.txt` أعلاه ⇒ لا تخطّي.
       - name: SAM2 inference HTTP contract (in-service tests, explicit path)
-        run: pytest -v -p no:cacheprovider services/sam2-inference/tests
+        run: pytest -v -p no:cacheprovider services/sam2-inference/tests --cov=services --cov-append --cov-report=
       # SERVICE-LOCAL-TESTS-UNRUN-BY-CI-01: ٨٣ ملفّ اختبارٍ داخل الخدمات و`shared/` لم
       # تُشغّلها أيُّ وظيفة (`testpaths = tests_v9`)، وخمسةٌ منها كانت حمراء ولا يراها أحد.
       # تُشغَّل هنا في الوظيفة المطلوبة، **عمليّةَ pytest واحدةً لكلّ خدمة** لأنّ اسمي
@@ -1192,6 +1192,7 @@ jobs:
             run_group services/edge-inference/tests/test_edge_capabilities_and_fail_closed.py services/edge-inference/tests/test_entrypoint_validation_lifecycle.py services/edge-inference/tests/test_model_artifact_gate_endpoints.py
             run_group services/field-management-service/tests/test_field_management_service_contract.py services/field-management-service/tests/test_field_task_routes_unit.py services/field-management-service/tests/test_scouting_tasks_unit.py services/field-management-service/tests/test_advice_domain_owner_guards.py services/field-management-service/tests/test_corrective_findings_assets_unit.py
             run_group services/local-ai-rag/test_rag_offline_guards.py
+            run_group services/weather-service/tests/test_weather_readyz_and_cache_backend.py
             run_group scripts/remote_sensing/test_rs10_technical_certification.py
             run_group services/field-segmentation/test_exg_preprocess.py services/field-segmentation/test_segmentation.py
             run_group services/guardrails-engine/test_guardrails_router_decomposition_guard.py
@@ -4385,6 +4386,23 @@ jobs:
             echo "Android NDK $ndk_version is missing or incomplete." >&2
             exit 1
           fi
+      - name: Verify the Android 33 platform used by geocoding before Gradle
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?Android SDK is required}"
+          platform="$sdk/platforms/android-33"
+          ready() {
+            test -s "$platform/android.jar" && jar tf "$platform/android.jar" >/dev/null &&
+              grep -Eq '^AndroidVersion.ApiLevel[[:space:]]*=[[:space:]]*33[[:space:]]*$' "$platform/source.properties"
+          }
+          for delay in 0 10 30; do
+            if ready; then break; fi
+            sleep "$delay"
+            if ! "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" --install "platforms;android-33"; then
+              echo "SDK Platform 33 installation failed. Verifying the local package before retrying." >&2
+            fi
+          done
+          ready
       - name: Build Android debug app from the committed native project
         run: flutter build apk --debug --no-pub
         working-directory: mobile/sahool_app

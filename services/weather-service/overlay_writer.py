@@ -20,12 +20,12 @@ from core.weather_overlay_pipeline import build_overlay_record
 # Preserve missing cells and hours. Selecting only rows with observations would hide holes.
 GRID = """
 WITH cells AS (
- SELECT g.grid_id, g.geom
+ SELECT g.grid_id, g.geom, f.geometry_version
  FROM fields f JOIN weather_grid g ON ST_Covers(f.geom, g.geom)
  WHERE f.tenant_id=$1 AND f.field_id=$2 AND g.source=$3
    AND ST_Dimension(f.geom)=2 AND ST_IsValid(f.geom)
 )
-SELECT g.grid_id AS cell_key, ST_AsEWKB(g.geom) AS location, h.hour,
+SELECT g.grid_id AS cell_key, ST_AsEWKB(g.geom) AS location, h.hour, g.geometry_version,
        w.temperature_2m_c AS temp_avg, w.humidity_percent AS humidity,
        w.wind_speed_10m_ms AS wind_speed, w.precipitation_mm AS precip_sum,
        w.precipitation_probability AS precip_prob, w.et0_mm AS et0, w.delta_t_c AS delta_t
@@ -41,8 +41,8 @@ INSERT INTO field_weather_overlay (
  temperature_avg_c, humidity_avg_percent, wind_speed_avg_ms, precipitation_sum_mm,
  precipitation_probability, et0_sum_mm, delta_t_avg_c, spray_suitability_score,
  disease_risk_score, heat_stress_hours, frost_risk_hours, trafficability_score,
- grid_cells_count, hours_evaluated, frost_evaluable_hours, heat_evaluable_hours)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+ grid_cells_count, hours_evaluated, frost_evaluable_hours, heat_evaluable_hours, field_geometry_version)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
 ON CONFLICT (tenant_id,field_id,time) DO NOTHING
 RETURNING time
 """
@@ -99,13 +99,25 @@ def aggregate(tenant: UUID, field: str, data: list) -> dict:
     return result
 
 
+def verify_finish(issued: datetime, finished: datetime) -> None:
+    if not issued <= finished < issued + timedelta(hours=1):
+        raise ValueError("forecast hour expired during projection")
+
+
+def verify_replay(previous, source, version) -> None:
+    if not previous or previous["forecast_source"] != source:
+        raise ValueError("different forecast source already recorded")
+    if version is None or previous["field_geometry_version"] != version:
+        raise ValueError("field geometry changed for this forecast issue")
+
+
 async def project(conn, tenant: UUID, field: str, source: str, issued: datetime) -> str:
     if not source.strip() or issued.tzinfo is None:
         raise ValueError("source and aware timestamp required")
     issued = issued.astimezone(UTC)
     async with conn.transaction():
         await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
-        now = await conn.fetchval("SELECT now()")
+        now = await conn.fetchval("SELECT clock_timestamp()")
         if (
             not now - timedelta(hours=1) < issued <= now
             or issued.minute
@@ -113,7 +125,10 @@ async def project(conn, tenant: UUID, field: str, source: str, issued: datetime)
             or issued.microsecond
         ):
             raise ValueError("expected the current UTC forecast hour")
-        record = aggregate(tenant, field, await conn.fetch(GRID, tenant, field, source, issued))
+        rows = await conn.fetch(GRID, tenant, field, source, issued)
+        record = aggregate(tenant, field, rows)
+        # Bind the version read in the very same snapshot as the grid membership.
+        version = rows[0]["geometry_version"]
         inserted = await conn.fetchval(
             WRITE,
             tenant,
@@ -138,18 +153,29 @@ async def project(conn, tenant: UUID, field: str, source: str, issued: datetime)
             record["hours_evaluated"],
             record["frost_evaluable_hours"],
             record["heat_evaluable_hours"],
+            version,
         )
         if inserted is None:
-            previous = await conn.fetchval(
-                "SELECT forecast_source FROM field_weather_overlay WHERE tenant_id=$1 AND field_id=$2 AND time=$3",
+            previous = await conn.fetchrow(
+                "SELECT forecast_source, field_geometry_version FROM field_weather_overlay "
+                "WHERE tenant_id=$1 AND field_id=$2 AND time=$3",
                 tenant,
                 field,
                 issued,
             )
-            if previous != source:
-                raise ValueError("different forecast source already recorded")
-            return "already_recorded"
-        return "inserted"
+            verify_replay(previous, source, version)
+        current = await conn.fetchval(
+            "SELECT geometry_version FROM fields WHERE tenant_id=$1 AND field_id=$2",
+            tenant,
+            field,
+        )
+        if current != version:
+            raise ValueError("field geometry changed during projection")
+        # Recheck after aggregation and any wait on the unique key. A stale
+        # insert must roll back, and a replay must not report a fresh result.
+        finished = await conn.fetchval("SELECT clock_timestamp()")
+        verify_finish(issued, finished)
+        return "already_recorded" if inserted is None else "inserted"
 
 
 async def main():

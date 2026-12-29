@@ -161,3 +161,39 @@ async def test_dormant_provider_retains_only_enabled_unfinished_push(
     prefs = {"event_types": ["weather_alert"], "push_enabled": True, "push_token": "test"}
     result = await agent_mod._deliver_to_recipient(data, prefs, "weather_alert", "test", "", {})
     assert result == pending
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", [None, "u42"])
+async def test_channel_retry_does_not_repeat_the_in_app_notification(
+    agent_mod, monkeypatch, target
+):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    manager = SimpleNamespace(send_to_user=AsyncMock(), broadcast_tenant=AsyncMock())
+    monkeypatch.setattr(agent_mod, "manager", manager)
+    monkeypatch.setattr(agent_mod, "get_prefs", AsyncMock(return_value={"enabled": True}))
+    monkeypatch.setattr(
+        agent_mod, "get_tenant_subscribers", AsyncMock(return_value=[("u42", {"enabled": True})])
+    )
+    failed = AsyncMock(return_value=["push"])
+    monkeypatch.setattr(agent_mod, "_deliver_to_recipient", failed)
+    dead = AsyncMock()
+    monkeypatch.setattr(agent_mod, "_dead_letter", dead)
+    msg = SimpleNamespace(
+        data=json.dumps(dict(tenant_id="tenant-A", user_id=target, event_type="alert")).encode(),
+        metadata=SimpleNamespace(stream="N", sequence=SimpleNamespace(stream=17)),
+        nak=AsyncMock(),
+        ack=AsyncMock(),
+    )
+    for attempt in range(1, 11):
+        msg.metadata.num_delivered = attempt
+        await agent_mod.handle_msg(msg)
+    assert manager.send_to_user.await_count == int(target is not None)
+    assert manager.broadcast_tenant.await_count == int(target is None)
+    assert failed.await_count == 10
+    assert msg.nak.await_count == 9
+    dead.assert_awaited_once_with(msg, "delivery_attempts_exhausted")
+    msg.ack.assert_not_awaited()

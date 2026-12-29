@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from scripts.ci import production_evidence_pack_guard as evidence
+from scripts.ci.runtime_evidence_identity import check_record
 from shared.open_meteo_policy import api_key_may_be_sent, enforce_commercial_policy
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -186,6 +187,7 @@ def verify_pack(archive: Path, commit: str) -> None:
                 (directory / name).write_bytes(data)
                 if name != manifest:
                     row = json.loads(data)
+                    check_record(name, row, commit)
                     if (
                         row.get("status") != "verified"
                         or row.get("commit") != commit

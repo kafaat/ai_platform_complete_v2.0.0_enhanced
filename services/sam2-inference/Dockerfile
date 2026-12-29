@@ -75,7 +75,14 @@ ENV GDAL_HTTP_TIMEOUT=30 \
     GDAL_HTTP_CONNECTTIMEOUT=10
 
 # مستخدم غير جذر (تصلّب) — يكتب فقط لـ/app؛ /models تُركَّب للقراءة فقط.
-RUN useradd -m sahool && chown -R sahool:sahool /app
+RUN useradd -m sahool && chown -R sahool:sahool /app && chown root:root /app
+# The signed image build supplies both arguments. Local unstamped builds cannot certify.
+ARG SAHOOL_GIT_SHA
+ARG SAHOOL_BUILD_ID
+RUN rm -f /app/.sahool-build-metadata.json && \
+    if [ -n "$SAHOOL_GIT_SHA$SAHOOL_BUILD_ID" ]; then \
+      python -c "import json, os, pathlib; from shared.runtime_identity import load_build_identity; p=pathlib.Path('/app/.sahool-build-metadata.json'); p.write_text(json.dumps(dict(service='sam2-inference', git_sha=os.environ['SAHOOL_GIT_SHA'], build_id=os.environ['SAHOOL_BUILD_ID']))); load_build_identity('sam2-inference'); p.chmod(0o444)"; \
+    fi
 USER sahool
 
 # توثيق: تُركَّب أوزان SAM2 على /models (volume sam2-models:ro). مثال:

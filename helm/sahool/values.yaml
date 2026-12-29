@@ -391,6 +391,8 @@ workloads:
     publicHttpsEgress: true
     env:
       SERVICE_NAME: sahool-weather-service
+      WEATHER_REDIS_REQUIRED: "1"
+      WEATHER_READYZ_STRICT_HTTP: "1"
       # Compose values for the Open-Meteo client and its breaker.
       WEATHER_OPEN_METEO_TIMEOUT_S: "4"
       WEATHER_OPEN_METEO_BREAKER_FAILURES: "3"

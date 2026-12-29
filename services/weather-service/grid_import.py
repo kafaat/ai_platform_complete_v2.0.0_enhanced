@@ -112,6 +112,11 @@ def parse_feed(raw: bytes, source: str):
     return issued, locations, sorted(records)
 
 
+def verify_finish(issued: datetime, finished: datetime) -> None:
+    if not issued <= finished < issued + timedelta(hours=1):
+        raise ValueError("forecast hour expired during import")
+
+
 async def ingest(conn, source, batch):
     issued, locations, records = batch
     async with conn.transaction():
@@ -150,11 +155,12 @@ async def ingest(conn, source, batch):
             return [tuple(row) for row in rows]
 
         stored = await existing()
-        if stored == records:
-            return 0
-        await conn.executemany(INSERT, [(source, issued, *row) for row in records])
-        if await existing() != records:
-            raise ValueError("conflicting forecast for this issue")
+        if stored != records:
+            await conn.executemany(INSERT, [(source, issued, *row) for row in records])
+            if await existing() != records:
+                raise ValueError("conflicting forecast for this issue")
+        finished = await conn.fetchval("SELECT clock_timestamp()")
+        verify_finish(issued, finished)
         return len(records) - len(stored)
 
 
