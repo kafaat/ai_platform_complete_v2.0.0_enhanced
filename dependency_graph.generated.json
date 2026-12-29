@@ -1,5 +1,5 @@
 {
-  "edge_count": 1628,
+  "edge_count": 1629,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -10317,6 +10317,16 @@
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/weather-signal-engine/src/main.py",
+      "from": "weather-signal-engine",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
       "resource": "db://weather_signals",
       "to": "db://weather_signals",
       "to_kind": "resource"
@@ -16300,7 +16310,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 957,
+    "READS": 958,
     "ROUTES_TO": 86,
     "WRITES": 510
   },
@@ -16317,8 +16327,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1471,
-      "resolved": 1467,
+      "observed": 1472,
+      "resolved": 1468,
       "unresolved_component_paths": 0
     }
   }
