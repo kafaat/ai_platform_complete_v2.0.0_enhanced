@@ -316,3 +316,11 @@ def test_upload_diagnostics_never_relay_request_or_response_data(
             assert marker not in "".join(traceback.format_exception(caught.value))
     assert marker not in caplog.text
     assert "create_bucket" in caplog.text and "S3 upload failed" in caplog.text
+
+
+@pytest.mark.parametrize("stage,status", [("head", 404), ("get", 404), ("get", 412), ("get", 416)])
+def test_only_missing_initial_object_can_trigger_display_lookup(store, stage, status):
+    setattr(store, stage, status)
+    with pytest.raises(OSError) as exc:
+        pixel(store.uri)
+    assert isinstance(exc.value, object_store.ImageMissing) == (stage == "head" and status == 404)

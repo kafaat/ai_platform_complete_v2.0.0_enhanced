@@ -1224,7 +1224,7 @@ async def enqueue_single_scene_process(
         await conn.close()
 
 
-async def confirm_asset_versions(reads):
+async def confirm_asset_versions(reads, *, display_prior=None):
     """Use one new snapshot for every selected day, with the same ranking as fetch_latest_asset."""
     from ndvi_revision import serveable_sql
     from raster_read_pool import connect as connect_read
@@ -1246,8 +1246,24 @@ async def confirm_asset_versions(reads):
                ORDER BY a.acquisition_date DESC NULLS LAST, a.quality_score DESC NULLS LAST,
                  CASE WHEN a.cloud_pct BETWEEN 0 AND 100 THEN a.cloud_pct END ASC NULLS LAST,
                  a.created_at DESC, a.id DESC LIMIT 1
-          ) chosen ON true ORDER BY asked.n
+          ) chosen ON true /* displayed_row */ ORDER BY asked.n
     """.replace("/* applicable_ndvi_revision */", serveable_sql())
+    extra = ()
+    if display_prior is not None:
+        # Only a single pixel may display a labelled predecessor. Its original row
+        # must still be ready in the same snapshot that confirms the signed winner.
+        if len(reads) != 1:
+            raise ConnectionError("raster_scope_changed")
+        extra = display_prior["_catalogue_version"]
+        query = query.replace(
+            "/* displayed_row */",
+            """
+            WHERE EXISTS (
+                SELECT 1 FROM raster_assets p
+                 WHERE p.tenant_id = $1::uuid AND p.field_id = asked.fid AND p.index_name = asked.idx
+                   AND p.id = $5::bigint AND p.xmin::text = $6::text AND p.asset_status = 'ready'
+            )""",
+        )
     conn = await connect_read(DATABASE_URL, _connect)
     if conn is None:
         raise ConnectionError("raster_store_unavailable")
@@ -1259,6 +1275,7 @@ async def confirm_asset_versions(reads):
             [layer["field_id"] for layer, _ in reads],
             [layer["index"] for layer, _ in reads],
             [None if day in (None, "", "latest") else _iso_date_or_none(day) for _, day in reads],
+            *extra,
         )
     except Exception:  # noqa: BLE001 — no partial result if the store cannot confirm the set
         raise ConnectionError("raster_lookup_failed") from None

@@ -473,3 +473,73 @@ def test_a_revision_cannot_bypass_s3_availability(monkeypatch, service):
         "raster_lookup_failed",
     )
     assert "no-store" in unavailable.value.headers["Cache-Control"]
+
+
+@pytest.mark.parametrize(
+    "case,expected",
+    [
+        ("missing", 200),
+        ("nodata", 200),
+        ("no_prior", 404),
+        ("other_scene", 404),
+        ("other_geometry", 404),
+        ("prior_withdrawn", 503),
+        ("signed_withdrawn", 503),
+        ("bucket_down", 503),
+        ("changed", 424),
+        ("offline", 503),
+    ],
+)
+def test_missing_s3_pixel_only_shows_confirmed_same_scene(store, monkeypatch, case, expected):
+    import object_store
+
+    field = "replaced-s3-pixel"
+    fill(store, field, "replaced-other")
+    signed = store.withdraw(field, DAY)
+    prior = store.withdraw(field, DAY)
+    if case == "other_scene":
+        prior["scene_id"] = "other"
+    if case == "other_geometry":
+        prior["geometry_revision"] = 2
+    if case != "no_prior":
+        store.publish(field, DAY, prior)
+    signed["cog_url"] = "s3://fields/signed.tif"
+    store.publish(field, DAY, signed)
+    sampled = []
+
+    def sample(path, lon, lat):
+        sampled.append(path)
+        if path.startswith("/vsis3/"):
+            if case == "offline":
+                raise object_store.StoreUnavailable()
+            if case == "changed":
+                raise OSError("changed")
+            raise object_store.ImageMissing()
+        if case in {"prior_withdrawn", "signed_withdrawn"}:
+            latest = store.withdraw(field, DAY)
+            if case == "prior_withdrawn":
+                store.withdraw(field, DAY)
+                store.publish(field, DAY, latest)
+        return None if case == "nodata" else 0.4
+
+    def bucket(path):
+        if case == "bucket_down":
+            raise object_store.StoreUnavailable()
+
+    monkeypatch.setattr(fields, "_read_index_pixel", sample)
+    monkeypatch.setattr(object_store, "require_image_bucket", bucket)
+    if expected == 200:
+        point = asyncio.run(pixel(field))
+        assert point["date"] == DAY
+        if case == "nodata":
+            assert point["value"] is None and not point["valid"]
+        else:
+            assert point["value"] == pytest.approx(0.4)
+        assert point["quality_reason"] == "successor_unreadable"
+    else:
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(pixel(field))
+        assert exc.value.status_code == expected
+    assert len(sampled) == (
+        2 if case in {"missing", "nodata", "prior_withdrawn", "signed_withdrawn"} else 1
+    )

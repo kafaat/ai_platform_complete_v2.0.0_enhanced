@@ -200,10 +200,27 @@ class StoreUnavailable(OSError):
     """The image store itself could not answer a read."""
 
 
-def _read_error(exc):
+class ImageMissing(OSError):
+    """The initial S3 HEAD could not find this object. No bytes have been read."""
+
+
+def require_image_bucket(path: str) -> None:
+    """An ambiguous HEAD 404 must not allow a substitute if the bucket itself is gone."""
+    bucket = to_gdal_path(path).removeprefix("/vsis3/").partition("/")[0]
+    try:
+        _read_client().head_bucket(Bucket=bucket)
+        return
+    except Exception:  # noqa: BLE001 — do not expose the SDK error
+        pass
+    raise StoreUnavailable("image store unavailable") from None
+
+
+def _read_error(exc, *, initial=False):
     response = getattr(exc, "response", {}) or {}
     status = response.get("ResponseMetadata", {}).get("HTTPStatusCode")
     code = response.get("Error", {}).get("Code")
+    if initial and status == 404 and code != "NoSuchBucket":
+        return ImageMissing("image missing")
     if status in (404, 412, 416) and code != "NoSuchBucket":
         return OSError("image missing or changed")
     return StoreUnavailable("image store unavailable")
@@ -305,7 +322,7 @@ def open_image(path, **options):
         client = _read_client()
         meta = client.head_object(Bucket=bucket, Key=key)
     except Exception as exc:  # noqa: BLE001 - never forward SDK messages, URLs or response bodies
-        head_error = _read_error(exc)
+        head_error = _read_error(exc, initial=True)
     if head_error is not None:
         raise head_error from None
     size, etag = meta.get("ContentLength"), meta.get("ETag")
