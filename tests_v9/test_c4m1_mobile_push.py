@@ -165,7 +165,9 @@ async def test_dormant_provider_retains_only_enabled_unfinished_push(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("target", [None, "u42"])
-async def test_channel_retry_does_not_repeat_the_in_app_notification(agent_mod, monkeypatch, target):
+async def test_channel_retry_does_not_repeat_the_in_app_notification(
+    agent_mod, monkeypatch, target
+):
     import json
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
@@ -183,7 +185,8 @@ async def test_channel_retry_does_not_repeat_the_in_app_notification(agent_mod, 
     msg = SimpleNamespace(
         data=json.dumps(dict(tenant_id="tenant-A", user_id=target, event_type="alert")).encode(),
         metadata=SimpleNamespace(stream="N", sequence=SimpleNamespace(stream=17)),
-        nak=AsyncMock(), ack=AsyncMock()
+        nak=AsyncMock(),
+        ack=AsyncMock(),
     )
     for attempt in range(1, 11):
         msg.metadata.num_delivered = attempt

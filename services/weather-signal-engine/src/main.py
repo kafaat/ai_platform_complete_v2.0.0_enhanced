@@ -285,8 +285,11 @@ async def _retire_old_boundary(reader, writer_pool, row):
                 "AND payload->>'producer'='weather-signal-engine' "
                 "AND valid_until>statement_timestamp() "
                 "AND (payload->>'forecast_issued_at')::timestamptz <= $3",
-                tenant,field,row["time"]
+                tenant,
+                field,
+                row["time"],
             )
+
     if writer_pool is None:
         await retire(reader)
     else:
