@@ -352,6 +352,10 @@ def _evidence(rows):
     )
 
 
+# An answer of the weather owner that asks for another try, not for another request.
+_OWNER_WAITS = frozenset({429, 502, 503, 504})
+
+
 async def sync_weather_history(
     *, connection_factory, tenant_id, field_id, geometry_digest, start_date, end_date
 ):
@@ -385,6 +389,9 @@ async def sync_weather_history(
             # could not be used is no wait: it is told, whatever came after it.
             raise refusal or HTTPException(504, "weather_history_pass_timeout") from exc
         except Exception as exc:  # noqa: BLE001 -- raised below, after another range was asked
+            # The client's own limit is the shorter one: its 504 comes before the pass's limit.
+            if refusal is not None and getattr(refusal, "status_code", None) not in _OWNER_WAITS:
+                raise refusal from exc
             # The owner and not the range. One that does not answer is asked no second time either.
             if refusal is not None or getattr(exc, "status_code", None) == 504:
                 raise

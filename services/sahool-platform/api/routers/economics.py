@@ -21,7 +21,6 @@ from core import authorization
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
@@ -48,6 +47,7 @@ from api.persisted_canonical_repositories import (
 )
 from api.platform_runtime import get_current_user
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
+from shared.refused_request import refused_request
 
 # What a refusal may repeat of what was sent: a request this short, in characters. A survey is longer
 # after its first marks, whatever separates its lines, whatever it is called and however it is sent.
@@ -122,13 +122,8 @@ class _EconomicsValidationRoute(APIRoute):
                     raise HTTPException(422, detail="invalid_earthworks_cost_scenario") from exc
                 # A survey can stand anywhere in a wrong request, under any name.
                 if len(repr(exc.body)) + len(request.url.query) <= _ECHOED_REQUEST:
-                    try:
-                        return await request_validation_exception_handler(
-                            request, _budget_errors(exc, echo=True)
-                        )
-                    except ValueError:
-                        pass  # Pydantic can retain a nonfinite JSON number in input or ctx.
-                return await request_validation_exception_handler(request, told)
+                    told = _budget_errors(exc, echo=True)
+                return await refused_request(request, told)
 
         return handler
 

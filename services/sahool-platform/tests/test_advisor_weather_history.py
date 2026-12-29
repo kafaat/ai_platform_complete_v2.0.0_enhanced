@@ -318,6 +318,20 @@ async def test_gaps_that_never_fill_do_not_stop_the_recent_days_live_pg(
         # ends before the step's, and what was answered is kept.
         assert archive._ASK_SECONDS <= HANDLER_TIMEOUT_SECONDS - 5
         monkeypatch.setattr(archive, "_ASK_SECONDS", 1.0)
+
+        async def bad_then_busy(lat, lon, *, tenant_id, start_date, end_date):
+            calls.append(end_date)
+            if len(calls) == 1:
+                return {"days": "none"}
+            raise HTTPException(busy, "the owner or its client's own limit")
+
+        for busy in (429, 502, 503, 504):
+            calls.clear()
+            monkeypatch.setattr(archive.weather, "get_weather_historical", bad_then_busy)
+            with pytest.raises(ValueError):
+                await one_pass()
+            assert len(calls) == 2, busy
+
         for first in ("refuses", "answers", "answers badly"):
 
             async def then_silent(lat, lon, *, tenant_id, start_date, end_date, first=first):
