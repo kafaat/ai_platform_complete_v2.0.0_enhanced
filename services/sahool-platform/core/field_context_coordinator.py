@@ -47,6 +47,8 @@ def normalize_tool_result(
     RAG and KG are reference-only annotations by design. Lab/weather/IoT may be
     verified decision inputs when upstream provenance says so.
     """
+    if payload.get("field_id") not in (None, field_id):
+        raise ValueError("context_field_scope_mismatch")
     annotation = kind in {"rag", "kg"}
     if annotation:
         return ContextSignal(
@@ -57,7 +59,7 @@ def normalize_tool_result(
             governing=False,
             annotation_only=True,
         )
-    verified = bool(payload.get("verified"))
+    verified = payload.get("verified") is True
     governing = kind == "lab" and verified
     return ContextSignal(
         source=source,
@@ -98,6 +100,6 @@ def recommendation_inputs(bundle: FieldContextBundle) -> list[ContextSignal]:
     for sig in bundle.signals:
         if sig.annotation_only or sig.kind in {"rag", "kg"}:
             continue
-        if sig.verified:
+        if sig.verified is True and sig.payload.get("field_id") == bundle.field_id:
             allowed.append(sig)
     return allowed

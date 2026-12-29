@@ -746,6 +746,7 @@ async def _compose_canonical(conn, *, tenant_id: str, field_id: str) -> dict:
     season_id = await load_active_season_id(conn, field_id=field_id)
 
     state = compose_canonical_field_state(
+        tenant_id=tenant_id,
         field_id=field_id,
         season_id=season_id,
         as_of_time=datetime.now(UTC).isoformat(),

@@ -34,7 +34,9 @@ class CanonicalFieldStateFirewall:
 
     def recommendation_inputs(self) -> dict[str, Any]:
         """Return only verified signals; never RAG/KG annotations."""
-        return {s.name: s.value for s in self.signals if s.verified and not s.annotation_only}
+        return {
+            s.name: s.value for s in self.signals if s.verified is True and not s.annotation_only
+        }
 
     def require(self, *names: str) -> None:
         available = self.recommendation_inputs()
@@ -56,12 +58,16 @@ def from_context_bundle(bundle: Any) -> CanonicalFieldStateFirewall:
     """Build the firewall from a FieldContextBundle without importing it strictly."""
     fw = CanonicalFieldStateFirewall(field_id=bundle.field_id)
     for sig in getattr(bundle, "signals", []):
+        if sig.payload.get("field_id") != bundle.field_id:
+            raise InsufficientEvidenceError("context_field_scope_mismatch")
+        if sig.annotation_only or sig.kind in {"rag", "kg"}:
+            continue
         fw = fw.add_signal(
             FieldSignal(
                 name=str(sig.payload.get("name") or sig.kind),
                 value=sig.payload.get("value", sig.payload),
                 source=sig.source,
-                verified=bool(sig.verified),
+                verified=sig.verified is True,
                 governing=bool(sig.governing),
                 annotation_only=False,
             )
