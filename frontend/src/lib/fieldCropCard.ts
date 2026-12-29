@@ -4,6 +4,8 @@
 // الخادم تُعرَض)، الحقول الغائبة null وتُعرَض «—»، ومطابقة المحصول بالاسم صريحة
 // (لا تخمين عند الالتباس ⇒ null وحالة «لا بطاقة»).
 
+import { CROP_OPTIONS } from './cropOptions';
+
 export interface CropIndexEntry {
   crop_id: string;
   name_ar?: string | null;
@@ -60,7 +62,14 @@ export interface VarietyExpectedHarvest {
 export interface VarietySalinity {
   variety_id: string;
   threshold_ece_ds_m: number | null;
-  measured_ece_ds_m: number;
+  measured_ece_ds_m: number | null;
+  decision?: 'HOLD' | 'PROVISIONAL';
+  parent_reference?: {
+    crop: string;
+    source_id: string;
+    expected_yield_loss_pct: number;
+    threshold_ece_ds_m: number;
+  } | null;
   class: string | null;
   expected_yield_loss_pct: number | null;
   note_ar?: string;
@@ -79,16 +88,13 @@ function norm(s: string | null | undefined): string {
 export function matchCropId(cropLabel: string | null | undefined, crops: CropIndexEntry[] | null | undefined): string | null {
   const label = norm(cropLabel);
   if (!label || !Array.isArray(crops)) return null;
-  for (const c of crops) {
-    if (norm(c.name_ar) === label || norm(c.name_en) === label || norm(c.crop_id) === label) return c.crop_id;
-  }
-  // مطابقة احتواء حذرة (تسميات مثل «قمح بلديّ») — فقط حين تكون النتيجة وحيدة.
-  const partial = crops.filter((c) => {
-    const ar = norm(c.name_ar);
-    const en = norm(c.name_en);
-    return (ar && label.includes(ar)) || (en && label.includes(en));
-  });
-  return partial.length === 1 ? partial[0].crop_id : null;
+  // Cultivar and species qualifiers are significant. Never collapse durum into bread wheat.
+  const picker = CROP_OPTIONS.filter((o) => norm(o.label) === label);
+  const matches = crops.filter((c) =>
+    picker.some((o) => o.id === c.crop_id) ||
+    [c.name_ar, c.name_en, c.crop_id].some((value) => norm(value) === label),
+  );
+  return matches.length === 1 ? matches[0].crop_id : null;
 }
 
 export interface CropCardFact {
@@ -118,7 +124,7 @@ export function summarizeCropCard(card: CropCardDoc | null | undefined): CropCar
     const slope = card.salinity?.slope_pct_per_ds_m;
     facts.push({
       label: 'عتبة الملوحة ECe',
-      value: `${sal} dS/m${typeof slope === 'number' ? ` (−${slope}٪/وحدة)` : ''}`,
+      value: `بداية تراجع الغلّة عند ${sal} dS/m${typeof slope === 'number' ? ` (−${slope}٪/وحدة)` : ''}`,
     });
   }
   const ph = card.governing?.ph;

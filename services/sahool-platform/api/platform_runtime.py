@@ -170,7 +170,7 @@ def get_pool():
 
 
 @asynccontextmanager
-async def tenant_connection(user, *, read_only: bool = False):
+async def tenant_connection(user, *, read_only: bool = False, consistent_snapshot: bool = False):
     """يفتح اتّصالاً ضمن معاملة ويضبط سياق المستأجر لتفعيل RLS فعليّاً.
 
     إصلاح ثغرة عزل المستأجرين: سياسات RLS تعتمد على
@@ -181,9 +181,13 @@ async def tenant_connection(user, *, read_only: bool = False):
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(...)   # مُرشّحة تلقائيّاً بـRLS
     """
+    # Multi-query evidence reads must bind grants, season and assays to a single snapshot.
+    if consistent_snapshot and not read_only:
+        raise ValueError("consistent_snapshot_requires_read_only")
+    isolation = "repeatable_read" if consistent_snapshot else "read_committed"
     pool = get_pool()
     async with pool.acquire() as conn:
-        options = {"isolation": "read_committed", "readonly": True} if read_only else {}
+        options = {"isolation": isolation, "readonly": True} if read_only else {}
         async with conn.transaction(**options):
             # SET LOCAL — يدوم ضمن المعاملة فقط (آمن مع connection pooling)
             await conn.execute(

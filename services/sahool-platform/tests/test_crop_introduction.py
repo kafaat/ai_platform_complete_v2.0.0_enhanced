@@ -115,11 +115,10 @@ def test_list_highland_returns_only_highland_cards():
         assert c["zone"] == ClimateZone.HIGHLAND.value
 
 
-def test_list_unknown_zone_falls_through_to_all():
-    # منطقة غير معروفة لا تطابق أيّ فرع تصفية ⇒ تُرجِع كلّ الكروت.
-    res = list_candidates("atlantis")
-    assert len(res["candidates"]) == len(_CARDS)
-    assert res["zone_query"] == "atlantis"
+@pytest.mark.parametrize("zone", ["atlantis", " ", ""])
+def test_invalid_zone_cannot_expand_to_all(zone):
+    with pytest.raises(ValueError):
+        list_candidates(zone)
 
 
 # ─── crop_card: البطاقة الكاملة ───────────────────────────────────────────
@@ -220,3 +219,21 @@ def test_intro_tolerance_keys_are_subset_of_cards():
     # كل محصول له نطاقات تحمّل لا بدّ أن يملك بطاقة.
     for key in _INTRO_TOLERANCE:
         assert key in _CARDS, f"نطاق تحمّل بلا بطاقة: {key}"
+
+
+def test_palm_temperature_matches_platform_screening():
+    from api.crop_suitability import FieldConditions, rank_crops
+
+    palm = check_field_fit("date_palm", 7, 1, temp_mean_c=41, irrigated=True)
+    other = rank_crops(FieldConditions(7, 1, temp_mean_c=41, irrigated=True), ["date_palm"])
+    assert palm["decision"] == other["ranked"][0]["decision"] == "HOLD"
+    assert palm["score"] == other["ranked"][0]["score"]
+    assert palm["source_id"] != other["ranked"][0]["source_id"]
+
+
+def test_intro_unknown_no_profile_and_missing_weather_have_no_verdict_of_suitability():
+    for crop in ("unknown", "apple_highland", "mango"):
+        item = check_field_fit(crop, 7, 1)
+        assert not item["scored"]
+        assert item["decision"] == "HOLD"
+        assert item["message_ar"]

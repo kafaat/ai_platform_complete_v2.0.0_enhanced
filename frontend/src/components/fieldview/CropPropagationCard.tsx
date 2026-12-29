@@ -23,12 +23,14 @@ import {
   seedAcceptableColor, seedFlags, serverMessage, suitabilityRatingColor,
 } from '../../lib/cropPropagation';
 import type { DisplayFact } from '../../lib/cropPropagation';
-import { T } from '../ds';
+import { T } from '../ds/tokens';
+import PlantingScenarioPanel from './PlantingScenarioPanel';
 
 interface Props {
   /** Links an advisory scenario to its UI context; never makes client data authoritative. */
   fieldId?: string | null;
   seasonId?: string | null;
+  expectedAuthScope?: string | null;
   /** تسمية محصول الحقل النشط — سياق عرض/إدخال افتراضيّ (المحرّكات محايدة المحصول). */
   cropLabel?: string | null;
   enabled?: boolean;
@@ -141,7 +143,7 @@ const IRRIGATED_OPTIONS: { key: string; label_ar: string }[] = [
  * الأقسام قابلة للطيّ واستعلاماتها كسولة (لا تُطلَق قبل فتح القسم وتوفّر المدخلات)؛
  * 404 ⇒ «غير مُفعَّلة على هذا الخادم» صادق؛ null ⇒ «—» والغائب يسقط لا يُصفَّر.
  */
-export default function CropPropagationCard({ cropLabel, fieldId, seasonId, enabled = true }: Props) {
+export default function CropPropagationCard({ cropLabel, fieldId, seasonId, expectedAuthScope, enabled = true }: Props) {
   const [open, setOpen] = useState<Set<SectionKey>>(new Set());
   const isOpen = (k: SectionKey) => open.has(k);
   const toggle = (k: SectionKey) =>
@@ -156,17 +158,17 @@ export default function CropPropagationCard({ cropLabel, fieldId, seasonId, enab
   const [csEc, setCsEc] = useState('');
   const [csRain, setCsRain] = useState('');
   const [csTemp, setCsTemp] = useState('');
-  const [csIrrigated, setCsIrrigated] = useState(true);
+  const [csIrrigated, setCsIrrigated] = useState('');
   const [csCrops, setCsCrops] = useState('');
   const csPhN = parseNum(csPh);
   const csEcN = parseNum(csEc);
   const suitabilityInput = useMemo(() => {
     if (csPhN == null || csEcN == null) return null; // pH/EC إجباريّان خادميّاً (لا تخمين)
-    const crops = csCrops.split(',').map((c) => c.trim()).filter(Boolean);
+    const crops = csCrops.trim() ? csCrops.split(/[,،]/).map((c) => c.trim()) : null;
     return {
       ph: csPhN, ec_dsm: csEcN,
       season_rain_mm: parseNum(csRain), temp_mean_c: parseNum(csTemp),
-      irrigated: csIrrigated, crops: crops.length > 0 ? crops : null,
+      irrigated: csIrrigated === '' ? null : csIrrigated === 'true', crops,
     };
   }, [csPhN, csEcN, csRain, csTemp, csIrrigated, csCrops]);
   const suitabilityQ = useCropSuitability(isOpen('suitability') ? suitabilityInput : null);
@@ -284,11 +286,14 @@ export default function CropPropagationCard({ cropLabel, fieldId, seasonId, enab
             <div className="flex flex-col gap-2 rounded-xl border p-2" style={{ borderColor: T.line, background: CARD_BG }}>
               <div className="flex flex-wrap items-center gap-2">
                 <LabeledInput id="cs-ph" label="الحموضة pH" value={csPh} onChange={setCsPh} type="number" width="w-14" />
-                <LabeledInput id="cs-ec" label="الملوحة ECe dS/m" value={csEc} onChange={setCsEc} type="number" width="w-16" />
+                <LabeledInput id="cs-ec" label="ملوحة التربة ECe عند 25°م (dS/m)" value={csEc} onChange={setCsEc} type="number" width="w-16" />
                 <LabeledInput id="cs-rain" label="مطر الموسم مم" value={csRain} onChange={setCsRain} type="number" width="w-16" />
                 <LabeledInput id="cs-temp" label="حرارة متوسّطة °م" value={csTemp} onChange={setCsTemp} type="number" width="w-14" />
                 <label className="inline-flex items-center gap-1 text-[11px] font-bold" style={{ color: T.ink }}>
-                  <input type="checkbox" checked={csIrrigated} onChange={(e) => setCsIrrigated(e.target.checked)} /> مرويّ
+                  الريّ
+                  <select value={csIrrigated} onChange={(e) => setCsIrrigated(e.target.value)} className={inputCls} style={inputStyle}>
+                    {IRRIGATED_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label_ar}</option>)}
+                  </select>
                 </label>
               </div>
               <LabeledInput id="cs-crops" label="محاصيل محدّدة (فاصلة)" value={csCrops} onChange={setCsCrops} placeholder="wheat, barley … (اختياريّ)" width="w-56" />
@@ -297,7 +302,7 @@ export default function CropPropagationCard({ cropLabel, fieldId, seasonId, enab
               ) : suitabilityQ.isLoading ? (
                 <div className="text-[11px]" style={{ color: T.faint }}>جارٍ ترتيب الملاءمة…</div>
               ) : suitabilityQ.isError ? (
-                <div className="text-[11px]" style={{ color: '#fca5a5' }}>تعذّر الترتيب — تحقّق من المدخلات (قد تكون خارج نطاق مقبول).</div>
+                <div className="text-[11px]" style={{ color: '#fca5a5' }}>تحقّق من القياسات ومعرّفات المحاصيل. أدخل معرّفًا صالحًا بعد كل فاصلة.</div>
               ) : disabledMsg(suitabilityQ.data?.disabled) ?? (suitabilityQ.data ? (
                 <div className="flex flex-col gap-1.5">
                   {ranked.map((s) => (
@@ -305,7 +310,9 @@ export default function CropPropagationCard({ cropLabel, fieldId, seasonId, enab
                       <div className="flex flex-wrap items-center gap-2 text-[11px]">
                         <span className="font-bold" style={{ color: T.ink }}>{s.name_ar ?? s.crop ?? '—'}</span>
                         <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold" style={{ color: suitabilityRatingColor(s.rating_ar), border: `1px solid ${T.line}` }}>{s.rating_ar ?? '—'}</span>
-                        <span style={{ color: T.faint }}>درجة {fmtNum(s.score, 2)}</span>
+                        {s.decision === 'PROVISIONAL' && s.score != null && (
+                          <span style={{ color: T.faint }}>درجة أوليّة {fmtNum(s.score, 3)}</span>
+                        )}
                       </div>
                       {(s.reasons_ar ?? []).map((r, i) => <div key={i} className="text-[11px]" style={{ color: T.muted }}>• {r}</div>)}
                     </div>
@@ -317,6 +324,8 @@ export default function CropPropagationCard({ cropLabel, fieldId, seasonId, enab
             </div>
           )}
         </div>
+
+        <PlantingScenarioPanel fieldId={fieldId} seasonId={seasonId} expectedAuthScope={expectedAuthScope} />
 
         {/* ═══ تركيب حالة المحصول (dry-run) ═══ */}
         <div className="flex flex-col gap-1.5">

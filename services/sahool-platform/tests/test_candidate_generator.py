@@ -139,3 +139,56 @@ def test_highlighted_marks_top_n():
     highlighted = [c for c in out["candidates"] if c["highlighted"]]
     assert len(highlighted) == 2  # الأعلى اثنان فقط مُبرَزان
     assert all(c["rank"] <= 2 for c in highlighted)
+
+
+def test_no_eligible_alternative_never_promotes_a_rejection_or_unknown():
+    for fit in (False, None):
+        out = generate_candidates([CropCandidate("x", "س", is_suited=fit)], FarmerGoal.MAX_PROFIT)
+        assert out["recommended"] is None
+        assert not out["candidates"][0]["highlighted"]
+        assert out["candidates"][0]["is_suited"] is fit
+        assert not out["candidates"][0]["breakdown"]["affordability"]["known"]
+
+
+def test_client_claims_are_comparison_only_even_when_all_attributes_are_claimed():
+    out = generate_candidates([_sorghum(), _grape()], FarmerGoal.MAX_PROFIT, client_supplied=True)
+    assert out["recommended"] is None
+    assert out["decision"] == "HOLD"
+    assert all(not c["highlighted"] for c in out["candidates"])
+    for c in out["candidates"]:
+        assert all(v["source"] == "client_unverified" for v in c["breakdown"].values())
+        assert all("suited_for_zone" not in v["source_ar"] for v in c["breakdown"].values())
+
+
+def test_http_candidates_do_not_accept_client_asserted_provenance():
+    from api.platform_runtime import get_current_user
+    from api.routers.recommendations import router
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+    path = "/api/v1/recommendations/candidates"
+    claimed = {
+        "crop_id": "wheat",
+        "is_suited": True,
+        "source": "internal",
+        "client_supplied": False,
+    }
+    assert client.post(path, json=[claimed]).status_code == 401
+    app.dependency_overrides[get_current_user] = lambda: UserSchema(
+        user_id="u",
+        tenant_id="00000000-0000-0000-0000-000000000001",
+        role=UserRole.MANAGER,
+        name_ar="مدير",
+    )
+    for bad in ([], [{"crop_id": " "}], [{**claimed, "is_suited": "false"}]):
+        assert client.post(path, json=bad).status_code == 422
+    response = client.post(path, json=[claimed, {"crop_id": "another"}])
+    assert response.status_code == 200
+    output = response.json()
+    assert output["source"] == "client_unverified" and output["recommended"] is None
+    assert all(not c["highlighted"] for c in output["candidates"])
+    assert output["candidates"][1]["is_suited"] is None

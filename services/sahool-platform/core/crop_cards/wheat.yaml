@@ -5,7 +5,6 @@ name_ar: القمح
 name_en: Wheat
 crop_family: cereal_C3
 aliases:
-  - "قمح صلب"   # durum — UI label
   - "قمح طري"
 
 kc:

@@ -111,6 +111,9 @@ def test_water_profile_governance_and_indices():
     )
     p = build_water_profile(s)
     assert p.sar is not None and p.rsc_meq_l == -3
+    unknown = build_water_profile(s.model_copy(update={"co3_meq_l": None}))
+    assert unknown.rsc_meq_l is None
+    assert "crop_selection" not in unknown.allowed_use
     assert "irrigation_planning" in p.allowed_use
     draft = build_water_profile(s.model_copy(update={"approved": False}))
     assert "reclamation_execution" in draft.blocked_use

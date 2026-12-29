@@ -1,0 +1,206 @@
+"""Authenticated, read-only field inputs for a hypothetical planting comparison."""
+
+from __future__ import annotations
+
+import math
+from datetime import UTC, datetime
+
+from core.authorization import Permission, has_permission
+from core.season_phenology import crop_kc_profile
+from fastapi import HTTPException
+
+from api import lab_store, platform_runtime
+from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+from api.field_context import normalize_irrigation_type
+
+_ASSAYS = ("ecw_ds_m", "sar", "boron_mg_l", "chloride_mg_l")
+
+
+async def read_water(conn, field_id: str, now: datetime) -> dict:
+    """Keep the per-source verdict even when a blend appears safe."""
+    from api.irrigation_runtime_orchestrator import _current_salinity_proof
+
+    proof = await _current_salinity_proof(
+        conn, field_id=field_id, now=now, raise_on_read_error=True, round_for_display=False
+    )
+    if not proof:
+        return {"status": "UNKNOWN", "values": dict.fromkeys(_ASSAYS), "samples": []}
+    samples = proof.get("source_verdicts", [])
+    blend = proof.get("blend_water_quality", {})
+    values = {
+        "ecw_ds_m": blend.get("ec_ds_m", {}).get("value"),
+        "sar": blend.get("sar", {}).get("value"),
+        "boron_mg_l": blend.get("boron_mg_l"),
+        "chloride_mg_l": blend.get("chloride_mg_l"),
+    }
+    status = "AVAILABLE"
+    if any(s["status"] != "clear" for s in samples):
+        status = "BLOCKED"
+    elif (
+        not samples
+        or any(not s["water_quality_sample_id"] or not s["sampled_at"] for s in samples)
+        or any(v is None or not math.isfinite(v) or v < 0 for v in values.values())
+    ):
+        status = "UNKNOWN"
+    return {"status": status, "values": values, "samples": samples}
+
+
+def _surface(lab: dict) -> dict:
+    item = lab.get("ece") or {}
+    basis = lab["surface_status"]
+    status = "UNKNOWN"
+    if basis == "conflicting":
+        status = "CONFLICT"
+    elif lab.get("critical_ece"):
+        # An unresolved critical layer calls for review, even below the surface.
+        item = lab["critical_ece"]
+        basis = "critical_layer"
+        status = "BLOCKED"
+    elif basis == "complete":
+        if item.get("zone_id"):
+            basis = "zone_only"
+        elif not item.get("result_id") or item.get("sampled_on_source") != "sampled_on":
+            basis = "missing_sample_or_date"
+        elif item.get("value") is not None:
+            status = "AVAILABLE"
+    return {
+        "status": status,
+        "basis": basis,
+        "value": item["value"] if status == "AVAILABLE" else None,
+        **{
+            k: item.get(k)
+            for k in ("result_id", "test_id", "sampled_on", "depth_from_cm", "depth_to_cm")
+        },
+    }
+
+
+async def load_field_evidence(req, user) -> dict:
+    """Derive tenant and farm access from the session, never the request body."""
+    scope = req.owner_scope
+    permissions = [Permission.FIELD_VIEW]
+    if req.irrigated:
+        permissions.append(Permission.IRRIGATION_VIEW)
+    if not all(has_permission(user, p) for p in permissions):
+        raise HTTPException(403, "planting_read_forbidden")
+
+    async with platform_runtime.tenant_connection(
+        user, read_only=True, consistent_snapshot=True
+    ) as conn:
+        await require_server_farm_scope(conn, user)
+        rows = await conn.fetch(
+            """SELECT f.farm_id, f.area_ha, f.irrigation_type AS field_irrigation,
+                      s.season_id, s.sowing_date, s.season_end, s.irrigation_type
+               FROM fields f JOIN seasons s ON s.field_id=f.field_id AND s.tenant_id=f.tenant_id
+               WHERE f.field_id=$1 AND f.tenant_id=$2::uuid AND s.status='active'
+               LIMIT 2""",
+            scope.field_id,
+            str(user.tenant_id),
+        )
+        if len(rows) != 1 or rows[0]["season_id"] != scope.season_id:
+            raise HTTPException(404, "active_field_season_unavailable")
+        row = rows[0]
+        farm = row["farm_id"]
+        if not user.farm_access_all and (
+            not farm or not all(allowed_on_server_farm(user, p, str(farm)) for p in permissions)
+        ):
+            raise HTTPException(404, "active_field_season_unavailable")
+        area = float(row["area_ha"] or 0)
+        lab = await lab_store.soil_ece_evidence(
+            conn, field_id=scope.field_id, tenant_id=str(user.tenant_id), include_legacy=True
+        )
+        now = datetime.now(UTC)
+        data = {
+            "field_id": scope.field_id,
+            "season_id": scope.season_id,
+            "area_ha": area if math.isfinite(area) and area > 0 else None,
+            "sowing_date": row["sowing_date"],
+            "season_end": row["season_end"],
+            "irrigation_type": normalize_irrigation_type(row["irrigation_type"])
+            or normalize_irrigation_type(row.get("field_irrigation")),
+            "surface": _surface(lab),
+            "read_at": now.isoformat(),
+        }
+        if req.irrigated:
+            data["water"] = await read_water(conn, scope.field_id, now)
+    return data
+
+
+def apply_evidence(req, data):
+    """Use only the resolved assay for its own quantity. Preserve disagreements."""
+    s = req.scenario
+    holds, conflicts = [], []
+    if data["area_ha"] is None:
+        holds.append("owner_area")
+    elif s.area_ha > data["area_ha"]:
+        conflicts.append("owner_area")
+    system = data["irrigation_type"]
+    if (
+        (system in {"drip", "pivot", "flood", "sprinkler", "subsurface"} and req.irrigated is False)
+        or (system == "rainfed" and req.irrigated is True)
+        or (data["sowing_date"] and s.start_date != data["sowing_date"])
+        or (data["season_end"] and s.start_date > data["season_end"])
+    ):
+        conflicts.append("owner_season")
+    elif req.irrigated is False and system != "rainfed":
+        holds.append("owner_season")
+
+    def reconcile(part, supplied, resolved):
+        status = data[part]["status"]
+        if status != "AVAILABLE":
+            (conflicts if status == "CONFLICT" else holds).append("owner_" + part)
+            return dict.fromkeys(supplied)
+        if any(
+            v is not None and not math.isclose(v, resolved[k], rel_tol=1e-12, abs_tol=0.0)
+            for k, v in supplied.items()
+        ):
+            conflicts.append("owner_" + part)
+        return resolved
+
+    updates = reconcile(
+        "surface",
+        {"surface_ece_ds_m": s.surface_ece_ds_m},
+        {"surface_ece_ds_m": data["surface"]["value"]},
+    )
+    if req.irrigated and s.supply:
+        assays = reconcile(
+            "water", {k: getattr(s.supply, k) for k in _ASSAYS}, data["water"]["values"]
+        )
+        updates["supply"] = s.supply.model_copy(update=assays)
+    elif req.irrigated:
+        holds.append("owner_water")
+    return req.model_copy(update={"scenario": s.model_copy(update=updates)}), holds, conflicts
+
+
+def mark_owner_result(out, evidence, holds, conflicts, start_date):
+    out["field_evidence"] = evidence
+    out["note_ar"] = (
+        "مقارنة افتراضية. تخص قراءات الحقل السطح وماء الري فقط. تبقى مدخلات المناخ والجذور والضخ والجدوى فرضيات للمراجعة."
+    )
+    end = evidence["season_end"]
+    available_days = (end - start_date).days + 1 if end else None
+    blocked = set()
+    for i, row in enumerate(out["comparison"]):
+        profile = crop_kc_profile(row["crop"])
+        if (
+            available_days is not None
+            and profile
+            and profile.total_season_days > available_days
+            and "owner_season" not in conflicts
+        ):
+            row["conflicts"].append("owner_season")
+        row["missing"].extend(holds)
+        row["conflicts"].extend(conflicts)
+        if holds or row["conflicts"]:
+            blocked.add(i)
+            if row["conflicts"]:
+                row["status"] = "CONFLICT"
+            elif not row["limits"]:
+                row["status"] = "UNKNOWN"
+        if row["status"] != "CONDITIONAL":
+            row["economics"] = None
+            if row["orchard"]:
+                row["orchard"].update(npv=None, discounted_payback_years=None)
+    if blocked:
+        out["mix"] = None
+        out["comparison_order"] = [i for i in out["comparison_order"] if i not in blocked]
+    return out

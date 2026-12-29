@@ -89,3 +89,79 @@ def test_abundant_all_full():
 def test_calibrated_false():
     res = allocate_portfolio([_f("a", 100.0, 100.0)], [WaterSource("w", 100.0)])
     assert res["calibrated"] is False
+
+
+def test_reassigns_across_a_chain_without_reducing_protected_fields():
+    fields = [
+        _f("a", 9, 100, 3, 1, ["1", "2"]),
+        _f("b", 6, 100, 2, 1, ["2", "3"]),
+        _f("c", 1, 100, 1, 1, ["1"]),
+    ]
+    plan = allocate_portfolio(fields, [WaterSource(k, 100) for k in "123"])
+    assert [row["sources_used"] for row in plan["fields"]] == [{"2": 100}, {"3": 100}, {"1": 100}]
+
+
+def test_rejects_duplicate_capacity_identifiers():
+    with pytest.raises(ValueError):
+        allocate_portfolio([], [WaterSource("a", 12), WaterSource("a", 14)])
+
+
+def test_trace_ions_stay_distinct_and_require_complete_active_shares():
+    from core.irrigation_water_analysis import compute_blend_water_quality
+
+    parts = [
+        dict(source_id="a", mixing_ratio=0.25, boron_mg_l=0, chloride_mg_l=20),
+        dict(source_id="b", mixing_ratio=0.75, boron_mg_l=2),
+        dict(source_id="c", mixing_ratio=0),
+    ]
+    out = compute_blend_water_quality(parts)
+    assert out["boron_mg_l"] == 1.5
+    assert out["chloride_mg_l"] is None
+    parts[1]["chloride_mg_l"] = 100
+    assert compute_blend_water_quality(parts)["chloride_mg_l"] == 80
+    parts[1]["boron_mg_l"] = float("nan")
+    assert compute_blend_water_quality(parts)["boron_mg_l"] is None
+
+
+def test_http_rejects_duplicate_capacity_identifiers():
+    from api.platform_runtime import get_current_user
+    from api.routers.field_portfolio import router
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: object()
+    response = TestClient(app).post(
+        "/api/v1/field-portfolio/allocate",
+        json={"sources": [{"source_id": "A", "capacity_m3": 1}] * 2},
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "path,data",
+    [
+        ("allocate", {"sources": [{"source_id": "A", "capacity_m3": True}]}),
+        (
+            "allocate",
+            {
+                "fields": [
+                    dict(field_id="f", expected_margin=1, water_demand_m3=5, min_water_fraction=50)
+                ]
+            },
+        ),
+        ("optimize", {"fields": [dict(field_id="f", expected_margin=1, water_demand_m3=5)] * 2}),
+        ("optimize", {"fields": [dict(field_id="f", expected_margin=1, water_demand_m3=-5)]}),
+    ],
+)
+def test_bad_capacity_or_field_inputs_are_rejected(path, data):
+    from api.platform_runtime import get_current_user
+    from api.routers.field_portfolio import router
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: object()
+    assert TestClient(app).post("/api/v1/field-portfolio/" + path, json=data).status_code == 422

@@ -17,13 +17,16 @@ from __future__ import annotations
 import datetime
 
 from core.crop_cards.loader import load_crop_card, load_variety_card
+
 from shared.agronomy.crop_salinity import (
     MeasurementMethod,
     Quantity,
     YieldDeclineCurve,
     crop_card_source,
+    records_from_crop_card,
     yield_loss_pct,
 )
+from shared.agronomy.numeric_validation import finite_number
 from shared.agronomy.suitability import soil_ece
 
 # عتبات تصنيف الملاءمة الملحيّة (موثّقة هنا، لا تُخزَّن في البطاقة):
@@ -33,88 +36,93 @@ from shared.agronomy.suitability import soil_ece
 _MARGINAL_MAX_LOSS_PCT = 25.0
 
 
-def variety_salinity_threshold(variety_id: str) -> float | None:
-    """عتبة الملوحة الفعليّة للصنف = عتبة المحصول الأمّ + تعديل الصنف.
+def _variety_curve(variety: dict) -> YieldDeclineCurve | None:
+    """A parent curve plus an unverified modifier cannot establish a cultivar response."""
+    salinity = variety.get("salinity")
+    if not isinstance(salinity, dict) or not str(salinity.get("source") or "").strip():
+        return None
+    variety_id = variety["variety_id"]
+    source = crop_card_source(
+        {"crop_id": variety_id, "salinity": salinity},
+        f"services/sahool-platform/core/crop_cards/varieties/{variety_id}.yaml",
+    )
+    try:
+        return YieldDeclineCurve(
+            variety_id,
+            finite_number(salinity.get("threshold_ece_ds_m"), "threshold"),
+            finite_number(salinity.get("slope_pct_per_ds_m"), "slope"),
+            Quantity.SOIL_ECE,
+            MeasurementMethod.SATURATION_EXTRACT_25C,
+            source,
+        )
+    except ValueError:
+        return None
 
-    threshold_ece_ds_m للمحصول الأمّ مضافاً إليه
-    variety_traits.salt_tolerance_modifier (تعديل بوحدة dS/m، عادةً 0.0).
-    تُرجع None إن جُهِل الصنف أو المحصول الأمّ أو العتبة.
-    """
-    variety = load_variety_card(variety_id)
-    if variety is None:
-        return None
-    parent_id = variety.get("parent_crop_id")
-    if not parent_id:
-        return None
-    crop = load_crop_card(parent_id)
-    if crop is None:
-        return None
-    base = crop.get("salinity", {}).get("threshold_ece_ds_m")
-    if base is None:
-        return None
-    modifier = variety.get("variety_traits", {}).get("salt_tolerance_modifier", 0.0) or 0.0
-    return float(base) + float(modifier)
+
+def variety_salinity_threshold(variety_id: str) -> float | None:
+    """Only return the threshold of a documented, cultivar-specific curve."""
+    curve = _variety_curve(load_variety_card(variety_id) or {})
+    return curve.threshold_ds_m if curve else None
+
+
+def _reference(reading, curve: YieldDeclineCurve) -> dict:
+    loss = yield_loss_pct(reading, curve)
+    return {
+        "source_id": curve.source.source_id,
+        "reference": curve.source.reference,
+        "salinity_meaning": curve.meaning.value,
+        "threshold_ece_ds_m": curve.threshold_ds_m,
+        "slope_pct_per_ds_m": curve.slope_pct_per_ds_m,
+        "measured_ece_ds_m": reading.value_ds_m,
+        "class": "suitable"
+        if loss == 0
+        else "marginal"
+        if loss <= _MARGINAL_MAX_LOSS_PCT
+        else "unsuitable",
+        "expected_yield_loss_pct": round(loss, 2),
+    }
 
 
 def salinity_suitability(variety_id: str, measured_ece_ds_m: float) -> dict:
-    """يصنّف ECe المقيس ميدانيّاً ضدّ عتبة الصنف + انحدار Maas-Hoffman.
-
-    دعمُ قرارٍ لكلّ حقل (per-field decision support) — لا يُكتب إلى البطاقة.
-    عند/تحت العتبة ⇒ "suitable" بفقدان 0%؛ فوقها يُحسب الفقدان المتوقَّع =
-    slope_pct_per_ds_m × (measured − threshold) مع تثبيته في المجال 0..100،
-    والتصنيف "marginal" إن كان الفقدان ≤ 25% وإلّا "unsuitable".
-    عند نقص البيانات ⇒ {"class": None, "note_ar": "بيانات غير كافية"}.
-    """
-    threshold = variety_salinity_threshold(variety_id)
+    """Keep the parent yield reference distinct from evidence for this variety."""
     variety = load_variety_card(variety_id)
-    parent_id = variety.get("parent_crop_id") if variety else None
-    crop = load_crop_card(parent_id) if parent_id else None
-    slope = crop.get("salinity", {}).get("slope_pct_per_ds_m") if crop else None
-
     try:
         reading = soil_ece(measured_ece_ds_m)
     except ValueError:
         reading = None
-    if threshold is None or slope is None or reading is None:
-        return {
-            "variety_id": variety_id,
-            "threshold_ece_ds_m": threshold,
-            "measured_ece_ds_m": reading.value_ds_m if reading else None,
-            "class": None,
-            "expected_yield_loss_pct": None,
-            "note_ar": "بيانات غير كافية",
-        }
-
-    measured = reading.value_ds_m
-    curve = YieldDeclineCurve(
-        parent_id,
-        threshold,
-        slope,
-        Quantity.SOIL_ECE,
-        MeasurementMethod.SATURATION_EXTRACT_25C,
-        crop_card_source(crop, f"services/sahool-platform/core/crop_cards/{parent_id}.yaml"),
-        note=f"threshold adjusted for variety {variety_id}",
-    )
-    loss = yield_loss_pct(reading, curve)
-    if measured <= threshold:
-        klass = "suitable"
-        note = "ECe عند/تحت عتبة الصنف — لا فقدان إنتاج متوقَّع من الملوحة"
-    else:
-        if loss <= _MARGINAL_MAX_LOSS_PCT:
-            klass = "marginal"
-            note = "ECe فوق العتبة — فقدان إنتاج محدود متوقَّع؛ يُنصح بمتابعة الإدارة الملحيّة"
-        else:
-            klass = "unsuitable"
-            note = "ECe فوق العتبة بفقدان إنتاج مرتفع — غير ملائم لهذا الصنف دون تحسين"
-
-    return {
+    result = {
         "variety_id": variety_id,
-        "threshold_ece_ds_m": threshold,
-        "measured_ece_ds_m": measured,
-        "class": klass,
-        "expected_yield_loss_pct": round(loss),
-        "note_ar": note,
+        "decision": "HOLD",
+        "display_only": True,
+        "ec_quantity": Quantity.SOIL_ECE.value,
+        "threshold_ece_ds_m": None,
+        "measured_ece_ds_m": reading.value_ds_m if reading else None,
+        "class": None,
+        "expected_yield_loss_pct": None,
+        "parent_reference": None,
+        "note_ar": "بيانات غير كافية",
     }
+    if not variety or not reading or variety.get("variety_id") != variety_id:
+        return result
+
+    parent = variety.get("parent_crop_id")
+    crop = load_crop_card(parent) if parent else None
+    if not crop or crop.get("crop_id") != parent:
+        return result
+    for curve in records_from_crop_card(
+        crop, f"services/sahool-platform/core/crop_cards/{parent}.yaml"
+    ):
+        if isinstance(curve, YieldDeclineCurve):
+            result["parent_reference"] = {"crop": parent, **_reference(reading, curve)}
+            result["note_ar"] = "تقييم الصنف معلّق. منحنى الملوحة مرجع للمحصول الأمّ وحده."
+            break
+
+    curve = _variety_curve(variety)
+    if curve:
+        result.update(_reference(reading, curve))
+        result["decision"] = "PROVISIONAL"
+        result["note_ar"] = "تقدير مرجعي لأثر الملوحة وحدها وفق بطاقة الصنف."
+    return result
 
 
 def expected_harvest(variety_id: str, sowing_date: datetime.date) -> dict:

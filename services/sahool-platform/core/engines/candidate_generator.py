@@ -49,11 +49,11 @@ class CropCandidate:
 
     crop_id: str
     name_ar: str
-    is_suited: bool  # من suited_for_zone (ملاءمة إقليميّة موثّقة)
-    water_need_level: str = "mid"  # low/mid/high (crop_water_sensitivity)
-    upfront_cost_level: str = "mid"  # low/mid/high (economic_adaptation)
+    is_suited: bool | None = None  # None means no regional assessment
+    water_need_level: str = "unknown"  # low/mid/high (crop_water_sensitivity)
+    upfront_cost_level: str = "unknown"  # low/mid/high (economic_adaptation)
     profit_potential_level: str = "unknown"  # low/mid/high/unknown
-    is_staple: bool = False  # محصول أساسي (للأمن الغذائي)
+    is_staple: bool | None = None  # محصول أساسي (للأمن الغذائي)
     drought_score: float | None = None  # من drought_resilience [0,1] أو None
 
 
@@ -84,6 +84,8 @@ _GOAL_WEIGHTS: dict[FarmerGoal, dict[str, float]] = {
 
 # تسمية المكوّنات (لإعلان المجهول في flags_ar بوضوح)
 _COMP_LABEL_AR = {
+    "suitability": "تقييم الملاءمة الإقليميّة",
+    "staple": "تصنيف المحصول الأساسي",
     "drought": "تحمّل الجفاف",
     "water": "حاجة الماء",
     "affordability": "التكلفة المسبقة",
@@ -106,7 +108,11 @@ def _components(c: CropCandidate) -> dict[str, tuple[float, str, bool]]:
         return base if known else base + " — مجهول، محايد"
 
     return {
-        "suitability": (1.0 if c.is_suited else 0.2, "ملاءمة إقليميّة (suited_for_zone)", True),
+        "suitability": (
+            0.5 if c.is_suited is None else 1.0 if c.is_suited else 0.2,
+            _ann("ملاءمة إقليميّة", c.is_suited is not None),
+            c.is_suited is not None,
+        ),
         "drought": (
             c.drought_score if drought_known else 0.5,
             _ann("تحمّل الجفاف (drought_resilience)", drought_known),
@@ -127,18 +133,22 @@ def _components(c: CropCandidate) -> dict[str, tuple[float, str, bool]]:
             _ann("إمكان الربح", profit_known),
             profit_known,
         ),
-        "staple": (1.0 if c.is_staple else 0.4, "محصول أساسي (أمن غذائي)", True),
+        "staple": (
+            0.5 if c.is_staple is None else 1.0 if c.is_staple else 0.4,
+            _ann("محصول أساسي (أمن غذائي)", c.is_staple is not None),
+            c.is_staple is not None,
+        ),
     }
 
 
-def score_candidate(c: CropCandidate, goal: FarmerGoal) -> dict:
+def score_candidate(c: CropCandidate, goal: FarmerGoal, *, client_supplied: bool = False) -> dict:
     """يقيّم خياراً حسب الهدف (حتميّ، شفّاف) — يُظهر تفكيك الدرجة ومصادرها."""
     comps = _components(c)
     weights = _GOAL_WEIGHTS[goal]
     breakdown = {}
     total = 0.0
     flags = []
-    if not c.is_suited:
+    if c.is_suited is False:
         flags.append("غير مناسب إقليميّاً (معروض للوكالة، مُرتَّب أدنى)")
     for key, w in weights.items():
         val, src, known = comps[key]
@@ -148,7 +158,10 @@ def score_candidate(c: CropCandidate, goal: FarmerGoal) -> dict:
             "value": round(val, 3),
             "weight": w,
             "contribution": contribution,
-            "source_ar": src,
+            "source": "client_unverified" if client_supplied else "internal",
+            "source_ar": ("إدخال المستخدم غير المتحقّق منه" if known else "مجهول، محايد")
+            if client_supplied
+            else src,
             "known": known,
         }
         if not known:  # أعلِن كلّ صفة مجهولة مؤثّرة في هذا الهدف (محايدة)
@@ -163,34 +176,43 @@ def score_candidate(c: CropCandidate, goal: FarmerGoal) -> dict:
     }
 
 
-def generate_candidates(candidates: list[CropCandidate], goal: FarmerGoal, top_n: int = 3) -> dict:
+def generate_candidates(
+    candidates: list[CropCandidate],
+    goal: FarmerGoal,
+    top_n: int = 3,
+    *,
+    client_supplied: bool = False,
+) -> dict:
     """يولّد بدائل مُقيَّمة مرتّبة حسب الهدف — كلّها مرئيّة، الأعلى مُبرَزة.
 
     لا حذف: الخيار غير المناسب يُرتَّب أدنى لكن يبقى معروضاً (استقلاليّة المزارع).
     """
-    scored = [score_candidate(c, goal) for c in candidates]
+    if isinstance(top_n, bool) or not isinstance(top_n, int) or top_n <= 0:
+        raise ValueError("top_n must be a positive integer")
+    scored = [score_candidate(c, goal, client_supplied=client_supplied) for c in candidates]
     # المناسب إقليميّاً أوّلاً ثمّ الأعلى درجةً: لا يتقدّم غير المناسب على مناسب
     # موجود (تجسيد «غير المناسب أدنى دون حذف»). الكلّ يبقى معروضاً.
-    scored.sort(key=lambda s: (0 if s["is_suited"] else 1, -s["score"]))
+    order = {True: 0, None: 1, False: 2}
+    scored.sort(key=lambda s: (order[s["is_suited"]], -s["score"]))
     for i, s in enumerate(scored):
         s["rank"] = i + 1
-        s["highlighted"] = i < top_n  # ضمن الأعلى المُقترَحة
+        s["highlighted"] = not client_supplied and s["is_suited"] is True and i < top_n
+    recommended = next((s for s in scored if s["highlighted"]), None)
     return {
         "goal": goal.value,
         "goal_ar": goal.label_ar,
         "display_only": True,  # طبقة استرشاد — لا تفرض قراراً
         "total_candidates": len(scored),
-        "recommended": scored[0] if scored else None,
+        "recommended": recommended,
+        "decision": "PROVISIONAL" if recommended else "HOLD",
+        "source": "client_unverified" if client_supplied else "internal",
         "candidates": scored,  # كلّها (مرتّبة) — لا حذف
         "all_options_visible": True,
         "weights_used": _GOAL_WEIGHTS[goal],
-        "agency_note_ar": (
-            "ترتيب مقترح حسب هدفك المُعلَن — لا حصر. كلّ الخيارات معروضة (حتى "
-            "غير المناسب إقليميّاً)؛ لك أن تختار ما يوافق رؤيتك وظروفك."
-        ),
+        "agency_note_ar": "مقارنة حسب الهدف. كل الخيارات معروضة، بما فيها المجهولة وغير المناسبة.",
         "honesty_note_ar": (
-            "تقييم حتميّ بأوزان صريحة على صفات موثّقة (ملاءمة/تحمّل جفاف/حاجة ماء/"
-            "تكلفة). الصفة المجهولة تُسهم محايدةً وتُعلَن — لا اختراع. ليس نموذجاً "
-            "يتعلّم؛ يركّب محرّكات سهول القائمة في بدائل شفّافة قابلة للمراجعة."
+            "الصفات من إدخالك ولم تتحقّق منها المنصّة. هذه مقارنة افتراضيّة ولا تصدر عنها توصية زراعة."
+            if client_supplied
+            else "التقييم بأوزان صريحة. تُعرض الصفات المجهولة بقيمة محايدة للمقارنة."
         ),
     }

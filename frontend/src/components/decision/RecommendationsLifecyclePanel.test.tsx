@@ -3,12 +3,16 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+const candidate = vi.hoisted(() => ({ mutate: vi.fn(), data: undefined as unknown }));
 const econ = vi.hoisted(() => ({ mutate: vi.fn(), reset: vi.fn() }));
-vi.mock('../../hooks/useRecommendationsLifecycle', async original => ({
-  ...(await original<typeof import('../../hooks/useRecommendationsLifecycle')>()),
+vi.mock('../ds', () => ({ T: {} }));
+vi.mock('../../services/api', () => ({ kongApi: {} }));
+vi.mock('../../lib/inspectionSession', () => ({ assertInspectionSession: vi.fn() }));
+vi.mock('../../hooks/useRecommendationsLifecycle', () => ({
+  isRecommendationsDisabled: () => false,
   useRecommendationEngines: () => ({ data: undefined }),
   useCapacityProfiles: () => ({ data: undefined }),
-  useGenerateCandidates: () => ({ mutate: vi.fn() }),
+  useGenerateCandidates: () => candidate,
   useRecordRecommendationOutcome: () => ({ mutate: vi.fn() }),
   useEconomicAdaptation: () => econ,
 }));
@@ -48,4 +52,16 @@ it.each([[AREA, 'المساحة'], [INCOME, 'الدخل السنويّ']])('refu
   press();
   expect(econ.mutate).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('never promotes an unverified client option even against a stale response', () => {
+  candidate.data = {
+    total_candidates: 1,
+    candidates: [{ crop_id: 'test', name_ar: 'تجربة', rank: 1, score: 1, is_suited: true, highlighted: true, flags_ar: [] }],
+  };
+  render(<RecommendationsLifecyclePanel />);
+  expect(screen.getByText(/تجربة/)).toBeTruthy();
+  expect(screen.queryByText('ضمن المُقترَح')).toBeNull();
+  expect(screen.getByText(/مقارنة افتراضيّة/)).toBeTruthy();
+  candidate.data = undefined;
 });

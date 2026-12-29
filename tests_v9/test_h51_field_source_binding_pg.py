@@ -244,6 +244,8 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
             "sodium_meq_l": None,
             "calcium_meq_l": None,
             "magnesium_meq_l": None,
+            "boron_mg_l": None,
+            "chloride_mg_l": None,
         }
         assert qualities[2] == {
             "ec_ds_m": 1,
@@ -252,6 +254,8 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
             "sodium_meq_l": None,
             "calcium_meq_l": None,
             "magnesium_meq_l": None,
+            "boron_mg_l": None,
+            "chloride_mg_l": None,
         }
         assert qualities[3] is None
         # Equal-time conflicting evidence must not permit the lower EC to clear the gate.
@@ -369,6 +373,156 @@ async def test_binding_samples_are_as_of_evaluation_time(
         else:
             assert gate["status"] == "blocked" and expected_reason in gate["blocking_reasons"], gate
         assert blend["gate_effect"] == "advisory_worst_source_gate_unchanged"
+    finally:
+        await app.close()
+        await admin.close()
+
+
+async def _bind_blend_source(admin, scope, field, valid_from, ratio):
+    src = await _seed_source(admin, scope, ec_limit=3)
+    await admin.execute(
+        """INSERT INTO field_irrigation_source_assignments
+           (tenant_id,field_id,water_source_id,valid_from,mixing_ratio)
+           VALUES($1,$2,$3,$4,$5)""",
+        scope,
+        field,
+        src,
+        valid_from,
+        ratio,
+    )
+    return src
+
+
+@pytest.mark.asyncio
+async def test_blend_uses_selected_boron_and_chloride_with_only_v170_sample_columns():
+    """Keep measured zeros and unknowns distinct even before v312 adds Na/Ca/Mg."""
+    app = await _connect(APP_URL)
+    admin = await _connect(ADMIN_URL)
+    try:
+        await _assert_app_role_restricted(app)
+        tenant, other = str(uuid4()), str(uuid4())
+        field = f"h51-trace-{uuid4()}"
+        now = datetime.now(UTC)
+        past = now - timedelta(hours=4)
+
+        async def sample(scope, src, at, ec, boron, chloride, grade="certified"):
+            await admin.execute(
+                """INSERT INTO irrigation_water_quality_samples
+                   (tenant_id,water_source_id,sampled_at,ec_ds_m,boron_mg_l,chloride_mg_l,quality)
+                   VALUES($1,$2,$3,$4,$5,$6,$7)""",
+                scope,
+                src,
+                at,
+                ec,
+                boron,
+                chloride,
+                grade,
+            )
+
+        async def bind(scope, ratio, ec, boron, chloride):
+            src = await _bind_blend_source(admin, scope, field, past, ratio)
+            await sample(scope, src, past, ec, boron, chloride)
+            return src
+
+        first = await bind(tenant, 0.25, 1, 0, 40)
+        second = await bind(tenant, 0.75, 3, 0.8, 120)
+        await bind(other, 1, 2, 8, 900)
+        await sample(tenant, first, now, 1, 8, 800, grade="measured")
+        await sample(tenant, second, now + timedelta(hours=1), 2, 9, 900)
+
+        assert await resolve_active_bindings(app, field, now=now) == []
+        await app.execute("SELECT set_config('app.current_tenant',$1,false)", tenant)
+        rows = await resolve_active_bindings(app, field, now=now)
+        assert {row["water_source_id"] for row in rows} == {first, second}
+        blend = summarize_blend_water_quality(rows)
+        assert blend["ec_ds_m"]["value"] == pytest.approx(2.5)
+        assert blend["sar"]["value"] is None
+        assert blend["boron_mg_l"] == pytest.approx(0.6)
+        assert blend["chloride_mg_l"] == pytest.approx(100)
+
+        # A newer sample supersedes the whole row. Only chloride remains computable.
+        await sample(tenant, second, now, 3, None, 0)
+        blend = summarize_blend_water_quality(await resolve_active_bindings(app, field, now=now))
+        assert blend["boron_mg_l"] is None
+        assert blend["chloride_mg_l"] == pytest.approx(10)
+        await app.execute("SELECT set_config('app.current_tenant',$1,false)", other)
+        blend = summarize_blend_water_quality(await resolve_active_bindings(app, field, now=now))
+        assert (blend["boron_mg_l"], blend["chloride_mg_l"]) == (8, 900)
+    finally:
+        await app.close()
+        await admin.close()
+
+
+@pytest.mark.asyncio
+async def test_planting_water_evidence_preserves_scope_samples_and_worst_source_gate():
+    from api.planting_field_evidence import read_water
+
+    app = await _connect(APP_URL)
+    admin = await _connect(ADMIN_URL)
+    try:
+        await _assert_app_role_restricted(app)
+        tenant, other = str(uuid4()), str(uuid4())
+        field = f"h51-plant-{uuid4()}"
+        now = datetime.now(UTC)
+        past = now - timedelta(hours=4)
+
+        async def sample(scope, src, at, ec, sodium, calcium, boron, chloride):
+            sample_id = await admin.fetchval(
+                """INSERT INTO irrigation_water_quality_samples
+                   (tenant_id,water_source_id,sampled_at,quality,ec_ds_m,sodium_meq_l,
+                    calcium_meq_l,magnesium_meq_l,boron_mg_l,chloride_mg_l)
+                   VALUES($1,$2,$3,'certified',$4,$5,$6,1,$7,$8) RETURNING id""",
+                scope,
+                src,
+                at,
+                ec,
+                sodium,
+                calcium,
+                boron,
+                chloride,
+            )
+            return str(sample_id)
+
+        async def read(scope):
+            await app.execute("SELECT set_config('app.current_tenant',$1,false)", scope)
+            return await read_water(app, field, now=now)
+
+        first = await _bind_blend_source(admin, tenant, field, past, 0.25)
+        second = await _bind_blend_source(admin, tenant, field, past, 0.75)
+        foreign = await _bind_blend_source(admin, other, field, past, 1)
+        first_id = await sample(tenant, first, past, 1, 1, 7, 0.2, 40)
+        second_id = await sample(tenant, second, past, 2, 5, 1, 0.6, 120)
+        foreign_id = await sample(other, foreign, past, 1, 0, 1, 0, 0)
+        unbound = await read(str(uuid4()))
+        assert unbound["status"] == "UNKNOWN"
+        assert unbound["samples"] == []
+        assert all(value is None for value in unbound["values"].values())
+
+        evidence = await read(tenant)
+        assert evidence["status"] == "AVAILABLE"
+        assert evidence["values"] == pytest.approx(
+            {"ecw_ds_m": 1.75, "sar": 4 / (1.75**0.5), "boron_mg_l": 0.5, "chloride_mg_l": 100}
+        )
+        assert {
+            (s["water_source_id"], s["water_quality_sample_id"], s["sampled_at"])
+            for s in evidence["samples"]
+        } == {(first, first_id, past.isoformat()), (second, second_id, past.isoformat())}
+
+        # A quarter of the water at EC 5 leaves the blend at 2.75, below the source limit.
+        await sample(tenant, first, now, 5, 1, 7, 0.2, 40)
+        blocked = await read(tenant)
+        assert blocked["values"]["ecw_ds_m"] == pytest.approx(2.75)
+        assert blocked["status"] == "BLOCKED"
+        independent = await read(other)
+        assert independent["status"] == "AVAILABLE"
+        assert [s["water_quality_sample_id"] for s in independent["samples"]] == [foreign_id]
+        assert independent["values"]["sar"] == 0
+
+        # An unresolved, lower-grade hazard blocks even while the selected sample is safe.
+        await _add_sample(admin, other, foreign, ec=4, quality="measured", sampled_at=now)
+        hazard = await read(other)
+        assert hazard["samples"][0]["water_quality_sample_id"] == foreign_id
+        assert hazard["status"] == "BLOCKED"
     finally:
         await app.close()
         await admin.close()

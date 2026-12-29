@@ -19,7 +19,7 @@ from canonical_weather_state import (
     vpd_view,
     weather_state_report,
 )
-from chill_accumulation import compute_chill_accumulation
+from chill_accumulation import chill_window, compute_chill_accumulation
 from et0 import et0_series_product
 from fastapi import Body, HTTPException, Query
 from hourly_etc import build_hourly_etc_product
@@ -37,7 +37,7 @@ from open_meteo import (
     readiness_probe,  # noqa: F401 — إعادة تصدير للواجهة/الحُرّاس (نمط main.X)
 )
 from operations import SUPPORTED_OPERATIONS, advice_ar, best_operation_frame, operation_suitability
-from pollination_risk import compute_pollination_risk
+from pollination_risk import FLOWERING_STAGES, compute_pollination_risk, resolve_thresholds
 from pydantic import BaseModel, ConfigDict, Field
 from raw_weather_processing import RawWeatherProcessRequest, build_raw_weather_response
 from thermal_stress import compute_compound_thermal_stress
@@ -764,6 +764,9 @@ async def pollination_risk(
     model: str = "best_match",
 ):
     """خطر الطقس على التلقيح أثناء الإزهار (fail-closed خارج مرحلة الإزهار)."""
+    if (stage or "").strip().lower() not in FLOWERING_STAGES or resolve_thresholds(crop) is None:
+        context = compute_pollination_risk(crop=crop, stage=stage, day_max_c=None, night_min_c=None)
+        return {"location": {"lat": lat, "lon": lon}, "model": model, **context}
     key = f"pwr:{lat:.4f}:{lon:.4f}:{days}:{model}"
     series, state, _age = cache_get(key)
     if series is None or state != "fresh":
@@ -791,7 +794,11 @@ async def chill_accumulation(
     end_date: str = Query(..., min_length=10, max_length=10),
 ):
     """تراكم البرودة الموسميّ (Chilling Hours + Utah) للأشجار المتساقطة من سلسلة تاريخيّة."""
-    key = f"chill:{lat:.4f}:{lon:.4f}:{start_date}:{end_date}"
+    if chill_window(start_date, end_date) is None:
+        raise HTTPException(
+            status_code=422, detail="حدّد فترة صحيحة من يوم إلى 366 يوماً بصيغة YYYY-MM-DD."
+        )
+    key = f"chill:utc:{lat:.4f}:{lon:.4f}:{start_date}:{end_date}"
     series, state, _age = cache_get(key)
     if series is None or state != "fresh":
         try:
@@ -803,7 +810,13 @@ async def chill_accumulation(
                 status_code=503, detail=f"تعذّر جلب السلسلة التاريخيّة الساعيّة: {exc}"
             ) from exc
         cache_set(key, series)
-    result = compute_chill_accumulation(crop=crop, hourly_temp_c=series.get("hourly_temp_c"))
+    result = compute_chill_accumulation(
+        crop=crop,
+        hourly_temp_c=series.get("hourly_temp_c"),
+        hourly_time=series.get("hourly_time"),
+        start_date=start_date,
+        end_date=end_date,
+    )
     return {
         "location": {"lat": lat, "lon": lon},
         "window": {"start_date": start_date, "end_date": end_date},

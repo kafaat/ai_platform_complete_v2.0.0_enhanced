@@ -16,6 +16,8 @@ api/planting_calendar.py — تقويم مواعيد الزراعة المثلى
 
 from __future__ import annotations
 
+from core.season_phenology import resolve_crop_id
+
 # نوافذ الزراعة (بالأشهر الميلاديّة) لمحاصيل اليمن الرئيسيّة
 # month_window = (شهر البداية، شهر النهاية)؛ optimal = الأشهر المثلى داخلها
 _PLANTING: dict[str, dict] = {
@@ -74,15 +76,6 @@ _PLANTING: dict[str, dict] = {
     },
 }
 
-_ALIASES = {
-    "قمح": "wheat",
-    "شعير": "barley",
-    "ذرة شامية": "maize",
-    "ذرة شاميّة": "maize",
-    "ذرة رفيعة": "sorghum",
-    "دخن": "millet",
-}
-
 _MONTH_AR = {
     1: "يناير",
     2: "فبراير",
@@ -100,10 +93,8 @@ _MONTH_AR = {
 
 
 def _resolve(crop: str) -> str | None:
-    c = crop.strip().lower()
-    if c in _PLANTING:
-        return c
-    return _ALIASES.get(crop.strip())
+    key = resolve_crop_id(crop)
+    return key if key in _PLANTING else None
 
 
 def _months_ar(months: list[int]) -> str:
@@ -155,7 +146,7 @@ def check_planting_date(crop: str, month: int) -> dict:
     key = _resolve(crop)
     if not key:
         return {"supported": False, "message_ar": f"المحصول «{crop}» غير مدعوم."}
-    if not 1 <= month <= 12:
+    if isinstance(month, bool) or not isinstance(month, int) or not 1 <= month <= 12:
         return {"supported": False, "message_ar": "الشهر يجب أن يكون 1-12."}
 
     c = _PLANTING[key]
@@ -172,8 +163,12 @@ def check_planting_date(crop: str, month: int) -> dict:
     else:
         status, status_ar = "off_window", "⚠ خارج النافذة"
         # حدّد إن كان تبكيراً أم تأخيراً (تقريبي عبر القرب من البداية/النهاية)
-        before = month < window[0]
-        risk = c["early_risk_ar"] if before else c["late_risk_ar"]
+        until_start = (window[0] - month) % 12
+        since_end = (month - window[-1]) % 12
+        if until_start == since_end:
+            risk = f"{c['early_risk_ar']} {c['late_risk_ar']}"
+        else:
+            risk = c["early_risk_ar"] if until_start < since_end else c["late_risk_ar"]
         advice = (
             f"{_MONTH_AR[month]} خارج نافذة زراعة {c['name_ar']} ({_months_ar(window)}). " + risk
         )
@@ -181,6 +176,8 @@ def check_planting_date(crop: str, month: int) -> dict:
     return {
         "supported": True,
         "crop_ar": c["name_ar"],
+        "crop": key,
+        "month": month,
         "month_ar": _MONTH_AR[month],
         "status": status,
         "status_ar": status_ar,

@@ -16,10 +16,12 @@ insufficient_context. الدور ``supporting`` (المتطلّبات تختلف
 
 from __future__ import annotations
 
+import math
+from datetime import date, datetime, timedelta
 from typing import Any
 
 PRODUCT_ID = "chill_accumulation"
-PRODUCT_VERSION = "1.0.0"
+PRODUCT_VERSION = "1.1.0"
 THRESHOLD_SET_VERSION = "chill_requirements_v1_uncalibrated"
 
 # متطلّب ساعات البرودة التقريبيّ (Chilling Hours) لكسر السكون. قيم أدبيّة عامّة
@@ -55,16 +57,37 @@ def _utah_unit(temp_c: float) -> float:
     return -1.0
 
 
+def chill_window(start_date: str | None, end_date: str | None) -> tuple[datetime, int] | None:
+    """Inclusive UTC calendar dates, one annual cycle at most."""
+    if not start_date or not end_date:
+        return None
+    try:
+        start, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
+    except (TypeError, ValueError):
+        return None
+    days = (end - start).days + 1
+    if start.isoformat() != start_date or end.isoformat() != end_date or not 1 <= days <= 366:
+        return None
+    return datetime.combine(start, datetime.min.time()), 24 * days
+
+
 def compute_chill_accumulation(
     *,
     crop: str | None,
     hourly_temp_c: list[Any] | None,
+    hourly_time: list[str] | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> dict[str, Any]:
     """يحسب Chilling Hours + Utah Chill Units من سلسلة حرارة ساعيّة."""
     provenance: dict[str, Any] = {
         "product": PRODUCT_ID,
         "version": PRODUCT_VERSION,
         "threshold_set": THRESHOLD_SET_VERSION,
+        "time_basis": "UTC",
+        "scope": "requested_window_only",
+        "model": "chilling_hours_0_to_7.2_c",
+        "cultivar_calibrated": False,
         "dynamic_model": "not_implemented",  # صدق: لا نُزيّف Chill Portions
     }
     key = (crop or "").strip().lower()
@@ -79,23 +102,40 @@ def compute_chill_accumulation(
             "provenance": provenance,
         }
 
-    temps: list[float] = []
-    for v in hourly_temp_c or []:
-        try:
-            f = float(v)
-        except (TypeError, ValueError):
-            continue
-        if f == f:  # NaN-safe
-            temps.append(f)
+    window = chill_window(start_date, end_date)
 
-    if not temps:
+    def insufficient(reason: str) -> dict[str, Any]:
         return {
             "status": "insufficient_context",
             "crop": crop,
             "evidence_role": "supporting",
-            "limiting_factors": ["no_hourly_temperature_series"],
+            "limiting_factors": [reason],
+            "expected_hours": window[1] if window else None,
             "provenance": provenance,
         }
+
+    if not hourly_temp_c:
+        return insufficient("no_hourly_temperature_series")
+    if window is None:
+        return insufficient("invalid_or_missing_date_window")
+    start, expected = window
+    if not hourly_time or len(hourly_time) != expected or len(hourly_temp_c) != expected:
+        return insufficient("incomplete_hourly_coverage")
+
+    temps: list[float] = []
+    for i, (stamp, value) in enumerate(zip(hourly_time, hourly_temp_c, strict=True)):
+        # Open-Meteo's UTC archive emits one ISO minute stamp per hour.
+        if stamp != (start + timedelta(hours=i)).isoformat(timespec="minutes"):
+            return insufficient("hourly_timestamps_not_aligned")
+        if isinstance(value, bool):
+            return insufficient("invalid_hourly_temperature")
+        try:
+            t = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return insufficient("invalid_hourly_temperature")
+        if not math.isfinite(t):
+            return insufficient("invalid_hourly_temperature")
+        temps.append(t)
 
     chilling_hours = sum(1 for t in temps if 0.0 <= t <= 7.2)
     utah_units = round(sum(_utah_unit(t) for t in temps), 1)
@@ -106,11 +146,14 @@ def compute_chill_accumulation(
         "status": "ok",
         "crop": crop,
         "hours_analyzed": len(temps),
+        "expected_hours": expected,
+        "coverage_fraction": len(temps) / expected,
+        "note_ar": "المقارنة تخص الفترة المطلوبة ومرجعاً عاماً. يلزم تحديد سكون الصنف واحتياجه محلياً.",
         "chilling_hours": chilling_hours,
         "utah_chill_units": utah_units,
         "requirement_hours": requirement,
         "requirement_met_pct": pct,
-        "requirement_met": bool(pct is not None and pct >= 100.0),
+        "requirement_met": chilling_hours >= requirement,
         "confidence": 0.6,
         "evidence_role": "supporting",
         "provenance": provenance,

@@ -2016,6 +2016,7 @@ async def build_evidence_response(
     focused = None
     eligible_indices = scene_indices
     review_only = False
+    planting = False
     if day:
         answer_ar = (
             f"تتضمن تواريخ الالتقاط المحمّلة مشهداً بتاريخ {day}."
@@ -2040,13 +2041,31 @@ async def build_evidence_response(
                 (s.get("result_status") for s in evidence_sources if s.get("key") == "rag"), None
             ),
         )
-        from .field_answer import dated_indices, field_answer
+        from .field_answer import dated_indices, field_answer, planting_answer, planting_question
 
         if day and scene_indices:
             eligible_indices = dated_indices(
                 req.question, field_state, scene_indices, req.field_id, tenant_id
             )
-        if req.current_field_state is None:
+        planting = (
+            not day
+            and not reclamation
+            and answer_gap in {"question_needs_context", "surface_sample_verification_required"}
+            and planting_question(req.question)
+        )
+        if planting:
+            focused = planting_answer(
+                req.question,
+                owner=req.current_field_state is None,
+                state=field_state,
+                field_id=req.field_id,
+                tenant_id=tenant_id,
+                day=None,
+                scene_indices=(),
+                evidence_ids=evidence_ids,
+                harvest=None,
+            )
+        elif req.current_field_state is None:
             focused = field_answer(
                 req.question,
                 answer_gap,
@@ -2150,7 +2169,7 @@ async def build_evidence_response(
             voice_read_only=voice_read_only,
             deadline=work_deadline,
         )
-    generate_chat = endpoint_mode == "chat" and _generation_allowed(tenant_id)
+    generate_chat = endpoint_mode == "chat" and not planting and _generation_allowed(tenant_id)
     selection = None
     if (
         not safety
