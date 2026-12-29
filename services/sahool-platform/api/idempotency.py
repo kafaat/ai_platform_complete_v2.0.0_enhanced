@@ -34,7 +34,8 @@ import hashlib
 import json
 import os
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -77,19 +78,28 @@ class WriteInProgress(HTTPException):
         )
 
 
-async def take_lock(conn, sql: str, *args) -> None:
-    """Run the locking statement ``sql``, waiting at most ``LOCK_WAIT_S``, else
-    :class:`WriteInProgress`. A waiter holds a pool connection, so an unbounded wait behind a slow
-    owner stops requests that have nothing to do with it. Other statements keep their own limit.
+@asynccontextmanager
+async def short_lock_waits(conn) -> AsyncIterator[None]:
+    """Inside, a statement waits at most ``LOCK_WAIT_S`` for each lock it asks for, its triggers'
+    locks too, else :class:`WriteInProgress`. A waiter holds a pool connection, so an unbounded
+    wait behind a slow owner stops requests that have nothing to do with it. Needs an open
+    transaction, which the refusal must end; ``take_lock`` inside it ends the limit early.
     """
     await conn.execute(f"SET LOCAL lock_timeout = '{LOCK_WAIT_S}s'")
     try:
-        await conn.execute(sql, *args)
+        yield
     except Exception as exc:
         if getattr(exc, "sqlstate", None) != "55P03":  # lock_not_available
             raise
         raise WriteInProgress() from None
     await conn.execute("SET LOCAL lock_timeout TO DEFAULT")
+
+
+async def take_lock(conn, sql: str, *args) -> None:
+    """Run the locking statement ``sql`` under :func:`short_lock_waits`. Other statements keep
+    their own limit."""
+    async with short_lock_waits(conn):
+        await conn.execute(sql, *args)
 
 
 def retention_days() -> int:

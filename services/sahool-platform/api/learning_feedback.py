@@ -227,10 +227,14 @@ def comparable_pool_rows(
     def _reject(reason: str) -> None:
         rejected[reason] = rejected.get(reason, 0) + 1
 
+    # حلُّ الاسم يقرأ بطاقة المحصول، والتقييم يمسك قفلَ تعلّم المستأجر: مرّةٌ لكلّ اسم لا لكلّ صفّ.
+    crop_ids = {
+        name: resolve_crop_id(name) for name in {str(r.get("crop") or "") for r in candidates}
+    }
     for row in candidates:
         if not row.get("tenant_id") or _normalized_tenant(row.get("tenant_id")) != tenant:
             _reject("tenant_mismatch")
-        elif resolve_crop_id(str(row.get("crop") or "")) != crop_id:
+        elif crop_ids[str(row.get("crop") or "")] != crop_id:
             _reject("crop_mismatch")
         elif not row.get("season_id"):
             _reject("missing_season")
