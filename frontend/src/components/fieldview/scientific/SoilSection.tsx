@@ -264,6 +264,9 @@ function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[
   const reasons: unknown[] = Array.isArray(gate.reasons) ? gate.reasons : [null];
   const conflicts: unknown[] = Array.isArray(profile.conflicts) ? profile.conflicts : [null];
   const between = conflicts.filter(c => record(c).property === 'soil_moisture' && isConflict(c)).map(c => depths(record(c)));
+  // Two readings that do differ, and the farm's own setting is why they are not in dispute.
+  const accepted = conflicts.map(record).filter(c => c.property === 'soil_moisture' && !isConflict(c)
+    && finite(c.accepted_difference)).map(c => ({band:depths(c), points:c.accepted_difference}));
   const withheld = [...new Set([
     ...(gate.passed !== true || reasons.some(r => !present(r)) || conflicts.some(c => !present(record(c).property))
       ? ['نقص دليل الجودة'] : []),
@@ -279,6 +282,7 @@ function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[
       <thead><tr><th scope="col">العمق سم</th><th scope="col">نوع النسبة والجهاز ووقت القياس</th></tr></thead>
       <tbody>{layers.map(({band,properties}, i) => {
         const reading = layerMoisture(record(properties.soil_moisture),effective,asOf);
+        const within = accepted.find(a => a.band?.top === band?.top && a.band?.bottom === band?.bottom);
         const disputed = between.some(b => b?.top === band?.top && b?.bottom === band?.bottom);
         return <tr key={i}>
           <th scope="row"><bdi>{depthLabel(band)}</bdi></th>
@@ -287,6 +291,7 @@ function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[
             !reading ? 'قراءة غير مؤهلة للعرض' : <>
             {now - reading.at > SENSOR_TTL_MS && 'قراءة أرشيفية · '}
             {reading.label} {Number(reading.pct.toFixed(3))}٪ · <bdi>{reading.source}</bdi> · <bdi>{new Date(reading.at).toISOString()}</bdi>
+            {within && ` · قراءة أخرى لهذا العمق تختلف ضمن الفرق المقبول في إعداد المزرعة وقت اللقطة (${within.points} نقطة مئوية)`}
             {!reading.depthDeclared && ` · ${UNDECLARED_DEPTH}`}
             <meter min={0} max={100} value={reading.pct} aria-label={reading.label} style={{width:'100%'}}/>
           </>}</td>

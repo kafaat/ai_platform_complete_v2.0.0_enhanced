@@ -7,6 +7,19 @@ export interface FieldChangeAvailability {
   note?: string;
 }
 
+/** Which change the map counts, when it is not this service's own default. Empty otherwise. */
+export function changeThresholdNote(thresholds?: { slight?: unknown; slight_from?: unknown } | null): string {
+  const value = thresholds?.slight;
+  const limit = typeof value === 'number' && Number.isFinite(value) ? ` (${value})` : '';
+  if (thresholds?.slight_from === 'farm_setting') {
+    return `أصغر تغيّر محسوب هنا من إعداد المزرعة${limit}، لا من الحدّ الافتراضي.`;
+  }
+  if (thresholds?.slight_from === 'service_default_farm_value_unread') {
+    return `تعذّرت قراءة إعداد المزرعة لأصغر تغيّر، فاستُعمل الحدّ الافتراضي${limit}.`;
+  }
+  return '';
+}
+
 /** Human-readable refusal; never mislabel real imagery as missing when comparison fails. */
 export function unavailableFieldChangeMessage(change: FieldChangeAvailability): string {
   if (typeof change.note === 'string' && change.note.trim()) return change.note;
