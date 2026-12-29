@@ -120,6 +120,13 @@ def test_an_opening_is_measured_before_it_is_judged(rt):
             "well_quota_used",
             False,
         ),
+        (
+            # Nothing was sent now, but the opening before it may still run.
+            run(state="failed", reason="earlier_close_unconfirmed", nothing_sent=True),
+            not_open(),
+            "earlier_close_unconfirmed",
+            True,
+        ),
         (run(state="failed", reason="device_rejected"), not_open(), "device_rejected", True),
         (run(state="failed", reason="No: 7"), not_open(), "opening_refused", True),
         (

@@ -78,6 +78,9 @@ FiniteInteger = Annotated[int, BeforeValidator(_reject_boolean)]
 
 # Each error repeats its whole path: thousands of them in one deep body made a reply of 30 MB.
 _MAX_NONFINITE_ERRORS = 50
+# And the path is the sender's own text: 50 errors under one name of 60 KB made one of 3 MB.
+_MAX_PATH_STEPS = 20
+_MAX_NAME_LENGTH = 100
 
 
 class FiniteNumericInput(BaseModel):
@@ -108,8 +111,8 @@ class FiniteNumericInput(BaseModel):
                 location = []
                 while path is not None:
                     path, step = path
-                    location.append(step)
-                loc = tuple(reversed(location))
+                    location.append(step if isinstance(step, int) else str(step)[:_MAX_NAME_LENGTH])
+                loc = tuple(reversed(location))[:_MAX_PATH_STEPS]
                 errors.append({"type": "finite_number", "loc": loc, "input": repr(value)})
         if errors:
             raise ValidationError.from_exception_data(cls.__name__, errors)

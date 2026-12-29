@@ -126,6 +126,42 @@ def test_coincident_fields_separate_inserts_reads_and_retries(monkeypatch):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_corrected_capture_day_moves_the_image_and_no_day_moves_nothing(monkeypatch, staged):
+    """The day is no part of the product's key: processed again with the right one, the same row
+    must leave the wrong day, where its observation and its inspection no longer are."""
+    monkeypatch.setattr(db, "DATABASE_URL", DB)
+
+    async def run():
+        t = str(uuid4())
+        p = product(t, "fld_flown")
+
+        async def store(uri, day):
+            status = "pending" if staged else "ready"
+            assert await db.insert_raster_asset(
+                **args(p, uri, acquisition_date=day, asset_status=status)
+            )
+            target = {"tenant_id": t, "product_identity_key": p.key(), "cog_uri": uri}
+            assert not staged or await db.set_raster_asset_status(**target, status="ready")
+
+        async def shown(day):
+            seen = await db.fetch_latest_asset(p.field_id, p.indicator, day, tenant_id=t)
+            return seen and seen["cog_url"]
+
+        try:
+            await store("file:///wrong.tif", "2025-03-15")
+            await store("file:///right.tif", "2025-03-14")
+            assert len(await rows(t)) == 1
+            assert await shown("2025-03-14") == "file:///right.tif"
+            assert await shown("2025-03-15") is None
+            await store("file:///no-day.tif", None)
+            assert await shown("2025-03-14") == "file:///no-day.tif"
+        finally:
+            await clear(t)
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("old", ["provider", "pre_provider"])
 def test_forward_repair_only_on_owning_field_and_preserve_row_id(monkeypatch, old):
     monkeypatch.setattr(db, "DATABASE_URL", DB)

@@ -640,7 +640,7 @@ async def create_refresh_token(
     return token if stored else None
 
 
-async def revoke_jti(jti: str, exp: int | float | str) -> None:
+async def revoke_jti(jti: str, exp: int | float | str | None) -> None:
     """Add JTI to blacklist in Redis until it expires."""
     await revoke_access_jti(_redis, jti, exp, now=datetime.now(UTC).timestamp())
 

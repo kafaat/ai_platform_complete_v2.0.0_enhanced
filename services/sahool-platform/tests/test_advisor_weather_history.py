@@ -318,7 +318,22 @@ async def test_gaps_that_never_fill_do_not_stop_the_recent_days_live_pg(
         # ends before the step's, and what was answered is kept.
         assert archive._ASK_SECONDS <= HANDLER_TIMEOUT_SECONDS - 5
         monkeypatch.setattr(archive, "_ASK_SECONDS", 1.0)
-        for first in ("refuses", "answers"):
+
+        async def bad_then_busy(lat, lon, *, tenant_id, start_date, end_date):
+            calls.append(end_date)
+            if len(calls) == bad:
+                return {"days": "none"}
+            raise HTTPException(busy, "the owner or its client's own limit")
+
+        # The bad answer is told, whether it came first or after a wait. 504 first ends the pass.
+        for bad, busy in ((1, 429), (1, 502), (1, 503), (1, 504), (2, 429), (2, 502), (2, 503)):
+            calls.clear()
+            monkeypatch.setattr(archive.weather, "get_weather_historical", bad_then_busy)
+            with pytest.raises(ValueError):
+                await one_pass()
+            assert len(calls) == 2, (bad, busy)
+
+        for first in ("refuses", "answers", "answers badly"):
 
             async def then_silent(lat, lon, *, tenant_id, start_date, end_date, first=first):
                 calls.append(end_date)
@@ -327,16 +342,19 @@ async def test_gaps_that_never_fill_do_not_stop_the_recent_days_live_pg(
                 await asyncio.sleep(0.8)
                 if first == "refuses":
                     raise HTTPException(502, "bad gateway")
+                if first == "answers badly":
+                    return {"days": "none"}
                 return canonical_owner(date.fromisoformat(start_date), date.fromisoformat(end_date))
 
             before = await stored()
             monkeypatch.setattr(archive.weather, "get_weather_historical", then_silent)
             began = asyncio.get_running_loop().time()
-            with pytest.raises(HTTPException) as late:
+            with pytest.raises((HTTPException, ValueError)) as late:
                 await one_pass()
             # One limit for both: a limit for each range would take 1.8 s.
             assert asyncio.get_running_loop().time() - began < 1.6, first
-            assert late.value.status_code == 504 and len(calls) == 2, first
+            status = {"refuses": 502, "answers": 504}.get(first)
+            assert getattr(late.value, "status_code", None) == status and len(calls) == 2, first
             assert await stored() == before + (first == "answers")
 
 
