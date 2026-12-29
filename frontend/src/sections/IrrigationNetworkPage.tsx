@@ -154,6 +154,18 @@ export default function IrrigationNetworkPage() {
     return { label: 'غير مُجدية', cls: 'text-red-300', bg: '#2a0d0d', border: '#ef444455' };
   };
 
+  // Legacy overall_feasible means no proven violation, not complete evidence.
+  const verifiedCount = res?.zones.filter(z => z.status === 'feasible' && z.unchecked.length === 0).length ?? 0;
+  const networkStatus: IrrigationZoneStatus =
+    res && (!res.overall_feasible || res.zones.some(z => z.status === 'infeasible'))
+      ? 'infeasible'
+      : res && res.zone_count > 0 && res.zones.length === res.zone_count && verifiedCount === res.zone_count
+        ? 'feasible'
+        : 'feasible_unverified';
+  const networkView = statusView(networkStatus);
+  const wellLoadIncomplete = (wellId: string): boolean =>
+    res?.zones.some(z => z.path?.[z.path.length - 1] === wellId && z.unchecked.includes('demand')) ?? false;
+
   // المسار يُعرَض من البئر إلى المنطقة: الخادم يردّ [zone,…,well] ⇒ نعكسه للعرض.
   const renderPath = (path: string[] | null): string =>
     path == null ? 'مقطوعة' : [...path].reverse().join(' → ');
@@ -287,18 +299,20 @@ export default function IrrigationNetworkPage() {
 
           {/* Overall feasibility banner */}
           <div className="rounded-xl border p-4 flex items-center gap-3"
-            style={res.overall_feasible
-              ? { background: '#0c2a1a', borderColor: '#10b98155' }
-              : { background: '#2a0d0d', borderColor: '#ef444455' }}>
-            {res.overall_feasible
+            style={{ background: networkView.bg, borderColor: networkView.border }}>
+            {networkStatus === 'feasible'
               ? <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
-              : <XCircle className="w-6 h-6 text-red-400 shrink-0" />}
+              : networkStatus === 'infeasible'
+                ? <XCircle className="w-6 h-6 text-red-400 shrink-0" />
+                : <AlertTriangle className="w-6 h-6 text-amber-400 shrink-0" />}
             <div>
-              <div className={`text-base font-bold ${res.overall_feasible ? 'text-emerald-200' : 'text-red-200'}`}>
-                {res.overall_feasible ? 'الشبكة مُجدية للتنفيذ' : 'الشبكة غير مُجدية للتنفيذ'}
+              <div className={`text-base font-bold ${networkView.cls}`}>
+                {networkStatus === 'feasible' ? 'الشبكة مُجدية للتنفيذ'
+                  : networkStatus === 'infeasible' ? 'الشبكة غير مُجدية للتنفيذ'
+                  : 'جدوى الشبكة غير متحقَّق منها'}
               </div>
               <div className="text-[12px] text-slate-300">
-                {res.feasible_count} من {res.zone_count} منطقة مُجدية
+                {verifiedCount} من {res.zone_count} منطقة مُجدية
                 <span className="text-slate-500"> · المعايرة: {res.calibrated}</span>
               </div>
             </div>
@@ -329,7 +343,7 @@ export default function IrrigationNetworkPage() {
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-semibold text-slate-100">{z.zone_id}</span>
-                        <span className="text-[11px] text-slate-400">الطلب: {z.demand_m3.toFixed(0)} م³</span>
+                        <span className="text-[11px] text-slate-400">الطلب: {z.unchecked.includes('demand') ? 'غير معلوم' : `${z.demand_m3.toFixed(0)} م³`}</span>
                       </div>
                       <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${sv.cls}`}
                         style={{ border: `1px solid ${sv.border}` }}>
@@ -403,12 +417,14 @@ export default function IrrigationNetworkPage() {
                     <tr key={i} className="text-slate-300"
                       style={{ borderBottom: '1px solid #25303f', background: w.over_capacity ? '#2a0d0d' : undefined }}>
                       <td className="px-3 py-1.5 font-medium text-slate-100">{w.well_id}</td>
-                      <td className="px-3 py-1.5">{w.capacity_m3.toFixed(0)}</td>
-                      <td className={`px-3 py-1.5 font-semibold ${w.over_capacity ? 'text-red-300' : 'text-slate-100'}`}>{w.load_m3.toFixed(0)}</td>
+                      <td className="px-3 py-1.5">{w.capacity_m3 == null ? 'غير معلوم' : w.capacity_m3.toFixed(0)}</td>
+                      <td className={`px-3 py-1.5 font-semibold ${w.over_capacity ? 'text-red-300' : 'text-slate-100'}`}>{w.load_m3.toFixed(0)}{wellLoadIncomplete(w.well_id) ? ' (حد أدنى)' : ''}</td>
                       <td className="px-3 py-1.5 text-xs">
                         {w.over_capacity
                           ? <span className="font-semibold text-red-300">تجاوز السعة</span>
-                          : <span className="text-emerald-300">ضمن السعة</span>}
+                          : w.capacity_m3 == null || wellLoadIncomplete(w.well_id)
+                            ? <span className="text-amber-300">غير مفحوص</span>
+                            : <span className="text-emerald-300">ضمن السعة</span>}
                       </td>
                     </tr>
                   ))}
