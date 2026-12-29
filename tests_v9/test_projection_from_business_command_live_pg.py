@@ -64,6 +64,9 @@ async def _read(db, projection):
 def test_f01_second_signature_commit_without_ack_and_restart(monkeypatch, tmp_path):
     if not NATS_BIN:
         pytest.skip("no nats-server (NATS_SERVER_BIN)")
+    # Outside the event loop: that module asks its database when it is imported.
+    from tests_v9.test_nats_outbox_staging_enablement_live import _Broker
+
     monkeypatch.setenv("SAHOOL_WATER_QUALITY_PROJECTIONS", "1")
 
     async def case(client, db, fields, actor):
@@ -73,7 +76,6 @@ def test_f01_second_signature_commit_without_ack_and_restart(monkeypatch, tmp_pa
         from workers.canonical_execution_learning_worker import handle_envelope
 
         import nats
-        from tests_v9.test_nats_outbox_staging_enablement_live import _Broker
 
         field = fields[0]
         projection = await _record(client, db, field, actor)
