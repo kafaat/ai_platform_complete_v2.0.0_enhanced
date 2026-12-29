@@ -2,7 +2,7 @@
 
 import os
 import re
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 
 from api.water_ledger_compute import ledger_day_start, ledger_today
 
@@ -41,6 +41,15 @@ async def current(conn, tenant, field, season):
     policy = os.getenv("IRRIGATION_TASK_POLICY_VERSION", "").strip()
     if not target or not policy or "unresolved" in policy or not season:
         return None
+    # Recheck at bind, authorization and claim. The first recommendation's
+    # source check cannot attest to a sample recorded after that read.
+    from api.irrigation_runtime_orchestrator import water_quality_action_blocker
+
+    blocker = await water_quality_action_blocker(
+        conn, tenant_id=tenant, field_id=field, wait_for_writers=False
+    )
+    if blocker is not None:
+        return None
     day = ledger_today()
     row = await conn.fetchrow(_CURRENT, tenant, field, season, day)
     if not row or not row["weather_snapshot_id"].strip() or not re.fullmatch(
@@ -62,11 +71,22 @@ async def current(conn, tenant, field, season):
     }
 
 
-async def bind(user, candidate, policy, ledger_date):
+async def bind(user, candidate, policy, ledger):
     """Only server-side references enter the candidate, before its content identity is sealed."""
     from api import platform_runtime
 
-    if not os.getenv("IRRIGATION_TASK_TARGET_ID") or ledger_date != ledger_today():
+    if (
+        not os.getenv("IRRIGATION_TASK_TARGET_ID")
+        or not ledger
+        or ledger.get("ledger_date") != ledger_today()
+    ):
+        return
+    revision = ledger.get("updated_at")
+    if (
+        ledger.get("ledger_id") is None
+        or not isinstance(revision, datetime)
+        or revision.tzinfo is None
+    ):
         return
     rec, evidence = candidate["recommendation"], candidate["provenance"]
     if (rec["should_irrigate"] is not True or rec["forecast_hold"] or
@@ -75,6 +95,13 @@ async def bind(user, candidate, policy, ledger_date):
     async with platform_runtime.tenant_connection(user, read_only=True) as conn:
         snapshot = await current(conn, str(user.tenant_id), candidate["field_id"], candidate["season_id"])
     if not snapshot:
+        return
+    source = snapshot["task_source"]
+    if (
+        source["ledger_id"] != str(ledger["ledger_id"])
+        or source["ledger_revision"] != revision.astimezone(UTC).isoformat()
+        or ledger["ledger_date"] != ledger_today()
+    ):
         return
     refs = snapshot["dispatch_evidence"]
     depth = rec.get("application", {}).get("gross_refill_mm")

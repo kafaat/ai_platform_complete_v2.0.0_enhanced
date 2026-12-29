@@ -4,7 +4,7 @@
 وكانت المنصّة تكتبهما بـSQL مباشر (``dual-writer`` في فرز الملكيّة). هنا تُقاس واجهةُ
 الكتابة التي يملكها المالك — لا نصُّها بل سلوكُها: التوكن، وإسنادُ المستأجِر من السياق
 الموثوق لا من الجسم، وحجبُ حقلٍ مجهولٍ أو لمستأجِرٍ آخر، وidempotency بمفتاح الطلب،
-والعزلُ الصريح في SQL فوق RLS. القاعدةُ تُحاكى باتّصالٍ مُسجِّل — لا PostgreSQL هنا؛
+والعزل الصريح في SQL فوق RLS. يشمل الاختبار الاختياري جدول تسجيل مؤقتاً في PostgreSQL.
 الشاهدُ الحيّ في ``tests_v9/test_d1_raster_invalidation_owner_api_integration.py``.
 """
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -231,6 +232,7 @@ def test_cog_command_is_upserted_under_the_context_tenant_and_the_row_is_returne
     }
     assert seen["tenant_id"] == TENANT and seen["quality_score"] == 91
     assert seen["metadata"] == {"quality": {"score": 91}}
+    assert seen["registration_only"] is True
 
 
 def test_cog_command_refuses_another_tenants_field_and_a_bad_token(owner_api, monkeypatch):
@@ -481,6 +483,16 @@ def test_the_pipeline_bridge_still_reports_success_through_the_shared_upsert(mon
     assert ok is True
     assert "INSERT INTO raster_registry" in conn.fetched[0][0]
     assert conn.fetched[0][1][8] is None  # Unknown output spacing is bound as SQL NULL.
+    assert conn.fetched[0][1][-1] is False  # Only the pipeline may update a previous product.
+
+
+def test_registry_rejects_nonidentical_replays(owner_api, monkeypatch):
+    conn = _RecordingConn([None])  # PostgreSQL rejected the conflict update.
+    _install(monkeypatch, conn)
+    with pytest.raises(HTTPException) as exc:
+        _run(rw.register_cog_entry(_cog(bands={}, bbox=None, cloud_pct=None), "svc-token"))
+    assert exc.value.status_code == 409 and exc.value.detail == "cog_registration_conflict"
+    assert conn.fetched[0][1][-1] is True and conn.closed
 
 
 @pytest.mark.parametrize("resolution", [None, 2.5])
@@ -505,3 +517,39 @@ def test_registry_preview_and_owner_command_agree_on_resolution(resolution):
     )
     assert record["resolution_m"] == command.resolution_m == resolution
     assert ("resolution_m_unknown" in record["quality"]["limiting_factors"]) == (resolution is None)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not os.getenv("RASTER_TEST_DATABASE_URL"), reason="isolated PostgreSQL required")
+def test_manual_cog_replay_preserves_the_original_scene_in_postgres(owner_api, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import asyncpg
+
+    async def run():
+        db = await asyncpg.connect(os.environ["RASTER_TEST_DATABASE_URL"])
+        try:
+            # Exercise the owner SQL against an isolated copy of the real v114 schema.
+            await db.execute("CREATE TEMP TABLE raster_registry (LIKE public.raster_registry INCLUDING ALL)")
+            await db.execute("SET search_path = pg_temp")
+
+            # Keep the temporary table alive through the three owner calls.
+            session = SimpleNamespace(execute=db.execute, fetchrow=db.fetchrow, close=AsyncMock())
+            _install(monkeypatch, session)
+            first = await rw.register_cog_entry(_cog(cloud_pct=75, quality_score=6), "svc-token")
+            replay = await rw.register_cog_entry(_cog(cloud_pct=75, quality_score=6), "svc-token")
+            assert replay["entry"] == first["entry"]
+            before = await db.fetchrow("SELECT * FROM pg_temp.raster_registry")
+            with pytest.raises(HTTPException) as conflict:
+                await rw.register_cog_entry(
+                    _cog(scene_id=None, cloud_pct=None, resolution_m=None, quality_score=70,
+                         bbox=None, bands={}, metadata={}),
+                    "svc-token",
+                )
+            assert conflict.value.status_code == 409
+            assert await db.fetch("SELECT * FROM pg_temp.raster_registry") == [before]
+        finally:
+            await db.close()
+
+    _run(run())

@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 
 def test_field_api_to_raster_grid(monkeypatch):
     import numpy as np

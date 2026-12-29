@@ -1,14 +1,7 @@
-"""api/routers/irrigation_recommendation.py — توصية ريّ موحَّدة مشروطة بالملوحة (H5)
-================================================================================
-نقطة جديدة ``POST /api/v1/irrigation-recommendation`` تكشف سياسة
-``api.irrigation_recommendation_policy.recommend_irrigation`` — تختار صيغة الريّ
-بحسب توفّر فحص EC المخبريّ (Ks دائماً عند توفّره + غسل مشروط)، وتتدهور بصدق.
+"""توصيات الري الموحّدة والمشروطة بالملوحة (H5).
 
-ET0 يُجلَب من **منتج محرّك الطقس** (``get_et0_product``) — المصدر الوحيد للمنصّة؛
-تعذّره ⇒ 503 fail-closed (لا نواة ET0 محلّيّة، WS-C.1b Zero-Legacy).
-
-**صدق:** مدخلات الملوحة (ECe/ECw/الصرف/الكفاءة) تُمرَّر صراحةً في الطلب — لا تُختلق.
-إثراؤها من حالة الحقل (soil_lab_tests) متابعةٌ لاحقة موثَّقة. القيم تحتاج معايرة ميدانيّة.
+تعتمد على منتج ET0 من خدمة الطقس. لا تصدر التوصية عند تعذّر الخدمة.
+تتولى خدمة القرار اعتماد مرشح الحقل قبل إرساله للتنفيذ.
 """
 
 from __future__ import annotations
@@ -699,7 +692,7 @@ async def field_irrigation_recommendation(
         if not execution and not applied_hold and not supply.get("source_blocker"):
             from api.task_dispatch_evidence import bind
 
-            await bind(user, candidate, provenance["policy_version"], ledger_date)
+            await bind(user, candidate, provenance["policy_version"], lrow)
         record_payload = {
             "decision_id": seal_irrigation_candidate(
                 candidate, tenant_key=tenant_key, field_id=field_id

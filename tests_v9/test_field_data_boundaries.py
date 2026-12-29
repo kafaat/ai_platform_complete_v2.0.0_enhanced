@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 PLATFORM = Path(__file__).resolve().parents[1] / "services/sahool-platform"
 
 

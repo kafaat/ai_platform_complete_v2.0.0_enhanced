@@ -11,7 +11,11 @@ type Band = {top: number; bottom: number};
 const SENSOR_TTL_MS = 4 * 3_600_000;
 // shared/contracts/soil/observation.py: OBSERVATION_CLOCK_SKEW_TOLERANCE_S
 const CLOCK_SKEW_MS = 120_000;
-const UNDECLARED_DEPTH = 'لم يصرّح الجهاز بعمقه، والنطاق افتراضي';
+// shared/contracts/soil/observation.py: the band of a reading that names none. One that names a
+// single bound is stored with the other's default, and is not itself the default.
+const undeclaredDepth = (band: {top: number; bottom: number}) => band.top === 0 && band.bottom === 30
+  ? 'لم يصرّح الجهاز بعمقه، والنطاق افتراضي'
+  : `لم يصرّح الجهاز بعمقه كاملًا (المخزَّن ${band.top}–${band.bottom} سم)`;
 // Readings stored before the platform recorded who named the depth.
 const UNSTATED_DEPTH = 'السجل لا يذكر هل صرّح الجهاز بعمقه';
 const record = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
@@ -153,7 +157,7 @@ function daySeries(scope: Props, data: unknown, until: number, start: number): {
     const declared = typeof row.depth_declared === 'boolean' ? row.depth_declared : null;
     const key = JSON.stringify([band.top, band.bottom, declared, row.device_id, row.channel_id, row.zone_id, unit, row.calibration_id]);
     const label = `${declared ? `${band.top}–${band.bottom} سم` :
-      declared === false ? UNDECLARED_DEPTH : `${UNSTATED_DEPTH} (المخزَّن ${band.top}–${band.bottom} سم)`} · ${unit} ٪ · جهاز ${row.device_id} · قناة ${row.channel_id ?? 'غير محددة'} · منطقة ${row.zone_id ?? 'غير محددة'} · معايرة ${row.calibration_id}`;
+      declared === false ? undeclaredDepth(band) : `${UNSTATED_DEPTH} (المخزَّن ${band.top}–${band.bottom} سم)`} · ${unit} ٪ · جهاز ${row.device_id} · قناة ${row.channel_id ?? 'غير محددة'} · منطقة ${row.zone_id ?? 'غير محددة'} · معايرة ${row.calibration_id}`;
     if (!series.has(key)) series.set(key, {label,points:[]});
     const group = series.get(key)!;
     group.points.push({at,value,id});
@@ -264,6 +268,9 @@ function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[
   const reasons: unknown[] = Array.isArray(gate.reasons) ? gate.reasons : [null];
   const conflicts: unknown[] = Array.isArray(profile.conflicts) ? profile.conflicts : [null];
   const between = conflicts.filter(c => record(c).property === 'soil_moisture' && isConflict(c)).map(c => depths(record(c)));
+  // Two readings that do differ, and the farm's own setting is why they are not in dispute.
+  const accepted = conflicts.map(record).filter(c => c.property === 'soil_moisture' && !isConflict(c)
+    && finite(c.accepted_difference)).map(c => ({band:depths(c), points:c.accepted_difference}));
   const withheld = [...new Set([
     ...(gate.passed !== true || reasons.some(r => !present(r)) || conflicts.some(c => !present(record(c).property))
       ? ['نقص دليل الجودة'] : []),
@@ -279,6 +286,7 @@ function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[
       <thead><tr><th scope="col">العمق سم</th><th scope="col">نوع النسبة والجهاز ووقت القياس</th></tr></thead>
       <tbody>{layers.map(({band,properties}, i) => {
         const reading = layerMoisture(record(properties.soil_moisture),effective,asOf);
+        const within = accepted.find(a => a.band?.top === band?.top && a.band?.bottom === band?.bottom);
         const disputed = between.some(b => b?.top === band?.top && b?.bottom === band?.bottom);
         return <tr key={i}>
           <th scope="row"><bdi>{depthLabel(band)}</bdi></th>
@@ -287,7 +295,8 @@ function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[
             !reading ? 'قراءة غير مؤهلة للعرض' : <>
             {now - reading.at > SENSOR_TTL_MS && 'قراءة أرشيفية · '}
             {reading.label} {Number(reading.pct.toFixed(3))}٪ · <bdi>{reading.source}</bdi> · <bdi>{new Date(reading.at).toISOString()}</bdi>
-            {!reading.depthDeclared && ` · ${UNDECLARED_DEPTH}`}
+            {within && ` · قراءة أخرى لهذا العمق تختلف ضمن الفرق المقبول في إعداد المزرعة وقت اللقطة (${within.points} نقطة مئوية)`}
+            {!reading.depthDeclared && ` · ${band ? undeclaredDepth(band) : 'لم يصرّح الجهاز بعمقه'}`}
             <meter min={0} max={100} value={reading.pct} aria-label={reading.label} style={{width:'100%'}}/>
           </>}</td>
         </tr>;

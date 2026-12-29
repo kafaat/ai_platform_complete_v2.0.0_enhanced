@@ -1,0 +1,110 @@
+name: Isolated validation 2243
+on:
+  push:
+    branches: ['codex/qualify-2243-1229-0be2030']
+permissions:
+  contents: read
+concurrency:
+  group: isolated-qualify-2243
+  cancel-in-progress: true
+jobs:
+  regenerate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Prepare the exact source without the temporary workflow
+        run: |
+          set -euo pipefail
+          git rm .github/workflows/isolated-qa-1229.yml
+          git -c user.email=41898282+github-actions[bot]@users.noreply.github.com -c user.name=github-actions[bot] commit -qm "Ephemeral source checkout"
+          python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: Generate gate inputs
+        run: |
+          set -euo pipefail
+          ruff check --fix . || echo "Remaining lint findings will be tested independently"
+          ruff format .
+          python - <<'PY'
+          import json,sys
+          from scripts.ci.platform_route_ownership_guard import collect_surface,MAP_PATH,load_map
+          doc=load_map()
+          live={(r.file,r.function,r.method,r.path):r.line for r in collect_surface()}
+          rows=doc["routes"]
+          if len(rows)!=len(live): raise RuntimeError("Ownership set changed")
+          for r in rows:
+              r["line"]=live[(r["file"],r["function"],r["method"],r["path"])]
+          MAP_PATH.write_text(json.dumps(doc,ensure_ascii=False,indent=2)+"\n")
+          PY
+          python scripts/ci/platform_route_ownership_guard.py --write-generated
+          python scripts/ci/tenant_guc_scope_guard.py --generate
+          python scripts/ci/tenant_guc_scope_guard.py --check
+          git diff --stat | tail -50
+      - name: Run existing reproducible generators
+        id: generate
+        run: |
+          set -euo pipefail
+          bash scripts/ci/regenerate_all_generated.sh
+      - name: Isolate generated differences
+        if: always() && steps.generate.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          git diff --stat HEAD
+          git diff --binary HEAD > "$RUNNER_TEMP/derived.patch"
+          sha256sum "$RUNNER_TEMP/derived.patch"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.generate.outcome != 'skipped'
+        with:
+          name: isolated-2243
+          path: ${{ runner.temp }}/derived.patch
+          if-no-files-found: error
+          retention-days: 2
+      - name: Audit generated and test contracts
+        if: always() && steps.generate.outcome != 'skipped'
+        run: |
+          set -uo pipefail
+          rc=0
+          ruff check . || rc=1
+          ruff format --check . || rc=1
+          python -m pytest -q -o addopts= tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests/architecture/test_router_size_ratchet.py services/sahool-platform/tests/test_human_task_evidence.py || rc=1
+          exit "$rc"
+  record:
+    needs: regenerate
+    if: always() && !cancelled() && github.ref == 'refs/heads/codex/qualify-2243-1229-0be2030'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: isolated-2243
+          path: ${{ runner.temp }}/derived
+      - name: Record derived files on this qualification branch only
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/qualify-2243-1229-0be2030
+          patch="$RUNNER_TEMP/derived/derived.patch"
+          sha256sum "$patch"
+          test -s "$patch" || exit 0
+          git apply --index --whitespace=nowarn "$patch"
+          python -I - <<'PY'
+          import subprocess
+          for line in subprocess.check_output(["git","diff","--cached","--raw","-z"]).split(b"\0")[:-1]:
+              if line.startswith(b":"):
+                  assert line.startswith((b":100644 100644 ",b":100755 100755 ")) and line.endswith(b" M"),line
+              else:
+                  assert not line.startswith((b".github/",b".git/")) and line.endswith((b".json",b".md",b".csv",b".ts",b".sha256",b".py",b".txt",b".yaml",b".yml",b".toml",b".sql",b".html",b".lock",b".svg",b".jsonl",b".tsx",b".sh",b".rst",b".mmd",b".tsv",b".js")),line
+          PY
+          git diff --cached --stat
+          git -c user.email=41898282+github-actions[bot]@users.noreply.github.com -c user.name=github-actions[bot] commit -qm "Capture isolated generated output for independent inspection"
+          git push origin HEAD:refs/heads/codex/qualify-2243-1229-0be2030

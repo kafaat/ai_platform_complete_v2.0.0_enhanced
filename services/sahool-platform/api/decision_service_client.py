@@ -291,11 +291,16 @@ async def asked_advice_refusal(
     if farm_age_refusal({kind: -1 for kind, key in keys.items() if key in broken}, *asked):
         raise ValueError("the farm's age of advice for this work is not a value")
     if attestation is not None:
-        from shared.ai.advice_farm_age import FARM_DEADLINE_KEY, farm_deadline
+        from shared.ai.advice_farm_age import FARM_DEADLINE_KEY, VALID_UNTIL_KEY, farm_deadline
 
         if ADVICE_CLAIM in broken:
             raise ValueError("unreadable farm claim policy")
-        attestation[FARM_DEADLINE_KEY] = farm_deadline(limits, *asked)
+        deadline = farm_deadline(limits, *asked)
+        attestation[FARM_DEADLINE_KEY] = deadline
+        # A rolling upgrade may still have a 042 decision owner. Keep its signed
+        # wire key alongside the command-bound handoff for every finite limit.
+        if deadline != "unlimited":
+            attestation[VALID_UNTIL_KEY] = deadline
         if ADVICE_CLAIM in found:
             attestation["advice_claim_mode"] = (
                 "earliest-v1" if found[ADVICE_CLAIM] == 1 else "request-only-v1"

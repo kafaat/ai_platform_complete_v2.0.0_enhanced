@@ -2,14 +2,22 @@
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from core.authorization import Permission
 from fastapi import HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
-from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+from api.farm_scope import (
+    ON_VISIBLE_RASTER,
+    allowed_on_server_farm,
+    person_uuid,
+    refuse_ungranted_field,
+    require_server_farm_scope,
+)
 from api.persisted_canonical_repositories import decode_jsonb
 from shared.agronomy.agronomic_settings import FARM_LINKS, read_settings
+from shared.gis.cloud_native_runtime import export_records_to_geoparquet, record_from_db_row
 
 
 async def enabled_links(conn, tenant, field, names=FARM_LINKS):
@@ -128,3 +136,82 @@ async def field_integrations(conn, user, field, season=None, device=None):
                          "season_id": season, "device_id": device, "links": links, "memory": memory,
                          "can_confirm_manual": can_confirm},
                         headers={"Cache-Control": "private, no-store"})
+
+
+def match_workspace_field(workspace_field, field):
+    if workspace_field is not None and (not workspace_field.strip() or workspace_field != field):
+        raise HTTPException(422, "GIS field mismatch")
+
+
+def decode_gis_row(row):
+    data = dict(row)
+    for key in ("geometry", "undo_stack", "redo_stack", "viewport", "enabled_layers"):
+        if key in data and isinstance(data[key], str):
+            data[key] = json.loads(data[key])
+    return data
+
+
+async def require_gis_editor(conn, user, field, workspace_field, *, acquiring=False):
+    match_workspace_field(workspace_field, field)
+    await refuse_ungranted_field(conn, user, field)
+    # Retain personal drafts on farms with no workspace decision (ADR-0064).
+    # Once configured, omitting the web parameter must never bypass a decision or lock.
+    if workspace_field is None:
+        bad = set()
+        configured = await read_settings(
+            conn, user.tenant_id, field, ["links.gis_edit"], broken=bad,
+        )
+        if not configured and not bad:
+            return
+    await require_gis_link(conn, user, field, "gis_edit")
+    if not acquiring and not await conn.fetchval(
+        "SELECT 1 FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 "
+        "AND locked_by=$3::uuid AND expires_at>clock_timestamp() FOR UPDATE",
+        str(user.tenant_id), field, person_uuid(user.tenant_id, user.user_id),
+    ):
+        raise HTTPException(409, "An active lock is required")
+
+
+def download_geometry(payload):
+    with TemporaryDirectory(prefix="sahool-field-") as directory:
+        result = export_records_to_geoparquet(payload, Path(directory) / "field.geoparquet")
+        fallback = result["fallback"]
+        suffix = "jsonl" if fallback else "geoparquet"
+        return Response(
+            Path(result["path"]).read_bytes(),
+            media_type="application/x-ndjson" if fallback else "application/vnd.apache.parquet",
+            headers={"Cache-Control": "private, no-store",
+                     "Content-Disposition": f'attachment; filename="field.{suffix}"'},
+        )
+
+
+VISIBLE_RASTERS = f"""SELECT id, tenant_id, field_id, scene_id, product_date, index_type, cog_url,
+               cloud_pct, quality_score, resolution_m, bbox, bands, metadata
+          FROM raster_registry
+         WHERE {ON_VISIBLE_RASTER}"""
+
+
+def scene_preview(result):
+    # A ranking needs identifiers and scores, never the asset URL or private provider metadata.
+    for scene in result["ranked"]:
+        scene["record"] = {
+            key: scene["record"][key]
+            for key in ("id", "tenant_id", "field_id", "index_type", "product_date")
+        }
+    return result
+
+
+async def raster_records(conn, *, field_id: str | None, index_type: str | None, limit: int):
+    rows = await conn.fetch(
+        f"""
+        {VISIBLE_RASTERS}
+           AND ($1::text IS NULL OR field_id = $1)
+           AND ($2::text IS NULL OR index_type = $2)
+         ORDER BY product_date DESC, quality_score DESC NULLS LAST
+         LIMIT $3
+        """,
+        field_id,
+        index_type,
+        limit,
+    )
+    return [record_from_db_row(r) for r in rows]

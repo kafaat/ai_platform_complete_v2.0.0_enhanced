@@ -2,6 +2,10 @@
 import importlib
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def test_discovered_field_tools_and_lifecycle_probe(monkeypatch):
     from scripts.ci import platform_module_reachability_guard as guard

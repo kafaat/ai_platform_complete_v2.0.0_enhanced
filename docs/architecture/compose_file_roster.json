@@ -20,6 +20,11 @@
       ],
       "purpose": "تجهيز نموذج المستشار المحلي فوق v9 مع التحقق من البصمة وإبقاء قرار تفعيل التوليد منفصلًا."
     },
+    "docker-compose.farm-links.yml": {
+      "role": "overlay",
+      "consumers": ["docs/runbooks/FARM_LINKS_AR.md"],
+      "purpose": "ربط إعدادات المزرعة والتحقق من صلاحية استلام الطلبات فوق v9."
+    },
     "docker-compose.dev.yml": {
       "role": "overlay",
       "consumers": [

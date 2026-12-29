@@ -206,13 +206,15 @@ def test_energy_needs_joint_load_requalification(version):
     assert not old.hourly_operating_windows
 
 
+@pytest.mark.parametrize("short", [None, "", "e" * 63])
 @pytest.mark.parametrize("key", ["energy_product_version", "energy_capability_digest"])
-def test_saved_graph_requires_energy_evidence(key):
+def test_saved_graph_requires_energy_evidence(key, short):
     saved = _build().to_dict()
-    saved["evidence"].pop(key, None)
+    saved["evidence"][key] = short
     constraints = irrigation_capability_graph_to_mpc_constraints(saved)
     assert constraints["status"] == "blocked"
     assert constraints["reason"] == "canonical_energy_capability_requalification_required"
+    assert constraints["blocking_reasons"] == ["energy_capability_product_version_mismatch"]
     assert "hourly_operating_windows" not in constraints
 
 

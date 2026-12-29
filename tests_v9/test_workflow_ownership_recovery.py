@@ -23,6 +23,7 @@ def resolve(path):
     return getattr(import_module(module), attr)
 
 
+@pytest.mark.unit
 def test_ownership_points_to_registered_endpoints(engine):
     from api.routers import irrigation_engineering, irrigation_mpc, pest_escalation, registry
 
@@ -114,6 +115,7 @@ def test_ownership_live_suspend_race_and_lost_final_ack(engine):
 
 
 @pytest.mark.parametrize("use_async", [False, True])
+@pytest.mark.unit
 def test_ambiguous_cancellation_is_not_replayed(engine, use_async):
     memory = engine.InMemoryWorkflowStore()
     calls = []

@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import importlib
+import json
 import os
 import sys
 from dataclasses import replace
@@ -665,7 +666,7 @@ MODEL_WRITERS = {
 
 
 @pytest.mark.asyncio
-async def test_model_lifecycle_writers_after_033(database, observed_writers, monkeypatch):
+async def test_model_lifecycle_writers_after_033(database, observed_writers, monkeypatch, tmp_path):
     """Execute the persisted model lifecycle; no model training or registry network I/O."""
     import main as api
     import test_agronomic_lineage_integrity as lineage
@@ -753,17 +754,56 @@ async def test_model_lifecycle_writers_after_033(database, observed_writers, mon
             },
         ),
     )
-    promotion = await call(
-        "create_model_promotion_decision",
-        decided_by="ci",
-        payload=api.ModelPromotionDecisionIn(
-            evaluation_run_id=evaluation["evaluation_run_id"],
-            policy_version="ci-v1",
-            primary_metric="accuracy",
-            min_improvement=0.1,
-            idempotency_key="ci-promotion",
-        ),
+    # The operator's file is separate from the caller's payload. Missing authority must
+    # refuse the promotion, then the same request can succeed against a matching release.
+    manifest = tmp_path / "disposable-owner-releases.json"
+    monkeypatch.setenv("DECISION_MODEL_RELEASES_FILE", str(manifest))
+    proposal = api.ModelPromotionDecisionIn(
+        evaluation_run_id=evaluation["evaluation_run_id"],
+        policy_version="ci-v1",
+        primary_metric="accuracy",
+        min_improvement=0.1,
+        idempotency_key="ci-promotion",
     )
+    refused = await persistence.create_model_promotion_decision(
+        tenant_id=TENANT, decided_by="ci", payload=proposal
+    )
+    assert refused == {"status": "conflict", "reason": "owner_evaluation_required"}
+    release = {
+        "owner_reference": "disposable-ci-033",
+        "feature_set_id": "f1",
+        "evaluation": {
+            "dataset_fingerprint": fingerprint,
+            "dataset_count": 1,
+            "evaluator_version": "ci-v1",
+            "baseline_metrics": {"accuracy": 0.5},
+            "candidate_metrics": {"accuracy": 0.8},
+            "candidate_artifact_uri": "s3://ci/candidate",
+            "candidate_artifact_digest": "b" * 64,
+            "artifact_format": "onnx",
+        },
+        "holdout": {
+            "tested_independent_fields": 2,
+            "tested_independent_seasons": 2,
+            "dataset_frozen_at": "2026-01-01T00:00:00+00:00",
+            "evaluation_completed_at": "2026-01-02T00:00:00+00:00",
+        },
+        "policy": {
+            "policy_version": "ci-v1",
+            "primary_metric": "accuracy",
+            "min_improvement": 0.1,
+            "lower_is_better": False,
+            "max_regression": 0.0,
+            "guardrail_metrics": [],
+        },
+        "target_environment": "staging",
+        "registry_alias": "ci-alias",
+        "previous_artifact_uri": "s3://ci/previous",
+        "previous_artifact_digest": "c" * 64,
+    }
+    manifest.write_text(json.dumps({TENANT: {"ci-model": release}}), encoding="utf-8")
+    manifest.chmod(0o600)
+    promotion = await call("create_model_promotion_decision", decided_by="ci", payload=proposal)
     assert promotion["decision_state"] == "promotion_eligible"
     request = await call(
         "create_model_activation_request",
@@ -783,7 +823,7 @@ async def test_model_lifecycle_writers_after_033(database, observed_writers, mon
         idempotency_key="ci-activation-review",
     )
     # Separation of duties ON: the requester ("ci") may not approve their own activation, and
-    # the refusal records nothing. OFF (the default outside production): the same call succeeds.
+    # the refusal records nothing. Activation always requires a second person.
     monkeypatch.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "true")
     refused = await persistence.review_model_activation_request(
         tenant_id=TENANT,
@@ -796,10 +836,16 @@ async def test_model_lifecycle_writers_after_033(database, observed_writers, mon
         "reason": "separation_of_duties_violation",
     }
     monkeypatch.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "false")
+    assert await persistence.review_model_activation_request(
+        tenant_id=TENANT,
+        activation_request_id=request["activation_request_id"],
+        reviewed_by="ci",
+        payload=activation_review,
+    ) == refused
     review = await call(
         "review_model_activation_request",
         activation_request_id=request["activation_request_id"],
-        reviewed_by="ci",
+        reviewed_by="independent-ci-reviewer",
         payload=activation_review,
     )
     command_id = review["activation_command"]["activation_command_id"]

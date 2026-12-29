@@ -45,6 +45,7 @@ DEFAULT_MAX_LEDGER_AGE_HOURS = WATER_LEDGER_MAX_AGE_HOURS
 # the 72 h limit; a UTC day end then read an Aden day as three hours younger than it is.
 LATEST_LEDGER_ROW_SQL = (
     "SELECT depletion_mm, confidence, soil_moisture_pct, ledger_date, decision, taw_mm, raw_mm,"
+    " ledger_id, updated_at,"
     " EXTRACT(EPOCH FROM (now() - LEAST(updated_at,"
     " (ledger_date + 1)::timestamp AT TIME ZONE $2))) / 3600.0 AS age_hours"
     " FROM water_ledger WHERE field_id = $1 AND ledger_date <= $3"

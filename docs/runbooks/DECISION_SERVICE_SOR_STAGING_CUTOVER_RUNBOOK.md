@@ -254,8 +254,11 @@ WHERE aggregate_id = '<decision_id from the answer>';
 -- expect exactly one row: DECISION_RECORDED, decision_record, pending
 ```
 
-The row stays `pending`: no relay reads `decision_outbox_events` or sets `published_at`, so the
-event is recorded and not delivered to any consumer (F-D01). Do not wait for it to change state.
+The `DECISION_RECORDED` row stays `pending`. Its status proves the event was recorded and
+not delivered to any consumer (F-D01). The optional human irrigation task notifier handles
+only eligible `EXECUTION_REQUEST_CREATED` events. With `DECISION_TASK_RELAY_ENABLED=1`,
+`task_notifications: jetstream_ack_only` indicates that a matching JetStream acknowledgment
+can mark a task pointer published. A consumer receipt is still required to prove delivery.
 `/readyz` reports this openly in its `outbox` block (`relay_implemented: false`,
 `delivery: not_delivered`, the pending count and the age of the oldest pending row). Under the
 restricted runtime role (`decision_service_app`, NOBYPASSRLS) that block reads

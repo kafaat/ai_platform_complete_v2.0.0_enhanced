@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -12,6 +13,7 @@ from fastapi import HTTPException
 
 from shared import water_ledger_version as ledger_versions
 from shared.ai import advice_audit_receipt as advice
+from shared.ai import advice_farm_age
 from shared.security.service_tenant_assertion import verify_tenant_assertion
 
 TENANT = "00000000-0000-0000-0000-000000000002"
@@ -73,6 +75,27 @@ async def test_the_question_is_answered_and_asked_again(owner, monkeypatch):
     await _request(ledger_version="a" * 64)
     ledger = {ledger_versions.KEY: "a" * 64}
     assert calls == [ledger, {**ledger, **word}]
+
+
+async def test_the_end_of_the_farms_limit_goes_with_the_word(owner, monkeypatch):
+    """decision-service keeps it for the claim; without a limit of the farm nothing is said."""
+    calls, _ = owner
+    end = datetime(2026, 12, 29, 10, 30, tzinfo=timezone(timedelta(hours=3)))
+
+    async def allowed(_question, _tenant):
+        return {
+            advice_farm_age.VALID_UNTIL_KEY: end.isoformat(),
+            advice_farm_age.FARM_DEADLINE_KEY: end.isoformat(),
+        }
+
+    monkeypatch.setattr(client, "_require_unchanged_field", allowed)
+    assert await _request() == {"accepted": True}
+    assert calls[1] == {
+        advice.FIELD_UNCHANGED_KEY: QUESTION["receipt_id"],
+        advice_farm_age.VALID_UNTIL_KEY: "2026-12-29T10:30:00+03:00",
+        advice_farm_age.FARM_DEADLINE_KEY: "2026-12-29T10:30:00+03:00",
+        "advice_request_binding": advice_farm_age.request_binding({}),
+    }
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,10 @@ from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+import pytest
 from fastapi import HTTPException
+
+pytestmark = pytest.mark.unit
 
 
 def test_c05_signed_age_and_command_are_bound_to_the_question(monkeypatch):
@@ -46,6 +49,7 @@ def test_c05_signed_age_and_command_are_bound_to_the_question(monkeypatch):
         )
         q = parse_qs(urlsplit(path).query)
         assert q[FARM_DEADLINE_KEY] == [(when + timedelta(hours=1)).isoformat()]
+        assert q["advice_valid_until"] == q[FARM_DEADLINE_KEY]
         assert q["advice_request_binding"] == [request_binding(body)]
         assert request_binding(body) != request_binding({**body, "target_id": "b"})
         return {"ok": True}

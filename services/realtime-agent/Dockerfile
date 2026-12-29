@@ -25,6 +25,8 @@ RUN if [ -n "${DEBIAN_MIRROR}" ]; then \
     && python -m pip install --no-cache-dir --timeout 300 --retries 10 -r /tmp/requirements.txt \
     && groupadd --gid 10001 realtime \
     && useradd --uid 10001 --gid realtime --no-create-home realtime
+COPY shared/__init__.py /app/shared/__init__.py
+COPY shared/process_secrets.py /app/shared/process_secrets.py
 COPY services/realtime-agent/realtime_agent/ /app/realtime_agent/
 COPY services/realtime-agent/main.py /app/main.py
 USER 10001:10001

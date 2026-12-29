@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("material,dependency,expected", [
     ("changed", "kept", "field"), ("kept", "changed", "receipt_dependencies_changed"),

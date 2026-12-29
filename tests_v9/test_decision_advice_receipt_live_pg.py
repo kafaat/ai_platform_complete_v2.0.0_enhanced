@@ -6,10 +6,10 @@ routes, in the default write mode (``platform_sor``), with no stand-in connectio
 * the advisor's advice event returns a receipt id. A replay of the same advice (sequential or
   concurrent) returns that receipt with no second event; another confidence, answer, validation
   outcome or UTC day is another advice;
-* ``POST /api/v1/decision/record``, ``POST /api/v1/work-orders/from-recommendation`` and
-  ``POST /api/v1/decision/dispatch/execute`` store nothing for a missing, other-tenant,
+* ``POST /api/v1/decision/record`` and ``POST /api/v1/work-orders/from-recommendation``
+  store nothing for a missing, other-tenant,
   other-field, blocked, non-advice or forged receipt, however the citation is spelled, and store
-  the owner's stamp for a verified one;
+  the owner's stamp for a verified one. The retired dispatch writer always returns 410.
 * an advisor approval is stored only with a persisted receipt, and approving or resuming it
   asks the owner again.
 """
@@ -730,7 +730,12 @@ class _Field:
 
         question = {"receipt_id": receipt, "field_id": field or self.w.field, **said}
         try:
-            return await client._require_unchanged_field(question, tenant or self.w.a)
+            signed = await client._require_unchanged_field(question, tenant or self.w.a)
+            end = signed.get("advice_valid_until")
+            self.until = datetime.fromisoformat(end) if end is not None else None
+            if end is not None:
+                assert signed["advice_farm_deadline"] == end
+            return None
         except HTTPException as refused:
             return refused.status_code, refused.detail
 
@@ -1105,7 +1110,12 @@ def test_advice_older_than_the_farm_allows_is_not_carried_out(monkeypatch):
             assert not await refused(old, irrigation), "unset, and another farm's limit"
             await allow("irrigation", 24)
             assert await refused(old, irrigation) and not await refused(fresh, irrigation)
+            given = await w.admin.fetchval(
+                "SELECT occurred_at FROM events WHERE event_id = $1::uuid", fresh
+            )
+            assert f.until == given + timedelta(hours=24), "for the claim, by the farm's limit"
             assert not await refused(old, soil), "nothing was set for the soil"
+            assert f.until is None
             await nothing_else_waits()
             assert await refused(old, {}), "an older decision-service does not name the work"
             await allow("soil", 48)

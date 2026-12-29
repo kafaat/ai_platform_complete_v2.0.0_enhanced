@@ -29,6 +29,7 @@ from typing import Any
 from shared import automatic_irrigation_run as automatic_run
 from shared import water_ledger_version as ledger_versions
 from shared.agronomy.numeric_validation import validate_finite_result
+from shared.ai.advice_farm_age import FARM_AGE_REFUSED
 from shared.field_runtime_cohesion import derive_success, measure_outcome
 
 logger = logging.getLogger(__name__)
@@ -1556,6 +1557,10 @@ class LearningUpdateReviewInvalid(ValueError):
     """The supplied agronomic review breaks the stored review rules (v234 / service 039)."""
 
 
+class LearningUpdateIncomplete(ValueError):
+    """A field the platform's table holds NOT NULL is missing (this service's own allows it)."""
+
+
 class LearningUpdateReviewUnavailable(RuntimeError):
     """A review was supplied but this schema has no review columns yet (service migration 039)."""
 
@@ -1736,6 +1741,8 @@ async def persist_learning_update(
                 )
             except asyncpg.exceptions.CheckViolationError as exc:
                 raise (_review_violation(exc) or exc) from None
+            except asyncpg.exceptions.NotNullViolationError as exc:
+                raise LearningUpdateIncomplete(exc.column_name) from None
             if inserted is not None:
                 write = "inserted"
                 stored = inserted
@@ -2348,6 +2355,7 @@ async def list_review_queue(
                           'execution_request_id', x.execution_request_id,
                           'dispatch_authorization_id', x.dispatch_authorization_id,
                           'request_state', x.status, 'run_opening', x.run_opening,
+                          'target_type', x.target_type,
                           'delivery_attempt_id', t.delivery_attempt_id,
                           'receipt_id', CASE WHEN t.receipt_id=x.receipt_id AND
                             t.receipt_status=x.receipt_status AND x.receipt_status=x.status
@@ -2531,14 +2539,20 @@ async def field_evidence_counts(tenant_id: str, field_ids: list[str]) -> dict:
                    decisions AS (
                      SELECT field_id, count(*) AS decisions FROM decision_record
                      WHERE tenant_id = $1::uuid AND field_id = ANY($2) GROUP BY field_id
+                   ), owned AS ( -- two reads: a COALESCE over both would leave the field's index unused
+                     SELECT field_id, success, created_at, metrics FROM outcome_record
+                     WHERE tenant_id = $1::uuid AND field_id = ANY($2)
+                     UNION ALL
+                     SELECT d.field_id, o.success, o.created_at, o.metrics
+                     FROM outcome_record o JOIN decision_record d
+                       ON d.tenant_id = o.tenant_id AND d.decision_id = o.decision_id
+                     WHERE o.tenant_id = $1::uuid AND o.field_id IS NULL AND d.field_id = ANY($2)
                    ), outcomes AS (
-                     SELECT COALESCE(o.field_id, d.field_id) AS field_id, count(*) AS outcomes,
+                     SELECT o.field_id, count(*) AS outcomes,
                             count(*) FILTER (WHERE o.success IS TRUE) AS successes,
                             max(o.created_at) AS last_outcome_at
-                     FROM outcome_record o LEFT JOIN decision_record d
-                       ON d.tenant_id = o.tenant_id AND d.decision_id = o.decision_id
-                     WHERE o.tenant_id = $1::uuid AND COALESCE(o.field_id, d.field_id) = ANY($2)
-                       AND CASE WHEN o.metrics->>'n_evaluated' ~ '^[0-9]+([.][0-9]+)?$'
+                     FROM owned o
+                     WHERE CASE WHEN o.metrics->>'n_evaluated' ~ '^[0-9]+([.][0-9]+)?$'
                                 THEN (o.metrics->>'n_evaluated')::numeric ELSE 0 END > 0
                      GROUP BY 1
                    )
@@ -5032,11 +5046,13 @@ async def create_execution_request(
     payload: Any,
     ledger_version: str | None = None,
     field_unchanged: str | None = None,
+    advice_valid_until: datetime | None = None,
     farm_deadline: str | None = None,
     farm_mode: str | None = None,
 ) -> dict[str, Any]:
     """``ledger_version``: the version the platform has just found unchanged, by its signed word.
-    ``field_unchanged``: the advice receipt whose field it has just found unchanged."""
+    ``field_unchanged``: the advice receipt whose field it has just found unchanged.
+    ``advice_valid_until``: the signed end of the farm's allowance. A stop never waits for it."""
     request_hash = _execution_request_hash(
         dispatch_authorization_id=dispatch_authorization_id, payload=payload
     )
@@ -5162,20 +5178,27 @@ async def create_execution_request(
                 )
                 reason = "execution_request_already_exists" if requested else None
                 return {"status": "conflict", "reason": reason or refusal}
-            policy = expiry = None
-            if waits and field_unchanged and farm_deadline is not None:
+            policy = None
+            expiry = advice_valid_until if waits else None
+            if waits and farm_deadline is not None:
                 from shared.ai.advice_farm_age import FARM_POLICY
 
                 if farm_mode not in (None, "earliest-v1", "request-only-v1"):
                     return {"status": "conflict", "reason": "invalid_advice_mode"}
+                if not field_unchanged:
+                    return {"status": "conflict", "reason": "advice_field_unchecked"}
                 policy = farm_mode or FARM_POLICY
-                if farm_deadline != "unlimited":
+                if farm_deadline == "unlimited":
+                    if expiry is not None:
+                        return {"status": "conflict", "reason": "invalid_advice_deadline"}
+                else:
                     try:
-                        expiry = datetime.fromisoformat(farm_deadline)
+                        bound_end = datetime.fromisoformat(farm_deadline)
                     except ValueError:
                         return {"status": "conflict", "reason": "invalid_advice_deadline"}
-                    if expiry.tzinfo is None:
+                    if bound_end.tzinfo is None or (expiry is not None and bound_end != expiry):
                         return {"status": "conflict", "reason": "invalid_advice_deadline"}
+                    expiry = bound_end
             if opens_a_run:
                 run_opening = layers[1][automatic_run.OPENING_KEY]
                 refusal = await _admit_automatic_opening(
@@ -5194,13 +5217,20 @@ async def create_execution_request(
                     f"{tenant_id}:{dispatch_authorization_id}:{payload.idempotency_key}".encode()
                 ).hexdigest()[:20]
             )
+            # A stop and a legacy, unlimited request need neither extra column. Bind
+            # only values, with column names chosen from these fixed SQL fragments.
+            if policy is not None:
+                column, place, keeps = ",advice_valid_until,advice_age_policy", ",$14,$15", [expiry, policy]
+            elif expiry is not None:
+                column, place, keeps = ",advice_valid_until", ",$14", [expiry]
+            else:
+                column, place, keeps = "", "", []
             row = await conn.fetchrow(
-                """INSERT INTO decision_execution_requests
+                f"""INSERT INTO decision_execution_requests
                    (execution_request_id,tenant_id,dispatch_authorization_id,execution_plan_id,
                     decision_id,target_type,target_id,operation_type,command_payload,status,
-                    idempotency_key,request_hash,requested_by,run_opening,
-                    advice_age_policy,advice_valid_until)
-                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12,$13,$14,$15)
+                    idempotency_key,request_hash,requested_by,run_opening{column})
+                   VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,$11,$12,$13{place})
                    ON CONFLICT DO NOTHING RETURNING *""",
                 request_id,
                 tenant_id,
@@ -5215,8 +5245,7 @@ async def create_execution_request(
                 request_hash,
                 requested_by,
                 run_opening,
-                policy,
-                expiry,
+                *keeps,
             )
             if row is None:
                 # The winning insert may have committed after the first replay lookup.
@@ -5298,6 +5327,8 @@ async def list_queued_execution_requests(
                          AND a.receipt_id IS NULL
                      )
                      AND r.requested_at >= now() - $4::double precision * interval '1 second'
+                     AND COALESCE(
+                       (to_jsonb(r)->>'advice_valid_until')::timestamptz > now(), true)
                      AND EXISTS (
                        SELECT 1 FROM decision_execution_plans p
                        WHERE p.tenant_id=r.tenant_id AND p.execution_plan_id=r.execution_plan_id
@@ -5567,23 +5598,26 @@ async def claim_execution_request(
                 if refused and not prior:
                     return refused
                 run_over = run_over or (refused and refused["reason"])
-                mode = request.get("advice_age_policy")
-                # A deployment minimum cannot be relaxed by a farm or the browser.
-                if mode == "earliest-v1" or os.getenv("ADVICE_FARM_CLAIM_POLICY", "").strip() == "earliest-v1":
+                # 042 deadlines always apply, including rows created before 043. A
+                # later policy can require an attestation, never extend the expiry.
+                evidence_end = request.get("advice_valid_until")
+                if evidence_end is not None:
+                    if evidence_end <= datetime.now(UTC):
+                        run_over = run_over or FARM_AGE_REFUSED
+                elif os.getenv("ADVICE_FARM_CLAIM_POLICY", "").strip() == "earliest-v1":
                     from shared.ai.advice_audit_receipt import RECEIPT_KEY
                     from shared.ai.advice_farm_age import FARM_POLICY
 
                     source = _jsonish(plan["advice_source"])
                     value = source.get("decision_value")
                     cited = isinstance(value, dict) and value.get(RECEIPT_KEY) is not None
-                    if mode in (FARM_POLICY, "earliest-v1", "request-only-v1"):
-                        evidence_end = request.get("advice_valid_until")
-                        if evidence_end is not None and evidence_end <= datetime.now(UTC):
-                            run_over = run_over or "farm_advice_expired"
-                    elif cited and source.get("field_id"):
+                    if (cited and source.get("field_id")
+                            and request.get("advice_age_policy") not in (
+                                FARM_POLICY, "earliest-v1", "request-only-v1"
+                            )):
                         run_over = run_over or "farm_advice_deadline_unchecked"
-                    if run_over and not prior:
-                        return {"status": "conflict", "reason": run_over}
+                if run_over and not prior:
+                    return {"status": "conflict", "reason": run_over}
                 from live_claim import refusal
 
                 run_over = run_over or await refusal(
@@ -5603,8 +5637,10 @@ async def claim_execution_request(
             if evidence_end is not None:
                 now = datetime.now(UTC)
                 planned_end = min(planned_end or evidence_end, evidence_end)
-                if planned_end <= now and not prior:
-                    return {"status": "conflict", "reason": "farm_advice_expired"}
+                if planned_end <= now:
+                    if not prior:
+                        return {"status": "conflict", "reason": FARM_AGE_REFUSED}
+                    run_over = run_over or FARM_AGE_REFUSED
             at_dispatch = {
                 "dispatch_authorization_id": request["dispatch_authorization_id"],
                 "later_close_requested_at": await _later_close_requested_at(conn, request),
