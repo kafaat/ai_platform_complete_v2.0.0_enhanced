@@ -5,16 +5,16 @@ Repository-derived evidence only; runtime activation is not implied.
 ## Summary
 
 - Nodes: 115
-- Edges: 229
+- Edges: 228
 - Shared contract references (excluded from service cycles): 20
-- Code-reference edges: 67
+- Code-reference edges: 66
 - Compose dependency edges: 142
 - Orphan nodes: 7
-- Strongly connected components: 1
+- Strongly connected components: 0
 
 ## Cycles
 
-- ai-agronomist → platform → supervisor-agent
+- None detected by this conservative scanner.
 
 ## Orphans
 

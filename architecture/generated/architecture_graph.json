@@ -262,7 +262,7 @@
       ],
       "kind": "service",
       "incoming": 12,
-      "outgoing": 40,
+      "outgoing": 39,
       "orphan": false
     },
     {
@@ -931,7 +931,7 @@
         "services/supervisor-agent"
       ],
       "kind": "service",
-      "incoming": 1,
+      "incoming": 0,
       "outgoing": 8,
       "orphan": false
     },
@@ -1195,7 +1195,7 @@
       "source": "platform",
       "target": "auth",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/service_health.py"
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1231,7 +1231,7 @@
       "source": "platform",
       "target": "indicators-service",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/service_health.py"
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1309,7 +1309,7 @@
       "source": "platform",
       "target": "soil-service",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/service_health.py"
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1403,15 +1403,9 @@
     },
     {
       "source": "platform",
-      "target": "supervisor-agent",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/service_health.py"
-    },
-    {
-      "source": "platform",
       "target": "weather-service",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/service_health.py"
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -2362,21 +2356,15 @@
       "evidence": "services/weather-service/operations.py"
     }
   ],
-  "cycles": [
-    [
-      "ai-agronomist",
-      "platform",
-      "supervisor-agent"
-    ]
-  ],
+  "cycles": [],
   "summary": {
     "nodes": 115,
-    "edges": 229,
+    "edges": 228,
     "orphans": 7,
-    "cycles": 1,
-    "code_edges": 67,
+    "cycles": 0,
+    "code_edges": 66,
     "contract_edges": 20,
     "compose_edges": 142
   },
-  "content_sha256": "190a0915593c22833c7c88b1caf72411340705808822e37ad6fc7922f5fd8a19"
+  "content_sha256": "e59a2f0b21a3d80837c8dc7f320839f98dc1a1bf50b5fac3893ed015bf3eb123"
 }

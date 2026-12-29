@@ -204,10 +204,6 @@
     "kind": "web"
   },
   {
-    "path": "frontend/src/components/FieldIndicatorMap.observations.test.tsx",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/components/FieldIndicatorMap.static.test.ts",
     "kind": "tests"
   },
@@ -5672,10 +5668,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/decision-service/live_claim.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/decision-service/migration_runner.py",
     "kind": "backend"
   },
@@ -7468,10 +7460,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/gis_workspace.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/high_value_crops.py",
     "kind": "backend"
   },
@@ -7565,10 +7553,6 @@
   },
   {
     "path": "services/sahool-platform/api/irrigation_state_guard.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/live_claim.py",
     "kind": "backend"
   },
   {
@@ -8100,10 +8084,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/service_health.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/setting_models.py",
     "kind": "backend"
   },
@@ -8129,10 +8109,6 @@
   },
   {
     "path": "services/sahool-platform/api/sync_delta.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/task_dispatch_evidence.py",
     "kind": "backend"
   },
   {
@@ -8709,10 +8685,6 @@
   },
   {
     "path": "services/sahool-platform/core/data_completeness.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/core/data_freshness.py",
     "kind": "backend"
   },
   {
@@ -10165,6 +10137,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_human_escalation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_human_task_evidence.py",
     "kind": "tests"
   },
   {
