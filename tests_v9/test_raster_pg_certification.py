@@ -88,6 +88,7 @@ LIVE_CASES = [
         "test_a_side_file_the_digest_does_not_cover_refuses_the_image[.aux.xml]",
         "test_an_image_without_a_georeference_is_not_recorded[crs]",
         "test_a_failed_look_takes_no_answer_from_the_satellite_fields",
+        "test_the_farm_sets_how_small_an_ndvi_change_the_map_calls_a_change",
     )
 ]
 LIVE_CASES += [
