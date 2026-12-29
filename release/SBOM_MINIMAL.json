@@ -65,7 +65,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2c298075702d0c5d7521b3ca5ba84a0457d09666fef4b8a6408ebafaf7807748"
+          "content": "40527be55aabf26be5f3e45afcc15134cff2066eee07bad457a9f69b14b53409"
         }
       ],
       "name": "docker-compose.production.yml",
@@ -145,7 +145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5478b3f363866bfc5b926158ec32c2e544baaaac3dda04c81930cbb911c6a6d2"
+          "content": "c28c173bf0d1e2b5eb6b46471841ba859c86dc41cb0c519a67311a5d1144b136"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -6215,7 +6215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ccd09b280887649470025416ef447cba9347c88f52d6abdef5cf479e57fcce24"
+          "content": "ad629a737bc506161615acc568374f207935d64cfd79d7e5eb53d45794616d24"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -46325,7 +46325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3156392dd529ec1416b8b15346d47c05b9d40a19be31e5eaceae2b1b97a07a23"
+          "content": "3cd14f580edc67efe64063129c36075310992072585635b8240d13be94a4d8ae"
         }
       ],
       "name": "services/weather-service/Dockerfile",
@@ -46345,7 +46345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6566dbb01691183c62421ade5685de1d3246e2e74f5d546aee79f9c1d9b8c5b2"
+          "content": "6803fbebfd2487cde5abaf74477c5b3e6ac5bc0e67c85f0918661a8be51b55a3"
         }
       ],
       "name": "services/weather-service/cache.py",
@@ -46455,6 +46455,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "a27de4a204e392c280e5250b914731786517d70eae1fc984a6d944b36730160e"
+        }
+      ],
+      "name": "services/weather-service/overlay_worker.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "82cbfb8b1d1ca5a8ce86011ce0a1697f9435362e09746b9d477336c3fc294212"
         }
       ],
@@ -46485,7 +46495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f0fb91d9c0c3738571a973e2cfa639d71afedc31061e498916c23eaab4c571ee"
+          "content": "3d32b5dd03a9b61fea91c001b9cd98dcbabf380546369496443557e1ae0f1559"
         }
       ],
       "name": "services/weather-service/requirements.txt",
@@ -46855,7 +46865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cdd48d7f579fb4ea65d07ce9df099579dbe11d98c51fdd2d29ebc0e287b4e71d"
+          "content": "af0e3e8bf147aab564a3b9715df124fc0f665a887b88ca1b25a88ce743d39a30"
         }
       ],
       "name": "services/weather-service/tests/test_weather_readyz_and_cache_backend.py",
@@ -46865,7 +46875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "950d95ff53656f58ae09d0eef5323da1116c619430e63f627e98971d752c126a"
+          "content": "d56a0c2abd5fcfa662aa3b91a3ae0e57af038fb6925f0a3b4b6c28bab8dd9b58"
         }
       ],
       "name": "services/weather-service/tests/test_weather_redis_live_optional.py",
@@ -46915,7 +46925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "29953815189d59f668bf7e86fa453c499e66924fe3e41cefe974956800c7dfd9"
+          "content": "5167b4c5d4e5973e8814185381dee524394d61d2914c99fbcaa6977b1a360670"
         }
       ],
       "name": "services/weather-service/weather_runtime.py",
@@ -46925,7 +46935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "01aac22cbb5a3af1e61026f4455453e88e562b54f7c2ad1d9c3d013cfef1c280"
+          "content": "9d2f5de0551ab22c46446b6a6a651586bcac319b18a60d574f13f36d1b64542a"
         }
       ],
       "name": "services/weather-signal-engine/Dockerfile",
@@ -46945,7 +46955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5539eb21c25fe209f4c97284d1c855c6fac0e4b6f985ac9dc7310d42d4b5bd09"
+          "content": "40c21a5d5fd7ac2439995073384306b0c4be9c429f252b5b309a0216873bd23e"
         }
       ],
       "name": "services/weather-signal-engine/src/main.py",

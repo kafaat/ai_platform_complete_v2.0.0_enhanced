@@ -15220,6 +15220,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_compose_rehearsal.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_etc_dual_canonical.py",
           "signal": "pytest.mark.unit"
         },
@@ -15318,6 +15323,7 @@
         "services/weather-service/tests/test_raw_weather_processing.py",
         "tests_v9/test_canonical_water_state_mpc.py",
         "tests_v9/test_capabilities.py",
+        "tests_v9/test_compose_rehearsal.py",
         "tests_v9/test_etc_dual_canonical.py",
         "tests_v9/test_field_state_projection.py",
         "tests_v9/test_mcp_weather_archive_host.py",

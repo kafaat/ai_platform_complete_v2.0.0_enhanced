@@ -11604,6 +11604,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/weather-service/overlay_worker.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/weather-service/pollination_risk.py",
     "kind": "backend"
   },

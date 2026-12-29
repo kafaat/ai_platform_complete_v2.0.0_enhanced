@@ -194,3 +194,43 @@ def test_expired_local_fallback_does_not_hide_another_workers_fresh_redis_value(
     monkeypatch.setattr(cache, "monotonic", lambda: cache.STALE_TTL_S + 1)
     assert cache.get("k") == ({"revision": 2}, "fresh", 4)
     assert "k" not in cache._CACHE
+
+
+def test_required_redis_readiness_checks_live_client_and_recovers(monkeypatch):
+    from unittest.mock import Mock
+
+    async def ok_probe():
+        return {"ok": True}
+
+    monkeypatch.setattr(main, "readiness_probe", ok_probe)
+    monkeypatch.setenv("WEATHER_REDIS_REQUIRED", "true")
+    client = Mock()
+    client.ping.side_effect = [True, RuntimeError("sensitive"), True]
+    monkeypatch.setattr(cache, "REDIS_URL", "redis://private")
+    monkeypatch.setattr(cache, "_REDIS_CLIENT", client)
+    monkeypatch.setattr(cache, "_REDIS_ERROR", None)
+    with TestClient(main.app) as api:
+        assert api.get("/readyz").json()["status"] == "ready"
+        body = api.get("/readyz").json()
+        assert body["status"] == "degraded"
+        assert body["cache"]["redis_error"] == "RuntimeError"
+        assert "sensitive" not in str(body)
+        assert api.get("/readyz").json()["status"] == "ready"
+        monkeypatch.setattr(cache, "REDIS_URL", None)
+        assert api.get("/readyz").json()["status"] == "degraded"
+
+
+def test_probe_recovers_after_failed_read_but_requires_working_redis_acl(monkeypatch):
+    from unittest.mock import Mock
+
+    client = Mock()
+    client.ping.return_value = True
+    client.get.return_value = b"ok"
+    client.ttl.return_value = 14
+    client.setex.side_effect = [PermissionError("redacted"), True]
+    monkeypatch.setattr(cache, "REDIS_URL", "redis://private")
+    monkeypatch.setattr(cache, "_REDIS_CLIENT", client)
+    monkeypatch.setattr(cache, "_REDIS_ERROR", "ConnectionError")
+    assert cache.probe()["redis_error"] == "PermissionError"
+    assert "redis_error" not in cache.probe()
+    assert "redis_error" not in cache.stats()

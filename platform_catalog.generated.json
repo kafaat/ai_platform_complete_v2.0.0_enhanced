@@ -18092,6 +18092,7 @@
     },
     {
       "aliases": [
+        "sahool-weather-overlay-worker",
         "sahool-weather-service"
       ],
       "authority_kind": "system_of_record",
@@ -18112,6 +18113,7 @@
         "services": []
       },
       "deployment_units": [
+        "sahool-weather-overlay-worker",
         "sahool-weather-service"
       ],
       "domain": "weather-truth",
@@ -18130,9 +18132,10 @@
       "runtime": {
         "compose_reachable": true,
         "compose_services": [
+          "sahool-weather-overlay-worker",
           "sahool-weather-service"
         ],
-        "healthcheck": "CMD curl -f http://localhost:8000/healthz",
+        "healthcheck": "CMD python overlay_worker.py --health",
         "mount_status": "direct_routes",
         "published_ports": []
       },
@@ -18481,7 +18484,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "a15b84e23ad37c13e24dd88e8279ad158d08e3f7e6e310427b0d969d680d339a",
+  "fingerprint": "a7847999cf434d28a106ab85b4cd16f4c1b0205ead11374f0542321cc221ce02",
   "gateway": {
     "proxied_components": [
       "agriai-engine",

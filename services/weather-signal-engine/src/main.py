@@ -3,13 +3,11 @@
 بدل البذر اليدويّ لـweather_signals: حلقة مجدولة تمرّ كلّ WEATHER_SIGNAL_INTERVAL_SEC،
 تجلب **أحدث تراكب** لكلّ (tenant_id, field_id) من field_weather_overlay خلال الساعة
 الأخيرة، تبني سجلّات الإشارات عبر **النواة النقيّة المُختبَرة** (build_signal_records)،
-ثمّ تكتبها في weather_signals. حتميّة إعادة التشغيل (idempotency): داخل معاملة واحدة
-لكلّ حقل تُحذَف إشاراته السارية الحاليّة ثمّ تُدرَج الجديدة — فلا تتراكم تكرارات.
+ثمّ تكتبها في weather_signals. تحتفظ الإشارة بمعرّفها ووقت انتهاء صلاحيتها عند
+إعادة معالجة إصدار التوقع نفسه. يتولى قفل المعاملة تسلسل الكتابة لكل حقل.
 
-أمن: يتّصل بدور **sahool_jobs** (BYPASSRLS) عبر JOBS_DATABASE_URL — مهمّة خلفيّة عابرة
-للمستأجرين بالتصميم (تقرأ تراكب كلّ مستأجِر، تكتب إشاراته). لا دور خارق (كي لا يلتفّ على
-RLS). asyncpg (لا محرّك SQL مُجرّد) مطابقةً للمنصّة. تُستعمَل ANY مع cast نصّيّ لقوائم IN
-وتحويل JSONB صريح للحمولة مطابقةً لأنماط المنصّة المُلزَمة بالحُرّاس.
+يفصل إعداد الإنتاج في Compose بين حساب القراءة وحساب الكتابة المقيّد بالمستأجر.
+يستخدم الإعداد القديم JOBS_DATABASE_URL للعمليتين عند غياب حساب الكتابة.
 
 تكتب أداة weather-service التراكبات عند توفّر تنبؤ شبكي كامل. تتحقق الدورة من
 حداثة التراكب ومقامات التقييم. تبقى صفوف ما قبل v339 غير قابلة للتقييم.
@@ -25,9 +23,10 @@ import logging
 import os
 import time
 from contextlib import AsyncExitStack
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import asyncpg
 from core.weather_overlay_pipeline import build_signal_records
@@ -63,16 +62,17 @@ _RECENT_OVERLAYS_SQL = (
 # يُستعلَم فقط حين لا تراكب طازجاً: يُفرِّق «لا صفّ قطّ» (لا منتِج) عن «منتِجٌ توقّف».
 _NEWEST_OVERLAY_SQL = "SELECT max(time) FROM field_weather_overlay"
 # حتميّة: نحذف الإشارات السارية الحاليّة لهذا الحقل (نفس الأنواع المُولَّدة) قبل الإدراج.
-# ANY($2::text[]) لقائمة الأنواع (نمط المنصّة المُلزَم) — لا نمسّ إشارات نوع آخر.
+# Keep the exact same issue on replay, including its original publish time.
 _DELETE_CURRENT_SQL = (
     "DELETE FROM weather_signals "
     "WHERE tenant_id = $1 AND field_id = $2 AND signal_type = ANY($3::text[]) "
-    "AND time > NOW() - INTERVAL '1 hour'"
+    "AND time > NOW() - INTERVAL '1 hour' AND id <> ALL($4::uuid[])"
 )
 _INSERT_SIGNAL_SQL = (
     "INSERT INTO weather_signals (tenant_id, field_id, signal_type, confidence_score, "
-    "time, valid_until, payload) VALUES ($1,$2,$3,$4,NOW(), "
-    "NOW() + ($5 || ' hours')::interval, CAST($6 AS jsonb))"
+    "time, valid_until, payload, id) VALUES ($1,$2,$3,$4,NOW(), "
+    "COALESCE($7::timestamptz, NOW()) + ($5 || ' hours')::interval, CAST($6 AS jsonb), $8) "
+    "ON CONFLICT (id) DO NOTHING"
 )
 
 
@@ -139,7 +139,7 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
     — يُرى أوّلَ مرّة ولا يُغرِق السجلّ كلَّ خمس دقائق. والرسالةُ تُسمّي الحالة دائماً."""
     if report.state == STATE_PROCESSED:
         return logging.INFO, (
-            f"دورة الإشارات [{report.state}]: أُدرِجَت {report.signals} إشارة "
+            f"دورة الإشارات [{report.state}]: عُولجت {report.signals} إشارة "
             f"من {report.overlays} تراكب"
         )
     if report.state == STATE_NO_OVERLAY_DATA:
@@ -162,17 +162,35 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
 
 
 async def process_overlay(conn, overlay: dict) -> int:
-    """يبني إشارات حقل واحد من أحدث تراكبه ويكتبها حتميّاً (حذف-ثمّ-إدراج).
-
-    overlay يحمل أعمدة FieldWeatherScores (spray_suitability_score, disease_risk_score,
-    trafficability_score, heat_stress_hours, frost_risk_hours). يُرجِع عدد الإشارات
-    المُدرَجة. النواة النقيّة build_signal_records تتولّى منطق الإشارات (لا نُعيد بناءه)."""
+    """Count signals evaluated for this field, including unchanged replays."""
     field_id = overlay["field_id"]
     tenant_id = str(overlay["tenant_id"])
     signals = build_signal_records(field_id, tenant_id, dict(overlay))
     if not signals:
         return 0
     types = [s["signal_type"] for s in signals]
+    # The hourly overlay is immutable. Using the issue (UTC), not the scheduler
+    # clock, prevents a retry from refreshing or redispatching the same event.
+    issued = overlay.get("time")
+    if issued is not None:
+        if issued.tzinfo is None:
+            raise ValueError("weather issue time must have a time zone")
+        issue_key = [
+            tenant_id,
+            field_id,
+            issued.astimezone(UTC).isoformat(),
+            overlay.get("forecast_source"),
+        ]
+        ids = [
+            uuid5(
+                NAMESPACE_URL,
+                "urn:sahool:weather:" + json.dumps([*issue_key, kind], separators=(",", ":")),
+            )
+            for kind in types
+        ]
+    else:
+        # Older callers without issue metadata retain replacement semantics.
+        ids = [uuid4() for _ in types]
     async with conn.transaction():
         # A concurrent DELETE cannot see an uncommitted first INSERT. Acquire
         # the lock in a separate statement so READ COMMITTED refreshes the snapshot.
@@ -180,8 +198,8 @@ async def process_overlay(conn, overlay: dict) -> int:
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
             json.dumps(["weather_signals", tenant_id, field_id]),
         )
-        await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, types)
-        for s in signals:
+        await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, types, ids)
+        for s, signal_id in zip(signals, ids, strict=True):
             await conn.execute(
                 _INSERT_SIGNAL_SQL,
                 s["tenant_id"],
@@ -190,6 +208,8 @@ async def process_overlay(conn, overlay: dict) -> int:
                 s["confidence_score"],
                 str(SIGNAL_TTL_HOURS),
                 json.dumps(s["payload"]),
+                issued,
+                signal_id,
             )
     return len(signals)
 
@@ -257,8 +277,10 @@ async def run() -> None:
         log.error("JOBS_DATABASE_URL/DATABASE_URL غير مضبوط — المحرّك معطّل")
         return
     # RESTART-POLICY-BYPASSES-DEPENDS-ON-HEALTH-01: إعادة restart لا تنتظر Postgres.
+    # A DSN parameter must not weaken the TLS mode set by Compose.
+    tls = "verify-full" if os.getenv("PGSSLMODE") == "verify-full" else None
     pool = await retry_startup_connect(
-        asyncpg.create_pool, JOBS_DSN, statement_cache_size=0, min_size=1, max_size=4
+        asyncpg.create_pool, JOBS_DSN, statement_cache_size=0, min_size=1, max_size=4, ssl=tls
     )
     async with AsyncExitStack() as stack:
         stack.push_async_callback(pool.close)
@@ -268,7 +290,12 @@ async def run() -> None:
             if not writer_dsn.strip() or writer_dsn == JOBS_DSN:
                 raise ValueError("A distinct weather signal writer is required")
             writer_pool = await retry_startup_connect(
-                asyncpg.create_pool, writer_dsn, statement_cache_size=0, min_size=1, max_size=2
+                asyncpg.create_pool,
+                writer_dsn,
+                statement_cache_size=0,
+                min_size=1,
+                max_size=2,
+                ssl=tls,
             )
             stack.push_async_callback(writer_pool.close)
             await verify_role_split(pool, writer_pool)

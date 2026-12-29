@@ -37,7 +37,12 @@ ARG PIP_INDEX_URL=https://pypi.org/simple
 ARG PIP_TRUSTED_HOST=
 ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
     PIP_TRUSTED_HOST=${PIP_TRUSTED_HOST}
-RUN pip install --no-cache-dir --timeout 300 --retries 10 -r /tmp/requirements.txt
+# Optional organization trust bundle is visible only to this BuildKit step.
+RUN --mount=type=secret,id=pip_ca \
+    if [ -s /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi; \
+    pip install --no-cache-dir --timeout 300 --retries 4 -r /tmp/requirements.txt
+COPY services/sahool-platform/core/thresholds.py services/sahool-platform/core/weather_overlay.py services/sahool-platform/core/weather_signals.py services/sahool-platform/core/weather_overlay_pipeline.py /app/core/
+RUN touch /app/core/__init__.py
 COPY shared/ /app/shared/
 COPY services/weather-service/ /app/
 RUN useradd -m sahool && chown -R sahool:sahool /app

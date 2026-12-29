@@ -49,12 +49,26 @@ services:
         exit 1
       fi
       for url in "$$OPEN_METEO_FORECAST_URL" "$$OPEN_METEO_ARCHIVE_URL"; do
-        case "$$url" in
-          https://customer-*.open-meteo.com/*) test -n "$$OPEN_METEO_API_KEY" ;;
-          https://*.open-meteo.com/*|https://open-meteo.com/*) exit 1 ;;
-          https://?*/*) ;;
-          *) echo "commercial or self-hosted weather endpoint required" >&2; exit 1 ;;
-        esac
+        if ! printf '%s\n' "$$url" | awk '
+          NR == 1 && /^https:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?\/[^[:space:]?#]*$$/ {
+            split($$0, parts, "/")
+            host = tolower(parts[3])
+            if (sub(/:[0-9]+$$/, "", host)) {
+              split(parts[3], authority, ":")
+              if (authority[2]+0 < 1 || authority[2]+0 > 65535) exit 1
+            }
+            if (host ~ /(^[.-]|[.-]$$|\.\.|\.-|-\.)/) exit 1
+            if (host ~ /(^|\.)open-meteo\.com$$/) {
+              if (host !~ /^customer-[a-z0-9][a-z0-9-]*\.open-meteo\.com$$/ ||
+                  ENVIRON["OPEN_METEO_API_KEY"] !~ /[^[:space:]]/) exit 1
+            }
+            valid = 1
+          }
+          END { exit !(NR == 1 && valid) }
+        '; then
+          echo "commercial or self-hosted weather endpoint required" >&2
+          exit 1
+        fi
       done
       echo production-preflight-ok
 
@@ -138,7 +152,18 @@ services:
     depends_on:
       production-preflight: {condition: service_completed_successfully}
     environment:
+      WEATHER_REDIS_REQUIRED: "1"
       OPEN_METEO_COMMERCIAL_MODE: "true"
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - |
+        import json, sys, urllib.request
+        with urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=7) as response:
+            sys.exit(json.load(response).get("status") != "ready")
+      timeout: 9s
   sahool-wofost-mcp:
     depends_on:
       production-preflight: {condition: service_completed_successfully}
@@ -181,3 +206,9 @@ services:
     depends_on: *production-gate
   sahool-zlmediakit-config:
     depends_on: *production-gate
+  # Keep the two restricted principals separate. Neither needs the jobs credential.
+  sahool-weather-signal-engine:
+    environment:
+      JOBS_DATABASE_URL: ${WEATHER_SIGNAL_READER_DATABASE_URL:?WEATHER_SIGNAL_READER_DATABASE_URL required}
+      DATABASE_URL: ${WEATHER_SIGNAL_READER_DATABASE_URL:?WEATHER_SIGNAL_READER_DATABASE_URL required}
+      WEATHER_SIGNAL_WRITER_DATABASE_URL: ${WEATHER_SIGNAL_WRITER_DATABASE_URL:?WEATHER_SIGNAL_WRITER_DATABASE_URL required}

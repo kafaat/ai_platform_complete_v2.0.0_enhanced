@@ -23,6 +23,8 @@ SAHOOL is a multi-tenant agricultural decision, monitoring, and field-operations
 
 ## Quick Start (Local Development)
 
+To run the isolated Docker Compose weather and database scenario, see the [rehearsal and production configuration steps](docs/runbooks/PRODUCTION_ROLLOUT.md#docker-compose-rehearsal). The rehearsal creates temporary credentials and publishes no ports.
+
 ```bash
 # 1. Copy environment template and configure required secrets/URLs
 cp .env.example .env

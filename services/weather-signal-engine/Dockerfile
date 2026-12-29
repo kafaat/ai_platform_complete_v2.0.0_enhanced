@@ -7,7 +7,10 @@ ARG PIP_INDEX_URL=https://pypi.org/simple
 ARG PIP_TRUSTED_HOST=
 ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
     PIP_TRUSTED_HOST=${PIP_TRUSTED_HOST}
-RUN pip install --timeout 300 --retries 10 --no-cache-dir -r /tmp/req.txt
+# Optional organization trust bundle is visible only to this BuildKit step.
+RUN --mount=type=secret,id=pip_ca \
+    if [ -s /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi; \
+    pip install --timeout 300 --retries 4 --no-cache-dir -r /tmp/req.txt
 # نواة التراكب النقيّة المشترَكة (تُختبَر في وظيفة Platform Unit Tests).
 COPY services/sahool-platform/core/thresholds.py /app/core/thresholds.py
 COPY services/sahool-platform/core/weather_overlay.py /app/core/weather_overlay.py

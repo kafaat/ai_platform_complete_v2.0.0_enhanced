@@ -226,7 +226,10 @@ for old in "$CA_DIR"/*.[0-9]; do
     [ "$old" = "$CA_DIR/$hash.0" ] || rm -f "$old"
 done
 cmp -s "$CA" "$CA_DIR/$hash.0" 2>/dev/null || cp "$CA" "$CA_DIR/$hash.0"
-chmod 644 "$CA_DIR/$hash.0"
+# Application containers run as non-root. Only the public trust directory
+# and certificate are shared. Never change the server key's access mode here.
+chmod 755 "$CA_DIR"
+chmod 644 "$CA" "$CA_DIR/$hash.0"
 
 if [ -n "$INSTALL_DIR" ]; then
     # نسخةٌ يملكها مستخدمُ الخادم: Postgres يرفض الإقلاعَ بمفتاحٍ يقرؤه غيرُ مالكه

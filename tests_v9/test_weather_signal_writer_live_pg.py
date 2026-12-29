@@ -565,3 +565,38 @@ def test_verify_role_split_refuses_a_writer_that_can_become_a_superuser():
                 await writer.close()
 
     asyncio.run(scenario())
+
+
+def test_same_issue_preserves_row_version_and_forecast_horizon():
+    async def scenario():
+        async with Live() as live:
+            pool = await live.writer_pool()
+            try:
+                now = await live.admin.fetchval("SELECT now()")
+                record = live.overlay() | {"time": now, "forecast_source": "grid"}
+
+                async def snapshot():
+                    return await live.admin.fetch(
+                        "SELECT id, time, valid_until, xmin FROM weather_signals WHERE tenant_id=$1::uuid AND field_id=$2 ORDER BY id",
+                        live.tenant,
+                        live.field,
+                    )
+
+                await live.engine._write_scoped(pool, record)
+                rows = await snapshot()
+                assert len(rows) == len(live.signal_types())
+                for row in rows:
+                    assert (
+                        row["valid_until"] - now
+                    ).total_seconds() == live.engine.SIGNAL_TTL_HOURS * 3600
+                await live.engine._write_scoped(pool, record)
+                assert await snapshot() == rows
+                newer = await live.admin.fetchval("SELECT clock_timestamp()")
+                await live.engine._write_scoped(pool, record | {"time": newer})
+                changed = await snapshot()
+                assert len(rows) == len(changed)
+                assert {row["id"] for row in rows}.isdisjoint(row["id"] for row in changed)
+            finally:
+                await pool.close()
+
+    asyncio.run(scenario())

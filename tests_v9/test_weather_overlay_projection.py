@@ -78,3 +78,67 @@ def test_depth_is_not_multiplied_by_grid_count(project):
     assert result["grid_cells_count"] == 2
     assert result["hours_evaluated"] == 24
     assert result["spatial_coverage"] is None
+
+
+@pytest.fixture
+def worker(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
+    monkeypatch.syspath_prepend(str(ROOT / "services/weather-service"))
+    import overlay_worker
+
+    return overlay_worker
+
+
+def test_assignments_are_explicit_and_unique(worker):
+    import json
+
+    row = {"tenant": str(TENANT), "field": "demo", "source": "test-source"}
+    assert worker.assignments(json.dumps([row])) == [(TENANT, "demo", "test-source")]
+    for bad in (
+        [],
+        [row, row | {"source": "other"}],
+        [row | {"tenant": str(UUID(int=0))}],
+        [row | {"field": " "}],
+        [row | {"source": None}],
+        [row | {"user": "owner"}],
+        [row | {"field": "f" * 51}],
+        [row] * 501,
+    ):
+        with pytest.raises(ValueError):
+            worker.assignments(json.dumps(bad))
+
+
+def test_worker_freshness_and_malformed_status(worker):
+    state = dict(inserted=0, already_recorded=1, failed=0, completed=100)
+    assert worker.healthy(state, 101, 10)
+    for bad in (
+        None,
+        {},
+        [],
+        state | {"completed": 200},
+        state | {"completed": 1},
+        state | {"completed": float("nan")},
+        state | {"failed": 1},
+        state | {"already_recorded": 0},
+        state | {"inserted": True},
+        state | {"failed": -1},
+    ):
+        assert not worker.healthy(bad, 101, 10)
+
+
+def test_one_incomplete_field_does_not_abort_a_batch(worker, monkeypatch, caplog):
+    import asyncio
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock
+
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    db = AsyncMock()
+    db.fetchval.return_value = now
+    handler = AsyncMock(side_effect=[ValueError("private"), "inserted", "already_recorded"])
+    monkeypatch.setattr(worker, "project", handler)
+    plan = [(TENANT, str(index), "source") for index in range(3)]
+    result = asyncio.run(worker.cycle(db, plan))
+    assert result == dict(issued=now.isoformat(), failed=1, inserted=1, already_recorded=1)
+    assert "private" not in caplog.text
+    assert handler.await_count == 3
+    handler.assert_awaited_with(db, *plan[2], now)

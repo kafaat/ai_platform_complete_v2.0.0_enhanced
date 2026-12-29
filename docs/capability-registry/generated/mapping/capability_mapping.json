@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8624,
+    "files_scanned": 8626,
     "files_by_kind": {
-      "backend": 1373,
+      "backend": 1374,
       "database": 437,
       "governance": 92,
       "mobile": 433,
       "other": 2407,
-      "tests": 3185,
+      "tests": 3186,
       "web": 697
     },
-    "unmapped_artifacts": 4052,
+    "unmapped_artifacts": 4053,
     "ambiguous_artifacts": 336,
     "files_by_reading": {
-      "python_functional": 4779,
+      "python_functional": 4781,
       "raw": 3845
     },
     "test_dependency_files": 2498,
-    "test_dependency_edges": 8854,
+    "test_dependency_edges": 8855,
     "test_dependency_bounded_files": 1425,
     "test_dependency_unresolved_relations": 32
   },
@@ -37331,6 +37331,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_compose_rehearsal.py",
+          "score": 9,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
           "path": "tests_v9/test_field_state_projection.py",
           "score": 9,
           "signals": [
@@ -37514,6 +37523,15 @@
           ]
         },
         {
+          "path": "docs/runbooks/PRODUCTION_ROLLOUT.md",
+          "score": 9,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
           "path": "P3_1_WEATHER_SERVICE_CORE_REPORT.md",
           "score": 8,
           "signals": [
@@ -37539,15 +37557,6 @@
             "content:Weather forecast",
             "dedup:Weather forecast=weather forecast"
           ]
-        },
-        {
-          "path": "docs/runbooks/PRODUCTION_ROLLOUT.md",
-          "score": 8,
-          "signals": [
-            "content:forecast",
-            "content:Weather forecast",
-            "dedup:Weather forecast=weather forecast"
-          ]
         }
       ],
       "ambiguous": [],
@@ -37561,7 +37570,7 @@
         "events": 45,
         "web": 8,
         "mobile": 1,
-        "tests": 30,
+        "tests": 31,
         "governance": 0,
         "other_evidence": 11
       },
@@ -50501,6 +50510,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/weather-service/overlay_worker.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/weather-service/pollination_risk.py",
       "kind": "backend"
     },
@@ -56873,20 +56886,20 @@
       "kind": "other",
       "candidates": [
         {
+          "capability_id": "WX-002",
+          "score": 9,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
           "capability_id": "FM-002",
           "score": 9,
           "signals": [
             "content:farm",
             "content:farms"
-          ]
-        },
-        {
-          "capability_id": "WX-002",
-          "score": 8,
-          "signals": [
-            "content:forecast",
-            "content:Weather forecast",
-            "dedup:Weather forecast=weather forecast"
           ]
         }
       ]
@@ -128971,6 +128984,11 @@
         "directory_reference"
       ],
       "edges": [
+        {
+          "source": "services/weather-service/overlay_worker.py",
+          "kind": "import",
+          "line": 87
+        },
         {
           "source": "services/weather-service/overlay_writer.py",
           "kind": "loader",

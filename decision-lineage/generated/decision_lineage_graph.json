@@ -3565,7 +3565,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 560,
+      "evidence_count": 561,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3586,7 +3586,8 @@
         "soil-service",
         "supervisor-agent",
         "vegetation-analysis-service",
-        "weather-service"
+        "weather-service",
+        "weather-signal-engine"
       ],
       "primary_owner": "sahool-platform",
       "repository_evidence": [
@@ -4122,6 +4123,7 @@
         "services/weather-service/tests/test_canonical_weather_state.py",
         "services/weather-service/tests/test_hourly_etc_single_flight.py",
         "services/weather-service/weather_runtime.py",
+        "services/weather-signal-engine/src/main.py",
         "shared/agronomy/crop_salinity.py",
         "shared/agronomy/sowing_depth.py",
         "shared/agronomy/sowing_depth_trial.py",
@@ -4816,7 +4818,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 83,
-      "target_evidence_count": 560,
+      "target_evidence_count": 561,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4826,5 +4828,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "a1fe0d2166b4a016fafa57d4790b45c91f8ac18ac9bfa94ed0b66ca626ab2e58"
+  "content_sha256": "2ccf35bd240249c2357d0f83453d4bdd1a5827b13176f1ad99ca65d05eeba589"
 }

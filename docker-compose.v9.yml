@@ -1102,6 +1102,42 @@ services:
       timeout: 5s
       retries: 6
       start_period: 30s
+  sahool-weather-overlay-worker:
+    profiles: ["weather-overlay"]
+    build:
+      context: .
+      dockerfile: services/weather-service/Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
+        DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
+        SAHOOL_GIT_SHA: ${TESTED_SHA:?TESTED_SHA required for immutable build identity}
+        SAHOOL_BUILD_ID: ${SAHOOL_BUILD_ID:?SAHOOL_BUILD_ID required for immutable build identity}
+        SAHOOL_SOURCE_REPOSITORY: ${GITHUB_REPOSITORY:-local/unknown}
+        SAHOOL_SOURCE_REF: ${GITHUB_REF:-local}
+    mem_limit: 384m
+    security_opt:
+    - no-new-privileges:true
+    restart: unless-stopped
+    logging: *id001
+    command: ["python", "overlay_worker.py"]
+    environment:
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /etc/sahool/postgres-ca/ca.pem
+      WEATHER_OVERLAY_PLAN: ${WEATHER_OVERLAY_PLAN:-[]}
+      WEATHER_OVERLAY_DATABASE_URL: ${WEATHER_OVERLAY_DATABASE_URL:-}
+      WEATHER_OVERLAY_INTERVAL_SEC: ${WEATHER_OVERLAY_INTERVAL_SEC:-300}
+    depends_on:
+      sahool-migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./postgres/tls/ca:/etc/sahool/postgres-ca:ro
+    networks: [sahool-internal]
+    healthcheck:
+      test: ["CMD", "python", "overlay_worker.py", "--health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
   sahool-weather-signal-engine:
     # MEM-LIMIT-ABSENT-01 (المراجعة البنيويّة 2026-09-13 §٤.١): كان بلا سقف ذاكرة — مُعايَرٌ على أقرانه في هذا الملفّ.
     mem_limit: 512m

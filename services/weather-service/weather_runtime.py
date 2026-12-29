@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 from dataclasses import dataclass, field
 from typing import Annotated, Literal
 
 from cache import get as cache_get
+from cache import probe as cache_probe
 from cache import set as cache_set
 from cache import stats as cache_stats
 from canonical_daily_weather_series import build_canonical_daily_series, gdd_view
@@ -141,8 +143,10 @@ async def _upstream_readiness() -> dict:
 
 async def readyz():
     upstream = await _upstream_readiness()
-    cache = cache_stats()
-    status = "ready" if upstream.get("ok") else "degraded"
+    required = os.getenv("WEATHER_REDIS_REQUIRED", "").lower() in {"1", "true", "yes"}
+    cache = await asyncio.to_thread(cache_probe if required else cache_stats)
+    available = cache["backend"] == "redis" and not cache.get("redis_error")
+    status = "ready" if upstream.get("ok") and (not required or available) else "degraded"
     return {
         "status": status,
         "service": "weather-service",

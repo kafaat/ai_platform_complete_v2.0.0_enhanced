@@ -12,6 +12,53 @@ bash scripts/qa/simulate_release.sh --compose-db > /tmp/sahool-compose-simulatio
 
 The simulator creates PostGIS 16 (or the production Compose database image with --compose-db) and Redis 7 containers with random loopback ports. It uses its own credentials, synthetic field polygons and weather cells. It checks a failed forecast, tenant separation, a frost event, repeated processing, the cache, schema replay and recovery to a second database. It sends no commands to hardware. A nonzero exit invalidates the run. Never upload this output as certification evidence.
 
+## Docker Compose rehearsal
+
+For the actual service images and production Compose overrides, run the following on a local Linux Docker Engine with BuildKit, Docker Compose v2.24.4 or newer, Git, Python 3.12, pytest, PyYAML and OpenSSL. Allow space for Docker layers, especially with the vfs storage driver. The build downloads packages and images. Use the optional build CA only when required by a trusted package proxy.
+
+```bash
+python tests_v9/test_compose_rehearsal.py > /tmp/sahool-weather-rehearsal.json
+# Optional alternative with a corporate CA bundle mounted only during pip installation
+python tests_v9/test_compose_rehearsal.py --build-ca /path/to/trust-bundle.pem
+```
+
+This command selects nine services and jobs. It generates a project name, isolated volumes, synthetic credentials, local certificates and a temporary HTTPS provider. It checks the merged networks and ports, preflight rejection of an unsuitable public provider, schema application, two tenants, a partial forecast, complete hourly data, Redis loss and recovery, and a second run after recreating the workers. It removes its project on exit. A zero exit and a complete JSON report are both required. Its image labels and results are for simulation only. This exercise uses a TLS-only Redis override. The normal v9 cache URL uses Redis ACLs over the internal network. The test does not establish encrypted Redis transport for a deployment.
+
+## Docker Compose deployment sequence
+
+Use the v9 and production files together. Keep all secrets in an operator-managed environment outside the checkout. Use an approved release, an isolated deployment host with backups, and reviewed TLS certificates and endpoint settings. Check that the Postgres process can read the public postgres/pg_hba.conf file even on a checkout created with umask 077. For file permissions use 0644 for this policy and 0600 for private keys. Never print interpolated Compose configuration to logs.
+
+1. Before starting the stack, create three dedicated PostgreSQL login secrets with different random passwords. The role names are sahool_weather_reader, sahool_weather_writer and sahool_weather_overlay. They must have no memberships, ownership, privileged attributes or previous grants. Use NOINHERIT and NOBYPASSRLS. Configure WEATHER_SIGNAL_READER_DATABASE_URL and WEATHER_SIGNAL_WRITER_DATABASE_URL for every production Compose invocation. The optional weather-overlay profile also needs WEATHER_OVERLAY_DATABASE_URL. Use the corresponding role name in each URL, a percent-encoded password and the trusted database hostname. The in-stack format is `postgresql://ROLE:PASSWORD@sahool-postgres:5432/sahool?sslmode=verify-full&sslrootcert=/etc/sahool/postgres-ca/ca.pem`.
+2. Set SAHOOL_ENV to production. Configure the forecast and archive HTTPS endpoints and any required commercial key. Supply all other required variables from .env.example, including the full TESTED_SHA, SAHOOL_BUILD_ID and pinned image references. Use a protected environment file without shell overrides from other projects. Validate the graph, start only the migration dependencies and wait for the migrator. Stop on any error. Confirm the schema probe passed.
+
+```bash
+set -euo pipefail
+stack=(docker compose --env-file "$SAHOOL_ENV_FILE" -f docker-compose.v9.yml -f docker-compose.production.yml)
+"${stack[@]}" config --quiet
+"${stack[@]}" up -d sahool-migrate
+"${stack[@]}" wait sahool-migrate
+"${stack[@]}" logs --no-color sahool-migrate | grep 'SCHEMA_INSPECTION status=PASS'
+```
+
+3. Using the database administrator's protected connection, provision the three fresh logins and set the approved tenant UUID list. The following command uses libpq settings for the intended database. Confirm the database target first. The transaction replaces the allowlist for all three weather roles on this database. Reapply after tenant changes and verify the resulting grants. The reader can see overlays for all tenants in this list. The writer and projection worker additionally use transaction-local tenant context.
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -v weather_tenants="$APPROVED_TENANT_UUIDS" -f scripts/deploy/weather_roles.psql
+```
+
+4. Supply WEATHER_OVERLAY_PLAN as a JSON array with up to 500 unique tenant and field pairs. One example is `[{"tenant":"74929236-90e4-45e5-8ec4-c02486ed822a","field":"field-1","source":"approved-grid"}]`. Replace the sample values with assigned records. The grid feed described below must already be running. Start the selected services first in staging. Leave this profile disabled when a separate scheduler is responsible for projection.
+
+```bash
+"${stack[@]}" --profile weather-overlay config --quiet
+"${stack[@]}" --profile weather-overlay up -d --build sahool-weather-service sahool-weather-overlay-worker sahool-weather-signal-engine
+"${stack[@]}" --profile weather-overlay ps -a
+"${stack[@]}" exec -T sahool-weather-service curl -fsS http://127.0.0.1:8000/readyz
+```
+
+5. Verify the readiness JSON status is ready, the cache backend is redis, the upstream probe is healthy, each field is current and there is no increase in failed assignments. Check that the expected tenant sees the signal only once. The API retains HTTP 200 for degraded status. On failure stop the affected workers and inspect the projection status and migration logs before retrying. Keep persistent volumes intact. Revert application images only after checking database compatibility. Restore data only from an approved backup following the recovery plan.
+
+The Compose preflight does not establish runtime certification or perform the signed chart admission described below. Do not connect simulated inputs to real actuators.
+
 ## Weather data
 
 Apply v339 before updating the signal reader. Old rows have unknown denominators and remain ineligible. A trusted grid importer must populate the v74 weather_grid and weather_forecasts tables. For each confirmed field and hourly source run the following from a checkout with asyncpg installed. Supply WEATHER_OVERLAY_DATABASE_URL through the job secret store. Use an ordinary restricted database role with access to its fields and inputs and permission to read and insert overlays. Do not use the jobs or owner role.
@@ -23,7 +70,7 @@ PYTHONPATH=services/sahool-platform:. python services/weather-service/overlay_wr
 
 ISSUED_UTC must represent the current UTC hour with offset. The writer requires 24 consecutive lead times starting at the issue time, control member zero, complete hourly observations in metric units, and grid centres inside the field polygon. Each grid identifier must correspond to one location. Depth is averaged across the matching centres and summed over time. This assumes equally representative samples. The calculation does not establish areal coverage. Use only sources whose first lead time and units match this contract. The first batch for a field and hour wins. Handle corrections upstream before publication.
 
-Monitor exit codes, age of each field's last successful overlay, missing fields and no-data cycle reports. Do not interpret missing signals as safe conditions. The external importer, scheduler and source licence are deployment inputs. Check device delivery separately. If push is enabled but FCM is unavailable, JetStream retries unfinished events up to the agent limit then uses the dead-letter channel. Intentionally disabled push remains record-only. Previously acknowledged receipts have no replay payload. Do not bulk-resend historical alerts.
+Monitor exit codes, age of each field's last successful overlay, missing fields and no-data cycle reports. Do not interpret missing signals as safe conditions. The external importer, source licence and choice of scheduler are deployment inputs. Check device delivery separately. If push is enabled but FCM is unavailable, JetStream retries unfinished events up to the agent limit then uses the dead-letter channel. Intentionally disabled push remains record-only. Previously acknowledged receipts have no replay payload. Do not bulk-resend historical alerts.
 
 ## Certification and Helm
 

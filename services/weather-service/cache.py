@@ -176,3 +176,29 @@ def stats() -> dict[str, Any]:
     if _REDIS_ERROR:
         payload["redis_error"] = _REDIS_ERROR
     return payload
+
+
+def probe() -> dict[str, Any]:
+    """Verify the current connection, including a client reused after an outage."""
+    global _REDIS_ERROR
+    result = stats()
+    client = _REDIS_CLIENT
+    if result["backend"] == "redis" and client is not None:
+        try:
+            if client.ping() is not True:
+                result["redis_error"] = "PingFailed"
+            elif result.get("redis_error"):
+                # A previous read/write failed. Confirm actual ACL permissions before
+                # recovering, without touching either half of any fallback cache entry.
+                key = _fresh_key("__readyz__")
+                if (
+                    client.setex(key, 15, b"ok")
+                    and client.get(key) == b"ok"
+                    and client.ttl(key) > 0
+                ):
+                    result.pop("redis_error", None)
+                    _REDIS_ERROR = None
+        except Exception as exc:
+            # Do not expose the DSN or server error in a public health response.
+            result["redis_error"] = type(exc).__name__
+    return result

@@ -531,7 +531,7 @@
       "id": "sahool-migrate",
       "paths": [],
       "kind": "compose-service",
-      "incoming": 20,
+      "incoming": 21,
       "outgoing": 2,
       "orphan": false
     },
@@ -916,6 +916,14 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
+      "id": "sahool-weather-overlay-worker",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
       "outgoing": 1,
       "orphan": false
     },
@@ -2408,6 +2416,12 @@
       "evidence": "docker-compose.production.yml"
     },
     {
+      "source": "sahool-weather-overlay-worker",
+      "target": "sahool-migrate",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.v9.yml"
+    },
+    {
       "source": "sahool-weather-service",
       "target": "production-preflight",
       "kind": "compose-depends-on",
@@ -2578,13 +2592,13 @@
   ],
   "cycles": [],
   "summary": {
-    "nodes": 123,
-    "edges": 254,
+    "nodes": 124,
+    "edges": 255,
     "orphans": 8,
     "cycles": 0,
     "code_edges": 61,
     "contract_edges": 19,
-    "compose_edges": 174
+    "compose_edges": 175
   },
-  "content_sha256": "3b78afedebd180edc812ca933c140b30f176d935a4912c0348b5d6a38626f57a"
+  "content_sha256": "119cb93372edd36b778dbb9fad213b7fe65386275bdf4df744a76ca573586949"
 }
