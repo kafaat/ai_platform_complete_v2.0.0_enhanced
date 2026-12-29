@@ -152,7 +152,7 @@ const HubMapGL = lazy(() => import('../components/maphub/HubMapGL'));
 
 // هل محرّك MapLibre مُفعَّل؟ (الافتراض leaflet). المرحلة 2ب: الرسم/القياس (Terra
 // Draw) والدبابيس والتراكبات متاحة في كِلا المحرّكين (تكافؤ المزايا).
-const GL_ENGINE = MAP_ENGINE === 'maplibre';
+
 const EMPTY_DRAWINGS: PersistedDrawFeature[] = [];
 
 
@@ -334,6 +334,8 @@ const NO_DAYS: DaysRead = { asked: 0, days: [] };
 const NO_DATES: ShownDates = { refused: 0, read: false, prepared: NO_DAYS, strip: NO_DAYS };
 
 function MapHubCore() {
+  const [glUnavailable, setGlUnavailable] = useState(false);
+  const showGL = MAP_ENGINE === 'maplibre' && !glUnavailable;
   const location = useLocation();
   const initialSearch = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const routeState = (location.state ?? {}) as MapHubLocationState;
@@ -2709,7 +2711,7 @@ function MapHubCore() {
 
             {/* الخريطة */}
             <MapCanvasBoundary
-              mode={mode === '3d' ? 'terrain3d' : compare ? 'compare' : GL_ENGINE ? 'maplibre' : 'leaflet'}
+              mode={mode === '3d' ? 'terrain3d' : compare ? 'compare' : showGL ? 'maplibre' : 'leaflet'}
               fieldId={fieldId}
               indicatorId={indicatorActive}
               hasGeometry={Boolean(selected?.geometry)}
@@ -2786,11 +2788,12 @@ function MapHubCore() {
               </Card>
             ) : (
               <div style={{ position: 'relative' }}>
-                {GL_ENGINE ? (
+                {showGL ? (
                   // محرّك MapLibre GL (WebGL) — المرحلة 2ب: تكافؤ مزايا Leaflet
                   // (رسم/قياس Terra Draw + دبابيس + تراكبات). مقسوم بالكود (lazy).
                   <Suspense fallback={<LoadingState message="جارٍ تحميل محرّك MapLibre GL…" />}>
                     <HubMapGL
+                      onUnavailable={() => setGlUnavailable(true)}
                       key={`gl-${restoreKey}`}
                       fields={fields}
                       selectedId={fieldId}
@@ -2879,7 +2882,7 @@ function MapHubCore() {
                   <div className="text-[11px] mt-0.5" style={{ color: T.faint }}>{mapDataStatus.hint}</div>
                 </div>
                 <div className="flex items-center gap-2 text-[11px]" style={{ color: T.muted }}>
-                  <span>المحرك: {GL_ENGINE ? 'MapLibre GL' : 'Leaflet'}</span>
+                  <span>المحرك: {showGL ? 'MapLibre GL' : 'Leaflet'}</span>
                   {selected && <span>· الحقل: {selected.name}</span>}
                   {indicatorActive && <span>· الطبقة: {LAYER_LEGEND[indicatorActive]?.short ?? indicatorActive}</span>}
                 </div>

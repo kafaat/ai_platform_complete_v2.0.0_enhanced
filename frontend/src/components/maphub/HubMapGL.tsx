@@ -92,6 +92,7 @@ export interface HubMapGLProps {
   fields: FieldOption[];
   selectedId: string;
   onSelect: (id: string) => void;
+  onUnavailable?: () => void;
   basemapId: string;
   indicatorId: string | null;
   indicatorOpacity: number;
@@ -190,19 +191,6 @@ function boundsFromPoints(points: [number, number][]): maplibregl.LngLatBoundsLi
   return [[minLng, minLat], [maxLng, maxLat]];
 }
 
-// فحص دعم WebGL (maplibregl v5 لا يصدّر supported()). نتحقّق بإنشاء سياق webgl.
-// نُبقي حارس maplibregl.supported إن وُجد مستقبلاً (التوافق مع نصّ المرحلة).
-function webglSupported(): boolean {
-  const sup = (maplibregl as unknown as { supported?: () => boolean }).supported;
-  if (typeof sup === 'function') return sup();
-  try {
-    const canvas = document.createElement('canvas');
-    return !!(canvas.getContext('webgl') || canvas.getContext('experimental-webgl'));
-  } catch {
-    return false;
-  }
-}
-
 // ── علامات التراكب (DOM بسيط — نُحاكي قصد OverlayMarkers بصريّاً بلا Leaflet) ──
 
 function alertColor(severity: string): string {
@@ -297,7 +285,7 @@ interface MeasureState { polys: number; lines: number; areaM2: number; lengthM: 
 const EMPTY_MEASURE: MeasureState = { polys: 0, lines: 0, areaM2: 0, lengthM: 0 };
 
 export default function HubMapGL({
-  fields, selectedId, onSelect, basemapId, indicatorId, indicatorOpacity, height = 520,
+  fields, selectedId, onSelect, onUnavailable, basemapId, indicatorId, indicatorOpacity, height = 520,
   drawTools = false, pinMode = false, pins = [], onAddPin,
   pivotDesignerEnabled = false, onAddPivotDraft, pivotDrafts,
   alertMarkers = [], deviceMarkers = [], weatherMarker = null, operationalMarkers = [],
@@ -362,7 +350,7 @@ export default function HubMapGL({
   // ── إنشاء الخريطة مرّة واحدة (حارس double-init لـStrictMode) ──────────
   useEffect(() => {
     if (mapRef.current || !containerRef.current) return;
-    if (!webglSupported()) { setFailed(true); return; }
+    // MapLibre 6 creates WebGL2 on its own canvas. A separate probe can exhaust contexts.
 
     const { url, attribution } = basemapTileSpec(basemapId);
     let map: maplibregl.Map;
@@ -392,6 +380,7 @@ export default function HubMapGL({
         attributionControl: { compact: true },
       });
     } catch {
+      onUnavailable?.();
       setFailed(true);
       return;
     }
