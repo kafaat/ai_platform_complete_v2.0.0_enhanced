@@ -2170,7 +2170,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 570,
+      "evidence_count": 571,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2594,6 +2594,7 @@
         "services/sahool-platform/tests/test_fii_chemical_lineage_p0_hardening.py",
         "services/sahool-platform/tests/test_fv_equipment.py",
         "services/sahool-platform/tests/test_fv_geo.py",
+        "services/sahool-platform/tests/test_fv_geo_refusals.py",
         "services/sahool-platform/tests/test_fv_yield.py",
         "services/sahool-platform/tests/test_gaps_v91.py",
         "services/sahool-platform/tests/test_governance_modules.py",
@@ -4483,7 +4484,7 @@
         "services/sahool-platform/tests/test_learning_source_lineage.py"
       ],
       "source_evidence_count": 264,
-      "target_evidence_count": 570,
+      "target_evidence_count": 571,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4545,7 +4546,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 570,
+      "source_evidence_count": 571,
       "target_evidence_count": 77,
       "static_supported": true,
       "runtime_verified": false
@@ -4822,5 +4823,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "eb57fbfe56f9ecd9f8ef4705e23929c10f8742f1483d42aed5de7c6e40fc177b"
+  "content_sha256": "806f9df77b7857205cfe3b9b336f633e2eeacf4fc1a07a79305648a3b76857ab"
 }

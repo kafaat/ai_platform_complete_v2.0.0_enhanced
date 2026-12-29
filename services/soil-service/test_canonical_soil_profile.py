@@ -381,6 +381,9 @@ def test_moisture_that_changed_is_told_from_two_readings_of_one_time(apart, prob
         ((0.23, 0.21), "m3/m3", 2, False),  # not exact in binary: a little over 2
         ((0.21, 0.24), "m3/m3", 3, False),  # the setting is in percentage points
         ((0.21, 0.24), "m3/m3", 2.9, True),
+        ((21, 24), "vwc_pct", 3, False),
+        ((21, 24), "available_pct", 3, False),
+        (("21", "24"), "%", 5, True),  # text is no measured value to subtract
         ((21, 24), "raw", 3, True),  # nobody knows how large a step of it is
     ],
 )
@@ -423,6 +426,18 @@ def test_the_accepted_difference_is_between_values_of_one_unit():
         tenant_id=TENANT, field_id="f1", observations=rows, accepted_difference=5
     )
     assert snapshot.conflicts[0]["simultaneous"] is True
+
+
+def test_the_accepted_difference_is_of_moisture_alone():
+    rows = [
+        row(obs_id=f"t{n}", prop="soil_temperature", value=value, source="sensor")
+        | {"source_id": f"probe-{n}", "unit": "%"}
+        for n, value in enumerate((21, 24))
+    ]
+    (conflict,) = compose_snapshot(
+        tenant_id=TENANT, field_id="f1", observations=rows, accepted_difference=5
+    ).conflicts
+    assert conflict["simultaneous"] is True and "accepted_difference" not in conflict
 
 
 def test_the_accepted_difference_is_not_named_where_it_had_no_part():

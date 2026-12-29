@@ -337,7 +337,9 @@ def _turns(path, accuracy, width, limit):
     grounds = []
     for i in np.flatnonzero(turning):
         before, after = min(width, at[i] - at[i - 1]) / 2, min(width, at[i + 1] - at[i]) / 2
-        part = substring(path, at[i] - before, at[i] + after)
+        # Within the two steps that meet here: cut from them, not from a path of thousands.
+        here = at[i] - at[i - 1]
+        part = substring(LineString(xy[i - 1 : i + 2]), here - before, here + after)
         grounds.append(part.buffer(width / 2, cap_style=2))
     unseen = []
     for run in ((xy, at, weight), (xy[::-1], at[-1] - at[::-1], weight[::-1])):
@@ -601,6 +603,26 @@ def _reconcile_meter(track, unit):
     }
 
 
+def _meters_run_on(passes):
+    """A counter never runs back: over all passes, one that does was reset or replaced, or two
+    were given one name. The readings of the passes then do not add up, however well each pass
+    agrees with its own. ``passes`` may come in any order."""
+    readings = {}
+    for track in passes:
+        for unit, meter in track.meters.items():
+            readings.setdefault((unit, meter.meter_id), []).extend(
+                [
+                    (track.samples[0].observed_at, meter.start),
+                    (track.samples[-1].observed_at, meter.end),
+                ]
+            )
+    for points in readings.values():
+        points.sort()
+        for (before, low), (after, high) in zip(points[:-1], points[1:], strict=True):
+            if high < low or (before == after and high != low):
+                raise ValueError("meter readings run back or differ between passes")
+
+
 def _source_review(req, track, stale):
     """Review all source measurements independently of implement switches and map clips."""
     gaps = []
@@ -700,6 +722,7 @@ def analyse_equipment(data: dict) -> dict:
                 review["diagnostics"]["time_gap_after"] or review["diagnostics"]["poor_accuracy"]
             ),
         }
+    _meters_run_on(req.passes)
     covered = unary_union([poly for poly, _ in strips])
     turned = unary_union(turns)
     targets = {}

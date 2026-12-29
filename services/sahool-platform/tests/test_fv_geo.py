@@ -294,6 +294,128 @@ def test_track_stationary_noise(track):
     assert preview_track(**track)["passes"]["p"]["suggested_field"] is None
 
 
+def _track_of(track, places, width=2, sections=None, off=()):
+    """The same request with other positions; the first field is the original one."""
+    data = track["request"]["passes"][0]
+    data["width_m"] = width
+    base = data["samples"][0]
+    data["samples"] = [
+        {**base, "sample_id": str(i), "xy": list(xy), "observed_at": f"2026-01-02T00:00:0{i}Z"}
+        for i, xy in enumerate(places)
+    ]
+    if sections:
+        data["sections"] = [{"section_id": k, "width_m": w} for k, w in sections]
+        for sample in data["samples"][:-1]:
+            sample["section_states"] = {k: {"active": k not in off} for k, _ in sections}
+    return track
+
+
+@pytest.mark.parametrize(
+    ("off", "status"), [((), "ambiguous"), (("right",), "retain"), (("left",), "ambiguous")]
+)
+def test_track_judges_the_working_part_of_the_boom_alone(track, off, status):
+    """Going north 2 m inside the edge, the right half of a 6 m boom reaches the next field."""
+    from scripts.ops.fv_geo_track import preview_track
+
+    _track_of(
+        track,
+        [(500008, 1002), (500008, 1004), (500008, 1006)],
+        width=6,
+        sections=[("right", 3), ("left", 3)],
+        off=off,
+    )
+    rows = preview_track(**track)["passes"]["p"]["intervals"]
+    assert [row["status"] for row in rows] == [status] * 2
+
+
+@pytest.mark.parametrize(("x", "status"), [(500006.4, "retain"), (500006.6, "ambiguous")])
+def test_track_uses_the_whole_width(track, x, status):
+    """Half of 6 m and the accuracy of 0.5 m together reach the edge at 500010 from 500006.5."""
+    from scripts.ops.fv_geo_track import preview_track
+
+    _track_of(track, [(x, 1002), (x, 1004), (x, 1006)], width=6)
+    rows = preview_track(**track)["passes"]["p"]["intervals"]
+    assert [row["status"] for row in rows] == [status] * 2
+
+
+@pytest.mark.parametrize("x", [500003.4, 500006.4])
+def test_track_looks_at_the_whole_length_of_an_interval(track, x):
+    """Both fixes lie inside the original field; another is crossed early or late on the way."""
+    from scripts.ops.fv_geo_track import preview_track
+
+    track["registry"][1]["field_ring"] = box(x, 1005, 0.2)
+    _track_of(track, [(500002, 1005.1), (500008, 1005.1), (500009, 1005.1)], width=0.2)
+    rows = preview_track(**track)["passes"]["p"]["intervals"]
+    assert rows[0]["status"] == "ambiguous"
+
+
+def test_track_looks_at_the_ground_outside_a_turn(track):
+    """On a corner the outer end of the boom swings over ground beside neither straight way."""
+    from scripts.ops.fv_geo_track import preview_track
+
+    # East, then north: the corner is at (500005, 1003); the ground outside it lies south-east.
+    way = [(500001, 1003), (500003, 1003), (500005, 1003), (500005, 1005), (500005, 1007)]
+    track["registry"][1]["field_ring"] = box(500006.7, 1001.1, 0.2)
+    rows = preview_track(**_track_of(track, way, width=4))["passes"]["p"]["intervals"]
+    assert [row["status"] for row in rows] == [
+        "retain",
+        "ambiguous",
+        "ambiguous",
+        "retain",
+    ]
+    track["registry"][1]["field_ring"] = box(500030, 1000, 5)
+    rows = preview_track(**_track_of(track, way, width=1))["passes"]["p"]["intervals"]
+    assert [row["status"] for row in rows] == ["retain"] * 4
+
+
+def test_track_takes_no_noise_for_a_turn(track):
+    """Positions sure to half a metre that waver by twenty centimetres go straight on: the boom
+    did not swing over the ground behind the first of them, where another field ends 1.3 m off."""
+    from scripts.ops.fv_geo_track import preview_track
+
+    way = [(500005 + (0.2 if i % 2 else -0.2), 1001 + i) for i in range(6)]
+    track["registry"][0]["field_ring"] = track["request"]["field_ring"] = box(499980, 980, 50)
+    track["registry"][1]["field_ring"] = box(500002.5, 994.7, 5)
+    rows = preview_track(**_track_of(track, way, width=4))["passes"]["p"]["intervals"]
+    assert [row["status"] for row in rows] == ["retain"] * 5
+
+
+def test_track_looks_at_the_turns_near_an_interval_alone(track, monkeypatch):
+    """A pass may hold fifty thousand positions: every interval against every turn is too many."""
+    from shapely.geometry import LineString, Polygon
+
+    from scripts.ops import fv_geo_track
+
+    count = 120
+    data = track["request"]["passes"][0]
+    data["samples"] = [
+        {
+            **data["samples"][0],
+            "sample_id": str(i),
+            "xy": [500005 + 3 * (-1) ** (i // 2), 1001 + 4 * i],
+            "observed_at": f"2026-01-02T00:{i // 60:02}:{i % 60:02}Z",
+        }
+        for i in range(count)
+    ]
+    track["request"].update(as_of="2026-01-02T00:03:00Z", max_age_s=600)
+    turns, looked_at = [], []
+    find, meet = fv_geo_track._turned, Polygon.intersection
+
+    def found(*args):
+        turns.extend(find(*args))
+        return turns
+
+    def counted(ground, other, *args, **kwargs):
+        looked_at.append(isinstance(other, LineString))
+        return meet(ground, other, *args, **kwargs)
+
+    monkeypatch.setattr(fv_geo_track, "_turned", found)
+    monkeypatch.setattr(Polygon, "intersection", counted)
+    fv_geo_track.preview_track(**track)
+    assert len(turns) >= count / 3
+    assert 0 < sum(looked_at) < 8 * count
+
+
 def test_track_cli(track, tmp_path, monkeypatch, capsys):
     import json
 

@@ -6693,6 +6693,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/tests/test_zoning_grid_transport.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-004",
+        "score": 8,
+        "signals": [
+          "content:NDMI",
+          "dedup:NDMI=ndmi"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/scout-ingest-service/tests/test_media_live.py",
     "kind": "tests",
     "candidates": [

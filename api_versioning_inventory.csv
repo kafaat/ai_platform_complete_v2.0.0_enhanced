@@ -532,10 +532,10 @@ sahool-platform,services/sahool-platform/api/routers/crop_cards.py,98,GET,/api/v
 sahool-platform,services/sahool-platform/api/routers/crop_cards.py,115,GET,/api/v1/crop-cards/variety/{variety_id}/disease-watch,variety_disease_watch_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/crop_operations.py,26,GET,/api/v1/crops/{crop_id}/operations-calendar,crop_operations_calendar_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/crop_suitability.py,29,POST,/api/v1/crop-suitability,crop_suitability,versioned
-sahool-platform,services/sahool-platform/api/routers/crop_twin.py,260,POST,/api/v1/crop-twin/compose,compose_crop_twin,versioned
-sahool-platform,services/sahool-platform/api/routers/crop_twin.py,318,POST,/api/v1/crop-twin/decision-candidate,crop_decision_candidate_endpoint,versioned
-sahool-platform,services/sahool-platform/api/routers/crop_twin.py,522,POST,/api/v1/crop-twin/decision,crop_decision_endpoint,versioned
-sahool-platform,services/sahool-platform/api/routers/crop_twin.py,649,POST,/api/v1/crop-twin/decision/profit-aware,profit_aware_decision_endpoint,versioned
+sahool-platform,services/sahool-platform/api/routers/crop_twin.py,261,POST,/api/v1/crop-twin/compose,compose_crop_twin,versioned
+sahool-platform,services/sahool-platform/api/routers/crop_twin.py,319,POST,/api/v1/crop-twin/decision-candidate,crop_decision_candidate_endpoint,versioned
+sahool-platform,services/sahool-platform/api/routers/crop_twin.py,523,POST,/api/v1/crop-twin/decision,crop_decision_endpoint,versioned
+sahool-platform,services/sahool-platform/api/routers/crop_twin.py,650,POST,/api/v1/crop-twin/decision/profit-aware,profit_aware_decision_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/crops.py,24,GET,/api/v1/crops/drought-resilience,crop_drought_resilience,versioned
 sahool-platform,services/sahool-platform/api/routers/crops.py,45,GET,/api/v1/crops/compare-drought-resilience,compare_drought_resilience,versioned
 sahool-platform,services/sahool-platform/api/routers/cultural_calendar.py,24,GET,/api/v1/cultural-calendar,cultural_calendar,versioned
@@ -632,7 +632,7 @@ sahool-platform,services/sahool-platform/api/routers/farms.py,35,POST,/api/v1/fa
 sahool-platform,services/sahool-platform/api/routers/farms.py,105,GET,/api/v1/farms,list_farms,versioned
 sahool-platform,services/sahool-platform/api/routers/farms.py,140,GET,/api/v1/farms/{farm_id}/fields,list_farm_fields,versioned
 sahool-platform,services/sahool-platform/api/routers/features.py,60,GET,/api/v1/features,get_features,versioned
-sahool-platform,services/sahool-platform/api/routers/field_ai_context.py,617,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,versioned
+sahool-platform,services/sahool-platform/api/routers/field_ai_context.py,635,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,versioned
 sahool-platform,services/sahool-platform/api/routers/field_completeness.py,55,GET,/api/v1/fields/{field_id}/data-completeness,field_data_completeness,versioned
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,547,POST,/api/v1/field-intelligence/analyze,field_intelligence_analyze,versioned
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,607,GET,/api/v1/field-intelligence/analyze/jobs/{job_id},field_intelligence_analyze_job_status,versioned

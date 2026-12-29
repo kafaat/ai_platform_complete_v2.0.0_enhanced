@@ -2082,6 +2082,7 @@
         "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
         "tests_v9/test_farmland_waves_live_pg.py",
         "tests_v9/test_feasibility_stored_schedule_live_pg.py",
+        "tests_v9/test_harvest_custody_live_pg.py",
         "tests_v9/test_harvest_finance_live_pg.py",
         "tests_v9/test_harvest_guards_live_pg.py",
         "tests_v9/test_ledger_scope_tuple_consistency.py",
@@ -2382,11 +2383,6 @@
           "signal": "pytest.mark.integration"
         },
         {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_agronomic_settings.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
           "evidence_type": "integration",
           "path": "tests_v9/test_agronomic_settings_live_pg.py",
           "signal": "pytest.mark.integration"
@@ -2553,6 +2549,11 @@
         },
         {
           "evidence_type": "integration",
+          "path": "tests_v9/test_harvest_custody_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
           "path": "tests_v9/test_harvest_finance_live_pg.py",
           "signal": "pytest.mark.integration"
         },
@@ -2645,7 +2646,6 @@
         "services/sahool-platform/tests/test_w6_farmland_recovery.py",
         "services/sahool-platform/tests/test_w6_farmland_reference.py",
         "shared/test_autonomous_farm_os_phase9.py",
-        "tests_v9/test_agronomic_settings.py",
         "tests_v9/test_calibration_candidate_product_wiring.py",
         "tests_v9/test_farm180_root_storage.py",
         "tests_v9/test_farm_access_backfill_diff.py",
@@ -10681,6 +10681,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_zoning_grid_transport.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/supervisor-agent/test_ndvi_scientific_replay.py",
           "signal": "pytest.mark.unit"
         },
@@ -10806,11 +10811,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_field_intelligence_cloud.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_field_state_ndvi_enrichment.py",
           "signal": "pytest.mark.unit"
         },
@@ -10929,6 +10929,7 @@
         "services/sahool-platform/tests/test_soil_remote.py",
         "services/sahool-platform/tests/test_yield_heuristics.py",
         "services/sahool-platform/tests/test_yield_server_features.py",
+        "services/sahool-platform/tests/test_zoning_grid_transport.py",
         "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/vegetation-analysis-service/test_analysis_satellite_label.py",
         "services/vegetation-analysis-service/test_anomaly_engine.py",
@@ -10952,7 +10953,6 @@
         "tests_v9/test_etc_dual_router.py",
         "tests_v9/test_evidence_contract_v62_3.py",
         "tests_v9/test_field_ai_context_hardening_v49_5.py",
-        "tests_v9/test_field_intelligence_cloud.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
         "tests_v9/test_kc_from_ndvi.py",
         "tests_v9/test_kc_ndvi.py",

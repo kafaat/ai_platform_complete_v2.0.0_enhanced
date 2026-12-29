@@ -235,3 +235,108 @@ async def test_the_spectral_state_takes_nothing_from_an_image_raster_refused(mon
     assert (state["ndvi"], state["ndmi"]) == (0.4, None)
     refused.add("ndvi")
     assert await canonical_spectral_state._resolve_server_spectral("wheat", "tenant") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("row", "taken"),
+    [
+        ({"date": "2026-12-29"}, True),
+        ("2026-11-29", True),
+        ({"date": "2026-12-28T08:01:02Z"}, True),
+        ({"date": "2026-12-28T08:01:02.123+03:00"}, True),
+        # Tomorrow is not an image, nor is a day that does not exist or a value that is no day.
+        ({"date": "2026-12-30"}, False),
+        ("2026-12-30T00:00:00Z", False),
+        ({"date": "2026-12-32"}, False),
+        ({"date": "2026-12-28T99:00:00Z"}, False),
+        ({"date": "20261228"}, False),
+        ({"date": 20261228}, False),
+        ({"date": None}, False),
+        ({}, False),
+        (None, False),
+    ],
+)
+async def test_the_timeline_takes_days_that_have_been(monkeypatch, row, taken):
+    """A row that is none is left out and said, and costs the good rows beside it nothing."""
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 29)
+
+    async def dates(field_id, *, tenant_id, index, limit):
+        return {"dates": [row, {"date": "2026-12-20"}, {"date": "2026-11-28"}]}
+
+    async def no_grid(*args):
+        return None, None, None
+
+    monkeypatch.setattr(ctx, "date", Today)
+    monkeypatch.setattr(ctx, "get_available_dates", dates)
+    monkeypatch.setattr(ctx, "_optional_ndvi_grid", no_grid)
+    timeline, warning = await ctx._optional_imagery_timeline("f-1", "t-1", 30)
+    ndvi = timeline["per_indicator"]["ndvi"]
+    assert ndvi["available"] and timeline["available"]
+    assert ndvi["dates"] == ([row] if taken else []) + [{"date": "2026-12-20"}]
+    assert timeline["unique_scene_dates"] == 1 + taken
+    # The day before the window is old, not wrong: it is left out without a word.
+    assert ("ndvi: rows_without_a_past_acquisition_day:1" in (warning or "")) is not taken
+
+
+@pytest.mark.asyncio
+async def test_the_timeline_says_how_many_rows_it_left_out(monkeypatch):
+    async def dates(field_id, *, tenant_id, index, limit):
+        return {"dates": [None, {"date": "soon"}, {"date": date.today().isoformat()}]}
+
+    async def no_grid(*args):
+        return None, None, None
+
+    monkeypatch.setattr(ctx, "get_available_dates", dates)
+    monkeypatch.setattr(ctx, "_optional_ndvi_grid", no_grid)
+    timeline, warning = await ctx._optional_imagery_timeline("f-1", "t-1", 30)
+    assert timeline["per_indicator"]["ndvi"]["total"] == 1
+    assert "ndvi: rows_without_a_past_acquisition_day:2" in warning
+
+
+@pytest.mark.asyncio
+async def test_timeline_admits_only_valid_past_or_current_calendar_days(monkeypatch):
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 29)
+
+    monkeypatch.setattr(ctx, "date", FrozenDate)
+
+    async def dates(field_id, *, tenant_id, index, limit):
+        assert (field_id, tenant_id, limit) == ("wheat", "tenant", 240)
+        return {
+            "dates": [
+                {"date": 123},
+                {"date": "2026-12-32"},
+                {"date": "2026-12-30"},
+                {"date": "2026-11-28"},
+                {"date": "2026-12-29", "provider_scene": "private"},
+                "2026-11-29",
+                {"date": "2026-12-28T12:00:00Z"},
+                {"date": "2026-12-28garbage"},
+            ]
+            if index == "ndvi"
+            else []
+        }
+
+    async def no_grid(*args):
+        return None, None, None
+
+    monkeypatch.setattr(ctx, "get_available_dates", dates)
+    monkeypatch.setattr(ctx, "_optional_ndvi_grid", no_grid)
+    timeline, warning = await ctx._optional_imagery_timeline("wheat", "tenant", 30)
+    assert timeline["per_indicator"]["ndvi"]["available"] is True
+    assert timeline["per_indicator"]["ndvi"]["dates"] == [
+        {"date": "2026-12-29"},
+        "2026-11-29",
+        {"date": "2026-12-28T12:00:00Z"},
+    ]
+    assert timeline["total_dates"] == timeline["unique_scene_dates"] == 3
+    assert timeline["available"] is True
+    assert timeline["until"] == "2026-12-29"
+    assert "ndvi: rows_without_a_past_acquisition_day:4" in warning

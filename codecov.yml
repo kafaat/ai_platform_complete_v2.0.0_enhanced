@@ -1,4 +1,5 @@
-# Seven explicit uploads per commit; do not emit early Codecov statuses.
+# Seven explicit uploads per commit; do not emit early Codecov statuses. An eighth
+# (m4-bootstrap-pg16) is sent only when that workflow's own paths change, so it is not waited for.
 # No project/patch thresholds and no global path rewrites.
 codecov:
   notify:

@@ -342,6 +342,59 @@ async def test_gaps_that_never_fill_do_not_stop_the_recent_days_live_pg(
 
 @pytest.mark.integration
 @pytest.mark.asyncio
+async def test_a_boundary_does_not_change_while_its_days_are_stored_live_pg(
+    monkeypatch, canonical_owner
+):
+    """The days carry the outline they were asked for. Its edit waits until they are in."""
+    import asyncpg
+
+    tenant = str(uuid4())
+    day = datetime.now(UTC).date() - timedelta(days=1)
+    monkeypatch.setenv("ADVISOR_WEATHER_HISTORY_ENABLED", "true")
+    monkeypatch.setenv("FIELD_BOOTSTRAP_TENANTS", tenant)
+    refused = []
+
+    async with isolated_db(_live_dsn()) as (admin, connect, _):
+        await admin.execute(
+            "INSERT INTO fields VALUES ($1::uuid,'f',$2::jsonb,15.005,44.005)",
+            tenant,
+            json.dumps(GEOMETRY),
+        )
+        await admin.execute("SET lock_timeout='200ms'")
+
+        async def edit():
+            await admin.execute("UPDATE fields SET geometry='{}' WHERE field_id='f'")
+
+        @asynccontextmanager
+        async def edited_before_the_commit(tid):
+            async with connect(tid) as conn:
+                yield conn
+                if await conn.fetchval(
+                    "SELECT count(*) FROM historical_weather_daily"
+                    " WHERE xmin = pg_current_xact_id()::xid"
+                ):
+                    with pytest.raises(asyncpg.LockNotAvailableError):
+                        await edit()
+                    refused.append(True)
+
+        async def owner(lat, lon, *, tenant_id, start_date, end_date):
+            return canonical_owner(date.fromisoformat(start_date), date.fromisoformat(end_date))
+
+        monkeypatch.setattr(archive.weather, "get_weather_historical", owner)
+        receipt = await archive.sync_weather_history(
+            connection_factory=edited_before_the_commit,
+            tenant_id=tenant,
+            field_id="f",
+            geometry_digest=DIGEST,
+            start_date=day.isoformat(),
+            end_date=day.isoformat(),
+        )
+        assert receipt["status"] == "completed" and refused == [True]
+        await edit()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
 async def test_archive_roundtrip_and_retry_live_pg(monkeypatch, canonical_owner):
     dsn = _live_dsn()
     from api import main, platform_runtime  # noqa: F401

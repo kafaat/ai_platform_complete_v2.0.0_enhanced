@@ -9836,6 +9836,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_fv_geo_refusals.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_fv_yield.py",
     "kind": "tests"
   },

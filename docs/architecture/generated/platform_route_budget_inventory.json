@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "fdd6b61a0247945a29c2550e1c7eac9894f994b8d9cacf59b534deb1a1f89214",
+  "inventory_sha256": "d0463c285fec54d651fb8c9cc12adf2453a35d1fca47380d1685edd57a342539",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "1249a82165782f0b7f6eaf9a389c4eef4373e0089335af672f013cbdd92b6da9"
+    "policy_sha256": "91fdfb69f07794d06410e4e4e62c4e902f2b363b469a85da823832ea9891fb4f"
   },
   "routes": [
     {
@@ -1066,7 +1066,7 @@
     {
       "classification": "domain",
       "function": "field_ai_context_pack",
-      "line": 616,
+      "line": 634,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/ai-context-pack",
       "source": "api/routers/field_ai_context.py"
@@ -3114,7 +3114,7 @@
     {
       "classification": "domain",
       "function": "compose_crop_twin",
-      "line": 259,
+      "line": 260,
       "method": "POST",
       "path": "/api/v1/crop-twin/compose",
       "source": "api/routers/crop_twin.py"
@@ -3122,7 +3122,7 @@
     {
       "classification": "domain",
       "function": "crop_decision_endpoint",
-      "line": 521,
+      "line": 522,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision",
       "source": "api/routers/crop_twin.py"
@@ -3130,7 +3130,7 @@
     {
       "classification": "domain",
       "function": "crop_decision_candidate_endpoint",
-      "line": 317,
+      "line": 318,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision-candidate",
       "source": "api/routers/crop_twin.py"
@@ -3138,7 +3138,7 @@
     {
       "classification": "domain",
       "function": "profit_aware_decision_endpoint",
-      "line": 648,
+      "line": 649,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision/profit-aware",
       "source": "api/routers/crop_twin.py"

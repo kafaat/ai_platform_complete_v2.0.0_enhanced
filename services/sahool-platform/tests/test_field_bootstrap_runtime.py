@@ -62,6 +62,38 @@ def test_independent_scheduler_flags(monkeypatch):
     }
 
 
+def test_the_platforms_scheduler_runs_the_bootstrap_tasks(monkeypatch):
+    from types import SimpleNamespace
+
+    import api
+    from api import scheduler as module
+
+    main = SimpleNamespace(_JOBS_POOL=object())
+    monkeypatch.setattr(api, "main", main, raising=False)
+    monkeypatch.setitem(sys.modules, "api.main", main)
+    monkeypatch.setenv("FIELD_BOOTSTRAP_TENANTS", TENANT)
+    names = {"field_bootstrap", "field_weather_history", "field_cdse_admission"}
+    pools = {}
+
+    def one_replica_at_a_time(task, *, task_name, pool_getter):
+        pools[task_name] = pool_getter
+        return task
+
+    monkeypatch.setattr(module, "cluster_singleton", one_replica_at_a_time)
+    for value, registered in (("false", set()), ("true", names)):
+        for flag in (
+            "FIELD_BOOTSTRAP_ENABLED",
+            "ADVISOR_WEATHER_HISTORY_ENABLED",
+            recovery.CDSE_RECOVERY_FLAG,
+        ):
+            monkeypatch.setenv(flag, value)
+        monkeypatch.setattr(module, "scheduler", module.Scheduler())
+        module.register_default_tasks()
+        assert names & set(module.scheduler._tasks) == registered
+    # Without the pool every replica would run them.
+    assert all(pools[name]() is main._JOBS_POOL for name in names)
+
+
 @pytest.mark.asyncio
 async def test_partial_coverage_cannot_complete_or_resubmit(monkeypatch):
     from datetime import UTC, datetime
@@ -334,6 +366,134 @@ async def test_pg_admission_crash_retry_and_fencing(monkeypatch, pg_store):
         == "cancelled"
     )
     assert send.await_count == 3
+
+
+async def _one_admission(monkeypatch, scoped, send):
+    async with scoped(TENANT) as conn:
+        await recovery.record_cdse_admission(conn, TENANT, "f", 7, GEOM)
+    monkeypatch.setattr(
+        imagery_automation.imagery_automation, "trigger_field_imagery_processing", send
+    )
+
+
+@pytest.mark.asyncio
+async def test_pg_an_admission_being_claimed_is_passed_over(monkeypatch, pg_store):
+    """The second worker neither waits for the first one's claim nor takes the same admission."""
+    admin, scoped = pg_store
+    send = AsyncMock(return_value={"queued": True, "durable": True, "job_id": "cdseq_one"})
+    await _one_admission(monkeypatch, scoped, send)
+    claimed, finish = asyncio.Event(), asyncio.Event()
+    boundary = runtime.boundary
+
+    async def held(*args):
+        claimed.set()
+        await finish.wait()  # the claim's transaction is still open
+        return await boundary(*args)
+
+    monkeypatch.setattr(runtime, "boundary", held)
+    first = asyncio.create_task(recovery.recover_cdse_admission(TENANT))
+    try:
+        await asyncio.wait_for(claimed.wait(), 10)
+        await asyncio.wait_for(recovery.recover_cdse_admission(TENANT), 5)
+        send.assert_not_awaited()
+    finally:
+        finish.set()
+        await asyncio.wait_for(first, 10)
+    send.assert_awaited_once()
+    assert await admin.fetchval("SELECT status FROM processing_jobs") == "completed"
+
+
+@pytest.mark.asyncio
+async def test_pg_a_worker_whose_lease_is_over_saves_nothing(monkeypatch, pg_store):
+    admin, scoped = pg_store
+
+    async def too_slow(**_):
+        await admin.execute(
+            "UPDATE processing_jobs SET result=result||jsonb_build_object('due',now()-interval '1s')"
+        )
+        return {"queued": True, "durable": True, "job_id": "cdseq_late"}
+
+    await _one_admission(monkeypatch, scoped, too_slow)
+    with pytest.raises(RuntimeError, match="admission_lease_lost"):
+        await recovery.recover_cdse_admission(TENANT)
+    row = await admin.fetchrow("SELECT status,result FROM processing_jobs")
+    assert row["status"] == "running" and "raster_job_id" not in json.loads(row["result"])
+
+
+@pytest.mark.asyncio
+async def test_pg_a_worker_does_not_save_over_the_one_that_followed_it(monkeypatch, pg_store):
+    """The lease of the second is alive. Only its token says that the row is no more the first's."""
+    admin, scoped = pg_store
+    followed, finish, second = asyncio.Event(), asyncio.Event(), []
+
+    async def send(**_):
+        if second:
+            followed.set()
+            await finish.wait()
+            return {"queued": True, "durable": True, "job_id": "cdseq_second"}
+        await admin.execute(
+            "UPDATE processing_jobs SET result=result||jsonb_build_object('due',now()-interval '1s')"
+        )
+        second.append(asyncio.create_task(recovery.recover_cdse_admission(TENANT)))
+        await asyncio.wait_for(followed.wait(), 10)
+        return {"queued": True, "durable": True, "job_id": "cdseq_first"}
+
+    await _one_admission(monkeypatch, scoped, send)
+    try:
+        with pytest.raises(RuntimeError, match="admission_lease_lost"):
+            await recovery.recover_cdse_admission(TENANT)
+    finally:
+        finish.set()
+        for task in second:
+            await asyncio.wait_for(task, 10)
+    row = await admin.fetchrow("SELECT status,result FROM processing_jobs")
+    assert row["status"] == "completed"
+    assert json.loads(row["result"])["raster_job_id"] == "cdseq_second"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("switch", "tenants", "prepared"),
+    [("true", TENANT, True), ("false", TENANT, False), ("", TENANT, False), ("true", OTHER, False)],
+    ids=["on", "off", "unset", "another-tenant"],
+)
+async def test_pg_a_new_field_is_prepared_where_it_is_switched_on(
+    monkeypatch, pg_store, switch, tenants, prepared
+):
+    admin, scoped = pg_store
+    await admin.execute("ALTER TABLE fields ADD created_at timestamptz DEFAULT now()")
+    tracked = AsyncMock(return_value={"imagery": True, "weather": False})
+    monkeypatch.setattr(imagery_automation, "register_field_tracking_intents", tracked)
+    monkeypatch.setenv("FIELD_BOOTSTRAP_ENABLED", switch)
+    monkeypatch.setenv("FIELD_BOOTSTRAP_TENANTS", tenants)
+    async with scoped(TENANT) as conn:
+        said = await runtime.register_field_creation_intents(
+            conn, tenant_id=TENANT, field_id="f", geometry=GEOM, lat=None, lon=None
+        )
+    assert said == {"imagery": True, "weather": False, "bootstrap": prepared}
+    assert await admin.fetchval("SELECT count(*) FROM processing_jobs") == int(prepared)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tenant", [TENANT, OTHER], ids=["listed", "not-listed"])
+async def test_a_saved_field_asks_for_its_images_by_one_road(monkeypatch, tenant):
+    """The recorded admission where the tenant is listed, else the request of before."""
+    recover, direct = AsyncMock(), AsyncMock(return_value={"queued": True})
+    monkeypatch.setattr(recovery, "recover_cdse_admission", recover)
+    monkeypatch.setattr(
+        imagery_automation.imagery_automation, "trigger_field_imagery_processing", direct
+    )
+    monkeypatch.setenv(recovery.CDSE_RECOVERY_FLAG, "true")
+    monkeypatch.setenv("FIELD_BOOTSTRAP_TENANTS", TENANT)
+    await imagery_automation._kick_imagery_processing(
+        field_id="f", tenant_id=tenant, geometry=GEOM, reason="field.created", geometry_revision=7
+    )
+    if tenant == TENANT:
+        recover.assert_awaited_once_with(TENANT, field_id="f", revision=7)
+        direct.assert_not_awaited()
+    else:
+        recover.assert_not_awaited()
+        assert direct.await_args.kwargs["geometry_revision"] == 7
 
 
 @pytest.mark.asyncio

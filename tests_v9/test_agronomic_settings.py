@@ -89,6 +89,12 @@ def test_a_value_without_who_decided_it_is_refused(value, code):
     assert _wrong(DIFFERENCE, value) == code
 
 
+@pytest.mark.parametrize("name", ["علي", "Ali", "x" * 300])
+def test_a_name_of_three_letters_is_a_name(name):
+    said = {"value": 2, "decided_by": name}
+    assert settings.checked_value(DIFFERENCE, said) == said
+
+
 @pytest.mark.parametrize(
     "stored",
     [

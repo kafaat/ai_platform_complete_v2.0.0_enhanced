@@ -253,7 +253,7 @@ async def log_maintenance(
             if req.kind == "breakdown" and req.status == "planned":
                 await conn.execute(
                     "UPDATE equipment SET status = 'broken' "
-                    "WHERE equipment_id = $1 AND tenant_id = $2::uuid",
+                    "WHERE equipment_id = $1 AND tenant_id = $2::uuid AND status <> 'retired'",
                     equipment_id,
                     str(user.tenant_id),
                 )

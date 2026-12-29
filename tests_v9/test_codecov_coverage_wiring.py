@@ -124,6 +124,45 @@ def test_live_pg16_decision_writers_upload_their_coverage():
     assert any('"pytest-cov>=5.0.0"' in r for r in runs)
 
 
+def test_the_live_bootstrap_job_uploads_its_coverage():
+    """The live side of field bootstrap runs in one job only, in a workflow of its own.
+
+    It sent no report, and Codecov counted hundreds of tested lines as unhit."""
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/m4-bootstrap-pg16.yml").read_text(encoding="utf-8")
+    )
+    job = workflow["jobs"]["restricted-pg16"]
+    data = job["env"]["COVERAGE_FILE"]
+    assert data == "${{ github.workspace }}/.coverage.m4-bootstrap-pg16"
+    steps = job["steps"]
+    runs = [s.get("run") or "" for s in steps]
+    proofs = []
+    for test, service in (
+        ("tests/test_field_bootstrap_runtime.py", "sahool-platform"),
+        ("test_bootstrap_admission.py", "raster-service"),
+    ):
+        at = next(i for i, r in enumerate(runs) if test in r.split())
+        proofs.append(at)
+        words = shlex.split(runs[at].replace("\\\n", " "))
+        assert f"--cov=$GITHUB_WORKSPACE/services/{service}" in words
+        assert "--cov-config=$GITHUB_WORKSPACE/config/coverage-live-integration.rc" in words
+        assert {"--cov-append", "--cov-report="} <= set(words)
+        assert "COVERAGE_FILE" not in steps[at]["env"]
+    export = next(i for i, r in enumerate(runs) if "-o coverage-m4-bootstrap-pg16.xml" in r)
+    guard = next(i for i, r in enumerate(runs) if "--report coverage-m4-bootstrap-pg16.xml" in r)
+    (upload,) = [i for i, s in enumerate(steps) if s.get("uses") == ACTION]
+    assert max(proofs) < export < guard < upload
+    assert "--data-file=.coverage.m4-bootstrap-pg16" in runs[export].split()
+    for path in (
+        "services/sahool-platform/api/freshness_store.py",
+        "services/raster-service/bootstrap_admission.py",
+    ):
+        assert f"--require-file {path}" in runs[guard]
+    assert steps[upload]["with"]["files"] == "coverage-m4-bootstrap-pg16.xml"
+    assert steps[upload]["with"]["flags"] == "m4-bootstrap-pg16"
+    assert steps[upload]["with"]["fail_ci_if_error"] is False
+
+
 def test_unit_reexport_is_validated_from_repo_root():
     commands = [step.get("run", "") for step in JOBS["unit-tests-report"]["steps"]]
     assert any("--data-file=.coverage" in command for command in commands)
@@ -743,14 +782,25 @@ def test_live_coverage_check_flags_a_step_without_coverage():
 
 
 def test_codecov_waits_for_every_report_before_notifying():
+    """It waits for the reports that every PR sends. One that only some PRs send is not waited
+    for: Codecov would never answer the others. It counts itself in when it arrives."""
     options = yaml.safe_load((ROOT / "codecov.yml").read_text(encoding="utf-8"))
-    uploads = sum(
-        1
-        for path in (ROOT / ".github/workflows").glob("*.yml")
-        for job in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("jobs", {}).values()
-        for step in job.get("steps", [])
-        if str(step.get("uses", "")).startswith("codecov/codecov-action@")
-    )
+    always, by_path = 0, {}
+    for path in (ROOT / ".github/workflows").glob("*.yml"):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        sent = sum(
+            str(step.get("uses", "")).startswith("codecov/codecov-action@")
+            for job in workflow.get("jobs", {}).values()
+            for step in job.get("steps", [])
+        )
+        events = workflow.get("on", workflow.get(True))
+        pull = (events.get("pull_request") or {}) if isinstance(events, dict) else {}
+        if sent and "paths" in pull:
+            by_path[path.name] = sent
+        else:
+            always += sent
+    assert by_path == {"m4-bootstrap-pg16.yml": 1}
+    uploads = always
     assert uploads == 7
     assert options["codecov"]["notify"]["after_n_builds"] == uploads
     assert options["comment"]["after_n_builds"] == uploads
