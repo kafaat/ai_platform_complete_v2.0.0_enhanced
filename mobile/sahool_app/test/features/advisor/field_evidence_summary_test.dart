@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sahool_app/features/advisor/data/advisor_field_scope.dart';
 import 'package:sahool_app/features/advisor/data/advisor_models.dart';
 import 'package:sahool_app/features/advisor/data/chat_history_store.dart';
 import 'package:sahool_app/features/advisor/presentation/advisor_chat_cubit.dart';
@@ -48,6 +49,37 @@ Map<String, dynamic> _reply({Map<String, dynamic>? view}) => chatReply(
 );
 
 void main() {
+  test(
+    'legacy persisted-only audit supports labels without granting specialist review',
+    () {
+      final json = _reply()..['audit_event'] = {'persisted': true};
+      final reply = AdvisorReply.fromJson(
+        json,
+        currentTenantId: 'own',
+        currentFieldId: 'A',
+      );
+      expect(reply.fieldEvidenceLabels, ['الطقس', 'التربة']);
+      const scope = AdvisorFieldScope(tenantId: 'own', fieldId: 'A');
+      expect(scope.chatAudit(json), isNull);
+      for (final blank in [null, '', '  ']) {
+        expect(
+          AdvisorFieldScope(
+            tenantId: blank,
+            fieldId: 'A',
+          ).matches({'tenant_id': blank, 'field_id': 'A'}),
+          isFalse,
+        );
+        expect(
+          AdvisorFieldScope(
+            tenantId: 'own',
+            fieldId: blank,
+          ).matches({'tenant_id': 'own', 'field_id': blank}),
+          isFalse,
+        );
+      }
+    },
+  );
+
   testWidgets('only observed product labels are shown in the same live field', (
     tester,
   ) async {

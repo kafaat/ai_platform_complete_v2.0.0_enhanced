@@ -1,3 +1,5 @@
+import 'package:sahool_app/features/advisor/data/advisor_field_scope.dart';
+
 // The advisor only surfaces a pending review. Do not copy proposal records,
 // actions, receipts or quantities into the message, history, or a new request.
 final _receipt = RegExp(
@@ -30,21 +32,10 @@ DateTime? reviewedIrrigationExpiry(
   required String? fieldId,
   required DateTime now,
 }) {
-  if (tenantId == null ||
-      tenantId.trim().isEmpty ||
-      fieldId == null ||
-      fieldId.trim().isEmpty ||
-      response['tenant_id'] != tenantId ||
-      response['field_id'] != fieldId ||
-      response['selected_imagery_date'] != null ||
-      response['endpoint_mode'] != 'chat') {
-    return null;
-  }
-  final event = response['audit_event'];
+  final scope = AdvisorFieldScope(tenantId: tenantId, fieldId: fieldId);
+  final event = scope.chatAudit(response);
   final review = response['engine_proposals'];
-  if (event is! Map ||
-      event['status'] != 'recorded' ||
-      event['persisted'] != true ||
+  if (event == null ||
       event['entity_id'] != fieldId ||
       event['event_type'] != 'ai.suggestion.generated') {
     return null;
@@ -57,8 +48,7 @@ DateTime? reviewedIrrigationExpiry(
   }
   if (review is! Map ||
       review['schema_version'] != 'sahool.engine_proposal_review.v1' ||
-      review['tenant_id'] != tenantId ||
-      review['field_id'] != fieldId ||
+      !scope.matches(review) ||
       review['verified_specialty'] != 'irrigation' ||
       review['enabled'] != true ||
       review['read_only'] != true ||
@@ -71,8 +61,7 @@ DateTime? reviewedIrrigationExpiry(
   if (proposals is! List) return null;
   for (final item in proposals.whereType<Map>()) {
     final validity = item['validity'];
-    if (item['tenant_id'] != tenantId ||
-        item['field_id'] != fieldId ||
+    if (!scope.matches(item) ||
         item['proposal_kind'] != 'irrigation' ||
         item['owning_service'] != 'sahool-platform' ||
         item['status'] != 'awaiting_specialist_review' ||

@@ -17,6 +17,8 @@
 //   routers/recommendations.py (get_recommendation).
 // - تصعيد الآفة: routers/pest_escalation.py + core/workflow_engine.py (workflow_trace).
 
+import 'package:sahool_app/features/advisor/data/advisor_field_scope.dart';
+
 /// يحوّل قيمة JSON إلى `Map<String, dynamic>` أو null (لا يرمي).
 Map<String, dynamic>? _map(Object? v) =>
     v is Map ? v.map((k, val) => MapEntry(k.toString(), val)) : null;
@@ -521,15 +523,12 @@ class AdvisorReply {
             (rawStatus != null && rawStatus is! String) ||
             (rawPersisted != null && rawPersisted is! bool) ||
             (rawStatus == null && rawPersisted == null));
+    final scope = AdvisorFieldScope(
+      tenantId: currentTenantId,
+      fieldId: currentFieldId,
+    );
     final currentFieldView =
-        _str(currentFieldId) != null &&
-        _str(currentTenantId) != null &&
-        json['tenant_id'] == currentTenantId &&
-        json['field_id'] == currentFieldId &&
-        json['selected_imagery_date'] == null &&
-        json['endpoint_mode'] == 'chat' &&
-        rawPersisted == true &&
-        (rawStatus == null || rawStatus == 'recorded');
+        scope.chatAudit(json, acceptLegacyAudit: true) != null;
     final seenChunks = <String>{};
     return AdvisorReply(
       answerAr: answer,

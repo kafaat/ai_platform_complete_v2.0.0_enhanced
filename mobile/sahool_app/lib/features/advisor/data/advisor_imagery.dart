@@ -1,4 +1,5 @@
 import 'package:sahool_app/core/utils/imagery_day.dart';
+import 'package:sahool_app/features/advisor/data/advisor_field_scope.dart';
 
 /// Only expose the owner's recorded acquisition days to the picker. Discard
 /// the rest of the context pack without storing it or sending it to chat.
@@ -8,17 +9,16 @@ List<String> advisorImageryDays(
   required String fieldId,
   required DateTime now,
 }) {
-  bool matches(Map m) =>
+  final scope = AdvisorFieldScope(tenantId: tenantId, fieldId: fieldId);
+  if (!scope.matches(pack)) return const [];
+  // Timeline children can inherit their verified parent scope.
+  bool matchesChild(Map m) =>
       (!m.containsKey('field_id') || m['field_id'] == fieldId) &&
       (!m.containsKey('tenant_id') || m['tenant_id'] == tenantId);
-  if (tenantId.trim().isEmpty ||
-      fieldId.trim().isEmpty ||
-      pack['tenant_id'] != tenantId ||
-      pack['field_id'] != fieldId) {
-    return const [];
-  }
   final timeline = pack['imagery_timeline'];
-  if (timeline is! Map || !matches(timeline) || timeline['available'] != true) {
+  if (timeline is! Map ||
+      !matchesChild(timeline) ||
+      timeline['available'] != true) {
     return const [];
   }
   final indicators = timeline['per_indicator'];
@@ -26,12 +26,12 @@ List<String> advisorImageryDays(
   final today = now.toUtc().toIso8601String().split('T').first;
   final days = <String>{};
   for (final block in indicators.values.whereType<Map>()) {
-    if (!matches(block) || block['available'] != true) continue;
+    if (!matchesChild(block) || block['available'] != true) continue;
     final dates = block['dates'];
     if (dates is! List) continue;
     for (final row in dates) {
       if (row is Map &&
-          (!matches(row) ||
+          (!matchesChild(row) ||
               row['available'] == false ||
               row['quality_gate_passed'] == false ||
               row['drone_image'] == true)) {
