@@ -5304,10 +5304,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/ai_agronomist/evidence_answer.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/ai_agronomist/evidence_contract.py",
     "kind": "backend"
   },
@@ -12244,7 +12240,15 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_moisture_bounds.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisor_outcome_history.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_owner_activities.py",
     "kind": "tests"
   },
   {
@@ -12269,6 +12273,10 @@
   },
   {
     "path": "tests_v9/test_advisor_retrieval_quality.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_safety_356.py",
     "kind": "tests"
   },
   {

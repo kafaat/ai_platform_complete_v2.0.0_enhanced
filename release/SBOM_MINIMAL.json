@@ -4545,7 +4545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "44509a69ec55d04898a9f295ce5d5a5e45db531b620d6cee775cb04315dcec8f"
+          "content": "540c81942aa6e93ef1f4b9e81d434ab45181b957542ca12ca6ed9bf24e1ac860"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.ts",
@@ -15165,7 +15165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "37644f1083838b529bbd1f1e4c8fe5f84f918ec7fb48980947a0b8192bc4c502"
+          "content": "1f933336a5c768a5876637456dad0021705b337c1b3c027751c02c0d01375842"
         }
       ],
       "name": "mobile/sahool_app/lib/features/advisor/data/advisor_models.dart",
@@ -21145,10 +21145,20 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2ccb695d26c36b271e92c3b1b73b490eeb13d362ec787280229e00b991b5049e"
+          "content": "d5c3ef365d0523aa340e1984891c9f1f0c11f526cf1b6d647af889718eab3fae"
         }
       ],
       "name": "services/ai_agronomist/advisor_request.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "11cd0333bd2cbc45c4b10b6a1c809945a564925a3f672560b58051f1c8c190dd"
+        }
+      ],
+      "name": "services/ai_agronomist/advisor_water.py",
       "type": "file"
     },
     {
@@ -21175,7 +21185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c1ff56d3fb88071690f0df801d3a2bdd8a8e51ed4e0b2505726bbe192c603e1"
+          "content": "b9d0fc9ae3dfd6796a4aec70512e1e6a18f26c2d02b5292adb43e92847d97f47"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -21265,6 +21275,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "8b5fc7714dc44d72b1c7d30322593f1acf2d5a341fb765e8854a7f5865a99151"
+        }
+      ],
+      "name": "services/ai_agronomist/evidence_answer.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "26262ca8267ae18755cc5f4d9d64c4860676db6e31dc9ba71da9fec196611e0d"
         }
       ],
@@ -21289,6 +21309,16 @@
         }
       ],
       "name": "services/ai_agronomist/feedback_repository.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6503dcafb43d96b413402123a757171fa28611033031f160e524fa24d2b70616"
+        }
+      ],
+      "name": "services/ai_agronomist/field_answer.py",
       "type": "file"
     },
     {
@@ -21325,7 +21355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7ddcb478539b0e4b097e88de3e8de459b25f7e206ee86342ac1fac60e599ea1b"
+          "content": "8095c195fe20eead291b79729c8758b26a805abedbca83adab23b75bbc9c31bd"
         }
       ],
       "name": "services/ai_agronomist/field_measurements.py",
@@ -21365,7 +21395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "553b13ee42d44b0d2e20a99d880a04e8ef2db8e131ef7c581ff249bbd76ec719"
+          "content": "42b25b557c0fbe378b30817d61297303407321cf7e91247f7eb80db676ee0861"
         }
       ],
       "name": "services/ai_agronomist/main.py",
@@ -35675,7 +35705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c3b47070005ca5f590bc06134b0aab67c1161a74a0645dcc311e2b00bf6f18e0"
+          "content": "1008e67f6cf238ba75ad0ebad3998c0057716013dbba9618d7521c5eaf44222d"
         }
       ],
       "name": "services/sahool-platform/core/field_intelligence_adapters.py",
@@ -36425,7 +36455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c0b2e13822e81d38ffcc722f139bc3dd5d8d5a3ebab68f9246f8654e76fc3543"
+          "content": "21f75ac58910c318c932646bd3f791f7b796876e438dbc498cc20cc26644d75a"
         }
       ],
       "name": "services/sahool-platform/core/salinity_policy.py",
@@ -36675,7 +36705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b0c619b771adcbdd2a1952b722f9cd042c380fbef8871942d9bd0ddae5ec67a2"
+          "content": "d6d0d850558cec2f94949d9ec2e0e8181f427e38aabbe2b1c22c5438c1dfbbc9"
         }
       ],
       "name": "services/sahool-platform/core/thresholds.py",
@@ -46945,7 +46975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d6b21a957321e703aeb8391877d92c733f8a31264ef67f46fc7681a50bea2919"
+          "content": "7f5d2da703b44e1c0e3fffed70bfc99de5ca44361c653364f47c710edd7bb987"
         }
       ],
       "name": "services/weather-signal-engine/Dockerfile",
@@ -48009,6 +48039,16 @@
         }
       ],
       "name": "shared/contracts/soil/reclamation_evidence.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "40a94f306fd443711e99a5221c6e2c39865264a23583b1dafda805e5d228eb12"
+        }
+      ],
+      "name": "shared/contracts/soil/salinity_evidence.py",
       "type": "file"
     },
     {
