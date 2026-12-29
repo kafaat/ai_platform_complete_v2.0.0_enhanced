@@ -7,7 +7,7 @@
 ## Inventory summary
 
 - Services discovered: **33**
-- Python LOC discovered: **492,911**
+- Python LOC discovered: **492,906**
 - Routes discovered: **1213**
 - Largest service concentration: **sahool-platform**
 - Protected product decision: **MapHub default must be raw field satellite image / truecolor, not weather and not NDVI-only.**
@@ -48,7 +48,7 @@
 | `vegetation-analysis-service` | Vegetation Analytics | `vegetation-analysis-service` | vegetation-interpretation | service | 57 | 10167 | 30 | 24 | `services/vegetation-analysis-service/main.py` | `services/vegetation-analysis-service/Dockerfile` | `services/vegetation-analysis-service/requirements.txt` | `normal` |
 | `video-processor` | Video Processing | `video-processor` | media | service | 9 | 1477 | 1 | 11 | `services/video-processor/main.py` | `services/video-processor/Dockerfile` | `services/video-processor/requirements.txt` | `normal` |
 | `weather-service` | Weather Intelligence | `weather-service` | weather-truth | service | 61 | 10361 | 38 | 29 | `services/weather-service/main.py` | `services/weather-service/Dockerfile` | `services/weather-service/requirements.txt` | `normal` |
-| `weather-signal-engine` | Weather Intelligence | `weather-signal-engine` | weather-truth | worker | 2 | 460 | 0 | 0 | `services/weather-signal-engine/src/main.py` | `services/weather-signal-engine/Dockerfile` | `services/weather-signal-engine/requirements.txt` | `medium-runtime-contract-gap` |
+| `weather-signal-engine` | Weather Intelligence | `weather-signal-engine` | weather-truth | worker | 2 | 455 | 0 | 0 | `services/weather-signal-engine/src/main.py` | `services/weather-signal-engine/Dockerfile` | `services/weather-signal-engine/requirements.txt` | `medium-runtime-contract-gap` |
 
 ## Architecture domain ownership matrix
 
