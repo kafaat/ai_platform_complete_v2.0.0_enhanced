@@ -128,6 +128,31 @@ void main() {
     expect(body, {'field_id': 'f-1', 'farm_id': 'farm-1', 'crop': 'قمح صلب'});
   });
 
+  for (final persisted in [false, null]) {
+    testWidgets('no actions without confirmed persistence: $persisted', (
+      tester,
+    ) async {
+      final adapter = FakeAdapter((o) async => o.path.endsWith('/for-field')
+          ? FakeReply(200, {
+              'delivered': true,
+              'rec_id': 'rec-a',
+              if (persisted != null) 'persisted': persisted,
+              'recommendation': {'headline': 'معاينة'},
+            })
+          : const FakeReply(200, _columnBody));
+      await pumpRecs(tester, adapter);
+      await tester.ensureVisible(find.text('اطلب توصية'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('اطلب توصية'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('معاينة'));
+      expect(find.textContaining('المتابعة غير متاحة.'), findsOneWidget);
+      for (final label in ['قبول', 'رفض', 'التفاصيل والشرح']) {
+        expect(find.text(label), findsNothing);
+      }
+    });
+  }
+
   testWidgets('delivered but blocked advice can be rejected, not accepted', (
     tester,
   ) async {
@@ -136,6 +161,7 @@ void main() {
           ? const FakeReply(200, {
               'delivered': true,
               'rec_id': 'rec-8',
+              'persisted': true,
               'recommendation': {
                 'headline': 'أكمِل قياسات الحقل',
                 'status': 'blocked',
@@ -161,6 +187,7 @@ void main() {
         return const FakeReply(200, {
           'delivered': true,
           'rec_id': 'rec-7',
+          'persisted': true,
           'season_id': 'issued-season',
           'recommendation': {
             'headline': 'اروِ ٣٥ مم غداً',

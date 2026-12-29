@@ -75,8 +75,10 @@ class AdvisorApi {
   /// توليدها (الخادم يقول السبب في detail).
   Future<Map<String, dynamic>> getFieldRecommendations(String fieldId) async =>
       asJsonMap(
-        await _client.get(
+        await _client.send(
+          'GET',
           '/api/v1/fields/${Uri.encodeComponent(fieldId)}/recommendations',
+          expectedSessionGeneration: sessionGeneration,
         ),
       );
 
@@ -91,8 +93,11 @@ class AdvisorApi {
   }) async {
     try {
       return asJsonMap(
-        await _client.post(
+        await _client.send(
+          'POST',
           '/api/v1/recommendations/for-field',
+          expectedSessionGeneration: sessionGeneration,
+          extra: const {kDisableTransientRetryExtra: true},
           data: {
             'field_id': fieldId,
             'farm_id': farmId,
@@ -104,7 +109,14 @@ class AdvisorApi {
       );
     } on ApiException catch (e) {
       final body = serverBody(e);
-      if (body != null && body['delivered'] == false) return body;
+      if ((e.statusCode == 422 || e.statusCode == 403) &&
+          body != null &&
+          body['delivered'] == false &&
+          body['reason_ar'] is String &&
+          (body['reason_ar'] as String).trim().isNotEmpty &&
+          body['detail'] == null) {
+        return body;
+      }
       throw _withServerArabic(e, body);
     }
   }

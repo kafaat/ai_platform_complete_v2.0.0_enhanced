@@ -370,6 +370,15 @@ void main() {
     );
   });
 
+  test('only an exact stored GET can confirm a legacy receipt', () {
+    const body = {'delivered': true, 'rec_id': 'r'};
+    expect(EngineRecommendation.fromJson(body).canFollowUp, isFalse);
+    expect(EngineRecommendation.fromJson(body, storedId: 'r').canFollowUp, isTrue);
+    expect(() => EngineRecommendation.fromJson(body, storedId: 'x'), throwsFormatException);
+    expect(EngineRecommendation.fromJson({...body, 'persisted': false}, storedId: 'r').canFollowUp, isFalse);
+    expect(EngineRecommendation.fromJson({'delivered': true, 'persisted': true}).canFollowUp, isFalse);
+  });
+
   test('engine recommendation without a yield keeps it null', () {
     final rec = EngineRecommendation.fromJson({
       'delivered': true,

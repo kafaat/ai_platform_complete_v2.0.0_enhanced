@@ -203,6 +203,24 @@ void main() {
   });
 
   group('recommendation for a field', () {
+    for (final code in [403, 422, 501, 503]) {
+      test('HTTP $code with detail is not a crop decision', () async {
+        final adapter = FakeAdapter((_) async => FakeReply(code, {
+          'delivered': false,
+          'detail': 'field_not_in_farm',
+        }));
+        await expectLater(
+          fakeAdvisorApi(adapter).requestRecommendationForField(
+            fieldId: 'f', crop: 'قمح',
+          ),
+          throwsA(isA<ApiException>().having(
+            (e) => e.statusCode, 'statusCode', code,
+          )),
+        );
+        expect(adapter.requests, hasLength(1));
+      });
+    }
+
     test(
       'a blocked engine result (422 delivered=false) is returned, not thrown',
       () async {

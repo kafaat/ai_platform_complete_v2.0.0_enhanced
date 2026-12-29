@@ -225,7 +225,7 @@ class RecommendationDetailCubit extends Cubit<RecommendationDetailState> {
     emit(const RecommendationDetailState());
     try {
       final json = await _api.getRecommendation(recId);
-      final rec = EngineRecommendation.fromJson(json);
+      final rec = EngineRecommendation.fromJson(json, storedId: recId);
       if (isClosed) return;
       emit(
         RecommendationDetailState(

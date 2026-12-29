@@ -200,6 +200,13 @@ class _RecommendationsView extends StatelessWidget {
 /// أمكن توليدها» ويقول الخادم لماذا).
 String recommendationsErrorText(ApiException e) {
   final d = e.detail;
+  if (e.statusCode == 422 && d == 'field_not_in_farm') {
+    return 'الحقل لا يتبع المزرعة المحددة. حدّث اختيار الحقل.';
+  }
+  if (e.statusCode == 501) {
+    return 'محرّك التوصية غير متاح في هذا الإصدار.';
+  }
+  if (e.isForbidden || e.isUnauthorized) return e.messageAr;
   if (d is String && d.trim().isNotEmpty && d.trim() != e.messageAr) {
     return '${e.messageAr}\n${d.trim()}';
   }
@@ -385,7 +392,7 @@ class _EngineSectionState extends State<_EngineSection> {
 
   Future<void> _feedback(bool accepted, EngineRecommendation rec) async {
     final crop = _crop ?? _fieldCrop;
-    if (crop == null) return;
+    if (crop == null || !rec.canFollowUp) return;
     final ok = await showOutcomeFeedbackSheet(
       context,
       api: widget.api,
@@ -489,8 +496,8 @@ class _EngineSectionState extends State<_EngineSection> {
             child: EngineRecommendationCard(
               rec: rec,
               onAccept: rec.canAccept ? () => _feedback(true, rec) : null,
-              onReject: rec.delivered ? () => _feedback(false, rec) : null,
-              onDetails: rec.recId == null || !rec.delivered
+              onReject: rec.canFollowUp ? () => _feedback(false, rec) : null,
+              onDetails: !rec.canFollowUp
                   ? null
                   : () => context.openRoute(
                       AdvisorPaths.recommendationDetail(rec.recId!),

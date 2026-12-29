@@ -746,6 +746,7 @@ const Map<String, String> kPriorityAr = {
 class EngineRecommendation {
   const EngineRecommendation({
     required this.delivered,
+    this.persisted,
     this.recId,
     this.seasonId,
     this.reasonAr,
@@ -763,6 +764,8 @@ class EngineRecommendation {
   });
 
   final bool delivered;
+  final bool? persisted;
+  bool get canFollowUp => delivered && persisted == true && recId != null;
   final String? recId;
   final String? seasonId;
 
@@ -785,16 +788,30 @@ class EngineRecommendation {
   final DateTime? issuedAt;
 
   /// التوصية المحجوبة تُعرض وتُرفض، ولا تُقبل للتنفيذ (الخادم يرفض قبولها أيضًا).
-  bool get canAccept => delivered && status != 'blocked';
+  bool get canAccept => canFollowUp && status != 'blocked';
 
-  factory EngineRecommendation.fromJson(Map<String, dynamic> json) {
+  factory EngineRecommendation.fromJson(
+    Map<String, dynamic> json, {
+    String? storedId,
+  }) {
+    // Only a successful read of this exact stored record can stand in for
+    // a legacy GET endpoint that does not return a persistence flag.
+    final id = _str(json['rec_id']);
+    if (storedId != null && storedId != id) {
+      throw const FormatException('معرّف سجل التوصية غير مطابق.');
+    }
     if (json['delivered'] is! bool) {
       throw const FormatException('استجابة التوصية بلا حقل delivered.');
     }
     final rec = _map(json['recommendation']) ?? const <String, dynamic>{};
     return EngineRecommendation(
       delivered: json['delivered'] as bool,
-      recId: _str(json['rec_id']),
+      recId: id,
+      persisted: json['persisted'] is bool
+          ? json['persisted'] as bool
+          : storedId != null && !json.containsKey('persisted')
+          ? true
+          : null,
       seasonId: _str(json['season_id']),
       reasonAr: _str(json['reason_ar']),
       headline: _str(rec['headline']),
