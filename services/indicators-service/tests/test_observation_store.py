@@ -460,7 +460,7 @@ def test_some_indicators_stored_and_some_computed_says_so(reads):
 
 
 # ── the timeline: every raster point stays, each stored product replaces its point ──────────
-def _season_client(monkeypatch, points, *, raster_status=200):
+def _season_client(monkeypatch, points, *, raster_status=200, **details):
     seen: list[str] = []
 
     def _handler(request: httpx.Request) -> httpx.Response:
@@ -480,7 +480,7 @@ def _season_client(monkeypatch, points, *, raster_status=200):
         if raster_status != 200:
             return httpx.Response(raster_status)
         return httpx.Response(
-            200, json={"available": True, "real_data": True, "points": list(points)}
+            200, json={"available": True, "real_data": True, "points": list(points), **details}
         )
 
     real = httpx.AsyncClient
@@ -592,6 +592,21 @@ def test_a_stored_row_of_an_old_geometry_or_an_unlisted_day_is_not_served(monkey
     assert body["observation_sources"] == {"ndvi": "raster_computed_fallback"}, body
     assert len(body["entries"]) == 1, body["entries"]
     assert float(body["entries"][0]["summary"]["mean"]) == pytest.approx(0.42), body["entries"]
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        {"unreadable_dates": ["2026-10-17"]},
+        {"window": {"dates_selected": 2}},
+        {"available": False, "window": {"dates_selected": 1}},
+    ],
+)
+def test_an_incomplete_page_cannot_promote_an_older_point(monkeypatch, details):
+    points = [_raster_point("2026-10-15", 0.42)]
+    _season_client(monkeypatch, points, **details)
+    result = _timeline()
+    assert result.status_code == 424 and "raster_timeline_incomplete" in result.text
 
 
 def test_the_timeline_still_fails_when_raster_cannot_answer(monkeypatch):

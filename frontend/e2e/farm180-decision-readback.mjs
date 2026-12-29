@@ -1,5 +1,7 @@
 // Run only through test_farm180_browser_readback.py. JWTs stay in the local process pipe.
 import assert from 'node:assert/strict';
+import console from 'node:console';
+import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
@@ -30,6 +32,7 @@ async function open(identity, hidden = false) {
   await page.goto(base + '/history-fixture');
   const count = await page.evaluate(async ({identity, field, season}) => {
     const {user, token, tenantId} = identity;
+    const {sessionStorage, document} = globalThis;
     const {STORAGE_KEYS} = await import('/src/lib/authStorage.ts');
     sessionStorage.setItem(STORAGE_KEYS.accessToken, token);
     sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));

@@ -36,6 +36,9 @@ const item: IrrigationWorkflowCandidate = {
 it('E01 restored status is server scoped, read only and discarded when switching fields', async () => {
   api.get.mockResolvedValue({ data: { tenant_id: 't', authoritative: true, persisted: true, items: [item], count: 1 } });
   render(<QueryClientProvider client={new QueryClient()}><DecisionPlanHistory /></QueryClientProvider>);
+  const explanation = screen.getByText(/يحفظ قرار المراجعة فقط/);
+  expect(explanation.textContent).toContain('تفويض الإرسال وطلب مهمة بشرية بخطوات منفصلة');
+  expect(explanation.textContent).toContain('لا تُشغّل هذه الإجراءات أي معدّة');
   const click = () => fireEvent.click(screen.getByText('سجل خطط الري وتفويضات الإرسال'));
   const pick = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
   for (let i = 0; i < 2; i++) {

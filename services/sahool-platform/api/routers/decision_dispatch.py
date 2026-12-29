@@ -1,7 +1,9 @@
 """معاينة التوزيع وسجله التاريخي. تبقى مسارات الكتابة المتقاعدة للرد على العملاء القدامى فقط."""
 from __future__ import annotations
 
+import hashlib
 import json as _json
+import logging
 import os
 from typing import Annotated
 
@@ -11,6 +13,7 @@ from core.canonical_schemas import UserSchema
 from core.cross_domain_optimization import optimize_irrigation
 from core.decision_dispatch import evaluate_dispatch
 from core.guardrails import check_guardrails
+from core.tenant_audit import AUDIT
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, FiniteFloat, TypeAdapter, field_validator
 
@@ -22,6 +25,7 @@ from api.soil_hydraulic_client import read_reclamation_context
 from shared.agronomy.numeric_validation import FiniteNumericInput
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 # The farm questions about dispatch_decisions, asked here for every module: they move with it.
 ON_VISIBLE_DISPATCH = farm_scope.on_visible_field("dispatch_decisions.field_id")
@@ -234,6 +238,32 @@ class DispatchExecuteRequest(DispatchEvaluateRequest, KeepsUndeclaredKeys):
     params: dict = {}
 
 
+def _audit_retirement(user, action: str, status: int, req: DispatchExecuteRequest | None = None):
+    """Keep refusals in the tenant denial log, without retaining any command or free text."""
+    if user is None:
+        return
+    detail = {"status_code": status, "executed": False}
+    if req is not None:
+        try:
+            ref = f"{user.tenant_id}\0{req.recommendation_id}"
+            detail["recommendation_digest"] = hashlib.sha256(ref.encode()).hexdigest()
+            detail["preview_state"] = evaluate_dispatch_endpoint(req, user)["state"]
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("retired dispatch preview unavailable: %s", type(exc).__name__)
+    try:
+        AUDIT.record(
+            "retired_dispatch",
+            tenant_id=str(user.tenant_id),
+            user_id=str(user.user_id),
+            resource="decision_dispatch",
+            action=action,
+            reason_ar="رُفض الطلب لأن مسار التنفيذ القديم متقاعد.",
+            detail=detail,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("retired dispatch audit unavailable: %s", type(exc).__name__)
+
+
 @router.post("/api/v1/decision/dispatch/execute")
 async def execute_dispatch_endpoint(
     req: DispatchExecuteRequest,
@@ -241,12 +271,14 @@ async def execute_dispatch_endpoint(
 ) -> dict:
     """مسار متقاعد. تُحفظ الإحالة السابقة للعملاء بعد الانتقال إلى مالك القرار."""
     if not _dispatch_enabled():
+        _audit_retirement(user, "execute", 404)
         raise HTTPException(
             status_code=404,
             detail="ميزة موزِّع القرار غير مُفعَّلة (اضبط SAHOOL_DECISION_DISPATCH).",
         )
     mode = get_platform_decision_sor_mode()
     if mode.strict_decision_service_required:
+        _audit_retirement(user, "execute", 409)
         # S4 end-state: this legacy endpoint combines a platform-owned persistence row with
         # kill-switch/queue behavior that the simple decision-service mirror endpoint cannot
         # preserve. Do not synthesize a lossy cutover. Governed execution must use the canonical
@@ -258,6 +290,7 @@ async def execute_dispatch_endpoint(
                 "required_path": "decision-service governed execution chain",
             },
         )
+    _audit_retirement(user, "execute", 410, req)
     raise HTTPException(status_code=410, detail={"code": "legacy_dispatch_retired"})
 
 
@@ -268,6 +301,7 @@ async def consume_dispatch_queue(
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ) -> dict:
     """لا استهلاك ولا إخطار. تبقى الصفوف التاريخية بحالتها المحفوظة."""
+    _audit_retirement(user, "consume", 410)
     raise HTTPException(status_code=410, detail={"code": "legacy_consumer_retired"})
 
 
@@ -372,6 +406,7 @@ async def record_execution_outcome(
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ) -> dict:
     """يُثبت المشغّل نتيجة طلب موثّق عبر verify-outcome."""
+    _audit_retirement(user, "ledger", 410)
     raise HTTPException(status_code=410, detail={"code": "legacy_ledger_retired"})
 
 

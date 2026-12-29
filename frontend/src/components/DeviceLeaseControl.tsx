@@ -7,10 +7,20 @@ type Target = { fieldId: string; deviceId: string };
 export default function DeviceLeaseControl(props: Target) {
   const identity = useAuthSessionQueryIdentity();
   if (!identity) return null;
-  return <Controls {...props} key={JSON.stringify([identity, props.fieldId, props.deviceId])} />;
+  const scope = JSON.stringify([identity[0], String(identity[1])]);
+  return <Controls {...props} scope={scope} key={JSON.stringify([identity, props.fieldId, props.deviceId])} />;
 }
 
-function Controls({ fieldId, deviceId }: Target) {
+// Never persist the device session. If a close is not acknowledged, availability
+// recovers the same owner's handle on the next visit, without issuing a new grant.
+function release(field: string, device: string, scope: string, lease: Lease) {
+  if (lease.expires_at * 1000 <= Date.now()) return;
+  void provisionDevice({
+    field_id: field, device_id: device, action: 'revoke', session_id: lease.session_id,
+  }, scope).catch(() => undefined);
+}
+
+function Controls({ fieldId, deviceId, scope }: Target & { scope: string }) {
   const integrations = useFieldIntegrations(fieldId, null, deviceId);
   const enabled = integrations.data?.links.leases === true;
   const [available, setAvailable] = useState(false);
@@ -20,21 +30,38 @@ function Controls({ fieldId, deviceId }: Target) {
   const [lease, setLease] = useState<Lease>();
   const [note, setNote] = useState('');
   const busy = useRef<AbortController | null>(null);
-  useEffect(() => () => busy.current?.abort(), []);
+  const mounted = useRef(true);
+  const current = useRef<Lease | undefined>(undefined);
+  function remember(value?: Lease) {
+    current.current = value;
+    setLease(value);
+  }
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // Let an in-flight grant finish so its eventual handle can be revoked.
+      if (current.current && !busy.current) release(fieldId, deviceId, scope, current.current);
+    };
+  }, [deviceId, fieldId, scope]);
   useEffect(() => {
     const request = new AbortController();
     setAvailable(false);
     if (enabled) {
-      void provisionDevice({ field_id: fieldId, device_id: deviceId, action: 'availability' }, request.signal)
-        .then(ok => { if (!request.signal.aborted) setAvailable(ok === true); })
+      void provisionDevice({ field_id: fieldId, device_id: deviceId, action: 'availability' }, scope, request.signal)
+        .then(result => {
+          if (request.signal.aborted || busy.current) return;
+          if (typeof result === 'object') remember(result);
+          setAvailable(result === true || typeof result === 'object');
+        })
         .catch(() => { if (!request.signal.aborted) setAvailable(false); });
     }
     return () => request.abort();
-  }, [enabled, deviceId, fieldId]);
+  }, [enabled, deviceId, fieldId, scope]);
   useEffect(() => {
     if (!lease) return;
     const timer = window.setTimeout(() => {
-      setLease(undefined);
+      remember();
       setNote('انتهت مدة الجلسة.');
     }, Math.max(0, lease.expires_at * 1000 - Date.now()));
     return () => window.clearTimeout(timer);
@@ -50,26 +77,32 @@ function Controls({ fieldId, deviceId }: Target) {
     try {
       const result = await provisionDevice(lease
         ? { ...binding, action: 'revoke', session_id: lease.session_id }
-        : { ...binding, action: 'grant', consent: true, voice_consent: true }, request.signal);
-      if (request.signal.aborted) return;
-      if (typeof result === 'object') setLease(result);
+        : { ...binding, action: 'grant', consent: true, voice_consent: true }, scope, request.signal);
+      if (!mounted.current) {
+        if (typeof result === 'object') release(fieldId, deviceId, scope, result);
+        return;
+      }
+      if (typeof result === 'object') remember(result);
       else {
-        setLease(undefined);
+        remember();
         setNote(result === 'closed' ? 'أُلغيت جلسة الجهاز.' : 'الجلسة غير متاحة لهذا الحساب.');
       }
     } catch {
-      if (!request.signal.aborted) setNote('تعذّر تأكيد حالة الجلسة. لا تفترض نجاح الإجراء.');
+      if (mounted.current) setNote('تعذّر تأكيد حالة الجلسة. أعد فتح الجهاز للتحقق قبل المحاولة مجدداً.');
     } finally {
-      busy.current = null;
-      setVoice(false);
-      setAccepted(false);
-      setPending(false);
+      if (busy.current === request) busy.current = null;
+      if (mounted.current) {
+        setVoice(false);
+        setAccepted(false);
+        setPending(false);
+      }
     }
   }
 
   if ((!enabled || !available) && !lease && !note) return null;
   return <section className="mb-4 space-y-2 rounded-xl border border-slate-600 p-3 text-sm" dir="rtl">
     <h3>جلسة الجهاز الصوتية للقراءة فقط</h3>
+    <p>عند تبديل الجهاز أو مغادرة الشاشة نطلب إلغاء الجلسة. أعد فتح الجهاز للتحقق إذا انقطع الاتصال.</p>
     {lease ? <p>تنتهي في {new Date(lease.expires_at * 1000).toLocaleTimeString('ar')}</p>
       : available && enabled && <>
         <label className="block"><input type="checkbox" checked={accepted} onChange={e => setAccepted(e.target.checked)} /> أوافق على ربط هذا الجهاز بالحقل</label>

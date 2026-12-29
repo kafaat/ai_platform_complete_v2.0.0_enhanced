@@ -183,8 +183,7 @@ function ApprovalsConsole() {
             })}
           </div>
         )}
-        <div className="mt-2 text-[10px]" style={{ color: T.faint }}>
-          تحفظ خدمة القرار سجل المراجعة. لا تنشئ هذه الشاشة مهمة أو أمر معدّة.
+        <div className="mt-2 text-sm" style={{ color: T.ink }}>
           <DecisionPlanHistory />
         </div>
       </section>}

@@ -36,6 +36,14 @@ WHERE c.ties=1 AND g.ties=1 AND c.status='verified' AND c.operational_eligible
 """
 
 
+def source_revision(proof):
+    """Stable assignment, sample and limits. Ignore ages that change with wall time."""
+    from api.irrigation_runtime_orchestrator import _digest
+
+    verdicts = sorted(proof.get("source_verdicts", []), key=lambda v: str(v["water_source_id"]))
+    return _digest({"mode": proof["mode"], "sources": verdicts})
+
+
 async def current(conn, tenant, field, season):
     target = os.getenv("IRRIGATION_TASK_TARGET_ID", "").strip()
     policy = os.getenv("IRRIGATION_TASK_POLICY_VERSION", "").strip()
@@ -43,12 +51,11 @@ async def current(conn, tenant, field, season):
         return None
     # Recheck at bind, authorization and claim. The first recommendation's
     # source check cannot attest to a sample recorded after that read.
-    from api.irrigation_runtime_orchestrator import water_quality_action_blocker
+    from api.irrigation_runtime_orchestrator import _current_salinity_proof, _salinity_blocker
 
-    blocker = await water_quality_action_blocker(
-        conn, tenant_id=tenant, field_id=field, wait_for_writers=False
-    )
-    if blocker is not None:
+    now = max(datetime.now(UTC), await conn.fetchval("SELECT clock_timestamp()"))
+    proof = await _current_salinity_proof(conn, field_id=field, now=now)
+    if _salinity_blocker(proof) is not None:
         return None
     day = ledger_today()
     row = await conn.fetchrow(_CURRENT, tenant, field, season, day)
@@ -64,6 +71,7 @@ async def current(conn, tenant, field, season):
             "valid_until": end.astimezone(UTC).isoformat(),
         },
         "task_source": {
+            "water_source_revision": source_revision(proof),
             "target_id": target, "season_id": season, "ledger_id": str(row["ledger_id"]),
             "ledger_revision": row["updated_at"].astimezone(UTC).isoformat(),
             "maximum_safe_depth_mm_event": float(row["maximum_safe_depth_mm_event"]),
@@ -94,8 +102,15 @@ async def bind(user, candidate, policy, ledger):
         return
     async with platform_runtime.tenant_connection(user, read_only=True) as conn:
         snapshot = await current(conn, str(user.tenant_id), candidate["field_id"], candidate["season_id"])
+    attach(candidate, policy, ledger, snapshot)
+
+
+def attach(candidate, policy, ledger, snapshot):
+    """Reject evidence read from a different version of today's water ledger."""
     if not snapshot:
         return
+    rec, evidence = candidate["recommendation"], candidate["provenance"]
+    revision = ledger["updated_at"]
     source = snapshot["task_source"]
     if (
         source["ledger_id"] != str(ledger["ledger_id"])

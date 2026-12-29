@@ -663,22 +663,7 @@ async def export_geoparquet(
     out_dir = Path(os.getenv("GEOEXPORT_DIR", "/tmp/sahool-geoparquet")) / str(user.tenant_id)
     try:
         async with tenant_connection(user) as conn:
-            gis.match_workspace_field(workspace_field, field_id)
-            if not field_id:
-                raise HTTPException(422, "field_id required for export")
-            await require_gis_link(conn, user, field_id, "gis_export")
-            rows = await conn.fetch(
-                """
-                SELECT field_id, name, crop, area_ha, ST_AsGeoJSON(geom)::json AS geometry
-                  FROM fields
-                 WHERE ($1::text IS NULL OR field_id = $1)
-                 ORDER BY field_id
-                """,
-                field_id,
-            )
-        payload = [gis.decode_gis_row(r) for r in rows]
-        if not payload:
-            raise HTTPException(404, "field unavailable")
+            payload = [await gis.export_field(conn, user, field_id, workspace_field)]
         if download:
             return await asyncio.to_thread(gis.download_geometry, payload)
         return await asyncio.to_thread(export_records_to_geoparquet, payload, out_dir / "fields.geoparquet")

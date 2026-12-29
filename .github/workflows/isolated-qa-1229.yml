@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: isolated-qualify-2243
+  group: isolated-current-2243
   cancel-in-progress: true
 jobs:
   regenerate:
@@ -43,13 +43,23 @@ jobs:
           PY
           python scripts/ci/platform_route_ownership_guard.py --write-generated
           python scripts/ci/tenant_guc_scope_guard.py --generate
+          python scripts/ci/build_service_dependency_bundle.py
+          python scripts/ci/db_writer_ownership_guard.py --generate
           python scripts/ci/tenant_guc_scope_guard.py --check
           git diff --stat | tail -50
       - name: Run existing reproducible generators
         id: generate
         run: |
           set -euo pipefail
-          bash scripts/ci/regenerate_all_generated.sh
+          python -u - <<'PY'
+          import sys
+          sys.path.insert(0,"scripts/ci")
+          import verify_all_generated as sweep
+          steps=sweep.discover()
+          print("Discovered",len(steps))
+          sweep.regenerate(steps)
+          PY
+          python scripts/release/validate_release_package.py
       - name: Isolate generated differences
         if: always() && steps.generate.outcome != 'skipped'
         run: |
@@ -71,6 +81,7 @@ jobs:
           rc=0
           ruff check . || rc=1
           ruff format --check . || rc=1
+          python scripts/ci/guard_mutation_guard.py || rc=1
           python -m pytest -q -o addopts= tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests/architecture/test_router_size_ratchet.py services/sahool-platform/tests/test_human_task_evidence.py || rc=1
           exit "$rc"
   record:
@@ -108,3 +119,142 @@ jobs:
           git diff --cached --stat
           git -c user.email=41898282+github-actions[bot]@users.noreply.github.com -c user.name=github-actions[bot] commit -qm "Capture isolated generated output for independent inspection"
           git push origin HEAD:refs/heads/codex/qualify-2243-1229-0be2030
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Read-only checks on source without temporary workflow
+        run: |
+          git rm .github/workflows/isolated-qa-1229.yml
+          python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: Probe receipt, owner tasks, approval and routing contracts
+        run: |
+          set -euo pipefail
+          python -m pytest -q -rs -o addopts= tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests_v9/test_dispatch_events.py tests_v9/test_helm_network_policy_egress.py
+      - name: Platform tests
+        if: always()
+        working-directory: services/sahool-platform
+        env:
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/services/sahool-platform
+        run: |
+          python -m pytest -q -rs -o addopts= tests/test_human_task_evidence.py tests/test_operational_truth_closure.py tests/test_decision_dispatch_endpoint.py tests/test_advice_domain_write_guards.py tests/test_decision_sor_write_guard.py tests/test_p4_5_legacy_decision_write_routers_facade_guard.py tests/test_p4_7_decision_direct_db_final_sweep.py tests/test_event_catalog_completeness.py tests/test_ui17_ui19_workspace_data_panels_guard.py tests/test_ui20_field_workspace_backend_facade_guard.py tests/test_ui4_field_operating_contract_guard.py tests/test_ui8_ui10_maphub_operating_surface_guard.py
+      - name: Isolated three-opening run and expiry against PG16
+        if: always()
+        env:
+          DECISION_033_TEST_DATABASE_URL: postgresql://decision033_admin:disposable_test_only@127.0.0.1:5436/decision033_test
+          DECISION_033_REQUIRE_PG16: "1"
+          DECISION_MODEL_LIFECYCLE_ENABLED: "true"
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          docker run -d --name decision-033-pg16 -e POSTGRES_DB=decision033_test -e POSTGRES_USER=decision033_admin -e POSTGRES_PASSWORD=disposable_test_only -p 127.0.0.1:5436:5432 public.ecr.aws/docker/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+          for i in $(seq 1 30); do docker exec decision-033-pg16 pg_isready -U decision033_admin -d decision033_test && break; sleep 2; done
+          cd services/decision-service
+          python -m pytest -q -rs -o addopts= tests/test_automatic_irrigation_runner_pg16.py tests/test_advice_receipt_lifecycle_pg16.py tests/test_wx10_8_review_queue.py tests/test_execution_request_plan_binding.py tests/test_outbox_backlog_truthfulness.py
+  platform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Read-only checks on source without temporary workflow
+        run: |
+          git rm .github/workflows/isolated-qa-1229.yml
+          python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: Disposable PostGIS
+        run: |
+          set -euo pipefail
+          docker run -d --name sahool-pg16 -e POSTGRES_DB=sahool -e POSTGRES_USER=sahool_user -e POSTGRES_PASSWORD=test_password -p 127.0.0.1:5435:5432 postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
+          for i in $(seq 1 45); do pg_isready -h 127.0.0.1 -p 5435 -U sahool_user && break; sleep 2; done
+      - name: Apply the canonical MANIFEST
+        id: live_pg_migrations
+        # `DEDICATED_PG_JOB: migrations mismatch → failure` — الشطر الأوّل منه.
+        # الحلقة تُطبِّق وتَعُدّ، ثمّ تُقارِن المُطبَّق بالمُعلَن. بلا العدّاد يستطيع
+        # `case` أو `grep` أن يُسقِط ملفّاً صامتاً فتعمل الأدلّة على مخطّط ناقص —
+        # وهو انحرافٌ يظهر لاحقاً كفشل ادّعاءٍ يُقرأ «الاختبار خاطئ».
+        env: {PGPASSWORD: test_password}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/apply_migration_manifest.sh \
+            --port 5435 --user sahool_user --db sahool \
+            || { echo "MIGRATION_MANIFEST_APPLY_FAILED" >live_pg_primary_cause.txt; exit 1; }
+      - name: Provision the restricted application role
+        # `sahool_app` متطلَّب تشغيليّ مُعلَن في `migrations/v56_rls_dynamic_all.sql:27`
+        # ولا تُنشئه هجرة — فتُنشئه الوظيفة صراحةً. و`NOBYPASSRLS` ليس تجميلاً: بدونه
+        # يمرّ كلّ ادّعاء عزلٍ تحته مجّاناً، ولذلك يقيسه الاختبار الأوّل قبل أيّ عزل.
+        env: {PGPASSWORD: test_password}
+        run: |
+          set -e
+          psql -h localhost -p 5435 -U sahool_user -d sahool -v ON_ERROR_STOP=1 -c "
+            create role sahool_app login password 'test_password'
+              nosuperuser nobypassrls nocreatedb nocreaterole;
+            grant usage on schema public to sahool_app;
+            grant select, insert, update, delete on all tables in schema public to sahool_app;
+            grant usage, select on all sequences in schema public to sahool_app;
+            grant execute on function public.sahool_field_owner_tenant(text) to sahool_app;
+          "
+      - name: Execution chain on the schema the platform and decision-service share
+        # The service's own schema has text ids and few NOT NULLs; the platform's has varchar ids.
+        # An INSERT that runs on the first was refused by the second (42P08, PR #2240).
+        env:
+          PGPASSWORD: test_password
+          DATABASE_URL: postgresql://sahool_user:test_password@localhost:5435/decision_shared
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_user:test_password@localhost:5435/authority_shared
+          TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/authority_shared
+          DECISION_SERVICE_SOR_ENABLED: "true"
+          DECISION_SERVICE_ALLOW_SCHEMA_CHANGE: "true"
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          psql -h localhost -p 5435 -U sahool_user -d postgres -v ON_ERROR_STOP=1 \
+            -c "create database decision_shared template sahool" \
+            -c "create database authority_shared template sahool"
+          export PYTHONPATH="$GITHUB_WORKSPACE/services/decision-service:$GITHUB_WORKSPACE/services/sahool-platform:$GITHUB_WORKSPACE"
+          cd services/decision-service
+          python migration_runner.py --apply
+          pytest -q -rs -p no:cacheprovider -o addopts= \
+            tests/test_wx10_9_execution_plan.py \
+            tests/test_wx10_10_dispatch_authorization.py \
+            tests/test_wx10_11_execution_request.py \
+            tests/test_wx10_11b_execution_delivery_receipt.py \
+            tests/test_wx10_12_execution_outcome.py \
+            tests/test_wx11_1_calibration_dataset.py \
+            tests/test_s5_exec_01_outcome_record_idempotency.py \
+            tests/test_snapshot_id_validation.py
+      - name: COG rows and geometry changes against PostgreSQL
+        if: always()
+        env:
+          PGPASSWORD: test_password
+          RASTER_TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/sahool
+          PYTHONPATH: .:services/raster-service
+        run: python -m pytest -q -rs -o addopts= services/raster-service/test_registry_writes_owner_api.py
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "22"
+      - working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - working-directory: frontend
+        run: npm run lint
+      - working-directory: frontend
+        if: always()
+        run: npx --no-install tsc --noEmit
+      - working-directory: frontend
+        if: always()
+        run: npx --no-install vitest run src/components/DeviceLeaseControl.test.tsx src/sections/GisWorkspace.test.tsx src/components/FieldIndicatorMap.observations.test.tsx src/components/approvals/DecisionPlanHistory.test.tsx

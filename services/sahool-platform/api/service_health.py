@@ -9,23 +9,45 @@ import time
 import httpx
 
 # Public card name -> expected readiness owner, deployment setting, internal default.
+AUTH_SERVICE_PROBE = ("auth", "AUTH_SERVICE_URL", "http://sahool-auth:8000")
+INDICATORS_SERVICE_PROBE = ("indicators-service", "INDICATORS_SERVICE_URL", "http://sahool-indicators-service:8000")
+VEGETATION_SERVICE_PROBE = ("vegetation-analysis-service", "VEGETATION_SERVICE_URL", "http://sahool-vegetation-analysis:8000")
+WEATHER_SERVICE_PROBE = ("weather-service", "WEATHER_SERVICE_URL", "http://sahool-weather-service:8000")
+SOIL_SERVICE_PROBE = ("soil-service", "SOIL_SERVICE_URL", "http://sahool-soil-service:8000")
+SUPERVISOR_AGENT_PROBE = ("supervisor-agent", "SUPERVISOR_AGENT_URL", "http://sahool-supervisor-agent:8000")
+NOTIFICATION_AGENT_PROBE = ("notification-agent", "NOTIFICATION_AGENT_URL", "http://sahool-notification-agent:8123")
 PROBES = {
-    "auth-service": ("auth", "AUTH_SERVICE_URL", "http://sahool-auth:8000"),
-    "indicators-service": (
-        "indicators-service", "INDICATORS_SERVICE_URL", "http://sahool-indicators-service:8000"
-    ),
-    "vegetation-service": (
-        "vegetation-analysis-service", "VEGETATION_SERVICE_URL", "http://sahool-vegetation-analysis:8000"
-    ),
-    "weather-service": ("weather-service", "WEATHER_SERVICE_URL", "http://sahool-weather-service:8000"),
-    "soil-service": ("soil-service", "SOIL_SERVICE_URL", "http://sahool-soil-service:8000"),
-    "supervisor-agent": (
-        "supervisor-agent", "SUPERVISOR_AGENT_URL", "http://sahool-supervisor-agent:8000"
-    ),
-    "notification-agent": (
-        "notification-agent", "NOTIFICATION_AGENT_URL", "http://sahool-notification-agent:8123"
-    ),
+    "auth-service": AUTH_SERVICE_PROBE,
+    "indicators-service": INDICATORS_SERVICE_PROBE,
+    "vegetation-service": VEGETATION_SERVICE_PROBE,
+    "weather-service": WEATHER_SERVICE_PROBE,
+    "soil-service": SOIL_SERVICE_PROBE,
+    "supervisor-agent": SUPERVISOR_AGENT_PROBE,
+    "notification-agent": NOTIFICATION_AGENT_PROBE,
 }
+
+
+def _base(probe: tuple[str, str, str]) -> str:
+    return os.getenv(probe[1], probe[2]).rstrip("/")
+
+
+def _request(client: httpx.AsyncClient, name: str):
+    # Keep each host and path pair visible to the cross-service contract guard.
+    if name == "auth-service":
+        return client.get(f"{_base(AUTH_SERVICE_PROBE)}/readyz")
+    if name == "indicators-service":
+        return client.get(f"{_base(INDICATORS_SERVICE_PROBE)}/readyz")
+    if name == "vegetation-service":
+        return client.get(f"{_base(VEGETATION_SERVICE_PROBE)}/readyz")
+    if name == "weather-service":
+        return client.get(f"{_base(WEATHER_SERVICE_PROBE)}/readyz")
+    if name == "soil-service":
+        return client.get(f"{_base(SOIL_SERVICE_PROBE)}/readyz")
+    if name == "supervisor-agent":
+        return client.get(f"{_base(SUPERVISOR_AGENT_PROBE)}/readyz")
+    if name == "notification-agent":
+        return client.get(f"{_base(NOTIFICATION_AGENT_PROBE)}/readyz")
+    raise KeyError(name)
 
 
 def _verdict(response: httpx.Response, expected: str) -> str:
@@ -46,11 +68,10 @@ def _verdict(response: httpx.Response, expected: str) -> str:
 
 
 async def _probe(client: httpx.AsyncClient, name: str) -> dict:
-    owner, setting, default = PROBES[name]
-    base = os.getenv(setting, default).rstrip("/")
+    owner = PROBES[name][0]
     started = time.monotonic()
     try:
-        response = await asyncio.wait_for(client.get(f"{base}/readyz"), timeout=3)
+        response = await asyncio.wait_for(_request(client, name), timeout=3)
         status = _verdict(response, owner)
     except (httpx.ConnectError, httpx.TimeoutException, asyncio.TimeoutError):
         status = "error"

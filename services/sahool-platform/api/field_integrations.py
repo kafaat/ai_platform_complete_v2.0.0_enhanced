@@ -54,6 +54,32 @@ async def require_gis_link(conn, user, field, link):
         raise HTTPException(403, "GIS operation unavailable")
 
 
+async def export_field(conn, user, field, workspace_field):
+    """Preserve legacy single-field exports without allowing a farm opt-out bypass."""
+    match_workspace_field(workspace_field, field)
+    if not field.strip():
+        raise HTTPException(422, "field_id required for export")
+    await require_server_farm_scope(conn, user)
+    row = await conn.fetchrow(
+        """SELECT field_id, farm_id, name, crop, area_ha, ST_AsGeoJSON(geom)::json AS geometry
+             FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE""",
+        str(user.tenant_id), field,
+    )
+    if row is None:
+        raise HTTPException(404, "field unavailable")
+    if row["farm_id"] is None:
+        # A legacy field has no farm whose grant or opt-in could authorize the
+        # workspace. Only a tenant-wide owner may use the original direct API.
+        if (workspace_field is not None or not user.farm_access_all
+                or not gis_allowed(user, None, "gis_export")):
+            raise HTTPException(404, "field unavailable")
+    else:
+        await require_gis_link(conn, user, field, "gis_export")
+    data = decode_gis_row(row)
+    data.pop("farm_id")
+    return data
+
+
 async def reviewed_memory(conn, tenant, field, season):
     """Read a scoped historical cut only while every observation still has its approval."""
     path = os.getenv("SAHOOL_STRESS_APPROVALS_FILE")

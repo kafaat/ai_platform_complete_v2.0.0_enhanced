@@ -1,8 +1,4 @@
-"""Internal service-to-service platform routes.
-
-Extracted from api.main as a P1 residual-bootstrap decomposition step. These
-routes remain service-token protected and preserve their paths/contracts.
-"""
+"""Internal service-to-service routes protected by signed tenant and actor checks."""
 
 from __future__ import annotations
 
@@ -32,7 +28,7 @@ from api.service_token_auth import (
     verify_platform_internal_tenant,
 )
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
-from shared.ai.advice_audit_receipt import FIELD_DIGEST_KEY, advice_fingerprint
+from shared.ai.advice_audit_receipt import FIELD_DIGEST_KEY, advice_fingerprint, r36_profile_enabled
 
 router = APIRouter()
 
@@ -83,14 +79,6 @@ async def _check_field_access(conn, actor: UserSchema, field_id: str) -> None:
     if enforcement_requested() and not actor.farm_scope_loaded:
         raise HTTPException(503, "farm_scope_unavailable")
     await platform_runtime._assert_field_in_tenant(conn, field_id)
-
-
-# NOTE: the tenant-scoped internal field READ routes (GET /api/v1/internal/fields
-# and /api/v1/internal/fields/{field_id}) were MOVED off the platform to the new
-# field-management-service (the declared owner of the `fields` table per
-# docs/architecture/db_ownership.yml). vegetation-analysis now reads fields from
-# FIELD_SERVICE_URL/internal/fields[...] with its service token. Keeping those reads
-# here duplicated ownership and exceeded the platform route budget.
 
 
 async def _require_field_state_service(
@@ -339,8 +327,6 @@ async def internal_ai_advice_event(
     """Record evidence-only AI advice as a domain event through the platform outbox."""
     # W0-05 (routes-5): the body's tenant_id must be the tenant the caller signed for.
     await asyncio.to_thread(verify_platform_internal_tenant, request, req.tenant_id)
-    from shared.ai.advice_audit_receipt import r36_profile_enabled
-
     service_actor = _service_user(req.tenant_id, "service:ai_agronomist")
     actor = await asyncio.to_thread(
         _internal_actor,
@@ -494,7 +480,10 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "field_mismatch")
     contract.require_validated(row["validation_status"])
     if refusal := await advice_field_refusal(
-        conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"],
+        conn,
+        tenant_id=tenant_id,
+        field_id=field_id,
+        digest=row["field_digest"],
         dependencies=row.get("advice_dependencies"),
     ):
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, refusal)
@@ -647,11 +636,7 @@ async def load_stored_engine_proposals(conn, *, tenant_id: str, field_id: str) -
 
 
 async def _stored_engine_proposals(actor: UserSchema, field_id: str) -> dict:
-    """F8 branch of the field-state route: stored proposals only, for specialist review.
-
-    Returned alone (no field-state recompute) so this branch performs reads only. The flag is
-    checked before a connection is opened; with it off the database is not touched.
-    """
+    """Read stored proposals only. With F8 disabled, skip the database entirely."""
     from shared.ai import engine_proposal_review as review
 
     tenant_id = actor.tenant_id
@@ -668,12 +653,10 @@ async def _stored_engine_proposals(actor: UserSchema, field_id: str) -> dict:
 
 
 async def _hand_plans_to_soil_service(req, *, persisted: bool) -> dict | None:
-    """soil-service stores the plan copies (it owns them); the platform only forwards them.
+    """Forward sampling plans only after advice persistence (ADR-0055).
 
-    A stored plan is what a later lab sample is accepted against, so it enters a governed record:
-    without the persisted advice event it is withheld (ADR-0055), and nothing was written.
-    Non-critical for the advice event. A plan that did not reach soil-service is not resolvable,
-    so a lab sample naming one of its points is refused later rather than stored unverified."""
+    The soil service later validates samples against the copies it accepted.
+    """
     if not (req.field_id and req.soil_sampling_plans):
         return None
     if not persisted:

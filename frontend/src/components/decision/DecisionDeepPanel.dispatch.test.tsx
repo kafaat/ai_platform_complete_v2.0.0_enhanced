@@ -12,7 +12,8 @@ vi.mock('../../hooks/useSelectedField', () => ({ useSelectedField: () => ({ fiel
 vi.mock('../../services/api', async original => ({
   ...(await original<Record<string, unknown>>()), kongApi: { post: ctx.post },
 }));
-afterEach(() => { cleanup(); ctx.post.mockReset(); ctx.fieldId = 'f1'; });
+function selectField(id: string) { ctx.fieldId = id; }
+afterEach(() => { cleanup(); ctx.post.mockReset(); selectField('f1'); });
 
 function start() {
   const client = new QueryClient();
@@ -40,7 +41,7 @@ it('requires a plan for READY and forgets the result on field change', async () 
   await screen.findByText(/يلزم تفويض الخادم/);
   expect(screen.getByRole('link').getAttribute('href')).toBe('/fields/f1/workspace?tab=irrigation');
   expect(screen.queryByText('سجّل التقييم فقط')).toBeNull();
-  ctx.fieldId = 'f2';
+  selectField('f2');
   refresh();
   expect(screen.queryByRole('link')).toBeNull();
   expect((screen.getByLabelText('معرّف التوصية') as HTMLInputElement).value).toBe('');

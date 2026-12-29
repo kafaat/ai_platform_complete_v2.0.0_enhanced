@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { indicators, observedMean, useIndicatorObservations, type IndicatorView } from '../hooks/useIndicatorObservations';
+import { indicators, observedMean, useIndicatorObservations, utcDay, type IndicatorView } from '../hooks/useIndicatorObservations';
 
 export default function IndicatorObservations({ fieldId, seasonId }: {
   fieldId: string; seasonId?: string | null;
@@ -28,7 +28,7 @@ export default function IndicatorObservations({ fieldId, seasonId }: {
               const value = observedMean(row, view);
               const state = row.publication_status;
               return <li key={row.observation_ref} className="flex flex-wrap justify-between gap-3 py-2">
-                <time dir="ltr">{row.acquired_at.slice(0, 10)}</time>
+                <time dir="ltr" dateTime={row.acquired_at}>{utcDay(row.acquired_at)}</time>
                 <span>{state === 'published' ? 'منشورة' : state === 'superseded' ? 'تاريخية' : 'غير منشورة'}</span>
                 <span>{value === null ? 'القياس غير متاح أو لم يجتز الجودة' : 'اجتازت الجودة'}</span>
                 {value !== null && <bdi>{value} {row.indicator.unit}</bdi>}

@@ -1,13 +1,5 @@
-"""api/routers/decision_review.py — WX-10.7 reviewer/policy action on a decision candidate.
-
-# DECISION-PATH: reviewer/policy transition of a pending_approval candidate to a terminal
-# approved|rejected Decision Record. The AUTHORITATIVE state machine, append-only audit, and
-# transaction are OWNED BY decision-service — this route is a thin, authenticated BFF proxy: it
-# enforces *who* may review, forwards, and fails closed unless the service proves the transition.
-# It never mutates the decision itself, and never dispatches / creates tasks / executes equipment.
-
-Ownership split (WX-10.6): Crop Intelligence interprets; decision-service owns the decision, its
-approval and the review audit. Reopen/correction is a future increment with its own contract.
+"""WX-10.7 authenticated decision review.
+# DECISION-PATH: decision-service owns transitions, audit and execution.
 """
 
 from __future__ import annotations
@@ -35,6 +27,10 @@ router = APIRouter()
 
 _ENGINE_DOWN_CODES = {502, 503, 504}
 _REVIEW_STATES = {"approve": "approved", "reject": "rejected"}
+
+
+def _authoritative(result: dict) -> bool:
+    return result.get("authoritative") is True and result.get("persisted") is True
 
 
 def _reraise(exc: HTTPException, unavailable: str, user=None, missing: str = ""):
@@ -100,8 +96,7 @@ async def get_decision_agronomic_evidence_boundary(
     except HTTPException as exc:
         _reraise(exc, "decision-service unavailable — evidence not read")
     proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
+        _authoritative(result)
         and result.get("read_only") is True
         and user.tenant_id is not None
         and result.get("tenant_id") == str(user.tenant_id)
@@ -142,11 +137,9 @@ async def review_decision_candidate(
     except HTTPException as exc:
         _reraise(exc, "decision-service unavailable — review not applied")
 
-    # fail-closed proof — a review is successful ONLY when the service proves the authoritative
-    # transition of the same record with a real audit row. The platform never synthesizes this.
+    # Require proof of the audited transition for the exact version the reviewer saw.
     proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
+        _authoritative(result)
         and result.get("decision_id") == decision_id
         and result.get("previous_state") == "pending_approval"
         and req.action in _REVIEW_STATES
@@ -214,8 +207,7 @@ async def create_decision_execution_plan(
     except HTTPException as exc:
         _reraise(exc, "decision-service execution planning unavailable")
     proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
+        _authoritative(result)
         and result.get("decision_id") == decision_id
         and result.get("review_id") == req.review_id
         and result.get("candidate_lineage_id") == req.candidate_lineage_id
@@ -234,8 +226,7 @@ async def create_decision_execution_plan(
             status_code=503, detail="decision-service omitted authoritative plan digest"
         )
 
-    # IRR-X1.5: only an authoritative approved irrigation execution plan may become
-    # a manual execution source. The free-form browser payload never becomes execution truth.
+    # IRR-X1.5 Only the approved plan may become a manual execution source.
     if req.operation_type.strip().lower() == "manual_irrigation":
         c = req.constraints
         missing = missing_manual_plan_constraints(c)
@@ -508,6 +499,7 @@ async def read_calibration_dataset_boundary(
     user: UserSchema = Depends(require_permission(Permission.DECISION_LEARNING_ATTRIBUTE)),
 ):
     from api.decision_service_client import get_calibration_dataset
+
     try:
         result = await farm_scope.visible_dataset(user, get_calibration_dataset)(
             model_id=model_id,
@@ -518,8 +510,7 @@ async def read_calibration_dataset_boundary(
     except HTTPException as exc:
         _reraise(exc, "decision-service calibration dataset unavailable")
     proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
+        _authoritative(result)
         and result.get("read_only") is True
         and result.get("model_id") == model_id
         and result.get("feature_set_id") == feature_set_id
@@ -530,11 +521,12 @@ async def read_calibration_dataset_boundary(
             status_code=503,
             detail="decision-service did not prove an authoritative calibration dataset",
         )
-    if ("model_history" in result or "owner_release" in result) and result.get("tenant_id") != str(user.tenant_id):
+    lifecycle = {"model_history", "owner_release"}
+    if lifecycle.intersection(result) and result.get("tenant_id") != str(user.tenant_id):
         raise HTTPException(503, detail="model_history_tenant_mismatch")
     # A model lifecycle spans the whole tenant. Never leak its history into a farm subset.
     if farm_scope._limited(user) or not result.get("dataset_fingerprint"):
-        result = {k: v for k, v in result.items() if k not in {"model_history", "owner_release"}}
+        result = {k: v for k, v in result.items() if k not in lifecycle}
     return result
 
 
@@ -572,8 +564,7 @@ async def register_model_evaluation_boundary(
     except HTTPException as exc:
         _reraise(exc, "decision-service evaluation registry unavailable")
     proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
+        _authoritative(result)
         and result.get("model_id") == req.model_id
         and result.get("feature_set_id") == req.feature_set_id
         and result.get("dataset_fingerprint") == req.dataset_fingerprint
@@ -621,8 +612,7 @@ async def register_model_promotion_decision_boundary(
     except HTTPException as exc:
         _reraise(exc, "decision-service promotion decision unavailable")
     proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
+        _authoritative(result)
         and result.get("evaluation_run_id") == req.evaluation_run_id
         and result.get("policy_version") == req.policy_version
         and result.get("decision_state") in {"promotion_eligible", "promotion_rejected"}
@@ -664,8 +654,7 @@ async def register_model_activation_request_boundary(
     except HTTPException as exc:
         _reraise(exc, "decision-service activation request unavailable")
     proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
+        _authoritative(result)
         and result.get("promotion_decision_id") == req.promotion_decision_id
         and result.get("target_environment") == req.target_environment
         and result.get("requested_state") == "pending_activation_approval"
@@ -712,8 +701,7 @@ async def review_model_activation_request_boundary(
     except HTTPException as exc:
         _reraise(exc, "decision-service activation review unavailable")
     proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
+        _authoritative(result)
         and result.get("activation_request_id") == activation_request_id
         and result.get("review_decision") == req.review_decision
         and bool(result.get("activation_review_id"))

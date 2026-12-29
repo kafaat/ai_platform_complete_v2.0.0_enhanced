@@ -5623,27 +5623,26 @@ async def claim_execution_request(
                 run_over = run_over or await refusal(
                     conn, request, _jsonish(plan["advice_source"]), production=_production_environment()
                 )
-                now = datetime.now(UTC)
-                if (now - requested_at).total_seconds() > _execution_request_max_age_s():
-                    run_over = run_over or "execution_request_expired"
-                if _plan_expired(plan["planned_end"], now):
-                    run_over = run_over or "plan_expired"
                 if run_over and not prior:
                     return {"status": "conflict", "reason": run_over}
-            # What the adapter must know and cannot: a CLOSE asked for later, and how much of the
-            # plan's window is left. A duration that fitted when the request was created need not
-            # fit any more; seconds left, not a time, so that its clock does not matter.
+            # The close lookup can wait behind other work. Sample the clock after
+            # that final read so the adapter never inherits the time spent waiting.
+            later_close = await _later_close_requested_at(conn, request)
+            now = datetime.now(UTC)
+            if (now - requested_at).total_seconds() > _execution_request_max_age_s():
+                run_over = run_over or "execution_request_expired"
+            if _plan_expired(plan["planned_end"], now):
+                run_over = run_over or "plan_expired"
             planned_end = _as_utc(plan["planned_end"])
             if evidence_end is not None:
-                now = datetime.now(UTC)
                 planned_end = min(planned_end or evidence_end, evidence_end)
-                if planned_end <= now:
-                    if not prior:
-                        return {"status": "conflict", "reason": FARM_AGE_REFUSED}
+                if evidence_end <= now:
                     run_over = run_over or FARM_AGE_REFUSED
+            if run_over and not prior:
+                return {"status": "conflict", "reason": run_over}
             at_dispatch = {
                 "dispatch_authorization_id": request["dispatch_authorization_id"],
-                "later_close_requested_at": await _later_close_requested_at(conn, request),
+                "later_close_requested_at": later_close,
                 "plan_window_remaining_s": (planned_end - now).total_seconds()
                 if planned_end
                 else None,

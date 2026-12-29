@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -384,8 +385,9 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
                         """INSERT INTO outcome_record
                           (outcome_id,tenant_id,decision_id,execution_request_id,execution_plan_id,
                            dispatch_authorization_id,receipt_id,verification_state,evidence_snapshot_id,
-                           verified_by,verified_at,success)
-                          VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,'verified_success','evidence','u',now(),true)""",
+                           verified_by,verified_at,success,planned,actual,metrics)
+                          VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,'verified_success','evidence','u',
+                                  now(),true,'{}'::jsonb,'{}'::jsonb,'{}'::jsonb)""",
                         outcome, TENANT, decision, request, plan, grant, receipt,
                     )
                 if proof == "verified_task":
@@ -759,9 +761,6 @@ def test_bound_dispatch_never_relaxes_independent_authorization(monkeypatch):
 
 
 # Integration-only fixtures. The two DSNs must point at disposable platform databases.
-from contextlib import asynccontextmanager
-
-
 @asynccontextmanager
 async def _live_platform(monkeypatch):
     import socket

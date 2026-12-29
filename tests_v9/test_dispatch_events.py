@@ -1,13 +1,8 @@
-"""اختبار أحداث توزيع القرار (H3): تدقيق نقاط كتابة decision_dispatch.
-
-يثبت: (أ) نوعا الحدث موجودان في EventType بقيمتهما المنقّطة؛ (ب) مُسجَّلان في الكتالوج؛
-(ج) سلوكيّاً: نقطتا الكتابة (execute/record) تُصدِران الحدثين فعلاً (مسح المصدر).
-نواة بلا خدمات.
-"""
+"""Preserve historical dispatch names and track the active execution outbox owner."""
 
 from __future__ import annotations
 
-import re
+import ast
 import sys
 from pathlib import Path
 
@@ -30,27 +25,66 @@ def test_dispatch_event_members_exist():
     assert EventType["DISPATCH_EXECUTION_RECORDED"].value == "dispatch.execution.recorded"
 
 
-def test_dispatch_events_registered_in_catalog():
-    assert event_catalog.is_registered("DISPATCH_DECISION_RECORDED")
-    assert event_catalog.is_registered("DISPATCH_EXECUTION_RECORDED")
+def test_dispatch_events_are_historical_only():
+    assert not event_catalog.is_registered("DISPATCH_DECISION_RECORDED")
+    assert not event_catalog.is_registered("DISPATCH_EXECUTION_RECORDED")
 
 
-def test_execution_write_point_still_emits_its_event():
-    """DISPATCH_EXECUTION_RECORDED remains a platform-owned ledger write-point event."""
-    src = _DISPATCH_SRC.read_text(encoding="utf-8")
-    emitted = set(re.findall(r'_emit_domain_event\(\s*conn,\s*user,\s*"([A-Z_]+)"', src))
-    assert "DISPATCH_EXECUTION_RECORDED" in emitted
+def test_retired_handlers_can_only_check_flags_audit_and_refuse():
+    tree = ast.parse(_DISPATCH_SRC.read_text(encoding="utf-8"))
+    expected = {
+        "execute_dispatch_endpoint": {404, 409, 410},
+        "consume_dispatch_queue": {410},
+        "record_execution_outcome": {410},
+    }
+    for handler, statuses in expected.items():
+        fn = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == handler)
+        found = set()
+        audited = set()
+        for statement in fn.body:
+            for node in ast.walk(statement):
+                assert not isinstance(node, (ast.Await, ast.Return, ast.Yield))
+                if not isinstance(node, ast.Call):
+                    continue
+                assert isinstance(node.func, ast.Name)
+                if node.func.id == "HTTPException":
+                    code = next(kw.value for kw in node.keywords if kw.arg == "status_code")
+                    found.add(ast.literal_eval(code))
+                elif node.func.id == "_audit_retirement":
+                    audited.add(ast.literal_eval(node.args[2]))
+                else:
+                    assert node.func.id in {"_dispatch_enabled", "get_platform_decision_sor_mode"}
+        assert found == audited == statuses
 
 
-def test_dispatch_decision_recording_is_authoritative_then_mirrored():
-    """INTERIM bridge: dispatch persistence is AUTHORITATIVE in the platform (temporary SoR)
-    and best-effort mirrored to decision-service.
-
-    The execute route writes ``dispatch_decisions`` and emits DISPATCH_DECISION_RECORDED via
-    the outbox (authoritative), then best-effort mirrors through the decision-service facade.
-    """
-    src = _DISPATCH_SRC.read_text(encoding="utf-8")
-    emitted = set(re.findall(r'_emit_domain_event\(\s*conn,\s*user,\s*"([A-Z_]+)"', src))
-    assert "DISPATCH_DECISION_RECORDED" in emitted
-    assert "INSERT INTO dispatch_decisions" in src
-    assert "_mirror_dispatch_to_service" in src
+def test_decision_service_emits_each_execution_transition_on_its_write_connection():
+    owner = _PLATFORM.parent / "decision-service" / "persistence.py"
+    tree = ast.parse(owner.read_text(encoding="utf-8"))
+    expected = {
+        "create_execution_request": "EXECUTION_REQUEST_CREATED",
+        "claim_execution_request": "EXECUTION_REQUEST_CLAIMED",
+        "record_execution_receipt": "EXECUTION_RECEIPT_RECORDED",
+        "verify_execution_outcome": "EXECUTION_OUTCOME_VERIFIED",
+    }
+    for handler, event in expected.items():
+        fn = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == handler)
+        writes = [
+            node.value
+            for node in ast.walk(fn)
+            if isinstance(node, ast.Await)
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Name)
+            and node.value.func.id == "emit_outbox_event"
+        ]
+        assert any(
+            call.args
+            and isinstance(call.args[0], ast.Name)
+            and call.args[0].id == "conn"
+            and any(
+                kw.arg == "event_type"
+                and isinstance(kw.value, ast.Constant)
+                and kw.value.value == event
+                for kw in call.keywords
+            )
+            for call in writes
+        ), handler

@@ -1,19 +1,11 @@
-"""api/routers/fields.py — نطاق الحقول (Fields)
-===============================================================
-الشريحة المتشابكة الأخيرة من تفكيك ``api/main.py`` إلى وحدات ``APIRouter`` (نمط P0).
+"""api/routers/fields.py — الحقول والمواسم والعمليّات الحقليّة.
 
-سلوك محفوظ بالكامل: مسارات/طلبات/مخرجات/أذونات/مخطّط OpenAPI مطابقة تماماً لما كان
-في ``main.py`` — نُقلت معالِجات الحقول الثمان والثلاثون (CRUD + المواسم + العمليّات +
-دورة الحياة + الدبابيس + التحقّق الهندسيّ …) حرفيّاً مع تغيير ``@app`` إلى ``@router``.
+يربط الموجّه مسارات الحقول بصلاحيات المستخدم ونطاق المستأجر. يعيد مسار
+تفاصيل الحقل حالته أو إعدادات ربطه بالخدمات عند طلب عرض التكاملات.
 
-الاعتماديّات المشتركة (التبعيات/النماذج/المساعِدات: ``_persist_field``،
-``_emit_domain_event``، نماذج Pydantic للحقول/المواسم/العمليّات …) تبقى مُعرَّفة في
-``api.main`` وتُستورَد من هنا — كي لا يُكسَر ``_rebuild_pydantic_models`` ولا ربط أوامر
-FieldAggregate ولا استيرادات الاختبارات. الرموز التي صارت يتيمة في ``main`` بعد النقل
-(لا مستخدِم لها هناك) تُستورَد هنا من وحداتها الحقيقيّة مباشرةً (إزالة F401).
-
-لتفادي الاستيراد الدائريّ: ``api.main`` يستورد هذا الموجِّه في نهايته فقط (بعد تعريف
-كلّ التبعيات/النماذج)، فيُحلّ الاستيراد.
+تُعرَّف نماذج الحقول في ``api.field_models`` وتبعيات المنصّة المشتركة في
+``api.platform_runtime``. تبقى كتابة الحقل وأحداثه ضمن معاملة واحدة
+كي لا تعرض الواجهة تغييراً قبل حفظه.
 """
 
 from __future__ import annotations
@@ -73,10 +65,10 @@ from api.field_models import (
     DriftRiskRequest,
     FieldCreateRequest,
     FieldDetail,
-    FieldIntegrations,
     FieldImageryProcessDateRequest,
     FieldImageryRefreshRequest,
     FieldImportRequest,
+    FieldIntegrations,
     FieldListPage,
     FieldListParams,
     FieldMergeRequest,

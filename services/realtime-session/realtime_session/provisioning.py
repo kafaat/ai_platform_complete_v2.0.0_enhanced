@@ -84,7 +84,22 @@ async def broker(client, config, request, token):
     if not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
         raise ValueError("invalid device")
     if request.action == "availability":
-        return {"available": True}
+        # A previous tab may have gone away after grant delivery. Query only this
+        # exact owner and registered binding, never the device connection secret.
+        response = await client.post(url, headers=auth, json={
+            "action": "status", "field_id": request.field_id, "device_id": mac, "client_id": cid,
+        })
+        if response.status_code != 200:
+            raise SessionError(503, "lease_status_unavailable")
+        state = response.json()
+        if state == {"status": "inactive"}:
+            return {"available": True}
+        expiry = state.get("expires_at")
+        if (state.get("status") != "active"
+                or not re.fullmatch("[0-9a-f]{32}", state.get("session_id") or "")
+                or not time.time() < expiry <= time.time() + 301):
+            raise SessionError(503, "lease_status_unavailable")
+        return {"status": "active", "session_id": state["session_id"], "expires_at": expiry}
     if not request.consent or not request.voice_consent:
         raise SessionError(403, "explicit_device_consent_required")
     issued = await client.post(url, headers=auth, json={

@@ -34,7 +34,6 @@ ALLOW_FILES = {
 # Each of these performs the local authoritative INSERT *and* mirrors to decision-service.
 INTERIM_AUTHORITATIVE_WRITERS = {
     "api/routers/decision_record.py",
-    "api/routers/decision_dispatch.py",
     "api/routers/recommendations.py",
     "api/phase_runtime_store.py",
     "api/routers/weather.py",
@@ -44,7 +43,6 @@ _MIRROR_TOKENS = (
     "_mirror_to_decision_service",
     "_mirror_decision_to_service",
     "_mirror_outcome_to_service",
-    "_mirror_dispatch_to_service",
     "_mirror_recommendation_outcome_to_service",
     "_mirror_learning_update_to_service",
 )

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import WaterSourceQualityPanel from './WaterSourceQualityPanel';
 import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
 import { useSelectedField } from '../hooks/useSelectedField';
@@ -37,7 +37,7 @@ function SourceEditor({ field, scope }: { field: string; scope: string }) {
   const attempt = useRef<Attempt | null>(null);
   const generation = useRef(0);
 
-  async function refresh(success = '') {
+  const refresh = useCallback(async (success = '') => {
     const id = ++generation.current;
     setBusy(true);
     try {
@@ -53,19 +53,24 @@ function SourceEditor({ field, scope }: { field: string; scope: string }) {
     } finally {
       if (id === generation.current) setBusy(false);
     }
-  }
+  }, [field, scope]);
+
+  const invalidate = useCallback(() => {
+    generation.current += 1;
+  }, []);
   useEffect(() => {
     void refresh();
-    return () => { generation.current++; };
-    // This editor is keyed by authenticated session and field.
-  }, [field, scope]);
+    return invalidate;
+  }, [refresh, invalidate]);
 
   async function submit(command: Parameters<typeof writeFieldSources>[2], form?: HTMLFormElement) {
     if (busy) return;
     setBusy(true);
     report('');
     try {
-      await writeFieldSources(field, scope, command, waterAttempt(attempt, command));
+      const key = waterAttempt(attempt, command);
+      await writeFieldSources(field, scope, command, key);
+      if (attempt.current?.key !== key) return;
       attempt.current = null;
       form?.reset();
       await refresh(form ? 'سُجّل المصدر. حدّد حصته للربط.' : 'حُفظ ربط الحقل.');

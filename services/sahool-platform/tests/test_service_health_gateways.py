@@ -105,7 +105,19 @@ def _location(file, prefix):
 
 @contextmanager
 def _gateways(port, tmp_path):
-    conf = "pid /tmp/c03-" + uuid.uuid4().hex + ".pid; events {} http {\n"
+    # The CI runner is unprivileged. Keep every writable path under the test's nginx prefix.
+    conf = """pid nginx.pid;
+error_log stderr;
+events {}
+http {
+    access_log off;
+    client_body_temp_path client-body;
+    proxy_temp_path proxy;
+    fastcgi_temp_path fastcgi;
+    uwsgi_temp_path uwsgi;
+    scgi_temp_path scgi;
+    proxy_headers_hash_bucket_size 128;
+"""
     urls = []
     for file, prefix, upstream, zone in [
         ("frontend/nginx.conf", "/api/", "frontend_platform", "sahool_api"),
@@ -122,7 +134,7 @@ def _gateways(port, tmp_path):
     if docker:
         cmd = ["docker", "run", "-i", "--rm", "--network", "host", "--name", name,
                "--entrypoint", "sh", "nginx:1.28-alpine", "-c",
-               "cat > /tmp/c03.conf && exec nginx -c /tmp/c03.conf -g 'daemon off;'"]
+               "cat > /tmp/c03.conf && exec nginx -p /tmp/ -c /tmp/c03.conf -g 'daemon off;'"]
     else:
         (tmp_path / "nginx.conf").write_text(conf)
         (tmp_path / "logs").mkdir()

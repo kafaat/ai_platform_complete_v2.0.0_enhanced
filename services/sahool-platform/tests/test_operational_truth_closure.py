@@ -45,10 +45,19 @@ def test_operational_truth_router_has_idempotency_and_pit_contracts():
         "source_record_payload_conflict",
         "provider_event_payload_conflict",
         "as_known_at",
-        "at least one historical weather measurement is required",
         "as_known_at_must_include_timezone",
         "_assert_field_in_tenant",
         "season_not_found_for_field",
         "erp_projection_outbox_not_found",
     ):
         assert token in src
+
+
+def test_history_input_refuses_a_payload_with_no_measured_value():
+    import pytest
+    from api.routers.operational_truth import HistoricalWeatherPayload
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="at least one historical weather measurement"):
+        HistoricalWeatherPayload(provider_metadata={"station": "A"})
+    assert HistoricalWeatherPayload(precipitation_mm=0).precipitation_mm == 0
