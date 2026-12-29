@@ -16,7 +16,8 @@ const ROLE_ALIASES: Record<string, Role> = {
 };
 
 export function normalizeRole(role?: string | null): Role {
-  return ROLE_ALIASES[(role ?? '').toLowerCase()] ?? 'viewer'; // fail-closed
+  const key = typeof role === 'string' ? role.toLowerCase() : '';
+  return Object.prototype.hasOwnProperty.call(ROLE_ALIASES, key) ? ROLE_ALIASES[key] : 'viewer'; // fail-closed
 }
 
 // كلّ الصفحات (مرجع). owner/manager/agronomist: وصول كامل.
@@ -50,9 +51,9 @@ const WORKER_PAGES: PageId[] = [
   'agro-zones', 'yemeni-calendars', 'climate-analogs',
 ];
 
-// صفحات إداريّة (owner/manager فقط): البيانات المرجعيّة + الوثائق.
-// لا تظهر لـagronomist/viewer حتى لو كان الخادم سيردّ 403 — منعٌ من المصدر في الواجهة.
-const MANAGEMENT_ONLY_PAGES: PageId[] = ['master-data', 'documents', 'governance', 'admin-runtime', 'manager-console'];
+// DOCUMENT_MANAGE and MASTER_DATA_MANAGE are available to agronomists.
+// Governance and platform administration keep separate, stricter gates.
+const MANAGEMENT_ONLY_PAGES: PageId[] = ['governance', 'admin-runtime', 'manager-console'];
 
 // كلّ ما عدا الصفحات الإداريّة (لـagronomist). يحافظ على وصوله الكامل للصفحات
 // التشغيليّة/التحليليّة، مع استبعاد الإداريّة فقط.
@@ -92,6 +93,7 @@ const ROLE_PAGES: Record<Role, readonly PageId[]> = {
 
 /** هل يحقّ للدور فتح هذه الصفحة؟ */
 export function canAccess(role: string | undefined, page: PageId): boolean {
+  if (page === 'documents' || page === 'master-data') return can(role, 'manage', page);
   return ROLE_PAGES[normalizeRole(role)].includes(page);
 }
 
@@ -110,7 +112,7 @@ export type Capability = 'create' | 'edit' | 'delete' | 'approve' | 'manage';
 export type ResourceArea =
   | 'field' | 'farm' | 'user' | 'task' | 'activity' | 'irrigation'
   | 'equipment' | 'inventory' | 'device' | 'recommendation'
-  | 'master-data' | 'governance' | 'approval' | 'agent-tool';
+  | 'master-data' | 'documents' | 'governance' | 'approval' | 'agent-tool';
 
 // رتبة الدور — أساس المونوتونيّة. تفصيل داخليّ لا يُصدَّر (لا يعتمد عليه أحد خارجاً).
 const ROLE_RANK: Record<Role, number> = {
@@ -137,6 +139,9 @@ const RESOURCE_OVERRIDES: Record<string, number> = {
   // FIELD_EDIT في الخلفيّة لـowner/manager فقط (core/authorization.py) — كتابات رسم الخريطة
   // (Pivot/Zones) تطلبه، فإظهارها للعامل يعني زرّ حفظ ينتهي بـ403.
   'edit:field': ROLE_RANK.manager,
+  'create:field': ROLE_RANK.manager,
+  'manage:master-data': ROLE_RANK.agronomist,
+  'manage:documents': ROLE_RANK.agronomist,
   'approve:agent-tool': ROLE_RANK.agronomist, // ai_agronomist/approval_authz.py
   'manage:user': ROLE_RANK.manager, // تغيير الأدوار/الدعوات: owner/manager (= canManage)
   'delete:user': ROLE_RANK.owner,   // إزالة مستخدم: المالك فقط

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useDocuments, useCreateDocument } from '../hooks/useApi';
 import { useAuthStore } from '../hooks/useAuth';
-import { canManage } from '../lib/permissions';
+import { can } from '../lib/permissions';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import type { DocumentCategory, DocumentCreateInput, DocumentRecord } from '../services/api';
 import { asApiError } from '../services/api';
@@ -230,8 +230,7 @@ function RegisterForm({ onClose }: { onClose: () => void }) {
 
 export default function DocumentsPage() {
   const { user } = useAuthStore();
-  // إدارة فقط (owner/manager): تسجيل الوثائق إجراء إداريّ لا يظهر لغير الإدارة.
-  const mutateAllowed = canManage(user?.role);
+  const mutateAllowed = can(user?.role, 'manage', 'documents');
 
   const [category, setCategory] = useState<DocumentCategory | 'all'>('all');
   const [showForm, setShowForm] = useState(false);

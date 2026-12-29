@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { Database, Plus, Loader2 } from 'lucide-react';
 import { useMasterData, useCreateMasterData } from '../hooks/useApi';
 import { LoadingState, ErrorState } from '../components/StateViews';
-import { canManage } from '../lib/permissions';
+import { can } from '../lib/permissions';
 import { useAuthStore } from '../hooks/useAuth';
 import type { MasterDataCategory, MasterDataEntry } from '../services/api';
 import { asApiError } from '../services/api';
@@ -188,8 +188,7 @@ function EntriesTable({ category }: { category: MasterDataCategory }) {
 
 export function MasterDataPage() {
   const role = useAuthStore((s) => s.user?.role);
-  // إدارة فقط (owner/manager): البيانات المرجعيّة كتالوج إداريّ، لا يُحرّره غير الإدارة.
-  const mutable = canManage(role);
+  const mutable = can(role, 'manage', 'master-data');
   const [category, setCategory] = useState<MasterDataCategory>('crop');
 
   return (

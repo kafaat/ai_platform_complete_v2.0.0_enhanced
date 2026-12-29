@@ -355,6 +355,7 @@ function MapHubCore() {
   const mutateAllowed = canMutate(user?.role);
   // كتابات الرسم (Pivot/Zones) تتطلّب FIELD_EDIT في الخلفيّة (owner/manager)؛ الدبابيس
   // يقبلها الخادم من أيّ مستخدم مسجَّل (get_current_user) — فلا تُحجَب عن المُشاهِد.
+  const fieldCreateAllowed = can(user?.role, 'create', 'field');
   const fieldEditAllowed = canMutate(user?.role, 'field');
   const fieldDeleteAllowed = deleteScope !== null && can(user?.role, 'delete', 'field');
   const pinAllowed = !!user;
@@ -629,10 +630,17 @@ function MapHubCore() {
     setShowWeather(true);
   }, [requestedWeatherOpen]);
 
-  // رابط عميق ?add=1 (من «حقولي») يفتح نموذج إنشاء الحقل — مقيَّد بصلاحيّة التعديل.
+  // رابط عميق ?add=1 (من «حقولي») يفتح نموذج إنشاء الحقل — مقيَّد بصلاحيّة الإنشاء.
   useEffect(() => {
-    if (requestedAddOpen && mutateAllowed) { setAddFieldTool(null); setShowAddField(true); }
-  }, [requestedAddOpen, mutateAllowed]);
+    if (!fieldCreateAllowed) {
+      setShowAddField(false);
+      setShowSplitMerge(false);
+      setAddFieldTool(null);
+    } else if (requestedAddOpen) {
+      setAddFieldTool(null);
+      setShowAddField(true);
+    }
+  }, [requestedAddOpen, fieldCreateAllowed]);
 
   // التقاط عرض الخريطة (moveend من أيّ محرّك) — كتابة مُتسامِحة (idempotent): إن
   // لم يتغيّر المركز/التكبير لا نُحدّث الحالة، فلا حلقة استعادة↔حركة ولا حفظ زائد.
@@ -1905,7 +1913,7 @@ function MapHubCore() {
               <Mountain className="w-3.5 h-3.5" /> تضاريس الحقل
             </button>
           </div>
-          {mutateAllowed && (
+          {fieldCreateAllowed && (
             <button
               type="button" onClick={() => setShowSplitMerge(true)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold"
@@ -1951,7 +1959,7 @@ function MapHubCore() {
       {fields.length === 0 ? (
         <EmptyState
           title="لا حقول مُسجّلة بعد"
-          hint={mutateAllowed ? 'أضِف حقلاً (رسم/استيراد) لتبدأ.' : 'لا حقول متاحة لعرضها.'}
+          hint={fieldCreateAllowed ? 'أضِف حقلاً (رسم/استيراد) لتبدأ.' : 'لا حقول متاحة لعرضها.'}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] gap-3">
@@ -2110,11 +2118,10 @@ function MapHubCore() {
                         أحدهما يُعطّل الآخر (والمقارنة) — وإلّا كلّ نقرة قياس تُسقط دبّوساً بالخطأ. */}
                     <MapHubToolToggle testid="btn-draw" active={drawTools} onClick={() => { setDrawTools((v) => !v); setPinMode(false); setCompare(false); setPivotDesigner(false); setZoneDesigner(false); }} icon={<Ruler className="w-3.5 h-3.5" />} label="رسم/قياس" />
                     {pinAllowed && <MapHubToolToggle secondary testid="btn-pins" active={pinMode} onClick={() => { setPinMode((v) => !v); setCompare(false); setDrawTools(false); setPivotDesigner(false); setZoneDesigner(false); }} icon={<Crosshair className="w-3.5 h-3.5" />} label="دبابيس" />}
-                    {/* أداتا الريّ المحوريّ في الشريط الرئيسيّ لمن يملك تعديل الحقول: «حقل دائري» يفتح
-                        حوار إضافة الحقل بالدائرة جاهزة، و«تصميم الريّ المحوريّ» يفعّل مصمّم المحاور. */}
-                    {fieldEditAllowed && <><MapHubToolToggle testid="btn-circle-field" active={showAddField && addFieldTool === 'circle'} onClick={() => openFieldTool('circle')} icon={<CircleDot className="w-3.5 h-3.5" />} label="حقل دائري" title="أضف حقلاً دائريّاً (ريّ محوريّ): انقر المركز ثمّ حرّك لتحديد نصف القطر" />
-                    <MapHubToolToggle testid="btn-freehand-field" active={showAddField && addFieldTool === 'freehand'} onClick={() => openFieldTool('freehand')} icon={<Pencil className="w-3.5 h-3.5" />} label="رسم حدود حر" />
-                    <MapHubToolToggle testid="btn-pivot-designer" disabled={!canDesignPivot} active={pivotDesigner} onClick={() => { setPivotDesigner((v) => !v); setPinMode(false); setCompare(false); setDrawTools(false); setShowPivots(true); setZoneDesigner(false); }} icon={<Target className="w-3.5 h-3.5" />} label="تصميم الريّ المحوريّ" />
+                    {/* إنشاء حدود حقل جديد يتطلب FIELD_CREATE وتصميم المحاور والمناطق يتطلب FIELD_EDIT. */}
+                    {fieldCreateAllowed && <><MapHubToolToggle testid="btn-circle-field" active={showAddField && addFieldTool === 'circle'} onClick={() => openFieldTool('circle')} icon={<CircleDot className="w-3.5 h-3.5" />} label="حقل دائري" title="أضف حقلاً دائريّاً (ريّ محوريّ): انقر المركز ثمّ حرّك لتحديد نصف القطر" />
+                    <MapHubToolToggle testid="btn-freehand-field" active={showAddField && addFieldTool === 'freehand'} onClick={() => openFieldTool('freehand')} icon={<Pencil className="w-3.5 h-3.5" />} label="رسم حدود حر" /></>}
+                    {fieldEditAllowed && <><MapHubToolToggle testid="btn-pivot-designer" disabled={!canDesignPivot} active={pivotDesigner} onClick={() => { setPivotDesigner((v) => !v); setPinMode(false); setCompare(false); setDrawTools(false); setShowPivots(true); setZoneDesigner(false); }} icon={<Target className="w-3.5 h-3.5" />} label="تصميم الريّ المحوريّ" />
                     <MapHubToolToggle secondary testid="btn-zone-designer" active={zoneDesigner} onClick={() => { setZoneDesigner((v) => !v); setPivotDesigner(false); setPinMode(false); setCompare(false); setDrawTools(false); setShowPivots(true); }} icon={<Combine className="w-3.5 h-3.5" />} label="مناطق الإدارة" /></>}
                   </div>
                 <button type="button" className="map-settings-toggle" aria-expanded={settingsOpen}
@@ -3408,6 +3415,7 @@ function MapHubCore() {
         <MapActionPalette
           fieldId={fieldId}
           canMutate={mutateAllowed}
+          canCreateField={fieldCreateAllowed}
           hasGeometry={Boolean(selected?.geometry)}
           hasActiveSeason={Boolean(strictlyActiveSeason)}
           hasAlerts={alertMarkers.length > 0}
@@ -3432,7 +3440,7 @@ function MapHubCore() {
       </FieldDrawerShell>
 
       {/* إنشاء/استيراد حقل داخل المركز */}
-      {showAddField && (
+      {showAddField && fieldCreateAllowed && (
         <AddFieldWithMap
           onSave={handleSaveField}
           onImport={handleImportField}
@@ -3442,8 +3450,8 @@ function MapHubCore() {
       )}
 
       {/* أداة دمج/تقسيم الحقول (CRUD حقيقيّ مُتلِف — فحص الموسم النشط مسبقاً، أمانة صارمة).
-          البوّابة الأماميّة mutateAllowed؛ صلاحيّة FIELD_DELETE يفرضها الخادم (403 يُعرَض بصدق). */}
-      {showSplitMerge && mutateAllowed && (
+          يستبدل الخادم الحقول ضمن معاملة واحدة بصلاحيّة FIELD_CREATE. */}
+      {showSplitMerge && fieldCreateAllowed && (
         <FieldSplitMergeTool
           fields={fields}
           selectedId={fieldId}

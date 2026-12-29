@@ -4,7 +4,7 @@ import { RefreshCw, Search, Sprout, Layers, ChevronLeft, Plus } from 'lucide-rea
 import { useFieldsPaged } from '../hooks/useApi';
 import { useFieldContextStore } from '../hooks/useFieldContext';
 import { useAuthStore } from '../hooks/useAuth';
-import { canMutate } from '../lib/permissions';
+import { can } from '../lib/permissions';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import { toFieldOption } from '../lib/fields';
 
@@ -44,7 +44,7 @@ export default function MyFieldsPage() {
   const navigate = useNavigate();
   const setSelectedField = useFieldContextStore((s) => s.setSelectedField);
   const { user } = useAuthStore();
-  const mutateAllowed = canMutate(user?.role);
+  const fieldCreateAllowed = can(user?.role, 'create', 'field');
   const pages = data?.pages;
   const fields = useMemo(
     () => (pages ?? []).flatMap((page) => page.fields).map((f) => ({ raw: f, opt: toFieldOption(f as any) })),
@@ -79,7 +79,7 @@ export default function MyFieldsPage() {
             <p className="text-sm text-sahool-muted mt-1">كل الحقول الخاصة بالمستخدم في شاشة واحدة من مصدر الحقول المباشر.</p>
           </div>
           <div className="flex items-center gap-2">
-            {mutateAllowed && (
+            {fieldCreateAllowed && (
               <button
                 onClick={() => navigate('/?add=1')}
                 className="inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-white hover:brightness-110"
