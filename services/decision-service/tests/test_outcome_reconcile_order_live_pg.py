@@ -66,8 +66,8 @@ async def _seed_outcomes(tenant: str, decision: str, rows: list[tuple[str, bool,
     try:
         for outcome_id, success, created_at in rows:
             await c.execute(
-                "INSERT INTO outcome_record(outcome_id,tenant_id,decision_id,success,created_at) "
-                "VALUES($1,$2::uuid,$3,$4,$5)",
+                "INSERT INTO outcome_record(outcome_id,tenant_id,decision_id,success,created_at,"
+                "planned,actual,metrics) VALUES($1,$2::uuid,$3,$4,$5,'{}','{}','{}')",
                 outcome_id,
                 tenant,
                 decision,

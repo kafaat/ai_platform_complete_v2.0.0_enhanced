@@ -15,6 +15,8 @@ from livekit.agents import (
     WorkerPermissions,
 )
 
+import shared  # noqa: F401  masks the secrets, in each process started for a job too
+
 from .config import Config
 from .context import BrokerLease, LeaseRejected, parse_job
 from .playback import NativePlayback

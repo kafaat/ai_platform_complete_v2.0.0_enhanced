@@ -43,6 +43,7 @@ from outcome_reconcile import reconcile_outcomes
 from persistence import (
     SELF_APPROVAL_REASON_PREFIX,
     LearningUpdateConflict,
+    LearningUpdateIncomplete,
     LearningUpdateReviewInvalid,
     LearningUpdateReviewUnavailable,
     SnapshotIdConflict,
@@ -375,16 +376,17 @@ DECISION_PROVENANCE_KEY = "decision_provenance"
 
 
 class DecisionRecordIn(KeepsUndeclaredKeys):
-    decision_id: str | None = None
-    field_id: str | None = None
-    decision_type: str = "recommendation"
-    region: str | None = None
+    # The lengths are those of the platform's ``decision_record``, which this service shares.
+    decision_id: str | None = Field(default=None, max_length=40)
+    field_id: str | None = Field(default=None, max_length=50)
+    decision_type: str = Field(default="recommendation", max_length=60)
+    region: str | None = Field(default=None, max_length=40)
     # Only "candidate" is reviewable; anything else that is not a plain decision (e.g. the
     # former "pending_approval" stage) could be stored but never reviewed — refused at the edge.
     stage: Literal["decision", "candidate"] = "decision"
     decision_value: dict[str, Any] = Field(default_factory=dict)
     confidence: float | None = None
-    created_by: str | None = None
+    created_by: str | None = Field(default=None, max_length=80)
     provenance: DecisionProvenanceIn | None = None
     # AC-1 context lineage: optional until enforcement is enabled, always validated when present.
     agronomic_context_snapshot_id: str | None = None
@@ -427,16 +429,17 @@ class DispatchDecisionIn(KeepsUndeclaredKeys):
 
 
 class OutcomeRecordIn(KeepsUndeclaredKeys, FiniteNumericInput):
-    outcome_id: str | None = None
-    decision_id: str
-    field_id: str | None = None
-    region: str | None = None
+    # The lengths are those of the platform's ``outcome_record``, which this service shares.
+    outcome_id: str | None = Field(default=None, max_length=40)
+    decision_id: str = Field(max_length=40)
+    field_id: str | None = Field(default=None, max_length=50)
+    region: str | None = Field(default=None, max_length=40)
     planned: dict[str, Any] = Field(default_factory=dict)
     actual: dict[str, Any] = Field(default_factory=dict)
     metrics: dict[str, Any] = Field(default_factory=dict)
     success: bool | None = None
-    created_by: str | None = None
-    idempotency_key: str | None = None
+    created_by: str | None = Field(default=None, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=80)
 
 
 class RecommendationOutcomeIn(KeepsUndeclaredKeys):
@@ -492,7 +495,7 @@ class LearningUpdateIn(BaseModel):
     action: str | None = None
     source_type: str | None = None
     source_id: str | None = None
-    field_id: str | None = None
+    field_id: str | None = Field(default=None, max_length=50)
     season_id: str | None = None
     recommendation_id: str | None = None
     decision_id: str | None = None
@@ -1428,6 +1431,10 @@ async def record_learning_update(
         except LearningUpdateReviewInvalid as exc:
             raise HTTPException(
                 status_code=422, detail=f"agronomic_review_invalid: {exc}"
+            ) from None
+        except LearningUpdateIncomplete as exc:
+            raise HTTPException(
+                status_code=422, detail=f"learning_update_field_required: {exc}"
             ) from None
         except LearningUpdateReviewUnavailable:
             raise HTTPException(

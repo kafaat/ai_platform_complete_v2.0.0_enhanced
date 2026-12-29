@@ -12766,6 +12766,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/routers/field_ai_context.py` (`_optional_weather_history`) ← `services/weather-service/weather_runtime.py` (`historical_weather`)، ولا تخزينَ مؤقّتاً في المسار.
 - **العطل:** المدى الماضي نفسُه يُطلب من Open-Meteo مع كلّ حزمة سياق، فيتوقّف تاريخُ الطقس كلُّه عند تعذّر المزوّد. و`historical_weather_daily` لا يكتبه إلّا مسارُ الإدخال الصريح في `api/routers/operational_truth.py`.
 - **شرط الإغلاق:** قراءةٌ من مخزنٍ مؤرَّخ لكلّ حقل، مع بقاء المصدر والتغطية ظاهرين، وتحديثُ الأيّام القريبة التي يراجعها المزوّد لاحقاً.
+- **تتمّة (2026-12-29):** المخزنُ المؤرَّخ مبنيّ على main (`services/sahool-platform/api/freshness_store.py::for_pack`، يقرأ `historical_weather_daily` بحدود الحقل ويذكر التغطية والجودة والأيّام الغائبة)، ويعمل لمستأجرين يُسمَّون في `ADVISOR_WEATHER_HISTORY_ENABLED`، وقيمتُه الافتراضيّة مطفأة. فيبقى العطلُ لمن لم يُسمَّ، ويُغلق البندُ عند التشغيل بقرار المالك.
 
 ## SCI-WHEAT-PANEL-SILENT-WITHHOLDING-01 — لوحة القمح تحجب ملوحةً حرجة بلا كلمة
 
@@ -12984,6 +12985,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **تتمّة (2026-12-29، المراجعة المستقلّة):** أدوات الهجرة والتحقّق الأربع في `services/decision-service` كانت تطبع جزءًا من كلمة المرور في سجلّ النشر، فصارت تستورد `shared`. ونصّ من `://:` المكرّرة كان يُبطئ سطر السجلّ (1.1 ث لكلّ 200 ك.ب)، فصار زمنه خطّيًّا.
 - **الباقي أيضًا:** أدواتٌ يشغّلها المشغّل بيده تحت `scripts/` (منها `ops/farm_access_*` و`ops/recompute_water_lab_verdicts.py` و`migrations/report_not_valid_constraint_violations.py` و`soil/reconcile_historical.py` و`diagnostics/element84_legacy_inventory.py`) و`gis-workflow-service/load_admin_boundaries.py` و`raster-service/ndvi_revision_inventory.py` لا يشملها الحجب، وما يُمرَّر على سطر الأوامر لا يُعرف. ولا يُحجب اسمُ الـspan ولا اسمُ حدثه، ولا `warnings.warn`، ولا استثناءٌ داخل `__del__`، ولا حقول `extra` عند مُنسِّق عاديّ، ولا ما تطبعه عمليّةٌ فرعيّة من `multiprocessing` قبل موتها. وكلمةُ مرورٍ تساوي كلمةً شائعة تُحجب تلك الكلمةُ حيثما وردت.
 - **الباقي أيضًا (2):** كلمةُ مرورٍ تحوي `://` نفسها يبقى ما قبلها ظاهرًا إن لم يكن العنوان في بيئة العمليّة. والأسماءُ المعروفة تشمل أيضًا ما ينتهي بـ`_KEYS` و`CREDENTIALS_JSON`، والقائمةُ أعلاه لأدوات `scripts/` أمثلةٌ لا حصر.
+- **تتمّة (2026-12-29، ثغرات `2240-v1`):** صار الاسمُ المنتهي بـ`_PREVIOUS` بعد كلمةٍ سرّيّة محجوبًا (مفتاحُ مزامنة النماذج السابق)، وغُطّيت صور `realtime-agent` و`realtime-session` وبوّابة Xiaozhi. بقي `model-registry-adapter`: صورتُه تُبنى من مجلّده وحده فلا تصل إلى `shared/`.
+
 ## SOIL-TEXTURE-JUDGED-AS-LOAM-IN-SILENCE-01 — مستشار رطوبة التربة يحسب كلّ قوام غير الرمليّ والطميّ والطينيّ طميًّا
 - **الحالة:** open — مُصلَح في الفرع، ينتظر المراجعة والدمج.
 - **المصدر:** `services/sahool-platform/api/soil_moisture_advisor.py` (`_soil_params`)، `services/sahool-platform/api/routers/water_twin.py` (`resolve_taw_raw`).
@@ -13031,3 +13034,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   GROUP BY 1 ORDER BY 2 DESC;
   ROLLBACK;
   ```
+
+## DECISION-SERVICE-ACCEPTS-WHAT-THE-SHARED-SCHEMA-REFUSES-01 — طلبٌ يقبله نموذجُ decision-service ويرفضه عمودُ قاعدة المنصّة، فيُجاب بـ500
+
+- **الحالة:** open — مسجَّل بعد القياس، ولم يُصلَح.
+- **المصدر:** تشغيلُ اختبارات الخدمة على مخطّط المنصّة وفوقه هجراتُ الخدمة (2026-12-29، عند `58b37c25b`): `services/decision-service/persistence.py::persist_learning_update` بلا `feature_set_id` (وهو اختياريّ في النموذج) يُرفض `NOT NULL` في `online_learning_updates`؛ و`persist_outcome_record` بمعرِّفٍ أطول من 40 حرفًا يُرفض في `outcome_record`.
+- **الأثر:** 500 بلا اسمٍ بدل رفضٍ يسمّي الحقل. لا يُكتب شيءٌ خاطئ. والمنادي الوحيد (`phase_runtime_store.py`) يرسل `feature_set_id` نصًّا دائمًا.
+- **العلاج المقترح:** رفضٌ 422 يسمّي الحقل قبل الكتابة، أو توحيدُ العمودين في هجرة.
+- **تتمّة (2026-12-29، في الفرع نفسه):** تحديثُ التعلّم الناقصُ حقلًا لازمًا يُرفض 422 باسم الحقل (`learning_update_field_required`)، ونتيجةُ التنفيذ يُحَدّ طولُ معرِّفاتها بحدود عمود المنصّة عند الاستقبال. وكذلك معرِّفاتُ سجلّ القرار ورقمُ الحقل في تحديث التعلّم (ملاحظة المراجعة المستقلّة). ويعمل في CI على المخطّطين `test_snapshot_id_validation.py` و`test_s5_exec_01_outcome_record_idempotency.py`. **ولا يُغلق البندُ بالدمج**: قاست المراجعةُ المستقلّة (عند `43a72b2f3`، على المخطّط المشترك) بقيّةً تُجاب بـ500: نصٌّ أطولُ ممّا يحمله الفهرس (فشل عند 2800 حرفٍ عشوائيّ ونجح عند 2600) في `update_id` للتعلّم و`season_id` و`content_digest` للقرار، و`crop_id` و`cultivar_id` عند 9000؛ و`source_type` للتعلّم خارج القيم الأربع المسموحة (`chk_oluj_source_type`). ولا منادٍ في المستودع يرسل شيئًا منها.
