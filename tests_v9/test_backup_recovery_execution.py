@@ -17,6 +17,7 @@ def environment(tmp_path):
     binary = tmp_path / "bin"
     binary.mkdir()
     scripts = {
+        "postgres": 'echo "${TEST_SERVER_VERSION:-postgres (PostgreSQL) 16.9 (Debian 16.9-1.pgdg110+1)}"\n',
         "curl": 'cat >> "$TEST_METRICS"\n',
         "psql": "echo 0\n",
         "pg_verifybackup": 'test -f "$1/backup_manifest"\n',
@@ -35,6 +36,8 @@ def environment(tmp_path):
         "TEST_METRICS": str(tmp_path / "metrics"),
     }
     env.pop("AWS_ACCESS_KEY_ID", None)
+    env.pop("RECOVERY_PG_MAJOR", None)
+    env.pop("TEST_SERVER_VERSION", None)
     return env
 
 
@@ -110,13 +113,16 @@ def test_physical_base_and_pg16_recovery_prepare(environment, tmp_path):
         "--wal-dir",
         wal,
         "--target-time",
-        "2026-09-13T10:00:00Z",
+        "2026-09-13T13:00:00.123456+03:00",
     )
     assert run("restore_postgres.sh", *args, "--dry-run", env=environment).returncode == 0
     assert not target.exists(), "dry run must not prepare a data directory"
     result = run("restore_postgres.sh", *args, env=environment)
     assert result.returncode == 0, result.stderr
     assert (target / "recovery.signal").is_file()
+    assert "recovery_target_time = '2026-09-13 10:00:00.123456+00'" in (
+        target / "postgresql.auto.conf"
+    ).read_text(encoding="utf-8")
     assert "recovery_target_action = 'pause'" in (target / "postgresql.auto.conf").read_text(
         encoding="utf-8"
     )
@@ -146,8 +152,23 @@ def _physical_base(tmp_path, major: str):
 def test_recovery_prepare_accepts_the_deployed_major_not_only_16(environment, tmp_path):
     """The Compose v9 database is PostgreSQL 15; a hardcoded 16 refused its every base."""
     for major in ("15", "16"):
+        environment["TEST_SERVER_VERSION"] = (
+            f"postgres (PostgreSQL) {major}.8 (Debian {major}.8-1.pgdg110+1)"
+        )
         result = run("restore_postgres.sh", *_physical_base(tmp_path, major), env=environment)
         assert result.returncode == 0, (major, result.stderr)
+
+
+@pytest.mark.parametrize(
+    "banner", ["postgres (PostgreSQL) 15.8 (Debian 15.8-1.pgdg110+16)", "unknown build 16"]
+)
+def test_recovery_does_not_confuse_a_build_suffix_with_the_server_major(
+    environment, tmp_path, banner
+):
+    environment["TEST_SERVER_VERSION"] = banner
+    result = run("restore_postgres.sh", *_physical_base(tmp_path, "16"), env=environment)
+    assert result.returncode != 0
+    assert "majors must match" in result.stderr or "Cannot identify" in result.stderr
 
 
 def test_recovery_prepare_refuses_a_major_mismatch_or_an_undeployed_major(environment, tmp_path):

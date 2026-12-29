@@ -1,0 +1,21 @@
+-- Optional one-shot importer. Register public grid centres as the operator.
+-- The importer cannot create centres or overwrite earlier observations.
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL search_path = pg_catalog,public;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles r WHERE rolname='sahool_weather_grid' AND rolcanlogin
+        AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+        AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid)) THEN
+        RAISE EXCEPTION 'dedicated restricted login required for grid ingestion';
+    END IF;
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO sahool_weather_grid',current_database());
+END $$;
+GRANT USAGE ON SCHEMA public TO sahool_weather_grid;
+GRANT SELECT ON public.weather_grid,public.weather_forecasts TO sahool_weather_grid;
+GRANT INSERT (source,forecast_reference_time,grid_id,time,temperature_2m_c,humidity_percent,
+              wind_speed_10m_ms,precipitation_mm,precipitation_probability,et0_mm,delta_t_c,
+              ensemble_member) ON public.weather_forecasts TO sahool_weather_grid;
+GRANT USAGE ON SEQUENCE public.weather_forecasts_id_seq TO sahool_weather_grid;
+COMMIT;

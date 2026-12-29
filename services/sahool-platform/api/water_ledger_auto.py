@@ -1234,6 +1234,8 @@ def compute_daily_ledger_entry(
         if missing_days_irrigation_untracked:
             notes.append("missing_days_irrigation_volume_untracked")
     p_eff = _effective_rain(rain_mm)
+    if rain_mm > 0:
+        notes.append("daily_rain_using_monthly_scs")
     if irrigation_volume_untracked:
         notes.append("irrigation_volume_untracked")
     if et0_reference_unavailable:

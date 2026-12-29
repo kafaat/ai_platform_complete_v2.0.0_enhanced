@@ -121,6 +121,8 @@ for key in COMPOSE_PROJECT_NAME SAM2_INFERENCE_HOST_PORT; do
 done
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-sahool}"
 : "${SAM2_UBUNTU_MIRROR:?اضبط أصل مرآة Ubuntu الموثوقة والقابلة للوصول}"
+export TESTED_SHA="$(git rev-parse HEAD)"
+export SAHOOL_BUILD_ID="local-$TESTED_SHA"
 docker buildx bake -f docker-bake.gpu.hcl --progress=plain \
   --set "sahool-sam2-inference.args.DEBIAN_MIRROR=${SAM2_UBUNTU_MIRROR}" \
   --set "sahool-sam2-inference.args.PIP_INDEX_URL=https://pypi.org/simple" \

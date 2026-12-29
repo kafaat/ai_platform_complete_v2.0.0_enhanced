@@ -13,7 +13,7 @@
 //   • Terra Draw + المُكيِّف: أصناف no-op (تُحمَّل ديناميكيّاً عند drawTools).
 // ═══════════════════════════════════════════════════════════════
 import { useState } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { FieldOption } from '../../lib/fields';
 import type { ScoutPin } from './HubMap';
@@ -158,7 +158,12 @@ const BASE_PROPS = {
   indicatorOpacity: 0.7,
 };
 
+afterEach(() => { vi.restoreAllMocks(); });
+
 beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    () => mockState.webglOk ? ({} as WebGLRenderingContext) : null,
+  );
   mockState.webglOk = true;
   markerInstances.length = 0;
   mapInstances.length = 0;
@@ -179,6 +184,8 @@ describe('HubMapGL — تظليل MapLibre GL (تغطية أسلاك/منطق)',
         <HubMapGL {...BASE_PROPS} selectedId={selectedId} onSelect={select} onUnavailable={() => setFallback(true)} />;
     }
     render(<SelectedMap />);
+    // The mock constructor owns availability. Do not allocate a second WebGL context to probe it.
+    expect(HTMLCanvasElement.prototype.getContext).not.toHaveBeenCalled();
     expect(mapInstances).toHaveLength(available ? 1 : 0);
     expect(Boolean(screen.queryByText('Leaflet f2'))).toBe(!available);
     expect(select).not.toHaveBeenCalled();

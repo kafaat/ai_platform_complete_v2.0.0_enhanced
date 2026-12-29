@@ -84,7 +84,7 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8222/healthz >/dev/null"]
+      test: ["CMD-SHELL", "wget -Y off -qO- http://localhost:8222/healthz >/dev/null"]
       interval: 3s
       timeout: 3s
       retries: 30

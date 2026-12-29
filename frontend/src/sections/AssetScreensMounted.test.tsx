@@ -36,9 +36,9 @@ it('the equipment page shows the farm’s assets, and tells them when its own re
 });
 
 it('a finished repair is sent as done, so the server can return the equipment to work', async () => {
-  vi.spyOn(kongApi, 'get').mockResolvedValue({ data: [
+  vi.spyOn(kongApi, 'get').mockImplementation(async path => ({ data: path.endsWith('/maintenance') ? [] : [
     { equipment_id: 'pump', name: 'مضخة', type: 'pump', status: 'broken' },
-  ] });
+  ] }));
   const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: { maintenance_id: 'm', message_ar: '' } });
   page(<EquipmentPage />);
   fireEvent.click(await screen.findByRole('button', { name: 'مضخة' }));

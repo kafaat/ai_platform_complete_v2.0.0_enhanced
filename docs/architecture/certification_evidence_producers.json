@@ -33,46 +33,20 @@
       "honesty_limit": "يشهد على الأقفال المولَّدة في هذا العدّاء بمرآة الفهرس المُعلَنة؛ ولا يشهد أنّ النشرَ المستهدَف يُثبِّت منها."
     },
     "P-CERT-3": {
-      "state": "no_honest_producer",
+      "state": "produced",
+      "producer": "scripts/ci/collect_runtime_evidence.py",
+      "emitted_by": "scripts/ci/emit_certification_evidence.py",
       "workflow": ".github/workflows/production-certification-blockers.yml",
-      "measured_instead": [
-        "scripts/ci/run_weather_redis_integration.sh"
-      ],
-      "reason": [
-        "الحاجبُ اسمُه «Redis live integration»، والوظيفةُ تحجب على وجود السرّ",
-        "WEATHER_REDIS_INTEGRATION_URL — ثمّ يتجاهله السكربتُ تجاهلاً تامّاً: يرفع",
-        "test-redis من docker-compose.test.yml ويُثبّت الرابط",
-        "redis://:test_redis_pass@127.0.0.1:6380/0 في سطره الأخير. فالسرُّ يحكم **هل",
-        "تعمل الخطوة**، ولا يحكم **ما الذي اختُبِر**.",
-        "",
-        "فختمُ verified هنا يقول «Redis الحيّ مرّ» والمقيسُ حاوٍ محلّيٌّ زائل. وحقلُ",
-        "readyz_cache_backend الذي يشترطه الحارس لا يُقاس في هذا المسار أصلاً.",
-        "",
-        "الإغلاقُ الصحيح: أن يستعمل السكربتُ السرَّ فعلاً، ويقرأ readyz فيُخرِج خلفيّةَ",
-        "الذاكرة المؤقّتة المرصودة. وهو عملٌ في السكربت لا في الباعث."
-      ]
+      "witness": "A passing Redis TTL/read/write test on the configured TLS test instance plus weather readiness reporting Redis.",
+      "honesty_limit": "The runtime may use a different instance from the test tenant."
     },
     "P-CERT-4": {
-      "state": "no_honest_producer",
+      "state": "produced",
+      "producer": "scripts/ci/collect_runtime_evidence.py",
+      "emitted_by": "scripts/ci/emit_certification_evidence.py",
       "workflow": ".github/workflows/production-certification-blockers.yml",
-      "measured_instead": [
-        "scripts/ci/edge_model_contract_guard.py",
-        "scripts/ci/edge_production_readiness_guard.py"
-      ],
-      "reason": [
-        "الحاجبُ «ONNX/SAM2 model provisioning»، والوظيفةُ تفحص **اتّساق العقد** لا",
-        "تزويدَ النماذج. والمانيفست نفسُه يقول العكس صراحةً: كلُّ نموذجٍ مطلوبٍ فيه",
-        "packaged_in_repository=false و operator_must_provision=true",
-        "(services/edge-inference/models_manifest/edge_models.required.json).",
-        "",
-        "وافتراضاتُ docker-compose.v9.yml هي EDGE_READINESS_MODE=partial و",
-        "EDGE_PRODUCTION_REQUIRED=false — أي أنّ الحقلَين اللذين يشترطهما الحارس",
-        "قيمتُهما في CI هي **قيمةُ عدم التزويد**، لا شاهدٌ عليه.",
-        "",
-        "فالتزويدُ يقع عند نشر المُشغِّل، ولا تملك هذه الـworkflow رؤيتَه. الإغلاقُ",
-        "الصحيح: دليلٌ من النشر المستهدَف يحمل بصماتِ الملفّات المُزوَّدة — لا انبعاثٌ",
-        "من CI."
-      ]
+      "witness": "Verified active ONNX weights and loaded SAM2 checkpoint match operator pins on the configured readiness endpoints.",
+      "honesty_limit": "This measures provisioning, not inference accuracy or the deployed application commit."
     },
     "GUARDS": {
       "state": "produced",
