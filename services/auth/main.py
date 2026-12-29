@@ -30,7 +30,6 @@ import bcrypt  # noqa: F401 — routers/session.py (S16 timing equaliser) يصل
 import jwt
 from client_address import audit_inet
 from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from mfa_crypto import enforce_password_policy, resolve_sahool_env  # S16(a,d): سياسة/بيئة واحدة
@@ -46,7 +45,6 @@ from session_tokens import (
 )
 
 from shared.pool_shutdown import close_client_bounded, close_pools_bounded
-from shared.refused_request import refused_request
 from shared.runtime_identity import load_build_identity
 from shared.security.access_tokens import decode_access_token
 from shared.security.cors_policy import parse_cors_origins
@@ -411,7 +409,6 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="SAHOOL Auth Service", version="9.1.0", lifespan=lifespan)
-app.add_exception_handler(RequestValidationError, refused_request)
 
 
 @app.get("/runtime-identity", include_in_schema=False)
