@@ -456,9 +456,19 @@ def test_chat_reads_the_owners_reclamation_report_but_never_turns_it_into_a_dose
         assert "تقدير الجبس" in body["answer_ar"] and "صنف قدرة الأرض" in body["answer_ar"]
         assert "لا تجيز التنفيذ" in body["answer_ar"]
         assert "gap:question_needs_context" not in body["advisory"]["evidence_missing"]
+        # The rate rests on unverified inputs: both apps ask for a person by this flag.
+        assert body["advisory"]["requires_human_review"] is True
+        assert "gap:measurement_value_unverified" in body["advisory"]["evidence_missing"]
         assert "المساعدة الطبية" not in body["answer_ar"]
         assert "private-lab-ref" not in repr(body)
         assert not body["tool_calls"] and not body["pending_approvals"]
+
+    # The estimate has no image date: with one chosen it is withheld, and not said to be missing.
+    with monkeypatch.context() as patched:
+        body, _ = ask(patched, current, {"question": report, "selected_imagery_date": "2026-12-10"})
+    assert "ألغِ التاريخ" in body["answer_ar"] and "لم أتمكن من توثيق" not in body["answer_ar"]
+    assert "reclamation_evidence" not in body and "طن/هكتار" not in body["answer_ar"]
+    assert ref not in body["evidence_ids"]
 
     for question in (
         report + " كم طن أضيف؟",
