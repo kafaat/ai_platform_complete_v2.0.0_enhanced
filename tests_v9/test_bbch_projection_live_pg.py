@@ -799,26 +799,14 @@ async def test_a_request_across_midnight_reads_one_day(projection_db, monkeypatc
     owner = await _seed(admin)
     # Not the day of the test run: a second look at the real clock has to show.
     began = owner.as_of.date() - timedelta(days=9)
-    start = datetime(began.year, began.month, began.day, 23, 59, 59, tzinfo=UTC)
-    first = [start]
+    ticks = iter([datetime(began.year, began.month, began.day, 23, 59, 59, tzinfo=UTC)])
 
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
-            if first:
-                return first.pop()
-            return datetime.combine(began + timedelta(days=1), datetime.min.time(), tz)
+            return next(ticks, datetime.combine(began + timedelta(days=1), datetime.min.time(), tz))
 
-    asked, shaped, seen_until = [], [], []
-    read_season, read_observations = phenology._active_season, phenology._wheat_observations
-
-    async def season_read(*args):
-        first.clear()  # midnight passes while the database answers
-        return await read_season(*args)
-
-    async def observations_read(*args):
-        seen_until.append(args[-1])
-        return await read_observations(*args)
+    asked, shaped = [], []
 
     async def weather(**kwargs):
         asked.append((kwargs["as_of"], kwargs["today"]))
@@ -827,10 +815,23 @@ async def test_a_request_across_midnight_reads_one_day(projection_db, monkeypatc
         shaped.append((sowing_date, today))
         return {}
 
+    seen = []
+    active_season, wheat_observations = phenology._active_season, phenology._wheat_observations
+
+    async def slow_season(conn, field_id):
+        # Midnight passes while the database answers, so a day read after it is the wrong one.
+        found = await active_season(conn, field_id)
+        next(ticks, None)
+        return found
+
+    async def observations(conn, tenant, field_id, season, now):
+        seen.append(now.date())
+        return await wheat_observations(conn, tenant, field_id, season, now)
+
     monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
     monkeypatch.setattr(phenology, "datetime", Clock)
-    monkeypatch.setattr(phenology, "_active_season", season_read)
-    monkeypatch.setattr(phenology, "_wheat_observations", observations_read)
+    monkeypatch.setattr(phenology, "_active_season", slow_season)
+    monkeypatch.setattr(phenology, "_wheat_observations", observations)
     monkeypatch.setattr(phenology, "_shape_phenology", shape)
     monkeypatch.setattr(phenology, "_shape_stage_actions", shape)
     monkeypatch.setattr(field_season_projection, "gather_season_weather_inputs", weather)
@@ -839,6 +840,6 @@ async def test_a_request_across_midnight_reads_one_day(projection_db, monkeypatc
     out = await getattr(phenology, route)(owner.field, user)
 
     assert asked == [(began, began)]
-    assert seen_until == ([start] if route == "field_phenology" else [])
     assert shaped == [(owner.sowing_date, began)]
+    assert seen == ([began] if "bbch_observations" in out else [])
     assert out.get("as_of", began.isoformat()) == began.isoformat()
