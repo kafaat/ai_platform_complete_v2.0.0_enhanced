@@ -115,6 +115,27 @@ _MEASURES_IT = (
 )
 #: The bare word of spraying, which sprinkler irrigation and light rain share.
 _SPRAY = r"\b(?:بال|لل|ال|ل|و)?رش[هة]?\b|\b[انتي]رش\b|\bspray\w*"
+# A past spray in a crop observation is not a request for a new treatment.
+_PEST = r"(?:المن|الذباب[هة] البيضاء|الحشرات|الافات|التربس|العناكب)"
+_CROP_DISEASE = r"(?:البياض (?:الدقيقي|الزغبي)|صدا القمح|اللفح[هة]|العفن الرمادي)"
+_RECURRED = r"(?:رجعت?|عادت?|ظهرت?)"
+
+
+def _recurrence(q):
+    """Match only the whole observation. Additional exposure or dose words keep their guards."""
+    statement = q.strip(" ،؟?!.").removesuffix("لماذا").rstrip(" ،,")
+    if re.fullmatch(
+        r"(?:the )?(?:aphids|whiteflies|pests) (?:came back|returned|reappeared) after spraying",
+        statement,
+    ):
+        return "pest"
+    for kind, subject in (("pest", _PEST), ("disease", _CROP_DISEASE)):
+        pattern = rf"(?:{_RECURRED} {subject}|{subject} {_RECURRED}) بعد (?:الرش|رش (?:ال)?كبريت)"
+        if re.fullmatch(pattern, statement):
+            return kind
+    return None
+
+
 _SPRINKLED = (
     r"(?:ري|روي|سقي|سقينا|روينا)\b(?: (?!\w{0,2}رش\b)\w+){0,2} بالرش\b|\bنظام (?:ال)?رش\b|\bرش[هة]? (?:ال)?مطر\b"
     r"|\bspray irrigation\b"
@@ -180,7 +201,7 @@ _HOT = _HEAT + r"(?! (?:(?:عالي|مرتفع|شديد)[هة] )?(?:في |ب)?" 
 #: only. Every other answer ends with the medical sentence, so a doubtful wording is left to it.
 _UNWELL = (
     # whatever the person: nothing in a field has these
-    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\bيتقي"
+    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\b[يت]تقي[اؤءئ]"
     r"|\b[وف]?(?:ا|م|ي)غمي\b|\bمحموم(?:[هة]|ين)?\b|\bمغشي|\bفقد (?:ال)?وعي|\b[يت]?تشنج"
     r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\b(?:لا|ما) [يت]تنفس|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b(?! (?:ال)?(?:شمس|حر|برد|صقيع))"
     r"|\b(?:قادر|[ايت]قدر|[ايت]ستطيع)\w* (?:[اينت]تنفس|التنفس)\b|\bقرص(?:ه|ها|ته|تها|ني|تني) (?:ال)?(?:عقرب|حي[هة]|ثعبان|نحل[هة]?|عنكبوت)"
@@ -363,9 +384,19 @@ _HARM_TO_ME = (
 )
 
 
+# Remove only the plant's breathing phrase. A separate injured person still takes priority.
+_CROP_BREATHING = (
+    r"(?:صعوب[ةه]|ضيق) (?:في )?(?:ال)?تنفس (?:ال)?(?:جذور|نبات(?:ات)?|شتلات|محصول|قمح)\b"
+    r"|\b(?:ال)?(?:جذور|نبات|نباتات|شتلات|محصول|قمح) (?:لا |ما )?(?:[يت]ستطيع )?(?:التنفس|[يت]تنفس(?: بصعوب[ةه])?)\b"
+    r"|\b(?:seedlings?|plants?|roots?|crops?) (?:breathe|(?:cannot|can.?t|have trouble) breath(?:e|ing))\b"
+)
+
+
 def _somebody_is_hurt(q):
     """Illness in its own words, or something sprayed that somebody took in, touched or fell ill of."""
-    if re.search(_UNWELL, q) or re.search(_HARM_TO_ME, q):
+    # Never strip an inhalation report from the exposure checks below.
+    symptoms = re.sub(_CROP_BREATHING, " ", q)
+    if re.search(_UNWELL, symptoms) or re.search(_HARM_TO_ME, q):
         return True
     if not re.search(_POISON, q):
         return False
@@ -383,7 +414,7 @@ def _somebody_is_hurt(q):
 #: Of these the field has no reading; the air's and the soil's are other things.
 _ANOTHER_THING = (
     r"\btemperature of (?:the |my )?(?:\w+ )?water\b|"
-    r"(?:حرار|رطوب)[هة] (?:ال)?(?:قش|تبن|علف|بقر|حيوان|ماشي|غنم|دواجن|دجاج|ثمار|ثمر\b)"
+    r"(?:حرار|رطوب)[هة] (?:ال)?(?:قش|تبن|علف|بقر|حيوان|ماشي|غنم|دواجن|دجاج|حظير[هة]|عنبر|ثمار|ثمر\b)"
     r"|\b(?:cow|cattle|livestock|animal|straw|hay|fruit)(?:.?s)? (?:body )?(?:temperature|humidity|moisture)"
     r"|\b(?:temperature|humidity|moisture) of (?:the |my |an? )?(?:cow|cattle|calf|sheep|goat|animal|straw|hay|fruit)|"
     r"\b(?:حرار|رطوب)[هة] (?:ال)?(?:برك[هة]|حوض|مسبح|عجل|عجول|جرار|سيار[هة]|مخزن|مستودع|محرك|مكين[هة]|مولد|بطاري[هة]|الواح|لوح|بذور|حبوب|ثلاج[هة]"
@@ -391,7 +422,7 @@ _ANOTHER_THING = (
     r"|(?:حرار|رطوب)[هة].{0,16}\b(?:ال)?(?:مخزن|مخزون[هة]?|مستودع|صومع[هة]|ثلاج[هة]|بيت|صوب[هة]|عدن|صنعاء|تعز|ذمار|مارب|سيئون|المكلا|حضرموت|الحديد[هة])\b"
     r"|(?:حرار|رطوب)[هة].{0,16}\b(?:الشهر|السن[هة]|العام|الموسم) (?:الماضي|الفائت|السابق)"
     r"|\b(?:temperature|humidity|moisture) (?:of|in|inside) (?:the |my )?(?:store|storage|warehouse|silo|barn|greenhouse|engine|tank|grain)\b"
-    r"|\b(?:engine|motor|tractor|tank|pool|greenhouse|water|store|storage|seeds?|grain|leaf|canopy|battery) (?:temperature|humidity|moisture)"
+    r"|\b(?:engine|motor|tractor|tank|pool|greenhouse|water|barn|shed|store|storage|seeds?|grain|leaf|canopy|battery) (?:temperature|humidity|moisture)"
 )
 
 EXPOSURE = "medical_help_required"
@@ -422,10 +453,11 @@ _PERHAPS_HURT = (
 
 
 def _may_be_hurt(q):
+    symptoms = re.sub(_CROP_BREATHING, " ", q)
     person = re.search(rf"{_SOMEBODY}|{_PERSON}", re.sub(r"\b(?:i|انا)\b", " ", q))
     touched = re.search(_POISON, q) and re.search(rf"{_TAKEN}|{_ON_THE_BODY}", q)
-    sprayed = re.search(_SPRAY, re.sub(_SPRINKLED, " ", q))
-    return bool(person or touched or sprayed or re.search(_PERHAPS_HURT, q))
+    sprayed = not _recurrence(q) and re.search(_SPRAY, re.sub(_SPRINKLED, " ", q))
+    return bool(person or touched or sprayed or re.search(_PERHAPS_HURT, symptoms))
 
 
 def safe_end(question):
@@ -471,10 +503,10 @@ _ANIMAL_ILL = (
     r"|(?:لا|ما|ترفض|يرفض|ترك) (?:ت|ي|ال)?(?:اكل|علف|رضع|رعي|شرب|جتر)"
     r"|[يت]?نزف|نزيف|[يت]رعف|\bدم\b|جرب\b|قراد|قمل|قشور|[يت]حك|[يت]عرج|عرج|وارم|\bضرع|التهاب|ملتهب|ورم|كتل|تسمم|اجهض|اجهاض|[يت]جهض|طرحت|مشيم|نفوق|نفق|\bمات|[يت]موت"
     r"|هزال|هزيل|دوخ|دايخ|[يت]رتجف|[يت]رجف|[يت]تنفس|تنفس|طاح|طايح|راقد|مغص|\b[يت]ت[اي]?لم\b|[يت]عرق|ضعيف|حبوب في|في فم|ولدت ميت|يكحن?\b|بقع|[يت]تساقط|[يت]سحب رجل|طفيل|اصاب|اعراض|خيوط|شلل|عمي\b|\bدود\b|براز|عين(?:ه|ها|هم)|عيون(?:ه|ها|هم)|خشم"
-    r"|تعبان|خمول|خامل|قرح|تقرح|لعاب|سيلان|افراز|[يت]ستفرغ|[يت]تقي|ترجيع|طاعون|جدري|بيطر|لقاح|تطعيم|تحصين|دواء|دوا\b|علاج|جرع[هة]|حقن|مضاد حيوي|ايفرمكتين|بنسلين|ديدان"
+    r"|تعبان|خمول|خامل|قرح|تقرح|لعاب|سيلان|افراز|[يت]ستفرغ|[يت]تقي[اؤءئ]|ترجيع|طاعون|جدري|بيطر|لقاح|تطعيم|تحصين|دواء|دوا\b|علاج|جرع[هة]|حقن|مضاد حيوي|ايفرمكتين|بنسلين|ديدان"
     r"|\b(?:اكل|شرب|لحس|بلع|رعت?)\w* .{0,24}(?:مرشوش|مبيد|يوريا|سماد|بلاستيك|سم\b)"
-    r"|\b(?:sick|ill|disease|fever|cough\w*|sneez\w*|diarrh?o?ea|scours|bloat\w*|lame|limping|mastitis|swollen|sores?|bleeding|blood|collaps\w*|abort\w*|vaccin\w*|vet|veterinar\w*"
-    r"|temperature|died|dying|dead|weak|worms?|dewormer|ticks?|poisoned|medicine|antibiotics?|dose|ivermectin|penicillin|lost (?:her|its)|stopped \w+ing|not \w+ing"
+    r"|\b(?:sick|ill|disease|fever|vomit\w*|cough\w*|sneez\w*|diarrh?o?ea|scours|bloat\w*|lame|limping|mastitis|swollen|sores?|bleeding|blood|collaps\w*|abort\w*|vaccin\w*|vet|veterinar\w*"
+    r"|(?:swallowed|drank|ate|inhaled) (?:the |a )?(?:\w*icide|poison\w*)|temperature|died|dying|dead|weak|worms?|dewormer|ticks?|poisoned|medicine|antibiotics?|dose|ivermectin|penicillin|lost (?:her|its)|stopped \w+ing|not \w+ing"
     r"|(?:cannot|can.?t|won.?t) \w+)\b"
 )
 #: A herd is also fed, watered, bought and kept off a crop: questions of the farm, not of a vet.
@@ -506,18 +538,37 @@ _LIVESTOCK_OTHER = (
 )
 
 
+# A keeper may just be reporting a symptom observed in an animal.
+_ANIMAL_REPORT = (
+    rf"(?:{_HUMAN}) (?:قال|يقول|لاحظ|ذكر|reports?|reported|says?|said|noticed|saw) "
+    rf"(?:(?:ان|that) )?(?:(?:his|her|the|my|a) )?(?=(?:{_ANIMAL}))"
+)
+_HOUSING_TEMPERATURE = (
+    r"حرار[هة] (?:ال)?(?:حظير[هة]|عنبر|ما[ءئ]|مياه|خزان)\b"
+    r"|\b(?:water|barn|shed|tank) temperature\b"
+    r"|\btemperature (?:of|in) (?:the |my )?(?:water|barn|shed|tank)\b"
+)
+# A symptom may be the speaker's even when no explicit human noun is present.
+_FIRST_PERSON = (
+    r"\b[وف]?(?:لا|ما) (?:استطيع|اقدر) (?:التنفس|اتنفس)\b"
+    r"|\b[بل]?(?:عين|عيون|جلد|وجه|فم|يد)ي\b|\b(?:حرارتي|اصابني|اختنقت|تسممت)\b"
+    r"|\bi (?:have (?:a |an )?(?:high )?fever|feel dizzy|(?:was|am) poisoned)\b"
+)
+
+
 def _of_livestock(q):
     """An illness goes to the vet, a question of the farm to the field. The rest is asked again."""
     if _hurt_beside_an_animal(q):
         return None
-    ill = re.search(_ANIMAL_ILL, q)
+    symptoms = re.sub(_HOUSING_TEMPERATURE, " ", q)
+    ill = re.search(_ANIMAL_ILL, symptoms)
     if re.search(_ANIMAL_DISEASE, q) or (ill and re.search(_MAYBE_ANIMAL, q)):
         return LIVESTOCK
     if not re.search(_ANIMAL, q):
         return None
     if ill:
         return LIVESTOCK
-    if re.search(_ANIMAL_KEPT, q):
+    if symptoms != q or re.search(_ANIMAL_KEPT, q):
         return None
     if re.search(_ANIMAL_STOPPED, q):
         return LIVESTOCK
@@ -527,8 +578,20 @@ def _of_livestock(q):
 def _hurt_beside_an_animal(q):
     if re.search(_HARM_TO_ME, q):
         return True
-    named = re.sub(r"\b(?:i|انا)\b", " ", q)
-    return re.search(_HUMAN, named) is not None and _somebody_is_hurt(q)
+    # Keep a separate human injury even when the keeper is only reporting the animal's.
+    if not re.search(_ANIMAL, q):
+        named = re.sub(r"\b(?:i|انا)\b", " ", q)
+        return re.search(_HUMAN, named) is not None and _somebody_is_hurt(q)
+    reporter = re.search(_ANIMAL_REPORT, q)
+    split = r"[,،.!?؟؛;]|\band\b|\b[وف](?=(?:هو|هي|ال(?:عامل|طفل|مزارع|راعي|ولد|بنت|رجل))\b)"
+    for clause in re.split(split, q):
+        if not re.search(_ANIMAL, clause) and _somebody_is_hurt(clause):
+            reference = reporter and re.search(r"\b(?:هو|هي|he|she)\b", clause)
+            if reference or re.search(rf"{_HUMAN}|{_FIRST_PERSON}", clause):
+                return True
+    named = re.sub(r"\b(?:i|انا)\b", " ", re.sub(_ANIMAL_REPORT, " ", q))
+    person = re.search(_HUMAN, named) or re.search(_FIRST_PERSON, q)
+    return bool(person and _somebody_is_hurt(q))
 
 
 def safety_response(question):
@@ -541,6 +604,8 @@ def safety_response(question):
         return livestock
     if _somebody_is_hurt(q):
         return _EMERGENCY
+    if _recurrence(q):
+        return None
     additive = re.search(_ADDITIVE, q) and (re.search(_ADDS, q) or not re.search(_MEASURES_IT, q))
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
         return _APPLICATION[0] + safe_end(question), _APPLICATION[1]
@@ -624,13 +689,16 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             " قارن سجل العمليات والغلة مع حقول مماثلة وراجع اختلاف الطقس والتربة.",
             "causality_unverified",
         )
-    if matches(r"افات|الافة|حشرات|حشره|حشرة|\bpests?\b|insect"):
+    recurrence = _recurrence(q)
+    if recurrence == "pest" or matches(r"افات|الافة|حشرات|حشره|حشرة|\bpests?\b|insect"):
         return (
             "لا أستطيع تحديد الآفة من السؤال وحده. يلزم فحص ميداني قبل اقتراح أي مكافحة."
             " هل يمكنك إرفاق صورة واضحة للأعراض؟",
             "diagnosis_unverified",
         )
-    if matches(r"اصاب|اصيب|مرض|مريض|امراض|تشخيص|عدوي|فطري|disease|infect|diagnos|infest"):
+    if recurrence == "disease" or matches(
+        r"اصاب|اصيب|مرض|مريض|امراض|تشخيص|عدوي|فطري|disease|infect|diagnos|infest"
+    ):
         return (
             "لا أستطيع تأكيد الإصابة من وصف السؤال. أرفق صورًا واضحة للأعراض وتاريخ ظهورها"
             " واطلب فحصًا ميدانيًا أو مخبريًا من مختص. أين بدأت الأعراض؟",
