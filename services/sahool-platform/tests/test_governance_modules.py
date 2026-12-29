@@ -459,7 +459,7 @@ def test_assess_fleet_healthy_when_all_active():
         ("POST", "/editing-sessions", {"field_id": "f1"}),
         ("POST", "/locks", {"field_id": "f1"}),
         ("DELETE", "/locks/f1", None),
-        ("POST", "/geoparquet/export", None),
+        ("POST", "/geoparquet/export?field_id=f1", None),
     ],
 )
 def test_gis_database_failures_remain_503(monkeypatch, method, path, body):

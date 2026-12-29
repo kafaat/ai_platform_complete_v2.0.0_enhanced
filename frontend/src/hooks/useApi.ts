@@ -1662,9 +1662,10 @@ export function useGisStacLanding(enabled = true): UseQueryResult<StacLandingPag
 
 /** مجموعات STAC من سجلّ الرستر (DB-backed — 503 صادقة عند غياب القاعدة). */
 export function useGisStacCollections(enabled = true): UseQueryResult<StacCollectionsResponse> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<StacCollectionsResponse>({
-    queryKey: ['gis-stac-collections'],
-    queryFn:  () => kongApi.get('/api/v1/gis/cloud-native/stac/collections').then(r => r.data),
+    queryKey: ['gis-stac-collections', identity],
+    queryFn:  ({signal}) => kongApi.get('/api/v1/gis/cloud-native/stac/collections', {signal}).then(r => r.data),
     staleTime: 5 * 60_000,
     enabled,
     retry:    false,
@@ -1673,9 +1674,10 @@ export function useGisStacCollections(enabled = true): UseQueryResult<StacCollec
 
 /** بحث عناصر STAC (أحدث المشاهد أوّلاً بترتيب الخادم). */
 export function useGisStacItems(enabled = true, limit = 50): UseQueryResult<StacSearchResponse> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<StacSearchResponse>({
-    queryKey: ['gis-stac-items', limit],
-    queryFn:  () => kongApi.get('/api/v1/gis/cloud-native/stac/search', { params: { limit } }).then(r => r.data),
+    queryKey: ['gis-stac-items', limit, identity],
+    queryFn:  ({signal}) => kongApi.get('/api/v1/gis/cloud-native/stac/search', { signal, params: { limit } }).then(r => r.data),
     staleTime: 5 * 60_000,
     enabled,
     retry:    false,
@@ -1706,9 +1708,10 @@ export function useGisOgcCollections(enabled = true): UseQueryResult<OgcCollecti
 
 /** خطّة كاش البلاطات (DB-backed من سجلّ الرستر). */
 export function useGisTileCachePlan(enabled = true): UseQueryResult<TileCachePlan> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<TileCachePlan>({
-    queryKey: ['gis-tile-cache-plan'],
-    queryFn:  () => kongApi.get('/api/v1/gis/cloud-native/tile-cache-plan').then(r => r.data),
+    queryKey: ['gis-tile-cache-plan', identity],
+    queryFn:  ({signal}) => kongApi.get('/api/v1/gis/cloud-native/tile-cache-plan', {signal}).then(r => r.data),
     staleTime: 5 * 60_000,
     enabled,
     retry:    false,

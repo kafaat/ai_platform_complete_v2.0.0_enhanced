@@ -192,3 +192,46 @@ def test_analysis_is_a_scoped_preview():
         twin = (await call("/phase6/digital-twin/snapshot", dict(farm={}, fields=[dict(field_id=field)]))).json()
         assert twin["preview_only"] and not twin["decision_eligible"]
     _gis(case)
+
+
+def test_real_platform_openapi_describes_scoped_web_operations():
+    import json
+    from pathlib import Path
+    from api.main import app
+
+    operations = json.loads((Path(__file__).parents[1] / "config/platform_http_operations.json").read_text())
+    paths = app.openapi()["paths"]
+    found = {}
+    for key, evidence in operations["review"].items():
+        if evidence.get("call_chain", [None])[0] != "services/api/gisWorkspace.ts":
+            continue
+        method, path = key.split()
+        spec = paths[path][method.lower()]
+        params = {p["name"]: p for p in spec["parameters"]}
+        assert params["workspace_field"]["in"] == "query"
+        if path.endswith("export"):
+            assert params["field_id"]["required"] and not params["download"]["required"]
+        found[path] = spec["responses"]["200"]["content"]
+    assert len(found) == 23
+    assert {"application/x-ndjson", "application/vnd.apache.parquet", "application/json"} <= set(
+        found[ROOT + "/geoparquet/export"])
+    assert set(found[ROOT + "/rasters/{raster_id}/tiles/{z}/{x}/{y}.png"]) == {"image/png"}
+
+
+def test_workspace_previews_exclude_private_provider_locations():
+    async def case(client, db, fields, actor, enable, call):
+        await enable("catalog")
+        field = fields[0]
+        await db.execute("""
+            INSERT INTO raster_registry(tenant_id,field_id,product_date,index_type,cog_url,metadata)
+            SELECT tenant_id,field_id,current_date,'ndvi','https://private.example/image?key=example',
+                   '{"provider":"private.example"}' FROM fields WHERE field_id=$1
+        """, field)
+        for path in ("/scene-ranking", "/scene-processing-plan", "/mosaicjson"):
+            preview = await call(path, field_id=field)
+            assert "private.example" not in preview.text
+            if path == "/mosaicjson":
+                assert "/tiles/" in preview.text
+            else:
+                assert preview.json()["ranked"][0]["record"]["field_id"] == field
+    _gis(case)

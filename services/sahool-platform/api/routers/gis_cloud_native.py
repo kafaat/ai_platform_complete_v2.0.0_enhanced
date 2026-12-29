@@ -241,6 +241,16 @@ _RASTERS = f"""SELECT id, tenant_id, field_id, scene_id, product_date, index_typ
          WHERE {ON_VISIBLE_RASTER}"""
 
 
+def _scene_preview(result):
+    # A ranking needs identifiers and scores, never the asset URL or private provider metadata.
+    for scene in result["ranked"]:
+        scene["record"] = {
+            key: scene["record"][key]
+            for key in ("id", "tenant_id", "field_id", "index_type", "product_date")
+        }
+    return result
+
+
 async def _records(conn, *, field_id: str | None, index_type: str | None, limit: int):
     rows = await conn.fetch(
         f"""
@@ -337,7 +347,8 @@ async def scene_ranking(
     try:
         async with tenant_connection(user) as conn:
             records = await _records(conn, field_id=field_id, index_type=index_type, limit=limit)
-        return {"ranked": rank_scenes(records), "count": len(records)}
+        result = {"ranked": rank_scenes(records), "count": len(records)}
+        return _scene_preview(result) if workspace_field is not None else result
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -356,7 +367,8 @@ async def scene_processing_plan(
     try:
         async with tenant_connection(user) as conn:
             records = await _records(conn, field_id=field_id, index_type=index_type, limit=limit)
-        return build_scene_processing_plan(records, field_id=field_id, index_type=index_type)
+        result = build_scene_processing_plan(records, field_id=field_id, index_type=index_type)
+        return _scene_preview(result) if workspace_field is not None else result
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -635,9 +647,16 @@ async def mosaicjson(
     try:
         async with tenant_connection(user) as conn:
             records = await _records(conn, field_id=field_id, index_type=index_type, limit=limit)
-        return mosaicjson_from_records(
+        mosaic = mosaicjson_from_records(
             records, name=f"sahool-{field_id or 'tenant'}-{index_type or 'all'}"
         )
+        if workspace_field is not None:
+            # Scoped clients receive authenticated tile references instead of provider URLs.
+            mosaic["tiles"] = {}
+            for record in records:
+                urls = tilejson_for_cog(record)["tiles"]
+                mosaic["tiles"].setdefault(record.scene_id or record.id, []).extend(urls)
+        return mosaic
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -663,7 +682,11 @@ async def raster_tilejson(
         raise _db_unavailable("قراءة بلاطات الراستر", exc) from exc
 
 
-@router.get("/rasters/{raster_id}/tiles/{z}/{x}/{y}.png")
+@router.get(
+    "/rasters/{raster_id}/tiles/{z}/{x}/{y}.png",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}}},
+)
 async def raster_cog_tile(
     raster_id: str,
     z: int,
@@ -798,9 +821,15 @@ async def release_geometry_lock(
         raise _db_unavailable("تحرير قفل الهندسة", exc) from exc
 
 
-@router.post("/geoparquet/export")
+@router.post(
+    "/geoparquet/export",
+    responses={200: {"content": {
+        media_type: {"schema": {"type": "string", "format": "binary"}}
+        for media_type in ("application/vnd.apache.parquet", "application/x-ndjson")
+    }}},
+)
 async def export_geoparquet(
-    field_id: str | None = None,
+    field_id: str,
     download: bool = False,
     workspace_field: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),

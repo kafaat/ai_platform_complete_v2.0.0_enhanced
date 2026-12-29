@@ -11,10 +11,8 @@ import { T } from '../components/ds';
 import { DegradedState } from '../components/product/DegradedState';
 import { isAvailabilityError } from '../components/product/AdvancedServiceState';
 
-/** كونسول كتالوج GIS للخبراء (قراءة فقط): بوّابة STAC ومجموعاتها وعناصرها +
- *  مطابقة OGC API ومجموعاتها + خطّة كاش البلاطات — طبقة خلفيّة قائمة
- *  (/api/v1/gis/cloud-native/*) كانت بلا أيّ واجهة قارئة. لا كتابة هنا؛
- *  مسارات المعالجة (cog-registry/locks/phase6) خارج نطاق هذه الصفحة عمداً. */
+import { GisWorkspace } from './GisWorkspace';
+
 export default function GisExpertPage() {
   const landingQ = useGisStacLanding();
   const collectionsQ = useGisStacCollections();
@@ -35,6 +33,7 @@ export default function GisExpertPage() {
       <h1 className="inline-flex items-center gap-2 text-lg font-bold" style={{ color: T.ink }}>
         <Globe2 className="w-5 h-5 text-sahool-green-dark" aria-hidden="true" /> كتالوج GIS السحابيّ (STAC · OGC · COG)
       </h1>
+      <GisWorkspace />
 
       {serviceDegraded && (
         <DegradedState

@@ -989,9 +989,12 @@
   "protocol": "HTTP",
   "review": {
     "DELETE /api/v1/gis/cloud-native/locks/{field_id}": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "releaseField",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/devices/fleet-health": {
       "call_chain": [
@@ -1014,54 +1017,84 @@
       "consumer": "web"
     },
     "GET /api/v1/gis/cloud-native/mosaicjson": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "fieldMosaic",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/gis/cloud-native/ogc": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "ogcLanding",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/gis/cloud-native/ogc/collections/fields/items": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "ogcField",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "tileInfo",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "tileImage",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/gis/cloud-native/scene-processing-plan": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "processingPlan",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/gis/cloud-native/scene-ranking": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "rankedScenes",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/gis/cloud-native/stac/collections/{collection_id}": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "indexCollection",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/gis/cloud-native/stac/conformance": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "stacStandards",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/gis/cloud-native/stac/queryables": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "stacFilters",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/irrigation/engineering/commissioning/systems/{system_id}/current": {
       "call_chain": [
@@ -1080,12 +1113,12 @@
       "consumer": "web"
     },
     "GET /api/v1/learning/calibration-dataset": {
-      "consumer": "web",
       "call_chain": [
         "services/api/modelGovernance.ts",
         "readModelEvidence",
         "sections/ModelGovernancePanel.tsx"
-      ]
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/learning/governed-proposals": {
       "call_chain": [
@@ -1144,83 +1177,110 @@
       "tracking": "E03-retired-compatibility-removal"
     },
     "POST /api/v1/decisions/{decision_id}/execution-plan": {
-      "consumer": "web",
       "call_chain": [
         "services/api/planActions.ts",
         "planReviewedTask",
         "components/approvals/PlanActions.tsx",
         "TaskPlanning",
         "components/approvals/DecisionPlanHistory.tsx"
-      ]
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute": {
-      "consumer": "web",
       "call_chain": [
         "services/api/planActions.ts",
         "requestHumanTask",
         "components/approvals/PlanActions.tsx"
-      ]
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/execution-plans/{execution_plan_id}/authorize-dispatch": {
-      "consumer": "web",
       "call_chain": [
         "services/api/planActions.ts",
         "authorizeReviewedPlan",
         "components/approvals/PlanActions.tsx"
-      ]
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/execution-requests/{execution_request_id}/verify-outcome": {
-      "consumer": "web",
       "call_chain": [
         "services/api/planActions.ts",
         "verifyDelivery",
         "components/approvals/PlanActions.tsx"
-      ]
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/ai-boundary/plan": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "boundaryPlan",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/cog-registry": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "registerImage",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/editing-sessions": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "saveDraft",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/editing-sessions/undo-redo": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "editHistory",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/geoparquet/export": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "exportGeometry",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/locks": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "lockField",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/management-zones/summary": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "summarizeZones",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/phase6/boundaries/extract": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "boundaryPreview",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/phase6/digital-twin/snapshot": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "twinPreview",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/phase6/management-zones/generate": {
       "call_chain": [
@@ -1231,19 +1291,28 @@
       "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "prescription",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/phase6/profitability-map": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "profitability",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/gis/cloud-native/phase6/yield-stability": {
-      "consumer": "pending",
-      "owner": "geo",
-      "tracking": "GEO-O03"
+      "call_chain": [
+        "services/api/gisWorkspace.ts",
+        "yieldStability",
+        "sections/GisWorkspace.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/irrigation/engineering/calculate": {
       "call_chain": [
@@ -1342,28 +1411,28 @@
       "consumer": "web"
     },
     "POST /api/v1/learning/activation-requests": {
-      "consumer": "web",
       "call_chain": [
         "services/api/modelGovernance.ts",
         "submitActivation",
         "sections/ModelGovernancePanel.tsx"
-      ]
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/learning/activation-requests/{activation_request_id}/review": {
-      "consumer": "web",
       "call_chain": [
         "services/api/modelGovernance.ts",
         "reviewActivation",
         "sections/ModelGovernancePanel.tsx"
-      ]
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/learning/evaluation-runs": {
-      "consumer": "web",
       "call_chain": [
         "services/api/modelGovernance.ts",
         "registerEvaluation",
         "sections/ModelGovernancePanel.tsx"
-      ]
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review": {
       "call_chain": [
@@ -1374,20 +1443,20 @@
       "consumer": "web"
     },
     "POST /api/v1/learning/promotion-decisions": {
-      "consumer": "web",
       "call_chain": [
         "services/api/modelGovernance.ts",
         "decidePromotion",
         "sections/ModelGovernancePanel.tsx"
-      ]
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/outcomes/{outcome_id}/learning-attribution": {
-      "consumer": "web",
       "call_chain": [
         "services/api/planActions.ts",
         "attributeOutcome",
         "components/approvals/PlanActions.tsx"
-      ]
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/scenario/economics": {
       "call_chain": [

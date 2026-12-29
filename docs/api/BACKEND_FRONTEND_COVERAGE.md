@@ -10,7 +10,7 @@
 | الجمهور | المسارات | مغطّى نصّيّاً |
 |---|---|---|
 | admin | 19 | 9 |
-| agronomist | 216 | 186 |
+| agronomist | 216 | 209 |
 | farmer | 242 | 194 |
 | internal | 455 | 131 |
 | manager | 55 | 54 |
@@ -305,34 +305,34 @@
 | `/api/v1/geo-locate/recommend` | farmer | ✅ |
 | `/api/v1/geo/reverse` | farmer | ✅ |
 | `/api/v1/gis/buffer` | agronomist | ✅ |
-| `/api/v1/gis/cloud-native/ai-boundary/plan` | agronomist | POST pending |
-| `/api/v1/gis/cloud-native/cog-registry` | agronomist | POST pending |
-| `/api/v1/gis/cloud-native/editing-sessions` | agronomist | POST pending |
-| `/api/v1/gis/cloud-native/editing-sessions/undo-redo` | agronomist | POST pending |
-| `/api/v1/gis/cloud-native/geoparquet/export` | agronomist | POST pending |
-| `/api/v1/gis/cloud-native/locks` | agronomist | POST pending |
-| `/api/v1/gis/cloud-native/locks/{field_id}` | agronomist | DELETE pending |
-| `/api/v1/gis/cloud-native/management-zones/summary` | agronomist | POST pending |
-| `/api/v1/gis/cloud-native/mosaicjson` | agronomist | GET pending |
-| `/api/v1/gis/cloud-native/ogc` | agronomist | GET pending |
+| `/api/v1/gis/cloud-native/ai-boundary/plan` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/cog-registry` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/editing-sessions` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/editing-sessions/undo-redo` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/geoparquet/export` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/locks` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/locks/{field_id}` | agronomist | DELETE web |
+| `/api/v1/gis/cloud-native/management-zones/summary` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/mosaicjson` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/ogc` | agronomist | GET web |
 | `/api/v1/gis/cloud-native/ogc/collections` | agronomist | ✅ |
-| `/api/v1/gis/cloud-native/ogc/collections/fields/items` | agronomist | GET pending |
+| `/api/v1/gis/cloud-native/ogc/collections/fields/items` | agronomist | GET web |
 | `/api/v1/gis/cloud-native/ogc/conformance` | agronomist | ✅ |
-| `/api/v1/gis/cloud-native/phase6/boundaries/extract` | agronomist | POST pending |
-| `/api/v1/gis/cloud-native/phase6/digital-twin/snapshot` | agronomist | POST pending |
+| `/api/v1/gis/cloud-native/phase6/boundaries/extract` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/phase6/digital-twin/snapshot` | agronomist | POST web |
 | `/api/v1/gis/cloud-native/phase6/management-zones/generate` | agronomist | POST web |
-| `/api/v1/gis/cloud-native/phase6/prescriptions/generate` | agronomist | POST pending |
-| `/api/v1/gis/cloud-native/phase6/profitability-map` | agronomist | POST pending |
-| `/api/v1/gis/cloud-native/phase6/yield-stability` | agronomist | POST pending |
-| `/api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json` | agronomist | GET pending |
-| `/api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png` | agronomist | GET pending |
-| `/api/v1/gis/cloud-native/scene-processing-plan` | agronomist | GET pending |
-| `/api/v1/gis/cloud-native/scene-ranking` | agronomist | GET pending |
+| `/api/v1/gis/cloud-native/phase6/prescriptions/generate` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/phase6/profitability-map` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/phase6/yield-stability` | agronomist | POST web |
+| `/api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/scene-processing-plan` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/scene-ranking` | agronomist | GET web |
 | `/api/v1/gis/cloud-native/stac` | agronomist | ✅ |
 | `/api/v1/gis/cloud-native/stac/collections` | agronomist | ✅ |
-| `/api/v1/gis/cloud-native/stac/collections/{collection_id}` | agronomist | GET pending |
-| `/api/v1/gis/cloud-native/stac/conformance` | agronomist | GET pending |
-| `/api/v1/gis/cloud-native/stac/queryables` | agronomist | GET pending |
+| `/api/v1/gis/cloud-native/stac/collections/{collection_id}` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/stac/conformance` | agronomist | GET web |
+| `/api/v1/gis/cloud-native/stac/queryables` | agronomist | GET web |
 | `/api/v1/gis/cloud-native/stac/search` | agronomist | ✅ |
 | `/api/v1/gis/cloud-native/tile-cache-plan` | agronomist | ✅ |
 | `/api/v1/gis/split` | agronomist | ✅ |
