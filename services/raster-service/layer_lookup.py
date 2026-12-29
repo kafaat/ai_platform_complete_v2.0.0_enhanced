@@ -553,7 +553,13 @@ async def resolve_field_layer(
     logger: Any,
     object_store_module: Any,
 ) -> dict[str, Any] | None:
-    """Resolve a field layer from memory or DB with strict-date semantics."""
+    """Resolve a field layer with strict-date semantics: the store decides, memory only holds.
+
+    A copy in memory answers while the store still names its file: another worker may have withdrawn
+    or replaced it since. A store that answers "none" is an answer, and every copy it no longer holds
+    is withdrawn here too. While it cannot be asked, or its file is not on this host, what this
+    worker last knew is returned.
+    """
     internal = normalize_index(index)
     tenant_id = tenant_getter()
     exact = bool(date and date != "latest")
@@ -562,31 +568,20 @@ async def resolve_field_layer(
         if date is None:
             return None
     mem = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
-    audited = ndvi_revision.is_native_layer(mem)
-    if (
-        exact
-        and mem is not None
-        and not audited
-        and internal != "ndvi"
-        and not drone_quality.is_drone(mem)
-    ):
-        return mem
+    native = ndvi_revision.is_native_layer(mem)
 
-    def forget_withdrawn(*, after=None):
-        # Only invalidate rows for this tenant/index and the dates the successful
-        # DB query proved to have no ready product. Do not retain withdrawn COGs
-        # for the next time the DB is transiently offline.
+    def copies():
         for key in field_layers.get(field_id, []):
             row = layers.get(key)
-            if not ndvi_revision.is_native_layer(row) or row.get("tenant_id") != tenant_id:
-                continue
-            day = utc_day(row.get("acquisition_date"))
-            if day and (not exact or day == date) and (after is None or day > after):
-                row["asset_status"] = "stale"
+            owner = row and row.get("tenant_id")
+            if (
+                row
+                and row.get("index") == internal
+                and (not owner or str(owner) == str(tenant_id or ""))
+            ):
+                yield utc_day(row.get("acquisition_date")), row
 
     try:
-        # Keep the existing degraded-mode cache when SQL is unavailable, but
-        # distinguish a successful empty result (withdrawn/failed products).
         durable = await rehydrate_field_layer_from_db(
             field_id,
             internal,
@@ -596,54 +591,51 @@ async def resolve_field_layer(
             tenant_getter=tenant_getter,
             logger=logger,
             object_store_module=object_store_module,
-            **({"confirm_absence": True} if audited else {}),
+            **({"confirm_absence": True} if native or (mem is not None and tenant_id) else {}),
         )
     except ndvi_revision.NoReadyNativeAsset:
-        forget_withdrawn()
-        return None
-
-    if (
-        durable
-        and internal == "ndvi"
-        and durable.get("algorithm_version") == ndvi_revision.LEGACY_NATIVE
-        and (durable_scope := ndvi_revision.scope(durable)) is not None
-    ):
-        # The SQL supersession rule cannot select this predecessor while a
-        # serveable signed successor exists in the same lineage. Invalidate
-        # separately cached producer layers too, so a later DB outage cannot
-        # resurrect that rejected successor. A different scene/geometry winning
-        # the quality ranking does not prove withdrawal of this observation.
-        durable_day = utc_day(durable.get("acquisition_date"))
-        for key in field_layers.get(field_id, []):
-            row = layers.get(key)
-            if (
-                row
-                and row.get("index") == internal
-                and row.get("field_id") == field_id
-                and row.get("tenant_id") == tenant_id
-                and row.get("algorithm_version") == ndvi_revision.SIGNED_NATIVE
-                and utc_day(row.get("acquisition_date")) == durable_day
-                and ndvi_revision.scope(row) == durable_scope
-            ):
+        for day, row in copies():
+            if not exact or day == date:
                 row["asset_status"] = "stale"
+        return None
+    if durable is None:
+        return mem
 
-    selected = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
-    # An NDVI day held in memory only as a non-native layer is asked for as well: the store knows
-    # whether a signed version replaced it since, and whether that version can still be read.
-    # So is a drone image: only the store knows its inspection.
-    if durable and (
-        ndvi_revision.is_native_layer(selected)
-        or (exact and internal == "ndvi")
-        or (selected is not None and drone_quality.is_drone(selected))
+    # What this worker holds of the same product in another file was made before the file the store
+    # names; a signed version beside a legacy one it names was rejected. Withdraw them, so a later
+    # outage cannot bring them back. Another scene or geometry of that day proves nothing about them.
+    durable_day = utc_day(durable.get("acquisition_date"))
+    if durable_day is None:
+        return mem
+    durable_scope, algorithm = ndvi_revision.scope(durable), durable.get("algorithm_version")
+    legacy = algorithm == ndvi_revision.LEGACY_NATIVE
+    for day, row in copies():
+        newer = bool(not exact and day and day > durable_day)
+        replaced = (
+            day == durable_day
+            and durable_scope is not None
+            and ndvi_revision.scope(row) == durable_scope
+            and row.get("cog_url") != durable["cog_url"]
+            and (
+                row.get("algorithm_version") == algorithm
+                or (legacy and row.get("algorithm_version") == ndvi_revision.SIGNED_NATIVE)
+            )
+        )
+        if newer or replaced:
+            row["asset_status"] = "stale"
+    # Only the store knows the inspection of a drone image and the receipt of a native one.
+    if (
+        mem is None
+        or native
+        or drone_quality.is_drone(mem)
+        or mem.get("cog_url") != durable["cog_url"]
+        or utc_day(mem.get("acquisition_date")) != durable_day
     ):
-        # SQL ranked all persisted scenes after removing superseded/failed rows.
-        # Its winner may be an independent scene or the last still-ready date.
-        day = utc_day(durable.get("acquisition_date"))
-        if day:
-            if not exact:
-                forget_withdrawn(after=day)
-            return durable
-    return selected
+        return durable
+    # The same file: what the store says of it, and what only its maker recorded (its source, the
+    # hour of its capture). The maker's own copy names no geometry revision.
+    stored = {key: value for key, value in durable.items() if value is not None}
+    return {**mem, **stored, "acquisition_date": mem["acquisition_date"]}
 
 
 async def rvi_from_sar_cog(

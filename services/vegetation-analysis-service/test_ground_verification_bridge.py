@@ -1363,3 +1363,25 @@ def test_no_change_is_not_an_increase(percent, signals):
         min_deviation_percent=Decimal("0"),
     )
     assert len(found) == signals, found
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", ["canary\n", "canary ", "canary-é"])
+async def test_a_malformed_token_is_not_in_the_error_or_its_causes(monkeypatch, service_env, token):
+    """The caller's log may print the whole chain, and the HTTP library quotes a refused header."""
+    import asyncio
+    import traceback
+
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", token)
+    server = await asyncio.start_server(lambda reader, writer: writer.close(), "127.0.0.1", 0)
+    async with server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        with pytest.raises(RuntimeError, match="task_service_unavailable") as caught:
+            await GroundVerificationBridge(url).create_scouting_task(
+                anomaly=ANOMALY, tenant_id=TENANT, idempotency_key="a" * 64
+            )
+    # The source lines of this test name the word too; the messages must not.
+    shown = [
+        str(e) + repr(e) for e in (caught.value, caught.value.__cause__) if e is not None
+    ] + traceback.format_exception_only(caught.value)
+    assert caught.value.__suppress_context__ and "canary" not in "".join(shown)
