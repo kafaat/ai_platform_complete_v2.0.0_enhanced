@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: [
-      { find: '@', replacement: path.resolve(__dirname, './src') },
+      { find: '@', replacement: path.resolve(import.meta.dirname, './src') },
       // leaflet-draw مكتبة CommonJS أثرها جانبيّ فقط (لا default). نوجّه
       // الـspecifier المجرّد فقط (/^leaflet-draw$/) إلى ظِلّ يشغّل الأثر الجانبيّ
       // ويُصدّر default — تستورده أداتنا maphub/DrawControl كأثر جانبيّ — دون
@@ -21,7 +21,7 @@ export default defineConfig({
         // export) to a side-effect shim, without rewriting subpaths such as
         // `leaflet-draw/dist/leaflet.draw.css`.
         find: /^leaflet-draw$/,
-        replacement: path.resolve(__dirname, './src/lib/leaflet-draw-shim.ts'),
+        replacement: path.resolve(import.meta.dirname, './src/lib/leaflet-draw-shim.ts'),
       },
     ],
   },
@@ -58,7 +58,7 @@ export default defineConfig({
     // heavy GIS routes are lazy; application/vendor chunks should stay below 1 MiB.
     chunkSizeWarningLimit: 1050,
     rollupOptions: {
-      input: { main: path.resolve(__dirname, "index.html"), realtime: path.resolve(__dirname, "realtime-call/index.html") },
+      input: { main: path.resolve(import.meta.dirname, "index.html"), realtime: path.resolve(import.meta.dirname, "realtime-call/index.html") },
       output: {
         // Stable framework/domain boundaries improve caching and keep the entry
         // chunk from absorbing libraries used by many lazy screens.

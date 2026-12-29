@@ -518,6 +518,7 @@ async def submit_form(
                 )
                 return {
                     "idempotent": True,
+                    "practice_projection": "not_projected",
                     "envelope_id": existing["id"],
                     "field_submission_id": str(prior["id"]) if prior else None,
                     "form_validation_status": prior["form_validation_status"] if prior else None,
@@ -758,6 +759,7 @@ async def submit_form(
         await conn.close()
     return {
         "idempotent": False,
+        "practice_projection": "not_projected",
         "envelope_id": env_id,
         "field_submission_id": str(fs_id),
         "trust_status": "accepted",
@@ -965,6 +967,7 @@ def _quarantined_response(
 ) -> dict:
     return {
         "idempotent": False,
+        "practice_projection": "not_projected",
         "envelope_id": envelope_id,
         "field_submission_id": str(field_submission_id) if field_submission_id else None,
         "trust_status": "quarantined",

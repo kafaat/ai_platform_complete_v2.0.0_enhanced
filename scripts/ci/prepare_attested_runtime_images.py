@@ -32,6 +32,11 @@ BUILDER_IMAGE_NAMES = {
     "raster-tiler-service": "raster-tiler-service",
     "field-segmentation": "sahool-field-segmentation",
     "agriai-engine": "sahool-agriai-engine",
+    "ai-agronomist": "sahool-ai-agronomist",
+    "rag-retrieval": "sahool-rag-retrieval",
+    "knowledge-graph": "sahool-knowledge-graph",
+    "field-management": "sahool-field-management",
+    "migrate": "sahool-migrate",
 }
 BUILDER_SERVICES = frozenset(BUILDER_IMAGE_NAMES)
 # Images measured by this PATH-3 run; validating the catalog does not expand it.

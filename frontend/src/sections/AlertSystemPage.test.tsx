@@ -10,7 +10,7 @@ vi.mock('../hooks/useAuth', () => ({
   },
 }));
 vi.mock('../hooks/useSelectedField', () => ({
-  useSelectedField: () => ({ options: [{ value: 'f1', label: 'حقل' }], fieldId: 'f1', setFieldId: vi.fn() }),
+  useSelectedField: () => ({ options: [{ id: 'f1', name: 'حقل' }], fieldId: 'f1', setFieldId: vi.fn() }),
 }));
 vi.mock('../hooks/useApi', () => ({
   useAlerts: () => ({ data: [], isLoading: false, isError: false, refetch: vi.fn() }),

@@ -25,7 +25,7 @@
 #   وPLATFORM_JOBS_DB_PASSWORD. غياب السرّ يبقي الحساب NOLOGIN.
 #   APP_DB_PASSWORD كلمة سرّ دور التطبيق المقيّد (غيابُه ⇒ عشوائيّة لهذه الحاوية).
 #   لا كلمةَ مرورٍ مكتوبة هنا: المكتوبُ في المستودع سرٌّ منشور يقبله المنفذ المحلّيّ
-#   (MIGRATOR-SCRIPT-DEFAULT-ROLE-PASSWORDS-01). الحاويةُ تُعاد إنشاؤها في كلّ تشغيل.
+#   (MIGRATOR-SCRIPT-DEFAULT-ROLE-PASSWORDS-01). يُرفض استخدام حاوية موجودة.
 # ══════════════════════════════════════════════════════════════════
 set -euo pipefail
 
@@ -73,9 +73,12 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
-# ١. شغّل الحاوية (احذف القديمة لو موجودة)
+# ١. شغّل حاوية جديدة فقط
 echo "─ ١. تشغيل حاوية PostGIS ($PG_IMAGE) ─"
-docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true
+if docker container inspect "$PG_CONTAINER" >/dev/null 2>&1; then
+  echo "Existing container $PG_CONTAINER preserved. Select a different PG_CONTAINER and PGPORT." >&2
+  exit 1
+fi
 POSTGRES_PASSWORD="$PG_PASSWORD" docker run -d --name "$PG_CONTAINER" \
   -e POSTGRES_PASSWORD \
   -e POSTGRES_USER="$PG_USER" \

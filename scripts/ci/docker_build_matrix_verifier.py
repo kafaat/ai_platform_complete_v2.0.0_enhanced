@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -286,6 +287,42 @@ def get_image_metadata(service: str) -> tuple[float | None, str | None, int | No
     return size_mb, size_raw, layers
 
 
+def _identity_args(dockerfile: Path) -> list[str]:
+    """Bind stamped images to the checkout, independent of Compose's probe environment."""
+    if "ARG SAHOOL_GIT_SHA" not in dockerfile.read_text(encoding="utf-8"):
+        return []
+    # A previous --write or security scan can leave these reports in the checkout.
+    # None is an input to an identity-bearing image.
+    reports = (
+        "docker_build_matrix_full.json",
+        "ci_summary.json",
+        "model_provisioning_summary.json",
+        "trivy-*.json",
+    )
+    rc, changes, _ = run_command(
+        [
+            "git",
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--",
+            ".",
+            *(f":(exclude)certification/evidence/{name}" for name in reports),
+        ],
+        timeout=30,
+    )
+    if rc or changes:
+        raise ValueError("A clean Git checkout is required for build identity")
+    rc, head, _ = run_command(["git", "rev-parse", "--verify", "HEAD"], timeout=30)
+    sha = head.strip()
+    if rc or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("Unable to resolve a full 40-character Git SHA")
+    build_id = os.getenv("SAHOOL_BUILD_ID") or f"local-{sha[:12]}"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", build_id):
+        raise ValueError("Invalid SAHOOL_BUILD_ID")
+    return ["--build-arg", f"SAHOOL_GIT_SHA={sha}", "--build-arg", f"SAHOOL_BUILD_ID={build_id}"]
+
+
 def build_service(service: str) -> BuildResult:
     dockerfile = dockerfile_for(service)
     if dockerfile is None or not dockerfile.exists():
@@ -299,16 +336,21 @@ def build_service(service: str) -> BuildResult:
             None,
             "Dockerfile not found",
         )
+    path = str(dockerfile.relative_to(ROOT))
+    try:
+        identity = _identity_args(dockerfile)
+    except (OSError, ValueError) as exc:
+        return BuildResult(service, path, "fail", 0.0, None, None, None, str(exc))
     start = time.time()
     rc, _, stderr = run_command(
-        ["docker", "build", "-f", str(dockerfile.relative_to(ROOT)), "-t", image_ref(service), "."],
+        ["docker", "build", "-f", path, "-t", image_ref(service), *identity, "."],
         timeout=900,
     )
     elapsed = time.time() - start
     if rc != 0:
         return BuildResult(
             service,
-            str(dockerfile.relative_to(ROOT)),
+            path,
             "fail",
             elapsed,
             None,
@@ -317,9 +359,7 @@ def build_service(service: str) -> BuildResult:
             stderr[-1200:],
         )
     size_mb, size_raw, layers = get_image_metadata(service)
-    return BuildResult(
-        service, str(dockerfile.relative_to(ROOT)), "pass", elapsed, size_mb, size_raw, layers
-    )
+    return BuildResult(service, path, "pass", elapsed, size_mb, size_raw, layers)
 
 
 def check_required_files(service: str) -> FileCheckResult:

@@ -3522,6 +3522,32 @@
         }
       ],
       "test": "tests/architecture/test_path3_evidence_bundle.py"
+    },
+    "scripts/ci/collect_runtime_evidence.py": {
+      "$why_ar": "يجب أن يدل اعتماد الإصدار على قياس حيّ يطابق النماذج المعتمدة واتصال Redis المشفّر.",
+      "mutations": [
+        {
+          "expect": "test_model_evidence_requires_all_approved_weights",
+          "find": "    if pins != observed or not all(",
+          "replace": "    if not all(",
+          "test": "tests_v9/test_production_release_inputs.py",
+          "why": "A model with the right digest format but outside the approved set must fail certification."
+        },
+        {
+          "expect": "test_redis_evidence_rejects_incomplete_roundtrip",
+          "find": "        if len(cases) != 1 or any(c.tag in {\"skipped\", \"failure\", \"error\"} for c in cases[0]):",
+          "replace": "        if len(cases) != 1 or any(c.tag in {\"failure\", \"error\"} for c in cases[0]):",
+          "test": "tests_v9/test_production_release_inputs.py",
+          "why": "A skipped Redis round trip can exit with status zero without observing the cache."
+        },
+        {
+          "expect": "test_redis_evidence_rejects_plaintext",
+          "find": "    if urlsplit(dsn).scheme != \"rediss\":",
+          "replace": "    if not dsn:",
+          "test": "tests_v9/test_production_release_inputs.py",
+          "why": "The release workflow must refuse an unencrypted Redis test endpoint."
+        }
+      ]
     }
   },
   "gap": "GUARDS-WITHOUT-A-PLANTED-DEFECT-01",

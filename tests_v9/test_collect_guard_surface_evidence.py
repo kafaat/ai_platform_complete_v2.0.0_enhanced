@@ -367,6 +367,7 @@ def test_the_self_witnessing_membership_is_pinned_not_open_ended():
     assert excluded == [
         "scripts/ci/collect_full_branch_ci_evidence.py",
         "scripts/ci/collect_guard_surface_evidence.py",
+        "scripts/ci/collect_runtime_evidence.py",
         "scripts/ci/emit_certification_evidence.py",
         "scripts/ci/production_certification_blockers_status.py",
         "scripts/ci/verify_certification_evidence_digests.py",

@@ -1007,3 +1007,30 @@ class TestStageNutrientDemand:
             ],
         )
         assert [s["stage"] for s in loader.stage_nutrient_demand("t")] == ["b"]
+
+
+def test_card_cache_reloads_content_and_isolates_callers(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from core.crop_cards import loader
+
+    parse = Mock(wraps=loader.yaml.safe_load)
+    monkeypatch.setattr(loader.yaml, "safe_load", parse)
+    for directory, read in (
+        ("CARDS_DIR", loader.load_crop_card),
+        ("VARIETIES_DIR", loader.load_variety_card),
+    ):
+        monkeypatch.setattr(loader, directory, tmp_path)
+        path = tmp_path / "example.yaml"
+        path.write_text(f"kind: {directory}\nvalues: [1]\n", encoding="utf-8")
+        parse.reset_mock()
+        first = read("example")
+        first["values"].append(9)
+        assert read("example")["values"] == [1]
+        assert parse.call_count == 1
+        path.write_text(f"kind: {directory}\nvalues: [2]\n", encoding="utf-8")
+        assert read("example")["values"] == [2]
+        assert parse.call_count == 2
+        path.unlink()
+        assert read("example") is None
+        assert read("../example") is None

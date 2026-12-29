@@ -3,23 +3,14 @@
 بدل البذر اليدويّ لـweather_signals: حلقة مجدولة تمرّ كلّ WEATHER_SIGNAL_INTERVAL_SEC،
 تجلب **أحدث تراكب** لكلّ (tenant_id, field_id) من field_weather_overlay خلال الساعة
 الأخيرة، تبني سجلّات الإشارات عبر **النواة النقيّة المُختبَرة** (build_signal_records)،
-ثمّ تكتبها في weather_signals. حتميّة إعادة التشغيل (idempotency): داخل معاملة واحدة
-لكلّ حقل تُحذَف إشاراته السارية الحاليّة ثمّ تُدرَج الجديدة — فلا تتراكم تكرارات.
+ثمّ تكتبها في weather_signals. تحتفظ الإشارة بمعرّفها ووقت انتهاء صلاحيتها عند
+إعادة معالجة إصدار التوقع نفسه. يتولى قفل المعاملة تسلسل الكتابة لكل حقل.
 
-أمن: يتّصل بدور **sahool_jobs** (BYPASSRLS) عبر JOBS_DATABASE_URL — مهمّة خلفيّة عابرة
-للمستأجرين بالتصميم (تقرأ تراكب كلّ مستأجِر، تكتب إشاراته). لا دور خارق (كي لا يلتفّ على
-RLS). asyncpg (لا محرّك SQL مُجرّد) مطابقةً للمنصّة. تُستعمَل ANY مع cast نصّيّ لقوائم IN
-وتحويل JSONB صريح للحمولة مطابقةً لأنماط المنصّة المُلزَمة بالحُرّاس.
+يفصل إعداد الإنتاج في Compose بين حساب القراءة وحساب الكتابة المقيّد بالمستأجر.
+يستخدم الإعداد القديم JOBS_DATABASE_URL للعمليتين عند غياب حساب الكتابة.
 
-**القارئ صادقٌ عن مصدره (FIELD-WEATHER-OVERLAY-HAS-A-READER-AND-NO-WRITER-01).**
-لا شيء في الشجرة يكتب field_weather_overlay منذ حذف weather-polygon-worker (#1205)،
-ولا شيء يكتب weather_forecasts التي كان سيُبنى منها التراكب. فكانت كلُّ دورةٍ تقرأ
-صفراً من الصفوف وتُسجّل «أُدرِجَت 0 إشارة» بمستوى INFO — وهو سطرٌ يُقرَأ «لا خطر
-طقسيّ» وحقيقتُه «لا بيانات». والكاتبُ لا يُضاف هنا: لا منتِجَ لتنبّؤ الخلايا، ومخطّط
-v74 لا يحمل مقامات التقييم (hours_evaluated · frost/heat_evaluable_hours) التي بدونها
-تُرجِع النواة صفرَ إشارات لأيّ صفّ — أي أنّ كاتباً بلا هجرة يُنتج صفوفاً لا تُولِّد
-شيئاً. والقرارُ بين المنتِج الحقيقيّ وإزالة القارئ معلّقٌ لدى المالك
-(docs/architecture/decisions_pending/FIELD-WEATHER-OVERLAY-HAS-A-READER-AND-NO-WRITER-01.md).
+تكتب أداة weather-service التراكبات عند توفّر تنبؤ شبكي كامل. تتحقق الدورة من
+حداثة التراكب ومقامات التقييم. تبقى صفوف ما قبل v339 غير قابلة للتقييم.
 لذلك تُعيد الدورةُ **حالةً مُسمّاة** (CycleReport) لا عدداً: لا بيانات · بيانات بائتة ·
 تراكب بلا أساس تقييم · عُولِج — وتُعلَن غيرُ «عُولِج» بتحذيرٍ يُسمّي سببها.
 """
@@ -32,9 +23,10 @@ import logging
 import os
 import time
 from contextlib import AsyncExitStack
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import asyncpg
 from core.weather_overlay_pipeline import build_signal_records
@@ -61,24 +53,45 @@ def _touch_worker_file(path: Path) -> None:
 _RECENT_OVERLAYS_SQL = (
     "SELECT DISTINCT ON (tenant_id, field_id) "
     "tenant_id, field_id, spray_suitability_score, disease_risk_score, "
-    "trafficability_score, heat_stress_hours, frost_risk_hours "
+    "trafficability_score, heat_stress_hours, frost_risk_hours, "
+    "hours_evaluated, frost_evaluable_hours, heat_evaluable_hours, time, forecast_source, "
+    "field_geometry_version, time <= NOW() - INTERVAL '1 hour' AS cleanup_only "
     "FROM field_weather_overlay "
-    "WHERE time > NOW() - INTERVAL '1 hour' "
+    "WHERE time <= NOW() AND time > NOW() - "
+    f"make_interval(hours => {max(1, SIGNAL_TTL_HOURS)}) "
     "ORDER BY tenant_id, field_id, time DESC"
 )
 # يُستعلَم فقط حين لا تراكب طازجاً: يُفرِّق «لا صفّ قطّ» (لا منتِج) عن «منتِجٌ توقّف».
 _NEWEST_OVERLAY_SQL = "SELECT max(time) FROM field_weather_overlay"
-# حتميّة: نحذف الإشارات السارية الحاليّة لهذا الحقل (نفس الأنواع المُولَّدة) قبل الإدراج.
-# ANY($2::text[]) لقائمة الأنواع (نمط المنصّة المُلزَم) — لا نمسّ إشارات نوع آخر.
+# Check again after taking the per-field lock. A newer issue may have arrived
+# while this batch waited, including one that produces no signal at all.
+_LATEST_ISSUE_SQL = (
+    "SELECT o.time, o.field_geometry_version, o.forecast_source, "
+    "o.field_geometry_version = f.geometry_version AS same_boundary "
+    "FROM field_weather_overlay o LEFT JOIN fields f "
+    "ON f.tenant_id=o.tenant_id AND f.field_id=o.field_id "
+    "WHERE o.tenant_id = $1 AND o.field_id = $2 "
+    "AND o.time <= statement_timestamp() AND o.time > statement_timestamp() - INTERVAL '1 hour' "
+    "ORDER BY o.time DESC LIMIT 1"
+)
+# A dated overlay is a complete snapshot, including absent types. Only retire
+# this engine's own active rows. Undated legacy calls replace their own types.
+# Late boundary cleanup passes an issue cutoff so it cannot erase a newer forecast.
 _DELETE_CURRENT_SQL = (
-    "DELETE FROM weather_signals "
-    "WHERE tenant_id = $1 AND field_id = $2 AND signal_type = ANY($3::text[]) "
-    "AND time > NOW() - INTERVAL '1 hour'"
+    "DELETE FROM weather_signals WHERE tenant_id = $1 AND field_id = $2 "
+    "AND payload->>'producer' = 'weather-signal-engine' "
+    "AND valid_until > statement_timestamp() AND id <> ALL($4::uuid[]) "
+    "AND NOT (signal_type = ANY($7::text[]) AND "
+    "(payload->>'field_geometry_version') IS NOT DISTINCT FROM $8::text) "
+    "AND ($5::boolean OR (payload->>'forecast_issued_at' IS NULL "
+    "AND signal_type = ANY($3::text[]))) "
+    "AND ($6::timestamptz IS NULL OR (payload->>'forecast_issued_at')::timestamptz <= $6)"
 )
 _INSERT_SIGNAL_SQL = (
     "INSERT INTO weather_signals (tenant_id, field_id, signal_type, confidence_score, "
-    "time, valid_until, payload) VALUES ($1,$2,$3,$4,NOW(), "
-    "NOW() + ($5 || ' hours')::interval, CAST($6 AS jsonb))"
+    "time, valid_until, payload, id) VALUES ($1,$2,$3,$4,NOW(), "
+    "COALESCE($7::timestamptz, NOW()) + ($5 || ' hours')::interval, CAST($6 AS jsonb), $8) "
+    "ON CONFLICT (id) DO NOTHING"
 )
 
 
@@ -108,8 +121,7 @@ class CycleReport(NamedTuple):
 def is_evaluable(overlay) -> bool:
     """صفٌّ بلا ساعاتٍ مُقيَّمة لا يُولِّد إشارةً أبداً (generate_signals يُرجِع [] عند 0).
 
-    ومخطّط v74 لا يحمل العمود، فالاستعلامُ لا يُعيده — أي أنّ كلَّ صفٍّ يُقرَأ اليوم غيرُ
-    قابلٍ للتقييم. يُعَدّ ويُعلَن بدل أن يذوب في «0 إشارة»."""
+    لا نفترض مقامًا للسجلات القديمة."""
     try:
         return (overlay.get("hours_evaluated") or 0) > 0
     except AttributeError:
@@ -146,13 +158,13 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
     — يُرى أوّلَ مرّة ولا يُغرِق السجلّ كلَّ خمس دقائق. والرسالةُ تُسمّي الحالة دائماً."""
     if report.state == STATE_PROCESSED:
         return logging.INFO, (
-            f"دورة الإشارات [{report.state}]: أُدرِجَت {report.signals} إشارة "
+            f"دورة الإشارات [{report.state}]: عُولجت {report.signals} إشارة "
             f"من {report.overlays} تراكب"
         )
     if report.state == STATE_NO_OVERLAY_DATA:
         msg = (
-            f"دورة الإشارات [{report.state}]: field_weather_overlay بلا أيّ صفّ — لا منتِج "
-            f"يكتبه ({GAP_ID}). لا إشارات طقس من هذا المصدر، وغيابُها ليس «لا خطر»."
+            f"دورة الإشارات [{report.state}]: field_weather_overlay بلا أيّ صفّ — افحص المنتج "
+            f"({GAP_ID}). لا إشارات طقس من هذا المصدر، وغيابُها ليس «لا خطر»."
         )
     elif report.state == STATE_STALE_OVERLAY_DATA:
         msg = (
@@ -161,25 +173,45 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
         )
     else:
         msg = (
-            f"دورة الإشارات [{report.state}]: {report.unevaluable} تراكباً طازجاً بلا ساعاتٍ "
-            f"مُقيَّمة (hours_evaluated لا يحمله مخطّط v74) — لا إشارة تُحسَب ({GAP_ID})."
+            f"دورة الإشارات [{report.state}]: تعذّر تقييم {report.unevaluable} تراكباً "
+            f"لغياب ساعات التقييم أو تغير الإصدار أو حدود الحقل ({GAP_ID})."
         )
     level = logging.WARNING if report.state != previous_state else logging.INFO
     return level, msg
 
 
-async def process_overlay(conn, overlay: dict) -> int:
-    """يبني إشارات حقل واحد من أحدث تراكبه ويكتبها حتميّاً (حذف-ثمّ-إدراج).
-
-    overlay يحمل أعمدة FieldWeatherScores (spray_suitability_score, disease_risk_score,
-    trafficability_score, heat_stress_hours, frost_risk_hours). يُرجِع عدد الإشارات
-    المُدرَجة. النواة النقيّة build_signal_records تتولّى منطق الإشارات (لا نُعيد بناءه)."""
+async def process_overlay(conn, overlay: dict, *, reader=None) -> int | None:
+    """Count evaluated signals. None marks an invalidated or superseded overlay."""
     field_id = overlay["field_id"]
     tenant_id = str(overlay["tenant_id"])
-    signals = build_signal_records(field_id, tenant_id, dict(overlay))
-    if not signals:
+    if not is_evaluable(overlay):
         return 0
+    signals = build_signal_records(field_id, tenant_id, dict(overlay))
     types = [s["signal_type"] for s in signals]
+    # An issue is immutable for one field boundary. A new boundary is a new
+    # event but cannot extend the original forecast horizon.
+    issued = overlay.get("time")
+    if issued is not None:
+        if issued.tzinfo is None:
+            raise ValueError("weather issue time must have a time zone")
+        issue_key = [
+            tenant_id,
+            field_id,
+            issued.astimezone(UTC).isoformat(),
+            overlay.get("forecast_source"),
+        ]
+        if overlay.get("field_geometry_version") is not None:
+            issue_key.append(overlay["field_geometry_version"])
+        ids = [
+            uuid5(
+                NAMESPACE_URL,
+                "urn:sahool:weather:" + json.dumps([*issue_key, kind], separators=(",", ":")),
+            )
+            for kind in types
+        ]
+    else:
+        # Older callers without issue metadata retain replacement semantics.
+        ids = [uuid4() for _ in types]
     async with conn.transaction():
         # A concurrent DELETE cannot see an uncommitted first INSERT. Acquire
         # the lock in a separate statement so READ COMMITTED refreshes the snapshot.
@@ -187,8 +219,63 @@ async def process_overlay(conn, overlay: dict) -> int:
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
             json.dumps(["weather_signals", tenant_id, field_id]),
         )
-        await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, types)
-        for s in signals:
+        if issued is not None:
+            if reader is not None:
+                # Fields retain their normal tenant policy. This is a separate
+                # restricted reader in split mode, a savepoint in legacy mode.
+                async with reader.transaction():
+                    await reader.execute(
+                        "SELECT set_config('app.current_tenant', $1, true)", tenant_id
+                    )
+                    latest = await reader.fetchrow(_LATEST_ISSUE_SQL, tenant_id, field_id)
+                if not latest or latest["time"] != issued:
+                    return None
+                if latest["same_boundary"] is not True:
+                    # Do not keep live signals for an old or deleted boundary.
+                    await conn.execute(
+                        _DELETE_CURRENT_SQL, tenant_id, field_id, [], [], True, None, [], None
+                    )
+                    return None
+                # A projection can be replaced while this batch waits for the
+                # lock. Never let the old snapshot retire the new signals.
+                if latest["field_geometry_version"] != overlay.get(
+                    "field_geometry_version"
+                ) or latest["forecast_source"] != overlay.get("forecast_source"):
+                    return None
+            elif not await conn.fetchval(
+                "SELECT $1::timestamptz <= statement_timestamp() AND "
+                "$1 > statement_timestamp() - INTERVAL '1 hour'",
+                issued,
+            ):
+                return 0
+        # No measurements for one hazard are not evidence that it ended.
+        # Keep the original expiry and never carry a warning across boundaries.
+        version = overlay.get("field_geometry_version")
+        unknown = [
+            kind
+            for kind, metric in (
+                ("frost_imminent", "frost_evaluable_hours"),
+                ("heat_stress", "heat_evaluable_hours"),
+            )
+            if issued is not None and (overlay.get(metric) or 0) <= 0
+        ]
+        await conn.execute(
+            _DELETE_CURRENT_SQL,
+            tenant_id,
+            field_id,
+            types,
+            ids,
+            issued is not None,
+            None,
+            unknown,
+            str(version) if version is not None else None,
+        )
+        for s, signal_id in zip(signals, ids, strict=True):
+            payload = {**s["payload"], "producer": "weather-signal-engine"}
+            if issued is not None:
+                payload["forecast_issued_at"] = issued.astimezone(UTC).isoformat()
+                payload["forecast_source"] = overlay.get("forecast_source")
+                payload["field_geometry_version"] = overlay.get("field_geometry_version")
             await conn.execute(
                 _INSERT_SIGNAL_SQL,
                 s["tenant_id"],
@@ -196,18 +283,49 @@ async def process_overlay(conn, overlay: dict) -> int:
                 s["signal_type"],
                 s["confidence_score"],
                 str(SIGNAL_TTL_HOURS),
-                json.dumps(s["payload"]),
+                json.dumps(payload),
+                issued,
+                signal_id,
             )
     return len(signals)
 
 
-async def _write_scoped(writer_pool, overlay):
+async def _write_scoped(writer_pool, overlay, *, reader=None):
     """Use a separate transaction per field. A writer failure must never retry as jobs."""
     async with writer_pool.acquire() as writer, writer.transaction():
         await writer.execute(
             "SELECT set_config('app.current_tenant', $1, true)", str(overlay["tenant_id"])
         )
-        return await process_overlay(writer, overlay)
+        return await process_overlay(writer, overlay, reader=reader)
+
+
+async def _retire_old_boundary(reader, writer_pool, row):
+    """No new forecast. Retire only this field's obsolete signals, never produce any."""
+    tenant, field = str(row["tenant_id"]), row["field_id"]
+    async with reader.transaction():
+        await reader.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+        version = await reader.fetchval(
+            "SELECT geometry_version FROM fields WHERE tenant_id=$1 AND field_id=$2", tenant, field
+        )
+    if version is not None and version == row["field_geometry_version"]:
+        return
+
+    async def retire(conn):
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                json.dumps(["weather_signals", tenant, field]),
+            )
+            await conn.execute(
+                _DELETE_CURRENT_SQL, tenant, field, [], [], True, row["time"], [], None
+            )
+
+    if writer_pool is None:
+        await retire(reader)
+    else:
+        async with writer_pool.acquire() as writer:
+            await retire(writer)
 
 
 async def run_cycle(pool, writer_pool=None) -> CycleReport:
@@ -229,17 +347,33 @@ async def run_cycle(pool, writer_pool=None) -> CycleReport:
     unevaluable = 0
     newest = None
     async with pool.acquire() as conn:
-        overlays = await conn.fetch(_RECENT_OVERLAYS_SQL)
+        rows = await conn.fetch(_RECENT_OVERLAYS_SQL)
+        overlays = []
+        for row in rows:
+            if not row.get("cleanup_only"):
+                overlays.append(row)
+                continue
+            if row["field_geometry_version"] is not None:
+                try:
+                    await _retire_old_boundary(conn, writer_pool, row)
+                except Exception as exc:
+                    failed += 1
+                    log.warning("Boundary cleanup failed: %s", type(exc).__name__)
         if not overlays:
             newest = await conn.fetchval(_NEWEST_OVERLAY_SQL)
         for ov in overlays:
             if not is_evaluable(ov):
                 unevaluable += 1
+                continue
             try:
                 if writer_pool is None:
-                    total += await process_overlay(conn, ov)
+                    count = await process_overlay(conn, ov, reader=conn)
                 else:
-                    total += await _write_scoped(writer_pool, ov)
+                    count = await _write_scoped(writer_pool, ov, reader=conn)
+                if count is None:
+                    unevaluable += 1
+                else:
+                    total += count
             except Exception as exc:  # noqa: BLE001 — صفٌّ واحدٌ لا يُسقِط الدفعة
                 failed += 1
                 log.warning(
@@ -264,8 +398,10 @@ async def run() -> None:
         log.error("JOBS_DATABASE_URL/DATABASE_URL غير مضبوط — المحرّك معطّل")
         return
     # RESTART-POLICY-BYPASSES-DEPENDS-ON-HEALTH-01: إعادة restart لا تنتظر Postgres.
+    # A DSN parameter must not weaken the TLS mode set by Compose.
+    tls = "verify-full" if os.getenv("PGSSLMODE") == "verify-full" else None
     pool = await retry_startup_connect(
-        asyncpg.create_pool, JOBS_DSN, statement_cache_size=0, min_size=1, max_size=4
+        asyncpg.create_pool, JOBS_DSN, statement_cache_size=0, min_size=1, max_size=4, ssl=tls
     )
     async with AsyncExitStack() as stack:
         stack.push_async_callback(pool.close)
@@ -275,7 +411,12 @@ async def run() -> None:
             if not writer_dsn.strip() or writer_dsn == JOBS_DSN:
                 raise ValueError("A distinct weather signal writer is required")
             writer_pool = await retry_startup_connect(
-                asyncpg.create_pool, writer_dsn, statement_cache_size=0, min_size=1, max_size=2
+                asyncpg.create_pool,
+                writer_dsn,
+                statement_cache_size=0,
+                min_size=1,
+                max_size=2,
+                ssl=tls,
             )
             stack.push_async_callback(writer_pool.close)
             await verify_role_split(pool, writer_pool)

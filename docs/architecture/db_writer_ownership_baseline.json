@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "9fcf68c8f51281c9672049ac721e7ea43765d227",
+  "measured_on": "467544f03f0014e456583f806ed6489042626889",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -136,7 +136,6 @@
       "field_lifecycle_transitions::field-management-service",
       "field_state::field-management-service",
       "field_state_snapshots::raster-service",
-      "field_weather_overlay::weather-service",
       "fields::field-management-service",
       "geometry_editing_sessions::field-management-service",
       "imagery_automation_fields::raster-service",
@@ -181,6 +180,8 @@
       "users::sahool-platform",
       "weather_automation_cache::weather-service",
       "weather_automation_locations::weather-service",
+      "weather_forecasts::weather-service",
+      "weather_grid::weather-service",
       "workflow_state::erp-bridge"
     ],
     "dynamic_table_sql_sites": {
@@ -280,12 +281,6 @@
       "field_irrigation_source_assignments": {
         "measured_readers": [
           "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "field_weather_overlay": {
-        "measured_readers": [
-          "weather-signal-engine"
         ],
         "table_name_value_sites": []
       },
@@ -493,6 +488,18 @@
           "sahool-platform"
         ],
         "table_name_value_sites": []
+      },
+      "weather_forecasts": {
+        "measured_readers": [
+          "weather-service"
+        ],
+        "table_name_value_sites": []
+      },
+      "weather_grid": {
+        "measured_readers": [
+          "weather-service"
+        ],
+        "table_name_value_sites": []
       }
     },
     "undeclared": {
@@ -583,6 +590,9 @@
       ],
       "fields::scripts": [
         "scripts/ci/backfill_ui_sync_gate.py"
+      ],
+      "fields::weather-signal-engine": [
+        "services/weather-signal-engine/src/main.py"
       ],
       "inventory_batches::mcp_servers": [
         "services/mcp_servers/market_db_authz.py"
@@ -747,8 +757,6 @@
       "vri_prescription_zones",
       "vri_prescriptions",
       "weather_alerts",
-      "weather_forecasts",
-      "weather_grid",
       "weather_observations",
       "webhook_deliveries",
       "wofost_seasons",

@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "597e5cdcc1e2d33ac377a4618ec4ea63fc219afd",
+  "measured_on": "58949e71480a0af74fc390358487c55e81689a38",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "050890c708eb8a64fc9d671546cadfb9be48bf12df74cf3cd00a4f0a40ab083c",
+  "measurement_input_digest": "cd6bf28b0594e23280beafbc7dcffca51e4e6cbe71c3d89a95836653605fc977",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "099b9f7ce4654d2adafb2b015429c9973953152324d98ae0c445f271b7c0f656",
+  "measurement_basis_digest": "2465f941a11ec87ac5d636ed0514259cd86ca0705e14ad7553bc1c6f2e11173d",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -12,7 +12,7 @@
     },
     {
       "path": "agents/notification/agent.py",
-      "sha256": "4902de922e45924c27026cf923c52bc65ce79e3b474e42194c8a31f6c3ecb32a"
+      "sha256": "25b7092ed2eee39e5a972886d2bd5a78cd38d8781e36241eeb66e06dfedb5e19"
     },
     {
       "path": "scripts/advisor_ndvi_projection.py",
@@ -236,7 +236,7 @@
     },
     {
       "path": "services/scout-ingest-service/field_forms_api.py",
-      "sha256": "33090cc6583c308e6fc2ec262cbdcf02b402e02ea638db25fd29695121d042c9"
+      "sha256": "cbfe1b78334580f33204e5c7782313f4b6781699c9cc9328975e39b2b579b5b0"
     },
     {
       "path": "services/scout-ingest-service/grants_admin_api.py",
@@ -295,8 +295,12 @@
       "sha256": "348763fb614b206419c9e02f5fd2793bf94b891c30b4896068b571bdc9beded2"
     },
     {
+      "path": "services/weather-service/overlay_writer.py",
+      "sha256": "a4b23482a170bbd84aab808135d7a04af1e1aafdd3b03fa3ec144b45777b591d"
+    },
+    {
       "path": "services/weather-signal-engine/src/main.py",
-      "sha256": "921158e5105666286a52da0aac3ed2ae166556b9aa4013afffa1eb00c384206c"
+      "sha256": "559862fb8b81b9460d11526143e4e6db6e2d1cc6cae6ed9dab912a160c940407"
     },
     {
       "path": "shared/actuation_killswitch.py",

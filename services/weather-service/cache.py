@@ -4,6 +4,7 @@ import json
 import os
 from time import monotonic
 from typing import Any
+from uuid import uuid4
 
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 TTL_S = float(os.getenv("WEATHER_CACHE_TTL_S", "600"))
@@ -176,3 +177,38 @@ def stats() -> dict[str, Any]:
     if _REDIS_ERROR:
         payload["redis_error"] = _REDIS_ERROR
     return payload
+
+
+def probe() -> dict[str, Any]:
+    """Exercise both cache namespaces even on first boot and after ACL changes."""
+    global _REDIS_ERROR
+    result = stats()
+    client = _REDIS_CLIENT
+    if result["backend"] != "redis":
+        return result
+    if client is None:
+        result["redis_error"] = "ClientUnavailable"
+        return result
+    try:
+        if client.ping() is not True:
+            result["redis_error"] = "PingFailed"
+            return result
+        # Probe keys have their own short expiry. No DEL permission or application
+        # cache state is needed, and concurrent workers cannot read each other's probe.
+        token = "__readyz__:" + uuid4().hex
+        for key in (_fresh_key(token), _stale_key(token)):
+            if not (
+                client.setex(key, 15, b"ok")
+                and client.get(key) == b"ok"
+                and 0 < client.ttl(key) <= 15
+            ):
+                result["redis_error"] = "RoundTripFailed"
+                return result
+    except Exception as exc:
+        # Never echo the connection string or server message to the readiness endpoint.
+        result["redis_error"] = type(exc).__name__
+        return result
+    result["roundtrip_verified"] = True
+    result.pop("redis_error", None)
+    _REDIS_ERROR = None
+    return result

@@ -1049,3 +1049,31 @@ def test_concurrent_predicts_never_interleave_set_image_and_predict(svc, monkeyp
     kinds = [k for k, _ in predictor.order]
     # كلّ set_image يتبعه predict مباشرةً — لا set ثانٍ قبل predict الأوّل.
     assert kinds == ["set", "predict"] * 4, predictor.order
+
+
+def test_readyz_identifies_its_own_image_and_rejects_another_service(
+    svc, client, monkeypatch, tmp_path
+):
+    import json
+    from functools import partial
+
+    from shared import runtime_identity
+
+    _arm(svc, monkeypatch)
+    metadata = tmp_path / "build.json"
+    stamp = {"service": "sam2-inference", "git_sha": "a" * 40, "build_id": "qualification-12"}
+    metadata.write_text(json.dumps(stamp), encoding="utf-8")
+    load = runtime_identity.load_build_identity
+    monkeypatch.setattr(
+        runtime_identity, "load_build_identity", partial(load, metadata_path=metadata)
+    )
+    identity = client.get("/readyz").json()["runtime_identity"]
+    assert identity["metadata_source"] == "immutable-image-file"
+    assert {key: identity[key] for key in stamp} == stamp
+
+    foreign = tmp_path / "foreign.json"
+    foreign.write_text(json.dumps({**stamp, "service": "other"}), encoding="utf-8")
+    monkeypatch.setattr(
+        runtime_identity, "load_build_identity", partial(load, metadata_path=foreign)
+    )
+    assert client.get("/readyz").json()["runtime_identity"] is None

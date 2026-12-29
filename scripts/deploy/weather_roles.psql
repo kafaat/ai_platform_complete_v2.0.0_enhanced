@@ -1,0 +1,62 @@
+-- One database, three dedicated logins. Set weather_tenants to a comma-separated
+-- list of approved UUIDs. No passwords or admin credentials enter the application.
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL search_path = pg_catalog,public;
+SET LOCAL lock_timeout = '5s';
+SELECT set_config('sahool.weather_tenants', :'weather_tenants', true);
+DO $$
+DECLARE
+    allowed uuid[] := string_to_array(current_setting('sahool.weather_tenants'), ',')::uuid[];
+    principal text;
+    tbl text;
+BEGIN
+    IF coalesce(cardinality(allowed),0)=0 OR '00000000-0000-0000-0000-000000000000'::uuid=ANY(allowed) THEN
+        RAISE EXCEPTION 'approved tenant list required';
+    END IF;
+    FOREACH principal IN ARRAY ARRAY['sahool_weather_reader','sahool_weather_writer','sahool_weather_overlay'] LOOP
+        IF NOT EXISTS (SELECT FROM pg_roles r WHERE rolname=principal AND rolcanlogin AND NOT
+            (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+            AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid)) THEN
+            RAISE EXCEPTION 'a dedicated restricted login is required for %',principal;
+        END IF;
+    END LOOP;
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO sahool_weather_reader,sahool_weather_writer,sahool_weather_overlay',
+                   current_database());
+    FOREACH tbl IN ARRAY ARRAY['fields','field_weather_overlay','weather_signals'] LOOP
+        IF NOT EXISTS (SELECT FROM pg_class WHERE oid=format('public.%I',tbl)::regclass
+                        AND relrowsecurity AND relforcerowsecurity) THEN
+            RAISE EXCEPTION 'expected forced row security on %',tbl;
+        END IF;
+        -- Prevent a tenant session setting from widening the deployment allowlist.
+        EXECUTE format('DROP POLICY IF EXISTS weather_worker_allowlist ON public.%I',tbl);
+        EXECUTE format('CREATE POLICY weather_worker_allowlist ON public.%I AS RESTRICTIVE
+            FOR ALL TO sahool_weather_reader,sahool_weather_writer,sahool_weather_overlay
+            USING (tenant_id=ANY(%L::uuid[])) WITH CHECK (tenant_id=ANY(%L::uuid[]))',
+            tbl,allowed,allowed);
+    END LOOP;
+    -- The read-only scheduler has no single tenant context. Its restrictive
+    -- allowlist above still applies even if another SELECT policy is permissive.
+    DROP POLICY IF EXISTS weather_worker_read ON public.field_weather_overlay;
+    CREATE POLICY weather_worker_read ON public.field_weather_overlay
+        FOR SELECT TO sahool_weather_reader USING (true);
+END $$;
+GRANT USAGE ON SCHEMA public TO sahool_weather_reader,sahool_weather_writer,sahool_weather_overlay;
+GRANT SELECT ON public.field_weather_overlay TO sahool_weather_reader;
+GRANT SELECT, INSERT, DELETE ON public.weather_signals TO sahool_weather_writer;
+-- The scheduler validates the version in a tenant-local transaction. The
+-- geometry itself remains visible only to the scoped projection worker.
+GRANT SELECT (tenant_id, field_id, geometry_version) ON public.fields TO sahool_weather_reader;
+GRANT SELECT (tenant_id, field_id, geom, geometry_version) ON public.fields TO sahool_weather_overlay;
+GRANT SELECT ON public.weather_grid, public.weather_forecasts TO sahool_weather_overlay;
+GRANT SELECT, INSERT ON public.field_weather_overlay TO sahool_weather_overlay;
+GRANT UPDATE (
+    temperature_min_c, temperature_max_c, temperature_avg_c,
+    humidity_avg_percent, wind_speed_avg_ms, precipitation_sum_mm,
+    precipitation_probability, et0_sum_mm, delta_t_avg_c,
+    spray_suitability_score, disease_risk_score, heat_stress_hours,
+    frost_risk_hours, trafficability_score, grid_cells_count,
+    hours_evaluated, frost_evaluable_hours, heat_evaluable_hours,
+    field_geometry_version, wind_gust_max_ms, spatial_coverage
+) ON public.field_weather_overlay TO sahool_weather_overlay;
+COMMIT;
