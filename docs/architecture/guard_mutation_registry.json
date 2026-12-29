@@ -155,8 +155,8 @@
       "mutations": [
         {
           "expect": "test_live_waiver_configs_carry_no_invisible_deadline",
-          "find": "      \"expiry\": \"2027-03-30\",\n",
-          "replace": "      \"expires\": \"2027-03-30\",\n",
+          "find": "      \"tracking\": \"DISPATCH-CONSUME-UI\",\n      \"expiry\": \"2027-03-31\"\n",
+          "replace": "      \"tracking\": \"DISPATCH-CONSUME-UI\",\n      \"expires\": \"2027-03-31\"\n",
           "test": "tests_v9/test_waiver_expiry_guard.py",
           "why": "الملفُّ الحيُّ راتشِت: عودةُ تهجٍّ واحدٍ إلى البيانات تُخفي موعداً عن الحارس ولو بقي منطقُه سليماً. ومنطقٌ صحيحٌ فوق بياناتٍ لا يبلغها لا يحرس شيئاً."
         }

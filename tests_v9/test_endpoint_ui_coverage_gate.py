@@ -46,9 +46,7 @@ def test_no_waiver_has_real_ui_evidence() -> None:
             continue
         for f in base.rglob("*"):
             rel = str(f.relative_to(REPO))
-            if f.suffix.lower() not in {".ts", ".tsx", ".js", ".jsx", ".dart"}:
-                continue
-            if ".test." in rel or "/e2e/" in rel:
+            if not mod.runtime_source(f):
                 continue
             fe.append((rel, f.read_text(encoding="utf-8", errors="ignore")))
 
@@ -399,3 +397,34 @@ def test_service_token_scan_on_a_synthetic_router(tmp_path, monkeypatch) -> None
         "/in-dependencies",
         "/private",
     }
+
+
+def test_description_test_and_wrong_method_cannot_substitute_for_live_client(tmp_path, monkeypatch):
+    gate = _load_gate()
+    monkeypatch.setattr(gate, "REPO", tmp_path)
+    root = tmp_path / "frontend/src"
+    root.mkdir(parents=True)
+    for file in (
+        "hooks/read.test.tsx",
+        "lib/api.spec.ts",
+        "views/__tests__/x.ts",
+        "sections/fieldWorkspaceCompletionContract.ts",
+        "config/backendCoverageRegistry.ts",
+    ):
+        p = root / file
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("kongApi.get('/private/only-in-test')")
+    assert "only-in-test" not in gate.collect_frontend_corpus()
+    p = root / "source.ts"
+    entry = {"method": "GET", "client_file": "frontend/src/source.ts", "evidence": "/a/${id}/b"}
+    for bad in (
+        "kongApi.post(`/a/${id}/b`)",
+        "kongApi.get('/a/')",
+        "// kongApi.get(`/a/${id}/b`)",
+        "/* kongApi.get(`/a/${id}/b`) */",
+        "const path = `/a/${id}/b`",
+    ):
+        p.write_text(bad)
+        assert not gate.client_call(entry)
+    p.write_text("await kongApi.get<Result>(\n `/a/${id}/b`, {signal})")
+    assert gate.client_call(entry)

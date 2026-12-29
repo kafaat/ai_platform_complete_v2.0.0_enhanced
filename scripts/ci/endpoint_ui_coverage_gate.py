@@ -50,7 +50,35 @@ USER_FACING_AUDIENCES = frozenset({"farmer", "agronomist", "manager", "admin"})
 # ملفّات «سرد-فقط» تُقصى من corpus الدليل: تسرد مسارات دون استدعائها فعلاً، فاعتبارها
 # دليل تغطية يُنتِج «تغطية وهميّة» (مسار مغطّى بلا شاشة). backendCoverageRegistry
 # سجلّ توثيق config صريح (٨٥ مساراً، صفر استدعاء). أضِف أيّ سجلّ مماثل هنا.
-PHANTOM_EVIDENCE_FILES = ("config/backendCoverageRegistry.ts",)
+PHANTOM_EVIDENCE_FILES = (
+    "config/backendCoverageRegistry.ts",
+    "sections/fieldWorkspaceCompletionContract.ts",
+)
+
+
+def runtime_source(path: Path) -> bool:
+    rel = path.relative_to(REPO)
+    return (
+        path.suffix.lower() in {".ts", ".tsx", ".js", ".jsx", ".dart"}
+        and not rel.as_posix().endswith(PHANTOM_EVIDENCE_FILES)
+        and not set(rel.parts).intersection({"test", "tests", "__tests__", "e2e", "__mocks__"})
+        and not re.search(r"\.(?:spec|test)\.|_test\.dart$", path.name)
+    )
+
+
+def client_call(entry: dict) -> bool:
+    """Require method and full URL template together in the client owning a new binding."""
+    path = REPO / entry["client_file"]
+    if not path.is_file() or not runtime_source(path):
+        return False
+    source = _LINE_COMMENT.sub("", _read(path))
+    source = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
+    method, literal = entry["method"].lower(), entry["evidence"]
+    pattern = (
+        rf"""\bkongApi\.{re.escape(method)}(?:<[^>]+>)?\s*\(\s*(['"`]){re.escape(literal)}\1"""
+    )
+    return re.search(pattern, source) is not None
+
 
 # نمط تعليق سطريّ TS/JS: مسار داخل تعليق ليس استدعاءً — يُزال قبل بناء corpus الدليل.
 _LINE_COMMENT = re.compile(r"^\s*//.*$", re.MULTILINE)
@@ -183,11 +211,8 @@ def collect_frontend_corpus() -> str:
         if not base.exists():
             continue
         for f in base.rglob("*"):
-            if f.suffix.lower() not in {".ts", ".tsx", ".js", ".jsx", ".dart"}:
+            if not runtime_source(f):
                 continue
-            rel = f.relative_to(REPO).as_posix()
-            if any(rel.endswith(p) for p in PHANTOM_EVIDENCE_FILES):
-                continue  # سجلّ سرد صريح — لا يُحتسب دليلاً.
             text = _read(f)
             text = _LINE_COMMENT.sub("", text)  # مسار في تعليق ليس استدعاءً.
             chunks.append(text)
@@ -248,7 +273,7 @@ def run_gate() -> int:
     failures: list[str] = []
     for entry in cfg["core_endpoints"]:
         evidence = entry["evidence"]
-        if evidence not in corpus:
+        if evidence not in corpus or ("client_file" in entry and not client_call(entry)):
             failures.append(
                 f"  ✗ {entry['endpoint']} (جمهور: {entry['audience']}) — لا دليل واجهة للنمط `{evidence}`"
             )

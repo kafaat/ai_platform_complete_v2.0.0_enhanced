@@ -1526,6 +1526,13 @@
       "evidence": "/api/v1/fields"
     },
     {
+      "endpoint": "/api/v1/fields/{field_id}/indicator-observations/{view}",
+      "audience": "farmer",
+      "evidence": "/api/v1/fields/${encodeURIComponent(fieldId)}/indicator-observations/${view}",
+      "method": "GET",
+      "client_file": "frontend/src/services/api/indicatorObservations.ts"
+    },
+    {
       "endpoint": "/api/v1/fields/{field_id}/input-traceability",
       "audience": "farmer",
       "evidence": "/api/v1/fields"
@@ -2116,6 +2123,13 @@
       "evidence": "/api/v1/learning/activation-status"
     },
     {
+      "endpoint": "/api/v1/learning/calibration-dataset",
+      "audience": "manager",
+      "evidence": "/api/v1/learning/calibration-dataset",
+      "method": "GET",
+      "client_file": "frontend/src/services/api/calibrationSummary.ts"
+    },
+    {
       "endpoint": "/api/v1/learning/external-prior-blend",
       "audience": "agronomist",
       "evidence": "/api/v1/learning/external-prior-blend"
@@ -2444,6 +2458,13 @@
       "endpoint": "/api/v1/sampling/strategy",
       "audience": "agronomist",
       "evidence": "/api/v1/sampling/strategy"
+    },
+    {
+      "endpoint": "/api/v1/scenario/economics",
+      "audience": "agronomist",
+      "evidence": "/api/v1/scenario/economics",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/economicScenarios.ts"
     },
     {
       "endpoint": "/api/v1/scenario/planting-date",
