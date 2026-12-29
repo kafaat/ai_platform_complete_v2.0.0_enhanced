@@ -203,10 +203,11 @@ async def test_an_unreadable_2xx_body_is_unconfirmed_not_a_crash(monkeypatch, se
         return httpx.Response(201, content=b"<html>proxy</html>")
 
     _route_to(monkeypatch, handler)
-    with pytest.raises(RuntimeError, match="task_service_persistence_unconfirmed"):
+    with pytest.raises(RuntimeError, match="task_service_persistence_unconfirmed") as caught:
         await GroundVerificationBridge("http://fm").create_scouting_task(
             anomaly=ANOMALY, tenant_id=TENANT, idempotency_key="f" * 64
         )
+    assert caught.value.__cause__ is None, "a log of the chain would hold the body"
 
 
 @pytest.mark.asyncio
@@ -1381,8 +1382,19 @@ def _ask_for_imagery(url, token):
     )
 
 
+def _tell_the_platform(url, token, what):
+    from post_execution_bridge import PostExecutionBridge
+
+    bridge = PostExecutionBridge()
+    bridge.platform_url = url
+    said = {"authorization": token, "tenant_id": TENANT, "payload": {}}
+    if what == "verify":
+        return bridge.verify_outcome(execution_request_id="E", verified_by="u", **said)
+    return bridge.attribute_learning(outcome_id="O", attributed_by="u", **said)
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("asked", ["create", "find", "imagery"])
+@pytest.mark.parametrize("asked", ["create", "find", "imagery", "verify", "attribute"])
 @pytest.mark.parametrize("token", ["canary\n", "canary ", "canary-é"])
 async def test_a_malformed_token_is_not_in_the_error_or_its_causes(
     monkeypatch, service_env, token, asked
@@ -1402,8 +1414,10 @@ async def test_a_malformed_token_is_not_in_the_error_or_its_causes(
             ),
             "find": lambda: bridge.find_scouting_task(anomaly=ANOMALY, tenant_id=TENANT),
             "imagery": lambda: _ask_for_imagery(url, token),
+            "verify": lambda: _tell_the_platform(url, token, "verify"),
+            "attribute": lambda: _tell_the_platform(url, token, "attribute"),
         }
-        with pytest.raises(RuntimeError, match="(task_service|raster_follow_up)_unavail") as caught:
+        with pytest.raises(RuntimeError, match="^[a-z_]+_unavailable$") as caught:
             await calls[asked]()
     # The source lines of this test name the word too; the messages must not.
     shown = [

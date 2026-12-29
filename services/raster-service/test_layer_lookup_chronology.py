@@ -178,7 +178,7 @@ async def test_the_store_decides_and_memory_answers_only_when_it_cannot_be_asked
     answers[:] = [row, None, {**row, "cog_url": "new"}, {**row, "cog_url": "gone"}, "none", None]
     same = await resolve()  # the store names this very file
     assert (same["cog_url"], same["quality_score"], same["geometry_revision"]) == ("mine", 1, 3)
-    assert same["source_format"] == "maker"
+    assert "source_format" not in same, "the same answer on every worker"
     assert await resolve() is mine, "the store could not be asked"
     assert (await resolve())["cog_url"] == "new"
     assert await resolve() is mine, "the file the store names is not on this host"
@@ -206,21 +206,21 @@ def _asker(monkeypatch, answer, layers, by_field, index="evi", day="latest"):
 
 
 @pytest.mark.asyncio
-async def test_what_the_maker_recorded_is_told_at_every_read_and_the_day_as_the_store_has_it(
-    monkeypatch,
-):
-    """The images of one scene are compared by their day: one with an hour is not another scene."""
+async def test_the_worker_that_made_an_image_answers_as_every_other(monkeypatch):
+    """Readers hash the answer, and compare the images of one scene by their day: a source or an
+    hour that only the maker remembers would make another observation of the same image. What the
+    store has cleared (here the mask) does not come back from memory either."""
     said = {"index": "evi", "cog_url": "same", "asset_status": "ready"}
-    made = asset("2026-10-01T07:31:00Z", source="sentinel2_l2a", scene_id="s", **said)
+    made = asset("2026-10-01T07:31:00Z", source_format="sentinel2_l2a", qa_mask_version="m", **said)
 
     async def fetch(*args, **kwargs):
         return asset("2026-10-01", quality_score=0.9, created_at="2026-10-02T00:00:00Z", **said)
 
+    elsewhere = await _asker(monkeypatch, fetch, {}, {})()
     ask = _asker(monkeypatch, fetch, {"made": made}, {"F": ["made"]})
     for read in range(3):
-        found = await ask()
-        assert (found["acquisition_date"], found["source"]) == ("2026-10-01", "sentinel2_l2a"), read
-        assert (found["quality_score"], found["scene_id"]) == (0.9, "s"), "unknown is no answer"
+        assert await ask() == elsewhere, read
+    assert elsewhere["quality_score"] == 0.9 and elsewhere["qa_mask_version"] is None
 
 
 @pytest.mark.asyncio
@@ -248,26 +248,13 @@ async def test_an_image_published_while_the_store_is_asked_is_not_withdrawn(
 @pytest.mark.parametrize("algorithm,left", [("a/1", "stale"), ("a/2", "ready")])
 async def test_only_the_same_product_is_replaced(monkeypatch, algorithm, left):
     same = {"index": "evi", "scene_id": "s", "geometry_revision": 3, "asset_status": "ready"}
-    held = asset("2026-10-01", cog_url="before", algorithm_version=algorithm, source="x", **same)
+    held = asset("2026-10-01", cog_url="before", algorithm_version=algorithm, **same)
 
     async def fetch(*args, **kwargs):
         return asset("2026-10-01", cog_url="after", algorithm_version="a/1", **same)
 
     found = await _asker(monkeypatch, fetch, {"held": held}, {"F": ["held"]})()
     assert (found["cog_url"], held["asset_status"]) == ("after", left)
-    assert "source" not in found, "recorded of another file"
-
-
-@pytest.mark.asyncio
-async def test_a_native_image_is_answered_by_the_store_alone(monkeypatch):
-    signed = {"algorithm_version": ndvi_revision.SIGNED_NATIVE, "cog_url": "same"}
-    held = asset("2026-10-01T07:31:00Z", signed_ndvi_verified=True, stats={"mean": 9}, **signed)
-
-    async def fetch(*args, **kwargs):
-        return asset("2026-10-01", **signed)
-
-    found = await _asker(monkeypatch, fetch, {"held": held}, {"F": ["held"]}, index="ndvi")()
-    assert found["cog_url"] == "same" and "stats" not in found
 
 
 @pytest.mark.parametrize(
