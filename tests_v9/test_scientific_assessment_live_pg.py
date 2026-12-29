@@ -212,3 +212,27 @@ def test_station_qualification_never_promotes_weaker_sources(monkeypatch, archiv
             assert data["field_facts"]["observed"]["C4"]["values"]["value"] == 17
 
     asyncio.run(run())
+
+
+def test_meter_and_harvest_reviews_preserve_other_engines_when_station_offline(monkeypatch):
+    async def run():
+        async with scenario(monkeypatch) as (client, _, actor, field, _season):
+            _offline(monkeypatch)
+            view = await workspace(client, field)
+            pressure = submission(view, "I2", {"value": 2})
+            await send(client, pressure)
+            sample = submission(await workspace(client, field), "G2", {"wet_kg": 4, "dry_kg": 3})
+            await send(client, sample)
+            actor.user_id = str(uuid4())
+            await send(client, review(await workspace(client, field), pressure))
+            before, analyses = await _listing(client, field)
+            assert _values(analyses["pressure_head"])["pressure_head_m"] == 20.394
+            assert "sample_balance" not in analyses
+            await send(client, review(await workspace(client, field), sample))
+            after, rows = await _listing(client, field)
+            assert before["field_facts"]["facts_id"] != after["field_facts"]["facts_id"]
+            assert _values(rows["sample_balance"])["dry_pct"] == 75
+            assert analyses["pressure_head"] == rows["pressure_head"]
+            assert rows["station_et0"]["status"] == "missing"
+
+    asyncio.run(run())

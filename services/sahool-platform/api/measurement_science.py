@@ -4,9 +4,12 @@ No output enriches the decision inputs, dispatches an action or books water.
 A missing prerequisite belongs only to the calculation that consumes it.
 """
 
+import math
+
 from core.canonical_field_state import DecisionScopeMismatch
 from core.crop_cards.loader import load_crop_card
 from core.engines import fao56
+from core.irrigation_water_analysis import classify_ec
 from core.measurement_catalog import normalize_values
 from core.season_phenology import resolve_crop_id, stage_kc
 
@@ -15,6 +18,10 @@ from api.water_ledger_compute import irrigation_mm_from_volume
 from shared.soil_texture import usda_texture_class
 
 _LABELS = {
+    "water_ec": "ملوحة مياه الري وفق FAO-29",
+    "water_ph": "نطاق حموضة مياه الري وفق FAO-29",
+    "pressure_head": "ارتفاع عمود الماء المكافئ للضغط",
+    "sample_balance": "ميزان كتلة عيّنة الحصاد",
     "station_et0": "البخر والنتح المرجعي للمحطة · FAO-56",
     "crop_etc": "البخر والنتح القياسي للمحصول",
     "soil_water_capacity": "السعة المائية التقديرية حسب قوام التربة",
@@ -224,22 +231,132 @@ def _irrigation(observed):
     )
 
 
+def _water_sources(observed, code):
+    """FAO Irrigation and Drainage Paper 29 Rev.1 table 1, never a blend."""
+    ec = code == "I3"
+    unit = "dS/m" if ec else "-"
+    sources = _owner(observed, code, unit).get("sources")
+    if not isinstance(sources, list) or not sources:
+        raise ValueError("no_water_samples")
+    values = [s["value"] for s in sources]
+    if not all(
+        type(v) in (float, int) and math.isfinite(v) and v >= 0 and (ec or v <= 14) for v in values
+    ):
+        raise ValueError("invalid_water_sample")
+    low, high = min(values), max(values)
+    if ec:
+        label = {"low": "منخفضة", "moderate": "طفيفة إلى متوسطة", "severe": "شديدة"}
+        verdict = label[classify_ec(high)["class"]]
+        note = "أشد قيود الملوحة بين المصادر المفحوصة حسب ECw فقط. لا يمثل ملوحة خليط أو نفاذية التربة أو صلاحية الري."
+    else:
+        verdict = "ضمن المجال المعتاد" if 6.5 <= low <= high <= 8.4 else "مراجعة مصدر خارج المجال"
+        note = "المجال المعتاد 6.5 إلى 8.4. لا يُحسب متوسط pH للمصادر ولا يُقترح تعديل كيميائي."
+    return _analysis(
+        "water_ec" if ec else "water_ph",
+        "available",
+        [code],
+        note,
+        [
+            _output("sources", "عدد المصادر", len(values), ""),
+            _output("minimum", "أدنى قيمة", low, unit if ec else "pH"),
+            _output("maximum", "أعلى قيمة", high, unit if ec else "pH"),
+            _output("screening", "أشد القيود" if ec else "مراجعة المجال", verdict, ""),
+        ],
+    )
+
+
+def _pressure(observed):
+    pressure = _measurement(observed, "I2", "bar")
+    if pressure is None:
+        raise ValueError("pressure_missing")
+    # h=p/(rho*g); one bar is 100000 Pa. Head at one location is not total dynamic head.
+    head = pressure * 100 / 9.80665
+    return _analysis(
+        "pressure_head",
+        "available",
+        ["I2"],
+        "ارتفاع مكافئ عند نقطة القياس بكثافة مرجعية 1000 كغ/م³ وتسارع 9.80665 م/ث². لا يحدد رفع المضخة الكلي أو كفاءتها.",
+        [_output("pressure_head_m", "ارتفاع عمود الماء", round(head, 3), "m")],
+    )
+
+
+def _harvest(observed):
+    fact = observed["G2"]
+    if fact["unit"] != "kg" or fact["source"] != "manual":
+        raise ValueError("sample_identity")
+    sample = normalize_values("G2", fact["values"])
+    moisture = sample["moisture_pct"]
+    return _analysis(
+        "sample_balance",
+        "available",
+        ["G2"],
+        "يفترض ثبات الوزن بعد التجفيف وأن الفاقد ماء. لا تُدمج مساحة عيّنة أخرى أو تُعمّم النتيجة على الحقل.",
+        [
+            _output("lost_kg", "فاقد التجفيف", round(sample["wet_kg"] - sample["dry_kg"], 6), "kg"),
+            _output("water_pct", "الرطوبة على أساس رطب", round(moisture, 3), "%"),
+            _output("dry_pct", "نسبة المادة الجافة", round(100 - moisture, 3), "%"),
+        ],
+    )
+
+
+def _evaluate(engine, codes, calculate):
+    # Only data errors in a pure calculation are local. Never mask a scope
+    # mismatch or catch an authorization / transaction failure from an owner.
+    try:
+        result = calculate()
+        if any(
+            type(o["value"]) is float and not math.isfinite(o["value"]) for o in result["outputs"]
+        ):
+            raise ValueError("nonfinite_output")
+        return result
+    except DecisionScopeMismatch:
+        raise
+    except (ArithmeticError, ValueError, TypeError, KeyError, AttributeError, IndexError):
+        return _analysis(
+            engine, "invalid", codes, "تعذّر التحقق من وحدة المدخلات أو قيمها. راجع سجل القياس."
+        )
+
+
 async def scientific_assessment(conn, inputs, facts, readings, now, limitations):
     if facts["field_id"] != inputs.scope.field_id or facts["season_id"] != inputs.scope.season_id:
         raise DecisionScopeMismatch("decision_scope_mismatch")
     observed = facts["observed"]
-    if inputs.enabled_ids is not None and "irrigation" not in inputs.enabled_ids:
-        analyses = [
-            _analysis(key, "disabled", [], "محرك الري معطّل في الإعدادات.") for key in _LABELS
-        ]
-    else:
-        status, pm = await station_reference(conn, inputs.scope, readings, now, limitations)
-        analyses = [
-            _weather(status, pm, observed),
-            _crop(inputs, observed, status, pm),
-            _soil(observed),
-            _irrigation(observed),
-        ]
+    enabled = inputs.enabled_ids
+
+    def permits(name):
+        return enabled is None or name in enabled
+
+    status, pm = "disabled", None
+    if permits("irrigation"):
+        # A missing row for one weather channel cannot suppress the volume or soil result.
+        if all(
+            isinstance(readings.get(k), dict) and "status" in readings[k]
+            for k in ("C1", "C2", "C3", "C4")
+        ):
+            status, pm = await station_reference(conn, inputs.scope, readings, now, limitations)
+        else:
+            status = "missing"
+    branches = [
+        ("irrigation", "station_et0", ["C1", "C4"], lambda: _weather(status, pm, observed)),
+        ("irrigation", "crop_etc", ["C1", "C4", "O2"], lambda: _crop(inputs, observed, status, pm)),
+        ("irrigation", "soil_water_capacity", ["S8"], lambda: _soil(observed)),
+        ("irrigation", "irrigation_depth", ["I1", "O5"], lambda: _irrigation(observed)),
+    ]
+    # Supplemental results use only the named fact. No cross-sample joins.
+    for policy, engine, code, calculate in (
+        ("irrigation", "pressure_head", "I2", lambda: _pressure(observed)),
+        ("salinity_caution", "water_ec", "I3", lambda: _water_sources(observed, "I3")),
+        ("irrigation", "water_ph", "I4", lambda: _water_sources(observed, "I4")),
+        ("yield", "sample_balance", "G2", lambda: _harvest(observed)),
+    ):
+        if code in observed:
+            branches.append((policy, engine, [code], calculate))
+    analyses = [
+        _evaluate(engine, codes, calculate)
+        if permits(policy)
+        else _analysis(engine, "disabled", [], "المحرك المختص معطّل في الإعدادات.")
+        for policy, engine, codes, calculate in branches
+    ]
     return {
         "schema": "measurement_science.v1",
         "facts_id": facts["facts_id"],

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FieldReferenceCheck } from './FieldReferenceCheck';
 import { Link } from 'react-router';
 import { western } from '../lib/sessionRequests';
 import type { Calibration, Change, ConnectorBinding, ConnectorOption, ConnectorProfile, Definition, Measurements } from '../services/api/fieldMeasurements';
@@ -29,7 +30,7 @@ function number(raw: string) {
 }
 
 function Setup({data,def,save,option}: Props & {option: ConnectorOption}) {
-  const devices = (data.devices ?? []).filter(d => option.types.includes(d.type));
+  const devices = (Array.isArray(data.devices) ? data.devices : []).filter(d => d && typeof d.device_id==='string' && typeof d.name==='string' && option.types.includes(d.type));
   const [values,setValues] = useState<Record<string,string>>({});
   const [error,setError] = useState('');
   const calibration = Object.fromEntries(Object.keys(labels).map(k=>[k,number(values[k]??'')])) as Calibration;
@@ -104,10 +105,12 @@ function Current({data,def,save,b}:Props & {b: ConnectorBinding}) {
   const p=b.profile;
   const [disconnect,setDisconnect]=useState(false);
   const canReview=data.can_review && data.reviewable_codes.includes(def.code) && b.submitted_by.trim().toLowerCase()!==data.actor_id.trim().toLowerCase();
-  const expired=Date.parse(p.valid_until)<=Date.now();
+  const invalid=b.status==='invalid' || !p || !names[p.kind] || !Number.isFinite(Date.parse(p.valid_until)) || !Number.isFinite(Date.parse(p.valid_from));
+  const expired=invalid || Date.parse(p.valid_until)<=Date.now();
   const config={tenant_id:data.tenant_id,field_id:data.field_id,season_id:data.season_id,code:def.code,
     binding_id:b.id,device_id:p.device_id,channel:p.channel,raw_unit:p.raw_unit};
   return <div className="space-y-2 break-words">
+    {invalid ? <p role="alert">تعذّر التحقق من الربط. راجع نطاق الجهاز وأعد التهيئة.</p> : <>
     <p>{statuses[b.status]} · <bdi>{p.device_id}</bdi> · الشهادة <bdi>{p.certificate}</bdi></p>
     <p>من {new Date(p.valid_from).toLocaleString('ar')} إلى {new Date(p.valid_until).toLocaleString('ar')} · {p.max_minutes} دقيقة</p>
     {expired && <p className="text-amber-200">انتهت المعايرة. أرسل شهادة سارية.</p>}
@@ -122,8 +125,10 @@ function Current({data,def,save,b}:Props & {b: ConnectorBinding}) {
         href={'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(config,null,2))}
         download={def.code+'-probe.json'}>تنزيل إعدادات الموصّل دون مفاتيح</a>}
     </>}
+    <FieldReferenceCheck data={data} def={def} binding={b}/>
+    </>}
     {b.review_note && <p>قرار المراجعة · {b.review_note}</p>}
-    {b.status==='pending' && (canReview ?
+    {!invalid && b.status==='pending' && (canReview ?
       <form aria-label="مراجعة معايرة الجهاز" className="space-y-2" onSubmit={e=>{
         e.preventDefault();
         const form=new FormData(e.currentTarget);
@@ -151,7 +156,9 @@ export function ConnectorPanel(props:Props) {
   if(!option || !Array.isArray(option.types) || !names[option.kind] || (!data.can_configure && !binding)) return null;
   return <section className="min-w-0 space-y-3 rounded-xl border border-slate-700 bg-slate-900/60 p-4 text-sm">
     <h4 className="font-semibold text-emerald-200">موصّل الجهاز · {names[option.kind]}</h4>
-    {binding && <Current {...props} b={binding}/>}
+    {binding && (typeof binding.id==='string' && typeof binding.submitted_by==='string' &&
+      (binding.review_note==null || typeof binding.review_note==='string') ?
+      <Current key={binding.id} {...props} b={binding}/> : <p role="alert">تعذّر عرض إعدادات الربط.</p>)}
     {data.can_configure && <details>
       <summary className="cursor-pointer py-1">{binding?'تغيير الجهاز أو تجديد المعايرة':'ربط جهاز ومعايرته'}</summary>
       <Setup {...props} option={option}/>

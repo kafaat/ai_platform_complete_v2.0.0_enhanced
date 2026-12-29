@@ -29,6 +29,9 @@ export interface Definition {
 }
 type Status = 'available' | 'missing' | 'disabled' | 'invalid' | 'unavailable' | 'stale';
 interface Fact {
+  binding_id?: string;
+  bound_device_id?: string;
+  bound_certificate?: string;
   mode: Mode;
   status: Status;
   source: 'auto' | 'manual' | 'derived' | null;
