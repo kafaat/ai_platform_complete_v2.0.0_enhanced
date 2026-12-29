@@ -1,4 +1,4 @@
-name: Farmland 2235 immutable native replay and official generation
+name: Farmland 2235 stage verified generator output only
 on:
   push:
     branches: [ci/farmland-2235-official-gen-070e0845]
@@ -6,132 +6,11 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      CANDIDATE: f12d5aa2d09e2adbc9568ca790526c4c1a113bf5
-      BASE: ada77941bcd120c23b16fa931a1baee44e0bbace
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          ref: f12d5aa2d09e2adbc9568ca790526c4c1a113bf5
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            tests_v9/requirements-test.txt
-            services/sahool-platform/api/requirements.txt
-      - name: Install existing CI dependencies
-        run: pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
-      - name: Native RED and GREEN on shared energy envelope and graph
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          test -z "$(git status --porcelain)"
-          src=services/sahool-platform/api/canonical_energy_microgrid_capability.py
-          spec=tests_v9/test_canonical_energy_microgrid_capability.py
-          git restore --source="de678883e0e175f02b0c1f0033211a3cdf30a50c" -- services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py
-          set +e
-          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider "$spec" tests_v9/test_canonical_irrigation_capability_graph.py -k 'test_unqualified_measurement or test_saved_graph_requires_energy_evidence or test_energy_needs_joint_load_requalification' --junitxml="$RUNNER_TEMP/red.xml"
-          rc=$?
-          set -e
-          git restore --source="$CANDIDATE" -- services/sahool-platform/api
-          test "$rc" = 1
-          python - "$RUNNER_TEMP/red.xml" <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-          cases = ET.parse(sys.argv[1]).findall(".//testcase")
-          assert len(cases) == 5
-          assert all(c.find("failure") is not None and c.find("error") is None and c.find("skipped") is None for c in cases)
-          print("Native RED reproduced on the previous producer and graph:", len(cases))
-          PY
-          git restore --source="70b2971faf1b84556d1ccccbb5eec86392bcbb88" -- services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py
-          set +e
-          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider tests_v9/test_canonical_irrigation_capability_graph.py -k 'test_joint_window' --junitxml="$RUNNER_TEMP/red-joint.xml"
-          rc=$?
-          set -e
-          git restore --source="$CANDIDATE" -- services/sahool-platform/api
-          test "$rc" = 1
-          python - "$RUNNER_TEMP/red-joint.xml" <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-          cases = ET.parse(sys.argv[1]).findall(".//testcase")
-          assert len(cases) == 6 and sum(c.find("failure") is not None for c in cases) == 4
-          assert all(c.find("error") is None and c.find("skipped") is None for c in cases)
-          print("Native RED for hydraulic and MPC demand: 4 failed and 2 passed")
-          PY
-          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider "$spec" tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_hourly_energy_aware_irrigation_mpc.py tests_v9/test_canonical_knowledge_to_hourly_mpc_runtime.py --junitxml="$RUNNER_TEMP/green.xml"
-          python - "$RUNNER_TEMP/green.xml" <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-          cases = ET.parse(sys.argv[1]).findall(".//testcase")
-          assert len(cases) >= 179
-          assert sum(c.attrib["name"].startswith("test_permitted_loads_fit_joint_continuous_power[") for c in cases) == 4
-          assert any(c.attrib["name"] == "test_builds_verified_weakest_link_graph" for c in cases)
-          assert not any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in cases)
-          print("Native GREEN:", len(cases))
-          PY
-          test -z "$(git status --porcelain)"
-      - name: Official generators and release gates on immutable candidate
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          test -z "$(git status --porcelain)"
-          ruff check services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/api/persisted_canonical_repositories.py tests_v9/test_canonical_energy_microgrid_capability.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py tests_v9/test_hourly_schedule_readers_live_pg.py services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py tests_v9/test_canonical_knowledge_to_hourly_mpc_runtime.py
-          ruff format --check --diff services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/api/persisted_canonical_repositories.py tests_v9/test_canonical_energy_microgrid_capability.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py tests_v9/test_hourly_schedule_readers_live_pg.py services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py tests_v9/test_canonical_knowledge_to_hourly_mpc_runtime.py
-          PYTHONPATH=services/sahool-platform:. python -m pytest -q -p no:cacheprovider tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py --junitxml="$RUNNER_TEMP/perf.xml"
-          (
-            cd services/sahool-platform
-            PYTHONPATH=. python -m pytest -q -p no:cacheprovider tests/test_irrigation_runtime_orchestrator.py tests/test_irrigation_runtime_gate_expiry.py tests/test_irrigation_runtime_hour_identity.py --junitxml="$RUNNER_TEMP/runtime.xml"
-          )
-          python - "$RUNNER_TEMP/runtime.xml" "$RUNNER_TEMP/perf.xml" <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-          cases = [c for path in sys.argv[1:] for c in ET.parse(path).findall(".//testcase")]
-          assert sum(c.attrib["name"].startswith("test_hourly_energy_denial_survives_weather_join[") for c in cases) == 4
-          assert all(all(c.find(tag) is None for tag in ("error", "skipped", "failure")) for c in cases)
-          print("Runtime and connection lease checks:", len(cases))
-          PY
-          test -z "$(git status --porcelain)"
-          bash scripts/ci/regenerate_all_generated.sh
-          git diff --stat
-          git add -A
-          git diff --cached --name-status | tee "$RUNNER_TEMP/generated-paths.txt"
-          git diff --cached --exit-code -- services tests_v9 .github scripts migrations
-          git switch -c measured-2235
-          git -c user.name="Farmland isolated CI" -c user.email="ci@example.invalid" commit -m "chore(farmland): official generated artifacts for 2235"
-          test "$(git rev-parse HEAD^)" = "$CANDIDATE"
-          git bundle create "$RUNNER_TEMP/carrier.bundle" refs/heads/measured-2235 "^$CANDIDATE"
-          git bundle verify "$RUNNER_TEMP/carrier.bundle"
-          git rev-parse HEAD HEAD^{tree} HEAD^ | tee "$RUNNER_TEMP/identity.txt"
-          sha256sum "$RUNNER_TEMP/carrier.bundle" | tee "$RUNNER_TEMP/bundle.sha256"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: farmland-2235-native-official
-          path: |
-            ${{ runner.temp }}/red.xml
-            ${{ runner.temp }}/red-joint.xml
-            ${{ runner.temp }}/green.xml
-            ${{ runner.temp }}/runtime.xml
-            ${{ runner.temp }}/perf.xml
-            ${{ runner.temp }}/generated-paths.txt
-            ${{ runner.temp }}/identity.txt
-            ${{ runner.temp }}/carrier.bundle
-            ${{ runner.temp }}/bundle.sha256
-          retention-days: 7
-          if-no-files-found: warn
   stage:
-    needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/ci/farmland-2235-official-gen-070e0845' && github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced'
     permissions:
       contents: write
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -145,6 +24,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: farmland-2235-native-official
+          run-id: 52522290328
+          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/official
       - name: Validate single parent and generated paths before creating the isolated QA branch
         shell: bash
@@ -152,18 +33,27 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
           bundle="$RUNNER_TEMP/official/carrier.bundle"
+          echo "d889c7cff3fb28b710cf821b79aa3bd8180c609945c7b84e281eeacc24785737  $bundle" | sha256sum --check -
           git bundle verify "$bundle"
           git fetch --no-tags "$bundle" refs/heads/measured-2235
           commit=$(git rev-parse FETCH_HEAD)
+          test "$commit" = "39c887a8264ec61b341b4645e8c89e3cb8541da7"
           test "$(git show -s --format=%P "$commit")" = "$CANDIDATE"
           git diff --no-renames --name-status "$CANDIDATE" "$commit" | tee "$RUNNER_TEMP/changes"
           python - "$RUNNER_TEMP/changes" <<'PY'
           import sys
           from pathlib import Path
           allowed = set("""SERVICE_REGISTRY.md
+          docs/capability-registry/generated/impact/impact_index_summary.json
+          docs/capability-registry/generated/management/management_manifest.json
+          docs/capability-registry/generated/mapping/capability_mapping.json
+          docs/capability-registry/generated/mapping/mapping_manifest.json
           execution-audit/generated/.audit.sha256
+          execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
           execution-audit/generated/dead_code_candidates.csv
+          execution-audit/generated/execution_audit_summary.json
           execution-audit/generated/execution_dependency_audit.json
+          execution-audit/generated/router_reachability.json
           governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
           release/FILE_CHECKSUMS.sha256
           release/SAHOOL_RELEASE_MANIFEST_20260626.json
@@ -171,7 +61,7 @@ jobs:
           service_inventory.csv
           service_inventory.generated.json""".split())
           changes = Path(sys.argv[1]).read_text().splitlines()
-          assert changes and all(row.split("\t")[0] == "M" and row.split("\t")[1] in allowed for row in changes)
+          assert len(changes) == len(allowed) and all(row.split("\t")[0] == "M" and row.split("\t")[1] in allowed for row in changes)
           PY
           test -z "$(git diff --summary "$CANDIDATE" "$commit")"
           if git ls-remote --exit-code origin "refs/heads/$TARGET"; then exit 1; else test "$?" = 2; fi
