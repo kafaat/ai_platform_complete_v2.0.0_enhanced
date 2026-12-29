@@ -777,7 +777,9 @@
 \i migrations/v337_device_measurement_identity.sql
 \echo '═══ 316. v338_automation_rule_time_basis.sql ═══'
 \i migrations/v338_automation_rule_time_basis.sql
-\echo '═══ 317. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 317. v339_field_measurement_events.sql ═══'
+\i migrations/v339_field_measurement_events.sql
+\echo '═══ 318. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 318. v206_rls_final_hardening.sql ═══'
+\echo '═══ 319. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql
