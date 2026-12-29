@@ -19,6 +19,45 @@ def _system():
     }
 
 
+async def _synthetic_solar_grid(conn, tenant, project, energy, first_hour, hours):
+    """Use real owner loads. Source approval, grid and sunlight are test fixtures only."""
+    from datetime import timedelta
+
+    from api.persisted_canonical_repositories import load_certified_energy_loads
+
+    loads = await load_certified_energy_loads(
+        conn, tenant_id=tenant, project_id=project, energy_system_id=energy
+    )
+    product = build_canonical_energy_microgrid_capability(
+        tenant_id=str(tenant),
+        project_id=str(project),
+        system={**_system(), "energy_system_id": str(energy), "pv_capacity_kwp": 20},
+        battery=None,
+        generator=None,
+        grid={
+            "available": True,
+            "contracted_kw": 50,
+            "starting_kva": 120,
+            "voltage_within_limits": True,
+            "frequency_within_limits": True,
+            "evidence_digest": "b" * 64,
+        },
+        loads=loads,
+        weather_hours=[
+            {
+                "hour": (first_hour + timedelta(hours=k)).isoformat(),
+                "solar_radiation_w_m2": 1000 if k else 0,
+                "temperature_c": 20,
+                "quality": "forecast",
+                "snapshot_digest": f"{k + 1:064x}",
+            }
+            for k in range(hours)
+        ],
+    )
+    assert product.operational_eligible, product.blocking_reasons
+    return product.to_dict()
+
+
 def _battery(**overrides):
     data = {
         "chemistry": "lifepo4",
@@ -221,6 +260,85 @@ def test_digest_changes_when_weather_changes():
         weather_hours=changed_weather,
     )
     assert first.capability_digest != second.capability_digest
+
+
+@pytest.mark.parametrize(
+    ("profiles", "capacity", "expected"),
+    [
+        ([("pump", 48, 1, 10), ("pivot-a", 8, 2, 10)], 50, ["pump"]),
+        ([("pump", 48, 1, 10), ("pivot-a", 8, 2, 10)], 56, ["pump", "pivot-a"]),
+        (
+            [("pivot-b", 8, 3, 10), ("pump", 48, 1, 10), ("pivot-a", 8, 2, 10)],
+            56,
+            ["pump", "pivot-a"],
+        ),
+        ([("pump", 48, 1, 200), ("pivot-a", 8, 2, 10)], 50, ["pivot-a"]),
+    ],
+)
+def test_permitted_loads_fit_joint_continuous_power(profiles, capacity, expected):
+    # Synthetic shared energy source: no physical Farm180 ratings are inferred.
+    loads = [
+        {
+            "load_id": name,
+            "load_type": "main_pump" if name == "pump" else "pivot_drive",
+            "rated_kw": kw,
+            "starting_kva": kva,
+            "priority": priority,
+            "certification_status": "certified",
+            "evidence_digest": "a" * 64,
+        }
+        for name, kw, priority, kva in profiles
+    ]
+    out = build_canonical_energy_microgrid_capability(
+        tenant_id="t1",
+        project_id="p1",
+        system=_system(),
+        battery=None,
+        generator=None,
+        grid={
+            "available": True,
+            "contracted_kw": capacity,
+            "starting_kva": 120,
+            "voltage_within_limits": True,
+            "frequency_within_limits": True,
+            "evidence_digest": "2" * 64,
+        },
+        loads=loads,
+        weather_hours=[_weather()[1]],  # zero solar input
+    )
+    assert out.operational_eligible
+    envelope = out.hourly_envelopes[0]
+    assert envelope["permitted_load_ids"] == expected
+    assert sum(kw for name, kw, _, _ in profiles if name in expected) <= capacity
+    assert {item["load_id"] for item in envelope["blocked_loads"]} == {
+        name for name, _, _, _ in profiles
+    } - set(expected)
+    constraints = energy_capability_to_mpc_constraints(out)
+    assert constraints["hourly_energy_envelopes"][0]["permitted_load_ids"] == expected
+
+
+def test_unqualified_measurement_cannot_lower_joint_power_or_reuse_old_envelope():
+    loads = _loads()
+    loads[0]["measured_kw"] = 20.0
+    out = build_canonical_energy_microgrid_capability(
+        tenant_id="t1",
+        project_id="p1",
+        system=_system(),
+        battery=None,
+        generator=None,
+        grid={
+            "available": True,
+            "contracted_kw": 50,
+            "starting_kva": 120,
+            "voltage_within_limits": True,
+            "frequency_within_limits": True,
+        },
+        loads=loads,
+        weather_hours=[_weather()[1]],
+    )
+    assert out.hourly_envelopes[0]["permitted_load_ids"] == ["main-pump"]
+    legacy = {**out.to_dict(), "product_version": "energy-microgrid-capability/1.0.0"}
+    assert energy_capability_to_mpc_constraints(legacy)["status"] == "blocked"
 
 
 pytestmark = pytest.mark.unit

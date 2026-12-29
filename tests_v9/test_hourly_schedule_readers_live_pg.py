@@ -21,6 +21,7 @@ import json
 import os
 import uuid
 from contextlib import asynccontextmanager
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
@@ -40,9 +41,9 @@ from tests_v9.test_aquifer_budget_live_pg import (  # noqa: E402
     _provision_approver_login,
     _with_credentials,
 )
+from tests_v9.test_canonical_energy_microgrid_capability import _synthetic_solar_grid  # noqa: E402
 from tests_v9.test_canonical_irrigation_capability_graph import (  # noqa: E402
     _controller,
-    _energy,
     _hydraulic,
     _machine,
     _sprinkler,
@@ -77,7 +78,7 @@ def _this_hour() -> dt.datetime:
     return dt.datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
 
 
-async def _hourly_etc(**kw):
+async def _hourly_etc(first_hour, **kw):
     """weather-service's native hourly ETc product from the current hour on."""
     return {
         "status": "verified",
@@ -85,7 +86,7 @@ async def _hourly_etc(**kw):
         "content_digest": "9" * 64,
         "hours": [
             {
-                "hour": (_this_hour() + dt.timedelta(hours=k)).isoformat(),
+                "hour": (first_hour + dt.timedelta(hours=k)).isoformat(),
                 "et0_mm": 0.25,
                 "kc": 1.0,
                 "etc_mm": 0.25,
@@ -106,7 +107,7 @@ async def _insert(conn, table, **values):
     )
 
 
-async def _well_chain(farm, field) -> None:
+async def _well_chain(farm, field, first_hour) -> None:
     """The field's well, pump, pivot, controller and power, and the graph published from them."""
     from api.persisted_canonical_repositories import publish_irrigation_capability_graph
 
@@ -172,7 +173,12 @@ async def _well_chain(farm, field) -> None:
         test_quality="certified",
     )
     await _insert(
-        admin, "irrigation_energy_systems", id=energy, **own, name="grid", system_type="grid"
+        admin,
+        "irrigation_energy_systems",
+        id=energy,
+        **own,
+        name="hybrid",
+        system_type="solar_grid_hybrid",
     )
     for load_type, (load, asset) in loads.items():
         await _insert(
@@ -183,8 +189,10 @@ async def _well_chain(farm, field) -> None:
             energy_system_id=energy,
             asset_id=asset,
             load_type=load_type,
-            rated_kw=50,
-            priority=1,
+            rated_kw=48 if load_type == "main_pump" else 8,
+            starting_kva=60 if load_type == "main_pump" else 10,
+            priority=1 if load_type == "main_pump" else 2,
+            evidence_digest=load.hex * 2,
             certification_status="certified",
         )
     await _insert(
@@ -197,6 +205,9 @@ async def _well_chain(farm, field) -> None:
     )
 
     owner = {key: str(value) for key, value in own.items()}
+    async with farm.app_pool.acquire() as conn, conn.transaction():
+        await conn.execute("SELECT set_config('app.current_tenant', $1, true)", farm.tenant)
+        energy_payload = await _synthetic_solar_grid(conn, tenant, project, energy, first_hour, 24)
     products = {
         "well": (
             {"well_id": well, "water_source_id": water, "effective_at": now},
@@ -222,21 +233,7 @@ async def _well_chain(farm, field) -> None:
         ),
         "energy": (
             {"energy_system_id": energy},
-            _energy(
-                **owner,
-                energy_system_id=str(energy),
-                hourly_envelopes=[
-                    {
-                        "hour": (_this_hour() + dt.timedelta(hours=k)).isoformat(),
-                        "maximum_continuous_load_kw": 90,
-                        "maximum_starting_kva": 120,
-                        "permitted_load_ids": [str(load) for load, _asset in loads.values()],
-                        "energy_cost_per_kwh": 0.1,
-                        "renewable_fraction": 0.8,
-                    }
-                    for k in range(26)
-                ],
-            ),
+            energy_payload,
         ),
     }
     for name, (keys, payload) in products.items():
@@ -296,6 +293,9 @@ async def _well_chain(farm, field) -> None:
             energy_system_id=energy,
         )
     assert graph.operational_eligible, graph.blocking_reasons
+    assert graph.evidence["energy_capability_digest"] == energy_payload["capability_digest"]
+    assert [w["operational"] for w in graph.hourly_operating_windows] == [False] + [True] * 23
+    # Synthetic gate is downstream of the published graph and never authorizes hardware.
     await _insert(
         admin,
         "irrigation_executability_gates",
@@ -346,17 +346,23 @@ async def _stored_run(monkeypatch, recorded):
 
     monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "off")
     monkeypatch.setenv("SAHOOL_ADVISOR_ENGINE_PROPOSALS", "true")
-    monkeypatch.setattr(irrigation_runtime_orchestrator, "get_hourly_etc_product", _hourly_etc)
+    first_hour = _this_hour()
+    monkeypatch.setattr(
+        irrigation_runtime_orchestrator, "get_hourly_etc_product", partial(_hourly_etc, first_hour)
+    )
     async with _Farm(monkeypatch) as farm:
         await farm.root_policy()
         field = await farm.watered_field(efficiency=recorded)
-        await _well_chain(farm, field)
+        await _well_chain(farm, field, first_hour)
         out = await farm.call(
             "POST",
             f"/api/v1/fields/{field}/irrigation/mpc/hourly-recommendation",
             {"horizon_hours": 24, "persist": True},
         )
         assert out.get("persistence_status") == "persisted" and out["actions"], out
+        assert out["execution_allowed"] is False and out["recommendation_only"] is True
+        assert out["horizon_start"] == first_hour.isoformat().replace("+00:00", "Z")
+        assert all(dt.datetime.fromisoformat(a["hour"]) > first_hour for a in out["actions"])
         yield farm, field, out
 
 
