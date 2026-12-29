@@ -47,6 +47,48 @@ const press = (name: RegExp) => fireEvent.click(screen.getAllByRole('button', { 
 beforeEach(() => { sent.body.mockReset(); });
 afterEach(cleanup);
 
+describe('water twin uses the existing root-zone engine only on explicit scenario selection', () => {
+  const enable = () => fireEvent.click(screen.getByLabelText(/اشتقاق TAW\/RAW/));
+  it('sends the selected texture instead of overriding root-zone capacity', () => {
+    open(WaterTwinPage);
+    enable();
+    type(/قوام التربة/, 'sandy loam');
+    press(/حاكِ السيناريو/);
+    const body = sent.body.mock.calls[0][0];
+    expect(body.texture).toBe('sandy loam');
+    expect(body).not.toHaveProperty('taw_mm');
+    expect(body).not.toHaveProperty('raw_mm');
+    expect(body.initial_depletion_mm).toBeNull();
+    expect(body.daily_etc_mm).toBeNull();
+  });
+  it('does not silently invent a soil texture', () => {
+    open(WaterTwinPage);
+    enable();
+    press(/حاكِ السيناريو/);
+    expect(sent.body).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('قوام التربة');
+  });
+  it('restores explicit scenario capacities and drops the derived-mode texture', () => {
+    open(WaterTwinPage);
+    enable();
+    type(/قوام التربة/, 'clay');
+    enable();
+    press(/حاكِ السيناريو/);
+    const body = sent.body.mock.calls[0][0];
+    expect(body.taw_mm).toBe(100);
+    expect(body.raw_mm).toBe(40);
+    expect(body).not.toHaveProperty('texture');
+  });
+  it('keeps an explicit zero depletion distinct from a missing seed', () => {
+    open(WaterTwinPage);
+    enable();
+    type(/قوام التربة/, 'loam');
+    type(/نضوب ابتدائيّ/, '٠');
+    press(/حاكِ السيناريو/);
+    expect(sent.body.mock.calls[0][0].initial_depletion_mm).toBe(0);
+  });
+});
+
 describe('the water twin starts from the ledger unless a person says otherwise', () => {
   it.each([['left empty', undefined, null], ['typed', '35', 35], ['typed as zero', '0', 0]])(
     'initial depletion %s', (_name, text, expected) => {
