@@ -83,7 +83,7 @@ def _snapshot(condition, now):
         image["acquisition_date"] = image["index_provenance"]["ndvi"]["acquisition_date"] = day
         properties = {
             "soil_moisture": reading(22.5, "vwc_pct", "sensor", instant),
-            "ec": reading(6.4, "dS/m", "laboratory", instant),
+            "ec": reading(6.4, "dS/m", "laboratory", instant, confidence=0.9),
         }
         profile = soil((0, 30, properties))
         balance = {

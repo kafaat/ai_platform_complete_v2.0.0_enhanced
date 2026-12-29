@@ -70,6 +70,7 @@ def reading(value, unit, source="laboratory", at="2026-11-02T08:00:00Z", **more)
         "selected_source": source,
         "observed_at": at,
         "verification_required": False,
+        "confidence": 0.9,
         "uncertainty": {},
         **more,
     }
@@ -105,7 +106,7 @@ def text(day=None, now=NOW, **products):
     return measurements_ar(owner_state(**products), field_id=FIELD, day=day, now=now)
 
 
-def ask(monkeypatch, current, body=None, headers=None):
+def ask(monkeypatch, current, body=None, headers=None, receipt=None):
     """The whole chat path; only the wire to other services is canned."""
 
     def transport(request):
@@ -120,7 +121,9 @@ def ask(monkeypatch, current, body=None, headers=None):
         httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(transport), **kw)
     )
     monkeypatch.setenv("AI_GENERATION_ENABLED", "false")
-    audit = AsyncMock(return_value={"status": "recorded", "persisted": True})
+    audit = AsyncMock(return_value=receipt if receipt is not None else {
+        "status": "recorded", "persisted": True, "receipt_id": "bc37779f-a57f-4ae1-a811-26912a4b639b",
+    })
     monkeypatch.setattr(runtime, "_record_ai_advice_event", audit)
     monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=current))
     answer = TestClient(main.app).post(
@@ -145,7 +148,19 @@ def imagery(current, day=DAY):
     return current
 
 
+def _at_fixture_time(monkeypatch):
+    from services.ai_agronomist import field_answer
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 29, 0, 30, tzinfo=UTC)
+
+    monkeypatch.setattr(field_answer, "datetime", Clock)
+
+
 def test_the_answer_carries_the_verified_values_and_the_receipt_covers_them(monkeypatch):
+    _at_fixture_time(monkeypatch)
     body, audit = ask(monkeypatch, owner_state(weather=weather(), spectral=spectral()))
     shown = body["answer_ar"]
     assert "الحرارة 24.2 °م" in shown and "الرطوبة النسبية 55 %" in shown
@@ -213,6 +228,7 @@ def test_a_product_its_owner_limits_is_named_without_its_numbers():
 
 def test_the_voice_a_callers_own_state_and_no_field_get_no_readings(monkeypatch):
     """Only the owner's snapshot is shown, and only where the answer is read."""
+    _at_fixture_time(monkeypatch)
     current = owner_state(weather=weather())
     with monkeypatch.context() as first:
         body, _ = ask(first, current)
@@ -521,7 +537,7 @@ from api import canonical_soil_state, raster_service_client, weather_service_cli
 from api.canonical_spectral_state import resolve_canonical_spectral_state
 from core.canonical_field_state import compose_canonical_field_state
 
-NOW = datetime.now(UTC)
+NOW = datetime(2026, 12, 29, 0, 30, tzinfo=UTC)
 payload = {
     "utc_offset_seconds": 10800, "timezone": "Asia/Aden",
     "current": {
@@ -574,6 +590,7 @@ print("STATE" + json.dumps(asyncio.run(go()), default=str))
 
 def test_what_the_owners_really_publish_reaches_the_answer(monkeypatch):
     """The services' own code makes the snapshot; the names and shapes above are not enough."""
+    _at_fixture_time(monkeypatch)
     ran = subprocess.run(  # its own process: the services share module names
         [sys.executable, "-c", _OWNERS, str(ROOT), TENANT, FIELD],
         capture_output=True,

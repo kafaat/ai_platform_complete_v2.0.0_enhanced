@@ -18,6 +18,7 @@ from math import isfinite
 from typing import Any
 
 from shared.ai.structured_advisory import AdvisoryRejected, fact_catalog
+from shared.contracts.soil.salinity_evidence import MIN_CONFIDENCE, is_current_salinity_date
 from shared.contracts.soil.moisture_policy import (
     DYNAMIC_PROPERTY_TTL_S,
     FRESH,
@@ -204,6 +205,15 @@ def _soil_reading(
     ):
         raise _Held
     laboratory = source == "laboratory"
+    stamp = datetime.fromisoformat(item["observed_at"])
+    if stamp > now:
+        raise _Held
+    if name == "ec" and laboratory:
+        score = item.get("confidence")
+        if type(score) not in (int, float) or not MIN_CONFIDENCE <= score <= 1 or value < 0:
+            raise _Held
+        if not is_current_salinity_date(stamp.astimezone(UTC).date(), now.date()):
+            raise _Held
     if name in _DYNAMIC:
         # The profile was accepted when it was composed, and is stored: its reading ages since.
         age = reading_age_s(datetime.fromisoformat(item["observed_at"]), now)

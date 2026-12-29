@@ -141,6 +141,10 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
     ):
         if matches(pattern):
             return message, "question_needs_context"
+    if matches(r"(?:ملوح.*(?:ماء|مياه)|water salinity|salinity of (?:irrigation )?water|\becw\b)"):
+        return "ملوحة التربة لا تقيس ملوحة مياه الري. هل لديك تحليل ماء محدد المصدر والتاريخ؟", "question_needs_context"
+    if matches(r"حموض|\bph\b"):
+        return "لا أتحقق من الحموضة بمؤشرات الطقس. هل يتوفر تحليل يحدد طريقة القياس وعمق العينة؟", "question_needs_context"
     if matches(r"ملوح|salinity|\bece\b"):
         return (
             "للتحقق من ملوحة السطح يلزم تحليل معتمد يحدد عمق العينة وطريقة القياس وتاريخه."
@@ -148,7 +152,7 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             "surface_sample_verification_required",
         )
     if matches(
-        r"\b(?:اروي|تروي|نروي|الري|ري|بالري|للري|اسقي|السقي)\b|irrigat|\bwater (?:my|the|today)"
+        r"\b(?:اروي|تروي|نروي|الري|ري|بالري|للري|اسقي|السقي)\b|عجز مائي|العجز المائي|الميزان المائي|depletion|water balance|irrigat|\bwater (?:my|the|today)"
     ):
         return (
             "لا أستطيع حسم الحاجة إلى الري من هذا السؤال."
@@ -172,6 +176,8 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
         return "", None
     measures = _measurements(owner_state, field_id, tenant_id)
     if matches(r"مطر|امطار|هطول|\brain|precipitation"):
+        if matches(r"اليوم|ليلة|البارح|يومي|today|daily|last night"):
+            return "رصد المطر لفترة قصيرة لا يثبت مجموع اليوم. هل لديك سجل هطول يومي مكتمل؟", "precipitation_amount_unverified"
         rain = (
             "يتضمن سجل الحقل قياسًا لهطول المطر."
             if "هطول المطر" in measures

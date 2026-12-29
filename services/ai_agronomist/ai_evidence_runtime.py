@@ -52,7 +52,7 @@ from . import (
     tool_governance,
     tool_loop,
 )
-from .approval_receipts import HeldApprovals
+from .approval_receipts import HeldApprovals, _receipt_refusal
 from .decision_contracts import (
     EvidenceItem,
     EvidenceStrength,
@@ -1976,6 +1976,7 @@ async def build_evidence_response(
     )
     answer_gap = None
     focused = None
+    eligible_indices = scene_indices
     review_only = False
     if day:
         answer_ar = (
@@ -1996,23 +1997,31 @@ async def build_evidence_response(
                 (s.get("result_status") for s in evidence_sources if s.get("key") == "rag"), None
             ),
         )
-        from .field_answer import field_answer
+        from .field_answer import dated_indices, field_answer
 
+        if day and scene_indices:
+            eligible_indices = dated_indices(req.question, field_state, scene_indices, req.field_id, tenant_id)
         if req.current_field_state is None:
             focused = field_answer(
                 req.question, answer_gap, state=field_state, field_id=req.field_id,
-                tenant_id=tenant_id, day=day, scene_indices=scene_indices,
+                tenant_id=tenant_id, day=day, scene_indices=eligible_indices,
                 evidence_ids=evidence_ids, harvest=_harvest_measure(ai_pack) if ai_pack else None,
             )
-        review_only = answer_gap in REVIEW_ONLY or focused is not None
+        review_only = answer_gap in REVIEW_ONLY or answer_gap == "question_needs_context" or (
+            not day and focused is not None
+        )
         if focused:
             lead, answer_gap = focused.text, focused.gap
             if focused.sources:
                 # The answer digest also binds the rendered facts, including their times.
                 # No volatile read-time or product hash in the idempotency key.
-                for source in focused.sources:
-                    if len(evidence_ids) < MAX_ADVICE_EVIDENCE_IDS:
-                        evidence_ids.append(f"field-reading:{source}")
+                if len(evidence_ids) + len(focused.sources) > MAX_ADVICE_EVIDENCE_IDS:
+                    lead = "تعذّر إرفاق كل مصادر القياسات بالإيصال. ما القياس الأهم لك؟"
+                    answer_gap = "measurement_missing"
+                    focused = None
+                    review_only = True
+                else:
+                    evidence_ids.extend(f"field-reading:{source}" for source in focused.sources)
         if lead:
             answer_ar = f"{lead} {answer_ar}"
     if endpoint_mode != "chat" or day or voice_read_only:
@@ -2077,7 +2086,7 @@ async def build_evidence_response(
                 tenant_id=tenant_id, field_id=req.field_id, state=field_state, candidates=[]
             )
             if day:
-                dated_paths = _dated_spectral_paths(field_state, day, scene_indices)
+                dated_paths = _dated_spectral_paths(field_state, day, eligible_indices)
                 selection["available_claims"] = [
                     claim for claim in selection["available_claims"] if claim["path"] in dated_paths
                 ]
@@ -2248,12 +2257,17 @@ async def build_evidence_response(
         **({"field_digest": field_digest} if field_digest else {}),
     )
     if focused and focused.sources:
-        if audit_event.get("persisted") is True:
+        if (audit_event.get("persisted") is True
+            and not _receipt_refusal(audit_event, req.field_id)
+            and audit_event.get("entity_id", req.field_id) == req.field_id
+            and audit_event.get("tenant_id", tenant_id) == tenant_id):
             annotations["reading_sources"] = [
-                {"source": key, "product_digest": field_state["evidence_digests"].get(key)}
+                {"source": key, "product_digest": field_state["evidence_digests"].get(key)
+                    or advisory_digest(ai_pack[key])}
                 for key in focused.sources
             ]
         else:
+            annotations.pop("canonical_field_state", None)
             answer_ar = "تعذّر تأكيد حفظ إيصال المشورة، فحجبت قراءات الحقل. أعد المحاولة بعد عودة الخدمة."
             answer_gap = "measurement_value_unverified"
     if field_view and audit_event.get("persisted") is True:
