@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  generated:
+  current_suite:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -19,29 +19,46 @@ jobs:
           cache: pip
           cache-dependency-path: tests_v9/requirements-test.txt
       - run: python -m pip install -q -r tests_v9/requirements-test.txt
-      - name: Check generated inventory and list tracked deltas
+      - name: Replay reported command on current advisor
         run: |
           set -euo pipefail
-          git status --short
-          trap 'git diff --stat; git status --short' EXIT
-          bash scripts/ci/regenerate_all_generated.sh > "$RUNNER_TEMP/generated.log" 2>&1 || { tail -100 "$RUNNER_TEMP/generated.log"; exit 1; }
-          tail -10 "$RUNNER_TEMP/generated.log"
-          git diff --check -- . ':(exclude)architecture/generated/architecture_edges.csv' ':(exclude)architecture/generated/architecture_nodes.csv'
-          git -c core.whitespace=cr-at-eol diff --check -- architecture/generated/architecture_edges.csv architecture/generated/architecture_nodes.csv
-          python - <<'PY'
-          import subprocess,pathlib
-          for p in "architecture/generated/architecture_edges.csv architecture/generated/architecture_nodes.csv".split():
-              for data in [subprocess.check_output(["git","show","HEAD:"+p]),pathlib.Path(p).read_bytes()]:
-                  assert data.count(b"\r\n")==data.count(b"\n")>0
-                  assert data.count(b"\r\n")==data.count(b"\r")
-              print("CSV verified CRLF",p)
-          PY
-          git diff --name-only | while read -r path; do echo "R4generated $(git hash-object "$path") $path"; done
-          git diff --binary --full-index > "$RUNNER_TEMP/generated.patch"
-          sha256sum "$RUNNER_TEMP/generated.patch"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+          test "$(git rev-parse HEAD)" = "5e39236ce07f4acde2205e55ba1f4baf5d9adde6"
+          python -m pytest -q -rs --tb=short --maxfail=10 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers}.py tests_v9/test_v25_advisory_publication.py
+          TZ=Asia/Aden python -m pytest -q -rs --tb=short tests_v9/test_advisor_shows_measurements.py::test_what_the_owners_really_publish_reaches_the_answer
+          git diff --exit-code
+  historical_control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          name: r4-generated-diff
-          path: ${{ runner.temp }}/generated.patch
-          if-no-files-found: error
-          retention-days: 3
+          persist-credentials: false
+          ref: a51fc06003fe2140c71a255f093a4dd35ff64a7b
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests_v9/requirements-test.txt
+      - run: python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: Verify the historical failure and isolate the fixture clock
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "a51fc06003fe2140c71a255f093a4dd35ff64a7b"
+          result=0
+          python -m pytest -q -rs --tb=short --maxfail=10 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers}.py tests_v9/test_v25_advisory_publication.py >"$RUNNER_TEMP/old.log" 2>&1 || result=$?
+          tail -32 "$RUNNER_TEMP/old.log"
+          test "$result" = 1
+          grep -q '1 failed, 320 passed' "$RUNNER_TEMP/old.log"
+          grep -Fq 'tests_v9/test_advisor_shows_measurements.py:610:' "$RUNNER_TEMP/old.log"
+          grep -Fq 'test_what_the_owners_really_publish_reaches_the_answer' "$RUNNER_TEMP/old.log"
+          python - <<'PY'
+          from pathlib import Path
+          p=Path("tests_v9/test_advisor_shows_measurements.py")
+          s=p.read_text()
+          target="snapshot = compose_snapshot(tenant_id=tenant, field_id=field, observations=["
+          assert s.count(target)==1
+          p.write_text(s.replace(target,target.replace("observations=[","now=NOW, observations=[")))
+          PY
+          git diff --check
+          git diff --unified=0 tests_v9/test_advisor_shows_measurements.py
+          python -m pytest -q -rs --tb=short --maxfail=10 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers}.py tests_v9/test_v25_advisory_publication.py
