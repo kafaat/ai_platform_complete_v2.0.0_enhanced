@@ -64,7 +64,8 @@ const CONF_META: Record<string, { label: string; color: string }> = {
 // الخلفيّة أصلاً مع التوصيات. لا تخمين: تظهر فقط حين تتوفّر الحقول.
 function FieldStateBanner({ data }: { data: FieldRecommendationsResult }) {
   const fs = data.field_state;
-  if (!fs && !data.requires_review) return null;
+  const review = data.requires_review || data.recommendations?.some(item => item.requires_review === true);
+  if (!fs && !review) return null;
   const conf = fs?.confidence_level ? CONF_META[fs.confidence_level] : null;
   const reasons = fs?.reasons_ar ?? [];
   return (
@@ -78,7 +79,7 @@ function FieldStateBanner({ data }: { data: FieldRecommendationsResult }) {
             {conf.label}
           </span>
         )}
-        {data.requires_review && (
+        {review && (
           <span className="text-xs px-2 py-0.5 rounded-full font-semibold text-amber-300 bg-amber-500/15">
             يحتاج مراجعة بشريّة
           </span>
@@ -302,8 +303,12 @@ function EngineForm({ selection, initialCrop, seasonId, enabled }: {
   const rec = (res?.recommendation ?? {}) as Record<string, unknown>;
   const grade = asText(rec.quality_grade || 'UNKNOWN').toUpperCase();
   const gradeColor = GRADE_COLOR[grade] ?? '#6b7280';
-  const headline = asText(rec.headline) || (res && !res.delivered ? 'تعذّر إصدار توصية' : '');
   const predicted = rec.predicted_yield_t_ha;
+  const reviewOnly = res?.requires_review === true || rec.requires_review === true;
+  const showGuidance = res?.delivered === true && !reviewOnly;
+  // A server headline may itself contain an imperative and a dose.
+  const headline = showGuidance ? asText(rec.headline)
+    : res?.delivered ? 'مسودة بانتظار المراجعة' : 'تعذّر إصدار توصية';
 
   return (
       <section className="space-y-3">
@@ -373,12 +378,17 @@ function EngineForm({ selection, initialCrop, seasonId, enabled }: {
                   {asText(rec.status) && (
                     <span className="text-xs text-slate-400">الحالة: {asText(rec.status)}</span>
                   )}
-                  {headline && <SpeakButton text={[headline, asText(rec.confidence), asText(rec.next_action_ar)].filter(Boolean).join('. ')} />}
+                  {showGuidance && headline && <SpeakButton text={[headline, asText(rec.confidence), asText(rec.next_action_ar)].filter(Boolean).join('. ')} />}
                 </div>
               </div>
               <div className="text-xl font-bold text-slate-100 mb-2 leading-relaxed">
                 {headline || '—'}
               </div>
+              {reviewOnly && (
+                <p role="status" className="text-sm text-amber-300 mb-2">
+                  للمراجعة البشريّة فقط. لا تُعدّ هذه النتيجة إذناً بالتنفيذ.
+                </p>
+              )}
               {res.delivered && (
                 <p role="status" className="text-sm text-amber-200 mb-2">
                   {res.persisted === true && res.rec_id
@@ -397,24 +407,26 @@ function EngineForm({ selection, initialCrop, seasonId, enabled }: {
                 </div>
               )}
               {/* حقول نصّيّة إرشاديّة إن توفّرت من المحرّك */}
-              {['next_action_ar', 'action_ar', 'recommendation_ar', 'note_ar'].map(k =>
+              {showGuidance && ['next_action_ar', 'action_ar', 'recommendation_ar', 'note_ar'].map(k =>
                 asText(rec[k]) ? (
                   <p key={k} className="text-sm text-slate-300 mt-1">{asText(rec[k])}</p>
                 ) : null
               )}
               <div className="mt-3 pt-3 border-t flex flex-wrap gap-4 text-xs text-slate-400" style={{ borderColor: '#2d4a37' }}>
                 <span>الإنتاج المتوقّع: {predicted == null ? 'غير معايَر بعد (لا رقم وهمي)' : `${asText(predicted)} ط/هـ`}</span>
-                {res.cross_reference_note_ar && <span>{res.cross_reference_note_ar}</span>}
+                {showGuidance && res.cross_reference_note_ar && <span>{res.cross_reference_note_ar}</span>}
+                {reviewOnly && asText(res.snapshot_id) && <span>مرجع بيانات الحقل · <bdi>{asText(res.snapshot_id)}</bdi></span>}
+                {reviewOnly && res.persisted === true && asText(res.rec_id) && <span>مرجع السجل · <bdi>{asText(res.rec_id)}</bdi></span>}
               </div>
             </div>
 
             {/* BackendDetail toggle */}
-            <button onClick={() => setShowBackend(s => !s)}
+            {showGuidance && <button onClick={() => setShowBackend(s => !s)}
               className="flex items-center gap-1.5 text-xs text-sahool-muted hover:text-slate-200">
               {showBackend ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               {showBackend ? 'إخفاء التفاصيل التقنية' : 'عرض التفاصيل التقنية (للمهندس)'}
-            </button>
-            {showBackend && (
+            </button>}
+            {showGuidance && showBackend && (
               <div className="rounded-xl border p-4 font-mono text-xs" style={{ background: '#0d1611', borderColor: '#334155' }}>
                 <div className="text-emerald-400 mb-2">مخرجات المحرّك (rec_id: {res.rec_id ?? '—'})</div>
                 {Object.entries(rec).map(([k, v]) => (

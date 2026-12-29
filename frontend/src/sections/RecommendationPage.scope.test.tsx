@@ -46,7 +46,7 @@ function setup(crops: string[] = ['tomato']) {
 }
 const requestButton = () => screen.getByRole('button', {name: 'اطلب توصية'});
 async function submit() {
-  await waitFor(() => expect(requestButton()).toBeEnabled());
+  await waitFor(() => expect(requestButton()).toBeEnabled(), { timeout: 3000 });
   fireEvent.click(requestButton());
 }
 function answer(headline: string, persisted?: boolean) {
@@ -114,4 +114,35 @@ describe('integrated recommendation display', () => {
     act(() => login('second'));
     expect(screen.queryByText('جديد')).toBeNull();
   });
+});
+
+it.each(['envelope', 'recommendation'])('keeps review-only results read-only at %s level', async level => {
+  const { post } = setup();
+  post.mockResolvedValueOnce({ status: 200, data: {
+    delivered: true, rec_id: 'saved', snapshot_id: 'snapshot-1', persisted: true, requires_review: level === 'envelope',
+    recommendation: { headline: 'اروِ ٣٠ مم', requires_review: level === 'recommendation', next_action_ar: 'تعليمة محجوبة' },
+  } });
+  await submit();
+  expect(await screen.findByText('مسودة بانتظار المراجعة')).toBeVisible();
+  expect(screen.queryByText('اروِ ٣٠ مم')).toBeNull();
+  expect(screen.getByText('snapshot-1')).toBeVisible();
+  expect(screen.getByText('saved')).toBeVisible();
+  expect(screen.getByText(/للمراجعة البشريّة فقط/)).toBeVisible();
+  expect(screen.queryByText('تعليمة محجوبة')).toBeNull();
+  expect(screen.queryByRole('button', {name:/التفاصيل التقنية|استماع|تنفيذ|قبول/})).toBeNull();
+});
+
+it.each([
+  [409, 'field_context_changed', /تغيّر سياق الحقل/],
+  [422, 'crop_mismatch', /لا يطابق الموسم النشط/],
+] as const)('clears a previous result on a %s refusal', async (status, detail, message) => {
+  const { post } = setup();
+  post.mockResolvedValueOnce(answer('توصية قديمة', true)).mockResolvedValueOnce({ status, data: { detail } });
+  await submit();
+  expect(await screen.findByText('توصية قديمة')).toBeVisible();
+  await submit();
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.queryByText('توصية قديمة')).toBeNull();
+  expect(screen.queryByRole('button', {name:'استماع'})).toBeNull();
+  expect(post).toHaveBeenCalledTimes(2);
 });

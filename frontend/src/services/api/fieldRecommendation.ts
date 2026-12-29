@@ -10,6 +10,8 @@ export interface FieldRecommendationInput {
 }
 export interface RecommendationResult {
   delivered: boolean;
+  snapshot_id?: string;
+  requires_review?: boolean;
   field_id?: string;
   season_id?: string | null;
   persisted?: boolean;
@@ -32,6 +34,7 @@ export interface FieldRecommendation {
   title_ar:  string;
   detail_ar: string;
   source:    string;
+  requires_review?: boolean;
   safety?:   boolean;   // توصية سلامة (تُبرَز) — تُرسلها الخلفيّة (recommendations_hub)
 }
 
