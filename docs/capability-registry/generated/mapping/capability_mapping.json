@@ -25,14 +25,14 @@
       "tests": 3232,
       "web": 747
     },
-    "unmapped_artifacts": 4141,
+    "unmapped_artifacts": 4140,
     "ambiguous_artifacts": 345,
     "files_by_reading": {
       "python_functional": 4846,
       "raw": 3927
     },
     "test_dependency_files": 2542,
-    "test_dependency_edges": 9103,
+    "test_dependency_edges": 9108,
     "test_dependency_bounded_files": 1435,
     "test_dependency_unresolved_relations": 47
   },
@@ -26352,7 +26352,7 @@
           "score": 8
         },
         {
-          "value": "operation.irrigation.completed @ services/sahool-platform/tests/test_yield_server_features.py:195",
+          "value": "operation.irrigation.completed @ tests_v9/test_advisor_reading_boundaries.py:278",
           "score": 8
         },
         {
@@ -27568,6 +27568,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_advisor_reading_boundaries.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "tests_v9/test_agronomic_replay_shape.py",
           "score": 8,
           "signals": [
@@ -27601,14 +27609,6 @@
         },
         {
           "path": "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
-          "score": 8,
-          "signals": [
-            "content:NDVI",
-            "dedup:NDVI=ndvi"
-          ]
-        },
-        {
-          "path": "tests_v9/test_etc_dual_router.py",
           "score": 8,
           "signals": [
             "content:NDVI",
@@ -27944,8 +27944,8 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "events": 24,
-        "tests": 25
+        "events": 26,
+        "tests": 26
       },
       "evidence_counts": {
         "backend": 68,
@@ -30963,11 +30963,11 @@
           "score": 13
         },
         {
-          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:893",
+          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:913",
           "score": 13
         },
         {
-          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:892",
+          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:912",
           "score": 13
         },
         {
@@ -32899,7 +32899,7 @@
           "score": 10
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1559",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1563",
           "score": 10
         },
         {
@@ -36212,7 +36212,7 @@
           "score": 12
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1559",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1563",
           "score": 12
         },
         {
@@ -37406,11 +37406,11 @@
           "score": 12
         },
         {
-          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:893",
+          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:913",
           "score": 12
         },
         {
-          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:892",
+          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:912",
           "score": 12
         },
         {
@@ -51918,10 +51918,6 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_advisor_reading_boundaries.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_advisor_reference_readiness.py",
       "kind": "tests"
     },
@@ -65789,7 +65785,7 @@
         {
           "source": "services/decision-service/main.py",
           "kind": "import",
-          "line": 874
+          "line": 921
         },
         {
           "source": "services/decision-service/persistence.py",
@@ -65809,12 +65805,22 @@
         {
           "source": "shared/ai/advice_audit_receipt.py",
           "kind": "import",
-          "line": 993
+          "line": 1040
+        },
+        {
+          "source": "shared/security/__init__.py",
+          "kind": "import",
+          "line": 555
+        },
+        {
+          "source": "shared/security/claim_check.py",
+          "kind": "import",
+          "line": 555
         },
         {
           "source": "shared/security/tenant_assertion_headers.py",
           "kind": "import",
-          "line": 877
+          "line": 924
         },
         {
           "source": "shared/water_ledger_version.py",
@@ -66813,9 +66819,14 @@
       ],
       "edges": [
         {
+          "source": "services/decision-service/live_claim.py",
+          "kind": "import",
+          "line": 1266
+        },
+        {
           "source": "services/decision-service/main.py",
           "kind": "import",
-          "line": 1607
+          "line": 1631
         },
         {
           "source": "services/decision-service/model_governance.py",
@@ -66830,7 +66841,7 @@
         {
           "source": "services/decision-service/task_relay.py",
           "kind": "import",
-          "line": 1493
+          "line": 1517
         },
         {
           "source": "shared/ai/advice_farm_age.py",
@@ -66863,31 +66874,31 @@
           "import": "api.routers.internal_service"
         },
         {
-          "line": 1265,
+          "line": 1289,
           "import": "api.irrigation_recommendation_policy"
         },
         {
-          "line": 1266,
+          "line": 1290,
           "import": "api.water_decision_bridge"
         },
         {
-          "line": 1267,
+          "line": 1291,
           "import": "api.water_ledger_compute"
         },
         {
-          "line": 1268,
+          "line": 1292,
           "import": "core.canonical_schemas"
         },
         {
-          "line": 1609,
+          "line": 1633,
           "import": "api"
         },
         {
-          "line": 1610,
+          "line": 1634,
           "import": "api.routers.decision_review"
         },
         {
-          "line": 1611,
+          "line": 1635,
           "import": "core.canonical_schemas"
         }
       ]
@@ -94697,57 +94708,57 @@
         {
           "source": "services/ai_agronomist/__init__.py",
           "kind": "import",
-          "line": 11
+          "line": 12
         },
         {
           "source": "services/ai_agronomist/advisor_request.py",
           "kind": "import",
-          "line": 12
+          "line": 13
         },
         {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
-          "line": 11
+          "line": 12
         },
         {
           "source": "services/ai_agronomist/ai_generation.py",
           "kind": "import",
-          "line": 395
+          "line": 408
         },
         {
           "source": "services/ai_agronomist/evidence_answer.py",
           "kind": "import",
-          "line": 13
+          "line": 14
         },
         {
           "source": "shared/ai/__init__.py",
           "kind": "import",
-          "line": 450
+          "line": 463
         },
         {
           "source": "shared/ai/seed_claims.py",
           "kind": "import",
-          "line": 450
+          "line": 463
         },
         {
           "source": "tests_v9/advisor_safety_cases.py",
           "kind": "import",
-          "line": 14
+          "line": 15
         },
         {
           "source": "tests_v9/test_advisor_evidence_answers.py",
           "kind": "import",
-          "line": 396
+          "line": 409
         },
         {
           "source": "tests_v9/test_advisor_shows_measurements.py",
           "kind": "import",
-          "line": 15
+          "line": 16
         },
         {
           "source": "tests_v9/test_b6m4_structured_advisory.py",
           "kind": "import",
-          "line": 397
+          "line": 410
         }
       ],
       "unresolved": []
@@ -107487,6 +107498,16 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 435
+        },
+        {
+          "source": "services/ai_agronomist/advisory_contract.py",
+          "kind": "import",
+          "line": 435
+        },
+        {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
           "line": 392
@@ -107539,12 +107560,12 @@
         {
           "source": "tests_v9/test_advisor_shows_measurements.py",
           "kind": "import",
-          "line": 436
+          "line": 438
         },
         {
           "source": "tests_v9/test_b6m4_structured_advisory.py",
           "kind": "import",
-          "line": 437
+          "line": 439
         }
       ],
       "unresolved": []
@@ -119399,17 +119420,17 @@
         {
           "source": "scripts/ci/collect_runtime_evidence.py",
           "kind": "import",
-          "line": 11
+          "line": 12
         },
         {
           "source": "scripts/ci/prepare_attested_runtime_images.py",
           "kind": "import",
-          "line": 205
+          "line": 206
         },
         {
           "source": "scripts/deploy/production_release.py",
           "kind": "import",
-          "line": 12
+          "line": 13
         }
       ],
       "unresolved": []
@@ -131764,33 +131785,34 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "dynamic_loader"
+        "dynamic_loader",
+        "reads_repository_data_file"
       ],
       "edges": [
         {
           "source": "services/weather-service/grid_import.py",
           "kind": "import",
-          "line": 159
+          "line": 160
         },
         {
           "source": "services/weather-service/overlay_worker.py",
           "kind": "import",
-          "line": 88
+          "line": 89
         },
         {
           "source": "services/weather-service/overlay_writer.py",
           "kind": "import",
-          "line": 159
+          "line": 160
         },
         {
           "source": "services/weather-service/overlay_writer.py",
           "kind": "loader",
-          "line": 19
+          "line": 20
         },
         {
           "source": "services/weather-service/overlay_writer.py",
           "kind": "source_read",
-          "line": 20
+          "line": 21
         }
       ],
       "unresolved": []
