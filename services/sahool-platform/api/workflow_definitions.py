@@ -535,6 +535,38 @@ else:
         )
     )
 
+def workflow_ownership() -> dict:
+    """Read-only catalogue. The API never accepts a handler or route from this data."""
+    return {
+        "definitions": {
+            key: {
+                "kind": "evaluation" if key == "irrigation_cycle" and any(
+                    step.handler_id.startswith("irrigation.real.") for step in definition.steps
+                ) else "template",
+                "executable": False,
+            }
+            for key, definition in _DEFINITIONS.items()
+        },
+        "operations": {
+            "irrigation_recommendation": {
+                "kind": "evaluation",
+                "post": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation",
+                "owner": "api.irrigation_runtime_orchestrator.orchestrate_irrigation_recommendation",
+            },
+            "manual_confirmation": {
+                "kind": "execution",
+                "post": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/confirm",
+                "owner": "api.routers.irrigation_engineering.confirm_manual_execution",
+            },
+            "pest_escalation": {
+                "kind": "execution",
+                "post": "/api/v1/pest-escalation/run",
+                "owner": "core.pest_escalation_flow.run_pest_escalation",
+            },
+        },
+    }
+
+
 __all__ = [
     "StepSpec",
     "WorkflowDefinition",
@@ -542,5 +574,6 @@ __all__ = [
     "register_definition",
     "build_steps",
     "list_workflows",
+    "workflow_ownership",
     "get_workflow",
 ]
