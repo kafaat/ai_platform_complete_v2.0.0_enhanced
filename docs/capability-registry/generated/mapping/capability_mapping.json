@@ -32,7 +32,7 @@
       "raw": 3958
     },
     "test_dependency_files": 2562,
-    "test_dependency_edges": 9328,
+    "test_dependency_edges": 9338,
     "test_dependency_bounded_files": 1441,
     "test_dependency_unresolved_relations": 31
   },
@@ -118681,24 +118681,74 @@
       ],
       "edges": [
         {
+          "source": "tests_v9/test_embedded_writer_commands.py",
+          "kind": "source_read",
+          "line": 120
+        },
+        {
           "source": "tests_v9/test_farm180_measurement_identity_live_pg.py",
           "kind": "source_read",
-          "line": 98
+          "line": 135
         },
         {
           "source": "tests_v9/test_farm180_root_storage_live_pg.py",
           "kind": "source_read",
-          "line": 99
+          "line": 136
         },
         {
           "source": "tests_v9/test_farm180_wheat_scope.py",
           "kind": "source_read",
-          "line": 97
+          "line": 134
+        },
+        {
+          "source": "tests_v9/test_field_fact_consumers_live_pg.py",
+          "kind": "source_read",
+          "line": 116
+        },
+        {
+          "source": "tests_v9/test_field_geometry_save_atomic_live_pg.py",
+          "kind": "source_read",
+          "line": 114
+        },
+        {
+          "source": "tests_v9/test_field_owner_commands_live_pg.py",
+          "kind": "source_read",
+          "line": 111
+        },
+        {
+          "source": "tests_v9/test_guarded_irrigation_calibration_live_pg.py",
+          "kind": "source_read",
+          "line": 115
+        },
+        {
+          "source": "tests_v9/test_harvest_finance_live_pg.py",
+          "kind": "source_read",
+          "line": 112
         },
         {
           "source": "tests_v9/test_outbox_event_integrity_live.py",
           "kind": "source_read",
-          "line": 204
+          "line": 241
+        },
+        {
+          "source": "tests_v9/test_recommendation_writer_boundary_live_pg.py",
+          "kind": "source_read",
+          "line": 118
+        },
+        {
+          "source": "tests_v9/test_selected_dispatch_handoff_live_pg.py",
+          "kind": "source_read",
+          "line": 119
+        },
+        {
+          "source": "tests_v9/test_weather_owner_commands_live_pg.py",
+          "kind": "source_read",
+          "line": 117
+        },
+        {
+          "source": "tests_v9/test_weather_station_archive_live_pg.py",
+          "kind": "source_read",
+          "line": 113
         }
       ],
       "unresolved": []

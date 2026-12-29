@@ -3067,26 +3067,29 @@ jobs:
 
       - name: Field ownership and cross-role proofs on the migrated database copy
         env:
-          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_unrun
-          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_unrun
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_field_proofs
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_field_proofs
           CI_INTEGRATION_REQUIRED: "1"
+          PGPASSWORD: test_password
           PYTHONPATH: .
           COVERAGE_FILE: .coverage.integration-auth
           FIELD_GEOMETRY_CERTIFICATION_REQUIRED: "1"
-        run: >-
-          pytest -v -m integration -rs
-          tests_v9/test_field_owner_commands_live_pg.py
-          tests_v9/test_harvest_finance_live_pg.py
-          tests_v9/test_weather_station_archive_live_pg.py
-          tests_v9/test_field_geometry_save_atomic_live_pg.py
-          tests_v9/test_guarded_irrigation_calibration_live_pg.py
-          tests_v9/test_field_fact_consumers_live_pg.py
-          tests_v9/test_weather_owner_commands_live_pg.py
-          tests_v9/test_recommendation_writer_boundary_live_pg.py
-          tests_v9/test_selected_dispatch_handoff_live_pg.py
-          tests_v9/test_embedded_writer_commands.py
-          -p tests_v9.required_passes --required-passes 157
-          --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: |
+          psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE sahool_field_proofs OWNER sahool_test TEMPLATE sahool_test"
+          pytest -v -m integration -rs \
+            tests_v9/test_field_owner_commands_live_pg.py \
+            tests_v9/test_harvest_finance_live_pg.py \
+            tests_v9/test_weather_station_archive_live_pg.py \
+            tests_v9/test_field_geometry_save_atomic_live_pg.py \
+            tests_v9/test_guarded_irrigation_calibration_live_pg.py \
+            tests_v9/test_field_fact_consumers_live_pg.py \
+            tests_v9/test_weather_owner_commands_live_pg.py \
+            tests_v9/test_recommendation_writer_boundary_live_pg.py \
+            tests_v9/test_selected_dispatch_handoff_live_pg.py \
+            tests_v9/test_embedded_writer_commands.py \
+            -p tests_v9.required_passes --required-passes 157 \
+            --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # Same rules as in integration-tests: one data file, one export, one guarded pinned upload.
       - name: Export live auth coverage with Git-relative paths
