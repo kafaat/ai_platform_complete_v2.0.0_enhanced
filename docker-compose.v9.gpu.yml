@@ -1,7 +1,8 @@
 # SAHOOL v9 GPU overlay — RTX 5090 / Blackwell-ready runtime
 # Usage:
 #   docker compose -f docker-compose.v9.yml -f docker-compose.v9.gpu.yml --profile gpu up -d
-# Build the GPU images without runtime secrets: docker buildx bake -f docker-bake.gpu.hcl
+# Build the GPU images without runtime secrets: export TESTED_SHA="$(git rev-parse HEAD)"
+# SAHOOL_BUILD_ID="local-$TESTED_SHA" docker buildx bake -f docker-bake.gpu.hcl
 # (Compose `build` first interpolates every required runtime secret of every service.)
 # Requires NVIDIA Container Toolkit and a CUDA/PyTorch image that supports RTX 50 / sm_120.
 

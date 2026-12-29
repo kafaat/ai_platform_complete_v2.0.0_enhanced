@@ -302,3 +302,20 @@ def test_readyz_identifies_its_own_image_and_rejects_another_service(monkeypatch
         runtime_identity, "load_build_identity", partial(load, metadata_path=foreign)
     )
     assert client.get("/readyz").json()["runtime_identity"] is None
+
+
+def test_strict_http_keeps_serving_cached_weather_during_provider_outage(monkeypatch):
+    async def offline():
+        return {"ok": False, "provider": "open-meteo"}
+
+    monkeypatch.setenv("WEATHER_REDIS_REQUIRED", "1")
+    monkeypatch.setenv("WEATHER_READYZ_STRICT_HTTP", "1")
+    monkeypatch.setattr(main, "readiness_probe", offline)
+    import weather_runtime
+
+    monkeypatch.setattr(weather_runtime, "cache_probe", lambda: {"backend": "redis"})
+    with TestClient(main.app) as api:
+        response = api.get("/readyz")
+        assert response.status_code == 200
+        assert response.json()["status"] == "degraded"
+        assert response.json()["upstream_open_meteo"]["ok"] is False

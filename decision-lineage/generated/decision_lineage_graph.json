@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1110,
+      "evidence_count": 1111,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -37,7 +37,8 @@
         "soil-service",
         "supervisor-agent",
         "vegetation-analysis-service",
-        "weather-service"
+        "weather-service",
+        "weather-signal-engine"
       ],
       "primary_owner": "sahool-platform",
       "repository_evidence": [
@@ -1062,6 +1063,7 @@
         "services/weather-service/tests/test_thermal_stress.py",
         "services/weather-service/thermal_stress.py",
         "services/weather-service/weather_runtime.py",
+        "services/weather-signal-engine/src/main.py",
         "shared/agronomy/numeric_validation.py",
         "shared/agronomy/sowing_depth_trial.py",
         "shared/ai/advice_audit_receipt.py",
@@ -4278,7 +4280,7 @@
         "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
         "services/sahool-platform/api/agronomic_consistency.py"
       ],
-      "source_evidence_count": 1110,
+      "source_evidence_count": 1111,
       "target_evidence_count": 698,
       "static_supported": true,
       "runtime_verified": false
@@ -4843,5 +4845,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "a90b747a92db7f406edf6739df0a01b1bef94b33fd2bff499d364f26102d4170"
+  "content_sha256": "0b147c851bc345863a084b4441d874f661575f65f54883ab4977fb87e7701e5a"
 }

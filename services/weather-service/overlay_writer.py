@@ -43,7 +43,30 @@ INSERT INTO field_weather_overlay (
  disease_risk_score, heat_stress_hours, frost_risk_hours, trafficability_score,
  grid_cells_count, hours_evaluated, frost_evaluable_hours, heat_evaluable_hours, field_geometry_version)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
-ON CONFLICT (tenant_id,field_id,time) DO NOTHING
+ON CONFLICT (tenant_id,field_id,time) DO UPDATE SET
+ temperature_min_c=EXCLUDED.temperature_min_c,
+ temperature_max_c=EXCLUDED.temperature_max_c,
+ temperature_avg_c=EXCLUDED.temperature_avg_c,
+ humidity_avg_percent=EXCLUDED.humidity_avg_percent,
+ wind_speed_avg_ms=EXCLUDED.wind_speed_avg_ms,
+ precipitation_sum_mm=EXCLUDED.precipitation_sum_mm,
+ precipitation_probability=EXCLUDED.precipitation_probability,
+ et0_sum_mm=EXCLUDED.et0_sum_mm,
+ delta_t_avg_c=EXCLUDED.delta_t_avg_c,
+ spray_suitability_score=EXCLUDED.spray_suitability_score,
+ disease_risk_score=EXCLUDED.disease_risk_score,
+ heat_stress_hours=EXCLUDED.heat_stress_hours,
+ frost_risk_hours=EXCLUDED.frost_risk_hours,
+ trafficability_score=EXCLUDED.trafficability_score,
+ grid_cells_count=EXCLUDED.grid_cells_count,
+ hours_evaluated=EXCLUDED.hours_evaluated,
+ frost_evaluable_hours=EXCLUDED.frost_evaluable_hours,
+ heat_evaluable_hours=EXCLUDED.heat_evaluable_hours,
+ field_geometry_version=EXCLUDED.field_geometry_version,
+ wind_gust_max_ms=EXCLUDED.wind_gust_max_ms,
+ spatial_coverage=EXCLUDED.spatial_coverage
+WHERE field_weather_overlay.forecast_source = EXCLUDED.forecast_source
+ AND field_weather_overlay.field_geometry_version < EXCLUDED.field_geometry_version
 RETURNING time
 """
 
