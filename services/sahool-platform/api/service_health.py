@@ -10,12 +10,32 @@ import httpx
 
 # Public card name -> expected readiness owner, deployment setting, internal default.
 AUTH_SERVICE_PROBE = ("auth", "AUTH_SERVICE_URL", "http://sahool-auth:8000")
-INDICATORS_SERVICE_PROBE = ("indicators-service", "INDICATORS_SERVICE_URL", "http://sahool-indicators-service:8000")
-VEGETATION_SERVICE_PROBE = ("vegetation-analysis-service", "VEGETATION_SERVICE_URL", "http://sahool-vegetation-analysis:8000")
-WEATHER_SERVICE_PROBE = ("weather-service", "WEATHER_SERVICE_URL", "http://sahool-weather-service:8000")
+INDICATORS_SERVICE_PROBE = (
+    "indicators-service",
+    "INDICATORS_SERVICE_URL",
+    "http://sahool-indicators-service:8000",
+)
+VEGETATION_SERVICE_PROBE = (
+    "vegetation-analysis-service",
+    "VEGETATION_SERVICE_URL",
+    "http://sahool-vegetation-analysis:8000",
+)
+WEATHER_SERVICE_PROBE = (
+    "weather-service",
+    "WEATHER_SERVICE_URL",
+    "http://sahool-weather-service:8000",
+)
 SOIL_SERVICE_PROBE = ("soil-service", "SOIL_SERVICE_URL", "http://sahool-soil-service:8000")
-SUPERVISOR_AGENT_PROBE = ("supervisor-agent", "SUPERVISOR_AGENT_URL", "http://sahool-supervisor-agent:8000")
-NOTIFICATION_AGENT_PROBE = ("notification-agent", "NOTIFICATION_AGENT_URL", "http://sahool-notification-agent:8123")
+SUPERVISOR_AGENT_PROBE = (
+    "supervisor-agent",
+    "SUPERVISOR_AGENT_URL",
+    "http://sahool-supervisor-agent:8000",
+)
+NOTIFICATION_AGENT_PROBE = (
+    "notification-agent",
+    "NOTIFICATION_AGENT_URL",
+    "http://sahool-notification-agent:8123",
+)
 PROBES = {
     "auth-service": AUTH_SERVICE_PROBE,
     "indicators-service": INDICATORS_SERVICE_PROBE,
@@ -62,7 +82,11 @@ def _verdict(response: httpx.Response, expected: str) -> str:
         return "unknown"
     if response.status_code == 200 and payload.get("status") == "ready":
         return "ok" if payload.get("ready", True) is True else "unknown"
-    if response.status_code >= 500 or payload.get("status") in ("degraded", "not_ready", "unhealthy"):
+    if response.status_code >= 500 or payload.get("status") in (
+        "degraded",
+        "not_ready",
+        "unhealthy",
+    ):
         return "error"
     return "unknown"
 
@@ -73,7 +97,7 @@ async def _probe(client: httpx.AsyncClient, name: str) -> dict:
     try:
         response = await asyncio.wait_for(_request(client, name), timeout=3)
         status = _verdict(response, owner)
-    except (httpx.ConnectError, httpx.TimeoutException, asyncio.TimeoutError):
+    except (TimeoutError, httpx.ConnectError, httpx.TimeoutException):
         status = "error"
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, RecursionError):
         status = "unknown"

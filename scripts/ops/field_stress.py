@@ -1,8 +1,8 @@
 """Operator entry from the repository root for the reviewed evidence importer."""
+
 import asyncio
 import sys
 from pathlib import Path
-
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]

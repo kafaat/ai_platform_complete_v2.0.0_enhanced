@@ -169,7 +169,9 @@ def create_app(service: SessionService | None = None) -> FastAPI:
 
     @app.post("/api/v1/realtime/device-provisioning")
     async def device_provisioning(
-        body: ProvisionRequest, origin: str | None = Header(None), token: str = Depends(bearer),
+        body: ProvisionRequest,
+        origin: str | None = Header(None),
+        token: str = Depends(bearer),
     ):
         return await provision(body, token, origin)
 

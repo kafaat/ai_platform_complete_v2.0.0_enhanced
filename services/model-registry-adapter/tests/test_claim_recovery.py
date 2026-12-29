@@ -366,10 +366,18 @@ def test_withdrawn_release_never_swaps(mods, monkeypatch, live):
 
     def post(path, payload, *args):
         if path.endswith("/claim"):
-            reason = ("owner_activation_policy_required" if live == "never_claimed"
-                      else "owner_activation_withdrawn_after_claim")
-            raise HTTPError("http://local", 409, "withdrawn", {}, io.BytesIO(json.dumps(
-                {"detail": reason}).encode()))
+            reason = (
+                "owner_activation_policy_required"
+                if live == "never_claimed"
+                else "owner_activation_withdrawn_after_claim"
+            )
+            raise HTTPError(
+                "http://local",
+                409,
+                "withdrawn",
+                {},
+                io.BytesIO(json.dumps({"detail": reason}).encode()),
+            )
         receipts.append(payload)
         return {"accepted": True}
 
@@ -377,13 +385,20 @@ def test_withdrawn_release_never_swaps(mods, monkeypatch, live):
         reads.append(args)
         if live == "unavailable":
             raise OSError("offline")
-        return SimpleNamespace(artifact_uri=ACTIVATION["candidate_artifact_uri"], version="v2",
-                               artifact_digest=ACTIVATION["candidate_artifact_digest"]
-                               if live == "target" else ACTIVATION["previous_artifact_digest"])
+        return SimpleNamespace(
+            artifact_uri=ACTIVATION["candidate_artifact_uri"],
+            version="v2",
+            artifact_digest=ACTIVATION["candidate_artifact_digest"]
+            if live == "target"
+            else ACTIVATION["previous_artifact_digest"],
+        )
 
     monkeypatch.setattr(wk, "_post", post)
-    monkeypatch.setattr(wk, "HttpRegistry", lambda: SimpleNamespace(
-        get=get, compare_and_swap=lambda **kwargs: swaps.append(kwargs)))
+    monkeypatch.setattr(
+        wk,
+        "HttpRegistry",
+        lambda: SimpleNamespace(get=get, compare_and_swap=lambda **kwargs: swaps.append(kwargs)),
+    )
     if live == "target":
         wk.execute_activation(ACTIVATION, TENANT_A)
         assert len(receipts) == 1 and receipts[0]["receipt_state"] == "activated"

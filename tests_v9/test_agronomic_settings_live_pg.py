@@ -457,10 +457,13 @@ async def test_c05_saved_policy_changes_only_future_questions_for_that_farm(monk
         assert (await office.read(key=ADVICE_CLAIM, farm="south"))[0]["value"] is None
         field = await office.admin.fetchval(
             "SELECT field_id FROM fields WHERE tenant_id=$1 AND farm_id=$2",
-            office.a, office.farm["north"],
+            office.a,
+            office.farm["north"],
         )
         before = await read_settings(office.admin, office.a, field, [ADVICE_CLAIM])
         await office.save(_said(0), key=ADVICE_CLAIM, version=1)
         assert before[ADVICE_CLAIM] == 1
-        assert (await read_settings(office.admin, office.a, field, [ADVICE_CLAIM]))[ADVICE_CLAIM] == 0
+        assert (await read_settings(office.admin, office.a, field, [ADVICE_CLAIM]))[
+            ADVICE_CLAIM
+        ] == 0
         assert not await read_settings(office.admin, office.b, field, [ADVICE_CLAIM])

@@ -61,6 +61,18 @@
       "subject": null
     },
     {
+      "client_expr": "js",
+      "component": "decision-service",
+      "durable": null,
+      "dynamic_expr": "subject(tenant)",
+      "file": "services/decision-service/task_relay.py",
+      "kind": "producer",
+      "line": 51,
+      "queue": null,
+      "resolution": "dynamic",
+      "subject": null
+    },
+    {
       "client_expr": "observation_outbox",
       "component": "raster-service",
       "durable": null,
@@ -274,7 +286,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "producer",
-          "line": 557,
+          "line": 587,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool.dlq.canonical_execution_learning"
@@ -401,8 +413,8 @@
   "summary": {
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
-    "dynamic_contracts": 20,
-    "files_scanned": 1427,
+    "dynamic_contracts": 21,
+    "files_scanned": 1440,
     "matched_subjects": 0,
     "producer_only_subjects": 3,
     "production_certified": false,

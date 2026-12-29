@@ -13,6 +13,8 @@ from core.canonical_schemas import UserSchema
 from core.erp_projection_contract import verify_reconciliation_binding
 from core.historical_weather_contract import (
     HistoricalWeatherIn,
+)
+from core.historical_weather_contract import (
     HistoricalWeatherPayload as HistoricalWeatherPayload,
 )
 from core.operational_truth import HISTORY_OWNER, content_digest, reconciliation_status

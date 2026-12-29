@@ -11,7 +11,7 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import UUID, NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from api.crop_stress_ingestion import ingest_stress_product, normalize_stress_product
 from api.crop_stress_memory_service import rebuild_stress_memory_snapshot
@@ -29,10 +29,18 @@ def _approved(raw):
         raise PermissionError("unapproved product")
     product = json.loads(raw)
     for key in ("tenant_id", "field_id", "season_id", "source_service", "product_version"):
-        if not isinstance(product.get(key), str) or not product[key].strip() or product[key] != approval.get(key):
+        if (
+            not isinstance(product.get(key), str)
+            or not product[key].strip()
+            or product[key] != approval.get(key)
+        ):
             raise PermissionError("approval scope mismatch")
-    if (product.get("quality_status") != "final" or product.get("partial", False) is not False
-            or product.get("unit") != "ratio" or product.get("kind") != "observation"):
+    if (
+        product.get("quality_status") != "final"
+        or product.get("partial", False) is not False
+        or product.get("unit") != "ratio"
+        or product.get("kind") != "observation"
+    ):
         raise ValueError("requires a complete final observed ratio")
     return product, digest, approval["approval_id"]
 
@@ -56,9 +64,14 @@ async def import_product(conn, raw):
     evidence = set()
     for item in product["stress_signals"]:
         key = item.get("evidence_id")
-        if (not isinstance(key, str) or not key.strip() or key in evidence
-                or item.get("unit", "ratio") != "ratio" or item.get("quality_status", "final") != "final"
-                or _observed(item.get("observed_at", product["observed_at"])) != at):
+        if (
+            not isinstance(key, str)
+            or not key.strip()
+            or key in evidence
+            or item.get("unit", "ratio") != "ratio"
+            or item.get("quality_status", "final") != "final"
+            or _observed(item.get("observed_at", product["observed_at"])) != at
+        ):
             raise ValueError("requires distinct, contemporaneous final evidence")
         evidence.add(key)
 
@@ -66,11 +79,19 @@ async def import_product(conn, raw):
         await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
         row = await conn.fetchrow(
             "SELECT sowing_date,season_end,status FROM seasons WHERE tenant_id=$1 AND field_id=$2 "
-            "AND season_id=$3 FOR UPDATE", tenant, field, season,
+            "AND season_id=$3 FOR UPDATE",
+            tenant,
+            field,
+            season,
         )
-        if (not row or not row["sowing_date"] or row["status"] == "planned"
-                or (row["status"] == "closed" and not row["season_end"])
-                or at.date() < row["sowing_date"] or (row["season_end"] and at.date() > row["season_end"])):
+        if (
+            not row
+            or not row["sowing_date"]
+            or row["status"] == "planned"
+            or (row["status"] == "closed" and not row["season_end"])
+            or at.date() < row["sowing_date"]
+            or (row["season_end"] and at.date() > row["season_end"])
+        ):
             raise ValueError("observation outside the registered season")
 
         # Reject mixed legacy history instead of silently interpreting its quality.
@@ -79,7 +100,9 @@ async def import_product(conn, raw):
             "payload#>>'{product_provenance,intake}' IS DISTINCT FROM 'reviewed.v1' OR "
             "payload->>'quality_status' IS DISTINCT FROM 'final') AS unreviewed "
             "FROM crop_stress_events WHERE tenant_id=$1 AND field_id=$2 AND season_id=$3",
-            tenant, field, season,
+            tenant,
+            field,
+            season,
         )
         if history["unreviewed"]:
             raise ValueError("legacy history requires review")
@@ -87,13 +110,22 @@ async def import_product(conn, raw):
             "SELECT payload#>>'{product_provenance,digest}' AS digest FROM crop_stress_events "
             "WHERE tenant_id=$1 AND field_id=$2 AND season_id=$3 AND "
             "((source_service=$4 AND source_product_id=$5) OR evidence_id=ANY($6::text[]))",
-            tenant, field, season, product["source_service"], product["product_id"], list(evidence),
+            tenant,
+            field,
+            season,
+            product["source_service"],
+            product["product_id"],
+            list(evidence),
         )
         if prior and (len(prior) != len(signals) or any(r["digest"] != digest for r in prior)):
             raise ValueError("product identity or evidence reused with different content")
         product["provenance"] = {
-            "intake": "reviewed.v1", "approval_id": approval, "digest": digest,
-            "unit": "ratio", "field_id": field, "season_id": season,
+            "intake": "reviewed.v1",
+            "approval_id": approval,
+            "digest": digest,
+            "unit": "ratio",
+            "field_id": field,
+            "season_id": season,
             "upstream": product.get("provenance"),
         }
         result = await ingest_stress_product(conn, **scope, product=product)
@@ -104,9 +136,19 @@ async def import_product(conn, raw):
         request_id = str(uuid5(NAMESPACE_URL, "reviewed-stress:" + digest))
         if result["persisted"]:
             event_id = await conn.fetchval(
-                _EMIT_PROJECTION_SQL, "agronomy.stress.ingested", field, tenant,
-                json.dumps(dict(request_id=request_id, season_id=season,
-                                snapshot_digest=request_digest(rebuilt["snapshot"]))), None, at,
+                _EMIT_PROJECTION_SQL,
+                "agronomy.stress.ingested",
+                field,
+                tenant,
+                json.dumps(
+                    dict(
+                        request_id=request_id,
+                        season_id=season,
+                        snapshot_digest=request_digest(rebuilt["snapshot"]),
+                    )
+                ),
+                None,
+                at,
             )
             if not event_id:
                 raise RuntimeError("missing stress outbox event")
@@ -121,7 +163,9 @@ async def read_snapshot(conn, tenant, field, season):
             "SELECT snapshot FROM crop_stress_memory_snapshots "
             "WHERE tenant_id=$1 AND field_id=$2 AND season_id=$3 "
             "ORDER BY as_of DESC, observation_count DESC, created_at DESC LIMIT 1",
-            tenant, field, season,
+            tenant,
+            field,
+            season,
         )
         return decode_jsonb(value, None)
 

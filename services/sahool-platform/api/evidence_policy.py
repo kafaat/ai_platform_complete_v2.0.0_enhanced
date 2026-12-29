@@ -19,7 +19,8 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from core.data_freshness import DEFAULT_MAX_NDVI_AGE_DAYS, current_ndvi as current_ndvi
+from core.data_freshness import DEFAULT_MAX_NDVI_AGE_DAYS
+from core.data_freshness import current_ndvi as current_ndvi
 from pydantic import Field
 
 # أدوار الدليل (مجموعة مغلقة).

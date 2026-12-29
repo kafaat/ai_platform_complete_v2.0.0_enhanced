@@ -24,14 +24,14 @@ TENANT = "11111111-1111-1111-1111-111111111111"
 
 
 def _client(monkeypatch, register_cog_asset):
+    # Isolate the owner-command contract from the farm policy tested over real RLS.
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock
+
     from api.main import UserSchema, get_current_user
     from api.routers import gis_cloud_native
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-
-    # Isolate the owner-command contract from the farm policy tested over real RLS.
-    from contextlib import asynccontextmanager
-    from unittest.mock import AsyncMock
 
     @asynccontextmanager
     async def connection(user):

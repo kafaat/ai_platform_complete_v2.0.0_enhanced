@@ -1,7 +1,8 @@
 """Scoped calibration reads must not reveal full-model release or history."""
+
 import asyncio
-from pathlib import Path
 import sys
+from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -24,9 +25,17 @@ def test_e05_history_must_be_scoped_before_disclosure(monkeypatch, mode):
     user = UserSchema("test", tenant, role, "test")
     monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
     data = dict(
-        tenant_id=str(uuid4()) if mode == "other_tenant" else tenant, read_only=True, persisted=True,
-        authoritative=True, model_id="model", feature_set_id=None, items=[], count=0,
-        dataset_fingerprint="a"*64, owner_release={"owner_reference": "sample"}, model_history=[{}],
+        tenant_id=str(uuid4()) if mode == "other_tenant" else tenant,
+        read_only=True,
+        persisted=True,
+        authoritative=True,
+        model_id="model",
+        feature_set_id=None,
+        items=[],
+        count=0,
+        dataset_fingerprint="a" * 64,
+        owner_release={"owner_reference": "sample"},
+        model_history=[{}],
     )
     monkeypatch.setattr(client, "get_calibration_dataset", AsyncMock(return_value=data))
     monkeypatch.setattr(router.farm_scope, "visible_rows", AsyncMock(return_value=[]))
@@ -40,11 +49,16 @@ def test_e05_history_must_be_scoped_before_disclosure(monkeypatch, mode):
     if mode == "farm_only":
         assert not {"model_history", "owner_release"} & result.keys()
         with pytest.raises(HTTPException) as refused:
-            asyncio.run(router.register_model_activation_request_boundary(
-                router.ModelActivationRequest(
-                    promotion_decision_id="p", target_environment="staging", idempotency_key="k",
-                ), user=user,
-            ))
+            asyncio.run(
+                router.register_model_activation_request_boundary(
+                    router.ModelActivationRequest(
+                        promotion_decision_id="p",
+                        target_environment="staging",
+                        idempotency_key="k",
+                    ),
+                    user=user,
+                )
+            )
         assert refused.value.status_code == 403
     else:
         assert result["owner_release"] == data["owner_release"]

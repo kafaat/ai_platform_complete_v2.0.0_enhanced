@@ -537,18 +537,20 @@ def test_only_the_tenant_scoped_task_ack_can_mark_a_row_published():
     assert len(changes) == 1
     assert [ast.unparse(a) for a in changes[0].args[1:]] == ["tenant", "event"]
     checks = [
-        node for node in ast.walk(relay)
+        node
+        for node in ast.walk(relay)
         if isinstance(node, ast.If)
         and ast.unparse(node.test) == "ack.stream != stream or not ack.seq"
         and isinstance(node.body[0], ast.Raise)
     ]
     assert len(checks) == 1
-    publish, = [
-        node for node in ast.walk(relay)
+    (publish,) = [
+        node
+        for node in ast.walk(relay)
         if isinstance(node, ast.Call) and ast.unparse(node.func) == "js.publish"
     ]
     assert publish.lineno < checks[0].lineno < changes[0].lineno
-    sql, = [_flat(s) for s in _string_literals(path) if "FROM decision_outbox_events e" in s]
+    (sql,) = [_flat(s) for s in _string_literals(path) if "FROM decision_outbox_events e" in s]
     for condition in (
         "e.tenant_id=$1::uuid AND e.status='pending' AND e.published_at IS NULL",
         "e.event_type='EXECUTION_REQUEST_CREATED'",
