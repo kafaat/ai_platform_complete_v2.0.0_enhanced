@@ -130,11 +130,7 @@ async def run():
                       gen_random_uuid()
                FROM weather_signals CROSS JOIN generate_series(1,5) AS series(n)"""
         )
-        require(
-            await admin.fetchval("SELECT count(*) FROM weather_signals WHERE valid_until>now()")
-            == 6,
-            "six active rows",
-        )
+        require(await admin.fetchval("SELECT count(*) FROM weather_signals WHERE valid_until>now()")==6,"six active rows")
         cycle = await engine.run_cycle(jobs, app)
         require(cycle.failed == 0 and cycle.signals == 1, "61 minute replay")
         events = await admin.fetch("SELECT * FROM weather_signals")
@@ -168,8 +164,49 @@ async def run():
         require(stale.failed == 0 and stale.unevaluable == 1, "boundary invalidation")
         remaining = await admin.fetch("SELECT id FROM weather_signals")
         require(len(remaining) == 1 and remaining[0]["id"] == events[0]["id"], "stale signal")
+        # When the next forecast is late we may only retire stale geometry.
+        # The two-hour-old overlay is still inside the signal's lifetime.
+        late_tenant = uuid4()
+        await admin.execute(
+            "INSERT INTO fields(field_id,tenant_id,name,lat,lon,geometry) "
+            "VALUES ('late-field',$1,'Delayed',15.5,44.5,"
+            "ST_AsGeoJSON(ST_MakeEnvelope(44,15,45,16,4326))::jsonb)",
+            late_tenant,
+        )
+        async with app.acquire() as db:
+            await project(db, late_tenant, "late-field", "simulation", t)
+        initial = await engine.run_cycle(jobs, app)
+        require(initial.failed == 0 and initial.signals == 2, "fresh and delayed tenants")
+        await admin.execute(
+            "UPDATE field_weather_overlay SET time=time-interval '2 hours' WHERE tenant_id=$1",
+            late_tenant,
+        )
+        await admin.execute(
+            """UPDATE weather_signals SET time=time-interval '2 hours',
+               valid_until=valid_until-interval '2 hours',
+               payload=payload || jsonb_build_object('forecast_issued_at',
+                    (payload->>'forecast_issued_at')::timestamptz-interval '2 hours')
+               WHERE tenant_id=$1""",
+            late_tenant,
+        )
+        before = await engine.run_cycle(jobs, app)
+        require(before.failed == 0 and before.signals == 1, "old overlay must not emit")
+        require(
+            await admin.fetchval("SELECT count(*) FROM weather_signals WHERE valid_until>now()") == 2,
+            "valid signal must survive a late feed",
+        )
+        await admin.execute(
+            "UPDATE fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.95,16,4326))"
+            "::jsonb WHERE tenant_id=$1 AND field_id='late-field'",
+            late_tenant,
+        )
+        retired = await engine.run_cycle(jobs, app)
+        require(retired.failed == 0 and retired.signals == 1, "cleanup must not issue")
+        survivors = await admin.fetch("SELECT id FROM weather_signals")
+        require(len(survivors) == 1 and survivors[0]["id"] == events[0]["id"], "old boundary still active")
         test_irrigation_durations()
         return {
+            "delayed_boundary_cleanup": True,
             "same_issue_changed_boundary_rejected": True,
             "active_after_six_issues_61min_apart": len(events),
             "hours": 24,

@@ -175,3 +175,131 @@ def test_same_issue_replay_requires_same_field_geometry(worker, recorded_version
     with pytest.raises(ValueError, match="different forecast"):
         overlay_writer.verify_replay(previous, "other", 1)
     overlay_writer.verify_replay(previous | {"field_geometry_version": 1}, "source", 1)
+
+
+@pytest.fixture
+def weather_session(worker, monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    conn = MagicMock()
+    for method in ("execute", "executemany", "fetch", "fetchval", "fetchrow", "close"):
+        setattr(conn, method, AsyncMock())
+    monkeypatch.setattr(worker.asyncpg, "connect", AsyncMock(return_value=conn))
+    return conn
+
+
+@pytest.mark.parametrize("outcome", ["inserted", "already_recorded", "changed", "forbidden"])
+def test_worker_one_shot_health_tracks_projection(
+    worker, weather_session, outcome, monkeypatch, tmp_path, capsys
+):
+    import json
+    import sys
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    issued = datetime(2026, 1, 1, tzinfo=UTC)
+    clock = SimpleNamespace(time=lambda: issued.timestamp() + 30)
+    monkeypatch.setattr(worker, "time", clock)
+    monkeypatch.setattr(worker, "STATUS", tmp_path / "status.json")
+    monkeypatch.setattr(sys, "argv", ["overlay_worker", "--health"])
+    monkeypatch.setenv("WEATHER_OVERLAY_INTERVAL_SEC", "300")
+    monkeypatch.setenv("WEATHER_OVERLAY_DATABASE_URL", "postgresql://test.invalid/db")
+    plan = [{"tenant": str(TENANT), "field": "f", "source": "source"}]
+    monkeypatch.setenv("WEATHER_OVERLAY_PLAN", json.dumps(plan))
+    worker.STATUS.write_text("invalid json")
+    assert worker.main() == 1
+
+    conn = weather_session
+    conn.fetch.return_value = grid()
+    conn.fetchrow.return_value = {"forecast_source": "source", "field_geometry_version": 1}
+    inserted = None if outcome == "already_recorded" else 1
+    current_version = 2 if outcome == "changed" else 1
+    conn.fetchval.side_effect = [
+        outcome == "forbidden",
+        issued,
+        issued,
+        inserted,
+        current_version,
+        issued,
+    ]
+    monkeypatch.setattr(sys, "argv", ["overlay_worker", "--once"])
+    if outcome == "forbidden":
+        with pytest.raises(RuntimeError, match="restricted role"):
+            worker.main()
+        conn.close.assert_awaited_once()
+        conn.fetch.assert_not_awaited()
+        assert not worker.STATUS.exists()
+        return
+
+    assert worker.main() == int(outcome == "changed")
+    conn.close.assert_awaited_once()
+    assert worker.asyncpg.connect.await_args.kwargs["ssl"] == "verify-full"
+    assert conn.execute.await_args.args[1] == str(TENANT)
+    state = json.loads(worker.STATUS.read_text())
+    assert state == json.loads(capsys.readouterr().out)
+    assert state["issued"] == issued.isoformat()
+    assert state["failed" if outcome == "changed" else outcome] == 1
+    assert not worker.STATUS.with_suffix(".pending").exists()
+    if outcome == "changed":
+        assert conn.transaction.return_value.__aexit__.await_args.args[0] is ValueError
+    monkeypatch.setattr(sys, "argv", ["overlay_worker", "--health"])
+    assert worker.main() == int(outcome == "changed")
+    clock.time = lambda: issued.timestamp() + 661
+    assert worker.main() == 1
+
+
+@pytest.mark.parametrize("case", ["first", "replay", "conflict", "expired", "unregistered"])
+def test_grid_import_checks_persisted_batch_before_commit(weather_session, monkeypatch, case):
+    import asyncio
+    import io
+    import json
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    import grid_import
+
+    issued = datetime(2026, 1, 1, tzinfo=UTC)
+    observations = {
+        "temperature_2m_c": 22,
+        "humidity_percent": 70,
+        "wind_speed_10m_ms": 3,
+        "precipitation_mm": 1,
+        "precipitation_probability": 60,
+        "et0_mm": 0.25,
+        "delta_t_c": 4,
+    }
+    hours = [dict(observations, time=f"2026-01-01T{i:02d}:00:00Z") for i in range(24)]
+    cell = {"grid_id": "a", "lat": 12, "lon": 45, "hours": hours}
+    raw = json.dumps({"source": "src", "issued": "2026-01-01T00:00:00Z", "cells": [cell]})
+    stdin = SimpleNamespace(buffer=io.BytesIO(raw.encode()))
+    monkeypatch.setattr(grid_import, "sys", SimpleNamespace(stdin=stdin))
+    monkeypatch.setenv("WEATHER_GRID_SOURCE", "src")
+    monkeypatch.setenv("WEATHER_GRID_DATABASE_URL", "postgresql://test.invalid/db")
+    conn = weather_session
+    registered = [{"grid_id": "a", "lat": 12, "lon": 45, "consistent": True}]
+    rows = [("a", issued + timedelta(hours=i), 22, 70, 3, 1, 60, 0.25, 4) for i in range(24)]
+    finished = issued + timedelta(hours=1) if case == "expired" else issued
+    conn.fetchval.side_effect = [True, issued, finished]
+    conn.fetch.side_effect = [
+        [] if case == "unregistered" else registered,
+        rows if case == "replay" else [],
+        rows[:-1] if case == "conflict" else rows,
+    ]
+    errors = {
+        "conflict": "conflicting forecast",
+        "expired": "expired during import",
+        "unregistered": "complete registered grid",
+    }
+    if case in errors:
+        with pytest.raises(ValueError, match=errors[case]):
+            asyncio.run(grid_import.run())
+        assert conn.transaction.return_value.__aexit__.await_args.args[0] is ValueError
+    else:
+        result = asyncio.run(grid_import.run())
+        assert result["observations"] == 24
+        assert result["inserted"] == (0 if case == "replay" else 24)
+    if case in {"replay", "unregistered"}:
+        conn.executemany.assert_not_awaited()
+    else:
+        assert conn.executemany.await_args.args[1] == [("src", issued, *row) for row in rows]
+    conn.close.assert_awaited_once_with(timeout=5)

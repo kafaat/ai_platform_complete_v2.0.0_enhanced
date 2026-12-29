@@ -230,9 +230,7 @@ def redis_report(monkeypatch):
     monkeypatch.setenv("WEATHER_REDIS_INTEGRATION_URL", "rediss://cache.invalid/0")
     cache = {"backend": "redis", "redis_configured": True, "roundtrip_verified": True}
     monkeypatch.setattr(
-        observe,
-        "ready",
-        lambda service, variable: {"cache": cache, "runtime_identity": identity(service)},
+        observe, "ready", lambda service, variable: {"cache": cache, "runtime_identity": identity(service)}
     )
 
     def install(status="", name="test_weather_cache_live_redis_roundtrip"):
@@ -277,13 +275,7 @@ def test_redis_evidence_rejects_incomplete_roundtrip(redis_report, tag):
 
 
 @pytest.mark.parametrize(
-    "change",
-    [
-        {"backend": "memory"},
-        {"redis_configured": False},
-        {"redis_error": True},
-        {"roundtrip_verified": False},
-    ],
+    "change", [{"backend": "memory"}, {"redis_configured": False}, {"redis_error": True}, {"roundtrip_verified": False}]
 )
 def test_redis_evidence_rejects_degraded_cache(redis_report, change):
     redis_report().update(change)
@@ -313,9 +305,7 @@ def test_redis_evidence_rejects_unrelated_passing_test(redis_report):
 
 
 def identity(service):
-    return dict(
-        service=service, git_sha=SHA, build_id="gha-1", metadata_source="immutable-image-file"
-    )
+    return dict(service=service, git_sha=SHA, build_id="gha-1", metadata_source="immutable-image-file")
 
 
 @pytest.mark.parametrize("service", ["weather-service", "sam2-inference", "edge-inference"])
@@ -324,11 +314,9 @@ def test_observer_binds_this_replica_to_this_commit(monkeypatch, service):
     monkeypatch.setenv("SERVICE_URL", "https://example.invalid/readyz")
     data = {"status": "ready", "service": service}
     monkeypatch.setattr(
-        observe.httpx,
-        "get",
-        lambda *a, **k: observe.httpx.Response(
+        observe.httpx, "get", lambda *a, **k: observe.httpx.Response(
             200, json=data, request=observe.httpx.Request("GET", a[0])
-        ),
+        )
     )
     for invalid in (None, identity(service) | {"git_sha": "de" * 20}, identity("other")):
         data["runtime_identity"] = invalid
