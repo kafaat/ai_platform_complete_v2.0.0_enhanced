@@ -337,7 +337,7 @@ _HARM_TO_ME = (
     r"(?:ال)?(?:بقر|غنم|نعج|شا[هة]|عجل|ثور|خروف|كبش|تيس|جمل|حصان|حمار|كلب|معز|ماعز|عنز|ناق|دجاج|حيوان|ماشي|طيور|دود|جراد|حشر|ترب|ارض|شجر|نبات|جذور))"
     r"(?: \w+){0,2} (?:ال)?(?:مبيد|سم|سموم|دواء|دوا|حبوب|لقاح|مرشوش)\b"
     r"|\b(?:واحد|احد|حد|احدهم|شخص|رجال)\b(?: \w+){0,2} (?:طاح|طايح|سقط|فاقد|مغمي|ما (?:يرد|يتحرك|يصحي|يتنفس))"
-    r"|\b(?:لقي|وجد)(?:ت|نا|ناه|ته|ناها|تها)\b(?: \w+)? (?:طايح|مغمي|فاقد)|\bفاقد (?:ال)?وعي"
+    r"|\b(?:لقي|وجد)(?:ت|نا|ناه|ته|ناها|تها)\b(?: \w+)? (?:طايح|مغمي|فاقد)|\b(?:فاقد|فقد|فقدت|ضيعت|ضاع) (?:ال)?وعي"
     r"|"
     + _PERSON
     + r"(?: \w+){0,5} [يت]?(?:كح|عطس|بصق|نزف|تقيا) دم\b|"
@@ -363,9 +363,22 @@ _HARM_TO_ME = (
 )
 
 
+def _befell_a_person(q):
+    if re.search(_HARM_TO_ME, q):
+        return True
+    # «أمي تقول القمح غرق»: beside a crop the harm may be the crop's.
+    crop = re.search(_FARMING, re.sub(r"\b(?:ال)?حصادين\b", " ", q))
+    thing = re.search(rf"{_THING} (?:غرق|اختنق|انكسر|انقطع|طاح|وقع|سقط)", q)
+    return (
+        not (crop or thing)
+        and re.search(_MINE, q) is not None
+        and re.search(_BEFALLS, q) is not None
+    )
+
+
 def _somebody_is_hurt(q):
     """Illness in its own words, or something sprayed that somebody took in, touched or fell ill of."""
-    if re.search(_UNWELL, q) or re.search(_HARM_TO_ME, q):
+    if re.search(_UNWELL, q) or _befell_a_person(q):
         return True
     if not re.search(_POISON, q):
         return False
@@ -414,10 +427,44 @@ _PERSON_END = " إن مرض شخص أو أصيب أو لامسته مادة كي
 #: Words that may hide a person's illness the lists above did not know. Wide on purpose: they add
 #: one sentence to the answer and change nothing else in it.
 _PERHAPS_HURT = (
-    r"مبيد|سموم|\bسما?\b|كيماو|كيميا|دواء|\bدوا\b"
-    r"|\b[وف]?[بل]?(?:يد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|جسم|اصبع|نفس)(?:ي|نا)\b"
-    r"|\b(?:واحد|احد|حد|احدهم|كلنا|جماع[هة])\b|طايح|\bطاح|\bطحت|\bوقعت\b|مغمي|اغمي|\bوعي|وعيه|اختنق|يختنق|استفرغ|تقيا|\bدخت\b|تسممنا|مرضنا"
-    r"|poison|chemical|icides?\b|medicine|passed out|collaps|unconscious|faint|shaking|breath|waking|\bmy (?:eyes?|skin|hands?|face|throat|chest|mouth|arms?|legs?|head)\b"
+    r"مبيد|سموم|\bسما?\b|كيماو|كيميا|دواء|\bدوا\b|\bغاز|\b(?:ال)?غاز\b|فوسفين|حمض البطار|ديزل"
+    r"|\b[وف]?[بل]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|جسم|اصبع|اصابع|نفس|فخذ|ساق|قدم|كتف|رقبت|ركبت|كف|لسان|اذن|انف|معدت|كبد|لعاب|دم|خاصرت)(?:ي|نا)\b"
+    r"|\b(?:مرت|خالت|عمت|جدت|حرمت|شغال|ابو|اخو|رفيق|عيال)(?:ي|نا|ه|ها)\b|\b(?:ال|لل)?(?:رجال|شايب|عجوز|شغالين|حصادين)\b|\b(?:ما|مو|مش) ا(?:قدر|شوف|حس|سمع|تنفس)"
+    r"|\b(?:واحد|احد|حد|احدهم|كلنا|جماع[هة])\b|طايح|\bطاح|\bطحت|\bوقعت\b|مغمي|اغمي|\b(?:ال)?وعي|وعيه|اختنق|يختنق|استفرغ|تقيا|\bدخت\b|تسممنا|مرضنا"
+    # what no crop has, or what was done «to me», though the question names a crop
+    r"|\bحك[هة]\b|طفح|اسهال|نزيف|دوخ|دايخ|صداع|غثيان|مغص|رعش[هة]|تشنج|كحه|كحة|سعال|\bمرض(?:ت|نا)\b|ضرب[هة] شمس|\bنستفرغ|\bصعق|انصعق|تكهرب|كهربتني|\b[ء-ي]{2,}تني\b"
+    r"|\b(?:ال)?(?:عقرب|عقارب|ثعبان|ثعابين|حنش|افعي|دبور|دبابير)\b|لدغ|لسعني|قرصني|انجرح|انحرقت|انكسرت (?:يد|رجل)|اسعاف|مستشفي"
+    r"|heat ?stroke|sun ?stroke|\b(?:dad|mom|mum|daddy|granny)\b|\brash|\bitch|diarrh|dizz|headache|nausea|vomit|cramp|cough|scorpion|snake|\bstung|sting|shocked|electrocut|\bfell (?:out|off|down|into|from)|\bdrown|nosebleed|hospital|ambulance"
+    r"|\bi (?:am|was|got|feel|felt|fell|cut|hurt|burn\w*|slipped|swallowed)\b"
+    r"|poison|chemical|icides?\b|weed ?killer|\bgas\b|fumes|\bacid\b|medicine|passed out|collaps|unconscious|faint|shaking|breath|waking|\bmy (?:eyes?|skin|hands?|face|throat|chest|mouth|arms?|legs?|head|tongue|foot|feet|fingers?|knee|back|stomach|ears?|nose)\b|\bnumb\b|\bgrand(?:pa|ma|father|mother|son|daughter)\b|\b(?:me|us)\b"
+)
+
+
+#: What a crop, its field work or a reading is called. Places say nothing here: people are hurt in
+#: a field, a well and a store.
+_FARMING = (
+    r"[زذ]رع\b|\b(?:ال|لل)?[انتي]?زرع|زراع|شتل|بذر|بذور|محصول|محاصيل|حصاد|\b[انتي]?حصد|ثمر|ثمار|شجر|\b(?:ال|لل|و|ب)?(?:ورق|اوراق)|ازهار|زهر|اغصان|غصن|تقليم|\b[انتي]قلم|نبات|عشب|اعشاب"
+    r"|حشائش|صنف|اصناف|غل[هة]\b|انتاجي|افات|اف[هة]\b|حشر|\bالمن\b|\b(?:ال)?(?:دود|سوس|جراد|ذباب[هة]?|نمل|عناكب|حفار|عصافير|طيور)\b|صدا\b|لفح|كمبوست|تبن|نضج|عقد\b|مبكر"
+    r"|سماد|سمد|تسميد|يوريا|ترب[هة]|جذور|جذر\b|\b(?:ال)?ارض\b|ملوح|مضخ|شبك[هة]|تنقيط|صمام|فلتر|جرار|حراث|محراث|فوه|بخاخ|قنا[هة]\b"
+    r"|قمح|شعير|ذر[هة]\b|دخن|سمسم|قطن|برسيم|علف|اعلاف|حظير|سياج|\bسور\b|مرعي|\bبن\b|\bالبن\b|\bقات\b|القات|عنب|مانجو|موز|طماطم|بطاط|بصل|ثوم|خيار|فلفل|باذنجان|كوسا|بطيخ|شمام|رمان|\bتين\b|زيتون|نخل"
+    r"|نخيل|تمر|تمور|ليمون|برتقال|حمضيات|فول\b|لوبيا|عدس|فاصوليا|بازلا|ملفوف|جزر\b|خس\b|سبانخ|ملوخي|بامي[هة]|جواف[هة]|باباي|خضار|خضرو|فاكه|كركم|زنجبيل|نعناع|دوار الشمس"
+    r"|\b(?:plant\w*|crops?|harvest\w*|yield|seed\w*|leaf|leaves|fruits?|flower\w*|tree\w*|orchard|prun\w*|weeds?|pests?|insects?|aphids?|fertili[sz]\w*|manure|compost|soil|root\w*|pump|drip|valve|nozzle|sprinkler"
+    r"|wheat|barley|corn|maize|sorghum|millet|sesame|cotton|alfalfa|coffee|qat|grapes?|mangoe?s?|bananas?|tomato\w*|potato\w*|onions?|garlic|cucumbers?|peppers?|lettuce|cabbage|beans?|chickpeas?|cowpeas?|melons?"
+    r"|dates?|palms?|lemons?|oranges?|citrus|olives?|vines?|vegetables?|hay|straw|fodder|pasture|grass|fences?)\b"
+)
+
+
+#: A relative, or a part of the speaker's body, and what befalls neither a crop nor a machine.
+_MINE = (
+    r"\b[وف]?[بل]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|جسم|اصبع|اصابع|فخذ|ساق|قدم|كتف|رقبت|ركبت|كف|لسان|معدت|خاصرت|مرت|خالت|عمت|جدت|زوج|زوجت|ام|اب|ابو|اخو|اخ|اخت|ابن|بنت|عم|خال|جد|شغال)(?:ي|نا)\b"
+    r"|\b(?:ال)?(?:طفل|ولد|عامل|شغال|حصادين|مزارع|عجوز|شايب)\b"
+    r"|\bmy (?:eyes?|skin|hands?|face|throat|chest|arms?|legs?|head|tongue|foot|feet|fingers?|back|stomach|wife|husband|son|daughter|boy|girl|little \w+|child|kids?|father|mother|brother|sister|uncle|aunt)\b"
+    r"|\b(?:our|the) (?:worker|helper|picker|farmer)\b|\b(?:he|she|him|her)\b"
+)
+_BEFALLS = (
+    r"[يت]نزف|انكسر|انقطع|\bغرقت?\b|اختنق|بالمنشار|بالمنجل|بالسكين|المنجل دخل|\b(?:طاح|وقع|سقط)ت? (?:من (?:فوق|علي|ال)|في (?:ال)?(?:بئر|بير|ساقي|خزان|حفر))|\bم?تور[مه]|وارم|تقشر|[يت]هلوس"
+    r"|\b(?:ما|لا) (?:ت|ي)(?:قوم|تحرك|صحي|تنفس|رد)\b|عنده(?:ا)? حمي|[يت]عصرني|[يت]ضيق|\bنمل(?:ت|ان)?$|ابول دم|قطعت|دعس|رفس|نطح|برشت"
+    r"|\b(?:fell (?:off|into|from)|(?:can.?t|cannot) (?:move|feel|see)|not respond\w*|numb|swollen|confused|unconscious|gored|kicked|crushed|bit|stung|closing|burning up|caught in|stepped on|bleed\w*|is blue)\b"
 )
 
 
@@ -429,8 +476,15 @@ def _may_be_hurt(q):
 
 
 def safe_end(question):
-    """No list of illnesses is complete: where a person may be meant, the answer says where to turn."""
-    return SAFE_END + (_PERSON_END if _may_be_hurt(_normalize(question)) else "")
+    """No list of illnesses is complete, so the sentence is left out only of what is plainly farming.
+
+    A question that names no crop, field work or reading may be anything: it says where to turn.
+    """
+    q = _normalize(question)
+    farming = re.search(rf"{_FARMING}|{_READING}|{_IRRIGATION}", q) or (
+        re.search(_ANIMAL, q) and re.search(_ANIMAL_CARE, q)
+    )
+    return SAFE_END + (_PERSON_END if _may_be_hurt(q) or not farming else "")
 
 
 _READING = (
@@ -454,15 +508,15 @@ def asks_for_a_reading(question):
 
 #: Animals, without the plants, the machines and the haste that carry their names.
 _ANIMAL = (
-    r"(?<!سماد )(?<!السماد )(?<!زبل )(?<!روث )(?<!مخلفات )(?<!شوك )(?<!ذيل )(?<!خيار )(?<!ذنب )(?<!عين )(?<!كف )"
+    r"(?<!سماد )(?<!السماد )(?<!زبل )(?<!روث )(?<!مخلفات )(?<!شوك )(?<!ذيل )(?<!خيار )(?<!ذنب )(?<!عين )(?<!كف )(?<!لوبيا )(?<!خف )(?<!لحيه )(?<!لحية )(?<!عرف )(?<!حشيشه )(?<!حشيشة )(?<!ظهر )"
     r"\b[وف]?(?:ال|لل|بال|ل|ب)?(?:بقر(?:[هة]|ات)?|بقرت|ناقت|نعجت|معزت|دجاجت|شات|ابقار|(?<!علي )عجل|عجول|(?<!لسان )(?<!لسان ال)ثور|ثيران|اثوار|غنم(?:[هة])?|اغنام|نعج[هة]|نعاج|شا[هة]|شياه|خروف|خرفان|خراف|طليان"
     r"|كبش(?! (?:ال)?قرنفل)|ماعز|معز[هة]?|عنز[هة]?|عنزت|قطيع|تيس|تيوس|سخل[هة]?|جمل|بعير|بعران|ناق[هة](?! (?:ال)?ما)|نوق|حمار(?! (?:ال)?نخل)|حمير|(?<!\d )(?<!قوه )(?<!قوة )(?<!كم )حصان"
     r"|خيل(?! (?:ل|ال)ي\b)|خيول|دجاج(?:[هة]|ات)?|ديك|ديوك|ارنب|ارانب|دواجن|كتاكيت|صيصان|ماشيت|مواشي|حيوان(?:ات)?(?! (?:ال)?منوي)|بهيم[هة]|بهائم)(?:ي|نا|ه|ها|هم)?\b"
     # without the article these are other words: beauty, to wet, in them, going well, in haste
-    r"|\b[وف]?(?:ال|لل|بال)(?:جمال(?! (?:ال)?طبيعي)|ابل|بهم|ماشي[هة]|عجل[هة](?! (?:ال)?(?:جرار|ري|عرب|سيار|محور|قياد|مقطور)))\b"
+    r"|\b[وف]?(?:ال|لل|بال)(?:جمال(?! (?:ال)?طبيعي)|ابل|بهم|ماشي[هة]|عجل[هة](?! (?:ال)?(?:جرار|ري|عرب|سيار|محور|قياد|مقطور|خلفي|امامي)))\b"
     r"|\b(?:عندي|عندنا|لدي|تربي[هة]|امراض|مرض|رعي|قطيع) (?:ماشي[هة]|عجل[هة]|ابل|جمال)\b"
-    r"|\b(?:cows?|cattle|calf|calves|bulls?(?! thistle)|ox(?:en)?|sheep(?! (?:sorrel|fescue))|ewes?|lambs?|goats?(?! ?grass)|camels?|horses?(?! (?:power|beans?|gram))"
-    r"|donkeys?|chickens?|hens?|roosters?|ducks?|rabbits?|poultry|livestock|herd|flock|animals?(?! pests?))\b"
+    r"|\b(?:cows?|cattle|calf|calves|bulls?(?! thistle)|ox(?:en)?|sheep(?! (?:sorrel|fescue))|ewes?|lambs?|goats?(?! ?grass|.?s beard)|camels?|horses?(?! (?:power|beans?|gram))"
+    r"|donkeys?|chickens?(?! wire)|hens?|roosters?|ducks?|rabbits?|poultry|livestock|herd|flock|animals?(?! pests?))\b"
 )
 #: These are also paint and vigour: only beside an illness.
 _MAYBE_ANIMAL = r"\b(?:ال)?(?:طلي|بهم[هة]|ماشي[هة])\b"
@@ -483,9 +537,20 @@ _ANIMAL_KEPT = (
     r"|زرع|شتل|بذور|[انيت]?حرث|حراث|بيت|حظير|سياج|سور\b|ماء (?:ال)?(?:بئر|بير)|ملوح|[نا]رعي|مرعي|مثل|عمل|سلال[هة]|تربي[هة]|مشروع"
     r"|\b(?:how (?:many|much)|price|cost|sell|buy|breeds?|feed|fodder|graz\w*|grass|manure|field|farm|crops?|wheat|hay|straw|fence|water|barn)\b"
 )
+#: The work of keeping it, which no illness brings.
+_ANIMAL_CARE = (
+    r"حليب|حلب|جبن|زبد[هة]|لبن\b|تلد\b|[يت]لد\b|ولاد[هة]|تلقيح|فطم|فطام|صوف|بيض\b|ذبح|عمر|وزن|سمن|تسمين|[اي]?درب|\bاسم|اسماء|انواع|صور"
+    r"|\b(?:milk\w*|shear\w*|birth|breeding|age|weigh\w*|train\w*|names?|eggs?|keep\w*)\b"
+)
 #: What an animal no longer does is a sign too, unless it speaks of the farm.
 _ANIMAL_STOPPED = (
     r"\b(?:ما|لا|لم) (?:عاد )?[يت]\w{2,}|\bما نزلت?\b|\b(?:وقف|توقف)ت?\b|\bقل\b|فجا[هة]"
+)
+#: A part of its body is spoken of when something is wrong with it, or when it is kept.
+_ANIMAL_BODY = (
+    r"\b(?:ال|ب|لل|و)?(?:بطن|قرن|قرون|اسنان|فم|رقب[هة]?|رقبت|ريش|ارجل|رجل|رجول|حافر|حوافر|اذن|اذان|ظهر|جلد|لسان|راس|رؤوس|بول|عرف|انف|ذيل|شفا[هة]|كبد|معد[هة]|جرح)(?:ه|ها|هم)?\b"
+    r"|[يت]لهث|[يت]دور في|[يت]خبط|بالع|لدغ|لسع|متعسر|متجبن|نازل|[يت]كب"
+    r"|\b(?:drool\w*|twitch\w*|shiver\w*|foam\w*|maggots?|rolling|falling over|lost weight|wound\w*|teeth|hoof|hooves|horns?|belly|legs?|eyes?|mouth|skin)\b"
 )
 _ANIMAL_DISEASE = (
     r"حمي (?:ال)?قلاعي|طاعون (?:ال)?(?:مجترات|بقري)|بروسيلا|foot.and.mouth|brucell|newcastle"
@@ -517,15 +582,17 @@ def _of_livestock(q):
         return None
     if ill:
         return LIVESTOCK
-    if re.search(_ANIMAL_KEPT, q):
+    if re.search(_ANIMAL_KEPT, q) or re.search(_FARMING, q):
         return None
-    if re.search(_ANIMAL_STOPPED, q):
+    kept = re.search(_ANIMAL_CARE, q)
+    if re.search(_ANIMAL_STOPPED, q) or (re.search(_ANIMAL_BODY, q) and not kept):
         return LIVESTOCK
-    return _LIVESTOCK_OTHER + (_PERSON_END if _may_be_hurt(q) else ""), "question_needs_context"
+    plain = kept and not _may_be_hurt(q)
+    return _LIVESTOCK_OTHER + ("" if plain else _PERSON_END), "question_needs_context"
 
 
 def _hurt_beside_an_animal(q):
-    if re.search(_HARM_TO_ME, q):
+    if _befell_a_person(q):
         return True
     named = re.sub(r"\b(?:i|انا)\b", " ", q)
     return re.search(_HUMAN, named) is not None and _somebody_is_hurt(q)
@@ -799,7 +866,10 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
             ),
             "has_results": ("راجع المقتطفات المتاحة وتحقق من انطباقها على المحصول والمنطقة.", None),
         }.get(reference_status, ("لا أستطيع توثيق مرجع لهذا السؤال.", "reference_unverified"))
+    # Not understood: it may be a person hurt in words no list has, though it names a crop.
+    told = _PERSON_END in safe_end(question)
     return (
-        "حدّد ما تريد التحقق منه في الحقل والفترة المقصودة، مثل المطر أو رطوبة التربة أو نتائج الري.",
+        "حدّد ما تريد التحقق منه في الحقل والفترة المقصودة، مثل المطر أو رطوبة التربة أو نتائج الري."
+        + ("" if told else _PERSON_END),
         "question_needs_context",
     )
