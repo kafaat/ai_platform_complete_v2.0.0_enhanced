@@ -1,11 +1,19 @@
-"""api/routers/fields.py — الحقول والمواسم والعمليّات الحقليّة.
+"""api/routers/fields.py — نطاق الحقول (Fields)
+===============================================================
+الشريحة المتشابكة الأخيرة من تفكيك ``api/main.py`` إلى وحدات ``APIRouter`` (نمط P0).
 
-يربط الموجّه مسارات الحقول بصلاحيات المستخدم ونطاق المستأجر. يعيد مسار
-تفاصيل الحقل حالته أو إعدادات ربطه بالخدمات عند طلب عرض التكاملات.
+سلوك محفوظ بالكامل: مسارات/طلبات/مخرجات/أذونات/مخطّط OpenAPI مطابقة تماماً لما كان
+في ``main.py`` — نُقلت معالِجات الحقول الثمان والثلاثون (CRUD + المواسم + العمليّات +
+دورة الحياة + الدبابيس + التحقّق الهندسيّ …) حرفيّاً مع تغيير ``@app`` إلى ``@router``.
 
-تُعرَّف نماذج الحقول في ``api.field_models`` وتبعيات المنصّة المشتركة في
-``api.platform_runtime``. تبقى كتابة الحقل وأحداثه ضمن معاملة واحدة
-كي لا تعرض الواجهة تغييراً قبل حفظه.
+الاعتماديّات المشتركة (التبعيات/النماذج/المساعِدات: ``_persist_field``،
+``_emit_domain_event``، نماذج Pydantic للحقول/المواسم/العمليّات …) تبقى مُعرَّفة في
+``api.main`` وتُستورَد من هنا — كي لا يُكسَر ``_rebuild_pydantic_models`` ولا ربط أوامر
+FieldAggregate ولا استيرادات الاختبارات. الرموز التي صارت يتيمة في ``main`` بعد النقل
+(لا مستخدِم لها هناك) تُستورَد هنا من وحداتها الحقيقيّة مباشرةً (إزالة F401).
+
+لتفادي الاستيراد الدائريّ: ``api.main`` يستورد هذا الموجِّه في نهايته فقط (بعد تعريف
+كلّ التبعيات/النماذج)، فيُحلّ الاستيراد.
 """
 
 from __future__ import annotations
@@ -18,7 +26,6 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
 
 from api import field_aggregate as agg
 from api import idempotency, platform_runtime
@@ -65,6 +72,7 @@ from api.field_models import (
     DriftRiskRequest,
     FieldCreateRequest,
     FieldDetail,
+    FieldImageryBackfillProxyRequest,
     FieldImageryProcessDateRequest,
     FieldImageryRefreshRequest,
     FieldImportRequest,
@@ -839,29 +847,6 @@ async def field_imagery_timeline(
         raise
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("الخطّ الزمنيّ لصور الأقمار", e) from e
-
-
-class FieldImageryBackfillProxyRequest(BaseModel):
-    """Tenant-scoped platform proxy contract for raster historical imagery backfill.
-
-    The browser must not receive ``X-Agent-Token``. The platform verifies field
-    ownership, injects service credentials, and forwards this bounded payload to
-    raster-service.
-    """
-
-    preset: str | None = None
-    from_date: str | None = None
-    to_date: str | None = None
-    months: int | None = Field(default=None, ge=1, le=60)
-    indices: list[str] | None = None
-    max_cloud_pct: float | None = Field(default=None, ge=0, le=100)
-    limit_per_month: int | None = Field(default=None, ge=1, le=10)
-    apply_cloud_mask: bool | None = None
-    clip_polygon_geojson: dict | None = None
-    dry_run: bool | None = False
-    # v9-F7: النَّسَب — إن مرّرته الواجهة يُحترَم؛ وإلّا يستنتجه الخادم من
-    # field_geometry_history كي لا تبقى أصول backfill بـgeometry_revision=NULL.
-    geometry_revision: int | None = None
 
 
 @router.post("/api/v1/fields/{field_id}/imagery/backfill")

@@ -82,6 +82,7 @@ jobs:
           ruff check . || rc=1
           ruff format --check . || rc=1
           python scripts/ci/guard_mutation_guard.py || rc=1
+          python scripts/ci/fake_connection_debt_guard.py --check || rc=1
           python scripts/ci/db_writer_ownership_guard.py --check || rc=1
           python scripts/ci/test_marker_coverage_guard.py --check || rc=1
           python scripts/ci/static_governance_closure.py --check || rc=1
@@ -145,14 +146,16 @@ jobs:
       - name: Real private gateway without device or provider
         if: always()
         run: |
-          python -m pytest -q -rs -o addopts= tests_v9/test_realtime_session_*.py tests_v9/test_realtime_voice_jobs.py tests_v9/test_realtime_webhooks.py services/realtime-session/tests/
+          python -m venv "$RUNNER_TEMP/voice"
+          "$RUNNER_TEMP/voice/bin/python" -m pip install -q -r services/realtime-session/requirements.txt "pytest>=8.2" "pytest-asyncio>=0.23"
+          "$RUNNER_TEMP/voice/bin/python" -m pytest -q -rs -o addopts= tests_v9/test_realtime_session_*.py tests_v9/test_realtime_voice_jobs.py tests_v9/test_realtime_webhooks.py services/realtime-session/tests/
       - name: Platform tests
         if: always()
         working-directory: services/sahool-platform
         env:
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/services/sahool-platform
         run: |
-          python -m pytest -q -rs -o addopts= tests/test_settings_service_health.py tests/test_service_health_gateways.py tests/test_crop_stress_ingestion.py tests/test_crop_stress_memory_service.py tests/test_spatial_sync_geometry_revision_contract.py tests/test_human_task_evidence.py tests/test_operational_truth_closure.py tests/test_decision_dispatch_endpoint.py tests/test_advice_domain_write_guards.py tests/test_decision_sor_write_guard.py tests/test_p4_5_legacy_decision_write_routers_facade_guard.py tests/test_p4_7_decision_direct_db_final_sweep.py tests/test_event_catalog_completeness.py tests/test_ui17_ui19_workspace_data_panels_guard.py tests/test_ui20_field_workspace_backend_facade_guard.py tests/test_ui4_field_operating_contract_guard.py tests/test_ui8_ui10_maphub_operating_surface_guard.py
+          python -m pytest -q -rs -o addopts= tests/test_d1_raster_owner_write_commands.py tests/test_s5_exec_01_dispatch_cutover.py tests/test_advice_field_unchanged.py tests/test_settings_service_health.py tests/test_service_health_gateways.py tests/test_crop_stress_ingestion.py tests/test_crop_stress_memory_service.py tests/test_spatial_sync_geometry_revision_contract.py tests/test_human_task_evidence.py tests/test_operational_truth_closure.py tests/test_decision_dispatch_endpoint.py tests/test_advice_domain_write_guards.py tests/test_decision_sor_write_guard.py tests/test_p4_5_legacy_decision_write_routers_facade_guard.py tests/test_p4_7_decision_direct_db_final_sweep.py tests/test_event_catalog_completeness.py tests/test_ui17_ui19_workspace_data_panels_guard.py tests/test_ui20_field_workspace_backend_facade_guard.py tests/test_ui4_field_operating_contract_guard.py tests/test_ui8_ui10_maphub_operating_surface_guard.py
       - name: Isolated three-opening run and expiry against PG16
         if: always()
         env:

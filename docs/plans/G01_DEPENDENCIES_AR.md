@@ -15,7 +15,7 @@
 | `api/field_aggregate.py` | `api/platform_runtime.py` | محوّل، حقن القارئ أو منفذ الكتابة في طبقة التركيب |
 | `api/field_context.py` | `api/platform_runtime.py` | محوّل، حقن القارئ أو منفذ الكتابة في طبقة التركيب |
 | `api/freshness_store.py` | `api/onboarding.py` | منطق مشترك، استخراج الدوال من طرفي القراءة والحساب |
-| `api/freshness_store.py` | `api/routers/field_ai_context.py` | يشترك المخزن والموجّه في دالة الحداثة من `core.field_completeness`، ويستورد المخزن وموجّه الطقس عقد الإدخال من `core.operational_truth` |
+| `api/freshness_store.py` | `api/routers/field_ai_context.py` | فُصلت دالة الحداثة في core.data_freshness وعقد الإدخال في shared.historical_weather_contract |
 | `api/harvest_models.py` | `api/routers/farm_operations_ledger.py` | منطق مشترك، استخراج الدوال من طرفي القراءة والحساب |
 | `api/harvest_models.py` | `api/routers/recommendations.py` | محوّل، حقن القارئ أو منفذ الكتابة في طبقة التركيب |
 | `api/imagery_automation.py` | `api/onboarding.py` | محوّل، حقن القارئ أو منفذ الكتابة في طبقة التركيب |

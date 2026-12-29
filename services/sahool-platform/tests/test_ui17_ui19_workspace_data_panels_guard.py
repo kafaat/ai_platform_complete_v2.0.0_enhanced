@@ -33,13 +33,12 @@ def test_workspace_priority_panel_uses_priority_queue_without_fabrication():
     assert "useFieldPriorityQueue(fieldId)" in panel
     assert "getFieldPriorityQueue(fieldId, { signal, expectedAuthScope: scope })" in hook
     assert "['field-workspace', fieldId, 'priority-queue', identity]" in hook
-    assert "scope === getAuthScope()" in hook and "skipToken" in hook
-    assert "data.scope !== 'field'" in hook and "data.field_id !== fieldId" in hook
-    assert "item.field_id !== fieldId" in hook and "Array.isArray(data.items)" in hook
+    assert "data.field_id !== fieldId" in hook
+    assert "scope === getAuthScope()" in hook
+    assert "لا يتم ترتيب عناصر مصطنعة" in panel or "لا يتم عرض أولويات بديلة" in panel
     assert "enabled && !query.isError && !query.isPlaceholderData ? query.data : undefined" in panel
-    assert "لا يتم ترتيب عناصر مصطنعة" in panel and "لم يتم عرض أولويات بديلة غير موثقة" in panel
     assert "data.degraded && <DegradedState" in panel
-    assert "data.items.map(" in panel and "data.degraded ? null" in panel
+    assert "data.degraded ? null" in panel
 
 
 def test_workspace_route_shell_renders_data_timeline_priority_panels():

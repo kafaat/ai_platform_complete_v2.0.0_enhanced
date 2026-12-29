@@ -131,7 +131,7 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
     import asyncio
     from pathlib import Path
 
-    # The private gateway shares the voice protocol with its sibling service.
+    # Load the same voice package mounted by the gateway runtime in isolation.
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "realtime-agent"))
     from realtime_session.contracts import SessionError
     from realtime_session.platform import PlatformAuthority
@@ -212,9 +212,8 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
                 lookup = provisioning.ProvisionRequest(
                     action="availability", field_id="field", device_id="sensor"
                 )
-                assert await provisioning.broker(client, config, lookup, "caller") == {
-                    "available": True
-                }
+                available = {"available": True}
+                assert await provisioning.broker(client, config, lookup, "caller") == available
                 assert not delivered
                 result = await provisioning.broker(client, config, grant, "caller")
                 assert set(result) == {"session_id", "expires_at", "status"}
@@ -224,16 +223,11 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
                 lease = await leases.claim(*args)
                 assert lease.session_id == result["session_id"]
                 assert await provisioning.broker(client, config, lookup, "caller") == result
-                assert await provisioning.broker(client, config, lookup, "other") == {
-                    "available": True
-                }
+                assert await provisioning.broker(client, config, lookup, "other") == available
                 assert len(delivered) == 1
-                assert await leases.current_owned(
-                    "caller", "other", lease.device_id, lease.client_id
-                ) == {"status": "inactive"}
-                assert await leases.current_owned(
-                    "caller", "field", lease.device_id, str(uuid4())
-                ) == {"status": "inactive"}
+                for field, cid in (("other", lease.client_id), ("field", str(uuid4()))):
+                    status = await leases.current_owned("caller", field, lease.device_id, cid)
+                    assert status == {"status": "inactive"}
                 with pytest.raises(SessionError):
                     await leases.claim(*args)
                 revoke = grant.model_copy(
@@ -242,9 +236,7 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
                 assert await provisioning.broker(client, config, revoke, "caller") == {
                     "status": "closed"
                 }
-                assert await provisioning.broker(client, config, lookup, "caller") == {
-                    "available": True
-                }
+                assert await provisioning.broker(client, config, lookup, "caller") == available
                 with pytest.raises(SessionError):
                     await leases.fetch(lease)
             finally:

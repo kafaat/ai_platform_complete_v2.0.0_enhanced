@@ -1,4 +1,4 @@
-"""Import an approved historical observation or read its stored stress snapshot."""
+"""Operator entry for reviewed historical stress observations and snapshot lookup."""
 
 import argparse
 import asyncio
@@ -17,6 +17,9 @@ async def main():
     args = parser.parse_args()
 
     import asyncpg
+
+    root = Path(__file__).resolve().parents[2]
+    sys.path[:0] = [str(root / "services/sahool-platform"), str(root)]
     from api.crop_stress_ingestion import import_product
     from api.crop_stress_memory_service import read_snapshot
 
@@ -33,6 +36,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    root = Path(__file__).resolve().parents[2]
-    sys.path[:0] = [str(root / "services/sahool-platform"), str(root)]
     asyncio.run(main())

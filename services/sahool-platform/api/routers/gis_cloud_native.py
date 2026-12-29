@@ -35,7 +35,7 @@ from api.api_models import (
     YieldStabilityRequest,
     ZonesRouteRequest,
 )
-from api.farm_scope import person_uuid, require_gis_link
+from api.farm_scope import person_uuid, require_workspace_link
 from api.platform_runtime import UserSchema, _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import register_cog_asset
 from api.seed_and_practices import sowing_depth_spatial_advisory
@@ -81,7 +81,6 @@ router = APIRouter(prefix="/api/v1/gis/cloud-native", tags=["gis-cloud-native"])
 
 def _workspace(link):
     """The scoped web view opts in separately from existing STAC/OGC protocol clients."""
-
     async def authorize(
         workspace_field: str | None = None,
         user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
@@ -89,8 +88,7 @@ def _workspace(link):
         if workspace_field is not None:
             farm_scope.match_workspace_field(workspace_field, workspace_field)
             try:
-                async with tenant_connection(user) as conn:
-                    await require_gis_link(conn, user, workspace_field, link)
+                await require_workspace_link(user, workspace_field, link)
             except HTTPException:
                 raise
             except Exception as exc:
@@ -183,9 +181,7 @@ async def scene_ranking(
     farm_scope.match_workspace_field(workspace_field, field_id)
     try:
         async with tenant_connection(user) as conn:
-            records = await gis.raster_records(
-                conn, field_id=field_id, index_type=index_type, limit=limit
-            )
+            records = await gis.raster_records(conn, field_id=field_id, index_type=index_type, limit=limit)
         result = {"ranked": rank_scenes(records), "count": len(records)}
         return gis.scene_preview(result) if workspace_field is not None else result
     except HTTPException:
@@ -205,9 +201,7 @@ async def scene_processing_plan(
     farm_scope.match_workspace_field(workspace_field, field_id)
     try:
         async with tenant_connection(user) as conn:
-            records = await gis.raster_records(
-                conn, field_id=field_id, index_type=index_type, limit=limit
-            )
+            records = await gis.raster_records(conn, field_id=field_id, index_type=index_type, limit=limit)
         result = build_scene_processing_plan(records, field_id=field_id, index_type=index_type)
         return gis.scene_preview(result) if workspace_field is not None else result
     except HTTPException:
@@ -224,9 +218,7 @@ async def get_tile_cache_plan(
 ):
     try:
         async with tenant_connection(user) as conn:
-            records = await gis.raster_records(
-                conn, field_id=field_id, index_type=index_type, limit=1000
-            )
+            records = await gis.raster_records(conn, field_id=field_id, index_type=index_type, limit=1000)
         return tile_cache_plan(records)
     except HTTPException:
         raise
@@ -395,8 +387,7 @@ async def register_cog(
         )
     farm_scope.match_workspace_field(workspace_field, req.field_id)
     try:
-        async with tenant_connection(user) as conn:
-            await require_gis_link(conn, user, req.field_id, "gis_cog")
+        await require_workspace_link(user, req.field_id, "gis_cog")
     except HTTPException:
         raise
     except Exception as exc:
@@ -439,9 +430,7 @@ async def stac_search(
 ):
     try:
         async with tenant_connection(user) as conn:
-            records = await gis.raster_records(
-                conn, field_id=field_id, index_type=index_type, limit=limit
-            )
+            records = await gis.raster_records(conn, field_id=field_id, index_type=index_type, limit=limit)
         return {
             "type": "FeatureCollection",
             "features": [stac_item_from_record(r) for r in records],
@@ -462,9 +451,7 @@ async def get_collection(
     index_type = collection_id.removeprefix("sahool-")
     try:
         async with tenant_connection(user) as conn:
-            records = await gis.raster_records(
-                conn, field_id=workspace_field, index_type=index_type, limit=500
-            )
+            records = await gis.raster_records(conn, field_id=workspace_field, index_type=index_type, limit=500)
         return stac_collection(records, index_type=index_type)
     except HTTPException:
         raise
@@ -483,9 +470,7 @@ async def mosaicjson(
     farm_scope.match_workspace_field(workspace_field, field_id)
     try:
         async with tenant_connection(user) as conn:
-            records = await gis.raster_records(
-                conn, field_id=field_id, index_type=index_type, limit=limit
-            )
+            records = await gis.raster_records(conn, field_id=field_id, index_type=index_type, limit=limit)
         mosaic = mosaicjson_from_records(
             records, name=f"sahool-{field_id or 'tenant'}-{index_type or 'all'}"
         )
@@ -607,9 +592,7 @@ async def acquire_geometry_lock(
 ):
     try:
         async with tenant_connection(user) as conn:
-            await farm_scope.require_gis_editor(
-                conn, user, req.field_id, workspace_field, acquiring=True
-            )
+            await farm_scope.require_gis_editor(conn, user, req.field_id, workspace_field, acquiring=True)
             row = await conn.fetchrow(
                 """
                 INSERT INTO geometry_locks (tenant_id, field_id, locked_by, locked_at, expires_at, reason)
@@ -664,14 +647,10 @@ async def release_geometry_lock(
 
 @router.post(
     "/geoparquet/export",
-    responses={
-        200: {
-            "content": {
-                media_type: {"schema": {"type": "string", "format": "binary"}}
-                for media_type in ("application/vnd.apache.parquet", "application/x-ndjson")
-            }
-        }
-    },
+    responses={200: {"content": {
+        media_type: {"schema": {"type": "string", "format": "binary"}}
+        for media_type in ("application/vnd.apache.parquet", "application/x-ndjson")
+    }}},
 )
 async def export_geoparquet(
     field_id: str,
@@ -685,9 +664,7 @@ async def export_geoparquet(
             payload = [await gis.export_field(conn, user, field_id, workspace_field)]
         if download:
             return await asyncio.to_thread(gis.download_geometry, payload)
-        return await asyncio.to_thread(
-            export_records_to_geoparquet, payload, out_dir / "fields.geoparquet"
-        )
+        return await asyncio.to_thread(export_records_to_geoparquet, payload, out_dir / "fields.geoparquet")
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001

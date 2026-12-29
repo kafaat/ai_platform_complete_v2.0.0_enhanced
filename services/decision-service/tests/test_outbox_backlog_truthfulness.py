@@ -1,7 +1,7 @@
-"""F-D01: a persisted outbox event does not establish consumer delivery.
+"""F-D01: distinguish authoritative pending rows from acknowledged human task notifications.
 
-The opt-in task notifier marks only approved human irrigation pointers as published,
-after a JetStream acknowledgment. General outbox delivery is unavailable.
+Only task_relay may mark a pending row published after its broker acknowledges a pointer.
+The general outbox stays undelivered.
 
 * ``/readyz`` reports the backlog as ``relay_implemented: false`` / ``delivery: not_delivered``
   with the pending count and the age of the oldest pending row — aggregates only, no payloads,
@@ -11,7 +11,7 @@ after a JetStream acknowledgment. General outbox delivery is unavailable.
   reports ``measured: false`` with the reason instead of that false zero;
 * the cutover gate ``DECISION_SERVICE_OUTBOX_VERIFIED`` states what it proves: a pending row
   was recorded, not that it was delivered;
-* the staging runbook distinguishes task notification from consumer delivery.
+* the staging runbook describes the limited task notifier.
 
 No stand-in connection here (``FAKE-CONNECTION-ENFORCES-NOTHING-01``): a fake would answer the
 role probe with whatever the test chose, which is exactly the claim under test. So this file
@@ -507,7 +507,7 @@ def test_unreachable_database_is_unmeasured_without_error_text(monkeypatch, dsn)
     assert "127.0.0.1" not in text and "outbox_probe" not in text and "refused" not in text
 
 
-# A single narrow notifier is allowed. All other event types must remain pending.
+# ── pin the only supported publisher and its exact transition ─────────────
 
 
 def _string_literals(path: Path) -> list[str]:
@@ -519,21 +519,23 @@ def _string_literals(path: Path) -> list[str]:
     ]
 
 
-def test_only_the_tenant_scoped_task_ack_can_mark_a_row_published():
-    writes = []
+def test_only_the_task_notifier_marks_one_tenant_scoped_pending_event_published():
+    updates = []
     for path in sorted(SERVICE_DIR.glob("*.py")):
         for literal in _string_literals(path):
             flat = _flat(literal)
-            if re.search(r"UPDATE\s+decision_outbox_events|published_at\s*=", flat, re.I):
-                writes.append((path.name, flat))
-    update = (
-        "UPDATE decision_outbox_events SET status='published',published_at=clock_timestamp() "
-        "WHERE tenant_id=$1::uuid AND event_id=$2 AND status='pending'"
-    )
-    assert writes == [("task_relay.py", update)]
+            if re.search(r"UPDATE\s+decision_outbox_events|published_at\s*=", flat, re.IGNORECASE):
+                updates.append((path.name, flat))
+    assert updates == [
+        (
+            "task_relay.py",
+            "UPDATE decision_outbox_events SET status='published',published_at=clock_timestamp() "
+            "WHERE tenant_id=$1::uuid AND event_id=$2 AND status='pending'",
+        )
+    ]
     path = SERVICE_DIR / "task_relay.py"
     relay = _function(path, "publish_one")
-    changes = [node for node, sql in _awaited_calls(relay, "execute") if sql == update]
+    changes = [node for node, sql in _awaited_calls(relay, "execute") if sql == updates[0][1]]
     assert len(changes) == 1
     assert [ast.unparse(a) for a in changes[0].args[1:]] == ["tenant", "event"]
     checks = [
@@ -564,12 +566,13 @@ def test_only_the_tenant_scoped_task_ack_can_mark_a_row_published():
     assert not re.search(r"\b(?:OR|UNION)\b", sql, re.I)
 
 
-def test_opt_in_notifications_are_reported_as_broker_ack_only(monkeypatch):
+def test_task_notifier_ack_never_claims_delivery(monkeypatch):
     monkeypatch.setenv("DECISION_TASK_RELAY_ENABLED", "1")
-    state = persistence.outbox_state(measured=True, pending_count=1)
+    state = persistence.outbox_state(measured=True, pending_count=0)
     assert state["task_notifications"] == "jetstream_ack_only"
     assert state["relay_implemented"] is False
     assert state["delivery"] == "not_delivered"
+    assert cutover.readiness_from_env().outbox_gate_proves == GATE_MEANING
     monkeypatch.delenv("DECISION_TASK_RELAY_ENABLED")
     assert "task_notifications" not in persistence.outbox_state(measured=True, pending_count=1)
 
@@ -607,14 +610,13 @@ def test_cutover_source_wires_the_gate_meaning_from_its_constant():
     assert "delivered" not in GATE_MEANING.replace("not delivered", "")
 
 
-# The cutover proof is independent of task notifications.
+# ── the runbook distinguishes notifications from general delivery ─────────────────────────────────────────────────────────────
 
 
-def test_staging_runbook_distinguishes_task_ack_from_delivery():
+def test_staging_runbook_describes_task_ack_scope():
     text = RUNBOOK.read_text(encoding="utf-8")
-    assert "already relayed" not in text, "the runbook describes a relay that does not exist"
+    assert "task_notifications: jetstream_ack_only" in text
     section = text[text.index("**4c.") : text.index("**4d.")]
     assert "pending" in section and "not delivered" in section, section
-    assert "jetstream_ack_only" in section and "EXECUTION_REQUEST_CREATED" in section
     gate = text[text.index("**4d.") : text.index("### The capability signal on `/readyz`")]
     assert GATE_MEANING in gate, "4d must say what the outbox gate proves"

@@ -57,6 +57,8 @@ from uuid import NAMESPACE_URL, uuid5
 from core.authorization import Permission, authorize, farm_restriction
 from fastapi import HTTPException
 
+from shared.agronomy.agronomic_settings import enabled_links
+
 logger = logging.getLogger(__name__)
 
 FLAG = "SAHOOL_FARM_SCOPE_ENFORCE"
@@ -914,20 +916,6 @@ def visible_queue(user, call):
     return scoped
 
 
-async def enabled_links(conn, tenant, field, names=None):
-    """Apply the farm's versioned choices. A broken setting disables just its own link."""
-    from shared.agronomy.agronomic_settings import FARM_LINKS, read_settings
-
-    if names is None:
-        names = FARM_LINKS
-    bad = set()
-    settings = await read_settings(conn, tenant, field, ["links." + n for n in names], broken=bad)
-    return {
-        n: "links." + n not in bad and settings.get("links." + n, FARM_LINKS[n][1]) == 1
-        for n in names
-    }
-
-
 GIS_PERMISSIONS = {
     "gis_catalog": Permission.RECOMMENDATION_VIEW,
     "gis_analysis": Permission.RECOMMENDATION_VIEW,
@@ -957,11 +945,18 @@ async def visible_workspace_farm(conn, user, field):
 
 async def require_gis_link(conn, user, field, link):
     farm = await visible_workspace_farm(conn, user, field)
-    if (
-        not gis_allowed(user, farm, link)
-        or not (await enabled_links(conn, str(user.tenant_id), field, [link]))[link]
-    ):
+    if not gis_allowed(user, farm, link) or not (
+        await enabled_links(conn, str(user.tenant_id), field, [link])
+    )[link]:
         raise HTTPException(403, "GIS operation unavailable")
+
+
+async def require_workspace_link(user, field, link):
+    """Authorize a field before passing a command to its external owner."""
+    from api import platform_runtime
+
+    async with platform_runtime.tenant_connection(user) as conn:
+        await require_gis_link(conn, user, field, link)
 
 
 def match_workspace_field(workspace_field, field):
@@ -979,11 +974,7 @@ async def require_gis_editor(conn, user, field, workspace_field, *, acquiring=Fa
 
         bad = set()
         configured = await read_settings(
-            conn,
-            user.tenant_id,
-            field,
-            ["links.gis_edit"],
-            broken=bad,
+            conn, user.tenant_id, field, ["links.gis_edit"], broken=bad,
         )
         if not configured and not bad:
             return
@@ -991,8 +982,6 @@ async def require_gis_editor(conn, user, field, workspace_field, *, acquiring=Fa
     if not acquiring and not await conn.fetchval(
         "SELECT 1 FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 "
         "AND locked_by=$3::uuid AND expires_at>clock_timestamp() FOR UPDATE",
-        str(user.tenant_id),
-        field,
-        person_uuid(user.tenant_id, user.user_id),
+        str(user.tenant_id), field, person_uuid(user.tenant_id, user.user_id),
     ):
         raise HTTPException(409, "An active lock is required")

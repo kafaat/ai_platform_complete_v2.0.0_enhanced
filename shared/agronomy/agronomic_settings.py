@@ -274,3 +274,12 @@ def advice_age_keys() -> dict[str, str]:
         for key in AGRONOMIC_SETTINGS
         if key.startswith(ADVICE_AGE)
     }
+
+
+async def enabled_links(conn, tenant, field, names=FARM_LINKS):
+    bad = set()
+    settings = await read_settings(conn, tenant, field, ["links." + n for n in names], broken=bad)
+    return {
+        n: "links." + n not in bad and settings.get("links." + n, FARM_LINKS[n][1]) == 1
+        for n in names
+    }

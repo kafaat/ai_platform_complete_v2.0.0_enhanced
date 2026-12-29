@@ -57,7 +57,7 @@ function Panel({ ctx }: { ctx: InspectionScope }) {
   function clear() { open(false); setReason(''); notify(''); }
   async function save(action: () => Promise<void>) {
     if (lock.current) return;
-    const operation = Symbol('save');
+    const operation = Symbol();
     lock.current = operation;
     setBusy(true);
     notify('');

@@ -16,6 +16,8 @@ OPERATIONS_KEY = "operations"
 #: Until when the farm's own limit lets this advice be acted on: the platform signs it beside its
 #: word on the field, and decision-service keeps it with the request and asks it at the claim.
 VALID_UNTIL_KEY = "advice_valid_until"
+FARM_DEADLINE_KEY = "advice_farm_deadline"
+FARM_POLICY = "farm-at-request-v1"
 _NAMING_KEYS = ("decision_type", "action_type", "operation_type", "category")
 
 
@@ -73,14 +75,10 @@ def farm_age_refusal(
     return f"{FARM_AGE_REFUSED}:{limit / 3600:.4g}" if age > limit or age < -CLOCK_SKEW_S else None
 
 
-FARM_DEADLINE_KEY = "advice_farm_deadline"
-FARM_POLICY = "farm-at-request-v1"
-
-
 def farm_deadline(limits_hours: Mapping[str, float], operations: Any, occurred_at: datetime) -> str:
-    """Distinguish a signed absence of a farm limit from no check by the platform."""
-    until = farm_age_end(limits_hours, operations, occurred_at)
-    return "unlimited" if until is None else until.astimezone(UTC).isoformat()
+    """Signed query value. Distinguish an explicit lack of a limit from a missing check."""
+    end = farm_age_end(limits_hours, operations, occurred_at)
+    return "unlimited" if end is None else end.astimezone(UTC).isoformat()
 
 
 def request_binding(payload: Mapping[str, Any]) -> str:

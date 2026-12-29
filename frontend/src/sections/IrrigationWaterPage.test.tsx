@@ -41,8 +41,11 @@ vi.mock('../hooks/useWaterFieldOps', () => ({
   useSubmitWaterLabResult: () => ({ mutateAsync: lab.submitWater, isPending: false }),
 }));
 
-const sources = vi.hoisted(() => ({ readFieldSources: vi.fn(), writeSourceSample: vi.fn(), waterAttempt: () => 'key' }));
-vi.mock('../services/api/waterSources', () => sources);
+const sources = vi.hoisted(() => ({ readFieldSources: vi.fn(), writeSourceSample: vi.fn() }));
+vi.mock('../services/api/waterSources', async importOriginal => ({
+  ...await importOriginal<typeof import('../services/api/waterSources')>(),
+  ...sources,
+}));
 vi.mock('../hooks/useAuth', () => ({ useAuthSessionQueryIdentity: () => ['t', 'u', 1] }));
 vi.mock('../lib/authStorage', async importOriginal => ({
   ...await importOriginal<typeof import('../lib/authStorage')>(), getAuthScope: () => 'session',

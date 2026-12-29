@@ -32,17 +32,16 @@ async function open(identity, hidden = false) {
   await page.goto(base + '/history-fixture');
   const count = await page.evaluate(async ({identity, field, season}) => {
     const {user, token, tenantId} = identity;
-    const {sessionStorage, document} = globalThis;
     const {STORAGE_KEYS} = await import('/src/lib/authStorage.ts');
-    sessionStorage.setItem(STORAGE_KEYS.accessToken, token);
-    sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
-    sessionStorage.setItem(STORAGE_KEYS.tenantId, tenantId);
+    globalThis.sessionStorage.setItem(STORAGE_KEYS.accessToken, token);
+    globalThis.sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+    globalThis.sessionStorage.setItem(STORAGE_KEYS.tenantId, tenantId);
     const {useAuthStore} = await import('/src/hooks/useAuth.ts');
     useAuthStore.setState({user, token, tenantId, isAuthenticated:true, isDemoMode:false});
     const {loadIrrigationCandidates} = await import('/src/services/api/decisionPlanHistory.ts');
     const {PlanRecord} = await import('/src/components/approvals/DecisionPlanHistory.tsx');
     const {React, Client} = await import('/history-runtime.js');
-    const root = Client.createRoot(document.getElementById('history'));
+    const root = Client.createRoot(globalThis.document.getElementById('history'));
     const reload = async () => {
       const rows = await loadIrrigationCandidates(field, season);
       if (rows.length) root.render(React.createElement(PlanRecord, {candidate:rows[0], reload}));

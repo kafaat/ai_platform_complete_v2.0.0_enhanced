@@ -466,8 +466,10 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
                     await conn.execute(
                         """INSERT INTO decision_learning_attributions
                          (learning_attribution_id,tenant_id,outcome_id,decision_id,execution_request_id,field_id,
-                          model_id,label,evidence_snapshot_id,idempotency_key,request_hash,attributed_by,crop_id,cultivar_id)
-                         VALUES ($1,$2::uuid,$3,$4,$5,$6,'model','success','evidence',$1,'h','u','wheat','variety')""",
+                          model_id,label,evidence_snapshot_id,idempotency_key,request_hash,
+                          attributed_by,crop_id,cultivar_id)
+                         VALUES ($1,$2::uuid,$3,$4,$5,$6,'model','success','evidence',$1,'h','u',
+                                 'wheat','variety')""",
                         attribution,
                         TENANT,
                         outcome,
@@ -480,6 +482,7 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
         (item,) = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
         (row,) = item["plan_history"]["authorization"]["requests"]
         assert row["execution_request_id"] == request and row["delivery_attempt_id"] == attempt
+        assert row["target_type"] == kind
         assert row["receipt_id"] == (None if proof == "wrong_receipt" else receipt)
         assert "private" not in json.dumps(row)
         if proof == "verified_task":
@@ -507,6 +510,8 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
         "farm_first",
         "farm_request",
         "deployment_first",
+        "earlier_042",
+        "earlier_043",
     ],
 )
 def test_c05_attested_claim_cutoff(monkeypatch, mode):
@@ -532,6 +537,12 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
         )
         if mode == "invalid":
             end = "2027-01-01T00:00:00"
+        valid_until = None
+        if mode == "earlier_042":
+            valid_until = moment - timedelta(seconds=1)
+            end = (moment + timedelta(hours=1)).isoformat()
+        elif mode == "earlier_043":
+            valid_until = moment + timedelta(hours=1)
         command = {"command": "CLOSE"} if mode == "stop" else {}
         payload = SimpleNamespace(
             execution_plan_id=chain[0],
@@ -550,6 +561,7 @@ def test_c05_attested_claim_cutoff(monkeypatch, mode):
             payload=payload,
             field_unchanged="attested",
             farm_deadline=end,
+            advice_valid_until=valid_until,
             farm_mode={
                 "farm_first": "earliest-v1",
                 "farm_request": "request-only-v1",
@@ -1013,6 +1025,8 @@ def test_bound_dispatch_never_relaxes_independent_authorization(monkeypatch):
 
 
 # Integration-only fixtures. The two DSNs must point at disposable platform databases.
+
+
 @asynccontextmanager
 async def _live_platform(monkeypatch):
     import socket

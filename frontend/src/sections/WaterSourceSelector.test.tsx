@@ -19,6 +19,16 @@ function open() {
 }
 beforeEach(() => { api.get.mockReset().mockResolvedValue({ data: view }); api.post.mockReset(); });
 
+it('aborts the pending read when the selected field is cleared', async () => {
+  api.get.mockReturnValueOnce(new Promise(() => {}));
+  open();
+  const { signal } = api.get.mock.calls[0][1];
+  expect(signal.aborted).toBe(false);
+  fireEvent.change(screen.getByLabelText('حقل الربط'), { target: { value: '' } });
+  expect(signal.aborted).toBe(true);
+  expect(screen.queryByText('الربط الساري')).toBeNull();
+});
+
 it('D01 keeps registration separate and reuses the key only on identical retry', async () => {
   open();
   fireEvent.click(await screen.findByText('تسجيل مصدر للمزرعة'));

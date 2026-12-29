@@ -1573,10 +1573,10 @@ async def field_integrations(conn, user, field, season=None, device=None):
     from api.farm_scope import (
         GIS_PERMISSIONS,
         allowed_on_server_farm,
-        enabled_links,
         gis_allowed,
         visible_workspace_farm,
     )
+    from shared.agronomy.agronomic_settings import enabled_links
 
     tenant = str(user.tenant_id)
     farm = await visible_workspace_farm(conn, user, field)
@@ -1597,9 +1597,7 @@ async def field_integrations(conn, user, field, season=None, device=None):
     for link in GIS_PERMISSIONS:
         links[link] &= gis_allowed(user, farm, link)
     links["graph"] &= allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
-    can_confirm = links["manual"] and allowed_on_server_farm(
-        user, Permission.IRRIGATION_MANAGE, farm
-    )
+    can_confirm = links["manual"] and allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
     memory = None
     if links["stress"] and season:
         from api.crop_stress_memory_service import reviewed_memory

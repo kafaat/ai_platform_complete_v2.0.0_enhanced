@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from core.field_completeness import _freshness_score
 from core.operational_truth import HISTORY_OWNER as SOURCE
-from core.operational_truth import HistoricalWeatherIn, HistoricalWeatherPayload, content_digest
+from core.operational_truth import content_digest
 from fastapi import HTTPException
 
 from api import weather_service_client as weather
@@ -21,6 +21,7 @@ from api.onboarding import _require_bootstrap_tenant, rollout
 from api.onboarding import bootstrap_geometry_digest as geometry_hash
 from api.soil_telemetry import pick_latest_soil_moisture
 from shared.field_bootstrap import HANDLER_TIMEOUT_SECONDS
+from shared.historical_weather_contract import HistoricalWeatherIn, HistoricalWeatherPayload
 
 PAGE_SIZE = 100
 #: How long one pass may ask the owner of the weather, over all its ranges. The rest of the step's

@@ -1,7 +1,14 @@
-"""توصيات الري الموحّدة والمشروطة بالملوحة (H5).
+"""api/routers/irrigation_recommendation.py — توصية ريّ موحَّدة مشروطة بالملوحة (H5)
+================================================================================
+نقطة جديدة ``POST /api/v1/irrigation-recommendation`` تكشف سياسة
+``api.irrigation_recommendation_policy.recommend_irrigation`` — تختار صيغة الريّ
+بحسب توفّر فحص EC المخبريّ (Ks دائماً عند توفّره + غسل مشروط)، وتتدهور بصدق.
 
-تعتمد على منتج ET0 من خدمة الطقس. لا تصدر التوصية عند تعذّر الخدمة.
-تتولى خدمة القرار اعتماد مرشح الحقل قبل إرساله للتنفيذ.
+ET0 يُجلَب من **منتج محرّك الطقس** (``get_et0_product``) — المصدر الوحيد للمنصّة؛
+تعذّره ⇒ 503 fail-closed (لا نواة ET0 محلّيّة، WS-C.1b Zero-Legacy).
+
+**صدق:** مدخلات الملوحة (ECe/ECw/الصرف/الكفاءة) تُمرَّر صراحةً في الطلب — لا تُختلق.
+إثراؤها من حالة الحقل (soil_lab_tests) متابعةٌ لاحقة موثَّقة. القيم تحتاج معايرة ميدانيّة.
 """
 
 from __future__ import annotations
@@ -64,6 +71,7 @@ from api.irrigation_state_guard import (
     ledger_trigger_basis,
     named_conflict,
     persist_manual_specification,
+    require_growth_stage,
     seal_automatic_source,
     state_depth_to_pump,
     unavailable_candidate,
@@ -366,13 +374,7 @@ async def field_irrigation_recommendation(
             taw_source=taw_source,
         )
         state = forecast_rain_bound_state(state, forecast_rain)  # named; verdict judged below
-    if stage is None:
-        state = {
-            **state,
-            "available": False,
-            "status": "insufficient_data" if state["available"] else state["status"],
-            "limitations": [*state["limitations"], "growth_stage_unavailable"],
-        }
+    state = require_growth_stage(state, stage)
 
     inputs = {
         "depletion_mm": round(float(depletion_mm), 2) if depletion_mm is not None else None,

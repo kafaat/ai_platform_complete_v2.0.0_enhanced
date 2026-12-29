@@ -7,16 +7,13 @@ signals are rejected so persistence never manufactures agronomic evidence.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
-import os
-from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from api.crop_stress_store import append_stress_event
+from shared.agronomy.reviewed_stress import approved_product, observation_evidence
 
 _ALLOWED_PRODUCT_SCHEMAS = {
     "canonical_stress_product.v1",
@@ -121,66 +118,18 @@ async def ingest_stress_product(
     }
 
 
-def _approved(raw):
-    path = os.environ.get("SAHOOL_STRESS_APPROVALS_FILE")
-    if not path:
-        raise PermissionError("no server approvals")
-    digest = hashlib.sha256(raw).hexdigest()
-    approval = json.loads(Path(path).read_bytes()).get(digest)
-    if not isinstance(approval, dict) or not str(approval.get("approval_id") or "").strip():
-        raise PermissionError("unapproved product")
-    product = json.loads(raw)
-    for key in ("tenant_id", "field_id", "season_id", "source_service", "product_version"):
-        if (
-            not isinstance(product.get(key), str)
-            or not product[key].strip()
-            or product[key] != approval.get(key)
-        ):
-            raise PermissionError("approval scope mismatch")
-    if (
-        product.get("quality_status") != "final"
-        or product.get("partial", False) is not False
-        or product.get("unit") != "ratio"
-        or product.get("kind") != "observation"
-    ):
-        raise ValueError("requires a complete final observed ratio")
-    return product, digest, approval["approval_id"]
-
-
-def _observed(value):
-    at = datetime.fromisoformat(value)
-    if at.tzinfo is None or at > datetime.now(UTC):
-        raise ValueError("requires timestamped historical evidence")
-    return at.astimezone(UTC)
-
-
 async def import_product(conn, raw):
-    """Persist an approved historical observation, its rebuilt snapshot and the outbox atomically."""
-    product, digest, approval = _approved(raw)
+    """Persist a reviewed product, snapshot and outbox event as one operator transaction."""
     from api.crop_stress_memory_service import rebuild_stress_memory_snapshot
     from api.idempotency import request_digest
     from api.persisted_canonical_repositories import _EMIT_PROJECTION_SQL
 
+    product, digest, approval = approved_product(raw)
     tenant = UUID(product["tenant_id"])
     field, season = product["field_id"], product["season_id"]
     scope = dict(tenant_id=tenant, field_id=field, season_id=season)
     signals = normalize_stress_product(product)
-    at = _observed(product["observed_at"])
-    if not isinstance(product["product_id"], str) or not product["product_id"].strip():
-        raise ValueError("invalid product identifier")
-    evidence = set()
-    for item in product["stress_signals"]:
-        key = item.get("evidence_id")
-        if (
-            not isinstance(key, str)
-            or not key.strip()
-            or key in evidence
-            or item.get("unit", "ratio") != "ratio"
-            or item.get("quality_status", "final") != "final"
-            or _observed(item.get("observed_at", product["observed_at"])) != at
-        ):
-            raise ValueError("requires distinct, contemporaneous final evidence")
-        evidence.add(key)
+    at, evidence = observation_evidence(product)
 
     async with conn.transaction():
         await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))

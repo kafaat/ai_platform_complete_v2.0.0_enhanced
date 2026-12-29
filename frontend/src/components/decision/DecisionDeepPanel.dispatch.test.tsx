@@ -3,17 +3,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import DispatchReviewPanel from './DispatchReviewPanel';
 
-const ctx = vi.hoisted(() => ({ fieldId: 'f1', post: vi.fn() }));
+const ctx = vi.hoisted(() => ({ fieldId: vi.fn(() => 'f1'), post: vi.fn() }));
 const seasonData = vi.hoisted(() => vi.fn(() => ({ data: [] as object[] })));
 vi.mock('../../hooks/useApi', async original => ({
   ...(await original<Record<string, unknown>>()), useSeasons: seasonData,
 }));
-vi.mock('../../hooks/useSelectedField', () => ({ useSelectedField: () => ({ fieldId: ctx.fieldId }) }));
+vi.mock('../../hooks/useSelectedField', () => ({ useSelectedField: () => ({ fieldId: ctx.fieldId() }) }));
 vi.mock('../../services/api', async original => ({
   ...(await original<Record<string, unknown>>()), kongApi: { post: ctx.post },
 }));
-function selectField(id: string) { ctx.fieldId = id; }
-afterEach(() => { cleanup(); ctx.post.mockReset(); selectField('f1'); });
+afterEach(() => { cleanup(); ctx.post.mockReset(); ctx.fieldId.mockReset(); });
 
 function start() {
   const client = new QueryClient();
@@ -41,7 +40,7 @@ it('requires a plan for READY and forgets the result on field change', async () 
   await screen.findByText(/يلزم تفويض الخادم/);
   expect(screen.getByRole('link').getAttribute('href')).toBe('/fields/f1/workspace?tab=irrigation');
   expect(screen.queryByText('سجّل التقييم فقط')).toBeNull();
-  selectField('f2');
+  ctx.fieldId.mockReturnValue('f2');
   refresh();
   expect(screen.queryByRole('link')).toBeNull();
   expect((screen.getByLabelText('معرّف التوصية') as HTMLInputElement).value).toBe('');

@@ -90,11 +90,13 @@ function Controls({ fieldId, deviceId, scope }: Target & { scope: string }) {
     } catch {
       if (mounted.current) setNote('تعذّر تأكيد حالة الجلسة. أعد فتح الجهاز للتحقق قبل المحاولة مجدداً.');
     } finally {
-      if (busy.current === request) busy.current = null;
-      if (mounted.current) {
-        setVoice(false);
-        setAccepted(false);
-        setPending(false);
+      if (busy.current === request) {
+        busy.current = null;
+        if (mounted.current && !request.signal.aborted) {
+          setVoice(false);
+          setAccepted(false);
+          setPending(false);
+        }
       }
     }
   }

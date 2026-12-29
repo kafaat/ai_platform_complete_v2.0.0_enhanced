@@ -1,11 +1,7 @@
 from uuid import UUID
 
 import pytest
-from api.crop_stress_ingestion import (
-    import_product,
-    ingest_stress_product,
-    normalize_stress_product,
-)
+from api.crop_stress_ingestion import ingest_stress_product, normalize_stress_product
 
 TENANT = UUID("11111111-1111-1111-1111-111111111111")
 
@@ -63,12 +59,3 @@ async def test_ingest_persists_each_explicit_signal():
     assert out["persisted"] == 2
     assert out["deduplicated"] == 0
     assert conn.calls == 2
-
-
-@pytest.mark.asyncio
-async def test_offline_import_requires_review_before_accessing_storage(monkeypatch):
-    monkeypatch.delenv("SAHOOL_STRESS_APPROVALS_FILE", raising=False)
-    conn = FakeConn()
-    with pytest.raises(PermissionError, match="no server approvals"):
-        await import_product(conn, b"{}")
-    assert conn.calls == 0

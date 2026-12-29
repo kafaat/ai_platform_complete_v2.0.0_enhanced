@@ -45,10 +45,10 @@ function session(scope: string) {
   return scope;
 }
 
-export async function readFieldSources(field: string, scope: string): Promise<FieldSources> {
+export async function readFieldSources(field: string, scope: string, signal?: AbortSignal): Promise<FieldSources> {
   const { data } = await kongApi.get<FieldSources>(
     `/api/v1/fields/${encodeURIComponent(field)}/water-ledger`,
-    { params: { view: 'sources' }, expectedAuthScope: session(scope) },
+    { params: { view: 'sources' }, expectedAuthScope: session(scope), signal },
   );
   session(scope);
   if (data?.field_id !== field || !data.farm_id || !data.revision ||

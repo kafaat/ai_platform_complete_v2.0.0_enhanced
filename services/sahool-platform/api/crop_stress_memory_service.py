@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import json
-import os
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 from core.crop_intelligence.stress_memory import build_stress_memory
 
 from api.crop_stress_store import load_stress_events, persist_stress_snapshot
+from shared.agronomy.reviewed_stress import approval_for, approvals_on_server
 
 
 def _as_utc(value: datetime | str) -> datetime:
@@ -89,13 +87,11 @@ async def read_snapshot(conn, tenant, field, season):
 
 async def reviewed_memory(conn, tenant, field, season):
     """Read a scoped historical cut only while every observation still has its approval."""
-    path = os.getenv("SAHOOL_STRESS_APPROVALS_FILE")
-    if not path:
-        return None
-    from api.idempotency import request_digest
     from api.persisted_canonical_repositories import decode_jsonb
 
-    approvals = json.loads(Path(path).read_bytes())
+    approvals = approvals_on_server()
+    if not approvals:
+        return None
     latest = await conn.fetchrow(
         "SELECT m.snapshot, m.as_of FROM crop_stress_memory_snapshots m JOIN seasons s "
         "USING(tenant_id,field_id,season_id) WHERE m.tenant_id=$1::uuid AND m.field_id=$2 "
@@ -128,22 +124,28 @@ async def reviewed_memory(conn, tenant, field, season):
     for row in rows:
         payload = decode_jsonb(row["payload"], {})
         proof = payload.get("product_provenance") or {}
-        grant = approvals.get(proof.get("digest"))
+        approval = approval_for(
+            approvals,
+            proof.get("digest"),
+            dict(
+                tenant_id=tenant,
+                field_id=field,
+                season_id=season,
+                source_service=row["source_service"],
+                product_version=row["source_version"],
+            ),
+        )
         if (
-            not grant
-            or not grant.get("approval_id")
-            or grant["approval_id"] != proof.get("approval_id")
+            approval is None
+            or approval != proof.get("approval_id")
             or proof.get("intake") != "reviewed.v1"
             or payload.get("quality_status") != "final"
-            or grant.get("tenant_id") != tenant
-            or grant.get("field_id") != field
-            or grant.get("season_id") != season
-            or grant.get("source_service") != row["source_service"]
-            or grant.get("product_version") != row["source_version"]
         ):
             return None
         sources.add(row["source_service"])
-    # Require the import event for this precise snapshot.
+    # The import's atomic event binds this snapshot, not just a reused set of observation ids.
+    from api.idempotency import request_digest
+
     if not await conn.fetchval(
         "SELECT 1 FROM events WHERE tenant_id=$1::uuid AND entity_type='field' AND entity_id=$2 "
         "AND event_type='agronomy.stress.ingested' AND payload->>'season_id'=$3 "

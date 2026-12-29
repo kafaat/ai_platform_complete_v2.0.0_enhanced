@@ -3,30 +3,31 @@
 from __future__ import annotations
 
 import hashlib
-import json as _json
 import logging
+import json as _json
+from core.tenant_audit import AUDIT
 import os
 from typing import Annotated
 
+from core.actuator_command import build_actuator_command
 from core.agronomic_decision import DomainSignal, reconcile_decision, to_urgency
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from core.cross_domain_optimization import optimize_irrigation
-from core.decision_dispatch import evaluate_dispatch
+from core.decision_dispatch import DispatchDecision, evaluate_dispatch
+from core.execution_ledger_entry import normalize_outcome
 from core.guardrails import check_guardrails
-from core.tenant_audit import AUDIT
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, FiniteFloat, TypeAdapter, field_validator
 
 from api import farm_scope
-from api.api_models import KeepsUndeclaredKeys
+from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
 from api.decision_sor_mode import get_platform_decision_sor_mode
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.soil_hydraulic_client import read_reclamation_context
 from shared.agronomy.numeric_validation import FiniteNumericInput
 
 router = APIRouter()
-logger = logging.getLogger(__name__)
 
 # The farm questions about dispatch_decisions, asked here for every module: they move with it.
 ON_VISIBLE_DISPATCH = farm_scope.on_visible_field("dispatch_decisions.field_id")
@@ -190,6 +191,26 @@ class DispatchEvaluateRequest(FiniteNumericInput):
     zone_factor_calibrated: bool = False
 
 
+def _preview_decision(req: DispatchEvaluateRequest) -> DispatchDecision:
+    guardrail = check_guardrails(
+        pesticide_phi_satisfied=req.pesticide_phi_satisfied,
+        has_governing_data=req.has_governing_data,
+        soil_ec_ds_m=req.soil_ec_ds_m,
+        crop_salinity_threshold_ds_m=req.crop_salinity_threshold_ds_m,
+        soil_ec_method=req.soil_ec_method,
+        deficit_salinity_risk=req.deficit_salinity_risk,
+        zone_factor_calibrated=req.zone_factor_calibrated,
+    )
+    return evaluate_dispatch(
+        recommendation_id=req.recommendation_id,
+        action_type=req.action_type,
+        risk_level=req.risk_level,
+        guardrail=guardrail,
+        field_id=req.field_id,
+        approvals_collected=req.approvals_collected,
+    )
+
+
 @router.post("/api/v1/decision/dispatch/evaluate")
 def evaluate_dispatch_endpoint(
     req: DispatchEvaluateRequest,
@@ -205,23 +226,7 @@ def evaluate_dispatch_endpoint(
             status_code=404,
             detail="ميزة موزِّع القرار غير مُفعَّلة (اضبط SAHOOL_DECISION_DISPATCH).",
         )
-    guardrail = check_guardrails(
-        pesticide_phi_satisfied=req.pesticide_phi_satisfied,
-        has_governing_data=req.has_governing_data,
-        soil_ec_ds_m=req.soil_ec_ds_m,
-        crop_salinity_threshold_ds_m=req.crop_salinity_threshold_ds_m,
-        soil_ec_method=req.soil_ec_method,
-        deficit_salinity_risk=req.deficit_salinity_risk,
-        zone_factor_calibrated=req.zone_factor_calibrated,
-    )
-    decision = evaluate_dispatch(
-        recommendation_id=req.recommendation_id,
-        action_type=req.action_type,
-        risk_level=req.risk_level,
-        guardrail=guardrail,
-        field_id=req.field_id,
-        approvals_collected=req.approvals_collected,
-    )
+    decision = _preview_decision(req)
     audit = decision.to_audit()
     audit["evaluated_by"] = str(user.user_id)  # من عاين (أثر)
     audit["dry_run"] = True  # معاينة فقط — لم يُنفَّذ شيء
@@ -237,6 +242,9 @@ class DispatchExecuteRequest(DispatchEvaluateRequest, KeepsUndeclaredKeys):
     device_id: str | None = None
     command: str | None = None
     params: dict = {}
+
+
+logger = logging.getLogger(__name__)
 
 
 def _audit_retirement(user, action: str, status: int, req: DispatchExecuteRequest | None = None):
@@ -279,11 +287,11 @@ async def execute_dispatch_endpoint(
         )
     mode = get_platform_decision_sor_mode()
     if mode.strict_decision_service_required:
-        _audit_retirement(user, "execute", 409)
         # S4 end-state: this legacy endpoint combines a platform-owned persistence row with
         # kill-switch/queue behavior that the simple decision-service mirror endpoint cannot
         # preserve. Do not synthesize a lossy cutover. Governed execution must use the canonical
         # execution-plan → dispatch-authorization → execution-request chain instead.
+        _audit_retirement(user, "execute", 409)
         raise HTTPException(
             status_code=409,
             detail={
@@ -291,6 +299,24 @@ async def execute_dispatch_endpoint(
                 "required_path": "decision-service governed execution chain",
             },
         )
+    # Preserve the refusal and diagnostic preview for old clients that submit a
+    # device command or claim approvals. Even a ready preview has no writer.
+    if req and (req.approvals_collected or (req.device_id and req.command)):
+        detail = {
+            "code": "server_dispatch_authorization_required",
+            "required_path": "/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
+        }
+        if req.device_id and req.command:
+            decision = _preview_decision(req)
+            if decision.executable:
+                try:
+                    detail["command_preview"] = build_actuator_command(
+                        decision, device_id=req.device_id, command=req.command, params=req.params
+                    ).to_dict()
+                except ValueError as exc:
+                    detail["command_error"] = str(exc)
+        _audit_retirement(user, "execute", 409, req)
+        raise HTTPException(status_code=409, detail=detail)
     _audit_retirement(user, "execute", 410, req)
     raise HTTPException(status_code=410, detail={"code": "legacy_dispatch_retired"})
 
@@ -302,6 +328,9 @@ async def consume_dispatch_queue(
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ) -> dict:
     """لا استهلاك ولا إخطار. تبقى الصفوف التاريخية بحالتها المحفوظة."""
+    if not _dispatch_enabled():
+        _audit_retirement(user, "consume", 404)
+        raise HTTPException(status_code=404, detail="ميزة موزِّع القرار غير مُفعَّلة.")
     _audit_retirement(user, "consume", 410)
     raise HTTPException(status_code=410, detail={"code": "legacy_consumer_retired"})
 
@@ -407,6 +436,20 @@ async def record_execution_outcome(
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ) -> dict:
     """يُثبت المشغّل نتيجة طلب موثّق عبر verify-outcome."""
+    if not _dispatch_enabled():
+        _audit_retirement(user, "ledger", 404)
+        raise HTTPException(status_code=404, detail="ميزة موزِّع القرار غير مُفعَّلة.")
+    if req is not None:
+        try:
+            await refuse_unbound_advice(req)
+        except HTTPException as exc:
+            _audit_retirement(user, "ledger", exc.status_code)
+            raise
+        try:
+            normalize_outcome(req.outcome)
+        except ValueError as exc:
+            _audit_retirement(user, "ledger", 400)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     _audit_retirement(user, "ledger", 410)
     raise HTTPException(status_code=410, detail={"code": "legacy_ledger_retired"})
 

@@ -171,6 +171,14 @@ async def _reaches_the_database(call) -> None:
             },
         ),
         (
+            decision_dispatch.record_execution_outcome,
+            {
+                "req": decision_dispatch.LedgerRecordRequest(
+                    decision_id="d", outcome="executed", detail=_CITATION
+                )
+            },
+        ),
+        (
             decision_record.record_outcome,
             {"req": decision_record.OutcomeRecordRequest(decision_id="d", **_CITATION)},
         ),
@@ -197,23 +205,14 @@ async def _reaches_the_database(call) -> None:
         ),
     ],
 )
-async def test_declared_advice_refused_before_any_owner_call(endpoint, kwargs):
+async def test_declared_advice_refused_before_any_owner_call(endpoint, kwargs, monkeypatch):
+    monkeypatch.setattr(decision_dispatch, "_dispatch_enabled", lambda: True)
     # None deliberately cannot authorize a tenant or open an owner connection.
     # Actual HTTP routes execute the user dependency before reaching this guard.
     with pytest.raises(HTTPException) as exc:
         await endpoint(**kwargs, user=None)
     assert exc.value.status_code == 422
     assert exc.value.detail == _REFUSAL
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("detail", [{}, _CITATION, {"note": _REF}])
-async def test_retired_ledger_refuses_even_an_uncited_body_before_owner_access(detail):
-    req = decision_dispatch.LedgerRecordRequest(decision_id="d", outcome="executed", detail=detail)
-    with pytest.raises(HTTPException) as exc:
-        await decision_dispatch.record_execution_outcome(req=req, user=None)
-    assert exc.value.status_code == 410
-    assert exc.value.detail == {"code": "legacy_ledger_retired"}
 
 
 @pytest.mark.parametrize(
@@ -407,8 +406,8 @@ async def test_what_a_rejection_cites_is_not_there_for_a_later_approval(monkeypa
     monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
     monkeypatch.setattr(pest_escalation, "_get_workflow_store", lambda _tenant: store)
 
-    def run(workflow_id="w", **body):
-        req = PestEscalationRequest(workflow_id=workflow_id, **body)
+    def run(**body):
+        req = PestEscalationRequest(workflow_id="w", **body)
         return pest_escalation.pest_escalation_run(req, user=_USER)
 
     seen = {"pest_type": "aphid", "severity": 0.9, "field_id": "f"}
@@ -420,15 +419,15 @@ async def test_what_a_rejection_cites_is_not_there_for_a_later_approval(monkeypa
     assert (context["approval_status"], context["confirmed"]) == ("rejected", True)
     assert {k: context[k] for k in seen} == seen
     assert context["chemical_lineage_audit"]["boundary"] == "draft"
+    # Completed steps bind the original evidence. A different reference needs a new workflow.
     with pytest.raises(HTTPException) as conflict:
         await run(approval_status="approved", evidence_ref="sha256:1", **seen)
-    assert conflict.value.status_code == 409
-    assert conflict.value.detail == "workflow_input_conflict"
-    # A new evidence reference requires its own workflow and still faces the safety gate.
-    approved = await run("w-new", approval_status="approved", evidence_ref="sha256:1", **seen)
+    assert (conflict.value.status_code, conflict.value.detail) == (409, "workflow_input_conflict")
+    approved = await run(approval_status="approved", **seen)
+    # The approval is of the real data: it reached the safety gate, which nothing answers here.
     assert approved["context"]["approval_status"] == "approved"
     assert approved["step_results"]["execute"]["blocked_by"] == "guardrails"
-    assert approved["context"]["evidence_ref"] == "sha256:1"
+    assert not approved["context"].get("evidence_ref")
     for out in (rejected, approved):
         assert not contract.advice_citation(out).cited
         assert out["execution"]["executed"] is not True

@@ -276,37 +276,41 @@ async def test_read_endpoints_flag_off_404(monkeypatch):
     assert e2.value.status_code == 404
 
 
-@pytest.mark.parametrize("flag", ["false", "true"])
-async def test_legacy_consumer_cannot_drain_the_queue(monkeypatch, flag):
+async def test_consume_flag_off_404(monkeypatch):
     from api.routers.decision_dispatch import consume_dispatch_queue
 
-    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", flag)
-    with pytest.raises(HTTPException) as exc:
+    monkeypatch.delenv("SAHOOL_DECISION_DISPATCH", raising=False)
+    with pytest.raises(HTTPException) as e:
         await consume_dispatch_queue(channel="sms", limit=20, user=_USER)
-    assert exc.value.status_code == 410
-    assert exc.value.detail == {"code": "legacy_consumer_retired"}
+    assert e.value.status_code == 404
 
 
-async def test_ledger_history_flag_off_404(monkeypatch):
-    from api.routers.decision_dispatch import list_execution_ledger
+async def test_ledger_endpoints_flag_off_404(monkeypatch):
+    from api.routers.decision_dispatch import (
+        LedgerRecordRequest,
+        list_execution_ledger,
+        record_execution_outcome,
+    )
 
     monkeypatch.delenv("SAHOOL_DECISION_DISPATCH", raising=False)
-    with pytest.raises(HTTPException) as exc:
+    req = LedgerRecordRequest(decision_id="disp_1", outcome="executed")
+    with pytest.raises(HTTPException) as e1:
+        await record_execution_outcome(req=req, user=_USER)
+    assert e1.value.status_code == 404
+    with pytest.raises(HTTPException) as e2:
         await list_execution_ledger(field_id=None, decision_id=None, limit=50, user=_USER)
-    assert exc.value.status_code == 404
+    assert e2.value.status_code == 404
 
 
-@pytest.mark.parametrize("flag", ["false", "true"])
-@pytest.mark.parametrize("outcome", ["executed", "failed", "maybe"])
-async def test_legacy_ledger_cannot_record_an_outcome(monkeypatch, flag, outcome):
+async def test_ledger_record_bad_outcome_400(monkeypatch):
+    # نتيجة مجهولة ⇒ 400 قبل أيّ قاعدة (fail-closed على مستوى المُدخل).
     from api.routers.decision_dispatch import LedgerRecordRequest, record_execution_outcome
 
-    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", flag)
-    req = LedgerRecordRequest(decision_id="disp_1", outcome=outcome)
-    with pytest.raises(HTTPException) as exc:
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "true")
+    req = LedgerRecordRequest(decision_id="disp_1", outcome="maybe")
+    with pytest.raises(HTTPException) as e:
         await record_execution_outcome(req=req, user=_USER)
-    assert exc.value.status_code == 410
-    assert exc.value.detail == {"code": "legacy_ledger_retired"}
+    assert e.value.status_code == 400
 
 
 @pytest.mark.parametrize(
@@ -317,13 +321,17 @@ async def test_legacy_ledger_cannot_record_an_outcome(monkeypatch, flag, outcome
         {"risk_level": "LOW"},
     ],
 )
-async def test_execute_refuses_client_claimed_approval_without_dispatching(monkeypatch, overrides):
-    # Even client-asserted approval or a ready evaluation cannot queue a valve command.
+async def test_execute_refuses_client_claimed_approval_before_any_write(monkeypatch, overrides):
+    # A request that claims approvals (or evaluates READY) must not queue a valve command:
+    # live commands need the server-held decision → plan → authorization chain. No database
+    # pool exists in this unit run, so a handler that reached tenant_connection would answer
+    # get_pool's 503: the 409 below is the refusal coming before any connection or write.
     from api import main
     from api.routers import decision_dispatch as route
 
     monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "true")
-    # Any DB access would fail with 503 before the handler could return its retirement code.
+    # No pool: the real tenant_connection would raise 503 on any DB access, so a 409 here is
+    # a refusal before a connection is opened (and so before any write).
     monkeypatch.setattr(main, "_DB_POOL", None)
     base = dict(
         recommendation_id="r",
@@ -336,8 +344,8 @@ async def test_execute_refuses_client_claimed_approval_without_dispatching(monke
     req = route.DispatchExecuteRequest(**{**base, **overrides})
     with pytest.raises(HTTPException) as e:
         await route.execute_dispatch_endpoint(req=req, user=_USER)
-    assert e.value.status_code == 410
-    assert e.value.detail == {"code": "legacy_dispatch_retired"}
+    assert e.value.status_code == 409
+    assert e.value.detail["code"] == "server_dispatch_authorization_required"
 
 
 @pytest.mark.parametrize(
@@ -358,36 +366,67 @@ def test_unified_rejects_corrupt_budget_inputs_as_validation_errors(params):
         DomainSignalIn(domain="economics", action="reduce_water", params=params)
 
 
-@pytest.mark.parametrize("params", [{"duration_sec": 60}, {"field_id": "east"}])
-async def test_cutover_requires_the_governed_chain_without_previewing_a_command(
-    monkeypatch, params
-):
-    from types import SimpleNamespace
-
+async def test_ready_refusal_previews_the_bound_command_or_names_its_error(monkeypatch):
     from api.routers import decision_dispatch as route
 
     monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "true")
-    monkeypatch.setattr(
-        route,
-        "get_platform_decision_sor_mode",
-        lambda: SimpleNamespace(strict_decision_service_required=True),
-    )
-    req = route.DispatchExecuteRequest(
+    base = dict(
         recommendation_id="rec-9",
         action_type="irrigation",
         risk_level="LOW",
         field_id="pivot",
         device_id="valve-1",
         command="open_valve",
-        params=params,
     )
-    with pytest.raises(HTTPException) as exc:
-        await route.execute_dispatch_endpoint(req=req, user=_USER)
-    assert exc.value.status_code == 409
-    assert exc.value.detail == {
-        "code": "legacy_dispatch_writer_retired_after_decision_sor_cutover",
-        "required_path": "decision-service governed execution chain",
-    }
+    with pytest.raises(HTTPException) as ok:
+        await route.execute_dispatch_endpoint(
+            req=route.DispatchExecuteRequest(**base, params={"duration_sec": 60}), user=_USER
+        )
+    preview = ok.value.detail["command_preview"]
+    assert ok.value.status_code == 409
+    assert preview["payload"]["field_id"] == "pivot"
+    assert preview["payload"]["recommendation_id"] == "rec-9"
+    with pytest.raises(HTTPException) as bad:
+        await route.execute_dispatch_endpoint(
+            req=route.DispatchExecuteRequest(**base, params={"field_id": "east"}), user=_USER
+        )
+    assert bad.value.status_code == 409
+    assert bad.value.detail["command_error"] == "command_field_id_mismatch"
+    assert "command_preview" not in bad.value.detail
+
+
+@pytest.mark.parametrize("mode", ["platform_sor", "shadow"])
+async def test_retired_handlers_keep_valid_legacy_requests_read_only(monkeypatch, mode):
+    from api.routers import decision_dispatch as route
+
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
+    monkeypatch.setenv("SAHOOL_DECISION_WRITE_MODE", mode)
+
+    from api import platform_runtime
+
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+    # Positive control: historical reads need the real pool; retired paths must refuse first.
+    with pytest.raises(HTTPException) as offline:
+        await route.list_dispatch_queue(limit=1, user=_USER)
+    assert offline.value.status_code == 503
+    cases = [
+        (route.consume_dispatch_queue, {"channel": "sms", "limit": 1}, "legacy_consumer_retired"),
+        (
+            route.execute_dispatch_endpoint,
+            {"req": route.DispatchExecuteRequest(**_req().model_dump())},
+            "legacy_dispatch_retired",
+        ),
+        (
+            route.record_execution_outcome,
+            {"req": route.LedgerRecordRequest(decision_id="disp_1", outcome="executed")},
+            "legacy_ledger_retired",
+        ),
+    ]
+    for handler, kwargs, code in cases:
+        with pytest.raises(HTTPException) as refusal:
+            await handler(user=_USER, **kwargs)
+        assert refusal.value.status_code == 410
+        assert refusal.value.detail == {"code": code}
 
 
 @pytest.mark.parametrize(
@@ -422,13 +461,13 @@ async def test_retired_execute_keeps_a_redacted_tenant_denial(monkeypatch, extra
     req = route.DispatchExecuteRequest(**body)
     with pytest.raises(HTTPException) as exc:
         await route.execute_dispatch_endpoint(req, user=_USER)
-    assert exc.value.status_code == 410
+    assert exc.value.status_code == 409
     assert audit.recent(tenant_id="other") == []
     (record,) = audit.recent(tenant_id=str(_USER.tenant_id))
     assert record["user_id"] == str(_USER.user_id)
     assert record["action"] == "execute"
     assert record["detail"]["preview_state"] == expected
-    assert record["detail"]["status_code"] == 410 and record["detail"]["executed"] is False
+    assert record["detail"]["status_code"] == 409 and record["detail"]["executed"] is False
     assert len(record["detail"]["recommendation_digest"]) == 64
     (pending,) = queued
     tenant, args = denial_row(pending)

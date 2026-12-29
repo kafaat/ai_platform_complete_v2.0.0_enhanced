@@ -5098,13 +5098,14 @@ async def create_execution_request(
     payload: Any,
     ledger_version: str | None = None,
     field_unchanged: str | None = None,
-    advice_valid_until: datetime | None = None,
     farm_deadline: str | None = None,
     farm_mode: str | None = None,
+    advice_valid_until: datetime | None = None,
 ) -> dict[str, Any]:
     """``ledger_version``: the version the platform has just found unchanged, by its signed word.
     ``field_unchanged``: the advice receipt whose field it has just found unchanged.
-    ``advice_valid_until``: the signed end of the farm's allowance. A stop never waits for it."""
+    ``advice_valid_until``: the end of the time the farm lets that advice be acted on, for the
+    claim. Kept only with a request that waits for its advice: never with a stop."""
     request_hash = _execution_request_hash(
         dispatch_authorization_id=dispatch_authorization_id, payload=payload
     )
@@ -5235,27 +5236,30 @@ async def create_execution_request(
                 )
                 reason = "execution_request_already_exists" if requested else None
                 return {"status": "conflict", "reason": reason or refusal}
-            policy = None
-            expiry = advice_valid_until if waits else None
+            policy = expiry = None
             if waits and farm_deadline is not None:
+                if not field_unchanged:
+                    return {"status": "conflict", "reason": "advice_field_unchecked"}
                 from shared.ai.advice_farm_age import FARM_POLICY
 
                 if farm_mode not in (None, "earliest-v1", "request-only-v1"):
                     return {"status": "conflict", "reason": "invalid_advice_mode"}
-                if not field_unchanged:
-                    return {"status": "conflict", "reason": "advice_field_unchecked"}
                 policy = farm_mode or FARM_POLICY
-                if farm_deadline == "unlimited":
-                    if expiry is not None:
-                        return {"status": "conflict", "reason": "invalid_advice_deadline"}
-                else:
+                if farm_deadline != "unlimited":
                     try:
-                        bound_end = datetime.fromisoformat(farm_deadline)
+                        expiry = datetime.fromisoformat(farm_deadline)
                     except ValueError:
                         return {"status": "conflict", "reason": "invalid_advice_deadline"}
-                    if bound_end.tzinfo is None or (expiry is not None and bound_end != expiry):
+                    if expiry.tzinfo is None:
                         return {"status": "conflict", "reason": "invalid_advice_deadline"}
-                    expiry = bound_end
+            # Apply the earliest signed cut-off before advancing the run. A stop
+            # never waits for a farm check or for either migration.
+            if waits and advice_valid_until is not None:
+                if advice_valid_until.tzinfo is None:
+                    return {"status": "conflict", "reason": "invalid_advice_deadline"}
+                expiry = min(expiry, advice_valid_until) if expiry else advice_valid_until
+                if policy:
+                    policy = "earliest-v1"
             if opens_a_run:
                 run_opening = layers[1][automatic_run.OPENING_KEY]
                 refusal = await _admit_automatic_opening(
@@ -5274,15 +5278,13 @@ async def create_execution_request(
                     f"{tenant_id}:{dispatch_authorization_id}:{payload.idempotency_key}".encode()
                 ).hexdigest()[:20]
             )
-            # A stop and a legacy, unlimited request need neither extra column. Bind
-            # only values, with column names chosen from these fixed SQL fragments.
-            if policy is not None:
+            if policy:
                 column, place, keeps = (
                     ",advice_valid_until,advice_age_policy",
                     ",$14,$15",
                     [expiry, policy],
                 )
-            elif expiry is not None:
+            elif expiry:
                 column, place, keeps = ",advice_valid_until", ",$14", [expiry]
             else:
                 column, place, keeps = "", "", []
@@ -5354,6 +5356,10 @@ def _authoritative_delivery(row: Any, *, replay: bool) -> dict[str, Any]:
     }
 
 
+def _require_farm_age_at_claim() -> bool:
+    return os.getenv("ADVICE_FARM_CLAIM_POLICY", "").strip() == "earliest-v1"
+
+
 async def list_queued_execution_requests(
     *, tenant_id: str, target_type: str | None = None, limit: int = 20
 ) -> dict[str, Any]:
@@ -5366,6 +5372,10 @@ async def list_queued_execution_requests(
 
     CLOSE/stop commands come first (``closes_first``), then the oldest: under an engaged kill
     switch the openings stay queued, and a page full of them hid the CLOSE behind them.
+
+    A request whose advice is past the farm's limit is left out: its claim would be refused at every
+    poll. The end is read through the row's JSON, for this list, and the CLOSE in it, does not wait
+    for migration 042 either.
     """
     from shared.actuation_killswitch import SAFE_DIRECTION_COMMANDS, sql_is_safe_direction
 
@@ -5665,7 +5675,7 @@ async def claim_execution_request(
                 if evidence_end is not None:
                     if evidence_end <= datetime.now(UTC):
                         run_over = run_over or FARM_AGE_REFUSED
-                elif os.getenv("ADVICE_FARM_CLAIM_POLICY", "").strip() == "earliest-v1":
+                elif _require_farm_age_at_claim():
                     from shared.ai.advice_audit_receipt import RECEIPT_KEY
                     from shared.ai.advice_farm_age import FARM_POLICY
 

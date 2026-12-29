@@ -1114,7 +1114,7 @@ async def settle_confirmed_manual_execution(
 
 
 async def append_execution_event(conn, user, execution_id, from_state, to_state, body) -> None:
-    """Append-only lifecycle event with its actor and canonical body digest."""
+    """Append-only lifecycle event with its actor; the digest is over the canonical body."""
     await conn.execute(
         """INSERT INTO irrigation_manual_execution_events
            (tenant_id,execution_id,from_state,to_state,actor_id,payload,event_digest)
@@ -1129,11 +1129,44 @@ async def append_execution_event(conn, user, execution_id, from_state, to_state,
     )
 
 
-async def persist_manual_confirmation(
-    conn, user, execution_id: str, req: ManualExecutionConfirmRequest, row, plan_recheck: dict
-) -> ManualConfirmationResult:
-    """Settle and record the rechecked run in the caller's locked transaction."""
-    rec = ManualRecommendationInput(
+async def store_manual_transition(
+    conn, user, execution_id, current, target, plan_recheck, reservation, emergency_reason
+) -> None:
+    """Write a validated transition and its audit event together under the execution lock."""
+    column = {
+        ManualExecutionState.APPROVED: "approved_at",
+        ManualExecutionState.STARTED: "started_at",
+        ManualExecutionState.STOPPED: "stopped_at",
+        ManualExecutionState.VERIFIED: "verified_at",
+        ManualExecutionState.RECONCILED: "reconciled_at",
+    }.get(target)
+    if column:
+        await conn.execute(
+            f"UPDATE irrigation_manual_executions SET state=$2, {column}=now(), updated_at=now() WHERE execution_id=$1::uuid",
+            execution_id,
+            target.value,
+        )
+    else:
+        await conn.execute(
+            "UPDATE irrigation_manual_executions SET state=$2, updated_at=now() WHERE execution_id=$1::uuid",
+            execution_id,
+            target.value,
+        )
+    event_body = {
+        "execution_id": execution_id,
+        "from": current.value,
+        "to": target.value,
+        "actor": str(user.user_id),
+    }
+    if plan_recheck:
+        event_body["plan_recheck"] = plan_recheck
+    event_body.update(manual_reservation_fields(reservation, emergency_reason))
+    await append_execution_event(conn, user, execution_id, current.value, target.value, event_body)
+
+
+def recommendation_from_execution(row) -> ManualRecommendationInput:
+    """Reconstruct the signed plan inputs from the locked execution, never from a browser."""
+    return ManualRecommendationInput(
         execution_id=str(row["execution_id"]),
         tenant_id=str(row["tenant_id"]),
         field_id=row["field_id"],
@@ -1151,20 +1184,22 @@ async def persist_manual_confirmation(
         valid_until=row["valid_until"],
         created_by=str(row["created_by"]),
     )
-    result = derive_manual_as_applied(rec, req.confirmation)
-    settlement = await settle_confirmed_manual_execution(  # DECISION-01
-        conn, tenant_id=str(user.tenant_id), execution_id=execution_id, as_applied=result
-    )
+
+
+async def store_manual_confirmation(
+    conn, user, execution_id, confirmation, result, plan_recheck, settlement
+) -> None:
+    """Persist the checked observation and disclose its settlement on the same audit event."""
     await conn.execute(
         """UPDATE irrigation_manual_executions SET state='confirmed', confirmed_at=now(),
            started_at=$2, stopped_at=$3, completion_ratio=$4, confirmation=$5::jsonb,
            as_applied=$6::jsonb, as_applied_digest=$7, ledger_eligible=$8, updated_at=now()
            WHERE execution_id=$1::uuid""",
         execution_id,
-        req.confirmation.started_at,
-        req.confirmation.stopped_at,
-        req.confirmation.completion_ratio,
-        req.confirmation.model_dump_json(),
+        confirmation.started_at,
+        confirmation.stopped_at,
+        confirmation.completion_ratio,
+        confirmation.model_dump_json(),
         result.model_dump_json(),
         result.as_applied_digest,
         result.ledger_eligible,
@@ -1189,57 +1224,31 @@ async def persist_manual_confirmation(
         ManualExecutionState.CONFIRMED.value,
         event_body,
     )
-    return ManualConfirmationResult(
-        **result.model_dump(),
-        aquifer_settlement=settlement,
-        plan_violations=plan_recheck["violations"],
+
+
+async def store_manual_verification(conn, user, execution_id, verification_request, result) -> None:
+    """Record successful independent verification and its actor on the locked execution."""
+    await conn.execute(
+        """UPDATE irrigation_manual_executions
+           SET state='verified', verified_at=$2, verified_by=$3,
+               verification=$4::jsonb, verification_digest=$5, updated_at=now()
+           WHERE execution_id=$1::uuid""",
+        execution_id,
+        result.verified_at,
+        result.reviewer_id,
+        json.dumps(
+            {
+                **verification_request.model_dump(mode="json"),
+                **result.model_dump(mode="json"),
+            }
+        ),
+        result.verification_digest,
     )
-
-
-def manual_reconciliation_payload(execution_id: str, event, booking: dict) -> dict:
-    return {
-        "status": "reconciled",
+    event_body = {
         "execution_id": execution_id,
-        "field_id": event.field_id,
-        "season_id": event.season_id,
-        "ledger_date": booking["ledger_date"].isoformat(),
-        "applied_depth_mm": event.applied_depth_mm,
-        "applied_volume_m3": event.applied_volume_m3,
-        "infiltrated_depth_mm": booking["infiltrated_depth_mm"],
-        "ledger_booked": booking["ledger_booked"],
-        "ledger_limitations": booking["ledger_limitations"],
-        "balance_recomputed_by_worker": booking.get("balance_recomputed_by_worker", False),
-        "ledger_recomputed_dates": booking.get("ledger_recomputed_dates", []),
-        "ledger_chain_stale_from": booking.get("ledger_chain_stale_from"),
-        "depletion_before_mm": booking["depletion_before_mm"],
-        "depletion_after_mm": booking["depletion_after_mm"],
-        "as_applied_digest": event.as_applied_digest,
-        "verification_digest": event.verification_digest,
-        "ledger_event_digest": event.ledger_event_digest,
-        "idempotent_replay": False,
+        "from": "confirmed",
+        "to": "verified",
+        "actor": str(user.user_id),
+        "verification_digest": result.verification_digest,
     }
-
-
-def manual_completion_payload(execution_id: str, execution: dict, event) -> dict:
-    as_applied = execution.get("as_applied") or {}
-    return {
-        "source": "manual",
-        "execution_id": execution_id,
-        "execution_plan_id": execution["execution_plan_id"],
-        "decision_id": execution["decision_id"],
-        "field_id": event.field_id,
-        "season_id": event.season_id,
-        "planned_depth_mm": float(execution["target_depth_mm"]),
-        "applied_depth_mm": event.applied_depth_mm,
-        "applied_volume_m3": event.applied_volume_m3,
-        "deviation_pct": as_applied.get("deviation_pct"),
-        "deviation_reason": as_applied.get("deviation_reason"),
-        "observed_at": event.observed_at.isoformat(),
-        "ledger_event_digest": event.ledger_event_digest,
-        "source_digests": {
-            "plan_digest": execution["plan_digest"],
-            "as_applied_digest": event.as_applied_digest,
-            "verification_digest": event.verification_digest,
-            "ledger_event_digest": event.ledger_event_digest,
-        },
-    }
+    await append_execution_event(conn, user, execution_id, "confirmed", "verified", event_body)

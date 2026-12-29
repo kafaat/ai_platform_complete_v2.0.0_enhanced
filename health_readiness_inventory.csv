@@ -3,8 +3,8 @@ services/agriai-engine/main.py,healthz,/healthz,143,True,True,True,ok
 services/agriai-engine/main.py,readyz,/readyz,153,True,True,True,ok
 services/ai_agronomist/main.py,healthz,/healthz,197,True,True,True,ok
 services/ai_agronomist/main.py,readyz,/readyz,485,True,True,True,ok
-services/decision-service/main.py,healthz,/healthz,627,True,True,True,ok
-services/decision-service/main.py,readyz,/readyz,632,True,True,True,ok
+services/decision-service/main.py,healthz,/healthz,626,True,True,True,ok
+services/decision-service/main.py,readyz,/readyz,631,True,True,True,ok
 services/edge-inference/main.py,health_check,/healthz,216,True,True,True,ok
 services/edge-inference/main.py,readyz,/readyz,592,True,True,True,ok
 services/field-management-service/main.py,healthz,/healthz,250,True,True,True,ok
