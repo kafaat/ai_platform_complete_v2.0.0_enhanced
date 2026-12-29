@@ -15,6 +15,7 @@ export interface DispatchEvidence {
 
 export interface PlanHistory {
   dispatch_evidence?: DispatchEvidence | null;
+  task_target_id?: string | null;
   decision_id: string; candidate_lineage_id: string; decision_value_digest: string; review_id: string;
   execution_plan_id: string; operation_type: string; plan_state: string; plan_digest: string;
   planned_end: string | null; expired: boolean;

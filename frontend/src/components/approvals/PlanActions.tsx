@@ -2,10 +2,10 @@ import { useRef, useState } from 'react';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../../hooks/useAuth';
 import { inspectionScope, inspectionSessionMatches } from '../../lib/inspectionSession';
 import type { PlanHistory } from '../../services/api/decisionPlanHistory';
-import { authorizeReviewedPlan, canOperate, currentRefs } from '../../services/api/planActions';
+import { authorizeReviewedPlan, canOperate, currentRefs, humanTarget, requestHumanTask, terminal, verifyDelivery } from '../../services/api/planActions';
 
-export function PlanActions({ plan, reviewer, reload }: {
-  plan: PlanHistory; reviewer: string; reload: () => Promise<unknown>;
+export function PlanActions({ plan, reviewer, reload, field }: {
+  field: string; plan: PlanHistory; reviewer: string; reload: () => Promise<unknown>;
 }) {
   const context = inspectionScope(useAuthSessionQueryIdentity(), useAuthStore(s => s.token));
   const lock = useRef(false);
@@ -30,7 +30,32 @@ export function PlanActions({ plan, reviewer, reload }: {
   }
 
   if (uncertain) return <p role="alert">لم يتأكد الحفظ. حدّث السجل قبل أي محاولة أخرى.</p>;
-  if (plan.authorization !== null || String(ctx.session[1]) === reviewer) return null;
+  if (plan.authorization) {
+    const target = humanTarget(plan);
+    const requests = plan.authorization.requests;
+    if (!Array.isArray(requests)) return null;
+    return <div className="space-y-3">
+      {target && field && <button type="button" disabled={pending} className="rounded border p-2"
+        onClick={() => save(() => requestHumanTask(ctx, plan, field))}>طلب مهمة بشرية من {target}</button>}
+      {requests.filter(r => terminal(plan, r) && r.verified_outcome_id === null).map(r =>
+        <form key={r.execution_request_id} className="grid gap-2 rounded border p-3" onSubmit={e => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          void save(() => verifyDelivery(ctx, plan, r, data));
+        }}>
+          <p>تحقّق ميداني للطلب {r.execution_request_id} · الإيصال {r.receipt_id}</p>
+          <label>نتيجة الرصد <select required name="state" defaultValue="">
+            <option value="">اختر النتيجة</option>
+            {r.request_state === 'accepted' && <option value="verified_success">نجاح متحقّق</option>}
+            <option value="verified_failure">فشل متحقّق</option>
+          </select></label>
+          <label>مرجع لقطة الدليل <input required name="snapshot" pattern=".*\S.*" /></label>
+          <label>ما رُصد فعلاً <input required name="observation" pattern=".*\S.*" /></label>
+          <button disabled={pending} type="submit">تثبيت النتيجة الميدانية</button>
+        </form>)}
+    </div>;
+  }
+  if (String(ctx.session[1]) === reviewer) return null;
   if (!refs) return <p>لا تتوفر سياسة إرسال ولقطات سارية لهذه النسخة.</p>;
   return <div className="space-y-2 rounded border p-3">
     <p>سياسة الإرسال {refs.policy_version} · الطقس {refs.weather_snapshot_id} · الموارد {refs.resource_snapshot_id}</p>

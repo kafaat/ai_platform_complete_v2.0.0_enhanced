@@ -232,7 +232,7 @@ def test_the_reviewer_may_authorize_when_sod_is_off(monkeypatch):
     assert _run(_authorize(plan, did, rid, lin, authorized_by="reviewer"))["status"] == "ok"
 
 
-async def _versioned_plan(*, different_version=False, expired=False, refs=None):
+async def _versioned_plan(*, different_version=False, expired=False, refs=None, task=False):
     from persistence import decision_value_digest
 
     field = "e01-" + uuid4().hex
@@ -263,11 +263,12 @@ async def _versioned_plan(*, different_version=False, expired=False, refs=None):
             await conn.execute(
                 """INSERT INTO decision_execution_plans
                  (execution_plan_id,tenant_id,decision_id,review_id,candidate_lineage_id,decision_value_digest,
-                  operation_type,status,idempotency_key,request_hash,created_by,planned_end)
+                  operation_type,status,idempotency_key,request_hash,created_by,planned_end,required_resources)
                  VALUES ($1,$2::uuid,$3,$4,$5,$6,'irrigation','planned',$7,$8,'planner',
-                         now()+CASE WHEN $9::boolean THEN interval '-1 day' ELSE interval '1 day' END)""",
+                         now()+CASE WHEN $9::boolean THEN interval '-1 day' ELSE interval '1 day' END,$10::jsonb)""",
                 plan, TENANT, decision, review, lineage, ("0"*64 if different_version else digest),
                 uuid4().hex, "1"*64, expired,
+                json.dumps([{"target_type": "task", "target_id": "operator"}] if task else []),
             )
         return field, (plan, decision, review, lineage)
     finally:
@@ -480,3 +481,62 @@ def test_e01_reviewed_dispatch_policy_and_plan_binding(case, reason):
         else:
             assert result["status"] == "ok"
     _run(attempt())
+
+
+async def _operator_journey(*, tamper=False):
+    from persistence import (
+        claim_execution_request, create_execution_request, list_review_queue,
+        record_execution_receipt, verify_execution_outcome,
+    )
+
+    field, chain = await _versioned_plan(refs=_reviewed_dispatch_refs(), task=True)
+
+    async def read():
+        candidate, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
+        return candidate["plan_history"]
+
+    plan = await read()
+    grant = await _authorize(*chain, payload=_payload(expected_plan_digest=plan["plan_digest"]))
+    aid = grant["dispatch_authorization_id"]
+    identity = dict(execution_plan_id=chain[0], decision_id=chain[1], dispatch_authorization_id=aid)
+    task = SimpleNamespace(
+        **identity, target_type="task", target_id=plan["task_target_id"], operation_type="irrigation",
+        idempotency_key="human:" + aid, command_payload={"field_id": "other" if tamper else field},
+    )
+    async def submit():
+        return await create_execution_request(
+            tenant_id=TENANT, dispatch_authorization_id=aid, requested_by="operator", payload=task,
+        )
+    first = await submit()
+    if tamper:
+        assert first["reason"] == "human_target_mismatch"
+        assert not (await read())["authorization"]["requests"]
+        return
+    # Lost reply. Read the committed request before replaying a duplicate transport message.
+    stored, = (await read())["authorization"]["requests"]
+    rid = stored["execution_request_id"]
+    assert rid == first["execution_request_id"] == (await submit())["execution_request_id"]
+    delivery = dict(tenant_id=TENANT, execution_request_id=rid, adapter_id="test-provider",
+                    delivery_token=uuid4().hex)
+    assert (await claim_execution_request(**delivery, adapter_kind="task"))["status"] == "ok"
+    receipt = uuid4().hex
+    assert (await record_execution_receipt(
+        **delivery, receipt_id=receipt, receipt_status="accepted",
+        receipt_payload={"provider_task_id": "simulated"},
+    ))["status"] == "ok"
+    body = SimpleNamespace(
+        **identity, receipt_id=receipt, verification_state="verified_success",
+        evidence_snapshot_id="ev-" + uuid4().hex, actual={"observation": "field report"},
+        metrics={}, idempotency_key="verify:" + rid,
+    )
+    outcome = await verify_execution_outcome(
+        tenant_id=TENANT, execution_request_id=rid, verified_by="observer", payload=body,
+    )
+    row, = (await read())["authorization"]["requests"]
+    assert row["verified_outcome_id"] == outcome["outcome_id"]
+    return row, read, body
+
+
+@pytest.mark.parametrize("tamper", [True, False])
+def test_e02_operator_journey_on_reviewed_human_target(tamper):
+    _run(_operator_journey(tamper=tamper))

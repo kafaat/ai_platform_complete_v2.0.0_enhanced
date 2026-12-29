@@ -57,7 +57,7 @@ export function PlanRecord({ candidate, reload }: { candidate: IrrigationWorkflo
         <DeliveryHistory requests={grant.requests} grant={grant.dispatch_authorization_id} />
       </> : <p>تعذّر إثبات ارتباط التفويض بالخطة.</p>}
     {reload && (plan.dispatch_evidence || grant?.requests?.length) && (grant === null || matches) && <PlanActions key={plan.plan_digest} plan={plan}
-      reviewer={candidate.review.reviewed_by} reload={reload} />}
+      field={candidate.field_id ?? ''} reviewer={candidate.review.reviewed_by} reload={reload} />}
     <p>يعرض السجل ما حُفظ وقت القراءة. التفويض وحده لا يثبت صلاحية التشغيل الآن أو إنشاء طلب تنفيذ.</p>
   </section>;
 }

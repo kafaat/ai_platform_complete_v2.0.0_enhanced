@@ -2253,6 +2253,19 @@ async def review_decision(
         await conn.close()
 
 
+def _human_task_target(plan: Any, field_id: str) -> str | None:
+    """A single explicit human target only. Never reinterpret a device as a task provider."""
+    resources = _jsonish(plan.get("required_resources"))
+    zones = _jsonish(plan.get("target_zone_ids"))
+    if not isinstance(resources, list) or not field_id or (zones and field_id not in zones):
+        return None
+    targets = [r.get("target_id") for r in resources if isinstance(r, dict)
+               and r.get("target_type") == "task" and not r.get("device_id")]
+    if len(targets) == 1 and isinstance(targets[0], str) and targets[0].strip() == targets[0]:
+        return targets[0] or None
+    return None
+
+
 def _dispatch_evidence(value: Any) -> dict[str, str] | None:
     """References in the reviewed decision. Never substitute the review policy or client clock."""
     evidence = value.get("dispatch_evidence") if isinstance(value, dict) else None
@@ -2433,6 +2446,7 @@ async def list_review_queue(
                             "plan_state": plan["status"],
                             "plan_digest": plan["request_hash"],
                             "dispatch_evidence": _dispatch_evidence(value),
+                            "task_target_id": _human_task_target(plan, item["field_id"]),
                             "planned_end": plan.get("planned_end"),
                             "expired": _plan_expired(plan.get("planned_end"), datetime.now(UTC)),
                             "authorization": json.loads(auth) if isinstance(auth, str) else auth,
@@ -5030,6 +5044,16 @@ async def create_execution_request(
                 return {"status": "conflict", "reason": "execution_plan_id_mismatch"}
             if auth["decision_id"] != payload.decision_id:
                 return {"status": "conflict", "reason": "decision_id_mismatch"}
+            if payload.target_type == "task":
+                decision = _jsonish(auth["decision_value"])
+                if isinstance(decision, dict) and "dispatch_evidence" in decision:
+                    refs = _dispatch_evidence(decision)
+                    if not refs or _plan_expired(refs["valid_until"], datetime.now(UTC)):
+                        return {"status": "conflict", "reason": "dispatch_policy_expired"}
+                    field = auth["decision_field_id"]
+                    if (payload.target_id != _human_task_target(auth, field)
+                            or payload.command_payload != {"field_id": field}):
+                        return {"status": "conflict", "reason": "human_target_mismatch"}
             violation = _execution_request_plan_violation(auth, payload, now=datetime.now(UTC))
             if violation:
                 # A request may have committed while we waited for the authorization lock.

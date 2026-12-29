@@ -22,7 +22,7 @@ const plan: PlanHistory = {
 };
 beforeEach(() => { vi.clearAllMocks(); api.role = 'manager'; });
 const show = (p: PlanHistory, reviewer = 'reviewer') =>
-  render(<PlanActions plan={p} reviewer={reviewer} reload={api.reload} />);
+  render(<PlanActions field="f" plan={p} reviewer={reviewer} reload={api.reload} />);
 
 it('E01 write binds the saved evidence and reloads on reply loss without executing', async () => {
   api.post.mockRejectedValueOnce(new Error('timeout'));
@@ -39,4 +39,38 @@ it.each(['same actor','viewer','expired'])('E01 write blocked for %s', kind => {
   if (kind === 'viewer') api.role = 'viewer';
   show({ ...plan, expired: kind === 'expired' }, kind === 'same actor' ? 'u' : 'r');
   expect(screen.queryByRole('button')).toBeNull();
+});
+
+const grant = { ...plan.dispatch_evidence!, dispatch_authorization_id: 'a', execution_plan_id: 'p',
+  state: 'authorized', authorized_at: '2026-01-01T00:00:00Z', requests: [] };
+const row = { execution_request_id: 'x', dispatch_authorization_id: 'a', request_state: 'accepted',
+  run_opening: null, delivery_attempt_id: 'attempt', receipt_id: 'receipt', verified_outcome_id: null,
+  verification_state: null, attributions: [] };
+
+it('E02 task posts only a human request and reads the chain after a lost reply', async () => {
+  api.post.mockRejectedValueOnce(new Error('response lost'));
+  show({ ...plan, authorization: grant, task_target_id: 'provider' });
+  fireEvent.click(screen.getByText(/طلب مهمة بشرية/));
+  await waitFor(() => expect(api.reload).toHaveBeenCalledTimes(1));
+  expect(api.post.mock.calls[0][1]).toMatchObject({ target_type: 'task', target_id: 'provider',
+    command_payload: { field_id: 'f' }, idempotency_key: 'human:a' });
+  expect(api.post).toHaveBeenCalledTimes(1);
+});
+
+it('E02 task cannot verify an unbound receipt or requeue', () => {
+  show({ ...plan, authorization: { ...grant, requests: [{ ...row, dispatch_authorization_id: 'b' }] },
+    task_target_id: 'provider' });
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('E02 task failed delivery accepts only an observed failure', async () => {
+  show({ ...plan, authorization: { ...grant, requests: [{ ...row, request_state: 'failed' }] } });
+  expect(screen.queryByText('نجاح متحقّق')).toBeNull();
+  for (const [name, value] of [['نتيجة الرصد','verified_failure'],['مرجع لقطة الدليل','obs'],['ما رُصد فعلاً','dry']]) {
+    fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  }
+  fireEvent.click(screen.getByText('تثبيت النتيجة الميدانية'));
+  await waitFor(() => expect(api.reload).toHaveBeenCalledTimes(1));
+  expect(api.post.mock.calls[0][1]).toMatchObject({ receipt_id: 'receipt', verification_state: 'verified_failure',
+    evidence_snapshot_id: 'obs', actual: { observation: 'dry' } });
 });

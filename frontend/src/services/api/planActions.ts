@@ -1,6 +1,6 @@
 import { assertInspectionSession, type InspectionScope } from '../../lib/inspectionSession';
 import { kongApi } from './client';
-import { nonempty, sha256, type PlanHistory } from './decisionPlanHistory';
+import { nonempty, sha256, type DeliveryRecord, type PlanHistory } from './decisionPlanHistory';
 
 export function canOperate(ctx: InspectionScope) {
   return ['owner', 'manager'].includes(String(ctx.session[2]));
@@ -29,6 +29,53 @@ export async function authorizeReviewedPlan(ctx: InspectionScope, plan: PlanHist
     expected_plan_digest: plan.plan_digest, expected_plan_state: 'planned',
     policy_version: refs.policy_version, weather_snapshot_id: refs.weather_snapshot_id,
     resource_snapshot_id: refs.resource_snapshot_id, idempotency_key: `plan-grant:${plan.execution_plan_id}:${plan.plan_digest}`,
+  }, { expectedAuthScope: ctx.authScope });
+  assertInspectionSession(ctx);
+}
+
+export function humanTarget(plan: PlanHistory) {
+  const grant = plan.authorization;
+  const refs = currentRefs(plan);
+  return grant && refs && grant.state === 'authorized' && grant.execution_plan_id === plan.execution_plan_id &&
+    grant.policy_version === refs.policy_version && grant.resource_snapshot_id === refs.resource_snapshot_id &&
+    grant.weather_snapshot_id === refs.weather_snapshot_id && Array.isArray(grant.requests) &&
+    !grant.requests.length && plan.operation_type === 'irrigation' && nonempty(plan.task_target_id)
+    ? plan.task_target_id : null;
+}
+
+export async function requestHumanTask(ctx: InspectionScope, plan: PlanHistory, field: string) {
+  check(ctx);
+  const target = humanTarget(plan);
+  const grant = plan.authorization?.dispatch_authorization_id;
+  if (!target || !nonempty(grant) || !nonempty(field)) throw new Error('task_unavailable');
+  await kongApi.post(`/api/v1/dispatch-authorizations/${encodeURIComponent(grant)}/execute`, {
+    dispatch_authorization_id: grant, execution_plan_id: plan.execution_plan_id,
+    decision_id: plan.decision_id, operation_type: plan.operation_type, target_type: 'task',
+    target_id: target, command_payload: { field_id: field }, idempotency_key: `human:${grant}`,
+  }, { expectedAuthScope: ctx.authScope });
+  assertInspectionSession(ctx);
+}
+
+export function terminal(plan: PlanHistory, row: DeliveryRecord) {
+  return row.dispatch_authorization_id === plan.authorization?.dispatch_authorization_id &&
+    nonempty(row.execution_request_id) && nonempty(row.delivery_attempt_id) && nonempty(row.receipt_id) &&
+    ['accepted', 'failed'].includes(row.request_state);
+}
+
+export async function verifyDelivery(ctx: InspectionScope, plan: PlanHistory, row: DeliveryRecord, data: FormData) {
+  check(ctx);
+  const state = data.get('state');
+  const snapshot = String(data.get('snapshot') ?? '').trim();
+  const observation = String(data.get('observation') ?? '').trim();
+  if (!terminal(plan, row) || row.verified_outcome_id !== null || !snapshot || !observation ||
+      !(state === 'verified_failure' || (row.request_state === 'accepted' && state === 'verified_success'))) {
+    throw new Error('unverified_receipt');
+  }
+  await kongApi.post(`/api/v1/execution-requests/${encodeURIComponent(row.execution_request_id)}/verify-outcome`, {
+    dispatch_authorization_id: row.dispatch_authorization_id, execution_plan_id: plan.execution_plan_id,
+    decision_id: plan.decision_id, receipt_id: row.receipt_id, verification_state: state,
+    evidence_snapshot_id: snapshot, actual: { observation }, metrics: {},
+    idempotency_key: `verify:${row.execution_request_id}`,
   }, { expectedAuthScope: ctx.authScope });
   assertInspectionSession(ctx);
 }
