@@ -3885,7 +3885,8 @@ async def authorize_dispatch(
                     return {"status": "conflict", "reason": "decision_version_mismatch"}
             # An answer that was lost is given again to the same person. It grants nothing new:
             # what opens water is asked for its advice, its field and its time when it is
-            # requested and when it is claimed. The authorization may be needed for a stop.
+            # requested, and for its advice and time again when it is claimed. The authorization
+            # may be needed for a stop.
             if prior:
                 if prior["authorized_by"] != authorized_by:
                     return {"status": "conflict", "reason": "idempotency_key_actor_mismatch"}
