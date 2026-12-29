@@ -8,10 +8,11 @@ import json
 import pytest
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, field_validator
 
-from shared.refused_request import MAX_BYTES, MAX_ERRORS, refused_request
+from shared.refused_request import MAX_BYTES, MAX_ERRORS, refused_request, short_faults
 from tests_v9.service_module import load_service_main
 
 pytestmark = pytest.mark.unit
@@ -82,8 +83,8 @@ def test_thousands_of_faults_are_not_all_told(value):
 @pytest.mark.parametrize(
     "asked",
     [
-        # Each fault repeats the whole body.
-        {"names": {f"n{n}": "x" for n in range(60)}, "crop": "c" * 40_000},
+        # A missing value repeats the whole body.
+        {"names": {f"n{n}": "x" for n in range(60)}, "note": "c" * 70_000},
         {"depth": 1, "names": {"n" * 60_000 + str(n): "x" for n in range(60)}},
         {"depth": 1, "crop": "c" * 100_000},
     ],
@@ -95,6 +96,17 @@ def test_the_answer_is_short_whatever_was_sent(asked):
     answer = _post(raw)
     assert answer.status_code == 422 and len(answer.content) <= MAX_BYTES
     assert answer.json()["detail"][0]["loc"][0] == "body"
+
+
+@pytest.mark.parametrize("letter", ["a", "ب", "🌾", "\x01"])
+@pytest.mark.parametrize("steps", [3, 20, 300])
+def test_the_paths_do_not_make_it_long(letter, steps):
+    """Two bytes sent can be six bytes answered, once for each fault and each step of its path."""
+    names = tuple(letter * 300 + str(n) for n in range(steps))
+    faults = [{"type": "t", "loc": ("body", *names, n), "msg": letter * 300} for n in range(60)]
+    told = short_faults(faults)
+    assert len(JSONResponse({"detail": told}).body) <= MAX_BYTES
+    assert 1 <= len(told) <= MAX_ERRORS and told[0]["loc"][:2] == ["body", letter * 200]
 
 
 def test_a_message_that_quotes_half_a_pair_is_written_too():

@@ -22,6 +22,8 @@ from pydantic import (
     model_validator,
 )
 
+from shared.refused_request import short_faults
+
 LedgerNumber = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
 
@@ -154,7 +156,7 @@ def _validate_finance_request(value, handler):
         details = exc.errors(include_input=False, include_context=False, include_url=False)
         for detail in details:
             detail["loc"] = ("body", *detail["loc"])
-        raise HTTPException(status_code=422, detail=details) from exc
+        raise HTTPException(status_code=422, detail=short_faults(details)) from exc
 
 
 finance_request_errors = WrapValidator(_validate_finance_request)
