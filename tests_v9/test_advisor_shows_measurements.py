@@ -217,6 +217,8 @@ def test_the_voice_a_callers_own_state_and_no_field_get_no_readings(monkeypatch)
     assert "24.2" in body["answer_ar"]
     said = json.loads(json.dumps(current))
     monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "t" * 40)
+    # Whether a voice request is allowed at all is asked in test_realtime_voice_ai.py.
+    monkeypatch.setattr(runtime, "_require_voice_policy", lambda *_: None)
     for more, headers in (
         ({"voice_read_only": True}, {}),
         ({"current_field_state": said}, {"X-Agent-Token": "t" * 40}),
