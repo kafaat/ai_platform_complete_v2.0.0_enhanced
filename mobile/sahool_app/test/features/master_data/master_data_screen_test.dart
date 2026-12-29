@@ -37,6 +37,24 @@ void main() {
     return adapter;
   }
 
+  for (final role in ['worker', 'viewer']) {
+    testWidgets('record read catalog for $role uses only GET', (tester) async {
+      final adapter = await pump(tester, (o) async {
+        final cat = o.queryParameters['category'];
+        return FakeReply(200, [
+          {'md_id': 'md_$cat', 'code': 'c-$cat', 'name_ar': 'قائمة $cat'},
+        ]);
+      }, role: role);
+      expect(find.text('للقراءة فقط'), findsOneWidget);
+      expect(find.text('إضافة عنصر'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('md_cat:fertilizer')));
+      await tester.pumpAndSettle();
+      expect(find.text('قائمة fertilizer'), findsOneWidget);
+      expect(adapter.requests.map((r) => r.method), ['GET', 'GET']);
+      expect(find.text('إضافة عنصر'), findsNothing);
+    });
+  }
+
   testWidgets('صلاحية المهندس الزراعي لإضافة سجل', (tester) async {
     await pump(tester, (_) async => const FakeReply(200, []), role: 'agronomist');
     expect(find.text('إضافة عنصر'), findsOneWidget);

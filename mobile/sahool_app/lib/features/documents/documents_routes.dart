@@ -18,7 +18,7 @@ final FeatureModule documentsFeature = FeatureModule(
       path: DocumentsRoutes.documents,
       titleAr: 'الوثائق',
       icon: Icons.folder_outlined,
-      allowedRoles: documentRegistrationRoles,
+      allowedRoles: recordReadingRoles,
       menu: const MenuEntry(MenuSection.records, order: 20),
       builder: (_, _) => const DocumentsScreen(),
     ),

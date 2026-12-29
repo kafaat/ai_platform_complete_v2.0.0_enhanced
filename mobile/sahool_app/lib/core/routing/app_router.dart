@@ -87,7 +87,7 @@ final List<FeatureModule> allFeatures = [
 class AppRouter {
   AppRouter({
     required List<FeatureModule> features,
-    AppRole Function()? role,
+    AppRole? Function()? role,
     bool Function()? isAuthenticated,
     Future<void>? Function()? sessionPending,
   }) : features = List.unmodifiable(features),
@@ -97,7 +97,7 @@ class AppRouter {
        _sessionPending =
            sessionPending ??
            (isAuthenticated == null ? _defaultSessionPending : _settled),
-       _role = role ?? (() => normalizeRole(currentRole())),
+       _role = role ?? (() => knownTenantRole(currentRole())),
        // الجلسة القابلة للاستئناف لا صلاحية رمز الوصول: الرمز (60 دقيقة) يُجدَّد
        // عند أوّل نداء REST لا بمؤقّت، فبعد خمول ساعة يكون منتهياً والجلسة حيّة
        // برمز التحديث. البوّابة هنا تمنع رابطاً عميقاً بلا جلسة؛ رفض التحديث يمرّ
@@ -125,7 +125,7 @@ class AppRouter {
   static final AppRouter instance = AppRouter(features: allFeatures);
 
   final List<FeatureModule> features;
-  final AppRole Function() _role;
+  final AppRole? Function() _role;
   final bool Function() _isAuthenticated;
   final Future<void>? Function() _sessionPending;
   final Map<String, AppRoute> _table = {};
@@ -136,7 +136,7 @@ class AppRouter {
       AuthService.instance.pendingRestore ?? ApiClient.instance.pendingRefresh;
   final Map<String, String> _owner = {};
 
-  AppRole get role => _role();
+  AppRole? get role => _role();
 
   Iterable<AppRoute> get routes => features.expand((f) => f.routes);
 
@@ -208,7 +208,7 @@ class AppRouter {
 
   /// مداخل «المزيد» المسموحة للدور، مجمّعة بالقسم ومرتّبة.
   Map<MenuSection, List<AppRoute>> menuFor(
-    AppRole role, {
+    AppRole? role, {
     Set<MenuSection>? sections,
   }) {
     final out = <MenuSection, List<AppRoute>>{};

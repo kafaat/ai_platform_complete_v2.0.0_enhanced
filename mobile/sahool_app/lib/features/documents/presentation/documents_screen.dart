@@ -117,6 +117,8 @@ class _DocumentsView extends StatelessWidget {
         builder: (context, state) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (!canWrite)
+              const Text('للقراءة فقط', textAlign: TextAlign.center),
             _CategoryChips(
               selected: state.category,
               onSelected: cubit.setCategory,

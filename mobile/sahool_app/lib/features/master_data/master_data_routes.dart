@@ -18,7 +18,7 @@ final FeatureModule masterDataFeature = FeatureModule(
       path: MasterDataRoutes.masterData,
       titleAr: 'البيانات المرجعيّة',
       icon: Icons.storage_outlined,
-      allowedRoles: masterDataEntryRoles,
+      allowedRoles: recordReadingRoles,
       menu: const MenuEntry(MenuSection.records, order: 10),
       builder: (_, _) => const MasterDataScreen(),
     ),

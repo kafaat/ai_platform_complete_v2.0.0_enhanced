@@ -102,6 +102,8 @@ class _MasterDataView extends StatelessWidget {
         builder: (context, state) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (!canWrite)
+              const Text('للقراءة فقط', textAlign: TextAlign.center),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(

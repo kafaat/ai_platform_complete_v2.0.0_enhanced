@@ -24,17 +24,18 @@ void main() {
     'unknown',
     null,
   ]) {
-    test('field and record controls and deep links agree for $role', () {
+    test('record read access is independent from write rights for $role', () {
       final structure = const {'owner', 'manager', 'admin'}.contains(role);
       final records =
           structure || const {'agronomist', 'expert'}.contains(role);
-      final normalized = normalizeRole(role);
+      final known = knownTenantRole(role);
+      final readable = records || const {'worker', 'farmer', 'viewer'}.contains(role);
       expect(canCreateField(role), structure);
-      expect(create.allows(normalized), structure);
+      expect(create.allows(known), structure);
       expect(canRegisterDocument(role), records);
-      expect(docs.allows(normalized), records);
+      expect(docs.allows(known), readable);
       expect(canAddMasterData(role), records);
-      expect(master.allows(normalized), records);
+      expect(master.allows(known), readable);
     });
   }
 }

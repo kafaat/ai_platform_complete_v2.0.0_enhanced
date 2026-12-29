@@ -50,6 +50,25 @@ void main() {
     return adapter;
   }
 
+  for (final role in ['worker', 'viewer']) {
+    testWidgets('record read documents for $role use only GET', (tester) async {
+      final adapter = await pump(
+        tester,
+        (_) async => const FakeReply(200, [_doc]),
+        role: role,
+      );
+      expect(find.text('للقراءة فقط'), findsOneWidget);
+      expect(find.text('تسجيل وثيقة'), findsNothing);
+      await tester.tap(find.byTooltip('تحديث'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('عقد إيجار الأرض'));
+      await tester.pumpAndSettle();
+      expect(find.text('s3://bucket/lease.pdf'), findsOneWidget);
+      expect(adapter.requests.map((r) => r.method), ['GET', 'GET']);
+      expect(find.text('تسجيل وثيقة'), findsNothing);
+    });
+  }
+
   testWidgets('صلاحية المهندس الزراعي لإضافة سجل', (tester) async {
     await pump(tester, (_) async => const FakeReply(200, []), role: 'agronomist');
     expect(find.text('تسجيل وثيقة'), findsOneWidget);
