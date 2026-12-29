@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "237d2af1d8bdbeb593946fa247d25f0c5499e48df5ab2900d6a7c6ec043f0284"
+          "content": "0db576c6bc70b48705af97299fc1f5592264b1f7c133098394b4df81d8879e9c"
         }
       ],
       "name": "docker-compose.v9.gpu.yml",
@@ -46565,7 +46565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e9747f6d0145ebcc23bd647a0d16df30f6759f4eab1b447d6d26ebc28f0906a4"
+          "content": "a4b23482a170bbd84aab808135d7a04af1e1aafdd3b03fa3ec144b45777b591d"
         }
       ],
       "name": "services/weather-service/overlay_writer.py",
@@ -46965,7 +46965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7636d9ed9e3d8dbf5a26eec0affd15acc35e8844f65681ed274985d95a137a6a"
+          "content": "41c3d188b30026e2e793f6908d31104ea4d175e101215c14fc2eb69815702332"
         }
       ],
       "name": "services/weather-service/tests/test_weather_readyz_and_cache_backend.py",
@@ -47025,7 +47025,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e2d22ac50a7562b52fb3bbc89a211108571668b3436c7facef6079ea56bb04c2"
+          "content": "9e3543490a03849cc37dd6c641a3adbc80c58c18053ded60cf4245634801a242"
         }
       ],
       "name": "services/weather-service/weather_runtime.py",
@@ -47065,7 +47065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "17a76173fee912b5c8d583e793688d6ff067fe42a4e3e02ac2fedbef81fcfae6"
+          "content": "559862fb8b81b9460d11526143e4e6db6e2d1cc6cae6ed9dab912a160c940407"
         }
       ],
       "name": "services/weather-signal-engine/src/main.py",

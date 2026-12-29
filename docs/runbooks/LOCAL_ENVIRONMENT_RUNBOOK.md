@@ -70,6 +70,8 @@ docker info --format '{{.OSType}}'
 
 ```powershell
 # PowerShell، من جذر المستودع
+$env:TESTED_SHA = git rev-parse HEAD
+$env:SAHOOL_BUILD_ID = "local-$env:TESTED_SHA"
 $env:COMPOSE_PROJECT_NAME = 'sahool'   # الاسم نفسه الذي ستشغّل به Compose
 docker buildx bake -f docker-bake.gpu.hcl --print   # التعريف المحلول، بلا بناء
 docker buildx bake -f docker-bake.gpu.hcl            # الصورتان
@@ -81,6 +83,8 @@ $env:PIP_INDEX_URL = 'https://pypi.org/simple'; docker buildx bake -f docker-bak
 ```bash
 # bash، من جذر المستودع
 export COMPOSE_PROJECT_NAME=sahool
+export TESTED_SHA="$(git rev-parse HEAD)"
+export SAHOOL_BUILD_ID="local-$TESTED_SHA"
 docker buildx bake -f docker-bake.gpu.hcl --print
 docker buildx bake -f docker-bake.gpu.hcl
 PIP_INDEX_URL=https://pypi.org/simple docker buildx bake -f docker-bake.gpu.hcl sahool-edge

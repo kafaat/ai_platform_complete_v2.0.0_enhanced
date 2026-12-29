@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import py_compile
+import subprocess
 import sys
 from pathlib import Path
 
@@ -87,3 +89,74 @@ def test_requested_matrix_phases_fail_closed(monkeypatch, tmp_path, flags, expec
 
     monkeypatch.setattr(matrix, "run_command", missing_trivy)
     assert matrix.main() == expected_exit
+
+
+@pytest.fixture
+def recording_build(tmp_path, monkeypatch):
+    """Run the verifier against a real Git checkout and a recording Docker CLI."""
+    for variable in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(variable, raising=False)
+    checkout = tmp_path / "source"
+    checkout.mkdir()
+    for service in matrix.CRITICAL_SERVICES:
+        path = matrix.SERVICE_CONFIG[service]["dockerfile"]
+        (checkout / path).parent.mkdir(parents=True)
+        (checkout / path).write_bytes((ROOT / path).read_bytes())
+    git = ["git", "-c", "user.name=Matrix", "-c", "user.email=matrix@example.invalid"]
+    subprocess.run([*git, "init", "-q"], cwd=checkout, check=True)
+    subprocess.run([*git, "add", "services"], cwd=checkout, check=True)
+    subprocess.run([*git, "commit", "-qm", "images", "--no-gpg-sign"], cwd=checkout, check=True)
+    head = subprocess.check_output([*git, "rev-parse", "HEAD"], cwd=checkout, text=True).strip()
+
+    log = tmp_path / "args"
+    docker = tmp_path / "docker"
+    docker.write_text(
+        '#!/bin/sh\nif [ "$1" = build ]; then printf "%s\\n" "$@" > "$BUILD_LOG"; fi\n',
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    monkeypatch.setattr(matrix, "ROOT", checkout)
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("BUILD_LOG", str(log))
+    monkeypatch.setenv("TESTED_SHA", "compose-probe")
+    monkeypatch.setenv("SAHOOL_GIT_SHA", "0" * 40)
+    monkeypatch.delenv("SAHOOL_BUILD_ID", raising=False)
+    return head, log
+
+
+@pytest.mark.parametrize("service", matrix.CRITICAL_SERVICES)
+def test_matrix_passes_checked_out_identity_to_docker(recording_build, monkeypatch, service):
+    head, log = recording_build
+    # Re-running the verifier after --write must still work.
+    reports = matrix.ROOT / "certification/evidence"
+    reports.mkdir(parents=True)
+    (reports / "ci_summary.json").write_text("{}", encoding="utf-8")
+    build_id = f"local-{head[:12]}"
+    if service == "sam2-inference":
+        build_id = "operator-123"
+        monkeypatch.setenv("SAHOOL_BUILD_ID", build_id)
+
+    assert matrix.build_service(service).build_status == "pass"
+    assert log.read_text(encoding="utf-8").splitlines() == [
+        "build",
+        "-f",
+        matrix.SERVICE_CONFIG[service]["dockerfile"],
+        "-t",
+        matrix.image_ref(service),
+        "--build-arg",
+        f"SAHOOL_GIT_SHA={head}",
+        "--build-arg",
+        f"SAHOOL_BUILD_ID={build_id}",
+        ".",
+    ]
+
+
+@pytest.mark.parametrize("fault", ["dirty", "invalid-build-id"])
+def test_matrix_refuses_invalid_identity_before_docker(recording_build, monkeypatch, fault):
+    _, log = recording_build
+    if fault == "dirty":
+        (matrix.ROOT / "services/edge-inference/main.py").write_text("pass", encoding="utf-8")
+    else:
+        monkeypatch.setenv("SAHOOL_BUILD_ID", "bad id")
+    assert matrix.build_service("edge-inference").build_status == "fail"
+    assert not log.exists()

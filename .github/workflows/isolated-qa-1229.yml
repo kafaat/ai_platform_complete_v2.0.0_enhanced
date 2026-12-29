@@ -99,6 +99,7 @@ jobs:
           python -m pytest -q -o addopts= tests/architecture/test_runtime_build_identity_attestation.py tests/architecture/test_compose_runtime_target_resolver.py tests/architecture/test_path3_runtime_readiness_closure.py tests_v9/test_env_compose_drift_guard.py tests_v9/test_text_encoding_locale.py tests_v9/test_compose_rehearsal.py || rc=1
           python -m pytest -q -o addopts= services/edge-inference/tests/test_edge_capabilities_and_fail_closed.py || rc=1
           python -m pytest -q -o addopts= services/sam2-inference/tests/test_sam2_inference_http_contract.py::test_readyz_identifies_its_own_image_and_rejects_another_service || rc=1
+          python -m pytest -q -rs -o addopts= tests_v9/test_docker_build_matrix_verifier_static.py tests_v9/test_gpu_bake_matches_compose_overlay.py || rc=1
           exit "$rc"
   record:
     needs: regenerate
@@ -149,7 +150,14 @@ jobs:
         run: |
           git rm .github/workflows/isolated-qa-1229.yml
           python -m pip install -q -r tests_v9/requirements-test.txt
+      - name: Require real Buildx GPU definition resolution and invalid identity refusals
+        run: |
+          set -euo pipefail
+          docker buildx version
+          python -m pytest -v -rs -o addopts= tests_v9/test_gpu_bake_matches_compose_overlay.py --junitxml="$RUNNER_TEMP/bake.xml"
+          python -c "import sys,xml.etree.ElementTree as ET; cases=ET.parse(sys.argv[1]).findall('.//testcase');assert len(cases)>=20 and all(c.find('skipped') is None for c in cases)" "$RUNNER_TEMP/bake.xml"
       - name: Test release, Redis verification, retry and forecast-hour contracts
+        if: always()
         run: |
           set -euo pipefail
           python -m pytest -q -rs -o addopts= tests_v9/test_production_release_inputs.py tests_v9/test_c4m1_mobile_push.py tests_v9/test_gitleaks_allowlist_scope.py tests_v9/test_weather_overlay_projection.py tests_v9/test_signal_cycle_survives_one_bad_row.py tests_v9/test_weather_release_scenario.py

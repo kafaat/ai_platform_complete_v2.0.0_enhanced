@@ -32,7 +32,7 @@
       "raw": 3858
     },
     "test_dependency_files": 2512,
-    "test_dependency_edges": 8942,
+    "test_dependency_edges": 8943,
     "test_dependency_bounded_files": 1428,
     "test_dependency_unresolved_relations": 32
   },
@@ -30609,11 +30609,11 @@
           "score": 13
         },
         {
-          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:801",
+          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:893",
           "score": 13
         },
         {
-          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:800",
+          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:892",
           "score": 13
         },
         {
@@ -37032,11 +37032,11 @@
           "score": 12
         },
         {
-          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:801",
+          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:893",
           "score": 12
         },
         {
-          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:800",
+          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:892",
           "score": 12
         },
         {
@@ -90293,6 +90293,11 @@
           "source": "services/weather-service/main.py",
           "kind": "import",
           "line": 13
+        },
+        {
+          "source": "services/weather-service/weather_runtime.py",
+          "kind": "import",
+          "line": 314
         },
         {
           "source": "shared/__init__.py",

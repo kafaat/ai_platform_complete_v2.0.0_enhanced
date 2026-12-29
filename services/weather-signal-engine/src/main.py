@@ -66,7 +66,8 @@ _NEWEST_OVERLAY_SQL = "SELECT max(time) FROM field_weather_overlay"
 # Check again after taking the per-field lock. A newer issue may have arrived
 # while this batch waited, including one that produces no signal at all.
 _LATEST_ISSUE_SQL = (
-    "SELECT o.time, o.field_geometry_version = f.geometry_version AS same_boundary "
+    "SELECT o.time, o.field_geometry_version, o.forecast_source, "
+    "o.field_geometry_version = f.geometry_version AS same_boundary "
     "FROM field_weather_overlay o LEFT JOIN fields f "
     "ON f.tenant_id=o.tenant_id AND f.field_id=o.field_id "
     "WHERE o.tenant_id = $1 AND o.field_id = $2 "
@@ -80,6 +81,8 @@ _DELETE_CURRENT_SQL = (
     "DELETE FROM weather_signals WHERE tenant_id = $1 AND field_id = $2 "
     "AND payload->>'producer' = 'weather-signal-engine' "
     "AND valid_until > statement_timestamp() AND id <> ALL($4::uuid[]) "
+    "AND NOT (signal_type = ANY($7::text[]) AND "
+    "(payload->>'field_geometry_version') IS NOT DISTINCT FROM $8::text) "
     "AND ($5::boolean OR (payload->>'forecast_issued_at' IS NULL "
     "AND signal_type = ANY($3::text[]))) "
     "AND ($6::timestamptz IS NULL OR (payload->>'forecast_issued_at')::timestamptz <= $6)"
@@ -185,8 +188,8 @@ async def process_overlay(conn, overlay: dict, *, reader=None) -> int | None:
         return 0
     signals = build_signal_records(field_id, tenant_id, dict(overlay))
     types = [s["signal_type"] for s in signals]
-    # The hourly overlay is immutable. Using the issue (UTC), not the scheduler
-    # clock, prevents a retry from refreshing or redispatching the same event.
+    # An issue is immutable for one field boundary. A new boundary is a new
+    # event but cannot extend the original forecast horizon.
     issued = overlay.get("time")
     if issued is not None:
         if issued.tzinfo is None:
@@ -197,6 +200,8 @@ async def process_overlay(conn, overlay: dict, *, reader=None) -> int | None:
             issued.astimezone(UTC).isoformat(),
             overlay.get("forecast_source"),
         ]
+        if overlay.get("field_geometry_version") is not None:
+            issue_key.append(overlay["field_geometry_version"])
         ids = [
             uuid5(
                 NAMESPACE_URL,
@@ -227,7 +232,15 @@ async def process_overlay(conn, overlay: dict, *, reader=None) -> int | None:
                     return None
                 if latest["same_boundary"] is not True:
                     # Do not keep live signals for an old or deleted boundary.
-                    await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, [], [], True, None)
+                    await conn.execute(
+                        _DELETE_CURRENT_SQL, tenant_id, field_id, [], [], True, None, [], None
+                    )
+                    return None
+                # A projection can be replaced while this batch waits for the
+                # lock. Never let the old snapshot retire the new signals.
+                if latest["field_geometry_version"] != overlay.get(
+                    "field_geometry_version"
+                ) or latest["forecast_source"] != overlay.get("forecast_source"):
                     return None
             elif not await conn.fetchval(
                 "SELECT $1::timestamptz <= statement_timestamp() AND "
@@ -235,14 +248,34 @@ async def process_overlay(conn, overlay: dict, *, reader=None) -> int | None:
                 issued,
             ):
                 return 0
+        # No measurements for one hazard are not evidence that it ended.
+        # Keep the original expiry and never carry a warning across boundaries.
+        version = overlay.get("field_geometry_version")
+        unknown = [
+            kind
+            for kind, metric in (
+                ("frost_imminent", "frost_evaluable_hours"),
+                ("heat_stress", "heat_evaluable_hours"),
+            )
+            if issued is not None and (overlay.get(metric) or 0) <= 0
+        ]
         await conn.execute(
-            _DELETE_CURRENT_SQL, tenant_id, field_id, types, ids, issued is not None, None
+            _DELETE_CURRENT_SQL,
+            tenant_id,
+            field_id,
+            types,
+            ids,
+            issued is not None,
+            None,
+            unknown,
+            str(version) if version is not None else None,
         )
         for s, signal_id in zip(signals, ids, strict=True):
             payload = {**s["payload"], "producer": "weather-signal-engine"}
             if issued is not None:
                 payload["forecast_issued_at"] = issued.astimezone(UTC).isoformat()
                 payload["forecast_source"] = overlay.get("forecast_source")
+                payload["field_geometry_version"] = overlay.get("field_geometry_version")
             await conn.execute(
                 _INSERT_SIGNAL_SQL,
                 s["tenant_id"],
@@ -284,7 +317,9 @@ async def _retire_old_boundary(reader, writer_pool, row):
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                 json.dumps(["weather_signals", tenant, field]),
             )
-            await conn.execute(_DELETE_CURRENT_SQL, tenant, field, [], [], True, row["time"])
+            await conn.execute(
+                _DELETE_CURRENT_SQL, tenant, field, [], [], True, row["time"], [], None
+            )
 
     if writer_pool is None:
         await retire(reader)

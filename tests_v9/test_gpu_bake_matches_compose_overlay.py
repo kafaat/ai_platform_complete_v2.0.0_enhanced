@@ -46,9 +46,11 @@ def _block_body(text: str, open_brace: int) -> tuple[str, int]:
     raise AssertionError("unbalanced braces in docker-bake.gpu.hcl")
 
 
-def _arg_value(expr: str) -> tuple[str, str] | str:
+def _arg_value(expr: str) -> tuple[str, str | None] | str:
     """`("VAR", "default")` for the `${VAR:-default}` form, the plain string for a literal."""
     expr = expr.strip()
+    if expr in {"TESTED_SHA", "SAHOOL_BUILD_ID"}:
+        return (expr, None)
     if m := _BAKE_DEFAULT.match(expr):
         return (m.group(1), m.group(2))
     if m := _BAKE_LITERAL.match(expr):
@@ -100,6 +102,9 @@ def compose_gpu_builds(base: dict, overlay: dict) -> dict[str, dict]:
         merged.update({k: v for k, v in over.items() if k != "args"})
         args = {}
         for key, raw in merged_args.items():
+            if required := re.fullmatch(r"\$\{(TESTED_SHA|SAHOOL_BUILD_ID):\?[^{}]+\}", str(raw)):
+                args[key] = (required.group(1), None)
+                continue
             m = _COMPOSE_DEFAULT.match(str(raw))
             assert m or "$" not in str(raw), f"{name}.{key}: only ${{VAR:-default}} is mirrored"
             args[key] = (m.group(1), m.group(2)) if m else str(raw)
@@ -151,14 +156,21 @@ def test_the_overlay_still_builds_the_two_gpu_images():
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ('EDGE_REQUIREMENTS = "requirements-gpu.txt"', 'EDGE_REQUIREMENTS = "requirements.txt"'),
+        ("SAHOOL_GIT_SHA    = TESTED_SHA", 'SAHOOL_GIT_SHA    = ""'),
+        (
+            'EDGE_REQUIREMENTS = "requirements-gpu.txt"',
+            'EDGE_REQUIREMENTS = "requirements.txt"',
+        ),
         (
             'dockerfile = "services/sam2-inference/Dockerfile"',
             'dockerfile = "services/sam2-inference/Dockerfile.cpu"',
         ),
         ("cuda12.8-cudnn9-runtime", "cuda12.4-cudnn9-runtime"),
         ('"https://mirrors.aliyun.com/pypi/simple/"', '"https://pypi.org/simple"'),
-        ('targets = ["sahool-edge", "sahool-sam2-inference"]', 'targets = ["sahool-edge"]'),
+        (
+            'targets = ["sahool-edge", "sahool-sam2-inference"]',
+            'targets = ["sahool-edge"]',
+        ),
     ],
 )
 def test_negative_control_each_kind_of_drift_is_caught(old, new):
@@ -183,6 +195,10 @@ def test_the_bake_file_needs_no_runtime_secret():
     )
     names = set(re.findall(r'^variable\s+"([^"]+)"', text, re.M))
     assert names == {
+        "SAHOOL_BUILD_ID",
+        "GITHUB_REF",
+        "GITHUB_REPOSITORY",
+        "TESTED_SHA",
         "COMPOSE_PROJECT_NAME",
         "DEBIAN_MIRROR",
         "PIP_INDEX_URL",
@@ -212,7 +228,11 @@ def _buildx_available() -> bool:
     [
         {},
         {"PIP_INDEX_URL": "", "PYTORCH_CUDA_IMAGE": "", "DEBIAN_MIRROR": ""},
-        {"PIP_INDEX_URL": "https://m/simple"},
+        {
+            "PIP_INDEX_URL": "https://m/simple",
+            "GITHUB_REF": "refs/heads/test",
+            "GITHUB_REPOSITORY": "test/project",
+        },
         {"DEBIAN_MIRROR": "https://mirrors.aliyun.com"},
     ],
 )
@@ -221,8 +241,17 @@ def test_bake_resolves_args_like_compose_interpolates_them(overrides, tmp_path):
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in {"PIP_INDEX_URL", "PYTORCH_CUDA_IMAGE", "COMPOSE_PROJECT_NAME", "DEBIAN_MIRROR"}
+        if k
+        not in {
+            "PIP_INDEX_URL",
+            "PYTORCH_CUDA_IMAGE",
+            "COMPOSE_PROJECT_NAME",
+            "DEBIAN_MIRROR",
+        }
     }
+    env.pop("GITHUB_REPOSITORY", None)
+    env.pop("GITHUB_REF", None)
+    overrides = {"TESTED_SHA": "a1" * 20, "SAHOOL_BUILD_ID": "build-21", **overrides}
     env.update(overrides)
     env.setdefault("DOCKER_CONFIG", str(tmp_path))
     result = subprocess.run(
@@ -244,3 +273,36 @@ def test_bake_resolves_args_like_compose_interpolates_them(overrides, tmp_path):
         assert printed[name]["args"] == expected, f"{name}: {printed[name]['args']} != {expected}"
         assert printed[name]["dockerfile"] == build["dockerfile"], printed[name]
         assert printed[name]["tags"] == [f"sahool-{name}"], printed[name]
+
+
+@pytest.mark.skipif(not _buildx_available(), reason="docker buildx not installed")
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("TESTED_SHA", None),
+        ("TESTED_SHA", ""),
+        ("TESTED_SHA", "abcdef0"),
+        ("TESTED_SHA", "F" * 40),
+        ("TESTED_SHA", "x" * 40),
+        ("SAHOOL_BUILD_ID", None),
+        ("SAHOOL_BUILD_ID", ""),
+        ("SAHOOL_BUILD_ID", "a" * 129),
+        ("SAHOOL_BUILD_ID", "invalid id"),
+    ],
+)
+def test_bake_rejects_missing_or_invalid_build_identity(key, value):
+    env = dict(os.environ, TESTED_SHA="a1" * 20, SAHOOL_BUILD_ID="gpu-test")
+    if value is None:
+        env.pop(key)
+    else:
+        env[key] = value
+    result = subprocess.run(
+        ["docker", "buildx", "bake", "-f", str(BAKE), "--print"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode != 0
+    assert key in result.stderr

@@ -162,7 +162,9 @@ async def readyz():
         "circuit_breaker": circuit_breaker_state(),
     }
     # A Kubernetes httpGet probe checks the HTTP status, not the JSON body.
-    if status != "ready" and os.getenv("WEATHER_READYZ_STRICT_HTTP") == "1":
+    # An upstream outage is shared by all replicas. Keep serving cached
+    # responses unless this replica has lost its required Redis backend.
+    if required and not available and os.getenv("WEATHER_READYZ_STRICT_HTTP") == "1":
         from fastapi.responses import JSONResponse
 
         return JSONResponse(content=body, status_code=503)
