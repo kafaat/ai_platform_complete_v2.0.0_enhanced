@@ -6,6 +6,7 @@ import os
 import re
 import sys
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 from urllib.parse import urlparse
@@ -406,10 +407,19 @@ async def test_pg_an_admission_being_claimed_is_passed_over(monkeypatch, pg_stor
 @pytest.mark.asyncio
 async def test_pg_a_worker_whose_lease_is_over_saves_nothing(monkeypatch, pg_store):
     admin, scoped = pg_store
+    left = []
 
     async def too_slow(**_):
+        # A worker that dies here holds the field back for the rest of its lease, no longer.
+        left.append(
+            await admin.fetchval(
+                "SELECT (result->>'due')::timestamptz - clock_timestamp() FROM processing_jobs"
+            )
+        )
+        # Over, though it ended after the admission was asked for.
         await admin.execute(
-            "UPDATE processing_jobs SET result=result||jsonb_build_object('due',now()-interval '1s')"
+            "UPDATE processing_jobs SET result=result||"
+            "jsonb_build_object('due',created_at+interval '1 microsecond')"
         )
         return {"queued": True, "durable": True, "job_id": "cdseq_late"}
 
@@ -418,6 +428,7 @@ async def test_pg_a_worker_whose_lease_is_over_saves_nothing(monkeypatch, pg_sto
         await recovery.recover_cdse_admission(TENANT)
     row = await admin.fetchrow("SELECT status,result FROM processing_jobs")
     assert row["status"] == "running" and "raster_job_id" not in json.loads(row["result"])
+    assert timedelta(minutes=1) < left[0] <= timedelta(minutes=2)
 
 
 @pytest.mark.asyncio
