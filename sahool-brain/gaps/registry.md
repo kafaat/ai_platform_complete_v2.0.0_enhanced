@@ -12865,6 +12865,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 ## FIELD-BOOTSTRAP-BUSY-REASON-NOT-KEPT-01 — سجلُّ المرحلة لا يقول لماذا يُنتظَر المالك
 
 - **الحالة:** open — منخفضة. عند 429 أو 502 أو 504 يُحفَظ `owner_busy` وحده (`shared/field_bootstrap.py`، فرع `OwnerBusy`)، والسبب المحدّد (مثل `cdse_quota_exhausted`، أو `owner_http_429` الذي تحمله الحالة نفسها) لا يصل إلى السجلّ. موعد إعادة المحاولة صحيح. وجده قياس A9 المستقلّ (28-12-2026).
+- **تتمّة (2026-12-29):** يحفظ السجلّ الآن رمز السبب كما قاله المالك (`cdse_quota_exhausted`، `soil_profile_unavailable`)، وإلّا `owner_http_<الحالة>`. ولا يُحفَظ نصٌّ حرّ. الفرع `claude/gaps-20261229-k`، بلا دمج.
 
 ## WEATHER-ARCHIVE-SLOW-OWNER-NEWEST-FIRST-01 — مالكُ طقسٍ أبطأ من ١٢٫٥ ث لا يتقدّم أرشيفه إن غاب أحدثُ يوم
 
