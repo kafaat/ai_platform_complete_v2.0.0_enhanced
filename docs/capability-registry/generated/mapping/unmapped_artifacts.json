@@ -10396,6 +10396,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_refused_request_answer.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_regional_bulletin.py",
     "kind": "tests"
   },

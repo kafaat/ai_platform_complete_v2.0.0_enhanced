@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "file": "services/sahool-platform/api/main.py",
-  "total_lines": 1564,
-  "import_lines": 185,
+  "total_lines": 1568,
+  "import_lines": 187,
   "top_level_symbols": 19,
   "direct_route_decorators": 0,
   "category_totals": {
@@ -51,7 +51,7 @@
   },
   "embedded_business_logic_loc": 265,
   "categorized_symbol_loc": 508,
-  "uncategorized_residual_loc_estimate": 871,
+  "uncategorized_residual_loc_estimate": 873,
   "items": [
     {
       "name": "_PlatformMainModule",
@@ -213,8 +213,8 @@
     {
       "name": "_centroid_from_bbox",
       "kind": "FunctionDef",
-      "line_start": 866,
-      "line_end": 878,
+      "line_start": 870,
+      "line_end": 882,
       "loc": 13,
       "category": "parsers_mappers_serializers",
       "decorators": []
@@ -222,8 +222,8 @@
     {
       "name": "_rebuild_pydantic_models",
       "kind": "FunctionDef",
-      "line_start": 1526,
-      "line_end": 1536,
+      "line_start": 1530,
+      "line_end": 1540,
       "loc": 11,
       "category": "workflow_compatibility",
       "decorators": []

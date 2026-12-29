@@ -16,5 +16,5 @@ misc_bootstrap_compatibility,_prune_rate_buckets,FunctionDef,646,649,4,
 misc_bootstrap_compatibility,_build_rate_redis,FunctionDef,652,672,21,
 misc_bootstrap_compatibility,_rate_check_redis,FunctionDef,678,695,18,
 middleware_and_rate_limit,rate_limit_middleware,AsyncFunctionDef,699,739,41,app.middleware
-parsers_mappers_serializers,_centroid_from_bbox,FunctionDef,866,878,13,
-workflow_compatibility,_rebuild_pydantic_models,FunctionDef,1526,1536,11,
+parsers_mappers_serializers,_centroid_from_bbox,FunctionDef,870,882,13,
+workflow_compatibility,_rebuild_pydantic_models,FunctionDef,1530,1540,11,

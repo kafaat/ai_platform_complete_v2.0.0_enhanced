@@ -3,8 +3,8 @@
 ## Summary
 
 - File: `services/sahool-platform/api/main.py`
-- Total lines: `1564`
-- Import lines: `185`
+- Total lines: `1568`
+- Import lines: `187`
 - Top-level symbols: `19`
 - Direct route decorators: `0`
 - Status: `route_free_with_embedded_business_logic`
@@ -26,7 +26,7 @@
 
 - Embedded business logic still present in platform main: `265` LOC.
 - This does not reopen P1 because direct routes remain zero, but it makes P3 a real runtime extraction, not a cosmetic cleanup.
-- Uncategorized/residual line estimate after imports and categorized symbols: `871` LOC. This must be reviewed before any P3 extraction plan is finalized.
+- Uncategorized/residual line estimate after imports and categorized symbols: `873` LOC. This must be reviewed before any P3 extraction plan is finalized.
 
 ## Largest top-level symbols
 
@@ -41,10 +41,10 @@
 | `_build_rate_redis` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 21 | 652-672 |
 | `_stop_outbox_worker` | `idempotency_outbox_events` | `embedded_business_logic` | 18 | 539-556 |
 | `_rate_check_redis` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 18 | 678-695 |
-| `_centroid_from_bbox` | `parsers_mappers_serializers` | `compatibility_runtime` | 13 | 866-878 |
+| `_centroid_from_bbox` | `parsers_mappers_serializers` | `compatibility_runtime` | 13 | 870-882 |
 | `_warn_weak_dev_jwt_secret` | `auth_jwt_permissions` | `security_runtime` | 12 | 205-216 |
 | `_start_denial_store` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 11 | 565-575 |
-| `_rebuild_pydantic_models` | `workflow_compatibility` | `compatibility_runtime` | 11 | 1526-1536 |
+| `_rebuild_pydantic_models` | `workflow_compatibility` | `compatibility_runtime` | 11 | 1530-1540 |
 | `_assert_db_role_rls_safe` | `auth_jwt_permissions` | `security_runtime` | 8 | 272-279 |
 | `_close_db_pool` | `db_tenant_rls_bootstrap` | `bootstrap_runtime` | 6 | 585-590 |
 | `_stop_denial_store` | `shutdown_hooks` | `bootstrap_runtime` | 5 | 578-582 |
