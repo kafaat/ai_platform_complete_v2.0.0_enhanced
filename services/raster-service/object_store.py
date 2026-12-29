@@ -178,7 +178,8 @@ def open_to_decide(path: str, *, within: float = 60, **options):
 # A store that lets a request wait holds one of the few readers for as long: after one such wait the
 # next readers of that image are told at once, and it is asked for again when this has passed. One
 # slow image is not a silent store: the others are refused with it only when none of them came
-# while the last attempt waited.
+# while the last attempt waited. Who waits longer, a decision, still asks for an image that the map
+# gave up.
 SILENT_FOR_S = 10
 _silent_until: dict[tuple, float] = {}
 _answered_at: dict[tuple, float] = {}
@@ -188,8 +189,10 @@ def _fetch(path: str, copy, within: float) -> None:
     bucket, _, key = path[len("/vsis3/") :].partition("/")
     begun, settings = time.monotonic(), _settings()
     until, limits = begun + within, READ_LIMITS if within < 60 else DECISION_LIMITS
-    image = (*settings, path)
-    if time.monotonic() < max(_silent_until.get(settings, 0), _silent_until.get(image, 0)):
+    waits = READ_LIMITS["read_timeout"], DECISION_LIMITS["read_timeout"]
+    images = {wait: (*settings, path, wait) for wait in waits}
+    told = [settings, *(images[wait] for wait in waits if wait >= limits["read_timeout"])]
+    if time.monotonic() < max(_silent_until.get(one, 0) for one in told):
         raise ConnectionError("image store did not answer a moment ago")
 
     def read(size):
@@ -201,8 +204,8 @@ def _fetch(path: str, copy, within: float) -> None:
         with closing(_reader(limits).get_object(Bucket=bucket, Key=key)["Body"]) as body:
             shutil.copyfileobj(SimpleNamespace(read=read), copy, 64 * 1024)
         _answered_at[settings] = time.monotonic()
-        _silent_until.pop(settings, None)
-        _silent_until.pop(image, None)
+        for one in (settings, *images.values()):
+            _silent_until.pop(one, None)
         copy.flush()
     except Exception as exc:  # noqa: BLE001 - whatever stopped it, only "no such key" is an answer
         answer = getattr(exc, "response", None) or {}
@@ -216,7 +219,7 @@ def _fetch(path: str, copy, within: float) -> None:
             for one, end in list(_silent_until.items()):
                 if end < now:
                     _silent_until.pop(one, None)
-            _silent_until[image] = now + SILENT_FOR_S
+            _silent_until[images[limits["read_timeout"]]] = now + SILENT_FOR_S
             if _answered_at.get(settings, 0) < now - limits["read_timeout"]:
                 _silent_until[settings] = now + SILENT_FOR_S
         raise ConnectionError("image store did not answer") from exc

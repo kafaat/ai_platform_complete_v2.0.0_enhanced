@@ -277,7 +277,24 @@ def test_an_image_that_hangs_is_not_waited_for_twice_while_others_come(store, mo
     time.sleep(1)
     store.slow.clear()
     assert abs(mean_of(object_store.open_to_decide(slow)) - 0.1) < 1e-6
-    assert not [one for one in object_store._silent_until if one[-1] == slow]
+    assert not [one for one in object_store._silent_until if slow in one]
+
+
+def test_a_decision_still_asks_for_an_image_the_map_gave_up(store, monkeypatch):
+    once = {"connect_timeout": 1, "retries": {"total_max_attempts": 1}}
+    monkeypatch.setattr(object_store, "READ_LIMITS", once | {"read_timeout": 0.2})
+    monkeypatch.setattr(object_store, "DECISION_LIMITS", once | {"read_timeout": 1})
+    object_store._answered_at[object_store._settings()] = time.monotonic() + 60  # others come
+    store.hangs = 0.5
+    for said in ("did not answer$", "a moment ago"):
+        with pytest.raises(ConnectionError, match=said):
+            mean_of(object_store.open_to_decide(store.uri, within=10))
+    assert mean_of(object_store.open_to_decide(store.uri)) == 0.5
+    store.hangs = 2
+    with pytest.raises(ConnectionError, match="did not answer$"):
+        mean_of(object_store.open_to_decide(store.uri))
+    with pytest.raises(ConnectionError, match="a moment ago"):  # it would wait less, in vain
+        mean_of(object_store.open_to_decide(store.uri, within=10))
 
 
 def test_an_answer_ends_the_silence(store, monkeypatch):
