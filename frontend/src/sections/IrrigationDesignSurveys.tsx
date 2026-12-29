@@ -65,6 +65,7 @@ function read(form: Draft, prefix: string, title: string) {
 
 export function DesignInputs(props: SurveyProps) {
   return <>
+    <p className="text-sm text-slate-400">نتائج هذه المدخلات مؤقتة. حفظ مخطط الأصل وإصدار الشهادة إجراءان منفصلان.</p>
     <Survey {...props} title="تصميم تباعد المصارف" fields={drainage} prefix="drain."
       note="تقدير هوخهودت في الحالة المستقرة. أدخل العمق المكافئ من دراسة التباعد، ولا تستبدله بعمق دفن الأنبوب." />
     <Survey {...props} title="التسميد مع الري بالتنقيط" fields={recipe} prefix="recipe."

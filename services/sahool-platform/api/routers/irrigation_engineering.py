@@ -184,6 +184,11 @@ async def evaluate_execution_authorization(
     req: ExecutionAuthorizationRequest,
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
 ) -> ExecutionAuthorization:
+    """Evaluate hypothetical eligibility only. Client flags do not approve a decision.
+
+    This endpoint does not issue or persist dispatch authority, create execution requests,
+    or enqueue device work. A positive execution_allowed describes this scenario only.
+    """
     if req.certificate and str(req.certificate.tenant_id) != str(user.tenant_id):
         raise HTTPException(status_code=403, detail="tenant mismatch")
     certificate = req.certificate

@@ -13,7 +13,7 @@ import math
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from fractions import Fraction
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from core.engines.deficit_irrigation import evaluate_deficit_irrigation
 from pydantic import (
@@ -219,8 +219,15 @@ class WaterDemandInput(BaseModel):
     effective_rain_mm: float = Field(default=0, ge=0)
 
 
-class EngineeringResult(BaseModel):
+class EngineeringPreview(BaseModel):
+    """A pure calculation supplies neither a stored design nor an execution decision."""
     model_config = ConfigDict(extra="forbid")
+    result_kind: Literal["design_preview"] = "design_preview"
+    persisted: Literal[False] = False
+    dispatch_authorized: Literal[False] = False
+
+
+class EngineeringResult(EngineeringPreview):
     status: QualityStatus
     blocking_constraints: list[str]
     warnings: list[str]
@@ -561,8 +568,7 @@ class InteractiveIrrigationCalculationRequest(FiniteNumericInput):
     fertigation_scenario: FertigationScenario | None = None
 
 
-class InteractiveIrrigationCalculationResult(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class InteractiveIrrigationCalculationResult(EngineeringPreview):
     status: QualityStatus
     calculations: dict[str, float | None]
     water_demand: dict[str, Any]
@@ -1012,8 +1018,7 @@ class ReservoirBoosterNetworkRequest(FiniteNumericInput):
         return self
 
 
-class ReservoirBoosterNetworkResult(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class ReservoirBoosterNetworkResult(EngineeringPreview):
     status: QualityStatus
     machine_mode: str
     selected_machines: list[dict[str, Any]]

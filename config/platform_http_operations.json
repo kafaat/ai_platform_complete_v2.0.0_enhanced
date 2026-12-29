@@ -1054,9 +1054,12 @@
       "tracking": "GEO-O03"
     },
     "GET /api/v1/irrigation/engineering/commissioning/systems/{system_id}/current": {
-      "consumer": "pending",
-      "owner": "irrigation",
-      "tracking": "D04"
+      "call_chain": [
+        "services/api/irrigationCommissioning.ts",
+        "getCurrentCertificate",
+        "sections/IrrigationCommissioningReview.tsx"
+      ],
+      "consumer": "web"
     },
     "GET /api/v1/irrigation/engineering/manual-executions": {
       "call_chain": [
@@ -1176,14 +1179,20 @@
       "consumer": "web"
     },
     "POST /api/v1/irrigation/engineering/commissioning/authorize": {
-      "consumer": "pending",
-      "owner": "irrigation",
-      "tracking": "D04"
+      "call_chain": [
+        "services/api/irrigationCommissioning.ts",
+        "previewEligibility",
+        "sections/IrrigationCommissioningReview.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/irrigation/engineering/commissioning/certificates": {
-      "consumer": "pending",
-      "owner": "irrigation",
-      "tracking": "D04"
+      "call_chain": [
+        "services/api/irrigationCommissioning.ts",
+        "saveAssetDesign",
+        "sections/AssetDesignEntry.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/irrigation/engineering/interactive-calculate": {
       "call_chain": [

@@ -1,8 +1,8 @@
 """IRR-X1.1 digital commissioning runtime.
 
 Builds a legal, versioned commissioning certificate from field tests and
-produces the central execution-authorization gate. The module is vendor-neutral
-and never dispatches controller commands.
+evaluates a proposed operating scenario. Only decision-service can grant dispatch
+authority for a plan. This module never dispatches controller commands.
 """
 
 from __future__ import annotations
@@ -226,8 +226,12 @@ class CommissioningCertificate(BaseModel):
 
 
 class ExecutionAuthorization(BaseModel):
+    """Compatibility verdict for the supplied scenario. The digest is not a dispatch token."""
     model_config = ConfigDict(extra="forbid")
-    execution_allowed: bool
+    result_kind: Literal["eligibility_preview"] = "eligibility_preview"
+    persisted: Literal[False] = False
+    dispatch_authorized: Literal[False] = False
+    execution_allowed: bool = Field(description="Scenario eligibility only. No decision was authorized.")
     manual_execution_allowed: bool
     requested_mode: str
     certificate_id: str | None
@@ -380,6 +384,8 @@ def authorize_execution(
     reasons: list[str] = []
     automated = requested_mode in {"supervised", "automated"}
 
+    if not automated and requested_mode not in {"recommendation_only", "manual_estimated", "manual_measured"}:
+        reasons.append("UNSUPPORTED_EXECUTION_MODE")
     if not decision_approved:
         reasons.append("DECISION_NOT_APPROVED")
     if not execution_window_valid:

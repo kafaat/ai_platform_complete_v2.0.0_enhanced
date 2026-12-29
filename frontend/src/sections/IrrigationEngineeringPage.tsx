@@ -8,6 +8,7 @@
 // (التنفيذ اليدويّ المحكوم يمرّ عبر «الريّ التشغيليّ» + مركز القرار). RTL.
 // ═══════════════════════════════════════════════════════════════
 import { useEffect, useRef, useState } from 'react';
+import { IrrigationCommissioningReview } from './IrrigationCommissioningReview';
 import { IrrigationEngineeringWorkspace } from './IrrigationEngineeringWorkspace';
 import type { IrrigationEngineeringSummary, IrrigationSystemType } from '../lib/irrigationEngineering';
 import {
@@ -158,6 +159,7 @@ export default function IrrigationEngineeringPage() {
           setNotice('التنفيذ اليدويّ المحكوم يتمّ عبر «الريّ التشغيليّ» ومركز القرار (بمعرّف تنفيذ)، لا من الحاسبة.')
         }
       />
+      <IrrigationCommissioningReview field={form.fieldId.trim()} system={form.systemId.trim()} />
       {loading && <div role="status" className="text-sm text-muted-foreground">جارٍ الحساب…</div>}
     </div>
   );
