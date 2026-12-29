@@ -189,7 +189,12 @@ def test_worker_command_rejects_stale_health_and_missing_credentials(worker, mon
     assert worker.main() == 1
     worker.STATUS.write_text("invalid", encoding="utf-8")
     assert worker.main() == 1
-    state = {"issued": "1970-01-01T00:00:00+00:00", "inserted": 1, "already_recorded": 0, "failed": 0}
+    state = {
+        "issued": "1970-01-01T00:00:00+00:00",
+        "inserted": 1,
+        "already_recorded": 0,
+        "failed": 0,
+    }
     for completed, expected in ((69, 1), (70, 0), (121, 1)):
         worker.STATUS.write_text(json.dumps({**state, "completed": completed}), encoding="utf-8")
         assert worker.main() == expected

@@ -8398,5 +8398,29 @@
         ]
       }
     ]
+  },
+  {
+    "path": "tests_v9/test_weather_signal_writer_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 13,
+        "signals": [
+          "content:rls",
+          "content:row level security",
+          "content:tenant isolation"
+        ]
+      },
+      {
+        "capability_id": "WX-002",
+        "score": 12,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
+        ]
+      }
+    ]
   }
 ]
