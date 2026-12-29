@@ -454,6 +454,9 @@ async def rehydrate_field_layer_from_db(
                 or not object_store_module.exists_locally(asset["cog_url"])
             ):
                 return None
+        if required and not object_store_module.exists_locally(asset["cog_url"]):
+            # For its reader alone: in memory it would take the place of an image that can be shown.
+            layers, field_layers = {}, {}
         acquisition_date = asset.get("acquisition_date")
         layer_id = f"db_{field_id}_{internal}_{acquisition_date or 'nodate'}"
         layers[layer_id] = {
@@ -746,7 +749,8 @@ def field_change_refusal(
     sides = ((date_a, grid_a), (date_b, grid_b))
     quality_failed = [d for d, g in sides if eligible_observation_product(g) is None]
     reasons = ["change_grid_quality_gate_failed"] if quality_failed else []
-    if any(g.get("image_unreadable") for _, g in sides):
+    unread = [d for d, g in sides if g.get("image_unreadable")]
+    if unread:
         reasons.append("raster_image_unreadable")
     identities: list[ChangeGridIdentity] = []
     for _, g in sides:
@@ -772,6 +776,8 @@ def field_change_refusal(
         "status": "not_assessable",
         "reason_codes": reasons,
         "quality_failed_dates": quality_failed,
-        "note": "شبكتا التاريخين غير قابلتين للمقارنة (محاذاة مكانيّة/نسخة هندسة غير مُثبَتة، "
+        "note": f"تعذّرت قراءة صورة {'، '.join(unread)} — لا تغيّر مُفبرَك"
+        if unread
+        else "شبكتا التاريخين غير قابلتين للمقارنة (محاذاة مكانيّة/نسخة هندسة غير مُثبَتة، "
         "أو بوّابة جودة مرفوضة، أو صورة درون مقابل صورة قمر) — لا تغيّر مُفبرَك",
     }, None

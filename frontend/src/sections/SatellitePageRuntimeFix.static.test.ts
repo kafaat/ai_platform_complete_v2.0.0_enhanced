@@ -23,9 +23,9 @@ describe('Satellite runtime fixes', () => {
 });
 
 describe('SatellitePage unreadable images', () => {
-  it('names them beside the NDVI chart, and only there', () => {
+  it('names those of the drawn series, and of the vegetation series for NDVI alone', () => {
     expect(satellitePage).toContain(
-      "{gridIndex === 'ndvi' && <UnreadableImages dates={tsData?.unreadable_dates} />}",
+      "<UnreadableImages dates={[rasterTs?.unreadable_dates, gridIndex === 'ndvi' && tsData?.unreadable_dates]} />",
     );
   });
 });

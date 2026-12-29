@@ -269,7 +269,7 @@ export default function AnalyzeCabin() {
             )}
           </>
         )}
-        <UnreadableImages dates={vegTsQ.data?.unreadable_dates} />
+        <UnreadableImages dates={[rasterTsQ.data?.unreadable_dates, vegTsQ.data?.unreadable_dates]} />
       </Card>
 
       {/* ── مخاطر الأمراض المناخيّة ── */}

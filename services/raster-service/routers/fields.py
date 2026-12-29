@@ -1257,7 +1257,7 @@ async def field_timeseries(
     )
     if not points:
         proved = owner and await field_series.is_absent(field_id, index, window, since, before)
-        return rhp.no_series(field_id, out_index, dates_list, window, rejected, proved) | gaps
+        return rhp.no_series(field_id, out_index, dates_list, window, rejected, proved, gaps)
 
     import time_series as ts
 

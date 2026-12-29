@@ -82,7 +82,7 @@ def test_an_image_without_a_predecessor_that_cannot_be_read_is_named(store, how)
         assert (code, detail["code"]) == (424, "RASTER_GRID_READ_FAILED")
         answer = await images.change(FIELD, OLDER, DAY)
         assert (answer["status"], answer["available"]) == ("not_assessable", False)
-        assert UNREADABLE in answer["reason_codes"]
+        assert UNREADABLE in answer["reason_codes"] and DAY in answer["note"]
         assert (await images.bundle(FIELD))["unavailable"] == {"ndvi": UNREADABLE}
         answer = await images.means(FIELD)
         assert (answer["ndvi"], answer["real_data"]) == (None, False)
@@ -94,11 +94,58 @@ def test_an_image_without_a_predecessor_that_cannot_be_read_is_named(store, how)
         assert shown["unreadable_dates"] == [DAY]
         alone = await images.series(FIELD, dates=DAY)
         assert (alone["available"], alone["unreadable_dates"]) == (False, [DAY])
-        assert alone["absence_confirmed"] is False
+        assert alone["absence_confirmed"] is False and "تعذّرت قراءتها" in alone["note"]
         current = images.series(FIELD, latest=1, validated_ndvi=True)
         assert await refusal(current) == (503, UNREADABLE)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("asked", ["prescription", "change", "bundle", "means"])
+@pytest.mark.parametrize("earlier", ["older day", "replaced version"])
+def test_a_refused_decision_leaves_the_map_as_it_was(store, asked, earlier):  # noqa: F811
+    """The newest file is not on this host. Whoever asked for a decision is refused, and what the
+    worker could show before is still what it shows, with the store and without it."""
+
+    async def run():
+        store(FIELD, OLDER, 0.3, "older")
+        if earlier == "replaced version":
+            store(FIELD, DAY, 0.4, "replaced")
+        await images.fields.field_indicator_grid(FIELD, index="ndvi", date="latest", grid=16)
+        spoil(store(FIELD, DAY, 0.6, "newest", signed=earlier != "older day"), "missing")
+
+        async def look():
+            shown = await fields.field_indicator_grid(FIELD, index="ndvi", date="latest", grid=16)
+            point = await fields.field_pixel_value(
+                FIELD, lat=14.027, lon=44.234, index="ndvi", date="latest"
+            )
+            return shown["date"], shown["stats"]["mean"], point["value"]
+
+        def decide():
+            return {
+                "prescription": lambda: images.prescription(FIELD, "latest"),
+                "change": lambda: images.change(FIELD, OLDER, DAY),
+                "bundle": lambda: images.bundle(FIELD),
+                "means": lambda: images.means(FIELD),
+            }[asked]()
+
+        before = await look()
+        if asked == "prescription":
+            assert (await refusal(decide()))[0] == 424
+        else:
+            await decide()
+        assert await look() == before
+        store.down.append(True)
+        assert await refusal(decide()) == LOST
+        assert await look() == before
+
+    asyncio.run(run())
+
+
+def test_a_series_that_is_only_shown_confirms_no_absence(store):  # noqa: F811
+    """Nobody may withdraw a value on it: it does not ask whether an image is on its way."""
+    answer = asyncio.run(images.series(FIELD))
+    assert (answer["points"], answer["absence_confirmed"]) == ([], False)
 
 
 def test_without_a_database_memory_is_the_source(service, monkeypatch, tmp_path):  # noqa: F811

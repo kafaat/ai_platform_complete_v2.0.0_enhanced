@@ -127,6 +127,7 @@ def no_series(
     window: dict | None,
     rejected: int = 0,
     confirmed: bool = False,
+    gaps: dict | None = None,
 ) -> dict:
     """The honest empty answer. ``imagery_outside_window`` tells a caller that asked for a
     recent window that scenes exist but none is recent, which is not "never processed"; ``rejected`` counts the
@@ -152,6 +153,8 @@ def no_series(
             if rejected
             else {}
         ),
+        # Images that exist and could not be read: asking for them to be made again helps nobody.
+        **({**gaps, "note": "صورٌ موجودة تعذّرت قراءتها، فلا قيم منها"} if gaps else {}),
     }
 
 

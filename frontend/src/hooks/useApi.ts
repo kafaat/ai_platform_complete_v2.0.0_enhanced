@@ -482,6 +482,7 @@ export interface FieldTimeseriesResponse {
   real_data: boolean;
   points: TimeseriesPoint[];
   requested_dates?: string[];
+  unreadable_dates?: string[]; // days whose image exists and could not be read
   monthly_composite?: { month: string; median: number; mean: number; min: number; max: number; scene_count: number }[];
   trend?: {
     // direction judges the index (a rise of salinity is "declining"); movement only says how it moved.

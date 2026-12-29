@@ -902,7 +902,7 @@ export default function SatellitePage() {
             لا توجد متوسّطات مؤشّر بعد — اضغط "تحليل الآن" لبدء تحليل صور Sentinel-2.
           </div>
         )}
-        {gridIndex === 'ndvi' && <UnreadableImages dates={tsData?.unreadable_dates} />}
+        <UnreadableImages dates={[rasterTs?.unreadable_dates, gridIndex === 'ndvi' && tsData?.unreadable_dates]} />
       </div>
       )}
     </div>

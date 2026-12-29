@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import UnreadableImages from './UnreadableImages';
 
-const st = vi.hoisted(() => ({ veg: {} as unknown }));
+const st = vi.hoisted(() => ({ veg: {} as unknown, raster: undefined as unknown }));
 const idle = { data: undefined, isLoading: false, isError: false };
 vi.mock('../hooks/useApi', () => ({
-  useFieldTimeseries: () => idle,
-  useVegetationTimeseries: () => ({ data: st.veg, isLoading: false, isError: false }),
+  useFieldTimeseries: () => ({ ...idle, data: st.raster }),
+  useVegetationTimeseries: () => ({ data: st.veg, isLoading: false, isError: st.veg === undefined }),
   useDiseaseRisk: () => idle,
   useSeasons: () => idle,
 }));
@@ -55,5 +55,21 @@ describe('UnreadableImages', () => {
     st.veg = { timeseries: [{ date: '2026-10-05', ndvi: 0.5 }], count: 1, unreadable_dates: [] };
     rerender(<AnalyzeCabin />);
     expect(note()).toBeNull();
+  });
+
+  it('names the newest day when only the drawn series has an answer', () => {
+    // The vegetation service refuses a reading whose newest image cannot be read.
+    st.veg = undefined;
+    st.raster = {
+      field_id: 'f1', index: 'ndvi', available: true, real_data: true,
+      points: [{ datetime: '2026-10-05', mean: 0.5 }], unreadable_dates: ['2026-10-07'],
+    };
+    render(<AnalyzeCabin />);
+    expect(note()).toContain('2026-10-07');
+  });
+
+  it('names a day once when both series do', () => {
+    render(<UnreadableImages dates={[['2026-10-07'], false, undefined, ['2026-10-07', '2026-10-02']]} />);
+    expect(note()).toContain(': 2026-10-02، 2026-10-07');
   });
 });
