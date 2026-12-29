@@ -9,6 +9,8 @@ def main() -> None:
     from livekit.agents import cli
     from realtime_agent.worker import create_server
 
+    import shared  # noqa: F401  masks the secrets in all that follows
+
     cli.run_app(create_server())
 
 

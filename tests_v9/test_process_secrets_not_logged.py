@@ -105,6 +105,9 @@ def test_a_library_error_never_quotes_a_piece_of_the_password(how, breaker):
         ({"DATABASE_URL": "postgresql://app:longpassword@db/x"}, "longpassword", "app db"),
         ({"DATABASE_URL": "postgresql://app:p%40ssword1@db/x"}, "p@ssword1", "app"),
         ({"NATS_TOKEN": "abcdefgh1"}, "abcdefgh1", "abcdefgh"),
+        ({"SYNC_HMAC_KEY_PREVIOUS": "long-enough"}, "long-enough", "enough"),
+        ({"FORMS_PREVIOUS_KEY_ID": "forms-key-1"}, None, "forms-key-1"),
+        ({"NATS_URL": "nats://a:first-one@x,nats://b:second-one@y"}, "second-one", "x"),
         ({"JWT_PUBLIC_KEY": "published-key"}, None, "published-key"),
         ({"JWT_PUBLIC_KEYS": "published-key"}, None, "published-key"),
         ({"SMTP_PASS": "long-enough"}, "long-enough", "enough"),
@@ -230,6 +233,16 @@ thread.join()
     assert HEAD not in out and TAIL not in out, out
 
 
+def test_a_thread_that_ends_by_leaving_says_nothing():
+    code = """
+import sys, threading, shared
+thread = threading.Thread(target=sys.exit, args=("left",))
+thread.start()
+thread.join()
+"""
+    assert _run(code) == (0, "")
+
+
 @pytest.mark.parametrize(
     ("folder", "code"),
     [
@@ -337,8 +350,6 @@ def test_an_access_line_loses_the_secret_of_its_query():
 #: Images without the repository's ``shared`` folder: nothing here masks what they log.
 NOT_COVERED = {
     "services/model-registry-adapter",
-    "services/realtime-agent",
-    "services/realtime-session",
 }
 
 
@@ -371,7 +382,7 @@ def test_every_process_imports_what_masks_its_secrets():
         )
     ):
         name = entry.relative_to(ROOT).as_posix()
-        if not re.search(r"/(main|seed|agent|\w+_workers?|\w+_server)\.py$", name):
+        if not re.search(r"/(main|seed|agent|\w+_main|(\w+_)?workers?|\w+_server)\.py$", name):
             continue
         if entry.name.startswith("test_") or {"routers", "tests"} & set(entry.parts):
             continue
@@ -383,7 +394,7 @@ def test_every_process_imports_what_masks_its_secrets():
             entry.parent / f"{m}.py" for m in re.findall(r"^(?:from|import) (\w+)", text, re.M)
         ]
         texts = [text, *(p.read_text(encoding="utf-8") for p in beside if p.is_file())]
-        if not any(re.search(r"^(?:from|import) shared\b", one, re.M) for one in texts):
+        if not any(re.search(r"^\s*(?:from|import) shared\b", one, re.M) for one in texts):
             without.add(name)
     assert found > 35
     assert without == set()

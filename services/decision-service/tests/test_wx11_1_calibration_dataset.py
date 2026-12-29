@@ -88,7 +88,7 @@ def test_equipment_attributions_excluded_from_calibration_and_evaluation(monkeyp
                 )
                 await conn.execute(
                     """INSERT INTO outcome_record (outcome_id,tenant_id,execution_request_id,
-                       decision_id,success,verification_state) VALUES ($1,$2,$1,$1,$3,$4)""",
+                       decision_id,success,verification_state) VALUES ($1::text,$2,$1::text,$1::text,$3,$4)""",
                     name,
                     tenant,
                     success,

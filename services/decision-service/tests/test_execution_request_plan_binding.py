@@ -817,16 +817,22 @@ def test_closing_the_valve_of_a_ledger_decision_needs_no_word(monkeypatch):
     [
         (ledger_versions.KEY, "ledger_version"),
         ("advice_field_unchanged", "field_unchanged"),
+        ("advice_valid_until", "advice_valid_until"),
     ],
 )
 def test_the_route_takes_no_word_that_is_not_signed(monkeypatch, name, argument):
     """The bearer alone says who calls, not that the platform has just looked."""
+    from urllib.parse import unquote
+
     import main
     from fastapi.testclient import TestClient
 
     from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
     key, said = "k" * 32, []
+    word, other = "word-1", "word-2"
+    if argument == "advice_valid_until":  # a moment, and one a day later
+        word, other = "2026-12-29T10%3A00%3A00Z", "2026-12-30T10%3A00%3A00Z"
 
     async def create(**kwargs):
         said.append(kwargs)
@@ -835,7 +841,7 @@ def test_the_route_takes_no_word_that_is_not_signed(monkeypatch, name, argument)
     monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", key)
     monkeypatch.setattr(main, "create_execution_request", create)
     monkeypatch.setattr(main, "sor_enabled", lambda: True)
-    path = f"/v1/dispatch-authorizations/auth_1/execute?{name}=word-1"
+    path = f"/v1/dispatch-authorizations/auth_1/execute?{name}={word}"
     body = {
         "dispatch_authorization_id": "auth_1",
         "execution_plan_id": "plan_1",
@@ -863,14 +869,72 @@ def test_the_route_takes_no_word_that_is_not_signed(monkeypatch, name, argument)
         )
 
     client = TestClient(main.app)
-    for headers in (sent, signed(path.replace("word-1", "word-2"))):
+    for headers in (sent, signed(path.replace(word, other))):
         refused = client.post(path, json=body, headers=headers)
         assert refused.status_code == 403, refused.text
         assert refused.json()["detail"].endswith("_check_invalid")
     assert said == []
     accepted = client.post(path, json=body, headers=signed(path))
     assert accepted.status_code == 200, accepted.text
-    assert [call[argument] for call in said] == ["word-1"]
+    assert [str(call[argument]) for call in said] == [
+        unquote(word).replace("T", " ").replace("Z", "+00:00")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("said", "status"),
+    [
+        ("2026-12-29T10:00:00+00:00", 200),
+        ("2026-12-29T13:00:00+03:00", 200),
+        ("2026-12-29T10:00:00", 403),  # of which clock?
+        ("tomorrow", 403),
+        ("", 403),
+    ],
+)
+def test_the_farms_end_is_taken_as_a_moment_or_not_at_all(monkeypatch, said, status):
+    """A signed word that is no moment is refused: it is not taken for a farm without a limit."""
+    from urllib.parse import urlencode
+
+    import main
+    from fastapi.testclient import TestClient
+
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    key, taken = "k" * 32, []
+
+    async def create(**kwargs):
+        taken.append(kwargs["advice_valid_until"])
+        return {"status": "ok"}
+
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", key)
+    monkeypatch.setattr(main, "create_execution_request", create)
+    monkeypatch.setattr(main, "sor_enabled", lambda: True)
+    path = f"/v1/dispatch-authorizations/auth_1/execute?{urlencode({'advice_valid_until': said})}"
+    body = {
+        "dispatch_authorization_id": "auth_1",
+        "execution_plan_id": "plan_1",
+        "decision_id": "dec_1",
+        "target_type": "equipment",
+        "target_id": "valve-7",
+        "operation_type": "irrigation",
+        "idempotency_key": "idem-1",
+        "command_payload": {"device_id": "valve-7", "command": "irrigate"},
+    }
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "X-Tenant-Id": TENANT,
+        "X-Requested-By": "u1",
+    } | tenant_assertion_headers(
+        key=key,
+        key_id="current",
+        service=ledger_versions.SERVICE,
+        tenant_id=TENANT,
+        method="POST",
+        path=path,
+    )
+    answer = TestClient(main.app).post(path, json=body, headers=headers)
+    assert answer.status_code == status, answer.text
+    assert taken == ([datetime(2026, 12, 29, 10, tzinfo=UTC)] if status == 200 else [])
 
 
 @pytest.mark.parametrize(

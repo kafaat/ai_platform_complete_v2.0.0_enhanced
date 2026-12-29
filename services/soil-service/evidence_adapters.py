@@ -68,6 +68,15 @@ def _ec_property(
     return "ec"
 
 
+def with_depth_claim(provenance: dict[str, Any] | None, *, named: bool) -> dict[str, Any]:
+    """Say so when the request named no depth: the band it is stored in is only the default.
+
+    The service saw the request, so its answer replaces a caller's claim to the contrary. A band
+    the caller did name is left as they described it. Provenance is no part of a retry's identity.
+    """
+    return dict(provenance or {}) | ({} if named else {"depth_declared": False})
+
+
 def observations_from_properties(
     *,
     tenant_id: str,

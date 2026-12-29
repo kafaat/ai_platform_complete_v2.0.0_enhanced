@@ -434,6 +434,7 @@ export interface ChangeDetectionResponse {
   direction?: 'higher_is_worse' | 'lower_is_worse' | 'context_dependent';
   verdict_withheld?: boolean;
   changed_pct?: number | null;
+  thresholds?: { slight?: number; severe?: number; slight_from?: string };
   coverage_pct?: number;
   valid_pixels?: number;
   total_pixels?: number;
