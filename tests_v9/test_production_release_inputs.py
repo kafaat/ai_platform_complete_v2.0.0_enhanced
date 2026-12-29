@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import subprocess
+import sys
 import tarfile
 
 import pytest
@@ -370,6 +371,49 @@ def test_production_compose_inspects_without_implicitly_applying():
     ]
     assert env["SAHOOL_MIGRATE_APPLY"] == "0"
     assert env["SAHOOL_REQUIRE_COMPLETE_SCHEMA"] == "1"
+
+
+@pytest.mark.parametrize(
+    ("status", "backend", "error", "healthy"),
+    [
+        ("ready", "redis", None, True),
+        # Open-Meteo is down. The gateway waits for this check, so it must still start.
+        ("degraded", "redis", None, True),
+        ("degraded", "redis", "ConnectionError", False),
+        ("degraded", "memory", None, False),
+    ],
+)
+def test_the_weather_health_check_asks_for_redis_not_for_open_meteo(
+    status, backend, error, healthy
+):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    compose = yaml.safe_load(
+        (release.ROOT / "docker-compose.production.yml").read_text(encoding="utf-8")
+    )
+    command = compose["services"]["sahool-weather-service"]["healthcheck"]["test"]
+    assert command[:3] == ["CMD", "python", "-c"]
+    cache = {"backend": backend} | ({"redis_error": error} if error else {})
+
+    class Ready(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/readyz" else 404)
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": status, "cache": cache}).encode())
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Ready) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            assert "127.0.0.1:8000" in command[3]
+            code = command[3].replace("127.0.0.1:8000", f"127.0.0.1:{server.server_port}")
+            result = subprocess.run([sys.executable, "-I", "-c", code], timeout=30)
+        finally:
+            server.shutdown()
+    assert (result.returncode == 0) is healthy
 
 
 @pytest.mark.parametrize(
