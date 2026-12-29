@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "b36691086097ad33c3d33dd2de228f804f2645c6",
+  "measured_on": "43136296be6e49a76e9e12d18645f70c77c438a1",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -38,6 +38,7 @@
       "knowledge_snippets::sahool-platform",
       "learning_drift_reports::sahool-platform",
       "management_zone_sets::sahool-platform",
+      "marketplace_apps::sahool-platform",
       "marketplace_installations::sahool-platform",
       "marketplace_plugin_execution_runs::sahool-platform",
       "marketplace_plugin_output_validations::sahool-platform",
@@ -160,7 +161,6 @@
       "market_price_history::mcp_servers",
       "market_products::mcp_servers",
       "market_suppliers::mcp_servers",
-      "marketplace_apps::erp-bridge",
       "marketplace_plugin_runtime_events::erp-bridge",
       "model_promotion_history_runtime::agriai-engine",
       "model_serving_aliases_runtime::agriai-engine",
@@ -196,6 +196,7 @@
       "services/soil-service/p3_store.py": 2,
       "services/soil-service/p4_store.py": 5,
       "shared/dependency_readiness.py": 1,
+      "tests_v9/platform_test_login.py": 1,
       "tools/eo_acceptance/spatial.py": 1,
       "tools/sahool_qa/sahool_qa/sources/postgis.py": 3
     },
@@ -254,9 +255,42 @@
         ],
         "table_name_value_sites": []
       },
+      "device_telemetry": {
+        "measured_readers": [
+          "sahool-platform",
+          "soil-service"
+        ],
+        "table_name_value_sites": [
+          "services/soil-service/historical_reconciliation.py"
+        ]
+      },
       "distributed_raster_jobs": {
         "measured_readers": [
           "scripts"
+        ],
+        "table_name_value_sites": []
+      },
+      "farm_energy_records": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": []
+      },
+      "farm_equipment_records": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": []
+      },
+      "farm_input_records": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": []
+      },
+      "farm_labor_records": {
+        "measured_readers": [
+          "sahool-platform"
         ],
         "table_name_value_sites": []
       },
@@ -268,17 +302,52 @@
           "services/sahool-platform/api/field_context.py"
         ]
       },
+      "farm_operation_ledger": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": [
+          "services/sahool-platform/api/field_context.py",
+          "services/sahool-platform/api/routers/farm_operations_ledger.py",
+          "services/sahool-platform/core/farm_operations_ledger.py"
+        ]
+      },
       "farm_production_units": {
         "measured_readers": [
           "sahool-platform"
         ],
         "table_name_value_sites": []
       },
+      "farm_revenue_records": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": [
+          "services/sahool-platform/api/field_context.py",
+          "services/sahool-platform/core/farm_operations_ledger.py"
+        ]
+      },
+      "farm_season_budget_lines": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": [
+          "services/sahool-platform/api/field_context.py"
+        ]
+      },
       "farm_season_projects": {
         "measured_readers": [
           "sahool-platform"
         ],
         "table_name_value_sites": []
+      },
+      "farm_water_records": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": [
+          "services/sahool-platform/core/farm_operations_ledger.py"
+        ]
       },
       "field_irrigation_source_assignments": {
         "measured_readers": [
@@ -312,6 +381,18 @@
         ],
         "table_name_value_sites": [
           "services/sahool-platform/api/phase_runtime_workers.py"
+        ]
+      },
+      "iot_devices": {
+        "measured_readers": [
+          "actuator-service",
+          "sahool-platform",
+          "soil-service",
+          "weather-service"
+        ],
+        "table_name_value_sites": [
+          "services/sahool-platform/api/operations_summary.py",
+          "services/sahool-platform/api/routers/operations.py"
         ]
       },
       "irrigation_controller_telemetry": {
@@ -512,6 +593,18 @@
         "table_name_value_sites": []
       },
       "tenant_ai_policies": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": []
+      },
+      "weather_automation_cache": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": []
+      },
+      "weather_automation_locations": {
         "measured_readers": [
           "sahool-platform"
         ],
@@ -721,6 +814,8 @@
       "learning_drift_reports",
       "management_zone_sets",
       "market_analytics_snapshots",
+      "marketplace_apps",
+      "marketplace_installations",
       "marketplace_plugin_output_validations",
       "marketplace_plugin_quota_ledger",
       "mobile_sync_clients",
@@ -753,6 +848,7 @@
       "soil_texture_products",
       "soil_visual_observations",
       "training_datasets",
+      "usage_metering_records",
       "user_consent",
       "variety_trials",
       "vri_as_applied_variances",
@@ -763,6 +859,7 @@
       "weather_forecasts",
       "weather_grid",
       "webhook_deliveries",
+      "webhook_subscriptions",
       "wofost_seasons",
       "workflow_states",
       "workflow_transitions",
@@ -885,12 +982,6 @@
         ],
         "table_name_value_sites": []
       },
-      "marketplace_installations": {
-        "measured_writers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
       "marketplace_plugin_execution_runs": {
         "measured_writers": [
           "sahool-platform"
@@ -980,12 +1071,6 @@
           "shared/ai/advice_audit_receipt.py"
         ]
       },
-      "usage_metering_records": {
-        "measured_writers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
       "weather_signals": {
         "measured_writers": [
           "weather-signal-engine"
@@ -996,16 +1081,10 @@
           "services/sahool-platform/api/routers/seasons.py",
           "services/weather-signal-engine/src/main.py"
         ]
-      },
-      "webhook_subscriptions": {
-        "measured_writers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
       }
     }
   },
-  "violation_count": 48,
+  "violation_count": 32,
   "violations": {
     "automation_rules::actuator-service": [
       "services/actuator-service/actuator_runtime.py"
@@ -1023,36 +1102,8 @@
     "decision_policies::sahool-platform": [
       "services/sahool-platform/api/routers/decision_policies.py"
     ],
-    "device_telemetry::sahool-platform": [
-      "services/sahool-platform/api/routers/devices.py"
-    ],
     "documents::sahool-platform": [
       "services/sahool-platform/api/routers/documents.py"
-    ],
-    "farm_energy_records::sahool-platform": [
-      "services/sahool-platform/core/farm_operations_ledger.py"
-    ],
-    "farm_equipment_records::sahool-platform": [
-      "services/sahool-platform/core/farm_operations_ledger.py"
-    ],
-    "farm_input_records::sahool-platform": [
-      "services/sahool-platform/core/farm_operations_ledger.py"
-    ],
-    "farm_labor_records::sahool-platform": [
-      "services/sahool-platform/core/farm_operations_ledger.py"
-    ],
-    "farm_operation_ledger::sahool-platform": [
-      "services/sahool-platform/api/routers/farm_operations_ledger.py"
-    ],
-    "farm_revenue_records::sahool-platform": [
-      "services/sahool-platform/api/harvest_models.py",
-      "services/sahool-platform/api/routers/farm_operations_ledger.py"
-    ],
-    "farm_season_budget_lines::sahool-platform": [
-      "services/sahool-platform/api/routers/farm_operations_ledger.py"
-    ],
-    "farm_water_records::sahool-platform": [
-      "services/sahool-platform/core/farm_operations_ledger.py"
     ],
     "farms::sahool-platform": [
       "services/sahool-platform/api/routers/farms.py"
@@ -1098,15 +1149,6 @@
     "invitations::auth": [
       "services/auth/routers/invitations.py"
     ],
-    "iot_devices::sahool-platform": [
-      "services/sahool-platform/api/routers/devices.py"
-    ],
-    "marketplace_apps::sahool-platform": [
-      "services/sahool-platform/api/phase_runtime_store.py"
-    ],
-    "marketplace_installations::sahool-platform": [
-      "services/sahool-platform/api/phase_runtime_store.py"
-    ],
     "marketplace_plugin_execution_runs::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_workers.py"
     ],
@@ -1140,9 +1182,6 @@
     "stac_item_registry::raster-service": [
       "services/raster-service/db_persist.py"
     ],
-    "usage_metering_records::sahool-platform": [
-      "services/sahool-platform/api/phase_runtime_store.py"
-    ],
     "users::auth": [
       "services/auth/main.py",
       "services/auth/mfa_runtime.py",
@@ -1154,17 +1193,8 @@
       "services/auth/routers/tenants.py",
       "services/auth/routers/users.py"
     ],
-    "weather_automation_cache::sahool-platform": [
-      "services/sahool-platform/api/weather_automation.py"
-    ],
-    "weather_automation_locations::sahool-platform": [
-      "services/sahool-platform/api/weather_automation.py"
-    ],
     "weather_signals::weather-signal-engine": [
       "services/weather-signal-engine/src/main.py"
-    ],
-    "webhook_subscriptions::sahool-platform": [
-      "services/sahool-platform/api/phase_runtime_store.py"
     ],
     "workflow_state::sahool-platform": [
       "services/sahool-platform/core/workflow_engine.py"

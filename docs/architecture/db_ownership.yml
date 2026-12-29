@@ -1402,43 +1402,11 @@ tables:
     readers: [sahool-platform]
     source: "migrations/v74_weather_intelligence.sql"
   weather_automation_cache:
-    legacy_write_scope:
-      status: pending_owner_cutover
-      authorizes_writes: false
-      evidence_scope: python_sql_literals
-      finding_ids:
-      - DATA-03
-      observed_writer_sites:
-        sahool-platform:
-        - services/sahool-platform/api/weather_automation.py
-      observed_operations:
-        services/sahool-platform/api/weather_automation.py:
-          INSERT: 1
-      closure_criteria:
-      - Provide a tenant-scoped weather owner cache upsert API and replace the platform direct upsert with that API.
-      - Prove retries preserve cache identity and reject cross-tenant locations, then verify the former writer role
-        cannot write the target table.
     owner: weather-service
     writers: [weather-service]
     readers: [sahool-platform]
     source: "migrations/v9_automation_persistence.sql"
   weather_automation_locations:
-    legacy_write_scope:
-      status: pending_owner_cutover
-      authorizes_writes: false
-      evidence_scope: python_sql_literals
-      finding_ids:
-      - DATA-03
-      observed_writer_sites:
-        sahool-platform:
-        - services/sahool-platform/api/weather_automation.py
-      observed_operations:
-        services/sahool-platform/api/weather_automation.py:
-          INSERT: 1
-      closure_criteria:
-      - Provide a tenant-scoped weather owner location registration API and route all platform location upserts through
-        it.
-      - Prove retry identity and tenant-location ownership, remove direct platform writes and reconcile live table privileges.
     owner: weather-service
     writers: [weather-service]
     readers: [sahool-platform]

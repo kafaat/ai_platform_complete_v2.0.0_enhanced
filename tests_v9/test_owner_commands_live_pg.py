@@ -260,7 +260,7 @@ async def test_grant_probe_reports_reachable_privilege_and_disallows_bypass():
     async with _caller() as (db, _, _, _, role):
         result = await assess(db, "sahool-platform", role, producers_only=True)
         assert result["status"] == "PASS", result
-        assert not result["cutover_authorized"] and len(result["tables"]) == 9
+        assert not result["cutover_authorized"] and len(result["tables"]) == 23
         with pytest.raises(PermissionError):
             await assess(db, "sahool-platform", "different")
     async with _caller(authorized=False) as (db, _, _, _, role):

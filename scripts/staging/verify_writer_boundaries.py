@@ -22,7 +22,34 @@ ML = (
     "agriai_record_learning(uuid,text,jsonb)",
     "sahool_agriai_learning_owner",
 )
+LEDGER = ("field_record_farm_ledger(uuid,text,jsonb)", "sahool_farm_ledger_owner")
+ERP = ("erp_marketplace_command(uuid,text,jsonb)", "sahool_erp_intake_owner")
+DEVICE = ("actuator_device_command(uuid,text,jsonb)", "sahool_device_intake_owner")
 PRODUCERS = {
+    "iot_devices": DEVICE,
+    "device_telemetry": DEVICE,
+    **dict.fromkeys(
+        (
+            "farm_operation_ledger",
+            "farm_revenue_records",
+            "farm_season_budget_lines",
+            "farm_water_records",
+            "farm_energy_records",
+            "farm_input_records",
+            "farm_labor_records",
+            "farm_equipment_records",
+        ),
+        LEDGER,
+    ),
+    **dict.fromkeys(
+        (
+            "marketplace_apps",
+            "marketplace_installations",
+            "webhook_subscriptions",
+            "usage_metering_records",
+        ),
+        ERP,
+    ),
     "actuator_command_outbox": (
         "write_actuator_command_outbox_enqueue(uuid,uuid,uuid,text,text,text,text,jsonb,text)",
         "sahool_r27_owner_devices",
@@ -61,12 +88,12 @@ def triage():
 # explicitly adopt. PostgreSQL before 16 uses MEMBER for this distinction.
 _TABLES = """
 WITH reachable AS (
-    SELECT oid, rolsuper, rolbypassrls, rolcreaterole
+    SELECT oid, rolsuper, rolbypassrls, rolcreaterole, rolreplication, rolcreatedb
       FROM pg_roles WHERE rolname=current_user OR pg_has_role(current_user,oid,$2::text)
 )
 SELECT name, t.oid IS NOT NULL AS present, row_security_active(t.oid) AS rls,
        has_table_privilege(t.oid,'SELECT') AS can_read,
-       EXISTS (SELECT FROM reachable r WHERE r.rolsuper OR r.rolbypassrls OR r.rolcreaterole
+       EXISTS (SELECT FROM reachable r WHERE r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolreplication OR r.rolcreatedb
                 OR r.oid=t.relowner OR has_any_column_privilege(r.oid,t.oid,'INSERT,UPDATE')
                 OR has_table_privilege(r.oid,t.oid,'DELETE,TRUNCATE')) AS direct_write
   FROM unnest($1::text[]) AS m(name)
@@ -76,11 +103,12 @@ SELECT name, t.oid IS NOT NULL AS present, row_security_active(t.oid) AS rls,
 """
 _ROUTINE = """
 SELECT p.prosecdef AND NOT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolbypassrls
-       AND NOT r.rolcreaterole AND NOT r.rolcreatedb
+       AND NOT r.rolcreaterole AND NOT r.rolcreatedb AND NOT r.rolreplication
        AND r.rolname=$2 AND p.proconfig IN (ARRAY['search_path=pg_catalog, pg_temp'],
                                             ARRAY['search_path=pg_catalog, public, pg_temp'])
        AND pg_has_role(current_user,$3::name,$4::text)
        AND has_function_privilege($3::name,p.oid,'EXECUTE')
+       AND NOT has_function_privilege(current_user,p.oid,'EXECUTE')
        AND NOT EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) AS a
                         WHERE a.grantee=0 OR a.is_grantable)
   FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
@@ -128,7 +156,7 @@ async def assess(conn, writer, expected_role, *, producers_only=False):
             if table in delegated:
                 if not routines[delegated[table][0]]:
                     blockers.append("owner_call_unavailable")
-                if delegated[table] != ML and not row["can_read"]:
+                if delegated[table] not in (ML, LEDGER, ERP, DEVICE) and not row["can_read"]:
                     blockers.append("receipt_read_missing")
             reports.append({"table": table, "blockers": blockers})
         if len(reports) != len(targets):
@@ -166,7 +194,7 @@ def main():
     parser.add_argument(
         "--producers-only",
         action="store_true",
-        help="Only the platform v307/v342 producer contracts",
+        help="Only the platform v307/v342/v344/v345/v346 R27 producer contracts",
     )
     args = parser.parse_args()
     try:

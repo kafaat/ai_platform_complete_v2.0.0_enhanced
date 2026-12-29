@@ -204,8 +204,6 @@ def test_field_and_weather_transitions_expose_debt_without_permission_expansion(
     expected_owners = {
         "fields": "field-management-service",
         "field_tasks": "field-management-service",
-        "weather_automation_cache": "weather-service",
-        "weather_automation_locations": "weather-service",
         "weather_signals": "weather-service",
     }
     for table, owner in expected_owners.items():
@@ -217,10 +215,13 @@ def test_field_and_weather_transitions_expose_debt_without_permission_expansion(
     violations = MOD.survey()
     assert {
         "fields::sahool-platform",
-        "weather_automation_cache::sahool-platform",
-        "weather_automation_locations::sahool-platform",
         "weather_signals::weather-signal-engine",
     } <= violations.keys()
+    for table in ("weather_automation_locations", "weather_automation_cache"):
+        assert contract[table]["owner"] == "weather-service"
+        assert contract[table]["writers"] == ["weather-service"]
+        assert "legacy_write_scope" not in contract[table]
+        assert f"{table}::sahool-platform" not in violations
     # DATA-01 PR-2: the platform no longer writes field_tasks; the owner does.
     assert "field_tasks::sahool-platform" not in violations
 
@@ -934,8 +935,6 @@ def test_transition_operations_stay_in_reviewed_callables():
             # authority (fm_task_authority.store_create and _update_sql).
             ("field_tasks", "INSERT", "store_create"),
             ("field_tasks", "UPDATE", "_update_sql"),
-            ("weather_automation_cache", "INSERT", "_persist_cache"),
-            ("weather_automation_locations", "INSERT", "_insert_location_if_absent"),
             ("weather_signals", "DELETE", "module"),
             ("weather_signals", "INSERT", "module"),
         ]
