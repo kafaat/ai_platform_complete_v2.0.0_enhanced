@@ -11,15 +11,8 @@
 RLS). asyncpg (لا محرّك SQL مُجرّد) مطابقةً للمنصّة. تُستعمَل ANY مع cast نصّيّ لقوائم IN
 وتحويل JSONB صريح للحمولة مطابقةً لأنماط المنصّة المُلزَمة بالحُرّاس.
 
-**القارئ صادقٌ عن مصدره (FIELD-WEATHER-OVERLAY-HAS-A-READER-AND-NO-WRITER-01).**
-لا شيء في الشجرة يكتب field_weather_overlay منذ حذف weather-polygon-worker (#1205)،
-ولا شيء يكتب weather_forecasts التي كان سيُبنى منها التراكب. فكانت كلُّ دورةٍ تقرأ
-صفراً من الصفوف وتُسجّل «أُدرِجَت 0 إشارة» بمستوى INFO — وهو سطرٌ يُقرَأ «لا خطر
-طقسيّ» وحقيقتُه «لا بيانات». والكاتبُ لا يُضاف هنا: لا منتِجَ لتنبّؤ الخلايا، ومخطّط
-v74 لا يحمل مقامات التقييم (hours_evaluated · frost/heat_evaluable_hours) التي بدونها
-تُرجِع النواة صفرَ إشارات لأيّ صفّ — أي أنّ كاتباً بلا هجرة يُنتج صفوفاً لا تُولِّد
-شيئاً. والقرارُ بين المنتِج الحقيقيّ وإزالة القارئ معلّقٌ لدى المالك
-(docs/architecture/decisions_pending/FIELD-WEATHER-OVERLAY-HAS-A-READER-AND-NO-WRITER-01.md).
+تكتب أداة weather-service التراكبات عند توفّر تنبؤ شبكي كامل. تتحقق الدورة من
+حداثة التراكب ومقامات التقييم. تبقى صفوف ما قبل v339 غير قابلة للتقييم.
 لذلك تُعيد الدورةُ **حالةً مُسمّاة** (CycleReport) لا عدداً: لا بيانات · بيانات بائتة ·
 تراكب بلا أساس تقييم · عُولِج — وتُعلَن غيرُ «عُولِج» بتحذيرٍ يُسمّي سببها.
 """
@@ -61,9 +54,10 @@ def _touch_worker_file(path: Path) -> None:
 _RECENT_OVERLAYS_SQL = (
     "SELECT DISTINCT ON (tenant_id, field_id) "
     "tenant_id, field_id, spray_suitability_score, disease_risk_score, "
-    "trafficability_score, heat_stress_hours, frost_risk_hours "
+    "trafficability_score, heat_stress_hours, frost_risk_hours, "
+    "hours_evaluated, frost_evaluable_hours, heat_evaluable_hours, time, forecast_source "
     "FROM field_weather_overlay "
-    "WHERE time > NOW() - INTERVAL '1 hour' "
+    "WHERE time <= NOW() AND time > NOW() - INTERVAL '1 hour' "
     "ORDER BY tenant_id, field_id, time DESC"
 )
 # يُستعلَم فقط حين لا تراكب طازجاً: يُفرِّق «لا صفّ قطّ» (لا منتِج) عن «منتِجٌ توقّف».
@@ -108,8 +102,7 @@ class CycleReport(NamedTuple):
 def is_evaluable(overlay) -> bool:
     """صفٌّ بلا ساعاتٍ مُقيَّمة لا يُولِّد إشارةً أبداً (generate_signals يُرجِع [] عند 0).
 
-    ومخطّط v74 لا يحمل العمود، فالاستعلامُ لا يُعيده — أي أنّ كلَّ صفٍّ يُقرَأ اليوم غيرُ
-    قابلٍ للتقييم. يُعَدّ ويُعلَن بدل أن يذوب في «0 إشارة»."""
+    لا نفترض مقامًا للسجلات القديمة."""
     try:
         return (overlay.get("hours_evaluated") or 0) > 0
     except AttributeError:
@@ -151,8 +144,8 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
         )
     if report.state == STATE_NO_OVERLAY_DATA:
         msg = (
-            f"دورة الإشارات [{report.state}]: field_weather_overlay بلا أيّ صفّ — لا منتِج "
-            f"يكتبه ({GAP_ID}). لا إشارات طقس من هذا المصدر، وغيابُها ليس «لا خطر»."
+            f"دورة الإشارات [{report.state}]: field_weather_overlay بلا أيّ صفّ — افحص المنتج "
+            f"({GAP_ID}). لا إشارات طقس من هذا المصدر، وغيابُها ليس «لا خطر»."
         )
     elif report.state == STATE_STALE_OVERLAY_DATA:
         msg = (
@@ -162,7 +155,7 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
     else:
         msg = (
             f"دورة الإشارات [{report.state}]: {report.unevaluable} تراكباً طازجاً بلا ساعاتٍ "
-            f"مُقيَّمة (hours_evaluated لا يحمله مخطّط v74) — لا إشارة تُحسَب ({GAP_ID})."
+            f"مُقيَّمة (hours_evaluated) — لا إشارة تُحسَب ({GAP_ID})."
         )
     level = logging.WARNING if report.state != previous_state else logging.INFO
     return level, msg

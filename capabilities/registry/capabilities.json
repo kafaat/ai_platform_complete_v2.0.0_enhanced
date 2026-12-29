@@ -1213,7 +1213,7 @@
         "GET /api/v1/fields/{field_id}/yield-map-records @ services/sahool-platform/api/routers/yield_map_ingestion.py:322",
         "GET /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:288",
         "GET /api/v1/indicators/map-layers @ services/sahool-platform/api/routers/indicators.py:55",
-        "GET /api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1929",
+        "GET /api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1936",
         "GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:290",
         "GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:62",
         "GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:29",
@@ -1937,7 +1937,7 @@
         "GET /api/v1/fields/{field_id}/imagery/backfill/{run_id} @ services/sahool-platform/api/routers/fields.py:947",
         "GET /api/v1/fields/{field_id}/imagery/timeline @ services/sahool-platform/api/routers/field_workspace_imagery.py:95",
         "GET /api/v1/fields/{field_id}/unified-timeline @ services/sahool-platform/api/routers/field_workspace_timeline.py:30",
-        "GET /api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1918",
+        "GET /api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1925",
         "GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:204",
         "GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:173",
         "GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:223",
@@ -2195,11 +2195,11 @@
         "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json @ services/sahool-platform/api/routers/gis_cloud_native.py:538",
         "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png @ services/sahool-platform/api/routers/gis_cloud_native.py:556",
         "GET /api/v1/gis/cloud-native/tile-cache-plan @ services/sahool-platform/api/routers/gis_cloud_native.py:285",
-        "GET /api/v1/weather/operation-tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2237",
-        "GET /api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2108",
-        "GET /api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2122",
-        "GET /api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2213",
-        "GET /api/v1/weather/tile-series/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2773",
+        "GET /api/v1/weather/operation-tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2244",
+        "GET /api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2115",
+        "GET /api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2129",
+        "GET /api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2220",
+        "GET /api/v1/weather/tile-series/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2784",
         "GET /healthz @ services/raster-service/routers/observability.py:35",
         "GET /internal/v1/observation-outbox @ services/raster-service/routers/observation_feed.py:105",
         "GET /metrics @ services/raster-service/routers/observability.py:40",
@@ -2330,7 +2330,7 @@
         "services/weather-service/main.py"
       ],
       "apis": [
-        "GET /api/v1/weather/current @ services/sahool-platform/api/routers/weather.py:1906",
+        "GET /api/v1/weather/current @ services/sahool-platform/api/routers/weather.py:1913",
         "GET /v1/weather/current @ services/weather-service/main.py:30"
       ],
       "ui_consumers": [],
@@ -2370,7 +2370,7 @@
         "services/weather-service/main.py"
       ],
       "apis": [
-        "GET /api/v1/weather/forecast @ services/sahool-platform/api/routers/weather.py:1912",
+        "GET /api/v1/weather/forecast @ services/sahool-platform/api/routers/weather.py:1919",
         "GET /v1/weather/forecast @ services/weather-service/main.py:31"
       ],
       "ui_consumers": [
@@ -2696,7 +2696,7 @@
       ],
       "apis": [
         "GET /api/v1/fields/{field_id}/weather/operation-windows @ services/sahool-platform/api/routers/field_workspace_weather.py:282",
-        "GET /api/v1/weather/operation-window @ services/sahool-platform/api/routers/weather.py:2288",
+        "GET /api/v1/weather/operation-window @ services/sahool-platform/api/routers/weather.py:2295",
         "GET /v1/weather/operation-window @ services/weather-service/main.py:33"
       ],
       "ui_consumers": [],
@@ -3413,13 +3413,13 @@
       "apis": [
         "GET /api/v1/recommendations/engines @ services/sahool-platform/api/routers/recommendations.py:394",
         "GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:754",
-        "GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2361",
+        "GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2368",
         "POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:209",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:734",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:451",
         "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:114",
         "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:553",
-        "POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2669",
+        "POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2678",
         "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:380",
         "POST /v1/recommendation-outcomes @ services/decision-service/main.py:1359"
       ],
@@ -4275,7 +4275,7 @@
         "GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147",
         "PATCH /api/v1/tasks/{task_id} @ services/sahool-platform/api/routers/tasks.py:208",
         "PATCH /internal/field-tasks/tasks/{task_id} @ services/field-management-service/fm_task_authority.py:435",
-        "POST /api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2583",
+        "POST /api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2590",
         "POST /internal/field-tasks/events/ack @ services/field-management-service/fm_task_authority.py:469",
         "POST /internal/field-tasks/farm-book/entries/{entry_id}/task @ services/field-management-service/fm_task_costs.py:88",
         "POST /internal/field-tasks/farms/{farm_id}/assets @ services/field-management-service/fm_farm_assets.py:500",

@@ -3172,6 +3172,7 @@
         "WEATHER_OPEN_METEO_BREAKER_FAILURES",
         "WEATHER_OPEN_METEO_BREAKER_RESET_S",
         "WEATHER_OPEN_METEO_TIMEOUT_S",
+        "WEATHER_OVERLAY_DATABASE_URL",
         "WEATHER_REDIS_URL"
       ],
       "container": {
@@ -3196,7 +3197,8 @@
       "evidence_paths": {
         "configuration": [
           "services/weather-service/cache.py",
-          "services/weather-service/open_meteo.py"
+          "services/weather-service/open_meteo.py",
+          "services/weather-service/overlay_writer.py"
         ],
         "metrics": [
           "services/weather-service/weather_runtime.py"

@@ -48,9 +48,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version: "3.12"
       - name: Install gate dependencies
-        run: pip install -q -r requirements.txt
+        run: python -m pip install -q -r tests_v9/requirements-test.txt
       # المسابير الحيّة وفحوص PostgreSQL تحتاج مكدّساً قائماً، ولا مكدّس هنا؛
       # فتُتخطّى وتظهر في `critical_skipped` صراحةً — لا تُبتلَع في «صفر إخفاقات».
       - name: Collect readiness evidence (static gates only)
@@ -64,6 +64,7 @@ jobs:
           python scripts/release/production_readiness_orchestrator.py \
             "${args[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
           name: production-readiness-report-${{ github.sha }}
           path: artifacts/production-readiness/report.json

@@ -15,26 +15,26 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8615,
+    "files_scanned": 8624,
     "files_by_kind": {
-      "backend": 1372,
-      "database": 435,
+      "backend": 1373,
+      "database": 437,
       "governance": 92,
       "mobile": 433,
-      "other": 2404,
-      "tests": 3182,
+      "other": 2407,
+      "tests": 3185,
       "web": 697
     },
-    "unmapped_artifacts": 4048,
-    "ambiguous_artifacts": 335,
+    "unmapped_artifacts": 4052,
+    "ambiguous_artifacts": 336,
     "files_by_reading": {
-      "python_functional": 4773,
-      "raw": 3842
+      "python_functional": 4779,
+      "raw": 3845
     },
-    "test_dependency_files": 2495,
-    "test_dependency_edges": 8844,
+    "test_dependency_files": 2498,
+    "test_dependency_edges": 8854,
     "test_dependency_bounded_files": 1425,
-    "test_dependency_unresolved_relations": 31
+    "test_dependency_unresolved_relations": 32
   },
   "capabilities": [
     {
@@ -6688,6 +6688,14 @@
           ]
         },
         {
+          "path": "docs/runbooks/PRODUCTION_ROLLOUT.md",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "shared/memory/README.md",
           "score": 9,
           "signals": [
@@ -6784,7 +6792,7 @@
         "mobile": 36,
         "tests": 100,
         "governance": 0,
-        "other_evidence": 51
+        "other_evidence": 52
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -14164,11 +14172,11 @@
       ],
       "routes": [
         {
-          "value": "/health @ agents/notification/agent.py:971",
+          "value": "/health @ agents/notification/agent.py:983",
           "score": 12
         },
         {
-          "value": "/healthz @ agents/notification/agent.py:972",
+          "value": "/healthz @ agents/notification/agent.py:984",
           "score": 12
         },
         {
@@ -14176,7 +14184,7 @@
           "score": 12
         },
         {
-          "value": "/metrics @ agents/notification/agent.py:1024",
+          "value": "/metrics @ agents/notification/agent.py:1036",
           "score": 12
         },
         {
@@ -14184,15 +14192,15 @@
           "score": 12
         },
         {
-          "value": "/notification/test @ agents/notification/agent.py:1031",
+          "value": "/notification/test @ agents/notification/agent.py:1043",
           "score": 12
         },
         {
-          "value": "/notifications/test @ agents/notification/agent.py:957",
+          "value": "/notifications/test @ agents/notification/agent.py:969",
           "score": 12
         },
         {
-          "value": "/readyz @ agents/notification/agent.py:979",
+          "value": "/readyz @ agents/notification/agent.py:991",
           "score": 12
         },
         {
@@ -14644,7 +14652,7 @@
           "score": 12
         },
         {
-          "value": "sahool.notification.dead_letter @ agents/notification/agent.py:645",
+          "value": "sahool.notification.dead_letter @ agents/notification/agent.py:657",
           "score": 12
         },
         {
@@ -36761,6 +36769,15 @@
           ]
         },
         {
+          "path": "services/weather-service/overlay_writer.py",
+          "score": 9,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
           "path": "services/weather-service/weather_runtime.py",
           "score": 9,
           "signals": [
@@ -37420,6 +37437,15 @@
             "content:Weather forecast",
             "dedup:Weather forecast=weather forecast"
           ]
+        },
+        {
+          "path": "tests_v9/test_weather_release_scenario.py",
+          "score": 8,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
         }
       ],
       "governance": [],
@@ -37513,6 +37539,15 @@
             "content:Weather forecast",
             "dedup:Weather forecast=weather forecast"
           ]
+        },
+        {
+          "path": "docs/runbooks/PRODUCTION_ROLLOUT.md",
+          "score": 8,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
         }
       ],
       "ambiguous": [],
@@ -37520,15 +37555,15 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 15,
+        "backend": 16,
         "routes": 21,
         "database": 6,
         "events": 45,
         "web": 8,
         "mobile": 1,
-        "tests": 29,
+        "tests": 30,
         "governance": 0,
-        "other_evidence": 10
+        "other_evidence": 11
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -38568,119 +38603,119 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2357",
+          "value": "/api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2364",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/alerts @ services/sahool-platform/api/routers/weather.py:2422",
+          "value": "/api/v1/weather/alerts @ services/sahool-platform/api/routers/weather.py:2429",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/alerts/notify @ services/sahool-platform/api/routers/weather.py:2488",
+          "value": "/api/v1/weather/alerts/notify @ services/sahool-platform/api/routers/weather.py:2495",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/current @ services/sahool-platform/api/routers/weather.py:1905",
+          "value": "/api/v1/weather/current @ services/sahool-platform/api/routers/weather.py:1912",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/env-doctor @ services/sahool-platform/api/routers/weather.py:1884",
+          "value": "/api/v1/weather/env-doctor @ services/sahool-platform/api/routers/weather.py:1891",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/field-weather-summary @ services/sahool-platform/api/routers/weather.py:2299",
+          "value": "/api/v1/weather/field-weather-summary @ services/sahool-platform/api/routers/weather.py:2306",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/forecast @ services/sahool-platform/api/routers/weather.py:1911",
+          "value": "/api/v1/weather/forecast @ services/sahool-platform/api/routers/weather.py:1918",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/health @ services/sahool-platform/api/routers/weather.py:1773",
+          "value": "/api/v1/weather/health @ services/sahool-platform/api/routers/weather.py:1780",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1917",
+          "value": "/api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1924",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1928",
+          "value": "/api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1935",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/metrics.prom @ services/sahool-platform/api/routers/weather.py:2158",
+          "value": "/api/v1/weather/metrics.prom @ services/sahool-platform/api/routers/weather.py:2165",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/observability @ services/sahool-platform/api/routers/weather.py:2127",
+          "value": "/api/v1/weather/observability @ services/sahool-platform/api/routers/weather.py:2134",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/operation-plan @ services/sahool-platform/api/routers/weather.py:2343",
+          "value": "/api/v1/weather/operation-plan @ services/sahool-platform/api/routers/weather.py:2350",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/operation-tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2233",
+          "value": "/api/v1/weather/operation-tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2240",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/operation-window @ services/sahool-platform/api/routers/weather.py:2285",
+          "value": "/api/v1/weather/operation-window @ services/sahool-platform/api/routers/weather.py:2292",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/probe @ services/sahool-platform/api/routers/weather.py:2252",
+          "value": "/api/v1/weather/probe @ services/sahool-platform/api/routers/weather.py:2259",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/rate-limit/backend @ services/sahool-platform/api/routers/weather.py:2114",
+          "value": "/api/v1/weather/rate-limit/backend @ services/sahool-platform/api/routers/weather.py:2121",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/readyz @ services/sahool-platform/api/routers/weather.py:1790",
+          "value": "/api/v1/weather/readyz @ services/sahool-platform/api/routers/weather.py:1797",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2665",
+          "value": "/api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2674",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/runtime-contract @ services/sahool-platform/api/routers/weather.py:1871",
+          "value": "/api/v1/weather/runtime-contract @ services/sahool-platform/api/routers/weather.py:1878",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/runtime-smoke-plan @ services/sahool-platform/api/routers/weather.py:1897",
+          "value": "/api/v1/weather/runtime-smoke-plan @ services/sahool-platform/api/routers/weather.py:1904",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/self-test @ services/sahool-platform/api/routers/weather.py:1804",
+          "value": "/api/v1/weather/self-test @ services/sahool-platform/api/routers/weather.py:1811",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2579",
+          "value": "/api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2586",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2107",
+          "value": "/api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2114",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tile-cache/prune @ services/sahool-platform/api/routers/weather.py:2174",
+          "value": "/api/v1/weather/tile-cache/prune @ services/sahool-platform/api/routers/weather.py:2181",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2121",
+          "value": "/api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2128",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2210",
+          "value": "/api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2217",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tile-series/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2769",
+          "value": "/api/v1/weather/tile-series/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2780",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/wind-source-selftest @ services/sahool-platform/api/routers/weather.py:1814",
+          "value": "/api/v1/weather/wind-source-selftest @ services/sahool-platform/api/routers/weather.py:1821",
           "score": 18
         }
       ],
@@ -42271,6 +42306,14 @@
     },
     {
       "path": "migrations/v338_automation_rule_time_basis.down.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v339_weather_overlay_evidence.down.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v339_weather_overlay_evidence.sql",
       "kind": "database"
     },
     {
@@ -53522,6 +53565,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_production_release_inputs.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_productivity_grid_ground_coordinates.py",
       "kind": "tests"
     },
@@ -54887,6 +54934,10 @@
     },
     {
       "path": "tests_v9/test_weather_model_identity.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_weather_overlay_projection.py",
       "kind": "tests"
     },
     {
@@ -56813,6 +56864,29 @@
           "signals": [
             "content:dem",
             "content:terrain"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "docs/runbooks/PRODUCTION_ROLLOUT.md",
+      "kind": "other",
+      "candidates": [
+        {
+          "capability_id": "FM-002",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
+          "capability_id": "WX-002",
+          "score": 8,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
           ]
         }
       ]
@@ -99035,7 +99109,7 @@
         {
           "source": "scripts/ci/certification_evidence_producer_guard.py",
           "kind": "loader",
-          "line": 292
+          "line": 296
         },
         {
           "source": "scripts/ci/certification_evidence_producer_guard.py",
@@ -99045,12 +99119,12 @@
         {
           "source": "scripts/ci/collect_full_branch_ci_evidence.py",
           "kind": "loader",
-          "line": 431
+          "line": 418
         },
         {
           "source": "scripts/ci/collect_full_branch_ci_evidence.py",
           "kind": "source_read",
-          "line": 432
+          "line": 419
         },
         {
           "source": "scripts/ci/emit_certification_evidence.py",
@@ -99060,7 +99134,7 @@
         {
           "source": "scripts/ci/production_certification_blockers_status.py",
           "kind": "source_read",
-          "line": 419
+          "line": 406
         },
         {
           "source": "scripts/ci/production_evidence_pack_guard.py",
@@ -99075,12 +99149,12 @@
         {
           "source": "scripts/ci/verify_certification_evidence_digests.py",
           "kind": "loader",
-          "line": 537
+          "line": 524
         },
         {
           "source": "scripts/ci/verify_certification_evidence_digests.py",
           "kind": "source_read",
-          "line": 538
+          "line": 525
         }
       ],
       "unresolved": []
@@ -116713,6 +116787,33 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_production_release_inputs.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file",
+        "shared_test_helper",
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "scripts/ci/collect_runtime_evidence.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "scripts/ci/prepare_attested_runtime_images.py",
+          "kind": "import",
+          "line": 191
+        },
+        {
+          "source": "scripts/deploy/production_release.py",
+          "kind": "import",
+          "line": 12
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_production_service_tokens_w3_12.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -128864,6 +128965,26 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_weather_overlay_projection.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference"
+      ],
+      "edges": [
+        {
+          "source": "services/weather-service/overlay_writer.py",
+          "kind": "loader",
+          "line": 19
+        },
+        {
+          "source": "services/weather-service/overlay_writer.py",
+          "kind": "source_read",
+          "line": 20
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_weather_overlay_reader_states.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -128880,6 +129001,47 @@
         }
       ],
       "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_weather_release_scenario.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper",
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 31
+        },
+        {
+          "source": "services/sahool-platform/api/water_balance.py",
+          "kind": "import",
+          "line": 31
+        },
+        {
+          "source": "services/weather-signal-engine/src/main.py",
+          "kind": "loader",
+          "line": 34
+        },
+        {
+          "source": "services/weather-signal-engine/src/main.py",
+          "kind": "source_read",
+          "line": 35
+        },
+        {
+          "source": "shared/actuation_duration.py",
+          "kind": "import",
+          "line": 15
+        }
+      ],
+      "unresolved": [
+        {
+          "line": 32,
+          "import": "overlay_writer"
+        }
+      ]
     },
     {
       "test": "tests_v9/test_weather_replay_http_live_pg.py",

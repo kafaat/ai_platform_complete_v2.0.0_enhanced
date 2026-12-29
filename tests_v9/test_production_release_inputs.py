@@ -1,0 +1,221 @@
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+import tarfile
+
+import pytest
+import yaml
+
+from scripts.ci import collect_runtime_evidence as observe
+from scripts.deploy import production_release as release
+
+pytestmark = pytest.mark.unit
+SHA = "ab" * 20
+DIGEST = "cd" * 32
+
+
+def spec():
+    chart = yaml.safe_load((release.CHART / "values.yaml").read_text())
+    images = {k: v["image"] for k, v in chart["workloads"].items() if v["enabled"]}
+    images.update(gateway=chart["gateway"]["image"], migration=chart["jobs"]["migration"]["image"])
+    pins = {k: "ghcr.io/kafaat/" + k + "@sha256:" + DIGEST for k in images}
+    pins["migration"] = "ghcr.io/kafaat/sahool-migrate@sha256:" + DIGEST
+    pins["gateway"] = release.gateway_image()
+    return dict(
+        commit=SHA,
+        images=pins,
+        migration="verify",
+        host="farm.company.ye",
+        specialtyEnforce=True,
+        farmScopeEnforce=True,
+        OPEN_METEO_FORECAST_URL="https://customer-api.open-meteo.com/v1/forecast",
+        OPEN_METEO_ARCHIVE_URL="https://customer-archive-api.open-meteo.com/v1/archive",
+        weatherSecret="weather-key",
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"host": "app.sahool.example.invalid"},
+        {"host": "localhost"},
+        {"host": "foo.example.com"},
+        {"migration": True},
+        {"farmScopeEnforce": False},
+        {"specialtyEnforce": "true"},
+        {"weatherSecret": ""},
+        {"commit": "ed" * 20},
+        {"images": {}},
+        {"OPEN_METEO_FORECAST_URL": "https://api.open-meteo.com/v1/forecast"},
+        {"OPEN_METEO_ARCHIVE_URL": "http://farm.company.ye/v1/archive"},
+    ],
+)
+def test_release_rejects_unsafe_defaults(change):
+    with pytest.raises((ValueError, RuntimeError)):
+        release.release_values(spec() | change, SHA)
+
+
+def test_pin_is_required():
+    data = spec()
+    data["images"]["migration"] = data["images"]["migration"].split("@")[0]
+    with pytest.raises(ValueError):
+        release.release_values(data, SHA)
+
+
+def test_production_values():
+    for mode in ("verify", "apply"):
+        result = release.release_values(spec() | {"migration": mode}, SHA)
+        assert result["jobs"]["migration"]["apply"] is (mode == "apply")
+        assert result["jobs"]["migration"]["requireComplete"] is True
+        assert result["global"]["secretRefs"]["openMeteoKey"] == "weather-key"
+        for name in ("sahool-platform", "sahool-weather-service"):
+            service = result["workloads"][name]
+            assert service["secretEnv"]["OPEN_METEO_API_KEY"] == "openMeteoKey"
+            assert service["env"]["OPEN_METEO_COMMERCIAL_MODE"] == "true"
+
+
+def test_attestation_failure_precedes_read(monkeypatch, tmp_path):
+    pack = tmp_path / "not-a-pack"
+    pack.write_bytes(b"broken")
+
+    def refuse(cmd, check):
+        assert cmd[-1] == SHA and "--source-digest" in cmd and "--signer-workflow" in cmd
+        assert check
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(subprocess, "run", refuse)
+    with pytest.raises(subprocess.CalledProcessError):
+        release.verify_pack(pack, SHA)
+
+
+def test_pending_evidence_is_never_accepted(monkeypatch, tmp_path):
+    pack = tmp_path / "pending.tar.gz"
+    with tarfile.open(pack, "w:gz") as tf:
+        for item in release.evidence.BLOCKERS:
+            data = json.dumps({"status": "pending"}).encode()
+            info = tarfile.TarInfo("evidence/" + item["required_file"])
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: None)
+    with pytest.raises(ValueError, match="unverified"):
+        release.verify_pack(pack, SHA)
+
+
+def test_model_evidence_requires_all_approved_weights():
+    cap = dict(active=True, sha256_verified=True, actual_sha256=DIGEST, expected_sha256=DIGEST)
+    edge = dict(
+        production_required=True,
+        agent_token_configured=True,
+        all_required_models_active=True,
+        readiness_mode="strict",
+        capabilities=dict(pest_detect=cap, yield_estimate=cap),
+    )
+    sam = dict(
+        model_loaded=True,
+        artifact_digest_verified=True,
+        load_error_present=False,
+        artifact_digest=DIGEST,
+    )
+    pins = dict(pest_detect=DIGEST, yield_estimate=DIGEST, sam2=DIGEST)
+    assert observe.models(edge, sam, pins)["artifacts"] == pins
+    for override in (
+        {"model_loaded": False},
+        {"artifact_digest": "12" * 32},
+        {"load_error_present": True},
+    ):
+        with pytest.raises(ValueError):
+            observe.models(edge, sam | override, pins)
+    with pytest.raises(ValueError):
+        observe.models(edge | {"production_required": False}, sam, pins)
+
+
+@pytest.mark.parametrize("key", ["gateway", "sahool-auth", "migration"])
+def test_unrelated_registry_is_rejected(key):
+    data = spec()
+    data["images"][key] = "other.invalid/" + data["images"][key]
+    with pytest.raises(ValueError):
+        release.release_values(data, SHA)
+
+
+def test_verify_images_binds_each_digest_and_predicate_to_commit(monkeypatch):
+    data = spec()
+    values = release.release_values(data, SHA)
+    seen = []
+
+    def verify(cmd, check):
+        assert check
+        assert cmd[:3] == ["gh", "attestation", "verify"]
+        assert cmd[-2:] == ["--source-digest", SHA]
+        assert cmd[cmd.index("--signer-workflow") + 1] == f"{release.REPO}/{release.IMAGE_WORKFLOW}"
+        seen.append((cmd[3], cmd[cmd.index("--predicate-type") + 1]))
+
+    monkeypatch.setattr(subprocess, "run", verify)
+    release.verify_images(values, SHA)
+    assert len(seen) == 24
+    assert set(seen) == {
+        ("oci://" + digest, predicate)
+        for key, digest in data["images"].items()
+        if key != "gateway"
+        for predicate in ("https://slsa.dev/provenance/v1", "https://cyclonedx.org/bom")
+    }
+
+
+def test_builder_produces_helm_pins_and_separate_compose_manifest(tmp_path):
+    # upload-artifact preserves directories under their common ancestor.
+    jobs = yaml.safe_load((release.ROOT / release.IMAGE_WORKFLOW).read_text())["jobs"]
+    matrix = jobs["build-and-attest"]["strategy"]["matrix"]["include"]
+    steps = jobs["publish-manifest"]["steps"]
+    fragments = tmp_path / steps[0]["with"]["path"] / "image-manifest-fragments"
+    fragments.mkdir(parents=True)
+    for row in matrix:
+        assert (release.ROOT / row["dockerfile"]).is_file()
+        service = row["service"]
+        image = "ghcr.io/kafaat/" + row["image_name"] + "@sha256:" + DIGEST
+        (fragments / f"{service}.json").write_text(
+            json.dumps(dict(service=service, source_sha=SHA, image=image))
+        )
+    env = dict(
+        SOURCE_SHA=SHA,
+        GITHUB_REPOSITORY=release.REPO,
+        GITHUB_REF="refs/heads/main",
+        GITHUB_RUN_ID="1",
+    )
+    import os
+
+    subprocess.run(["bash", "-ec", steps[1]["run"]], cwd=tmp_path, env=os.environ | env, check=True)
+    pins = json.loads((tmp_path / "helm-images.json").read_text())
+    assert pins | {"gateway": release.gateway_image()} == spec()["images"]
+    compose = json.loads((tmp_path / "runtime-image-manifest.json").read_text())
+    from scripts.ci.prepare_attested_runtime_images import BUILDER_SERVICES
+
+    assert set(compose["images"]) == BUILDER_SERVICES
+
+
+def test_every_compose_startup_path_waits_for_preflight():
+    # A standalone dependency (including an init container) can start even when
+    # its consumer is gated. Check the merged startup graph from its roots.
+    base = yaml.safe_load((release.ROOT / "docker-compose.v9.yml").read_text())["services"]
+    production = yaml.safe_load((release.ROOT / "docker-compose.production.yml").read_text())[
+        "services"
+    ]
+    gate = "production-preflight"
+    assert not production[gate].get("depends_on")
+    waiting = set(base)
+    checked = {gate}
+    while waiting:
+        ready = set()
+        for name in waiting:
+            deps = {}
+            for source in (base, production):
+                entries = source.get(name, {}).get("depends_on", {})
+                deps.update(entries if isinstance(entries, dict) else dict.fromkeys(entries))
+            if gate in deps:
+                assert deps[gate]["condition"] == "service_completed_successfully"
+                assert deps[gate].get("required", True)
+            if deps and set(deps) <= checked:
+                ready.add(name)
+        assert ready, sorted(waiting)
+        waiting -= ready
+        checked.update(ready)

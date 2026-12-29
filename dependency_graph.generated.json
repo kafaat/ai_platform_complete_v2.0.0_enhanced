@@ -1,5 +1,5 @@
 {
-  "edge_count": 1618,
+  "edge_count": 1623,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -10242,6 +10242,46 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/weather-service/overlay_writer.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_weather_overlay",
+      "to": "db://field_weather_overlay",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/weather-service/overlay_writer.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/weather-service/overlay_writer.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://weather_forecasts",
+      "to": "db://weather_forecasts",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/weather-service/overlay_writer.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://weather_grid",
+      "to": "db://weather_grid",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/weather-signal-engine/src/main.py",
       "from": "weather-signal-engine",
       "from_kind": "component",
@@ -16172,6 +16212,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/weather-service/overlay_writer.py",
+      "from": "weather-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_weather_overlay",
+      "to": "db://field_weather_overlay",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/weather-signal-engine/src/main.py",
       "from": "weather-signal-engine",
       "from_kind": "component",
@@ -16200,9 +16250,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 951,
+    "READS": 955,
     "ROUTES_TO": 86,
-    "WRITES": 506
+    "WRITES": 507
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -16217,8 +16267,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1461,
-      "resolved": 1457,
+      "observed": 1466,
+      "resolved": 1462,
       "unresolved_component_paths": 0
     }
   }

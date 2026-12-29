@@ -76,53 +76,57 @@ async def _scenario(monkeypatch) -> dict:
     fields = {k: f"w103r-{k}-{tag}" for k in ("agree", "unpublished")}
     admin = await asyncpg.connect(ADMIN_DSN)
     role = None
-    if (
-        await admin.fetchval(
-            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
-        )
-        and DSN == ADMIN_DSN
-    ):
-        role = f"w103r_rls_{uuid.uuid4().hex[:10]}"
-        await admin.execute(
-            f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
-            f'GRANT USAGE ON SCHEMA public TO "{role}";'
-            f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{role}";'
-            f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
-            f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO "{role}";'
-        )
-
-    async def setup(conn):
-        if role:
-            await conn.execute(f'SET ROLE "{role}"')
-
-    pool = await asyncpg.create_pool(DSN, min_size=1, max_size=4, setup=setup)
-    monkeypatch.setattr(main, "_DB_POOL", pool)
-    for key, field in fields.items():
-        await admin.execute(
-            "INSERT INTO fields (field_id, name, tenant_id, lat, lon) "
-            "VALUES ($1, $1, $2::uuid, 15.3, 44.2)",
-            field,
-            tenant,
-        )
-        # Legacy history written before the freeze: the newer row of each field.
-        await admin.execute(
-            "INSERT INTO soil_lab_tests (test_id, tenant_id, field_id, status, sampled_on, result)"
-            " VALUES ($1, $2::uuid, $3, $4, $5, $6::jsonb)",
-            f"soil_{uuid.uuid4().hex[:12]}",
-            tenant,
-            field,
-            "published" if key == "agree" else "approved",
-            _NEW,
-            '{"ec": 3.0, "ph": 7.4}',
-        )
-    acting = {"user": None}
-    main.app.dependency_overrides[main.get_current_user] = lambda: acting["user"]
-    out: dict = {}
-
-    def as_user(actor: str, role_: UserRole = UserRole.MANAGER) -> None:
-        acting["user"] = UserSchema(user_id=actor, tenant_id=tenant, role=role_, name_ar="مختبر")
-
+    pool = None
     try:
+        if (
+            await admin.fetchval(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+            )
+            and DSN == ADMIN_DSN
+        ):
+            candidate = f"w103r_rls_{uuid.uuid4().hex[:10]}"
+            await admin.execute(
+                f'CREATE ROLE "{candidate}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
+                f'GRANT USAGE ON SCHEMA public TO "{candidate}";'
+                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{candidate}";'
+                f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{candidate}";'
+            )
+
+            role = candidate
+
+        async def setup(conn):
+            if role:
+                await conn.execute(f'SET ROLE "{role}"')
+
+        pool = await asyncpg.create_pool(DSN, min_size=1, max_size=4, setup=setup)
+        monkeypatch.setattr(main, "_DB_POOL", pool)
+        for key, field in fields.items():
+            await admin.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, lat, lon) "
+                "VALUES ($1, $1, $2::uuid, 15.3, 44.2)",
+                field,
+                tenant,
+            )
+            # Legacy history written before the freeze: the newer row of each field.
+            await admin.execute(
+                "INSERT INTO soil_lab_tests (test_id, tenant_id, field_id, status, sampled_on, result)"
+                " VALUES ($1, $2::uuid, $3, $4, $5, $6::jsonb)",
+                f"soil_{uuid.uuid4().hex[:12]}",
+                tenant,
+                field,
+                "published" if key == "agree" else "approved",
+                _NEW,
+                '{"ec": 3.0, "ph": 7.4}',
+            )
+        acting = {"user": None}
+        main.app.dependency_overrides[main.get_current_user] = lambda: acting["user"]
+        out: dict = {}
+
+        def as_user(actor: str, role_: UserRole = UserRole.MANAGER) -> None:
+            acting["user"] = UserSchema(
+                user_id=actor, tenant_id=tenant, role=role_, name_ar="مختبر"
+            )
+
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app, raise_app_exceptions=False),
             base_url="http://platform",
@@ -166,8 +170,14 @@ async def _scenario(monkeypatch) -> dict:
                 out[f"{key}_workspace"] = workspace.json()
     finally:
         main.app.dependency_overrides.pop(main.get_current_user, None)
-        await pool.close()
-        await admin.close()
+        try:
+            if pool is not None:
+                await pool.close()
+            if role:
+                # Removing the temporary grants keeps a second migration run reproducible.
+                await admin.execute(f'DROP OWNED BY "{role}"; DROP ROLE "{role}";')
+        finally:
+            await admin.close()
     return out
 
 

@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1100,
+      "evidence_count": 1103,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -129,6 +129,8 @@
         "migrations/v334_as_applied_evidence_append_only.sql",
         "migrations/v336_drone_quality_records.sql",
         "migrations/v337_device_measurement_identity.down.sql",
+        "migrations/v339_weather_overlay_evidence.down.sql",
+        "migrations/v339_weather_overlay_evidence.sql",
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
@@ -1042,6 +1044,7 @@
         "services/weather-service/chill_accumulation.py",
         "services/weather-service/lodging_risk.py",
         "services/weather-service/main.py",
+        "services/weather-service/overlay_writer.py",
         "services/weather-service/pollination_risk.py",
         "services/weather-service/raw_weather_processing.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
@@ -4259,7 +4262,7 @@
         "services/sahool-platform/api/agronomic_state_consumers.py",
         "services/sahool-platform/api/api_models.py"
       ],
-      "source_evidence_count": 1100,
+      "source_evidence_count": 1103,
       "target_evidence_count": 695,
       "static_supported": true,
       "runtime_verified": false
@@ -4823,5 +4826,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "806f9df77b7857205cfe3b9b336f633e2eeacf4fc1a07a79305648a3b76857ab"
+  "content_sha256": "a1fe0d2166b4a016fafa57d4790b45c91f8ac18ac9bfa94ed0b66ca626ab2e58"
 }

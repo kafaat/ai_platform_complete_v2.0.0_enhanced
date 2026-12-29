@@ -15290,6 +15290,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_weather_release_scenario.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_weather_service_real_contract_gate_routes.py",
           "signal": "pytest.mark.unit"
         },
@@ -15321,6 +15326,7 @@
         "tests_v9/test_recommendation_yield_forecast.py",
         "tests_v9/test_tool_contracts.py",
         "tests_v9/test_v13_refinements.py",
+        "tests_v9/test_weather_release_scenario.py",
         "tests_v9/test_weather_service_real_contract_gate_routes.py",
         "tests_v9/test_weather_solar_fields.py"
       ]

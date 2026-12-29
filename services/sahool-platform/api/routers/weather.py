@@ -1227,7 +1227,7 @@ def _build_weather_decision_record(
 
 
 async def _persist_weather_decision_record(
-    conn, user, record: dict, decision_id: str | None = None
+    conn, user, record: dict, after_commit: list[dict], decision_id: str | None = None
 ) -> str | None:
     """يُدِيم صفّ القرار المشتقّ من الطقس في decision_record ضمن **نفس** معاملة المستأجِر، وحدثه
     DECISION_RECORDED معه؛ يظهر في الخطّ الزمني (…/field/{id}/lineage). يُرجِع decision_id.
@@ -1237,8 +1237,6 @@ async def _persist_weather_decision_record(
     """
     if not record.get("field_id"):
         return None
-    import logging as _logging
-
     from api.decision_service_client import record_decision as _mirror_decision_to_service
     from api.decision_sor_mode import (
         assert_platform_may_write_decision_sor,
@@ -1300,17 +1298,26 @@ async def _persist_weather_decision_record(
     event = {k: record[k] for k in ("decision_type", "field_id", "confidence")}
     event["source"] = "weather_operation_plan"
     await _emit_domain_event(conn, user, "DECISION_RECORDED", "decision_record", decision_id, event)
-    # الجسر الانتقاليّ: كتابة decision_record أعلاه موثوقة؛ نعكسها best-effort إلى
-    # decision-service — الفشل يُسجَّل ولا يُفشِل مسار خطّة الطقس ولا يفقد بيانات المنصّة.
-    try:
-        await _mirror_decision_to_service(service_payload, tenant_id=str(user.tenant_id))
-    except Exception as e:  # noqa: BLE001 — مِرْآة best-effort: الفشل يُسجَّل ولا يُفشِل الطلب
-        _logging.getLogger(__name__).warning(
-            "decision-service mirror (weather-decision %s) فشلت — كتابة المنصّة موثوقة: %s",
-            decision_id,
-            e,
-        )
+    # An optional remote write must not hold a field or idempotency lock.
+    # A rollback discards the pending payload together with the local insert.
+    after_commit.append(service_payload)
     return decision_id
+
+
+async def _mirror_committed_weather_decisions(tenant_id: str, payloads: list[dict]) -> None:
+    import logging
+
+    from api.decision_service_client import record_decision
+
+    for payload in payloads:
+        try:
+            await record_decision(payload, tenant_id=tenant_id)
+        except Exception as exc:  # noqa: BLE001 — local decision and event committed together
+            logging.getLogger(__name__).warning(
+                "decision-service mirror failed for committed weather decision %s (%s)",
+                payload["decision_id"],
+                type(exc).__name__,
+            )
 
 
 def _recommendation_payload_from_plan(field_id: str, plan: dict, crop: str | None = None) -> dict:
@@ -2622,6 +2629,7 @@ async def weather_create_task_from_operation_plan(
         from api.farm_scope import refuse_unwritable_field
         from api.platform_runtime import _db_unavailable, _row_to_task, tenant_connection
 
+        after_commit: list[dict] = []
         async with tenant_connection(user) as conn:
             # G1: the point comes from the map click; the field must contain it.
             await _refuse_point_outside_field(conn, user, req.field_id, req.lat, req.lon)
@@ -2633,12 +2641,12 @@ async def weather_create_task_from_operation_plan(
             key = weather_task_key(req, idem, draft["recommended_date"])
             own_id = weather_decision_id = weather_task_decision_id(user, record, key)
             if not await task_exists_under(conn, user, key):
-                await _persist_weather_decision_record(conn, user, record, own_id)
+                await _persist_weather_decision_record(conn, user, record, after_commit, own_id)
             # Last on purpose: the owner commits on its own (see create_weather_task).
             made = await create_weather_task(conn, user, req, draft, idem, own_id)
             row, replayed, made_from = made
             if replayed and made_from == own_id:  # its first answer may have been lost
-                await _persist_weather_decision_record(conn, user, record, own_id)
+                await _persist_weather_decision_record(conn, user, record, after_commit, own_id)
             elif replayed:
                 weather_decision_id = await decision_of_stored_task(conn, user, record, made_from)
             task = _row_to_task(row).model_dump()
@@ -2646,6 +2654,7 @@ async def weather_create_task_from_operation_plan(
         raise
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("إنشاء مهمة من خطة الطقس", e) from e
+    await _mirror_committed_weather_decisions(str(user.tenant_id), after_commit)
     # After the transaction on purpose: no lock or connection is held during the relay.
     await relay_after_owner_write(str(user.tenant_id))
     _record_weather_observation(
@@ -2706,6 +2715,7 @@ async def weather_recommendation_from_operation_plan(
         from api.farm_scope import refuse_unwritable_field
         from api.platform_runtime import _db_unavailable, _emit_domain_event, tenant_connection
 
+        after_commit: list[dict] = []
         async with tenant_connection(user) as conn:
             # G1: the point comes from the map click; the field must contain it.
             await _refuse_point_outside_field(conn, user, req.field_id, req.lat, req.lon)
@@ -2746,7 +2756,7 @@ async def weather_recommendation_from_operation_plan(
                 target="recommendation",
             )
             weather_decision_id = await _persist_weather_decision_record(
-                conn, user, decision_record
+                conn, user, decision_record, after_commit
             )
     except HTTPException:
         raise
@@ -2754,6 +2764,7 @@ async def weather_recommendation_from_operation_plan(
         from api.platform_runtime import _db_unavailable
 
         raise _db_unavailable("حفظ توصية من خطة الطقس", e) from e
+    await _mirror_committed_weather_decisions(str(user.tenant_id), after_commit)
     _record_weather_observation("recommendation-from-operation-plan", cache_state="saved")
     return {
         "saved": True,

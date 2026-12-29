@@ -137,3 +137,27 @@ async def test_fallback_rejects_when_no_tenant(agent_mod, monkeypatch):
     with pytest.raises(agent_mod.InvalidNotification):
         await agent_mod._record_push_fallback({"event_type": "x"}, reason="r")
     assert sink == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("enabled", "status", "pending"),
+    [(True, "queued", ["push"]), (True, "sent", []), (False, "queued", [])],
+)
+async def test_dormant_provider_retains_only_enabled_unfinished_push(
+    agent_mod, monkeypatch, enabled, status, pending
+):
+    async def claim(tenant, action, body):
+        assert action == "claim" and body["record_only"] is True
+        assert body["reason"] == (
+            "fcm_temporarily_unavailable" if enabled else "mobile_push_disabled"
+        )
+        return {"claimed": False, "status": status}
+
+    monkeypatch.setattr(agent_mod, "_platform_delivery_call", claim)
+    monkeypatch.setattr(agent_mod, "mobile_push_enabled", lambda: enabled)
+    monkeypatch.setattr(agent_mod, "fcm_push_active", lambda: False)
+    data = {"tenant_id": "11111111-1111-1111-1111-111111111111", "user_id": 7}
+    prefs = {"event_types": ["weather_alert"], "push_enabled": True, "push_token": "test"}
+    result = await agent_mod._deliver_to_recipient(data, prefs, "weather_alert", "test", "", {})
+    assert result == pending

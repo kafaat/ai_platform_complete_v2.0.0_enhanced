@@ -1,66 +1,7 @@
 name: Production Certification Blockers
 
-# ═══ الدليلُ يُنتَج، ثمّ يعبُر، ثمّ يُوقَّع ═════════════════════════════════
-#
-# **العطلُ الذي أُغلِق هنا مُكذَّبٌ بالتنفيذ لا موصوف.** كانت هذه الوظائف الأربع
-# تستنسخ الشجرة، تُشغّل فحصَها، ثمّ تطبع حالةَ ملفّاتِ الأدلّة **المودَعة كما هي** —
-# ولا واحدةٌ منها تكتب دليلاً. ووظيفةُ الحكم تستنسخ الشجرة من جديدٍ فتقرأ النائبات
-# نفسَها. المقيسُ على الشجرة قبل هذا التغيير: خمسةُ حواجزَ كلُّها `pending`،
-# و`--require-certified` يُخرِج `1` — لا لأنّ القياس فشل، بل لأنّ **لا شيء يُنتِج
-# ما يقرؤه المُحكِّم**. فالاعتمادُ لم يكن صعباً؛ كان مستحيلاً.
-#
-# والمسارُ الآن ثلاثُ حلقاتٍ كلٌّ منها يقطع تزييفاً بعينه:
-#
-# ① **الإنتاج** — الوظيفةُ التي تقيس حاجبَها فعلاً تبعث دليلَه بـ
-#    `emit_certification_evidence.py` في خطوةٍ **تالية** لخطوة القياس. وخطوةُ Actions
-#    لا تُنفَّذ إن سقطت سابقتُها، فالانبعاثُ **غيرُ قابلٍ للبلوغ** ما لم يمرّ القياس.
-#    هذا شرطُ وصولٍ لا فحصٌ يُخدَع.
-# ② **العبور** — `upload/download-artifact`. وقبل الجلب **يُمسَح** ما في الاستنساخ
-#    (`--purge`): وإلّا مرّ دليلٌ `verified` **مودَعٌ بـ`git add`** بقيمِ أصلٍ عامّةٍ
-#    يعرفها أيُّ مؤلّف، فلا تُنتِجه وظيفةٌ واحدة ويُعتَدّ به. لا يُعتَدّ إلّا بما أنتجه
-#    هذا العدّاء.
-# ③ **التوقيع ثمّ التحقّق** — `actions/attest` بهويّة Sigstore بلا مفتاح، ثمّ
-#    `gh attestation verify --signer-workflow --source-digest`. والخطوةُ الثانية
-#    ليست زينة: **إصدارُ شهادةٍ ليس التحقّقَ منها**، وبلا التحقّق يبقى القولُ
-#    «هويّةٌ لا يملك مؤلّفُ الشجرة إصدارَها» أقوى ممّا يضمنه التنفيذ — تُنتَج
-#    الشهادةُ ولا يُقاس أنّها تُقبَل، ولا تُربَط بالـworkflow المُوقِّع ولا بالبصمة.
-#
-#    **وحدُّ صدقٍ يبقى بعد ذلك:** هذه الوظيفة **بلا Environment محميّة**، فلا
-#    مُوافِقَ بشريّاً بين التشغيل والتوقيع. والتوقيعُ يُثبِت **مَن أنتج البايتات
-#    وأنّها لم تتغيّر** — لا صدقَ ما فيها؛ ومنصّةُ البناء تبقى داخل نطاق الثقة
-#    (تقولها SLSA في أسئلتها الشائعة: «لا خيارَ إلّا الثقةُ بالباني»).
-#
-# ── ولمَ لا تبعث الوظائفُ الأربعُ كلُّها ─────────────────────────────────────
-# لأنّ ثلاثاً منها **تقيس شيئاً غير الحاجب المسمّى بها**، مقيسٌ في الشجرة لا مظنون:
-#
-#   `P-CERT-1` «Full branch CI»          ⇐ كانت تُشغّل `runtime_real_smoke.sh` وحدَه.
-#   `P-CERT-3` «Redis live»              ⇐ تحجب على سرٍّ **يتجاهله السكربت**.
-#   `P-CERT-4` «model provisioning»      ⇐ تفحص اتّساقَ العقد، والمانيفست يقول
-#                                          `operator_must_provision=true`.
-#
-# فالانبعاثُ الآليّ من كلّ وظيفةٍ كان سيحوّل أداةَ الصدق إلى مصدرِ الكذبة. عولج
-# `P-CERT-1` بشاهدٍ حقيقيّ يُسأل من مصدره (واجهةُ Actions عن عدّاء `ci.yml` على هذه
-# البصمة)، و`P-CERT-2` كان يقيس حاجبَه فعلاً فبقي. و`P-CERT-3` و`P-CERT-4` **لا
-# انبعاثَ لهما** — ولا صمتَ أيضاً.
-#
-# ── حدُّ صدقٍ مُعلَن: اثنان من خمسةٍ بلا مُنتِج ──────────────────────────────
-# حواجزُ `production_evidence_pack_guard.BLOCKERS` **خمسة**، والمُنتِجُ الصادقُ اليوم
-# **ثلاثة**. و`GUARDS` كان أشدَّها — `guard_results_summary.json` لا يكتبه شيءٌ في
-# المستودع كلِّه، ولا وظيفةَ له هنا أصلاً — فصار له مُنتِجٌ ووظيفة:
-# `scripts/ci/collect_guard_surface_evidence.py` يقارن قائمةَ الحاجبات في كتالوج
-# الحرّاس بما أثبتت واجهةُ Actions تشغيلَه على هذه البصمة، ويُخرِج **الفارقَ لا العدد**
-# (وهو الإغلاقُ الموصوفُ حرفيّاً في `certification_evidence_producers.json`).
-#
-# فالحكمُ يبقى `production_certified=false` بعد هذا التغيير أيضاً. والفرقُ أنّ سببَه
-# انتقل من «لا مُنتِجَ أصلاً» إلى **فارقٍ مقيسٍ مُسمّى**: حرّاسُ workflows لا تعمل إلّا
-# بالإطلاق اليدويّ لم تُشغَّل على هذه البصمة، فتُسمّى واحداً واحداً في الدليل. وذاك
-# فرقٌ جوهريّ: الأوّل عجزٌ بنيويّ، والثاني عملٌ مُحدَّدٌ يُنجَز.
-#
-# والباقيان (`P-CERT-3`, `P-CERT-4`) **مُنتِجان غائبان مُسمَّيان بأسبابهما** في
-# `docs/architecture/certification_evidence_producers.json`، يفرضه
-# `scripts/ci/certification_evidence_producer_guard.py`: مَن أراد ختمَ حاجبٍ بلا
-# مُنتِجٍ صادقٍ يصطدم بسطرٍ يقول لماذا لا يُختَم.
-
+# Certification is issued only for measured results from this run. The Redis and
+# model jobs use operator-configured endpoints. Neither accepts simulated inputs.
 on:
   workflow_dispatch:
 
@@ -153,55 +94,78 @@ jobs:
 
   redis-live-evidence:
     name: P-CERT-3 Redis live evidence
-    runs-on: ubuntu-latest
-    # سياق secrets غير متاح في if على مستوى الوظيفة (jobs.<id>.if) — الفحص يتمّ
-    # داخل خطوة، مع تخطٍّ صريح مُعلَن (لا دليل مُختلَق) عند غياب السرّ.
-    env:
-      WEATHER_REDIS_INTEGRATION_URL: ${{ secrets.WEATHER_REDIS_INTEGRATION_URL }}
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.p_cert_3_digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Run weather Redis live integration (or declare missing secret)
+      - run: python -m pip install -r tests_v9/requirements-test.txt
+      - name: Measure Redis live
+        env:
+          WEATHER_REDIS_INTEGRATION_URL: ${{ secrets.WEATHER_REDIS_INTEGRATION_URL }}
+          WEATHER_READYZ_URL: ${{ vars.WEATHER_READYZ_URL }}
+        run: python scripts/ci/collect_runtime_evidence.py redis "${RUNNER_TEMP}/p-cert-3-fields.json"
+      - name: Emit P-CERT-3 evidence
         run: |
-          if [ -z "${WEATHER_REDIS_INTEGRATION_URL}" ]; then
-            echo "P-CERT-3 evidence NOT produced: WEATHER_REDIS_INTEGRATION_URL secret is not configured." >&2
-            echo "redis_live_evidence_skipped_secret_missing"
-            exit 1
-          fi
-          bash scripts/ci/run_weather_redis_integration.sh
-      # **لا انبعاثَ لـP-CERT-3 عمداً — والسببُ مقيسٌ لا متحفَّظٌ عليه.** الوظيفةُ
-      # تحجب على وجود السرّ `WEATHER_REDIS_INTEGRATION_URL`، ثمّ **يتجاهله السكربتُ
-      # تجاهلاً تامّاً**: يرفع `test-redis` من `docker-compose.test.yml` ويُثبِّت
-      # `redis://:test_redis_pass@127.0.0.1:6380/0` في سطره الأخير. فالسرُّ يحكم
-      # *هل تعمل الخطوة* لا *ما الذي اختُبِر*؛ وختمُ `verified` هنا يقول «Redis الحيّ
-      # مرّ» والمقيسُ حاوٍ محلّيٌّ زائل — وحقلُ `readyz_cache_backend` الذي يشترطه
-      # الحارس لا يُقاس في هذا المسار أصلاً.
-      # الإعلانُ وسببُه في `docs/architecture/certification_evidence_producers.json`،
-      # ويحرسه `scripts/ci/certification_evidence_producer_guard.py` فيرفض انبعاثاً
-      # هنا ما دام الإعلانُ قائماً.
+          python scripts/ci/emit_certification_evidence.py \
+            --blocker P-CERT-3 \
+            --fields-file "${RUNNER_TEMP}/p-cert-3-fields.json"
+      - name: Record the digest of what this job produced
+        id: p_cert_3_digest
+        run: |
+          echo "sha256=$(sha256sum certification/evidence/redis_live_test_summary.json | cut -d' ' -f1)" \
+            >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: certification-evidence-p-cert-3
+          path: certification/evidence/redis_live_test_summary.json
+          if-no-files-found: error
+          retention-days: 30
 
   model-provisioning-evidence:
-    name: P-CERT-4 ONNX/SAM2 model provisioning evidence
-    runs-on: ubuntu-latest
+    name: P-CERT-4 ONNX/SAM2 provisioning evidence
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.p_cert_4_digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Validate edge model/readiness contracts
+      - run: python -m pip install -r tests_v9/requirements-test.txt
+      - name: Verify model contracts
         run: |
           python scripts/ci/edge_model_contract_guard.py
           python scripts/ci/edge_production_readiness_guard.py
-      # **ولا انبعاثَ لـP-CERT-4 عمداً.** الوظيفةُ تفحص **اتّساقَ عقد** الحافّة لا
-      # **تزويدَ** النماذج؛ والمانيفست يقول العكس صراحةً: كلُّ نموذجٍ مطلوبٍ فيه
-      # `packaged_in_repository=false` و`operator_must_provision=true`
-      # (`services/edge-inference/models_manifest/edge_models.required.json`).
-      # وافتراضا `docker-compose.v9.yml` هما `EDGE_READINESS_MODE=partial` و
-      # `EDGE_PRODUCTION_REQUIRED=false` — أي أنّ الحقلَين اللذين يشترطهما الحارس
-      # قيمتُهما في CI هي **قيمةُ عدم التزويد** لا شاهدٌ عليه. التزويدُ يقع عند نشر
-      # المُشغِّل، ولا تملك هذه الـworkflow رؤيتَه.
+      - name: Measure ONNX/SAM2 provisioning
+        env:
+          EDGE_READYZ_URL: ${{ vars.EDGE_READYZ_URL }}
+          SAM2_READYZ_URL: ${{ vars.SAM2_READYZ_URL }}
+          APPROVED_MODEL_DIGESTS: ${{ vars.APPROVED_MODEL_DIGESTS }}
+        run: python scripts/ci/collect_runtime_evidence.py models "${RUNNER_TEMP}/p-cert-4-fields.json"
+      - name: Emit P-CERT-4 evidence
+        run: |
+          python scripts/ci/emit_certification_evidence.py \
+            --blocker P-CERT-4 \
+            --fields-file "${RUNNER_TEMP}/p-cert-4-fields.json"
+      - name: Record the digest of what this job produced
+        id: p_cert_4_digest
+        run: |
+          echo "sha256=$(sha256sum certification/evidence/model_provisioning_summary.json | cut -d' ' -f1)" \
+            >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: certification-evidence-p-cert-4
+          path: certification/evidence/model_provisioning_summary.json
+          if-no-files-found: error
+          retention-days: 30
 
   guard-surface-evidence:
     name: GUARDS Guard results summary evidence
@@ -301,6 +265,8 @@ jobs:
         env:
           EVIDENCE_SHA256_P_CERT_1: ${{ needs.full-branch-ci-evidence.outputs.digest }}
           EVIDENCE_SHA256_P_CERT_2: ${{ needs.transitive-locks-evidence.outputs.digest }}
+          EVIDENCE_SHA256_P_CERT_3: ${{ needs.redis-live-evidence.outputs.digest }}
+          EVIDENCE_SHA256_P_CERT_4: ${{ needs.model-provisioning-evidence.outputs.digest }}
           EVIDENCE_SHA256_GUARDS: ${{ needs.guard-surface-evidence.outputs.digest }}
         run: python scripts/ci/verify_certification_evidence_digests.py
       - name: Rebuild placeholders and manifest over the collected evidence

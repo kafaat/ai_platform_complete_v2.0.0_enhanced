@@ -165,7 +165,7 @@ resourcesDefault:
 workloads:
   sahool-platform:
     enabled: true
-    image: sahool/platform:2026.06.26-rc.15
+    image: sahool/platform:2026.06.26-rc.16
     replicas: 2
     port: 8000
     sourceDockerfile: services/sahool-platform/Dockerfile
@@ -207,7 +207,7 @@ workloads:
       DECISION_SERVICE_TOKEN: decisionServiceAuthToken
   sahool-raster-service:
     enabled: true
-    image: sahool/raster-service:2026.06.26-rc.15
+    image: sahool/raster-service:2026.06.26-rc.16
     replicas: 2
     port: 8001
     sourceDockerfile: services/raster-service/Dockerfile
@@ -250,7 +250,7 @@ workloads:
       DECISION_SERVICE_AUTH_TOKEN: decisionServiceAuthToken
   sahool-ai-agronomist:
     enabled: true
-    image: sahool/ai-agronomist:2026.06.26-rc.15
+    image: sahool/ai-agronomist:2026.06.26-rc.16
     replicas: 2
     port: 8000
     sourceDockerfile: services/ai_agronomist/Dockerfile
@@ -286,7 +286,7 @@ workloads:
       SAHOOL_AGENT_REDIS_URL: agentRedisUrl
   sahool-rag-retrieval:
     enabled: true
-    image: sahool/rag-retrieval:2026.06.26-rc.15
+    image: sahool/rag-retrieval:2026.06.26-rc.16
     replicas: 2
     port: 8000
     sourceDockerfile: services/rag-retrieval/Dockerfile
@@ -306,7 +306,7 @@ workloads:
       RAG_RETRIEVAL_TENANT_ASSERTION_REDIS_URL: ragRetrievalTenantAssertionRedisUrl
   sahool-knowledge-graph:
     enabled: true
-    image: sahool/knowledge-graph:2026.06.26-rc.15
+    image: sahool/knowledge-graph:2026.06.26-rc.16
     replicas: 1
     port: 8000
     sourceDockerfile: services/knowledge-graph/Dockerfile
@@ -328,7 +328,7 @@ workloads:
       KNOWLEDGE_GRAPH_TENANT_ASSERTION_REDIS_URL: knowledgeGraphTenantAssertionRedisUrl
   sahool-guardrails-engine:
     enabled: true
-    image: sahool/guardrails-engine:2026.06.26-rc.15
+    image: sahool/guardrails-engine:2026.06.26-rc.16
     replicas: 2
     port: 8000
     sourceDockerfile: services/guardrails-engine/Dockerfile
@@ -345,7 +345,7 @@ workloads:
   # gateway calls it, and its own endpoints authenticate the caller.
   sahool-auth:
     enabled: true
-    image: sahool/auth:2026.06.26-rc.15
+    image: sahool/auth:2026.06.26-rc.16
     replicas: 2
     port: 8000
     sourceDockerfile: services/auth/Dockerfile
@@ -380,7 +380,7 @@ workloads:
   # only its in-chart caller. Add another caller here with the code that calls it.
   sahool-weather-service:
     enabled: true
-    image: sahool/weather-service:2026.06.26-rc.15
+    image: sahool/weather-service:2026.06.26-rc.16
     replicas: 2
     port: 8000
     sourceDockerfile: services/weather-service/Dockerfile
@@ -406,7 +406,7 @@ workloads:
   # to the one in-chart caller.
   sahool-soil-service:
     enabled: true
-    image: sahool/soil-service:2026.06.26-rc.15
+    image: sahool/soil-service:2026.06.26-rc.16
     replicas: 2
     port: 8000
     sourceDockerfile: services/soil-service/Dockerfile
@@ -439,7 +439,7 @@ workloads:
   # but the probes must carry it, so it stays reachable namespace-wide. No gateway route.
   sahool-decision-service:
     enabled: true
-    image: sahool/decision-service:2026.06.26-rc.15
+    image: sahool/decision-service:2026.06.26-rc.16
     replicas: 2
     port: 8160
     sourceDockerfile: services/decision-service/Dockerfile
@@ -462,7 +462,7 @@ workloads:
   # FIELD_TASKS_SERVICE_TOKEN into it, and the chart gateway's ConfigMap carries no secret.
   sahool-field-management:
     enabled: true
-    image: sahool/field-management:2026.06.26-rc.15
+    image: sahool/field-management:2026.06.26-rc.16
     replicas: 2
     port: 8000
     sourceDockerfile: services/field-management-service/Dockerfile
@@ -491,7 +491,7 @@ jobs:
     # صورة المُهاجر نفسها التي يبنيها Railway: postgres-alpine + bash + psql + /migrations/
     # (MANIFEST + apply_in_compose.sh). الأمر السابق (scripts_v9/migrate.py في صورة المنصّة) لا
     # تحويه تلك الصورة ولا psql ⇒ كان كلّ helm install يفشل (تدقيق 2026-11-01 I1).
-    image: sahool/migrate:2026.06.26-rc.15
+    image: sahool/migrate:2026.06.26-rc.16
     sourceDockerfile: deploy/railway/Dockerfile.migrate
     # files/migration-dsn-env.sh يشتقّ PG* من JOBS_DATABASE_URL ثمّ يُسلِّم لمُشغّل Railway نفسه.
     command: ["bash", "/opt/sahool-migrate/migration-dsn-env.sh", "/migrations/apply_in_compose.sh"]

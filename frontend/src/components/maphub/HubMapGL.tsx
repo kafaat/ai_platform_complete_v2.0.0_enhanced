@@ -191,10 +191,7 @@ function boundsFromPoints(points: [number, number][]): maplibregl.LngLatBoundsLi
 }
 
 // فحص دعم WebGL (maplibregl v5 لا يصدّر supported()). نتحقّق بإنشاء سياق webgl.
-// نُبقي حارس maplibregl.supported إن وُجد مستقبلاً (التوافق مع نصّ المرحلة).
 function webglSupported(): boolean {
-  const sup = (maplibregl as unknown as { supported?: () => boolean }).supported;
-  if (typeof sup === 'function') return sup();
   try {
     const canvas = document.createElement('canvas');
     return !!(canvas.getContext('webgl') || canvas.getContext('experimental-webgl'));

@@ -1,0 +1,150 @@
+"""Scenario running exclusively on the temporary cluster created by simulate_release.sh."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import json
+import os
+from datetime import timedelta
+from uuid import uuid4
+
+import asyncpg
+import pytest
+
+from shared.actuation_duration import open_duration_refusal
+
+
+def require(ok, case):
+    if not ok:
+        raise RuntimeError(f"simulation failed: {case}")
+
+
+@pytest.mark.unit
+def test_irrigation_durations():
+    for duration in (None, 0, -1, 1801, float("nan"), True):
+        require(open_duration_refusal(duration) is not None, "unsafe irrigation duration")
+    require(open_duration_refusal(300) is None, "normal duration")
+
+
+async def run():
+    from api.water_balance import _effective_rain
+    from overlay_writer import project
+
+    loader = importlib.util.spec_from_file_location(
+        "weather_signals_sim", "services/weather-signal-engine/src/main.py"
+    )
+    engine = importlib.util.module_from_spec(loader)
+    loader.loader.exec_module(engine)
+
+    def pool(user, key):
+        return asyncpg.create_pool(
+            host="127.0.0.1",
+            port=int(os.environ["SIM_PG_PORT"]),
+            user=user,
+            password=os.environ[key],
+            database="sim_data",
+            min_size=1,
+            max_size=2,
+        )
+
+    tenant, other = uuid4(), uuid4()
+    async with (
+        pool("sim_owner", "POSTGRES_PASSWORD") as admin,
+        pool("sahool_app", "APP_DB_PASSWORD") as app,
+        pool("sahool_jobs", "JOBS_DB_PASSWORD") as jobs,
+    ):
+        require((await engine.run_cycle(jobs, app)).state == "no_overlay_data", "empty")
+        t = await admin.fetchval("SELECT date_trunc('hour',now())")
+        await admin.execute(
+            """INSERT INTO fields(field_id,tenant_id,name,lat,lon,geometry)
+            VALUES ('demo-field',$1,'Simulation',15.5,44.5,ST_AsGeoJSON(ST_MakeEnvelope(44,15,45,16,4326))::jsonb)""",
+            tenant,
+        )
+        for i in range(3):
+            await admin.execute(
+                """INSERT INTO weather_grid VALUES ($1,'simulation',0.1,15.3,$2,ST_SetSRID(ST_Point($2,15.3),4326))""",
+                f"cell-{i}",
+                44.3 + i * 0.5,
+            )
+
+        async def seed(lo, hi):
+            await admin.execute(
+                """INSERT INTO weather_forecasts
+             (time,grid_id,forecast_reference_time,source,temperature_2m_c,humidity_percent,
+              wind_speed_10m_ms,precipitation_mm,precipitation_probability,et0_mm,delta_t_c)
+             SELECT $1::timestamptz + h*interval '1 hour',g.grid_id,$1,'simulation',
+               CASE WHEN g.grid_id='cell-2' THEN 55 WHEN h<6 THEN -5 ELSE 12 END,
+               40,1,0.5,50,0.1,1 FROM weather_grid g CROSS JOIN generate_series($2::int,$3::int) h""",
+                t,
+                lo,
+                hi,
+            )
+
+        await seed(0, 22)
+        async with app.acquire() as db:
+
+            async def expect_rejected(who, stamp, reason):
+                try:
+                    await project(db, who, "demo-field", "simulation", stamp)
+                except ValueError as exc:
+                    require(reason in str(exc), reason)
+                    return
+                raise RuntimeError("invalid forecast was accepted")
+
+            await expect_rejected(tenant, t, "observation")
+            await expect_rejected(tenant, t - timedelta(hours=2), "current UTC")
+            await expect_rejected(tenant, t + timedelta(hours=1), "current UTC")
+            await seed(23, 23)
+            await expect_rejected(other, t, "no eligible")
+            for expected in ("inserted", "already_recorded"):
+                require(
+                    await project(db, tenant, "demo-field", "simulation", t) == expected, expected
+                )
+            async with db.transaction():
+                await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(other))
+                require(
+                    await db.fetchval("SELECT count(*) FROM field_weather_overlay") == 0,
+                    "RLS isolation",
+                )
+        rec = await admin.fetchrow("SELECT * FROM field_weather_overlay")
+        require(
+            rec["grid_cells_count"] == 2
+            and rec["frost_evaluable_hours"] == 24
+            and rec["frost_risk_hours"] == 6,
+            "cell coverage",
+        )
+        require(rec["precipitation_sum_mm"] == 12 and rec["et0_sum_mm"] == 2.4, "depth units")
+        for _ in range(2):
+            result = await engine.run_cycle(jobs, app)
+            require(result.failed == 0 and result.signals == 1, "signal engine")
+        events = await admin.fetch("SELECT * FROM weather_signals")
+        require(
+            len(events) == 1
+            and events[0]["tenant_id"] == tenant
+            and events[0]["signal_type"] == "frost_imminent",
+            "signal identity",
+        )
+        confidence = events[0]["confidence_score"]
+        require(0 < confidence < 0.25, "confidence must reflect exposure")
+        test_irrigation_durations()
+        return {
+            "hours": 24,
+            "cells_in_field": 2,
+            "cells_excluded": 1,
+            "frost_hours": 6,
+            "frost_signal_count": len(events),
+            "confidence": confidence,
+            "rain_mm": 12,
+            "rejected": ["incomplete", "stale", "future", "other_tenant"],
+            "duration_checks": 7,
+            "hardware_commands_sent": 0,
+            "rain_sensitivity_mm": {
+                "daily_sum": round(10 * _effective_rain(10), 2),
+                "monthly": _effective_rain(100),
+            },
+        }
+
+
+if __name__ == "__main__":
+    print(json.dumps(asyncio.run(run())))

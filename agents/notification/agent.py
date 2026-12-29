@@ -420,7 +420,13 @@ async def _deliver_channel(data: dict, channel: str, send=None, reason: str | No
     claim = await _platform_delivery_call(
         tenant, "claim", {**scope, "reason": reason, "record_only": send is None}
     )
-    if send is None or claim.get("status") in {"sent", "delivered"}:
+    if claim.get("status") in {"sent", "delivered"}:
+        return
+    if send is None:
+        # JetStream retains the original payload and re-reads recipient preferences
+        # on retry. Do not resurrect an intentionally disabled channel.
+        if channel == "push" and reason == "fcm_temporarily_unavailable":
+            raise DeliveryUnavailable("fcm_temporarily_unavailable")
         return
     if not claim.get("claimed"):
         raise DeliveryUnavailable("notification_delivery_claimed_elsewhere")
@@ -606,8 +612,9 @@ async def _deliver_to_recipient(
     # Mobile push (C4/M1) — خلف علم FEATURE_MOBILE_PUSH (default off) + سجلّ احتياطيّ:
     # send عند (العلم on ∧ FCM نشط)؛ record_only عند رغبة المستخدم بلا تفعيل ⇒ سجلّ
     # دائم بدل إسقاط صامت؛ skip عند عدم الرغبة. لا تغيير لباقي القنوات.
+    push_enabled_by_operator = mobile_push_enabled()
     decision = push_decision(
-        flag_on=mobile_push_enabled(),
+        flag_on=push_enabled_by_operator,
         push_enabled=bool(prefs.get("push_enabled")),
         has_token=bool(prefs.get("push_token")),
         fcm_active=fcm_push_active(),
@@ -625,7 +632,12 @@ async def _deliver_to_recipient(
         planned.append(
             (
                 "push",
-                lambda: _record_push_fallback(data, reason="mobile_push_disabled_or_fcm_dormant"),
+                lambda: _record_push_fallback(
+                    data,
+                    reason="fcm_temporarily_unavailable"
+                    if push_enabled_by_operator
+                    else "mobile_push_disabled",
+                ),
             )
         )
 

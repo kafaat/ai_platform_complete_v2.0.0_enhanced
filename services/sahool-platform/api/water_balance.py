@@ -154,6 +154,7 @@ class WaterBalanceResult:
             if self.advisory_range_mm is not None:
                 low, high = self.advisory_range_mm
                 d["advisory_range_mm"] = {"low": low, "high": high}
+        if self.limitations:
             d["limitations"] = list(self.limitations)
         return d
 
@@ -454,6 +455,10 @@ def water_balance(
     # ملاحظة الملوحة (إن طُبّقت وكان لها أثر) تُلحَق بالتوصية — شفّافيّة المصدر.
     if salinity_note:
         advice = f"{advice} {salinity_note}"
+
+    if rain_mm > 0:
+        limitations.append("daily_rain_using_monthly_scs")
+        advice += " تقدير المطر الفعّال بمعادلة شهرية يحتاج إلى تحقق يومي من رطوبة التربة قبل التنفيذ."
 
     return WaterBalanceResult(
         et0_mm=et0,

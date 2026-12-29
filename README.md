@@ -30,13 +30,14 @@ cp .env.example .env
 # 2. Start core infrastructure and services via Docker Compose
 docker compose -f docker-compose.v9.yml up -d
 
-# 3. Bootstrap a local PostgreSQL/PostGIS container and apply migrations in MANIFEST.txt order
-#    (this script does not write a public.schema_migrations ledger)
-bash migrations/bootstrap_postgres.sh
+# 3. Verify the in-stack migration job finished successfully.
+docker compose -f docker-compose.v9.yml logs sahool-migrate
 
 # 4. Run frontend dev server
 cd frontend && npm ci && npm run dev
 ```
+
+For a **separate disposable database only**, run `PGPORT=55432 bash migrations/bootstrap_postgres.sh` with the required credentials. It does not migrate the Compose database. See [production rollout and simulation](docs/runbooks/PRODUCTION_ROLLOUT.md).
 
 ## Verification & Quality Gates
 

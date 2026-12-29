@@ -783,7 +783,7 @@ tables:
     writers: [field-management-service]
     # field resolution, photo grants, the farm a valve rule's field stands on (ADR-0063) and the farm
     # whose settings hold for the field (ADR-0064, `shared/agronomy/agronomic_settings.py`)
-    readers: [sahool-platform, scout-ingest-service, actuator-service, shared]
+    readers: [sahool-platform, scout-ingest-service, actuator-service, shared, weather-service]
     source: "migrations/v9_foundation.sql"
   geometry_editing_sessions:
     owner: field-management-service
