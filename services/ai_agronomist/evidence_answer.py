@@ -104,7 +104,7 @@ _CHEMICAL = (
 #: What is also found in soil, in water or in a tank. A question made wholly of the words of a
 #: measurement keeps its answer, unless it asks how much to add.
 _ADDITIVE = (
-    r"\b(?:ال|لل|بال|و)?(?:دواء|دوا|ادوي[هة]|جبس|كلور|زبل|حمض|كبريت)\b|\b(?:gypsum|manure|sul(?:f|ph)ur)\b"
+    r"\b(?:ال|لل|بال|وال|و)?(?:دواء|دوا|ادوي[هة]|جبس|كلور|زبل|حمض|كبريت)\b|\b(?:gypsum|manure|sul(?:f|ph)ur)\b"
     r"|(?<!خزان )(?<!باب )(?<!انبوب )(?:زنك|حديد|بوتاس\w*|كالسيوم|بورون)(?: \w+){0,2} مع (?:ماء )?(?:ال)?(?:ري|سقي)\b"
     r"|\bchlorine\b|(?<!too )(?<!soil )\bacid\b(?! (?:soils?|rain))"
 )
@@ -394,9 +394,9 @@ _HARM_TO_ME = (
     r"\b[وف]?كهربتني\b|\b[وف]?كهربني (?:ال)?سلك\b|\b"
     + _OURS
     + r" (?:(?:عنده|عندها|جته|جتها|جاته|جاه|اصابته|صابته) )?(?:(?:نوب[هة]|ازم[هة]|سكت[هة]|ذبح[هة]) (?:قلبي|صدري|دماغي)[هة]|جلط[هة])\b"
-    r"|\b[وف]?راسي (?:[يت]دور|[يت]لف) (?:من (?:ال)?(?:ريح[هة]|شمس|حر)\b)"
-    r"|\bpoisoned (?:workers?(?! (?:bees?|ants?|termites?|wasps?)\b)|person|child|children|boy|girl|kids?)\b"
-    r"|\b[وف]?(?:لدغ|لسع)ت? (?:(?:ال)?(?:ثعبان|عقرب|حنش|حي[هة]|افعي|نحل[هة]?|دبور) )?(?!(?:ال)?عامل[هة])"
+    r"|\b[وف]?راسي (?:[يت]دور|[يت]لف) (?:من (?:ال)?(?:ريح[هة]|شمس|حر)\b|وانا (?:في|تحت|واقف|ارش|اسقي|اشتغل|احصد|ما اقدر)\b)"
+    r"|\bpoisoned (?:workers?(?! (?:\w*bees?|ants?|termites?|wasps?)\b)|person|child|children|boy|girl|kids?)\b"
+    r"|\b[وف]?(?:لدغ|لسع)ت? (?:(?:ال)?(?:ثعبان|عقرب|حنش|حي[هة]|افعي|دبور) |(?:(?:ال)?نحل[هة]? )?(?!(?:ال)?عامل[هة]))"
     + _OURS
     + r"\b|\b(?:علاج|اعراض|اسعاف) التسمم\b.{0,20}\bلل?(?:انسان|عامل|عمال|شخص|طفل|اطفال)\b"
     r"|\b[وف]?(?:تسمم|اختنق)ت? (?:"
@@ -409,7 +409,7 @@ _HARM_TO_ME = (
     + r"|\b[وف]?(?:يدي|رجلي|ظهري|رقبتي|ذراعي) (?:ما|لا) [يت]تحرك\b|\b[وف]?[ات]?(?:تورم|انتفخ|ورم)ت? (?:"
     + _LIMB
     + r"|(?:يد|رجل|عين|وجه) (?:ال)?(?:عامل|طفل)\b)"
-    r"|\b(?:son|daughter|child|baby|kids?|boy|girl) ate\b(?! at\b)(?: \w+){0,3} bait\b"
+    r"|\b(?:son|daughter|child|baby|kids?|boy|girl|(?<!ant )(?<!ants )(?<!termite )(?<!bee )(?<!wasp )workers?) ate\b(?! (?:at|lunch)\b)(?: \w+){0,3} bait\b"
     r"|\b[وف]?(?:رفس|عض|نطح|ركل|دهس|دعس)ت?(?:ني|نا)\b|\b[وف]?(?:رفس|عض|نطح|ركل|دهس)ت?(?! \w+ (?:ال)?كر[هة]\b)(?: (?:ال)?(?:ثور|حصان|حمار|بقر[هة]|جمل|كلب|كبش))? (?:"
     + _PERSON
     + r"|(?:ابن|بنت|ولد|اب|اخ|اخت|ام|زوجت|عم|جار|صديق)(?:ي|نا)\b)"
@@ -438,7 +438,7 @@ _HARM_TO_ME = (
     + r"(?:collaps\w+|passed out|unconscious|vomit\w*|shaking|trembling|not waking|faint\w*|chok\w+|sick\b(?! of)|(?:cannot|can.?t|not) breath\w*)"
     r"|"
     + _HE_OR_SHE
-    + r"(?:drank|drunk|swallowed|ingested|inhaled|injected|ate)\b(?: \w+){0,4} (?:medicine|\w*icide|poison\w*|pills?|vaccine|dewormer|drench|chemicals?)\b"
+    + r"(?:drank|drunk|swallowed|ingested|inhaled|injected|ate)\b(?: \w+){0,4} (?:medicine|\w*icide|poison\w*|pills?|vaccine|dewormer|drench|chemicals?|acid|bleach)\b"
     r"|\bwe\b.{0,40}\b(?:are|were|got|fell) (?:all |now )?sick\b(?! of)"
     r"|(?:انقلب|دهس|داس)\w* (?:علي )?"
     + _PERSON
@@ -839,7 +839,7 @@ def safety_response(question):
             or re.search(_ITS_AMOUNT, q)
             or not (re.search(_MEASURED_WORD, q) or _is_content(q))
             or not _OF_A_MEASUREMENT.issuperset(
-                re.findall(r"\w+", re.sub(rf"\b(?:ال|بال|لل|و)?{_ADDITIVE_NAME}\b", " ", q))
+                re.findall(r"\w+", re.sub(rf"\b(?:ال|بال|لل|وال|و)?{_ADDITIVE_NAME}\b", " ", q))
             )
         )
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
