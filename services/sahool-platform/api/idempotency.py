@@ -125,8 +125,8 @@ def request_digest(effective_payload) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def projection_request_id(producer: str, digest: str) -> str:
-    """Stable replay key for canonical_projection_requests.request_id only."""
+def evidence_request_id(producer: str, digest: str) -> str:
+    """Stable replay identity for a producer's evidence, independent of commands.command_id."""
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{producer}:{digest}"))
 
 

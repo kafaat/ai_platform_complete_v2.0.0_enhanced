@@ -732,10 +732,8 @@ async def test_the_farms_limit_is_not_kept_with_a_stop(world, stop):
     assert (await world.step("claim"))["status"] == "ok"
 
 
-@pytest.mark.parametrize("stop", [{"valve": "close"}, {"task": "stop_irrigation"}])
-async def test_a_stop_does_not_wait_for_the_migration(world, stop):
+async def _before_042(world):
     """This version of the service started before 042 was applied."""
-    await world.start(**stop)
     await world.admin.execute(
         "DROP TRIGGER trg_decision_execution_requests_advice_end_immutable"
         " ON decision_execution_requests"
@@ -743,9 +741,23 @@ async def test_a_stop_does_not_wait_for_the_migration(world, stop):
     await world.admin.execute(
         "ALTER TABLE decision_execution_requests DROP COLUMN advice_valid_until"
     )
+
+
+@pytest.mark.parametrize("stop", [{"valve": "close"}, {"task": "stop_irrigation"}])
+async def test_a_stop_does_not_wait_for_the_migration(world, stop):
+    await world.start(**stop)
+    await _before_042(world)
     await _requested_just_before_the_end(world)
     feed = await persistence.list_queued_execution_requests(tenant_id=TENANT)
     assert [item["execution_request_id"] for item in feed["items"]] == [world.request]
+    assert (await world.step("claim"))["status"] == "ok"
+
+
+async def test_an_opening_of_a_farm_without_a_limit_does_not_wait_for_it_either(world):
+    await world.start(valve="open_valve")
+    await _before_042(world)
+    assert world.farm_until is None
+    await world.until("claim")
     assert (await world.step("claim"))["status"] == "ok"
 
 

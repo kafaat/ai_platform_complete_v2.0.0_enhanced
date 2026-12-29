@@ -3888,7 +3888,7 @@ jobs:
           set -euo pipefail
           python scripts/ci/live_pg_evidence_guard.py --junit live_pg_evidence.xml \
             --min-executed 30 --evidence live_pg_evidence.json
-      - name: Confirm manual COG replay against PostgreSQL 16
+      - name: Verify manual COG replay under the restricted PostgreSQL role
         env:
           PGPASSWORD: test_password
           RASTER_TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/sahool

@@ -276,18 +276,6 @@ def test_the_outbox_intent_never_synthesizes_a_command_id():
     )
 
 
-def test_water_projection_request_id_preserves_existing_replay_keys():
-    from uuid import NAMESPACE_URL, uuid5
-
-    from api.idempotency import projection_request_id
-
-    producer, digest = "water_quality_sample.record.v1", "c" * 64
-    expected = str(uuid5(NAMESPACE_URL, f"{producer}:{digest}"))
-    assert projection_request_id(producer, digest) == expected
-    assert projection_request_id(producer, "a" * 64) != expected
-    assert projection_request_id("other", digest) != expected
-
-
 def test_projection_idempotency_rests_on_deterministic_dedup_inputs():
     """Retry safety comes from ``dedup_key``, so its inputs must be state-derived.
 
@@ -385,3 +373,14 @@ async def test_projection_rejects_cross_tenant_evidence_before_writing():
             ],
         )
     assert conn.calls == []
+
+
+def test_evidence_request_ids_preserve_existing_water_and_stress_replays():
+    from api.idempotency import evidence_request_id
+
+    # Existing receipts use these namespace and producer-specific UUIDs.
+    digest = "a" * 64
+    water = evidence_request_id("water_quality_sample.record.v1", digest)
+    assert water == "fb952dee-87cb-5343-8f94-a018c9e8754b"
+    assert evidence_request_id("reviewed-stress", digest) == "9aaef918-0373-5c25-b9da-95ab472ecbb4"
+    assert evidence_request_id("water_quality_sample.record.v1", "b" * 64) != water

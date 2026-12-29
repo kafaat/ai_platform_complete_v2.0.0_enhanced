@@ -716,7 +716,7 @@ _WATER_QUALITY_PRODUCER = "water_quality_sample.record.v1"
 
 
 def _water_quality_claim(source):
-    from api.idempotency import projection_request_id, request_digest
+    from api.idempotency import evidence_request_id, request_digest
 
     scope = {key: source[key] for key in ("tenant_id", "field_id", "season_id")}
     water = source["water_quality"]
@@ -749,7 +749,7 @@ def _water_quality_claim(source):
         payload=source,
     )
     return (
-        projection_request_id(_WATER_QUALITY_PRODUCER, digest),
+        evidence_request_id(_WATER_QUALITY_PRODUCER, digest),
         asdict(state),
         [evidence],
     )

@@ -7,7 +7,7 @@
   "inputs": {
     ".github/workflows/capability-governance.yml": "005d1dec5703f11183d45d7fbfaa04a31b72ce2faf6f389c86326127b9bc2a5e",
     "docs/capability-registry/generated/capability_registry.json": "27503872a48fa0f09c703ce0fb7d5e5d99532a49da25c9539fe0d16728f1b9e0",
-    "docs/capability-registry/generated/mapping/capability_mapping.json": "75de148a7ada21de2ae75e7a4e22393bda96b3debf5c3d4f79bad74643df8a9f",
+    "docs/capability-registry/generated/mapping/capability_mapping.json": "56a1ee8bbd016b4fdf9d70ea92bbb00b8c0e8b02b48a5de3c0c82864e8f52250",
     "docs/capability-registry/roadmap/roadmap_items.yaml": "a67bb6f7755787dc03b440cb4709d93d9f234124cdb93fb46527dbffd5811527",
     "scripts/ci/capability_impact.py": "1f8b505a6ab4e23d0fce4fb89426360a4aa94d748e9697f6ebb40e47f8137d3d",
     "scripts/ci/capability_roadmap_linker.py": "7de48c0de3fa995f0838be2f42a03ababfda5659b6513bd209559fe6f01e210a",
