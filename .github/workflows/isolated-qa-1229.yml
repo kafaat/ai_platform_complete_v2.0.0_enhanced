@@ -1,91 +1,58 @@
-name: Read-only issue replay
+name: Disposable Docker readiness
 on:
   push:
     branches: ['codex/qualify-2244-1229-b60d594']
 permissions:
   contents: read
 jobs:
-  replay:
+  smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
+          ref: 4c59eb0fe2aceb0be8ba6905a9b247697456d433
           persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
-      - name: Replay the original and revised signal processors against a temporary table
+      - name: Build and verify the actual signal worker and weather API without publishing
         run: |
           set -euo pipefail
-          python -m pip install --only-binary=:all: asyncpg==0.30.0 pydantic==2.13.4
-          docker run -d --name test-only -e POSTGRES_DB=sahool -e POSTGRES_USER=sahool_user -e POSTGRES_PASSWORD=test_password -p 127.0.0.1:5435:5432 postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
-          trap 'docker rm -f test-only' EXIT
-          for i in $(seq 1 45); do pg_isready -h 127.0.0.1 -p 5435 -U sahool_user && break; sleep 2; done
-          for rev in b60d594b14784d57233893f3293279b90f209dbc 4c59eb0fe2aceb0be8ba6905a9b247697456d433; do
-            echo "Testing $rev"
-            dir="$RUNNER_TEMP/$rev"
-            mkdir -p "$dir"
-            git archive "$rev" services/weather-signal-engine/src/main.py services/sahool-platform/core shared | tar -xf - -C "$dir"
-            (
-            cd "$dir"
-            PYTHONPATH=".:services/sahool-platform:services/weather-signal-engine/src" python - "$rev" <<'PY'
-          import asyncio,sys,asyncpg,main as engine
-          from uuid import uuid4
-          async def run():
-              db=await asyncpg.connect('postgresql://sahool_user:test_password@127.0.0.1:5435/sahool')
-              print(await db.fetchval("SELECT version()"))
-              await db.execute("""CREATE TEMP TABLE weather_signals(
-                tenant_id uuid, field_id text, signal_type text, confidence_score double precision,
-                time timestamptz, valid_until timestamptz, payload jsonb, id uuid PRIMARY KEY)""")
-              for gap in (59,61):
-                  await db.execute('TRUNCATE weather_signals')
-                  row=dict(tenant_id=str(uuid4()),field_id='replay',forecast_source='fixture',
-                      hours_evaluated=24,frost_evaluable_hours=24,heat_evaluable_hours=24,
-                      frost_risk_hours=6,heat_stress_hours=0,field_geometry_version=1)
-                  counts=[]
-                  for i in range(6):
-                      # Advance the stored ages instead of waiting five hours. Leave engine SQL unchanged.
-                      await db.execute("UPDATE weather_signals SET time=time-make_interval(mins=>$1),valid_until=valid_until-make_interval(mins=>$1)",gap)
-                      row['time']=await db.fetchval('SELECT clock_timestamp()')
-                      assert await engine.process_overlay(db,row)==1
-                      counts.append(await db.fetchval("SELECT count(*) FROM weather_signals WHERE valid_until>now() AND signal_type='frost_imminent'"))
-                  print(f'gap_minutes={gap} active_frost_counts={counts}',flush=True)
-                  assert counts==([1,2,3,4,5,6] if sys.argv[1]=="b60d594b14784d57233893f3293279b90f209dbc" and gap==61 else [1]*6)
-              await db.close()
-          asyncio.run(run())
-          PY
-            )
+          sha="$(git rev-parse HEAD)"
+          test "$sha" = 4c59eb0fe2aceb0be8ba6905a9b247697456d433
+          test -z "$(git status --porcelain)"
+          for service in weather-signal-engine weather-service; do
+            id="qa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$service"
+            docker build --build-arg SAHOOL_GIT_SHA="$sha" --build-arg SAHOOL_BUILD_ID="$id" -f "services/$service/Dockerfile" -t "$service:isolated" .
+            docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid --entrypoint python "$service:isolated" -B -c '
+          import os, sys, json, stat, pathlib
+          import main
+          stamp = pathlib.Path("/app/.sahool-build-metadata.json")
+          assert stamp.stat().st_uid == 0 and stat.S_IMODE(stamp.stat().st_mode)==0o444
+          assert os.getuid()!=0 and not os.access(stamp,os.W_OK)
+          data=json.loads(stamp.read_bytes())
+          assert [data[k] for k in ("service","git_sha","build_id")]==sys.argv[1:]
+          print("image metadata and module imports verified",sys.argv[1:])
+          ' "$service" "$sha" "$id"
           done
-      - name: Read-only source conflict preview for the two pinned PR tips
-        if: always()
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import subprocess as sp,tempfile,pathlib
-          a,b,base='f67ab1cabcce11f6a58966142f4b4ea3c6023374','4c59eb0fe2aceb0be8ba6905a9b247697456d433','cdf298e34dfa13377b22a7b2066b4465ff86652e'
-          def git(*args):
-              return sp.check_output(['git',*args])
-          assert git('merge-base',a,b).decode().strip()==base
-          def source(ref):
-              return set(git('diff','--name-only',base,ref).decode().splitlines())
-          common=source(a)&source(b)
-          print("shared paths",len(common))
-          paths=[p for p in sorted(common) if p.endswith(('.py','.tsx','.ts','.yml','.sh','.lock','.example','.sql')) and '/generated/' not in p]
-          with tempfile.TemporaryDirectory() as d:
-              for p in paths:
-                  files=[]
-                  for ref in [a,base,b]:
-                      name=pathlib.Path(d)/ref
-                      content=sp.run(['git','show',ref+':'+p],capture_output=True)
-                      if content.returncode: break
-                      name.write_bytes(content.stdout)
-                      files.append(name)
-                  if len(files)!=3:
-                      print('added or deleted',p)
-                      continue
-                  result=sp.run(['git','merge-file','-p',*files],stdout=sp.DEVNULL)
-                  assert result.returncode in range(128)
-                  print(p,"overlapping edits",result.returncode)
+          trap 'docker rm -f qa-local-weather' EXIT
+          docker run -d --name qa-local-weather --network none --read-only --tmpfs /tmp:rw,noexec,nosuid -e WEATHER_READYZ_STRICT_HTTP=1 -e WEATHER_REDIS_REQUIRED=0 weather-service:isolated
+          docker exec -i qa-local-weather python - "$sha" "$id" <<'PY'
+          import json,sys,time,urllib.request
+          def get(path):
+              with urllib.request.urlopen("http://127.0.0.1:8000/"+path, timeout=30) as reply:
+                  assert reply.status==200
+                  return json.load(reply)
+          for attempt in range(40):
+              try:
+                  assert get("healthz")["status"]=="ok"
+                  break
+              except OSError:
+                  time.sleep(1)
+          else:
+              raise RuntimeError("weather health timeout")
+          observation=get("readyz")
+          stamp=observation["runtime_identity"]
+          assert stamp["git_sha"]==sys.argv[1] and stamp["build_id"]==sys.argv[2]
+          assert stamp["service"]=="weather-service" and stamp["metadata_source"]=="immutable-image-file"
+          assert observation["status"]=="degraded" and not observation["upstream_open_meteo"]["ok"]
+          print("health 200, offline readiness 200/degraded, build identity matched",stamp)
           PY
