@@ -422,6 +422,7 @@ async def _sale(x):
             db, user=x.user, field_id=x.field, season_id=x.season, req=req
         )
 
+    reconcile.receipt = req.sales[0].receipt_line
     return reconcile
 
 
@@ -493,6 +494,41 @@ async def _locks(x):
         assert wrapper.checked and out["outcomes"]["recorded"] == 3
     finally:
         await probe.close()
+
+
+def test_a_harvest_waits_a_short_time_for_every_lock_behind_its_own(monkeypatch):
+    _run(_short_waits, monkeypatch)
+
+
+async def _short_waits(x):
+    """Field, season and lots are held by then, so an endless wait stops their other users too."""
+    from api.idempotency import LOCK_WAIT_S, WriteInProgress
+
+    rid = await x.issue()
+    reconcile = await _sale(x)
+
+    async def written():
+        return [
+            await x.db.fetchval(f"SELECT count(*) FROM {table} WHERE tenant_id=$1", x.tenant)
+            for table in ("farm_revenue_records", "harvest_outcome_links")
+        ] + [await x.db.fetchval("SELECT harvest_digest FROM seasons WHERE season_id=$1", x.season)]
+
+    other = await x.driver.connect(os.environ["TEST_DATABASE_URL"])
+    try:
+        for held, name in (
+            ("hashtextextended($1, 322)", f"{x.tenant}:{reconcile.receipt}"),
+            ("hashtext($1)", f"reco-outcome:{x.tenant}:{rid}"),
+            ("hashtextextended($1, 0)", f"season-learning-pool:{x.tenant}"),
+        ):
+            async with other.transaction():
+                await other.execute(f"SELECT pg_advisory_xact_lock({held})", name)
+                with pytest.raises(WriteInProgress):
+                    await asyncio.wait_for(reconcile(x.db), LOCK_WAIT_S + 5)
+            assert await written() == [0, 0, None], name
+    finally:
+        await other.close()
+    assert (await reconcile(x.db))["outcomes"]["recorded"] == 1
+    assert await x.db.fetchval("SHOW lock_timeout") == "0"
 
 
 @pytest.mark.parametrize("permanent", [409, 422])

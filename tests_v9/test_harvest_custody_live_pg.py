@@ -362,7 +362,10 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
 
         async def weigh():
             async with app.transaction():
-                return await hr._harvest_records(app, owner, (T1, field, season), lock=True)
+                read = await hr._harvest_records(app, owner, (T1, field, season), lock=True)
+                # The rest of the transaction keeps the limit it had.
+                assert await app.fetchval("SHOW lock_timeout") == "0"
+                return read
 
         deletion = admin.transaction()
         await deletion.start()
@@ -391,20 +394,126 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
                 read, *_ = await asyncio.wait_for(harvest, 10)
         assert read["season_id"] == season
 
-        # A field held for long is not waited for without a limit, and costs the harvest nothing.
+        lots = sorted("lot_" + uuid.uuid4().hex[:12] for _ in range(2))
+        await admin.executemany(
+            "INSERT INTO harvest_lots(harvest_lot_id, tenant_id, field_id, season_id, crop,"
+            " harvest_date, quantity_kg) VALUES ($1, $2::uuid, $3, $4, 'wheat', $5, 10)",
+            [(lot, T1, field, season, date(2026, 9, 1)) for lot in lots],
+        )
+
+        # What is held for long is not waited for without a limit, and costs the harvest nothing.
         # An edit of the field (its area, its farm) is waited for like its deletion.
-        for hold in ("UPDATE", "NO KEY UPDATE"):
+        for held in (
+            "fields WHERE field_id = $1 FOR UPDATE",
+            "fields WHERE field_id = $1 FOR NO KEY UPDATE",
+            "seasons WHERE field_id = $1 FOR SHARE",
+            f"harvest_lots WHERE field_id = $1 AND harvest_lot_id = '{lots[-1]}' FOR SHARE",
+        ):
             holder = admin.transaction()
             await holder.start()
             try:
-                await admin.execute(f"SELECT 1 FROM fields WHERE field_id = $1 FOR {hold}", field)
+                await admin.execute("SELECT 1 FROM " + held, field)
                 with pytest.raises(WriteInProgress):
                     await asyncio.wait_for(weigh(), LOCK_WAIT_S + 5)
             finally:
                 await holder.rollback()
-        assert (await weigh())[0]["season_id"] == season
+        read, weighed, _ = await weigh()
+        assert read["season_id"] == season and [x["harvest_lot_id"] for x in weighed] == lots
         await app.close()
         await admin.close()
+
+    _run(go())
+
+
+@pytest.mark.parametrize("reader", ["income with its own receipt", "yield history"])
+def test_a_reader_of_field_and_season_asks_for_the_field_first(reader):
+    """``FOR SHARE OF f,s`` locks in the order it is written, and a deletion holds the field."""
+    if str(PLATFORM) not in sys.path:
+        sys.path.insert(0, str(PLATFORM))
+    os.environ.setdefault("JWT_SECRET", secrets.token_hex(32))
+    from api import harvest_models as hr
+    from api.farm_ledger_amounts import RevenueRecordIn
+    from api.field_models import FieldRecommendationRequest
+    from core.canonical_schemas import UserRole, UserSchema
+
+    async def go():
+        seeded = await _seed(T1)
+        field, season, farm = seeded["field_id"], "s_" + uuid.uuid4().hex[:12], uuid.uuid4().hex
+        admin, app = await asyncpg.connect(ADMIN_DSN), await _app(T1)
+        owner = UserSchema(str(uuid.uuid4()), T1, UserRole.OWNER, "owner")
+        reading = None
+        try:
+            await admin.execute(
+                "INSERT INTO farms(farm_id, tenant_id, name) VALUES ($1, $2::uuid, 'farm')",
+                farm,
+                T1,
+            )
+            await admin.execute(
+                "UPDATE fields SET farm_id = $2, area_ha = 2 WHERE field_id = $1", field, farm
+            )
+            await admin.execute(
+                "INSERT INTO seasons(season_id, field_id, tenant_id, crops, sowing_date, status)"
+                " VALUES ($1, $2, $3::uuid, '[\"wheat\"]', $4, 'active')",
+                season,
+                field,
+                T1,
+                date(2026, 12, 1),
+            )
+            if reader != "yield history":  # the seal is what writes down the season's farm
+                await admin.execute(
+                    "UPDATE seasons SET harvest_digest = $2 WHERE season_id = $1", season, "0" * 64
+                )
+
+            async def ask():
+                if reader == "yield history":
+                    req = FieldRecommendationRequest(field_id=field, farm_id=farm, crop="wheat")
+                    now = await app.fetchval("SELECT now()")
+                    return await hr._load_history(app, owner, req, season, now)
+                income = RevenueRecordIn(
+                    season_id=season,
+                    field_id=field,
+                    revenue_date=date(2026, 12, 5),
+                    amount=5,
+                    currency="YER",
+                    distinct_receipt_line="straw",
+                    distinct_from_receipt_line="grain",
+                )
+                return await income.insert_args(app, owner, "rev")
+
+            async def read():
+                async with app.transaction():
+                    await ask()
+                    # Both rows stay held until the reader is done, not the field alone.
+                    for row in ("fields WHERE field_id = $1", "seasons WHERE field_id = $1"):
+                        with pytest.raises(asyncpg.LockNotAvailableError):
+                            await admin.execute(f"SELECT 1 FROM {row} FOR UPDATE NOWAIT", field)
+
+            deletion = admin.transaction()
+            await deletion.start()
+            try:
+                me = await admin.fetchval("SELECT pg_backend_pid()")
+                await admin.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", field)
+                reading = asyncio.create_task(read())
+                for _ in range(200):
+                    if await admin.fetchval(
+                        "SELECT count(*) FROM pg_locks WHERE NOT granted"
+                        " AND $1 = ANY(pg_blocking_pids(pid))",
+                        me,
+                    ):
+                        break
+                    await asyncio.sleep(0.01)
+                else:
+                    pytest.fail("the reader never waited for the field")
+                await admin.execute("SET LOCAL lock_timeout = '1s'")
+                assert await admin.fetchval(
+                    "SELECT 1 FROM seasons WHERE season_id = $1 FOR UPDATE", season
+                )
+            finally:
+                await deletion.rollback()
+            await asyncio.wait_for(reading, 10)
+        finally:
+            await app.close()
+            await admin.close()
 
     _run(go())
 
