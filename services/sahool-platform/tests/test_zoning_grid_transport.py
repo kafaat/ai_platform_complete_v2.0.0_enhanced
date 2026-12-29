@@ -235,3 +235,47 @@ async def test_the_spectral_state_takes_nothing_from_an_image_raster_refused(mon
     assert (state["ndvi"], state["ndmi"]) == (0.4, None)
     refused.add("ndvi")
     assert await canonical_spectral_state._resolve_server_spectral("wheat", "tenant") is None
+
+
+@pytest.mark.asyncio
+async def test_timeline_admits_only_valid_past_or_current_calendar_days(monkeypatch):
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 29)
+
+    monkeypatch.setattr(ctx, "date", FrozenDate)
+
+    async def dates(field_id, *, tenant_id, index, limit):
+        assert (field_id, tenant_id, limit) == ("wheat", "tenant", 240)
+        return {
+            "dates": [
+                {"date": 123},
+                {"date": "2026-12-32"},
+                {"date": "2026-12-30"},
+                {"date": "2026-11-28"},
+                {"date": "2026-12-29", "provider_scene": "private"},
+                "2026-11-29",
+                {"date": "2026-12-28T12:00:00Z"},
+                {"date": "2026-12-28garbage"},
+            ]
+            if index == "ndvi"
+            else []
+        }
+
+    async def no_grid(*args):
+        return None, None, None
+
+    monkeypatch.setattr(ctx, "get_available_dates", dates)
+    monkeypatch.setattr(ctx, "_optional_ndvi_grid", no_grid)
+    timeline, warning = await ctx._optional_imagery_timeline("wheat", "tenant", 30)
+    assert timeline["per_indicator"]["ndvi"]["available"] is True
+    assert timeline["per_indicator"]["ndvi"]["dates"] == [
+        {"date": "2026-12-29"},
+        "2026-11-29",
+        {"date": "2026-12-28T12:00:00Z"},
+    ]
+    assert timeline["total_dates"] == timeline["unique_scene_dates"] == 3
+    assert timeline["available"] is True
+    assert timeline["until"] == "2026-12-29"
+    assert "ndvi: rejected_acquisition_dates:4" in warning
