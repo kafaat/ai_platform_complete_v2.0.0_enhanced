@@ -126,18 +126,18 @@ def test_blind_three_variety_cli(tmp_path, capsys):
         for year in (2023, 2024)
     ]
     raw = json.dumps(data)
-    path.write_text(raw)
+    path.write_text(raw, encoding="utf-8")
     assert main(args) == 0
     out = capsys.readouterr().out
     assert "hidden" not in out and "synthetic-A" not in out
     results = json.loads(out)["comparison"]
     assert [r["blind_code"] for r in results] == list("ABC")
     assert [r["offset"]["yield_t_ha"] for r in results] == [-2, -1, 0]
-    assert path.read_text() == raw
-    path.write_text(json.dumps(data[:-1]))
+    assert path.read_text(encoding="utf-8") == raw
+    path.write_text(json.dumps(data[:-1]), encoding="utf-8")
     assert main(args) != 0
     assert not json.loads(capsys.readouterr().out)["comparison"]
-    path.write_text(json.dumps(data[:-1] + [data[-1] | {"blind_code": "B"}]))
+    path.write_text(json.dumps(data[:-1] + [data[-1] | {"blind_code": "B"}]), encoding="utf-8")
     with pytest.raises(SystemExit):
         main(args)
 
@@ -147,7 +147,7 @@ def test_duplicate_approval_keys_cannot_override_rejection(tmp_path, capsys):
     raw = json.dumps([row(), row("new", 2024)]).replace(
         '"approved": true', '"approved": false, "approved": true'
     )
-    path.write_text(raw)
+    path.write_text(raw, encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
         main(
             [

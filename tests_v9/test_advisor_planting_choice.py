@@ -130,7 +130,7 @@ def test_germination_projection_tracks_owner_cards():
 
     root = Path(__file__).resolve().parents[1] / "services/sahool-platform/core/crop_cards"
     for crop, (label, maximum) in GERMINATION_SCREEN.items():
-        card = yaml.safe_load((root / f"{crop}.yaml").read_text())
+        card = yaml.safe_load((root / f"{crop}.yaml").read_text(encoding="utf-8"))
         assert (label, maximum) == (card["name_ar"], card["salinity"]["germination_ece_max"])
 
 
