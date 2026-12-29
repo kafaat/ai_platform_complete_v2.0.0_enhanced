@@ -24,7 +24,9 @@ def _run(tmp_path, mode):
     (tmp_path / "docker").write_text(
         r"""#!/bin/bash
 echo "$*" >> calls
-if [[ "$*" == *pg_isready* ]]; then
+if [[ "$1 $2" == "container inspect" ]]; then
+    [[ "$MODE" == existing ]]
+elif [[ "$*" == *pg_isready* ]]; then
     # The Unix socket would claim success throughout initialization.
     [[ "$*" == *"-h 127.0.0.1 -p 5432"* ]] || exit 0
     echo probe >> attempts
@@ -60,6 +62,16 @@ fi
         timeout=12,
         check=False,
     )
+
+
+@pytest.mark.unit
+def test_existing_container_is_left_untouched(tmp_path):
+    result = _run(tmp_path, "existing")
+    assert result.returncode != 0 and "preserved" in result.stderr
+    assert (tmp_path / "calls").read_text(encoding="utf-8").splitlines() == [
+        "container inspect sahool-postgres-dev"
+    ]
+    assert not (tmp_path / "applied").exists()
 
 
 @pytest.mark.unit

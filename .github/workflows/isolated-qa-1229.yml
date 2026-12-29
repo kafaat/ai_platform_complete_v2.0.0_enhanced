@@ -214,6 +214,20 @@ jobs:
           set -euo pipefail
           docker run -d --name sahool-pg16 -e POSTGRES_DB=sahool -e POSTGRES_USER=sahool_user -e POSTGRES_PASSWORD=test_password -p 127.0.0.1:5435:5432 postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
           for i in $(seq 1 45); do pg_isready -h 127.0.0.1 -p 5435 -U sahool_user && break; sleep 2; done
+      - name: Reject bootstrap on an existing live Docker container without replacement
+        env:
+          PG_CONTAINER: sahool-pg16
+          INGEST_DB_PASSWORD: test_only
+        run: |
+          set -euo pipefail
+          bash -n migrations/bootstrap_postgres.sh
+          before=$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$PG_CONTAINER")
+          if bash migrations/bootstrap_postgres.sh >"$RUNNER_TEMP/refusal.log" 2>&1; then exit 1; fi
+          grep -F 'Existing container sahool-pg16 preserved.' "$RUNNER_TEMP/refusal.log"
+          test "$before" = "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$PG_CONTAINER")"
+          test "$(docker inspect -f '{{.State.Running}}' "$PG_CONTAINER")" = true
+          echo "Same live container ID and same start time"
+          python -m pytest -q -rs -o addopts= -m unit tests_v9/test_bootstrap_final_server.py
       - name: Apply the canonical MANIFEST
         id: live_pg_migrations
         # `DEDICATED_PG_JOB: migrations mismatch → failure` — الشطر الأوّل منه.
