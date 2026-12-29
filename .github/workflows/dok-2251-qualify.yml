@@ -1,0 +1,61 @@
+name: DOK 2251 isolated audit
+on:
+  push:
+    branches: ['codex/dok-2251-qualify-fd9e0357']
+    paths: ['.github/workflows/dok-2251-qualify.yml']
+permissions: {}
+env:
+  AUDIT: execution-audit/generated/execution_dependency_audit.json
+  EXPECTED: '395490272cc4d9b85926810d03f57fab1b6b55b8efcde90487f6b21fb5eee820'
+  BLOB: '1944df37ab8d3dfd84dfb74c0be87cdff361c43d'
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Generate the execution audit and check its exact content
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/execution_dependency_audit.py --generate
+          echo "$EXPECTED  $AUDIT" | sha256sum --check -
+          test "$(git hash-object "$AUDIT")" = "$BLOB"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-dok-audit
+          path: execution-audit/generated/execution_dependency_audit.json
+          retention-days: 1
+          if-no-files-found: error
+  record:
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verified-dok-audit
+          path: execution-audit/generated
+      - name: Commit only the verified file to the isolated branch
+        run: |
+          set -euo pipefail
+          ref='refs/heads/codex/dok-2251-qualify-fd9e0357'
+          test "$GITHUB_REF" = "$ref"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --refs origin "$ref" | cut -f1)" = "$GITHUB_SHA"
+          echo "$EXPECTED  $AUDIT" | sha256sum --check -
+          test "$(git hash-object "$AUDIT")" = "$BLOB"
+          git add -- "$AUDIT"
+          test "$(git diff --cached --name-only)" = "$AUDIT"
+          test "$(git rev-parse ":$AUDIT")" = "$BLOB"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: record verified DOK execution audit'
+          git push origin "HEAD:$ref"

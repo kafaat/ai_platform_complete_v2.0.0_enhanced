@@ -1,0 +1,648 @@
+"""Field extension. For live checks use a disposable migrated Postgres cluster.
+
+DOK_LIVE_MIGRATED=1 and DOK_TEST_DSN opt in to seeding synthetic data. Use a
+fresh database: journal events are retained and cannot be deleted. Runtime calls
+use a restricted, non-owner role with ordinary tenant_connection and server grants.
+"""
+
+import asyncio
+import json
+import os
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from api import platform_runtime
+from api.extension_program import (
+    ExtensionRequest,
+    _active,
+    _assignment_basis,
+    _can_review,
+    read_extension,
+    record_extension,
+)
+from api.routers import decision_impact, observations
+from core.canonical_schemas import UserRole, UserSchema
+from core.recommendation_engine import generate_recommendation
+from core.work_order_from_recommendation import build_work_order_outcome
+from fastapi import FastAPI, HTTPException, Request
+from httpx import ASGITransport, AsyncClient
+from pydantic import TypeAdapter, ValidationError
+
+
+def person(actor="owner", tenant=None):
+    roles = {
+        "farmer": "worker",
+        "engineer": "agronomist",
+        "reviewer": "manager",
+        "stranger": "agronomist",
+    }
+    return UserSchema(actor, tenant or str(uuid4()), UserRole(roles.get(actor, actor)), actor)
+
+
+def envelope(cmd, rev=0, **extra):
+    return {
+        "field_id": "f",
+        "season_id": "s",
+        "event_id": str(uuid4()),
+        "expected_revision": rev,
+        "extension": cmd,
+        **extra,
+    }
+
+
+async def _check_reviewed_visit(db, tenant, field, control, post, read, report):
+    """Run a separate extension journal without a synthetic recommendations row."""
+    from pathlib import Path
+
+    with pytest.MonkeyPatch.context() as paths:
+        paths.syspath_prepend(str(Path(__file__).resolve().parents[2] / "field-management-service"))
+        from fm_task_inspection import evidence_digest
+
+    def command(revision, kind, **values):
+        return envelope(
+            dict(kind=kind, **values), revision, field_id=field, season_id=field + "new"
+        )
+
+    await post(
+        "owner",
+        command(
+            0,
+            "register",
+            group_id="followup",
+            farmer_id="farmer",
+            lead_farmer=False,
+            agronomist_id="engineer",
+        ),
+    )
+    await post(
+        "engineer",
+        command(
+            1,
+            "baseline",
+            baseline=report(field, True),
+            control_baseline=report(control, True),
+            control_season_id=control + "new",
+        ),
+    )
+    # Seed owner data under the actual v274-v277 inspection constraints. The
+    # inspector and the reviewer are different people. Closing requires approval.
+    trap, pin = "trap-" + field, "pin-" + field
+    inspection, task, order = uuid4(), uuid4(), uuid4()
+    scope = tenant, field
+    await db.execute(
+        """INSERT INTO iot_devices(tenant_id,field_id,device_id,name,type)
+           VALUES($1,$2,$3,'monitor','camera')""",
+        *scope,
+        trap,
+    )
+    telemetry = await db.fetchval(
+        """INSERT INTO device_telemetry(tenant_id,field_id,device_id,sensor_type,value,unit,
+                                         channel_id,recorded_at,recorded_at_declared)
+           VALUES($1,$2,$3,'pest_count',5,'count','aphid',clock_timestamp(),true)
+           RETURNING telemetry_id""",
+        *scope,
+        trap,
+    )
+    await db.execute(
+        """INSERT INTO scouting_pins(tenant_id,field_id,pin_id,lat,lng,issue_category,crop,issue_code)
+           VALUES($1,$2,$3,15.37,44.19,'pest','wheat','wheat.aphid')""",
+        *scope,
+        pin,
+    )
+    await db.execute(
+        """INSERT INTO field_tasks(tenant_id,field_id,task_id,task_type,source_scouting_pin_id,assigned_to)
+           VALUES($1,$2,$3,'scouting',$4,'inspector')""",
+        *scope,
+        inspection,
+        pin,
+    )
+    photo_sha = "b" * 64
+    photo = await db.fetchval(
+        """INSERT INTO scout_photo_evidence
+              (tenant_id,field_id,pin_id,object_ref,content_sha256,mime_type,size_bytes,
+               image_width,image_height,uploaded_by)
+           VALUES($1,$2,$3,$4,$5,'image/jpeg',100,10,10,'inspector') RETURNING evidence_id""",
+        *scope,
+        pin,
+        f"s3://fixture/scouting-photos/v1/{tenant}/{pin}/{photo_sha}",
+        photo_sha,
+    )
+    await db.execute(
+        """INSERT INTO inspection_evidence_versions
+              (tenant_id,field_id,task_id,version,pin_id,notes,photo_evidence_id,
+               photo_content_sha256,digest,recorded_by)
+           VALUES($1,$2,$3,1,$4,'aphids',$5,$6,$7,'inspector')""",
+        *scope,
+        inspection,
+        pin,
+        photo,
+        photo_sha,
+        evidence_digest(photo, photo_sha, "aphids"),
+    )
+    await db.executemany(
+        """INSERT INTO inspection_handoffs
+              (tenant_id,field_id,task_id,revision,action,previous_assignee,assignee,actor,reason,evidence_version)
+           VALUES($1,$2,$3,$4,$5,'inspector','inspector',$6,$7,$8)""",
+        [
+            (*scope, inspection, 1, "accept", "inspector", None, None),
+            (*scope, inspection, 2, "submit", "inspector", "aphids", 1),
+            (*scope, inspection, 3, "approve", "reviewer", "confirmed", 1),
+        ],
+    )
+    await db.execute(
+        "UPDATE field_tasks SET status='completed',completed_at=clock_timestamp() WHERE task_id=$1",
+        inspection,
+    )
+    reason = "Recount aphids on the next visit"
+    visit = command(
+        2,
+        "pest_visit",
+        trap_id=trap,
+        telemetry_id=telemetry,
+        pin_id=pin,
+        follow_up_reason=reason,
+    )
+    await post("farmer", visit, 403)
+    issued = await post("engineer", visit)
+    assert issued["event_id"] == visit["event_id"]
+    await db.execute(
+        """INSERT INTO field_tasks(tenant_id,field_id,task_id,task_type,source_agent,source_event_type)
+           VALUES($1,$2,$3,'scouting','work-order','WORK_ORDER_CREATED')""",
+        *scope,
+        task,
+    )
+    await db.execute(
+        """INSERT INTO work_orders(tenant_id,field_id,work_order_id,recommendation_id,wo_type,payload)
+           VALUES($1,$2,$3,$4,'scouting',$5::jsonb)""",
+        *scope,
+        order,
+        "visit:" + issued["event_id"],
+        json.dumps({"field_task_id": str(task)}),
+    )
+    await post("engineer", command(3, "recommendation", work_order_id=str(order)))
+    pending = await read("farmer", target=field)
+    assert pending["pending_task_id"] == str(task) and pending["pending_task_type"] == "scouting"
+    assert pending["pending_scouting_reason"] == reason and not pending["pending_task_stale"]
+    # The v277 trigger appends a reopen handoff, invalidating the evidence
+    # previously approved. The outstanding order cannot be accepted anymore.
+    async with db.transaction():
+        await db.execute("SELECT set_config('app.current_user_id','reviewer',true)")
+        await db.execute(
+            "UPDATE field_tasks SET status='pending',completed_at=NULL WHERE task_id=$1", inspection
+        )
+    assert (
+        await db.fetchval(
+            "SELECT action FROM inspection_handoffs WHERE task_id=$1 ORDER BY revision DESC LIMIT 1",
+            inspection,
+        )
+        == "reopen"
+    )
+    stale = await read("farmer", target=field)
+    assert stale["pending_task_stale"] and stale["pending_scouting_reason"] is None
+    refusal = await post(
+        "farmer",
+        command(4, "response", task_id=str(task), decision="accepted", reason="will scout"),
+        409,
+    )
+    assert refusal["detail"] == "stale_visit_follow_up"
+    assert (
+        await db.fetchval(
+            "SELECT max(revision) FROM extension_events WHERE tenant_id=$1 AND field_id=$2", *scope
+        )
+        == 4
+    )
+    await post(
+        "farmer",
+        command(
+            4, "response", task_id=str(task), decision="rejected", reason="inspection reopened"
+        ),
+    )
+    assert (await read("farmer", target=field))["pending_task_id"] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("grade", ["HIGH", "MEDIUM", "LOW"])
+def test_engine_summary_allows_only_seasonal_scouting(grade):
+    record = generate_recommendation({"quality_grade": grade}).to_log_dict()
+    assert _assignment_basis(record, "scouting", "s") == "agronomist_scouting"
+    assert _assignment_basis(record, "scouting", None) is None
+    for kind in ("irrigation", "spraying", "fertilization", "harvest"):
+        assert _assignment_basis(record, kind, "s") is None
+    for change in (
+        {"wo_type": "irrigation"},
+        {"recommended_operation": "irrigation"},
+        {"status": "blocked"},
+        {"headline": " "},
+        {"quality_grade": "UNKNOWN"},
+        {"guardrail_blocked": True},
+        {"confidence": "blocked"},
+    ):
+        assert _assignment_basis(record | change, "scouting", "s") is None
+    assert _assignment_basis(record | {"wo_type": "scouting"}, "scouting", "s") == "stored_action"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("state", [None, "limited", "pending_lab"])
+def test_blocked_engine_cannot_authorize_even_typed_scouting(state):
+    record = generate_recommendation({"quality_grade": "BLOCKED"}, field_state=state).to_log_dict()
+    assert _assignment_basis(record, "scouting", "s") is None
+    assert _assignment_basis(record | {"wo_type": "scouting"}, "scouting", "s") is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"extension": {"kind": "review", "verdict": "reviewed", "reason": "   "}},
+        {"extension": {"kind": "flow_meter", "metered_m3": 100}},
+        {"extension": {"kind": "unknown"}},
+        {"extension": None},
+        {"task_id": "incompatible"},
+        {"expected_revision": True},
+        {"expected_revision": -1},
+        {"tenant_id": str(uuid4())},
+        {"measurement": {}},
+        {"irrigation_observation": {}},
+    ],
+)
+def test_bad_commands_never_reach_legacy_queue(changes):
+    body = (
+        envelope(
+            {"kind": "consent", "grant": False, "reviewer_id": "review", "purpose": "impact_review"}
+        )
+        | changes
+    )
+    with pytest.raises(ValidationError):
+        TypeAdapter(ExtensionRequest | observations.ObservationInput).validate_python(body)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_default_off_before_db(monkeypatch):
+    monkeypatch.delenv("SAHOOL_EXTENSION_EVIDENCE", raising=False)
+    req = ExtensionRequest.model_validate(
+        envelope({"kind": "recommendation", "work_order_id": str(uuid4())})
+    )
+    for call in (read_extension(person(), "f", "s"), record_extension(person(), req)):
+        with pytest.raises(HTTPException) as exc:
+            await call
+        assert exc.value.status_code == 404
+
+
+@pytest.mark.unit
+def test_reviewer_is_neither_author_nor_executor_and_consent_expires():
+    now = datetime.now(UTC)
+    consent = dict(
+        kind="consent",
+        grant=True,
+        actor="farmer",
+        reviewer_id="reviewer",
+        expires_at=(now + timedelta(days=1)).isoformat(),
+    )
+    history = [consent, dict(kind="impact", actor="engineer")]
+    assert _can_review(history, person("reviewer"), now)
+    assert not _can_review(history, person("stranger"), now)
+    assert not _can_review(
+        history + [dict(actor="reviewer", kind="register")], person("reviewer"), now
+    )
+    assert not _can_review(
+        history + [dict(actor="another", kind="verification", executor="reviewer")],
+        person("reviewer"),
+        now,
+    )
+    assert not _active(history, now + timedelta(days=1))
+    assert not _active(history + [consent | dict(grant=False)], now)
+
+
+@pytest.mark.skipif(
+    os.getenv("DOK_LIVE_MIGRATED") != "1", reason="isolated migrated PostgreSQL required"
+)
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_extension_http_live(monkeypatch):
+    import asyncpg
+
+    tenant = str(uuid4())
+    other = str(uuid4())
+    suffix = uuid4().hex[:12]
+    farm = "farm" + suffix
+    f, c = "f" + suffix, "c" + suffix
+    task, wo = uuid4(), uuid4()
+    role = "dok_" + suffix
+    dsn = os.environ["DOK_TEST_DSN"]
+    db = await asyncpg.connect(dsn)
+    pool = None
+    try:
+        # Privileged setup for this disposable fixture only.
+        await db.execute(f"CREATE ROLE {role} NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        await db.execute(
+            f"GRANT SELECT ON fields,farms,seasons,work_orders,recommendations,field_tasks,farm_access_grants,extension_events,as_applied_irrigation_runs,irrigation_manual_executions TO {role}"
+        )
+        await db.execute(f"GRANT INSERT ON extension_events TO {role}")
+        await db.execute(
+            f"GRANT SELECT ON iot_devices,device_telemetry,scouting_pins,inspection_handoffs,"
+            f"inspection_evidence_versions,scout_photo_evidence TO {role}"
+        )
+        await db.execute(
+            "INSERT INTO farms(farm_id,name,tenant_id,timezone) VALUES($1,'synthetic',$2,'Asia/Aden')",
+            farm,
+            tenant,
+        )
+        for actor in ["farmer", "engineer", "reviewer"]:
+            await db.execute(
+                "INSERT INTO farm_access_grants(tenant_id,farm_id,user_id,granted_by) VALUES($1,$2,$3,'owner')",
+                tenant,
+                farm,
+                actor,
+            )
+        for field in (f, c):
+            await db.execute(
+                """INSERT INTO fields(tenant_id,field_id,farm_id,name,area_ha,soil_type,crop)
+                    VALUES($1,$2,$3,$2,2,'loam','wheat')""",
+                tenant,
+                field,
+                farm,
+            )
+            for tag, status, offset in (("old", "closed", 365), ("new", "active", 0)):
+                await db.execute(
+                    """INSERT INTO seasons(tenant_id,field_id,season_id,status,irrigation_type,crops,sowing_date,season_end)
+                   VALUES($1,$2,$3,$4,'pivot','["wheat"]',CURRENT_DATE-($5::int+50),CURRENT_DATE-($5::int-30))""",
+                    tenant,
+                    field,
+                    field + tag,
+                    status,
+                    offset,
+                )
+        await db.execute(
+            """INSERT INTO recommendations(tenant_id,field_id,rec_id,delivered,recommendation,crop,provenance)
+             VALUES($1,$2,'rec',true,$3::jsonb,'wheat',$4::jsonb)""",
+            tenant,
+            f,
+            json.dumps(dict(wo_type="scouting")),
+            json.dumps(
+                {"input_snapshot": {"canonical_agronomic_context": {"season_id": f + "new"}}}
+            ),
+        )
+        await db.execute(
+            """INSERT INTO field_tasks(tenant_id,field_id,task_id,task_type,source_agent,source_event_type)
+            VALUES($1,$2,$3,'scouting','work-order','WORK_ORDER_CREATED')""",
+            tenant,
+            f,
+            task,
+        )
+        await db.execute(
+            """INSERT INTO work_orders(tenant_id,field_id,work_order_id,recommendation_id,wo_type,payload)
+            VALUES($1,$2,$3,'rec','scouting',$4::jsonb)""",
+            tenant,
+            f,
+            wo,
+            json.dumps({"field_task_id": str(task)}),
+        )
+
+        async def restrict(conn):
+            await conn.execute(f"SET ROLE {role}")
+            assert not await conn.fetchval(
+                "SELECT rolbypassrls OR rolsuper FROM pg_roles WHERE rolname=current_user"
+            )
+
+        pool = await asyncpg.create_pool(dsn, setup=restrict, min_size=1, max_size=4)
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
+        assert platform_runtime.get_pool() is pool
+        monkeypatch.setenv("SAHOOL_EXTENSION_EVIDENCE", "1")
+        monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+        app = FastAPI()
+        app.include_router(observations.router)
+        app.include_router(decision_impact.router)
+
+        async def subject(request: Request):
+            return person(request.headers["actor"], request.headers.get("tenant", tenant))
+
+        app.dependency_overrides[platform_runtime.get_current_user] = subject
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+
+            def body(rev, kind, **values):
+                return envelope(dict(kind=kind, **values), rev, field_id=f, season_id=f + "new")
+
+            async def post(actor, payload, status=200):
+                r = await client.post(
+                    "/api/v1/observations", headers={"actor": actor}, json=payload
+                )
+                assert r.status_code == status, (r.status_code, r.text)
+                return r.json()
+
+            async def read(actor, status=200, t=tenant, target=f):
+                r = await client.get(
+                    "/api/v1/decision/impact",
+                    params={"field_id": target, "extension_season_id": target + "new"},
+                    headers={"actor": actor, "tenant": t},
+                )
+                assert r.status_code == status, (r.status_code, r.text)
+                return r.json()
+
+            def report(field, old):
+                key = field + ("old" if old else "new")
+                return dict(
+                    tenant_id=tenant,
+                    field_id=field,
+                    season_id=key,
+                    period_id="prior" if old else "current",
+                    crop_id="wheat",
+                    area_ha=2,
+                    soil_class="loam",
+                    irrigation_method="pivot",
+                    evidence_id=key,
+                    observed_at=(datetime.now(UTC) - timedelta(days=365 if old else 0)).isoformat(),
+                    yield_kg=2000 if old else (3000 if field == f else 2200),
+                    revenue=5000,
+                    total_cost=2700,
+                    currency="YER",
+                    energy_kwh=100,
+                    energy_ref="energy" + key,
+                    grid_kg_co2e_per_kwh=0.4,
+                    factor_ref="grid",
+                )
+
+            assert (await read("owner"))["review_status"] == "unregistered"
+            reg = body(
+                0,
+                "register",
+                group_id="demo",
+                farmer_id="farmer",
+                lead_farmer=True,
+                agronomist_id="engineer",
+            )
+            await post("engineer", reg, 403)
+            a, b = await asyncio.gather(post("owner", reg), post("owner", reg))
+            assert {a["replayed"], b["replayed"]} == {True, False}
+            await post("owner", reg | {"expected_revision": 1}, 409)
+            await read("owner", 404, other)
+            await read("stranger", 404)
+            await read("reviewer", 403)
+            await read("viewer", 403)
+            consent = body(
+                1,
+                "consent",
+                reviewer_id="reviewer",
+                purpose="impact_review",
+                grant=True,
+                expires_at=(datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            )
+            await post("engineer", consent, 403)
+            await post("farmer", consent)
+            await post("engineer", body(2, "recommendation", work_order_id=str(wo)), 409)
+            base = body(
+                2,
+                "baseline",
+                baseline=report(f, True),
+                control_baseline=report(c, True),
+                control_season_id=c + "new",
+            )
+            invalid = base["extension"]["baseline"] | {"observed_at": datetime.now(UTC).isoformat()}
+            await post(
+                "engineer", base | {"extension": base["extension"] | {"baseline": invalid}}, 422
+            )
+            unknown = base["extension"]["baseline"] | {"metered_m3": 4, "meter_ref": str(uuid4())}
+            await post(
+                "engineer", base | {"extension": base["extension"] | {"baseline": unknown}}, 422
+            )
+            await post("engineer", base)
+            for crop, kind in (
+                ("tomato", "scouting"),
+                ("wheat", "irrigation"),
+                ("wheat", "scouting"),
+            ):
+                wrong_order, wrong_task = uuid4(), uuid4()
+                await db.execute(
+                    """INSERT INTO recommendations(tenant_id,field_id,rec_id,delivered,recommendation,crop,provenance)
+                    VALUES($1,$2,$3,true,$4::jsonb,$5,$6::jsonb)""",
+                    tenant,
+                    f,
+                    kind + crop,
+                    json.dumps(dict(season_id=f + "new", wo_type=kind)),
+                    crop,
+                    json.dumps(
+                        {
+                            "input_snapshot": {
+                                "canonical_agronomic_context": {
+                                    "season_id": f
+                                    + ("old" if (crop, kind) == ("wheat", "scouting") else "new")
+                                }
+                            }
+                        }
+                    ),
+                )
+                await db.execute(
+                    """INSERT INTO field_tasks(tenant_id,field_id,task_id,task_type,source_agent,source_event_type)
+                    VALUES($1,$2,$3,'scouting','work-order','WORK_ORDER_CREATED')""",
+                    tenant,
+                    f,
+                    wrong_task,
+                )
+                await db.execute(
+                    """INSERT INTO work_orders(tenant_id,field_id,work_order_id,recommendation_id,wo_type,payload)
+                    VALUES($1,$2,$3,$4,'scouting',$5::jsonb)""",
+                    tenant,
+                    f,
+                    wrong_order,
+                    kind + crop,
+                    json.dumps({"field_task_id": str(wrong_task)}),
+                )
+                await post(
+                    "engineer", body(3, "recommendation", work_order_id=str(wrong_order)), 409
+                )
+            await post(
+                "engineer",
+                body(3, "recommendation", work_order_id=str(wo), scouting_reason="extra"),
+                409,
+            )
+            await post("engineer", body(3, "recommendation", work_order_id=str(wo)))
+            response = body(
+                4, "response", task_id=str(task), decision="accepted", reason="will scout"
+            )
+            current = await read("farmer")
+            assert current["pending_task_id"] == str(task) and current["revision"] == 4
+            assert current["pending_task_type"] == "scouting"
+            assert current["reviewer_id"] == "reviewer" and "impact" not in current
+            await post("engineer", response, 403)
+            await db.execute(
+                "UPDATE seasons SET crops=$2::jsonb WHERE season_id=$1",
+                f + "new",
+                json.dumps(["tomato"]),
+            )
+            await post("farmer", response, 409)
+            await db.execute(
+                "UPDATE seasons SET crops=$2::jsonb WHERE season_id=$1",
+                f + "new",
+                json.dumps(["wheat"]),
+            )
+            await post("farmer", response)
+            assert (await read("engineer"))["decision_reason"] == "will scout"
+            verify = body(
+                5,
+                "verification",
+                task_id=str(task),
+                decision="observed",
+                evidence_ref="site-note",
+                reason="inspected",
+            )
+            await post("engineer", verify, 409)
+            outcome = build_work_order_outcome(
+                dict(recommendation_id="rec"),
+                task_id=str(task),
+                result="achieved",
+                evidence_ref="photo",
+                recorded_by="farmer",
+            )
+            await db.execute(
+                "UPDATE field_tasks SET status='completed',completed_at=clock_timestamp() WHERE task_id=$1",
+                task,
+            )
+            await post("engineer", verify, 409)
+            await db.execute(
+                "UPDATE work_orders SET payload=payload||$2::jsonb WHERE work_order_id=$1",
+                wo,
+                json.dumps({"outcome": outcome}),
+            )
+            await post("engineer", verify)
+            after = body(6, "impact", current=report(f, False), control=report(c, False))
+            await post("engineer", after)
+            data = await read("reviewer")
+            assert data["can_review"] and not (await read("engineer"))["can_review"]
+            assert data["impact"]["difference_in_differences"]["yield_kg_ha"] == 400
+            assert data["impact"]["current"]["kg_per_m3"] is None
+            assert "site-note" not in json.dumps(data) and "decision_reason" not in data
+            review = body(7, "review", verdict="reviewed", reason="checked paired evidence")
+            await post("engineer", review, 403)
+            await db.execute("UPDATE field_tasks SET status='cancelled' WHERE task_id=$1", task)
+            await post("reviewer", review, 409)
+            await read("reviewer", 409)
+            await db.execute("UPDATE field_tasks SET status='completed' WHERE task_id=$1", task)
+            await post("reviewer", review)
+            assert (await read("reviewer"))["review_status"] == "reviewed"
+            await post(
+                "farmer",
+                body(8, "consent", reviewer_id="reviewer", purpose="impact_review", grant=False),
+            )
+            await read("reviewer", 403)
+            assert (await read("owner"))["revision"] == 9
+            await db.execute(
+                "INSERT INTO farms(farm_id,name,tenant_id,timezone) VALUES($1,'moved',$2,'Asia/Aden')",
+                farm + "b",
+                tenant,
+            )
+            await db.execute("UPDATE fields SET farm_id=$1 WHERE field_id=$2", farm + "b", f)
+            await read("owner", 404)
+            await post("owner", reg, 404)
+            await db.execute("UPDATE fields SET farm_id=$1 WHERE field_id=$2", farm, f)
+            await _check_reviewed_visit(db, tenant, c, f, post, read, report)
+            async with pool.acquire() as conn:
+                assert await conn.fetchval("SELECT count(*) FROM extension_events") == 0
+            with pytest.raises(asyncpg.PostgresError, match="extension_event_immutable"):
+                await db.execute("DELETE FROM extension_events WHERE tenant_id=$1", tenant)
+    finally:
+        if pool:
+            await pool.close()
+        await db.execute(f"DROP OWNED BY {role}")
+        await db.execute(f"DROP ROLE {role}")
+        await db.close()

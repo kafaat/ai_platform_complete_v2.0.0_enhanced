@@ -5,13 +5,7 @@
 عقد المشاهدات القديم محفوظ؛ أضيف مظروف إفادة الري المرتبطة بالمهمة إلى المسار نفسه.
 لا يضيف المظروف مساراً، ولا يحوّل المشاهدة إلى اعتماد ري أو قيد مياه.
 
-الدوالّ/الثوابت النقيّة (``core.offline_first``) تُستورَد مباشرةً من وحدتها — وهي
-نفس الكائنات التي يستوردها ``main`` (يبقى استخدامها هناك في ``/api/v1/sync`` فلا
-يتيتّم استيرادها). أمّا التبعيات/النماذج وطابور المزامنة المُعرَّفة في ``main``
-(``ObservationRequest``/``UserSchema``/``_OFFLINE_QUEUE``) فتبقى هناك وتُستورَد من
-``api.main`` حفظاً لـ``_rebuild_pydantic_models`` واستيرادات الاختبارات. لتفادي
-الاستيراد الدائريّ: ``api.main`` يستورد هذا الموجِّه في نهايته فقط (بعد تعريف كلّ
-التبعيات/النماذج)، فيُحلّ الاستيراد.
+تُفحص طلبات الإرشاد صراحةً قبل قبول أي مشاهدة قديمة.
 """
 
 from __future__ import annotations
@@ -26,6 +20,7 @@ from pydantic import BeforeValidator
 
 from api import farm_scope
 from api.api_models import ObservationRequest
+from api.extension_program import ExtensionRequest, record_extension
 from api.irrigation_observations import TaskIrrigationObservationRequest
 from api.platform_runtime import (
     _OFFLINE_QUEUE,
@@ -39,6 +34,8 @@ router = APIRouter()
 
 
 def _select_observation_contract(value):
+    if isinstance(value, dict) and "extension" in value:
+        return ExtensionRequest.model_validate(value)
     # Never let an invalid irrigation envelope fall back to the legacy model,
     # whose compatibility behavior ignores unknown fields.
     if isinstance(value, dict) and ("irrigation_observation" in value or "task_id" in value):
@@ -54,7 +51,7 @@ ObservationInput = Annotated[
 
 @router.post("/api/v1/observations")
 async def observations(
-    req: ObservationInput,
+    req: ExtensionRequest | ObservationInput,
     user: UserSchema = Depends(require_permission(Permission.OBSERVATION_RECORD)),
 ):
     """تسجيل مشاهدة بالعقد القديم أو مظروف {task_id, irrigation_observation}.
@@ -71,6 +68,9 @@ async def observations(
             raise
         except Exception as exc:  # noqa: BLE001
             raise _db_unavailable("تسجيل ملاحظة الري", exc) from exc
+
+    if isinstance(req, ExtensionRequest):
+        return await record_extension(user, req)
 
     if req.tenant_id != user.tenant_id:
         raise HTTPException(status_code=403, detail="Tenant mismatch")

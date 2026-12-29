@@ -1,0 +1,255 @@
+"""Descriptive matched field reports for a single intervention (DOK-10..14).
+
+Each observation covers a whole field and reporting period. Costs include the
+intervention once. Inputs are reported totals, not authenticated solely by
+naming a source. The caller must authorize all four field/season pairs and
+bind the current withdrawal to the workflow's meter evidence.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import datetime
+from typing import Annotated, Self
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from core.farm_costing import ActualCostLine, compute_profitability
+from core.farm_operations_ledger import resolve_report_currency
+from core.field_trial_design import MIN_REPLICATIONS
+from core.impact_measurement import SAVINGS_CLAIM
+from core.season_comparison import SeasonMetrics, compare_seasons
+
+_Key = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=160, pattern=r"^[^\x00-\x1f\x7f]+$"
+    ),
+]
+_Count = Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
+_Metrics = dict[str, float | None]
+
+
+class ImpactObservation(BaseModel):
+    """References identify period reports, not the physical devices used repeatedly."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
+
+    tenant_id: _Key
+    field_id: _Key
+    season_id: _Key
+    period_id: _Key | None = None  # cross-field cycle when season IDs are field-specific
+    crop_id: _Key
+    soil_class: _Key
+    irrigation_method: _Key
+    observed_at: AwareDatetime
+    area_ha: float = Field(strict=True, gt=0, allow_inf_nan=False)
+    evidence_id: _Key
+    yield_kg: _Count | None = None
+    metered_m3: _Count | None = None
+    meter_ref: _Key | None = None
+    energy_kwh: _Count | None = None  # pumping electricity for this withdrawal only
+    energy_ref: _Key | None = None
+    revenue: _Count | None = None
+    total_cost: _Count | None = None
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    grid_kg_co2e_per_kwh: _Count | None = None
+    factor_ref: _Key | None = None
+
+    @model_validator(mode="after")
+    def check_sources(self) -> Self:
+        if any(
+            value.casefold() in {"unknown", "n/a", "غير معروف", "غير محدد"}
+            for value in (self.crop_id, self.soil_class, self.irrigation_method)
+        ):
+            raise ValueError("known_matching_attributes_required")
+        if self.yield_kg is self.metered_m3 is self.energy_kwh is None and (
+            self.revenue is None or self.total_cost is None
+        ):
+            raise ValueError("observation_without_measures")
+        if (self.revenue is not None or self.total_cost is not None) and not self.currency:
+            raise ValueError("report_currency_required")
+        for value, reference in (
+            (self.metered_m3, self.meter_ref),
+            (self.energy_kwh, self.energy_ref),
+            (self.grid_kg_co2e_per_kwh, self.factor_ref),
+        ):
+            if (value is None) != (reference is None):
+                raise ValueError("measurement_reference_mismatch")
+        return self
+
+
+class ImpactStudy(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
+
+    baseline: ImpactObservation
+    current: ImpactObservation
+    control_baseline: ImpactObservation
+    control: ImpactObservation
+
+
+def _identity(value: str) -> str:
+    """Canonical spelling for distinctness checks, even for compact UUIDs."""
+    try:
+        return str(UUID(value))
+    except ValueError:
+        return value.casefold()
+
+
+def _validate_pairing(
+    study: ImpactStudy,
+    tenant_id: str,
+    field_id: str,
+    season_id: str,
+    intervention_at: datetime,
+    as_of: datetime,
+) -> None:
+    before, after = study.baseline, study.current
+    previous, control = study.control_baseline, study.control
+    if intervention_at.utcoffset() is None or as_of.utcoffset() is None:
+        raise ValueError("aware_time_required")
+    if (after.field_id, after.season_id) != (field_id, season_id):
+        raise ValueError("intervention_scope_mismatch")
+    if (
+        before.field_id != field_id
+        or previous.field_id != control.field_id
+        or _identity(control.field_id) == _identity(field_id)
+    ):
+        raise ValueError("distinct_matched_fields_required")
+    for left, right in ((before, after), (previous, control)):
+        if not (left.observed_at < intervention_at < right.observed_at <= as_of):
+            raise ValueError("observations_must_bracket_intervention")
+        if _identity(left.season_id) == _identity(right.season_id) or _identity(
+            left.period_id or left.season_id
+        ) == _identity(right.period_id or right.season_id):
+            raise ValueError("distinct_seasons_required")
+    for left, right in ((before, previous), (after, control)):
+        if (left.period_id or left.season_id) != (right.period_id or right.season_id):
+            raise ValueError("matched_periods_required")
+
+    seen: set[str] = set()
+    factors: dict[str, float] = {}
+    for row in (before, after, previous, control):
+        if row.tenant_id != tenant_id:
+            raise ValueError("report_scope_mismatch")
+        if (row.crop_id, row.soil_class, row.irrigation_method) != (
+            after.crop_id,
+            after.soil_class,
+            after.irrigation_method,
+        ):
+            raise ValueError("matched_crop_soil_irrigation_required")
+        references = {_identity(v) for v in (row.evidence_id, row.meter_ref, row.energy_ref) if v}
+        if seen & references:
+            raise ValueError("reused_observation")
+        seen.update(references)
+        if row.factor_ref and row.grid_kg_co2e_per_kwh is not None:
+            factor = factors.setdefault(row.factor_ref, row.grid_kg_co2e_per_kwh)
+            if factor != row.grid_kg_co2e_per_kwh:
+                raise ValueError("inconsistent_emissions_factor")
+
+
+def _checked(value: float) -> float:
+    if not math.isfinite(value):
+        raise ValueError("nonfinite_derived_metric")
+    return value
+
+
+def _ratio(value: float | None, divisor: float | None) -> float | None:
+    return _checked(value / divisor) if value is not None and divisor else None
+
+
+def _metrics(row: ImpactObservation) -> _Metrics:
+    margin = None
+    if row.revenue is not None and row.total_cost is not None and row.currency:
+        cost = ActualCostLine(
+            source_id=row.evidence_id,
+            season_id=row.season_id,
+            category="season_total",
+            actual_cost=row.total_cost,
+            currency=row.currency,
+            source="extension_report",
+        )
+        margin = compute_profitability(
+            row.season_id, revenue=row.revenue, cost_lines=[cost], currency=row.currency
+        ).gross_margin
+    emissions = None
+    if row.energy_kwh is not None and row.grid_kg_co2e_per_kwh is not None:
+        emissions = _checked(row.energy_kwh * row.grid_kg_co2e_per_kwh)
+    return {
+        "yield_kg_ha": _ratio(row.yield_kg, row.area_ha),
+        "withdrawal_m3_ha": _ratio(row.metered_m3, row.area_ha),
+        "pumping_kwh_ha": _ratio(row.energy_kwh, row.area_ha),
+        "kg_per_m3": _ratio(row.yield_kg, row.metered_m3),
+        "kg_per_kwh": _ratio(row.yield_kg, row.energy_kwh),
+        "kwh_per_m3": _ratio(row.energy_kwh, row.metered_m3),
+        "margin_per_ha": _ratio(margin, row.area_ha),
+        "pumping_kg_co2e_ha": _ratio(emissions, row.area_ha),
+    }
+
+
+def _delta(after: _Metrics, before: _Metrics) -> _Metrics:
+    return {
+        key: _checked(a - b) if a is not None and (b := before[key]) is not None else None
+        for key, a in after.items()
+    }
+
+
+def _yield_change(current: ImpactObservation, baseline: ImpactObservation) -> float | None:
+    """Use the season comparator's zero-baseline convention; never impute a percentage."""
+
+    def season(row: ImpactObservation) -> SeasonMetrics:
+        value = _ratio(row.yield_kg, row.area_ha)
+        return SeasonMetrics(row.season_id, row.crop_id, yield_t_ha=_ratio(value, 1000))
+
+    summary = compare_seasons(season(current), season(baseline))
+    pct = summary["metrics"].get("yield_t_ha", {}).get("percent_change")
+    return _checked(pct) if pct is not None else None
+
+
+def evaluate_impact(
+    study: ImpactStudy,
+    *,
+    tenant_id: str,
+    field_id: str,
+    season_id: str,
+    intervention_at: datetime,
+    as_of: datetime,
+) -> dict:
+    """Current minus baseline per field, then subtract the control's change.
+
+    A single matched pair does not establish parallel trends or replication.
+    The report cannot authorize promotion, certify savings or verify field data.
+    """
+    study = ImpactStudy.model_validate(study)
+    _validate_pairing(study, tenant_id, field_id, season_id, intervention_at, as_of)
+    rows = (study.baseline, study.current, study.control_baseline, study.control)
+    currency = resolve_report_currency([row.currency for row in rows], None)
+    baseline, current, previous, control = map(_metrics, rows)
+    change = _delta(current, baseline)
+    control_change = _delta(control, previous)
+    difference = _delta(change, control_change)
+    return {
+        "status": "partial" if None in difference.values() else "complete",
+        "evidence_status": "reported",
+        "currency": currency,
+        "baseline": baseline,
+        "current": current,
+        "control_baseline": previous,
+        "control": control,
+        "change": change,
+        "control_change": control_change,
+        "difference_in_differences": difference,
+        "yield_change_pct": _yield_change(study.current, study.baseline),
+        "control_yield_change_pct": _yield_change(study.control, study.control_baseline),
+        "emissions_scope": "estimated_grid_pumping_electricity_only",
+        "causal_claim": False,
+        "promotion_signal": False,
+        "matched_pairs": 1,
+        "trial_min_replications": MIN_REPLICATIONS,
+        "savings_claim": {
+            **SAVINGS_CLAIM,
+            "basis": "matched_reported_withdrawals",
+            "not_a_saving_ar": "تغيّر السحب في حقلين لا يثبت وفر الاستهلاك ولا سببه.",
+        },
+    }

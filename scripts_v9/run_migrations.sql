@@ -771,15 +771,17 @@
 \i migrations/v334_as_applied_evidence_append_only.sql
 \echo '═══ 313. v335_as_applied_run_openings.sql ═══'
 \i migrations/v335_as_applied_run_openings.sql
-\echo '═══ 314. v336_drone_quality_records.sql ═══'
+\echo '═══ 314. v350_extension_events.sql ═══'
+\i migrations/v350_extension_events.sql
+\echo '═══ 315. v336_drone_quality_records.sql ═══'
 \i migrations/v336_drone_quality_records.sql
-\echo '═══ 315. v337_device_measurement_identity.sql ═══'
+\echo '═══ 316. v337_device_measurement_identity.sql ═══'
 \i migrations/v337_device_measurement_identity.sql
-\echo '═══ 316. v338_automation_rule_time_basis.sql ═══'
+\echo '═══ 317. v338_automation_rule_time_basis.sql ═══'
 \i migrations/v338_automation_rule_time_basis.sql
-\echo '═══ 317. v339_weather_overlay_evidence.sql ═══'
+\echo '═══ 318. v339_weather_overlay_evidence.sql ═══'
 \i migrations/v339_weather_overlay_evidence.sql
-\echo '═══ 318. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 319. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 319. v206_rls_final_hardening.sql ═══'
+\echo '═══ 320. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql
