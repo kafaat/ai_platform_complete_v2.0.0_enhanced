@@ -294,6 +294,13 @@ def build_canonical_energy_microgrid_capability(
             }
         )
 
+    profiles = {
+        item["load_id"]: {"load_type": item["load_type"], "continuous_kw": item["continuous_kw"]}
+        for item in governed_loads
+    }
+    if len(profiles) != len(governed_loads):
+        blockers.append("DUPLICATE_LOAD_ID")
+
     if not weather_hours:
         blockers.append("HOURLY_SOLAR_FORECAST_REQUIRED")
 
@@ -374,6 +381,7 @@ def build_canonical_energy_microgrid_capability(
         "generator_digest": generator_digest,
         "grid_digest": grid_digest,
         "load_set_digest": energy_load_set_digest(loads),
+        "load_profiles": profiles,
         "load_profile_digests": sorted(
             digest for digest in (item.get("evidence_digest") for item in governed_loads) if digest
         ),

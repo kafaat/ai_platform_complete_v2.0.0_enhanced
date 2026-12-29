@@ -157,22 +157,55 @@ def _controller_state(controller: dict[str, Any], machine_id: str) -> dict[str, 
     }
 
 
+def _joint_power_fits(
+    profiles: Any,
+    permitted: set[str],
+    required: set[str],
+    pump_demand_kw: float,
+    supply_kw: float,
+) -> bool:
+    """Reserve every permitted load once, using the highest demand for this pump."""
+    if not isinstance(profiles, dict):
+        return False
+    total_kw = 0.0
+    pump_count = 0
+    for load_id in sorted(permitted):
+        profile = profiles.get(load_id)
+        if not isinstance(profile, dict):
+            return False
+        kw = _number(profile.get("continuous_kw"))
+        if kw is None or kw <= 0:
+            return False
+        if load_id in required and profile.get("load_type") == "main_pump":
+            pump_count += 1
+            kw = max(kw, pump_demand_kw)
+        total_kw += kw
+    return pump_count == 1 and total_kw <= supply_kw + 1e-9
+
+
 def _hourly_windows(
     *,
     energy: dict[str, Any],
     hydraulic_power_kw: float | None,
+    solver_power_kw: float,
     required_load_ids: set[str],
 ) -> list[dict[str, Any]]:
+    evidence = energy.get("evidence")
+    profiles = evidence.get("load_profiles") if isinstance(evidence, dict) else None
+    pump_demand_kw = max(hydraulic_power_kw or 0.0, solver_power_kw)
     windows: list[dict[str, Any]] = []
     for envelope in list(energy.get("hourly_envelopes") or []):
         permitted = set(str(item) for item in envelope.get("permitted_load_ids") or [])
         max_power = _number(envelope.get("maximum_continuous_load_kw")) or 0.0
         power_ok = hydraulic_power_kw is None or hydraulic_power_kw <= max_power + 1e-9
-        loads_ok = not required_load_ids or required_load_ids.issubset(permitted)
+        loads_ok = required_load_ids.issubset(permitted)
+        joint_ok = _joint_power_fits(
+            profiles, permitted, required_load_ids, pump_demand_kw, max_power
+        )
         windows.append(
             {
                 "hour": str(envelope.get("hour") or ""),
-                "operational": bool(power_ok and loads_ok),
+                "operational": bool(power_ok and loads_ok and joint_ok),
                 "permitted_load_ids": sorted(permitted),
                 "maximum_available_power_kw": round(max_power, 6),
                 "maximum_starting_kva": round(
@@ -187,6 +220,7 @@ def _hourly_windows(
                     for code, failed in (
                         ("HYDRAULIC_POWER_EXCEEDS_ENERGY_WINDOW", not power_ok),
                         ("REQUIRED_ENERGY_LOAD_NOT_PERMITTED", not loads_ok),
+                        ("JOINT_POWER_LIMIT_EXCEEDED", power_ok and loads_ok and not joint_ok),
                     )
                     if failed
                 ),
@@ -306,10 +340,14 @@ def build_canonical_irrigation_capability_graph(
         blockers.append("GRAPH_CAPACITY::NO_SAFE_EVENT_DEPTH")
 
     hydraulic_power_kw = _number(hydraulic.get("electrical_power_kw"))
+    # Use the same published flow and specific energy precision as the hourly solver.
+    specific_energy = _number(hydraulic.get("specific_energy_kwh_m3"))
+    solver_power_kw = round(maximum_flow, 6) * round(specific_energy or 0.0, 8) * 3.6
     required_loads = set(str(item) for item in required_energy_load_ids or [])
     hourly_windows = _hourly_windows(
         energy=energy,
         hydraulic_power_kw=hydraulic_power_kw,
+        solver_power_kw=solver_power_kw,
         required_load_ids=required_loads,
     )
     if not hourly_windows:
@@ -386,11 +424,7 @@ def build_canonical_irrigation_capability_graph(
             min(machine_depth, safe_event_depth) if machine_depth and safe_event_depth else 0.0, 6
         ),
         "runoff_safety_factor": round(_number(sprinkler.get("runoff_safety_factor")) or 0.0, 6),
-        "specific_energy_kwh_m3": (
-            None
-            if _number(hydraulic.get("specific_energy_kwh_m3")) is None
-            else round(float(hydraulic["specific_energy_kwh_m3"]), 8)
-        ),
+        "specific_energy_kwh_m3": None if specific_energy is None else round(specific_energy, 8),
         "minimum_rest_hours": round(_number(well.get("minimum_rest_hours")) or 0.0, 6),
         "required_energy_load_ids": sorted(required_loads),
         "hourly_operating_windows": hourly_windows,

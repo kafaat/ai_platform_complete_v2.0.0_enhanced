@@ -300,7 +300,9 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
             assert windows[0]["reason_codes"] == ["REQUIRED_ENERGY_LOAD_NOT_PERMITTED"]
             assert windows[0]["permitted_load_ids"] == [str(pump_load)]
             assert set(windows[1]["permitted_load_ids"]) == {str(pump_load), str(machine_load)}
-            assert graph["evidence"]["energy_capability_digest"] == energy_payload["capability_digest"]
+            assert (
+                graph["evidence"]["energy_capability_digest"] == energy_payload["capability_digest"]
+            )
             assert (
                 await db.fetchval(
                     "SELECT capability_digest FROM canonical_irrigation_capability_graphs"

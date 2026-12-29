@@ -1038,9 +1038,7 @@ async def _resolve_irrigation_capability_graph(
         energy_capability=products["energy"],
         controller=controller,
         required_energy_load_ids=[
-            load["load_id"]
-            for load in loads
-            if (load["asset_id"], load["load_type"]) in required
+            load["load_id"] for load in loads if (load["asset_id"], load["load_type"]) in required
         ],
         now=now,
     )
