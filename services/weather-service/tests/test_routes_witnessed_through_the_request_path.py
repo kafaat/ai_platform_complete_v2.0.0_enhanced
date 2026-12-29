@@ -285,7 +285,9 @@ def test_state_report_route_reads_the_state_not_the_engine(client):
 
 
 @pytest.mark.parametrize(
-    "where", ["{}", "[{}]", "[[1.0, {}]]"], ids=["plain", "row", "row of rows"]
+    "where",
+    ["{}", "[{}]", "[[1.0, {}]]", '{"rain": {}}', '[{"rain": {}}]'],
+    ids=["plain", "row", "row of rows", "named", "named row"],
 )
 def test_an_overflow_is_refused_however_deep_the_product_keeps_it(where):
     product = {"daily": json.loads(where.replace("{}", "1e999"))}

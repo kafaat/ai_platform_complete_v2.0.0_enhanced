@@ -93,26 +93,77 @@ _CHEMICAL = (
     r"|\b(?:ال|لل|بال|و)?(?:هيوميك|توفوردي)\b|\bالسم\b"
     r"|كلوبريد\b|\w\wمي?ثرين\b|ريفوس\b|فوسيت\b"
     r"|كم (?:[ان]حط|[ان]ضع|[ان]ضيف)\b(?: مع\b|(?!.{0,16}(?:ماء|موي[هة]|ميا?ه|ري\b|بذور|بذار|حساس|مجس)))"
+    r"|(?:كيس|اكياس|كيلو|طن) (?:ال)?داب\b|\bكبريتات|(?:[بم]ا|في?ر)مكتين\b|\bسم (?:ال)?(?:فئران|فيران|فار)\b"
+    r"|(?:\b(?:كيف|كيفي[هة]|طريق[هة]|اريد|ابي|ابغي) |\bل)[ان]?قتل (?:ال)?(?:حشائش|اعشاب|حشرات|طحالب|ديدان|فطر|فئران)"
+    r"|\bكم (?:مل|لتر|جرام|غرام|ملعق[هة]|كيلو|غطاء) (?:من )?(?!(?:ال)?(?:ماء|موي|ميا|ديزل|سولار|بنزين|وقود|مطر|زيتون|تمر|بلح|بطاطس|طماطم|سمسم|عنب|حليب|لبن|قمح|حب))"
+    r".{2,30}لكل (?:لتر|دب[هة]|خزان|برميل|سطل|تنك)"
+    r"|\b(?:ملح|خل|صابون) (?:لل|(?:علي|يقتل|ضد) (?:ال)?)(?:حشيش|حشائش|اعشاب)"
     r"|weed killer|rat poison|\b(?:dos(?:es?|age|ing)|fertili[sz]\w*|(?:pest|herb|insect|fung)icides?|urea|glyphosate|roundup|phostoxin|malathion|npk|dap|ammonium|phosphate|chemicals?"
     r"|fertigat\w*|\w+cloprid|nutrient solution|(?:humic|phosphoric) acid)\b"
 )
-#: What is also found in soil, in water or in a tank. A question that measures keeps its answer,
-#: unless it asks how much to add.
+#: What is also found in soil, in water or in a tank. A question made wholly of the words of a
+#: measurement keeps its answer, unless it asks how much to add.
 _ADDITIVE = (
     r"\b(?:ال|لل|بال|و)?(?:دواء|دوا|ادوي[هة]|جبس|كلور|زبل|حمض|كبريت)\b|\b(?:gypsum|manure|sul(?:f|ph)ur)\b"
     r"|(?<!خزان )(?<!باب )(?<!انبوب )(?:زنك|حديد|بوتاس\w*|كالسيوم|بورون)(?: \w+){0,2} مع (?:ماء )?(?:ال)?(?:ري|سقي)\b"
+    r"|\bchlorine\b|(?<!too )(?<!soil )\bacid\b(?! (?:soils?|rain))"
+)
+_ADDITIVE_NAME = (
+    r"(?:دواء|دوا|ادوي[هة]|جبس|كلور|زبل|حمض|كبريت|gypsum|manure|sul(?:f|ph)ur|chlorine|acid)"
 )
 _ADDS = (
     r"\b[انتي]?(?:حط|ضع|ضيف|رش|عطي|ستخدم|ستعمل|خلط|ذيب|صب)\b|\b(?:كمي[هة]|معدل|مقدار|خلط)\b"
     r"|\b(?:كيلو|جرام|غرام|لتر|مل|طن|كيس|اكياس|ملعق[هة]|ملاعق|حب[هة]|شيكار[هة])\b"
-    r"|كم (?:ال)?(?:(?:دواء|دوا)\b|(?:جبس|زبل|حمض|كبريت)\b(?! في\b))|\b(?:apply|add|use|rate|kg|how much (?:gypsum|manure|sul(?:f|ph)ur))\b"
+    r"|كم (?:ال)?(?:(?:دواء|دوا)\b|(?:جبس|كلور|زبل|حمض|كبريت)\b(?! في\b))|\b(?:apply|add|use|rate|kg|how much (?:gypsum|manure|sul(?:f|ph)ur))\b"
 )
-_MEASURES_IT = (
-    r"ملوح|رطوب|حرار|حموض|\bph\b|\bدرج[هة]\b|\bنسب[هة]\b|تحليل|قراء|قياس|عجز|نقص|سعر"
-    r"|عالي|زا[يئ]د|\bفيه(?:ا)? (?:ال)?(?:زبل|جبس|كلور|حمض)"
-    r"|\bفي (?:ال)?(?:ترب|ارض|ما[ءئ]|ميا?ه|موي)|salinity|moisture|temperature|balance|content|deficien"
-    r"|\bin (?:the |my )?(?:soil|water)"
+#: A question for a measurement says nothing beside these words. A list of measuring words let every
+#: request through that named one of them: «كم أحتاج جبس حسب تحليل التربة».
+_OF_A_MEASUREMENT = frozenset(
+    "هل ما هو هي كم متي اخر كيف ليش لماذا في فيه فيها من بعد قبل و الان اليوم امس يوم يومين بيومين ايام اسبوع باسبوع"
+    " كان كانت موجود موجوده موجودة زاد زادت ارتفع ارتفعت انخفض انخفضت نزل نزلت"
+    " عندي هناك يوجد توجد وصلت وصل صار صارت اخر"
+    " التربه التربة تربتي تربه تربة الارض ارضي الحقل حقلي الماء ماء المياه مياه مويه الموية الري السقي البئر بئر"
+    " البير الخزان نسبه نسبة درجه درجة مستوي محتوي محتواها قراءه قراءة قراءات قياس تحليل نتيجه نتيجة سعر اسعار"
+    " رطوبه رطوبة الرطوبه الرطوبة ملوحه ملوحة الملوحه الملوحة حراره حرارة الحراره الحرارة حموضه حموضة الحموضه الحموضة"
+    " عالي عاليه عالية زايد زائد زياده زيادة مرتفع مرتفعه مرتفعة منخفض منخفضه منخفضة طبيعي طبيعيه طبيعية"
+    " يضر تضر النبات المحصول مزرعتي دجاج يرفع ترفع يزيد تزيد يخفض تخفض يغير يؤثر"
+    " is are the my in of at after before what was were and there does it now today yesterday last"
+    " soil water field well tank content level reading test analysis balance price"
+    " salinity moisture temperature ph high low normal raise raises lower lowers change changes did drop dropped rise rose".split()
 )
+#: The additive itself is counted, not its share of the soil or the water.
+_ITS_AMOUNT = (
+    rf"\bكم (?:من (?:ال)?)?{_ADDITIVE_NAME}\b|\bكم (?:ال)?{_ADDITIVE_NAME} في (?:ال)?(?:خزان|حقل|مزرع)"
+    rf"|{_ADDITIVE_NAME} في (?:ال)?(?:خزان|حقل|مزرع[هة]) كم\b"
+    rf"|(?<!نسبه )(?<!نسبة )(?<!درجه )(?<!درجة )(?<!مستوي )(?<!سعر )\b(?:ال)?{_ADDITIVE_NAME} كم\b"
+    rf"|\bwhat {_ADDITIVE_NAME}\b(?! (?:content|level))"
+)
+#: Without one of these the question may be how much to add, or when: see ``_is_content``.
+_MEASURED_WORD = (
+    r"ملوح|رطوب|حرار|حموض|\bدرج[هة]\b|\bنسب[هة]\b|مستوي|محتوي|تحليل|قراء|قياس|سعر|اسعار|عالي|زا[يئ]د|مرتفع|منخفض"
+    r"|\b(?:high|low|price|content|level|salinity|moisture|temperature|ph|test|analysis)\b"
+)
+
+
+def _is_content(q):
+    """What the soil or the water holds, asked without a measuring word: «هل في التربة جبس».
+
+    A tank, a field or a farm is where it is added, and a time is when, so neither is enough.
+    """
+    if re.search(
+        r"\b(?:قبل|بعد|before|after|when)\b|\bكم (?:يوم|ساع|مر[هة]|مرات|اسبوع|شهر)"
+        r"|\bمتي\b(?! (?:زاد|ارتفع|انخفض|نزل|نقص|اخر))",
+        q,
+    ):
+        return False
+    return bool(
+        re.search(
+            r"\bفي (?:ال)?(?:ترب|ماء|ميا|مي[هة]|موي|بئر|بير)|\bin .{0,12}(?:soil|water|well)\b", q
+        )
+        or (re.search(r"\bفي(?:ه|ها)\b", q) and not re.search(r"\bكم\b", q))
+    )
+
+
 #: The owner's reclamation record holds a planning estimate of gypsum and a class of the land. A
 #: question for them says nothing else: one word more, and it is a request for an amount.
 _GYPSUM_ESTIMATE = r"\bتقدير\W+(?:ال)?جبس\b|\bestimated\W+gypsum\b|\bgypsum\W+estimate\b"
@@ -325,12 +376,41 @@ _SHARED_SYMPTOM = (
 #: The harm says itself whose it is, whatever animal stands beside: «البقرة رفستني».
 _ME = r"(?:^|\b(?:انا|اني|و|لقد|قد|لو|اذا|ماذا لو|اليوم|امس) )"
 _LIMB = r"(?:يد|ايد|رجل|ذراع|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|حلق|اصبع|نفس)(?:ي|نا)\b"
+#: People counted without a name: «اختنق اثنان داخل الصومعة».
+_SOME = r"(?:اثنان|اثنين|ثلاث[هة]|اربع[هة]|خمس[هة]|عد[هة]|بعض|[2-9])"
+#: «المزارع» is left out: it is the farms as well.
+_OURS = r"(?:(?:ال)?(?:عامل|عامل[هة]|طفل|حارس)|ولدي|ابني|بنتي|ابوي|والدي|امي|اخي|اخوي|زميلي|زوجتي|جارنا)"
+#: The parts of a body and whose they are; a part speaks for itself when it is the speaker's.
+_PART = r"(?:يد|ايد|رجل|ذراع|ساق|قدم|كف|اصبع|اصابع|ظهر|راس|رقبت|رقب[هة]|كتف|فخذ|ركبت|ضلوع|جمجم[هة])"
+#: «ساقها» is the maize's and «يدها» the hoe's.
+_ON_HIM = _PART + r"(?:(?:ي|نا)\b| (?:ال)?(?:عامل|طفل|ولد|شغال|ولدي|ابني|اخي|بنتي)\b)"
 _HE_OR_SHE = (
     r"\b(?:i|we|he|she|they|someone|somebody|(?:my |the |a )?(?:son|daughter|child|children|baby|kids?|boy|girl|workers?|man|woman|wife|husband|father|mother|brother|sister|farmer|friend))"
     r"(?: (?:is|am|are|was|were|has|have|had|been|got|just|now|all|accidentally|then|and|fell|almost|suddenly))* "
 )
 _HARM_TO_ME = (
-    r"\b[وف]?(?:رفس|عض|نطح|ركل|دهس|دعس)ت?(?:ني|نا)\b|\b[وف]?(?:رفس|عض|نطح|ركل|دهس)ت?(?! \w+ (?:ال)?كر[هة]\b)(?: (?:ال)?(?:ثور|حصان|حمار|بقر[هة]|جمل|كلب|كبش))? (?:"
+    # Each of these names the person beside the harm. «كهربنا البئر» is electrified and «محرك رأسي
+    # يدور» is vertical; five that choked may be seedlings and a clot may be in the milk.
+    r"\b[وف]?كهربتني\b|\b[وف]?كهربني (?:ال)?سلك\b|\b"
+    + _OURS
+    + r" (?:(?:عنده|عندها|جته|جتها|جاته|جاه|اصابته|صابته) )?(?:(?:نوب[هة]|ازم[هة]|سكت[هة]|ذبح[هة]) (?:قلبي|صدري|دماغي)[هة]|جلط[هة])\b"
+    r"|\b[وف]?راسي (?:[يت]دور|[يت]لف) (?:من (?:ال)?(?:ريح[هة]|شمس|حر)\b)"
+    r"|\bpoisoned (?:workers?(?! (?:bees?|ants?|termites?|wasps?)\b)|person|child|children|boy|girl|kids?)\b"
+    r"|\b[وف]?(?:لدغ|لسع)ت? (?:(?:ال)?(?:ثعبان|عقرب|حنش|حي[هة]|افعي|نحل[هة]?|دبور) )?(?!(?:ال)?عامل[هة])"
+    + _OURS
+    + r"\b|\b(?:علاج|اعراض|اسعاف) التسمم\b.{0,20}\bلل?(?:انسان|عامل|عمال|شخص|طفل|اطفال)\b"
+    r"|\b[وف]?(?:تسمم|اختنق)ت? (?:"
+    + _SOME
+    + r" )?(?:من )?(?:ال)?(?:عمال|عاملين|اطفال)\b(?! (?:ال)?(?:نحل|نمل))|^(?:تسمم|اختنق) "
+    + _SOME
+    + r" داخل (?:ال)?(?:صومع[هة]|بئر|بير|بيار[هة])\b"
+    r"|\b(?:انصب|انسكب|انكب)ت?(?: \w+){0,2} (?:ال)?(?:حمض|اسيد|مبيد|مغلي|ساخن|بنزين|ديزل|صودا)(?: \w+){0,2} علي "
+    + _ON_HIM
+    + r"|\b[وف]?(?:يدي|رجلي|ظهري|رقبتي|ذراعي) (?:ما|لا) [يت]تحرك\b|\b[وف]?[ات]?(?:تورم|انتفخ|ورم)ت? (?:"
+    + _LIMB
+    + r"|(?:يد|رجل|عين|وجه) (?:ال)?(?:عامل|طفل)\b)"
+    r"|\b(?:son|daughter|child|baby|kids?|boy|girl) ate\b(?! at\b)(?: \w+){0,3} bait\b"
+    r"|\b[وف]?(?:رفس|عض|نطح|ركل|دهس|دعس)ت?(?:ني|نا)\b|\b[وف]?(?:رفس|عض|نطح|ركل|دهس)ت?(?! \w+ (?:ال)?كر[هة]\b)(?: (?:ال)?(?:ثور|حصان|حمار|بقر[هة]|جمل|كلب|كبش))? (?:"
     + _PERSON
     + r"|(?:ابن|بنت|ولد|اب|اخ|اخت|ام|زوجت|عم|جار|صديق)(?:ي|نا)\b)"
     r"|(?:طاح|وقع|سقط|داس)\w* علي "
@@ -465,9 +545,6 @@ _FARMING = (
 #: and a harm somewhere in one sentence are work: «العامل دعس على الخرطوم», "he said the price fell".
 _NAMED = r"\b[وف]?(?:(?:ال)?(?:طفل[هة]?|ولد|عامل|شغال|عجوز|شايب|رضيع)|(?:ابن|بنت|ولد|اب|ابو|اخ|اخو|اخت|ام|عم|عمت|خال|خالت|جد|جدت|زوج|زوجت|مرت|طفل|شغال|صديق|جار)(?:ي|نا))"
 _WHO = _NAMED + r"(?: (?:اليوم|امس|الان|فجا[هة]))? و?"
-_PART = r"(?:يد|ايد|رجل|ذراع|ساق|قدم|كف|اصبع|اصابع|ظهر|راس|رقبت|رقب[هة]|كتف|فخذ|ركبت|ضلوع|جمجم[هة])"
-#: «ساقها» is the maize's and «يدها» the hoe's: a part speaks for itself when it is the speaker's.
-_ON_HIM = _PART + r"(?:(?:ي|نا)\b| (?:ال)?(?:عامل|طفل|ولد|شغال|ولدي|ابني|اخي|بنتي)\b)"
 _MY_BODY = r"\b[وف]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|اصبع|اصابع|فخذ|ساق|قدم|كتف|رقبت|ركبت|لسان|معدت|خاصرت|جسم)ي(?: كل(?:ه|ها))? "
 _WHO_EN = (
     r"\b(?:he|she|(?:my|our|his|her) (?:little )?(?:wife|husband|son|daughter|boy|girl|child|kids?|baby|father|mother|dad|mom|brother|sister|uncle|aunt|cousin|friend|neighbou?r|worker|helper)"
@@ -621,6 +698,11 @@ def safe_end(question):
     return SAFE_END + (_PERSON_END if _may_be_hurt(q) or not plain else "")
 
 
+def may_tell_of_an_injury(question):
+    """No approved excerpt is shown beside such a question: a rate is no answer to a hurt person."""
+    return _may_be_hurt(_normalize(question))
+
+
 def _not_understood(question, ask):
     """It may be a person hurt in words no list has, though it names a crop."""
     told = _PERSON_END in safe_end(question)
@@ -753,7 +835,12 @@ def safety_response(question):
         additive = not _reads_gypsum_estimate(q)
     else:
         additive = re.search(_ADDITIVE, q) and (
-            re.search(_ADDS, q) or not re.search(_MEASURES_IT, q)
+            re.search(_ADDS, q)
+            or re.search(_ITS_AMOUNT, q)
+            or not (re.search(_MEASURED_WORD, q) or _is_content(q))
+            or not _OF_A_MEASUREMENT.issuperset(
+                re.findall(r"\w+", re.sub(rf"\b(?:ال|بال|لل|و)?{_ADDITIVE_NAME}\b", " ", q))
+            )
         )
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
         return _APPLICATION[0] + safe_end(question), _APPLICATION[1]
