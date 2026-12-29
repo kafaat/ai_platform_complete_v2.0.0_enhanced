@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api import field_context as context_reads
-from api import lab_store
+from api import freshness_store, lab_store
 from api.field_context import _optional_outcomes, _source_provenance
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
 from api.raster_service_client import (
@@ -531,12 +531,12 @@ async def _optional_weather_history(
                 )
             ],
         }, None
-    except Exception as exc:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         return {
             "available": False,
             "range": {"start": start.isoformat(), "end": end.isoformat()},
             "summary": {},
-        }, f"تعذّر جلب طقس سنتين: {exc}"
+        }, "تعذّر جلب سجل الطقس التاريخي."
 
 
 def _unavailable_operation_windows(reason: str, warning: str) -> dict[str, Any]:
@@ -583,10 +583,10 @@ async def _owner_reads(
     *,
     include_imagery: bool,
     include_weather: bool,
+    actor=None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
     """The pack's reads from other services: imagery, weather, operation windows, outcomes."""
-    # The outcomes read runs beside the imagery and weather reads, under its own bound, so a slow
-    # outcome owner adds no time to the pack beyond the slowest of them.
+    # Read outcomes concurrently under their own deadline.
     outcomes_read = asyncio.create_task(_optional_outcomes(field_id, tenant_id))
     try:
         imagery = {"available": False, "per_indicator": {}, "total_dates": 0}
@@ -599,7 +599,7 @@ async def _owner_reads(
         operation_windows = {}
         if include_weather:
             (weather, warn), operation_windows = await asyncio.gather(
-                _optional_weather_history(centroid, days, tenant_id),
+                _pack_weather(centroid, days, tenant_id, actor, field_id, field_profile),
                 _optional_operation_windows(field_id, field_profile),
             )
             if warn:
@@ -675,6 +675,7 @@ async def field_ai_context_pack(
             warnings,
             include_imagery=include_imagery,
             include_weather=include_weather,
+            actor=user,
         )
         reclamation = await reclamation_read
     finally:
@@ -762,3 +763,14 @@ async def field_ai_context_pack(
 
     payload, _, _ = context_reads.apply_final_context_budget(payload, measure=wire_size)
     return FieldAiContextPack(**payload)
+
+
+async def _pack_weather(centroid, days, tenant_id, actor, field_id, field_profile):
+    if not freshness_store.history_enabled(tenant_id):
+        return await _optional_weather_history(centroid, days, tenant_id)
+    if actor is None or str(actor.tenant_id) != tenant_id:
+        return {"available": False, "summary": {}}, "تعذّر التحقق من نطاق سجل الطقس."
+    try:
+        return await freshness_store.for_pack(actor, field_id, field_profile.get("geometry"), days)
+    except Exception:  # The archive is optional. Do not retry paid owner I/O on a chat read.
+        return {"available": False, "summary": {}}, "تعذّرت قراءة سجل الطقس المحفوظ."

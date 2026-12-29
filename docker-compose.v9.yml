@@ -954,6 +954,10 @@ services:
         required}@sahool-postgres:5432/sahool?sslmode=verify-full&sslrootcert=/etc/sahool/postgres-ca/ca.pem}
       JOBS_DATABASE_URL: ${PLATFORM_JOBS_DATABASE_URL:-postgresql://sahool_platform_jobs:${PLATFORM_JOBS_DB_PASSWORD:?PLATFORM_JOBS_DB_PASSWORD
         required}@sahool-postgres:5432/sahool?sslmode=verify-full&sslrootcert=/etc/sahool/postgres-ca/ca.pem}
+      FIELD_BOOTSTRAP_ENABLED: ${FIELD_BOOTSTRAP_ENABLED:-false}
+      FIELD_BOOTSTRAP_TENANTS: ${FIELD_BOOTSTRAP_TENANTS:-}
+      FIELD_IMAGERY_RECOVERY_ENABLED: ${FIELD_IMAGERY_RECOVERY_ENABLED:-false}
+      ADVISOR_WEATHER_HISTORY_ENABLED: ${ADVISOR_WEATHER_HISTORY_ENABLED:-false}
       FEATURE_NATS_PUBLISHERS: ${FEATURE_NATS_PUBLISHERS:-false}
       NATS_URL: tls://sahool-platform:${NATS_PLATFORM_PASSWORD:?NATS_PLATFORM_PASSWORD مطلوب — هويّة sahool-platform في nats/nats.conf}@sahool-nats:4222
       SSL_CERT_DIR: /etc/sahool/nats-ca:/etc/ssl/certs
@@ -2625,6 +2629,7 @@ services:
       AI_MODEL: ${AI_MODEL:-}
       AI_MODELS: ${AI_MODELS:-}
       LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-llama3.2:3b}
+      ADVISOR_FIELD_EVIDENCE_ENABLED: ${ADVISOR_FIELD_EVIDENCE_ENABLED:-false}
       AI_GENERATION_ENABLED: ${AI_GENERATION_ENABLED:-false}
       AI_GENERATION_TIMEOUT_SECONDS: ${AI_GENERATION_TIMEOUT_SECONDS:-60}
       AI_GENERATION_PRELOAD_RETRY_DELAYS: ${AI_GENERATION_PRELOAD_RETRY_DELAYS:-15,60,300}

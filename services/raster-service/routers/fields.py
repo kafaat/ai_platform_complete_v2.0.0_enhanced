@@ -340,12 +340,12 @@ async def field_historical_backfill(
 
     start, end, months = _backfill_date_range(req)
 
-    # v5-F1/F2 · v6-F1/F2: المسار اللاتزامنيّ (خلف راية). أنشئ تشغيلة backfill وأعِد
-    # run_id فوراً بلا مسح STAC في مسار الطلب (يتفادى مهلة proxy 60s على النوافذ
-    # الطويلة). عامل الفحص يمسح ويجدول لاتزامنيّاً بمفتاح idempotency. dry_run يبقى
-    # متزامناً (معاينة). فشل الإنشاء (لا جدول) ⇒ تدهور لطيف للمسار المتزامن أدناه.
+    # Preview stays synchronous. Qualify CDSE and bootstrap before starting a scan.
+    # Bootstrap keys are valid only on real optical submissions, never previews.
     inline_scan = not req.dry_run and not is_landsat_thermal
-    provider, stamp = await admit_historical_backfill(tenant_id, inline_scan=inline_scan)
+    provider, stamp = await admit_historical_backfill(
+        tenant_id, inline_scan=inline_scan, req=req, window=(start, end), revision=revision
+    )
     if _async_backfill_enabled() and not req.dry_run:
         import db_persist as _dbp
 
@@ -353,7 +353,7 @@ async def field_historical_backfill(
         run_id = await _dbp.insert_backfill_run(
             tenant_id=str(_async_tenant) if _async_tenant else None,
             field_id=field_id,
-            preset=req.preset.value,
+            preset=f"bootstrap:{req.bootstrap_key}" if req.bootstrap_key else req.preset.value,
             from_date=start.strftime("%Y-%m-%d"),
             to_date=end.strftime("%Y-%m-%d"),
             months=months,

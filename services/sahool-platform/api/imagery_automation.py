@@ -611,6 +611,7 @@ class ImageryAutomation:
         date_from: str | None = None,
         date_to: str | None = None,
         geometry_revision: int | None = None,
+        admission_key: str | None = None,
     ) -> dict | None:
         """Try CDSE (the default, stronger provider) first.
 
@@ -628,6 +629,7 @@ class ImageryAutomation:
                     tenant_id=tenant_id,
                     payload={
                         "tenant_id": tenant_id,
+                        **({"admission_key": admission_key} if admission_key else {}),
                         "indicators": inds,
                         "bbox": bbox,
                         "geometry": geometry,
@@ -644,7 +646,10 @@ class ImageryAutomation:
                 or {}
             )
         except Exception as e:  # noqa: BLE001 — CDSE متعذّر ⇒ فشل مزوّد صريح، لا ارتداد
-            return self._cdse_provider_failed(field_id, reason, type(e).__name__)
+            failed = self._cdse_provider_failed(field_id, reason, type(e).__name__)
+            if admission_key and getattr(e, "status_code", None) in (400, 401, 403, 404, 409, 422):
+                failed["permanent_refusal"] = True
+            return failed
         # CDSE غير مُهيّأ / البوّابة غير مُفعّلة ⇒ لا مسار CDSE (يقرّر المُستدعي، لا ارتداد صامت).
         if not body.get("available"):
             return None
@@ -658,6 +663,7 @@ class ImageryAutomation:
             return self._tracking_failure(field_id, error, job_id=snapshot.last_indicator_job)
         return {
             "status": "queued",
+            **({"durable": body.get("durable") is True} if admission_key else {}),
             "queued": True,
             "provider": "cdse",
             "field_id": field_id,
@@ -729,6 +735,7 @@ class ImageryAutomation:
         indicators: list[str] | None = None,
         date: str | None = None,
         geometry_revision: int | None = None,
+        admission_key: str | None = None,
     ) -> dict:
         """Find the best real Sentinel-2 STAC scene and launch raster processing.
 
@@ -790,6 +797,7 @@ class ImageryAutomation:
             date_from=f"{date[:10]}T00:00:00Z" if date else None,
             date_to=f"{date[:10]}T23:59:59Z" if date else None,
             geometry_revision=geometry_revision,
+            **({"admission_key": admission_key} if admission_key else {}),
         )
         if cdse is not None:
             if cdse.get("status") == "provider_failed":
@@ -1732,6 +1740,15 @@ async def _kick_imagery_processing(
                     )
             if geometry_revision is None:
                 logging.warning("No matching geometry revision for imagery task field=%s", field_id)
+                return
+        if os.getenv("FIELD_IMAGERY_RECOVERY_ENABLED", "").strip().lower() == "true":
+            from api.onboarding import rollout
+            from api.spatial_sync import CDSE_RECOVERY_FLAG, recover_cdse_admission
+
+            if tenant_id in rollout(CDSE_RECOVERY_FLAG):
+                await recover_cdse_admission(
+                    tenant_id, field_id=field_id, revision=geometry_revision
+                )
                 return
         res = await imagery_automation.trigger_field_imagery_processing(
             field_id=field_id,

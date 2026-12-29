@@ -458,7 +458,7 @@
       },
       "evidence_truncated": {
         "apis": 269,
-        "tests": 197,
+        "tests": 199,
         "mobile_consumers": 49
       }
     },
@@ -2255,6 +2255,7 @@
         "services/raster-service/test_band_math_zones.py",
         "services/raster-service/test_batch_single_open_certification.py",
         "services/raster-service/test_batch_single_open_metrics.py",
+        "services/raster-service/test_bootstrap_admission.py",
         "services/raster-service/test_boundary_clip_query.py",
         "services/raster-service/test_c1_native_sampling.py",
         "services/raster-service/test_c7_latest_cache_provenance.py",
@@ -2265,8 +2266,7 @@
         "services/raster-service/test_cdse_cause_evidence.py",
         "services/raster-service/test_cdse_date_normalization.py",
         "services/raster-service/test_cdse_durable_diagnostics.py",
-        "services/raster-service/test_cdse_empty_raster_not_cached.py",
-        "services/raster-service/test_cdse_job_result.py"
+        "services/raster-service/test_cdse_empty_raster_not_cached.py"
       ],
       "runtime": {
         "metrics": [],
@@ -2310,7 +2310,7 @@
       },
       "evidence_truncated": {
         "apis": 71,
-        "tests": 232
+        "tests": 233
       }
     },
     {
@@ -2405,7 +2405,7 @@
       "maturity": 1,
       "evidence_level": 1,
       "status": "operational_evidence",
-      "confidence": "medium",
+      "confidence": "high",
       "production_certified": false,
       "dependencies": [
         "WX-010"
@@ -2421,7 +2421,9 @@
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
-      "tests": [],
+      "tests": [
+        "services/sahool-platform/tests/test_advisor_weather_history.py"
+      ],
       "runtime": {
         "metrics": [],
         "traces": [],
@@ -2432,9 +2434,13 @@
         {
           "type": "repository",
           "path": "migrations/v209_historical_weather_sor.sql"
+        },
+        {
+          "type": "repository",
+          "path": "services/sahool-platform/api/freshness_store.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=4, tests=0, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=4, tests=1, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -5141,7 +5147,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 36
+        "tests": 37
       }
     },
     {

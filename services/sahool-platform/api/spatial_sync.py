@@ -62,6 +62,8 @@ async def save_field_geometry_revision(
         source,
         json.dumps(metadata or {}),
     )
+    if os.getenv("FIELD_IMAGERY_RECOVERY_ENABLED", "").strip().lower() == "true":
+        await record_cdse_admission(conn, tenant_id, field_id, int(rev), geometry)
     return int(rev)
 
 
@@ -434,3 +436,121 @@ def register_dispatch_task(scheduler: Any, cluster_singleton: Any, *, pool_gette
         dispatch_interval_seconds(),
         cluster_singleton(_sweep, task_name=TASK_NAME, pool_getter=getter),
     )
+
+
+# Track durable raster admission alongside the geometry revision that scheduled it.
+CDSE_RECOVERY_FLAG = "FIELD_IMAGERY_RECOVERY_ENABLED"
+CDSE_JOB_TYPE = "field_cdse_admission_v1"
+CDSE_ADMISSION_ATTEMPTS = 6
+
+
+async def record_cdse_admission(conn, tenant_id, field_id, revision, geometry):
+    from api import onboarding
+
+    if tenant_id not in onboarding.rollout(CDSE_RECOVERY_FLAG):
+        return
+
+    await onboarding._require_bootstrap_tenant(conn, tenant_id)
+    # The revision is generated once by the history INSERT in the same transaction.
+    await conn.execute(
+        """INSERT INTO processing_jobs (tenant_id,field_id,job_type,status,parameters,result)
+           VALUES ($1::uuid,$2,$3,'pending',$4::jsonb,'{"attempts":0}'::jsonb)""",
+        tenant_id,
+        field_id,
+        CDSE_JOB_TYPE,
+        json.dumps(
+            {
+                "revision": revision,
+                "geometry_digest": onboarding.bootstrap_geometry_digest(geometry),
+            }
+        ),
+    )
+
+
+async def recover_cdse_admission(tenant_id, *, field_id=None, revision=None):
+    from api import onboarding
+
+    if tenant_id not in onboarding.rollout(CDSE_RECOVERY_FLAG):
+        return
+    token = str(uuid.uuid4())
+    async with onboarding.scoped_connection(tenant_id) as conn:
+        row = await conn.fetchrow(
+            """WITH due AS (
+                SELECT id FROM processing_jobs WHERE tenant_id=$1::uuid AND job_type=$2
+                  AND status IN ('pending','running')
+                  AND ($4::text IS NULL OR field_id=$4)
+                  AND ($5::bigint IS NULL OR (parameters->>'revision')::bigint=$5)
+                  AND COALESCE((result->>'due')::timestamptz, created_at)<=clock_timestamp()
+                ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+            UPDATE processing_jobs j SET status='running',updated_at=clock_timestamp(),
+              result=j.result || jsonb_build_object('token',$3::text,
+                'attempts',(j.result->>'attempts')::int+1,'due',clock_timestamp()+interval '2 minutes')
+            FROM due WHERE j.id=due.id
+            RETURNING j.id,j.field_id,j.job_id::text AS key,j.parameters,
+                      (j.result->>'attempts')::int AS attempts""",
+            tenant_id,
+            CDSE_JOB_TYPE,
+            token,
+            field_id,
+            revision,
+        )
+        if not row:
+            return
+        current = await onboarding.boundary(conn, tenant_id, row["field_id"])
+    params = row["parameters"]
+    if isinstance(params, str):
+        params = json.loads(params)
+    attempts = row["attempts"]
+    job_id = None
+    if not current or any(current[key] != params[key] for key in ("revision", "geometry_digest")):
+        status, reason = "cancelled", "geometry_superseded"
+    elif attempts > CDSE_ADMISSION_ATTEMPTS:
+        status, reason = "failed", "admission_attempts_exhausted"
+    else:
+        from api.gis_geometry_guard import guard_field_geometry
+        from api.imagery_automation import imagery_automation
+
+        try:
+            geometry = guard_field_geometry(current["geometry"])
+            result = await imagery_automation.trigger_field_imagery_processing(
+                field_id=row["field_id"],
+                tenant_id=tenant_id,
+                geometry=geometry.geometry,
+                bbox=geometry.bbox,
+                reason="field.admission",
+                geometry_revision=current["revision"],
+                admission_key=row["key"],
+            )
+        except Exception:
+            result = {"status": "admission_unavailable"}
+        reason = result.get("status", "admission_unconfirmed")
+        if result.get("queued") is True and result.get("durable") is True and result.get("job_id"):
+            status, reason, job_id = "completed", "durable_admission", result["job_id"]
+        elif result.get("permanent_refusal") or attempts >= CDSE_ADMISSION_ATTEMPTS:
+            status = "failed"
+        else:
+            status = "pending"
+        if reason == "queued" and job_id is None:
+            reason = "admission_unconfirmed"
+    async with onboarding.scoped_connection(tenant_id) as conn:
+        saved = await conn.fetchval(
+            """UPDATE processing_jobs SET status=$5::text, updated_at=clock_timestamp(),
+                finished_at=CASE WHEN $5='pending' THEN NULL ELSE clock_timestamp() END,
+                result=(result-'token') || jsonb_build_object('reason',$6::text,'raster_job_id',$7::text,
+                    'due',clock_timestamp()+make_interval(secs=>$8::float8))
+             WHERE tenant_id=$1::uuid AND id=$2 AND job_type=$3 AND status='running'
+               AND result->>'token'=$4 AND (result->>'due')::timestamptz>clock_timestamp()
+             RETURNING id""",
+            tenant_id,
+            row["id"],
+            CDSE_JOB_TYPE,
+            token,
+            status,
+            reason,
+            job_id,
+            float(min(1800, 60 * 2 ** min(5, attempts - 1))),
+        )
+    if saved is None:
+        raise RuntimeError("admission_lease_lost")
+    if status != "completed":
+        logger.warning("Field CDSE admission %s: %s (%d attempts)", status, reason, attempts)

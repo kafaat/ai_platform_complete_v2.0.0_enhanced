@@ -87,6 +87,8 @@ async def agronomic_replay_endpoint(
     # ``ndvi_timeseries`` table (seed-only, no live writer). Fail-soft: any failure ⇒
     # empty NDVI track, never a 503 and never fabricated. Cap to the most-recent
     # per-track limit; the pure builder re-sorts ascending.
+    from core.operational_truth import HISTORY_OWNER
+
     from api.raster_service_client import (
         get_field_timeseries,
         timeseries_point_to_vegetation_row,
@@ -159,11 +161,13 @@ async def agronomic_replay_endpoint(
                 conn,
                 "SELECT observed_on AS date, payload, quality, source, available_at "
                 "FROM historical_weather_daily "
-                "WHERE field_id = $1 AND available_at <= now() "
+                # Geometry-scoped automatically acquired rows cannot replace the season record.
+                "WHERE field_id = $1 AND available_at <= now() AND source <> $2 "
                 "AND NOT EXISTS (SELECT 1 FROM historical_weather_daily newer "
                 "                WHERE newer.supersedes_record_id = historical_weather_daily.record_id) "
                 f"ORDER BY observed_on ASC, available_at DESC LIMIT {_PER_TRACK_LIMIT}",
                 field_id,
+                HISTORY_OWNER,
             )
     except Exception as e:  # noqa: BLE001 — تعذّر فتح اتّصال المستأجِر ⇒ 503 موثَّق
         raise _db_unavailable("إعادة تشغيل الموسم", e) from e

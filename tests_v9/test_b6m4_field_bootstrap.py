@@ -21,6 +21,7 @@ from shared.field_bootstrap import (
     BootstrapError,
     ClaimedJob,
     LeaseLost,
+    OwnerBusy,
     advance,
     new_journal,
     request_key,
@@ -445,3 +446,63 @@ async def test_bad_time_budget_rejected(timeout):
     j = journal()
     with pytest.raises(BootstrapError, match="timeout_out"):
         await run(j, {}, timeout=timeout)
+
+
+@pytest.mark.asyncio
+async def test_a_busy_owner_is_asked_later_and_spends_no_failure_budget():
+    """A quota refusal of an hour, more often than MAX_FAILURES, then the answer."""
+    j = journal()
+    h = handlers(j, imagery_history=AsyncMock(side_effect=OwnerBusy(retry_after="3600")))
+    now = NOW
+    for n in range(1, 9):
+        j, _ = await run(j, h, now=now)
+        stage = j["steps"]["imagery_history"]
+        assert (stage["status"], stage["reason"], stage["failures"]) == ("pending", "owner_busy", 0)
+        assert stage["polls"] == stage["attempts"] == n
+        assert datetime.fromisoformat(stage["next_attempt_at"]) == now + timedelta(hours=1)
+        calls = h["imagery_history"].await_count
+        j, _ = await run(j, h, now=now + timedelta(minutes=59))
+        assert h["imagery_history"].await_count == calls
+        now += timedelta(hours=1)
+    done, _ = await run(j, handlers(j), now=now)
+    assert done["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_a_busy_owner_is_still_bounded_by_the_stage_deadline():
+    j = journal()
+    h = handlers(j, imagery_history=AsyncMock(side_effect=OwnerBusy()))
+    j, _ = await run(j, h)
+    j, _ = await run(j, h, now=NOW + timedelta(days=7))
+    stage = j["steps"]["imagery_history"]
+    assert (stage["status"], stage["reason"]) == ("blocked", "stage_deadline_reached")
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "seconds"),
+    [(None, 300), ("soon", 300), ("nan", 300), ("0", 60), ("-5", 60), ("900", 900), ("1e9", 21600)],
+)
+def test_the_owners_wait_is_bounded(retry_after, seconds):
+    assert OwnerBusy(retry_after=retry_after).wait_seconds == seconds
+
+
+@pytest.mark.asyncio
+async def test_a_partial_history_is_asked_less_and_less_often_then_named():
+    j = journal()
+    h = handlers(j)
+    partial = receipt(j, "imagery_history", "partial")
+    partial["coverage"] = {"complete": False, "gaps": ["2025-01-16"], "sample_count": 23}
+    h["imagery_history"] = AsyncMock(return_value=partial)
+    now, waits = NOW, []
+    while j["status"] == "pending":
+        j, _ = await run(j, h, now=now)
+        due = j["steps"]["imagery_history"]["next_attempt_at"]
+        if due:
+            waits.append((datetime.fromisoformat(due) - now).total_seconds())
+            now = datetime.fromisoformat(due)
+    assert waits[0] == 300 and waits == sorted(waits) and max(waits) == 21600
+    assert len(waits) < 60  # 2016 at a flat five minutes
+    stage = j["steps"]["imagery_history"]
+    assert (stage["status"], stage["reason"]) == ("blocked", "history_gaps_remain")
+    assert stage["receipt"]["coverage"]["gaps"] == ["2025-01-16"]
+    assert j["agronomy_ready"] is False
