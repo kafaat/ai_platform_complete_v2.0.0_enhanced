@@ -809,8 +809,23 @@ async def test_a_request_across_midnight_reads_one_day(projection_db, monkeypatc
         shaped.append((sowing_date, today))
         return {}
 
+    seen = []
+    active_season, wheat_observations = phenology._active_season, phenology._wheat_observations
+
+    async def slow_season(conn, field_id):
+        # Midnight passes while the database answers, so a day read after it is the wrong one.
+        found = await active_season(conn, field_id)
+        next(ticks, None)
+        return found
+
+    async def observations(conn, tenant, field_id, season, now):
+        seen.append(now.date())
+        return await wheat_observations(conn, tenant, field_id, season, now)
+
     monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
     monkeypatch.setattr(phenology, "datetime", Clock)
+    monkeypatch.setattr(phenology, "_active_season", slow_season)
+    monkeypatch.setattr(phenology, "_wheat_observations", observations)
     monkeypatch.setattr(phenology, "_shape_phenology", shape)
     monkeypatch.setattr(phenology, "_shape_stage_actions", shape)
     monkeypatch.setattr(field_season_projection, "gather_season_weather_inputs", weather)
@@ -820,4 +835,5 @@ async def test_a_request_across_midnight_reads_one_day(projection_db, monkeypatc
 
     assert asked == [(began, began)]
     assert shaped == [(owner.sowing_date, began)]
+    assert seen == ([began] if "bbch_observations" in out else [])
     assert out.get("as_of", began.isoformat()) == began.isoformat()
