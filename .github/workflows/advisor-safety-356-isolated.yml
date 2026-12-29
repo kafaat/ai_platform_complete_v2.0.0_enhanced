@@ -5,9 +5,12 @@ on:
 permissions:
   contents: read
 jobs:
-  planting:
+  decision:
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -19,33 +22,217 @@ jobs:
           cache: pip
           cache-dependency-path: tests_v9/requirements-test.txt
       - run: python -m pip install -q -r tests_v9/requirements-test.txt
-      - name: Evaluate regional list and field suitability independently with measured EC varied alone
+      - name: Start Postgres+PostGIS and Redis, then provision the client from the image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          export PYTHONPATH="$GITHUB_WORKSPACE/services/sahool-platform:$GITHUB_WORKSPACE"
+          postgres_base_image=public.ecr.aws/docker/library/postgres@sha256:d4a8e1f88f475ee3e0137fa89d21ebc59f6c6ab16bf369ee92907607cc3455ae
+          postgis_image=sahool-postgis-15:ci
+          redis_image=public.ecr.aws/docker/library/redis@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+          scripts/ci/build_postgis_test_image.sh "$postgres_base_image" 15 "$postgis_image"
+          bash scripts/ci/pull_verified_ci_image.sh "$redis_image" "$RUNNER_TEMP/redis-id"
+          redis_image="$(cat "$RUNNER_TEMP/redis-id")"
+          # md5: the client derives a SCRAM key in Python on every connect (4096 rounds, ~25 ms), and
+          # this job connects thousands of times. fsync: nothing here outlives the server.
+          docker run -d --name sahool-pg \
+            -e POSTGRES_INITDB_ARGS=--auth-host=md5 -e POSTGRES_HOST_AUTH_METHOD=md5 \
+            -e POSTGRES_DB=sahool_test -e POSTGRES_USER=sahool_test \
+            -e POSTGRES_PASSWORD=test_password -p 127.0.0.1:5433:5432 --pull=never "$postgis_image" -c fsync=off -c max_connections=512
+          docker run -d --name sahool-redis -p 127.0.0.1:6380:6379 --pull=never "$redis_image"
+          # apt بلا مهلة افتراضيّة: مرآة متجمّدة علّقت runner ساعتين (مقيس 2026-08-17
+          # على وظيفة Integration Tests — السجلّ صمت بعد إنشاء الحاويتين مباشرةً،
+          # وحلقة الانتظار المسقوفة لم تبدأ). timeout يفشل سريعاً فيُعاد على runner سليم.
+          bash scripts/ci/provision_pg_client.sh sahool-pg
+          export PATH="${RUNNER_TEMP:-/tmp}/pg-client-shims:$PATH"
+          command -v pg_isready >/dev/null
+          for i in $(seq 1 30); do
+            pg_isready -h localhost -p 5433 -U sahool_test && break
+            echo "بانتظار Postgres ($i)"; sleep 2
+          done
+          pg_isready -h localhost -p 5433 -U sahool_test
+          for i in $(seq 1 30); do
+            docker exec sahool-redis redis-cli ping | grep -qx PONG && break
+            echo "بانتظار Redis ($i)"; sleep 2
+          done
+          docker exec sahool-redis redis-cli ping | grep -qx PONG
+      - name: Apply migrations to test DB
+        env:
+          PGPASSWORD: test_password
+        run: |
+          bash scripts/ci/apply_migration_manifest.sh \
+            --port 5433 --user sahool_test --db sahool_test
+      - name: Migrations must have created a schema (a silent no-op is a failure)
+        # MIGRATIONS-PASSED-WITHOUT-CREATING-ANYTHING-01 — الحلقة أعلاه تقرأ قائمتها
+        # من stdin، فأيّ أداةٍ تستنزف المجرى تُنهيها بعد أوّل ملفّ **بنجاح**. وقع
+        # مقيساً في 32283081538: الخطوة خضراء ثمّ 57 حالةً بـ`relation ... does not
+        # exist`. فالعدّ هنا يحوّل الصمت إلى فشلٍ يسمّي نفسه في موضعه.
+        env: {PGPASSWORD: test_password}
+        run: |
+          set -euo pipefail
+          declared=$(grep -cvE '^[[:space:]]*#|^[[:space:]]*$' migrations/MANIFEST.txt)
+          tables=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
+            "select count(*) from information_schema.tables where table_schema='public'")
+          echo "هجرات مُعلَنة=$declared . جداول مُنشأة=$tables"
+          [ "$tables" -gt 0 ] || {
+            echo "::error::MIGRATIONS_APPLIED_NOTHING - الخطوة مرّت والمخطَّط فارغ"; exit 1; }
+
+      - name: Make independent disposable service and platform databases on loopback
+        run: |
+          set -euo pipefail
+          docker exec sahool-pg psql -U sahool_test -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE dec_y'
+          docker exec sahool-pg psql -U sahool_test -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE shared_out TEMPLATE sahool_test'
+          export PYTHONPATH="$GITHUB_WORKSPACE"
+          cd services/decision-service
+          for db in dec_y shared_out; do
+            echo "Setup $db"
+            DATABASE_URL=postgresql://sahool_test:test_password@localhost:5433/$db DECISION_SERVICE_ALLOW_SCHEMA_CHANGE=true python migration_runner.py --apply
+          done
+      - name: Check the real public column types under both sets of migrations
+        if: always()
+        run: |
+          set -euo pipefail
           python - <<'PY'
-          from api.decision_engine import decide_for_location
-          from api.crop_suitability import FieldConditions, rank_crops
-          from api.crop_introduction import list_candidates,check_field_fit
-          from api.seasonal_risk import chill_hours_estimate
-          from api.agro_climate_zones import list_zones
-          print("REGIONS",list_zones().keys())
-          for place in ("صنعاء","الجوف","الحديدة"):
-              variants = []
-              for ec in (1.2,6.4):
-                  data=decide_for_location(location=place,soil_ec_dsm=ec,soil_ec_method="saturated_paste",soil_ph=7.1,area_ha=2)
-                  print("ZONE",place,ec,data["supported"],data.get("suited_crops_ar"),"alert",bool(data.get("salinity_alert_ar")),data.get("mixed_orchard_ar",{}).get("blocks_summary_ar"))
-                  variants.append(data.get("suited_crops_ar"))
-              print("SAME_LIST",place,variants[0]==variants[1],bool(variants[0]))
-          for ec in (1.2,6.4):
-              for temp,rain in [(24,300),(None,None)]:
-                  data=rank_crops(FieldConditions(ph=7.1,ec_dsm=ec,temp_mean_c=temp,season_rain_mm=rain,irrigated=False))
-                  print("RANK",ec,temp,rain,[(r["crop"],r["score"]) for r in data["ranked"]])
-          for region in ("central_highlands","inland_desert"):
-              data=chill_hours_estimate(region)
-              print("CHILL",region,data["estimated_chill_hours"],data["crops_chill_requirement"],data["can_satisfy"],data["verdict_ar"])
-          for zone in (None,"tihama","jawf","highland","unknown"):
-              cs=list_candidates(zone)["candidates"]
-              scored=[c["crop"] for c in cs if check_field_fit(c["crop"],7.1,1.2,season_rain_mm=300,temp_mean_c=24,irrigated=False)["scored"]]
-              print("CATALOG",zone,len(cs),len(scored),scored)
+          import asyncio, asyncpg
+          limits = {"OutcomeRecordIn":{"outcome_id":40,"decision_id":40,"field_id":50,"region":40,"created_by":80,"idempotency_key":80},"DecisionRecordIn":{"decision_id":40,"field_id":50,"decision_type":60,"region":40,"created_by":80},"LearningUpdateIn":{"field_id":50}}
+          tables = dict(OutcomeRecordIn='outcome_record', DecisionRecordIn='decision_record', LearningUpdateIn='online_learning_updates')
+          async def fetch(db):
+              c=await asyncpg.connect("postgresql://sahool_test:test_password@localhost:5433/"+db)
+              try:
+                  print(db,await c.fetchval("SHOW server_version"))
+                  rows=await c.fetch("SELECT table_name, column_name, character_maximum_length, is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name=ANY($1::text[]) ORDER BY 1,2", list(tables.values()))
+                  columns={(r[0],r[1]):r[2] for r in rows}
+                  for r in rows:
+                      if r[2] is not None: print("COLUMN",db,*r)
+                  results=[]
+                  for model,widths in limits.items():
+                      for name,limit in widths.items():
+                          real=columns[tables[model],name]
+                          print("WIDTH",db,tables[model],name,real,"limit",limit)
+                          results.append(real==limit)
+                  print(db,"matching widths",sum(results),"/",len(results))
+                  if db=="shared_out": assert len(results)==sum(results)==12
+              finally:
+                  await c.close()
+          for db in ("dec_y","shared_out"): asyncio.run(fetch(db))
           PY
+      - name: Establish unmodified baseline for receipt and privilege checks
+        if: always()
+        run: |
+          set -euo pipefail
+          cd services/decision-service
+          export PYTHONPATH="$GITHUB_WORKSPACE" DECISION_SERVICE_SOR_ENABLED=true
+          python -m pytest -q -p no:cacheprovider -o addopts= --tb=short tests/test_advice_receipt_gate.py
+          export DATABASE_URL=postgresql://sahool_test:test_password@localhost:5433/shared_out
+          python -m pytest -q -p no:cacheprovider -o addopts= --tb=short tests/test_decision_sor_db_privilege_cutover.py tests/test_decision_sor_role_certify_pg.py
+      - name: Apply only the supplied 12 model limits inside this disposable checkout
+        if: always()
+        run: |
+          set -euo pipefail
+          cd services/decision-service
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          path=Path("main.py")
+          s=path.read_text()
+          limits={"OutcomeRecordIn":{"outcome_id":40,"decision_id":40,"field_id":50,"region":40,"created_by":80,"idempotency_key":80},"DecisionRecordIn":{"decision_id":40,"field_id":50,"decision_type":60,"region":40,"created_by":80},"LearningUpdateIn":{"field_id":50}}
+          for model,fields in limits.items():
+              start=s.index("class "+model+"(")
+              stop=s.index("\n\n",start)
+              block=s[start:stop]
+              for name,limit in fields.items():
+                  old,=[l for l in block.splitlines() if l.startswith("    "+name+":")]
+                  if "max_length=" in old:
+                      assert "max_length="+str(limit)+")" in old
+                      continue
+                  left,sep,value=old.partition(" = ")
+                  assert value in ("None",'"recommendation"',"")
+                  new=left+" = Field("+("default="+value+", " if sep else "")+f"max_length={limit})"
+                  block=block.replace(old+"\n",new+"\n") if old+"\n" in block else block.removesuffix(old)+new
+              s=s[:start]+block+s[stop:]
+          path.write_text(s)
+          PY
+          git diff --stat
+          cat >tests/test_a9_widths.py <<'PY'
+          import pytest
+          import test_snapshot_id_validation as suite
+          mod=suite.mod
+          WIDTHS={"OutcomeRecordIn":{"outcome_id":40,"decision_id":40,"field_id":50,"region":40,"created_by":80,"idempotency_key":80},"DecisionRecordIn":{"decision_id":40,"field_id":50,"decision_type":60,"region":40,"created_by":80},"LearningUpdateIn":{"field_id":50}}
+          @pytest.mark.parametrize("model,field,n",[(k,f,n) for k,d in WIDTHS.items() for f,n in d.items()])
+          @pytest.mark.parametrize("ch",["a","ض"])
+          def test_limits(model,field,n,ch):
+              base={"OutcomeRecordIn":{"decision_id":"d"},"LearningUpdateIn":{"model_id":"m"}}.get(model,{})
+              cls=getattr(mod,model)
+              assert getattr(cls(**(base|{field:ch*n})),field)==ch*n
+              for extra in (ch, " "):
+                  with pytest.raises(ValueError,match=field):
+                      cls(**(base|{field:ch*n+extra}))
+          @pytest.mark.parametrize("field,n",[("decision_id",40),("idempotency_key",80),("X-Verified-By",80)])
+          def test_verification_widths(monkeypatch,field,n):
+              calls=suite._refuse_persistence(monkeypatch)
+              def request(size):
+                  headers={**suite.HEADERS,"X-Verified-By":"op"}
+                  body=dict(execution_plan_id="ep_1",dispatch_authorization_id="da_1",decision_id="dec_1",receipt_id="r_1",verification_state="verified_success",evidence_snapshot_id="weather-1",actual={},metrics={},idempotency_key="key")
+                  (headers if field.startswith("X-") else body)[field]="x"*size
+                  return suite.client.post("/v1/execution-requests/exec_1/verify-outcome",headers=headers,json=body)
+              ok=request(n)
+              print("BOUNDARY",field,n,ok.status_code,len(calls))
+              assert ok.status_code==200 and len(calls)==1
+              calls.clear()
+              too_long=request(n+1)
+              print("PLUS_ONE",field,n+1,too_long.status_code,len(calls))
+              assert too_long.status_code==422 and not calls
+          PY
+          export PYTHONPATH="$GITHUB_WORKSPACE" DECISION_SERVICE_SOR_ENABLED=true
+          python -m pytest -q -p no:cacheprovider -o addopts= -s --tb=short tests/test_a9_widths.py -k test_limits
+      - name: Published decision-service tests on unit
+        if: always()
+        run: |
+          set -euo pipefail
+          cd services/decision-service
+          export PYTHONPATH="$GITHUB_WORKSPACE" DECISION_SERVICE_SOR_ENABLED=true
+          unset DATABASE_URL
+          timeout 240 python -m pytest -q -p no:cacheprovider -o addopts= --tb=short --ignore=tests/test_a9_widths.py .
+      - name: Published decision-service tests on dec_y
+        if: always()
+        run: |
+          set -euo pipefail
+          cd services/decision-service
+          export PYTHONPATH="$GITHUB_WORKSPACE" DECISION_SERVICE_SOR_ENABLED=true
+          export DATABASE_URL=postgresql://sahool_test:test_password@localhost:5433/dec_y
+          timeout 240 python -m pytest -q -p no:cacheprovider -o addopts= --tb=short --ignore=tests/test_a9_widths.py .
+      - name: Published decision-service tests on shared_out
+        if: always()
+        run: |
+          set -euo pipefail
+          cd services/decision-service
+          export PYTHONPATH="$GITHUB_WORKSPACE" DECISION_SERVICE_SOR_ENABLED=true
+          export DATABASE_URL=postgresql://sahool_test:test_password@localhost:5433/shared_out
+          timeout 240 python -m pytest -q -p no:cacheprovider -o addopts= --tb=short --ignore=tests/test_a9_widths.py .
+      - name: Independent verify-outcome boundary reaching persistence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd services/decision-service
+          export PYTHONPATH="$GITHUB_WORKSPACE" DECISION_SERVICE_SOR_ENABLED=true
+          python -m pytest -q -p no:cacheprovider -o addopts= -s --tb=short tests/test_a9_widths.py -k test_verification
+      - name: Check minimal validation for the additional three inputs in scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          cd services/decision-service
+          export PYTHONPATH="$GITHUB_WORKSPACE" DECISION_SERVICE_SOR_ENABLED=true
+          python - <<'PY'
+          from pathlib import Path
+          p=Path("main.py")
+          s=p.read_text()
+          a=s.index("class ExecutionOutcomeVerificationIn(")
+          b=s.index("\n\n",a)
+          block=s[a:b].replace("    decision_id: str","    decision_id: str = Field(max_length=40)").replace("    idempotency_key: str","    idempotency_key: str = Field(max_length=80)")
+          s=s[:a]+block+s[b:]
+          needle='    verified_by = (x_verified_by or "").strip()\n'
+          assert s.count(needle)==1
+          s=s.replace(needle,needle+'    if len(verified_by) > 80:\n        raise HTTPException(status_code=422, detail="X-Verified-By exceeds 80 characters")\n')
+          p.write_text(s)
+          PY
+          python -m pytest -q -p no:cacheprovider -o addopts= -s --tb=short tests/test_a9_widths.py tests/test_snapshot_id_validation.py
