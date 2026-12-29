@@ -50,6 +50,13 @@ class Et0WeatherInput(BaseModel):
 
             def inspect(value, location):
                 if isinstance(value, list):
+                    # Weather inputs are scalars or flat daily series. Never
+                    # traverse an invalid nested array or echo its contents.
+                    if len(location) > 1:
+                        errors.append(
+                            {"type": "float_type", "loc": location, "input": "nested array"}
+                        )
+                        return
                     for index, item in enumerate(value):
                         inspect(item, (*location, index))
                 elif isinstance(value, float) and not math.isfinite(value):
