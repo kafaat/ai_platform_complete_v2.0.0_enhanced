@@ -621,10 +621,12 @@ and listed (point 24), and the same valve could be opened again. The owner's val
 32. **An OPEN is refused while the CLOSE of the opening before it is not confirmed.** The code is
     `earlier_close_unconfirmed`. It is asked in the queue transaction, after `device_already_open` and
     under the same lock, so all four paths have it: manual (409), rule, dispatch, compensation. Nothing
-    is sent. A rule skips and undoes nothing; a dispatched OPEN gets a failed receipt with
-    `nothing_sent`, which returns its water.
+    is sent. A rule skips and undoes nothing, and its refusal has a row once per window (point 9),
+    because this hold does not end by itself. A dispatched OPEN gets a failed receipt with
+    `nothing_sent`, which returns its water; an automatic run that ends by it asks for a CLOSE and
+    sends people to look at the valve, as for a CLOSE it could not confirm.
     - *A CLOSE must have been due.* Either the OPEN carries the end-CLOSE mark (point 23), or somebody
-      sent a CLOSE after it. An opening that the device's own timer ended, with no CLOSE at all, holds
+      sent a CLOSE after it (one that this service refused was not sent). An opening that the device's own timer ended, with no CLOSE at all, holds
       nothing: with `FEATURE_ACTUATOR_END_CLOSE` off that is the normal end, and nobody ever answers for
       it.
     - *Only an acknowledged CLOSE is an answer*, by the rule of point 8. One that is queued, published,
@@ -652,3 +654,13 @@ Limits of addendum 5:
 - An OPEN that asks in the moment between the end and the acknowledgement of the CLOSE is refused, as it
   was a moment earlier with `device_already_open`. A dispatched one is not tried again.
 - A manual CLOSE that could not be recorded (`queue_recorded: false`) does not keep the person's answer.
+- **The person's answer needs the manual route**, which is off (`FEATURE_MANUAL_ACTUATOR_COMMANDS`), is
+  reachable from private networks only and has no screen. Without it only an acknowledged CLOSE ends
+  the hold. Decide who can use it before openings by rules or plans are switched on.
+- Old rows count too. A valve whose last opening before the upgrade was followed by a CLOSE without an
+  answer needs one confirmed CLOSE. Before v238 no CLOSE had an answer.
+- An answer given before the end of the opening is accepted as a CLOSE and does not end the hold.
+- An OPEN whose publish was never recorded counts from the end of its publish window: a CLOSE sent
+  before that, although acknowledged, is no answer to it.
+- With the end CLOSE off, a CLOSE sent while the database was away is not known here until its repeat
+  has a row.

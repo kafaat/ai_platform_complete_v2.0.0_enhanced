@@ -967,7 +967,7 @@ async def test_a_rule_or_an_approved_plan_does_not_open_after_an_unconfirmed_clo
         await _age(tenant, close, 90)
         if path == "rules":
             for target in (second, device):
-                await _add_rule(tenant, field, target, "open_valve", {"duration_sec": 90})
+                rule = await _add_rule(tenant, field, target, "open_valve", {"duration_sec": 90})
 
         async def attempt():
             if path == "rules":
@@ -985,7 +985,12 @@ async def test_a_rule_or_an_approved_plan_does_not_open_after_an_unconfirmed_clo
         if path == "rules":
             assert out[second]["sent"] is True
             assert out[device]["sent"] is False
-            assert out[device]["reason"] == "earlier_close_unconfirmed"
+            assert out[device]["rejected"] == "earlier_close_unconfirmed"
+            # It does not end by itself, so the log says why, and not at every reading.
+            await attempt()
+            [why] = [r for r in await _rows(tenant) if r["status"] == "rejected"]
+            assert (why["rule_id"], why["command"]) == (rule, "open_valve")
+            assert json.loads(why["payload"])["reason"] == "earlier_close_unconfirmed"
         else:
             assert out["receipt_status"] == "failed"
             assert out["receipt_payload"]["reason"] == "earlier_close_unconfirmed"
@@ -1050,6 +1055,34 @@ async def test_every_close_but_an_acknowledged_one_holds_the_next_opening(runtim
         assert await _state(tenant, cid) == state
         assert await reason() == held, state
         await _admin("DELETE FROM device_commands_log WHERE command_id = $1", cid)
+
+
+async def test_a_close_this_service_refused_was_not_due(runtime, world):
+    """A rule left behind on another field names this valve. Its CLOSE never left the service."""
+    tenant, _field, device = world
+    opened = await _ended(runtime, tenant, device)
+    for status in ("rejected", "blocked"):
+        await runtime.log_command(None, device, "close_valve", {}, status, tenant)
+    got = await _try_open(runtime, tenant, device)
+    assert got.may_publish, got
+    await _admin("DELETE FROM device_commands_log WHERE command_id = $1", got.command_id)
+    # One from before the delivery states that did leave it, or may have, was due.
+    await runtime.log_command(None, device, "close_valve", {}, "sent", tenant)
+    assert (await _try_open(runtime, tenant, device)).reason == "earlier_close_unconfirmed"
+    assert await _state(tenant, opened) == "device_acked"
+
+
+async def test_another_valves_close_says_nothing_of_this_one(runtime, world):
+    tenant, _field, device = world
+    await _ended(runtime, tenant, device)
+    beside = await _publish(runtime, tenant, device + "-beside", "close_valve", {})
+    got = await _try_open(runtime, tenant, device)
+    assert got.may_publish, "the CLOSE that was due was another valve's"
+    await _admin("DELETE FROM device_commands_log WHERE command_id = $1", got.command_id)
+    await _publish(runtime, tenant, device, "close_valve", {})
+    assert (await _ack(runtime, tenant, device + "-beside", beside)).accepted
+    await _said_closed(runtime, tenant, device + "-beside")
+    assert (await _try_open(runtime, tenant, device)).reason == "earlier_close_unconfirmed"
 
 
 async def test_a_close_from_before_the_opening_was_not_due_for_it(runtime, world):
@@ -1163,6 +1196,23 @@ async def test_only_a_persons_word_after_the_end_stands_for_the_answer(runtime, 
     for by in ("rule", "compensation", "decision_dispatch", "open_end"):
         await _said_closed(runtime, tenant, device, by=by)
         await held(f"not a person: {by}")
+    await _said_closed(runtime, tenant, device)
+    assert (await _try_open(runtime, tenant, device)).may_publish
+
+
+async def test_a_persons_word_waits_for_the_end_the_device_counts_from(runtime, world):
+    """It opened a minute after the publish, so it ended a minute later than the publish says."""
+    tenant, _field, device = world
+    opened = await _publish(runtime, tenant, device, "open_valve", {"duration_sec": 60})
+    assert (await _ack(runtime, tenant, device, opened)).accepted
+    await _age(tenant, opened, 130)
+    await _admin(
+        "UPDATE device_commands_log SET device_acked_at = now() - interval '70 seconds' "
+        "WHERE command_id = $1",
+        opened,
+    )
+    await _age(tenant, await _said_closed(runtime, tenant, device), 20)
+    assert (await _try_open(runtime, tenant, device)).reason == "earlier_close_unconfirmed"
     await _said_closed(runtime, tenant, device)
     assert (await _try_open(runtime, tenant, device)).may_publish
 

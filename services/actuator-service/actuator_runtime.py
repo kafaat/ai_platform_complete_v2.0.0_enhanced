@@ -3064,6 +3064,10 @@ async def _run_rules(
                     _dedup_last_fired.pop(dedup_key, None)
                     if ACTUATOR_IDEMPOTENCY_MODE != "local":
                         await _cluster_clear(tenant_id, field_id, device, cmd)
+                    if queue.reason == "earlier_close_unconfirmed":
+                        # This one does not end by itself: say why the field is not watered.
+                        await _refuse_rule(row, queue.reason, tenant_id, triggered)
+                        continue
                     triggered.append(
                         {
                             "rule_id": str(row["rule_id"]),
@@ -3251,7 +3255,8 @@ _SEEN_CLOSED_BY_FIELD = "valve_seen_closed_by"
 #:     every earlier one too.
 #:   * Only if a CLOSE was due: the OPEN carries the end-CLOSE mark, or somebody sent a CLOSE after
 #:     it. An opening that the device's own timer ended, with no CLOSE at all, holds nothing.
-#:   * Any CLOSE after it counts as due, sent or not; only an acknowledged one is an answer.
+#:   * Any CLOSE after it counts as due, handed over or not, except one that this service refused;
+#:     only an acknowledged one is an answer.
 #:   * A person's word counts from the end of the opening on, for the valve as they saw it then.
 #:   * The command id of a republish has a row, and the insert below classifies it.
 #: No limit of age: time does not close a valve.
@@ -3268,7 +3273,8 @@ SELECT EXISTS (
        SELECT 1 FROM device_commands_log c
         WHERE c.tenant_id = o.tenant_id AND c.device_id = o.device_id
           AND {_sql_canonical_command("c.command")} = ANY($4::text[])
-          AND c.delivery_state IS DISTINCT FROM 'simulated'
+          AND CASE WHEN c.delivery_state IS NULL THEN c.status NOT IN ('rejected', 'blocked')
+                   ELSE c.delivery_state <> 'simulated' END
           AND c.sent_at >= o.sent_at))
      AND NOT EXISTS (
        SELECT 1 FROM device_commands_log c

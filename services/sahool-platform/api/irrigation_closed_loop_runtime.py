@@ -3123,7 +3123,10 @@ def next_run_step(run: dict[str, Any], seen: dict[str, Any], *, now: datetime) -
         named = reason if re.fullmatch(r"[a-z][a-z0-9_]{2,63}", reason) else "opening_refused"
         if changed and reason in _OVERTAKEN:
             named = changed
-        return RunStep("end", named, receipt.get("nothing_sent") is not True)
+        # Refused for the opening before it, which nobody saw end: nothing was sent, and the valve may
+        # still be open.
+        earlier = reason == "earlier_close_unconfirmed"
+        return RunStep("end", named, earlier or receipt.get("nothing_sent") is not True)
     opened = seen["opened_at"]
     if opened is None:
         if last["claimed_at"] is None:
