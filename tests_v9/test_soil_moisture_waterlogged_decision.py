@@ -162,3 +162,29 @@ def test_calibrated_fc_above_texture_saturation_has_no_waterlogged_reference():
     assert out["waterlogged_threshold_vwc"] is None
     assert out["decision"] == "safe"
     assert waterlogged_threshold(0.50, 0.47) is None
+
+
+def test_every_name_the_soil_list_shows_is_read_back_as_that_soil():
+    for key, row in list_soil_types()["soil_types"].items():
+        assert _soil_params(row["name_ar"]) == row, key
+
+
+def _route_app():
+    from api.routers.irrigation import router
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(router)
+    return TestClient(app)
+
+
+def test_the_route_asks_for_the_soil_and_passes_the_one_named():
+    client, path = _route_app(), "/api/v1/irrigation/moisture-decision"
+    unnamed = client.get(path, params={"vwc": 0.15}).json()
+    assert unnamed["ok"] is False and "decision" not in unnamed
+    measured = {"vwc": 0.15, "theta_fc": 0.3, "theta_wp": 0.1}
+    assert client.get(path, params=measured).json()["decision"] == "irrigate"
+    for soil, name in (("sand", "رمليّة"), ("طينيّة", "طينيّة")):
+        answer = client.get(path, params={"vwc": 0.15, "soil_type": soil}).json()
+        assert answer["soil_type_ar"] == name
