@@ -49,14 +49,20 @@ def _decision_confidence_enabled() -> bool:
     return os.getenv("FEATURE_DECISION_CONFIDENCE", "").strip().lower() in _TRUTHY
 
 
-def _evidence_value(decisions: int, outcomes: int) -> tuple[float | None, str]:
+def _evidence_value(decisions: int | None, outcomes: int | None) -> tuple[float | None, str]:
     """يُحوّل عدّ القرارات/القياسات المُدامة لحقل إلى درجة دليل 0..1 + وصف — None إن لا شيء."""
+    if outcomes is None:
+        if decisions:
+            return 0.3, "إرشاديّ من القرارات فقط. تعذّر التحقق من القياسات."
+        return None, "تعذّر التحقق من قياسات الحقل (needs_data)"
     if outcomes >= EVIDENCE_VERIFIED_MIN_SAMPLES:
         # U01 (Copilot على #1001): العدُّ وحدَه لا يعتمد — كانت ≥ العتبة ⇒ 1.0 «مؤكَّد» بلا مراجعة.
         # الدرجةُ الكاملة محجوزة لدليلٍ مراجَع لا يحمله هذا العدّ.
         return 0.8, f"عيّنة مكتملة ({outcomes} قياس) — بانتظار مراجعة مختصّ قبل الاعتماد"
     if outcomes > 0:
         return 0.6, f"مدعوم أوّليّاً ({outcomes}/{EVIDENCE_VERIFIED_MIN_SAMPLES} قياس)"
+    if decisions is None:
+        return None, "تعذّر التحقق من قرارات الحقل (needs_data)"
     if decisions > 0:
         return 0.3, "إرشاديّ (قرارات بلا قياس ميدانيّ)"
     return None, "لا قرار ولا قياس لهذا الحقل (needs_data)"
@@ -109,14 +115,13 @@ async def decision_confidence_endpoint(
             if enforcement_requested():
                 await _assert_field_in_tenant(conn, field_id)
             # حسّاس: أجهزة الحقل ⇒ ثقة الأسطول.
-            try:
-                drows = await conn.fetch(
-                    "SELECT device_id, name, type, field_id, status, last_seen_at, "
-                    "firmware_version, metadata FROM iot_devices WHERE field_id = $1",
-                    field_id,
-                )
-            except Exception:  # noqa: BLE001 — جدول غائب ⇒ لا حسّاس
-                drows = []
+            drows = await _optional_read(
+                conn,
+                conn.fetch,
+                "SELECT device_id, name, type, field_id, status, last_seen_at, "
+                "firmware_version, metadata FROM iot_devices WHERE field_id = $1",
+                field_id,
+            )
             # دليل: عدّ قرارات/قياسات الحقل.
             decisions = await _scalar(conn, "decision_record", field_id)
             # الصفوفُ المُقيَّمة فقط — كما في سجلّ الدليل (Copilot على #1001: كان COUNT(*) يعدّ
@@ -131,7 +136,7 @@ async def decision_confidence_endpoint(
 
     # حسّاس: ثقة الأسطول لأجهزة الحقل.
     devices = []
-    for r in drows:
+    for r in drows or []:
         meta = r["metadata"] if isinstance(r["metadata"], dict) else {}
         last = r["last_seen_at"]
         age_sec = (now - last).total_seconds() if last is not None else None
@@ -150,6 +155,8 @@ async def decision_confidence_endpoint(
     sensor_detail = (
         f"ثقة أسطول {twin['scored_count']}/{twin['device_count']} جهاز"
         if devices
+        else "تعذّر قراءة أجهزة الحقل (needs_data)"
+        if drows is None
         else "لا أجهزة على هذا الحقل (needs_data)"
     )
 
@@ -173,18 +180,31 @@ async def decision_confidence_endpoint(
     return out
 
 
-async def _scalar(conn, table: str, field_id: str, *, predicate: str | None = None) -> int:
-    """عدّ صفوف جدول لحقل best-effort — 0 عند تعذّره (جدول غائب). ``predicate`` شرطُ SQL ثابت إضافيّ."""
-    where = f"field_id = $1{' AND ' + predicate if predicate else ''}"
-    where += f" AND {on_visible_field(table + '.field_id')}"
+async def _optional_read(conn, fetch, sql: str, field_id: str):
+    """Contain absent optional schema at a savepoint, never an ACL or connection failure."""
+    import asyncpg
+
     try:
-        val = await conn.fetchval(
-            f"SELECT COUNT(*) FROM {table} WHERE {where}",  # noqa: S608 — table/predicate ثابتان داخليّان لا من مدخل
-            field_id,
+        async with conn.transaction():
+            return await fetch(sql, field_id)
+    except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
+        return None
+
+
+async def _scalar(conn, table: str, field_id: str, *, predicate: str | None = None) -> int | None:
+    if table == "decision_record" and predicate is None:
+        sql = (
+            "SELECT COUNT(*) FROM decision_record WHERE field_id = $1 "
+            f"AND {on_visible_field('decision_record.field_id')}"
         )
-    except Exception:  # noqa: BLE001 — جدول غائب ⇒ 0
-        return 0
-    return int(val or 0)
+    elif table == "outcome_record" and predicate == EVALUATED_OUTCOME_PREDICATE:
+        sql = (
+            "SELECT COUNT(*) FROM outcome_record WHERE field_id = $1 "
+            f"AND {EVALUATED_OUTCOME_PREDICATE} AND {on_visible_field('outcome_record.field_id')}"
+        )
+    else:
+        raise ValueError("unsupported_decision_confidence_query")
+    return await _optional_read(conn, conn.fetchval, sql, field_id)
 
 
 def _num(meta: dict, *keys):
