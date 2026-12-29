@@ -36,6 +36,14 @@ RASTER_EVIDENCE_UPLOAD = {
 
 
 LATE = "integration-certifications-late"
+_REPORTING_JOBS = (
+    "unit-tests-report",
+    "platform-unit-tests",
+    "decision-service-tests",
+    "decision-033-pg16-proof",
+    "integration-tests",
+    "integration-general",
+)
 
 
 def _upload(job):
@@ -174,6 +182,26 @@ def test_the_live_bootstrap_job_uploads_its_coverage():
     assert steps[upload]["with"]["flags"] == "m4-bootstrap-pg16"
     assert steps[upload]["with"]["disable_search"] is True  # this report and no other
     assert steps[upload]["with"]["fail_ci_if_error"] is False
+
+
+def test_no_report_check_can_be_skipped_or_silenced():
+    """A check that does not run, or whose failure is hidden, lets a report without lines through."""
+    found = set()
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
+            for step in job.get("steps", []):
+                run = step.get("run") or ""
+                if "codecov_coverage_guard.py" in run or "coverage xml" in run:
+                    found.add((path.name, name, "guard.py" in run))
+                    where = (path.name, name, step["name"])
+                    assert not {"continue-on-error", "if"} & (set(step) | set(job)), where
+                    assert not set("|&;") & set(run), where  # as in `|| true`
+    jobs = [("ci.yml", name) for name in (*_REPORTING_JOBS, LATE)]
+    jobs += [
+        ("m4-bootstrap-pg16.yml", "restricted-pg16"),
+        ("notification-rollout.yml", "notification-rollout"),
+    ]
+    assert found == {(*job, guard) for job in jobs for guard in (False, True)}
 
 
 def test_unit_reexport_is_validated_from_repo_root():

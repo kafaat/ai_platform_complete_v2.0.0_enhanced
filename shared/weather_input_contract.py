@@ -51,7 +51,14 @@ class Et0WeatherInput(BaseModel):
             def inspect(value, location):
                 if isinstance(value, list):
                     for index, item in enumerate(value):
-                        inspect(item, (*location, index))
+                        if isinstance(item, list):
+                            # No weather field holds lists of lists. Reading on would take one
+                            # call for each level, and a request may nest thousands.
+                            errors.append(
+                                {"type": "float_type", "loc": (*location, index), "input": "list"}
+                            )
+                        else:
+                            inspect(item, (*location, index))
                 elif isinstance(value, float) and not math.isfinite(value):
                     errors.append({"type": "finite_number", "loc": location, "input": repr(value)})
 

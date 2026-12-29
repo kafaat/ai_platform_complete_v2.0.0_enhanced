@@ -363,6 +363,7 @@ async def test_timeline_admits_only_valid_past_or_current_calendar_days(monkeypa
                 {"date": "2026-12-28T12:00:00Z"},
                 {"date": "2026-12-28garbage"},
                 {"date": "2026-12-28X12:00:00Z"},
+                {"date": "2026-12-28t12:00:00Z"},
                 {"date": "2026-12-28_12:00:00+00:00"},
                 {"date": "2026-12-28 12:00:00"},
                 {"date": "2026-12-28\u260312:00:00"},
@@ -386,4 +387,4 @@ async def test_timeline_admits_only_valid_past_or_current_calendar_days(monkeypa
     assert timeline["total_dates"] == timeline["unique_scene_dates"] == 3
     assert timeline["available"] is True
     assert timeline["until"] == "2026-12-29"
-    assert "ndvi: rows_without_a_past_acquisition_day:8" in warning
+    assert "ndvi: rows_without_a_past_acquisition_day:9" in warning
