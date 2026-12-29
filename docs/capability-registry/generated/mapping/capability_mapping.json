@@ -15,9 +15,9 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8617,
+    "files_scanned": 8618,
     "files_by_kind": {
-      "backend": 1372,
+      "backend": 1373,
       "database": 435,
       "governance": 92,
       "mobile": 433,
@@ -25,10 +25,10 @@
       "tests": 3183,
       "web": 697
     },
-    "unmapped_artifacts": 4049,
+    "unmapped_artifacts": 4050,
     "ambiguous_artifacts": 335,
     "files_by_reading": {
-      "python_functional": 4775,
+      "python_functional": 4776,
       "raw": 3842
     },
     "test_dependency_files": 2496,
@@ -50562,6 +50562,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/weather-service/writable_fields.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/weather-signal-engine/src/main.py",
       "kind": "backend"
     },
@@ -99578,27 +99582,27 @@
         {
           "source": "scripts/ci/codecov_coverage_guard.py",
           "kind": "source_read",
-          "line": 295
+          "line": 190
         },
         {
           "source": "services/auth/routers/invitations.py",
           "kind": "source_read",
-          "line": 268
+          "line": 294
         },
         {
           "source": "services/auth/routers/users.py",
           "kind": "source_read",
-          "line": 267
+          "line": 293
         },
         {
           "source": "services/auth/session_tokens.py",
           "kind": "source_read",
-          "line": 269
+          "line": 295
         },
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 1005
+          "line": 1031
         },
         {
           "source": "services/raster-service/bootstrap_admission.py",
@@ -99608,12 +99612,12 @@
         {
           "source": "services/raster-service/test_change_comparison_evidence.py",
           "kind": "source_read",
-          "line": 361
+          "line": 387
         },
         {
           "source": "services/raster-service/test_eo_season.py",
           "kind": "source_read",
-          "line": 360
+          "line": 386
         },
         {
           "source": "services/sahool-platform/api/freshness_store.py",
@@ -99623,97 +99627,97 @@
         {
           "source": "services/sahool-platform/api/harvest_models.py",
           "kind": "source_read",
-          "line": 328
+          "line": 354
         },
         {
           "source": "services/sahool-platform/api/routers/equipment.py",
           "kind": "source_read",
-          "line": 301
+          "line": 327
         },
         {
           "source": "services/sahool-platform/api/routers/security_audit.py",
           "kind": "source_read",
-          "line": 270
+          "line": 296
         },
         {
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "source_read",
-          "line": 439
+          "line": 465
         },
         {
           "source": "services/soil-service/plan_copy_store.py",
           "kind": "source_read",
-          "line": 273
+          "line": 299
         },
         {
           "source": "services/soil-service/routers/p5_certification.py",
           "kind": "source_read",
-          "line": 275
+          "line": 301
         },
         {
           "source": "services/soil-service/test_soil_spatial_validation.py",
           "kind": "source_read",
-          "line": 337
+          "line": 363
         },
         {
           "source": "services/vegetation-analysis-service/anomaly_store_pg.py",
           "kind": "source_read",
-          "line": 272
+          "line": 298
         },
         {
           "source": "tests/architecture/test_notification_rollout_postgres_image.py",
           "kind": "source_read",
-          "line": 447
+          "line": 473
         },
         {
           "source": "tests_v9/test_auth_admin_authz_live_pg_redis.py",
           "kind": "source_read",
-          "line": 221
+          "line": 247
         },
         {
           "source": "tests_v9/test_auth_admin_tenant_scope_live_pg.py",
           "kind": "source_read",
-          "line": 220
+          "line": 246
         },
         {
           "source": "tests_v9/test_mfa_hardening_integration_v29_5.py",
           "kind": "source_read",
-          "line": 219
+          "line": 245
         },
         {
           "source": "tests_v9/test_nats_least_privilege.py",
           "kind": "source_read",
-          "line": 453
+          "line": 479
         },
         {
           "source": "tests_v9/test_nats_password_expansion.py",
           "kind": "source_read",
-          "line": 454
+          "line": 480
         },
         {
           "source": "tests_v9/test_notification_delivery_reliability.py",
           "kind": "source_read",
-          "line": 445
+          "line": 471
         },
         {
           "source": "tests_v9/test_notification_queue_rollout.py",
           "kind": "source_read",
-          "line": 444
+          "line": 470
         },
         {
           "source": "tests_v9/test_notification_subjects_prefix.py",
           "kind": "source_read",
-          "line": 446
+          "line": 472
         },
         {
           "source": "tests_v9/test_platform_denial_log_scope_live.py",
           "kind": "source_read",
-          "line": 222
+          "line": 248
         }
       ],
       "unresolved": [
         {
-          "line": 963,
+          "line": 989,
           "call": "run_path"
         }
       ]
@@ -103296,7 +103300,7 @@
         {
           "source": "shared/weather_input_contract.py",
           "kind": "import",
-          "line": 552
+          "line": 652
         }
       ],
       "unresolved": []

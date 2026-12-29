@@ -46885,10 +46885,20 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "29953815189d59f668bf7e86fa453c499e66924fe3e41cefe974956800c7dfd9"
+          "content": "6b0379e9a846dba1c44c71ea3105629809e23804c203c4ca76375d1fccd97c50"
         }
       ],
       "name": "services/weather-service/weather_runtime.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "206cf14068bb99d0830026c4111fd5b08f8fd60f722e97c5f46e39621f74717d"
+        }
+      ],
+      "name": "services/weather-service/writable_fields.py",
       "type": "file"
     },
     {
