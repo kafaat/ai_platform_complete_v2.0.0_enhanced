@@ -10535,7 +10535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8ec54c0c0d9889c30e2cab6fb4297a122299f44d083b58837b5848fab2936728"
+          "content": "62b0254c2ac1b694d66b31c63fd94b5a4c61731ef8213dcc67c726ffb1dc30f7"
         }
       ],
       "name": "migrations/bootstrap_postgres.sh",
