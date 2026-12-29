@@ -571,6 +571,10 @@ def row(prop, value, source, unit=None, at=NOW, quality="accepted", top=0, botto
 snapshot = compose_snapshot(tenant_id=tenant, field_id=field, now=NOW, observations=[
     row("soil_moisture", 22.5, "sensor", "vwc_pct"),
     row("ec", 6.4, "laboratory", "dS/m", NOW - timedelta(days=30), top=30, bottom=60),
+    *([
+        row("ec", 3.2, "laboratory", "dS/m", NOW - timedelta(days=15)) | {"observation_id": "ec-old", "source_id": "old"},
+        row("ec", 4.1, "laboratory", "dS/m", NOW - timedelta(days=2)) | {"observation_id": "ec-new", "source_id": "new"},
+    ] if "history" in sys.argv[4:] else []),
     row("ph", 7.9, "laboratory", "pH"),
     row("field_capacity", 0.31, "laboratory"), row("wilting_point", 0.14, "laboratory"),
     row("rootable_depth", 60, "field"),
@@ -603,7 +607,7 @@ def test_what_the_owners_really_publish_reaches_the_answer(monkeypatch):
     """The services' own code makes the snapshot; the names and shapes above are not enough."""
     _at_fixture_time(monkeypatch)
     ran = subprocess.run(  # its own process: the services share module names
-        [sys.executable, "-c", _OWNERS, str(ROOT), TENANT, FIELD],
+        [sys.executable, "-c", _OWNERS, str(ROOT), TENANT, FIELD, "history"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -614,12 +618,18 @@ def test_what_the_owners_really_publish_reaches_the_answer(monkeypatch):
     assert ran.returncode == 0, ran.stderr[-3000:]
     current = json.loads(ran.stdout.split("STATE", 1)[1])
     current["ai_context_pack"] = {"field_id": FIELD, "tenant_id": TENANT}
-    body, _ = ask(monkeypatch, current)
+    with monkeypatch.context() as wire:
+        body, _ = ask(wire, current)
     shown = body["answer_ar"]
     assert "(2026-12-29 00:15 UTC): الحرارة 24.2 °م، الرطوبة النسبية 55 %" in shown
     assert "سرعة الريح 2.5 م/ث، الهطول في آخر فترة رصد قصيرة" in shown
     assert "رطوبة التربة 22.5 % حجميًا (عمق 0–30 سم" in shown
     assert "ECe 6.4 dS/m (عمق 30–60 سم" in shown
+    assert "ECe 4.1 dS/m (عمق 0–30 سم" in shown
+    assert any(c["property"] == "ec" for c in current["soil"]["conflicts"])
+    with monkeypatch.context() as wire:
+        latest, _ = ask(wire, current, {"question": "ما ملوحة السطح؟"})
+    assert "ECe 4.1 dS/m" in latest["answer_ar"] and "3.2" not in latest["answer_ar"]
     assert "الحموضة" in shown and "7.9" not in shown
     # ADVISOR-IMAGE-INDEX-NEVER-QUALIFIES-01: the owner limits every image product today, because
     # it never declares NDMI and MSI comparable. The advisor names it and shows no value.

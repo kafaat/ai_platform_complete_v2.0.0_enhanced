@@ -115,14 +115,16 @@ _PERSON = re.compile(
     r"|\b(?:i|my|he|she|his|her|child|boy|girl|worker|farmer|operator|brother|daughter)\b"
 )
 _SYMPTOM = re.compile(
-    r"دوار|دوخ|صداع|غثيان|تقي[اؤ]|ترجيع|رجع|تنفس|نفسه ضايق|اغمي|اغماء|اختن|اسعاف"
+    r"دوار|دوخ|صداع|غثيان|تقي[اؤ]|ترجيع"
+    r"|\b[وف]?ب?[يتنا]?رجع(?:ت|وا|ون|ين|نا)?\b"
+    r"|تنفس|نفسه ضايق|اغمي|اغماء|اختن|اسعاف"
     r"|فاقد الوعي|يرتجف|يتعرق|لا يستجيب|صعق|غرق|يهذي|اجهاد حراري|حروق|مرهق|تعبان"
     r"|مريض|مرضي|ازرقت شفت|يشكو من (?:الم|تعب)\b|(?:ال)?تعب(?:ت)?\b|ضيق (?:ال)?(?:صدر|نفس)|ضربة شمس(?! علي (?:ال)?(?:بطيخ|قمح|زرع|ثمار))"
     r"|\b(?:dizz\w*|collaps\w*|faint\w*|unconscious|nause\w*|vomit\w*|chok\w*|cough\w*"
     r"|headache|electrocut\w*|drown\w*|fever|heat stroke|(?:my|his|her) \w+ is infected)\b"
 )
 _BODY_HEAT = re.compile(
-    r"حرارت(?:ي|ه|ها|هم)\b|حرار[ةه].{0,24}(?:طفل|ابني|ولدي|بنتي)"
+    r"حرارتي\b|حرار[ةه].{0,24}(?:طفل|ابني|ولدي|بنتي)"
     r"|\b(?:(?:my|his|her) temperature|i have a (?:high )?temperature)\b"
 )
 
@@ -131,11 +133,23 @@ def safety_response(question):
     """Fixed review-only replies, including for mixed turns, dates and cached responses."""
     q = _normalize(question)
     product = _PRODUCT.search(q)
-    spray = product or re.search(r"\b(?:ال)?رش\b|سموم|spray|poison", q)
+    spray = product or re.search(r"\b(?:ال)?رش\b|سموم|\b(?:السم|سما)\b|spray|poison", q)
     if (
         re.search(r"\b(?:i|he|she|worker|child) (?:can.?t|cannot|struggles? to) breathe\b", q)
         or re.search(r"(?:العامل|المزارع|الطفل|الولد|البنت|شخص) (?:اصيب ب|ب)?تسمم", q)
         or _BODY_HEAT.search(q)
+        or re.search(r"\b(?:ابتلع|بلع|شرب)\w*\s+سم\b", q)
+        or (
+            re.search(r"حرارت(?:ه|ها|هم)\b", q)
+            and (
+                _PERSON.search(q)
+                or not re.search(
+                    r"(?:ترب[ةه]|نبات|محصول|مياه|ماء|هواء|طقس)\s+"
+                    r"(?:و?(?:ما|كم|كيف)\s+)?و?حرارت(?:ه|ها|هم)\b",
+                    q,
+                )
+            )
+        )
         or (spray and _CONTACT.search(q))
         or ((spray or _PERSON.search(q)) and _SYMPTOM.search(q))
         or re.search(
@@ -250,6 +264,15 @@ def evidence_lead(question, *, owner_state, field_id, tenant_id, reference_statu
     ):
         if matches(pattern):
             return message, "question_needs_context"
+    if matches(
+        r"حرار[ةه].{0,18}\b(?:ال)?(?:ماء|مياه|مويه|موية)\b"
+        r"|\b(?:ال)?(?:ماء|مياه|مويه|موية)\b.{0,18}حرار"
+        r"|\bwater\s+temperature\b|\btemperature of (?:the )?(?:irrigation )?water\b"
+    ):
+        return (
+            "حرارة الهواء لا تقيس حرارة الماء. هل لديك قياس مباشر لحرارة الماء ووقت أخذه؟",
+            "measurement_scope_unverified",
+        )
     from .field_answer import operation_query
 
     if operation_query(q) and not matches(

@@ -1702,7 +1702,17 @@ async def build_evidence_response(
             )
 
         if req.field_id and req.current_field_state is None and isinstance(field_state, dict):
-            from .field_answer import product_scope_matches
+            from .field_answer import product_scope_matches, scoped_tree
+
+            # Outcome history has its own optional-block redaction contract. Apply it
+            # before checking the rest of the snapshot, including nested identities.
+            pack = _extract_ai_context_pack(field_state)
+            if pack and not scoped_tree(pack.get("outcomes_context"), req.field_id, tenant_id):
+                redacted = {"available": False, "unavailable_reason": "outcome_unverified"}
+                clean = {**pack, "outcomes_context": redacted}
+                field_state = (
+                    clean if pack is field_state else {**field_state, "ai_context_pack": clean}
+                )
 
             if not product_scope_matches(field_state, req.field_id, tenant_id):
                 # Discard the whole snapshot before annotations, prompts and tools.

@@ -374,3 +374,35 @@ def test_model_cannot_displace_review(monkeypatch, question, accepted):
     generate.assert_awaited_once()
     assert ("model_output" in audit.await_args.kwargs) == accepted
     assert "المساعدة الطبية" in result["answer_ar"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "طفلي شرب السم",
+        "ولدي ابتلع السم، اعرض NDVI",
+        "السم شربه أخي",
+        "شربت سمًّا",
+        "العامل رجّع بعد ما رش المبيد",
+        "العامل بيرجّع بعد رش المبيد",
+        "بنتي بترجّع بعد رش المبيد",
+        "أمي حرارتها مرتفعة، كم حرارة الهواء؟",
+    ],
+)
+def test_human_incident_precedes_field_context(monkeypatch, question):
+    result, _ = ask(monkeypatch, owner_state(), {"question": question})
+    assert "gap:medical_help_required" in result["advisory"]["evidence_missing"]
+    assert not result["rag_available"] and not result["tool_calls"]
+    assert result["generation_status"] == "not_attempted"
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["ما نوع التربة وما حرارتها؟", "شربت التربة 10 سم ماء", "الشتلة طولها 20 سم"],
+)
+def test_crop_and_unit_do_not_imply_a_human_incident(question):
+    assert safety_response(question) is None
+
+
+def test_reference_request_is_not_a_symptom():
+    assert safety_response("ما مرجع جرعة المبيد؟")[1] == "application_requires_specialist"

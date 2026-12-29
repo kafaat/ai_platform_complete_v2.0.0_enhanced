@@ -80,30 +80,33 @@ def _missing(topic, gap, reason="missing"):
     return FieldAnswer(f"{detail[reason]} {prompt}", gap)
 
 
+_ANY_SEASON = object()
+
+
 def _same_scope(obj, field_id, tenant_id, season):
     return (
         isinstance(obj, dict)
         and obj.get("field_id", field_id) == field_id
         and obj.get("tenant_id", tenant_id) == tenant_id
-        and obj.get("season_id", season) == season
+        and (season is _ANY_SEASON or obj.get("season_id", season) == season)
     )
 
 
-def _scoped_tree(value, field_id, tenant_id, season):
-    """Reject explicit scope disagreements anywhere inside an owner product."""
+def scoped_tree(value, field_id, tenant_id, season=_ANY_SEASON):
+    """History may span seasons, but never fields or tenants. Products bind the season too."""
     if isinstance(value, dict):
         if not _same_scope(value, field_id, tenant_id, season):
             return False
-        return all(_scoped_tree(x, field_id, tenant_id, season) for x in value.values())
+        return all(scoped_tree(x, field_id, tenant_id, season) for x in value.values())
     if isinstance(value, list):
-        return all(_scoped_tree(x, field_id, tenant_id, season) for x in value)
+        return all(scoped_tree(x, field_id, tenant_id, season) for x in value)
     return True
 
 
 def product_scope_matches(state, field_id, tenant_id):
     season = state.get("season_id")
     pack = state.get("ai_context_pack")
-    if not _same_scope(state, field_id, tenant_id, season):
+    if not scoped_tree(state, field_id, tenant_id):
         return False
     if isinstance(pack, dict) and not _same_scope(pack, field_id, tenant_id, season):
         return False
@@ -111,7 +114,7 @@ def product_scope_matches(state, field_id, tenant_id):
     if isinstance(active, dict) and not _same_scope(active, field_id, tenant_id, season):
         return False
     return all(
-        _scoped_tree(state.get(key), field_id, tenant_id, state.get("season_id"))
+        scoped_tree(state.get(key), field_id, tenant_id, state.get("season_id"))
         for key in ("soil", "weather", "spectral", "water")
     )
 
@@ -128,7 +131,7 @@ def dated_indices(question, state, indices, field_id, tenant_id):
     image = state.get("spectral")
     if (
         not isinstance(image, dict)
-        or not _scoped_tree(image, field_id, tenant_id, state.get("season_id"))
+        or not scoped_tree(image, field_id, tenant_id, state.get("season_id"))
         or (state.get("availability") or {}).get("spectral") is not True
         or _status(image)
     ):
@@ -161,9 +164,41 @@ def _status(product):
     return None
 
 
+def _unresolved(product, conflict, now):
+    """The profile flags EC changes across days too. Only clear proven history."""
+    if "simultaneous" in conflict or conflict.get("property") != "ec":
+        return conflict.get("simultaneous") is not False
+    depth = conflict.get("depth_from_cm"), conflict.get("depth_to_cm")
+    matches = [
+        layer
+        for layer in product["layers"]
+        if (layer.get("depth_from_cm"), layer.get("depth_to_cm")) == depth
+    ]
+    if len(matches) != 1:
+        return True
+    ec = matches[0]["properties"].get("ec") or {}
+    samples = _lab_ec_readings([{**matches[0], "properties": {"ec": ec}}], now)
+    if (
+        len(samples) < 2
+        or len(samples) != conflict.get("candidate_count")
+        or len(samples) != len(ec.get("alternatives") or ())
+        or not all(s["accepted"] and s["sampled_on"] for s in samples)
+        or len({s["zone_id"] for s in samples}) != 1
+        or len({s["sampled_on"] for s in samples}) != len(samples)
+    ):
+        return True
+    latest = max(samples, key=lambda s: s["sampled_on"])
+    observed = datetime.fromisoformat(ec["observed_at"])
+    return (
+        ec.get("selected_source") != "laboratory"
+        or ec.get("value") != latest["value"]
+        or observed != datetime.fromisoformat(latest["sampled_at"])
+    )
+
+
 def _soil_answer(product, topic, gap, now):
     if any(
-        c.get("property") == topic and c.get("simultaneous") is not False
+        c.get("property") == topic and _unresolved(product, c, now)
         for c in product.get("conflicts") or ()
     ):
         return _missing(topic, gap, "conflict")
@@ -408,7 +443,7 @@ def _history(q, pack, evidence_ids, harvest, now, season):
         or not isinstance(events, list)
         or not 0 < len(events) == total < 120  # owner's CONTEXT_MAX_ITEMS["events"] read cap
         or ops.get("omitted_by_budget")
-        or not _scoped_tree(ops, field_id, pack["tenant_id"], season)
+        or not scoped_tree(ops, field_id, pack["tenant_id"], season)
         or f"field-memory:{field_id}:events:{total}" not in evidence_ids
     ):
         return None
@@ -481,7 +516,7 @@ def field_answer(
         products = {}
         for name in ("weather", "soil", "water", "spectral"):
             data = state.get(name)
-            if state["availability"].get(name) is True and _scoped_tree(
+            if state["availability"].get(name) is True and scoped_tree(
                 data, field_id, tenant_id, season
             ):
                 products[name] = data
@@ -517,7 +552,8 @@ def field_answer(
             if not _status(product) and any(p.startswith(f"/{key}/") for p in facts)
         }
         if day or topic == "inventory":
-            if "spectral" in permitted:
+            # Dated requests already carry only the validated indices for that scene.
+            if not day and "spectral" in permitted:
                 image = products["spectral"]
                 if any(
                     not _valid_index(image, ix, now)
@@ -526,7 +562,8 @@ def field_answer(
                 ):
                     permitted.discard("spectral")
             if "soil" in permitted and any(
-                c.get("simultaneous") is not False for c in products["soil"].get("conflicts") or ()
+                _unresolved(products["soil"], c, now)
+                for c in products["soil"].get("conflicts") or ()
             ):
                 permitted.discard("soil")
             if "weather" in permitted:
