@@ -16,6 +16,7 @@ import {
   Droplets, FlaskConical, Bug, Wheat, LayoutList,
 } from 'lucide-react';
 import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
+import { ScientificResults } from './ScientificResults';
 import { RecommendationCoverage } from './RecommendationCoverage';
 import { RecommendationConflict, RecommendationError, RecommendationInputsMissing, scopedFieldFacts } from '../services/api/fieldRecommendation';
 import { commandId } from '../lib/commandId';
@@ -137,6 +138,7 @@ function FactSummary({data, fieldId, seasonId, serviceError}: {
         <summary className="cursor-pointer">بيانات أخرى تحتاج استكمالاً في سجلاتها ({records.length})</summary>
         <p>{records.map(label).join('، ')}</p>
       </details>}
+      <ScientificResults assessment={data.scientific_assessment} factsId={facts.facts_id}/>
       <Link to={url + (needsHumidity ? '&measurement=C2' : '')} className="inline-block text-sahool-green-dark underline">
         {needsHumidity ? 'ضبط قياس الرطوبة النسبية (C2) لمحرّك الأمراض' : 'فتح القياسات الزراعية وإعداد مصادرها'}
       </Link>

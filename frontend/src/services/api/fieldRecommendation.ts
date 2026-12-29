@@ -70,7 +70,13 @@ export interface FieldFacts {
   blocking: string[];
 }
 
+export type ScientificAssessment = {
+  schema: 'measurement_science.v1'; facts_id: string; decision_authority: 'none'; calibrated: false;
+  analyses: {engine:string; label_ar:string; status:string; inputs:string[]; missing:string[];
+    note_ar:string; outputs:{key:string;label_ar:string;value:number|string;unit:string}[]}[];
+};
 export interface FieldRecommendationsResult {
+  scientific_assessment?: ScientificAssessment;
   field_facts?: FieldFacts;
   season_id?: string | null;
   snapshot_id?: string;

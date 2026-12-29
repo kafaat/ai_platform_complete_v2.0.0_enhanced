@@ -1,3 +1,4 @@
+import { ConnectorPanel } from './ConnectorPanel';
 import { useState } from 'react';
 import { western } from '../lib/sessionRequests';
 import { effectiveMode, type Change, type Component, type Definition, type Measurements, type Mode, type Reading, type Values } from '../services/api/fieldMeasurements';
@@ -197,6 +198,7 @@ export function MeasurementDetail({data, def, save, select}: {
       {!def.derived_from && mode === 'auto' &&
         <p className="text-slate-300">للقياس الآلي الصالح الأولوية. عند غيابه يُستخدم البديل اليدوي المعتمد الساري.</p>}
     </section>
+    <ConnectorPanel data={data} def={def} save={save}/>
     {pending && <section className={card}>
       <h4 className="font-bold text-amber-200">قراءة يدوية بانتظار المراجعة</h4>
       <ReadingValues def={def} values={pending.values} at={pending.observed_at}/>
