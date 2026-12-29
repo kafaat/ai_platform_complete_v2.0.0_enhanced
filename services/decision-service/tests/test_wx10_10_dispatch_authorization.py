@@ -232,7 +232,7 @@ def test_the_reviewer_may_authorize_when_sod_is_off(monkeypatch):
     assert _run(_authorize(plan, did, rid, lin, authorized_by="reviewer"))["status"] == "ok"
 
 
-async def _versioned_plan(*, different_version=False, expired=False, refs=None, task=False):
+async def _versioned_plan(*, different_version=False, expired=False, refs=None, task=False, learning=False):
     from persistence import decision_value_digest
 
     field = "e01-" + uuid4().hex
@@ -245,12 +245,29 @@ async def _versioned_plan(*, different_version=False, expired=False, refs=None, 
     try:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant',$1,true)", TENANT)
+            if learning:
+                for spec in (
+                    "decision_agronomic_context_snapshots VALUES "
+                    "($1,$2::uuid,$3,'current',now(),'v1','v1','{}',$4,'owner',now(),$1,$4)",
+                    "decision_vegetation_snapshots VALUES "
+                    "($1,$2::uuid,$3,'current','v1',$4,now(),now(),'{}','{}','{}',now())",
+                    "decision_field_historical_context_snapshots VALUES "
+                    "($1,$2::uuid,$3,'current',now(),now()-interval '2 days',now(),'v1','{}',$4,"
+                    "'owner',now(),$1,$4)",
+                    "decision_feature_manifests VALUES "
+                    "($1,$2::uuid,$3,now(),now(),$4,'owner',now(),$1,$4)",
+                ):
+                    await conn.execute("INSERT INTO " + spec, decision, TENANT, field, digest)
             await conn.execute(
                 """INSERT INTO decision_record
                  (decision_id,tenant_id,field_id,decision_type,stage,decision_value,review_state,
-                  candidate_lineage_id,decision_value_digest)
-                 VALUES ($1,$2::uuid,$3,'irrigation','candidate',$4::jsonb,'approved',$5,$6)""",
+                  candidate_lineage_id,decision_value_digest,agronomic_context_snapshot_id,
+                  vegetation_snapshot_id,field_historical_context_snapshot_id,feature_manifest_id,
+                  feature_manifest_hash,season_id,crop_id,cultivar_id)
+                 VALUES ($1,$2::uuid,$3,'irrigation','candidate',$4::jsonb,'approved',$5,$6,
+                         $7,$7,$7,$7,$8,$9,'wheat','variety')""",
                 decision, TENANT, field, json.dumps(value), lineage, digest,
+                decision if learning else None, digest if learning else None, "current" if learning else None,
             )
             await conn.execute(
                 """INSERT INTO decision_reviews
@@ -483,13 +500,13 @@ def test_e01_reviewed_dispatch_policy_and_plan_binding(case, reason):
     _run(attempt())
 
 
-async def _operator_journey(*, tamper=False):
+async def _operator_journey(*, tamper=False, learning=False):
     from persistence import (
         claim_execution_request, create_execution_request, list_review_queue,
         record_execution_receipt, verify_execution_outcome,
     )
 
-    field, chain = await _versioned_plan(refs=_reviewed_dispatch_refs(), task=True)
+    field, chain = await _versioned_plan(refs=_reviewed_dispatch_refs(), task=True, learning=learning)
 
     async def read():
         candidate, = await list_review_queue(tenant_id=TENANT, field_id=field, season_id="current")
@@ -540,3 +557,38 @@ async def _operator_journey(*, tamper=False):
 @pytest.mark.parametrize("tamper", [True, False])
 def test_e02_operator_journey_on_reviewed_human_target(tamper):
     _run(_operator_journey(tamper=tamper))
+
+
+async def _attributed_model():
+    from persistence import create_learning_attribution
+
+    row, read, proof = await _operator_journey(learning=True)
+    outcome = row["verified_outcome_id"]
+    model = "model-" + uuid4().hex
+    assert row["evidence_snapshot_id"] == proof.evidence_snapshot_id
+
+    async def submit():
+        return await create_learning_attribution(
+            tenant_id=TENANT, outcome_id=outcome, attributed_by="analyst",
+            payload=SimpleNamespace(
+                model_id=model, feature_set_id=None, label="success", weight=1.0,
+                attribution_method="verified_outcome", evidence_snapshot_id=row["evidence_snapshot_id"],
+                metadata={}, idempotency_key=f"attribute:{outcome}:{model}",
+            ),
+        )
+    return model, read, submit
+
+
+def test_e04_two_sessions_recover_one_attribution_in_scope():
+    from persistence import build_calibration_dataset
+
+    async def case():
+        model, read, submit = await _attributed_model()
+        replies = await asyncio.gather(submit(), submit())
+        row, = (await read())["authorization"]["requests"]
+        entry, = row["attributions"]
+        assert {r["learning_attribution_id"] for r in replies} == {entry["learning_attribution_id"]}
+        own = await build_calibration_dataset(tenant_id=TENANT, model_id=model, feature_set_id=None, limit=500)
+        assert own["count"] == 1 and own["items"][0]["outcome_id"] == row["verified_outcome_id"]
+        assert not (await build_calibration_dataset(tenant_id=OTHER, model_id=model, feature_set_id=None, limit=500))["items"]
+    _run(case())

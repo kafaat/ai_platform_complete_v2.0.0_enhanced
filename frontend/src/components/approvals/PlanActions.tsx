@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../../hooks/useAuth';
 import { inspectionScope, inspectionSessionMatches } from '../../lib/inspectionSession';
 import type { PlanHistory } from '../../services/api/decisionPlanHistory';
-import { authorizeReviewedPlan, canOperate, currentRefs, humanTarget, requestHumanTask, terminal, verifyDelivery } from '../../services/api/planActions';
+import { attributeOutcome, verifiedLabel, authorizeReviewedPlan, canOperate, currentRefs, humanTarget, requestHumanTask, terminal, verifyDelivery } from '../../services/api/planActions';
 
 export function PlanActions({ plan, reviewer, reload, field }: {
   field: string; plan: PlanHistory; reviewer: string; reload: () => Promise<unknown>;
@@ -52,6 +52,16 @@ export function PlanActions({ plan, reviewer, reload, field }: {
           <label>مرجع لقطة الدليل <input required name="snapshot" pattern=".*\S.*" /></label>
           <label>ما رُصد فعلاً <input required name="observation" pattern=".*\S.*" /></label>
           <button disabled={pending} type="submit">تثبيت النتيجة الميدانية</button>
+        </form>)}
+      {requests.filter(r => verifiedLabel(plan, r)).map(r =>
+        <form key={r.execution_request_id} className="grid gap-2 rounded border p-3" onSubmit={e => {
+          e.preventDefault();
+          const model = String(new FormData(e.currentTarget).get('model') ?? '').trim();
+          void save(() => attributeOutcome(ctx, plan, r, model));
+        }}>
+          <p>إسناد النتيجة {r.verified_outcome_id} · دليل {r.evidence_snapshot_id}</p>
+          <label>مرجع نموذج التعلّم <input name="model" required pattern=".*\S.*" /></label>
+          <button disabled={pending} type="submit">إسناد النتيجة دون تدريب</button>
         </form>)}
     </div>;
   }

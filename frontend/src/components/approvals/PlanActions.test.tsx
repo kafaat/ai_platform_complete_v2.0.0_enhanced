@@ -74,3 +74,15 @@ it('E02 task failed delivery accepts only an observed failure', async () => {
   expect(api.post.mock.calls[0][1]).toMatchObject({ receipt_id: 'receipt', verification_state: 'verified_failure',
     evidence_snapshot_id: 'obs', actual: { observation: 'dry' } });
 });
+
+it.each([true, false])('E04 attribution derives label from saved proof and guards duplicates %s', async duplicate => {
+  const record = { ...row, verified_outcome_id: 'result', verification_state: 'verified_failure',
+    evidence_snapshot_id: 'snapshot', attributions: duplicate ? [{ model_id: 'M', learning_attribution_id: 'id' }] : [] };
+  show({ ...plan, authorization: { ...grant, requests: [record] } });
+  fireEvent.change(screen.getByLabelText('مرجع نموذج التعلّم'), { target: { value: 'M' } });
+  fireEvent.click(screen.getByText('إسناد النتيجة دون تدريب'));
+  await waitFor(() => expect(api.reload).toHaveBeenCalledTimes(1));
+  if (duplicate) expect(api.post).not.toHaveBeenCalled();
+  else expect(api.post.mock.calls[0][1]).toMatchObject({ label: 'failure', evidence_snapshot_id: 'snapshot',
+    idempotency_key: 'attribute:result:M' });
+});

@@ -2353,6 +2353,7 @@ async def list_review_queue(
                             t.receipt_status=x.receipt_status AND x.receipt_status=x.status
                             THEN x.receipt_id END,
                           'verified_outcome_id', o.outcome_id,
+                          'evidence_snapshot_id', o.evidence_snapshot_id,
                           'verification_state', o.verification_state,
                           'attributions', COALESCE((
                             SELECT jsonb_agg(jsonb_build_object(

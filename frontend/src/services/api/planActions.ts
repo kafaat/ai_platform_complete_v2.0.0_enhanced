@@ -79,3 +79,22 @@ export async function verifyDelivery(ctx: InspectionScope, plan: PlanHistory, ro
   }, { expectedAuthScope: ctx.authScope });
   assertInspectionSession(ctx);
 }
+
+export function verifiedLabel(plan: PlanHistory, row: DeliveryRecord) {
+  if (!terminal(plan, row) || !nonempty(row.evidence_snapshot_id) ||
+      !nonempty(row.verified_outcome_id) || !Array.isArray(row.attributions)) return null;
+  if (row.verification_state === 'verified_failure') return 'failure';
+  return row.verification_state === 'verified_success' && row.request_state === 'accepted' ? 'success' : null;
+}
+
+export async function attributeOutcome(ctx: InspectionScope, plan: PlanHistory, row: DeliveryRecord, model: string) {
+  check(ctx);
+  const label = verifiedLabel(plan, row);
+  const id = row.verified_outcome_id;
+  if (!label || !id || !model || row.attributions.some(a => a.model_id === model)) throw new Error('invalid_attribution');
+  await kongApi.post(`/api/v1/outcomes/${encodeURIComponent(id)}/learning-attribution`, {
+    model_id: model, evidence_snapshot_id: row.evidence_snapshot_id, label,
+    attribution_method: 'verified_outcome', idempotency_key: `attribute:${id}:${model}`,
+  }, { expectedAuthScope: ctx.authScope });
+  assertInspectionSession(ctx);
+}

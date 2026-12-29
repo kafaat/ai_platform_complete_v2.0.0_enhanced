@@ -5,6 +5,7 @@ import type { DecisionReviewCandidate } from '../../lib/approvalsConsole';
 export interface DeliveryRecord {
   execution_request_id: string; dispatch_authorization_id: string; request_state: string;
   run_opening: number | null; delivery_attempt_id: string | null; receipt_id: string | null;
+  evidence_snapshot_id?: string | null;
   verified_outcome_id: string | null; verification_state: string | null;
   attributions: { learning_attribution_id: string; model_id: string }[];
 }
