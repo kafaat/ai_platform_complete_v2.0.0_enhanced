@@ -22,6 +22,7 @@ import os
 import secrets
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -50,6 +51,9 @@ from shared.security.access_tokens import decode_access_token
 from shared.security.cors_policy import parse_cors_origins
 from shared.security.jwt_key_validation import validate_rsa_key_pair
 from shared.startup_retry import retry_startup_connect
+
+identity = import_module("services.sahool-platform.owner_commands.identity")
+
 
 # تسجيل JSON يهرّب الاقتباسات والعربية، مع fallback عند غياب الحزمة المشتركة.
 try:
@@ -992,12 +996,8 @@ async def _ensure_admin_user():
         # تحرير الاتّصال يمحو GUC الجلسة — الإقحام التأسيسيّ للمدير يبقى متيناً.
         await conn.execute("SELECT set_config('app.current_role', 'admin', true)")
         # C-01: admin = مالك مستأجِر ⇒ المدير التأسيسيّ مالكُ مستأجِرٍ جديد فارغ (صريحاً).
-        await conn.execute(
-            """
-            INSERT INTO users (email, password_hash, full_name, role, tenant_id)
-            VALUES ('admin@sahool.ye', $1, 'مدير النظام', 'admin', gen_random_uuid())
-            ON CONFLICT (email) DO NOTHING
-        """,
+        await identity.ensure_admin(
+            conn,
             hashed,
         )
     logger.info("✅ Admin user ensured")

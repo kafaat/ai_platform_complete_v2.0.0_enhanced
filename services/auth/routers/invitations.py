@@ -14,12 +14,16 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from typing import Annotated
 
 import main
 from client_address import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from routers.users import _validate_team_actor
+
+identity = import_module("services.sahool-platform.owner_commands.identity")
+
 
 router = APIRouter()
 
@@ -74,13 +78,8 @@ async def create_invitation(
         # A signed owner/admin claim is not enough: the inviter must still be an active
         # owner/admin of that tenant in the DB (same check as the team routes).
         tenant_id = await _validate_team_actor(conn, user)
-        row = await conn.fetchrow(
-            """
-            INSERT INTO invitations
-                (token, email, tenant_id, role, invited_by, status, expires_at)
-            VALUES ($1, $2, $3, $4, $5, 'pending', $6)
-            RETURNING id, email, role, tenant_id, expires_at, created_at
-            """,
+        row = await identity.invite(
+            conn,
             hash_invitation_token(token),
             req.email,
             tenant_id,
@@ -176,12 +175,8 @@ async def accept_invitation(
         hashed = main.hash_password(req.password, main.BCRYPT_ROUNDS)
         # المستخدِم الجديد ينضمّ لمستأجِر الداعي بدوره المدعوّ — كلاهما من صفّ الدعوة.
         try:
-            new_user = await conn.fetchrow(
-                """
-                INSERT INTO users (email, password_hash, full_name, role, tenant_id)
-                VALUES ($1, $2, $3, $4, $5)
-                RETURNING id, email, role, full_name, tenant_id
-                """,
+            new_user = await identity.create_invited_user(
+                conn,
                 inv["email"],
                 hashed,
                 req.full_name,
@@ -192,9 +187,8 @@ async def accept_invitation(
             raise HTTPException(status.HTTP_409_CONFLICT, "البريد مسجّل مسبقاً") from e
 
         # وسم الدعوة مقبولة (idempotent: شرط status='pending' يمنع قبولاً مزدوجاً متسابِقاً).
-        consumed = await conn.fetchval(
-            "UPDATE invitations SET status='accepted', accepted_at=$1 "
-            "WHERE id=$2 AND status='pending' RETURNING id",
+        consumed = await identity.accept_invitation(
+            conn,
             now,
             inv["id"],
         )
@@ -239,12 +233,8 @@ async def revoke_invitation(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "الدعوة غير موجودة")
     async with main._acquire() as conn:
         tenant_id = await _validate_team_actor(conn, user)
-        row = await conn.fetchrow(
-            """
-            UPDATE invitations SET status='revoked'
-            WHERE id=$1 AND tenant_id=$2 AND status='pending'
-            RETURNING id
-            """,
+        row = await identity.revoke_invitation(
+            conn,
             invitation_id,
             tenant_id,
         )

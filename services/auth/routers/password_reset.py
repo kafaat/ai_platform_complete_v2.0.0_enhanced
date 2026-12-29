@@ -10,11 +10,15 @@
 from __future__ import annotations
 
 import secrets
+from importlib import import_module
 
 import main
 from client_address import client_ip
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
 from session_tokens import consume_reset_token
+
+identity = import_module("services.sahool-platform.owner_commands.identity")
+
 
 router = APIRouter()
 
@@ -34,9 +38,7 @@ async def _issue_reset_token(user_id: int, email: str, ip: str) -> None:
 
 async def _store_password_hash(user_id: int, hashed: str) -> None:
     async with main._acquire() as conn:
-        await conn.execute(
-            "UPDATE users SET password_hash=$1, updated_at=NOW() WHERE id=$2", hashed, user_id
-        )
+        await identity.set_password(conn, hashed, user_id)
 
 
 @router.post("/v1/auth/password-reset/request")

@@ -24,12 +24,16 @@ Creating another owner or platform administrator stays a separate, reviewed work
 
 from __future__ import annotations
 
+from importlib import import_module
 from typing import Annotated
 from uuid import UUID
 
 import main
 from client_address import client_ip
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+
+identity = import_module("services.sahool-platform.owner_commands.identity")
+
 
 router = APIRouter()
 
@@ -120,9 +124,8 @@ async def change_role(
             await main.revoke_all_user_sessions(user_id)
         except Exception as exc:
             raise HTTPException(503, "تعذّر إبطال الجلسات؛ لم يُعدّل الحساب") from exc
-        row = await conn.fetchrow(
-            "UPDATE users SET role=$1 WHERE id=$2 AND tenant_id=$3::uuid "
-            "AND role NOT IN ('owner','admin') RETURNING id, email, role",
+        row = await identity.change_role(
+            conn,
             role,
             user_id,
             tenant_id,
@@ -179,9 +182,8 @@ async def deactivate_user(
             await main.revoke_all_user_sessions(user_id)
         except Exception as exc:
             raise HTTPException(503, "تعذّر إبطال الجلسات؛ لم يُعدّل الحساب") from exc
-        status = await conn.execute(
-            "UPDATE users SET active=FALSE WHERE id=$1 AND tenant_id=$2::uuid "
-            "AND role NOT IN ('owner','admin') AND active=TRUE",
+        status = await identity.deactivate(
+            conn,
             user_id,
             tenant_id,
         )

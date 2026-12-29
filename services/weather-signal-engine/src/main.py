@@ -1,27 +1,7 @@
-"""weather-signal-engine — يولّد إشارات الطقس آليّاً من تراكبات الحقول على جدول (P1).
+"""Derive field signals from independently measured and verified overlay channels.
 
-بدل البذر اليدويّ لـweather_signals: حلقة مجدولة تمرّ كلّ WEATHER_SIGNAL_INTERVAL_SEC،
-تجلب **أحدث تراكب** لكلّ (tenant_id, field_id) من field_weather_overlay خلال الساعة
-الأخيرة، تبني سجلّات الإشارات عبر **النواة النقيّة المُختبَرة** (build_signal_records)،
-ثمّ تكتبها في weather_signals. حتميّة إعادة التشغيل (idempotency): داخل معاملة واحدة
-لكلّ حقل تُحذَف إشاراته السارية الحاليّة ثمّ تُدرَج الجديدة — فلا تتراكم تكرارات.
-
-أمن: يتّصل بدور **sahool_jobs** (BYPASSRLS) عبر JOBS_DATABASE_URL — مهمّة خلفيّة عابرة
-للمستأجرين بالتصميم (تقرأ تراكب كلّ مستأجِر، تكتب إشاراته). لا دور خارق (كي لا يلتفّ على
-RLS). asyncpg (لا محرّك SQL مُجرّد) مطابقةً للمنصّة. تُستعمَل ANY مع cast نصّيّ لقوائم IN
-وتحويل JSONB صريح للحمولة مطابقةً لأنماط المنصّة المُلزَمة بالحُرّاس.
-
-**القارئ صادقٌ عن مصدره (FIELD-WEATHER-OVERLAY-HAS-A-READER-AND-NO-WRITER-01).**
-لا شيء في الشجرة يكتب field_weather_overlay منذ حذف weather-polygon-worker (#1205)،
-ولا شيء يكتب weather_forecasts التي كان سيُبنى منها التراكب. فكانت كلُّ دورةٍ تقرأ
-صفراً من الصفوف وتُسجّل «أُدرِجَت 0 إشارة» بمستوى INFO — وهو سطرٌ يُقرَأ «لا خطر
-طقسيّ» وحقيقتُه «لا بيانات». والكاتبُ لا يُضاف هنا: لا منتِجَ لتنبّؤ الخلايا، ومخطّط
-v74 لا يحمل مقامات التقييم (hours_evaluated · frost/heat_evaluable_hours) التي بدونها
-تُرجِع النواة صفرَ إشارات لأيّ صفّ — أي أنّ كاتباً بلا هجرة يُنتج صفوفاً لا تُولِّد
-شيئاً. والقرارُ بين المنتِج الحقيقيّ وإزالة القارئ معلّقٌ لدى المالك
-(docs/architecture/decisions_pending/FIELD-WEATHER-OVERLAY-HAS-A-READER-AND-NO-WRITER-01.md).
-لذلك تُعيد الدورةُ **حالةً مُسمّاة** (CycleReport) لا عدداً: لا بيانات · بيانات بائتة ·
-تراكب بلا أساس تقييم · عُولِج — وتُعلَن غيرُ «عُولِج» بتحذيرٍ يُسمّي سببها.
+The scheduler keeps legacy v74 rows visible as unevaluable. Signed v349 products
+carry source cells, geometry and per-event denominators through each owner write.
 """
 
 from __future__ import annotations
@@ -33,6 +13,7 @@ import os
 import time
 from contextlib import AsyncExitStack
 from datetime import datetime
+from importlib import import_module
 from pathlib import Path
 from typing import NamedTuple
 
@@ -40,6 +21,8 @@ import asyncpg
 from core.weather_overlay_pipeline import build_signal_records
 
 from shared.startup_retry import retry_startup_connect
+
+weather_owner = import_module("services.weather-service.owner_commands.weather_signals")
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("weather-signal-engine")
@@ -62,26 +45,13 @@ _RECENT_OVERLAYS_SQL = (
     "SELECT DISTINCT ON (tenant_id, field_id) "
     "tenant_id, field_id, spray_suitability_score, disease_risk_score, "
     "trafficability_score, heat_stress_hours, frost_risk_hours "
-    "FROM field_weather_overlay "
+    ", time, to_jsonb(o)->'forecast_evidence' AS forecast_evidence "
+    "FROM field_weather_overlay o "
     "WHERE time > NOW() - INTERVAL '1 hour' "
-    "ORDER BY tenant_id, field_id, time DESC"
+    "AND time <= NOW() ORDER BY tenant_id, field_id, time DESC"
 )
 # يُستعلَم فقط حين لا تراكب طازجاً: يُفرِّق «لا صفّ قطّ» (لا منتِج) عن «منتِجٌ توقّف».
 _NEWEST_OVERLAY_SQL = "SELECT max(time) FROM field_weather_overlay"
-# حتميّة: نحذف الإشارات السارية الحاليّة لهذا الحقل (نفس الأنواع المُولَّدة) قبل الإدراج.
-# ANY($2::text[]) لقائمة الأنواع (نمط المنصّة المُلزَم) — لا نمسّ إشارات نوع آخر.
-_DELETE_CURRENT_SQL = (
-    "DELETE FROM weather_signals "
-    "WHERE tenant_id = $1 AND field_id = $2 AND signal_type = ANY($3::text[]) "
-    "AND time > NOW() - INTERVAL '1 hour'"
-)
-_INSERT_SIGNAL_SQL = (
-    "INSERT INTO weather_signals (tenant_id, field_id, signal_type, confidence_score, "
-    "time, valid_until, payload) VALUES ($1,$2,$3,$4,NOW(), "
-    "NOW() + ($5 || ' hours')::interval, CAST($6 AS jsonb))"
-)
-
-
 GAP_ID = "FIELD-WEATHER-OVERLAY-HAS-A-READER-AND-NO-WRITER-01"
 
 # حالاتُ الدورة — كلٌّ منها جوابٌ مختلف عن «لماذا لا إشارات؟»، فلا تُدمَج في عددٍ صفريّ.
@@ -105,14 +75,30 @@ class CycleReport(NamedTuple):
     newest_overlay_at: datetime | None = None
 
 
-def is_evaluable(overlay) -> bool:
-    """صفٌّ بلا ساعاتٍ مُقيَّمة لا يُولِّد إشارةً أبداً (generate_signals يُرجِع [] عند 0).
+def verified_evidence(overlay):
+    raw = overlay.get("forecast_evidence")
+    if raw is None:
+        return None
+    evidence = json.loads(raw) if isinstance(raw, str) else raw
+    n = evidence.get("hours_evaluated")
+    if evidence.get("schema") != weather_owner.SCHEMA or type(n) is not int or not 1 <= n <= 24:
+        raise ValueError("invalid_forecast_evidence")
+    for hit, exposure in (
+        ("heat_stress_hours", "heat_evaluable_hours"),
+        ("frost_risk_hours", "frost_evaluable_hours"),
+    ):
+        if (
+            type(evidence.get(exposure)) is not int
+            or not 0 <= overlay[hit] <= evidence[exposure] <= n
+        ):
+            raise ValueError("invalid_thermal_denominator")
+    return evidence
 
-    ومخطّط v74 لا يحمل العمود، فالاستعلامُ لا يُعيده — أي أنّ كلَّ صفٍّ يُقرَأ اليوم غيرُ
-    قابلٍ للتقييم. يُعَدّ ويُعلَن بدل أن يذوب في «0 إشارة»."""
+
+def is_evaluable(overlay) -> bool:
     try:
-        return (overlay.get("hours_evaluated") or 0) > 0
-    except AttributeError:
+        return ((verified_evidence(overlay) or overlay).get("hours_evaluated") or 0) > 0
+    except (ValueError, AttributeError, KeyError, TypeError):
         return False
 
 
@@ -151,8 +137,8 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
         )
     if report.state == STATE_NO_OVERLAY_DATA:
         msg = (
-            f"دورة الإشارات [{report.state}]: field_weather_overlay بلا أيّ صفّ — لا منتِج "
-            f"يكتبه ({GAP_ID}). لا إشارات طقس من هذا المصدر، وغيابُها ليس «لا خطر»."
+            f"دورة الإشارات [{report.state}]: field_weather_overlay بلا أيّ صفّ — لم يصل تقرير "
+            f"موثّق ({GAP_ID}). لا إشارات طقس من هذا المصدر، وغيابُها ليس «لا خطر»."
         )
     elif report.state == STATE_STALE_OVERLAY_DATA:
         msg = (
@@ -162,7 +148,7 @@ def describe_cycle(report: CycleReport, previous_state: str | None = None) -> tu
     else:
         msg = (
             f"دورة الإشارات [{report.state}]: {report.unevaluable} تراكباً طازجاً بلا ساعاتٍ "
-            f"مُقيَّمة (hours_evaluated لا يحمله مخطّط v74) — لا إشارة تُحسَب ({GAP_ID})."
+            f"مُقيَّمة (hours_evaluated غير متاح) — لا إشارة تُحسَب ({GAP_ID})."
         )
     level = logging.WARNING if report.state != previous_state else logging.INFO
     return level, msg
@@ -176,29 +162,32 @@ async def process_overlay(conn, overlay: dict) -> int:
     المُدرَجة. النواة النقيّة build_signal_records تتولّى منطق الإشارات (لا نُعيد بناءه)."""
     field_id = overlay["field_id"]
     tenant_id = str(overlay["tenant_id"])
-    signals = build_signal_records(field_id, tenant_id, dict(overlay))
-    if not signals:
+    inputs = dict(overlay)
+    evidence = verified_evidence(inputs)
+    if evidence is not None:
+        for k in ("hours_evaluated", "heat_evaluable_hours", "frost_evaluable_hours"):
+            inputs[k] = evidence[k]
+    # The core's comparison inputs are scalars. Missing channels never produce
+    # an event, and the neutral comparison values below are never persisted.
+    for key, neutral in (
+        ("trafficability_score", 100),
+        ("disease_risk_score", 0),
+        ("spray_suitability_score", 0),
+    ):
+        if inputs.get(key) is None:
+            inputs[key] = neutral
+    signals = build_signal_records(field_id, tenant_id, inputs)
+    if not inputs.get("hours_evaluated") or (not signals and evidence is None):
         return 0
-    types = [s["signal_type"] for s in signals]
-    async with conn.transaction():
-        # A concurrent DELETE cannot see an uncommitted first INSERT. Acquire
-        # the lock in a separate statement so READ COMMITTED refreshes the snapshot.
-        await conn.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-            json.dumps(["weather_signals", tenant_id, field_id]),
-        )
-        await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, types)
-        for s in signals:
-            await conn.execute(
-                _INSERT_SIGNAL_SQL,
-                s["tenant_id"],
-                s["field_id"],
-                s["signal_type"],
-                s["confidence_score"],
-                str(SIGNAL_TTL_HOURS),
-                json.dumps(s["payload"]),
-            )
-    return len(signals)
+    return await weather_owner.replace(
+        conn,
+        tenant_id,
+        field_id,
+        signals,
+        SIGNAL_TTL_HOURS,
+        issuance=inputs.get("time") if evidence is not None else None,
+        evidence=evidence,
+    )
 
 
 async def _write_scoped(writer_pool, overlay):

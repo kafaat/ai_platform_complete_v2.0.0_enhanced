@@ -264,8 +264,22 @@ class TestInvitationTokenHashedAtRest:
     def test_create_stores_hash_not_token(self):
         import ast
 
-        (insert,) = _db_calls_on(_handler("create_invitation"), "INSERT INTO invitations")
-        assert ast.unparse(insert.args[1]) == "hash_invitation_token(token)", (
+        (command,) = [
+            node
+            for node in ast.walk(_handler("create_invitation"))
+            if isinstance(node, ast.Call) and ast.unparse(node.func) == "identity.invite"
+        ]
+        assert ast.unparse(command.args[1]) == "hash_invitation_token(token)"
+        owner = ast.parse(
+            (ROOT / "services/sahool-platform/owner_commands/identity.py").read_text()
+        )
+        invite = next(
+            node
+            for node in owner.body
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == "invite"
+        )
+        (insert,) = _db_calls_on(invite, "INSERT INTO invitations")
+        assert ast.unparse(insert.args[1]) == invite.args.args[1].arg == "token_hash", (
             "INSERT invitations يكتب الرمز صريحاً — من يقرأ الجدول يملك دعوة صالحة"
         )
 

@@ -16,6 +16,8 @@ COPY services/sahool-platform/core/weather_overlay_pipeline.py /app/core/weather
 RUN touch /app/core/__init__.py
 # إعادة محاولة الاتّصال الأوّل عند الإقلاع (RESTART-POLICY-BYPASSES-DEPENDS-ON-HEALTH-01):
 # وحدةٌ مكتبيّة قياسيّة فقط، فتُنسَخ وحدها لا shared/ كلّها.
+COPY services/weather-service/overlay_archive.py /app/services/weather-service/overlay_archive.py
+COPY services/weather-service/owner_commands/weather_signals.py /app/services/weather-service/owner_commands/weather_signals.py
 COPY shared/__init__.py /app/shared/__init__.py
 COPY shared/startup_retry.py /app/shared/startup_retry.py
 COPY services/weather-signal-engine/src/ /app/
