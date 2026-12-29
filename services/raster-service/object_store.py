@@ -14,6 +14,7 @@ import boto3 محروس داخل الدوالّ (try/except) كي يستورد �
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -104,12 +105,28 @@ def gdal_configure() -> None:
     # تحسين القراءة الجزئيّة من /vsis3 (لا فهرسة دليل عند الفتح).
     os.environ["GDAL_DISABLE_READDIR_ON_OPEN"] = "EMPTY_DIR"
     os.environ["CPL_VSIL_CURL_ALLOWED_EXTENSIONS"] = ".tif"
-    # GDAL remembers what it read of an object, and also that it could not read it: after one failed
-    # answer of the store the image stayed unreadable until the process ended. Every open asks again.
-    # Prefixes an operator lists are kept.
-    prefix, listed = f"/vsis3/{S3_BUCKET}/", os.environ.get("CPL_VSIL_CURL_NON_CACHED", "")
-    if prefix not in listed.split(":"):
-        os.environ["CPL_VSIL_CURL_NON_CACHED"] = f"{listed}:{prefix}".lstrip(":")
+
+
+def open_image(path: str, **options):
+    """``rasterio.open`` for a stored image, whose failure is not remembered.
+
+    GDAL remembers what it read of an object, and also that it could not read it: after one failed
+    answer the image stayed unreadable until the process ended. An open without the cache, whatever
+    it finds, drops what is remembered of this image alone: the next one asks the store again.
+    The cache itself stays: without it each open reads the header anew, and one tile waits for the
+    download of another while it holds the interpreter's lock.
+    """
+    import rasterio  # after this module: it names its own certificates when it is imported
+
+    try:
+        return rasterio.open(path, **options)
+    except rasterio.errors.RasterioIOError:
+        if str(path).startswith("/vsis3/"):
+            once = {"MAX_RETRY": "0", "TIMEOUT": "5", "CONNECTTIMEOUT": "5"}
+            env = {f"GDAL_HTTP_{name}": value for name, value in once.items()}
+            with rasterio.Env(CPL_VSIL_CURL_NON_CACHED=path, **env), contextlib.suppress(Exception):
+                rasterio.open(path).close()
+        raise
 
 
 # R9: بلا مهلة، قراءة GDAL HTTP (/vsicurl · /vsis3) من COG بطيء تنتظر بلا حدّ وتحبس خيطاً.
@@ -125,9 +142,16 @@ GDAL_HTTP_DEFAULTS = {
 def gdal_http_defaults() -> None:
     """Bound every GDAL HTTP read; an operator-set variable of the same name wins."""
     # Rasterio can otherwise select certifi instead of the operator's CA bundle.
-    bundle = os.getenv("CURL_CA_BUNDLE") or os.getenv("SSL_CERT_FILE")
-    if bundle:
-        os.environ.setdefault("GDAL_CURL_CA_BUNDLE", bundle)
+    if not os.getenv("GDAL_CURL_CA_BUNDLE"):
+        for name, bundle in (
+            ("CURL_CA_BUNDLE", os.getenv("CURL_CA_BUNDLE")),
+            ("SSL_CERT_FILE", os.getenv("SSL_CERT_FILE")),
+        ):
+            if bundle and os.path.isfile(bundle):
+                os.environ["GDAL_CURL_CA_BUNDLE"] = bundle
+                break
+            if bundle:  # GDAL would refuse every connection
+                logger.warning("%s names no file; GDAL does not use it", name)
     for key, value in GDAL_HTTP_DEFAULTS.items():
         os.environ.setdefault(key, value)
 

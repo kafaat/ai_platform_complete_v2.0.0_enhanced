@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 
@@ -47,8 +48,9 @@ def test_exists_locally():
 KEY = "field/ndvi_0123abcd.tif"
 
 
-def test_a_store_that_failed_once_is_asked_again(monkeypatch, tmp_path):
-    """GDAL remembers a file it could not read, for as long as the process lives."""
+@pytest.fixture
+def store(monkeypatch, tmp_path):
+    """An image behind GDAL's /vsis3/, its store's answer (``status``) and the requests it got."""
     import numpy as np
     import rasterio
 
@@ -57,14 +59,15 @@ def test_a_store_that_failed_once_is_asked_again(monkeypatch, tmp_path):
         path, "w", driver="GTiff", width=16, height=16, count=1, dtype="float32"
     ) as ds:
         ds.write(np.full((16, 16), 0.5, dtype="float32"), 1)
-    status, bucket = [503], f"images-{os.getpid()}-{id(path)}"
+    seen = SimpleNamespace(status=200, asked=0)
 
     class Store(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
 
         def do_GET(self):
-            body = path.read_bytes() if status[0] == 200 else b""
+            seen.asked += 1
+            body = path.read_bytes() if seen.status == 200 else b""
             span = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
             total = len(body)
             if span and body:
@@ -73,7 +76,7 @@ def test_a_store_that_failed_once_is_asked_again(monkeypatch, tmp_path):
                 end = int(span[1]) + len(body) - 1
                 self.send_header("Content-Range", f"bytes {span[1]}-{end}/{total}")
             else:
-                self.send_response(status[0])
+                self.send_response(seen.status)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -90,6 +93,7 @@ def test_a_store_that_failed_once_is_asked_again(monkeypatch, tmp_path):
         monkeypatch.setenv("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", "")
         monkeypatch.setenv("GDAL_HTTP_MAX_RETRY", "0")
         monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+        bucket = f"images-{os.getpid()}-{id(path)}"
         for name, value in (
             ("S3_ENDPOINT", f"http://127.0.0.1:{server.server_port}"),
             ("S3_BUCKET", bucket),
@@ -99,37 +103,66 @@ def test_a_store_that_failed_once_is_asked_again(monkeypatch, tmp_path):
             ("S3_ALLOW_PLAINTEXT_LOOPBACK", "true"),
         ):
             monkeypatch.setattr(object_store, name, value)
-        monkeypatch.setenv("CPL_VSIL_CURL_NON_CACHED", "/vsis3/an-operator-s/")
         object_store.gdal_configure()
-        object_store.gdal_configure()  # on import and again at startup
-        listed = os.environ["CPL_VSIL_CURL_NON_CACHED"]
-        assert listed == f"/vsis3/an-operator-s/:/vsis3/{bucket}/"
-        uri = object_store.to_gdal_path(f"s3://{bucket}/{KEY}")
-        with pytest.raises(rasterio.errors.RasterioIOError):
-            rasterio.open(uri)
-        status[0] = 200
-        with rasterio.open(uri) as ds:
-            assert ds.read(1).mean() == 0.5
+        seen.uri = object_store.to_gdal_path(f"s3://{bucket}/{KEY}")
+        yield seen
         server.shutdown()
 
 
-def test_operator_ca_precedence(monkeypatch):
-    monkeypatch.delenv("GDAL_CURL_CA_BUNDLE", raising=False)
-    monkeypatch.delenv("CURL_CA_BUNDLE", raising=False)
-    monkeypatch.setenv("SSL_CERT_FILE", "worker.pem")
-    object_store.gdal_http_defaults()
-    assert os.environ["GDAL_CURL_CA_BUNDLE"] == "worker.pem"
-    monkeypatch.delenv("GDAL_CURL_CA_BUNDLE")
-    monkeypatch.setenv("CURL_CA_BUNDLE", "")  # set to nothing names no bundle
-    object_store.gdal_http_defaults()
-    assert os.environ["GDAL_CURL_CA_BUNDLE"] == "worker.pem"
-    monkeypatch.delenv("GDAL_CURL_CA_BUNDLE")
-    monkeypatch.setenv("CURL_CA_BUNDLE", "curl.pem")
-    object_store.gdal_http_defaults()
-    assert os.environ["GDAL_CURL_CA_BUNDLE"] == "curl.pem"
-    monkeypatch.setenv("GDAL_CURL_CA_BUNDLE", "explicit.pem")
-    object_store.gdal_http_defaults()
-    assert os.environ["GDAL_CURL_CA_BUNDLE"] == "explicit.pem"
+@pytest.mark.parametrize("status", [503, 500, 403, 404])
+def test_a_store_that_failed_once_is_asked_again(store, status):
+    """GDAL remembers a file it could not read, for as long as the process lives."""
+    import rasterio
+
+    store.status = status
+    for _ in range(2):
+        with pytest.raises(rasterio.errors.RasterioIOError):
+            object_store.open_image(store.uri, OVERVIEW_LEVEL="NONE")
+    store.status = 200
+    with object_store.open_image(store.uri) as ds:
+        assert ds.read(1).mean() == 0.5
+    asked = store.asked
+    with object_store.open_image(store.uri) as ds:
+        assert ds.read(1).mean() == 0.5
+    assert store.asked == asked, "what was read is kept: tiles of one image do not wait in turn"
+
+
+def test_a_file_that_is_no_image_is_opened_once(tmp_path, monkeypatch):
+    import rasterio
+
+    broken, calls, real = tmp_path / "broken.tif", [], rasterio.open
+    broken.write_bytes(b"x")
+    monkeypatch.setattr(rasterio, "open", lambda *a, **k: calls.append(a) or real(*a, **k))
+    with pytest.raises(rasterio.errors.RasterioIOError):
+        object_store.open_image(str(broken))
+    assert len(calls) == 1
+
+
+def test_operator_ca_precedence(monkeypatch, tmp_path, caplog):
+    curl, worker = str(tmp_path / "curl.pem"), str(tmp_path / "worker.pem")
+    for path in (curl, worker):
+        open(path, "w").close()
+
+    def chosen(**said):
+        for name in ("GDAL_CURL_CA_BUNDLE", "CURL_CA_BUNDLE", "SSL_CERT_FILE"):
+            monkeypatch.delenv(name, raising=False)
+        for name, value in said.items():
+            monkeypatch.setenv(name, value)
+        object_store.gdal_http_defaults()
+        return os.environ.get("GDAL_CURL_CA_BUNDLE")
+
+    assert chosen(SSL_CERT_FILE=worker) == worker
+    assert chosen(SSL_CERT_FILE=worker, CURL_CA_BUNDLE="") == worker  # names no bundle
+    assert chosen(SSL_CERT_FILE=worker, CURL_CA_BUNDLE=curl) == curl
+    assert chosen(GDAL_CURL_CA_BUNDLE="explicit.pem", CURL_CA_BUNDLE=curl) == "explicit.pem"
+    assert chosen() is chosen(CURL_CA_BUNDLE="", SSL_CERT_FILE="") is None and not caplog.records
+    # A path that is no file would make GDAL refuse every connection.
+    assert chosen(CURL_CA_BUNDLE=str(tmp_path), SSL_CERT_FILE=worker) == worker
+    assert chosen(SSL_CERT_FILE=worker + ".gone") is None
+    assert [r.getMessage().split()[0] for r in caplog.records] == [
+        "CURL_CA_BUNDLE",
+        "SSL_CERT_FILE",
+    ]
 
 
 def test_the_service_gives_gdal_the_operators_ca():
