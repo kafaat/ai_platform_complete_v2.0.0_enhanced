@@ -9515,7 +9515,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 33,
+    "line": 36,
     "method": "POST",
     "path": "/v1/soil/observations",
     "handler": "create_observation",
@@ -9524,7 +9524,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 89,
+    "line": 95,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/observations",
     "handler": "observations",
@@ -9533,7 +9533,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 106,
+    "line": 112,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/profile/rebuild",
     "handler": "rebuild_profile",
@@ -9542,7 +9542,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 124,
+    "line": 130,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/profile",
     "handler": "current_profile",
@@ -9551,7 +9551,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 139,
+    "line": 145,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/profile/history",
     "handler": "profile_history",
@@ -9560,7 +9560,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 182,
+    "line": 188,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/evidence",
     "handler": "ingest_typed_evidence",
@@ -9569,7 +9569,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 256,
+    "line": 264,
     "method": "GET",
     "path": "/v1/soil/cutover/readiness",
     "handler": "soil_cutover_readiness",
@@ -10046,7 +10046,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/readings.py",
-    "line": 28,
+    "line": 29,
     "method": "GET",
     "path": "/v1/soil/readings/{field_id}",
     "handler": "get_readings",
@@ -10055,7 +10055,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/readings.py",
-    "line": 43,
+    "line": 44,
     "method": "POST",
     "path": "/v1/soil/ingest",
     "handler": "ingest_reading",

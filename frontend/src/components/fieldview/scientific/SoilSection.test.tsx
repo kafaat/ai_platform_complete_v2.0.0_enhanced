@@ -365,6 +365,13 @@ describe('سجل الأعماق', () => {
     expect(screen.getAllByText(/^15–25 سم · /).length).toBeGreaterThan(0);
     expect(screen.queryByText(/سم .*لم يصرّح/)).toBeNull();
   });
+  it.each([
+    [0, 30, /لم يصرّح الجهاز بعمقه، والنطاق افتراضي/],
+    [0, 60, /لم يصرّح الجهاز بعمقه كاملًا \(المخزَّن 0–60 سم\)/],
+  ])('calls only the default band a default (%s-%s)', async (depth_from_cm, depth_to_cm, told) => {
+    show({...day,samples:[{...point,depth_from_cm,depth_to_cm,depth_declared:false}]});
+    expect((await screen.findAllByText(told)).length).toBeGreaterThan(0);
+  });
   it.each([null, undefined])('does not call a depth measured when the record does not say who named it (%s)', async depth_declared => {
     getDay.mockResolvedValueOnce({data:{...day,samples:[{...point,depth_declared}]}});
     mount(profile);

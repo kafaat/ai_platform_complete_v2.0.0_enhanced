@@ -11,7 +11,11 @@ type Band = {top: number; bottom: number};
 const SENSOR_TTL_MS = 4 * 3_600_000;
 // shared/contracts/soil/observation.py: OBSERVATION_CLOCK_SKEW_TOLERANCE_S
 const CLOCK_SKEW_MS = 120_000;
-const UNDECLARED_DEPTH = 'لم يصرّح الجهاز بعمقه، والنطاق افتراضي';
+// shared/contracts/soil/observation.py: the band of a reading that names none. One that names a
+// single bound is stored with the other's default, and is not itself the default.
+const undeclaredDepth = (band: {top: number; bottom: number}) => band.top === 0 && band.bottom === 30
+  ? 'لم يصرّح الجهاز بعمقه، والنطاق افتراضي'
+  : `لم يصرّح الجهاز بعمقه كاملًا (المخزَّن ${band.top}–${band.bottom} سم)`;
 // Readings stored before the platform recorded who named the depth.
 const UNSTATED_DEPTH = 'السجل لا يذكر هل صرّح الجهاز بعمقه';
 const record = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
@@ -153,7 +157,7 @@ function daySeries(scope: Props, data: unknown, until: number, start: number): {
     const declared = typeof row.depth_declared === 'boolean' ? row.depth_declared : null;
     const key = JSON.stringify([band.top, band.bottom, declared, row.device_id, row.channel_id, row.zone_id, unit, row.calibration_id]);
     const label = `${declared ? `${band.top}–${band.bottom} سم` :
-      declared === false ? UNDECLARED_DEPTH : `${UNSTATED_DEPTH} (المخزَّن ${band.top}–${band.bottom} سم)`} · ${unit} ٪ · جهاز ${row.device_id} · قناة ${row.channel_id ?? 'غير محددة'} · منطقة ${row.zone_id ?? 'غير محددة'} · معايرة ${row.calibration_id}`;
+      declared === false ? undeclaredDepth(band) : `${UNSTATED_DEPTH} (المخزَّن ${band.top}–${band.bottom} سم)`} · ${unit} ٪ · جهاز ${row.device_id} · قناة ${row.channel_id ?? 'غير محددة'} · منطقة ${row.zone_id ?? 'غير محددة'} · معايرة ${row.calibration_id}`;
     if (!series.has(key)) series.set(key, {label,points:[]});
     const group = series.get(key)!;
     group.points.push({at,value,id});
@@ -292,7 +296,7 @@ function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[
             {now - reading.at > SENSOR_TTL_MS && 'قراءة أرشيفية · '}
             {reading.label} {Number(reading.pct.toFixed(3))}٪ · <bdi>{reading.source}</bdi> · <bdi>{new Date(reading.at).toISOString()}</bdi>
             {within && ` · قراءة أخرى لهذا العمق تختلف ضمن الفرق المقبول في إعداد المزرعة وقت اللقطة (${within.points} نقطة مئوية)`}
-            {!reading.depthDeclared && ` · ${UNDECLARED_DEPTH}`}
+            {!reading.depthDeclared && ` · ${band ? undeclaredDepth(band) : 'لم يصرّح الجهاز بعمقه'}`}
             <meter min={0} max={100} value={reading.pct} aria-label={reading.label} style={{width:'100%'}}/>
           </>}</td>
         </tr>;
