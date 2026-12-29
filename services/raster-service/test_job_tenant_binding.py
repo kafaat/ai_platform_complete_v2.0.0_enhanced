@@ -392,3 +392,30 @@ def test_matching_body_and_context_tenant_is_accepted(client, monkeypatch):
     resp = client.post("/v1/process", json=_process_body(TENANT_A), headers=_headers(TENANT_A))
     assert resp.status_code == 200, resp.text
     assert JOBS.get(resp.json()["job_id"])["tenant_id"] == TENANT_A
+
+
+def test_a_store_that_is_down_at_start_does_not_put_its_password_in_the_log():
+    """The main module opens the job store while it is being imported, before it sets a handler."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    here = Path(__file__).resolve().parent
+    said = subprocess.run(
+        [sys.executable, "-c", "import main"],
+        cwd=here,
+        env={
+            **os.environ,
+            "PYTHONPATH": os.pathsep.join((str(here), str(here.parents[1]))),
+            "REDIS_URL": "redis://:QzHead7/QzTail9@127.0.0.1:1/0",
+        },
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    out = said.stdout + said.stderr
+    assert "job store" in out and "***" in out, out
+    assert "QzHead7" not in out and "QzTail9" not in out, out

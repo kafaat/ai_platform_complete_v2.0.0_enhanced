@@ -46,6 +46,8 @@ from aiogram.types import (
 )
 from aiogram.utils.token import TokenValidationError
 
+import shared  # noqa: F401  masks the secrets of this process in its log
+
 logger = logging.getLogger("sahool.telegram")
 
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import sys
 from contextlib import AsyncExitStack
 from typing import Any
 
@@ -344,4 +345,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # A broken DATABASE_URL must not end in the log of a deployment. From a checkout ``shared`` is
+    # two folders up; in the image it is beside this file, and the added path is harmless.
+    sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    import shared  # noqa: F401  masks this process's secrets
+
     main()
