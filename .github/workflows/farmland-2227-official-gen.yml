@@ -51,7 +51,9 @@ jobs:
           assert case.attrib["name"] == "test_timeline_admits_only_valid_past_or_current_calendar_days"
           assert case.find("failure") is not None
           assert case.find("error") is None and case.find("skipped") is None
-          assert "AssertionError" in (case.find("failure").text or "")
+          failure = case.find("failure")
+          assert "assert False is True" in (failure.attrib.get("message", "") + "\n" + (failure.text or ""))
+          assert 'assert timeline["per_indicator"]["ndvi"]["available"] is True' in (failure.text or "")
           print("Native RED reproduced")
           PY
           (cd services/sahool-platform && PYTHONPATH=. pytest -q -p no:cacheprovider "$spec" --junitxml="$RUNNER_TEMP/green.xml")
