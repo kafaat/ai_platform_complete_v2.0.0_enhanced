@@ -370,6 +370,9 @@ class AdvisorReply {
     this.generationProvider,
     this.generationModel,
     this.fieldId,
+    this.selectedImageryDate,
+    this.sceneVerified,
+    this.measurementsAvailable,
   });
 
   final String answerAr;
@@ -411,6 +414,9 @@ class AdvisorReply {
   final String? generationProvider;
   final String? generationModel;
   final String? fieldId;
+  final String? selectedImageryDate;
+  final bool? sceneVerified;
+  final bool? measurementsAvailable;
 
   bool get blockedByPolicy =>
       generationStatus == GenerationStatus.blockedByPolicy;
@@ -522,6 +528,14 @@ class AdvisorReply {
       generationProvider: _str(json['generation_provider']),
       generationModel: _str(json['generation_model']),
       fieldId: _str(json['field_id']),
+      selectedImageryDate: _str(json['selected_imagery_date']),
+      sceneVerified: json['selected_imagery_scene_verified'] is bool
+          ? json['selected_imagery_scene_verified'] as bool
+          : null,
+      measurementsAvailable:
+          json['selected_imagery_measurements_available'] is bool
+          ? json['selected_imagery_measurements_available'] as bool
+          : null,
     );
   }
 
@@ -573,6 +587,11 @@ class AdvisorReply {
     if (generationProvider != null) 'generation_provider': generationProvider,
     if (generationModel != null) 'generation_model': generationModel,
     if (fieldId != null) 'field_id': fieldId,
+    if (selectedImageryDate != null)
+      'selected_imagery_date': selectedImageryDate,
+    if (sceneVerified != null) 'selected_imagery_scene_verified': sceneVerified,
+    if (measurementsAvailable != null)
+      'selected_imagery_measurements_available': measurementsAvailable,
   };
 }
 

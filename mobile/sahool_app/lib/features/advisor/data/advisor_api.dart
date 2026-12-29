@@ -60,11 +60,13 @@ class AdvisorApi {
   Future<Map<String, dynamic>> askAgent(
     String query, {
     String? fieldId,
+    String? selectedImageryDate,
     IdempotencyKey? idempotencyKey,
     int? expectedSessionGeneration,
   }) => ApiService.instance.askAgent(
     query,
     fieldId: fieldId,
+    selectedImageryDate: selectedImageryDate,
     idempotencyKey: idempotencyKey,
     expectedSessionGeneration: expectedSessionGeneration,
     client: _client,

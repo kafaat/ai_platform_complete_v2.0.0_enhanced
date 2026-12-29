@@ -110,6 +110,13 @@ class AssistantBubble extends StatelessWidget {
               ),
             ],
           ),
+          if (reply != null && reply.selectedImageryDate != null) ...[
+            Text('تاريخ الصورة المطلوب: ${reply.selectedImageryDate}'),
+            if (reply.sceneVerified != true)
+              const Text('لم يتأكد وجود صورة لهذا اليوم.')
+            else if (reply.measurementsAvailable != true)
+              const Text('لم تتأكد إتاحة قياسات الصورة.'),
+          ],
           if (reply != null && reply.blockedByPolicy)
             _PolicyNotice(text: status!),
           SelectableText(entry.text, style: context.textStyles.bodyLarge),

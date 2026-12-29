@@ -17,10 +17,12 @@ class FailedAsk {
     required this.question,
     required this.error,
     this.fieldId,
+    this.selectedImageryDate,
     this.idempotencyKey,
   });
   final String question;
   final String? fieldId;
+  final String? selectedImageryDate;
   final IdempotencyKey? idempotencyKey;
   final ApiException error;
 }
@@ -33,6 +35,7 @@ class AdvisorChatState {
     this.sending = false,
     this.failure,
     this.fieldId,
+    this.selectedImageryDate,
     this.fieldName,
     this.inputError,
   });
@@ -45,6 +48,7 @@ class AdvisorChatState {
   final bool sending;
   final FailedAsk? failure;
   final String? fieldId;
+  final String? selectedImageryDate;
   final String? fieldName;
   final String? inputError;
 
@@ -55,6 +59,7 @@ class AdvisorChatState {
     bool? sending,
     FailedAsk? Function()? failure,
     String? Function()? fieldId,
+    String? Function()? selectedImageryDate,
     String? Function()? fieldName,
     String? Function()? inputError,
   }) => AdvisorChatState(
@@ -64,6 +69,9 @@ class AdvisorChatState {
     sending: sending ?? this.sending,
     failure: failure != null ? failure() : this.failure,
     fieldId: fieldId != null ? fieldId() : this.fieldId,
+    selectedImageryDate: selectedImageryDate != null
+        ? selectedImageryDate()
+        : this.selectedImageryDate,
     fieldName: fieldName != null ? fieldName() : this.fieldName,
     inputError: inputError != null ? inputError() : this.inputError,
   );
@@ -75,12 +83,29 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     required Future<AdvisorChatHistory> history,
     String? fieldId,
     String? fieldName,
+    String? selectedImageryDate,
     DateTime Function()? clock,
   }) : _api = api,
        _historyFuture = history,
        _clock = clock ?? DateTime.now,
        _sessionGeneration = api.sessionGeneration,
-       super(AdvisorChatState(fieldId: fieldId, fieldName: fieldName));
+       super(
+         AdvisorChatState(
+           fieldId: fieldId,
+           fieldName: fieldName,
+           selectedImageryDate: _imageDay(fieldId, selectedImageryDate),
+         ),
+       );
+
+  static String? _imageDay(String? fieldId, String? day) {
+    if (fieldId == null || fieldId.isEmpty || day == null || day.length != 10) {
+      return null;
+    }
+    final parsed = DateTime.tryParse(day);
+    return parsed != null && parsed.toIso8601String().split('T').first == day
+        ? day
+        : null;
+  }
 
   final AdvisorApi _api;
   final Future<AdvisorChatHistory> _historyFuture;
@@ -119,6 +144,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     state.copyWith(
       fieldId: () => (id == null || id.isEmpty) ? null : id,
       fieldName: () => name,
+      selectedImageryDate: () => null,
     ),
   );
 
@@ -138,14 +164,18 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     }
     _busy = true;
     try {
-      await _sendAccepted(question, state.fieldId);
+      await _sendAccepted(question, state.fieldId, state.selectedImageryDate);
     } finally {
       _busy = false;
     }
     return true;
   }
 
-  Future<void> _sendAccepted(String question, String? fieldId) async {
+  Future<void> _sendAccepted(
+    String question,
+    String? fieldId,
+    String? imageDay,
+  ) async {
     final h = await _ready();
     if (!_sessionIsCurrent) return;
     final entry = ChatEntry(
@@ -162,7 +192,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
         inputError: () => null,
       ),
     );
-    await _ask(question, fieldId);
+    await _ask(question, fieldId, imageDay);
   }
 
   /// يعيد إرسال آخر سؤال فشل (نفس الحقل) دون إضافة رسالة مستخدم جديدة.
@@ -171,7 +201,12 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     if (f == null || !_sessionIsCurrent || _busy || state.sending) return;
     _busy = true;
     try {
-      await _ask(f.question, f.fieldId, previousFailure: f);
+      await _ask(
+        f.question,
+        f.fieldId,
+        f.selectedImageryDate,
+        previousFailure: f,
+      );
     } finally {
       _busy = false;
     }
@@ -179,7 +214,8 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
 
   Future<void> _ask(
     String question,
-    String? fieldId, {
+    String? fieldId,
+    String? imageDay, {
     FailedAsk? previousFailure,
   }) async {
     emit(state.copyWith(sending: true, failure: () => null));
@@ -202,10 +238,18 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
       final json = await _api.askAgent(
         question,
         fieldId: fieldId,
+        selectedImageryDate: imageDay,
         idempotencyKey: key,
         expectedSessionGeneration: _sessionGeneration,
       );
       if (!_sessionIsCurrent) return;
+      if (imageDay != null &&
+          (json['field_id'] != fieldId ||
+              json['selected_imagery_date'] != imageDay)) {
+        throw const FormatException(
+          'لم يؤكّد المستشار الحقل وتاريخ الصورة المطلوبين.',
+        );
+      }
       final reply = AdvisorReply.fromJson(json);
       final entry = ChatEntry(
         role: ChatRole.assistant,
@@ -232,6 +276,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
           failure: () => FailedAsk(
             question: question,
             fieldId: fieldId,
+            selectedImageryDate: imageDay,
             idempotencyKey: key,
             error: ApiException.from(e),
           ),

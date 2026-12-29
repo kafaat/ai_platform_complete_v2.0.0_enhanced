@@ -75,12 +75,23 @@ class IndexSeries {
     String index,
     Map<String, dynamic> j,
   ) {
+    if (j['field_id'] != null && j['field_id'] != fieldId) {
+      throw const FormatException('سلسلة الصور لا تخص الحقل المختار.');
+    }
     final pts = <IndexPoint>[];
     var drones = 0;
     final raw = j['points'];
     if (j['available'] != false && raw is List) {
       for (final e in raw.whereType<Map>()) {
-        final d = DateTime.tryParse('${e['datetime'] ?? e['date'] ?? ''}');
+        final rawDate = e['datetime'] ?? e['date'];
+        if (rawDate is! String || rawDate.length < 10) continue;
+        // Dart normalizes e.g. 30 February into March. A selected image
+        // day must correspond to the day actually present in the series.
+        final day = rawDate.substring(0, 10);
+        if (DateTime.tryParse(day)?.toIso8601String().split('T').first != day) {
+          continue;
+        }
+        final d = DateTime.tryParse(rawDate);
         final mean = _num(e['mean']);
         if (d == null || mean == null) continue;
         // صورة لم تعتمدها raster-service: لا «آخر قيمة» منها ولا خطّ يمرّ بها.

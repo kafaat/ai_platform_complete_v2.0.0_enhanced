@@ -31,6 +31,7 @@ class AdvisorScreen extends StatelessWidget {
     super.key,
     this.fieldId,
     this.fieldName,
+    this.selectedImageryDate,
     this.api,
     this.history,
     this.fieldLoader,
@@ -38,6 +39,7 @@ class AdvisorScreen extends StatelessWidget {
 
   final String? fieldId;
   final String? fieldName;
+  final String? selectedImageryDate;
 
   /// للاختبار: API بعميل مزيّف، وسجلّ في الذاكرة، ومحمّل حقول.
   final AdvisorApi? api;
@@ -46,6 +48,11 @@ class AdvisorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BlocProvider(
+    key: ValueKey((
+      fieldId,
+      selectedImageryDate,
+      (api ?? AdvisorApi.instance).sessionGeneration,
+    )),
     create: (_) => AdvisorChatCubit(
       api: api ?? AdvisorApi.instance,
       history:
@@ -56,6 +63,7 @@ class AdvisorScreen extends StatelessWidget {
           ),
       fieldId: fieldId,
       fieldName: fieldName,
+      selectedImageryDate: selectedImageryDate,
     )..init(),
     child: _AdvisorView(fieldLoader: fieldLoader),
   );
@@ -157,6 +165,16 @@ class _AdvisorViewState extends State<_AdvisorView> {
                     ? null
                     : () => cubit.setField(null, null),
               ),
+              if (state.selectedImageryDate != null)
+                ActionChip(
+                  label: Text(
+                    'صورة ${state.selectedImageryDate} · إزالة التاريخ',
+                  ),
+                  avatar: const Icon(Icons.close, size: 16),
+                  onPressed: state.sending
+                      ? null
+                      : () => cubit.setField(state.fieldId, state.fieldName),
+                ),
               if (!state.loadingHistory && !state.persistent)
                 const _NotSavedBanner(),
               Expanded(child: _messages(context, state)),
