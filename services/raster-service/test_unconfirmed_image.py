@@ -31,7 +31,7 @@ async def refusal(answer):
 
 
 async def tile(version=None):
-    box = {"z": 14, "x": 10205, "y": 7553}
+    box = {"z": 14, "x": 10205, "y": 7547}
     return await fields.field_tile(FIELD, **box, index="ndvi", date=DAY, v=version)
 
 
@@ -45,6 +45,7 @@ def test_a_map_of_an_unconfirmed_image_says_so_and_is_not_kept(store):  # noqa: 
         version = (await tilejson())["cache_version"]
         sure = await tile(version)
         assert "X-Sahool-Tile-Unconfirmed" not in sure.headers
+        assert sure.headers["Cache-Control"] != "private, no-cache", "a browser may keep this one"
         assert "image_unconfirmed" not in await tilejson()
         store.down.append(True)
         shown = await tile(version)
