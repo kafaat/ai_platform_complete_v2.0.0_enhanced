@@ -160,9 +160,7 @@ def test_dispatch_writer_cannot_be_restored_by_regenerating_the_freeze(tmp_path,
     assert f"FROZEN_WRITER_WITHOUT_CUTOVER_CONTRACT dispatch_decisions {rel}" in mod.findings()
 
 
-@pytest.mark.parametrize(
-    "sql", ["UPDATE dispatch_decisions", 'DELETE FROM core."execution_ledger"']
-)
+@pytest.mark.parametrize("sql", ["UPDATE dispatch_decisions", 'DELETE FROM core."execution_ledger"'])
 def test_dispatch_writer_stays_retired_even_with_a_stale_graph(tmp_path, monkeypatch, sql):
     _sandbox(tmp_path, monkeypatch)
     rel = "services/sahool-platform/api/routers/decision_dispatch.py"

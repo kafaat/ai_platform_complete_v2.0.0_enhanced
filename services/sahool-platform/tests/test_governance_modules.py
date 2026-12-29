@@ -483,6 +483,9 @@ def test_gis_database_failures_remain_503(monkeypatch, method, path, body):
         raise ConnectionError("private-db-host must not leak")
         yield  # pragma: no cover - marks this as an async context manager
 
+    from api import platform_runtime
+
+    monkeypatch.setattr(platform_runtime, "tenant_connection", unavailable)
     monkeypatch.setattr(gis_cloud_native, "tenant_connection", unavailable)
     app = FastAPI()
     app.include_router(gis_cloud_native.router)

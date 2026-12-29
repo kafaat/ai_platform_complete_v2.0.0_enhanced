@@ -109,7 +109,7 @@ function SourceEditor({ field, scope }: { field: string; scope: string }) {
               <option value="">اختر النوع</option>
               {WATER_SOURCE_OPTIONS.map(o => <option value={o.key} key={o.key}>{o.label_ar}</option>)}
             </select></label>
-            <label>الحد الأعلى للتوصيل EC ‏(dS/m)<input name="limit" required type="number" min="0" step="0.000001" /></label>
+            <label>الحد الأعلى للتوصيل EC (dS/m)<input name="limit" required type="number" min="0" step="0.000001" /></label>
             <label>مرجع الحد<input name="reference" required maxLength={200} /></label>
             <button>تسجيل المصدر</button>
           </form>

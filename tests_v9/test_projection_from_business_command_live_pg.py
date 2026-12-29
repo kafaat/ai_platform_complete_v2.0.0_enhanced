@@ -16,8 +16,7 @@ async def _season(db, field):
     await db.execute(
         "INSERT INTO seasons(season_id,tenant_id,field_id,crops,sowing_date) "
         "SELECT $1,tenant_id,field_id,'[\"wheat\"]',current_date-2 FROM fields WHERE field_id=$2",
-        season,
-        field,
+        season, field,
     )
     return season
 
@@ -39,10 +38,9 @@ async def _record(client, db, field, actor):
 async def _read(db, projection):
     from api.event_bus import outbox_envelope
 
-    (row,) = await db.fetch(
+    row, = await db.fetch(
         "SELECT e.*,o.nats_subject FROM event_outbox o JOIN events e USING(event_id) "
-        "WHERE e.event_id=$1 AND o.status='pending'",
-        projection["event_id"],
+        "WHERE e.event_id=$1 AND o.status='pending'", projection["event_id"],
     )
     envelope = outbox_envelope(row)
     assert envelope["payload"] == {"request_id": projection["request_id"]}
@@ -55,12 +53,11 @@ def test_f01_second_signature_commit_without_ack_and_restart(monkeypatch):
     monkeypatch.setenv("SAHOOL_WATER_QUALITY_PROJECTIONS", "1")
 
     async def case(client, db, fields, actor):
+        import nats
+        from nats.js.api import ConsumerConfig
         from api.event_bus import outbox_headers
         from api.platform_runtime import get_pool
-        from nats.js.api import ConsumerConfig
         from workers.canonical_execution_learning_worker import handle_envelope
-
-        import nats
 
         field = fields[0]
         projection = await _record(client, db, field, actor)
@@ -70,42 +67,34 @@ def test_f01_second_signature_commit_without_ack_and_restart(monkeypatch):
         js = nc.jetstream()
         await js.add_stream(name=stream, subjects=[subject])
         try:
-            sub = await js.pull_subscribe(
-                subject, durable=stream, stream=stream, config=ConsumerConfig(ack_wait=0.8)
-            )
-            await js.publish(
-                subject, json.dumps(envelope).encode(), headers=outbox_headers(envelope)
-            )
-            (msg,) = await sub.fetch(1, timeout=3)
+            sub = await js.pull_subscribe(subject, durable=stream, stream=stream,
+                                          config=ConsumerConfig(ack_wait=0.8))
+            await js.publish(subject, json.dumps(envelope).encode(), headers=outbox_headers(envelope))
+            msg, = await sub.fetch(1, timeout=3)
             result = await handle_envelope(get_pool(), json.loads(msg.data))
             assert result["status"] == "processed" and result["event_id"]
             await sub.unsubscribe()  # simulate death between COMMIT and ACK
             sub = await js.pull_subscribe(subject, durable=stream, stream=stream)
-            (retry,) = await sub.fetch(1, timeout=4)
+            retry, = await sub.fetch(1, timeout=4)
             assert retry.metadata.num_delivered >= 2
             assert await handle_envelope(get_pool(), json.loads(retry.data)) == {
-                "status": "already_processed",
-                "event_id": result["event_id"],
+                "status": "already_processed", "event_id": result["event_id"],
             }
             await retry.ack_sync()
-            (row,) = await db.fetch(
+            row, = await db.fetch(
                 "SELECT r.status,r.result_event_id,e.event_type,s.operational_recommendation_allowed "
                 "FROM canonical_projection_requests r JOIN events e ON e.event_id=r.result_event_id "
                 "JOIN event_outbox o USING(event_id) JOIN canonical_salinity_states s "
                 "ON s.tenant_id=r.tenant_id AND s.field_id=r.field_id AND s.season_id=r.season_id "
-                "WHERE r.field_id=$1",
-                field,
+                "WHERE r.field_id=$1", field,
             )
-            assert (
-                row["status"] == "processed" and str(row["result_event_id"]) == result["event_id"]
-            )
+            assert row["status"] == "processed" and str(row["result_event_id"]) == result["event_id"]
             assert row["event_type"] == "agronomy.salinity.projected"
             assert row["operational_recommendation_allowed"] is False
             assert await db.fetchval("SELECT count(*) FROM events WHERE entity_id=$1", field) == 2
         finally:
             await js.delete_stream(stream)
             await nc.close()
-
     _run(case)
 
 
@@ -118,23 +107,16 @@ def test_f01_rejected_mismatched_claim_is_terminal(monkeypatch):
 
         projection = await _record(client, db, fields[0], actor)
         _, envelope = await _read(db, projection)
-        await db.execute(
-            "UPDATE canonical_projection_requests SET season_id='another' WHERE request_id=$1",
-            projection["request_id"],
-        )
+        await db.execute("UPDATE canonical_projection_requests SET season_id='another' WHERE request_id=$1",
+                         projection["request_id"])
         for _ in range(2):
             result = await handle_envelope(get_pool(), envelope)
             assert result["reason"] == "SALINITY_PROJECTION_INVALID"
-        row = await db.fetchrow(
-            "SELECT * FROM canonical_projection_requests WHERE request_id=$1",
-            projection["request_id"],
-        )
+        row = await db.fetchrow("SELECT * FROM canonical_projection_requests WHERE request_id=$1",
+                                projection["request_id"])
         assert row["status"] == "failed" and row["error_code"] == result["reason"]
         assert row["processed_at"] and not row["result_event_id"]
-        assert not await db.fetchval(
-            "SELECT 1 FROM canonical_salinity_states WHERE field_id=$1", fields[0]
-        )
-
+        assert not await db.fetchval("SELECT 1 FROM canonical_salinity_states WHERE field_id=$1", fields[0])
     _run(case)
 
 
@@ -153,11 +135,8 @@ def test_f01_no_ambiguous_season_and_outbox_failure_rolls_back(monkeypatch):
         from tests_v9.test_water_source_assignment_journey_live_pg import view
 
         current = await view(client, field)
-        sid = await db.fetchval(
-            "SELECT water_source_id FROM field_irrigation_source_assignments "
-            "WHERE field_id=$1 AND valid_to IS NULL",
-            field,
-        )
+        sid = await db.fetchval("SELECT water_source_id FROM field_irrigation_source_assignments "
+                                "WHERE field_id=$1 AND valid_to IS NULL", field)
         url = f"/api/v1/irrigation/water-sources/{sid}/quality-samples"
         params = dict(field_id=field, assignment_revision=current["revision"])
         emit = repositories._EMIT_PROJECTION_SQL
@@ -169,22 +148,13 @@ def test_f01_no_ambiguous_season_and_outbox_failure_rolls_back(monkeypatch):
         decision = {"approves_sample_id": pending.json()["sample_id"]}
         response = await post_sample(client, url, params, decision)
         assert response.status_code == 503, response.text
-        assert not await db.fetchval(
-            "SELECT 1 FROM canonical_projection_requests WHERE field_id=$1", field
-        )
-        assert (await view(client, field))["pending"][0]["sample_id"] == decision[
-            "approves_sample_id"
-        ]
+        assert not await db.fetchval("SELECT 1 FROM canonical_projection_requests WHERE field_id=$1", field)
+        assert (await view(client, field))["pending"][0]["sample_id"] == decision["approves_sample_id"]
         monkeypatch.setattr(repositories, "_EMIT_PROJECTION_SQL", emit)
         saved = await post_sample(client, url, params, decision)
         assert saved.json()["projection"]["request_id"]
         repeated = await post_sample(client, url, params, decision)
         assert repeated.json()["already_approved"]
-        assert (
-            await db.fetchval(
-                "SELECT count(*) FROM canonical_projection_requests WHERE field_id=$1", field
-            )
-            == 1
-        )
-
+        assert await db.fetchval("SELECT count(*) FROM canonical_projection_requests WHERE field_id=$1",
+                                 field) == 1
     _run(case)

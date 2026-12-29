@@ -55,7 +55,7 @@
       "registrations": [
         {
           "function": "contract",
-          "line": 692,
+          "line": 691,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/contract",
@@ -277,7 +277,7 @@
         },
         {
           "function": "healthz",
-          "line": 627,
+          "line": 626,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/healthz",
@@ -413,7 +413,7 @@
         },
         {
           "function": "health",
-          "line": 403,
+          "line": 395,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/xiaozhi_gateway.py",
           "path": "/healthz",
@@ -667,7 +667,7 @@
         },
         {
           "function": "readyz",
-          "line": 632,
+          "line": 631,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/readyz",
@@ -803,7 +803,7 @@
         },
         {
           "function": "ready",
-          "line": 407,
+          "line": 399,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/xiaozhi_gateway.py",
           "path": "/readyz",
@@ -906,7 +906,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 621,
+          "line": 620,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/runtime-identity",
@@ -1223,7 +1223,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1202,
-  "route_inventory_sha256": "2dab49daf9476aa540c1f003d18e3825c91050a3da9e64e66dc27aea9f88a4c7",
+  "route_inventory_sha256": "88e51143dcb02420c7f9e02f3971a9cfaf5dba9cd9ccf4201e20f64b5bb57d11",
   "runtime_verified": false,
   "schema_version": 1
 }

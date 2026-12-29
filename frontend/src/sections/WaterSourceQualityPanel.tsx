@@ -74,7 +74,7 @@ export default function WaterSourceQualityPanel({ view, scope, busy, setBusy, re
     {view.salinity_blocker && <p className="text-amber-400">تعذّر اجتياز فحص الملوحة · {view.salinity_blocker}</p>}
     {view.verdicts?.map(v => <article key={v.water_source_id} className="rounded border p-2">
       <b>{view.sources.find(s => s.source_id === v.water_source_id)?.name}</b>
-      <p>EC ‏{v.water_ec_ds_m ?? '—'} · الحد {v.maximum_allowed_ec_ds_m ?? '—'} dS/m</p>
+      <p>EC {v.water_ec_ds_m ?? '—'} · الحد {v.maximum_allowed_ec_ds_m ?? '—'} dS/m</p>
       {v.water_quality_sample_id && <p>العينة المستخدمة {v.water_quality_sample_id}
         {v.sampled_at && ' · ' + new Date(v.sampled_at).toLocaleString('ar')}</p>}
       <p>{v.status === 'clear' ? 'اجتاز هذا المصدر فحص الملوحة' :

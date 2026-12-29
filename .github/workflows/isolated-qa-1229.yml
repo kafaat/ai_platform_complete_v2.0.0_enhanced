@@ -57,6 +57,12 @@ jobs:
           import verify_all_generated as sweep
           steps=sweep.discover()
           print("Discovered",len(steps))
+          # Refresh the probe plan before consuming its hash. Repeat after all
+          # inventories have settled, then validate the resulting evidence.
+          sweep.regenerate(steps)
+          import subprocess
+          for script in ("runtime_contract_generator","runtime_verification_harness","runtime_evidence_ingestion","compose_runtime_target_resolver","runtime_certification_gate","static_governance_closure","integration_runtime_governance_closure","path3_runtime_readiness_closure"):
+              subprocess.run([sys.executable, "scripts/ci/"+script+".py", "--generate"],check=True)
           sweep.regenerate(steps)
           PY
           python scripts/release/validate_release_package.py
@@ -82,12 +88,19 @@ jobs:
           ruff check . || rc=1
           ruff format --check . || rc=1
           python scripts/ci/guard_mutation_guard.py || rc=1
+          for gate in runtime_verification_harness runtime_evidence_ingestion runtime_certification_gate capability_registry_guard capability_runtime_evidence capability_evidence_maturity_engine; do
+            python "scripts/ci/$gate.py" --check || rc=1
+          done
+          python scripts/ci/db_writer_ownership_guard.py --check || rc=1
+          python scripts/ci/bidi_control_char_guard.py || rc=1
+          python scripts/ci/platform_module_reachability_guard.py --check || rc=1
           python scripts/ci/fake_connection_debt_guard.py --check || rc=1
           python scripts/ci/db_writer_ownership_guard.py --check || rc=1
           python scripts/ci/test_marker_coverage_guard.py --check || rc=1
           python scripts/ci/static_governance_closure.py --check || rc=1
           python scripts/ci/s5_exec_01_writer_cutover_guard.py || rc=1
           python -m pytest -q -o addopts= tests_v9/test_s5_exec_01_edge_freeze.py tests_v9/test_s5_exec_01_writer_cutover_guard.py tests_v9/test_connectivity_tile_transport.py tests_v9/test_claim_advice_attestation.py tests_v9/test_decision_advice_receipt_gate.py tests_v9/test_reconciled_owner_gate.py tests_v9/test_decision_service_tests_wired_to_ci.py tests/architecture/test_router_size_ratchet.py services/sahool-platform/tests/test_human_task_evidence.py || rc=1
+          python -m pytest -q -o addopts= tests_v9/test_inventory_edge_classification.py::test_the_live_tree_proves_a_service_edge_from_a_python_call_site || rc=1
           exit "$rc"
   record:
     needs: regenerate
@@ -155,7 +168,7 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/services/sahool-platform
         run: |
-          python -m pytest -q -rs -o addopts= tests/test_d1_raster_owner_write_commands.py tests/test_s5_exec_01_dispatch_cutover.py tests/test_advice_field_unchanged.py tests/test_settings_service_health.py tests/test_service_health_gateways.py tests/test_crop_stress_ingestion.py tests/test_crop_stress_memory_service.py tests/test_spatial_sync_geometry_revision_contract.py tests/test_human_task_evidence.py tests/test_operational_truth_closure.py tests/test_decision_dispatch_endpoint.py tests/test_advice_domain_write_guards.py tests/test_decision_sor_write_guard.py tests/test_p4_5_legacy_decision_write_routers_facade_guard.py tests/test_p4_7_decision_direct_db_final_sweep.py tests/test_event_catalog_completeness.py tests/test_ui17_ui19_workspace_data_panels_guard.py tests/test_ui20_field_workspace_backend_facade_guard.py tests/test_ui4_field_operating_contract_guard.py tests/test_ui8_ui10_maphub_operating_surface_guard.py
+          python -m pytest -q -rs -o addopts= tests/test_governance_modules.py::test_gis_database_failures_remain_503 tests/test_d1_raster_owner_write_commands.py tests/test_s5_exec_01_dispatch_cutover.py tests/test_advice_field_unchanged.py tests/test_settings_service_health.py tests/test_service_health_gateways.py tests/test_crop_stress_ingestion.py tests/test_crop_stress_memory_service.py tests/test_spatial_sync_geometry_revision_contract.py tests/test_human_task_evidence.py tests/test_operational_truth_closure.py tests/test_decision_dispatch_endpoint.py tests/test_advice_domain_write_guards.py tests/test_decision_sor_write_guard.py tests/test_p4_5_legacy_decision_write_routers_facade_guard.py tests/test_p4_7_decision_direct_db_final_sweep.py tests/test_event_catalog_completeness.py tests/test_ui17_ui19_workspace_data_panels_guard.py tests/test_ui20_field_workspace_backend_facade_guard.py tests/test_ui4_field_operating_contract_guard.py tests/test_ui8_ui10_maphub_operating_surface_guard.py
       - name: Isolated three-opening run and expiry against PG16
         if: always()
         env:
@@ -165,7 +178,13 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
         run: |
           set -euo pipefail
-          docker run -d --name decision-033-pg16 -e POSTGRES_DB=decision033_test -e POSTGRES_USER=decision033_admin -e POSTGRES_PASSWORD=disposable_test_only -p 127.0.0.1:5436:5432 public.ecr.aws/docker/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+          if bash scripts/ci/pull_verified_ci_image.sh "public.ecr.aws/docker/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d" "$RUNNER_TEMP/pg16-id"; then
+            image="$(cat "$RUNNER_TEMP/pg16-id")"
+          else
+            image=postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
+          fi
+          echo "Isolated PG image $image"
+          docker run -d --name decision-033-pg16 -e POSTGRES_DB=decision033_test -e POSTGRES_USER=decision033_admin -e POSTGRES_PASSWORD=disposable_test_only -p 127.0.0.1:5436:5432 "$image"
           for i in $(seq 1 30); do docker exec decision-033-pg16 pg_isready -U decision033_admin -d decision033_test && break; sleep 2; done
           cd services/decision-service
           python -m pytest -q -rs -o addopts= tests/test_migration_033_pg16.py tests/test_automatic_irrigation_runner_pg16.py tests/test_advice_receipt_lifecycle_pg16.py tests/test_wx10_8_review_queue.py tests/test_execution_request_plan_binding.py tests/test_outbox_backlog_truthfulness.py
@@ -294,4 +313,4 @@ jobs:
         run: npx --no-install tsc --noEmit
       - working-directory: frontend
         if: always()
-        run: npx --no-install vitest run src/hooks/useApi.serviceHealth.test.tsx src/components/DeviceLeaseControl.test.tsx src/sections/GisWorkspace.test.tsx src/components/FieldIndicatorMap.observations.test.tsx src/components/approvals/DecisionPlanHistory.test.tsx
+        run: npx --no-install vitest run --no-file-parallelism --maxWorkers=1 src/sections/AssetDesignEntry.test.tsx src/sections/DecisionRuntimePage.history.test.tsx src/sections/GisExpertPage.catalog.test.tsx src/spaceYCompat.static.test.ts src/hooks/useApi.serviceHealth.test.tsx src/components/DeviceLeaseControl.test.tsx src/sections/GisWorkspace.test.tsx src/components/FieldIndicatorMap.observations.test.tsx src/components/approvals/DecisionPlanHistory.test.tsx
