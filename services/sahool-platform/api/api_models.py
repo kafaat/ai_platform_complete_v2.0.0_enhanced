@@ -13,10 +13,8 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from core.irrigation_water_analysis import WaterSourceType
-from fastapi import HTTPException, Request
-from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -33,6 +31,7 @@ from shared.ai import advice_audit_receipt as advice_receipt
 from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.ai.structured_advisory import MAX_ADVICE_EVIDENCE_IDS
 from shared.farm_clock import farm_zone
+from shared.refused_request import refused_request  # noqa: F401 -- registered in main
 
 
 async def refuse_unbound_advice(
@@ -1195,14 +1194,3 @@ def _zones_or_sowing_depth(value, handler):
 
 
 ZonesRouteRequest = Annotated[ManagementZonesGenerateRequest, WrapValidator(_zones_or_sowing_depth)]
-
-
-async def refused_request(request: Request, exc: RequestValidationError) -> Response:
-    """FastAPI's 422. It repeats the value sent, and NaN or Infinity cannot be written as JSON:
-    that turned a refused number into a 500, so those answers leave the value out. So does the
-    answer to a value nested too deep to repeat."""
-    try:
-        return await request_validation_exception_handler(request, exc)
-    except (ValueError, RecursionError):
-        errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
-        return JSONResponse({"detail": errors}, status_code=422)

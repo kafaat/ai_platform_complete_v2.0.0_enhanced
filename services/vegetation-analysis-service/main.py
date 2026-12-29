@@ -43,6 +43,7 @@ from datetime import (  # noqa: F401 — إعادة تصدير (نمط main.X ل
 import httpx  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
 import jwt as _jwt  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
 from fastapi import FastAPI, HTTPException  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
 from prometheus_client import (
@@ -50,6 +51,8 @@ from prometheus_client import (
     Counter,  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
     Histogram,  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
 )
+
+from shared.refused_request import refused_request
 
 try:
     from shared.logging_config import setup_logging
@@ -125,6 +128,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="SAHOOL Vegetation Analysis", version="9.2.0", lifespan=lifespan)
+app.add_exception_handler(RequestValidationError, refused_request)
 # ✅ OTEL
 try:
     from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor

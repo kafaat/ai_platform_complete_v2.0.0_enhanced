@@ -25,6 +25,8 @@ from typing import Any
 
 from fastapi import HTTPException, status
 
+from shared.security.token_revocation import REVOKED_WITHOUT_END_SECONDS
+
 _MAX_REFRESH_TTL_SECONDS = 2_147_483_647
 
 
@@ -121,11 +123,14 @@ async def store_refresh_token(
     )
 
 
-async def revoke_access_jti(redis: Any, jti: str, exp: int | float | str, *, now: float) -> None:
+async def revoke_access_jti(
+    redis: Any, jti: str, exp: int | float | str | None, *, now: float
+) -> None:
     """Block an access token until expiry using the caller's backend and timestamp."""
     # JWT validation accepts numeric expiry strings/floats without rewriting the claim.
     # A token may also expire between validation and this call; Redis rejects SETEX 0.
-    ttl = int(exp) - int(now)
+    # One signed without an end is still accepted by the observe policy.
+    ttl = REVOKED_WITHOUT_END_SECONDS if exp is None else int(exp) - int(now)
     if ttl > 0:
         if redis is None:
             raise RuntimeError("Session revocation backend unavailable")

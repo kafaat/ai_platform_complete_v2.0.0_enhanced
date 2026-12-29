@@ -796,7 +796,7 @@
       "function": "auth_me",
       "method": "GET",
       "path": "/api/v1/auth/me",
-      "line": 89,
+      "line": 90,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/auth.py::GET /api/v1/auth/me::auth_me"
@@ -806,7 +806,7 @@
       "function": "login",
       "method": "POST",
       "path": "/api/v1/auth/login",
-      "line": 45,
+      "line": 46,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/auth.py::POST /api/v1/auth/login::login"
@@ -816,7 +816,7 @@
       "function": "auth_logout",
       "method": "POST",
       "path": "/api/v1/auth/logout",
-      "line": 108,
+      "line": 109,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/auth.py::POST /api/v1/auth/logout::auth_logout"
@@ -826,7 +826,7 @@
       "function": "auth_signup",
       "method": "POST",
       "path": "/api/v1/auth/signup",
-      "line": 140,
+      "line": 144,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/auth.py::POST /api/v1/auth/signup::auth_signup"
@@ -2213,7 +2213,7 @@
       "function": "economics_break_even_endpoint",
       "method": "GET",
       "path": "/api/v1/economics/break-even",
-      "line": 465,
+      "line": 460,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::GET /api/v1/economics/break-even::economics_break_even_endpoint"
@@ -2223,7 +2223,7 @@
       "function": "economics_categories_endpoint",
       "method": "GET",
       "path": "/api/v1/economics/cost-categories",
-      "line": 333,
+      "line": 328,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::GET /api/v1/economics/cost-categories::economics_categories_endpoint"
@@ -2233,7 +2233,7 @@
       "function": "economics_feasibility_endpoint",
       "method": "POST",
       "path": "/api/v1/economics/feasibility",
-      "line": 339,
+      "line": 334,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::POST /api/v1/economics/feasibility::economics_feasibility_endpoint"

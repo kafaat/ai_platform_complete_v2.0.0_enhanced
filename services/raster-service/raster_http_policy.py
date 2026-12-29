@@ -23,6 +23,8 @@ from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
+from shared.refused_request import short_faults
+
 MAX_TILE_ZOOM = 22
 
 # ترويسات تُحدِّد هويّة الطالب: Bearer · كوكي الجلسة (auth_request في nginx) · رأس
@@ -168,9 +170,6 @@ class JsonSafeValidationRoute(APIRoute):
                 # FastAPI's default error body echoes the offending input. A raw
                 # JSON NaN/Infinity then makes the *error response* fail to encode.
                 # Preserve the useful diagnostics without echoing raw values/context.
-                detail = [
-                    {key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()
-                ]
-                raise HTTPException(status_code=422, detail=detail) from None
+                raise HTTPException(status_code=422, detail=short_faults(exc.errors())) from None
 
         return validated_handler

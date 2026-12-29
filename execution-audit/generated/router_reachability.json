@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 5049,
+      "line": 5104,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -82,7 +82,7 @@
     },
     {
       "kind": "app",
-      "line": 121,
+      "line": 123,
       "module": "services.ai_agronomist.main",
       "node_id": "services.ai_agronomist.main:app",
       "route_count": 13,
@@ -199,7 +199,7 @@
     },
     {
       "kind": "app",
-      "line": 164,
+      "line": 166,
       "module": "services.decision-service.main",
       "node_id": "services.decision-service.main:app",
       "route_count": 76,
@@ -280,7 +280,7 @@
     },
     {
       "kind": "app",
-      "line": 47,
+      "line": 46,
       "module": "services.field-management-service.main",
       "node_id": "services.field-management-service.main:app",
       "route_count": 7,
@@ -325,7 +325,7 @@
     },
     {
       "kind": "app",
-      "line": 98,
+      "line": 100,
       "module": "services.indicators-service.main",
       "node_id": "services.indicators-service.main:app",
       "route_count": 12,
@@ -748,7 +748,7 @@
     },
     {
       "kind": "router",
-      "line": 42,
+      "line": 43,
       "module": "services.sahool-platform.api.routers.auth",
       "node_id": "services.sahool-platform.api.routers.auth:router",
       "route_count": 4,
@@ -1081,7 +1081,7 @@
     },
     {
       "kind": "router",
-      "line": 136,
+      "line": 131,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -2233,7 +2233,7 @@
     },
     {
       "kind": "app",
-      "line": 47,
+      "line": 49,
       "module": "services.scout-ingest-service.main",
       "node_id": "services.scout-ingest-service.main:app",
       "route_count": 5,
@@ -2278,7 +2278,7 @@
     },
     {
       "kind": "app",
-      "line": 101,
+      "line": 103,
       "module": "services.soil-service.main",
       "node_id": "services.soil-service.main:app",
       "route_count": 1,
@@ -2458,7 +2458,7 @@
     },
     {
       "kind": "app",
-      "line": 127,
+      "line": 130,
       "module": "services.vegetation-analysis-service.main",
       "node_id": "services.vegetation-analysis-service.main:app",
       "route_count": 0,
@@ -2566,7 +2566,7 @@
     },
     {
       "kind": "app",
-      "line": 13,
+      "line": 16,
       "module": "services.weather-service.main",
       "node_id": "services.weather-service.main:app",
       "route_count": 1,
@@ -2587,7 +2587,7 @@
     },
     {
       "expression": "scouting_drafts.router",
-      "line": 160,
+      "line": 163,
       "module": "services/ai_agronomist/main.py",
       "prefix": null,
       "resolved": true,
@@ -2596,7 +2596,7 @@
     },
     {
       "expression": "_tmp",
-      "line": 153,
+      "line": 157,
       "module": "services/auth/router_registry.py",
       "prefix": null,
       "resolved": false,
@@ -2605,7 +2605,7 @@
     },
     {
       "expression": "_task_inspection_router",
-      "line": 79,
+      "line": 68,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2614,7 +2614,7 @@
     },
     {
       "expression": "_verification_router",
-      "line": 80,
+      "line": 69,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2623,7 +2623,7 @@
     },
     {
       "expression": "_task_costs_router",
-      "line": 81,
+      "line": 70,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2632,7 +2632,7 @@
     },
     {
       "expression": "_scouting_drafts_router",
-      "line": 82,
+      "line": 71,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2641,7 +2641,7 @@
     },
     {
       "expression": "_scouting_draft_reviewer_router",
-      "line": 83,
+      "line": 72,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2650,7 +2650,7 @@
     },
     {
       "expression": "_corrective_findings_router",
-      "line": 85,
+      "line": 74,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2659,7 +2659,7 @@
     },
     {
       "expression": "_farm_assets_router",
-      "line": 86,
+      "line": 75,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2668,7 +2668,7 @@
     },
     {
       "expression": "_build_scouting_router(_require_tenant, lambda: _connect())",
-      "line": 255,
+      "line": 244,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": false,
@@ -2677,7 +2677,7 @@
     },
     {
       "expression": "_build_task_authority_router(_require_tenant, lambda: _connect())",
-      "line": 257,
+      "line": 246,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": false,
@@ -3100,7 +3100,7 @@
     },
     {
       "expression": "route.router",
-      "line": 205,
+      "line": 202,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3109,7 +3109,7 @@
     },
     {
       "expression": "route.router",
-      "line": 692,
+      "line": 687,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3370,7 +3370,7 @@
     },
     {
       "expression": "season_router",
-      "line": 52,
+      "line": 55,
       "module": "services/scout-ingest-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -3379,7 +3379,7 @@
     },
     {
       "expression": "media_router",
-      "line": 57,
+      "line": 60,
       "module": "services/scout-ingest-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -3388,7 +3388,7 @@
     },
     {
       "expression": "_router",
-      "line": 79,
+      "line": 82,
       "module": "services/scout-ingest-service/main.py",
       "prefix": null,
       "resolved": false,
@@ -3397,7 +3397,7 @@
     },
     {
       "expression": "field_forms_router",
-      "line": 414,
+      "line": 417,
       "module": "services/scout-ingest-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -3549,7 +3549,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "898f7fdffbd937419a43344a93f0b4fc1df6a59a61a5cbfbf59fb6f3238717bf",
+  "inventory_sha256": "332845ae9b74b78d031c829d7d07d478d5fcdf5ac7cd34c05507f74466d5f757",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4055,7 +4055,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 42,
+      "line": 43,
       "module": "services.sahool-platform.api.routers.auth",
       "node_id": "services.sahool-platform.api.routers.auth:router",
       "route_count": 4,
@@ -4425,7 +4425,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 136,
+      "line": 131,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -5983,7 +5983,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/auth/router_registry.py",
-      "line": 153,
+      "line": 157,
       "module": "services.auth.router_registry",
       "source": null,
       "target_expression": "_tmp"
@@ -5991,7 +5991,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/field-management-service/main.py",
-      "line": 255,
+      "line": 244,
       "module": "services.field-management-service.main",
       "source": "services.field-management-service.main:app",
       "target_expression": "_build_scouting_router(_require_tenant, lambda: _connect())"
@@ -5999,7 +5999,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/field-management-service/main.py",
-      "line": 257,
+      "line": 246,
       "module": "services.field-management-service.main",
       "source": "services.field-management-service.main:app",
       "target_expression": "_build_task_authority_router(_require_tenant, lambda: _connect())"
@@ -6375,7 +6375,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 205,
+      "line": 202,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"
@@ -6383,7 +6383,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 692,
+      "line": 687,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"
@@ -6615,7 +6615,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/scout-ingest-service/main.py",
-      "line": 79,
+      "line": 82,
       "module": "services.scout-ingest-service.main",
       "source": "services.scout-ingest-service.main:app",
       "target_expression": "_router"
