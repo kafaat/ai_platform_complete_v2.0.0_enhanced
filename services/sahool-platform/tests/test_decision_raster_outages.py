@@ -1,47 +1,18 @@
 """The platform must distinguish a raster outage from a field without observations."""
 
-from contextlib import asynccontextmanager
 from datetime import date
 from functools import partial
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from api import platform_runtime
 from api import raster_service_client as raster
 from api import yield_heuristics as yields
-from api.routers import agronomic_replay, fields, seasons
-from core.canonical_schemas import UserRole, UserSchema
-from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
+from fastapi import HTTPException
 
 pytestmark = pytest.mark.unit
 
 TENANT = "00000000-0000-0000-0000-0000000000a4"
 START, END = date(2025, 1, 1), date(2025, 3, 10)
-
-
-@pytest.fixture
-def platform(monkeypatch):
-    # Exercise the actual router, facade, HTTP status mapping, and JSON error serialization.
-    app = FastAPI()
-    user = UserSchema(user_id="u-raster", tenant_id=TENANT, role=UserRole.OWNER, name_ar="مالك")
-    app.dependency_overrides[platform_runtime.get_current_user] = lambda: user
-    conn = AsyncMock()
-
-    @asynccontextmanager
-    async def scoped(_user):
-        yield conn
-
-    for router in (seasons, fields, agronomic_replay):
-        app.include_router(router.router)
-        monkeypatch.setattr(router, "tenant_connection", scoped)
-    monkeypatch.setenv("FEATURE_REPLAY_MAP", "1")
-    monkeypatch.setattr(agronomic_replay, "enforcement_requested", lambda: False)
-    monkeypatch.setenv("RASTER_SERVICE_URL", "http://raster.test")
-    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "test-service-token")
-    with TestClient(app) as client:
-        yield client, conn
 
 
 def _transport(monkeypatch, response):
@@ -88,74 +59,6 @@ async def test_decision_refuses_outage_without_revealing_the_cause(monkeypatch, 
     assert seen == [("/v1/fields/f/timeseries", TENANT)] * 2
 
 
-def test_season_does_not_save_a_run_as_if_ndvi_were_empty(monkeypatch, platform):
-    client, conn = platform
-    conn.fetchrow.side_effect = [
-        {
-            "field_id": "f",
-            "sowing_date": START,
-            "season_end": END,
-            "lat": 15,
-            "lon": 44,
-            "crops": ["wheat"],
-        },
-        None,
-    ]
-    conn.fetch.return_value = []
-    seen = _transport(monkeypatch, httpx.Response(503, json={"detail": "raster_lookup_failed"}))
-    result = client.post("/api/v1/seasons/s/simulate")
-    assert result.status_code == 503
-    assert result.headers["cache-control"] == "no-store"
-    assert result.json() == {"detail": "raster_lookup_failed"}
-    assert seen == [("/v1/fields/f/timeseries", TENANT)]
-    conn.execute.assert_not_awaited()
-    conn.fetchval.assert_not_awaited()
-
-
-def test_yield_override_cannot_replace_the_unreadable_image(monkeypatch, platform):
-    client, _ = platform
-    window = yields.SeasonWindow("s", "wheat", START, END, "drip")
-    loaded = yields.LoadedSeason(END, window, [], None)
-    monkeypatch.setattr(fields, "_assert_field_in_tenant", AsyncMock())
-    monkeypatch.setattr(
-        "api.field_state_projection.recompute_field_state", AsyncMock(return_value={"state": None})
-    )
-    monkeypatch.setattr(yields, "load_season_and_events", AsyncMock(return_value=loaded))
-    seen = _transport(monkeypatch, httpx.Response(503, json={"detail": "raster_image_unreadable"}))
-    result = client.post("/api/v1/fields/f/yield-estimate", json={"avg_ndvi_growing": 0.9})
-    assert result.status_code == 503
-    assert result.headers["cache-control"] == "no-store"
-    assert result.json() == {"detail": "raster_image_unreadable"}
-    assert seen == [("/v1/fields/f/timeseries", TENANT)]
-
-
-@pytest.mark.parametrize("unavailable", [True, False])
-def test_replay_preserves_other_tracks_and_marks_the_outage(monkeypatch, platform, unavailable):
-    client, conn = platform
-
-    async def rows(sql, *args):
-        if "FROM historical_weather_daily" in sql:
-            return [{"date": "2025-01-03", "payload": {"precipitation_mm": 4}}]
-        return []
-
-    conn.fetch.side_effect = rows
-    response = (
-        httpx.Response(503, json={"detail": "raster_image_unreadable"})
-        if unavailable
-        else httpx.Response(200, json={"available": False, "points": []})
-    )
-    seen = _transport(monkeypatch, response)
-    result = client.get("/api/v1/fields/f/agronomic-replay")
-    assert result.status_code == 200
-    data = result.json()
-    ndvi = data["source_status"]["ndvi"]
-    assert ndvi["status"] == ("unavailable" if unavailable else "empty")
-    assert ndvi.get("reason_code") == ("raster_image_unreadable" if unavailable else None)
-    assert ndvi["count"] == 0
-    assert [row["track"] for row in data["events"]] == ["weather"]
-    assert seen == [("/v1/fields/f/timeseries", TENANT)]
-
-
 @pytest.mark.parametrize("source", ["catalogue", "ndvi", "ndmi"])
 async def test_season_scene_preserves_catalogue_and_both_index_outages(monkeypatch, source):
     async def answer(path, *, params, **kwargs):
@@ -194,9 +97,8 @@ async def test_bad_service_header_rejected_before_io(monkeypatch, token):
     assert not seen
 
 
-@pytest.mark.parametrize("consumer", ["simulation", "yield"])
 @pytest.mark.parametrize("bad_day", ["2025-03-31", "2025-04-01"])
-async def test_decisions_ask_for_the_season_before_ranking_images(monkeypatch, consumer, bad_day):
+async def test_yield_asks_for_the_season_before_ranking_images(monkeypatch, bad_day):
     """March's last day governs this season. April can neither rescue nor block it."""
     end = date(2025, 3, 31)
     calls = []
@@ -226,13 +128,6 @@ async def test_decisions_ask_for_the_season_before_ranking_images(monkeypatch, c
     monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "test-service-token")
 
     async def consume():
-        if consumer == "simulation":
-            conn = AsyncMock()
-            conn.fetchrow.return_value = None
-            result = await seasons._load_linked_historical_inputs(
-                conn, "s", "f", TENANT, None, START, end
-            )
-            return [point["acquisition_date"] for point in result[4]]
         window = yields.SeasonWindow("s", "wheat", START, end, "drip")
         result = await yields.collect_server_evidence(
             "f", {}, yields.LoadedSeason(end, window, [], None), TENANT
@@ -253,10 +148,7 @@ async def test_decisions_ask_for_the_season_before_ranking_images(monkeypatch, c
 
 
 async def _season_images():
-    conn = AsyncMock()
-    conn.fetchrow.return_value = None
-    inputs = await seasons._load_linked_historical_inputs(conn, "s", "f", TENANT, None, START, END)
-    return inputs[4]
+    return await raster.get_field_timeseries("f", tenant_id=TENANT, start=START, end=END)
 
 
 @pytest.mark.parametrize(

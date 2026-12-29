@@ -17,8 +17,8 @@ estimate with only the crop and gets a number below the wheat target whose ``evi
 A's activity events, alert events, scouting pins and the weather slice, never the pre-sowing
 fertilisation (windowed on ``performed_on``) and never B's event (RLS).
 
-Raster and weather are HTTP services, not part of this database: they are stubbed at the facade
-function level (``load_ndvi_points`` / ``load_weather_rain``), never with a fake connection.
+The estimate uses predictable weather and raster facades. Outage cases exercise the real raster
+client up to its HTTP transport, including the simulation and replay routes on the same live schema.
 Users and tenant B's event are seeded by the schema owner (TEST_DATABASE_ADMIN_URL when set).
 """
 
@@ -31,6 +31,7 @@ import os
 import sys
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -119,7 +120,7 @@ async def _store_event(owner, tenant: str, field_id: str, event_type: str, when,
     )
 
 
-async def _journey(monkeypatch) -> dict:
+async def _journey(monkeypatch, *, raster_case=None) -> dict:
     main, fields_router = _platform()
     from core.canonical_schemas import UserRole, UserSchema
 
@@ -139,7 +140,8 @@ async def _journey(monkeypatch) -> dict:
             weather_calls.append((start, end))
             return [0.0] * ((end - start).days + 1), "weather:snap-live"
 
-        monkeypatch.setattr(ysf, "load_ndvi_points", no_ndvi)
+        if raster_case is None:
+            monkeypatch.setattr(ysf, "load_ndvi_points", no_ndvi)
         monkeypatch.setattr(ysf, "load_weather_rain", dry_weather)
 
     from urllib.parse import urlparse, urlunparse
@@ -225,6 +227,20 @@ async def _journey(monkeypatch) -> dict:
             )
             out["season"] = season.status_code, season.text[:300]
 
+            if raster_case is not None:
+                assert farm.status_code == field.status_code == season.status_code == 201
+                await _check_raster_case(
+                    monkeypatch,
+                    raster_case,
+                    client,
+                    acting["user"],
+                    field_id,
+                    season.json()["season_id"],
+                    sow,
+                    today,
+                )
+                return out
+
             stored = out["stored"]
             setup = out["setup"] = []
 
@@ -300,7 +316,7 @@ async def _journey(monkeypatch) -> dict:
         main.app.dependency_overrides.pop(main.get_current_user, None)
         await pool.close()
         try:
-            # events is append-only (immutable audit): its rows carry fresh random tenants
+            # Events and historical weather are append-only and carry fresh random tenants
             # and are left in place, as every other live test that emits events does.
             # activities go with their fields (ON DELETE CASCADE): v319 refuses deleting an
             # executed activity on its own.
@@ -373,3 +389,123 @@ def test_scouted_pests_and_water_stress_alerts_give_yield_below_target(monkeypat
     assert out["weather_calls"] == [(out["sow"], out["today"] - timedelta(days=1))], (
         f"weather history must cover sowing..yesterday: {out['weather_calls']}"
     )
+
+
+@pytest.mark.parametrize(
+    "case", ["simulation", "yield", "replay-outage", "replay-empty", "last-day", "next-day"]
+)
+def test_raster_decision_with_live_season(monkeypatch, case):
+    asyncio.run(_journey(monkeypatch, raster_case=case))
+
+
+async def _check_raster_case(monkeypatch, case, client, user, field_id, season_id, sow, today):
+    """The ASGI client is already open. Only subsequent requests to raster are intercepted."""
+    from api import platform_runtime
+    from api.routers import seasons
+    from fastapi import HTTPException
+
+    tenant = str(user.tenant_id)
+    path = f"/v1/fields/{field_id}/timeseries"
+    calls = []
+    code = "raster_lookup_failed" if case == "simulation" else "raster_image_unreadable"
+
+    def answer(request):
+        query = dict(request.url.params)
+        calls.append((request.url.path, request.headers["X-Tenant-Id"], query))
+        if case == "replay-empty":
+            return httpx.Response(200, json={"available": False, "points": []})
+        if case in ("last-day", "next-day"):
+            archive = ["2025-03-30", "2025-03-31", "2025-04-01"]
+            bad = "2025-03-31" if case == "last-day" else "2025-04-01"
+            days = [d for d in archive if query.get("since", "") <= d < query.get("before", "9999")]
+            if days[-1] != bad:
+                return httpx.Response(
+                    200,
+                    json={
+                        "points": [
+                            {"datetime": d, "mean": 0.6, "cloud_pct": 5, "scene_id": d}
+                            for d in days
+                            if d != bad
+                        ],
+                        "unreadable_dates": [bad] if bad in days else [],
+                    },
+                )
+        return httpx.Response(503, json={"detail": code})
+
+    monkeypatch.setenv("RASTER_SERVICE_URL", "http://raster.test")
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "test-service-token")
+    monkeypatch.setattr(
+        httpx, "AsyncClient", partial(httpx.AsyncClient, transport=httpx.MockTransport(answer))
+    )
+    if case.startswith("replay-"):
+        monkeypatch.setenv("FEATURE_REPLAY_MAP", "1")
+        weather = await client.post(
+            "/api/v1/weather/history/records",
+            json={
+                "source_record_id": "station-day",
+                "field_id": field_id,
+                "observed_on": "2025-01-03",
+                "available_at": "2025-01-04T10:00:00Z",
+                "source": "test-station",
+                "payload": {"tmax_c": 25, "tmin_c": 9, "precipitation_mm": 4},
+            },
+        )
+        assert weather.status_code == 201 and weather.json()["persisted"] is True
+        result = await client.get(f"/api/v1/fields/{field_id}/agronomic-replay")
+        assert result.status_code == 200
+        data = result.json()
+        ndvi = data["source_status"]["ndvi"]
+        unavailable = case == "replay-outage"
+        assert ndvi["status"] == ("unavailable" if unavailable else "empty")
+        assert ndvi.get("reason_code") == (code if unavailable else None)
+        assert ndvi["count"] == 0
+        assert [row["track"] for row in data["events"]] == ["weather"]
+        assert data["events"][0]["value"]["rain_mm"] == 4
+        assert calls == [(path, tenant, {"index": "ndvi"})]
+        return
+
+    if case in ("last-day", "next-day"):
+        async with platform_runtime.tenant_connection(user) as conn:
+            read = seasons._load_linked_historical_inputs(
+                conn, season_id, field_id, tenant, None, date(2025, 1, 1), date(2025, 3, 31)
+            )
+            if case == "last-day":
+                with pytest.raises(HTTPException) as exc:
+                    await read
+                assert (exc.value.status_code, exc.value.detail) == (503, code)
+            else:
+                vegetation = (await read)[4]
+                assert [row["acquisition_date"] for row in vegetation] == [
+                    "2025-03-30",
+                    "2025-03-31",
+                ]
+        assert calls == [
+            (path, tenant, {"index": "ndvi", "since": "2025-01-01", "before": "2025-04-01"})
+        ]
+        return
+
+    if case == "simulation":
+        result = await client.post(f"/api/v1/seasons/{season_id}/simulate")
+        async with platform_runtime.tenant_connection(user) as conn:
+            assert await conn.fetchval(
+                "SELECT sim_run_id IS NULL AND sim_ran_at IS NULL FROM seasons WHERE season_id=$1",
+                season_id,
+            )
+            assert not await conn.fetchval(
+                "SELECT EXISTS(SELECT 1 FROM season_simulation_runs WHERE season_id=$1) "
+                "OR EXISTS(SELECT 1 FROM season_record_links WHERE canonical_season_id=$1)",
+                season_id,
+            )
+    else:
+        result = await client.post(
+            f"/api/v1/fields/{field_id}/yield-estimate", json={"avg_ndvi_growing": 0.9}
+        )
+    assert result.status_code == 503
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json() == {"detail": code}
+    expected = {
+        "index": "ndvi",
+        "since": sow.isoformat(),
+        "before": (today + timedelta(days=1)).isoformat(),
+    }
+    assert calls == [(path, tenant, expected)]
