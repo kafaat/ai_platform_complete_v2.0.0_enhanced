@@ -1737,7 +1737,7 @@
       "function": "get_decision_economics",
       "method": "GET",
       "path": "/api/v1/decision/economics",
-      "line": 185,
+      "line": 190,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_impact.py::GET /api/v1/decision/economics::get_decision_economics"
@@ -1757,7 +1757,7 @@
       "function": "get_learning",
       "method": "GET",
       "path": "/api/v1/decision/learning",
-      "line": 119,
+      "line": 124,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/decision_impact.py::GET /api/v1/decision/learning::get_learning"
@@ -4395,7 +4395,7 @@
       "function": "observations",
       "method": "POST",
       "path": "/api/v1/observations",
-      "line": 55,
+      "line": 52,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/observations.py::POST /api/v1/observations::observations"

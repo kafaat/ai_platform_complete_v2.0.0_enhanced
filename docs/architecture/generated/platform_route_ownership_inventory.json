@@ -5,9 +5,9 @@
     "mapped_routes": 631,
     "surface_routes": 631
   },
-  "inventory_sha256": "a44ec6a92d15a71cd7d94cedab860c8b041f42c4db6a2505d6d1463eb8c498cb",
+  "inventory_sha256": "4665e269f024c51f832b77ca2df6ee2076aedf9a218030fedfb89880d82420c8",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "8c51a8f9527c98efb92400d7cdcf06576d767af3ed42b000fe7d2ddf317a5687",
+  "map_sha256": "f3c336c654609cbd3ecd789a9e5e008d4da97df711167bc72243ca406f485081",
   "routes": [
     {
       "classification": null,
@@ -1093,7 +1093,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/decision_impact.py",
       "function": "get_decision_economics",
-      "line": 185,
+      "line": 190,
       "method": "GET",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
@@ -1149,7 +1149,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/decision_impact.py",
       "function": "get_learning",
-      "line": 119,
+      "line": 124,
       "method": "GET",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
@@ -7225,7 +7225,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/observations.py",
       "function": "observations",
-      "line": 55,
+      "line": 52,
       "method": "POST",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",

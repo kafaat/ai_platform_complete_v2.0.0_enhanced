@@ -554,8 +554,8 @@ sahool-platform,services/sahool-platform/api/routers/decision_dispatch.py,434,PO
 sahool-platform,services/sahool-platform/api/routers/decision_dispatch.py,458,GET,/api/v1/decision/ledger,list_execution_ledger,versioned
 sahool-platform,services/sahool-platform/api/routers/decision_explain.py,78,GET,/api/v1/decision/{decision_id}/explain,explain_decision_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/decision_impact.py,104,GET,/api/v1/decision/impact,get_impact,versioned
-sahool-platform,services/sahool-platform/api/routers/decision_impact.py,120,GET,/api/v1/decision/learning,get_learning,versioned
-sahool-platform,services/sahool-platform/api/routers/decision_impact.py,186,GET,/api/v1/decision/economics,get_decision_economics,versioned
+sahool-platform,services/sahool-platform/api/routers/decision_impact.py,125,GET,/api/v1/decision/learning,get_learning,versioned
+sahool-platform,services/sahool-platform/api/routers/decision_impact.py,191,GET,/api/v1/decision/economics,get_decision_economics,versioned
 sahool-platform,services/sahool-platform/api/routers/decision_policies.py,78,POST,/api/v1/decision/policies,create_policy,versioned
 sahool-platform,services/sahool-platform/api/routers/decision_policies.py,109,GET,/api/v1/decision/policies,list_policies,versioned
 sahool-platform,services/sahool-platform/api/routers/decision_policies.py,144,POST,/api/v1/decision/policies/resolve,resolve_policy_endpoint,versioned
@@ -832,7 +832,7 @@ sahool-platform,services/sahool-platform/api/routers/notifications.py,117,PUT,/a
 sahool-platform,services/sahool-platform/api/routers/notifications.py,212,POST,/api/v1/notifications/delivery,upsert_notification_delivery,versioned
 sahool-platform,services/sahool-platform/api/routers/notifications.py,459,POST,/internal/notifications/delivery/attempts,notification_delivery_attempt,internal_s2s
 sahool-platform,services/sahool-platform/api/routers/nutrients.py,29,POST,/api/v1/nutrients/4r-plan,nutrient_4r_plan,versioned
-sahool-platform,services/sahool-platform/api/routers/observations.py,56,POST,/api/v1/observations,observations,versioned
+sahool-platform,services/sahool-platform/api/routers/observations.py,53,POST,/api/v1/observations,observations,versioned
 sahool-platform,services/sahool-platform/api/routers/onboarding.py,37,GET,/api/v1/onboarding/questionnaire,onboarding_questionnaire,versioned
 sahool-platform,services/sahool-platform/api/routers/onboarding.py,48,POST,/api/v1/onboarding/responses,submit_onboarding,versioned
 sahool-platform,services/sahool-platform/api/routers/onboarding.py,102,GET,/api/v1/onboarding/responses,list_onboarding,versioned

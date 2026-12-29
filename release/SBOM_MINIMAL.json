@@ -305,6 +305,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "fc6a10bb4adc8b233cfc7946901eaaa0297bdd7a1e1bd4585656fea5bfe4c2d2"
+        }
+      ],
+      "name": "frontend/e2e/extension-impact.spec.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "a789d81fdfb9d506e8cf7ecd08948f04f3cb62ff9cd9d6bc89f043baa2df9025"
         }
       ],
@@ -6425,7 +6435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57efdbb2f0f31ec701124b0f8423dde87a7628adcd00de4230850d50e829e3b"
+          "content": "4f5b11e9052657e529dcc03634fc3e6c60a1d4e9c39f11c02d1b2eff5f2fdb4b"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -7735,6 +7745,46 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "3d6aa2922d3200b0ecbf8d0d9748dbf5816ece0c860e35b1c59229df4a7d83f3"
+        }
+      ],
+      "name": "frontend/src/sections/ExtensionFarmerPanel.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "aa85d6e00ec299c66cd90521ce92b6cb4e63e0aebbd85182a524c3511ce21220"
+        }
+      ],
+      "name": "frontend/src/sections/ExtensionFarmerPanel.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8347b3d6a26aee037efe72b9c7c1f87809a49bcc81627d230a3a0420e59949bc"
+        }
+      ],
+      "name": "frontend/src/sections/ExtensionImpactPanel.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a5ab6b3733cb6a193975db4e4cc90b2a151683be9162d149ed22704681261b23"
+        }
+      ],
+      "name": "frontend/src/sections/ExtensionImpactPanel.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "e525d9e994c5e88f98a8b8bc6797ecd7a16840ea966ab2f9a597938f8270034b"
         }
       ],
@@ -7965,7 +8015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4d1ec5ea824c158bff8274bf52cfe9df2b1ad689eb69e4ce9bc7c7cdc5001325"
+          "content": "5d18eedc241dd4af93e7d31a2afae36c67388a22138b685d39030071424d1129"
         }
       ],
       "name": "frontend/src/sections/FieldWorkspaceRecommendationsPanel.tsx",
@@ -7975,7 +8025,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "11ab7eebf0dc90d70063b9c37c07b048763ca190df00742057d9bdba656be22e"
+          "content": "4ca08b73bc08c4487b2374047b874290675e3121c8a3574f4afd4c927944e601"
         }
       ],
       "name": "frontend/src/sections/FieldWorkspaceReportsPanel.tsx",
@@ -9895,6 +9945,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "d9cf9df2c0562f6274c374aa863eb04c68c7fbcd5bf67210490889605391c2f4"
+        }
+      ],
+      "name": "frontend/src/services/api/extensionImpact.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "ac1263a74ac9bc62894b711a0dc686559f22ef84db04f0b1be26b724e7a916b1"
         }
       ],
@@ -10425,7 +10485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "16cc909e0c7635e1687f195861006fead2fe698501ca7c98144f21929422a8f4"
+          "content": "76a3929b3773be5b01450b6cda663ef866e20fe767da450050f5deb975e30121"
         }
       ],
       "name": "frontend/src/vite-env.d.ts",
@@ -10505,7 +10565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "68873be860875667e3481fb76bc370bdab66c210be50c45d98249b8f4b0c5b17"
+          "content": "ea8dd0440f76f2524cb5eaf7ae99a2b0e59f454f397fd795570b68ecec11f18f"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -13509,6 +13569,26 @@
         }
       ],
       "name": "migrations/v34_farms_org.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a16645c641571dd076493864880580e66e690bbccd1a285d4f470f7a7cd0dc15"
+        }
+      ],
+      "name": "migrations/v350_extension_events.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "97fe2c008bdaabb7e17e241afec464fadc38a1d7d6f5cbc56cdc819d2dfe957a"
+        }
+      ],
+      "name": "migrations/v350_extension_events.sql",
       "type": "file"
     },
     {
@@ -30775,6 +30855,36 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "d8662e8b04a43578f8089ca32607c1b5b3c1abf4911a9473dd8fa7be1ad4886c"
+        }
+      ],
+      "name": "services/sahool-platform/api/extension_observations.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1493ad379184d4f00aa516b920e93a54ae27c1406379a36a5742b3ac9960ad6c"
+        }
+      ],
+      "name": "services/sahool-platform/api/extension_program.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1f555a09f33f662232ded56e7d4f3aef23a8f15bd036a423833a41810d30003c"
+        }
+      ],
+      "name": "services/sahool-platform/api/extension_withdrawals.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "aa4cc88aa6304618c63e92a02d796b59e82bb37a818e900c8a3e319c2ce30e24"
         }
       ],
@@ -31965,7 +32075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "85bc42378a75e41eb208568dfd0f44457ed923efc43295b4641aa0d25a68d00f"
+          "content": "46df6e38869dfaa0caf85ff826b7eb3eca48529b90ae49191b69d7324af8b6a6"
         }
       ],
       "name": "services/sahool-platform/api/recommendations_hub.py",
@@ -32415,7 +32525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2ae09e12e4005860cae4eba589de50b3bfd3a212f7d8a398fec370953b5780b0"
+          "content": "b64d04ffcd4563e873603ea621d2c95b67f7feada1b84009a7ad01a0e20b04e5"
         }
       ],
       "name": "services/sahool-platform/api/routers/decision_impact.py",
@@ -33125,7 +33235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ec2927f453e091d0445a26488722aa7037bdc1c4485b565c1964c87a2f99bcbf"
+          "content": "cc18490df703b9762591caefb795205ed50d879353d00acd511b7b0c3a855040"
         }
       ],
       "name": "services/sahool-platform/api/routers/observations.py",
@@ -36239,6 +36349,16 @@
         }
       ],
       "name": "services/sahool-platform/core/execution_ledger_entry.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3a52f7d5dcc01dba20efd2cd818624d7e58d6a4d5580996e42e88d2b4f27be79"
+        }
+      ],
+      "name": "services/sahool-platform/core/extension_impact.py",
       "type": "file"
     },
     {
@@ -39929,6 +40049,46 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_execution_lineage_endpoints.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3ab55775dda8bf3af84be4d5411a84842d2d360e3cb8677dc5dd60420e03aa5f"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_extension_impact.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5563184bb6ca6cf7438339a0d8402487e7cd48fde9be2a7e83dd602aaa5d863a"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_extension_observations.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d3d98abfaa4115d2ba75c220cc0ac6004180bab2daf741463b83ebe73a96d4d2"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_extension_program.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "93d1735d3e9a18d4b7bda8223cd8343b9f3e1fdbe9c672a63227e56db1171baf"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_extension_withdrawals.py",
       "type": "file"
     },
     {

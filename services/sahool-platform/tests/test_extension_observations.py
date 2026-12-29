@@ -1,0 +1,402 @@
+"""Field-extension readings: pure boundary checks and opt-in PG owner-table projections."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from api import canonical_as_applied_irrigation as aa
+from api.extension_observations import Observation, resolve_observation
+from api.irrigation_closed_loop_runtime import actuator_controller_uuid
+from pydantic import TypeAdapter, ValidationError
+
+_TENANT = "00000000-0000-0000-0000-0000000000a1"
+_NOW = datetime(2026, 9, 15, 23, tzinfo=UTC)
+_SCOPE = dict(tenant_id=_TENANT, field_id="f1", season_id="s1", now=_NOW)
+_RUN = "11111111-0000-1111-0000-000000000012"
+_SENSOR = dict(kind="sensor_coverage", device_id="probe", lat=15.0, lon=44.0001)
+_FLOW = dict(kind="flow_meter", run_id=_RUN)
+_SOIL = dict(kind="soil_plan", sample_id="sample-1")
+_PEST = dict(kind="pest_visit", trap_id="trap", telemetry_id=7, pin_id="pin-1")
+_PARSE = TypeAdapter(Observation).validate_python
+_RING = [[43, 14], [45, 14], [45, 16], [43, 16], [43, 14]]
+_HOLE = [[44.0002, 14.9], [44.0003, 14.9], [44.0003, 15.1], [44.0002, 15.1], [44.0002, 14.9]]
+_BOUNDARY = {"type": "Polygon", "coordinates": [_RING, _HOLE]}
+_SURVEY = dict(
+    tenant_id=_TENANT,
+    field_id="f1",
+    device_id="probe",
+    crs="EPSG:4326",
+    verified=True,
+    lat=15,
+    lon=44,
+    height_m=1,
+    coverage_radius_m=100,
+)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "body",
+    [
+        _SENSOR | {"tenant_id": _TENANT},
+        _SENSOR | {"lat": True},
+        _SENSOR | {"lat": float("nan")},
+        _SENSOR | {"lon": 181},
+        _SENSOR | {"coverage_radius_m": 50000},
+        _SENSOR | {"device_id": " "},
+        _FLOW | {"run_id": "non-uuid"},
+        _FLOW | {"metered_m3": 22},
+        _SOIL | {"quality_status": "approved"},
+        _SOIL | {"sample_id": ""},
+        _PEST | {"count": 210},
+        _PEST | {"telemetry_id": True},
+        _PEST | {"pin_id": "\n"},
+    ],
+)
+def test_untrusted_or_invalid_input(body):
+    with pytest.raises(ValidationError):
+        _PARSE(body)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("lon", "expected"),
+    [
+        (44.0001, "covered"),
+        (44.0, "covered"),
+        (44.0005, "disconnected"),
+        (43.99, "outside_radius"),
+        (44.00025, None),
+        (46, None),
+    ],
+)
+async def test_survey_coverage(lon, expected):
+    season = dict(farm_timezone="Asia/Aden", crops='["wheat"]', status="active", season_end=None)
+    row = dict(
+        device_id="probe",
+        field_id="f1",
+        installation=json.dumps(_SURVEY),
+        geometry=json.dumps(_BOUNDARY),
+    )
+    conn = AsyncMock()
+    conn.fetchrow.side_effect = [season, row]
+
+    async def read():
+        return await resolve_observation(conn, _PARSE(dict(_SENSOR, lon=lon)), **_SCOPE)
+
+    if not expected:
+        with pytest.raises(ValueError, match="not_in_surveyed_field"):
+            await read()
+        return
+    result = await read()
+    assert result["status"] == expected
+    assert result["covered"] == (expected == "covered")
+
+
+def meter_evidence(tenant_id, field_id, season_id, now):
+    """Use the real meter producer and immutable snapshot format."""
+    digest = "d" * 64
+    key = dict(
+        tenant_id=tenant_id,
+        field_id=field_id,
+        machine_id=str(uuid4()),
+        controller_id=actuator_controller_uuid(tenant_id, "valve"),
+        execution_plan_id="ep",
+    )
+    start, end = now - timedelta(hours=1), now - timedelta(minutes=30)
+    plan = aa.build_authorized_irrigation_plan(
+        **key,
+        season_id=season_id,
+        decision_id="dec",
+        authorization_id="auth",
+        planned_start_at=start,
+        planned_end_at=end,
+        planned_depth_mm=5.0,
+        planned_volume_m3=100.0,
+        planned_area_ha=2.0,
+        irrigation_capability_digest=digest,
+        commissioning_certification_digest=digest,
+        decision_content_digest=digest,
+        application_profile=aa.PROFILE_FIXED_BLOCK_VALVE,
+    )
+    receipts = [
+        aa.build_execution_receipt(
+            **key,
+            receipt_id=f"ack{i}",
+            state=state,
+            sequence_number=i,
+            observed_at=at,
+            controller_command_digest=digest,
+            payload_digest=digest,
+        )
+        for i, (state, at) in enumerate([("running", start), ("completed", end)], 1)
+    ]
+    readings = [
+        aa.build_as_applied_observation(
+            **key,
+            observation_type=aa.METER_OBSERVATION_TYPE,
+            sequence_number=i,
+            observed_at=at,
+            value=value,
+            unit="m3",
+            source_message_id=f"ep|meter|water_meter_total|{i}",
+            payload_digest=digest,
+        )
+        for i, (at, value) in enumerate([(start, 101.0), (end, 193.0)], 1)
+    ]
+    truth = aa.build_fixed_block_as_applied_truth(
+        plan=plan, receipts=receipts, observations=readings, now=now, maximum_flow_lps=90.0
+    )
+    assert truth.status == "verified"
+    return plan, receipts, readings, truth
+
+
+def _meter_rows(tenant_id, field_id, season_id, now):
+    plan, _, _, truth = meter_evidence(tenant_id, field_id, season_id, now)
+    run = dict(asdict(plan), id=_RUN, actuator_device_id="valve")
+    snapshot = truth.to_dict()
+    record = dict(snapshot, snapshot=snapshot, run_id=_RUN, created_at=now.isoformat())
+    return run, record
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("error", [None, "reading", "scope", "reconciliation", "future"])
+async def test_only_a_consistent_digest_bound_reconciled_run_is_measured(error):
+    run, truth = _meter_rows(_TENANT, "f1", "s1", _NOW)
+    if error == "reading":
+        truth["snapshot"]["measurement"]["meter"]["end_reading"]["m3"] = 200.0
+    if error == "scope":
+        run["season_id"] = "misattributed"
+    conn = AsyncMock()
+    conn.fetchrow.side_effect = [
+        dict(
+            farm_timezone="Asia/Aden",
+            status="active",
+            season_end=None,
+            crops='["wheat"]',
+            sowing_date=_NOW.date(),
+        ),
+        dict(
+            run_row=json.dumps(run),
+            truth_row=json.dumps(truth),
+            applied_volume_m3=100 if error == "reconciliation" else 92,
+        ),
+    ]
+    scope = dict(_SCOPE, now=_NOW - timedelta(days=1)) if error == "future" else _SCOPE
+    if error:
+        with pytest.raises(ValueError):
+            await resolve_observation(conn, _PARSE(_FLOW), **scope)
+    else:
+        result = await resolve_observation(conn, _PARSE(_FLOW), **scope)
+        assert result["metered_m3"] == 92
+        assert result["meter_ref"] == _RUN
+
+
+# Project only columns read by the adapter. Every relation is session-local, even
+# when the DSN points to a test database with the full platform schema.
+_TABLES = """
+CREATE TEMP TABLE irrigation_manual_executions(tenant_id uuid, field_id text, season_id text,
+                                               state text, started_at timestamptz, stopped_at timestamptz);
+CREATE TEMP TABLE fields(tenant_id uuid, field_id text, farm_id text, geometry jsonb);
+CREATE TEMP TABLE farms(tenant_id uuid, farm_id text, timezone text);
+CREATE TEMP TABLE seasons(tenant_id uuid, field_id text, season_id text, status text,
+                           sowing_date date, season_end date, crops jsonb);
+CREATE TEMP TABLE iot_devices(tenant_id uuid,field_id text,device_id text,type text,metadata jsonb);
+CREATE TEMP TABLE device_telemetry(tenant_id uuid,field_id text,device_id text,telemetry_id bigint,
+    recorded_at timestamptz,recorded_at_declared boolean,sensor_type text,unit text,value numeric,channel_id text);
+CREATE TEMP TABLE scouting_pins(tenant_id uuid,field_id text,pin_id text,created_at timestamptz,
+                               crop text,issue_category text,issue_code text);
+CREATE TEMP TABLE field_tasks(tenant_id uuid,field_id text,task_id uuid,source_scouting_pin_id text,
+                             season_id text,task_type text,status text);
+CREATE TEMP TABLE inspection_handoffs(tenant_id uuid,field_id text,task_id uuid,revision int,
+                                      action text,evidence_version int,occurred_at timestamptz);
+CREATE TEMP TABLE inspection_evidence_versions(tenant_id uuid,field_id text,task_id uuid,version int,
+                                      pin_id text,photo_evidence_id uuid,photo_content_sha256 text);
+CREATE TEMP TABLE scout_photo_evidence(tenant_id uuid,field_id text,pin_id text,evidence_id uuid,content_sha256 text);
+CREATE TEMP TABLE lab_samples(tenant_id uuid,field_id text,sample_id text,kind text,status text,
+    sampled_on date,created_at timestamptz,depth_cm_from numeric,depth_cm_to numeric,sampling_origin jsonb);
+CREATE TEMP TABLE soil_lab_results(tenant_id uuid,sample_id text,result_id uuid,analyte text,unit text,
+    value_json jsonb,method_code text,quality_status text,approved_at timestamptz,observed_at timestamptz,received_at timestamptz);
+CREATE TEMP TABLE as_applied_irrigation_runs(id uuid,tenant_id uuid,field_id text,season_id text,
+    machine_id uuid,controller_id uuid,actuator_device_id text,decision_id text,authorization_id text,
+    execution_plan_id text,planned_start_at timestamptz,planned_end_at timestamptz,planned_depth_mm float8,
+    planned_volume_m3 float8,planned_area_ha float8,irrigation_capability_digest text,
+    commissioning_certification_digest text,decision_content_digest text,application_profile text,plan_digest text);
+CREATE TEMP TABLE canonical_as_applied_irrigation_truths(tenant_id uuid,run_id uuid,
+    status text,verification_status text,water_ledger_eligible boolean,actual_start_at timestamptz,
+    actual_end_at timestamptz,actual_runtime_minutes float8,limitations jsonb,as_applied_digest text,
+    snapshot jsonb,created_at timestamptz);
+CREATE TEMP TABLE irrigation_water_ledger_reconciliations(tenant_id uuid,run_id uuid,field_id text,
+    season_id text,execution_plan_id text,status text,as_applied_digest text,applied_volume_m3 float8);
+CREATE TEMP TABLE as_applied_irrigation_receipts(tenant_id uuid,run_id uuid,receipt_digest char(64));
+CREATE TEMP TABLE as_applied_irrigation_observations(tenant_id uuid,run_id uuid,observation_digest char(64));
+"""
+
+
+async def seed_extension_observations(conn, *, tenant_id, field_id, season_id, now):
+    await conn.execute(_TABLES)
+    await conn.execute("INSERT INTO farms VALUES ($1,'farm','Asia/Aden')", tenant_id)
+    await conn.execute(
+        "INSERT INTO fields VALUES ($1,$2,'farm',$3)", tenant_id, field_id, json.dumps(_BOUNDARY)
+    )
+    await conn.execute(
+        """INSERT INTO seasons VALUES ($1,$2,$3,'active',$4::date-10,$4::date+10,'["wheat"]')""",
+        tenant_id,
+        field_id,
+        season_id,
+        now.date(),
+    )
+    survey = dict(_SURVEY, tenant_id=tenant_id, field_id=field_id)
+    await conn.execute(
+        """INSERT INTO iot_devices VALUES ($1,$2,'probe','soil_moisture',$3),
+                           ($1,$2,'trap','camera','{}')""",
+        tenant_id,
+        field_id,
+        json.dumps({"installation": survey}),
+    )
+    await conn.execute(
+        """INSERT INTO device_telemetry VALUES ($1,$2,'trap',7,$3::timestamptz-interval '2 hours',
+                        true,'pest_count','count',5,'aphid')""",
+        tenant_id,
+        field_id,
+        now,
+    )
+    await conn.execute(
+        """INSERT INTO scouting_pins VALUES ($1,$2,'pin-1',$3::timestamptz-interval '1 hour',
+                        'wheat','pest','wheat.aphid')""",
+        tenant_id,
+        field_id,
+        now,
+    )
+    task = uuid4()
+    await conn.execute(
+        """INSERT INTO field_tasks VALUES ($1,$2,$3,'pin-1',NULL,'scouting','completed')""",
+        tenant_id,
+        field_id,
+        task,
+    )
+    await conn.execute(
+        """INSERT INTO inspection_evidence_versions VALUES ($1,$2,$3,1,'pin-1',NULL,NULL)""",
+        tenant_id,
+        field_id,
+        task,
+    )
+    await conn.execute(
+        """INSERT INTO inspection_handoffs VALUES ($1,$2,$3,1,'submit',1,$4),($1,$2,$3,2,'approve',1,$4)""",
+        tenant_id,
+        field_id,
+        task,
+        now,
+    )
+    await conn.execute(
+        """INSERT INTO lab_samples VALUES ($1,$2,'sample-1','soil','approved',
+                        $3::date-2,now(),0,20,'{}')""",
+        tenant_id,
+        field_id,
+        now.date(),
+    )
+    await conn.execute(
+        """INSERT INTO soil_lab_results VALUES ($1,'sample-1',$2,'phosphorus_mg_kg','mg/kg',
+                        '5','olsen','approved',$3,$3,$3)""",
+        tenant_id,
+        uuid4(),
+        now - timedelta(days=1),
+    )
+    run, truth = _meter_rows(tenant_id, field_id, season_id, now)
+    await conn.execute(
+        """INSERT INTO as_applied_irrigation_runs
+                        SELECT * FROM jsonb_populate_record(NULL::as_applied_irrigation_runs,$1::jsonb)""",
+        json.dumps(run),
+    )
+    await conn.execute(
+        """INSERT INTO canonical_as_applied_irrigation_truths
+                        SELECT * FROM jsonb_populate_record(NULL::canonical_as_applied_irrigation_truths,$1::jsonb)""",
+        json.dumps(truth),
+    )
+    await conn.execute(
+        """INSERT INTO irrigation_water_ledger_reconciliations VALUES ($1,$2,$3,$4,'ep','reconciled',$5,92)""",
+        tenant_id,
+        _RUN,
+        field_id,
+        season_id,
+        truth["as_applied_digest"],
+    )
+    await conn.executemany(
+        "INSERT INTO as_applied_irrigation_receipts VALUES ($1,$2,$3)",
+        [(tenant_id, _RUN, d) for d in truth["source_receipt_digests"]],
+    )
+    await conn.executemany(
+        "INSERT INTO as_applied_irrigation_observations VALUES ($1,$2,$3)",
+        [(tenant_id, _RUN, d) for d in truth["source_observation_digests"]],
+    )
+    return {body["kind"]: body.copy() for body in (_FLOW, _SENSOR, _SOIL, _PEST)}
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not os.environ.get("DOK_TEST_DSN"), reason="requires a PostgreSQL test DSN")
+async def test_resolve_observations_live_pg():
+    import asyncpg
+
+    conn = await asyncpg.connect(os.environ["DOK_TEST_DSN"])
+    scope = dict(_SCOPE, now=datetime.now(UTC))
+
+    async def read(body, **override):
+        return await resolve_observation(conn, _PARSE(body), **(scope | override))
+
+    try:
+        bodies = await seed_extension_observations(conn, **scope)
+        for body in bodies.values():
+            result = await read(body)
+            assert result["execution_authorized"] is False
+            json.dumps(result, allow_nan=False)
+            for other in (
+                {"tenant_id": str(uuid4())},
+                {"field_id": "other"},
+                {"season_id": "other"},
+            ):
+                with pytest.raises(ValueError):
+                    await read(body, **other)
+        assert (await read(_SENSOR))["covered"] is True
+        assert (await read(_FLOW))["metered_m3"] == 92
+        assert (await read(_SOIL))["nutrient_plan"]["evidence_ids"].keys() == {"p_ppm"}
+        pest = await read(_PEST)
+        assert pest["count"] == 5 and pest["diagnosis_code"] == "aphid"
+        assert pest["status"] == "reviewed_visit" and not pest["chemical_authorized"]
+        await conn.execute(
+            "INSERT INTO scout_photo_evidence SELECT tenant_id,field_id,pin_id,$1,'different' FROM scouting_pins",
+            uuid4(),
+        )
+        assert (await read(_PEST))["status"] == "visit_pending"
+        await conn.execute("DELETE FROM scout_photo_evidence")
+        await conn.execute(
+            "INSERT INTO inspection_evidence_versions SELECT tenant_id,field_id,task_id,2,pin_id,NULL,NULL FROM inspection_evidence_versions"
+        )
+        assert (await read(_PEST))["status"] == "visit_pending"
+        await conn.execute("DELETE FROM inspection_evidence_versions WHERE version=2")
+        assert (await read(_PEST))["status"] == "reviewed_visit"
+        await conn.execute("UPDATE inspection_handoffs SET action='reopen'")
+        assert (await read(_PEST))["status"] == "visit_pending"
+        for change, body in (
+            (
+                "UPDATE iot_devices SET metadata=jsonb_set(metadata,'{installation,coverage_radius_m}','false')",
+                _SENSOR,
+            ),
+            ("UPDATE scouting_pins SET issue_code='wheat.rust'", _PEST),
+            ("UPDATE soil_lab_results SET method_code='bray'", _SOIL),
+            ("UPDATE soil_lab_results SET method_code='olsen',quality_status='superseded'", _SOIL),
+            (
+                "INSERT INTO as_applied_irrigation_observations SELECT tenant_id,run_id,'late' FROM as_applied_irrigation_observations LIMIT 1",
+                _FLOW,
+            ),
+        ):
+            await conn.execute(change)
+            with pytest.raises(ValueError):
+                await read(body)
+    finally:
+        await conn.close()

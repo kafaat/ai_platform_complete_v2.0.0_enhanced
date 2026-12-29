@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "ff9472d2ee68cc13ab7b69bf79f1492528536443",
+  "measured_on": "26a7b57aa9e1719d2fa4f7e0e713c820a22b5beb",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -581,6 +581,9 @@
       "fields::weather-signal-engine": [
         "services/weather-signal-engine/src/main.py"
       ],
+      "inspection_evidence_versions::sahool-platform": [
+        "services/sahool-platform/api/extension_observations.py"
+      ],
       "inventory_batches::mcp_servers": [
         "services/mcp_servers/market_db_authz.py"
       ],
@@ -604,6 +607,9 @@
       ],
       "raster_registry::scripts": [
         "scripts/diagnostics/element84_legacy_inventory.py"
+      ],
+      "scout_photo_evidence::sahool-platform": [
+        "services/sahool-platform/api/extension_observations.py"
       ],
       "season_crop::sahool-platform": [
         "services/sahool-platform/api/routers/seasons.py"

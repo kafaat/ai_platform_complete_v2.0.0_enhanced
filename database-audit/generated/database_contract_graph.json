@@ -315,6 +315,7 @@
       "v333_harvest_farm_snapshot.sql",
       "v334_as_applied_evidence_append_only.sql",
       "v335_as_applied_run_openings.sql",
+      "v350_extension_events.sql",
       "v336_drone_quality_records.sql",
       "v337_device_measurement_identity.sql",
       "v338_automation_rule_time_basis.sql",
@@ -2648,6 +2649,15 @@
       "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
+      "line": 28,
+      "name": "extension_tenant",
+      "source": "v350_extension_events.sql",
+      "table": "extension_events"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
       "line": 109,
       "name": "tenant_isolation",
       "source": "v336_drone_quality_records.sql",
@@ -4967,6 +4977,15 @@
       "name": "tenant_isolation",
       "source": "v332_harvest_outcome_links.sql",
       "table": "harvest_outcome_links"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 28,
+      "name": "extension_tenant",
+      "source": "v350_extension_events.sql",
+      "table": "extension_events"
     },
     {
       "has_using": true,
@@ -9416,6 +9435,24 @@
     {
       "action": "drop",
       "in_manifest_projection": true,
+      "line": 27,
+      "name": "extension_tenant",
+      "source": "v350_extension_events.sql",
+      "table": "extension_events"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 28,
+      "name": "extension_tenant",
+      "source": "v350_extension_events.sql",
+      "table": "extension_events"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
       "line": 108,
       "name": "tenant_isolation",
       "source": "v336_drone_quality_records.sql",
@@ -9678,6 +9715,7 @@
       "v332_harvest_outcome_links.sql",
       "v333_harvest_farm_snapshot.sql",
       "v334_as_applied_evidence_append_only.sql",
+      "v350_extension_events.sql",
       "v336_drone_quality_records.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
@@ -9745,6 +9783,7 @@
       "v337_device_measurement_identity.down.sql",
       "v338_automation_rule_time_basis.down.sql",
       "v339_weather_overlay_evidence.down.sql",
+      "v350_extension_events.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10070,6 +10109,7 @@
       "v333_harvest_farm_snapshot.sql",
       "v334_as_applied_evidence_append_only.sql",
       "v335_as_applied_run_openings.sql",
+      "v350_extension_events.sql",
       "v336_drone_quality_records.sql",
       "v337_device_measurement_identity.sql",
       "v338_automation_rule_time_basis.sql",
@@ -10243,26 +10283,27 @@
       "v337_device_measurement_identity.down.sql",
       "v338_automation_rule_time_basis.down.sql",
       "v339_weather_overlay_evidence.down.sql",
+      "v350_extension_events.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 319,
+    "manifest_entries": 320,
     "manifest_missing_count": 0,
-    "policies": 258,
-    "policy_declarations": 258,
+    "policies": 259,
+    "policy_declarations": 259,
     "production_certified": false,
-    "rls_enabled": 250,
-    "rls_forced": 233,
+    "rls_enabled": 251,
+    "rls_forced": 234,
     "runtime_verified": false,
-    "sql_files": 373,
-    "surviving_policies": 251,
-    "tables": 381,
+    "sql_files": 375,
+    "surviving_policies": 252,
+    "tables": 382,
     "tenant_column_unknown": 0,
     "tenant_rls_gaps": 138,
-    "tenant_tables": 364,
+    "tenant_tables": 365,
     "unlisted_sql_count": 0
   },
   "surviving_policies": [
@@ -10733,6 +10774,15 @@
       "name": "experiment_evaluations_tenant_isolation",
       "source": "v119_phase10_continuous_learning.sql",
       "table": "experiment_evaluations"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 28,
+      "name": "extension_tenant",
+      "source": "v350_extension_events.sql",
+      "table": "extension_events"
     },
     {
       "has_using": true,
@@ -12991,11 +13041,15 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/extension_observations.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
-        "services/sahool-platform/api/water_ledger_inputs.py"
+        "services/sahool-platform/api/water_ledger_inputs.py",
+        "services/sahool-platform/tests/test_extension_observations.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/irrigation_closed_loop_runtime.py"
+        "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py"
       ],
       "created_in": "v178_canonical_as_applied_irrigation_truth.sql",
       "has_tenant_id": true,
@@ -13023,6 +13077,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/extension_observations.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/routers/execution_feedback.py",
@@ -13031,7 +13086,9 @@
       ],
       "code_writers": [
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
-        "services/sahool-platform/api/irrigation_closed_loop_runtime.py"
+        "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py"
       ],
       "created_in": "v178_canonical_as_applied_irrigation_truth.sql",
       "has_tenant_id": true,
@@ -13060,6 +13117,8 @@
     {
       "code_readers": [
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
+        "services/sahool-platform/api/extension_observations.py",
+        "services/sahool-platform/api/extension_withdrawals.py",
         "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
@@ -13070,7 +13129,9 @@
       ],
       "code_writers": [
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
-        "services/sahool-platform/api/irrigation_closed_loop_runtime.py"
+        "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py"
       ],
       "created_in": "v178_canonical_as_applied_irrigation_truth.sql",
       "has_tenant_id": true,
@@ -13564,6 +13625,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/extension_observations.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
@@ -13571,7 +13633,8 @@
         "services/sahool-platform/api/water_ledger_inputs.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/irrigation_closed_loop_runtime.py"
+        "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+        "services/sahool-platform/tests/test_extension_observations.py"
       ],
       "created_in": "v178_canonical_as_applied_irrigation_truth.sql",
       "has_tenant_id": true,
@@ -14583,13 +14646,16 @@
     {
       "code_readers": [
         "services/actuator-service/actuator_runtime.py",
+        "services/sahool-platform/api/extension_observations.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/routers/device_twin.py",
         "services/sahool-platform/api/routers/devices.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/devices.py"
+        "services/sahool-platform/api/routers/devices.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py"
       ],
       "created_in": "v24_iot_devices.sql",
       "has_tenant_id": true,
@@ -14819,7 +14885,7 @@
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
       "has_tenant_id_at_initial_create": true,
-      "manifest_position": 313,
+      "manifest_position": 314,
       "policy_count": 1,
       "policy_declaration_count": 1,
       "rls_enabled": true,
@@ -15241,6 +15307,39 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/extension_program.py",
+        "services/sahool-platform/tests/test_extension_program.py"
+      ],
+      "code_writers": [
+        "services/sahool-platform/api/extension_program.py",
+        "services/sahool-platform/tests/test_extension_program.py"
+      ],
+      "created_in": "v350_extension_events.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 313,
+      "policy_count": 1,
+      "policy_declaration_count": 1,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 1,
+      "table": "extension_events",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 5,
+          "source": "v350_extension_events.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
+    },
+    {
+      "code_readers": [
         "services/scout-ingest-service/main.py",
         "services/scout-ingest-service/tests/test_projection_live.py"
       ],
@@ -15340,12 +15439,14 @@
       "code_readers": [
         "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_verification_store.py",
+        "services/sahool-platform/api/extension_program.py",
         "services/sahool-platform/api/farm_scope.py"
       ],
       "code_writers": [
         "services/decision-service/tests/test_farm180_browser_readback.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
-        "services/sahool-platform/api/farm_scope.py"
+        "services/sahool-platform/api/farm_scope.py",
+        "services/sahool-platform/tests/test_extension_program.py"
       ],
       "created_in": "v287_farm_access_grants.sql",
       "has_tenant_id": true,
@@ -15997,6 +16098,8 @@
       "code_readers": [
         "services/actuator-service/actuator_runtime.py",
         "services/field-management-service/fm_farm_scope.py",
+        "services/sahool-platform/api/extension_observations.py",
+        "services/sahool-platform/api/extension_program.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/routers/farms.py",
@@ -16012,7 +16115,10 @@
         "services/decision-service/tests/test_farm180_browser_readback.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/raster-service/test_drone_quality_record_pg.py",
-        "services/sahool-platform/api/routers/farms.py"
+        "services/sahool-platform/api/routers/farms.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py"
       ],
       "created_in": "v19_farms.sql",
       "has_tenant_id": true,
@@ -16740,6 +16846,8 @@
         "services/field-management-service/fm_task_inspection.py",
         "services/field-management-service/fm_verification_store.py",
         "services/field-management-service/test_fm_task_authority_live_pg.py",
+        "services/sahool-platform/api/extension_observations.py",
+        "services/sahool-platform/api/extension_program.py",
         "services/sahool-platform/api/routers/analytics.py",
         "services/sahool-platform/api/routers/field_priority_queue.py",
         "services/sahool-platform/api/routers/season_workspace.py",
@@ -16757,6 +16865,8 @@
         "services/field-management-service/fm_scouting_tasks.py",
         "services/field-management-service/fm_task_authority.py",
         "services/field-management-service/fm_task_inspection.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py",
         "services/scout-ingest-service/tests/test_media_live.py"
       ],
       "created_in": "v9_new_tables.sql",
@@ -16838,6 +16948,8 @@
         "services/raster-service/test_raster_read_pool.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
+        "services/sahool-platform/api/extension_observations.py",
+        "services/sahool-platform/api/extension_program.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
@@ -16951,6 +17063,9 @@
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/tests/test_advisor_weather_history.py",
         "services/sahool-platform/tests/test_crop_georag_point_pg.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py",
         "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
         "services/sahool-platform/tests/test_field_delete_protected_reference.py",
         "services/sahool-platform/tests/test_field_geometry_revert_overlap.py",
@@ -17492,10 +17607,14 @@
       "code_readers": [
         "services/field-management-service/fm_corrective_findings.py",
         "services/field-management-service/fm_farm_assets.py",
-        "services/field-management-service/fm_task_inspection.py"
+        "services/field-management-service/fm_task_inspection.py",
+        "services/sahool-platform/api/extension_observations.py",
+        "services/sahool-platform/tests/test_extension_observations.py"
       ],
       "code_writers": [
-        "services/field-management-service/fm_task_inspection.py"
+        "services/field-management-service/fm_task_inspection.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py"
       ],
       "created_in": "v274_inspection_evidence_versions.sql",
       "has_tenant_id": true,
@@ -17524,10 +17643,14 @@
     {
       "code_readers": [
         "services/field-management-service/fm_task_inspection.py",
-        "services/sahool-platform/api/task_irrigation_observations.py"
+        "services/sahool-platform/api/extension_observations.py",
+        "services/sahool-platform/api/task_irrigation_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py"
       ],
       "code_writers": [
-        "services/field-management-service/fm_task_inspection.py"
+        "services/field-management-service/fm_task_inspection.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py"
       ],
       "created_in": "v275_inspection_handoffs.sql",
       "has_tenant_id": true,
@@ -17683,6 +17806,7 @@
       "code_readers": [
         "services/actuator-service/actuator_runtime.py",
         "services/actuator-service/test_actuator_delivery_state_20261103.py",
+        "services/sahool-platform/api/extension_observations.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
@@ -17697,7 +17821,9 @@
         "services/sahool-platform/tests/test_operations_summary_endpoint.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/devices.py"
+        "services/sahool-platform/api/routers/devices.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py"
       ],
       "created_in": "v24_iot_devices.sql",
       "has_tenant_id": true,
@@ -18540,6 +18666,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/extension_withdrawals.py",
         "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
@@ -19123,6 +19250,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/extension_observations.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/routers/execution_feedback.py",
@@ -19131,6 +19259,8 @@
       ],
       "code_writers": [
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py",
         "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py"
       ],
       "created_in": "v184_irrigation_closed_loop_runtime_reconciliation.sql",
@@ -19414,6 +19544,7 @@
       ],
       "code_writers": [
         "services/sahool-platform/api/lab_store.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
         "services/scout-ingest-service/tests/test_evidence_ledgers_live.py"
       ],
       "created_in": "v156_durable_soil_lab_workflow.sql",
@@ -21474,6 +21605,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/extension_program.py",
         "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/harvest_models.py",
@@ -21484,7 +21616,8 @@
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/recommendations.py",
-        "services/sahool-platform/api/routers/weather.py"
+        "services/sahool-platform/api/routers/weather.py",
+        "services/sahool-platform/tests/test_extension_program.py"
       ],
       "created_in": "v77_recommendations.sql",
       "has_tenant_id": true,
@@ -21697,6 +21830,8 @@
     {
       "code_readers": [
         "services/field-management-service/fm_task_inspection.py",
+        "services/sahool-platform/api/extension_observations.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
         "services/scout-ingest-service/detection_link_api.py",
         "services/scout-ingest-service/evidence_retention_api.py",
         "services/scout-ingest-service/grants_admin_api.py",
@@ -21706,6 +21841,8 @@
         "services/scout-ingest-service/tissue_samples_api.py"
       ],
       "code_writers": [
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py",
         "services/scout-ingest-service/media_api.py",
         "services/scout-ingest-service/tests/test_media_live.py"
       ],
@@ -22123,14 +22260,18 @@
       "code_readers": [
         "services/field-management-service/fm_task_inspection.py",
         "services/field-management-service/fm_verification_store.py",
+        "services/sahool-platform/api/extension_observations.py",
         "services/sahool-platform/api/routers/scouting.py",
         "services/sahool-platform/api/scouting_pins.py",
         "services/sahool-platform/api/yield_heuristics.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
         "services/scout-ingest-service/media_api.py",
         "services/scout-ingest-service/tests/test_media_live.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/scouting_pins.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py",
         "services/scout-ingest-service/tests/test_evidence_ledgers_live.py",
         "services/scout-ingest-service/tests/test_media_live.py"
       ],
@@ -22629,6 +22770,8 @@
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/crop_stress_ingestion.py",
         "services/sahool-platform/api/crop_stress_memory_service.py",
+        "services/sahool-platform/api/extension_observations.py",
+        "services/sahool-platform/api/extension_program.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
@@ -22677,6 +22820,9 @@
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/seasons.py",
         "services/sahool-platform/api/season_lifecycle.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py",
         "services/sahool-platform/tests/test_idempotency_server_contract.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py"
       ],
@@ -22991,7 +23137,8 @@
         "services/sahool-platform/api/lab_store.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/lab_store.py"
+        "services/sahool-platform/api/lab_store.py",
+        "services/sahool-platform/tests/test_extension_observations.py"
       ],
       "created_in": "v156_durable_soil_lab_workflow.sql",
       "has_tenant_id": true,
@@ -24637,11 +24784,13 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/extension_program.py",
         "services/sahool-platform/api/routers/tasks.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/agro_intelligence.py",
-        "services/sahool-platform/api/routers/tasks.py"
+        "services/sahool-platform/api/routers/tasks.py",
+        "services/sahool-platform/tests/test_extension_program.py"
       ],
       "created_in": "v75_work_orders.sql",
       "has_tenant_id": true,

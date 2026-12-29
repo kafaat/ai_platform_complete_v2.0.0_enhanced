@@ -76,6 +76,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/e2e/extension-impact.spec.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/e2e/field-context-flows.spec.ts",
     "kind": "tests"
   },
@@ -2408,6 +2412,14 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/ExtensionImpactPanel.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/ExtensionImpactPanel.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/FieldIntelligencePage.test.tsx",
     "kind": "web"
   },
@@ -3048,6 +3060,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/services/api/extensionImpact.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/services/api/features.ts",
     "kind": "web"
   },
@@ -3605,6 +3621,14 @@
   },
   {
     "path": "migrations/v33_fields_extended.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v350_extension_events.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v350_extension_events.sql",
     "kind": "database"
   },
   {
@@ -7388,6 +7412,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/api/extension_withdrawals.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/api/failure_modes.py",
     "kind": "backend"
   },
@@ -8904,6 +8932,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/core/extension_impact.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/core/feature_store.py",
     "kind": "backend"
   },
@@ -9941,6 +9973,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_execution_lineage_endpoints.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_extension_impact.py",
     "kind": "tests"
   },
   {
