@@ -175,3 +175,31 @@ def test_same_issue_replay_requires_same_field_geometry(worker, recorded_version
     with pytest.raises(ValueError, match="different forecast"):
         overlay_writer.verify_replay(previous, "other", 1)
     overlay_writer.verify_replay(previous | {"field_geometry_version": 1}, "source", 1)
+
+
+def test_worker_command_rejects_stale_health_and_missing_credentials(worker, monkeypatch, tmp_path):
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(worker, "time", SimpleNamespace(time=lambda: 120))
+    monkeypatch.setattr(worker, "STATUS", tmp_path / "status.json")
+    monkeypatch.setenv("WEATHER_OVERLAY_INTERVAL_SEC", "10")
+    monkeypatch.setattr(sys, "argv", ["overlay_worker", "--health"])
+    assert worker.main() == 1
+    worker.STATUS.write_text("invalid", encoding="utf-8")
+    assert worker.main() == 1
+    state = {"issued": "1970-01-01T00:00:00+00:00", "inserted": 1, "already_recorded": 0, "failed": 0}
+    for completed, expected in ((69, 1), (70, 0), (121, 1)):
+        worker.STATUS.write_text(json.dumps({**state, "completed": completed}), encoding="utf-8")
+        assert worker.main() == expected
+    monkeypatch.setenv("WEATHER_OVERLAY_INTERVAL_SEC", "9")
+    with pytest.raises(SystemExit, match="interval"):
+        worker.main()
+    monkeypatch.setenv("WEATHER_OVERLAY_INTERVAL_SEC", "10")
+    monkeypatch.setattr(sys, "argv", ["overlay_worker", "--once"])
+    plan = [{"tenant": str(TENANT), "field": "f", "source": "a"}]
+    monkeypatch.setenv("WEATHER_OVERLAY_PLAN", json.dumps(plan))
+    monkeypatch.setenv("WEATHER_OVERLAY_DATABASE_URL", " ")
+    with pytest.raises(ValueError, match="WEATHER_OVERLAY_DATABASE_URL"):
+        worker.main()

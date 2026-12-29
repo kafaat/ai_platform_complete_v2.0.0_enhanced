@@ -27,10 +27,12 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import os
 import sys
 import time
 import uuid
+from datetime import UTC, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -88,6 +90,10 @@ pytestmark.append(pytest.mark.skipif(bool(_WHY), reason=f"declared skip (not a p
 
 
 def _load_engine():
+    return _load_weather_module("weather_signal_engine_live", ENGINE_MAIN)
+
+
+def _load_weather_module(module_name: str, path: Path):
     """Load the worker as its image does: ``core`` from sahool-platform, ``shared`` from root."""
     saved = {k: v for k, v in sys.modules.items() if k == "core" or k.startswith("core.")}
     foreign = any(
@@ -100,7 +106,7 @@ def _load_engine():
     added = [p for p in (str(PLATFORM), str(ROOT)) if p not in sys.path]
     sys.path[:0] = added
     try:
-        spec = importlib.util.spec_from_file_location("weather_signal_engine_live", ENGINE_MAIN)
+        spec = importlib.util.spec_from_file_location(module_name, path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod
@@ -691,5 +697,170 @@ def test_new_issue_retires_missing_types_and_quiet_issue_cannot_be_undone():
                     live.tenant,
                     live.field,
                 )
+
+    asyncio.run(scenario())
+
+
+def _grid_feed(source, issued, *, cells=3, cold=-5):
+    """Two centres in the field and a hotter, wetter third outside it."""
+    stamp = "%Y-%m-%dT%H:00:00Z"
+    data = {"source": source, "issued": issued.strftime(stamp), "cells": []}
+    for i, lon in enumerate((44.25, 44.75, 45.25)[:cells]):
+        hours = [
+            {
+                "time": (issued + timedelta(hours=h)).strftime(stamp),
+                "temperature_2m_c": 55 if i == 2 else cold if h < 6 else 12,
+                "humidity_percent": 40,
+                "wind_speed_10m_ms": 1,
+                "precipitation_mm": (0.25, 0.75, 10)[i],
+                "precipitation_probability": 50,
+                "et0_mm": 0.25,
+                "delta_t_c": 1,
+            }
+            for h in range(24)
+        ]
+        data["cells"].append({"grid_id": f"{source}-{i}", "lat": 15.5, "lon": lon, "hours": hours})
+    return json.dumps(data).encode()
+
+
+async def _exercise_forecast_writers(conn, grid, overlay, tenant, field, source):
+    # The importer explicitly qualifies public.*. Keep these grants and the test
+    # identities uncommitted. CREATE refuses a collision with an existing login.
+    await conn.execute("""
+        CREATE ROLE sahool_weather_grid LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS;
+        CREATE ROLE test_weather_projector LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS;
+        GRANT USAGE ON SCHEMA public TO sahool_weather_grid, test_weather_projector;
+        GRANT SELECT ON public.weather_grid, public.weather_forecasts
+            TO sahool_weather_grid, test_weather_projector;
+        GRANT INSERT (source,forecast_reference_time,grid_id,time,temperature_2m_c,
+            humidity_percent,wind_speed_10m_ms,precipitation_mm,precipitation_probability,
+            et0_mm,delta_t_c,ensemble_member) ON public.weather_forecasts TO sahool_weather_grid;
+        GRANT USAGE ON SEQUENCE public.weather_forecasts_id_seq TO sahool_weather_grid;
+        GRANT SELECT (tenant_id,field_id,geom,geometry_version) ON public.fields
+            TO test_weather_projector;
+        GRANT SELECT, INSERT ON public.field_weather_overlay TO test_weather_projector;
+    """)
+    version = await conn.fetchval(
+        "INSERT INTO public.fields(field_id,tenant_id,name,lat,lon,geometry) "
+        "VALUES ($1,$2,'test',15.5,44.5,ST_AsGeoJSON(ST_MakeEnvelope(44,15,45,16,4326))::jsonb) "
+        "RETURNING geometry_version",
+        field,
+        tenant,
+    )
+    await conn.executemany(
+        "INSERT INTO public.weather_grid(grid_id,source,resolution_deg,lat,lon,geom) "
+        "VALUES ($1,$2,0.1,15.5,$3,ST_SetSRID(ST_Point($3,15.5),4326))",
+        [(f"{source}-{i}", source, lon) for i, lon in enumerate((44.25, 44.75, 45.25))],
+    )
+    # Use the server clock. Avoid starting in the final seconds of an issue.
+    now = await conn.fetchval("SELECT clock_timestamp()")
+    if now.minute == 59 and now.second >= 50:
+        await asyncio.sleep(61 - now.second)
+        now = await conn.fetchval("SELECT clock_timestamp()")
+    issued = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    stale = issued - timedelta(hours=2)
+    batch = grid.parse_feed(_grid_feed(source, issued), source)
+
+    with pytest.raises(ValueError, match="restricted grid login"):
+        await grid.ingest(conn, source, batch)
+    await conn.execute("SET LOCAL ROLE sahool_weather_grid")
+    with pytest.raises(ValueError, match="restricted grid login"):
+        await grid.ingest(conn, source, batch)
+    await conn.execute("RESET ROLE")
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION sahool_weather_grid")
+    with pytest.raises(ValueError, match="stale or future"):
+        await grid.ingest(conn, source, grid.parse_feed(_grid_feed(source, stale), source))
+    with pytest.raises(ValueError, match="complete registered grid"):
+        partial = grid.parse_feed(_grid_feed(source, issued, cells=2), source)
+        await grid.ingest(conn, source, partial)
+
+    # A conflict with one existing observation must roll back all 71 new ones.
+    first = batch[2][0]
+    await conn.execute(grid.INSERT, source, issued, *first)
+    changed = grid.parse_feed(_grid_feed(source, issued, cold=-4), source)
+    with pytest.raises(ValueError, match="conflicting forecast"):
+        await grid.ingest(conn, source, changed)
+    observations = (
+        "SELECT grid_id,time,temperature_2m_c FROM public.weather_forecasts "
+        "WHERE source=$1 AND forecast_reference_time=$2 AND ensemble_member=0"
+    )
+    (remaining,) = await conn.fetch(observations, source, issued)
+    assert tuple(remaining) == first[:3]
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
+    with pytest.raises(ValueError, match="missing or invalid observation"):
+        await overlay.project(conn, tenant, field, source, issued)
+
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION sahool_weather_grid")
+    assert await grid.ingest(conn, source, batch) == 71
+    assert await grid.ingest(conn, source, batch) == 0
+    assert len(await conn.fetch(observations, source, issued)) == 72
+
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
+    assert await conn.fetchval(
+        "SELECT row_security_active('public.fields'::regclass) "
+        "AND row_security_active('public.field_weather_overlay'::regclass)"
+    )
+    other = uuid.uuid4()
+    with pytest.raises(ValueError, match="current UTC forecast hour"):
+        await overlay.project(conn, tenant, field, source, stale)
+    with pytest.raises(ValueError, match="no eligible grid"):
+        await overlay.project(conn, other, field, source, issued)
+    assert await overlay.project(conn, tenant, field, source, issued) == "inserted"
+    assert await overlay.project(conn, tenant, field, source, issued) == "already_recorded"
+    query = "SELECT * FROM public.field_weather_overlay WHERE field_id=$1"
+    (row,) = await conn.fetch(query, field)
+    assert (row["tenant_id"], row["time"], row["forecast_source"]) == (tenant, issued, source)
+    assert row["field_geometry_version"] == version
+    assert row["grid_cells_count"] == 2 and row["hours_evaluated"] == 24
+    assert row["temperature_max_c"] == 12 and row["frost_risk_hours"] == 6
+    assert row["frost_evaluable_hours"] == row["heat_evaluable_hours"] == 24
+    assert row["precipitation_sum_mm"] == 12 and row["et0_sum_mm"] == 6
+    await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(other))
+    assert await conn.fetch(query, field) == []
+
+    # The two centres are still covered, but the issue belongs to the old boundary.
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION DEFAULT")
+    await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+    changed_version = await conn.fetchval(
+        "UPDATE public.fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.95,16,4326))"
+        "::jsonb WHERE tenant_id=$1 AND field_id=$2 RETURNING geometry_version",
+        tenant,
+        field,
+    )
+    assert changed_version != version
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
+    with pytest.raises(ValueError, match="field geometry changed"):
+        await overlay.project(conn, tenant, field, source, issued)
+    await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+    assert await conn.fetch(query, field) == [row]
+
+
+def test_grid_ingestion_and_field_projection_use_restricted_postgres_roles():
+    weather = ROOT / "services" / "weather-service"
+    grid = _load_weather_module("live_grid_import", weather / "grid_import.py")
+    overlay = _load_weather_module("live_overlay_writer", weather / "overlay_writer.py")
+
+    async def scenario():
+        conn = await asyncpg.connect(ADMIN_DSN, statement_cache_size=0)
+        tenant = uuid.uuid4()
+        field, source = f"field-{tenant.hex}", f"grid-{tenant.hex}"
+        try:
+            tx = conn.transaction()
+            await tx.start()
+            try:
+                await conn.execute("SELECT pg_advisory_xact_lock($1)", _SERIAL_LOCK)
+                await _exercise_forecast_writers(conn, grid, overlay, tenant, field, source)
+            finally:
+                await tx.rollback()
+            assert not await conn.fetchval(
+                "SELECT EXISTS(SELECT FROM public.weather_grid WHERE source=$1) "
+                "OR EXISTS(SELECT FROM public.weather_forecasts WHERE source=$1) "
+                "OR EXISTS(SELECT FROM public.fields WHERE tenant_id=$2) "
+                "OR EXISTS(SELECT FROM public.field_weather_overlay WHERE tenant_id=$2)",
+                source,
+                tenant,
+            )
+        finally:
+            await conn.close()
 
     asyncio.run(scenario())

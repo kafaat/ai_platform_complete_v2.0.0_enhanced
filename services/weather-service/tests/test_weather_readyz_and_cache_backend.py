@@ -272,3 +272,29 @@ def test_helm_readiness_rejects_ping_only_and_partial_acl_from_cold_start(monkey
         client.ttl.return_value = 14
         assert api.get("/readyz").status_code == 200
         assert api.get("/healthz").status_code == 200
+
+
+def test_readyz_identifies_its_own_image_and_rejects_another_service(monkeypatch, tmp_path):
+    import json
+    from functools import partial
+
+    from shared import runtime_identity
+
+    async def probe():
+        return {"ok": True, "provider": "open-meteo", "time": "2026-07-09T12:00"}
+
+    monkeypatch.setattr(main, "readiness_probe", probe)
+    client = TestClient(main.app)
+    metadata = tmp_path / "build.json"
+    stamp = {"service": "weather-service", "git_sha": "a" * 40, "build_id": "qualification-12"}
+    metadata.write_text(json.dumps(stamp), encoding="utf-8")
+    load = runtime_identity.load_build_identity
+    monkeypatch.setattr(runtime_identity, "load_build_identity", partial(load, metadata_path=metadata))
+    identity = client.get("/readyz").json()["runtime_identity"]
+    assert identity["metadata_source"] == "immutable-image-file"
+    assert {key: identity[key] for key in stamp} == stamp
+
+    foreign = tmp_path / "foreign.json"
+    foreign.write_text(json.dumps({**stamp, "service": "other"}), encoding="utf-8")
+    monkeypatch.setattr(runtime_identity, "load_build_identity", partial(load, metadata_path=foreign))
+    assert client.get("/readyz").json()["runtime_identity"] is None
