@@ -5,60 +5,85 @@ on:
 permissions:
   contents: read
 jobs:
-  current_suite:
+  transfer:
+    if: github.ref == 'refs/heads/codex/advisor-adv13-19-qual-20261229'
+    permissions:
+      contents: write
+      actions: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          persist-credentials: false
-          ref: 5e39236ce07f4acde2205e55ba1f4baf5d9adde6
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+          ref: ${{ github.sha }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /SERVICE_REGISTRY.md
+            /architecture/generated/ARCHITECTURE_GRAPH_REPORT.md
+            /architecture/generated/architecture_edges.csv
+            /architecture/generated/architecture_graph.json
+            /architecture/generated/architecture_nodes.csv
+            /capabilities/generated/capability_link_candidates.csv
+            /capabilities/registry/capabilities.json
+            /decision-lineage/generated/DECISION_LINEAGE_REPORT.md
+            /decision-lineage/generated/decision_lineage_graph.json
+            /decision-lineage/generated/decision_lineage_nodes.csv
+            /docs/capability-registry/generated/evidence/capability_evidence_matrix.json
+            /docs/capability-registry/generated/evidence/evidence_manifest.json
+            /docs/capability-registry/generated/impact/impact_index_summary.json
+            /docs/capability-registry/generated/management/management_manifest.json
+            /docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md
+            /docs/capability-registry/generated/mapping/capability_mapping.json
+            /docs/capability-registry/generated/mapping/mapping_manifest.json
+            /docs/capability-registry/generated/mapping/unmapped_artifacts.json
+            /event-audit/generated/EVENT_CONTRACT_REPORT.md
+            /event-audit/generated/event_contract_graph.json
+            /event-audit/generated/event_contract_summary.json
+            /execution-audit/generated/.audit.sha256
+            /execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
+            /execution-audit/generated/dead_code_candidates.csv
+            /execution-audit/generated/duplicate_definitions.json
+            /execution-audit/generated/execution_audit_summary.json
+            /execution-audit/generated/execution_dependency_audit.json
+            /governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
+            /governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256
+            /release/FILE_CHECKSUMS.sha256
+            /release/SAHOOL_RELEASE_MANIFEST_20260626.json
+            /release/SBOM_MINIMAL.json
+            /runtime-contracts/generated/runtime_contracts.json
+            /runtime-verification/generated/compose_runtime_targets.json
+            /runtime-verification/generated/runtime_evidence_ledger.json
+            /runtime-verification/generated/runtime_probe_plan.json
+            /service_inventory.csv
+            /service_inventory.generated.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: tests_v9/requirements-test.txt
-      - run: python -m pip install -q -r tests_v9/requirements-test.txt
-      - name: Replay reported command on current advisor
+          run-id: 52550005811
+          github-token: ${{ github.token }}
+          name: r4-generated-diff
+          path: ${{ runner.temp }}/input
+      - name: Transfer only verified generated blobs to this isolated branch
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "5e39236ce07f4acde2205e55ba1f4baf5d9adde6"
-          python -m pytest -q -rs --tb=short --maxfail=10 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers}.py tests_v9/test_v25_advisory_publication.py
-          TZ=Asia/Aden python -m pytest -q -rs --tb=short tests_v9/test_advisor_shows_measurements.py::test_what_the_owners_really_publish_reaches_the_answer
-          git diff --exit-code
-  historical_control:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-          ref: a51fc06003fe2140c71a255f093a4dd35ff64a7b
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: tests_v9/requirements-test.txt
-      - run: python -m pip install -q -r tests_v9/requirements-test.txt
-      - name: Verify the historical failure and isolate the fixture clock
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "a51fc06003fe2140c71a255f093a4dd35ff64a7b"
-          result=0
-          python -m pytest -q -rs --tb=short --maxfail=10 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers}.py tests_v9/test_v25_advisory_publication.py >"$RUNNER_TEMP/old.log" 2>&1 || result=$?
-          tail -32 "$RUNNER_TEMP/old.log"
-          test "$result" = 1
-          grep -q '1 failed, 320 passed' "$RUNNER_TEMP/old.log"
-          grep -Fq 'tests_v9/test_advisor_shows_measurements.py:610:' "$RUNNER_TEMP/old.log"
-          grep -Fq 'test_what_the_owners_really_publish_reaches_the_answer' "$RUNNER_TEMP/old.log"
+          test "$GITHUB_REF" = 'refs/heads/codex/advisor-adv13-19-qual-20261229'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/input"
+          echo '15aa6d57fadb26bb392fbef791a2576d2d52792739fe8c4a92e80c6400b84970  generated.patch' | sha256sum --check
+          cd "$GITHUB_WORKSPACE"
+          git -c core.whitespace=cr-at-eol apply --index --whitespace=error "$RUNNER_TEMP/input/generated.patch"
           python - <<'PY'
-          from pathlib import Path
-          p=Path("tests_v9/test_advisor_shows_measurements.py")
-          s=p.read_text()
-          target="snapshot = compose_snapshot(tenant_id=tenant, field_id=field, observations=["
-          assert s.count(target)==1
-          p.write_text(s.replace(target,target.replace("observations=[","now=NOW, observations=[")))
+          import json,subprocess
+          trusted={"SERVICE_REGISTRY.md":"2e5f99a4769a6488c49eadd2805e55c0e1debcf1","architecture/generated/ARCHITECTURE_GRAPH_REPORT.md":"6d6023bc3d3d033838c79481593bd9599f8de9b6","architecture/generated/architecture_edges.csv":"87639fb03afa97ac9a4c2f061d1cc5797b826631","architecture/generated/architecture_graph.json":"7104989a5ce0e018ce50786e71091e6e7ac11ee9","architecture/generated/architecture_nodes.csv":"0fcdaa55ec2ad0356161bea7db5ad6c7b2d8b0ec","capabilities/generated/capability_link_candidates.csv":"cf9679f1202de787d1a52a65be6b103c780bcd91","capabilities/registry/capabilities.json":"380aa395bab71038a609c887b8a59cced2617995","decision-lineage/generated/DECISION_LINEAGE_REPORT.md":"ae399214195d6bffa4be4fd22a38beeb78d261c1","decision-lineage/generated/decision_lineage_graph.json":"8ead28d16bd5862cb7d84fb015726e82c261ec59","decision-lineage/generated/decision_lineage_nodes.csv":"e3c51107f76059a998c7b629316d431bcf80edce","docs/capability-registry/generated/evidence/capability_evidence_matrix.json":"c1f5c88c6792d0fd3a7dc0442844424b52a3550e","docs/capability-registry/generated/evidence/evidence_manifest.json":"d1771f47c736e335d59cbeba970580f1950e4d41","docs/capability-registry/generated/impact/impact_index_summary.json":"54bdff387cbd8f10078b21d486fe1d17b7b940cf","docs/capability-registry/generated/management/management_manifest.json":"fae8bce3bea0eae215ca6f2e0163bd07b9fbd1ae","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md":"f55bd5c5aa38477eff555a21aae4e14d11baeeab","docs/capability-registry/generated/mapping/capability_mapping.json":"b8bfd93daf795c6903e6f6f113661cad6bc70f5d","docs/capability-registry/generated/mapping/mapping_manifest.json":"0f181b9acb02a3369e07ba3ad12537ae360d6dc0","docs/capability-registry/generated/mapping/unmapped_artifacts.json":"9fed3e604614695a64190105b02caaf799f5c16e","event-audit/generated/EVENT_CONTRACT_REPORT.md":"d08eeeefad840552c7b99edcf1e0c0962ed1d8e1","event-audit/generated/event_contract_graph.json":"a029be98f7b365b88ba82e3b7a4f4f28f1462379","event-audit/generated/event_contract_summary.json":"40ad6ae15abd50cf2333125ef96cba0a94452eb9","execution-audit/generated/.audit.sha256":"c277159789515bd21398fadaa49b32ffa3629f18","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md":"867d5e0e6b7ed7f4fa8925135afeb8723b68a3e1","execution-audit/generated/dead_code_candidates.csv":"f1040ba228fa07a998572bb313662c377987f685","execution-audit/generated/duplicate_definitions.json":"d5bdc6b086c96108c763f84ef2edbe6054c68084","execution-audit/generated/execution_audit_summary.json":"7defad29cc1bc07c0541576bd16449520cebc373","execution-audit/generated/execution_dependency_audit.json":"d520744e9256e7bfd87c3f25539168e8fae9e200","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256":"4573a72675779737215676abf891f529fd8e1ce7","governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256":"f5ac701cff7038aa111c0d5d3473cb97bde467bf","release/FILE_CHECKSUMS.sha256":"32e2490a15079e04ef703743e2a889f462cae748","release/SAHOOL_RELEASE_MANIFEST_20260626.json":"c2b0cb53c11f43ee7e4d7bc52209c5d06ea7d724","release/SBOM_MINIMAL.json":"7160e69cd3fbae0aca96cdd4b7cf6b9190ef6682","runtime-contracts/generated/runtime_contracts.json":"f4c5d82a899bb6846756fa7609e60b1f7526cb9c","runtime-verification/generated/compose_runtime_targets.json":"8c9825ea89d47e06b1ed17a060c4488c3a094fb5","runtime-verification/generated/runtime_evidence_ledger.json":"435442f9d570cb1ebac33f9bf46988fe483742c3","runtime-verification/generated/runtime_probe_plan.json":"ad06f07b20e8a5a38da353b7192246d24c66d4b3","service_inventory.csv":"dc12595e24bab6906bb89db3be7ee7220089910a","service_inventory.generated.json":"30229560ca0c110c0dce2c7e52ad59a4084ff2f2"}
+          def git(*args):
+              return subprocess.check_output(["git",*args],text=True).strip()
+          assert sorted(git("diff","--cached","--name-only").splitlines())==sorted(trusted)
+          for path,sha in trusted.items():
+              assert git("ls-files","-s",path).startswith("100644 "+sha+" "),path
+              assert git("hash-object",path)==sha
+          print("checked",len(trusted),"generated files")
           PY
-          git diff --check
-          git diff --unified=0 tests_v9/test_advisor_shows_measurements.py
-          python -m pytest -q -rs --tb=short --maxfail=10 tests_v9/test_advisor_{field_matrix,reading_boundaries,water,shows_measurements,reference_readiness,evidence_answers}.py tests_v9/test_v25_advisory_publication.py
+          git diff --cached --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build(qualification): stage verified inventory for 5e39236ce07f4acde2205e55ba1f4baf5d9adde6"
+          git push origin HEAD:refs/heads/codex/advisor-adv13-19-qual-20261229
