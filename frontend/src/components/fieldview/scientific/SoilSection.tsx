@@ -264,7 +264,7 @@ function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[
   const reasons: unknown[] = Array.isArray(gate.reasons) ? gate.reasons : [null];
   const conflicts: unknown[] = Array.isArray(profile.conflicts) ? profile.conflicts : [null];
   const between = conflicts.filter(c => record(c).property === 'soil_moisture' && isConflict(c)).map(c => depths(record(c)));
-  // Two sensors that do differ, and the farm's own setting is why they are not in dispute.
+  // Two readings that do differ, and the farm's own setting is why they are not in dispute.
   const accepted = conflicts.map(record).filter(c => c.property === 'soil_moisture' && !isConflict(c)
     && finite(c.accepted_difference)).map(c => ({band:depths(c), points:c.accepted_difference}));
   const withheld = [...new Set([
@@ -291,7 +291,7 @@ function MoistureLayers({profile,layers,asOf,now}: {profile: Row; layers: Layer[
             !reading ? 'قراءة غير مؤهلة للعرض' : <>
             {now - reading.at > SENSOR_TTL_MS && 'قراءة أرشيفية · '}
             {reading.label} {Number(reading.pct.toFixed(3))}٪ · <bdi>{reading.source}</bdi> · <bdi>{new Date(reading.at).toISOString()}</bdi>
-            {within && ` · حسّاس آخر لهذا العمق يختلف ضمن الفرق المقبول في إعداد المزرعة (${within.points} نقطة مئوية)`}
+            {within && ` · قراءة أخرى متزامنة لهذا العمق تختلف ضمن الفرق المقبول في إعداد المزرعة وقت اللقطة (${within.points} نقطة مئوية)`}
             {!reading.depthDeclared && ` · ${UNDECLARED_DEPTH}`}
             <meter min={0} max={100} value={reading.pct} aria-label={reading.label} style={{width:'100%'}}/>
           </>}</td>
