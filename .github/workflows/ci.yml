@@ -1632,7 +1632,31 @@ jobs:
             --ignore=tests_v9/test_commissioning_owner_certificate_live_pg.py
             --ignore=tests_v9/test_farmland_commissioning_owner_ids_pg.py
             --ignore=tests_v9/test_season_supersession_boundary_live_pg.py
+            --cov=services --cov-config=config/coverage-live-integration.rc --cov-report=
+          COVERAGE_FILE: .coverage.integration-general
         run: pytest -v -m integration --tb=short
+      # The harvest settlement and other live modules run in this job alone. It sent no report, and
+      # Codecov counted their lines as unhit (PR 2229).
+      - name: Export the shared run's coverage with Git-relative paths
+        run: >-
+          python -m coverage xml
+          --data-file=.coverage.integration-general
+          --include=services/*
+          --omit=services/auth/tests/*,*/tests/*,*/test_*.py
+          -o coverage-integration-general.xml
+      - name: Verify the shared run's Codecov report paths
+        run: >-
+          python scripts/ci/codecov_coverage_guard.py
+          --report coverage-integration-general.xml
+          --prefix services
+          --forbid-prefix services/auth/tests
+          --require-file services/sahool-platform/api/harvest_models.py
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v4.6.0
+        with:
+          files: coverage-integration-general.xml
+          flags: integration-general
+          disable_search: true
+          fail_ci_if_error: false
 
   integration-tests:
     permissions:

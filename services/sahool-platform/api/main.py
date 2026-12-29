@@ -799,6 +799,7 @@ from api.api_models import (  # noqa: E402,F401
     RegisterCameraRequest,
     ReplayRequest,
     ReportFieldInput,
+    RequestValidationError,
     RotationRequest,
     SalinityRequest,
     SeedSourceRequest,
@@ -831,7 +832,10 @@ from api.api_models import (  # noqa: E402,F401
     ZoneInput,
     ZoneRateInputModel,
     ZoningRequest,
+    refused_request,
 )
+
+app.add_exception_handler(RequestValidationError, refused_request)
 
 # ─── Endpoints ────────────────────────────────────────────────────
 # Health/readiness/metrics routes moved to api/routers/platform_health.py (P1 residual bootstrap).

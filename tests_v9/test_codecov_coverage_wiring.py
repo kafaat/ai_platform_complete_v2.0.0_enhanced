@@ -56,6 +56,7 @@ def _upload(job):
         ),
         ("integration-tests", "integration-auth", "coverage-integration-auth.xml"),
         (LATE, "integration-late", "coverage-integration-late.xml"),
+        ("integration-general", "integration-general", "coverage-integration-general.xml"),
         (
             "decision-033-pg16-proof",
             "decision-033-pg16",
@@ -153,6 +154,9 @@ def test_the_live_bootstrap_job_uploads_its_coverage():
     (upload,) = [i for i, s in enumerate(steps) if s.get("uses") == ACTION]
     assert max(proofs) < export < guard < upload
     assert "--data-file=.coverage.m4-bootstrap-pg16" in runs[export].split()
+    # Product lines only: a test file counted with them is always covered.
+    assert "--omit=*/tests/*,*/test_*.py" in runs[export].split()
+    assert not any("continue-on-error" in steps[i] for i in (*proofs, export, guard))
     for path in (
         "services/sahool-platform/api/freshness_store.py",
         "services/raster-service/bootstrap_admission.py",
@@ -160,6 +164,7 @@ def test_the_live_bootstrap_job_uploads_its_coverage():
         assert f"--require-file {path}" in runs[guard]
     assert steps[upload]["with"]["files"] == "coverage-m4-bootstrap-pg16.xml"
     assert steps[upload]["with"]["flags"] == "m4-bootstrap-pg16"
+    assert steps[upload]["with"]["disable_search"] is True  # this report and no other
     assert steps[upload]["with"]["fail_ci_if_error"] is False
 
 
@@ -257,6 +262,34 @@ def test_the_second_half_exports_and_guards_its_own_coverage():
     # Reached by the maintenance schedule step of this half.
     required = "services/sahool-platform/api/routers/equipment.py"
     assert f"--require-file {required}" in runs[export + 1]
+
+
+def test_the_shared_run_uploads_its_coverage():
+    """The harvest settlement runs live in this job alone, and Codecov read it as unhit."""
+    steps = JOBS["integration-general"]["steps"]
+    runs = [(s.get("run") or "").strip() for s in steps]
+    shared = runs.index(SHARED_RUN)
+    assert steps[shared]["env"]["COVERAGE_FILE"] == ".coverage.integration-general"
+    options = steps[shared]["env"]["PYTEST_ADDOPTS"].split()
+    assert {"--cov=services", f"--cov-config={LIVE_RC}", "--cov-report="} <= set(options)
+    assert not any(option.startswith("--cov-fail-under") for option in options)
+    first = next(
+        s["run"]
+        for s in JOBS["integration-tests"]["steps"]
+        if "-o coverage-integration-auth.xml" in (s.get("run") or "")
+    )
+    assert runs[shared + 1] == first.replace("integration-auth", "integration-general").strip()
+    guard = runs[shared + 2].split()
+    assert guard[:4] == [
+        "python",
+        "scripts/ci/codecov_coverage_guard.py",
+        "--report",
+        "coverage-integration-general.xml",
+    ]
+    assert "--forbid-prefix services/auth/tests" in runs[shared + 2]
+    required = "services/sahool-platform/api/harvest_models.py"
+    assert f"--require-file {required}" in runs[shared + 2]
+    assert [s.get("uses") for s in steps[shared:]] == [None, None, None, ACTION]
 
 
 def test_soil_http_step_measures_the_p5_routes_before_the_live_export():
@@ -357,7 +390,7 @@ def test_live_auth_reporting_rejects_changed_raster_upload_inputs(key, value):
 
 
 # CI-LIVE-PG-COVERAGE-UNREPORTED-01: every certification step appends its coverage to the
-# job's one data file. The shared run (job integration-general) stays as it is: the lab
+# job's one data file. The shared run (job integration-general) keeps its command: the lab
 # runner (scripts/lab/run_certification.py) matches it verbatim.
 SHARED_RUN = "pytest -v -m integration --tb=short"
 LIVE_DATA_FILE = ".coverage.integration-auth"
@@ -801,7 +834,7 @@ def test_codecov_waits_for_every_report_before_notifying():
             always += sent
     assert by_path == {"m4-bootstrap-pg16.yml": 1}
     uploads = always
-    assert uploads == 7
+    assert uploads == 8
     assert options["codecov"]["notify"]["after_n_builds"] == uploads
     assert options["comment"]["after_n_builds"] == uploads
     assert "coverage" not in options

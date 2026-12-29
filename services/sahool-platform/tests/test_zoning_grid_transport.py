@@ -299,6 +299,48 @@ async def test_the_timeline_says_how_many_rows_it_left_out(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("anchor", "kept"),
+    [
+        ("2026-12-29", True),
+        ("2026-11-29", True),
+        ("2026-11-28", False),
+        ("2026-12-30", False),
+        (None, False),
+    ],
+)
+async def test_the_newest_grid_is_of_a_day_of_the_window(monkeypatch, anchor, kept):
+    """Both ends belong to it, and it stays the same though midnight passes while it is read."""
+
+    class Midnight(date):
+        read = 0
+
+        @classmethod
+        def today(cls):
+            cls.read += 1
+            return cls(2026, 12, 29 if cls.read == 1 else 30)
+
+    monkeypatch.setattr(ctx, "date", Midnight)
+
+    async def dates(field_id, *, tenant_id, index, limit):
+        return {"dates": []}
+
+    async def grid(field_id, tenant_id):
+        return GRID, {"acquisition_date": anchor}, None
+
+    async def no_grid(*args):
+        return None, None, None
+
+    monkeypatch.setattr(ctx, "get_available_dates", dates)
+    monkeypatch.setattr(ctx, "_optional_ndvi_grid", grid)
+    monkeypatch.setattr(ctx, "_optional_index_grid", no_grid)
+    timeline, warning = await ctx._optional_imagery_timeline("wheat", "tenant", 30)
+    assert (timeline["since"], timeline["until"]) == ("2026-11-29", "2026-12-29")
+    assert (timeline.get("ndvi_grid") == GRID) is kept
+    assert ("acquisition_outside_requested_window_or_unknown" in (warning or "")) is not kept
+
+
+@pytest.mark.asyncio
 async def test_timeline_admits_only_valid_past_or_current_calendar_days(monkeypatch):
     class FrozenDate(date):
         @classmethod
@@ -319,6 +361,10 @@ async def test_timeline_admits_only_valid_past_or_current_calendar_days(monkeypa
                 "2026-11-29",
                 {"date": "2026-12-28T12:00:00Z"},
                 {"date": "2026-12-28garbage"},
+                {"date": "2026-12-28X12:00:00Z"},
+                {"date": "2026-12-28_12:00:00+00:00"},
+                {"date": "2026-12-28 12:00:00"},
+                {"date": "2026-12-28\u260312:00:00"},
             ]
             if index == "ndvi"
             else []
@@ -339,4 +385,4 @@ async def test_timeline_admits_only_valid_past_or_current_calendar_days(monkeypa
     assert timeline["total_dates"] == timeline["unique_scene_dates"] == 3
     assert timeline["available"] is True
     assert timeline["until"] == "2026-12-29"
-    assert "ndvi: rows_without_a_past_acquisition_day:4" in warning
+    assert "ndvi: rows_without_a_past_acquisition_day:8" in warning

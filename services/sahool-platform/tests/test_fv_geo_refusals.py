@@ -112,9 +112,19 @@ def test_a_field_listed_twice_is_refused(track):
         preview_track(**track)
 
 
-def test_a_field_of_another_tenant_beside_the_original_is_refused(track):
+@pytest.mark.parametrize(
+    "foreign",
+    [
+        {"tenant_id": "another"},
+        {"machine_id": "another"},
+        {"operation_id": "another"},
+        {"crs": "EPSG:32639"},  # the same numbers there are another place
+    ],
+    ids=lambda foreign: next(iter(foreign)),
+)
+def test_a_field_of_another_scope_beside_the_original_is_refused(track, foreign):
     other = deepcopy(track["registry"][0])
-    other["scope"].update(field_id="b", tenant_id="another")
+    other["scope"].update(field_id="b", **foreign)
     track["registry"].append(other)
     with pytest.raises(ValueError, match="duplicate or foreign"):
         preview_track(**track)

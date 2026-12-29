@@ -573,9 +573,9 @@ def test_the_zones_with_an_unseen_turn_are_told_in_order(request_data):
     _driven(request_data, 12, 1, 0)
     pass_ = _corner(24, 0)
     pass_["samples"] = pass_["samples"][:2]
-    names = [f"z{i}" for i in range(9)]
+    names = [f"z{i:02}" for i in range(11)]
     request_data["targets"] = [
-        dict(zone_id=name, rate=210, ring=_box(-39.9, -39.1, 2 * i - 9, 2 * i - 7))
+        dict(zone_id=name, rate=210, ring=_box(-39.9, -39.1, 2 * i - 11, 2 * i - 9))
         for i, name in enumerate(names)
     ]
     result, _ = _compared(request_data, [pass_], names)

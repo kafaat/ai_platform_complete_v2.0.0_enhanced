@@ -26665,7 +26665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bbdf18fc5938bb1fc0b42d03f3a4d8f400652800a76c550cd6322baf185672a2"
+          "content": "9196b0f2537878272727502fbc0d79a20496d846f2c4bff66283fc07627047a9"
         }
       ],
       "name": "services/raster-service/test_bootstrap_admission.py",
@@ -29215,7 +29215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "08ae4716c2b0f931306159ddd87609eb613d4aac2f7146312b24895bdd213d19"
+          "content": "df55c4504942afa42f460463cf063f13aedbe4e13b58e25d5b71f55179402371"
         }
       ],
       "name": "services/sahool-platform/api/api_models.py",
@@ -30885,7 +30885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "78558d2698c2e1a588f11a564d61ced625a6ac8052890702c09f9823ae46b905"
+          "content": "1d734107783fcfc1ea9ce1b625f154a64c0aea8fc532ed7453cfd5c3aa1e0578"
         }
       ],
       "name": "services/sahool-platform/api/main.py",
@@ -31885,7 +31885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c6935b8755ca762fb7fbb89fba6a88c34376b52668f4272181ed23ae528a0f4"
+          "content": "2673f40e79c6db78a3ebac6588cc666ba3a8152b4e1f1591a05270c85e17b08f"
         }
       ],
       "name": "services/sahool-platform/api/routers/field_ai_context.py",
@@ -38995,7 +38995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d1426673997f2e0e83776767b0c0c8ba6eb264499c80d89595a4d24327379363"
+          "content": "205e3a202e1369da8daa1e291e36691019a241f3a3ce29226d02cb0003ba82e6"
         }
       ],
       "name": "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
@@ -39455,7 +39455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9f6c172aa21cfe5108b18eb2ba220e2b143fc16c38fd9ae1a9c71acf1b3681a0"
+          "content": "80661c48b25388bf246407aa45472935b667dcca33f226a3422e7aaa37583e27"
         }
       ],
       "name": "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
@@ -39845,7 +39845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2a1cc864b53e8d61f1a22a9c237fa41cdf7c17e16fa43665ba151c645f44851c"
+          "content": "85ff7b7cdd80edfd161bf52230a296e7d6db162dfeb664737c02b3621566cbda"
         }
       ],
       "name": "services/sahool-platform/tests/test_fv_equipment.py",
@@ -39855,7 +39855,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6cff56da16ab2998a39ad2d9dfe22d413563bef6d4b944582c4e9bccf99aece7"
+          "content": "bcbc1dfe7d5cd1fbcd62c0e21493299a6def633979dd85b1a4b9c0433e2eeb5c"
         }
       ],
       "name": "services/sahool-platform/tests/test_fv_geo.py",
@@ -39865,7 +39865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "355e647cc87247fcd93b021a72fe43664b04d0ff52a8695162c29388f8ad0336"
+          "content": "e91d00db3d8b9b9e838ad6821aa96dbf47ebc2da8b60d729e905cea9843157c4"
         }
       ],
       "name": "services/sahool-platform/tests/test_fv_geo_refusals.py",
@@ -41795,6 +41795,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "4d5ee76d01728e85f6f018b5862ee97099f264594eb0332d094a23aa1bedb740"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_refused_request_answer.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "311ce93c99958725add19f52d4994f6d53a81192e0d9d792122b58f57a811cf7"
         }
       ],
@@ -42575,7 +42585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "17453b7af1bca063eb6f326efd3655d45d8414a0f487d35b54b30d7e6e02ccde"
+          "content": "5bf6979e888052db6744b027f0516c7e8beb60dbed95b06394145df1d50c00f2"
         }
       ],
       "name": "services/sahool-platform/tests/test_thermal_stage_alignment.py",
@@ -43595,7 +43605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0afe2b9346fa5909677b3c12d82ecea319c5586fab13c8e2c789a1de2a6b479e"
+          "content": "08337a358f291a19fb4d3d70c4f3afcc674b1d1ac63e9fa879ab04019c82ad04"
         }
       ],
       "name": "services/sahool-platform/tests/test_zoning_grid_transport.py",
@@ -44465,7 +44475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1e22044200c34c5a7b3a52f847c98cc5414d3c5347349e6759fc7ed3946328cd"
+          "content": "0b93b61c94468c9a505ee7fc4213898bb36d9dec6fc2b77a1ca9049d04483d58"
         }
       ],
       "name": "services/soil-service/test_canonical_soil_profile.py",

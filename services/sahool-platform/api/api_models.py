@@ -13,8 +13,10 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from core.irrigation_water_analysis import WaterSourceType
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -1193,3 +1195,14 @@ def _zones_or_sowing_depth(value, handler):
 
 
 ZonesRouteRequest = Annotated[ManagementZonesGenerateRequest, WrapValidator(_zones_or_sowing_depth)]
+
+
+async def refused_request(request: Request, exc: RequestValidationError) -> Response:
+    """FastAPI's 422. It repeats the value sent, and NaN or Infinity cannot be written as JSON:
+    that turned a refused number into a 500, so those answers leave the value out. So does the
+    answer to a value nested too deep to repeat."""
+    try:
+        return await request_validation_exception_handler(request, exc)
+    except (ValueError, RecursionError):
+        errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+        return JSONResponse({"detail": errors}, status_code=422)
