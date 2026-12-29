@@ -597,6 +597,51 @@ async def test_a_partial_sale_leaves_the_rest_of_the_lot_and_of_its_listing_for_
     assert await lot_status(lot) == "sold"
 
 
+@pytest.mark.parametrize("moved_before_the_fix", [False, True])
+async def test_a_lot_that_failed_its_check_is_never_sold_after_being_moved(
+    world, moved_before_the_fix
+):
+    from api.routers import harvest_traceability as router
+
+    async def event(kind, ago, kg=None, details=None):
+        body = router.CustodyEventCreateRequest(
+            event_type=kind,
+            quantity_kg=kg,
+            occurred_at=_at(ago).isoformat(),
+            event_details=details or {},
+        )
+        return await router.add_custody_event(lot, body, None, world.owner)
+
+    async def status():
+        return await world.db.fetchval(
+            "SELECT status FROM harvest_lots WHERE harvest_lot_id=$1", lot
+        )
+
+    lot = await world.lot(kg=1000)
+    await event("quality_check", 7, details={"passed": False})
+    assert await status() == "rejected"
+    await event("transport", 6)  # the move itself is recorded, for example to disposal
+    assert await status() == "rejected"
+    if moved_before_the_fix:
+        await world.db.execute(
+            "UPDATE harvest_lots SET status='in_transit' WHERE harvest_lot_id=$1", lot
+        )
+    await event("quality_check", 5, details={"passed": True})
+    assert await _status(event("sales", 4, 1000)) == 409
+    assert await _status(router._reserve_from_harvest_lot(world.db, lot, 1)) == 409
+
+
+async def test_a_lot_graded_reject_is_not_offered_and_a_sound_one_is(world):
+    from api.routers.harvest_traceability import _reserve_from_harvest_lot
+
+    lot = await world.lot(kg=1000)
+    await _reserve_from_harvest_lot(world.db, lot, 1)
+    await world.db.execute(
+        "UPDATE harvest_lots SET quality_grade='reject' WHERE harvest_lot_id=$1", lot
+    )
+    assert await _status(_reserve_from_harvest_lot(world.db, lot, 1)) == 409
+
+
 async def test_a_lost_delivery_waits_longer_each_time_and_is_confirmed_once(world, monkeypatch):
     from types import SimpleNamespace
 

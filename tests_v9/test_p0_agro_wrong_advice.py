@@ -337,6 +337,9 @@ def test_failing_quality_check_rejects_lot():
     assert status_for_event("quality_check", "stored", {"grade": "reject"}) == "rejected"
     assert status_for_event("quality_check", "stored", {"result": "pass"}) == "stored"
     assert status_for_event("quality_check", "rejected", {"result": "pass"}) == "rejected"
+    # Moving or storing a refused lot changes where it is, not the verdict on it.
+    for move in ("transport", "storage", "harvest", "sales"):
+        assert status_for_event(move, "rejected") == "rejected"
 
 
 def test_transition_refusals():

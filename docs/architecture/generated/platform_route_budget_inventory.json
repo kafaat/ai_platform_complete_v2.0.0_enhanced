@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "a1cddbda07b2937e080bf736dfeea9ba43f8a77a32bb159c7ae31f8f75bf9852",
+  "inventory_sha256": "430eb3cba51f1bf3121738785d6c84e3b6860ba705f9ccbe97c965863abcaa2c",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "8c51a8f9527c98efb92400d7cdcf06576d767af3ed42b000fe7d2ddf317a5687"
+    "policy_sha256": "2fa2384a15a46c939d1778ae0c2328c92b75cd9f43c7a96bbe62106d05537692"
   },
   "routes": [
     {
@@ -1482,7 +1482,7 @@
     {
       "classification": "domain",
       "function": "list_harvest_lots",
-      "line": 347,
+      "line": 370,
       "method": "GET",
       "path": "/api/v1/harvest-lots",
       "source": "api/routers/harvest_traceability.py"
@@ -1490,7 +1490,7 @@
     {
       "classification": "domain",
       "function": "get_traceability",
-      "line": 599,
+      "line": 625,
       "method": "GET",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}/traceability",
       "source": "api/routers/harvest_traceability.py"
@@ -3674,7 +3674,7 @@
     {
       "classification": "domain",
       "function": "reconcile_field_harvest",
-      "line": 646,
+      "line": 672,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation",
       "source": "api/routers/harvest_traceability.py"
@@ -3826,7 +3826,7 @@
     {
       "classification": "domain",
       "function": "create_harvest_lot",
-      "line": 256,
+      "line": 279,
       "method": "POST",
       "path": "/api/v1/harvest-lots",
       "source": "api/routers/harvest_traceability.py"
@@ -3834,7 +3834,7 @@
     {
       "classification": "domain",
       "function": "add_custody_event",
-      "line": 417,
+      "line": 440,
       "method": "POST",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}/custody-events",
       "source": "api/routers/harvest_traceability.py"
@@ -4642,7 +4642,7 @@
     {
       "classification": "domain",
       "function": "internal_create_market_listing",
-      "line": 210,
+      "line": 233,
       "method": "POST",
       "path": "/internal/market/sales-listings",
       "source": "api/routers/harvest_traceability.py"

@@ -115,6 +115,14 @@ def evaluate_seed_source(
             flags.append(f"⚠ إنبات ضعيف ({germination_pct:.0f}%) — كثافة نباتيّة ناقصة محتملة.")
             ok = False
 
+    untested = [
+        name
+        for name, value in (("النقاوة", purity_pct), ("الإنبات", germination_pct))
+        if value is None
+    ]
+    if untested:
+        flags.append(f"لم تُذكر نتيجة فحص {' ولا '.join(untested)}، فالتقييم لا يشملها.")
+
     return {
         "acceptable": ok,
         "summary_ar": "مصدر بذار جيّد." if ok else "راجع مصدر البذار قبل الاعتماد عليه.",
