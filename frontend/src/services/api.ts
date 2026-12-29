@@ -324,10 +324,16 @@ export interface WaterTwinResult {
   summary_ar: string;
   field_id: string;
   seed: WaterTwinSeed;
+  taw_mm?: number;
+  raw_mm?: number;
+  taw_source?: string;
+  root_depth_m?: number | null;
+  taw_notes?: string[];
 }
 export interface FieldWaterTwinInput {
-  taw_mm: number;
-  raw_mm: number;
+  taw_mm?: number;
+  raw_mm?: number;
+  texture?: string;
   horizon_days?: number;
   baseline_irrigation_mm?: number;
   daily_rain_mm?: number;
