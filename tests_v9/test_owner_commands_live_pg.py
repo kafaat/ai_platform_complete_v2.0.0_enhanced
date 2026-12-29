@@ -208,3 +208,62 @@ async def test_soil_owner_refuses_operator_bypass():
     async with _transaction(admin=True) as db:
         with pytest.raises(PermissionError, match="restricted_soil_job_role_required"):
             await store.reconcile_batch(db, str(uuid4()), 5)
+
+
+async def test_learning_caller_has_receipts_but_no_direct_write_grants():
+    from api.learning_owner import record_learning
+    from api.owner_commands import platform_caller
+    from fastapi import HTTPException
+
+    async with _caller() as (db, _, tenant, field, role):
+        for table in (
+            "feature_set_specs",
+            "training_datasets",
+            "model_lifecycle_decisions",
+            "scenario_runs",
+            "feature_set_versions_runtime",
+            "model_versions_runtime",
+        ):
+            assert not await db.fetchval(
+                "SELECT has_any_column_privilege($1::text,'INSERT,UPDATE')", table
+            )
+        sig = "public.agriai_record_learning(uuid,text,jsonb)"
+        assert not await db.fetchval("SELECT has_function_privilege($1::text,'EXECUTE')", sig)
+        assert await db.fetchval(
+            """SELECT bool_and(a.grantee IN ('sahool_agriai_learning_owner'::regrole,
+                   'sahool_r27_call_platform'::regrole) AND NOT a.is_grantable)
+                   FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+                  WHERE p.oid=to_regprocedure($1::text)""",
+            sig,
+        )
+        await db.execute("SELECT set_config('app.tenant_id',$1,true)", str(tenant))
+        rec = {"scenario_id": "sample", "field_id": str(field), "crop": "wheat"}
+        await record_learning(db, tenant, "scenario", rec)
+        await record_learning(db, tenant, "scenario", {**rec, "projected": {"new": 0}})
+        with pytest.raises(HTTPException, match="learning_identity_conflict"):
+            await record_learning(db, tenant, "scenario", {**rec, "field_id": str(uuid4())})
+        with pytest.raises(HTTPException, match="learning_tenant_mismatch"):
+            await record_learning(db, tenant, "scenario", {**rec, "tenant_id": str(uuid4())})
+        await db.execute("SELECT set_config('app.tenant_id',$1,true)", str(uuid4()))
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with platform_caller(db, tenant):
+                await db.fetchval(
+                    """SELECT public.agriai_record_learning($1,'scenario','{"scenario_id":"foreign"}')""",
+                    tenant,
+                )
+        assert await db.fetchval("SELECT current_user") == role
+
+
+async def test_grant_probe_reports_reachable_privilege_and_disallows_bypass():
+    from scripts.staging.verify_writer_boundaries import assess
+
+    async with _caller() as (db, _, _, _, role):
+        result = await assess(db, "sahool-platform", role, producers_only=True)
+        assert result["status"] == "PASS", result
+        assert not result["cutover_authorized"] and len(result["tables"]) == 9
+        with pytest.raises(PermissionError):
+            await assess(db, "sahool-platform", "different")
+    async with _caller(authorized=False) as (db, _, _, _, role):
+        blocked = await assess(db, "sahool-platform", role, producers_only=True)
+        assert blocked["status"] == "HOLD"
+        assert all("owner_call_unavailable" in r["blockers"] for r in blocked["tables"])

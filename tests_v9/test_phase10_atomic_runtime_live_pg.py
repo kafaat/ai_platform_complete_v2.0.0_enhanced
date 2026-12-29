@@ -149,6 +149,14 @@ class Live:
             f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{self.role}";'
             f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO "{self.role}";'
         )
+        # Match platform deployment. No direct table DML on Agriai products.
+        await self.admin.execute(
+            f'GRANT sahool_r27_call_platform TO "{self.role}";'
+            f'REVOKE EXECUTE ON FUNCTION public.agriai_record_learning(uuid,text,jsonb) FROM "{self.role}";'
+            "REVOKE INSERT, UPDATE, DELETE ON feature_set_specs, training_datasets, "
+            "model_lifecycle_decisions, scenario_runs, feature_set_versions_runtime, "
+            f'model_versions_runtime FROM "{self.role}";'
+        )
         parts = urlsplit(ADMIN_DSN)
         app_dsn = urlunsplit(
             parts._replace(

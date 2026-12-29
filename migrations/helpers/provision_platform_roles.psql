@@ -169,7 +169,18 @@ WHERE to_regclass('public.' || t.tbl) IS NOT NULL
 SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, 'sahool_platform')
 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
 WHERE left(r.rolname, 11) = 'sahool_r27_'
-   OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner')
+   OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner', 'sahool_agriai_learning_owner')
+\gexec
+
+-- v342: the platform submits Agriai commands under its dedicated caller. Only
+-- contract the HTTP principal after the owner migration is installed. Background
+-- jobs, other applications and the migration principal have independent lifecycles.
+SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.%I FROM sahool_platform', x.tbl)
+FROM (VALUES ('feature_set_specs'), ('training_datasets'), ('model_lifecycle_decisions'),
+             ('scenario_runs'), ('feature_set_versions_runtime'), ('model_versions_runtime'),
+             ('actuator_command_outbox'), ('iot_command_dispatch'), ('field_state_snapshots')) AS x(tbl)
+WHERE to_regprocedure('public.agriai_record_learning(uuid,text,jsonb)') IS NOT NULL
+  AND to_regclass('public.' || x.tbl) IS NOT NULL
 \gexec
 
 -- Strip ALL pre-existing role memberships from sahool_platform before granting ONLY sahool_r27_call_platform.
@@ -242,7 +253,7 @@ WHERE to_regprocedure('public.record_field_task_cost()') IS NOT NULL
 SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, 'sahool_platform_jobs')
 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
 WHERE left(r.rolname, 11) = 'sahool_r27_'
-   OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner')
+   OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner', 'sahool_agriai_learning_owner')
 \gexec
 
 SELECT format('REVOKE %I FROM %I', g.rolname, 'sahool_platform_jobs')

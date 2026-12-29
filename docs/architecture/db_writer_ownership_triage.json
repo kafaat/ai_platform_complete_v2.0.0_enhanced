@@ -1,7 +1,7 @@
 {
  "$comment": "فرزُ مخالفات ملكيّة الكتابة: كلُّ صفٍّ مقيسٌ بمحرّك db_writer_ownership_guard نفسِه (write_sites + العقد + الأساس)، والصنفُ مشتقٌّ بقاعدةٍ صريحة (derive_category في الحارس) لا مختار، وعددُ الكُتّاب بُعدٌ مستقلٌّ عن الصنف. المصنوعةُ تصنّف ولا تحكم ولا تحلّ: status=triaged لكلّ صفّ. تُولَّد مع الأساس بـ--generate ويُقاس بياتُها صفّاً صفّاً في --check. 'owner_writes_table: false' تعني «لم يُرصد موضع» بحدّ الماسح (حرفيّاتُ SQL في بايثون؛ ملفّاتُ SQLite-only خارج النطاق وتُرى في excluded_write_sites) لا «لا يكتب». 'deployment_evidence' لقطةٌ مؤرَّخة من مراجعةٍ خارجيّة لا حالةٌ حيّة، وcutover_ready فيها false دائماً.",
  "baseline": "docs/architecture/db_writer_ownership_baseline.json",
- "measured_on": "96a824880fb569b67744c8e43bb7dc4a29d74974",
+ "measured_on": "b36691086097ad33c3d33dd2de228f804f2645c6",
  "category_vocabulary": [
   "owner-name-not-in-tree",
   "tooling-writer",
@@ -9,9 +9,9 @@
   "owner-never-writes"
  ],
  "counts": {
-  "total": 54,
+  "total": 48,
   "by_category": {
-   "owner-never-writes": 54
+   "owner-never-writes": 48
   },
   "multiple_non_owner_writers": 0,
   "excluded_write_sites": 19,
@@ -532,74 +532,6 @@
     "observed_on": "2026-09-20",
     "source": "docs/evidence/railway_audit_review_20260920.md",
     "owner_deployed": true,
-    "writer_deployed": true,
-    "cutover_ready": false,
-    "freshness": "historical_snapshot"
-   }
-  },
-  "feature_set_specs::sahool-platform": {
-   "table": "feature_set_specs",
-   "writer": "sahool-platform",
-   "files": [
-    "services/sahool-platform/api/phase_runtime_store.py"
-   ],
-   "declared_owner": "agriai-engine",
-   "declared_writers": [
-    "agriai-engine"
-   ],
-   "owner_dir_in_tree": true,
-   "measured_writers_of_table": [
-    "sahool-platform"
-   ],
-   "measured_writer_count": 1,
-   "non_owner_writers": [
-    "sahool-platform"
-   ],
-   "multiple_non_owner_writers": false,
-   "owner_writes_table": false,
-   "writer_kind": "service-module",
-   "category": "owner-never-writes",
-   "remedy": "لم يُرصد للمالك المُعلَن موضعُ كتابةٍ في نطاق الماسح (حرفيّاتُ SQL في بايثون؛ غيابُ الموضع ليس نفياً)، والكاتبُ المرصودُ الوحيدُ هو المخالف. الخياران: (أ) استخراجُ الكتابة إلى المالك بواجهةٍ يملكها ثمّ استدعاؤها (نمطُ البند ٣) — ممكنٌ فقط إن كان المالكُ منشوراً وقتَ الانتقال لا في لقطةٍ قديمة؛ (ب) إعادةُ إعلان الكاتب مالكاً/كاتباً إن لم يعد الاستخراجُ مقصوداً — يرفضه `ownership_extraction_alignment_guard` ما دام المالكُ هدفَ استخراجٍ حيّ، فهو قرارُ مالكٍ لا سطر.",
-   "decision_owner": "owner",
-   "status": "triaged",
-   "deployment_evidence": {
-    "observed_on": "2026-09-20",
-    "source": "docs/evidence/railway_audit_review_20260920.md",
-    "owner_deployed": false,
-    "writer_deployed": true,
-    "cutover_ready": false,
-    "freshness": "historical_snapshot"
-   }
-  },
-  "feature_set_versions_runtime::sahool-platform": {
-   "table": "feature_set_versions_runtime",
-   "writer": "sahool-platform",
-   "files": [
-    "services/sahool-platform/api/phase_runtime_store.py"
-   ],
-   "declared_owner": "agriai-engine",
-   "declared_writers": [
-    "agriai-engine"
-   ],
-   "owner_dir_in_tree": true,
-   "measured_writers_of_table": [
-    "sahool-platform"
-   ],
-   "measured_writer_count": 1,
-   "non_owner_writers": [
-    "sahool-platform"
-   ],
-   "multiple_non_owner_writers": false,
-   "owner_writes_table": false,
-   "writer_kind": "service-module",
-   "category": "owner-never-writes",
-   "remedy": "لم يُرصد للمالك المُعلَن موضعُ كتابةٍ في نطاق الماسح (حرفيّاتُ SQL في بايثون؛ غيابُ الموضع ليس نفياً)، والكاتبُ المرصودُ الوحيدُ هو المخالف. الخياران: (أ) استخراجُ الكتابة إلى المالك بواجهةٍ يملكها ثمّ استدعاؤها (نمطُ البند ٣) — ممكنٌ فقط إن كان المالكُ منشوراً وقتَ الانتقال لا في لقطةٍ قديمة؛ (ب) إعادةُ إعلان الكاتب مالكاً/كاتباً إن لم يعد الاستخراجُ مقصوداً — يرفضه `ownership_extraction_alignment_guard` ما دام المالكُ هدفَ استخراجٍ حيّ، فهو قرارُ مالكٍ لا سطر.",
-   "decision_owner": "owner",
-   "status": "triaged",
-   "deployment_evidence": {
-    "observed_on": "2026-09-20",
-    "source": "docs/evidence/railway_audit_review_20260920.md",
-    "owner_deployed": false,
     "writer_deployed": true,
     "cutover_ready": false,
     "freshness": "historical_snapshot"
@@ -1286,40 +1218,6 @@
     "freshness": "historical_snapshot"
    }
   },
-  "model_lifecycle_decisions::sahool-platform": {
-   "table": "model_lifecycle_decisions",
-   "writer": "sahool-platform",
-   "files": [
-    "services/sahool-platform/api/phase_runtime_store.py"
-   ],
-   "declared_owner": "agriai-engine",
-   "declared_writers": [
-    "agriai-engine"
-   ],
-   "owner_dir_in_tree": true,
-   "measured_writers_of_table": [
-    "sahool-platform"
-   ],
-   "measured_writer_count": 1,
-   "non_owner_writers": [
-    "sahool-platform"
-   ],
-   "multiple_non_owner_writers": false,
-   "owner_writes_table": false,
-   "writer_kind": "service-module",
-   "category": "owner-never-writes",
-   "remedy": "لم يُرصد للمالك المُعلَن موضعُ كتابةٍ في نطاق الماسح (حرفيّاتُ SQL في بايثون؛ غيابُ الموضع ليس نفياً)، والكاتبُ المرصودُ الوحيدُ هو المخالف. الخياران: (أ) استخراجُ الكتابة إلى المالك بواجهةٍ يملكها ثمّ استدعاؤها (نمطُ البند ٣) — ممكنٌ فقط إن كان المالكُ منشوراً وقتَ الانتقال لا في لقطةٍ قديمة؛ (ب) إعادةُ إعلان الكاتب مالكاً/كاتباً إن لم يعد الاستخراجُ مقصوداً — يرفضه `ownership_extraction_alignment_guard` ما دام المالكُ هدفَ استخراجٍ حيّ، فهو قرارُ مالكٍ لا سطر.",
-   "decision_owner": "owner",
-   "status": "triaged",
-   "deployment_evidence": {
-    "observed_on": "2026-09-20",
-    "source": "docs/evidence/railway_audit_review_20260920.md",
-    "owner_deployed": false,
-    "writer_deployed": true,
-    "cutover_ready": false,
-    "freshness": "historical_snapshot"
-   }
-  },
   "model_promotion_history_runtime::sahool-platform": {
    "table": "model_promotion_history_runtime",
    "writer": "sahool-platform",
@@ -1457,40 +1355,6 @@
     "freshness": "historical_snapshot"
    }
   },
-  "model_versions_runtime::sahool-platform": {
-   "table": "model_versions_runtime",
-   "writer": "sahool-platform",
-   "files": [
-    "services/sahool-platform/api/phase_runtime_store.py"
-   ],
-   "declared_owner": "agriai-engine",
-   "declared_writers": [
-    "agriai-engine"
-   ],
-   "owner_dir_in_tree": true,
-   "measured_writers_of_table": [
-    "sahool-platform"
-   ],
-   "measured_writer_count": 1,
-   "non_owner_writers": [
-    "sahool-platform"
-   ],
-   "multiple_non_owner_writers": false,
-   "owner_writes_table": false,
-   "writer_kind": "service-module",
-   "category": "owner-never-writes",
-   "remedy": "لم يُرصد للمالك المُعلَن موضعُ كتابةٍ في نطاق الماسح (حرفيّاتُ SQL في بايثون؛ غيابُ الموضع ليس نفياً)، والكاتبُ المرصودُ الوحيدُ هو المخالف. الخياران: (أ) استخراجُ الكتابة إلى المالك بواجهةٍ يملكها ثمّ استدعاؤها (نمطُ البند ٣) — ممكنٌ فقط إن كان المالكُ منشوراً وقتَ الانتقال لا في لقطةٍ قديمة؛ (ب) إعادةُ إعلان الكاتب مالكاً/كاتباً إن لم يعد الاستخراجُ مقصوداً — يرفضه `ownership_extraction_alignment_guard` ما دام المالكُ هدفَ استخراجٍ حيّ، فهو قرارُ مالكٍ لا سطر.",
-   "decision_owner": "owner",
-   "status": "triaged",
-   "deployment_evidence": {
-    "observed_on": "2026-09-20",
-    "source": "docs/evidence/railway_audit_review_20260920.md",
-    "owner_deployed": false,
-    "writer_deployed": true,
-    "cutover_ready": false,
-    "freshness": "historical_snapshot"
-   }
-  },
   "point_in_time_snapshots_runtime::sahool-platform": {
    "table": "point_in_time_snapshots_runtime",
    "writer": "sahool-platform",
@@ -1560,40 +1424,6 @@
     "freshness": "historical_snapshot"
    }
   },
-  "scenario_runs::sahool-platform": {
-   "table": "scenario_runs",
-   "writer": "sahool-platform",
-   "files": [
-    "services/sahool-platform/api/phase_runtime_store.py"
-   ],
-   "declared_owner": "agriai-engine",
-   "declared_writers": [
-    "agriai-engine"
-   ],
-   "owner_dir_in_tree": true,
-   "measured_writers_of_table": [
-    "sahool-platform"
-   ],
-   "measured_writer_count": 1,
-   "non_owner_writers": [
-    "sahool-platform"
-   ],
-   "multiple_non_owner_writers": false,
-   "owner_writes_table": false,
-   "writer_kind": "service-module",
-   "category": "owner-never-writes",
-   "remedy": "لم يُرصد للمالك المُعلَن موضعُ كتابةٍ في نطاق الماسح (حرفيّاتُ SQL في بايثون؛ غيابُ الموضع ليس نفياً)، والكاتبُ المرصودُ الوحيدُ هو المخالف. الخياران: (أ) استخراجُ الكتابة إلى المالك بواجهةٍ يملكها ثمّ استدعاؤها (نمطُ البند ٣) — ممكنٌ فقط إن كان المالكُ منشوراً وقتَ الانتقال لا في لقطةٍ قديمة؛ (ب) إعادةُ إعلان الكاتب مالكاً/كاتباً إن لم يعد الاستخراجُ مقصوداً — يرفضه `ownership_extraction_alignment_guard` ما دام المالكُ هدفَ استخراجٍ حيّ، فهو قرارُ مالكٍ لا سطر.",
-   "decision_owner": "owner",
-   "status": "triaged",
-   "deployment_evidence": {
-    "observed_on": "2026-09-20",
-    "source": "docs/evidence/railway_audit_review_20260920.md",
-    "owner_deployed": false,
-    "writer_deployed": true,
-    "cutover_ready": false,
-    "freshness": "historical_snapshot"
-   }
-  },
   "stac_item_registry::raster-service": {
    "table": "stac_item_registry",
    "writer": "raster-service",
@@ -1623,40 +1453,6 @@
     "observed_on": "2026-09-20",
     "source": "docs/evidence/railway_audit_review_20260920.md",
     "owner_deployed": true,
-    "writer_deployed": true,
-    "cutover_ready": false,
-    "freshness": "historical_snapshot"
-   }
-  },
-  "training_datasets::sahool-platform": {
-   "table": "training_datasets",
-   "writer": "sahool-platform",
-   "files": [
-    "services/sahool-platform/api/phase_runtime_store.py"
-   ],
-   "declared_owner": "agriai-engine",
-   "declared_writers": [
-    "agriai-engine"
-   ],
-   "owner_dir_in_tree": true,
-   "measured_writers_of_table": [
-    "sahool-platform"
-   ],
-   "measured_writer_count": 1,
-   "non_owner_writers": [
-    "sahool-platform"
-   ],
-   "multiple_non_owner_writers": false,
-   "owner_writes_table": false,
-   "writer_kind": "service-module",
-   "category": "owner-never-writes",
-   "remedy": "لم يُرصد للمالك المُعلَن موضعُ كتابةٍ في نطاق الماسح (حرفيّاتُ SQL في بايثون؛ غيابُ الموضع ليس نفياً)، والكاتبُ المرصودُ الوحيدُ هو المخالف. الخياران: (أ) استخراجُ الكتابة إلى المالك بواجهةٍ يملكها ثمّ استدعاؤها (نمطُ البند ٣) — ممكنٌ فقط إن كان المالكُ منشوراً وقتَ الانتقال لا في لقطةٍ قديمة؛ (ب) إعادةُ إعلان الكاتب مالكاً/كاتباً إن لم يعد الاستخراجُ مقصوداً — يرفضه `ownership_extraction_alignment_guard` ما دام المالكُ هدفَ استخراجٍ حيّ، فهو قرارُ مالكٍ لا سطر.",
-   "decision_owner": "owner",
-   "status": "triaged",
-   "deployment_evidence": {
-    "observed_on": "2026-09-20",
-    "source": "docs/evidence/railway_audit_review_20260920.md",
-    "owner_deployed": false,
     "writer_deployed": true,
     "cutover_ready": false,
     "freshness": "historical_snapshot"

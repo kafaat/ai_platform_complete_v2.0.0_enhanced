@@ -18,6 +18,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, Request
 
+from api.learning_owner import record_learning
 from api.owner_commands import enqueue_command, previous_plan, record_dispatches
 
 logger = logging.getLogger(__name__)
@@ -324,40 +325,8 @@ async def persist_feature_dataset(
     ]
     async with pool.acquire() as conn, conn.transaction():
         await _set_rls_tenant(conn, tenant)
-        await conn.execute(
-            """
-            INSERT INTO feature_set_specs
-                (tenant_id, feature_set_id, name, version, entity_type, feature_names, label_names, freshness_hours, quality_gates)
-            VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9::jsonb)
-            ON CONFLICT (tenant_id, feature_set_id) DO UPDATE SET quality_gates = EXCLUDED.quality_gates
-            """,
-            tenant,
-            str(spec.get("feature_set_id")),
-            str(spec.get("name")),
-            str(spec.get("version")),
-            str(spec.get("entity_type")),
-            _json(spec.get("feature_names", [])),
-            _json(spec.get("label_names", [])),
-            int(spec.get("freshness_hours", 24)),
-            _json(spec.get("quality_gates")),
-        )
-        await conn.execute(
-            """
-            INSERT INTO training_datasets
-                (tenant_id, dataset_id, feature_set_id, entity_type, entity_count, row_count, status, quality, object_uri)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)
-            ON CONFLICT (tenant_id, dataset_id) DO UPDATE SET status = EXCLUDED.status, quality = EXCLUDED.quality
-            """,
-            tenant,
-            str(dataset.get("dataset_id")),
-            str(dataset.get("feature_set_id")),
-            str(dataset.get("entity_type")),
-            int(dataset.get("entity_count", 0)),
-            int(dataset.get("row_count", 0)),
-            str(dataset.get("status")),
-            _json(dataset.get("quality")),
-            dataset.get("object_uri"),
-        )
+        await record_learning(conn, tenant, "spec", spec)
+        await record_learning(conn, tenant, "dataset", dataset)
         for rec, event_time in zip(records, event_times, strict=True):
             entity_id = str(rec.get("entity_id"))
             await conn.execute(
@@ -474,23 +443,7 @@ async def persist_phase10_learning_outputs(
         await _set_rls_tenant(conn, tenant)
         promotion = outputs.get("model_promotion") or {}
         if promotion:
-            await conn.execute(
-                """
-                INSERT INTO model_lifecycle_decisions
-                    (tenant_id, decision_id, task, champion_model_id, challenger_model_id, decision, reasons, metric_deltas, rollout)
-                VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb)
-                ON CONFLICT (tenant_id, decision_id) DO UPDATE SET decision = EXCLUDED.decision, rollout = EXCLUDED.rollout
-                """,
-                tenant,
-                str(promotion.get("decision_id")),
-                str(promotion.get("task")),
-                promotion.get("champion_model_id"),
-                promotion.get("challenger_model_id"),
-                str(promotion.get("decision")),
-                _json(promotion.get("reasons", [])),
-                _json(promotion.get("metric_deltas", {})),
-                _json(promotion.get("rollout", {})),
-            )
+            await record_learning(conn, tenant, "decision", promotion)
         update = outputs.get("online_learning_update") or {}
         service_owns_learning_update = False
         if update:
@@ -591,43 +544,13 @@ async def persist_phase10_learning_outputs(
             )
         scenario = outputs.get("scenario_result") or {}
         if scenario:
-            await conn.execute(
-                """
-                INSERT INTO scenario_runs
-                    (tenant_id, scenario_id, field_id, crop, assumptions, baseline, projected, deltas, risk_flags)
-                VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb)
-                ON CONFLICT (tenant_id, scenario_id) DO UPDATE SET projected = EXCLUDED.projected, deltas = EXCLUDED.deltas
-                """,
-                tenant,
-                str(scenario.get("scenario_id")),
-                _uuid(scenario.get("field_id")),
-                scenario.get("crop"),
-                _json(scenario.get("assumptions", {})),
-                _json(scenario.get("baseline", {})),
-                _json(scenario.get("projected", {})),
-                _json(scenario.get("deltas", {})),
-                _json(scenario.get("risk_flags", [])),
+            await record_learning(
+                conn, tenant, "scenario", {**scenario, "field_id": _uuid(scenario.get("field_id"))}
             )
         registry = feature_runtime.get("registry") or {}
         feature_set = registry.get("feature_set") or {}
         if feature_set:
-            await conn.execute(
-                """
-                INSERT INTO feature_set_versions_runtime
-                    (tenant_id, feature_set_id, name, version, entity_type, feature_ids, feature_names, registry_version)
-                VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8)
-                ON CONFLICT (tenant_id, feature_set_id) DO UPDATE SET
-                    feature_ids = EXCLUDED.feature_ids, feature_names = EXCLUDED.feature_names
-                """,
-                tenant,
-                str(feature_set.get("feature_set_id")),
-                str(feature_set.get("name")),
-                str(feature_set.get("version")),
-                str(feature_set.get("entity_type")),
-                _json(feature_set.get("feature_ids", [])),
-                _json(feature_set.get("feature_names", [])),
-                str(feature_set.get("registry_version", "feature-store.v1")),
-            )
+            await record_learning(conn, tenant, "feature_set", feature_set)
         for definition in registry.get("definitions") or []:
             await conn.execute(
                 """
@@ -689,26 +612,7 @@ async def persist_phase10_learning_outputs(
         model_runtime = outputs.get("model_registry_runtime") or {}
         for model in [model_runtime.get("champion"), model_runtime.get("challenger")]:
             if model:
-                await conn.execute(
-                    """
-                    INSERT INTO model_versions_runtime
-                        (tenant_id, model_id, model_name, version, task, framework, artifact_uri, artifact_hash, dataset_version_id, feature_set_id, metrics, status)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12)
-                    ON CONFLICT (tenant_id, model_id) DO UPDATE SET metrics = EXCLUDED.metrics, status = EXCLUDED.status
-                    """,
-                    tenant,
-                    str(model.get("model_id")),
-                    str(model.get("model_name")),
-                    str(model.get("version")),
-                    str(model.get("task")),
-                    str(model.get("framework", "python")),
-                    str(model.get("artifact_uri")),
-                    str(model.get("artifact_hash")),
-                    model.get("dataset_version_id"),
-                    model.get("feature_set_id"),
-                    _json(model.get("metrics", {})),
-                    str(model.get("status", "registered")),
-                )
+                await record_learning(conn, tenant, "model", model)
         serving = model_runtime.get("serving_promotion") or {}
         if serving:
             inserted_promotion = await conn.fetchval(

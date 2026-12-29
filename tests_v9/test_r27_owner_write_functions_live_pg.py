@@ -244,7 +244,7 @@ def template():
         conn = await asyncpg.connect(_dsn(name))
         try:
             for file in _manifest():
-                if file != V307:
+                if file not in (V307, "v342_ml_owner_commands.sql"):  # v342 grants to a v307 role
                     await conn.execute(_sql(file))
             assert (
                 await conn.fetchval("SELECT to_regprocedure('public.lease_reclaim_runs()')") is None
