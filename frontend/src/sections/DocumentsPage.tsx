@@ -11,7 +11,7 @@ import {
   FlaskConical, File, ExternalLink, Plus, RefreshCw, Info, Loader2,
 } from 'lucide-react';
 import { useDocuments, useCreateDocument } from '../hooks/useApi';
-import { useAuthStore } from '../hooks/useAuth';
+import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import { can } from '../lib/permissions';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import type { DocumentCategory, DocumentCreateInput, DocumentRecord } from '../services/api';
@@ -47,7 +47,8 @@ function formatBytes(bytes: number | null): string {
   return `${v.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
-function formatDate(iso: string): string {
+function formatDate(iso: string | null | undefined): string {
+  if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeStyle: 'short' }).format(d);
@@ -229,6 +230,12 @@ function RegisterForm({ onClose }: { onClose: () => void }) {
 }
 
 export default function DocumentsPage() {
+  // Discard drafts and modal state when the authenticated account or role changes.
+  const identity = useAuthSessionQueryIdentity();
+  return <DocumentsSession key={JSON.stringify(identity)} />;
+}
+
+function DocumentsSession() {
   const { user } = useAuthStore();
   const mutateAllowed = can(user?.role, 'manage', 'documents');
 
@@ -336,6 +343,7 @@ export default function DocumentsPage() {
           >
             <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
+          {!mutateAllowed && <span className="text-sm" style={{ color: T.muted }}>للقراءة فقط</span>}
           {mutateAllowed && (
             <Button tone="green" full={false} onClick={() => setShowForm(true)}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

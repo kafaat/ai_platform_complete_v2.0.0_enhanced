@@ -1923,18 +1923,18 @@ export interface MaintenanceCreateInput {
   notes?:          string;
 }
 
-type EquipmentReadOptions = { signal?: AbortSignal; expectedAuthScope?: string };
+type SessionRequestOptions = { signal?: AbortSignal; expectedAuthScope?: string };
 
-export const fetchEquipment = (options?: EquipmentReadOptions): Promise<Equipment[]> =>
+export const fetchEquipment = (options?: SessionRequestOptions): Promise<Equipment[]> =>
   kongApi.get<Equipment[]>('/api/v1/equipment', options).then(r => {
     if (!Array.isArray(r.data)) throw new Error('Invalid equipment response');
     return r.data;
   });
 
-export const createEquipment = (payload: EquipmentCreateInput, options?: EquipmentReadOptions): Promise<Equipment> =>
+export const createEquipment = (payload: EquipmentCreateInput, options?: SessionRequestOptions): Promise<Equipment> =>
   kongApi.post<Equipment>('/api/v1/equipment', payload, options).then(r => r.data);
 
-export const fetchMaintenance = (equipmentId: string, options?: EquipmentReadOptions): Promise<MaintenanceRecord[]> =>
+export const fetchMaintenance = (equipmentId: string, options?: SessionRequestOptions): Promise<MaintenanceRecord[]> =>
   kongApi.get<MaintenanceRecord[]>(`/api/v1/equipment/${encodeURIComponent(equipmentId)}/maintenance`, options).then(r => {
     if (!Array.isArray(r.data)) throw new Error('Invalid maintenance response');
     return r.data;
@@ -1944,7 +1944,7 @@ export const fetchMaintenance = (equipmentId: string, options?: EquipmentReadOpt
 export const logMaintenance = (
   equipmentId: string,
   payload: MaintenanceCreateInput,
-  options?: EquipmentReadOptions,
+  options?: SessionRequestOptions,
 ): Promise<MaintenanceRecord> =>
   kongApi.post<MaintenanceRecord>(`/api/v1/equipment/${encodeURIComponent(equipmentId)}/maintenance`, payload, options).then(r => r.data);
 
@@ -2337,11 +2337,11 @@ export interface MasterDataCreateInput {
   metadata?: Record<string, unknown>;
 }
 
-export const fetchMasterData = (category: MasterDataCategory): Promise<MasterDataEntry[]> =>
-  kongApi.get<MasterDataEntry[]>('/api/v1/master-data', { params: { category } }).then(r => (Array.isArray(r.data) ? r.data : []));
+export const fetchMasterData = (category: MasterDataCategory, options?: SessionRequestOptions): Promise<MasterDataEntry[]> =>
+  kongApi.get<MasterDataEntry[]>('/api/v1/master-data', { ...options, params: { category } }).then(r => (Array.isArray(r.data) ? r.data : []));
 
-export const createMasterDataEntry = (payload: MasterDataCreateInput): Promise<MasterDataEntry> =>
-  kongApi.post<MasterDataEntry>('/api/v1/master-data', payload).then(r => r.data);
+export const createMasterDataEntry = (payload: MasterDataCreateInput, options?: SessionRequestOptions): Promise<MasterDataEntry> =>
+  kongApi.post<MasterDataEntry>('/api/v1/master-data', payload, options).then(r => r.data);
 
 // ══════════════════════════════════════════════════════════════════
 // DOCUMENTS — سجلّ الوثائق (عقود/تقارير/صور/خرائط/نتائج مخبريّة)
@@ -2374,8 +2374,10 @@ export interface DocumentCreateInput {
 
 export const listDocuments = (
   filters?: { category?: DocumentCategory; field_id?: string },
+  options?: SessionRequestOptions,
 ): Promise<DocumentRecord[]> =>
   kongApi.get<DocumentRecord[]>('/api/v1/documents', {
+    ...options,
     params: {
       ...(filters?.category ? { category: filters.category } : {}),
       ...(filters?.field_id ? { field_id: filters.field_id } : {}),
@@ -2385,8 +2387,8 @@ export const listDocuments = (
 export const getDocument = (docId: string): Promise<DocumentRecord> =>
   kongApi.get<DocumentRecord>(`/api/v1/documents/${docId}`).then(r => r.data);
 
-export const createDocument = (payload: DocumentCreateInput): Promise<DocumentRecord> =>
-  kongApi.post<DocumentRecord>('/api/v1/documents', payload).then(r => r.data);
+export const createDocument = (payload: DocumentCreateInput, options?: SessionRequestOptions): Promise<DocumentRecord> =>
+  kongApi.post<DocumentRecord>('/api/v1/documents', payload, options).then(r => r.data);
 
 // ══════════════════════════════════════════════════════════════════
 // GOVERNANCE & AUDIT — أصل/أحداث/أوامر كيان + مفاتيح المشاركة (حيّ عبر البوابة)

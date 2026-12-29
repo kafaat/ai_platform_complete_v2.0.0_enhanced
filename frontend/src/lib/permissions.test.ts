@@ -53,7 +53,7 @@ describe('canAccess', () => {
   });
 
   it('worker لا يصل للصفحات الإداريّة ولا للتقارير/التحليلات خارج نطاقه', () => {
-    expect(canAccess('worker', 'master-data')).toBe(false);
+    expect(canAccess('worker', 'governance')).toBe(false);
     expect(canAccess('worker', 'reports')).toBe(false);
     expect(canAccess('worker', 'analytics')).toBe(false);
     // لكنّه يصل للصفحات التشغيليّة
@@ -71,13 +71,16 @@ describe('canAccess', () => {
 
   it('الحقول والوثائق والبيانات المرجعية تتبع صلاحيات واجهات الخدمة', () => {
     for (const role of ['admin', 'owner', 'manager', 'agronomist', 'expert', 'worker',
-      'viewer', 'platform_admin', '__proto__', 'constructor', undefined]) {
+      'viewer', 'farmer', 'platform_admin', '__proto__', 'constructor', undefined]) {
       const structural = ['admin', 'owner', 'manager'].includes(role ?? '');
       expect(can(role, 'create', 'field')).toBe(structural);
       for (const page of ['master-data', 'documents'] as const) {
         const allowed = structural || role === 'expert' || role === 'agronomist';
-        expect(canAccess(role, page)).toBe(allowed);
-        expect(can(role, 'manage', page)).toBe(allowed);
+        const reader = allowed || role === 'worker' || role === 'viewer' || role === 'farmer';
+        expect(canAccess(role, page)).toBe(reader);
+        for (const action of ['create', 'edit', 'manage'] as const) {
+          expect(can(role, action, page)).toBe(allowed);
+        }
       }
     }
   });

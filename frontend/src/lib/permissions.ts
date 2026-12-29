@@ -15,9 +15,13 @@ const ROLE_ALIASES: Record<string, Role> = {
   viewer: 'viewer',
 };
 
-export function normalizeRole(role?: string | null): Role {
+function knownTenantRole(role?: string | null): Role | undefined {
   const key = typeof role === 'string' ? role.toLowerCase() : '';
-  return Object.prototype.hasOwnProperty.call(ROLE_ALIASES, key) ? ROLE_ALIASES[key] : 'viewer'; // fail-closed
+  return Object.prototype.hasOwnProperty.call(ROLE_ALIASES, key) ? ROLE_ALIASES[key] : undefined;
+}
+
+export function normalizeRole(role?: string | null): Role {
+  return knownTenantRole(role) ?? 'viewer';
 }
 
 // كلّ الصفحات (مرجع). owner/manager/agronomist: وصول كامل.
@@ -93,7 +97,9 @@ const ROLE_PAGES: Record<Role, readonly PageId[]> = {
 
 /** هل يحقّ للدور فتح هذه الصفحة؟ */
 export function canAccess(role: string | undefined, page: PageId): boolean {
-  if (page === 'documents' || page === 'master-data') return can(role, 'manage', page);
+  // DOCUMENT_VIEW and MASTER_DATA_VIEW include all five tenant roles. The
+  // fallback viewer used by the rest of the UI is not a tenant identity.
+  if (page === 'documents' || page === 'master-data') return knownTenantRole(role) !== undefined;
   return ROLE_PAGES[normalizeRole(role)].includes(page);
 }
 
@@ -140,6 +146,10 @@ const RESOURCE_OVERRIDES: Record<string, number> = {
   // (Pivot/Zones) تطلبه، فإظهارها للعامل يعني زرّ حفظ ينتهي بـ403.
   'edit:field': ROLE_RANK.manager,
   'create:field': ROLE_RANK.manager,
+  'create:master-data': ROLE_RANK.agronomist,
+  'edit:master-data': ROLE_RANK.agronomist,
+  'create:documents': ROLE_RANK.agronomist,
+  'edit:documents': ROLE_RANK.agronomist,
   'manage:master-data': ROLE_RANK.agronomist,
   'manage:documents': ROLE_RANK.agronomist,
   'approve:agent-tool': ROLE_RANK.agronomist, // ai_agronomist/approval_authz.py
