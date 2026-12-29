@@ -32,7 +32,7 @@
       "raw": 3855
     },
     "test_dependency_files": 2507,
-    "test_dependency_edges": 8915,
+    "test_dependency_edges": 8917,
     "test_dependency_bounded_files": 1429,
     "test_dependency_unresolved_relations": 31
   },
@@ -105787,6 +105787,16 @@
           "source": "shared/knowledge/georag_evidence.py",
           "kind": "import",
           "line": 200
+        },
+        {
+          "source": "tests_v9/test_advisor_shows_measurements.py",
+          "kind": "import",
+          "line": 436
+        },
+        {
+          "source": "tests_v9/test_b6m4_structured_advisory.py",
+          "kind": "import",
+          "line": 437
         }
       ],
       "unresolved": []
