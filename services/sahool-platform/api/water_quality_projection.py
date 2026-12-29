@@ -102,4 +102,3 @@ async def enqueue_water_projection(conn, tenant_id, field_id, sample):
     if not event_id:
         raise RuntimeError("projection request has no outbox event")
     return {**sample, "projection": {"request_id": request_id, "event_id": str(event_id)}}
-

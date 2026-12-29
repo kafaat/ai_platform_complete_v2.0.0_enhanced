@@ -158,4 +158,3 @@ def test_f01_no_ambiguous_season_and_outbox_failure_rolls_back(monkeypatch):
         assert await db.fetchval("SELECT count(*) FROM canonical_projection_requests WHERE field_id=$1",
                                  field) == 1
     _run(case)
-

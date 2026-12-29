@@ -162,7 +162,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "frontend/src/App.tsx:205",
+      "evidence": "frontend/src/realtime-call/api.ts:11",
       "from": "frontend",
       "from_kind": "component",
       "protocol": "ui",
@@ -172,7 +172,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "frontend/src/services/api.ts:582",
+      "evidence": "frontend/src/services/api.ts:660",
       "from": "frontend",
       "from_kind": "component",
       "protocol": "ui",
@@ -192,27 +192,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "frontend/src/components/AddFieldWithMap.tsx:390",
-      "from": "frontend",
-      "from_kind": "component",
-      "protocol": "ui",
-      "relation": "CALLS",
-      "resource": "/api/v1",
-      "to": "sahool-platform",
-      "to_kind": "component"
-    },
-    {
-      "evidence": "frontend/src/components/EquipmentReadinessCard.tsx:50",
-      "from": "frontend",
-      "from_kind": "component",
-      "protocol": "ui",
-      "relation": "CALLS",
-      "resource": "/api/v1",
-      "to": "sahool-platform",
-      "to_kind": "component"
-    },
-    {
-      "evidence": "frontend/src/components/SeasonSimulationDialog.tsx:1",
+      "evidence": "frontend/src/components/AddFieldWithMap.tsx:641",
       "from": "frontend",
       "from_kind": "component",
       "protocol": "ui",
@@ -302,6 +282,16 @@
       "to_kind": "component"
     },
     {
+      "evidence": "mobile/sahool_app/lib/core/network/api_client.dart:267",
+      "from": "mobile",
+      "from_kind": "component",
+      "protocol": "ui",
+      "relation": "CALLS",
+      "resource": "/auth/",
+      "to": "auth",
+      "to_kind": "component"
+    },
+    {
       "evidence": "mobile/sahool_app/lib/features/realtime/realtime_api.dart:15",
       "from": "mobile",
       "from_kind": "component",
@@ -309,6 +299,16 @@
       "relation": "CALLS",
       "resource": "/api/v1/realtime/sessions",
       "to": "realtime-session",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "mobile/sahool_app/lib/features/activities/data/activities_api.dart:25",
+      "from": "mobile",
+      "from_kind": "component",
+      "protocol": "ui",
+      "relation": "CALLS",
+      "resource": "/api/v1",
+      "to": "sahool-platform",
       "to_kind": "component"
     },
     {

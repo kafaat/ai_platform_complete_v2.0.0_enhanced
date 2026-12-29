@@ -132,6 +132,33 @@ def _inventory_service_names(repo: Path) -> list[str]:
     return out
 
 
+def _ui_routes(repo: Path, matches: list[Match], read_text: Callable[[Path], str]) -> list[dict]:
+    """Keep one production witness per UI and endpoint, independent of the report sample."""
+    witnesses = {}
+    for match in matches:
+        parts = Path(match.path).parts
+        if not parts or parts[0] not in {"frontend", "mobile"} or not match.pattern.startswith("/"):
+            continue
+        if any(name in parts for name in ("__tests__", "tests", "test", "e2e", "integration_test", "__mocks__")):
+            continue
+        if any(token in match.path for token in (".test.", ".spec.", "_test.dart", ".stories.", ".fixture.")):
+            continue
+        if Path(match.path).suffix not in {".ts", ".tsx", ".js", ".jsx", ".dart"}:
+            continue
+        key = (parts[0], match.pattern)
+        if key in witnesses:
+            continue
+        # A reference inside a comment or a package import (e.g. features/auth/)
+        # is not even static route evidence. Keep looking past the first match.
+        for number, line in enumerate(read_text(repo / match.path).splitlines(), 1):
+            if line.lstrip().startswith(("//", "/*", "*", "import ", "export ", "{/*")):
+                continue
+            if any(quote + match.pattern in line.split("//", 1)[0] for quote in ("'", '"', "`")):
+                witnesses[key] = {**match.__dict__, "line": number}
+                break
+    return list(witnesses.values())
+
+
 def run_gate(repo: Path, manifest_path: Path) -> tuple[bool, dict]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     rows: list[dict] = []
@@ -190,6 +217,7 @@ def run_gate(repo: Path, manifest_path: Path) -> tuple[bool, dict]:
                     "matched_patterns": matched_patterns,
                     "missing_patterns": missing_patterns,
                     "matches": [m.__dict__ for m in matches[:12]],
+                    **({"ui_routes": _ui_routes(repo, matches, read_text)} if evidence["kind"] == "ui" else {}),
                     "match_count": len(matches),
                 }
             )

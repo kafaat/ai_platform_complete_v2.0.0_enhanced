@@ -10,7 +10,7 @@
 | الجمهور | المسارات | مغطّى نصّيّاً |
 |---|---|---|
 | admin | 19 | 9 |
-| agronomist | 216 | 185 |
+| agronomist | 216 | 186 |
 | farmer | 241 | 192 |
 | internal | 455 | 131 |
 | manager | 55 | 54 |
@@ -245,7 +245,7 @@
 | `/api/v1/fields/{field_id}/imagery/process-date` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/imagery/refresh` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/imagery/timeline` | farmer | ✅ |
-| `/api/v1/fields/{field_id}/indicator-observations/{view}` | farmer | ✅ |
+| `/api/v1/fields/{field_id}/indicator-observations/{view}` | farmer | GET web |
 | `/api/v1/fields/{field_id}/input-traceability` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/irrigation-recommendation` | farmer | ✅ |
 | `/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation` | farmer | ✅ |
@@ -479,7 +479,7 @@
 | `/api/v1/rotation/suggest` | agronomist | ✅ |
 | `/api/v1/salinity/assess` | agronomist | ✅ |
 | `/api/v1/sampling/strategy` | agronomist | ✅ |
-| `/api/v1/scenario/economics` | agronomist | — |
+| `/api/v1/scenario/economics` | agronomist | POST web |
 | `/api/v1/scenario/planting-date` | agronomist | ✅ |
 | `/api/v1/scenario/rainfall` | agronomist | ✅ |
 | `/api/v1/scenario/temperature` | agronomist | ✅ |

@@ -145,3 +145,39 @@ def test_check_measures_and_writes_nothing(tmp_path, monkeypatch, capsys):
     assert json.loads((tmp_path / "out/r.json").read_text(encoding="utf-8"))["passed"] == 1
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert "service_feature_ui_contract_gate.py --check\n" in ci
+
+def test_ui_route_witness_survives_a_full_page_of_test_matches(tmp_path):
+    import json
+
+    for name in ("frontend/src", "mobile/lib"):
+        (tmp_path / name).mkdir(parents=True)
+    for index in range(14):
+        (tmp_path / f"frontend/src/a{index}.test.ts").write_text("'/api/v1/fields'")
+    for name in ("frontend/src/client.ts", "frontend/src/other.ts", "mobile/lib/client.dart"):
+        (tmp_path / name).write_text("get('/api/v1/fields')")
+    manifest = tmp_path / "contracts.json"
+    manifest.write_text(json.dumps({"services": [{
+        "service": "sample", "source": ["frontend/src/client.ts"],
+        "evidence": [{"kind": "ui", "roots": ["frontend", "mobile"], "patterns": ["/api/v1/fields"]}],
+    }]}))
+    ok, result = run_gate(tmp_path, manifest)
+    assert ok
+    group = result["services"][0]["evidence"][0]
+    assert len(group["matches"]) == 12 and group["match_count"] == 17
+    assert [m["path"] for m in group["ui_routes"]] == ["frontend/src/client.ts", "mobile/lib/client.dart"]
+
+def test_ui_route_excludes_imports_and_looks_past_comments(tmp_path):
+    import json
+
+    source = tmp_path / "mobile/lib/auth.dart"
+    source.parent.mkdir(parents=True)
+    source.write_text("import 'package:features/auth/view.dart';\n"
+                      "// '/api/agent/'\n// '/auth/login'\nclient.post('/auth/login');")
+    manifest = tmp_path / "contracts.json"
+    manifest.write_text(json.dumps({"services": [{
+        "service": "auth", "source": ["mobile/lib/auth.dart"],
+        "evidence": [{"kind": "ui", "roots": ["mobile"], "patterns": ["/auth/", "/api/agent/"]}],
+    }]}))
+    _, result = run_gate(tmp_path, manifest)
+    routes = result["services"][0]["evidence"][0]["ui_routes"]
+    assert [(m["pattern"], m["line"]) for m in routes] == [("/auth/", 4)]
