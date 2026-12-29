@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 783e9c17ba82ce3a24bd52ca635509f14083aca3
+          ref: adc6d7d1d268efab8991dde69c18d2d2e590d9cb
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -95,6 +95,20 @@ jobs:
       - name: Salinity owner
         if: always()
         run: python -m pytest -q -rs --tb=short services/sahool-platform/tests/test_salinity*.py
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: adc6d7d1d268efab8991dde69c18d2d2e590d9cb
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests_v9/requirements-test.txt
+      - run: python -m pip install -q -r tests_v9/requirements-test.txt
       - name: Lint and format
         if: always()
         run: |
@@ -108,7 +122,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 783e9c17ba82ce3a24bd52ca635509f14083aca3
+          ref: adc6d7d1d268efab8991dde69c18d2d2e590d9cb
       - run: |
           cd frontend
           npm ci --no-audit --no-fund
@@ -120,7 +134,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 783e9c17ba82ce3a24bd52ca635509f14083aca3
+          ref: adc6d7d1d268efab8991dde69c18d2d2e590d9cb
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -164,7 +178,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 783e9c17ba82ce3a24bd52ca635509f14083aca3
+          ref: adc6d7d1d268efab8991dde69c18d2d2e590d9cb
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -199,7 +213,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          ref: 783e9c17ba82ce3a24bd52ca635509f14083aca3
+          ref: adc6d7d1d268efab8991dde69c18d2d2e590d9cb
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -379,7 +393,7 @@ jobs:
               build:
                 context: .
                 dockerfile: services/guardrails-engine/Dockerfile
-                args: {SAHOOL_GIT_SHA: '783e9c17ba82ce3a24bd52ca635509f14083aca3', SAHOOL_BUILD_ID: 'advisor-r4-test'}
+                args: {SAHOOL_GIT_SHA: 'adc6d7d1d268efab8991dde69c18d2d2e590d9cb', SAHOOL_BUILD_ID: 'advisor-r4-test'}
               environment: [SAHOOL_AGENT_TOKEN]
             sahool-ai-agronomist:
               build: {context: ., dockerfile: services/ai_agronomist/Dockerfile}
