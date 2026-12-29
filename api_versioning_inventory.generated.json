@@ -1604,7 +1604,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 261,
+    "line": 250,
     "method": "GET",
     "path": "/healthz",
     "handler": "healthz",
@@ -1613,7 +1613,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 266,
+    "line": 255,
     "method": "GET",
     "path": "/health",
     "handler": "legacy_health",
@@ -1622,7 +1622,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 271,
+    "line": 260,
     "method": "GET",
     "path": "/readyz",
     "handler": "readyz",
@@ -1631,7 +1631,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 313,
+    "line": 302,
     "method": "GET",
     "path": "/contract",
     "handler": "contract",
@@ -1640,7 +1640,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 337,
+    "line": 326,
     "method": "GET",
     "path": "/",
     "handler": "root",
@@ -1649,7 +1649,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 346,
+    "line": 335,
     "method": "GET",
     "path": "/internal/fields/{field_id}",
     "handler": "internal_get_field",
@@ -1658,7 +1658,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 378,
+    "line": 367,
     "method": "GET",
     "path": "/internal/fields",
     "handler": "internal_list_fields",
@@ -10577,7 +10577,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 56,
+    "line": 60,
     "method": "GET",
     "path": "/runtime-identity",
     "handler": "runtime_evidence_identity",
@@ -10586,7 +10586,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 23,
+    "line": 27,
     "method": "GET",
     "path": "/healthz",
     "handler": "rt.healthz",
@@ -10595,7 +10595,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 24,
+    "line": 28,
     "method": "GET",
     "path": "/health",
     "handler": "rt.health",
@@ -10604,7 +10604,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 25,
+    "line": 29,
     "method": "GET",
     "path": "/readyz",
     "handler": "rt.readyz",
@@ -10613,7 +10613,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 26,
+    "line": 30,
     "method": "GET",
     "path": "/metrics",
     "handler": "rt.metrics",
@@ -10622,7 +10622,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 27,
+    "line": 31,
     "method": "GET",
     "path": "/",
     "handler": "rt.root",
@@ -10631,7 +10631,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 28,
+    "line": 32,
     "method": "GET",
     "path": "/contract",
     "handler": "rt.contract",
@@ -10640,7 +10640,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 29,
+    "line": 33,
     "method": "POST",
     "path": "/v1/weather/raw/process",
     "handler": "rt.raw_weather_process",
@@ -10649,7 +10649,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 30,
+    "line": 34,
     "method": "GET",
     "path": "/v1/weather/current",
     "handler": "rt.current_weather",
@@ -10658,7 +10658,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 31,
+    "line": 35,
     "method": "GET",
     "path": "/v1/weather/forecast",
     "handler": "rt.forecast_weather",
@@ -10667,7 +10667,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 32,
+    "line": 36,
     "method": "GET",
     "path": "/v1/weather/historical",
     "handler": "rt.historical_weather",
@@ -10676,7 +10676,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 33,
+    "line": 37,
     "method": "GET",
     "path": "/v1/weather/operation-window",
     "handler": "rt.operation_window",
@@ -10685,7 +10685,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 34,
+    "line": 38,
     "method": "GET",
     "path": "/v1/weather/operation-plan",
     "handler": "rt.operation_plan",
@@ -10694,7 +10694,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 35,
+    "line": 39,
     "method": "GET",
     "path": "/v1/weather/thermal-stress",
     "handler": "rt.thermal_stress",
@@ -10703,7 +10703,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 36,
+    "line": 40,
     "method": "GET",
     "path": "/v1/weather/lodging-risk",
     "handler": "rt.lodging_risk",
@@ -10712,7 +10712,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 37,
+    "line": 41,
     "method": "GET",
     "path": "/v1/weather/pollination-risk",
     "handler": "rt.pollination_risk",
@@ -10721,7 +10721,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 38,
+    "line": 42,
     "method": "GET",
     "path": "/v1/weather/chill-accumulation",
     "handler": "rt.chill_accumulation",
@@ -10730,7 +10730,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 39,
+    "line": 43,
     "method": "POST",
     "path": "/v1/weather/agro/et0",
     "handler": "rt.agro_et0",
@@ -10739,7 +10739,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 40,
+    "line": 44,
     "method": "POST",
     "path": "/v1/weather/agro/et0/series",
     "handler": "rt.agro_et0_series",
@@ -10748,7 +10748,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 41,
+    "line": 45,
     "method": "POST",
     "path": "/v1/weather/agro/etc/hourly",
     "handler": "rt.agro_hourly_etc",
@@ -10757,7 +10757,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 42,
+    "line": 46,
     "method": "POST",
     "path": "/v1/weather/agro/gdd",
     "handler": "rt.agro_gdd",
@@ -10766,7 +10766,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 43,
+    "line": 47,
     "method": "POST",
     "path": "/v1/weather/agro/vpd",
     "handler": "rt.agro_vpd",
@@ -10775,7 +10775,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 44,
+    "line": 48,
     "method": "POST",
     "path": "/v1/weather/agro/canonical-state",
     "handler": "rt.agro_canonical_state",
@@ -10784,7 +10784,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 45,
+    "line": 49,
     "method": "POST",
     "path": "/v1/weather/agro/state-report",
     "handler": "rt.agro_weather_state_report",
@@ -10793,7 +10793,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 46,
+    "line": 50,
     "method": "GET",
     "path": "/v1/weather/tile-data/{z}/{x}/{y}",
     "handler": "rt.tile_data",
@@ -10802,7 +10802,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 47,
+    "line": 51,
     "method": "GET",
     "path": "/v1/weather/operation-tile-data/{z}/{x}/{y}",
     "handler": "rt.operation_tile_data",
@@ -10811,7 +10811,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 48,
+    "line": 52,
     "method": "GET",
     "path": "/v1/weather/tile-series/{z}/{x}/{y}",
     "handler": "rt.tile_series",
@@ -10820,7 +10820,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 49,
+    "line": 53,
     "method": "GET",
     "path": "/v1/weather/wind-grid/{z}/{x}/{y}",
     "handler": "rt.wind_grid",
@@ -10829,7 +10829,7 @@
   {
     "service": "weather-service",
     "file": "services/weather-service/main.py",
-    "line": 50,
+    "line": 54,
     "method": "GET",
     "path": "/v1/weather/cache-stats",
     "handler": "rt.tile_cache_stats",
