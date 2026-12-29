@@ -425,7 +425,6 @@ def test_a_harvest_never_holds_the_season_while_the_field_is_being_deleted():
     _run(go())
 
 
-# ── market listings are checked against the lot ─────────────────────────────────────────────
 @pytest.mark.parametrize("reader", ["income with its own receipt", "yield history"])
 def test_a_reader_of_field_and_season_asks_for_the_field_first(reader):
     """``FOR SHARE OF f,s`` locks in the order it is written, and a deletion holds the field."""
@@ -465,22 +464,29 @@ def test_a_reader_of_field_and_season_asks_for_the_field_first(reader):
                     "UPDATE seasons SET harvest_digest = $2 WHERE season_id = $1", season, "0" * 64
                 )
 
+            async def ask():
+                if reader == "yield history":
+                    req = FieldRecommendationRequest(field_id=field, farm_id=farm, crop="wheat")
+                    now = await app.fetchval("SELECT now()")
+                    return await hr._load_history(app, owner, req, season, now)
+                income = RevenueRecordIn(
+                    season_id=season,
+                    field_id=field,
+                    revenue_date=date(2026, 12, 5),
+                    amount=5,
+                    currency="YER",
+                    distinct_receipt_line="straw",
+                    distinct_from_receipt_line="grain",
+                )
+                return await income.insert_args(app, owner, "rev")
+
             async def read():
                 async with app.transaction():
-                    if reader == "yield history":
-                        req = FieldRecommendationRequest(field_id=field, farm_id=farm, crop="wheat")
-                        now = await app.fetchval("SELECT now()")
-                        return await hr._load_history(app, owner, req, season, now)
-                    income = RevenueRecordIn(
-                        season_id=season,
-                        field_id=field,
-                        revenue_date=date(2026, 12, 5),
-                        amount=5,
-                        currency="YER",
-                        distinct_receipt_line="straw",
-                        distinct_from_receipt_line="grain",
-                    )
-                    return await income.insert_args(app, owner, "rev")
+                    await ask()
+                    # Both rows stay held until the reader is done, not the field alone.
+                    for row in ("fields WHERE field_id = $1", "seasons WHERE field_id = $1"):
+                        with pytest.raises(asyncpg.LockNotAvailableError):
+                            await admin.execute(f"SELECT 1 FROM {row} FOR UPDATE NOWAIT", field)
 
             deletion = admin.transaction()
             await deletion.start()
@@ -512,6 +518,7 @@ def test_a_reader_of_field_and_season_asks_for_the_field_first(reader):
     _run(go())
 
 
+# ── market listings are checked against the lot ─────────────────────────────────────────────
 @pytest.fixture()
 def market(monkeypatch):
     """DW-02: the platform creates listings (POST /internal/market/sales-listings); the market
