@@ -70,6 +70,49 @@ def test_other_intents_and_refusals(monkeypatch, q):
     assert "اختيار المحصول" not in body["answer_ar"]
 
 
+@pytest.mark.parametrize(
+    "q",
+    [
+        "أفضل وقت لري محصول الذرة",
+        "رتب محاصيل المزرعة حسب احتياج الماء",
+        "ما أفضل طريقة لحصاد محصول البصل",
+        "افضل مسافة بين اشجار اللوز",
+        "ما سبب اصفرار المحصول وما العلاج المناسب",
+        "كيف أحصل على أفضل محصول من البطاطس",
+        "أي حقل أعطى أفضل محصول العام الماضي",
+        "أي سماد ينفع لزراعة القمح",
+        "ما العمق المناسب لزراعة الذرة",
+        "متى أزرع القمح",
+        "كم أزرع من البذور",
+        "ما المحاصيل المزروعة في مزرعتي",
+        "what depth should I plant wheat",
+        "what spacing should we plant corn at",
+    ],
+)
+def test_ordinary_questions_keep_their_own_answer(q):
+    from services.ai_agronomist.field_answer import planting_question
+
+    assert not planting_question(q)
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        *QUESTIONS,
+        "ما المحصول المناسب لأرضي",
+        "أفضل محصول للموسم الشتوي",
+        "هل تصلح أرضي لزراعة القمح",
+        "ماذا أزرع بعد القمح",
+        "اقترح لي محصول للصيف",
+        "what crop is best for my field",
+    ],
+)
+def test_which_crop_to_plant_is_recognised(q):
+    from services.ai_agronomist.field_answer import planting_question
+
+    assert planting_question(q)
+
+
 def test_no_screen_for_other_depth_sensor_or_unconfirmed_receipt(monkeypatch):
     _at_fixture_time(monkeypatch)
     for state, receipt in [

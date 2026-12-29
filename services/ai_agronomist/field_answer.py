@@ -661,19 +661,35 @@ def field_answer(
 GERMINATION_SCREEN = {"wheat": ("القمح", 4.5), "barley": ("الشعير", 5.0)}
 
 
+_CROPS = r"(?:ال)?(?:محاصيل|اشجار|محصول|شجرة)\b"
+_BEST = r"(?:افضل|انسب)(?: \d+)?"
+_WHAT_TO_PLANT = re.compile(
+    r"\b(?:ماذا|ما ذا|ويش|ايش|اش|وش|شنو|ايه) (?:[ان]زرع|[ان]غرس)\b"
+    r"|\bwhat(?: (?:crops?|trees?|fruit|vegetables?|and|or|else|kinds?|types?|of))*"
+    r" (?:should|can|could) (?:i|we) (?:grow|plant)\b"
+)
+_WHICH_CROP = re.compile(
+    # The crop itself is asked for: the noun follows the question word or the superlative.
+    # «أفضل وقت لري محصول الذرة» asks for a time, «كيف أحصل على أفضل محصول» for a yield.
+    rf"\b(?:ما|ماهي|ماهو|اي|ايش|وش)(?: هي| هو)? {_CROPS}"
+    r".{0,55}(?:مناسب|تناسب|يناسب|اصلح|تصلح|يصلح|ازرع|تنفع|ينفع)"
+    rf"|(?:^|\b(?:ما|ماهي|ماهو|ايش|وش|رتب|اقترح|اختر)(?: هي| هو| لي| لنا| علي)? ){_BEST} {_CROPS}"
+    rf"|\b(?:اقترح|اختر)(?: لي| لنا| علي)? {_CROPS}"
+    r"|\b(?:اصلح|تصلح|يصلح|ينفع|يناسب|تناسب|مناسبة?)(?: \S+){0,2} لزراعة\b"
+    r"|\b(?:what|which) (?:crops?|trees?)\b.{0,20}\b(?:best|suitable|suits?)\b"
+)
+_ANOTHER_SUBJECT = re.compile(
+    r"سماد|اسمدة|تسميد|مبيد|رش|علاج|مرض|امراض|افة|افات|اصفرار|بذور|تقاوي|مسافة|عمق|كمية"
+    r"|موعد|وقت|متي|كيف|طريقة|حصاد|سعر|تكلفة|fertili|pesticide|spray|disease|spacing|depth"
+)
+
+
 def planting_question(question: str) -> bool:
+    """Which crop to plant, and nothing else: this answer replaces the ordinary one."""
     q = " ".join(_normalize(question).split())
-    return bool(
-        re.search(
-            r"\b(?:ماذا|ما ذا|ويش|ايش|اش|وش|شنو|ايه) (?:[ان]زرع|[ان]غرس)\b"
-            r"|\b(?:ما|اي|انسب|افضل|رتب|اقترح|اختر)\b.{0,45}\b(?:ال)?(?:محاصيل|اشجار|محصول|شجرة)\b"
-            r".{0,55}(?:مناسب|تناسب|اصلح|ازرع|تنفع|تصلح)"
-            r"|\b(?:افضل|انسب|اقترح|رتب)\b.{0,25}\b(?:ال)?(?:محاصيل|اشجار|محصول|شجرة)\b"
-            r"|\b(?:اصلح|تصلح|ينفع|يناسب) لزراعة\b"
-            r"|\b(?:what|which)\b.{0,60}\b(?:should|can|could) (?:i|we) (?:grow|plant)\b",
-            q,
-        )
-    )
+    if _WHAT_TO_PLANT.search(q):
+        return True
+    return bool(_WHICH_CROP.search(q)) and not _ANOTHER_SUBJECT.search(q)
 
 
 def planting_answer(question: str, *, owner: bool, **context) -> FieldAnswer:
