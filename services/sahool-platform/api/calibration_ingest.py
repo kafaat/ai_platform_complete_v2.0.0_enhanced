@@ -38,7 +38,7 @@ from core.learning.prediction_calibration import (
 from core.outcome_reconciler import find_stored_value, recommendation_outcome_eligibility
 from core.season_phenology import resolve_crop_id
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from api.calibration import normalize_region
 from api.field_context import _season_stage
@@ -293,6 +293,28 @@ class IrrigationCalibrationRequest(BaseModel):
     action: Literal["activate", "revoke"]
 
 
+class IrrigationCalibrationChange(IrrigationCalibrationRequest, extra="forbid"):
+    """Strict nested change for guarded clients. Legacy requests retain their schema."""
+
+
+class GuardedIrrigationCalibrationRequest(BaseModel, extra="forbid"):
+    # Distinct outer actions ensure that even a legacy server cannot apply a preview.
+    action: Literal["preview", "confirm"]
+    change: IrrigationCalibrationChange
+    expected_season_id: str = Field(min_length=1)
+    expected_scope_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def validate_action(self):
+        if (self.action == "confirm") != (self.expected_scope_digest is not None):
+            raise ValueError("calibration_scope_digest_required_only_on_confirmation")
+        if self.change.action == "revoke" and (
+            self.change.valid_until is not None or self.change.raw_fraction is not None
+        ):
+            raise ValueError("calibration_revoke_requires_evidence_only")
+        return self
+
+
 async def irrigation_calibration_scope(conn, tenant_id, field_id, season, crop, stage):
     if not season or not crop or not stage:
         return None
@@ -420,7 +442,80 @@ async def active_raw_activation(
     )
 
 
-async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, now=None):
+async def _lock_irrigation_calibration(conn, tenant_id, field_id):
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        f"irrigation-calibration:{tenant_id}:{field_id}",
+    )
+
+
+async def _require_irrigation_calibration_access(conn, user, farm):
+    from core.authorization import Permission
+
+    from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+
+    await require_server_farm_scope(conn, user, refresh=True)
+    if not user.farm_access_all and (
+        not farm or not allowed_on_server_farm(user, Permission.CALIBRATION_RUN, farm)
+    ):
+        raise HTTPException(403, detail="farm_access_denied")
+
+
+async def guarded_irrigation_calibration(conn, user, field_id, guard):
+    """Re-read the target and grants under the same transaction used by the writer."""
+    from api.field_context import _field_season_context, field_irrigation_type
+    from api.idempotency import short_lock_waits
+
+    tenant_id = str(user.tenant_id)
+    async with short_lock_waits(conn):
+        await _lock_irrigation_calibration(conn, tenant_id, field_id)
+        field = await conn.fetchrow(
+            "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
+            tenant_id,
+            field_id,
+        )
+        if not field:
+            raise HTTPException(404, detail="field_not_found")
+        farm = field["farm_id"]
+        await _require_irrigation_calibration_access(conn, user, farm)
+        seasons = await conn.fetch(
+            """SELECT season_id, irrigation_type FROM seasons
+               WHERE tenant_id=$1::uuid AND field_id=$2 AND status='active' FOR SHARE""",
+            tenant_id,
+            field_id,
+        )
+        if len(seasons) != 1 or str(seasons[0]["season_id"]) != guard.expected_season_id:
+            raise HTTPException(409, detail="irrigation_calibration_scope_changed")
+        season = seasons[0]
+        _, _, crop, stage, sowing = await _field_season_context(conn, field_id)
+        scope = await irrigation_calibration_scope(conn, tenant_id, field_id, season, crop, stage)
+        if not scope:
+            raise HTTPException(409, detail="irrigation_calibration_scope_unavailable")
+        context = {
+            "farm_id": farm,
+            "sowing_date": sowing.isoformat(),
+            "irrigation_type": await field_irrigation_type(conn, field_id, season),
+            "effect": (
+                await irrigation_calibration_effect(conn, field_id, season, crop)
+                if guard.change.action == "activate"
+                else {"takes_effect": False, "reason": "revoked"}
+            ),
+        }
+        return await record_irrigation_calibration(
+            conn,
+            tenant_id,
+            str(user.user_id),
+            scope,
+            guard.change,
+            guard=guard,
+            context=context,
+            user=user,
+        )
+
+
+async def record_irrigation_calibration(
+    conn, tenant_id, actor, scope, req, *, now=None, guard=None, context=None, user=None
+):
     if scope is None:
         raise HTTPException(409, detail="irrigation_calibration_scope_unavailable")
     now = now or datetime.now(UTC)
@@ -433,20 +528,20 @@ async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, n
     ):
         raise HTTPException(422, detail="calibration_review_activation_requires_review_only")
     values = {**scope, "evidence_ref": reference, "evidence_sha256": req.evidence_sha256}
-    # Serialize activation and revocation inside this field's scope.
-    await conn.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        f"irrigation-calibration:{tenant_id}:{scope['field_id']}",
-    )
-    if req.action == "activate":
-        if req.valid_until is None or req.valid_until.utcoffset() is None or req.valid_until <= now:
-            raise HTTPException(422, detail="calibration_validity_required")
+    if guard is None:  # Guarded requests already hold this lock, before reading the field.
+        await _lock_irrigation_calibration(conn, tenant_id, scope["field_id"])
+    if req.action == "activate" and (
+        req.valid_until is None or req.valid_until.utcoffset() is None or req.valid_until <= now
+    ):
+        raise HTTPException(422, detail="calibration_validity_required")
+    if req.action == "activate" or guard is not None:
         saved = await conn.fetchrow(
             """SELECT id, updated_at, override_values, source_ar FROM calibration_override
                WHERE tenant_id=$1::uuid AND region=$2 AND validated FOR SHARE""",
             tenant_id,
             scope["region"],
         )
+    if req.action == "activate":
         draft = saved["override_values"] if saved else {}
         if isinstance(draft, str):
             draft = json.loads(draft)
@@ -492,12 +587,45 @@ async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, n
     latest = await conn.fetchrow(
         _LATEST_SQL, tenant_id, scope["region"], scope["field_id"], json.dumps(scope)
     )
-    if latest and latest["action"] == action:
-        previous = latest["new_values"]
-        if isinstance(previous, str):
-            previous = json.loads(previous)
-        if previous == values:
-            return {"version": str(latest["audit_id"]), "action": req.action, **values}
+    unchanged = bool(
+        latest and latest["action"] == action and _json_value(latest["new_values"]) == values
+    )
+    if guard is not None:
+        current = await resolve_irrigation_calibration(conn, tenant_id, scope, now=now)
+        if req.action == "revoke" and not current:
+            raise HTTPException(409, detail="irrigation_calibration_not_active")
+        target = {
+            **scope,
+            **context,
+            "tenant_id": tenant_id,
+            "actor_id": actor,
+            "action": req.action,
+            "current_fraction": current["raw_fraction"] if current else None,
+            "current_until": current["valid_until"] if current else None,
+            "raw_fraction": values.get("raw_fraction"),
+            "valid_until": values.get("valid_until"),
+            "unchanged": unchanged,
+        }
+        digest = evidence_digest(
+            {
+                "target": target,
+                "values": values,
+                "previous": str(latest["audit_id"]) if latest else None,
+                "request": req.model_dump(mode="json"),
+            }
+        )
+        if guard.action == "preview":
+            return {**target, "scope_digest": digest, "mode": "preview"}
+        if digest != guard.expected_scope_digest:
+            raise HTTPException(409, detail="irrigation_calibration_scope_changed")
+        result = {**target, "scope_digest": digest, "mode": "confirmed"}
+    else:
+        result = {"action": req.action, **values}
+    if unchanged:
+        return {"version": str(latest["audit_id"]), **result}
+    if guard is not None:
+        # The application may only read grants. Refresh again after any override lock wait.
+        await _require_irrigation_calibration_access(conn, user, context["farm_id"])
     version = await conn.fetchval(
         """INSERT INTO calibration_audit
            (tenant_id, region, action, new_values, source_ar, actor, created_at)
@@ -509,7 +637,7 @@ async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, n
         values["evidence_ref"],
         actor,
     )
-    return {"version": str(version), "action": req.action, **values}
+    return {"version": str(version), **result}
 
 
 async def irrigation_calibration_effect(conn, field_id: str, season, crop) -> dict:
