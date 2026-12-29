@@ -1133,6 +1133,16 @@
       "owner": "decision-service",
       "tracking": "E03-retired-compatibility-removal"
     },
+    "POST /api/v1/decisions/{decision_id}/execution-plan": {
+      "consumer": "web",
+      "call_chain": [
+        "services/api/planActions.ts",
+        "planReviewedTask",
+        "components/approvals/PlanActions.tsx",
+        "TaskPlanning",
+        "components/approvals/DecisionPlanHistory.tsx"
+      ]
+    },
     "POST /api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute": {
       "consumer": "web",
       "call_chain": [

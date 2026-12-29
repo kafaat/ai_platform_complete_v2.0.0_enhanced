@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "790e7542b122f276d2f69dcc7108014d256d334ada49e1e445b961c91c7a13fc",
+  "inventory_sha256": "59f1c1dffdc7cb29d7cbaa6244c8bfecc85398a21ac51aad5a864da4ac31e94b",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -2594,7 +2594,7 @@
     {
       "classification": "domain",
       "function": "internal_field_state",
-      "line": 107,
+      "line": 111,
       "method": "GET",
       "path": "/internal/fields/{field_id}/state",
       "source": "api/routers/internal_service.py"
@@ -4634,7 +4634,7 @@
     {
       "classification": "domain",
       "function": "internal_ai_advice_event",
-      "line": 325,
+      "line": 332,
       "method": "POST",
       "path": "/internal/events/ai-advice",
       "source": "api/routers/internal_service.py"

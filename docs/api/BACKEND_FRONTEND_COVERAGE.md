@@ -151,7 +151,7 @@
 | `/api/v1/decision/{decision_id}/lineage` | agronomist | ✅ |
 | `/api/v1/decisions/review-queue` | agronomist | ✅ |
 | `/api/v1/decisions/{decision_id}/agronomic-evidence` | agronomist | ✅ |
-| `/api/v1/decisions/{decision_id}/execution-plan` | agronomist | ✅ |
+| `/api/v1/decisions/{decision_id}/execution-plan` | agronomist | POST web |
 | `/api/v1/decisions/{decision_id}/review` | agronomist | ✅ |
 | `/api/v1/devices` | manager | ✅ |
 | `/api/v1/devices/fleet-health` | manager | GET web |
