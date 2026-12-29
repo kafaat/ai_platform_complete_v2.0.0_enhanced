@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pytest
 
+from tests_v9.platform_test_login import create_platform_test_login
+
 pytestmark = [pytest.mark.integration]
 
 # Switch read before any import (test_certification_switch_precedes_importorskip): on the
@@ -119,28 +121,12 @@ class Live:
         self.other_field = f"gov-ofield-{tag}"
         self.season_id = f"gov-season-{tag}"  # a `seasons` row, not a season project
         self.other_season = f"gov-oseason-{tag}"  # another tenant's `seasons` row
-        self.role: str | None = None
         self.farm_id: str | None = None
 
     async def __aenter__(self):
         self.owner = await asyncpg.connect(DSN)
-        if await self.owner.fetchval(
-            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
-        ):
-            self.role = f"gov_rls_{uuid.uuid4().hex[:10]}"
-            await self.owner.execute(
-                f'CREATE ROLE "{self.role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
-                f'GRANT USAGE ON SCHEMA public TO "{self.role}";'
-                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{self.role}";'
-                f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{self.role}";'
-            )
-        role = self.role
-
-        async def setup(conn):
-            if role:
-                await conn.execute(f'SET ROLE "{role}"')
-
-        self.pool = await asyncpg.create_pool(DSN, min_size=1, max_size=3, setup=setup)
+        app_dsn, self.cleanup_login = await create_platform_test_login(DSN)
+        self.pool = await asyncpg.create_pool(app_dsn, min_size=1, max_size=3)
         today = date.today()
         for field, tenant, season in (
             (self.field_id, self.tenant, self.season_id),
@@ -280,8 +266,7 @@ class Live:
                         await o.execute(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", tenant)
         finally:
             await self.pool.close()
-            if self.role:
-                await o.execute(f'DROP OWNED BY "{self.role}"; DROP ROLE "{self.role}"')
+            await self.cleanup_login()
             await o.close()
 
 

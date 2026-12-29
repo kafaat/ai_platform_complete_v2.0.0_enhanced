@@ -108,7 +108,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 930 → 929 (farm scope, ADR-0053): the two list filters share one rule in api.farm_scope.
     # 929 → 925: seasonal economic projection moved to api.farm_ledger_amounts.SeasonIncome.
     # 925 → 906: the summary's answer moved to core.farm_operations_ledger.summary_payload.
-    "services/sahool-platform/api/routers/farm_operations_ledger.py": 906,
+    # 906 → 868: move typed ledger writes behind the field-management v344 command.
+    "services/sahool-platform/api/routers/farm_operations_ledger.py": 868,
     # decision_review.py is now below the ceiling after extracting queue and input checks.
 }
 

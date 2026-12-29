@@ -280,8 +280,25 @@ class _Conn:
     def __init__(self):
         self.calls: list[tuple[str, tuple]] = []
 
+    def transaction(self):
+        from contextlib import nullcontext
+
+        return nullcontext()
+
+    async def fetchrow(self, sql):
+        return "none", "11111111-1111-1111-1111-111111111111"
+
     async def execute(self, sql, *args):
-        self.calls.append((sql, args))
+        assert "ROLE" in sql or "set_config" in sql
+
+    async def fetchval(self, sql, tenant, kind, payload):
+        import json
+
+        assert "public.field_record_farm_ledger" in sql
+        record = json.loads(payload)
+        assert record["tenant_id"] == tenant
+        self.calls.append((kind, record))
+        return record["operation_id"]
 
 
 class _Obj:
@@ -335,20 +352,12 @@ async def test_persist_operation_subrecords_writes_each_kind_with_the_operation_
         inputs=[],
     )
     assert counts == {"water": 1, "energy": 1, "equipment": 1, "labor": 2, "inputs": 0}
-    tables = [sql.split("INSERT INTO ")[1].split()[0] for sql, _ in conn.calls]
-    assert tables == [
-        "farm_water_records",
-        "farm_energy_records",
-        "farm_equipment_records",
-        "farm_labor_records",
-        "farm_labor_records",
-    ]
-    for _sql, args in conn.calls:
-        assert args[0] == "11111111-1111-1111-1111-111111111111"
-        assert args[1] == "oplog_abc"
-        assert args[2] == date(2026, 1, 2)
-    # الحجمُ الغائب يُدرَج None لا 0 (U04 يبدأ من الإدخال).
-    assert conn.calls[0][1][9] is None
+    assert [kind for kind, _ in conn.calls] == ["water", "energy", "equipment", "labor", "labor"]
+    for _, record in conn.calls:
+        assert record["tenant_id"] == "11111111-1111-1111-1111-111111111111"
+        assert record["operation_id"] == "oplog_abc"
+        assert record["record_date"] == "2026-01-02"
+    assert conn.calls[0][1]["water_volume_m3"] is None
 
 
 @pytest.mark.asyncio

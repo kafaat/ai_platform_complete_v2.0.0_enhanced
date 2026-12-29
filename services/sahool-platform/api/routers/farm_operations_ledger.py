@@ -173,14 +173,9 @@ async def create_operation_ledger_record(
                 await _assert_farm_in_tenant(conn, tenant_id, req.farm_id)
                 await assert_scope_consistent(conn, tenant_id, req)
                 async with conn.transaction():
-                    await conn.execute(
-                        """INSERT INTO farm_operation_ledger
-                           (operation_id, tenant_id, season_id, production_unit_id, farm_id, field_id,
-                            operation_type, operation_date, execution_mode, contractor_id, status,
-                            notes, cost_amount, cost_category, currency, sync_status, created_by,
-                            task_id, created_at, updated_at)
-                           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                                   $12, $13, $14, $15, $16, $17, $18, now(), now())""",
+                    await ledger_core.record_farm(
+                        conn,
+                        "operation",
                         operation_id,
                         str(user.tenant_id),
                         req.season_id,
@@ -401,12 +396,9 @@ async def _write_harvest_receipt(conn, scope, user_id, action, sale, amount):
     _require_enabled()
     (tenant_id, field_id, season_id), eid = scope, action.custody_event_id
     if isinstance(action, Reversal):
-        return await conn.fetchval(
-            """UPDATE farm_revenue_records SET harvest_reversed_amount=amount, amount=0,
-                  harvest_reversal_ref=$3, harvest_reversal_reason=$5,
-                  harvest_reversed_at=now(), harvest_reversed_by=$4
-               WHERE tenant_id=$1::uuid AND custody_event_id=$2 AND harvest_reversal_ref IS NULL
-                 AND field_id=$6 AND season_id=$7 RETURNING revenue_id""",
+        return await ledger_core.record_farm(
+            conn,
+            "reverse",
             tenant_id,
             eid,
             action.receipt_line,
@@ -418,26 +410,16 @@ async def _write_harvest_receipt(conn, scope, user_id, action, sale, amount):
     args = action.posting_args(scope, user_id, sale, amount)
     if action.manual_revenue_id:
         # Attach evidence to the exact manual row. The DB checks original values too.
-        return await conn.fetchval(
-            """UPDATE farm_revenue_records r SET custody_event_id=$10, harvest_receipt_line=$11,
-                      harvest_linked_by=$9,field_id=$2,product_name=l.crop,quantity=$5,unit='kg',unit_price=$6
-               FROM harvest_lots l WHERE l.tenant_id=$1::uuid AND l.harvest_lot_id=$12
-                 AND l.field_id=$2 AND l.season_id=$3 AND r.tenant_id=$1::uuid AND r.season_id=$3
-                 AND r.revenue_id=$13 AND r.custody_event_id IS NULL
-                 AND (r.revenue_date=$4 OR r.revenue_date=harvest_local_sale_day($1,$2,$14))
-                 AND r.amount=$7 AND r.currency=$8 RETURNING r.revenue_id""",
+        return await ledger_core.record_farm(
+            conn,
+            "link",
             *args,
             action.manual_revenue_id,
             sale["occurred_at"],
         )
-    return await conn.fetchval(
-        """INSERT INTO farm_revenue_records
-              (tenant_id,field_id,season_id,revenue_date,product_name,quantity,unit,unit_price,amount,
-               currency,source,created_by,custody_event_id,harvest_receipt_line,revenue_id,harvest_supersedes_line)
-           SELECT $1::uuid,$2,$3,$4,l.crop,$5,'kg',$6,$7,$8,'harvest_custody',$9,$10,$11,$13,$14
-             FROM harvest_lots l WHERE l.tenant_id=$1::uuid AND l.harvest_lot_id=$12
-              AND l.field_id=$2 AND l.season_id=$3
-           ON CONFLICT DO NOTHING RETURNING revenue_id""",
+    return await ledger_core.record_farm(
+        conn,
+        "custody",
         *args,
         f"rev_custody_{eid}_{uuid.uuid4().hex}",
         action.replaces_receipt_line,
@@ -463,26 +445,9 @@ async def upsert_season_budget_lines(
                 for item in req.lines:
                     await _assert_season_in_tenant(conn, tenant_id, item.season_id)
                     line_id = item.budget_line_id or "bud_" + uuid.uuid4().hex[:12]
-                    row = await conn.fetchrow(
-                        """INSERT INTO farm_season_budget_lines
-                           (budget_line_id, tenant_id, season_id, stage, category, planned_quantity,
-                            unit, planned_unit_cost, planned_cost, currency, source, editable,
-                            notes, created_by, created_at, updated_at)
-                           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), now())
-                           ON CONFLICT (budget_line_id) DO UPDATE SET
-                             stage = EXCLUDED.stage,
-                             category = EXCLUDED.category,
-                             planned_quantity = EXCLUDED.planned_quantity,
-                             unit = EXCLUDED.unit,
-                             planned_unit_cost = EXCLUDED.planned_unit_cost,
-                             planned_cost = EXCLUDED.planned_cost,
-                             currency = EXCLUDED.currency,
-                             source = EXCLUDED.source,
-                             editable = EXCLUDED.editable,
-                             notes = EXCLUDED.notes,
-                             updated_at = now()
-                           WHERE (farm_season_budget_lines.tenant_id, farm_season_budget_lines.season_id) = (EXCLUDED.tenant_id, EXCLUDED.season_id)
-                           RETURNING budget_line_id""",
+                    row = await ledger_core.record_farm(
+                        conn,
+                        "budget",
                         line_id,
                         str(user.tenant_id),
                         item.season_id,
@@ -556,12 +521,9 @@ async def create_revenue_record(
             await _assert_season_in_tenant(conn, tenant_id, req.season_id)
             await _assert_production_unit_in_tenant(conn, tenant_id, req.production_unit_id)
             await assert_scope_consistent(conn, tenant_id, req)
-            await conn.execute(
-                """INSERT INTO farm_revenue_records
-                   (revenue_id, tenant_id, season_id, production_unit_id, field_id, revenue_date,
-                    product_name, quantity, unit, unit_price, amount, currency, source, notes, created_by,
-                    harvest_receipt_line,distinct_from_receipt_line)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)""",
+            await ledger_core.record_farm(
+                conn,
+                "revenue",
                 *await req.insert_args(conn, user, revenue_id),
             )
     except HTTPException:

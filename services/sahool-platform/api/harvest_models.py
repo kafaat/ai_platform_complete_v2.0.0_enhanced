@@ -449,15 +449,7 @@ async def _book_sales(conn, scope, user_id, sales, req):
     reversed_ids = []
     for action in sorted([*req.sales, *req.reversals], key=lambda x: x.receipt_line):
         eid = action.custody_event_id
-        existing = await conn.fetchrow(
-            f"""SELECT revenue_id, field_id, season_id, quantity, unit_price, currency,
-                      harvest_receipt_line, harvest_reversal_ref, harvest_reversal_reason,
-                      harvest_supersedes_line,harvest_linked_by
-                 FROM farm_revenue_records r WHERE tenant_id=$1::uuid AND custody_event_id=$2
-                   AND {_CURRENT_RECEIPT} FOR UPDATE""",
-            tenant_id,
-            eid,
-        )
+        existing = await ledger.record_farm(conn, "lock_receipt", tenant_id, eid)
         if existing:
             _check(
                 (existing["field_id"], existing["season_id"]) == (field_id, season_id),
@@ -538,18 +530,14 @@ async def _declare_typed_income(conn, scope, user_id, req):
     tenant_id, _, season_id = scope
     declared = []
     for item in sorted(req.typed_income, key=lambda x: x.receipt_line):
-        row = await conn.fetchrow(
-            """SELECT harvest_receipt_line,distinct_from_receipt_line FROM farm_revenue_records
-                WHERE tenant_id=$1::uuid AND season_id=$2 AND revenue_id=$3
-                  AND custody_event_id IS NULL FOR UPDATE""",
-            tenant_id,
-            season_id,
-            item.revenue_id,
-        )
+        row = await ledger.record_farm(conn, "lock_typed", tenant_id, season_id, item.revenue_id)
         _check(row, "typed_income_not_found")
         evidence = (item.receipt_line, item.distinct_from_receipt_line)
         if row["harvest_receipt_line"]:
-            _check(tuple(row) == evidence, "typed_income_already_declared")
+            _check(
+                (row["harvest_receipt_line"], row["distinct_from_receipt_line"]) == evidence,
+                "typed_income_already_declared",
+            )
             continue
         # The database repeats this check for a writer that does not come through here.
         sales = await conn.fetch(
@@ -573,10 +561,9 @@ async def _declare_typed_income(conn, scope, user_id, req):
         )
         try:
             async with conn.transaction():
-                await conn.execute(
-                    """UPDATE farm_revenue_records SET harvest_receipt_line=$3,
-                              distinct_from_receipt_line=$4, harvest_linked_by=$5
-                        WHERE tenant_id=$1::uuid AND revenue_id=$2""",
+                await ledger.record_farm(
+                    conn,
+                    "declare",
                     tenant_id,
                     item.revenue_id,
                     *evidence,
