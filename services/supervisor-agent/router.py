@@ -12,8 +12,20 @@ import unicodedata
 # bound also caps NFKC and the per-pattern scans. حدٌّ للمدخل قبل أيّ مطابقة.
 MAX_ROUTED_QUERY_CHARS = 4096
 
-# «حال» must be followed by the field itself; a greeting («كيف حالك») never counts.
-_FIELD_OVERVIEW = "كيف (?:هو )?حال (?:ال)?حقل(?:ي|نا)?"
+# «كيف حال حقلي» and nothing else but courtesy or «today». Any other word may be a second
+# question that this router doesn't know, and the field report would leave it unanswered.
+_FIELD_OVERVIEW = {
+    f"كيف {verb}حال {field}" for verb in ("", "هو ") for field in ("حقل", "حقلي", "حقلنا", "الحقل")
+}
+_COURTESY = frozenset(
+    "السلام عليكم ورحمة الله وبركاته مرحبا اهلا صباح مساء الخير يا من فضلك لو سمحت"
+    " اليوم الان حاليا".split()
+)
+
+
+def _asks_only_after_the_field(query: str) -> bool:
+    words = [w for w in re.findall(r"\w+", query) if w not in _COURTESY]
+    return " ".join(words) in _FIELD_OVERVIEW
 
 
 def _normalize(query: str) -> str:
@@ -144,9 +156,7 @@ class HierarchicalRouter:
             score = sum(1 for p in patterns if _matches(_normalize(p), query_lower))
             domain_scores[domain] = score
 
-        # «كيف حال حقلي» asks about the field only when the question names nothing else:
-        # «كيف حال الري في حقلي» and «كيف حالك؟ متى أسقي حقلي؟» are about irrigation.
-        if not any(domain_scores.values()) and _matches(_FIELD_OVERVIEW, query_lower):
+        if not any(domain_scores.values()) and _asks_only_after_the_field(query_lower):
             domain_scores["remote_sensing"] = 1
 
         # Default to advisory if no match

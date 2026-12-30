@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import main  # noqa: E402
+from circuit_breaker import CircuitOpenError  # noqa: E402
 from mcp_client import MCPProtocolError  # noqa: E402
 from tool_contracts import ExecutionJournal  # noqa: E402
 
@@ -440,15 +441,36 @@ def test_balanced_choice_weighs_water_against_what_it_earns(total_cost, irrigati
     assert main._select_balanced(front, ["balanced"])["irrigation_mult"] == irrigation
 
 
-@pytest.mark.parametrize(("price", "reason"), [(250.0, None), (None, "market_price_unavailable")])
-def test_options_are_compared_without_a_satellite_image(session, monkeypatch, price, reason):
+def test_balanced_choice_survives_no_yield_and_counts_yield():
+    def option(crop_yield, profit, water):
+        return {"yield_kg_ha": crop_yield, "profit_yer_ha": profit, "water_mm": water}
+
+    dry, wet = option(0, 0, 100), option(0, 0, 200)
+    assert main._select_balanced([wet, dry], ["balanced"]) == dry
+    low, high = option(1000, 100, 100), option(3000, 100, 100)
+    assert main._select_balanced([low, high], ["balanced"]) == high
+
+
+@pytest.mark.parametrize(
+    ("price", "reason", "failure"),
+    [
+        (250.0, None, MCPProtocolError("no observation")),
+        (250.0, None, httpx.ReadTimeout("slow")),
+        (250.0, None, TimeoutError()),
+        (250.0, None, CircuitOpenError("open")),
+        (None, "market_price_unavailable", MCPProtocolError("no observation")),
+    ],
+)
+def test_options_are_compared_without_a_satellite_image(
+    session, monkeypatch, price, reason, failure
+):
     client, _ = session
 
     async def bound(*_args):
         return {"query": "optimize", "context": {}, "objectives": ["balanced"], "field_id": "f1"}
 
     async def no_image(**kwargs):
-        raise MCPProtocolError("no observation")
+        raise failure
 
     def answer(result):
         async def execute(**kwargs):
