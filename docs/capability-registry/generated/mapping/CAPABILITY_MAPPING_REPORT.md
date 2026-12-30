@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **9031**
-- Ambiguous artifacts queued: **352**
-- Unmapped artifacts queued: **4306**
+- Files scanned: **8996**
+- Ambiguous artifacts queued: **353**
+- Unmapped artifacts queued: **4277**
 
 ## Capability coverage
 
@@ -31,7 +31,7 @@
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 6 | 95 | 60 | 14 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 14 | 1 | 0 | 51 | 6 |
-| FM-002 | farm_management | 52 | 62 | 100 | 79 | 34 | 36 | 100 | 7 |
+| FM-002 | farm_management | 51 | 62 | 100 | 79 | 34 | 36 | 100 | 7 |
 | FM-003 | farm_management | 18 | 57 | 5 | 64 | 3 | 2 | 21 | 7 |
 | FM-004 | farm_management | 36 | 82 | 86 | 53 | 24 | 21 | 84 | 7 |
 | FM-005 | farm_management | 16 | 6 | 0 | 18 | 6 | 1 | 10 | 6 |
@@ -47,7 +47,7 @@
 | INT-003 | irrigation | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-004 | precision | 5 | 9 | 8 | 11 | 0 | 0 | 3 | 5 |
 | IRR-001 | irrigation | 0 | 0 | 14 | 0 | 0 | 0 | 2 | 2 |
-| IRR-002 | irrigation | 5 | 16 | 14 | 8 | 0 | 0 | 9 | 5 |
+| IRR-002 | irrigation | 5 | 16 | 14 | 11 | 0 | 0 | 9 | 5 |
 | IRR-003 | irrigation | 1 | 0 | 4 | 2 | 0 | 0 | 4 | 4 |
 | IRR-004 | irrigation | 3 | 1 | 0 | 0 | 0 | 0 | 2 | 3 |
 | IRR-005 | irrigation | 2 | 2 | 0 | 12 | 0 | 0 | 9 | 4 |
@@ -69,15 +69,15 @@
 | PA-003 | precision | 4 | 4 | 14 | 1 | 0 | 0 | 5 | 5 |
 | PA-004 | precision | 1 | 0 | 42 | 2 | 0 | 0 | 3 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| SAT-001 | satellite | 52 | 100 | 21 | 42 | 6 | 0 | 76 | 6 |
+| SAT-001 | satellite | 51 | 100 | 21 | 42 | 6 | 0 | 76 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
-| SAT-003 | satellite | 69 | 50 | 7 | 100 | 45 | 5 | 100 | 7 |
+| SAT-003 | satellite | 68 | 50 | 7 | 100 | 45 | 5 | 100 | 7 |
 | SAT-004 | satellite | 10 | 4 | 5 | 10 | 3 | 0 | 12 | 6 |
 | SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 17 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 7 | 5 |
-| SAT-009 | satellite | 12 | 52 | 0 | 21 | 3 | 1 | 32 | 6 |
+| SAT-009 | satellite | 11 | 52 | 0 | 21 | 3 | 1 | 32 | 6 |
 | SEC-001 | security | 19 | 20 | 100 | 82 | 0 | 0 | 100 | 5 |
 | SEC-002 | security | 4 | 5 | 0 | 18 | 0 | 0 | 9 | 4 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |

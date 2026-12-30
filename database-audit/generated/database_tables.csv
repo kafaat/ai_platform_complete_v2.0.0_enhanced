@@ -40,7 +40,7 @@ canonical_irrigation_machine_capabilities,v172_irrigation_machine_capability.sql
 canonical_nutrient_ledgers,v226_canonical_nutrient_ledger.sql,223,True,True,True,True,True,,1,1,1,True,False,1,1
 canonical_observations,v286_canonical_observations.sql,272,True,True,True,True,True,,1,1,1,True,False,1,1
 canonical_phenology_states,v224_canonical_phenology_state.sql,221,True,True,True,True,True,,1,1,1,True,False,1,2
-canonical_projection_requests,v227_decision_learning_runtime.sql,224,True,True,True,True,True,,1,1,1,True,False,2,3
+canonical_projection_requests,v227_decision_learning_runtime.sql,224,True,True,True,True,True,,1,1,1,True,False,1,2
 canonical_root_zone_profiles,v169_canonical_root_zone_hydraulic_profile.sql,174,True,True,True,True,True,,1,1,1,True,False,0,1
 canonical_salinity_states,v225_canonical_salinity_state.sql,222,True,True,True,True,True,,1,1,1,True,False,1,1
 canonical_sprinkler_runoff_capabilities,v173_sprinkler_runoff_capability.sql,178,True,True,False,False,True,,0,0,0,False,True,1,0
@@ -114,7 +114,6 @@ feature_set_versions_runtime,v108_phase10_feature_store_model_registry_runtime.s
 federated_policy_experiments,v120_phase11_federated_agents.sql,126,True,True,True,True,True,,1,1,1,False,False,0,0
 field_boundaries,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,4,2
 field_boundary_graph,v58_field_boundary_quality.sql,63,True,True,False,False,True,,0,0,0,False,True,2,1
-field_connector_events,v340_field_connector_events.sql,317,True,True,True,True,True,,2,2,2,True,False,2,1
 field_evidence_snapshots,v148_field_evidence_snapshots.sql,153,True,True,True,True,True,,1,1,1,True,False,1,1
 field_feature_store_candidate,v118_phase9_autonomous_farm_os.sql,124,True,True,True,True,True,,1,1,1,False,False,0,1
 field_form_assignments,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
@@ -126,14 +125,14 @@ field_indicators,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0
 field_irrigation_source_assignments,v214_field_irrigation_source_assignments.sql,218,True,True,True,True,True,,1,1,1,True,False,5,1
 field_lifecycle,v10_command_store_lifecycle.sql,12,True,True,True,False,True,,1,1,1,False,True,6,1
 field_lifecycle_transitions,v10_command_store_lifecycle.sql,12,False,False,True,True,False,,1,1,1,True,False,2,1
-field_measurement_events,v348_field_measurement_events.sql,325,True,True,True,True,True,,2,2,2,True,False,1,1
+field_measurement_events,v348_field_measurement_events.sql,324,True,True,True,True,True,,2,2,2,True,False,1,1
 field_state,v53_field_state_projection.sql,57,True,True,True,True,True,,1,2,2,True,False,6,3
 field_state_snapshots,v60_event_snapshots.sql,65,True,True,False,False,True,,0,0,0,False,True,1,0
 field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_task_event_outbox,v315_field_task_event_outbox.sql,299,True,True,True,True,True,,1,1,1,True,False,2,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,18,4
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,4,2
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,132,21
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,131,21
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -156,7 +155,7 @@ inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,T
 inventory_items,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,2,1
 invitations,v89_invitations.sql,94,True,True,True,True,True,,1,1,1,True,False,1,1
 iot_command_dispatch,v109_phase9_iot_execution_adapters.sql,115,True,True,True,True,True,,2,2,2,True,False,1,0
-iot_devices,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,19,0
+iot_devices,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,17,0
 irrigation_battery_systems,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_capability_graph_edges,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_capability_graph_nodes,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,0,0
@@ -369,7 +368,7 @@ weather_automation_cache,v9_automation_persistence.sql,7,False,False,True,True,F
 weather_automation_locations,v9_automation_persistence.sql,7,False,False,True,True,False,,5,5,5,True,False,5,1
 weather_forecasts,v74_weather_intelligence.sql,79,False,False,False,False,False,,0,0,0,False,False,2,1
 weather_grid,v74_weather_intelligence.sql,79,False,False,False,False,False,,0,0,0,False,False,2,0
-weather_observations,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,3,1
+weather_observations,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,2,1
 weather_signals,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,7,1
 webhook_deliveries,v121_marketplace_ecosystem.sql,127,True,True,True,True,True,,0,0,0,False,False,0,0
 webhook_subscriptions,v121_marketplace_ecosystem.sql,127,True,True,True,True,True,,0,0,0,False,False,0,0

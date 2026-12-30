@@ -340,6 +340,14 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/decision/Unread.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/decision/panels.unread.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/ds/atoms.tsx",
     "kind": "web"
   },
@@ -2372,14 +2380,6 @@
     "kind": "tests"
   },
   {
-    "path": "frontend/src/sections/ConnectorPanel.test.tsx",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/sections/ConnectorPanel.tsx",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/sections/DecisionConfidencePage.test.tsx",
     "kind": "web"
   },
@@ -2417,10 +2417,6 @@
   },
   {
     "path": "frontend/src/sections/DeviceTwinPage.tsx",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/sections/DevicesPage.link.test.tsx",
     "kind": "web"
   },
   {
@@ -2485,14 +2481,6 @@
   },
   {
     "path": "frontend/src/sections/FieldMeasurementsPanel.tsx",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/sections/FieldReferenceCheck.test.tsx",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/sections/FieldReferenceCheck.tsx",
     "kind": "web"
   },
   {
@@ -3789,10 +3777,6 @@
   },
   {
     "path": "migrations/v33_fields_extended.sql",
-    "kind": "database"
-  },
-  {
-    "path": "migrations/v340_field_connector_events.down.sql",
     "kind": "database"
   },
   {
@@ -6384,6 +6368,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/field-management-service/field_commands/measurements.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/field-management-service/fm_as_built.py",
     "kind": "backend"
   },
@@ -7500,10 +7488,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/activation_queue.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/adaptive_calibration.py",
     "kind": "backend"
   },
@@ -7668,19 +7652,11 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/decision_access.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/decision_confidence.py",
     "kind": "backend"
   },
   {
     "path": "services/sahool-platform/api/decision_engine.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/decision_execution_inputs.py",
     "kind": "backend"
   },
   {
@@ -7697,10 +7673,6 @@
   },
   {
     "path": "services/sahool-platform/api/device_models.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/device_owner.py",
     "kind": "backend"
   },
   {
@@ -7769,10 +7741,6 @@
   },
   {
     "path": "services/sahool-platform/api/field_operational_state.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/field_owner.py",
     "kind": "backend"
   },
   {
@@ -7932,35 +7900,11 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/learning_owner.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/manual_converter.py",
     "kind": "backend"
   },
   {
     "path": "services/sahool-platform/api/master_data_models.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/measurement_connectors.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/measurement_facts.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/measurement_science.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/measurement_sources.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/measurement_store.py",
     "kind": "backend"
   },
   {
@@ -7972,10 +7916,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/notification_attempt_store.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/nutrient_4r.py",
     "kind": "backend"
   },
@@ -7984,19 +7924,11 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/optional_evidence.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/orchard_planner.py",
     "kind": "backend"
   },
   {
     "path": "services/sahool-platform/api/outcome_measurement.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/owner_commands.py",
     "kind": "backend"
   },
   {
@@ -8041,14 +7973,6 @@
   },
   {
     "path": "services/sahool-platform/api/propagation_advisor.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/recommendation_evidence.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/recommendations_hub.py",
     "kind": "backend"
   },
   {
@@ -8521,10 +8445,6 @@
   },
   {
     "path": "services/sahool-platform/api/soil_water.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/station_reference.py",
     "kind": "backend"
   },
   {
@@ -9360,10 +9280,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/core/identity.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/core/impact_measurement.py",
     "kind": "backend"
   },
@@ -9448,10 +9364,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/core/measurement_catalog.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/core/mlops_registry.py",
     "kind": "backend"
   },
@@ -9464,10 +9376,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/core/observation_quality.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/core/offline_first.py",
     "kind": "backend"
   },
@@ -9477,10 +9385,6 @@
   },
   {
     "path": "services/sahool-platform/core/outcome_reconciler.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/core/platform_caller.py",
     "kind": "backend"
   },
   {
@@ -9616,10 +9520,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/core/water_assessment.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/core/weather_overlay.py",
     "kind": "backend"
   },
@@ -9749,10 +9649,6 @@
   },
   {
     "path": "services/sahool-platform/knowledge/conservative_rag.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/owner_commands/automation.py",
     "kind": "backend"
   },
   {
@@ -11569,10 +11465,6 @@
   },
   {
     "path": "services/sahool-platform/validate_observations.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/workers/projection_fixture_store.py",
     "kind": "backend"
   },
   {
@@ -15164,10 +15056,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_measurement_connectors_live_pg.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_measurement_extensions.py",
     "kind": "tests"
   },
@@ -16405,10 +16293,6 @@
   },
   {
     "path": "tests_v9/test_signal_cycle_survives_one_bad_row.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_signed_spot_audit.py",
     "kind": "tests"
   },
   {
