@@ -41,6 +41,7 @@ assert "synthetic-private" in separate.getvalue()
         env={**os.environ, "PYTHONPATH": str(root), "HTTPX_LOG_LEVEL": http_level},
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=30,
         check=True,
     )
