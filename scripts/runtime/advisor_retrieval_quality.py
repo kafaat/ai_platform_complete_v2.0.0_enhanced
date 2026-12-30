@@ -10,8 +10,10 @@ judged against that exact answer). Include missed relevant excerpts for recall.
 with search (the /v1/search body in rank order) and advisor (the /v1/chat body).
 --transport optionally binds these pairs to a v27_advisor_probe --verify receipt.
 Keep captures private. Only counts, aggregate metrics and input digests are emitted.
-MEASURED describes the supplied captures. It never authenticates the reviewer,
-certifies a deployment, or authorizes generated advice.
+MEASURED describes the supplied captures. Ranking metrics are relative to the
+supplied judgments; this tool does not verify corpus-wide relevance coverage.
+It never authenticates the reviewer, certifies a deployment, or authorizes
+generated advice.
 """
 
 from __future__ import annotations
@@ -250,6 +252,8 @@ def measure(judgments, observations, approvals, transport=None):
         "blockers": blockers,
         "query_count": len(scores),
         "k": k,
+        "ranking_evidence_scope": "supplied_judgments_only",
+        "ranking_corpus_coverage_verified": False,
         "ranking_macro": {key: fmean(s[key] for s in scores) for key in scores[0]},
         "queries_with_supported_citation_at_k": queries_with_support_at_k,
         "approved_hits": eligible,

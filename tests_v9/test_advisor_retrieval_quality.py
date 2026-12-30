@@ -269,3 +269,13 @@ def test_conflicting_nested_scope_blocks_approved_citation(sample, spatial):
     assert quality.measure(*sample)["status"] == "HOLD"
     hit["spatial_scope"] = dict(SCOPE)
     assert quality.measure(*sample)["status"] == "MEASURED"
+
+
+def test_returned_only_judgments_do_not_verify_corpus_coverage(sample):
+    judgments, captures, approvals = sample
+    # Reviewing only the returned excerpt omits the independently known miss.
+    judgments["queries"][0]["labels"] = judgments["queries"][0]["labels"][:1]
+    result = quality.measure(judgments, captures, approvals)
+    assert result["ranking_macro"]["recall_at_k"] == 1
+    assert result["ranking_evidence_scope"] == "supplied_judgments_only"
+    assert result["ranking_corpus_coverage_verified"] is False
