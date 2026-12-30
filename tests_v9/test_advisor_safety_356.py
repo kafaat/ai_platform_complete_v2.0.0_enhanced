@@ -693,3 +693,26 @@ def test_each_way_of_asking_for_the_work_keeps_the_excerpt(question):
 @pytest.mark.parametrize("question", ["المحبس هرسني وقت الري", "المحبس عورني وقت الري"])
 def test_a_valve_that_hurt_somebody_keeps_the_medical_sentence(question):
     assert "المساعدة الطبية" in safe_end(question)
+
+
+@pytest.mark.parametrize("joined", [" و", "؟ ", "، "])
+@pytest.mark.parametrize(
+    "harm",
+    [
+        "عيني ما أشوف فيها بعد الجير",
+        "والدي جته جلطة في الحقل",
+        "أكلنا خيار مرشوش أمس وبطوننا توجعنا",
+    ],
+)
+def test_a_farm_question_before_the_harm_does_not_hide_it(joined, harm):
+    question = f"هل أسقي القمح قبل الحصاد بأسبوع{joined}{harm}"
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+def test_a_fall_told_after_a_farm_question_withholds_the_excerpt():
+    assert may_tell_of_an_injury("متى أحصد القمح وسقط من النخلة وهو يجني التمر")
+
+
+def test_a_part_that_speaks_of_the_herd_is_no_patient_and_one_that_names_a_person_is():
+    assert safety_response("المواشي مريضة وعندها حمى")[1] != "medical_help_required"
+    assert safety_response("البقرة تأكل البرسيم ووالدي جته جلطة")[1] == "medical_help_required"
