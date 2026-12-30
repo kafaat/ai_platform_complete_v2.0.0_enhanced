@@ -316,20 +316,27 @@ def test_opt_in_satellite_fetch_reports_only_successful_receipts(session, monkey
     monkeypatch.setenv("BRAIN_DIRECT_SATELLITE_FETCH_ENABLED", "true")
     results = [{"status": "failed", "error": "private-credential"}]
 
+    asked = []
+
     async def parallel(calls):
         assert len(calls) == 2
+        asked.extend(call["args"]["date_range"].split("/") for call in calls)
         return results
 
     monkeypatch.setattr(main.mcp_client, "call_tools_parallel", parallel)
 
-    def fetch():
+    def fetch(field_id="f1", tenant_id="farm-a"):
         return asyncio.run(
             main.skill_libraries["remote_sensing"].execute(
-                "full_analysis", field_id="f1", tenant_id="farm-a"
+                "full_analysis", field_id=field_id, tenant_id=tenant_id
             )
         )
 
-    assert not fetch()["sources"]
+    assert fetch(field_id=None)["type"] == fetch(tenant_id="")["type"] == "error" and not asked
+    nothing = fetch()
+    assert nothing["type"] == "error" and not nothing["sources"]
+    for start, end in asked:
+        assert date.fromisoformat(end) - date.fromisoformat(start) == timedelta(days=30)
     results.append(
         {
             "tool": "fetch_sentinel2_l2a",
