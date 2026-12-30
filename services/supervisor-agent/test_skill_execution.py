@@ -854,6 +854,9 @@ def _ndvi(monkeypatch, intent="ndvi", context=None, drop=None, refused=False, **
     if answer["type"] == "ndvi_report":
         # The day of the image itself, never the word or the day that was asked for.
         assert answer["structured"]["acquisition_date"] == data.get("date")
+        # A question after «the wheat field» gets the chosen field, and the answer says so.
+        said = "ولم يُتحقّق من محصوله" in answer["observation_note"]
+        assert said is (intent == "full_analysis")
     return answer["type"], [call[2]["date"] for call in calls]
 
 
