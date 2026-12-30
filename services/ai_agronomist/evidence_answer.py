@@ -468,6 +468,13 @@ def _somebody_is_hurt(q):
         " ",
         q,
     )
+    # Only as the subject the question opens with: somebody may lie under the soil.
+    q = re.sub(
+        r"^(?:هل |لماذا |ليش )?(?:ال)?(?:ترب[هة]|ارض|جذور) (?:لا|ما) تتنفس\b"
+        r"|^(?:why )?(?:the |my )?soil (?:cannot|can.?t|can not) breathe\b",
+        " ",
+        q,
+    )
     if re.search(_UNWELL, q) or _befell_a_person(q):
         return True
     if not re.search(_POISON, q):
@@ -517,7 +524,7 @@ _PERSON_END = " إن مرض شخص أو أصيب أو لامسته مادة كي
 #: Words that may hide a person's illness the lists above did not know. Wide on purpose: they add
 #: one sentence to the answer and change nothing else in it.
 _PERHAPS_HURT = (
-    r"انحشر|انحصر|عالق|\b(?:ال)?(?:مطر|سيل|ريح|موج|برق|تيار) (?:جرف|اخذ|رم[تي]|ضرب|شال|طير)ت?(?:ه|ها|هم|نا|ني)\b|انقذو|الحقون|ساعدون|تعبان|احتضر|انسلق|حرارت(?:ه|ها) (?:3[89]\b|4[0-3]\b|مرتفع|عالي)|\bhigh temperature\b|\bi can ?(?:not|.t)\b"
+    r"انحشر|انحصر|عالق|\b(?:سقط|وقع|طاح|انزلق)ت? من (?:ال)?(?:نخل|شجر|سلم|سطح|سقف|درج|جرار|خزان)|\bبال(?:عامل|عمال|طفل|ولد|شغال)|\b(?:والد|والدت|حفيد|نسيب)(?:ي|نا|ه|ها)\b|\b(?:driver|nephew|niece|cousin|aunt)\b|\bunder ?water\b|\b(?:ال)?(?:مطر|سيل|ريح|موج|برق|تيار) (?:جرف|اخذ|رم[تي]|ضرب|شال|طير)ت?(?:ه|ها|هم|نا|ني)\b|انقذو|الحقون|ساعدون|تعبان|احتضر|انسلق|حرارت(?:ه|ها) (?:3[89]\b|4[0-3]\b|مرتفع|عالي)|\bhigh temperature\b|\bi can ?(?:not|.t)\b"
     r"|مبيد|سموم|\bسما?\b|كيماو|كيميا|دواء|\bدوا\b|\bغاز|\b(?:ال)?غاز\b|فوسفين|حمض البطار|ديزل"
     r"|\b[وف]?[بل]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|جسم|اصبع|اصابع|نفس|فخذ|ساق|قدم|كتف|رقبت|ركبت|كف|لسان|اذن|انف|معدت|كبد|لعاب|دم|خاصرت)(?:ي|نا)\b"
     r"|\b(?:مرت|خالت|عمت|جدت|حرمت|شغال|ابو|اخو|رفيق|عيال)(?:ي|نا|ه|ها)\b|\b(?:ال|لل)?(?:رجال|شايب|عجوز|شغالين|حصادين)\b|\b(?:ما|مو|مش) ا(?:قدر|شوف|حس|سمع|تنفس)"
@@ -663,10 +670,19 @@ _TOLD_OF_HARM = (
 )
 #: Someone who only asks, plans or is counted for the work, and roots or a valve that suffer by
 #: themselves. Taken out of a question they must leave nothing that the farm does not explain.
+#: Said of the person after all: «ابني يريد يسقي وهو حار وجاف».
+_HIS_STATE = (
+    r"\b[وف]?(?:هو|هي|هم|انه|انها|انهم|حار|جاف|جاف[هة]|بارد|بارد[هة]|ساخن)\b"
+    r"|\b(?:he|she|they|who|hot|cold|dry)\b|\b(?:and|but) (?:is|are|was|were)\b"
+)
+_FARM_VERB = r"[يت](?:زرع|سقي|روي|حصد|بذر|شتل|حرث|قلم|سمد|قطف|جني)"
 _ONLY_FARMING = (
-    _KIN + r" (?:[يت](?:سال|ريد|بغي|بي|ود|فكر|نوي|حب)|سال|سالني|طلب)(?: (?:ان|يعرف|عن))?\b"
+    _KIN + r" (?:(?:[يت]سال|سال|سالني)(?: عن)?\b(?= (?:متي|كيف|كم|هل|اي|ايش|وش|ما|ماذا)\b)"
+    r"|(?:[يت](?:ريد|بغي|بي|ود|فكر|نوي|حب)|طلب)(?: ان)?(?: يعرف|(?= " + _FARM_VERB + r"))\b)"
     r"|\b(?:how many|enough) (?:workers?|people|hands)\b"
-    r"|\b(?:the|my|our) (?:workers?|son|daughter|kids?|children|wife|husband|father|brother|neighbou?r|farmer) (?:asks?|asked|is asking|wants?|wanted|plans?|would like)(?: (?:me|to))*\b"
+    r"|\b(?:the|my|our) (?:workers?|son|daughter|kids?|children|wife|husband|father|brother|neighbou?r|farmer) "
+    r"(?:(?:asks?|asked|is asking)(?: me)?(?= (?:when|how|what|which|if|whether)\b)"
+    r"|(?:wants?|wanted|plans?|would like)(?= to (?:know|plant|sow|irrigate|water|harvest|prune|fertili[sz]e)\b))"
     r"|\b(?:كم|كم عدد|عدد) (?:من )?(?:ال)?(?:عامل|عمال)\b|\bعامل واحد\b|\bعاملين اثنين\b"
     r"|\b(?:ال)?(?:ارض|ترب[هة]|جذور|شتلات|نباتات|بذور|بادرات|محصول|زرع) (?:[يت]?ختنق|اختنق|[يت]?غرق|غرق)ت?\b"
     r"|\b(?:roots?|plants?|seedlings?|crops?) (?:(?:are|is|were|was) )?(?:drowning|drowned|choking|choked)\b"
@@ -763,8 +779,11 @@ def may_tell_of_an_injury(question):
     if not _may_be_hurt(q):
         return False
     rest = re.sub(_ONLY_FARMING, " ", q)
-    person = re.search(_KIN, rest)
-    return rest == q or bool(person) or _may_be_hurt(rest) or _strange_words(rest) > 0
+    if rest == q or not re.search(rf"{_FARMING}|{_IRRIGATION}|{_READING}|محبس", rest):
+        return True
+    if re.search(_HIS_STATE, rest):
+        return True
+    return _may_be_hurt(rest) or _strange_words(rest) > 0
 
 
 # Says nothing about the question, so another answer may stand in its place.

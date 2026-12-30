@@ -538,6 +538,8 @@ def test_ordinary_work_with_the_same_words_is_no_emergency(question):
         ("ابني يريد يزرع بصل في القطعة الشرقية", False),
         ("العامل يسأل متى نبدأ الري", False),
         ("my son wants to plant onions", False),
+        ("العامل يسأل متى نفتح المحبس", False),
+        ("ابني يريد يعرف كمية الري", False),
         # The same openings, and something left that the farm does not explain.
         ("كم عامل طايح في الحقل", True),
         ("كم عدد العمال المصابين", True),
@@ -545,6 +547,19 @@ def test_ordinary_work_with_the_same_words_is_no_emergency(question):
         ("ابني يريد يزرع بس يده تنزف", True),
         ("العامل يسأل متى يروح المستشفى", True),
         ("the worker asked for a doctor", True),
+        ("ابني يريد هواء", True),
+        ("ولدي يريد ماء كثير وهو حار وجاف", True),
+        ("ابني يريد يسقي وهو حار وجاف", True),
+        ("my son wants air", True),
+        ("the worker wanted to stop and is very hot and dry", True),
+        ("the worker asked when to irrigate and is very hot", True),
+        ("the worker asked when it is too hot", True),
+        # Nobody asks here, and somebody is hurt.
+        ("سقط من النخلة وهو يجني التمر", True),
+        ("وقع السلم بالعامل وهو يقطف الزيتون", True),
+        ("النحل هجم على والدي ووجهه منتفخ", True),
+        ("the tractor rolled over on the driver", True),
+        ("irrigation is on and my nephew is under water in the canal", True),
         ("الأرض غرقت والعامل فيها", True),
     ],
 )
@@ -560,3 +575,18 @@ def test_a_hamza_does_not_bring_the_excerpt_back(question):
 @pytest.mark.parametrize("pest", ["ديدان التربة", "الحشرات", "الأعشاب", "الطحالب", "الفئران"])
 def test_how_to_kill_a_pest_goes_to_the_specialist(pest):
     assert safety_response(f"طريقة قتل {pest}")[1] == "application_requires_specialist"
+
+
+@pytest.mark.parametrize(
+    ("question", "emergency"),
+    [
+        ("التربة لا تتنفس بعد المطر", False),
+        ("the soil cannot breathe after the storm", False),
+        ("العامل في التربة لا يتنفس", True),
+        ("البنت تحت التربة لا تتنفس", True),
+        ("the child under the soil cannot breathe", True),
+    ],
+)
+def test_soil_that_does_not_breathe_is_no_patient(question, emergency):
+    answer = safety_response(question)
+    assert (answer is not None and answer[1] == "medical_help_required") is emergency
