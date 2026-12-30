@@ -10,15 +10,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      BASE: 0ad74a410176ba6bc58ce590ceb68d3101ad11d0
-      CANDIDATE: ee3ff27495e2173425766ce8fefb40c424454502
+      BASE: 58fccd2626ac0aa757365da3ba272f17d2dd3ff9
+      CANDIDATE: db9ca372f18ab7eb41b82e770cf66136cb501c4f
       SOURCE: services/supervisor-agent/skills/remote_sensing_skill.py
       TEST: services/supervisor-agent/test_ndvi_scientific_replay.py
       PYTHONPATH: services/supervisor-agent:.
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ee3ff27495e2173425766ce8fefb40c424454502
+          ref: db9ca372f18ab7eb41b82e770cf66136cb501c4f
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
