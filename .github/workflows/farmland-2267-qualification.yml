@@ -1,0 +1,88 @@
+name: Farmland 2267 isolated provenance qualification
+on:
+  push:
+    branches: [ci/farmland-2267-qualification-2f8c7f0]
+    paths: ['.github/workflows/farmland-2267-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BASE: ef34fb5a280000495462bb682febeb5780a114a5
+      CANDIDATE: 2f8c7f01d5004de6a1b87d0f8a64c77c581c0312
+      SOURCE: services/supervisor-agent/skills/remote_sensing_skill.py
+      TEST: services/supervisor-agent/test_ndvi_scientific_replay.py
+      PYTHONPATH: services/supervisor-agent:.
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 2f8c7f01d5004de6a1b87d0f8a64c77c581c0312
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install existing CI dependencies
+        run: |
+          python -m pip install -r tests_v9/requirements-test.txt -r services/supervisor-agent/requirements.txt pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
+          python -m pip install -c constraints-ci-tools.txt ruff
+      - name: Native RED and GREEN with replayed MCP transport
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/qualification"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git hash-object "$SOURCE")" = 94a78aafd2702f36b149a8de37c36c38b50f7bdc
+          test "$(git hash-object "$TEST")" = 53957985a3c6d16fc68c2b7f14ad4484be395200
+          git checkout "$BASE" -- "$SOURCE"
+          test "$(git hash-object "$SOURCE")" = 14077dac98a682dec9e51cc38d1f911505956f0f
+          set +e
+          python -m pytest --noconftest -q "$TEST" --junitxml="$out/red.xml"
+          status=$?
+          set -e
+          test "$status" -eq 1
+          python - "$out/red.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          assert suite is not None
+          assert [int(suite.attrib.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")] == [259, 4, 0, 0], suite.attrib
+          assert all("test_legacy_observation_without_provenance_is_read_only" in c.attrib["name"] for c in suite.findall("testcase") if c.find("failure") is not None)
+          PY
+          git checkout "$CANDIDATE" -- "$SOURCE"
+          git diff --quiet HEAD -- "$SOURCE" "$TEST"
+          python -m ruff check "$SOURCE" "$TEST"
+          python -m ruff format --check "$SOURCE" "$TEST"
+          python -m pytest --noconftest -q "$TEST" --junitxml="$out/green.xml"
+          python - "$out/green.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          assert suite is not None
+          assert [int(suite.attrib.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")] == [259, 0, 0, 0], suite.attrib
+          PY
+      - name: Official regeneration and release validation
+        run: |
+          set -euo pipefail
+          python scripts/ci/verify_all_generated.py --fix
+          python scripts/release/validate_release_package.py
+          git diff --quiet HEAD -- "$SOURCE" "$TEST"
+          test -z "$(git ls-files --others --exclude-standard)"
+          git diff --check HEAD -- . ':(exclude)capabilities/generated/capability_traceability.csv'
+          git -c core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol diff --check HEAD -- capabilities/generated/capability_traceability.csv
+          git diff --binary HEAD > "$RUNNER_TEMP/qualification/generated.patch"
+          git diff --name-status HEAD > "$RUNNER_TEMP/qualification/paths.txt"
+          printf 'base=%s\ncandidate=%s\n' "$BASE" "$CANDIDATE" > "$RUNNER_TEMP/qualification/identity.txt"
+          cd "$RUNNER_TEMP/qualification"
+          sha256sum red.xml green.xml generated.patch paths.txt identity.txt > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-2267-qualification
+          path: ${{ runner.temp }}/qualification/
+          if-no-files-found: warn
