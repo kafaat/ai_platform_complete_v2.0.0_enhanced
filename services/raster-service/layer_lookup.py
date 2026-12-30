@@ -634,9 +634,7 @@ async def resolve_field_layer(
     # and the maker's copy of an image that is not native names no geometry: that one stays.
     durable_day = utc_day(durable.get("acquisition_date"))
     if durable_day is None:
-        if stored:
-            raise ConnectionError("raster_lookup_failed")
-        return None
+        return None  # no image has a capture day: that is an answer, not a store that failed
     durable_scope, algorithm = ndvi_revision.scope(durable), durable.get("algorithm_version")
     legacy = algorithm == ndvi_revision.LEGACY_NATIVE
     for day, row in copies:
@@ -713,6 +711,7 @@ async def rvi_from_sar_cog(
     tenant_getter: Callable[[], str | None],
     logger: Any,
     object_store_module: Any,
+    run_raster_io: Callable[..., Any],
 ) -> tuple[float | None, dict[str, Any] | None]:
     """RVI of the field's newest dual-band SAR COG, and whether that image may be approved.
 
@@ -746,7 +745,8 @@ async def rvi_from_sar_cog(
     unreadable = False
     for layer, evidence in newest:
         try:
-            mean = _rvi_mean(field_id, object_store_module.to_gdal_path(layer["cog_url"]), logger)
+            path = object_store_module.to_gdal_path(layer["cog_url"])
+            mean = await run_raster_io(_rvi_mean, field_id, path, logger)
         except CogReadFailure:
             unreadable = True
             continue

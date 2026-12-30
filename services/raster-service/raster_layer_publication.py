@@ -33,7 +33,7 @@ async def require_native_layer_publication(layer: dict, *, tenant_id: str | None
         cog_uri = layer.get("cog_url") or layer.get("raster_url")
         if db_persist.DATABASE_URL and layer.get("tenant_id") and layer.get("field_id") and cog_uri:
             day = utc_day(layer.get("acquisition_date"))
-            if not day or not layer.get("index") or str(layer["tenant_id"]) != tenant_id:
+            if not layer.get("index") or str(layer["tenant_id"]) != tenant_id:
                 raise HTTPException(404, "طبقة غير موجودة", headers=PRIVATE_NO_STORE)
             await _require_row(
                 layer,
@@ -42,7 +42,7 @@ async def require_native_layer_publication(layer: dict, *, tenant_id: str | None
                 layer["field_id"],
                 cog_uri,
                 layer["index"],
-                date.fromisoformat(day),
+                date.fromisoformat(day) if day else None,
                 layer.get("scene_id"),
                 layer.get("geometry_revision"),
                 layer.get("field_geometry_hash"),
@@ -124,7 +124,7 @@ _READY_FILE = """
       AND (a.valid_pixel_ratio IS NULL OR a.valid_pixel_ratio > 0)
 """
 _OWN_PRODUCT = f"""SELECT EXISTS ({_READY_FILE}
-      AND a.index_name = $4 AND a.acquisition_date = $5::date
+      AND a.index_name = $4 AND a.acquisition_date IS NOT DISTINCT FROM $5::date
       AND ($6::text IS NULL OR a.scene_id = $6)
       AND ($7::integer IS NULL OR a.geometry_revision = $7)
       AND ($8::text IS NULL OR a.field_geometry_hash = $8)

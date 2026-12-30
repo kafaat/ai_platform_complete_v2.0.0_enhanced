@@ -148,6 +148,23 @@ def test_withdrawn_layer_still_enforces_tenant_ownership_first(published_layer, 
     assert fixture.fetched == []
 
 
+@pytest.mark.parametrize("day", [None, "not-a-day"])
+def test_an_undated_layer_is_asked_for_as_undated(monkeypatch, day):
+    import raster_layer_publication as publication
+
+    days = []
+
+    async def row(_layer, _sql, _tenant, _field, _uri, _index, asked, *_identity):
+        days.append(asked)
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test")
+    monkeypatch.setattr(publication, "_require_row", row)
+    layer = {"tenant_id": TENANT, "field_id": FIELD, "index": "ndmi", "cog_url": "file:///a.tif"}
+    layer["acquisition_date"] = day
+    asyncio.run(publication.require_native_layer_publication(layer, tenant_id=TENANT))
+    assert days == [None]
+
+
 @pytest.mark.parametrize(
     ("layer", "asked"),
     [

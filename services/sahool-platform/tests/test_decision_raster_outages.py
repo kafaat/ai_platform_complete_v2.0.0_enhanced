@@ -75,6 +75,29 @@ async def test_season_scene_preserves_catalogue_and_both_index_outages(monkeypat
     assert (exc.value.status_code, exc.value.detail) == (503, "raster_lookup_failed")
 
 
+@pytest.mark.parametrize(
+    "catalogue",
+    [
+        {"field_id": "g", "dates": [{"date": "2025-03-01", "has_cog": True}]},
+        {"dates": []},
+        {"field_id": "f"},
+    ],
+    ids=["another field", "no field", "no dates"],
+)
+async def test_the_catalogue_of_another_field_is_no_season_scene(monkeypatch, catalogue):
+    asked = []
+
+    async def answer(path, **kwargs):
+        asked.append(path)
+        return catalogue
+
+    monkeypatch.setattr(raster, "raster_get_json", answer)
+    with pytest.raises(HTTPException) as exc:
+        await raster.season_state_scene("f", TENANT, START, END)
+    assert (exc.value.status_code, exc.value.detail) == (503, "raster_service_unavailable")
+    assert len(asked) == 1
+
+
 async def test_missing_field_does_not_signal_an_outage(monkeypatch):
     _transport(monkeypatch, httpx.Response(404, json={"detail": "field_not_found"}))
     assert await raster.get_field_timeseries("f", tenant_id=TENANT) == []

@@ -670,6 +670,31 @@ def test_an_older_radar_image_does_not_answer_for_the_latest(tmp_path, monkeypat
 
 
 @pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
+def test_a_field_whose_only_image_has_no_capture_day_has_no_image(tmp_path, monkeypatch):
+    """Every route says what it says of a field without images; none sends the caller back later."""
+    import test_replaced_image as replaced
+
+    async def steps(conn, add, field, neighbour):
+        undate = "UPDATE raster_assets SET acquisition_date=NULL WHERE field_id=$1"
+        assert await conn.execute(undate, neighbour) == "UPDATE 1"
+        no_image = "RASTER_INDICATOR_PRODUCT_UNAVAILABLE"
+        await replaced.refusal(replaced.grid(neighbour, "latest"), 424, no_image)
+        await replaced.refusal(replaced.prescription(neighbour, "latest"), 424, no_image)
+        assert (await replaced.means(neighbour))["ndvi"] is None
+        assert (await replaced.series(neighbour))["points"] == []
+        assert (await replaced.series(neighbour, dates="latest"))["points"] == []
+        changed = await replaced.change(neighbour, "latest", "latest")
+        assert (changed["available"], changed["missing_dates"]) == (False, ["latest", "latest"])
+        answer = await replaced.bundle(neighbour)
+        assert (answer["observations"], answer["unavailable"]) == (
+            {},
+            {"ndvi": "product_unavailable"},
+        )
+
+    _with_versions(tmp_path, monkeypatch, steps)
+
+
+@pytest.mark.skipif(not DSN, reason="requires RASTER_TEST_DATABASE_URL and fields with tenant RLS")
 def test_an_issued_address_stands_on_the_ready_row_of_its_own_file():
     """Each condition alone, without the row security that hides another tenant's rows anyway."""
     import raster_layer_publication as publication
@@ -699,6 +724,13 @@ def test_an_issued_address_stands_on_the_ready_row_of_its_own_file():
                     rows,
                 )
 
+                await con.execute(
+                    """INSERT INTO pg_temp.raster_assets
+                    (tenant_id,field_id,asset_status,cog_uri,index_name)
+                    VALUES ($1,'f','ready','file:///undated.tif','ndvi')""",
+                    owner,
+                )
+
                 async def exists(uri, index="ndvi", day="2026-01-03"):
                     return await con.fetchval(
                         publication._OWN_PRODUCT,
@@ -706,7 +738,7 @@ def test_an_issued_address_stands_on_the_ready_row_of_its_own_file():
                         "f",
                         uri,
                         index,
-                        datetime.fromisoformat(day).date(),
+                        day and datetime.fromisoformat(day).date(),
                         None,
                         None,
                         None,
@@ -716,6 +748,9 @@ def test_an_issued_address_stands_on_the_ready_row_of_its_own_file():
                 served = [row[3] for row in rows if await exists(row[3])]
                 assert not await exists("file:///whole.tif", day="2026-01-04")
                 assert not await exists("file:///whole.tif", index="ndmi")
+                assert not await exists("file:///whole.tif", day=None)
+                assert await exists("file:///undated.tif", day=None)
+                assert not await exists("file:///undated.tif")
         finally:
             await con.close()
         assert served == ["file:///whole.tif", "file:///not-measured.tif"]

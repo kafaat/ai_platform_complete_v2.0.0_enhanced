@@ -101,6 +101,30 @@ async def test_a_cell_both_images_hardly_share_has_no_change(compare):
     assert out["valid_pixels"] == 2 and out["coverage_pct"] == 50.0
 
 
+@pytest.mark.parametrize("broken", ["store", "image"])
+async def test_a_store_that_fails_between_the_two_readings_is_an_outage(
+    compare, monkeypatch, broken
+):
+    from fastapi import HTTPException
+    from object_store import StoreUnavailable
+
+    crop, _ = field_of_two_crops(20)
+    compare.save(A, crop)
+    compare.save(B, crop - 0.1)
+
+    def unread(*_args, **_kw):
+        raise StoreUnavailable("synthetic") if broken == "store" else OSError("damaged")
+
+    monkeypatch.setattr(cover, "open_image", unread)
+    if broken == "image":
+        out = await compare(grid=2)
+        assert (out["status"], out["available"]) == ("not_assessable", False)
+        return
+    with pytest.raises(HTTPException) as refused:
+        await compare(grid=2)
+    assert (refused.value.status_code, refused.value.detail) == (503, "raster_lookup_failed")
+
+
 async def test_a_cell_neither_image_measured_has_no_value(compare):
     """Its share of nothing is not half of it."""
     crop, _ = field_of_two_crops(20)

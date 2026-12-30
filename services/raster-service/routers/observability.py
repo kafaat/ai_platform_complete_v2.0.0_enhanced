@@ -383,6 +383,7 @@ async def field_indices(
                     tenant_getter=REQ_TENANT.get,
                     logger=logger,
                     object_store_module=object_store,
+                    run_raster_io=run_raster_io,
                 )
             if radar is not None:
                 if radar.get("image_unreadable"):

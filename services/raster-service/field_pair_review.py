@@ -97,6 +97,8 @@ def _common_pixels(req, before, after):
             len(grid[0]),
             bounds=(-1, 1) if req.index == "ndvi" else None,
         )
+    except object_store.StoreUnavailable:
+        raise
     except Exception as exc:  # noqa: BLE001 — said as a refusal, never as the older figure
         logger.warning("field change: source pixels not read (%s)", type(exc).__name__)
         return None

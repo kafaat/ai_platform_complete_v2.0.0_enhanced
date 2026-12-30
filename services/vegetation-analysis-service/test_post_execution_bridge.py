@@ -216,6 +216,7 @@ _RESULT = {"scene": _SCENE, "jobs": [_JOB], "observation_verified": False}
         ),
         ("raster_follow_up", {"result": {**_RESULT, "jobs": {"debug": "private-canary"}}}),
         ("raster_follow_up", {"result": ["private-canary"]}),
+        ("raster_follow_up", {"field_id": "G"}),
     ],
 )
 async def test_public_reply_rejects_missing_identity_or_wrong_types(

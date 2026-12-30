@@ -203,6 +203,19 @@ async def test_a_store_outage_cannot_authorize_cached_imagery(monkeypatch, index
     assert len(asked) == 6
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored", [True, False])
+async def test_an_image_without_a_capture_day_is_no_image_not_an_outage(monkeypatch, stored):
+    """Rows older than the capture day hold none. Asking again would never change that."""
+    held = asset("2026-10-01", index="evi", tenant_id="t", cog_url="held")
+
+    async def fetch(*args, **kwargs):
+        return asset(None, index="evi", cog_url="undated", asset_status="ready")
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test" if stored else "")
+    assert await _asker(monkeypatch, fetch, {"held": held}, {"F": ["held"]})() is None
+
+
 def _asker(monkeypatch, answer, layers, by_field, index="evi", day="latest"):
     monkeypatch.setattr(db_persist, "fetch_latest_asset", answer)
     return lambda: resolve_field_layer(
