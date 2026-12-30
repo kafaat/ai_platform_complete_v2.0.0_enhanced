@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9016,
+    "files_scanned": 9024,
     "files_by_kind": {
       "backend": 1406,
       "database": 462,
       "governance": 92,
       "mobile": 442,
-      "other": 2488,
-      "tests": 3327,
+      "other": 2493,
+      "tests": 3330,
       "web": 799
     },
-    "unmapped_artifacts": 4283,
+    "unmapped_artifacts": 4286,
     "ambiguous_artifacts": 353,
     "files_by_reading": {
-      "python_functional": 4971,
-      "raw": 4045
+      "python_functional": 4978,
+      "raw": 4046
     },
-    "test_dependency_files": 2613,
-    "test_dependency_edges": 9629,
-    "test_dependency_bounded_files": 1451,
+    "test_dependency_files": 2616,
+    "test_dependency_edges": 9634,
+    "test_dependency_bounded_files": 1453,
     "test_dependency_unresolved_relations": 47
   },
   "capabilities": [
@@ -6978,6 +6978,14 @@
           ]
         },
         {
+          "path": "tools/vis_qualification/training.py",
+          "score": 12,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "docs/WEB_MOBILE_PARITY.md",
           "score": 11,
           "signals": [
@@ -7209,7 +7217,7 @@
         "mobile": 36,
         "tests": 100,
         "governance": 0,
-        "other_evidence": 57
+        "other_evidence": 58
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -56926,6 +56934,18 @@
     },
     {
       "path": "tests_v9/test_video_zlm_secret_not_logged.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_vis_masks.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_vis_models.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_vis_training.py",
       "kind": "tests"
     },
     {
@@ -134791,6 +134811,57 @@
           "source": "shared/logging_config.py",
           "kind": "source_read",
           "line": 126
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_vis_masks.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/ai/structured_advisory.py",
+          "kind": "import",
+          "line": 202
+        },
+        {
+          "source": "tools/vis_qualification/evidence.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "tools/vis_qualification/run.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_vis_models.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "tools/vis_qualification/models.py",
+          "kind": "import",
+          "line": 14
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_vis_training.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "tools/vis_qualification/training.py",
+          "kind": "import",
+          "line": 13
         }
       ],
       "unresolved": []
