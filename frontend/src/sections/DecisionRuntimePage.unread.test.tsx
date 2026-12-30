@@ -1,0 +1,43 @@
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useAuthStore } from '../hooks/useAuth';
+import { kongApi } from '../services/api';
+import DecisionRuntimePage from './DecisionRuntimePage';
+
+vi.mock('../components/decision/DecisionInsightPanel', () => ({ default: () => null }));
+vi.mock('../components/decision/DecisionDeepPanel', () => ({ default: () => null }));
+vi.mock('../components/decision/RecommendationsLifecyclePanel', () => ({ default: () => null }));
+vi.mock('../components/decision/DispatchReviewPanel', () => ({ default: () => null }));
+
+const EMPTY = [/لا قرارات توزيع/, /لا توجد سجلات قديمة/, /لا نتائج تنفيذ/, /لا سياسات مُعرَّفة/];
+const user = { role: 'owner', id: 17, tenant_id: 'A', email: 'user17@example.invalid' };
+
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><DecisionRuntimePage /></QueryClientProvider>);
+}
+beforeEach(() => {
+  sessionStorage.setItem('sahool_access_token', 'test-token');
+  sessionStorage.setItem('sahool_tenant_id', 'A');
+  sessionStorage.setItem('sahool_user', JSON.stringify(user));
+  useAuthStore.setState({ user, tenantId: 'A', isAuthenticated: true, token: 'test-token', isDemoMode: false });
+});
+afterEach(() => { onlineManager.setOnline(true); vi.restoreAllMocks(); sessionStorage.clear(); });
+
+it.each(['another stored tenant', 'no connection'])('never calls an unread list empty: %s', async (why) => {
+  const read = vi.spyOn(kongApi, 'get').mockResolvedValue({ data: {} });
+  if (why === 'no connection') onlineManager.setOnline(false);
+  else sessionStorage.setItem('sahool_tenant_id', 'B');
+  show();
+  expect(await screen.findAllByText(/^لم تُقرأ/)).toHaveLength(4);
+  for (const text of EMPTY) expect(screen.queryByText(text)).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('calls a list empty once it was read', async () => {
+  vi.spyOn(kongApi, 'get').mockResolvedValue({ data: { queued: [], decisions: [], ledger: [], policies: [], count: 0 } });
+  show();
+  for (const text of EMPTY) expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(screen.queryByText(/^لم تُقرأ/)).toBeNull();
+});

@@ -23,7 +23,12 @@ const modelCatalog = {
 };
 const pending = { id: 'a1', tool: 'test-tool', requested_by: '17', status: 'pending' };
 function session(role: string, tenant = 'A', id = 17) {
-  useAuthStore.setState({ user: { role, id, tenant_id: tenant, email: `user${id}@example.invalid` }, tenantId: tenant, isAuthenticated: true, token: 'test-token', isDemoMode: false });
+  const user = { role, id, tenant_id: tenant, email: `user${id}@example.invalid` };
+  // As the login does: the request interceptor reads the same session from storage.
+  sessionStorage.setItem('sahool_access_token', 'test-token');
+  sessionStorage.setItem('sahool_tenant_id', tenant);
+  sessionStorage.setItem('sahool_user', JSON.stringify(user));
+  useAuthStore.setState({ user, tenantId: tenant, isAuthenticated: true, token: 'test-token', isDemoMode: false });
 }
 function show(page: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -52,7 +57,7 @@ async function ask() {
   return post;
 }
 beforeEach(() => { active.fieldId = 'field-A'; session('owner'); Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
 
 describe('advisor model choice', () => {
   afterEach(() => localStorage.removeItem(modelStorageKey));
@@ -231,6 +236,14 @@ describe('advisor workflow', () => {
     const error = await screen.findByRole('alert');
     expect(error).toHaveTextContent(status === 503 ? /تعذّرت قراءة قرارات التوزيع/ : /صلاحية قراءة قرارات التوزيع/);
     expect(screen.queryByText(/لا قرارات منتظِرة/)).not.toBeInTheDocument();
+  });
+  it('says the dispatch decisions were not read when the stored session is another tenant', async () => {
+    const read = network();
+    sessionStorage.setItem('sahool_tenant_id', 'B');
+    show(<ApprovalsConsolePage />);
+    expect(await screen.findByText(/لم تُقرأ قرارات التوزيع/)).toBeInTheDocument();
+    expect(screen.queryByText(/لا قرارات منتظِرة/)).not.toBeInTheDocument();
+    expect(read.mock.calls.map(([path]) => path)).not.toContain(dispatchPath);
   });
   it('marks prior dispatch rows as stale on outage, hides them after access denial, and scopes decisions to the signed-in tenant', async () => {
     let status = 200;

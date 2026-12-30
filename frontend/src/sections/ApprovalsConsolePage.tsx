@@ -274,6 +274,8 @@ function ApprovalsConsole() {
         )}
         {decisionsQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ قراءة قرارات التوزيع…</div>
+        ) : decisionsQ.isPending ? (
+          <div className="text-[11px]" style={{ color: T.muted }}>لم تُقرأ قرارات التوزيع. تحقّق من الاتصال أو أعد تسجيل الدخول.</div>
         ) : decisionsQ.isError && pendingDispatch.length === 0 ? null : decisionsQ.data?.disabled ? (
           <div className="text-[11px]" style={{ color: T.muted }}>موزِّع القرار غير مُفعَّل (SAHOOL_DECISION_DISPATCH).</div>
         ) : pendingDispatch.length === 0 ? (
