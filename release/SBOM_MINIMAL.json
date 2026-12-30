@@ -45975,7 +45975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9a9043d81dfa5e8efca60744f96737d8ec9eaab2f537b16ff9c64198352d3007"
+          "content": "b99bc7a4f71a048afc7cffa8845e813f652e6bee49975a0f60d003faafb5c9a3"
         }
       ],
       "name": "services/supervisor-agent/main.py",
@@ -46005,7 +46005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3a15e25e9f136fd2aad9a0423524b674196af46da08b9fcadf6392c4ddf7a565"
+          "content": "9ca0d4c13f3d122c624070de0e776bb33fe09871e095c8276576ccc6a8dc3c53"
         }
       ],
       "name": "services/supervisor-agent/router.py",
@@ -46035,7 +46035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b25319e0638993a0ca75fbf8becc399d6e542195098d5ab08eb2b91eed6ee2ee"
+          "content": "b480341a99d98f7e83726124b438104f0ff6188bf81e2029e199b692b4b133cc"
         }
       ],
       "name": "services/supervisor-agent/routers/agent.py",
@@ -46105,7 +46105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ac2147881bcddc53ddd8a79299c3179557104991669e3fcf03a16198e7075aa7"
+          "content": "2aa639bf9d0341a29e692cd221135fa8fe1d2263f26bc06647f6f1b1f5b24f34"
         }
       ],
       "name": "services/supervisor-agent/skills/market_skill.py",
@@ -46115,7 +46115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "956bbc59c56a53e4f2e9c32299b588392779c8ebe8afd51c179051593cedf2cf"
+          "content": "dd95cc6ac7152f7360e14e2c9bf45fd2937a9d4fd9e3999623950863917fb9a3"
         }
       ],
       "name": "services/supervisor-agent/skills/remote_sensing_skill.py",
@@ -46125,7 +46125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a4909f095dab4622698d0e6e687026ef2e19a10b768909a9a6a625552efc178b"
+          "content": "da321c621ef921b1e31074da7bc2d7246ea8cc8635d0eb299a45472cd4f22d55"
         }
       ],
       "name": "services/supervisor-agent/test_ai_orchestration_forensic.py",
@@ -46205,6 +46205,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "d5b7abcf282ece3ee31a7ce115ab0e2fd1ea7260445763a81f10fc103e69f562"
+        }
+      ],
+      "name": "services/supervisor-agent/test_skill_execution.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "ce07dc44e634b0e82da2669879512c03857c097e0e080e38a06e085f0ae4852f"
         }
       ],
@@ -46215,7 +46225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9a7b8dc27788c199bc4725ad9994a296db26efc2beaa93327b01b857fab03a46"
+          "content": "c959b6e5a9fcaf5eb2bae9b89bb51fda63af3f82423040cebace40de5e03e3ed"
         }
       ],
       "name": "services/supervisor-agent/tool_contracts.py",

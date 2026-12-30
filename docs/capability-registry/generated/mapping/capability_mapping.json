@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8773,
+    "files_scanned": 8774,
     "files_by_kind": {
       "backend": 1384,
       "database": 440,
       "governance": 92,
       "mobile": 435,
       "other": 2443,
-      "tests": 3232,
+      "tests": 3233,
       "web": 747
     },
-    "unmapped_artifacts": 4140,
+    "unmapped_artifacts": 4141,
     "ambiguous_artifacts": 345,
     "files_by_reading": {
-      "python_functional": 4846,
+      "python_functional": 4847,
       "raw": 3927
     },
-    "test_dependency_files": 2542,
-    "test_dependency_edges": 9108,
-    "test_dependency_bounded_files": 1435,
+    "test_dependency_files": 2543,
+    "test_dependency_edges": 9111,
+    "test_dependency_bounded_files": 1436,
     "test_dependency_unresolved_relations": 47
   },
   "capabilities": [
@@ -26384,7 +26384,7 @@
           "score": 8
         },
         {
-          "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:497",
+          "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:523",
           "score": 8
         }
       ],
@@ -37434,15 +37434,15 @@
           "score": 11
         },
         {
-          "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:497",
+          "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:523",
           "score": 11
         },
         {
-          "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:58",
+          "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:60",
           "score": 11
         },
         {
-          "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:596",
+          "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:622",
           "score": 11
         },
         {
@@ -51035,6 +51035,10 @@
     },
     {
       "path": "services/supervisor-agent/test_router.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/supervisor-agent/test_skill_execution.py",
       "kind": "tests"
     },
     {
@@ -89854,7 +89858,7 @@
         {
           "source": "services/supervisor-agent/server_facts.py",
           "kind": "import",
-          "line": 1041
+          "line": 1044
         },
         {
           "source": "services/supervisor-agent/skills/advisory_skill.py",
@@ -89983,6 +89987,29 @@
           "source": "services/supervisor-agent/router.py",
           "kind": "source_read",
           "line": 69
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/supervisor-agent/test_skill_execution.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/supervisor-agent/main.py",
+          "kind": "import",
+          "line": 15
+        },
+        {
+          "source": "services/supervisor-agent/mcp_client.py",
+          "kind": "import",
+          "line": 16
+        },
+        {
+          "source": "services/supervisor-agent/tool_contracts.py",
+          "kind": "import",
+          "line": 17
         }
       ],
       "unresolved": []

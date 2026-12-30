@@ -26,7 +26,7 @@ sahool-platform,Core Field Platform,sahool-platform,platform-core,service,1321,2
 sam2-inference,Field Boundary AI,sam2-inference,fields-boundary,service,4,1645,1,4,services/sam2-inference/main.py,services/sam2-inference/Dockerfile,services/sam2-inference/requirements.txt,normal
 scout-ingest-service,ground-ingest,scout-ingest-service,ground-ingest,service,19,7205,5,45,services/scout-ingest-service/main.py,services/scout-ingest-service/Dockerfile,services/scout-ingest-service/requirements.txt,normal
 soil-service,Soil Intelligence,soil-service,soil,service,116,20856,64,64,services/soil-service/main.py,services/soil-service/Dockerfile,services/soil-service/requirements.txt,normal
-supervisor-agent,Agent Orchestration,supervisor-agent,agents,service,27,5910,9,12,services/supervisor-agent/main.py,services/supervisor-agent/Dockerfile,services/supervisor-agent/requirements.txt,normal
+supervisor-agent,Agent Orchestration,supervisor-agent,agents,service,28,6542,10,12,services/supervisor-agent/main.py,services/supervisor-agent/Dockerfile,services/supervisor-agent/requirements.txt,normal
 tts-service,Voice & Notifications,tts-service,media,service,10,1595,1,8,services/tts-service/main.py,services/tts-service/Dockerfile,services/tts-service/requirements.txt,normal
 vegetation-analysis-service,Vegetation Analytics,vegetation-analysis-service,vegetation-interpretation,service,57,10167,30,24,services/vegetation-analysis-service/main.py,services/vegetation-analysis-service/Dockerfile,services/vegetation-analysis-service/requirements.txt,normal
 video-processor,Video Processing,video-processor,media,service,9,1477,1,11,services/video-processor/main.py,services/video-processor/Dockerfile,services/video-processor/requirements.txt,normal

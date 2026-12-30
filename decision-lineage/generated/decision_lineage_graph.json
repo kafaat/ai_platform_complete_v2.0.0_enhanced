@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1122,
+      "evidence_count": 1123,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -1014,6 +1014,7 @@
         "services/supervisor-agent/test_ai_orchestration_forensic.py",
         "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/supervisor-agent/test_remote_sensing_skill_observation.py",
+        "services/supervisor-agent/test_skill_execution.py",
         "services/supervisor-agent/tool_contracts.py",
         "services/vegetation-analysis-service/anomaly_engine.py",
         "services/vegetation-analysis-service/anomaly_requests.py",
@@ -3647,7 +3648,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 564,
+      "evidence_count": 565,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -4192,6 +4193,7 @@
         "services/supervisor-agent/routers/agent.py",
         "services/supervisor-agent/test_ai_orchestration_forensic.py",
         "services/supervisor-agent/test_ndvi_scientific_replay.py",
+        "services/supervisor-agent/test_skill_execution.py",
         "services/supervisor-agent/tool_contracts.py",
         "services/vegetation-analysis-service/decision_bridge.py",
         "services/vegetation-analysis-service/post_execution_bridge.py",
@@ -4348,7 +4350,7 @@
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_replaced_image.py"
       ],
-      "source_evidence_count": 1122,
+      "source_evidence_count": 1123,
       "target_evidence_count": 705,
       "static_supported": true,
       "runtime_verified": false
@@ -4919,7 +4921,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 85,
-      "target_evidence_count": 564,
+      "target_evidence_count": 565,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4929,5 +4931,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "7f5c02f09714d48b7081dee0689070e60315e5558ad6c3dc1a4e48e2556fe4cd"
+  "content_sha256": "08dd01f602c0c097114c9f266db7e431d267de225285746ba2cab97f12da6d3c"
 }
