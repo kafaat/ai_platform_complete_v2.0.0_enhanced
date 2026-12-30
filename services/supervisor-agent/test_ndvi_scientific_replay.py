@@ -153,8 +153,23 @@ def test_legacy_observation_without_provenance_is_read_only(missing):
     assert result["type"] == "ndvi_report"
     assert result["ndvi_mean"] == 0.7
     assert result["health_status"].startswith("قراءة فقط")
+    assert "لا تُنسب إلى الحقل" in str(result)
     assert result["recommendation"] is None
     assert result["requires_field_verification"] is True
+
+
+def test_a_reading_for_no_tenant_is_read_only():
+    class Reader:
+        async def call_tool(self, *_):
+            answer = {"field_id": "f", "tenant_id": "", "index": "ndvi", "date": "2026-06-01"}
+            answer |= {"mean": 0.7, "real_data": True, "source": "raster-service"}
+            answer["quality_gate_passed"] = True
+            return {"content": [{"text": json.dumps(answer)}]}
+
+    skill = RemoteSensingSkill(Reader())
+    result = asyncio.run(skill.execute(intent="ndvi", field_id="f", tenant_id=""))
+    assert result["ndvi_mean"] == 0.7
+    assert result["health_status"].startswith("قراءة فقط")
 
 
 async def compare(baseline):
