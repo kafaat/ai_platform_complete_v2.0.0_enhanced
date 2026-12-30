@@ -6,6 +6,7 @@ quotes a piece of the password in its error. The real libraries raise the errors
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import re
@@ -154,10 +155,11 @@ def test_a_url_loses_its_credentials_and_keeps_its_address(line, masked):
 
 def test_a_long_text_without_spaces_costs_little():
     """200 kB of base64 took about 18 s when each letter could start a URL."""
-    begun = time.monotonic()
+    gc.collect()  # what earlier tests left behind is not the cost of this text
+    begun = time.process_time()
     for text in ("aB3" * 66_000, "a://" * 20_000, "://:" * 50_000, "a://b:" * 33_000):
         assert process_secrets.redact_secrets(text) == text
-    assert time.monotonic() - begun < 1  # 0.1 s here; ``://:`` alone took 1.1 s
+    assert time.process_time() - begun < 1  # 0.1 s here; ``://:`` alone took 1.1 s
 
 
 def test_a_span_leaves_without_the_secrets_of_its_request(monkeypatch):
