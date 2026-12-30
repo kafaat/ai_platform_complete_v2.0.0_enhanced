@@ -2395,7 +2395,7 @@
     },
     {
       "kind": "app",
-      "line": 67,
+      "line": 69,
       "module": "services.supervisor-agent.main",
       "node_id": "services.supervisor-agent.main:app",
       "route_count": 0,
@@ -3648,7 +3648,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "3336351d1be35a3cf2bcb299b1885d767c411eedd72880679a775e4a9c25b1b0",
+  "inventory_sha256": "4e390d5021cdf3786ae34544f627f27f377d1b98ffe7dea1b0430def82b00dba",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
