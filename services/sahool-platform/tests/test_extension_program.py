@@ -725,6 +725,9 @@ async def test_extension_http_live(monkeypatch):
             await post("reviewer", review, 409)
             await db.execute("UPDATE fields SET area_ha=2 WHERE field_id=$1", f)
             assert (await read("reviewer"))["impact_evidence_current"] is True
+            for revision in (6, 8):  # nobody reviews from an outdated page
+                refused = await post("reviewer", review | {"expected_revision": revision}, 409)
+                assert refused["detail"] == "stale_revision"
             await post("reviewer", review)
             assert (await read("reviewer"))["review_status"] == "reviewed"
             withdrawal = dict(reviewer_id="reviewer", purpose="impact_review", grant=False)

@@ -180,6 +180,20 @@ it.each([[false,7,true],[false,4,false],[true,7,false],[true,5,true]])(
     else await expect(sent).rejects.toThrow('Missing extension receipt');
   });
 
+const withdrawal = {kind:'consent', reviewer_id:'47', purpose:'impact_review', grant:false} as const;
+const review = {kind:'review', verdict:'reviewed', reason:'فحصت الأدلة'} as const;
+const response = {kind:'response', task_id:row.pending_task_id!, decision:'accepted', reason:'أوافق'} as const;
+it.each([
+  ['a review further on', review, {revision:7}], ['a decision further on', response, {revision:7}],
+  ['a fraction', withdrawal, {revision:5.5}], ['a number written as text', withdrawal, {revision:'7'}],
+  ['the receipt of another request', withdrawal, {revision:7, event_id:'another'}],
+  ['the next revision of another request', review, {revision:5, event_id:'another'}],
+])('refuses %s as the receipt', async (_name, extension, receipt) => {
+  vi.spyOn(kongApi,'post').mockImplementation(async (_url, body: any) => ({data:{event_id:body.event_id, ...receipt}}));
+  await expect(submitExtension({fieldId:'plot',seasonId:'s1',expectedAuthScope:'x',signal:new AbortController().signal},
+    4, extension)).rejects.toThrow('Missing extension receipt');
+});
+
 it.each(['field','season','tenant'])('clears task and consent forms after a %s switch', async key => {
   const {view,get,post} = open();
   await screen.findByLabelText(/معرّف المراجع/);
