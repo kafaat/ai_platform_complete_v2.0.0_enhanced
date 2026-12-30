@@ -6,6 +6,7 @@ Handles: NDVI · SAR · Satellite imagery · Change detection
 
 import json
 import os
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from mcp_client import MCPClient
@@ -13,6 +14,54 @@ from mcp_client import MCPClient
 
 def _in_range(value: Any, low: int, high: int) -> bool:
     return type(value) in (float, int) and low <= value <= high
+
+
+def _observed_day(value: Any) -> bool:
+    try:
+        day = date.fromisoformat(value)
+        return day.isoformat() == value and day <= datetime.now(UTC).date()
+    except (ValueError, TypeError):
+        return False
+
+
+def _acquisition_day(value: Any) -> str | None:
+    # raster-service may preserve a full acquisition timestamp instead of a day.
+    if _observed_day(value):
+        return value
+    if not isinstance(value, str) or value[10:11] != "T":
+        return None
+    try:
+        acquired = datetime.fromisoformat(value)
+        # Match raster_available_dates.utc_instant, including STAC's naive UTC timestamps.
+        utc = acquired.astimezone(UTC) if acquired.tzinfo else acquired.replace(tzinfo=UTC)
+        return utc.date().isoformat() if utc <= datetime.now(UTC) else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _satellite_receipts(results: list) -> list[dict]:
+    providers = {"fetch_sentinel2_l2a": "Sentinel-2 L2A", "fetch_sentinel1_grd": "Sentinel-1 GRD"}
+    receipts = []
+    for call in results:
+        if not isinstance(call, dict) or call.get("status") != "success":
+            continue
+        try:
+            name = providers[call["tool"]]
+            result = call["result"]
+            if not isinstance(result, dict) or result.get("isError"):
+                continue
+            data = json.loads(result["content"][0]["text"])
+            size = data["data_size_bytes"]
+            if (
+                data["status"] == "success"
+                and data["source"] == name
+                and type(size) is int
+                and size > 0
+            ):
+                receipts.append({"source": name, "data_size_bytes": size})
+        except (KeyError, IndexError, TypeError, ValueError):
+            continue
+    return receipts
 
 
 class RemoteSensingSkill:
@@ -36,11 +85,18 @@ class RemoteSensingSkill:
         objectives: list[str] = None,
     ) -> dict[str, Any]:
 
-        if intent == "ndvi":
+        # The ordinary field overview can show a governed observation even
+        # when direct provider access is disabled. It is not a full scan.
+        overview = intent == "full_analysis" and os.getenv(
+            "BRAIN_DIRECT_SATELLITE_FETCH_ENABLED", "false"
+        ).lower() not in {"1", "true", "yes"}
+        if intent == "ndvi" or overview:
             if not field_id:
                 return {"type": "error", "response": "يجب تحديد معرف الحقل (field_id) لحساب NDVI."}
 
-            # Get NDVI from MCP server
+            requested = (context or {}).get("date", "latest")
+            if requested != "latest" and not _observed_day(requested):
+                return {"type": "error", "response": "تاريخ المشاهدة غير صالح."}
             result = await self.mcp.call_tool(
                 self.server,
                 "read_indicator_observation",
@@ -48,7 +104,7 @@ class RemoteSensingSkill:
                     "field_id": field_id,
                     "tenant_id": tenant_id,
                     "index": "ndvi",
-                    "date": (context or {}).get("date", "latest"),
+                    "date": requested,
                 },
             )
 
@@ -64,6 +120,22 @@ class RemoteSensingSkill:
                 return unavailable
             if not isinstance(ndvi_data, dict):
                 return unavailable
+            acquired = ndvi_data.get("date")
+            day = _acquisition_day(acquired)
+            if (acquired is not None and day is None) or (
+                requested != "latest" and day != requested
+            ):
+                return unavailable
+            if overview and not (
+                acquired is not None
+                and ndvi_data.get("field_id") == field_id
+                and ndvi_data.get("tenant_id") == tenant_id
+                and ndvi_data.get("index") == "ndvi"
+                and ndvi_data.get("real_data") is True
+                and ndvi_data.get("quality_gate_passed") is True
+                and ndvi_data.get("source") == "raster-service"
+            ):
+                return unavailable
             mean_ndvi = ndvi_data.get("mean")
             gate = ndvi_data.get("quality_gate_passed")
             quality = ndvi_data.get("quality")
@@ -71,6 +143,7 @@ class RemoteSensingSkill:
             if (
                 not _in_range(mean_ndvi, -1, 1)
                 or ndvi_data.get("index", "ndvi") != "ndvi"
+                or ndvi_data.get("estimated", False) is not False
                 or ndvi_data.get("real_data", True) is not True
                 or ndvi_data.get("field_id", field_id) != field_id
                 or ndvi_data.get("tenant_id", tenant_id) != tenant_id
@@ -118,6 +191,16 @@ class RemoteSensingSkill:
             return {
                 "type": "ndvi_report",
                 "ndvi_mean": round(mean_ndvi, 3),
+                "structured": {
+                    "index": "ndvi",
+                    "mean": round(mean_ndvi, 3),
+                    "acquisition_date": ndvi_data.get("date"),
+                    "scene_id": ndvi_data.get("scene_id"),
+                    "source": ndvi_data.get("source"),
+                    "quality_gate_passed": gate,
+                    "requires_field_verification": True,
+                    "cloud_coverage_pct": cloud_coverage_pct,
+                },
                 "health_status": health,
                 "observation_note": observation_note,
                 "recommendation": None,
@@ -136,21 +219,11 @@ class RemoteSensingSkill:
             }
 
         elif intent == "full_analysis":
-            # Direct provider fetch is quarantined. The default brain reads persisted,
-            # governed Raster products rather than bypassing product ownership.
-            if os.getenv("BRAIN_DIRECT_SATELLITE_FETCH_ENABLED", "false").lower() not in {
-                "1",
-                "true",
-                "yes",
-            }:
-                return {
-                    "type": "governance_block",
-                    "response": "الجلب المباشر من المزود معطل؛ استخدم منتجات raster-service الموثقة.",
-                    "owner": "raster-service",
-                }
-            # Parallel S2 + S1 fetch (legacy opt-in only)
-            today = "2026-05-18"
-            date_range = f"2026-04-18/{today}"
+            if not field_id or not tenant_id:
+                return {"type": "error", "response": "يتطلب جلب الصور حقلاً وحساباً محددين."}
+            # Explicit legacy opt-in only. The window follows the request date in UTC.
+            today = datetime.now(UTC).date()
+            date_range = f"{today - timedelta(days=30)}/{today}"
 
             parallel_calls = [
                 {
@@ -187,12 +260,20 @@ class RemoteSensingSkill:
 
             results = await self.mcp.call_tools_parallel(parallel_calls)
 
+            receipts = _satellite_receipts(results)
+            if not receipts:
+                return {"type": "error", "response": "لم تصل بيانات فضائية صالحة.", "sources": []}
             return {
-                "type": "full_satellite_analysis",
-                "satellite_results": results,
-                "period": date_range,
-                "recommendation": "تم جلب البيانات الفضائية. استخدم /v1/agent/optimize لتحليل المفاضلات.",
-                "sources": ["Sentinel-2", "Sentinel-1", "SAHOOL Fusion Engine"],
+                "type": "satellite_fetch",
+                "structured": {
+                    "receipts": receipts,
+                    "period": date_range,
+                    "partial": len(receipts) < len(parallel_calls),
+                },
+                "response": "وردت بيانات فضائية من "
+                + " و".join(r["source"] for r in receipts)
+                + ". لم يُحسب مؤشر الغطاء النباتي من هذه الصور.",
+                "sources": [r["source"] for r in receipts],
             }
 
         elif intent == "change_detection":

@@ -26,7 +26,9 @@ import json
 import logging
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC
 from enum import StrEnum
@@ -166,6 +168,9 @@ class ToolRegistry:
         actor_capabilities: set[str],
         tenant_id: str | None = None,
         journal: ExecutionJournal | None = None,
+        *,
+        trace: list[str] | None = None,
+        propagate_errors: bool = False,
     ) -> ToolExecutionResult:
         """
         يستدعي tool مع جميع الـenforcement:
@@ -177,10 +182,14 @@ class ToolRegistry:
           ٦. validate الـoutput
         """
         invocation_id = str(uuid.uuid4())
+        if trace is not None:
+            trace.append(invocation_id)
         contract = self._contracts.get(tool_id)
 
         # ١. tool exists?
         if not contract:
+            if journal:
+                await journal.record_denial(invocation_id, tool_id, "unregistered", tenant_id)
             return ToolExecutionResult(
                 tool_id=tool_id,
                 invocation_id=invocation_id,
@@ -217,7 +226,13 @@ class ToolRegistry:
             )
 
         # ٣. input validation (basic — full JSON Schema لاحقاً)
-        if not self._validate_input(input_data, contract.input_schema):
+        if (
+            not isinstance(input_data, dict)
+            or not self._validate_input(input_data, contract.input_schema)
+            or ("tenant_id" in input_data and input_data["tenant_id"] != tenant_id)
+        ):
+            if journal:
+                await journal.record_denial(invocation_id, tool_id, "invalid_input", tenant_id)
             return ToolExecutionResult(
                 tool_id=tool_id,
                 invocation_id=invocation_id,
@@ -231,20 +246,20 @@ class ToolRegistry:
                 invocation_id=invocation_id,
                 tool_id=tool_id,
                 input_data=input_data,
-                actor_capabilities=list(actor_capabilities),
+                actor_capabilities=sorted(actor_capabilities),
                 tenant_id=tenant_id,
                 contract_version=contract.version,
             )
 
         # ٥. invoke with timeout
         impl = self._implementations[tool_id]
-        start = time.time()
+        start = time.monotonic()
         try:
             output = await asyncio.wait_for(
                 impl(**input_data),
                 timeout=contract.timeout_ms / 1000.0,
             )
-            duration_ms = int((time.time() - start) * 1000)
+            duration_ms = int((time.monotonic() - start) * 1000)
 
             # ٦. output validation
             if not self._validate_output(output, contract.output_schema):
@@ -292,6 +307,8 @@ class ToolRegistry:
                     duration_ms=duration_ms,
                     timed_out=True,
                 )
+            if propagate_errors:
+                raise
             return ToolExecutionResult(
                 tool_id=tool_id,
                 invocation_id=invocation_id,
@@ -301,9 +318,10 @@ class ToolRegistry:
                 timed_out=True,
             )
 
-        except Exception as e:
-            duration_ms = int((time.time() - start) * 1000)
-            err = f"{type(e).__name__}: {str(e)[:200]}"
+        except (Exception, asyncio.CancelledError) as e:
+            duration_ms = int((time.monotonic() - start) * 1000)
+            # Provider messages can contain tokens, query text and signed URLs.
+            err = type(e).__name__
             if journal:
                 await journal.record_complete(
                     invocation_id,
@@ -311,6 +329,8 @@ class ToolRegistry:
                     error=err,
                     duration_ms=duration_ms,
                 )
+            if propagate_errors or isinstance(e, asyncio.CancelledError):
+                raise
             return ToolExecutionResult(
                 tool_id=tool_id,
                 invocation_id=invocation_id,
@@ -328,13 +348,24 @@ class ToolRegistry:
             for key in required:
                 if key not in data:
                     return False
+            for key, spec in schema.get("properties", {}).items():
+                if key not in data:
+                    continue
+                value = data[key]
+                expected = spec.get("type")
+                if expected == "string" and (
+                    not isinstance(value, str) or len(value.strip()) < spec.get("minLength", 0)
+                ):
+                    return False
+                if expected == "object" and not isinstance(value, dict):
+                    return False
+                if expected == "array" and not isinstance(value, list):
+                    return False
         return True
 
     def _validate_output(self, output: Any, schema: dict[str, Any]) -> bool:
         """تحقّق أساسي من الـoutput."""
-        if schema.get("type") == "object" and not isinstance(output, dict):
-            return False
-        return True
+        return self._validate_input(output, schema)
 
 
 # ─── Execution Journal (append-only) ─────────────────────────────
@@ -351,20 +382,22 @@ class JournalEntry:
 
 
 class ExecutionJournal:
-    """
-    سجل غير قابل للتغيير لكل invocation.
-    Production: يُكتب في append-only Postgres table أو NATS JetStream.
-    هنا in-memory للـMVP (يُستبدَل بـPersistentJournal لاحقاً).
+    """Bounded process-local diagnostic history. Evict whole invocations only."""
 
-    استخدامه:
-       - debugging: ما الذي حدث في decision X؟
-       - audit: من استدعى actuator متى؟
-       - replay: أعد بناء الـstate من history
-    """
-
-    def __init__(self):
-        self._entries: list[JournalEntry] = []
+    def __init__(self, max_invocations: int = 2048):
+        if max_invocations < 1:
+            raise ValueError("max_invocations must be positive")
+        self._limit = max_invocations
+        self._history: OrderedDict[str, list[JournalEntry]] = OrderedDict()
         self._lock = asyncio.Lock()
+
+    async def _open(self, entry: JournalEntry):
+        async with self._lock:
+            if entry.invocation_id in self._history:
+                raise ValueError("duplicate invocation")
+            self._history[entry.invocation_id] = [entry]
+            if len(self._history) > self._limit:
+                self._history.popitem(last=False)
 
     async def record_start(
         self,
@@ -375,21 +408,22 @@ class ExecutionJournal:
         tenant_id: str | None,
         contract_version: str,
     ):
-        async with self._lock:
-            self._entries.append(
-                JournalEntry(
-                    invocation_id=invocation_id,
-                    tool_id=tool_id,
-                    event="start",
-                    timestamp=_now_iso(),
-                    tenant_id=tenant_id,
-                    payload={
-                        "input_hash": _hash_payload(input_data),
-                        "actor_capabilities": actor_capabilities,
-                        "contract_version": contract_version,
-                    },
-                )
+        # Never include a bearer or other bound context credentials in the digest.
+        safe_input = {k: v for k, v in input_data.items() if k != "context"}
+        await self._open(
+            JournalEntry(
+                invocation_id,
+                tool_id,
+                "start",
+                _now_iso(),
+                tenant_id,
+                {
+                    "input_hash": _hash_payload(safe_input),
+                    "actor_capabilities": list(actor_capabilities),
+                    "contract_version": contract_version,
+                },
             )
+        )
 
     async def record_complete(
         self,
@@ -401,30 +435,24 @@ class ExecutionJournal:
         timed_out: bool = False,
     ):
         async with self._lock:
-            # L4 FIX: استخرج tool_id (وtenant_id) من سجلّ "start" لنفس الـ
-            # invocation. السابق كتب "" فلم يُملأ أبداً ⇒ get_entries(tool_id)
-            # وتدقيق المُشغّلات لا يطابقان أحداث الإكمال (تُسقَط بصمت).
-            _start = next(
-                (
-                    e
-                    for e in reversed(self._entries)
-                    if e.invocation_id == invocation_id and e.event == "start"
-                ),
-                None,
-            )
-            self._entries.append(
+            events = self._history.get(invocation_id)
+            # A very slow request may have aged out. Never add an unscoped result.
+            if not events or len(events) != 1 or events[0].event != "start":
+                return
+            first = events[0]
+            events.append(
                 JournalEntry(
-                    invocation_id=invocation_id,
-                    tool_id=(_start.tool_id if _start else ""),
-                    event="complete",
-                    timestamp=_now_iso(),
-                    tenant_id=(_start.tenant_id if _start else None),
-                    payload={
+                    invocation_id,
+                    first.tool_id,
+                    "complete",
+                    _now_iso(),
+                    first.tenant_id,
+                    {
                         "success": success,
                         "error": error,
                         "duration_ms": duration_ms,
                         "timed_out": timed_out,
-                        "output_hash": _hash_payload(output) if output else None,
+                        "output_hash": _hash_payload(output) if output is not None else None,
                     },
                 )
             )
@@ -436,28 +464,26 @@ class ExecutionJournal:
         reason: str,
         tenant_id: str | None,
     ):
-        async with self._lock:
-            self._entries.append(
-                JournalEntry(
-                    invocation_id=invocation_id,
-                    tool_id=tool_id,
-                    event="denial",
-                    timestamp=_now_iso(),
-                    tenant_id=tenant_id,
-                    payload={"reason": reason},
-                )
+        await self._open(
+            JournalEntry(
+                invocation_id, tool_id, "denial", _now_iso(), tenant_id, {"reason": reason}
             )
+        )
 
     async def get_entries(self, tool_id: str | None = None) -> list[JournalEntry]:
         async with self._lock:
-            if tool_id:
-                return [e for e in self._entries if e.tool_id == tool_id]
-            return list(self._entries)
+            return deepcopy(
+                [
+                    event
+                    for events in self._history.values()
+                    for event in events
+                    if tool_id is None or event.tool_id == tool_id
+                ]
+            )
 
     async def replay(self, invocation_id: str) -> list[JournalEntry]:
-        """يستخرج كل الأحداث المتعلّقة بـinvocation معيّن."""
         async with self._lock:
-            return [e for e in self._entries if e.invocation_id == invocation_id]
+            return deepcopy(self._history.get(invocation_id, []))
 
 
 # ─── Helpers ────────────────────────────────────────────────────
@@ -488,7 +514,7 @@ def bootstrap_default_tools(registry: ToolRegistry) -> None:
 
     الثلاثة ``example_only=True`` و``available=False``: تظهر في الكتالوج موسومةً كأمثلة،
     و``ToolRegistry.invoke`` يرفضها قبل لمس التنفيذ. ليس لأيّ منها تنفيذٌ حقيقيّ موصول
-    عبر السجلّ بعد (AGENT-TOOL-REGISTRY-DUMMIES-01 ما زالت مفتوحة لذلك الشقّ).
+    عبر السجلّ. عقود المهارات الحية تُسجّل على حدة.
     """
 
     # 1. Weather forecast (pure, read-only)

@@ -989,7 +989,10 @@ def test_tool_catalog_marks_bootstrap_examples_unavailable_and_invoke_refuses_th
     for tool_id in ("weather.forecast", "actuator.pump.start", "ndvi.read_observation"):
         assert by_id[tool_id]["example_only"] is True
         assert by_id[tool_id]["available"] is False
-    assert body["available_total"] == 0
+    assert {key for key, item in by_id.items() if item["available"]} == {
+        f"skill.{domain}" for domain in main.skill_libraries
+    }
+    assert body["available_total"] == len(main.skill_libraries) == 4
 
     result = _run(
         main._tool_registry.invoke(

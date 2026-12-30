@@ -89,7 +89,7 @@ class HierarchicalRouter:
         # Domain keywords (Arabic + English)
         self.domain_patterns = {
             "remote_sensing": [
-                r"ndvi|ندفي|(?:صحة|حالة).*حقل(?:ي)?|صورة.*فضائية|satellite|sentinel|أقمار|خرائط",
+                r"ndvi|ندفي|(?:صحة|حالة|كيف حال).*حقل(?:ي)?|صورة.*فضائية|satellite|sentinel|أقمار|خرائط",
                 r"لون|green|red|nir|swir|radar|رادار|sar",
             ],
             "crop_model": [
