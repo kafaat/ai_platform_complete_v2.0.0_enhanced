@@ -617,16 +617,38 @@ async def test_a_lot_that_failed_its_check_is_never_sold_after_being_moved(
             "SELECT status FROM harvest_lots WHERE harvest_lot_id=$1", lot
         )
 
-    lot = await world.lot(kg=1000)
+    async def offer(name):
+        await world.db.execute(
+            """INSERT INTO market_sales_listings(tenant_id,crop_type,quantity_kg,price_per_kg_usd,
+                                                 status,harvest_lot_id)
+               VALUES($1::uuid,'wheat',300,1,'active',$2)""",
+            world.tenant,
+            name,
+        )
+
+    async def offers(name):
+        return await world.db.fetchval(
+            "SELECT string_agg(status, ',') FROM market_sales_listings WHERE harvest_lot_id=$1",
+            name,
+        )
+
+    sound, lot = await world.lot(kg=1000), await world.lot(kg=1000)
+    await offer(sound)
+    await offer(lot)
     await event("quality_check", 7, details={"passed": False})
     assert await status() == "rejected"
+    # What was already on the market is withdrawn; another lot's offer stays.
+    assert await offers(lot) == "withdrawn" and await offers(sound) == "active"
     await event("transport", 6)  # the move itself is recorded, for example to disposal
     assert await status() == "rejected"
     if moved_before_the_fix:
         await world.db.execute(
             "UPDATE harvest_lots SET status='in_transit' WHERE harvest_lot_id=$1", lot
         )
+        await offer(lot)
     await event("quality_check", 5, details={"passed": True})
+    # The next event gives a lot moved before the fix its verdict back.
+    assert await status() == "rejected" and "active" not in await offers(lot)
     assert await _status(event("sales", 4, 1000)) == 409
     assert await _status(router._reserve_from_harvest_lot(world.db, lot, 1)) == 409
 

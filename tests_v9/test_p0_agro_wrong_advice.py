@@ -367,7 +367,8 @@ def test_router_refuses_with_409_before_any_write():
     assert "FOR UPDATE" in src
     refusal = src.index("transition_refusal(")
     assert src.index("status_code=409", refusal) < src.index("INSERT INTO custody_chain_events")
-    assert 'status_for_event(req.event_type, lot["status"], req.event_details)' in src
+    assert src.index('status = lot["status"]') < refusal
+    assert "status_for_event(req.event_type, status, req.event_details)" in src
 
 
 # ── N6: a persisted ledger is consumed only when fresh and for the same crop ──

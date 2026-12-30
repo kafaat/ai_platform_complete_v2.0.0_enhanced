@@ -507,7 +507,8 @@ async def add_custody_event(
                     if quantity is None or quantity <= 0 or quantity != lot["quantity_kg"]:
                         raise HTTPException(422, "matching_weighed_harvest_required")
                 status = lot["status"]
-                if req.event_type == "sales" and await _quality_refused(conn, harvest_lot_id, lot):
+                sale = req.event_type == "sales"
+                if (sale or status != "sold") and await _quality_refused(conn, harvest_lot_id, lot):
                     status = "rejected"
                 refusal = transition_refusal(
                     req.event_type,
@@ -538,7 +539,7 @@ async def add_custody_event(
                 )
                 if invalid is not None:
                     raise HTTPException(status_code=422, detail=invalid)
-                new_status = status_for_event(req.event_type, lot["status"], req.event_details)
+                new_status = status_for_event(req.event_type, status, req.event_details)
                 if req.event_type == "sales":
                     if not quantity or quantity <= 0:
                         raise HTTPException(422, "positive_sale_quantity_required")
@@ -583,6 +584,13 @@ async def add_custody_event(
                         await conn.execute(
                             "UPDATE harvest_lots SET status = $1 WHERE harvest_lot_id = $2",
                             new_status,
+                            harvest_lot_id,
+                        )
+                    if new_status == "rejected" and await _listings_link_lots(conn):
+                        # Offers made before the refusal leave the market with it.
+                        await conn.execute(
+                            "UPDATE market_sales_listings SET status='withdrawn', updated_at=now() "
+                            "WHERE harvest_lot_id = $1 AND status = 'active'",
                             harvest_lot_id,
                         )
                     await _emit_domain_event(

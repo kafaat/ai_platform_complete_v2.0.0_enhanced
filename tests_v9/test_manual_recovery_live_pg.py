@@ -91,6 +91,7 @@ def test_manual_recovery_requires_same_farm_actor_and_payload(monkeypatch):
         assert repeated.json() == first.json()
         assert first.json()["execution_id"] == eid and first.json()["as_applied_digest"]
         assert (await send({**data, "recovery_farm_id": "other"})).status_code == 403
+        assert (await send({**data, "recovery_field_id": "other"})).status_code == 409
         assert (
             await send({**data, "confirmation": {**data["confirmation"], "meter_start_m3": 11}})
         ).status_code == 409

@@ -525,7 +525,7 @@ async def test_archive_roundtrip_and_retry_live_pg(monkeypatch, canonical_owner)
         assert pack["coverage"]["evidence_id"] == receipt["evidence_id"]
         assert pack["summary"]["total_et0_mm"] == 13.5
         assert pack["summary"]["total_precipitation_mm"] == 0
-        assert pack["quality_status"] == "provisional" and warn
+        assert pack["quality_status"] == "validated" and warn is None
         assert weather_history({"weather_history": pack}, "f", 3)["available"]
         assert not weather_history({"weather_history": pack}, "f", 2)["available"]
         assert len(calls) == 2, "reads and retries must not refetch persisted days"
