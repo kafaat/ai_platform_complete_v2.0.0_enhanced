@@ -314,7 +314,7 @@ async def _optional_index_grid(field_id: str, tenant_id: str, index: str, acquis
             return None, None, f"{index}_grid: acquisition_mismatch"
         return grid, quality, None
     except Exception as exc:  # noqa: BLE001 — a raster outage never breaks the pack
-        return None, None, f"{index}_grid: {exc}"
+        return None, None, f"{index}_grid: unread ({type(exc).__name__})"
 
 
 async def _optional_ndvi_grid(field_id: str, tenant_id: str):
@@ -343,6 +343,7 @@ async def _optional_imagery_timeline(
     indicators = ["truecolor", "ndvi", "ndmi", "ndre", "msavi", "reci"]
     per_indicator: dict[str, Any] = {}
     warnings: list[str] = []
+    unread: list[str] = []
     ndvi_grid: list[list[float]] | None = None
     ndvi_grid_quality: dict[str, Any] | None = None
 
@@ -379,7 +380,8 @@ async def _optional_imagery_timeline(
             }
         except Exception as exc:  # noqa: BLE001
             per_indicator[indicator] = {"available": False, "dates": [], "total": 0}
-            warnings.append(f"{indicator}: {exc}")
+            unread.append(indicator)
+            warnings.append(f"{indicator}: unread ({type(exc).__name__})")
 
     await asyncio.gather(*(read_dates(indicator) for indicator in indicators))
     # v62.3-C — also carry the latest *real* NDVI grid + quality so the AI pack can
@@ -394,15 +396,20 @@ async def _optional_imagery_timeline(
     ):
         warnings.append("ndvi_grid: acquisition_outside_requested_window_or_unknown")
         ndvi_grid, ndvi_grid_quality = None, None
+    # Images nobody could read are not counted as none: with no index read there is no count.
+    nothing_read = len(unread) == len(indicators)
     total_dates = sum(int(v.get("total", 0)) for v in per_indicator.values())
     result: dict[str, Any] = {
         "available": total_dates > 0,
+        "unread_indicators": sorted(unread),
         "range_days": days,
         "since": since.isoformat(),
         "until": until.isoformat(),
         "per_indicator": per_indicator,
-        "total_dates": total_dates,
-        "unique_scene_dates": context_reads.count_distinct_acquisition_dates(per_indicator),
+        "total_dates": None if nothing_read else total_dates,
+        "unique_scene_dates": None
+        if nothing_read
+        else context_reads.count_distinct_acquisition_dates(per_indicator),
         "note_ar": "total_dates=سجلات المؤشرات؛ unique_scene_dates=تواريخ الالتقاط الفريدة.",
         "freshness_score": _freshness_score(
             [
@@ -416,9 +423,9 @@ async def _optional_imagery_timeline(
         "provenance": [
             _source_provenance(
                 "imagery_timeline",
-                "available" if total_dates else "empty",
+                "available" if total_dates else "unavailable" if unread else "empty",
                 service="raster-service",
-                total=total_dates,
+                total=None if nothing_read else total_dates,
             )
         ],
     }

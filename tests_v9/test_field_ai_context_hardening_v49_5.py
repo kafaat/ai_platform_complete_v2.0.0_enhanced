@@ -114,6 +114,52 @@ def test_advisor_context_keeps_real_events_before_applying_the_limit():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("unread", ["all", "one", "none"])
+async def test_images_that_could_not_be_read_are_not_told_as_no_images(monkeypatch, unread):
+    """The raster service is down, answers for some indices only, or answers that there are none."""
+    monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
+    from api import field_context
+    from api.routers import field_ai_context
+
+    from services.ai_agronomist import ai_evidence_runtime as advisor
+
+    failing = {"all": {"truecolor", "ndvi", "ndmi", "ndre", "msavi", "reci"}, "one": {"ndmi"}}
+    failing = failing.get(unread, set())
+
+    async def dates(_field_id, *, tenant_id, index, limit):
+        if index in failing:
+            raise ConnectionError("X-Agent-Token CANARY")
+        return {"dates": []}
+
+    async def grid(*_args, **_kw):
+        raise ConnectionError("X-Agent-Token CANARY")
+
+    monkeypatch.setattr(field_ai_context, "get_available_dates", dates)
+    monkeypatch.setattr(field_ai_context, "get_indicator_grid", grid)
+    timeline, warning = await field_ai_context._optional_imagery_timeline("field", "tenant", 730)
+    count = None if unread == "all" else 0
+    assert (timeline["total_dates"], timeline["unique_scene_dates"]) == (count, count)
+    assert timeline["available"] is False
+    assert timeline["unread_indicators"] == sorted(failing)
+    (source,) = timeline["provenance"]
+    assert source["status"] == ("unavailable" if failing else "empty")
+    assert source["total"] == count
+    assert "CANARY" not in warning
+
+    slim = field_context._context_slim_block("imagery_timeline", dict(timeline))
+    assert slim["unread_indicators"] == timeline["unread_indicators"]
+    pack = {"field_id": "field", "days": 730, "imagery_timeline": timeline}
+    summary = field_context.summarize_field_context_ar(pack)
+    told = "\n".join(advisor._ai_context_memory_lines({"imagery_timeline": timeline}))
+    for text in (summary, told):
+        assert ("تعذّرت قراء" in text) is bool(failing)
+        assert ("بلا صور" in text) is (unread == "all")
+        assert "None" not in text
+    assert ("0 تاريخ التقاط فريد" in told) is (unread != "all")
+    assert ("ndmi=0" in told) is (unread == "none")
+
+
+@pytest.mark.asyncio
 async def test_imagery_card_counts_unique_scenes_from_the_context_producer(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
     from api.routers import field_ai_context

@@ -1053,6 +1053,7 @@ def _context_slim_block(section: str, block: Any) -> Any:
             "range_days",
             "total_dates",
             "unique_scene_dates",
+            "unread_indicators",
             "note_ar",
             "freshness_score",
             "provenance",
@@ -1408,6 +1409,17 @@ def apply_final_context_budget(
     return payload, budget, warnings
 
 
+def _imagery_summary_ar(imagery: dict[str, Any]) -> str:
+    unread = imagery.get("unread_indicators")
+    if unread and imagery.get("total_dates") is None:
+        return "الصور: تعذّرت قراءتها الآن، ولا يعني ذلك أن الحقل بلا صور."
+    return (
+        f"تواريخ التصوير الفريدة: {imagery.get('unique_scene_dates', 0)}؛ "
+        f"سجلات المؤشرات: {imagery.get('total_dates', 0)}."
+        + (f" وتعذّرت قراءة: {'، '.join(unread)}." if unread else "")
+    )
+
+
 def summarize_field_context_ar(pack: dict[str, Any]) -> str:
     field = pack.get("field_profile") or {}
     imagery = pack.get("imagery_timeline") or {}
@@ -1418,8 +1430,7 @@ def summarize_field_context_ar(pack: dict[str, Any]) -> str:
     parts = [
         f"سياق الحقل {name}:",
         f"نطاق الذاكرة {pack.get('days')} يوم.",
-        f"تواريخ التصوير الفريدة: {imagery.get('unique_scene_dates', 0)}؛ "
-        f"سجلات المؤشرات: {imagery.get('total_dates', 0)}.",
+        _imagery_summary_ar(imagery),
         f"أحداث timeline: {events.get('total', 0)}.",
         f"هندسات ومناطق محفوظة: {drawings.get('total', 0)}.",
     ]
