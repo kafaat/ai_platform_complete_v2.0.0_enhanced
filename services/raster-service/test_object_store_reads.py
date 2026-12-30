@@ -14,6 +14,8 @@ import numpy as np
 import object_store
 import pytest
 import rasterio
+from fastapi import HTTPException
+from raster_security_context import safe_raster_source
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 
@@ -405,20 +407,27 @@ def test_what_is_not_a_file_is_refused_before_gdal(tmp_path, monkeypatch, kind):
     path = tmp_path / "field.tif"
     os.mkfifo(path) if kind == "pipe" else path.mkdir()
     monkeypatch.setattr(rasterio, "open", lambda *a, **k: pytest.fail("reached GDAL"))
-    with pytest.raises(OSError, match="not a file"), object_store.open_image(path):
-        pass
+    for name in (path, f"file://{path}"):
+        with pytest.raises(OSError, match="not a file"), object_store.open_image(name):
+            pass
+    with pytest.raises(HTTPException) as refused:
+        safe_raster_source(f"file://{path}", str(tmp_path), set())
+    assert refused.value.status_code == 400
     assert not object_store.exists_locally(str(path))
     assert not object_store.exists_locally(f"file://{path}")
 
 
 def test_gdal_takes_the_operators_certificates(tmp_path, monkeypatch):
     first, second = tmp_path / "curl.pem", tmp_path / "ssl.pem"
-    first.touch()
-    second.touch()
+    empty = tmp_path / "empty.pem"
+    first.write_text("curl")
+    second.write_text("ssl")
+    empty.touch()
     for curl, ssl, named, used in (
         (first, second, None, first),
         ("", second, None, second),
         (tmp_path / "gone.pem", second, None, second),
+        (empty, second, None, second),
         (first, second, "explicit.pem", "explicit.pem"),
         ("", tmp_path / "gone.pem", None, None),
     ):

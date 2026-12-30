@@ -127,10 +127,11 @@ GDAL_HTTP_DEFAULTS = {
 def gdal_http_defaults() -> None:
     """Bound every GDAL HTTP read; an operator-set variable of the same name wins."""
     # Importing Rasterio names its own certificates here unless some are named already, and the
-    # sources of an operator behind a private authority were then refused.
+    # sources of an operator behind a private authority were then refused. As in curl, the file
+    # replaces the public authorities: it has to hold them too where public sources are read.
     for name in ("CURL_CA_BUNDLE", "SSL_CERT_FILE"):
         bundle = os.getenv(name, "")
-        if os.path.isfile(bundle):
+        if os.path.isfile(bundle) and os.path.getsize(bundle):
             os.environ.setdefault("GDAL_CURL_CA_BUNDLE", bundle)
             break
     for key, value in GDAL_HTTP_DEFAULTS.items():
@@ -326,7 +327,8 @@ def open_image(path, **options):
 
     name = os.fspath(path)
     if not name.startswith(("s3://", "/vsis3/")):
-        if os.path.exists(name) and not os.path.isfile(name):
+        local = to_gdal_path(name)
+        if os.path.exists(local) and not os.path.isfile(local):
             # GDAL waits on a pipe for ever, and holds one of the few image threads.
             raise OSError("image is not a file")
         with rasterio.open(path, **options) as src:

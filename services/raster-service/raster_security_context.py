@@ -305,6 +305,9 @@ def safe_raster_source(url: str | None, upload_dir: str, blocked_hosts: set[str]
         base = os.path.realpath(upload_dir)
         if path != base and not path.startswith(base + os.sep):
             raise HTTPException(400, "مسار ملفّ خارج المجلّد المسموح (traversal مرفوض)")
+        if os.path.exists(path) and not os.path.isfile(path):
+            # GDAL waits on a pipe for ever, and holds the worker of the job.
+            raise HTTPException(400, "مصدر الراستر ليس ملفًّا")
         return path
     if url.startswith(("http://", "https://")):
         host = (urlparse(url).hostname or "").lower()

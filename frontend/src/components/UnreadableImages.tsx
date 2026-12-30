@@ -3,13 +3,13 @@ const SHOWN = 5;
 
 /**
  * ``dates``: the lists of every series beside the note, since either one may be the drawn one.
- * ``drawn``: the days on the chart. The two answers have different ages, and a day with a value is
- * no gap.
+ * ``drawn``: the points of the chart. The two answers have different ages, and a day with a value is
+ * no gap; a day on the chart's axis without one still is.
  */
 export default function UnreadableImages(
-  { dates, drawn = [] }: { dates: unknown; drawn?: readonly { date: string }[] },
+  { dates, drawn = [] }: { dates: unknown; drawn?: readonly { date: string; value?: number | null }[] },
 ) {
-  const valued = new Set(drawn.map((p) => p.date.slice(0, 10)));
+  const valued = new Set(drawn.filter((p) => p.value != null).map((p) => p.date.slice(0, 10)));
   const named = (Array.isArray(dates) ? dates.flat() : [])
     .filter((d): d is string => typeof d === 'string' && d !== '' && !valued.has(d.slice(0, 10)));
   const days = [...new Set(named)].sort();
