@@ -345,6 +345,8 @@ def test_who_counted_a_loss_does_not_release_because_somebody_counted_another():
         refused(state, "independent_review", "release", 1, actor=actor, quantity=90)
         event(state, "hold", 1, actor="guard", reason="review")
         refused(state, "independent_review", "clear_hold", 1, actor=actor)
+    event(state, "clear_hold", 1, actor="reviewer")  # says nothing about the losses
+    refused(state, "independent_review", "release", 1, actor="first", quantity=90)
     event(state, "release", 1, actor="reviewer", quantity=90)
     # That release reviewed what the first had counted. The latest count is still the second's.
     refused(state, "independent_review", "release", 2, actor="second", quantity=90)
