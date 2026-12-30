@@ -70,6 +70,40 @@ def test_geoparquet_export_has_deterministic_fallback(tmp_path: Path):
 
 
 @pytest.mark.unit
+def test_geoparquet_export_roundtrips_real_geometry(tmp_path: Path):
+    """Certification must exercise physical GeoParquet, not the JSONL fallback."""
+    import json
+    import os
+
+    required = os.getenv("RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED") == "1"
+    try:
+        import geopandas as gpd
+        import pyarrow.parquet as pq
+        from shapely.geometry import Polygon, mapping
+    except ImportError as exc:
+        if required:
+            pytest.fail(f"GeoParquet certification dependencies unavailable: {exc}")
+        pytest.skip(f"Optional GeoParquet dependencies unavailable: {exc}")
+
+    polygons = [
+        Polygon([(44.1, 13.8), (44.2, 13.8), (44.2, 13.9), (44.1, 13.9)]),
+        Polygon([(45.1, 14.8), (45.2, 14.8), (45.2, 14.9), (45.1, 14.9)]),
+    ]
+    rows = [{"field_id": f"qa-{i}", "geometry": mapping(g)} for i, g in enumerate(polygons)]
+    path = tmp_path / "fields.geoparquet"
+    result = export_records_to_geoparquet(rows, path)
+    assert result["format"] == "geoparquet" and result["fallback"] is False
+    assert result["rows"] == len(rows) and Path(result["path"]) == path
+    metadata = json.loads(pq.read_metadata(path).metadata[b"geo"])
+    assert metadata["primary_column"] == "geometry"
+    assert metadata["columns"]["geometry"]["encoding"] == "WKB"
+    actual = gpd.read_parquet(path)
+    assert actual.crs.to_epsg() == 4326
+    assert list(actual.field_id) == [row["field_id"] for row in rows]
+    assert all(g.equals(expected) for g, expected in zip(actual.geometry, polygons, strict=True))
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("raw", [None, "", "n/a", float("nan"), -1, 101])
 def test_unknown_registry_cloud_cover_stays_unknown_not_zero(raw):
     """G11 end-to-end: NULL/invalid DB cloud_pct is unknown (None), never a fabricated 0%."""
