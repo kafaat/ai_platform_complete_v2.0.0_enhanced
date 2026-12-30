@@ -186,6 +186,15 @@ def test_http_candidates_do_not_accept_client_asserted_provenance():
     )
     for bad in ([], [{"crop_id": " "}], [{**claimed, "is_suited": "false"}]):
         assert client.post(path, json=bad).status_code == 422
+    # Each refusal says which value is wrong: the farmer reads this sentence.
+    for bad, said in (
+        ({"drought_score": 1.1}, "drought_score خارج المدى"),
+        ({"drought_score": -0.1}, "drought_score خارج المدى"),
+        ({"drought_score": True}, "drought_score يجب أن يكون رقماً"),
+        ({"is_staple": "false"}, "is_staple يجب أن يكون true/false"),
+    ):
+        refused = client.post(path, json=[{"crop_id": "wheat", **bad}])
+        assert refused.status_code == 422 and said in refused.json()["detail"]
     response = client.post(path, json=[claimed, {"crop_id": "another"}])
     assert response.status_code == 200
     output = response.json()

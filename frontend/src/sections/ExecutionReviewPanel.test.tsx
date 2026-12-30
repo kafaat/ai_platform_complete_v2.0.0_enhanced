@@ -144,8 +144,41 @@ it.each([plan,request])('U02/U03 require an independent actor %#', async item =>
   vi.spyOn(kongApi,'get').mockResolvedValueOnce(list({...item, independent:false}, item===plan?'authorization':'execution'));
   const ui = mount(item===plan);
   fireEvent.click(await ui.findByRole('button', {name:/مراجعة /}));
-  expect(ui.getByText(/يلزم مراجع مستقل/)).toBeVisible();
+  expect(ui.getByRole('note')).toHaveTextContent(item === plan
+    ? /^أنت من اعتمد هذا القرار.*اطلب من مالك أو مدير آخر/ : /^أنت من طلب هذا التنفيذ.*اطلب من مالك أو مدير آخر/);
   expect(ui.queryByRole('checkbox')).toBeNull();
+});
+
+const refused = (status: number, detail: unknown) => Object.assign(new Error('refused'), {response:{status, data:{detail}}});
+it.each([
+  [409, {detail:'independent_verifier_required'}, /أنت من طلب هذا التنفيذ/],
+  [409, 'independent_verifier_required', /أنت من طلب هذا التنفيذ/],
+  [409, {detail:'execution_outcome_already_exists'}, /حدّث القائمة وراجع السجل/],
+  [409, {detail:'constructor'}, /حدّث القائمة وراجع السجل/],
+  [409, null, /حدّث القائمة وراجع السجل/],
+])('tells the requester why their own result is refused, and no one else %#', async (status, detail, text) => {
+  vi.spyOn(kongApi,'get').mockResolvedValueOnce(list(request,'execution'));
+  vi.spyOn(kongApi,'post').mockRejectedValueOnce(refused(status, detail));
+  const ui = mount(false);
+  fireEvent.click(await ui.findByRole('button', {name:/مراجعة req1/}));
+  fill('حكم التحقق','failure');
+  fill('مرجع الدليل المستقل','ev1');
+  fill('اسم القياس الفعلي','ماء');
+  fill('وحدة القياس','mm');
+  fill('القيمة المرصودة','0');
+  fireEvent.click(ui.getByRole('checkbox'));
+  fireEvent.click(ui.getByRole('button',{name:'توثيق النتيجة'}));
+  expect(await ui.findByRole('alert')).toHaveTextContent(text);
+});
+
+it.each([
+  [403, {detail:'separation_of_duties_violation'}, /أنت من اعتمد هذا القرار/],
+  [403, 'missing permission', /الصلاحية غير متاحة/],
+])('tells the approver why they cannot authorize it %#', async (status, detail, text) => {
+  vi.spyOn(kongApi,'get').mockResolvedValueOnce(list(plan));
+  vi.spyOn(kongApi,'post').mockRejectedValueOnce(refused(status, detail));
+  const ui = await authorize();
+  expect(await ui.findByRole('alert')).toHaveTextContent(text);
 });
 
 it.each([{...request, target_type:'equipment'}, {...request, receipt_status:'failed'}])('U03 never offers broker or failed receipt as success %#', async item => {

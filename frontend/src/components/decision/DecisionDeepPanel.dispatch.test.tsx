@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
+import { resetSession, session } from '../../test/fixtures/decisionSession';
 import DispatchReviewPanel from './DispatchReviewPanel';
 
 const ctx = vi.hoisted(() => ({ fieldId: vi.fn(() => 'f1'), post: vi.fn() }));
@@ -12,9 +13,10 @@ vi.mock('../../hooks/useSelectedField', () => ({ useSelectedField: () => ({ fiel
 vi.mock('../../services/api', async original => ({
   ...(await original<Record<string, unknown>>()), kongApi: { post: ctx.post },
 }));
-afterEach(() => { cleanup(); ctx.post.mockReset(); ctx.fieldId.mockReset(); });
+afterEach(() => { cleanup(); resetSession(); ctx.post.mockReset(); ctx.fieldId.mockReset(); });
 
 function start() {
+  session('owner');
   const client = new QueryClient();
   const tree = () => <QueryClientProvider client={client}><DispatchReviewPanel /></QueryClientProvider>;
   const view = render(tree());

@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1165,
+      "evidence_count": 1169,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -247,6 +247,7 @@
         "services/decision-service/tests/test_element84_inventory_pg16.py",
         "services/decision-service/tests/test_eligibility_assessment_policy.py",
         "services/decision-service/tests/test_execution_outcome_receipt_gate.py",
+        "services/decision-service/tests/test_execution_request_plan_binding.py",
         "services/decision-service/tests/test_execution_review_queue_pg16.py",
         "services/decision-service/tests/test_irr_f01_activation_endpoints.py",
         "services/decision-service/tests/test_irr_f01_reservation_activation_gate.py",
@@ -793,6 +794,7 @@
         "services/sahool-platform/tests/test_decision_review_queue_endpoint.py",
         "services/sahool-platform/tests/test_decision_scope.py",
         "services/sahool-platform/tests/test_economic_intelligence.py",
+        "services/sahool-platform/tests/test_effective_routes_consumer_contract.py",
         "services/sahool-platform/tests/test_eo01_fusion.py",
         "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
         "services/sahool-platform/tests/test_eo_crop_consumer.py",
@@ -1044,6 +1046,7 @@
         "services/soil-service/test_terrain_d8.py",
         "services/supervisor-agent/answer_provenance.py",
         "services/supervisor-agent/main.py",
+        "services/supervisor-agent/mcp_client.py",
         "services/supervisor-agent/routers/agent.py",
         "services/supervisor-agent/routers/agriai.py",
         "services/supervisor-agent/server_facts.py",
@@ -1054,6 +1057,7 @@
         "services/supervisor-agent/test_ai_orchestration_forensic.py",
         "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/supervisor-agent/test_remote_sensing_skill_observation.py",
+        "services/supervisor-agent/test_skill_execution.py",
         "services/supervisor-agent/tool_contracts.py",
         "services/vegetation-analysis-service/anomaly_engine.py",
         "services/vegetation-analysis-service/anomaly_requests.py",
@@ -3803,7 +3807,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 582,
+      "evidence_count": 584,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3933,6 +3937,7 @@
         "services/decision-service/tests/test_execution_outcome_receipt_gate.py",
         "services/decision-service/tests/test_execution_plan_boundary_normalisation.py",
         "services/decision-service/tests/test_execution_request_feed.py",
+        "services/decision-service/tests/test_execution_request_plan_binding.py",
         "services/decision-service/tests/test_execution_review_queue_pg16.py",
         "services/decision-service/tests/test_farm180_browser_readback.py",
         "services/decision-service/tests/test_gate_b_inbox_concurrent_readback.py",
@@ -4363,6 +4368,7 @@
         "services/supervisor-agent/routers/agent.py",
         "services/supervisor-agent/test_ai_orchestration_forensic.py",
         "services/supervisor-agent/test_ndvi_scientific_replay.py",
+        "services/supervisor-agent/test_skill_execution.py",
         "services/supervisor-agent/tool_contracts.py",
         "services/vegetation-analysis-service/decision_bridge.py",
         "services/vegetation-analysis-service/post_execution_bridge.py",
@@ -4480,6 +4486,7 @@
         "services/decision-service/tests/test_decision_evidence_read.py",
         "services/decision-service/tests/test_decision_provenance_integrity.py",
         "services/decision-service/tests/test_decision_tenant_tables_force_rls_static.py",
+        "services/decision-service/tests/test_execution_request_plan_binding.py",
         "services/decision-service/tests/test_execution_review_queue_pg16.py",
         "services/decision-service/tests/test_manual_irrigation_source_binding.py",
         "services/decision-service/tests/test_migration_033_pg16.py",
@@ -4519,10 +4526,9 @@
         "services/raster-service/ndvi_batch.py",
         "services/raster-service/ndvi_revision_inventory.py",
         "services/raster-service/raster_api_models.py",
-        "services/raster-service/raster_cdse_processing.py",
-        "services/raster-service/raster_cdse_tile_runtime.py"
+        "services/raster-service/raster_cdse_processing.py"
       ],
-      "source_evidence_count": 1165,
+      "source_evidence_count": 1169,
       "target_evidence_count": 735,
       "static_supported": true,
       "runtime_verified": false
@@ -5113,7 +5119,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 89,
-      "target_evidence_count": 582,
+      "target_evidence_count": 584,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -5123,5 +5129,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "2da8a167bfa207c79ac0155cd5bb87b0121a79b472f20285b484b17263d24b04"
+  "content_sha256": "a929441c71986bcb3e55b28a0e0cd837a1b9023feca640eda0932f97219a860b"
 }

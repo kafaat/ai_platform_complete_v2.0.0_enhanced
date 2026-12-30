@@ -36,8 +36,7 @@ async def process_query(
 ) -> main.AgentResponse:
     start_time = datetime.now(UTC)
     domain, sub_intent, confidence = await main.router.classify_intent(query.query)
-    skill = main.skill_libraries.get(domain)
-    if not skill:
+    if domain not in main.skill_libraries:
         elapsed = int((datetime.now(UTC) - start_time).total_seconds() * 1000)
         return main.AgentResponse(
             response_ar="عذراً، لا أستطيع معالجة هذا الطلب حالياً. يرجى التواصل مع الدعم الفني.",
@@ -55,21 +54,30 @@ async def process_query(
     # from weather-service; the body's values for those keys are ignored and named.
     agro_context = await main._bound_context(query, user, trusted_tenant_id, domain)
     facts_provenance = agro_context.get("_facts_provenance")
+    trace: list[str] = []
     try:
         with main.mcp_client.bind_credentials(user.get("_mcp_bearer", ""), trusted_tenant_id):
-            result = await skill.execute(
-                intent=sub_intent,
+            result = await main._invoke_skill(
+                domain,
+                sub_intent,
+                user,
+                trace,
                 query=query.query,
                 field_id=query.field_id,
-                user_id=trusted_user_id,
-                tenant_id=trusted_tenant_id,
                 context=agro_context,
                 objectives=query.preferred_objectives,
             )
     except (CircuitOpenError, MCPError, httpx.HTTPError, TimeoutError) as exc:
         reason = classify_mcp_error(exc)
         main.logger.warning("agent.degraded domain=%s reason=%s", domain, reason)
-        return main._degraded_response(start_time, domain, reason, facts_provenance)
+        return main._degraded_response(
+            start_time,
+            domain,
+            reason,
+            facts_provenance,
+            intent_confidence=confidence,
+            invocation_ids=trace,
+        )
     # حَوكمة موحّدة: إن أنتجت المهارة إجراءات قابلة للتنفيذ، تمرّ عبر البوّابة
     # (سدّ الباب الخلفي: لا مسار توصية→أمر يتجاوز /validate).
     actions = result.get("actions", [])
@@ -102,11 +110,16 @@ async def process_query(
     elapsed = int((datetime.now(UTC) - start_time).total_seconds() * 1000)
     return main.AgentResponse(
         response_ar=response_ar,
+        invocation_ids=trace,
         response_en=result.get("en_response"),
         structured_data=result.get("structured"),
         actions_triggered=[],  # This route recommends; it does not execute actuator commands.
         governance=governance,
-        sources=result.get("sources", []),
+        sources=(
+            ["raster-service / NDVI"]
+            if result.get("type") == "ndvi_report" and result.get("sources") == ["raster-service"]
+            else result.get("sources", [])
+        ),
         ai_generated=result.get("ai_generated") is True,
         facts_provenance=facts_provenance,
         processing_time_ms=elapsed,
@@ -130,23 +143,49 @@ async def optimize_farm(query: main.AgentQuery, user: dict = Depends(main._get_c
     # always answered crop_required.
     skill_kwargs = await main._bound_skill_kwargs(query, user, trusted_tenant_id, "optimization")
     facts_provenance = skill_kwargs["context"].get("_facts_provenance")
-    rs_task = main.skill_libraries["remote_sensing"].execute(intent="full_analysis", **skill_kwargs)
-    cm_task = main.skill_libraries["crop_model"].execute(intent="simulate_current", **skill_kwargs)
-    mk_task = main.skill_libraries["market"].execute(intent="price_forecast", **skill_kwargs)
+    trace: list[str] = []
+
+    def degraded(reason):
+        return main._degraded_response(
+            start_time, "optimization", reason, facts_provenance, invocation_ids=trace
+        )
+
+    async def invoke(domain, intent):
+        try:
+            return await main._invoke_skill(domain, intent, user, trace, **skill_kwargs)
+        except (CircuitOpenError, MCPError, httpx.HTTPError, TimeoutError):
+            if domain != "remote_sensing":
+                raise
+            # No scenario uses the image. Without one the options are still compared, and a
+            # missing price or cost keeps its own reason.
+            return {}
+
     try:
         with main.mcp_client.bind_credentials(user.get("_mcp_bearer", ""), trusted_tenant_id):
-            rs_result, cm_result, mk_result = await asyncio.gather(rs_task, cm_task, mk_task)
+            tasks = [
+                asyncio.create_task(invoke(domain, intent))
+                for domain, intent in (
+                    ("remote_sensing", "full_analysis"),
+                    ("crop_model", "simulate_current"),
+                    ("market", "price_forecast"),
+                )
+            ]
+            try:
+                rs_result, cm_result, mk_result = await asyncio.gather(*tasks)
+            finally:
+                # A failed skill must not leave sibling calls running after the response.
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
     except (CircuitOpenError, MCPError, httpx.HTTPError, TimeoutError) as exc:
-        return main._degraded_response(
-            start_time, "optimization", classify_mcp_error(exc), facts_provenance
-        )
+        return degraded(classify_mcp_error(exc))
     # _generate_scenarios يملأ الغائب بثوابت (yield=2000، water=400): محاكاة غير متاحة
     # (بلا محصول/طقس، أو فشل agriai المُغلَق) تُصبح سيناريوهات مُختلَقة. تدهور صريح بدلها.
     # Profit-ranked scenarios also need an observed market price; none is assumed (the
     # market skill reports USD for an unrecorded unit, never YER/kg).
     reason = main._optimization_inputs_gap(cm_result, mk_result)
     if reason:
-        return main._degraded_response(start_time, "optimization", reason, facts_provenance)
+        return degraded(reason)
     # airuntime-6: economics come from agriai /v1/plan (observed price, server-side costs);
     # an uncosted plan degrades instead of pricing invented unit costs.
     try:
@@ -154,17 +193,12 @@ async def optimize_farm(query: main.AgentQuery, user: dict = Depends(main._get_c
             skill_kwargs["context"], main._observed_price_yer_kg(mk_result)
         )
     except (httpx.HTTPError, TimeoutError) as exc:
-        return main._degraded_response(
-            start_time, "optimization", classify_mcp_error(exc), facts_provenance
-        )
+        return degraded(classify_mcp_error(exc))
     if economics.get("status") != "costed":
-        return main._degraded_response(
-            start_time,
-            "optimization",
-            economics.get("reason") or "economics_unavailable",
-            facts_provenance,
-        )
+        return degraded(economics.get("reason") or "economics_unavailable")
     scenarios = main._generate_scenarios(rs_result, cm_result, mk_result, economics)
+    if not scenarios:
+        return degraded("economics_inconsistent")
     pareto_front = main._pareto_optimal(scenarios, query.preferred_objectives)
     recommended = main._select_balanced(pareto_front, query.preferred_objectives)
     # حَوكمة البوّابة (الإصلاح الأعلى قيمة): التوصية تمرّ عبر Guardrails /validate
@@ -180,6 +214,7 @@ async def optimize_farm(query: main.AgentQuery, user: dict = Depends(main._get_c
     )
     if governance.get("allowed") is not True or governance.get("requires_human_approval"):
         return {
+            "invocation_ids": trace,
             "pareto_options": [],
             "recommended": None,
             "governance": governance,
@@ -190,6 +225,7 @@ async def optimize_farm(query: main.AgentQuery, user: dict = Depends(main._get_c
         }
     elapsed = int((datetime.now(UTC) - start_time).total_seconds() * 1000)
     return {
+        "invocation_ids": trace,
         "pareto_options": pareto_front,
         "recommended": recommended,
         "governance": governance,  # قرار البوّابة الموحّد (LOW/MEDIUM/HIGH/CRITICAL)
@@ -207,12 +243,19 @@ async def optimize_farm(query: main.AgentQuery, user: dict = Depends(main._get_c
             ],
         },
         "facts_provenance": facts_provenance,
-        "sources": [
-            *cm_result.get("sources", []),
-            economics.get("source"),
-            "Sentinel-2",
-            "Market Data",
-        ],
+        "sources": list(
+            dict.fromkeys(
+                source
+                for evidence in (
+                    rs_result,
+                    cm_result,
+                    mk_result,
+                    {"sources": [economics.get("source")]},
+                )
+                for source in (evidence.get("sources") or [])
+                if isinstance(source, str) and source.strip()
+            )
+        ),
     }
 
 
@@ -249,6 +292,8 @@ async def list_tools(user: dict = Depends(main._get_current_user)):
 async def get_journal_replay(invocation_id: str, user: dict = Depends(main._get_current_user)):
     """Replay لـinvocation (debug/audit) — مقصور على مستأجِر التوكن (كان مكشوفاً للجميع)."""
     tenant = user.get("tenant_id")
+    if not tenant:
+        raise HTTPException(401, "Tenant identity required")
     entries = await main._execution_journal.replay(invocation_id)
     # عزل المستأجِر: لا نكشف سجلّ invocation لمستأجِر آخر (404 لا 403 — لا تسريب وجود).
     entries = [e for e in entries if e.tenant_id == tenant]
@@ -256,6 +301,7 @@ async def get_journal_replay(invocation_id: str, user: dict = Depends(main._get_
         raise HTTPException(404, "Invocation not found")
     return {
         "invocation_id": invocation_id,
+        "scope": "process_local",
         "entries": [
             {
                 "event": e.event,
@@ -278,6 +324,8 @@ async def get_actuator_audit(user: dict = Depends(main._get_current_user)):
     if user.get("role") != "admin":
         raise HTTPException(403, "Admin role required")
     tenant_id = user.get("tenant_id")  # من التوكن لا من query
+    if not tenant_id:
+        raise HTTPException(401, "Tenant identity required")
     entries = await main._execution_journal.get_entries()
     actuator_tools = set(main._tool_registry.list_by_side_effect(SideEffectClass.ACTUATOR))
     audit = [
@@ -291,4 +339,11 @@ async def get_actuator_audit(user: dict = Depends(main._get_current_user)):
         for e in entries
         if e.tool_id in actuator_tools and e.tenant_id == tenant_id
     ]
-    return {"total": len(audit), "entries": audit}
+    return {
+        "total": len(audit),
+        "entries": audit,
+        "scope": "process_local",
+        "actuator_execution_enabled": bool(
+            actuator_tools.intersection(main._tool_registry.list_invocable_tools())
+        ),
+    }

@@ -10470,7 +10470,6 @@
       "integration_test_paths": [
         "services/raster-service/test_ndvi_publication_pg.py",
         "tests_v9/test_canonical_observations_live_pg.py",
-        "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
         "tests_v9/test_ndvi_seed_purge_live_pg.py"
       ],
       "learning_linked": false,
@@ -10782,6 +10781,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/supervisor-agent/test_router.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/vegetation-analysis-service/test_analysis_satellite_label.py",
           "signal": "pytest.mark.unit"
         },
@@ -10884,11 +10888,6 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_cropwise_evidence_quality.py",
           "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
-          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -11022,6 +11021,7 @@
         "services/sahool-platform/tests/test_yield_server_features.py",
         "services/sahool-platform/tests/test_zoning_grid_transport.py",
         "services/supervisor-agent/test_ndvi_scientific_replay.py",
+        "services/supervisor-agent/test_router.py",
         "services/vegetation-analysis-service/test_analysis_satellite_label.py",
         "services/vegetation-analysis-service/test_anomaly_engine.py",
         "services/vegetation-analysis-service/test_canopy_greenness_not_health_verdict.py",

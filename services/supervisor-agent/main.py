@@ -14,9 +14,9 @@ from typing import Any, Literal, Optional
 from answer_provenance import TEXT_SOURCES, answer_provenance, provenance_note_ar
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPBearer
-from mcp_client import MCPClient
+from mcp_client import MCPClient, MCPProtocolError
 from pydantic import BaseModel, Field, model_validator
-from router import HierarchicalRouter
+from router import MAX_ROUTED_QUERY_CHARS, HierarchicalRouter
 from server_facts import (
     FieldOwnerError,
     bind_server_facts,
@@ -31,6 +31,8 @@ from skills.market_skill import MarketSkill
 from skills.remote_sensing_skill import RemoteSensingSkill
 from tool_contracts import (
     ExecutionJournal,
+    SideEffectClass,
+    ToolContract,
     ToolRegistry,
     bootstrap_default_tools,
 )
@@ -173,7 +175,12 @@ router = HierarchicalRouter(skill_libraries)
 
 
 class AgentQuery(BaseModel):
-    query: str = Field(..., description="استعلام المزارع/المهندس بالعربية أو الإنجليزية")
+    query: str = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_ROUTED_QUERY_CHARS,
+        description="استعلام المزارع/المهندس بالعربية أو الإنجليزية",
+    )
     field_id: str | None = None
     user_id: str
     tenant_id: str
@@ -206,6 +213,7 @@ class AgentResponse(BaseModel):
     # and which body keys were ignored.
     facts_provenance: dict[str, Any] | None = None
     processing_time_ms: int
+    invocation_ids: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _always_state_origin(self) -> "AgentResponse":
@@ -255,20 +263,33 @@ def _degraded_response(
     domain: str,
     reason: str = "circuit_open",
     facts_provenance: dict[str, Any] | None = None,
+    *,
+    intent_confidence: float | None = None,
+    invocation_ids: list[str] | None = None,
 ) -> AgentResponse:
     """تدهور لطيف: خدمة MCP خلفيّة متعطّلة (القاطع مفتوح). نُرجِع 200 برسالة
     عربيّة واضحة + وسم `degraded` بدل 500 قاسٍ — المنصّة تبقى مستجيبة والقاطع
     يتعافى تلقائيّاً. الوسم في structured_data يتيح للعميل كشف الحالة وإعادة
     المحاولة. confidence=0 يمنع البناء على بيانات غائبة."""
     elapsed = int((datetime.now(UTC) - start_time).total_seconds() * 1000)
+    messages = {
+        "authentication_error": "تعذّر التحقق من هويتك لدى مصدر البيانات. أعد تسجيل الدخول.",
+        "access_denied": "لا تسمح صلاحيات حسابك بقراءة البيانات المطلوبة.",
+        "observation_unavailable": "لم تتوفر بيانات موثقة للطلب. لم تصدر توصية.",
+        "rate_limited": "بلغت الطلبات الحد المسموح به. حاول مرة أخرى لاحقاً.",
+        "market_price_unavailable": "لا يتوفر سعر موثّق بالريال اليمني لكل كيلوغرام لهذا المحصول. لا يمكن حساب الربح.",
+        "economics_inputs_insufficient": "تنقص بيانات تكلفة الخطة الزراعية. تعذرت مقارنة العائد بين الخيارات.",
+        "economics_inconsistent": "تعذّر التحقق من تطابق السعر والتكاليف مع بيانات الخطة. لم يصدر ترشيح.",
+    }
     return AgentResponse(
-        response_ar=(
-            "خدمة البيانات اللازمة لهذا الطلب متعطّلة مؤقّتاً ونحاول التعافي "
-            "تلقائيّاً — يرجى المحاولة بعد قليل."
+        response_ar=messages.get(
+            reason,
+            "خدمة البيانات اللازمة لهذا الطلب متعطّلة مؤقّتاً ونحاول التعافي تلقائيّاً — يرجى المحاولة بعد قليل.",
         ),
         sources=[],
         structured_data={"status": "degraded", "reason": reason, "domain": domain},
-        **answer_provenance({"type": "degraded"}),
+        **answer_provenance({"type": "degraded"}, intent_confidence),
+        invocation_ids=invocation_ids or [],
         facts_provenance=facts_provenance,
         processing_time_ms=elapsed,
     )
@@ -441,7 +462,9 @@ async def _validate_via_guardrails(
 def _format_arabic_response(result: dict) -> str:
     if result.get("type") == "ndvi_report":
         return f"""
-📊 **تقرير صحة الحقل**
+📊 **تقرير الغطاء النباتي**
+
+تاريخ المشاهدة: {result.get("acquisition_date") or "غير متاح"}
 
 مؤشر NDVI: {result.get("ndvi_mean", "N/A")}
 الحالة: {result.get("health_status", "غير معروفة")}
@@ -548,9 +571,8 @@ def _optimization_inputs_gap(cm: dict, mk: dict) -> str | None:
 
 
 def _positive(value) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value) if math.isfinite(value) and value > 0 else None
+    numeric = _finite_number(value)
+    return numeric if numeric is not None and numeric > 0 else None
 
 
 async def _plan_economics(context: dict, price_yer_kg: float) -> dict:
@@ -561,11 +583,7 @@ async def _plan_economics(context: dict, price_yer_kg: float) -> dict:
 def _observed_price_yer_kg(mk: dict) -> float | None:
     """The market's observed YER/kg price, or None; a missing price is never assumed."""
     price = mk.get("price_yer_kg") if isinstance(mk, dict) else None
-    if isinstance(price, bool) or not isinstance(price, (int, float)):
-        return None
-    if not math.isfinite(price) or price <= 0:
-        return None
-    return float(price)
+    return _positive(price)
 
 
 def _generate_scenarios(rs: dict, cm: dict, mk: dict, economics: dict | None = None) -> list[dict]:
@@ -586,7 +604,13 @@ def _generate_scenarios(rs: dict, cm: dict, mk: dict, economics: dict | None = N
     plan_price = _positive(best.get("price_per_kg"))
     base_yield = _positive(cm.get("yield_kg_ha"))
     base_water = _positive(cm.get("total_water_mm"))
-    if total_cost is None or plan_price is None or base_yield is None or base_water is None:
+    if (
+        total_cost is None
+        or total_cost < 0
+        or plan_price != price_yer_kg
+        or base_yield is None
+        or base_water is None
+    ):
         return []
     scenarios = []
     for irr_mult in [0.8, 0.9, 1.0, 1.1, 1.2]:
@@ -595,6 +619,8 @@ def _generate_scenarios(rs: dict, cm: dict, mk: dict, economics: dict | None = N
             water_use = base_water * irr_mult
             profit = yield_est * plan_price - total_cost
             carbon = water_use * 0.1
+            if not all(math.isfinite(v) for v in (yield_est, water_use, profit, carbon)):
+                return []
             scenarios.append(
                 {
                     "irrigation_mult": irr_mult,
@@ -613,7 +639,10 @@ def _generate_scenarios(rs: dict, cm: dict, mk: dict, economics: dict | None = N
 def _finite_number(value) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if math.isfinite(value) else None
+    try:
+        return float(value) if math.isfinite(value) else None
+    except OverflowError:
+        return None
 
 
 # Objective name -> (scenario field, sense). The scenario keys carry their units; the old
@@ -663,28 +692,28 @@ def _pareto_optimal(scenarios: list[dict], objectives: list[str]) -> list[dict]:
 def _select_balanced(pareto: list[dict], objectives: list[str]) -> dict:
     if not pareto:
         return {}
-    if objectives == ["balanced"]:
-        max_yield = max(p["yield_kg_ha"] for p in pareto)
-        max_profit = max(p["profit_yer_ha"] for p in pareto)
-        min_water = min(p["water_mm"] for p in pareto)
-        best = None
-        best_score = -1
-        for p in pareto:
-            score = (
-                0.3 * p["yield_kg_ha"] / max_yield
-                + 0.4 * p["profit_yer_ha"] / max_profit
-                + 0.3
-                * (
-                    1
-                    - (p["water_mm"] - min_water)
-                    / (max(p["water_mm"] for p in pareto) - min_water + 1)
-                )
+    primary = next(
+        (item for item in objectives or [] if item in _OBJECTIVE_FIELDS or item == "balanced"),
+        "balanced",
+    )
+    if primary == "balanced":
+        # A zero maximum used to raise, and a negative maximum rewarded larger losses: divide
+        # by the largest size instead. Yield and profit keep their share of the best option;
+        # stretching each to its own 0–1 range made the wettest option win every time, because
+        # all three rise with irrigation.
+        top_yield = max(p["yield_kg_ha"] for p in pareto) or 1
+        profit_size = max(abs(p["profit_yer_ha"]) for p in pareto) or 1
+        low_water = min(p["water_mm"] for p in pareto)
+        water_range = max(p["water_mm"] for p in pareto) - low_water + 1
+
+        def score(option):
+            return (
+                0.3 * option["yield_kg_ha"] / top_yield
+                + 0.4 * option["profit_yer_ha"] / profit_size
+                + 0.3 * (1 - (option["water_mm"] - low_water) / water_range)
             )
-            if score > best_score:
-                best_score = score
-                best = p
-        return best
-    primary = objectives[0]
+
+        return max(pareto, key=score)
     if primary == "max_yield":
         return max(pareto, key=lambda x: x["yield_kg_ha"])
     elif primary == "max_profit":
@@ -703,26 +732,26 @@ def _generate_tradeoff_arabic(recommended: dict, pareto: list[dict], objectives:
     better_profit = [p for p in pareto if p["profit_yer_ha"] > recommended["profit_yer_ha"]]
     better_water = [p for p in pareto if p["water_mm"] < recommended["water_mm"]]
     explanation = f"""
-✅ **الخيار المُوصى به (موازن):**
+**الخيار المحسوب ضمن السيناريوهات**
 
-📈 الإنتاجية: {recommended["yield_kg_ha"]:,} كجم/هكتار
-💰 الربح المتوقع: {recommended["profit_yer_ha"]:,} ر.ي/هكتار
-💧 استهلاك المياه: {recommended["water_mm"]:,} مم
-🌱 البصمة الكربونية: {recommended["carbon_kg"]:,} كجم CO₂
+الإنتاجية المقدرة  {recommended["yield_kg_ha"]:,} كجم/هكتار
+الربح المقدر  {recommended["profit_yer_ha"]:,} ر.ي/هكتار
+استهلاك المياه المقدر  {recommended["water_mm"]:,} مم
+تقدير الكربون بافتراض معامل ثابت  {recommended["carbon_kg"]:,} كجم CO₂
 
-⚖️ **المفاضلات:**
+**المفاضلات**
 """
     if better_yield:
         max_y = max(better_yield, key=lambda x: x["yield_kg_ha"])
-        explanation += f"• إذا أردت **إنتاجية أقصى** ({max_y['yield_kg_ha']:,} كجم)، فستحتاج {max_y['water_mm']:,} مم مياه (+{max_y['water_mm'] - recommended['water_mm']:.0f} مم)."
+        explanation += f"\n• أعلى إنتاجية {max_y['yield_kg_ha']:,} كجم/هكتار مع {max_y['water_mm']:,} مم من المياه."
     if better_profit:
         max_p = max(better_profit, key=lambda x: x["profit_yer_ha"])
-        explanation += f"• إذا أردت **ربحاً أقصى** ({max_p['profit_yer_ha']:,} ر.ي)، فستحتاج استثماراً أعلى في التسميد."
+        explanation += f"\n• أعلى صافي عائد {max_p['profit_yer_ha']:,} ر.ي/هكتار."
     if better_water:
         min_w = min(better_water, key=lambda x: x["water_mm"])
-        explanation += f"• إذا أردت **توفير مياه** ({min_w['water_mm']:,} مم)، فستنخفض الإنتاجية إلى {min_w['yield_kg_ha']:,} كجم."
+        explanation += f"\n• أقل استهلاك للمياه {min_w['water_mm']:,} مم مع إنتاجية {min_w['yield_kg_ha']:,} كجم/هكتار."
     explanation += (
-        "💡 **التوصية:** الخيار المُوصى به يُوازن بين ربحك واستدامة مزرعتك على المدى الطويل."
+        "\nتكلفة الخطة ثابتة بين السيناريوهات. لا تشمل المقارنة أثر تغيّر تكلفة الماء والسماد."
     )
     return explanation.strip()
 
@@ -736,6 +765,62 @@ def _generate_tradeoff_arabic(recommended: dict, pareto: list[dict], objectives:
 _tool_registry = ToolRegistry()
 _execution_journal = ExecutionJournal()
 bootstrap_default_tools(_tool_registry)
+
+
+def _register_skill(domain: str) -> None:
+    async def execute(**inputs):
+        # Use the active library, including its MCP circuit breaker and request-local identity.
+        return await skill_libraries[domain].execute(**inputs)
+
+    _tool_registry.register(
+        ToolContract(
+            tool_id=f"skill.{domain}",
+            version="1.0.0",
+            description=f"Supervisor skill: {domain}",
+            input_schema={
+                "type": "object",
+                "required": ["intent", "query", "context", "user_id", "tenant_id", "objectives"],
+                "properties": {
+                    "intent": {"type": "string", "minLength": 1},
+                    "user_id": {"type": "string", "minLength": 1},
+                    "tenant_id": {"type": "string", "minLength": 1},
+                    "query": {"type": "string"},
+                    "context": {"type": "object"},
+                    "objectives": {"type": "array"},
+                },
+            },
+            output_schema={"type": "object"},
+            side_effects=SideEffectClass.EXTERNAL_API,
+            timeout_ms=60000,
+            deterministic=False,
+            required_capabilities=["agent.authenticated"],
+            max_retries=0,
+        ),
+        execute,
+    )
+
+
+for _domain in skill_libraries:
+    _register_skill(_domain)
+
+
+async def _invoke_skill(domain: str, intent: str, user: dict, trace: list[str], **inputs) -> dict:
+    """Bind the verified identity; downstream services still enforce their own scopes."""
+    actor = user.get("sub") or user.get("user_id")
+    tenant = user.get("tenant_id")
+    authenticated = bool(actor and tenant and user.get("_mcp_bearer"))
+    result = await _tool_registry.invoke(
+        f"skill.{domain}",
+        {**inputs, "intent": intent, "tenant_id": tenant, "user_id": actor},
+        {"agent.authenticated"} if authenticated else set(),
+        tenant_id=tenant,
+        journal=_execution_journal,
+        trace=trace,
+        propagate_errors=True,
+    )
+    if not result.success:
+        raise MCPProtocolError("skill execution refused")
+    return result.output
 
 
 # تسجيل تلقائيّ لراوترات routers/ في **نهاية** الملف بعد app وكلّ التبعيّات

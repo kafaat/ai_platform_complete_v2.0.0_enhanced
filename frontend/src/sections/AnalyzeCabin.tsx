@@ -136,8 +136,9 @@ export default function AnalyzeCabin() {
   const disease = diseaseQ.data;
   const seasonsKnown = !!activeId && !seasonsQ.isLoading && !seasonsQ.isError && Array.isArray(seasonsQ.data);
   const seasons = seasonsKnown ? seasonsQ.data ?? [] : [];
-  // أحدث موسم به نتيجة محاكاة مُخزَّنة (sim_yield) — تقديريّة بنطاق.
-  const simSeason = seasons.find((s) => typeof s.sim_yield_kg_ha === 'number') ?? seasons[0];
+  // الموسم الجاري وحده: تقدير موسمٍ أقدم لا يُعرض مكان تقديره الغائب.
+  const simSeason = seasons.find((s) => s.status === 'active') ?? seasons[0];
+  const seasonDay = simSeason?.sowing_date ?? simSeason?.season_end;
 
   return (
     <FieldCabin
@@ -354,6 +355,7 @@ export default function AnalyzeCabin() {
                 <Sprout style={{ width: 16, height: 16, color: T.green }} />
                 <span style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>
                   {Array.isArray(simSeason.crops) && simSeason.crops.length ? simSeason.crops.join('، ') : 'موسم'}
+                  {seasonDay ? ` ${seasonDay.slice(0, 4)}` : ''}
                 </span>
               </span>
               <Badge tone={severityTone(simSeason.status)}>{simSeason.status || '—'}</Badge>
@@ -378,6 +380,7 @@ export default function AnalyzeCabin() {
             {simSeason.sim_ran_at ? (
               <div style={{ fontSize: 10, color: T.faint, marginTop: 8 }}>
                 تقديرات محاكاة (نطاق وثقة) — شُغِّلت {fmtDateAr(simSeason.sim_ran_at, { day: 'numeric', month: 'short', year: 'numeric' })}.
+                {simSeason.sim_yield_kg_ha == null ? ' تقدير الإنتاج غير متاح لهذا الموسم.' : ''}
               </div>
             ) : (
               <div style={{ fontSize: 10, color: T.faint, marginTop: 8 }}>

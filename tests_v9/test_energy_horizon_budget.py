@@ -127,7 +127,9 @@ def test_overlapping_forecast_hours_do_not_publish_operational_energy():
 def test_previous_product_needs_requalification():
     result, loads, _ = _horizon_product()
     payload = {**result.to_dict(), "product_version": "energy-microgrid-capability/1.1.0"}
-    payload["capability_digest"] = _digest({k: v for k, v in payload.items() if k != "capability_digest"})
+    payload["capability_digest"] = _digest(
+        {k: v for k, v in payload.items() if k != "capability_digest"}
+    )
     assert not energy_matches_loads(payload, loads)
     assert energy_capability_to_mpc_constraints(payload)["status"] == "blocked"
 

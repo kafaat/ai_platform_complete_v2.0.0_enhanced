@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import os
 import sys
@@ -253,6 +254,8 @@ async def _versioned_plan(
     reviewer="reviewer",
     field=None,
     issued=None,
+    valve=None,
+    operation="irrigation",
 ):
     from persistence import decision_value_digest
 
@@ -324,9 +327,10 @@ async def _versioned_plan(
             await conn.execute(
                 """INSERT INTO decision_execution_plans
                  (execution_plan_id,tenant_id,decision_id,review_id,candidate_lineage_id,decision_value_digest,
-                  operation_type,status,idempotency_key,request_hash,created_by,planned_end,required_resources)
-                 VALUES ($1,$2::uuid,$3,$4,$5,$6,'irrigation','planned',$7,$8,'planner',
-                         now()+CASE WHEN $9::boolean THEN interval '-1 day' ELSE interval '1 day' END,$10::jsonb)""",
+                  operation_type,status,idempotency_key,request_hash,created_by,planned_end,required_resources,
+                  target_zone_ids)
+                 VALUES ($1,$2::uuid,$3,$4,$5,$6,$11,'planned',$7,$8,'planner',
+                         now()+CASE WHEN $9::boolean THEN interval '-1 day' ELSE interval '1 day' END,$10::jsonb,$12::jsonb)""",
                 plan,
                 TENANT,
                 decision,
@@ -336,7 +340,15 @@ async def _versioned_plan(
                 uuid4().hex,
                 "1" * 64,
                 expired,
-                json.dumps([{"target_type": "task", "target_id": "operator"}] if task else []),
+                json.dumps(
+                    [{"target_type": "task", "target_id": "operator"}]
+                    if task
+                    else [{"device_id": valve}]
+                    if valve
+                    else []
+                ),
+                operation,
+                json.dumps([] if operation == "irrigation" else [field]),
             )
         return field, (plan, decision, review, lineage)
     finally:
@@ -648,6 +660,204 @@ def test_e01_reviewed_dispatch_policy_and_plan_binding(case, reason):
             assert result["status"] == "ok"
 
     _run(attempt())
+
+
+def test_a_lost_authorization_is_given_again_after_its_time_but_opens_nothing(monkeypatch):
+    import persistence
+
+    async def case():
+        refs = _reviewed_dispatch_refs()
+        field, chain = await _versioned_plan(refs=refs, valve="valve-1")
+        (row,) = await persistence.list_review_queue(
+            tenant_id=TENANT, field_id=field, season_id="current"
+        )
+        payload = _payload(expected_plan_digest=row["plan_history"]["plan_digest"])
+        key = "idem-" + uuid4().hex
+
+        async def ask(**over):
+            return await _authorize(*chain, payload=payload, **{"idempotency_key": key, **over})
+
+        async def request(command, **more):
+            return await persistence.create_execution_request(
+                tenant_id=TENANT,
+                dispatch_authorization_id=first["dispatch_authorization_id"],
+                requested_by="operator",
+                payload=SimpleNamespace(
+                    execution_plan_id=chain[0],
+                    decision_id=chain[1],
+                    target_type="equipment",
+                    target_id="valve-1",
+                    operation_type="irrigation",
+                    command_payload={"command": command, "payload": {"field_id": field, **more}},
+                    idempotency_key=uuid4().hex,
+                ),
+            )
+
+        first = await ask()
+        assert first["status"] == "ok", first
+        # The approved policy ends first. Then the plan does too.
+        with monkeypatch.context() as late:
+            late.setattr(persistence, "_plan_expired", lambda at, now: at == refs["valid_until"])
+            again = await ask()
+            assert again["status"] == "ok" and again["replay"] is True, again
+            assert again["dispatch_authorization_id"] == first["dispatch_authorization_id"]
+            fresh = await ask(idempotency_key="idem-" + uuid4().hex)
+            assert fresh["reason"] == "dispatch_policy_expired"
+            assert (await request("open_valve", duration_sec=60))[
+                "reason"
+            ] == "dispatch_policy_expired"
+            late.setattr(persistence, "_plan_expired", lambda at, now: True)
+            assert (await ask())["replay"] is True
+            late.setattr(persistence, "_plan_expired", lambda at, now: at == refs["valid_until"])
+            closed = await request("close")
+            assert closed["status"] == "ok", closed
+        conn = await _connect()
+        try:
+            await conn.execute(
+                "UPDATE decision_record SET review_state='rejected' WHERE decision_id=$1", chain[1]
+            )
+        finally:
+            await conn.close()
+        assert (await ask())["reason"] == "decision_not_approved"
+
+    _run(case())
+
+
+def test_one_key_sent_by_two_people_at_once_answers_only_the_first():
+    async def case():
+        _, chain = await _versioned_plan()
+        key = "idem-" + uuid4().hex
+        conn = await _connect()
+        try:
+            # Both have looked for an earlier answer, and found none, before either may go on.
+            async with conn.transaction():
+                await conn.execute(
+                    "SELECT 1 FROM decision_execution_plans WHERE execution_plan_id=$1 FOR UPDATE",
+                    chain[0],
+                )
+                asked = [
+                    asyncio.create_task(_authorize(*chain, idempotency_key=key, authorized_by=who))
+                    for who in ("operations-manager", "another-manager")
+                ]
+                for _ in range(100):
+                    waiting = await conn.fetchval(
+                        "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted"
+                    )
+                    if waiting >= 2:
+                        break
+                    await asyncio.sleep(0.05)
+                assert waiting >= 2
+            answers = await asyncio.gather(*asked)
+        finally:
+            await conn.close()
+        assert sorted(a["status"] for a in answers) == ["conflict", "ok"], answers
+        (refused,) = [a for a in answers if a["status"] == "conflict"]
+        assert refused["reason"] == "idempotency_key_actor_mismatch"
+
+    _run(case())
+
+
+@pytest.mark.parametrize(
+    "command,over",
+    [("open_valve", True), ("open_valve", False), ("close", True)],
+)
+def test_a_request_is_not_claimed_to_open_after_its_dispatch_policy(monkeypatch, command, over):
+    import persistence
+
+    async def case():
+        # Kept from the test's clock: the approved policy ends in an hour, the plan in a day.
+        end = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1)).isoformat()
+        refs = {**_reviewed_dispatch_refs(), "valid_until": end}
+        field, chain = await _versioned_plan(refs=refs, valve="valve-1")
+        (row,) = await persistence.list_review_queue(
+            tenant_id=TENANT, field_id=field, season_id="current"
+        )
+        payload = _payload(expected_plan_digest=row["plan_history"]["plan_digest"])
+        grant = await _authorize(*chain, payload=payload)
+        more = {"duration_sec": 60} if command == "open_valve" else {}
+
+        async def request():
+            return await persistence.create_execution_request(
+                tenant_id=TENANT,
+                dispatch_authorization_id=grant["dispatch_authorization_id"],
+                requested_by="operator",
+                payload=SimpleNamespace(
+                    execution_plan_id=chain[0],
+                    decision_id=chain[1],
+                    target_type="equipment",
+                    target_id="valve-1",
+                    operation_type="irrigation",
+                    command_payload={"command": command, "payload": {"field_id": field, **more}},
+                    idempotency_key=uuid4().hex,
+                ),
+            )
+
+        asked = await request()
+        assert asked["status"] == "ok", asked
+        delivery = dict(
+            tenant_id=TENANT,
+            execution_request_id=asked["execution_request_id"],
+            adapter_id="actuator",
+            adapter_kind="equipment",
+            delivery_token=uuid4().hex,
+        )
+
+        async def claim():
+            return await persistence.claim_execution_request(**delivery)
+
+        with monkeypatch.context() as late:
+            if over:
+                late.setattr(persistence, "_plan_expired", lambda at, now: at == end)
+                # Under another key it is the request that exists, and its water stays held.
+                assert (await request())["reason"] == "execution_request_already_exists"
+            taken = await claim()
+            if command == "open_valve" and over:
+                assert taken == {"status": "conflict", "reason": "dispatch_policy_expired"}
+                return
+        assert taken["status"] == "ok", taken
+        left = taken["plan_window_remaining_s"]
+        if command == "close":
+            assert left > 7200
+            return
+        assert 0 < left <= 3600
+        # Its adapter may have sent it already: it is answered, with no time left to open in.
+        monkeypatch.setattr(persistence, "_plan_expired", lambda at, now: at == end)
+        again = await claim()
+        assert again["replay"] is True and again["plan_window_remaining_s"] == 0.0
+
+    _run(case())
+
+
+def test_a_person_is_still_sent_to_stop_after_the_dispatch_policy(monkeypatch):
+    import persistence
+
+    async def case():
+        refs = _reviewed_dispatch_refs()
+        field, chain = await _versioned_plan(refs=refs, task=True, operation="stop_irrigation")
+        (row,) = await persistence.list_review_queue(
+            tenant_id=TENANT, field_id=field, season_id="current"
+        )
+        payload = _payload(expected_plan_digest=row["plan_history"]["plan_digest"])
+        grant = await _authorize(*chain, payload=payload)
+        assert grant["status"] == "ok", grant
+        monkeypatch.setattr(persistence, "_plan_expired", lambda at, now: at == refs["valid_until"])
+        sent = await persistence.create_execution_request(
+            tenant_id=TENANT,
+            dispatch_authorization_id=grant["dispatch_authorization_id"],
+            requested_by="operator",
+            payload=SimpleNamespace(
+                execution_plan_id=chain[0],
+                decision_id=chain[1],
+                target_type="task",
+                target_id="operator",
+                operation_type="stop_irrigation",
+                command_payload={"field_id": field},
+                idempotency_key=uuid4().hex,
+            ),
+        )
+        assert sent["status"] == "ok", sent
+
+    _run(case())
 
 
 async def _operator_journey(*, tamper=False, learning=False):
@@ -1172,7 +1382,19 @@ async def _queue_live(field, actors, refs=None):
 
 @_requires_platform
 @pytest.mark.parametrize(
-    "change", ["specialty", "farm", "role", "inactive", "expired", "replay", "offline"]
+    "change",
+    [
+        "specialty",
+        "farm",
+        "farm_switch_off",
+        "granted_switch_off",
+        "role",
+        "executor",
+        "inactive",
+        "expired",
+        "replay",
+        "offline",
+    ],
 )
 def test_c05_live_authority_after_enqueue(monkeypatch, change):
     from persistence import claim_execution_request
@@ -1188,12 +1410,21 @@ def test_c05_live_authority_after_enqueue(monkeypatch, change):
                 await specialty("revoke")
             elif change == "expired":
                 await specialty("grant", expired=True)
-            elif change == "farm":
+            elif change == "granted_switch_off":
+                # The grant is read whatever the tenant-wide switch says: here it is there.
+                monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "false")
+                assert (await claim_execution_request(**delivery))["status"] == "ok"
+                return
+            elif change in {"farm", "farm_switch_off"}:
+                if change == "farm_switch_off":
+                    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "false")
                 await admin.execute(
                     "UPDATE farm_access_grants SET is_active=false WHERE user_id=$1", actors[2]
                 )
             elif change == "role":
                 await admin.execute("UPDATE users SET role='viewer' WHERE id::text=$1", actors[1])
+            elif change == "executor":
+                await admin.execute("UPDATE users SET role='viewer' WHERE id::text=$1", actors[2])
             elif change == "inactive":
                 await admin.execute("UPDATE users SET active=false WHERE id::text=$1", actors[0])
             elif change == "offline":
@@ -1225,8 +1456,10 @@ def test_c05_live_authority_after_enqueue(monkeypatch, change):
 
 
 @_requires_platform
-@pytest.mark.parametrize("tamper", ["tenant", "field", "scope", "mixed"])
+@pytest.mark.parametrize("tamper", ["tenant", "field", "scope", "mixed", "old"])
 def test_c05_signed_scope_isolation(monkeypatch, tamper):
+    import time
+
     import httpx
 
     from shared.security import claim_check
@@ -1242,14 +1475,17 @@ def test_c05_signed_scope_isolation(monkeypatch, tamper):
                     specialty="irrigation",
                 )
             )
-            headers = tenant_assertion_headers(
-                key=claim_check.key(),
-                key_id="current",
-                service=claim_check.SERVICE,
-                tenant_id=TENANT,
-                method="GET",
-                path=claim_check.path_for(field, payload),
-            )
+            signed_at = time.time() - (15 if tamper == "old" else 0)
+            with monkeypatch.context() as clock:
+                clock.setattr(time, "time", lambda: signed_at)
+                headers = tenant_assertion_headers(
+                    key=claim_check.key(),
+                    key_id="current",
+                    service=claim_check.SERVICE,
+                    tenant_id=TENANT,
+                    method="GET",
+                    path=claim_check.path_for(field, payload),
+                )
             headers[claim_check.HEADER] = (
                 payload.replace("irrigation", "soil") if tamper == "scope" else payload
             )

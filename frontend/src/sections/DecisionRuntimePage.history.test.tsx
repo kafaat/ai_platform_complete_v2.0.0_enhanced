@@ -1,12 +1,17 @@
 import { it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import DecisionRuntimePage from './DecisionRuntimePage';
 
+const auth = vi.hoisted(() => ({ revision: 1 as number | null }));
+vi.mock('../hooks/useAuth', () => ({
+  useAuthSessionQueryIdentity: () => auth.revision ? ['farm-a', 1, 'owner', auth.revision] : null,
+}));
+
+const decisions = vi.hoisted(() => ({ isPending: false, fetchStatus: 'idle', data: { decisions: [] } }));
 const queue = vi.hoisted(() => ({ count: 1, legacy_writes_retired: true,
   queued: [{ decision_id: 'old', action_type: 'old-task', field_id: 'field' }] }));
-vi.mock('../hooks/useAuth', () => ({ useAuthSessionQueryIdentity: () => ['tenant', 'actor', 'manager', 1] }));
 vi.mock('../hooks/useApi', () => ({
-  useDispatchQueue: () => ({ data: queue, isSuccess: true }), useDispatchDecisions: () => ({ data: { decisions: [] } }),
+  useDispatchQueue: () => ({ data: queue, isSuccess: true }), useDispatchDecisions: () => decisions,
   useDecisionLedger: () => ({ data: { ledger: [] } }), useDecisionPolicies: () => ({}), useMeasureOutcome: () => ({}),
 }));
 vi.mock('../components/decision/DecisionInsightPanel', () => ({ default: () => null }));
@@ -21,4 +26,35 @@ it('E03 legacy rows remain readable without a device or consumption action', () 
   expect(notice).toHaveTextContent('هذه بيانات تاريخية فقط');
   expect(notice).toHaveTextContent('لا يثبت تسليمه ولا إرسال أمر لجهاز');
   expect(within(section).queryByRole('button')).toBeNull();
+});
+
+it('clears a measurement draft on session renewal and hides history after logout', () => {
+  const page = render(<DecisionRuntimePage />);
+  const draft = () => screen.getByPlaceholderText(/معرّف القرار/);
+  try {
+    fireEvent.change(draft(), { target: { value: 'private-decision' } });
+    expect(draft()).toHaveValue('private-decision');
+    auth.revision = 2;
+    page.rerender(<DecisionRuntimePage />);
+    expect(draft()).toHaveValue('');
+    auth.revision = null;
+    page.rerender(<DecisionRuntimePage />);
+    expect(screen.queryByTestId('decision-runtime')).toBeNull();
+  } finally {
+    auth.revision = 1;
+    page.unmount();
+  }
+});
+
+it('reports an unverified session instead of an empty history and hides the outcome form', () => {
+  decisions.isPending = true;
+  try {
+    render(<DecisionRuntimePage />);
+    expect(screen.getByRole('status')).toHaveTextContent('تعذّر التحقق من جلسة قراءة القرارات');
+    expect(screen.queryByText('old-task')).toBeNull();
+    expect(screen.queryByText(/لا قرارات توزيع/)).toBeNull();
+    expect(screen.queryByPlaceholderText(/معرّف القرار/)).toBeNull();
+  } finally {
+    decisions.isPending = false;
+  }
 });

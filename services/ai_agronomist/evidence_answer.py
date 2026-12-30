@@ -457,7 +457,7 @@ _HARM_TO_ME = (
 
 
 def _befell_a_person(q):
-    return re.search(rf"{_HARM_TO_ME}|{_BEFELL}", q) is not None
+    return re.search(rf"{_HARM_TO_ME}|{_BEFELL}|{_TOLD_OF_HARM}", q) is not None
 
 
 def _somebody_is_hurt(q):
@@ -468,6 +468,14 @@ def _somebody_is_hurt(q):
         " ",
         q,
     )
+    # Only as the subject the question opens with: somebody may lie under the soil.
+    if not re.search(rf"{_KIN}|{_PERSON}|{_SOMEBODY}", q):
+        q = re.sub(
+            r"^(?:هل |لماذا |ليش )?(?:ال)?(?:ترب[هة]|ارض|جذور) (?:لا|ما) تتنفس\b"
+            r"|^(?:why )?(?:the |my )?soil (?:cannot|can.?t|can not) breathe\b",
+            " ",
+            q,
+        )
     if re.search(_UNWELL, q) or _befell_a_person(q):
         return True
     if not re.search(_POISON, q):
@@ -517,7 +525,7 @@ _PERSON_END = " إن مرض شخص أو أصيب أو لامسته مادة كي
 #: Words that may hide a person's illness the lists above did not know. Wide on purpose: they add
 #: one sentence to the answer and change nothing else in it.
 _PERHAPS_HURT = (
-    r"انحشر|انحصر|عالق|\b(?:ال)?(?:مطر|سيل|ريح|موج|برق|تيار) (?:جرف|اخذ|رم[تي]|ضرب|شال|طير)ت?(?:ه|ها|هم|نا|ني)\b|انقذو|الحقون|ساعدون|تعبان|احتضر|انسلق|حرارت(?:ه|ها) (?:3[89]\b|4[0-3]\b|مرتفع|عالي)|\bhigh temperature\b|\bi can ?(?:not|.t)\b"
+    r"انحشر|انحصر|عالق|\b[وف]?(?:سقط|وقع|طاح|انزلق)ت? من (?:ال)?(?:نخل|شجر|سلم|سطح|سقف|درج|جرار|خزان)|\b[وف]?بال(?:عامل|عمال|طفل|ولد|شغال)|\b(?:والد|والدت|حفيد|نسيب)(?:ي|نا|ه|ها)\b|\b(?:driver|nephew|niece|cousin|aunt)\b|\bunder ?water\b|بط(?:ن|ون)\w* [تي]?وجع|(?:مسك|ضرب|صعق|نفض)ت?ني (?:ال)?(?:تيار|كهرباء?)\b|\b(?:ال)?(?:مطر|سيل|ريح|موج|برق|تيار) (?:جرف|اخذ|رم[تي]|ضرب|شال|طير)ت?(?:ه|ها|هم|نا|ني)\b|انقذو|الحقون|ساعدون|تعبان|احتضر|انسلق|حرارت(?:ه|ها) (?:3[89]\b|4[0-3]\b|مرتفع|عالي)|\bhigh temperature\b|\bi can ?(?:not|.t)\b"
     r"|مبيد|سموم|\bسما?\b|كيماو|كيميا|دواء|\bدوا\b|\bغاز|\b(?:ال)?غاز\b|فوسفين|حمض البطار|ديزل"
     r"|\b[وف]?[بل]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|جسم|اصبع|اصابع|نفس|فخذ|ساق|قدم|كتف|رقبت|ركبت|كف|لسان|اذن|انف|معدت|كبد|لعاب|دم|خاصرت)(?:ي|نا)\b"
     r"|\b(?:مرت|خالت|عمت|جدت|حرمت|شغال|ابو|اخو|رفيق|عيال)(?:ي|نا|ه|ها)\b|\b(?:ال|لل)?(?:رجال|شايب|عجوز|شغالين|حصادين)\b|\b(?:ما|مو|مش) ا(?:قدر|شوف|حس|سمع|تنفس)"
@@ -579,7 +587,7 @@ _BEFELL = (
     + r"(?:[يت]نزف|[يت]?تورم|م?تورم|وارم|[يت]ضيق(?! من (?:ال)?(?:كلام|هم|غلا|ديون))|[يت]عصرني|انحشر|انقطع|انكسر|دخل(?:ها|ه)? (?:ال)?(?:منجل|مسمار|سكين)|نمل|بارد[هة]?\b(?=.*(?:ما|لا) [يت]))"
     r"|\b(?:ما|لا) [يت]رد علي(?= و(?:جسم|عيون|نفس))|\bو?ابول دم|\b(?:المنجل|السكين|المنشار|مسمار|المسمار|شظي[هة]) دخلت? (?:في )?"
     + _ON_HIM
-    + r"|\b(?:دخل|غرز)ت? (?:ال)?(?:منجل|مسمار|سكين|شظي[هة]) (?:في )?"
+    + r"|\b(?:دخل|غرز)ت? (?:ال)?(?:منجل|مسمار|سكين|شظي[هة])(?: (?!في\b)\w+)? (?:في )?"
     + _ON_HIM
     + r"|\bوتنزف\b|\bعنده(?:ا)? حمي"
     r"|\b(?:طاح|وقع|سقط|غرق|انزلق)ت? "
@@ -620,6 +628,79 @@ _BEFELL = (
     + _HIT_EN
     + r"(?! (?:off|out of|bucket|gate|yard|pump|sprayer|valve|t[iy]re|wheel|wall|door|cart|hose|crops?|plants?|field|wheat|fence))"
 )
+
+_KIN = (
+    r"\b[وف]?(?:(?:ال)?(?:طفل[هة]?|رضيع|ولد|عامل[هة]?|عمال|شغال)"
+    r"|(?:ابن|بنت|ولد|والد|والدت|اب|ابو|اخ|اخو|اخت|ام|عم|عمت|خال|خالت|جد|جدت|زوج|زوجت|طفل|عامل|جار)(?:ي|نا))\b"
+)
+_CAUSTIC = r"(?:ال)?(?:حمض|اسيد|جير|نور[هة]|كلور|صودا|ديزل|بنزين|امونيا)"
+_ENDS_EN = r"(?=\s*[?.!,]|\s*$| (?:and|when|while|now|today|yesterday|what|how|after|this|in|from|during)\b)"
+
+
+_SPILT_ON_ME = (
+    rf"(?:in|into|on|onto|over) (?:my|our) (?:left |right |bare |whole )?{_PART_EN}{_ENDS_EN}"
+)
+#: Only where the hurt body is named with its owner («عيني»، «يد اخي»، "my eyes"). A neighbour struck,
+#: fallen or poisoned is told in the same words as his pump, his wall and his goat: such a question
+#: keeps the medical sentence and shows no excerpt (ADVISOR-EMERGENCY-WORDING-SWITCHED-OFF-01).
+_TOLD_OF_HARM = (
+    r"\b[وف]?(?:قص|قطع|جرح|فرم|شق|عور)ت? ال(?:منشار|منجل|سكين|فاس|شفر[هة]|مروح[هة]|مفرم[هة]|حصاد[هة]|مكين[هة]|ماكين[هة]) (?:في )?"
+    r"(?!ظهر)" + _PART + r"(?:(?:ي|نا)\b| " + _KIN + r"\b)"
+    r"|\b[وف]?(?:دخل|طرطش|تطاير|طار|رش|تناثر)ت?(?: \w+)? "
+    + _CAUSTIC
+    + r"(?: \w+)? (?:في |علي |ب)(?:ال)?(?:عين|عيون|وجه|فم|جلد)(?:(?:ي|نا)\b| "
+    + _KIN
+    + r"\b)"
+    r"|\b(?:got|splashed|spilled|spilt) (?:\w+ ){0,2}(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray"
+    r"|pesticide|herbicide|insecticide|fertili[sz]er|chemicals?)(?: \w+)? "
+    + _SPILT_ON_ME
+    + r"|\b(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray|pesticide)"
+    r" (?:splashed|got|went|spilled|spilt|flew|sprayed) " + _SPILT_ON_ME
+)
+#: Someone who asks, plans or is counted for the work.
+_ASKS_OR_COUNTS = (
+    _KIN
+    + r" (?:(?:[يت]سال|سال|سالني)(?: عن)?|(?:[يت](?:ريد|بغي|بي|ود|فكر|نوي|حب)|طلب)(?: ان)?(?: يعرف)?)\b"
+    r"|\b(?:how many|enough) workers?\b|\b(?:is )?one worker enough\b"
+    r"|\b(?:the|my|our) (?:workers?|son|daughter|kids?|children|wife|husband|father|brother|neighbou?r|farmer) "
+    r"(?:asks?|asked|is asking|wants?|wanted|plans?|would like)(?: me)?(?: to know)?\b"
+    r"|\b(?:كم|كم عدد|عدد) (?:من )?(?:ال)?(?:عامل|عمال)\b|\bعامل واحد\b|\bعاملين اثنين\b"
+)
+#: The work or the crop such a question is about. No well, tank, canal or machine: people fall there.
+_FIELD_WORK = (
+    r"[وف]?(?:ال|لل|بال|ل|ب)?(?:حصاد|جني|قطف|زراع[هة]|بذار|تقليم|تسميد|حراث[هة]|ري|سقي|محبس|صمام"
+    r"|قمح|شعير|ذر[هة]|دخن|سمسم|قطن|برسيم|بصل|ثوم|طماطم|بطاط[سا]|خيار|فلفل|باذنجان|كوسا|بطيخ|شمام|رمان|زيتون|نخيل|تمور|ليمون|برتقال|فول|لوبيا|عدس|فاصوليا|موز|مانجو|عنب)"
+    r"|[انتي](?:زرع|سقي|روي|حصد|بذر|شتل|حرث|قلم|سمد|قطف|جني)"
+    r"|(?:harvest|plant|sow|prun|irrigat|weed|fertili[sz])(?:e|ing|ion)?"
+    r"|wheat|barley|corn|maize|sorghum|millet|sesame|cotton|alfalfa|onions?|garlic|tomato(?:es)?|potato(?:es)?|cucumbers?|peppers?|beans?|melons?|dates|lemons?|oranges?|olives?|grapes?|mango(?:es)?|bananas?"
+)
+#: Everything else it may say. One other word («هواء», «البئر», «توقف», "stuck") may be the harm.
+_ASKED_WITH = frozenset(
+    """
+    متي كيف كم هل ماذا اي في من عدد كميه كمية موعد وقت افضل نبدا ابدا يبدا نفتح افتح يفتح نحتاج احتاج يحتاج تحتاج يلزم
+    لازم مطلوب يكفي تكفي كافي هكتار هكتارين هكتارات فدان فدانين واحد اثنين ثلاثه ثلاثة قطعه قطعة حقل شرقي شرقيه شرقية
+    غربي غربيه غربية شمالي شماليه شمالية جنوبي جنوبيه جنوبية موسم هذا هذه يوم ايام اليوم غدا بكره بكرة
+    when how much many what which do does is are the a an my our this in for of to per start open we i you should need needed
+    enough one two three hectare hectares field plot season today tomorrow day days best time amount eastern western northern southern
+    """.split()
+)
+
+
+def _asks_for_the_work(q):
+    """Whether ``q`` names people only as those who ask, plan or are counted, in known words alone."""
+    rest = re.sub(_ASKS_OR_COUNTS, " ", q)
+    if rest == q:
+        return False
+    words = re.findall(r"\w+", rest)
+    work = [word for word in words if re.fullmatch(_FIELD_WORK, word)]
+    return bool(work) and all(
+        word in work
+        or word.isdigit()
+        or re.sub(r"^(?:ال|لل|ل|ب)", "", word) in _ASKED_WITH
+        or word in _ASKED_WITH
+        for word in words
+    )
+
 
 #: The other words of a plain question for the farm.
 _PLAIN_WORDS = frozenset(
@@ -666,6 +747,15 @@ def _strange_words(q):
     )
 
 
+#: The fruit itself fell, said at the opening: «يجني التمر طاح من النخلة» is the picker.
+_FRUIT_FELL = (
+    r"^(?:هل |لماذا |ليش )?(?:ال)?(?:ثمار|ثمر[هة]?|فاكه[هة]|ورق|اوراق|تمر|تمور|رطب|برتقال|ليمون|مانجو|رمان|تفاح|خوخ|زيتون|لوز|جواف[هة]|تين)"
+    r" (?:سقط|وقع|طاح)ت? من (?:ال)?(?:شجر|نخل)\w*"
+    # Nothing may follow but these words: «امس على سعيد» and «وسعيد تحتها» name somebody.
+    r"(?=(?: (?:قبل|بعد) (?:ال)?(?:نضج|حصاد|قطف|ري|سقي|مطر|ريح|موعد|وقت)(?:ه|ها)?)?\s*[؟?.!]*$)"
+)
+
+
 def _may_be_hurt(q):
     # «على عمق 30 سم» is a depth.
     q = re.sub(
@@ -673,8 +763,9 @@ def _may_be_hurt(q):
         " ",
         q,
     )
-    person = re.search(rf"{_SOMEBODY}|{_PERSON}", re.sub(r"\b(?:i|we|انا)\b", " ", q))
+    person = re.search(rf"{_SOMEBODY}|{_PERSON}|{_KIN}", re.sub(r"\b(?:i|we|انا)\b", " ", q))
     touched = re.search(_POISON, q) and re.search(rf"{_TAKEN}|{_ON_THE_BODY}", q)
+    q = re.sub(_FRUIT_FELL, " ", q)
     sprayed = re.search(_SPRAY, re.sub(_SPRINKLED, " ", q))
     return bool(person or touched or sprayed or re.search(_PERHAPS_HURT, q))
 
@@ -703,8 +794,12 @@ def safe_end(question):
 
 
 def may_tell_of_an_injury(question):
-    """No approved excerpt is shown beside such a question: a rate is no answer to a hurt person."""
-    return _may_be_hurt(_normalize(question))
+    """No approved excerpt is shown beside such a question: a rate is no answer to a hurt person.
+
+    «كم عامل لحصاد هكتار» names people and nobody hurt: it keeps its excerpt.
+    """
+    q = _normalize(question)
+    return _may_be_hurt(q) and not _asks_for_the_work(q)
 
 
 # Says nothing about the question, so another answer may stand in its place.
