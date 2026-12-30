@@ -3603,7 +3603,7 @@
         "GET /healthz @ services/actuator-service/routers/health.py:20",
         "GET /metrics @ services/actuator-service/routers/metrics.py:35",
         "GET /readyz @ services/actuator-service/routers/health.py:33",
-        "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:318",
+        "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:319",
         "GET /v1/commands @ services/actuator-service/routers/commands.py:193",
         "GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:219",
         "GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:19",
@@ -6323,7 +6323,7 @@
       "apis": [
         "GET /api/v1/admin/security/denials @ services/sahool-platform/api/routers/security_audit.py:21",
         "GET /api/v1/calibration/{region}/audit @ services/sahool-platform/api/routers/calibration.py:655",
-        "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:318"
+        "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:319"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
