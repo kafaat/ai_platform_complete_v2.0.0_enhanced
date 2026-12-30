@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import asyncio
+import http.client
 import json
 import logging
 import os
@@ -75,8 +76,11 @@ def _post_json(url: str, payload: dict, headers: dict | None = None) -> tuple[bo
         with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT) as resp:
             ok = 200 <= resp.status < 300
             return ok, f"http_{resp.status}"
-    except urllib.error.URLError as e:
-        return False, f"http_error: {e}"
+    except urllib.error.HTTPError as e:
+        return False, f"http_{e.code}"
+    # A saved key or address with a line break is refused with its own text quoted.
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        return False, f"http_error: {type(e).__name__}"
 
 
 def _send_email(msg: ChannelMessage) -> DeliveryResult:
@@ -94,7 +98,7 @@ def _send_email(msg: ChannelMessage) -> DeliveryResult:
         return (CHANNEL_EMAIL, True, "مُرسَل (SMTP)")
     except Exception as e:  # noqa: BLE001 — تسليم لا يكسر الإنشاء
         logger.error("فشل إرسال بريد التنبيه: %s", e)
-        return (CHANNEL_EMAIL, False, f"smtp_error: {e}")
+        return (CHANNEL_EMAIL, False, f"smtp_error: {type(e).__name__}")
 
 
 def _send_sms(msg: ChannelMessage) -> DeliveryResult:
@@ -145,7 +149,7 @@ def _send_push(msg: ChannelMessage) -> DeliveryResult:
         accepted = asyncio.run(send_push(msg.recipient or "", msg.title_ar, msg.body_ar))
     except RuntimeError as e:
         logger.error("تعذّر إرسال Push عبر FCM v1: %s", e)
-        return (CHANNEL_PUSH, False, f"push fcm_v1_error: {e}")
+        return (CHANNEL_PUSH, False, f"push fcm_v1_error: {type(e).__name__}")
     return (CHANNEL_PUSH, accepted, "push fcm_v1 " + ("accepted" if accepted else "not_accepted"))
 
 

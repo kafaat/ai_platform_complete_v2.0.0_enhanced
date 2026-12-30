@@ -22,7 +22,7 @@ REQUIRED_CLIENT_FUNCS = {
         "get_imagery_backfill_status",
         "get_field_terrain",
     },
-    "api/routers/etc_dual.py": {"get_indicator_grid"},
+    "api/routers/etc_dual.py": {"newest_approved_ndvi"},
     "api/imagery_automation.py": {
         "get_best_imagery_scene",
         "get_job_result",

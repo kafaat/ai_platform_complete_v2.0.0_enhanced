@@ -3490,7 +3490,7 @@ async def field_unified_timeline(
             "field_id": field_id,
             "events": [],
             "total_events": 0,
-            "error": f"تعذّر جلب الخطّ الزمنيّ: {e}",
+            "error": f"تعذّر جلب الخطّ الزمنيّ ({type(e).__name__})",
         }
     tl = assemble_timeline(
         field_id,

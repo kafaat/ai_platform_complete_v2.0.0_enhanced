@@ -1337,16 +1337,26 @@ def _ai_context_memory_lines(pack: dict[str, Any] | None, *, question: str = "")
         # A missing unique count is unknown, not zero indicator acquisitions.
         unique = _unique_scene_count(imagery)
         unique_text = str(unique) if unique is not None else "غير معروف"
-        lines.append(
-            "  - المشاهد/المؤشرات التاريخية: "
-            f"{unique_text} تاريخ التقاط فريد "
-            f"و{_source_count(imagery.get('total_dates'))} سجل مؤشر."
-        )
+        unread = imagery.get("unread_indicators")
+        unread = [i for i in unread if isinstance(i, str)] if isinstance(unread, list) else []
+        if unread and imagery.get("total_dates") is None:
+            lines.append(
+                "  - المشاهد/المؤشرات التاريخية: تعذّرت قراءتها الآن من خدمة الصور. "
+                "لا يعني ذلك أنّ الحقل بلا صور."
+            )
+        else:
+            lines.append(
+                "  - المشاهد/المؤشرات التاريخية: "
+                f"{unique_text} تاريخ التقاط فريد "
+                f"و{_source_count(imagery.get('total_dates'))} سجل مؤشر."
+            )
+            if unread:
+                lines.append("  - مؤشرات تعذّرت قراءتها الآن: " + "، ".join(unread) + ".")
         per_indicator = imagery.get("per_indicator") or {}
         if isinstance(per_indicator, dict):
             indicator_bits = []
             for key, val in sorted(per_indicator.items()):
-                if isinstance(val, dict):
+                if isinstance(val, dict) and key not in unread:
                     indicator_bits.append(f"{key}={_source_count(val.get('total'))}")
             if indicator_bits:
                 lines.append("  - توزيع المؤشرات: " + "، ".join(indicator_bits[:8]))

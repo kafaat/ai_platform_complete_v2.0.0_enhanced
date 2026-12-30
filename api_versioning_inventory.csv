@@ -609,7 +609,7 @@ sahool-platform,services/sahool-platform/api/routers/equipment.py,117,GET,/api/v
 sahool-platform,services/sahool-platform/api/routers/equipment.py,175,POST,/api/v1/equipment/{equipment_id}/maintenance,log_maintenance,versioned
 sahool-platform,services/sahool-platform/api/routers/equipment.py,326,GET,/api/v1/equipment/{equipment_id}/maintenance,list_maintenance,versioned
 sahool-platform,services/sahool-platform/api/routers/escalation.py,25,POST,/api/v1/escalation/assess,escalation_assess,versioned
-sahool-platform,services/sahool-platform/api/routers/etc_dual.py,252,POST,/api/v1/fields/{field_id}/etc-dual,field_etc_dual,versioned
+sahool-platform,services/sahool-platform/api/routers/etc_dual.py,256,POST,/api/v1/fields/{field_id}/etc-dual,field_etc_dual,versioned
 sahool-platform,services/sahool-platform/api/routers/events.py,31,GET,/api/v1/events/{entity_type}/{entity_id},entity_events,versioned
 sahool-platform,services/sahool-platform/api/routers/evidence.py,28,POST,/api/v1/evidence/corroborate,evidence_corroborate,versioned
 sahool-platform,services/sahool-platform/api/routers/evidence_map.py,118,GET,/api/v1/evidence/map,evidence_map_endpoint,versioned
@@ -633,7 +633,7 @@ sahool-platform,services/sahool-platform/api/routers/farms.py,36,POST,/api/v1/fa
 sahool-platform,services/sahool-platform/api/routers/farms.py,89,GET,/api/v1/farms,list_farms,versioned
 sahool-platform,services/sahool-platform/api/routers/farms.py,124,GET,/api/v1/farms/{farm_id}/fields,list_farm_fields,versioned
 sahool-platform,services/sahool-platform/api/routers/features.py,60,GET,/api/v1/features,get_features,versioned
-sahool-platform,services/sahool-platform/api/routers/field_ai_context.py,608,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,versioned
+sahool-platform,services/sahool-platform/api/routers/field_ai_context.py,637,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,versioned
 sahool-platform,services/sahool-platform/api/routers/field_completeness.py,55,GET,/api/v1/fields/{field_id}/data-completeness,field_data_completeness,versioned
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,549,POST,/api/v1/field-intelligence/analyze,field_intelligence_analyze,versioned
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,609,GET,/api/v1/field-intelligence/analyze/jobs/{job_id},field_intelligence_analyze_job_status,versioned

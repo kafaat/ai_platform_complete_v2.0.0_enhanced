@@ -198,6 +198,7 @@ def test_unrequested_imagery_reports_unknown_not_verified_absence():
     src = (PLATFORM / "api/routers/field_ai_context.py").read_text(encoding="utf-8")
     block = src.split('"imagery_history_absent"')[1].split("evidence_freshness_score")[0]
     assert "if include_imagery else None" in block
+    assert "_no_scene_in_window(imagery)" in block  # images that were not read are not absent
     assert block.count("if include_imagery else None") == 2, (
         "الرايةُ ونافذتُها كلتاهما تُعلَنان مجهولتين حين لا يُستعلَم عن الصور"
     )

@@ -4,8 +4,9 @@ Importing ``shared`` installs it (``shared/__init__.py``), before a service can 
 client library quotes a piece of a broken connection URL in its error, and the service logs that.
 
 What does not pass here: ``print``, ``traceback.print_exc`` (also that of a worker process which
-``multiprocessing`` started), a secret that came with a request or on the command line, and one
-shorter than 8 characters outside a URL. Only the standard library: some images copy this file alone.
+``multiprocessing`` started), a secret that came with a request unless one of the forms below names
+it (``password: x`` in prose, a cookie, a name not listed), one on the command line, and one shorter
+than 8 characters outside a URL. Only the standard library: some images copy this file alone.
 """
 
 from __future__ import annotations
@@ -35,16 +36,55 @@ _SECRET_PARAMS = (
     "apikey",
     "password",
     "passwd",
+    "current_password",
+    "new_password",
+    "push_token",
+    "grant_token",
+    "claim_token",
+    "delivery_token",
+    "enrollment_token",
     "jwt",
     "signature",
     "sig",
+    # the signature of a store's address is good for whoever reads it, until it expires
+    # (``X-Amz-Signature`` and its like are among the headers below)
+    "x-amz-credential",
+    "x-goog-credential",
 )
+_SECRET_HEADERS = r"x[_-][a-z_-]{1,40}[_-](?:token|secret|signature)|x[_-]api[_-]key"
+_SECRET_NAMES = "|".join(_SECRET_PARAMS) + "|" + _SECRET_HEADERS
 # القيمة كلّها حتّى ``&`` أو مسافة أو علامة اقتباس أو نهاية النصّ — لا تقف عند ترقيم داخليّ:
 # صنفٌ سابق وقف عند ``,`` ``;`` ``)`` ``<`` ``>`` فكان ``password=prefix;CANARY`` يُكتَب
 # ``password=***;CANARY`` (مراجعة PR #1324). الإفراط في التقنيع آمن؛ التفريط تسريب.
+# Also ``password='…'`` (a printed object) and ``(token)=(…)`` (PostgreSQL's unique violation).
+# A quoted value ends with its line: «"refused token=" + kind» in a traceback opens none.
+# In every pattern here the group ``s`` is what must not be written.
 _SECRET_PARAM_RE = re.compile(
-    r"(?i)(?<![A-Za-z0-9_-])(" + "|".join(_SECRET_PARAMS) + r")=([^&\s\"']+)"
+    r"(?i)(?<![A-Za-z0-9_-])(?:" + _SECRET_NAMES + r")\)?="
+    r"(?P<s>[^&\s\"']+|'(?:\\.|[^'\\\n])+'?|\"(?:\\.|[^\"\\\n])+\"?)"
 )
+
+# A secret that came with a request is in no environment, so it is known by its place: the value of
+# a quoted name (JSON or a printed dict, also one quoted inside another text), of a header, after
+# ``Bearer``, in a Telegram address; and a JWT wherever it stands. ``authorization`` alone is not
+# such a name: a watering order has an authorization too, and its number belongs in the log.
+_SECRET_KEY_RE = re.compile(rf"(?i){_SECRET_NAMES}")
+_QUOTED_SECRET_RE = re.compile(
+    rf"(?is)(\\{{0,9}}[\"'])(?:{_SECRET_NAMES})\1\s{{0,9}}:\s{{0,9}}"
+    r"b?(\\{0,9}[\"'])(?!\2)(?P<s>.*?)(?:(?<!\\)\2|$)"
+)
+_SECRET_PAIR_RE = re.compile(  # a header as httpx holds it: (b'x-agent-token', b'…')
+    rf"(?is)\(b?(\\{{0,9}}[\"'])(?:{_SECRET_HEADERS})\1,\s{{0,9}}"
+    r"b?(\\{0,9}[\"'])(?!\2)(?P<s>.*?)(?:(?<!\\)\2|$)"
+)
+_SECRET_HEADER_RE = re.compile(
+    rf"(?i)(?<![A-Za-z0-9_-])(?:{_SECRET_HEADERS}|apikey):[ \t]{{0,9}}(?P<s>[^\s\"',]+)"
+)
+_BEARER_RE = re.compile(r"(?i)\b(?:bearer|basic)(?: {1,9}|%20)(?P<s>[A-Za-z0-9._~+/-]{16,}=*)")
+_JWT_RE = re.compile(
+    r"(?<![A-Za-z0-9_-])(?P<s>eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?)"
+)
+_TELEGRAM_RE = re.compile(r"/bot(?P<s>\d{5,15}:[A-Za-z0-9_-]{20,})")
 
 # The credentials of a connection URL, wherever it is written: a token alone (``://token@``), or
 # ``user:password@`` up to the last ``@``, for a password may hold ``/`` or ``@``. ``host:8080/``
@@ -52,8 +92,18 @@ _SECRET_PARAM_RE = re.compile(
 # ``://``: neither a long text without spaces nor one of ``://`` alone makes a log line slow.
 _USER = r"[^\s\"'<>/?#@:]{0,200}"
 _URL_CREDENTIALS_RE = re.compile(
-    rf"(://)(?:{_USER}@|(?!{_USER}:\d{{1,5}}[/?#])"
-    rf"{_USER}:(?:(?!://)[^\s\"'<>]){{0,800}}@)"
+    rf"://(?P<s>{_USER}(?=@)|(?!{_USER}:\d{{1,5}}[/?#])"
+    rf"{_USER}:(?:(?!://)[^\s\"'<>]){{0,800}}(?=@))"
+)
+_PLACES = (
+    _SECRET_PARAM_RE,
+    _URL_CREDENTIALS_RE,
+    _QUOTED_SECRET_RE,
+    _SECRET_PAIR_RE,
+    _SECRET_HEADER_RE,
+    _BEARER_RE,
+    _TELEGRAM_RE,
+    _JWT_RE,
 )
 
 # A password holding ``/`` ``#`` or ``?`` breaks the URL, and the libraries then quote a piece of it
@@ -86,10 +136,27 @@ def _secret_values(environ: Mapping[str, str]) -> set[str]:
 
 def redact_secrets(text: str) -> str:
     """يقنّع قيم المعامِلات السرّيّة المعروفة (``secret=…`` → ``secret=***``)، واعتمادَ روابط
-    الاتّصال، وأسرارَ بيئة العمليّة نفسها حيثما وردت."""
-    text = _SECRET_PARAM_RE.sub(lambda m: f"{m.group(1)}={REDACTED}", text)
-    text = _URL_CREDENTIALS_RE.sub(lambda m: f"{m.group(1)}{REDACTED}@", text)
-    return _known_secrets.sub(REDACTED, text) if _known_secrets else text
+    الاتّصال، وما يصل مع طلبٍ من رموز، وأسرارَ بيئة العمليّة نفسها حيثما وردت."""
+    # Every place is looked for in the text as it came: a pattern that masked the front of a secret
+    # would hide the rest of it from the next one.
+    spans = [m.span("s") for place in _PLACES for m in place.finditer(text)]
+    if _known_secrets:
+        spans += [m.span() for m in _known_secrets.finditer(text)]
+    if not spans:
+        return text
+    out, end = [], 0
+    for start, stop in sorted(spans):
+        if start >= end:
+            out += (text[end:start], REDACTED)
+        end = max(end, stop)
+    return "".join(out) + text[end:]
+
+
+def _redact_named(name, value):
+    if value and isinstance(value, (str, bytes, list, tuple)) and isinstance(name, str):
+        if _SECRET_KEY_RE.fullmatch(name.replace("_", "-")) or _SECRET_KEY_RE.fullmatch(name):
+            return REDACTED
+    return redact_values(value)
 
 
 def redact_values(value):
@@ -97,7 +164,7 @@ def redact_values(value):
     if isinstance(value, str):
         return redact_secrets(value)
     if isinstance(value, Mapping):
-        return {key: redact_values(inner) for key, inner in value.items()}
+        return {key: _redact_named(key, inner) for key, inner in value.items()}
     return type(value)(map(redact_values, value)) if type(value) in (list, tuple) else value
 
 

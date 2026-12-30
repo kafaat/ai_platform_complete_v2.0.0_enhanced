@@ -397,7 +397,7 @@
         },
         {
           "function": "healthz",
-          "line": 41,
+          "line": 35,
           "method": "GET",
           "module": "services/raster-service/routers/observability.py",
           "path": "/healthz",
@@ -572,7 +572,7 @@
         },
         {
           "function": "metrics",
-          "line": 46,
+          "line": 40,
           "method": "GET",
           "module": "services/raster-service/routers/observability.py",
           "path": "/metrics",
@@ -787,7 +787,7 @@
         },
         {
           "function": "readyz",
-          "line": 204,
+          "line": 198,
           "method": "GET",
           "module": "services/raster-service/routers/observability.py",
           "path": "/readyz",
@@ -1223,7 +1223,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1202,
-  "route_inventory_sha256": "58d971adddc7462e752addb2f4a4ebdfb5b94e21e70e5521711f10fd59dc33a6",
+  "route_inventory_sha256": "d2197c4910782431f1e851b8102f6fa90bc6426bd193ccc253f3faccc93ef6f4",
   "runtime_verified": false,
   "schema_version": 1
 }

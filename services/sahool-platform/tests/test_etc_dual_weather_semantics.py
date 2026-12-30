@@ -7,13 +7,13 @@ client execute their real source, so losing a field at any seam breaks the tests
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from inspect import signature
 from types import SimpleNamespace
 
 import api.main  # noqa: F401 — initialise the router registry before individual routers
 import pytest
-from api import weather_service_client
+from api import raster_service_client, weather_service_client
 from api.routers import etc_dual
 from api.routers.crop_twin import CropTwinComposeRequest
 from api.water_balance_models import WaterBalanceRequest
@@ -22,6 +22,8 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 pytestmark = pytest.mark.unit
+
+TENANT = "tenant-weather-test"
 
 DAILY = {
     "date": "2026-06-29",
@@ -121,8 +123,44 @@ async def test_observed_calm_and_humidity_endpoints_remain_valid(monkeypatch, hu
     assert weather.humidity_pct == humidity
 
 
-async def _route_answer(monkeypatch, *, freshness, prefer_fresh_ndvi=False, ndvi=None):
+def _raster(monkeypatch, images):
+    """The answers of raster's strict series over ``{days ago: mean | "unread" | "waiting"}``."""
+    asked = []
+
+    async def get_json(path, *, tenant_id, params, timeout_s):
+        assert (path, tenant_id) == ("/v1/fields/field-weather-test/timeseries", TENANT)
+        assert (params["index"], params["validated_ndvi"], params["latest"]) == ("ndvi", "true", 1)
+        asked.append((params["since"], params.get("before")))
+        answer = {"field_id": "field-weather-test", "index": "ndvi"}
+        for ago, image in sorted(images.items()):
+            day = _day(ago).isoformat()
+            if day < params["since"] or ("before" in params and day >= params["before"]):
+                continue
+            if image == "unread":
+                raise HTTPException(503, detail={"detail": "raster_image_unreadable"})
+            if image != "waiting":
+                point = {"datetime": day, "mean": image, "quality_gate_passed": True}
+                return answer | {"available": True, "points": [point]}
+        waiting = "waiting" in images.values()
+        return answer | {"available": False, "points": [], "absence_confirmed": not waiting}
+
+    monkeypatch.setattr(raster_service_client, "raster_get_json", get_json)
+    return asked
+
+
+def _day(ago):
+    return None if ago is None else datetime.now(UTC).date() - timedelta(days=ago)
+
+
+def _stored(ago, mean=0.4):
+    return {"ndvi_mean": mean, "ndvi_date": _day(ago)}
+
+
+async def _route_answer(
+    monkeypatch, *, freshness, prefer_fresh_ndvi=False, ndvi=None, images=None, asked=None
+):
     _weather_transport(monkeypatch, DAILY)
+    seen = _raster(monkeypatch, images or {})
     posted = []
 
     async def post_json(path, *, json_body, tenant_id):
@@ -170,8 +208,10 @@ async def _route_answer(monkeypatch, *, freshness, prefer_fresh_ndvi=False, ndvi
             ndvi=ndvi,
         ),
         field_id="field-weather-test",
-        user=SimpleNamespace(tenant_id="tenant-weather-test"),
+        user=SimpleNamespace(tenant_id=TENANT),
     )
+    if asked is not None:
+        asked.extend(seen)
     return result, posted
 
 
@@ -189,41 +229,84 @@ async def test_route_sends_daily_inputs_to_existing_et0_owner_and_uses_its_resul
 
 
 @pytest.mark.parametrize(
-    ("stored_days", "raster_days", "source"),
+    ("prefer_fresh_ndvi", "stored_days", "images", "used"),
     [
-        (14, None, "imagery_automation_fields"),
-        (15, None, "none"),
-        (None, None, "none"),
-        (40, 14, "raster_fresh_cog"),
-        (3, 15, "imagery_automation_fields"),
-        (15, 15, "none"),
+        (True, None, {14: 0.5}, ("raster_fresh_cog", 0.5, 14)),
+        (True, 40, {40: 0.4, 14: 0.5}, ("raster_fresh_cog", 0.5, 14)),
+        (True, 3, {3: 0.4, 1: 0.5}, ("raster_fresh_cog", 0.5, 1)),
+        (True, 15, {15: 0.4}, ("none", None, None)),
+        (True, None, {}, ("none", None, None)),
+        (False, 14, {14: 0.5}, ("imagery_automation_fields", 0.5, 14)),
+        (False, 3, {3: 0.4, 1: 0.5}, ("imagery_automation_fields", 0.4, 3)),
+        (False, 15, {15: 0.4}, ("none", None, None)),
+        (False, None, {1: 0.5}, ("none", None, None)),
     ],
 )
-async def test_an_ndvi_older_than_its_limit_does_not_set_the_crop_coefficient(
-    monkeypatch, stored_days, raster_days, source
+async def test_the_crop_coefficient_takes_an_approved_ndvi_within_its_age(
+    monkeypatch, prefer_fresh_ndvi, stored_days, images, used
 ):
     """Weeks-old NDVI of a crop that has since grown moved Kcb, whichever store it came from."""
-
-    def day(ago):
-        return None if ago is None else date.today() - timedelta(days=ago)
-
-    async def raster(_field_id, _tenant_id):
-        return (None, None) if raster_days is None else (0.5, day(raster_days))
-
-    monkeypatch.setattr(etc_dual, "_fetch_fresh_ndvi", raster)
+    freshness = _stored(stored_days) if stored_days is not None else {}
     result, _posted = await _route_answer(
-        monkeypatch,
-        freshness={"ndvi_mean": 0.4, "ndvi_date": day(stored_days)},
-        prefer_fresh_ndvi=True,
+        monkeypatch, freshness=freshness, prefer_fresh_ndvi=prefer_fresh_ndvi, images=images
     )
-    expected = {
-        "raster_fresh_cog": (0.5, day(raster_days)),
-        "imagery_automation_fields": (0.4, day(stored_days)),
-        "none": (None, None),
-    }[source]
-    used = result["ndvi"]
-    assert (used["source"], used["used"]) == (source, expected[0])
-    assert used["date"] == (expected[1].isoformat() if expected[1] else None)
+    source, mean, ago = used
+    day = _day(ago).isoformat() if mean else None
+    assert result["ndvi"] == {"source": source, "used": mean, "date": day}
+
+
+@pytest.mark.parametrize("prefer_fresh_ndvi", [False, True])
+@pytest.mark.parametrize(
+    ("images", "said"),
+    [({}, "NDVI غير متاح للحقل"), ({0: "waiting"}, "صورة لم تُعتمَد بعد")],
+    ids=["withdrawn", "waiting"],
+)
+async def test_an_image_that_is_not_approved_leaves_kcb_to_the_crop_age(
+    monkeypatch, prefer_fresh_ndvi, images, said
+):
+    ask = {"freshness": _stored(0, 0.8), "prefer_fresh_ndvi": prefer_fresh_ndvi}
+    refused, _ = await _route_answer(monkeypatch, images=images, **ask)
+    by_age, _ = await _route_answer(monkeypatch, freshness={})
+    assert refused["ndvi"] == {"used": None, "source": "none", "date": None}
+    assert refused["etc_dual_mm"] == by_age["etc_dual_mm"]
+    assert [said in line for line in refused["assumptions"]].count(True) == 1
+    kept, _ = await _route_answer(monkeypatch, images={0: 0.8}, **ask)
+    assert kept["ndvi"]["used"] == 0.8 and kept["etc_dual_mm"] != by_age["etc_dual_mm"]
+
+
+@pytest.mark.parametrize(
+    ("prefer_fresh_ndvi", "stored_days", "images"),
+    [
+        (True, None, {0: "unread"}),
+        (True, 40, {0: "unread"}),
+        (True, 3, {3: "unread"}),
+        # The older day can be read, but the newest image is the one that speaks for today.
+        (True, 3, {3: 0.4, 0: "unread"}),
+        (False, 3, {3: "unread"}),
+    ],
+)
+async def test_no_crop_water_is_given_while_the_newest_image_cannot_be_read(
+    monkeypatch, prefer_fresh_ndvi, stored_days, images
+):
+    """قرار المالك 2026-12-29: تعذّر القراءة يوقف القرار، ولا يُقال عنه «لا صورة»."""
+    freshness = _stored(stored_days) if stored_days is not None else {}
+    with pytest.raises(HTTPException) as refused:
+        await _route_answer(
+            monkeypatch, freshness=freshness, prefer_fresh_ndvi=prefer_fresh_ndvi, images=images
+        )
+    assert refused.value.status_code == 503 and "raster_lookup_failed" in refused.value.detail
+
+
+async def test_raster_is_asked_once_and_only_about_what_is_used(monkeypatch):
+    for ask, windows in (
+        ({"ndvi": 0.3}, []),
+        ({"ndvi": 0.3, "prefer_fresh_ndvi": True}, []),
+        ({"prefer_fresh_ndvi": True}, [(_day(14).isoformat(), None)]),
+        ({}, [(_day(3).isoformat(), _day(2).isoformat())]),
+    ):
+        asked = []
+        await _route_answer(monkeypatch, freshness=_stored(3), images={3: 0.4}, asked=asked, **ask)
+        assert asked == windows
 
 
 @pytest.mark.parametrize("prefer_fresh_ndvi", [False, True])
@@ -232,7 +315,7 @@ async def test_a_typed_ndvi_does_not_take_the_day_of_the_stored_image(
 ):
     result, _posted = await _route_answer(
         monkeypatch,
-        freshness={"ndvi_mean": 0.6, "ndvi_date": date.today()},
+        freshness=_stored(0, 0.6),
         prefer_fresh_ndvi=prefer_fresh_ndvi,
         ndvi=0.0,
     )
