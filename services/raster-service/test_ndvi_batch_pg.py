@@ -912,7 +912,9 @@ def test_withdrawal_between_read_and_answer(tmp_path, monkeypatch, route):
 
 
 @pytest.mark.skipif(not DSN, reason="restricted PostgreSQL required")
-@pytest.mark.parametrize("write", ["own_older", "neighbour_older", "touched", "own_newer"])
+@pytest.mark.parametrize(
+    "write", ["own_older", "neighbour_older", "touched", "own_newer", "newer_refused"]
+)
 def test_only_a_row_the_batch_rests_on_can_refuse_it(tmp_path, monkeypatch, write):
     """A backfill of older days beside the read must not take the map from every field."""
     import raster_field_runtime as runtime
@@ -920,6 +922,23 @@ def test_only_a_row_the_batch_rests_on_can_refuse_it(tmp_path, monkeypatch, writ
 
     async def steps(conn, add, field, neighbour):
         await add(field, replaced.DAY, 0.6, "newest")
+        touch = (
+            "UPDATE raster_assets SET quality_score=quality_score "
+            "WHERE field_id=$1 AND acquisition_date=$2"
+        )
+        newest = datetime.fromisoformat(replaced.DAY).date()
+        if write == "newer_refused":
+            # The older image answers only because this newer one was refused.
+            await conn.execute(
+                "UPDATE raster_assets SET provenance=jsonb_set(provenance,"
+                "'{stats,cloud_mask_applied}','false') WHERE field_id=$1 AND acquisition_date=$2",
+                field,
+                newest,
+            )
+            answer = await observation_feed.current_ndvi_batch(
+                ndvi_batch.CurrentFields(field_ids=[field, neighbour]), "service"
+            )
+            assert [row["point"]["mean"] for row in answer["observations"]] == [0.3, 0.25]
         original, seen = runtime.run_raster_io, []
 
         async def read_beside_a_write(*args, **kwargs):
@@ -927,12 +946,10 @@ def test_only_a_row_the_batch_rests_on_can_refuse_it(tmp_path, monkeypatch, writ
             if not seen:
                 seen.append(write)
                 if write == "touched":
-                    await conn.execute(
-                        "UPDATE raster_assets SET quality_score=quality_score "
-                        "WHERE field_id=$1 AND acquisition_date=$2",
-                        field,
-                        datetime.fromisoformat(replaced.OLDER).date(),
-                    )
+                    older = datetime.fromisoformat(replaced.OLDER).date()
+                    assert await conn.execute(touch, field, older) == "UPDATE 1"
+                elif write == "newer_refused":
+                    assert await conn.execute(touch, field, newest) == "UPDATE 1"
                 elif write == "own_newer":
                     await add(field, replaced.YESTERDAY, 0.7, "late")
                 else:
@@ -942,7 +959,7 @@ def test_only_a_row_the_batch_rests_on_can_refuse_it(tmp_path, monkeypatch, writ
 
         monkeypatch.setattr(runtime, "run_raster_io", read_beside_a_write)
         request = ndvi_batch.CurrentFields(field_ids=[field, neighbour])
-        if write == "own_newer":
+        if write in ("own_newer", "newer_refused"):
             with pytest.raises(HTTPException) as refused:
                 await observation_feed.current_ndvi_batch(request, "service")
             assert (refused.value.status_code, refused.value.detail) == (

@@ -186,6 +186,7 @@ REQUIRED_CASES |= {
     ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[neighbour_older]"),
     ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[touched]"),
     ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[own_newer]"),
+    ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[newer_refused]"),
 }
 
 

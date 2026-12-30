@@ -118,7 +118,8 @@ async def test_missing_asset_never_falls_back_to_cdse(monkeypatch, router_module
 @pytest.mark.asyncio
 @pytest.mark.parametrize("index", ["ndvi", "truecolor"])
 @pytest.mark.parametrize("down", ["catalogue", "store"])
-async def test_an_outage_is_not_a_missing_image(monkeypatch, router_module, index, down):
+@pytest.mark.parametrize("asset_id", [None, 7])
+async def test_an_outage_is_not_a_missing_image(monkeypatch, router_module, index, down, asset_id):
     """قاعدةٌ أو مخزنٌ لا يجيب ⇒ 503 لا 404، ولا نداء CDSE."""
     import object_store
     import tile_render
@@ -138,7 +139,12 @@ async def test_an_outage_is_not_a_missing_image(monkeypatch, router_module, inde
     monkeypatch.setattr(cdse_tiles._db, "fetch_latest_asset", lookup)
     monkeypatch.setattr(tile_render, "open_image", refuse)
     response = await cdse_tiles.field_cdse_thumbnail(
-        "fld_x", index=index, date="2026-06-18", size=160, source="persisted"
+        "fld_x",
+        index=index,
+        date="2026-06-18",
+        size=160,
+        source="persisted" if asset_id is None else "auto",
+        asset_id=asset_id,
     )
     assert calls == []
     assert (response.status_code, response.headers["X-Imagery-State"]) == (503, "outage")
