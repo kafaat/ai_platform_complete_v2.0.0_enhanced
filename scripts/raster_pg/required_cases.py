@@ -161,6 +161,7 @@ REQUIRED_CASES |= {
     ("test_ndvi_batch_pg", "test_an_older_radar_image_does_not_answer_for_the_latest[corrupt]"),
     ("test_ndvi_batch_pg", "test_an_older_radar_image_does_not_answer_for_the_latest[missing]"),
     ("test_ndvi_batch_pg", "test_an_issued_address_stands_on_the_ready_row_of_its_own_file"),
+    ("test_ndvi_batch_pg", "test_a_field_whose_only_image_has_no_capture_day_has_no_image"),
     ("test_ndvi_publication_pg", "test_a_reused_uri_does_not_authorize_an_old_layer[index]"),
     (
         "test_ndvi_publication_pg",
