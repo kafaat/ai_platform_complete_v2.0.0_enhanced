@@ -37,6 +37,7 @@ def person(actor="owner", tenant=None):
         "engineer": "agronomist",
         "reviewer": "manager",
         "stranger": "agronomist",
+        "bystander": "worker",
     }
     return UserSchema(actor, tenant or str(uuid4()), UserRole(roles.get(actor, actor)), actor)
 
@@ -415,7 +416,7 @@ async def test_extension_http_live(monkeypatch):
             farm,
             tenant,
         )
-        for actor in ["farmer", "engineer", "reviewer"]:
+        for actor in ["farmer", "engineer", "reviewer", "bystander"]:
             await db.execute(
                 "INSERT INTO farm_access_grants(tenant_id,farm_id,user_id,granted_by) VALUES($1,$2,$3,'owner')",
                 tenant,
@@ -539,9 +540,24 @@ async def test_extension_http_live(monkeypatch):
                 agronomist_id="engineer",
             )
             await post("engineer", reg, 403)
+            await post("engineer", reg | {"expected_revision": 5}, 403)
+            probe = body(0, "consent", reviewer_id="reviewer", purpose="impact_review", grant=False)
+
+            async def asked_by_a_bystander():
+                return [
+                    (await post("bystander", probe | {"expected_revision": rev}, 409))["detail"]
+                    for rev in (0, 1, 2)
+                ]
+
+            without_a_journal = await asked_by_a_bystander()
             a, b = await asyncio.gather(post("owner", reg), post("owner", reg))
             assert {a["replayed"], b["replayed"]} == {True, False}
             await post("owner", reg | {"expected_revision": 1}, 409)
+            # Another worker of the same farm cannot tell that a journal exists now.
+            assert await asked_by_a_bystander() == without_a_journal
+            assert set(without_a_journal) == {"registration_required"}
+            # Nor can someone else send the owner's event again and read its revision.
+            assert (await post("bystander", reg, 409))["detail"] == "event_id_reused"
             await read("owner", 404, other)
             await read("stranger", 404)
             await read("reviewer", 403)
@@ -630,6 +646,9 @@ async def test_extension_http_live(monkeypatch):
             assert current["pending_task_id"] == str(task) and current["revision"] == 4
             assert current["pending_task_type"] == "scouting"
             assert current["reviewer_id"] == "reviewer" and "impact" not in current
+            # The owner may end the consent, so they see who holds it. The agronomist does not.
+            assert (await read("owner"))["reviewer_id"] == "reviewer"
+            assert "reviewer_id" not in await read("engineer")
             await post("engineer", response, 403)
             await db.execute(
                 "UPDATE seasons SET crops=$2::jsonb WHERE season_id=$1",
@@ -673,14 +692,17 @@ async def test_extension_http_live(monkeypatch):
             await post("engineer", verify)
             after = body(6, "impact", current=report(f, False), control=report(c, False))
             # Both compared seasons are still running, then only one of them is.
-            for closed in (None, c + "new"):
-                if closed:
-                    await db.execute(
-                        "UPDATE seasons SET status='closed' WHERE season_id=$1", closed
-                    )
+            state = "UPDATE seasons SET status=$2 WHERE season_id=$1"
+            for trial, control in (
+                ("active", "active"),
+                ("active", "closed"),
+                ("closed", "active"),
+            ):
+                await db.execute(state, f + "new", trial)
+                await db.execute(state, c + "new", control)
                 refused = await post("engineer", after, 422)
                 assert refused["detail"] == "compared_seasons_must_be_closed"
-            await db.execute("UPDATE seasons SET status='closed' WHERE season_id=$1", f + "new")
+            await db.execute(state, c + "new", "closed")
             await post("engineer", after)
             data = await read("reviewer")
             assert data["can_review"] and not (await read("engineer"))["can_review"]
@@ -721,7 +743,11 @@ async def test_extension_http_live(monkeypatch):
                 body(8, "response", task_id=str(task), decision="rejected", reason="left"),
                 404,
             )
-            await post("farmer", body(8, "consent", **withdrawal))
+            # They can no longer read the revision, so taking the consent back does not ask for it.
+            await post("farmer", body(0, "consent", **withdrawal))
+            assert (await post("farmer", body(9, "consent", **withdrawal), 409))["detail"] == (
+                "consent_not_found"
+            )
             await read("reviewer", 403)
             monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
             await db.execute(grant, True, farm)

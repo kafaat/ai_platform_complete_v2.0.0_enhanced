@@ -498,12 +498,19 @@ def _may_withdraw(user, events, cmd) -> bool:
     Losing access to the farm must not leave a permission nobody can end. Nothing else
     opens to them: no read, no other command.
     """
-    return bool(
-        isinstance(cmd, Consent)
-        and not cmd.grant
-        and events
-        and str(user.user_id) == events[0]["farmer_id"]
-    )
+    return bool(_is_withdrawal(cmd) and events and str(user.user_id) == events[0]["farmer_id"])
+
+
+def _is_withdrawal(cmd) -> bool:
+    return isinstance(cmd, Consent) and not cmd.grant
+
+
+def _in_the_journal(user, events) -> bool:
+    """The owner, and whoever the journal names: farmer, agronomist or a chosen reviewer."""
+    named = {events[0]["farmer_id"], events[0]["agronomist_id"]} | {
+        e["reviewer_id"] for e in events if e["kind"] == "consent"
+    }
+    return user.role == UserRole.OWNER or str(user.user_id) in named
 
 
 async def _scope(conn, user, field, season, *, require_farm=True):
@@ -843,7 +850,6 @@ async def _decide(conn, user, scope, field, events, cmd, now):
     actor = str(user.user_id)
     data = cmd.model_dump(mode="json")
     if isinstance(cmd, Register):
-        _check(user.role == UserRole.OWNER, "owner_required", 403)
         _check(
             not events and cmd.farmer_id != cmd.agronomist_id and actor != cmd.agronomist_id,
             "registration_conflict",
@@ -864,7 +870,6 @@ async def _decide(conn, user, scope, field, events, cmd, now):
                 )
         return {**data, "farm_id": field["farm_id"]}
 
-    _check(events, "registration_required")
     enrollment = events[0]
     farmer, engineer = enrollment["farmer_id"], enrollment["agronomist_id"]
     if isinstance(cmd, Consent):
@@ -884,7 +889,10 @@ async def _decide(conn, user, scope, field, events, cmd, now):
         else:
             prior = _last(events, "consent")
             _check(
-                prior and prior["reviewer_id"] == cmd.reviewer_id and not cmd.expires_at,
+                prior
+                and prior["grant"]
+                and prior["reviewer_id"] == cmd.reviewer_id
+                and not cmd.expires_at,
                 "consent_not_found",
             )
         return data
@@ -1069,7 +1077,17 @@ async def record_extension(user, req: ExtensionRequest):
                     "event_id": str(req.event_id),
                     "replayed": True,
                 }
-            _check(req.expected_revision == len(events), "stale_revision")
+            # Asked before the revision: whoever the journal does not name gets one answer,
+            # with or without a journal.
+            if isinstance(req.extension, Register):
+                _check(user.role == UserRole.OWNER, "owner_required", 403)
+            else:
+                _check(events and _in_the_journal(user, events), "registration_required")
+            # Ending a consent is always safe, and who lost the farm can't read the revision.
+            _check(
+                req.expected_revision == len(events) or _is_withdrawal(req.extension),
+                "stale_revision",
+            )
             now = await conn.fetchval("SELECT clock_timestamp()")
             payload = await _decide(conn, user, scope, field, events, req.extension, now)
             revision = len(events) + 1
@@ -1150,7 +1168,8 @@ async def read_extension(user, field_id, season_id):
                     "decision_reason": response["reason"] if response else None,
                     "farmer_decision": response["decision"] if response else None,
                 }
-                if actor == enrollment.get("farmer_id"):
+                # Both may end the consent, and must name the reviewer it was given to.
+                if user.role == UserRole.OWNER or actor == enrollment.get("farmer_id"):
                     private["reviewer_id"] = consent["reviewer_id"] if consent else None
                     private["expires_at"] = consent["expires_at"] if consent else None
             if not analyst:
