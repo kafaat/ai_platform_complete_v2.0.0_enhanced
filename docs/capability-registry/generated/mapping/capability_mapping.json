@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8996,
+    "files_scanned": 9004,
     "files_by_kind": {
       "backend": 1406,
       "database": 460,
       "governance": 92,
       "mobile": 442,
-      "other": 2481,
-      "tests": 3318,
+      "other": 2486,
+      "tests": 3321,
       "web": 797
     },
-    "unmapped_artifacts": 4276,
+    "unmapped_artifacts": 4279,
     "ambiguous_artifacts": 353,
     "files_by_reading": {
-      "python_functional": 4958,
-      "raw": 4038
+      "python_functional": 4965,
+      "raw": 4039
     },
-    "test_dependency_files": 2606,
-    "test_dependency_edges": 9589,
-    "test_dependency_bounded_files": 1450,
+    "test_dependency_files": 2609,
+    "test_dependency_edges": 9593,
+    "test_dependency_bounded_files": 1452,
     "test_dependency_unresolved_relations": 47
   },
   "capabilities": [
@@ -56847,6 +56847,18 @@
     },
     {
       "path": "tests_v9/test_video_zlm_secret_not_logged.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_vis_evidence.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_vis_models.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_vis_training.py",
       "kind": "tests"
     },
     {
@@ -134435,6 +134447,52 @@
           "source": "shared/logging_config.py",
           "kind": "source_read",
           "line": 126
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_vis_evidence.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "tools/vis_qualification/evidence.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "tools/vis_qualification/run.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_vis_models.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "tools/vis_qualification/models.py",
+          "kind": "import",
+          "line": 14
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_vis_training.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "tools/vis_qualification/training.py",
+          "kind": "import",
+          "line": 13
         }
       ],
       "unresolved": []
