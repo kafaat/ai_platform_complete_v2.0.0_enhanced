@@ -138,12 +138,17 @@ class PostExecutionBridge:
             "X-Tenant-Id": tenant_id,
             "Idempotency-Key": request_identity(tenant_id, field_id, execution_request_id),
         }
+
+        async def send() -> httpx.Response:
+            async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
+                return await client.post(
+                    f"{self.raster_url}/v1/fields/{quote(field_id, safe='')}/imagery-ingestion-requests",
+                    json=body,
+                    headers=headers,
+                )
+
         data = await self._post(
-            lambda client: client.post(
-                f"{self.raster_url}/v1/fields/{quote(field_id, safe='')}/imagery-ingestion-requests",
-                json=body,
-                headers=headers,
-            ),
+            send,
             headers,
             "raster_follow_up",
             expected_status=202,
@@ -164,7 +169,7 @@ class PostExecutionBridge:
 
     async def _post(
         self,
-        send: Callable[[httpx.AsyncClient], Awaitable[httpx.Response]],
+        send: Callable[[], Awaitable[httpx.Response]],
         headers: dict[str, str],
         operation: str,
         *,
@@ -177,8 +182,7 @@ class PostExecutionBridge:
         ):
             raise RuntimeError(f"{operation}_unavailable") from None
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
-                response = await send(client)
+            response = await send()
         except (httpx.HTTPError, httpx.InvalidURL, ValueError, RecursionError):
             response = None
         # Outside the handler, no implicit exception retains a credential or response body.
@@ -215,12 +219,17 @@ class PostExecutionBridge:
                 or self._idempotency(tenant_id, execution_request_id, "verify")
             ),
         }
+
+        async def send() -> httpx.Response:
+            async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
+                return await client.post(
+                    f"{self.platform_url}/api/v1/execution-requests/{execution_request_id}/verify-outcome",
+                    json=payload,
+                    headers=headers,
+                )
+
         data = await self._post(
-            lambda client: client.post(
-                f"{self.platform_url}/api/v1/execution-requests/{execution_request_id}/verify-outcome",
-                json=payload,
-                headers=headers,
-            ),
+            send,
             headers,
             "outcome_verification",
         )
@@ -250,12 +259,17 @@ class PostExecutionBridge:
                 or self._idempotency(tenant_id, outcome_id, "attribute")
             ),
         }
+
+        async def send() -> httpx.Response:
+            async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
+                return await client.post(
+                    f"{self.platform_url}/api/v1/outcomes/{outcome_id}/learning-attribution",
+                    json=payload,
+                    headers=headers,
+                )
+
         data = await self._post(
-            lambda client: client.post(
-                f"{self.platform_url}/api/v1/outcomes/{outcome_id}/learning-attribution",
-                json=payload,
-                headers=headers,
-            ),
+            send,
             headers,
             "learning_attribution",
         )
