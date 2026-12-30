@@ -11964,10 +11964,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/supervisor-agent/test_skill_execution.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/supervisor-agent/test_supervisor_router_decomposition_guard.py",
     "kind": "tests"
   },
